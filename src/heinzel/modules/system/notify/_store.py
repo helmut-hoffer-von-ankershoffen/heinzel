@@ -271,7 +271,6 @@ class Store:
         self._looked = directory / "looked.json"
         self._durable = directory / "durable-notices"
         self._expiring = directory / "expiring-notices"
-        self._waiting: list[tuple[datetime, str, Callable[[list[Notice]], None], datetime | None]] = []
 
     def _read_state(self, *, strict: bool = False, for_change: bool = True) -> _State:
         expiring = self._expiring.exists()
@@ -407,8 +406,8 @@ class Store:
         """Commit the notice and its owner-scoped key together, or recognize a previous commit.
 
         Returns:
-            False while the list can't be read: the notice waits in memory and is written at the next good read, but
-            it is not told yet, so the sender keeps it and sends it again.
+            False while the list can't be read: the notice is not told and nothing is kept in memory, so the sender
+            keeps it as "not sent" and sends it again; it never goes out late by chance.
 
         Raises:
             OSError: If the store cannot be safely read or written.
@@ -416,22 +415,18 @@ class Store:
         with self._locked():
             try:
                 state = self._read_state(strict=self._durable.exists())
-            except UnreadableError as refused:  # go on in memory; the unread file is never written over
-                if all(item[1] != key for item in self._waiting):  # it waits here, but it is not told yet: False
-                    self._waiting.append((now, key, change, expires))
+            except UnreadableError as refused:  # the unread file is never written over
                 refused_once(StateUnreadableError(str(refused)), self.path)
                 return False
             if not self._durable.exists():
                 # Persist the key-bearing shape first, so a crash cannot leave a marker beside a plain list.
                 self._write_state(now, state, durable=True)
                 _write_private(self._durable, "1\n")
-            queued, self._waiting = [*self._waiting, (now, key, change, expires)], []
-            if any(item[3] is not None for item in queued) and not self._expiring.exists():
+            if expires is not None and not self._expiring.exists():
                 state.expiring_watermark = now.astimezone(UTC)
                 self._write_state(now, state, durable=True)
                 _write_private(self._expiring, "1\n")
-            for when, name, make, expiry in queued:
-                self._record_once(state, when, hashlib.sha256(name.encode()).hexdigest(), make, expiry)
+            self._record_once(state, now, hashlib.sha256(key.encode()).hexdigest(), change, expires)
             self._write_state(now, state)
         return True
 

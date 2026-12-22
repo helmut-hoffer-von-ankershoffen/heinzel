@@ -43,7 +43,9 @@ def test_a_file_that_can_not_be_read_is_never_set_aside_whatever_the_error(tmp_p
     assert not list(tmp_path.glob("*.damaged-*"))
 
 
-def test_notices_go_on_in_memory_while_the_file_can_not_be_read_and_it_is_never_written_over(tmp_path, failing):
+def test_a_notice_is_never_sent_while_the_file_can_not_be_read_nothing_is_kept_in_memory_or_written_over(
+    tmp_path, failing
+):
     now = datetime.now(UTC)
     store = Store(tmp_path / "n")
     store.change_once(now, "first", lambda notices: notices.append(_note(1, now)))
@@ -54,8 +56,8 @@ def test_notices_go_on_in_memory_while_the_file_can_not_be_read_and_it_is_never_
     failing.off()
     assert store.path.stat().st_mtime_ns == kept
     assert not list(store.directory.glob("*.damaged-*"))
-    store.change_once(now, "later", lambda notices: notices.append(_note(5, now)))  # readable again: all are written
-    assert sorted(notice.id for notice in store.read()) == ["i1", "i2", "i3", "i4", "i5"]
+    store.change_once(now, "later", lambda notices: notices.append(_note(5, now)))
+    assert sorted(notice.id for notice in store.read()) == ["i1", "i5"]  # base: i2 to i4 came late, by chance
 
 
 def test_the_countdown_goes_on_with_nothing_in_memory_and_the_unread_file_stays(failing):
