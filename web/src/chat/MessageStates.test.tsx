@@ -366,6 +366,27 @@ describe("the one server decides", () => {
     expect(turns).toHaveLength(1);
   });
 
+  it.each(["Try again", "Leave it"])(
+    "sends nothing when the server cannot tell how the turn stands (%s)",
+    async (press) => {
+      remember({ request_id: "req-1", message: "Check my notes", accepted: true });
+      const { calls, turns } = journal([{ id: "req-1", text: "Check my notes", status: "unresolved" }], undefined, {
+        "/api/heinzel/chat-turn-state": { status: 400, body: { error: "This turn has inconsistent recorded state" } },
+      });
+      renderAt("/doctor");
+      const panel = await chat();
+      const button = await panel.findByRole("button", { name: press });
+      await waitFor(() => expect(button).toBeEnabled());
+      await userEvent.click(button);
+      expect(await panel.findByRole("alert")).toHaveTextContent("This turn has inconsistent recorded state.");
+      expect(turns).toHaveLength(1);
+      for (const path of ["chat", "answer-chat", "abandon-chat-turn"])
+        expect(paths(calls, `/api/heinzel/${path}`)).toHaveLength(0);
+      // The words are not handed back either: hz has them.
+      expect(panel.getByLabelText("Message Helmi")).toHaveValue("");
+    },
+  );
+
   it("believes the record when the acknowledgement of leaving it gets lost", async () => {
     const { turns, launched } = journal([{ id: "req-1", text: "Check my notes", status: "unresolved" }], undefined, {
       "/api/heinzel/abandon-chat-turn": () => {

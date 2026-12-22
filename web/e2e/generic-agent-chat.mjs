@@ -439,7 +439,7 @@ try {
         pointer,
       );
       await page.mouse.up();
-      assert.equal(stillUnderPointer, true, "late page loading keeps the pressed "Leave it" under the pointer");
+      assert.equal(stillUnderPointer, true, "late page loading keeps the pressed Leave it under the pointer");
     } finally {
       await page.evaluate(() => window.__hzReleasePageResize());
     }

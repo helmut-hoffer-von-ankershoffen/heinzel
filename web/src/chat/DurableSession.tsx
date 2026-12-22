@@ -830,6 +830,7 @@ function DurableSessionView({
    */
   const settle = async (
     id: string,
+    acknowledged: boolean,
     begin: ReturnType<typeof useTurnAction>,
     done: (ended: Exclude<Ended, "running">) => DurableRequest | null,
   ) => {
@@ -840,7 +841,7 @@ function DurableSessionView({
     const action = begin();
     let next: DurableRequest | null = null;
     try {
-      const ended = await leaveTurn(sessionId, id, action);
+      const ended = await leaveTurn(sessionId, id, acknowledged, action);
       if (action.current() && ended === "running") setNotice({ id, text: t("oneChat.stillRunning") });
       else if (action.current() && ended !== "running") next = done(ended);
     } catch (reason) {
@@ -858,15 +859,15 @@ function DurableSessionView({
     if (!pending) return;
     // hz never had it, or never began to answer it: the very same request, which can only be answered once.
     if (!pending.accepted || turnState.data?.status === "pending") return void send(pending);
-    void settle(pending.request_id, beginOwn, (ended) => {
-      if (ended !== "answered") return anew(pending.message);
+    void settle(pending.request_id, true, beginOwn, (ended) => {
+      if (ended === "left") return anew(pending.message);
       dropPending(pending.message);
       return null;
     });
   };
   const leaveOwn = () => {
     if (!pending) return;
-    void settle(pending.request_id, beginOwn, (ended) => {
+    void settle(pending.request_id, pending.accepted === true, beginOwn, (ended) => {
       setError(false);
       // Words that hz never got are not lost: they are in the composer again.
       if (ended === "unsent") updateComposer({ pending: null, text: pending.message });
@@ -878,10 +879,10 @@ function DurableSessionView({
     if (!foreignHead) return;
     const { id, text: message } = foreignHead;
     if (headState.data?.status === "pending") return void send({ request_id: id, message, accepted: true });
-    void settle(id, beginHead, (ended) => (ended === "left" ? anew(message) : null));
+    void settle(id, true, beginHead, (ended) => (ended === "left" ? anew(message) : null));
   };
   const leaveHead = () => {
-    if (foreignHead) void settle(foreignHead.id, beginHead, () => null);
+    if (foreignHead) void settle(foreignHead.id, true, beginHead, () => null);
   };
   // The answer came after all, while this chat was not looking: it only has to be read.
   const answered = !!pending?.accepted && !busy && turnState.data?.status === "completed";

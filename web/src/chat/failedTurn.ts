@@ -10,19 +10,26 @@ import { unreachableError } from "@/splash/store";
 export type Ended = "left" | "answered" | "running" | "unsent";
 type Scope = { authority: number; signal: AbortSignal };
 
-/** No such message on the server: it never arrived there. */
+/** The server refuses to speak of this message at all. */
 const unknownMessage = (reason: unknown) => reason instanceof ApiError && [400, 404].includes(reason.status);
 
 /**
  * Sets a turn aside for good, whatever its state. The state is read first and, if the answer to the request gets lost,
- * once more after it: what the server has recorded decides, never what this tab believes.
+ * once more after it: what the server has recorded decides, never what this tab believes. `acknowledged`: hz confirmed
+ * once that it has the message. A server that does not know it then has a problem of its own, which is said; only a
+ * message that was never confirmed may turn out never to have arrived.
  */
-export async function leaveTurn(sessionId: string, requestId: string, scope: Scope): Promise<Ended> {
+export async function leaveTurn(
+  sessionId: string,
+  requestId: string,
+  acknowledged: boolean,
+  scope: Scope,
+): Promise<Ended> {
   let state: Awaited<ReturnType<typeof fetchTurnState>>;
   try {
     state = await fetchTurnState(sessionId, requestId, scope.authority, scope.signal);
   } catch (reason) {
-    if (unknownMessage(reason)) return "unsent";
+    if (!acknowledged && unknownMessage(reason)) return "unsent";
     throw reason;
   }
   const known = settled(state);
