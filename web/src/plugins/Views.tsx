@@ -254,6 +254,13 @@ class ViewBoundary extends React.Component<{ fallback: string; children: React.R
   }
 }
 
+/** A view's source that did not answer; `refused` when the server no longer lets this browser read it. */
+class SourceError extends Error {
+  constructor(readonly refused: boolean) {
+    super("View source is unavailable");
+  }
+}
+
 export function InstalledView({
   entry,
   onClose,
@@ -290,7 +297,7 @@ export function InstalledView({
       for (const [name, value] of Object.entries(entry.source.query)) url.searchParams.set(name, String(value));
       const headers = { Authorization: `Bearer ${token() ?? ""}` };
       const response = await fetch(new Request(url, { headers, signal: readDeadline(signal) }));
-      if (!response.ok) throw new Error("View source is unavailable");
+      if (!response.ok) throw new SourceError([401, 403].includes(response.status));
       return response.json();
     },
     refetchInterval: entry.refresh * 1000,
@@ -356,8 +363,9 @@ export function InstalledView({
   const ask = (call: SchemaOperationCall): Promise<unknown> => start(call, gesture.take(visibleRef.current));
   const Component = component.data;
   // One failed refresh never takes the page away: it stays with its last data, says since when, and asks again at the
-  // next refresh. Only a view that never had any data shows its fallback.
-  const stale = Boolean(data.error) && data.data !== undefined;
+  // next refresh. Only a view that never had any data shows its fallback, or one whose sign-in is refused.
+  const refused = data.error instanceof SourceError && data.error.refused;
+  const stale = Boolean(data.error) && data.data !== undefined && !refused;
   if (entry.problem || component.error || (data.error && !stale))
     return (
       <ViewPlaceholder

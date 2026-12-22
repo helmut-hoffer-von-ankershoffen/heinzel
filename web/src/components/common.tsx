@@ -56,7 +56,8 @@ export function Loaded<T>({
     );
   }
   // Elsewhere one failed refresh keeps the page with its last data and says since when; a refused sign-in still leads.
-  if (error && query.data !== undefined && !(query.error instanceof ApiError && query.error.status === 401))
+  const refused = query.error instanceof ApiError && [401, 403].includes(query.error.status);
+  if (error && query.data !== undefined && !refused)
     return (
       <>
         {query.dataUpdatedAt ? <NotFresh since={query.dataUpdatedAt} /> : null}

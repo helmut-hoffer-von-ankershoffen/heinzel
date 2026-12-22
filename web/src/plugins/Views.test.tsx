@@ -163,6 +163,16 @@ describe("a view whose data stops answering", () => {
     expect(screen.getByRole("dialog")).toBeInTheDocument();
   });
 
+  it("shows no old data once the server refuses this browser", async () => {
+    answer = () => Response.json({ count: 3 });
+    const refresh = show();
+    expect(await screen.findByText("Tasks: 3")).toBeInTheDocument();
+    answer = () => new Response("refused", { status: 403 });
+    await refresh();
+    expect(await screen.findByText(entry.fallback)).toBeInTheDocument();
+    expect(screen.queryByText("Tasks: 3")).not.toBeInTheDocument();
+  });
+
   it("shows the fallback only when there never was any data", async () => {
     answer = () => new Response("busy", { status: 503 });
     show();
