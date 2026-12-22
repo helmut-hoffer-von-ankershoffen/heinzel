@@ -20,6 +20,7 @@ from heinzel.heads._tool_install import inspection_guidance, resolve_target
 from heinzel.kernel import FILENAME, DaemonInstallationLifecycle, Installation, boot
 from heinzel.kernel._desktop_isolation import desktop_isolated
 from heinzel.kernel._logging import get_logger, log_event
+from heinzel.services.install._reinstall_advice import repair_command
 
 if TYPE_CHECKING:
     from rich.console import Console
@@ -682,11 +683,7 @@ def _finish_orphaned_change() -> Path | None:
             would replace a newer or explicitly selected plugin, or the reinstall leaves no verified app.
     """
     if os.environ.get("HZ_APP_PROFILE"):
-        msg = (
-            "An installation change ended without finishing. Run `uvx heinzel@latest` without HZ_APP_PROFILE: "
-            "the latest standard app finishes it."
-        )
-        raise HeinzelError(msg)
+        raise HeinzelError(words.with_start_command(words.PROFILE_OVER_CHANGE))
     try:
         uv = install.uv_executable()
         installation = Installation(Progress(), prefix=(prefix := resolve_target(uv).prefix), uv=uv)
@@ -703,12 +700,8 @@ def _finish_orphaned_change() -> Path | None:
         )
         raise HeinzelError(msg)
     if retained:  # the update that keeps them defers too (`report_retained_plugins`); replacing them is a choice
-        msg = (
-            "An installation change ended without finishing, and the latest standard app would replace newer or "
-            f"explicitly selected plugins ({', '.join(retained)}). Nothing was changed. To finish the change with "
-            "the standard plugins, run `uvx --from heinzel@latest hz-install`."
-        )
-        raise HeinzelError(msg)
+        command = repair_command(str(current))
+        raise HeinzelError(words.KEPT_PLUGINS.format(plugins=", ".join(retained), command=command))
     sys.stderr.write("Finishing an installation change that was interrupted: reinstalling Heinzel…\n")
     status = install.main([], newer_profile=None)
     if status:
@@ -735,7 +728,7 @@ def _ensure_app(*, interactive: bool) -> Path:
             sys.exit(status)
         executable = installed_app()
     if executable is None:
-        sys.stderr.write("Installation did not leave a usable standard app. Retry `uvx heinzel@latest`.\n")
+        sys.stderr.write(words.with_start_command(words.NO_USABLE_APP) + "\n")
         sys.exit(1)
     return executable
 
@@ -783,16 +776,14 @@ def main() -> None:
         _start(arguments, flags)
     except KeyboardInterrupt:
         _event("start.outcome", outcome="interrupted")
-        sys.stderr.write(words.INTERRUPTED + "\n")
+        sys.stderr.write(words.with_start_command(words.INTERRUPTED) + "\n")
         sys.exit(130)
     except HeinzelError as error:
         _event("start.outcome", outcome="error", error_type=type(error).__name__)
         sys.stderr.write(f"Heinzel could not start. {error}\n")
         sys.exit(1)
     except (OSError, ValueError, ValidationError, subprocess.SubprocessError):
-        sys.stderr.write(
-            "Heinzel could not start. Check your uv installation and connection, then retry `uvx heinzel@latest`.\n"
-        )
+        sys.stderr.write(words.with_start_command(words.NOT_STARTED) + "\n")
         sys.exit(1)
 
 

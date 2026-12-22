@@ -6,12 +6,16 @@ verified state, whose `hz` entry point is the tool's own, with its verified uv. 
 
 from pathlib import Path
 
-from heinzel import HeinzelError
+from heinzel import HeinzelError, __version__
 from heinzel.kernel import Installation
 from heinzel.kernel.install._offline_uv import verified_installed_path
+from heinzel.services.install._reinstall_advice import repair_command
 
 STARTUP_PENDING = ".heinzel-startup-pending"
-REINSTALL = "Reinstall the standard app with `uvx heinzel@latest`"
+
+
+def _reinstall() -> str:
+    return f"Reinstall the standard app with `{repair_command(__version__, launcher=True)}`"
 
 
 def _changed(prefix: Path) -> str:
@@ -23,7 +27,7 @@ def _changed(prefix: Path) -> str:
         )
     return (
         f"the installed tool in {prefix} differs from the state hz last verified (it was changed outside hz, "
-        f"for example by `uv tool` by hand). {REINSTALL}"
+        f"for example by `uv tool` by hand). {_reinstall()}"
     )
 
 
@@ -31,7 +35,7 @@ def unverified_part(installation: Installation, executable: Path, uv: Path) -> s
     """The first part of the installation that fails verification, with its fix; None when every part holds."""
     prefix = installation.prefix
     if not installation.is_tool:
-        return f"hz does not run from a uv tool installation (no uv receipt in {prefix}). {REINSTALL}"
+        return f"hz does not run from a uv tool installation (no uv receipt in {prefix}). {_reinstall()}"
     if not installation.startup_state_matches():
         return _changed(prefix)
     try:
@@ -39,13 +43,13 @@ def unverified_part(installation: Installation, executable: Path, uv: Path) -> s
     except OSError:
         same = False
     if not same:
-        return f"{executable} is not this installation's hz ({prefix / 'bin/hz'}). {REINSTALL}"
+        return f"{executable} is not this installation's hz ({prefix / 'bin/hz'}). {_reinstall()}"
     try:
         verified = verified_installed_path(prefix)
     except (OSError, HeinzelError) as exc:
-        return f"the installation's uv could not be verified ({exc}). {REINSTALL}"
+        return f"the installation's uv could not be verified ({exc}). {_reinstall()}"
     if verified != uv:
-        return f"the installation's uv is {verified}, not {uv}. {REINSTALL}"
+        return f"the installation's uv is {verified}, not {uv}. {_reinstall()}"
     return None
 
 

@@ -208,6 +208,14 @@ def test_the_support_summary_shows_the_home_folder_as_a_tilde():
 # Installation continuity
 
 
+@pytest.fixture(autouse=True)
+def final_release(monkeypatch):
+    """The running hz is a final release, whose reinstall advice is the latest installer."""
+    from heinzel.modules.system import _repair
+
+    monkeypatch.setattr(_repair, "__version__", "0.9.75")
+
+
 def tool(tmp_path, *, matches=False, pending=False, record=True, inspect=None):
     prefix = tmp_path / "tool"
     (prefix / "bin").mkdir(parents=True)

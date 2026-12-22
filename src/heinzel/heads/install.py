@@ -25,10 +25,8 @@ from pydantic import BaseModel, ConfigDict, Field, ValidationError
 
 from heinzel import HeinzelError, Progress, Settings
 from heinzel.heads._install_channel import (
-    PROFILE_ROOT,
     accepted_candidates,
     installer_settings,
-    kept_version,
     refuse_older,
     release_source,
 )
@@ -42,6 +40,7 @@ from heinzel.heads._tool_install import (
 )
 from heinzel.kernel import DaemonInstallationLifecycle, Installation, boot, subprocess_environment
 from heinzel.kernel.install._uv_locate import find_uv
+from heinzel.services.install._reinstall_advice import PROFILE_ROOT, kept_version
 
 PROFILE_LATEST = "https://github.com/helmut-hoffer-von-ankershoffen/heinzel-plugins/releases/latest"
 PROFILE_TAG = "https://github.com/helmut-hoffer-von-ankershoffen/heinzel-plugins/releases/tag/app-v"
@@ -604,8 +603,10 @@ def _write_standard_receipt(directory: Path, profile: AppProfile) -> None:
         partial.unlink(missing_ok=True)
 
 
-def _refuse_older_than_kept(profile: AppProfile, settings: Settings) -> None:
+def _refuse_older_than_kept(profile: AppProfile, settings: Settings, *, tool: bool) -> None:
     """Refuse an app older than the kept data, before anything changes; a newer installed app stays and counts.
+
+    Without `tool` the app goes into a chosen Python, where the uv tool does not run.
 
     Raises:
         HeinzelError: If a newer Heinzel wrote the kept data than the one that would run after this install.
@@ -614,7 +615,7 @@ def _refuse_older_than_kept(profile: AppProfile, settings: Settings) -> None:
     kept = kept_version(settings)
     if kept is None or kept <= selected:
         return
-    uv = find_uv()
+    uv = find_uv() if tool else None
     try:
         prefix = None if uv is None else resolve_target(uv, create=False).prefix
     except (HeinzelError, OSError, subprocess.SubprocessError):
@@ -660,7 +661,7 @@ def main(argv: list[str] | None = None, *, newer_profile: AppProfile | None = No
         settings = installer_settings()
         profile = newer_profile if newer_profile is not None else _selected_profile(args.profile, settings)
         if newer_profile is None and not args.profile:  # a named profile is the person's own choice
-            _refuse_older_than_kept(profile, settings)
+            _refuse_older_than_kept(profile, settings, tool=not args.python)
         # History is data only. Disabled modules remain disabled in the untouched configuration file.
         history = args.history or settings.data_dir / "plugins.jsonl"
         exclusions = excluded_plugins(history)

@@ -27,6 +27,7 @@ from packaging.version import InvalidVersion, Version
 from heinzel import HeinzelError, Progress
 from heinzel.heads._kept_versions import Kept, keep
 from heinzel.kernel import Installation, run_bounded_process, subprocess_environment
+from heinzel.services.install._reinstall_advice import repair_command, tool_version
 
 ENTRYPOINTS = ("hz", "hz-install", "heinzel")
 MAX_WHEEL = 128 * 1024 * 1024
@@ -343,8 +344,8 @@ def _removal_route(target: ToolTarget, uv: str, installation: Installation, plat
     program, and only macOS lets the installer accept the daemon unit that stays behind.
     """
     reinstall = (
-        "`uvx --from heinzel@latest hz-install`, `hz system plugin restore --confirm`, and `hz system daemon install` "
-        "and `hz ui install` for the services you use"
+        f"`{repair_command(tool_version(installation))}`, `hz system plugin restore --confirm`, and "
+        "`hz system daemon install` and `hz ui install` for the services you use"
     )
     if installation.startup_state_matches():
         return f"run `hz system uninstall` (removes the program, keeps your data), then {reinstall}."
