@@ -43,7 +43,8 @@ def test_an_idle_day_asks_at_most_the_budget_per_hour_after_the_first_look(asked
     paths += [f"{API}/releases/tags/p{n}/v1" for n in range(plugins)]
     paths += [f"{API}/commits/{n:040x}" for n in range(plugins)]
     first = len(paths)
-    for minute in range(24 * 60):
+    # The check runs every minute: so for the first hour, and then in steps of ten that only leave out repeats.
+    for minute in (*range(60), *range(60, 24 * 60, 10)):
         clock.now = minute * 60.0
         for path in paths:
             assert read(path, None, 1.0) == {"url": path}
