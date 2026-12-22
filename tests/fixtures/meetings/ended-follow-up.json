@@ -299,8 +299,11 @@
       ],
       "current": null,
       "done": null,
+      "ended_at": 1796655600,
+      "follows": false,
       "id": "6b5f0b8034f41679",
       "level": "full",
+      "level_after": null,
       "mode": "free",
       "muted": false,
       "next": {

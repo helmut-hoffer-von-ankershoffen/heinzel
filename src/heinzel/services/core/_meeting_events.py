@@ -1,0 +1,78 @@
+"""What an event of the calendar is for the meeting display: a meeting, a plan of mine, a block without others."""
+
+from datetime import timedelta
+
+from heinzel.spec._calendar import Event
+from heinzel.spec._text import clean_text
+
+TEXT_LIMIT = 120
+
+COUNTED_KINDS = frozenset({"default", "from_gmail"})
+"""Event kinds that are meetings; focus time, out of office, working location, tasks and birthdays are not."""
+
+DAY = timedelta(days=1)
+"""An entry this long or longer is a day block (time off, a hackathon week), never a meeting."""
+
+
+def is_meeting(event: Event) -> bool:
+    """Whether an event is a meeting the countdown, the agenda and the meeting cards count.
+
+    Not an all-day entry or one that lasts a whole day or longer (a 00:00 to 00:00 block), not a kind that is no
+    meeting, not cancelled or declined, not shown as free, and not someone else's entry the user isn't invited to (an
+    organizer who is not the user, and no answer of the user's: a colleague's shared calendar or a synced block).
+    """
+    span = event.end - event.start
+    foreign = event.response is None and not event.organized_by_user and event.organizer is not None
+    return (
+        not event.all_day
+        and event.kind in COUNTED_KINDS
+        and event.status.casefold() not in {"cancelled", "canceled"}
+        and event.response != "declined"
+        and not event.free
+        and not foreign
+        and timedelta(0) < span < DAY
+    )
+
+
+def titled(event: Event) -> bool:
+    """Whether an event may be the Mac menu bar title's meeting: a meeting the user said yes to or holds himself.
+
+    `is_meeting`, and neither tentative nor still unanswered.
+    """
+    return is_meeting(event) and event.response not in {"tentative", "pending"}
+
+
+def unanswered(event: Event | None) -> bool:
+    return event is not None and event.response == "pending"
+
+
+def has_others(event: Event | None) -> bool:
+    """Whether someone besides the user takes part: an organizer who is not the user, or another attendee.
+
+    A connector may list the organizer apart from the attendees (Google does when the organizer is no guest), so an
+    invitation whose only listed guest is the user still has its organizer waiting. `response` is set exactly when
+    the user is one of the attendees.
+    """
+    if event is None:
+        return False
+    if event.organizer is not None and not event.organized_by_user:
+        return True
+    return len(event.attendees) > (event.response is not None)
+
+
+def line(text: str) -> str:
+    return " ".join(clean_text(text).split())[:TEXT_LIMIT]
+
+
+def title_of(event: Event) -> str:
+    return line(event.title) or "(no title)"
+
+
+def link_of(event: Event) -> str | None:
+    url = event.conference_url
+    return url if url and url.startswith("https://") else None
+
+
+def meetings(events: list[Event]) -> list[Event]:
+    """The events that count as meetings, by start: no all-day, declined or cancelled ones, no focus time or tasks."""
+    return sorted((event for event in events if is_meeting(event)), key=lambda event: (event.start, event.id))

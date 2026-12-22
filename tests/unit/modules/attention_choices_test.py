@@ -11,7 +11,7 @@ from typing import Any
 
 import pytest
 
-from heinzel.services.core._attention import Object, State, plan, stage, start_key
+from heinzel.services.core._attention import Given, Object, State, for_apps, plan, stage, start_key
 from heinzel.services.core._attention_alerts import alerts
 from heinzel.services.core._meeting_place import is_somewhere
 from heinzel.spec._calendar import Event
@@ -207,8 +207,8 @@ def test_each_situation_offers_its_row(name: str) -> None:
 
 
 def test_the_apps_draw_the_situations_hz_serves() -> None:
-    """The Swift probe draws these objects."""
-    served = {name: item.model_dump(mode="json") for name in ROWS if (item := situation(name)) is not None}
+    """The Swift probe draws these objects, as the routes serve them."""
+    served = {name: for_apps(item).model_dump(mode="json") for name in ROWS if (item := situation(name)) is not None}
     assert json.loads(FIXTURE.read_text(encoding="utf-8")) == served
 
 
@@ -312,10 +312,18 @@ def test_an_answer_given_here_counts_before_the_calendar_says_so() -> None:
     first = plan([event], at(-4), provider="example")
     assert first is not None
     about = start_key(event, "example")
-    accepted = plan([event], at(-4), State(id=first.id, answer="accepted", about=about), provider="example")
+
+    def answered(answer: Any, was: str = "pending") -> Object | None:
+        held = State(id=first.id, given={about: Given(answer=answer, was=was)})  # type: ignore[union-attr]
+        return plan([event], at(-4), held, provider="example")
+
+    accepted = answered("accepted")
     assert accepted is not None
     assert (accepted.id, accepted.level, accepted.answer) == (first.id, "full", "accepted")
-    assert plan([event], at(-4), State(id=first.id, answer="declined", about=about), provider="example") is None
+    assert answered("declined") is None
+    since = answered("accepted", was="tentative")
+    assert since is not None
+    assert since.answer == "pending", "the calendar no longer says what it said at the click: it is right"
 
 
 @pytest.mark.parametrize(

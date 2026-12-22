@@ -62,6 +62,7 @@ from heinzel.modules.org._agenda import (
 from heinzel.modules.org._attention_drafts import Draft, Writes
 from heinzel.modules.org._attention_service import (
     Via,
+    answered,
     countdown_enabled,
     push_due,
     read_events,
@@ -293,10 +294,17 @@ def _answer(kernel: Kernel, view: CapabilityView, body: str, via: Via) -> Attent
     answer = serve_act(
         lambda: kernel.call(attention_events), body, _writes(view), deliver, _speaker(kernel), via, extended
     )
-    if answer.status == HTTPStatus.OK and "draft" not in answer.body and kernel.provides(Notifications):
-        # Every iPhone reads the countdown again, so what it scheduled itself stops at once.
-        in_background(kernel.resolve(Notifications).refresh_countdown)
+    if answer.status == HTTPStatus.OK and "draft" not in answer.body:
+        _told(kernel, calendar=bool({"answered", "declined"} & answer.body.keys()))
     return answer
+
+
+def _told(kernel: Kernel, *, calendar: bool) -> None:
+    """After an act: every iPhone reads the countdown again, the cards a changed `calendar`."""
+    if calendar:
+        kernel.resolve(MeetingsCache).forget()
+    if kernel.provides(Notifications):
+        in_background(kernel.resolve(Notifications).refresh_countdown)
 
 
 _MEETING_EVENTS = get_logger("heinzel.org.countdown")
@@ -383,8 +391,7 @@ def _teller(kernel: Kernel) -> Callable[[str, str], None]:
 
 # The web app does what the native apps do (owner decision of 2026-12-06, ADR 0181): the same actions for a signed-in
 # web session, behind the web head's own authentication, origin and host checks that every write operation of the web
-# head has. The paired device's signature path above is unchanged. The answer carries the HTTP status and body the
-# signed route would serve.
+# head has. The answer carries the HTTP status and body the signed route would serve.
 @module.operation(name="attention-web-act", read_only=False, private=True, heads={"web"}, agents="never")
 def attention_web_act(
     kernel: Kernel,
@@ -643,8 +650,7 @@ def calendar_working_location(
     return calendar.set_working_location(day, location)
 
 
-# The person clicks Accept, Maybe or Decline on a card or in an event's details; that click is the confirmation
-# (ADR 0059). Only the web head, behind its session token, offers it, and never an agent.
+# The person's own click on Accept, Maybe or, after a preview, Decline confirms it (ADR 0059); never an agent.
 @module.operation(
     name="calendar-answer",
     read_only=False,
@@ -652,26 +658,33 @@ def calendar_working_location(
     heads={"web"},
     agents="never",
     requires=["calendar:write"],
-    # Most calendars are read-only: a calendar that can't write is no Doctor finding; no answer is offered then.
     health_feature="attention_countdown",
 )
 def calendar_answer(
     calendar: Calendar,
-    cache: MeetingsCache,
+    kernel: Kernel,
     event: Annotated[str, Field(min_length=1, max_length=1024, description="The invitation's id, one occurrence.")],
     response: Annotated[Literal["accepted", "tentative", "declined"], Field(description="Your answer.")],
+    confirmed: Annotated[
+        bool, Field(description="Needed to decline: the person saw what the organiser will get, and confirmed it.")
+    ] = False,
 ) -> Event:
     """Answer one invitation; its organiser hears from the calendar.
 
     Raises:
-        HeinzelError: If the calendar did not confirm the answer.
+        HeinzelError: If declining was not confirmed, or the calendar did not confirm the answer.
     """
-    answered = calendar.respond(event, response)
-    cache.forget()
-    if answered.response != response:
+    if response == "declined" and not confirmed:
+        msg = "Confirm first that you decline: the organiser gets your answer."
+        raise HeinzelError(msg)
+    answer = calendar.respond(event, response)
+    if answer.response == response:
+        answered(lambda: kernel.call(attention_events), event, response)
+    _told(kernel, calendar=True)
+    if answer.response != response:
         msg = "The calendar didn't confirm the answer. Look in the calendar before you try again."
         raise HeinzelError(msg)
-    return answered
+    return answer
 
 
 class CalendarChosen(BaseModel):

@@ -90,7 +90,10 @@
         "accept": false
       }
     ],
-    "also": null
+    "also": null,
+    "follows": false,
+    "level_after": null,
+    "ended_at": null
   },
   "free-room": {
     "id": "f507185d58e88666",
@@ -182,7 +185,10 @@
         "accept": false
       }
     ],
-    "also": null
+    "also": null,
+    "follows": false,
+    "level_after": null,
+    "ended_at": null
   },
   "free-room-and-link": {
     "id": "f507185d58e88666",
@@ -275,7 +281,10 @@
         "accept": false
       }
     ],
-    "also": null
+    "also": null,
+    "follows": false,
+    "level_after": null,
+    "ended_at": null
   },
   "free-nothing-known": {
     "id": "f507185d58e88666",
@@ -367,7 +376,10 @@
         "accept": false
       }
     ],
-    "also": null
+    "also": null,
+    "follows": false,
+    "level_after": null,
+    "ended_at": null
   },
   "in-meeting-next-after": {
     "id": "2aab9d7322951c46",
@@ -483,12 +495,15 @@
         "accept": false
       }
     ],
-    "also": null
+    "also": null,
+    "follows": false,
+    "level_after": null,
+    "ended_at": null
   },
   "in-meeting-next-in-15-minutes": {
     "id": "2aab9d7322951c46",
     "rev": 0,
-    "mode": "meet-follow",
+    "mode": "meet-none",
     "target": 1796637600,
     "next_start": 1796638500,
     "current": {
@@ -599,7 +614,10 @@
         "accept": false
       }
     ],
-    "also": null
+    "also": null,
+    "follows": true,
+    "level_after": null,
+    "ended_at": null
   },
   "in-meeting-next-overlaps": {
     "id": "2aab9d7322951c46",
@@ -715,7 +733,10 @@
         "accept": false
       }
     ],
-    "also": null
+    "also": null,
+    "follows": false,
+    "level_after": null,
+    "ended_at": null
   },
   "in-meeting-nothing-after": {
     "id": "2aab9d7322951c46",
@@ -784,7 +805,10 @@
         "accept": false
       }
     ],
-    "also": null
+    "also": null,
+    "follows": false,
+    "level_after": null,
+    "ended_at": null
   },
   "in-meeting-next-in-16-minutes": {
     "id": "2aab9d7322951c46",
@@ -853,7 +877,10 @@
         "accept": false
       }
     ],
-    "also": null
+    "also": null,
+    "follows": false,
+    "level_after": null,
+    "ended_at": null
   },
   "between-two-meetings": {
     "id": "2aab9d7322951c46",
@@ -946,7 +973,10 @@
         "accept": false
       }
     ],
-    "also": null
+    "also": null,
+    "follows": false,
+    "level_after": null,
+    "ended_at": 1796637600
   },
   "ended-early": {
     "id": "2aab9d7322951c46",
@@ -1039,7 +1069,10 @@
         "accept": false
       }
     ],
-    "also": null
+    "also": null,
+    "follows": false,
+    "level_after": null,
+    "ended_at": null
   },
   "next-has-started": {
     "id": "f507185d58e88666",
@@ -1132,7 +1165,10 @@
         "accept": false
       }
     ],
-    "also": null
+    "also": null,
+    "follows": false,
+    "level_after": null,
+    "ended_at": null
   },
   "on-my-way-link": {
     "id": "f507185d58e88666",
@@ -1226,7 +1262,10 @@
         "accept": false
       }
     ],
-    "also": null
+    "also": null,
+    "follows": false,
+    "level_after": null,
+    "ended_at": null
   },
   "on-my-way-room": {
     "id": "f507185d58e88666",
@@ -1320,7 +1359,10 @@
         "accept": false
       }
     ],
-    "also": null
+    "also": null,
+    "follows": false,
+    "level_after": null,
+    "ended_at": null
   },
   "on-my-way-address": {
     "id": "f507185d58e88666",
@@ -1422,7 +1464,10 @@
         "accept": false
       }
     ],
-    "also": null
+    "also": null,
+    "follows": false,
+    "level_after": null,
+    "ended_at": null
   },
   "maybe": {
     "id": "f507185d58e88666",
@@ -1516,7 +1561,10 @@
         "accept": false
       }
     ],
-    "also": null
+    "also": null,
+    "follows": false,
+    "level_after": null,
+    "ended_at": null
   },
   "unanswered": {
     "id": "f507185d58e88666",
@@ -1610,7 +1658,10 @@
         "accept": false
       }
     ],
-    "also": null
+    "also": null,
+    "follows": false,
+    "level_after": null,
+    "ended_at": null
   },
   "unanswered-after-the-running-one": {
     "id": "2aab9d7322951c46",
@@ -1684,8 +1735,12 @@
       "start": 1796637600,
       "where": "Video call",
       "join": "https://meet.example.com/x",
-      "unanswered": true
-    }
+      "unanswered": true,
+      "maybe": false
+    },
+    "follows": false,
+    "level_after": null,
+    "ended_at": null
   },
   "own-block": {
     "id": "38975a4f3c70c694",
@@ -1748,7 +1803,10 @@
         "accept": false
       }
     ],
-    "also": null
+    "also": null,
+    "follows": false,
+    "level_after": null,
+    "ended_at": null
   },
   "own-block-link": {
     "id": "38975a4f3c70c694",
@@ -1812,7 +1870,10 @@
         "accept": false
       }
     ],
-    "also": null
+    "also": null,
+    "follows": false,
+    "level_after": null,
+    "ended_at": null
   },
   "own-block-address": {
     "id": "38975a4f3c70c694",
@@ -1875,6 +1936,9 @@
         "accept": false
       }
     ],
-    "also": null
+    "also": null,
+    "follows": false,
+    "level_after": null,
+    "ended_at": null
   }
 }

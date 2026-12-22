@@ -136,7 +136,28 @@ describe("answering", () => {
     );
     await userEvent.setup().click(screen.getByRole("button", { name: "Maybe" }));
     await waitFor(() => expect(onAnswered).toHaveBeenCalledWith(expect.objectContaining({ response: "tentative" })));
-    expect(sent).toEqual([{ event: "Open question", response: "tentative" }]);
+    expect(sent).toEqual([{ event: "Open question", response: "tentative", confirmed: false }]);
+  });
+
+  it("shows what the organizer gets before it declines, and declines only on the second click", async () => {
+    const user = userEvent.setup();
+    const sent: unknown[] = [];
+    mockApi({
+      "/api/stream/org/calendar-answer": async (request: Request) => {
+        sent.push(await request.clone().json());
+        return eventStream([]);
+      },
+    });
+    wrap(<AnswerButtons event={event("Open question", 11, "pending")} />);
+    await user.click(screen.getByRole("button", { name: "Decline…" }));
+    const preview = screen.getByRole("group", { name: "Decline Open question" });
+    expect(within(preview).getByText(/No message is sent/)).toBeInTheDocument();
+    await user.click(within(preview).getByRole("button", { name: "Not now" }));
+    expect(screen.queryByRole("group", { name: "Decline Open question" })).not.toBeInTheDocument();
+    expect(sent).toEqual([]);
+    await user.click(screen.getByRole("button", { name: "Decline…" }));
+    await user.click(screen.getByRole("button", { name: "Decline" }));
+    await waitFor(() => expect(sent).toEqual([{ event: "Open question", response: "declined", confirmed: true }]));
   });
 
   it("offers no answer where the calendar takes none, and says when one failed", async () => {

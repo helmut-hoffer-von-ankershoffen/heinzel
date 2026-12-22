@@ -415,8 +415,11 @@
         "title": "Quarterly planning"
       },
       "done": null,
+      "ended_at": null,
+      "follows": false,
       "id": "6b5f0b8034f41679",
       "level": "full",
+      "level_after": null,
       "mode": "meet-none",
       "muted": false,
       "next": null,

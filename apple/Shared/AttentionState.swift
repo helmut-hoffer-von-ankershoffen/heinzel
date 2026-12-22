@@ -134,7 +134,12 @@ struct AttentionObject: Codable, Equatable, Sendable {
 
     let id: String
     let rev: Int
-    let mode: AttentionMode
+    /// As hz names it for every app; see `mode`.
+    private let served: AttentionMode
+    /// A meeting comes after this one with a gap before it: hz then serves `meet-none`, which an app from before the gap
+    /// shows without calling anybody late.
+    var follows: Bool? = nil
+    var mode: AttentionMode { follows == true ? .meetFollow : served }
     /// Epoch seconds the clock counts to.
     let target: Int
     var nextStart: Int? = nil
@@ -159,6 +164,19 @@ struct AttentionObject: Codable, Equatable, Sendable {
     var choices: [AttentionChoice]? = nil
     /// Another meeting at the same time, or an unanswered invitation after the running one.
     var also: Also? = nil
+    /// `level` once the running meeting is over; nil when it stays the same.
+    var levelAfter: String? = nil
+
+    init(id: String, rev: Int, mode: AttentionMode, target: Int, nextStart: Int? = nil, current: Current? = nil,
+         next: Next? = nil, speaker: Speaker, told: Bool, muted: Bool, skip: Bool, quiet: Bool? = nil, done: Done? = nil,
+         can: [String], level: String? = nil, answer: String? = nil, organizer: String? = nil,
+         choices: [AttentionChoice]? = nil, also: Also? = nil, levelAfter: String? = nil) {
+        (self.id, self.rev, served, self.target, self.nextStart) = (id, rev, mode, target, nextStart)
+        (self.current, self.next, self.speaker, self.told, self.muted) = (current, next, speaker, told, muted)
+        (self.skip, self.quiet, self.done, self.can, self.level) = (skip, quiet, done, can, level)
+        (self.answer, self.organizer, self.choices, self.also) = (answer, organizer, choices, also)
+        self.levelAfter = levelAfter
+    }
 
     struct Also: Codable, Equatable, Sendable {
         let title: String
@@ -166,14 +184,15 @@ struct AttentionObject: Codable, Equatable, Sendable {
         var placeLine: String? = nil
         var join: String? = nil
         var unanswered: Bool? = nil
+        var maybe: Bool? = nil
 
-        enum CodingKeys: String, CodingKey { case title, start, placeLine = "where", join, unanswered }
+        enum CodingKeys: String, CodingKey { case title, start, placeLine = "where", join, unanswered, maybe }
 
         var joinURL: URL? { Next(title: title, join: join).joinURL }
     }
 
     enum CodingKeys: String, CodingKey {
-        case id, rev, mode, target, nextStart = "next_start", current, next, speaker, told, muted, skip, quiet, done, can
+        case id, rev, served = "mode", follows, levelAfter = "level_after", target, nextStart = "next_start", current, next, speaker, told, muted, skip, quiet, done, can
         case level, answer, organizer, choices, also
     }
 
@@ -220,8 +239,8 @@ struct AttentionObject: Codable, Equatable, Sendable {
     /// Before the next meeting, the running one over.
     var between: AttentionObject {
         AttentionObject(id: id, rev: rev, mode: .free, target: nextStart ?? target, nextStart: nextStart, next: next,
-                        speaker: speaker, told: told, muted: muted, skip: skip, quiet: quiet, done: done, can: can,
-                        level: level, answer: answer, organizer: organizer, choices: choices, also: also)
+                        speaker: speaker, told: told, muted: muted, skip: skip, quiet: levelAfter.map { $0 == "silent" } ?? quiet,
+                        done: done, can: can, level: levelAfter ?? level, answer: answer, organizer: organizer, choices: choices, also: also)
     }
 
     /// Whole minutes between the running meeting's end and the next start; 0 when they touch.
@@ -461,7 +480,7 @@ struct AttentionPresentation: Equatable, Sendable {
             detail = next + (told ? " · told" : "")
         }
         also = !live ? nil : object.also.map {
-            ($0.unanswered == true ? "Not answered: " : "Also: ") + "\(Self.short($0.title)) · \(clock($0.start))"
+            ($0.unanswered == true ? "Not answered: " : $0.maybe == true ? "Maybe: " : "Also: ") + "\(Self.short($0.title)) · \(clock($0.start))"
         }
         // Wherever the detail names the next meeting, its place is the line under it.
         let shownPlace = object.mode == .meetNone ? nil : object.next?.shownPlace

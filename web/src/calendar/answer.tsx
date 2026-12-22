@@ -78,17 +78,24 @@ export function AnswerButtons({ event, onAnswered }: { event: CardEvent; onAnswe
   const queries = useQueryClient();
   const [busy, setBusy] = useState<string | null>(null);
   const [failed, setFailed] = useState<string | null>(null);
+  // Declining tells the organiser: what goes out is shown first, as everywhere (ADR 0181).
+  const [declining, setDeclining] = useState(false);
   const answer = async (response: (typeof ANSWERS)[number]["response"]) => {
     setBusy(response);
     setFailed(null);
     try {
-      await stream("/org/calendar-answer", {}, () => {}, undefined, { event: event.id, response });
+      await stream("/org/calendar-answer", {}, () => {}, undefined, {
+        event: event.id,
+        response,
+        confirmed: response === "declined",
+      });
       onAnswered?.({ ...event, response });
       runAttention("refresh");
     } catch (error) {
       setFailed(error instanceof Error ? error.message : String(error));
     } finally {
       setBusy(null);
+      setDeclining(false);
       await queries.invalidateQueries({ queryKey: ["org"] });
     }
   };
@@ -107,7 +114,8 @@ export function AnswerButtons({ event, onAnswered }: { event: CardEvent; onAnswe
               aria-pressed={given}
               disabled={busy !== null || given}
               className="disabled:opacity-100 pointer-coarse:min-h-11"
-              onClick={() => void answer(response)}
+              aria-expanded={response === "declined" ? declining : undefined}
+              onClick={() => (response === "declined" ? setDeclining(!declining) : void answer(response))}
             >
               <Icon aria-hidden="true" />
               {t(`calendar.answer.give.${response}`)}
@@ -115,6 +123,36 @@ export function AnswerButtons({ event, onAnswered }: { event: CardEvent; onAnswe
           );
         })}
       </fieldset>
+      {declining && (
+        <fieldset
+          aria-label={t("calendar.card.draftDecline", { title: event.title || t("calendar.noTitle") })}
+          className="space-y-2 rounded-lg border border-border bg-card p-2.5"
+        >
+          <p className="text-sm">{t("calendar.answer.declineSays")}</p>
+          <div className="flex flex-wrap gap-2">
+            <Button
+              type="button"
+              variant="solid"
+              size="sm"
+              disabled={busy !== null}
+              className="pointer-coarse:min-h-11"
+              onClick={() => void answer("declined")}
+            >
+              {t("calendar.card.draftDeclineSend")}
+            </Button>
+            <Button
+              type="button"
+              variant="outline"
+              size="sm"
+              disabled={busy !== null}
+              className="pointer-coarse:min-h-11"
+              onClick={() => setDeclining(false)}
+            >
+              {t("calendar.card.notNow")}
+            </Button>
+          </div>
+        </fieldset>
+      )}
       {(busy || failed) && (
         <p role="status" className={cn("text-sm", failed ? "text-warn" : "text-muted-foreground")}>
           {failed ? t("calendar.answer.failed", { error: failed }) : t("calendar.card.acting")}

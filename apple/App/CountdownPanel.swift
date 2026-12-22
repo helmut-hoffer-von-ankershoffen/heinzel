@@ -753,7 +753,8 @@ extension AttentionObject {
     fileprivate func with(muted: Bool) -> AttentionObject {
         AttentionObject(id: id, rev: rev, mode: mode, target: target, nextStart: nextStart, current: current,
                         next: next, speaker: speaker, told: told, muted: muted, skip: skip, quiet: quiet, done: done, can: can,
-                        level: level, answer: answer, organizer: organizer, choices: choices, also: also)
+                        level: level, answer: answer, organizer: organizer, choices: choices, also: also,
+                        levelAfter: levelAfter)
     }
 }
 

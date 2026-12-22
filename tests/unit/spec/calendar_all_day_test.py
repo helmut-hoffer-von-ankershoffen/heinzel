@@ -5,7 +5,8 @@ from zoneinfo import ZoneInfo
 
 import pytest
 
-from heinzel.services.core._attention import coming, is_meeting, running
+from heinzel.services.core._attention import coming, running
+from heinzel.services.core._meeting_events import is_meeting
 from heinzel.spec._calendar import Event, own_dates
 
 pytestmark = pytest.mark.unit

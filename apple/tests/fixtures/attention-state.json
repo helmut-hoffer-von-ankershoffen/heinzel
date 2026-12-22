@@ -114,6 +114,9 @@
         "accept": false
       }
     ],
-    "also": null
+    "also": null,
+    "follows": false,
+    "level_after": null,
+    "ended_at": null
   }
 }

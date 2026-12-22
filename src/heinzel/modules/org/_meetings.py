@@ -15,8 +15,9 @@ from pydantic import AwareDatetime, BaseModel, Field
 from heinzel import Event, Invitee
 from heinzel.kernel import clean_text
 from heinzel.modules.org._agenda import LOOKAHEAD_DAYS, Agenda, CalendarWeek
-from heinzel.services.core._attention import COUNTED_KINDS, Object, is_meeting, titled
+from heinzel.services.core._attention import Object
 from heinzel.services.core._attention_choices import Act, Choice, permitted
+from heinzel.services.core._meeting_events import COUNTED_KINDS, is_meeting, titled
 from heinzel.services.core._meeting_place import meeting_place, near_places
 
 LATE_WINDOW = timedelta(minutes=15)

@@ -237,7 +237,7 @@
     "object": {
       "id": "2aab9d7322951c46",
       "rev": 0,
-      "mode": "meet-follow",
+      "mode": "meet-none",
       "target": 1796637600,
       "next_start": 1796638500,
       "current": {
@@ -348,7 +348,10 @@
           "accept": false
         }
       ],
-      "also": null
+      "also": null,
+      "follows": true,
+      "level_after": null,
+      "ended_at": null
     },
     "alerts": [
       {
@@ -474,7 +477,10 @@
           "accept": false
         }
       ],
-      "also": null
+      "also": null,
+      "follows": false,
+      "level_after": null,
+      "ended_at": null
     },
     "alerts": [
       {
@@ -579,7 +585,10 @@
           "accept": false
         }
       ],
-      "also": null
+      "also": null,
+      "follows": false,
+      "level_after": null,
+      "ended_at": null
     },
     "alerts": []
   },
@@ -676,7 +685,10 @@
           "accept": false
         }
       ],
-      "also": null
+      "also": null,
+      "follows": false,
+      "level_after": null,
+      "ended_at": null
     },
     "alerts": []
   },
@@ -684,19 +696,13 @@
     "object": {
       "id": "2aab9d7322951c46",
       "rev": 0,
-      "mode": "meet-follow",
+      "mode": "meet-none",
       "target": 1796637600,
-      "next_start": 1796637600,
+      "next_start": null,
       "current": {
         "title": "Roadmap sync"
       },
-      "next": {
-        "title": "Supplier review",
-        "place": null,
-        "where": null,
-        "join": null,
-        "address": null
-      },
+      "next": null,
       "speaker": {
         "name": "Heinzel",
         "hat": "#0f766e",
@@ -708,32 +714,18 @@
       "quiet": false,
       "done": null,
       "can": [
-        "onmyway",
-        "accept",
-        "decline",
-        "late",
-        "extend",
         "ended",
-        "gonext",
+        "extend",
         "mute",
         "skip"
       ],
-      "level": "soft",
-      "answer": "tentative",
+      "level": "full",
+      "answer": null,
       "organizer": null,
       "choices": [
         {
-          "act": "join",
-          "word": "no_link",
-          "more": false,
-          "primary": false,
-          "enabled": false,
-          "tells": false,
-          "accept": false
-        },
-        {
-          "act": "onmyway",
-          "word": "onmyway",
+          "act": "ended",
+          "word": "ended",
           "more": false,
           "primary": true,
           "enabled": true,
@@ -741,45 +733,9 @@
           "accept": false
         },
         {
-          "act": "accept",
-          "word": "accept",
-          "more": false,
-          "primary": false,
-          "enabled": true,
-          "tells": false,
-          "accept": false
-        },
-        {
-          "act": "decline",
-          "word": "decline_invitation",
-          "more": false,
-          "primary": false,
-          "enabled": true,
-          "tells": true,
-          "accept": false
-        },
-        {
-          "act": "late",
-          "word": "late",
-          "more": true,
-          "primary": false,
-          "enabled": true,
-          "tells": true,
-          "accept": false
-        },
-        {
           "act": "extend",
-          "word": "stay",
-          "more": true,
-          "primary": false,
-          "enabled": true,
-          "tells": true,
-          "accept": false
-        },
-        {
-          "act": "ended",
-          "word": "ended",
-          "more": true,
+          "word": "extend",
+          "more": false,
           "primary": false,
           "enabled": true,
           "tells": false,
@@ -804,15 +760,25 @@
           "accept": false
         }
       ],
-      "also": null
+      "also": {
+        "title": "Supplier review",
+        "start": 1796637600,
+        "where": null,
+        "join": null,
+        "unanswered": false,
+        "maybe": true
+      },
+      "follows": false,
+      "level_after": null,
+      "ended_at": null
     },
     "alerts": [
       {
         "identifier": "heinzel.attention.2aab9d7322951c46.0",
         "due": 1796637600,
         "title": "Heinzel",
-        "body": "Time is up. Supplier review is next, you said maybe.",
-        "sound": "tap"
+        "body": "Time is up.",
+        "sound": "standard"
       }
     ]
   }

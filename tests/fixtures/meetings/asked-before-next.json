@@ -560,8 +560,11 @@
       ],
       "current": null,
       "done": null,
+      "ended_at": null,
+      "follows": false,
       "id": "6a31c47df58d7818",
       "level": "silent",
+      "level_after": null,
       "mode": "free",
       "muted": false,
       "next": {

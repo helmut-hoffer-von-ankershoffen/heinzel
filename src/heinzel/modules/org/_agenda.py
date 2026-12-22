@@ -45,7 +45,8 @@ from heinzel.kernel import (
 )
 from heinzel.modules.org._calendar_merge import Copy, merge_copies
 from heinzel.modules.org._discovery import local_timezone
-from heinzel.services.core._attention import is_meeting, titled, unsettled
+from heinzel.services.core._attention import unsettled
+from heinzel.services.core._meeting_events import is_meeting, titled
 from heinzel.services.core._meeting_place import meeting_place, near_places
 
 CALENDAR = Requirement.parse("calendar:read")

@@ -76,7 +76,7 @@ enum AttentionNotifications {
             // It ends before the next one starts: no late step at the end, and the start's own steps already now,
             // since this app may not run again in between.
             notices = notices.filter { $0.date <= Date(timeIntervalSince1970: TimeInterval(object.target)) }
-                + steps(object.between, now: now, suffix: nextSuffix, time: time)
+                + (object.between.loudness == .silent ? [] : steps(object.between, now: now, suffix: nextSuffix, time: time))
                     .filter { $0.date > Date(timeIntervalSince1970: TimeInterval(object.target)) }
         }
         return notices

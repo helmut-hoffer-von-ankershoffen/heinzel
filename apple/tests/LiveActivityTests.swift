@@ -227,6 +227,12 @@ struct LiveActivityTests {
         let both = AttentionNotifications.plan(gap, now: at(-10), time: { _ in "11:10" })
         precondition(both.map(\.date) == [-5, -2, -1, 0, 5, 8, 9, 10, 12].map(at), "\(both.map(\.body))")
         precondition(both[3].body == "Time is up. Supplier review in 10 minutes." && both[4].body == "Supplier review in 5 minutes.")
+        // My own block after the gap is silent once the meeting is over: hz says so, and no step of it is scheduled.
+        var block = gap
+        block.levelAfter = "silent"
+        let alone = AttentionNotifications.plan(block, now: at(-10), time: { _ in "11:10" })
+        precondition(alone.map(\.date) == [-5, -2, -1, 0].map(at), "\(alone.map(\.body))")
+        precondition(situations["in-meeting-next-in-15-minutes"]!.mode == .meetFollow, "`follows` tells it from `meet-none`")
         precondition(Set(both.map(\.identifier)).count == 9 && both.prefix(8).allSatisfy { !$0.body.contains("late") })
         let ending = AttentionNotifications.plan(object(.meetNone), now: at(-10), time: { _ in "11:00" })
         precondition(ending.map(\.date) == [at(0)] && ending.map(\.sound) == [.standard] && ending.map(\.body) == ["Time is up."])

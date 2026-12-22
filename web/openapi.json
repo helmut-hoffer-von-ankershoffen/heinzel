@@ -27916,6 +27916,12 @@
       "org_calendar_answer_Input": {
         "additionalProperties": false,
         "properties": {
+          "confirmed": {
+            "default": false,
+            "description": "Needed to decline: the person saw what the organiser will get, and confirmed it.",
+            "title": "Confirmed",
+            "type": "boolean"
+          },
           "event": {
             "description": "The invitation's id, one occurrence.",
             "maxLength": 1024,
@@ -33062,7 +33068,7 @@
     },
     "/org/calendar-answer": {
       "post": {
-        "description": "Answer one invitation; its organiser hears from the calendar.\n\nRaises:\n    HeinzelError: If the calendar did not confirm the answer.",
+        "description": "Answer one invitation; its organiser hears from the calendar.\n\nRaises:\n    HeinzelError: If declining was not confirmed, or the calendar did not confirm the answer.",
         "operationId": "org_calendar_answer",
         "requestBody": {
           "content": {

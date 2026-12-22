@@ -453,8 +453,11 @@
       ],
       "current": null,
       "done": null,
+      "ended_at": null,
+      "follows": false,
       "id": "b59bda6fee7e9682",
       "level": "full",
+      "level_after": null,
       "mode": "free",
       "muted": false,
       "next": {

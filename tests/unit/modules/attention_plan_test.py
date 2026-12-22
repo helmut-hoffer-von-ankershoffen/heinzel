@@ -17,13 +17,13 @@ from heinzel.services.core._attention import (
     State,
     asked,
     coming,
-    is_meeting,
     plan,
     running,
     speaker_of,
     stage,
 )
 from heinzel.services.core._attention_alerts import alerts
+from heinzel.services.core._meeting_events import is_meeting
 from heinzel.spec._calendar import Event, EventKind
 from heinzel.spec._contacts import Participant
 from heinzel.spec._org import CalendarSpeaker

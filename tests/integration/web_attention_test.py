@@ -677,7 +677,7 @@ def test_staying_into_a_gap_does_not_claim_a_delay(writable):
     writable.events = [_meeting("current", -30, -5), _meeting("next", 0, 30)]
     writable.now = BOUNDARY - timedelta(minutes=8)
     item = writable.read()
-    assert (item["mode"], item["next_start"] - item["target"]) == ("meet-follow", 300)
+    assert (item["mode"], item["follows"], item["next_start"] - item["target"]) == ("meet-none", True, 300)
     draft = _drafted(writable, item, "extend", minutes=5)
     assert (draft["subject"], draft["text"]) == (
         "Joining at the last minute: next",
@@ -864,7 +864,10 @@ def test_a_refused_answer_claims_nothing(writable):
     item = writable.read()
     writable.refuse = "the sign-in lacks the write scope"
     answer = writable.act(item, "accept")
-    assert (answer.status_code, answer.json()["answered"], answer.json()["object"]) == (502, False, item)
+    assert (answer.status_code, answer.json()["answered"]) == (502, False)
+    assert {**answer.json()["object"], "rev": 0} == {**item, "rev": 0}, "and it can be answered again"
+    writable.refuse = None
+    assert writable.act(answer.json()["object"], "accept").json()["answered"] is True
 
 
 def test_accept_and_go_does_both_and_an_older_app_only_goes(writable):

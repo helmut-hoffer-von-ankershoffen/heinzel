@@ -22,8 +22,8 @@ from dataclasses import dataclass, field
 from datetime import datetime
 
 from heinzel import Event, EventChange
-from heinzel.services.core._attention import meetings
 from heinzel.services.core._logging import get_logger, log_event
+from heinzel.services.core._meeting_events import meetings
 from heinzel.spec._text import clean_text
 
 WAIT = 15.0

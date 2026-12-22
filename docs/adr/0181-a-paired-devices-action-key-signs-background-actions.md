@@ -144,5 +144,8 @@ specified in 0176's Actions section, which this record amends.
   `accept` and `tentative`, which answer the invitation at once through `calendar.respond`: the person's own click on
   the button that says so is the confirmation ADR 0059 asks for. `join` and `onmyway` may carry `accept` only where the
   row offered them so. `can` stays for apps from before the row. The web head's private `calendar-answer` answers one
-  invitation from a card or an event's details in the same way; no agent reaches it. After an act hz wakes the iPhones
+  invitation from a card or an event's details in the same way, a decline only once the person confirmed what the
+  organiser gets; no agent reaches it. An answer holds back a second one until the calendar replied, and counts here only
+  while the calendar still says what it said at the click. What was promised to a next meeting (On my way, joined) ends
+  with that meeting: another one is counted down to as always. After an act hz wakes the iPhones
   with an empty background push, so steps they scheduled themselves stop.

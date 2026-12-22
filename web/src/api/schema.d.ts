@@ -1999,7 +1999,7 @@ export interface paths {
          * @description Answer one invitation; its organiser hears from the calendar.
          *
          *     Raises:
-         *         HeinzelError: If the calendar did not confirm the answer.
+         *         HeinzelError: If declining was not confirmed, or the calendar did not confirm the answer.
          */
         post: operations["org_calendar_answer"];
         delete?: never;
@@ -21114,6 +21114,12 @@ export interface components {
         };
         /** org_calendar_answer_Input */
         org_calendar_answer_Input: {
+            /**
+             * Confirmed
+             * @description Needed to decline: the person saw what the organiser will get, and confirmed it.
+             * @default false
+             */
+            confirmed: boolean;
             /**
              * Event
              * @description The invitation's id, one occurrence.

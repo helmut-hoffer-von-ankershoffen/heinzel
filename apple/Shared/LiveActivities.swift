@@ -244,6 +244,7 @@ struct CountdownPresentation: Equatable {
         let target = time(Date(timeIntervalSince1970: TimeInterval(object.target)))
         return switch object.mode {
         case .going: nil
+        case .free where object.unanswered: "Not answered yet."
         case .free: object.told ? "They know: you join at \(target)." : "Start at \(target)."
         case .meetNone, .meetFollow: "Time is up at \(target)."
         }
