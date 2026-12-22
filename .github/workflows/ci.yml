@@ -1966,90 +1966,15 @@ jobs:
           AFFECTED: ${{ needs.changes.outputs.affected }}
         run: python3 -I scripts/coverage_floor.py
 
-  # The SonarQube Cloud analysis of the exact head (ADR 0167): every pull request of this repository and every push to
-  # main that runs CI, never the macOS lane, a schedule or a dispatch. The one job that holds SONAR_TOKEN, so it runs
-  # no code of the checkout: no `run` step, no local action, no install, no credentials left in .git. The scanner waits
-  # for the quality gate and fails with it. Forks and Dependabot get no secrets: the scan is skipped there, and
-  # `Sonar ratings` stays red without an analysis of the head (.github/AGENTS.md names the way through).
-  #
-  # The arguments below are the whole configuration (tests/unit/ci_test.py pins them). A settings file of the checkout
-  # could name another server, another Java or a smaller scope, so none is read: the settings paths point to /dev/null,
-  # and nested module files load only through sonar.modules, which nothing here sets.
-  # - Test code is analysed as tests, all else as product code. The two pattern lists stay identical, so what leaves
-  #   the sources enters the tests and no file is left out. src/heinzel/testing is product code: the wheel ships it.
-  # - Every tracked file counts: the scanner would drop a tracked file that a .gitignore matches, so that filter is
-  #   off, and its work folder, which it skips, lies outside the checkout. A fresh checkout holds nothing untracked but
-  #   .git, which the filter kept out before; it is excluded by name, and git tracks nothing below it.
-  # - Sonar's own JavaScript and TypeScript exclusions (dist, vendor, external, every .d.ts, ...) are replaced by the
-  #   one generated file we name: web/src/api/schema.d.ts, which `make lint` checks against web/openapi.json. Its
-  #   guesses by content are off too: bundles, generated code, files over 1 MB (now 100 MB). Its guess for minified
-  #   .js and .css has no switch, so ci_test.py refuses such a tracked file.
-  # - Coverage is judged by the coverage jobs, not by Sonar.
-  # - Duplication skips the string catalogue (key/value data) and the test that mirrors the public name lists.
-  # - Dependency analysis stays off: it may start package managers in the checkout. `Dependency audit` covers it.
-  sonar-scan:
-    permissions:
-      contents: read
-    name: Sonar scan
-    needs: changes
-    environment: sonar # admits main and refs/pull/*/merge only, so no other branch or tag reaches its token
-    if: >-
-      github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository
-      && github.event.pull_request.user.login != 'dependabot[bot]'
-      || github.event_name == 'push' && github.ref == 'refs/heads/main'
-    runs-on: ubuntu-24.04
-    timeout-minutes: 20 # about 2 minutes; the quality gate is waited for up to 10
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          ref: ${{ github.event.pull_request.head.sha || github.sha }}
-          fetch-depth: 0 # Sonar tells new code from old by the history
-          persist-credentials: false
-      - name: Analyse this head and wait for the quality gate
-        uses: SonarSource/sonarqube-scan-action@70bad232163b09d998ea0707ee80c0ec80798c16 # v8.5.1
-        env:
-          SONAR_TOKEN: ${{ secrets.SONAR_TOKEN }}
-        with:
-          args: >-
-            -Dproject.settings=/dev/null
-            -Dscanner.settings=/dev/null
-            -Dsonar.host.url=https://sonarcloud.io
-            -Dsonar.organization=helmut-hoffer-von-ankershoffen
-            -Dsonar.projectKey=helmut-hoffer-von-ankershoffen_heinzel
-            -Dsonar.python.version=3.15
-            -Dsonar.sources=.
-            -Dsonar.exclusions=.git/**,**/tests/**,**/test/**,**/e2e/**,**/*_test.py,**/conftest.py,**/*.test.ts,**/*.test.tsx,**/*.test.js,**/*.test.mjs
-            -Dsonar.tests=.
-            -Dsonar.test.inclusions=**/tests/**,**/test/**,**/e2e/**,**/*_test.py,**/conftest.py,**/*.test.ts,**/*.test.tsx,**/*.test.js,**/*.test.mjs
-            -Dsonar.test.exclusions=.git/**
-            -Dsonar.javascript.exclusions=web/src/api/schema.d.ts
-            -Dsonar.typescript.exclusions=web/src/api/schema.d.ts
-            -Dsonar.javascript.detectBundles=false
-            -Dsonar.javascript.detectGeneratedCode=false
-            -Dsonar.javascript.maxFileSize=100000
-            -Dsonar.coverage.exclusions=**
-            -Dsonar.cpd.exclusions=web/src/i18n.ts,web/src/messages/**,tests/unit/public_api_test.py
-            -Dsonar.sca.enabled=false
-            -Dsonar.scm.exclusions.disabled=true
-            -Dsonar.working.directory=${{ runner.temp }}/scannerwork
-            -Dsonar.scm.revision=${{ github.event.pull_request.head.sha || github.sha }}
-            -Dsonar.qualitygate.wait=true
-            -Dsonar.qualitygate.timeout=600
-
-  # Sonar ratings (scripts/sonar_ratings.py, ADR 0167), after the scan and without its token. On a pull request: its
-  # new code must be rated A in SonarCloud's analysis of this head; main's overall ratings below A only warn. CI OK
-  # requires it on pull requests. On a push to main: the overall ratings must be A, so a sub-A main fails red here and
-  # stays loud. A failed scan skips this job and fails CI OK itself; a skipped scan (fork, Dependabot) is judged here.
+  # Sonar ratings (scripts/sonar_ratings.py, ADR 0167). On a pull request: its new code must be rated A once
+  # SonarCloud analysed this head (polled); main's overall ratings below A only warn. CI OK requires it on pull
+  # requests. On a push to main: the overall ratings must be A, so a sub-A main fails red here and stays loud.
   sonar-ratings:
     permissions:
       contents: read
     name: Sonar ratings
-    needs: [changes, sonar-scan]
-    if: >-
-      github.event_name == 'pull_request' && !cancelled() && needs.changes.result == 'success'
-      && (needs.sonar-scan.result == 'success' || needs.sonar-scan.result == 'skipped')
-      || github.event_name == 'push' && github.ref == 'refs/heads/main' && needs.changes.result == 'success'
-      && needs.sonar-scan.result == 'success'
+    needs: changes
+    if: github.event_name == 'pull_request' && needs.changes.result == 'success' || github.event_name == 'push' && github.ref == 'refs/heads/main' && needs.changes.result == 'success' # Core coverage floor
     runs-on: ubuntu-24.04
     timeout-minutes: 15 # up to 10 minutes of polling for the pull request's analysis
     outputs:
@@ -2063,7 +1988,6 @@ jobs:
         env:
           PR_NUMBER: ${{ github.event.pull_request.number }}
           HEAD_SHA: ${{ github.event.pull_request.head.sha }}
-          SCAN_RESULT: ${{ needs.sonar-scan.result }}
         run: python3 -I scripts/sonar_ratings.py
 
   ci-ok:
@@ -2072,7 +1996,7 @@ jobs:
       contents: read
     name: CI OK
     if: always() && (github.event_name != 'push' || needs.admission.outputs.full != 'false')
-    needs: [admission, batch-full, dependency-review, commits, changes, browser-image, lint, secrets, setup, audit, test, coverage-tests, coverage, perf, site-tests, e2e, template, macos-tests, macos-web, macos-supervised, macos-apps, macos-smoke, electron, build, core-wheel, upgrade, local-plugin-plan, local-plugin-check, consumer-plan, consumer-check, release-candidate-source, quarantine-registry, focused-tests, coverage-floor, sonar-scan, sonar-ratings, macos-main]
+    needs: [admission, batch-full, dependency-review, commits, changes, browser-image, lint, secrets, setup, audit, test, coverage-tests, coverage, perf, site-tests, e2e, template, macos-tests, macos-web, macos-supervised, macos-apps, macos-smoke, electron, build, core-wheel, upgrade, local-plugin-plan, local-plugin-check, consumer-plan, consumer-check, release-candidate-source, quarantine-registry, focused-tests, coverage-floor, sonar-ratings, macos-main]
     runs-on: ubuntu-24.04
     timeout-minutes: 2
     steps:

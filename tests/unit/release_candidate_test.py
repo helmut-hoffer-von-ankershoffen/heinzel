@@ -129,7 +129,7 @@ def test_complete_genuine_full_candidate_preserves_event_source_and_wall_clock(e
     assert result["workflow_wall_seconds"] == 900
     assert result["event"] == event
     assert value == original
-    assert len(value["jobs"]) == 65  # 62 + Browser image (#1294) + Consumer (heinzel-sm) (#1311) + Sonar scan
+    assert len(value["jobs"]) == 64  # 62 + Browser image (#1294) + Consumer (heinzel-sm) (#1311)
     assert next(job for job in value["jobs"] if job["name"].startswith("Focused tests ("))["conclusion"] == "skipped"
     assert len([j for j in value["jobs"] if j["name"].startswith("Test (")]) == 2
     assert len([j for j in value["jobs"] if j["name"].startswith("End-to-end ")]) == 6
@@ -410,7 +410,7 @@ def test_verification_uses_unique_same_run_artifact_reviewed_sources_and_termina
             candidate.verify(get, lambda _: archive.getvalue(), candidate.ExpectedCandidate(RUN, PR, HEAD, TREE), pins)
         return
     result = candidate.verify(get, lambda _: archive.getvalue(), candidate.ExpectedCandidate(RUN, PR, HEAD, TREE), pins)
-    assert result["job_count"] == 65
+    assert result["job_count"] == 64
     assert calls.count(f"actions/runs/{RUN}") == 2
 
 
@@ -725,7 +725,7 @@ def test_a_green_rerun_attempt_of_the_same_run_is_accepted_with_its_provenance()
         {"job": "CI OK", "attempt": 2, "first_conclusion": "failure"},
         {"job": FLAKY, "attempt": 2, "first_conclusion": "failure"},
     ]
-    assert result["job_count"] == 65
+    assert result["job_count"] == 64
     assert validate(evidence())["reruns"] == []
 
 
@@ -1002,7 +1002,7 @@ def test_a_final_is_never_admitted_on_the_focused_inventory(event):
     with pytest.raises(candidate.CandidateError, match="missing, extra or short-matrix"):
         validate(focused_evidence(event, version="0.9.18"))
     assert "inventory" not in validate(focused_evidence(event, version="0.9.18", jobs="full"))
-    assert len(candidate.expected_jobs(event)) == 65  # the full inventory is unchanged
+    assert len(candidate.expected_jobs(event)) == 64  # the full inventory is unchanged
 
 
 def test_a_focused_candidate_still_binds_its_exact_tree():
@@ -1018,9 +1018,7 @@ def test_the_focused_inventory_names_every_full_job_once(event):
     success = {name for name, conclusion in focused.items() if conclusion == "success"}
     assert success <= {name for name, conclusion in full.items() if conclusion == "success"}
     assert success == candidate.FOCUSED_SUCCESS | (
-        {"Conventional commits", "Dependency review", "Sonar ratings", "Sonar scan"}
-        if event == "pull_request"
-        else set()
+        {"Conventional commits", "Dependency review", "Sonar ratings"} if event == "pull_request" else set()
     )
     templates = set(candidate.SKIPPED_MATRICES.values())
     for name in full:

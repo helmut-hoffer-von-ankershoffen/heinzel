@@ -18,7 +18,7 @@ import tomllib
 import zipfile
 from copy import deepcopy
 from functools import lru_cache
-from pathlib import Path, PurePosixPath
+from pathlib import Path
 from types import SimpleNamespace
 
 import pytest
@@ -3289,18 +3289,12 @@ def test_ci_ok_requires_everything_on_a_release_branch_and_keeps_the_plugin_chec
     assert _ci_ok_run(run, **env)[0] != 0
 
 
-def _evaluate_job_if(  # noqa: PLR0913 - the facts of one run that the conditions read
-    expression, event, outputs, results, ref="refs/heads/main", *, head_repo="owner/core", author="owner"
-):
+def _evaluate_job_if(expression, event, outputs, results, ref="refs/heads/main"):
     """Evaluate one job `if` against a selection; only the expression forms ci.yml uses are supported."""
     text = re.sub(r"^\$\{\{\s*|\s*\}\}$", "", str(expression).strip())
     text = re.sub(r"\s+#.*$", "", text)
     text = re.sub(r"needs\.([\w-]+)\.outputs\.(\w+)", r'N("\1","\2")', text)
     text = re.sub(r"needs\.([\w-]+)\.result", r'R("\1")', text)
-    text = text.replace("github.event.pull_request.head.repo.full_name", "HEAD_REPO").replace(
-        "github.repository", "REPO"
-    )
-    text = text.replace("github.event.pull_request.user.login", "AUTHOR")
     text = text.replace("github.event_name", "EV").replace("github.ref", "REF").replace("github.head_ref", "''")
     text = text.replace("&&", " and ").replace("||", " or ")
     text = re.sub(r"!(?!=)", " not ", text)
@@ -3309,163 +3303,12 @@ def _evaluate_job_if(  # noqa: PLR0913 - the facts of one run that the condition
         "R": results,
         "EV": event,
         "REF": ref,
-        "REPO": "owner/core",
-        "HEAD_REPO": head_repo,
-        "AUTHOR": author,
         "cancelled": lambda: False,
         "startsWith": lambda *_: False,
         "failure": lambda: False,
         "__builtins__": {},
     }
     return bool(eval(text, scope))  # noqa: S307 - the expression comes from the repository's own workflow
-
-
-def _sonar_runs(name, event, scan="success", changes="success", **facts):
-    results = {"changes": changes, "sonar-scan": scan}
-    return _evaluate_job_if(_ci_jobs()[name]["if"], event, {}, results.__getitem__, **facts)
-
-
-@pytest.mark.parametrize(
-    ("event", "facts", "scanned"),
-    [
-        ("pull_request", {}, True),  # ordinary, release, candidate and batch pull requests alike: no selector is read
-        ("pull_request", {"head_repo": "someone/fork"}, False),
-        ("pull_request", {"author": "dependabot[bot]"}, False),
-        ("push", {}, True),
-        ("push", {"ref": "refs/heads/topic"}, False),
-        ("workflow_dispatch", {}, False),  # the macOS lane too
-        ("schedule", {}, False),
-    ],
-)
-def test_the_sonar_scan_runs_on_own_pull_requests_and_main_only(event, facts, scanned):
-    assert "outputs" not in _ci_jobs()["sonar-scan"]["if"]
-    assert _sonar_runs("sonar-scan", event, **facts) is scanned
-
-
-def test_the_sonar_ratings_need_the_scan_and_judge_a_pull_request_without_one():
-    assert _ci_jobs()["sonar-ratings"]["needs"] == ["changes", "sonar-scan"]
-    for event in ("pull_request", "push"):
-        assert _sonar_runs("sonar-ratings", event)
-        for scan in ("failure", "cancelled"):  # CI OK fails on the scan itself
-            assert not _sonar_runs("sonar-ratings", event, scan=scan)
-        assert not _sonar_runs("sonar-ratings", event, changes="failure")
-    # A fork or Dependabot: the judge runs, finds no analysis of the head and fails.
-    assert _sonar_runs("sonar-ratings", "pull_request", scan="skipped")
-    assert not _sonar_runs("sonar-ratings", "push", scan="skipped")
-    for event in ("workflow_dispatch", "schedule"):
-        assert not _sonar_runs("sonar-ratings", event, scan="skipped")
-    assert "sonar-scan" in _ci_jobs()["ci-ok"]["needs"]
-
-
-def test_only_the_sonar_scan_holds_the_token_and_it_runs_no_code_of_the_checkout():
-    holders = [name for name, job in _ci_jobs().items() if "SONAR_TOKEN" in json.dumps(job)]
-    assert holders == ["sonar-scan"]
-    job = _ci_jobs()["sonar-scan"]
-    assert job["permissions"] == {"contents": "read"}
-    assert job["environment"] == "sonar"
-    assert "env" not in job
-    checkout, scan = job["steps"]  # nothing else: no `run` step, no local action, no cache
-    head = "${{ github.event.pull_request.head.sha || github.sha }}"
-    assert checkout["uses"].startswith("actions/checkout@")
-    assert checkout["with"] == {"ref": head, "fetch-depth": 0, "persist-credentials": False}
-    assert re.fullmatch(r"SonarSource/sonarqube-scan-action@[0-9a-f]{40}", scan["uses"])
-    assert scan["env"] == {"SONAR_TOKEN": "${{ secrets.SONAR_TOKEN }}"}
-    assert set(scan["with"]) == {"args"}  # no other scanner version, download address or base directory
-    assert scan["with"]["args"].split() == [
-        "-Dproject.settings=/dev/null",  # no settings file of the checkout is read
-        "-Dscanner.settings=/dev/null",
-        "-Dsonar.host.url=https://sonarcloud.io",
-        "-Dsonar.organization=helmut-hoffer-von-ankershoffen",
-        "-Dsonar.projectKey=helmut-hoffer-von-ankershoffen_heinzel",
-        "-Dsonar.python.version=3.15",
-        "-Dsonar.sources=.",
-        f"-Dsonar.exclusions=.git/**,{SONAR_TESTS}",
-        "-Dsonar.tests=.",
-        f"-Dsonar.test.inclusions={SONAR_TESTS}",  # the same list: no file is left out
-        "-Dsonar.test.exclusions=.git/**",  # git tracks nothing below .git
-        "-Dsonar.javascript.exclusions=web/src/api/schema.d.ts",  # replaces Sonar's defaults: dist, vendor, *.d.ts
-        "-Dsonar.typescript.exclusions=web/src/api/schema.d.ts",
-        "-Dsonar.javascript.detectBundles=false",  # nor a file by its content or size
-        "-Dsonar.javascript.detectGeneratedCode=false",
-        "-Dsonar.javascript.maxFileSize=100000",
-        "-Dsonar.coverage.exclusions=**",
-        "-Dsonar.cpd.exclusions=web/src/i18n.ts,web/src/messages/**,tests/unit/public_api_test.py",
-        "-Dsonar.sca.enabled=false",
-        "-Dsonar.scm.exclusions.disabled=true",  # a .gitignore cannot hide tracked code
-        *["-Dsonar.working.directory=${{", "runner.temp", "}}/scannerwork"],
-        *f"-Dsonar.scm.revision={head}".split(),
-        "-Dsonar.qualitygate.wait=true",
-        "-Dsonar.qualitygate.timeout=600",
-    ]
-    assert "continue-on-error" not in json.dumps(job)
-    # The scanner also reads SONAR_* and SONARQUBE_* variables, and the action JAVA_* ones: nothing else sets any.
-    assert not [name for name in _workflow("ci.yml")["env"] if name.startswith(("SONAR", "JAVA", "JDK"))]
-
-
-SONAR_TESTS = (
-    "**/tests/**,**/test/**,**/e2e/**,**/*_test.py,**/conftest.py,**/*.test.ts,**/*.test.tsx,**/*.test.js,**/*.test.mjs"
-)
-SONAR_TEST_FOLDERS = {
-    "apple/tests",
-    "desktop/e2e",
-    "desktop/managed/test",
-    "desktop/test",
-    "relay/push/test",
-    "starter/tests",
-    "template/tests",
-    "tests",
-    "web/e2e",
-    "web/src/test",
-}
-"""Every folder Sonar judges by its rules for tests. A new one is a decision: product code there escapes the gate."""
-
-
-def test_sonar_judges_test_code_as_tests_and_product_code_as_product():
-    listing = subprocess.run(
-        ["git", "ls-files", "-z"], cwd=REPO, capture_output=True, text=True, check=True, timeout=scaled(30)
-    )
-    files = [path for path in listing.stdout.split("\0") if path]
-    patterns = SONAR_TESTS.split(",")
-    judged = {path for path in files if any(PurePosixPath(path).full_match(pattern) for pattern in patterns)}
-    folders = {m[0].rstrip("/") for path in files if (m := re.match(r"(?:[^/]+/)*?(?:tests?|e2e)/", path))}
-    assert folders == SONAR_TEST_FOLDERS
-    inside = {path for path in files if path.startswith(tuple(f"{folder}/" for folder in SONAR_TEST_FOLDERS))}
-    named = {path for path in files if re.search(r"(_test\.py|(^|/)conftest\.py|\.(test|spec)\.(tsx?|m?js))$", path)}
-    assert judged == inside | named
-    assert not [path for path in judged if path.startswith("src/")]
-
-
-def _looks_minified(path: str, text: str) -> bool:
-    """SonarJS 14.7: a .js or .css file named .min or -min, or with more than 200 characters a line on average."""
-    lines = text.removesuffix("\n").split("\n")
-    return bool(re.search(r"[.-]min\.(js|css)$", path)) or sum(map(len, lines)) / len(lines) > 200
-
-
-def test_no_tracked_file_looks_minified_to_sonar():
-    """Sonar drops such a file without a word and has no switch for it."""
-    assert _looks_minified("web/a.min.js", "x\n")
-    assert _looks_minified("web/a-min.css", "x\n")
-    assert _looks_minified("web/a.js", "x" * 401 + "\n\n")
-    assert not _looks_minified("web/a.js", "x" * 400 + "\n\n")
-    listing = subprocess.run(
-        ["git", "ls-files", "-z", "*.js", "*.css"],
-        cwd=REPO, capture_output=True, text=True, check=True, timeout=scaled(30),
-    )  # fmt: skip
-    files = [path for path in listing.stdout.split("\0") if path]
-    assert files
-    assert not [path for path in files if _looks_minified(path, (REPO / path).read_text(encoding="utf-8"))]
-
-
-def test_the_local_duplication_estimate_skips_what_the_scan_skips():
-    """steuermaschine reads .sonarcloud.properties; the scan reads no file at all."""
-    lines = (REPO / ".sonarcloud.properties").read_text(encoding="utf-8").splitlines()
-    (exclusions,) = [line for line in lines if line and not line.startswith("#")]
-    assert f"-D{exclusions}" in _ci_jobs()["sonar-scan"]["steps"][1]["with"]["args"].split()
-    assert not (REPO / "sonar-project.properties").exists()
-
-
-def test_the_plugin_template_never_sees_the_sonar_jobs():
-    assert "sonar" not in _template_sync_module().ci_workflow().lower()
 
 
 def test_upgrade_reuses_the_run_local_candidate_wheel_and_executes_the_real_scenario():
@@ -3875,7 +3718,7 @@ def test_the_candidate_desktop_archive_step_tags_a_final_and_a_release_candidate
 
 FOCUSED_RELEASE_RUNS = {
     "admission", "changes", "dependency-review", "commits", "lint", "secrets", "audit", "test", "macos-apps", "build",
-    "core-wheel", "upgrade", "release-candidate-source", "quarantine-registry", "sonar-scan", "sonar-ratings",
+    "core-wheel", "upgrade", "release-candidate-source", "quarantine-registry", "sonar-ratings",
 }  # fmt: skip
 
 

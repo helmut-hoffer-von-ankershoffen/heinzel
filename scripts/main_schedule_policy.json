@@ -88,7 +88,6 @@
     "Secret scan": "secrets",
     "Site tests": "site-tests",
     "Sonar ratings": "sonar-ratings",
-    "Sonar scan": "sonar-scan",
     "Stop after audit failure": "stop-after-audit",
     "Stop after commits failure": "stop-after-commits",
     "Stop after dependency-review failure": "stop-after-dependency-review",
@@ -387,7 +386,6 @@
     "Release candidate source",
     "Site tests",
     "Sonar ratings",
-    "Sonar scan",
     "Stop after audit failure",
     "Stop after commits failure",
     "Stop after dependency-review failure",
@@ -397,5 +395,5 @@
     "macOS smoke"
   ],
   "workflow": ".github/workflows/ci.yml",
-  "workflow_sha256": "aa227c88039dfbf11b7a3d7127e161d9fdf711a4a85a2c91148f241423e29f7d"
+  "workflow_sha256": "0ef260b5849830d8bf9993387604fbe1001f8e08cd913fb0294733cfd41ab74a"
 }

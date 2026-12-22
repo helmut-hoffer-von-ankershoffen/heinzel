@@ -98,25 +98,6 @@ Constraints per workflow:
   pull requests: it judges the total this run measured at its own merge commit, so it has no stale base, and its
   verdict names measured vs required percent, the scope and the least covered files (`TOOL ERROR` when the judge
   broke). There is no `merge-gate` workflow and no separate `merge-gate` or `coverage-floor` check.
-- `ci.yml` `Sonar scan` (core only, ADR 0167): analyses the exact head on SonarQube Cloud and waits for its quality gate, on every pull request of this repository (ordinary,
-  `release/*`, `integrate/*` and the queue's `batch/*`) and on a push to main; not in the macOS lane, a schedule or a
-  dispatch. `Sonar ratings` then judges that analysis. It is the only job with `SONAR_TOKEN` and must run no code of
-  the checkout: no `run` step, no local action, no install, no cache. Its `args` are the whole configuration, and no
-  settings file of the checkout is read, since one could name another server or Java or shrink the scope: change the
-  scope in `ci.yml`, never through a `sonar-project.properties`. The secret belongs in the environment `sonar`
-  (`main` and `refs/pull/*/merge`); it is a full account token, rotated at least every 90 days (ADR 0167). SonarCloud's automatic analysis stays off for the
-  project; with both on, the scanner refuses to run.
-  A fork or Dependabot pull request gets no secret: the scan is skipped, `Sonar ratings` finds no analysis of the head
-  and ends as TOOL ERROR, so `CI OK` is red, and the required check `SonarCloud Code Analysis` never appears. The way
-  through: a maintainer reviews the change, then carries its commits on a branch of this repository with its own pull
-  request (the merge queue's batch does the same), which is scanned like any other. Never use `pull_request_target`
-  for it and never give the token to fork or Dependabot runs.
-  SonarCloud down or slow: the scan or the ratings are red, and nothing goes around them (no skip, no
-  `continue-on-error`, no exemption). Wait until it answers, then rerun the failed jobs. A final release is cut only
-  from a main commit whose first attempt was green, so a main commit whose run hit the outage stays uncut: cut from the
-  next main commit.
-  A pull request opened with the workflow's own token starts no `pull_request` run and so has no scan: close and
-  reopen it as a person.
 - `update-prs.yml`: core keeps tested PR heads for the merge queue; plugin repositories update behind branches and
   approve the resulting CI runs. Closed code-scanning threads are resolved in both.
 - `acceptance.yml`: `contents: read`, no secrets, publishes nothing; uploads `result.json`, which promotion reads. A

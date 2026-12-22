@@ -237,7 +237,6 @@ def schedule_context(jobs: dict[str, Any]) -> dict[str, Any]:
         "github.base_ref": "",
         "github.event.pull_request.head.repo.fork": False,
         "github.event.pull_request.head.repo.full_name": REPOSITORY,
-        "github.event.pull_request.user.login": "",
         "inputs.lane": "",
         "needs.admission.outputs.full": "true",
         "needs.admission.outputs.base": "",

@@ -97,10 +97,7 @@ class AlbumHandler(http.server.BaseHTTPRequestHandler):
             if self.path == "/slow-catalog.json":
                 time.sleep(3)
             return (self.run / "candidate-catalog.json").read_bytes(), "application/json"
-        # Only a prepared route is served; nothing of the request reaches the file path or the reply.
-        route = next((route for key, route in self.routes.items() if key == self.path), None)
-        if route is None:
-            raise KeyError(self.path)
+        route = self.routes[self.path]
         if route["second"]:
             time.sleep(3)
         path = Path(route["path"])
