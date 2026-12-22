@@ -52,8 +52,8 @@ Only the latest release receives security fixes while the project is on 0.x; upd
 - **Plugins run with the same rights.** Only add plugins you trust, from sources you trust; `hz system plugin list`
   shows where each one came from.
 - `hz` sends nothing about you anywhere: no telemetry, crash reports or usage pings. Its one request of its own is
-  the update check: at most once an hour, on a terminal and outside CI, one GET to api.github.com for the latest
-  release, with only a `heinzel/<version>` User-Agent, no token and no identifier, in the background with a 2-second
+  the update check: at most once an hour, on a terminal and outside CI, one GET to updates.heinzel.team (our signed
+  file, which hz verifies), or without it to github.com and api.github.com, for the latest release, with only a `heinzel/<version>` User-Agent, no token and no identifier, in the background with a 2-second
   timeout; `[hz] update_check = false` or `HZ_UPDATE_CHECK=false` turns it off
   ([ADR 0031](https://github.com/helmut-hoffer-von-ankershoffen/heinzel/blob/main/docs/adr/0031-update-check.md)).
   Other network access happens when you install, update or add plugins (through uv), when you run

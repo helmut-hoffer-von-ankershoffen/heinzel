@@ -32,7 +32,7 @@ from packaging.version import InvalidVersion, Version
 from pydantic import BaseModel, SecretStr
 
 from heinzel import InfoLet, Kernel, __version__
-from heinzel.kernel import EdgeRelease, Installation, ReleaseCache, ReleaseFacts, ReleaseSource
+from heinzel.kernel import EdgeRelease, Installation, ReleaseCache, ReleaseFacts
 from heinzel.kernel._desktop_app import desktop_app_here
 from heinzel.kernel._install_source import installed_from, source_record
 from heinzel.kernel._logging import log_event
@@ -47,6 +47,7 @@ from heinzel.modules.system._models import (
 )
 from heinzel.modules.system._pypi import PYPI, fetch
 from heinzel.modules.system._release_pages import ReleasePages
+from heinzel.modules.system._signed_source import SignedSource
 from heinzel.services.install._channels import (
     CANDIDATE_CHANNELS,
     NothingOfferedError,
@@ -117,7 +118,7 @@ ACCEPTANCE_ASSET = "acceptance.json"
 _SHA256 = re.compile(r"[0-9a-f]{64}")
 
 
-class GitHubReleases(ReleaseSource):
+class GitHubReleases(SignedSource):
     """The releases of the GitHub repository Heinzelmännchen was installed from: its `ReleaseSource` (ADR 0031).
 
     The release check (`latest`) never sends a token: unauthenticated GETs with only the `heinzel/<version>`
@@ -159,7 +160,9 @@ class GitHubReleases(ReleaseSource):
         """
         if self.channel in CANDIDATE_CHANNELS:  # their newest build or candidate, or Stable once it is newer
             return channel_release(self, self.channel, timeout).version, None
-        try:  # first from github.com's redirect, which costs none of the anonymous REST API's hourly quota
+        if (named := self._signed.stable(timeout)) is not None:
+            return named, f"https://github.com/{self.repository}/releases/tag/v{named}"
+        try:  # then from github.com's redirect, which costs none of the anonymous REST API's hourly quota
             url = _github.latest_release_url(self.repository, timeout)
             return str(_stable(url.rsplit("/", 1)[1], prerelease=False)), _github_link(url)
         except (OSError, ValueError):
@@ -308,9 +311,8 @@ class GitHubReleases(ReleaseSource):
             TypeError: If the answer is no list.
             ValueError: If the answer is too large or not JSON, or the highest release has no wheel with a digest.
         """
-        if (signed := self._signed.read(timeout)) is not None:
-            stable = self._newest_indexed(timeout, prereleases=False)
-            return signed.newest("edge", stable, partial(self.accepted_wheel, timeout=timeout))
+        if named := self._named("edge", timeout):
+            return named
         indexed = self._newest_indexed(timeout, prereleases=True)
         if indexed is None:
             return self._listed("edge", timeout, asked_now=True)
@@ -329,9 +331,8 @@ class GitHubReleases(ReleaseSource):
             NothingOfferedError: If neither is known.
             ValueError: If the highest release has no wheel with a digest.
         """
-        if (signed := self._signed.read(timeout)) is not None:
-            stable = self._newest_indexed(timeout, prereleases=False)
-            return signed.newest("beta", stable, partial(self.accepted_wheel, timeout=timeout))
+        if (named := self._named("beta", timeout)) is not None:
+            return named
         indexed = self._newest_indexed(timeout, prereleases=False)
         try:
             listed = self._listed("beta", timeout)

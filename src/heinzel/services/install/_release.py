@@ -158,6 +158,16 @@ class ReleaseSource:
         del version, timeout
         return None
 
+    def named_plugins(self, timeout: float) -> dict[str, tuple[str, str]]:
+        """The newest version and wheel digest of plugins the release side vouches for; empty when it says nothing."""
+        del timeout
+        return {}
+
+    def signed_app(self, version: str, flavor: str, timeout: float) -> tuple[str, str, int] | None:
+        """The name, sha256 and size of a release's Mac app the release side vouches for; None when it says nothing."""
+        del version, flavor, timeout
+        return None
+
     def highest_version(self, timeout: float, *, prereleases: bool = False) -> str:
         """The highest version among the published releases in SemVer order, for `hz system update`.
 

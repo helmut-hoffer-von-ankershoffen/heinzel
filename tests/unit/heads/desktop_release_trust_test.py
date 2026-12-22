@@ -8,10 +8,18 @@ import subprocess
 import pytest
 
 from heinzel.heads import _desktop_release as release
+from heinzel.heads import _install_channel
+from heinzel.kernel import ReleaseSource
 
 pytestmark = pytest.mark.unit
 TAG = "v1.2.3"
 COMMIT = "a" * 40
+
+
+@pytest.fixture(autouse=True)
+def no_channel_file(monkeypatch):
+    """The installer proves the release itself, as without a signed channel file (`desktop_requests_test` has one)."""
+    monkeypatch.setattr(_install_channel, "release_source", lambda _settings: ReleaseSource())
 
 
 def _asset(name="one", identifier=42, digest=None):

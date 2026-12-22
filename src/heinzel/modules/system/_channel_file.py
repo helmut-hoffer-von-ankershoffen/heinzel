@@ -1,13 +1,17 @@
-"""The signed file that names the newest release on Beta and Dev, read before any other way (`docs/CHANNEL_FILE.md`).
+"""The signed file that names the newest release of each channel, read before any other way (`docs/CHANNEL_FILE.md`).
 
-One small file at a fixed address on github.com costs none of the anonymous REST API's 60 requests an hour. It counts
-only when a key in `_channel_keys` signed exactly its bytes, it is not expired, and its serial number is neither lower
-than one this computer saw nor ahead of the clock: an old file served again, or one kept from changing, is refused.
+One small file at two fixed addresses, ours and GitHub's, costs none of the anonymous REST API's 60 requests an hour.
+It counts only when a key in `_channel_keys` signed exactly its bytes, it is not expired, and its serial number is
+neither lower than one this computer saw nor ahead of the clock: an old file served again, or one kept from changing,
+is refused.
 
 It names versions and the digests of their wheels, nothing else: hz builds the address itself and installs only when
 the file, the release's acceptance marker and the downloaded bytes agree. Whatever is wrong, hz stays on its version and
 says why: it never falls back to a way that checks less. Without a key in hz the file is not asked for, and Beta and Dev
-are found as they were before it.
+are found as they were before it. Stable only learns faster from it: without a usable file it is found as before.
+
+It also names each release's Mac app and our own plugins, with their digests, so nothing else is asked while nothing is
+new.
 """
 
 __lazy_modules__ = ["heinzel.modules.system"]
@@ -16,6 +20,7 @@ import base64
 import hashlib
 import json
 import os
+import re
 import urllib.error
 from collections.abc import Callable
 from contextlib import suppress
@@ -27,13 +32,16 @@ from typing import Annotated, Literal, cast
 from packaging.version import InvalidVersion, Version
 from pydantic import AfterValidator, AwareDatetime, BaseModel, ConfigDict, Field, ValidationError, model_validator
 
+from heinzel._adapter_system import SYSTEM_CLOCK
 from heinzel.kernel import EdgeRelease
 from heinzel.modules.system import _channel_keys, _github
 from heinzel.services.install._channels import ChannelFileError, NothingOfferedError, label
 
 REPOSITORY = "helmut-hoffer-von-ankershoffen/heinzel"
 URL = f"https://github.com/{REPOSITORY}/releases/download/channels/channels.json"
-"""The fixed address: the asset of a release with the tag `channels`, which is no version, so no lookup takes it."""
+"""The second address: the asset of a release with the tag `channels`, which is no version, so no lookup takes it."""
+OWN_URL = "https://updates.heinzel.team/channels.json"
+"""The first address, the same bytes. It is trusted for nothing: only the signature counts."""
 WHEELS = f"https://github.com/{REPOSITORY}/releases/download/v"
 CONTEXT = b"heinzel-channels-v1\n"
 """Signed before the payload, so a signature made for anything else never fits here."""
@@ -42,6 +50,13 @@ LONGEST = timedelta(days=14)
 """The longest time a file may be valid: how long an attacker who can block new files can hide a release."""
 CLOCK_SKEW = timedelta(minutes=10)
 SEEN = "channels-seen.json"
+RENEWED = timedelta(hours=24)
+"""The writer renews the file daily; an older one may be kept from changing, so the other address is asked as well."""
+RECENT = 300.0
+"""Seconds for which the plugin check uses the file the release check just read."""
+MAX_ARCHIVE_BYTES = 256 * 1024 * 1024
+"""The largest Mac app the installer takes; the same as its own limit (a test holds them equal)."""
+_PLUGIN = re.compile(r"heinzel-[a-z0-9]+(?:-[a-z0-9]+)*")
 
 
 def _exact(version: str) -> str:
@@ -65,12 +80,63 @@ class _Part(BaseModel):
     model_config = ConfigDict(frozen=True)  # unknown fields are ignored: a later release side may add some
 
 
+class SignedArchive(_Part):
+    """One Mac app archive of a release."""
+
+    name: str
+    sha256: Digest
+    size: int = Field(gt=0, le=MAX_ARCHIVE_BYTES, strict=True)
+
+
+class SignedArchives(_Part):
+    """The two Mac apps; one that is missing was not proved."""
+
+    native: SignedArchive | None = None
+    electron: SignedArchive | None = None
+
+
+class SignedApp(_Part):
+    """A release's Mac app: the build the release side verified, and its archives."""
+
+    commit: str = Field(pattern=r"^[0-9a-f]{40}$")
+    source_ref: str
+    run_id: int = Field(ge=1, strict=True)
+    attempt: int = Field(ge=1, strict=True)
+    archives: SignedArchives
+
+
+class SignedPlugin(_Part):
+    """The newest final version of one of our own plugins that works with the release, and its wheel on PyPI."""
+
+    version: ExactVersion
+    sha256: Digest
+
+
 class SignedRelease(_Part):
     """One release: its version, when it was published, and the digest of its wheel. Its address hz builds itself."""
 
     version: ExactVersion
     published_at: AwareDatetime
     sha256: Digest
+    mac: SignedApp | None = None
+    plugins: dict[str, SignedPlugin] | None = None
+
+    @model_validator(mode="after")
+    def _own_names(self) -> "SignedRelease":
+        if self.mac is not None:
+            if self.mac.source_ref not in {"refs/heads/main", f"refs/tags/v{self.version}"}:
+                msg = f"the Mac app of {self.version} was built from another source"
+                raise ValueError(msg)
+            for flavor, prefix in (("native", "heinzel-desktop-swift"), ("electron", "heinzel-desktop")):
+                archive = getattr(self.mac.archives, flavor)
+                if archive is not None and archive.name != f"{prefix}-{self.version}-darwin-arm64.tar.gz":
+                    msg = f"{archive.name} is not the name of a Mac app of {self.version}"
+                    raise ValueError(msg)
+        for name, plugin in (self.plugins or {}).items():
+            if not _PLUGIN.fullmatch(name) or Version(plugin.version).is_prerelease:
+                msg = f"{name} {plugin.version} is no final version of a plugin of ours"
+                raise ValueError(msg)
+        return self
 
     def wheel_release(self) -> EdgeRelease:
         """The release as the updater installs it: only ever from the official repository."""
@@ -79,10 +145,11 @@ class SignedRelease(_Part):
 
 
 class SignedChannels(_Part):
-    """The newest release on Beta and on Dev, null for none."""
+    """The newest release on Beta, on Dev and, if the file says it, on Stable; null for none."""
 
     beta: SignedRelease | None
     dev: SignedRelease | None
+    stable: SignedRelease | None = None
 
 
 class Channels(_Part):
@@ -98,11 +165,11 @@ class Channels(_Part):
 
     @model_validator(mode="after")
     def _consistent(self) -> "Channels":
-        beta, dev = self.channels.beta, self.channels.dev
-        if beta is not None and Version(beta.version).is_prerelease:
-            msg = "Beta takes plain versions only"
+        beta, dev, stable = self.channels.beta, self.channels.dev, self.channels.stable
+        if any(release is not None and Version(release.version).is_prerelease for release in (beta, stable)):
+            msg = "Beta and Stable take plain versions only"
             raise ValueError(msg)
-        if any(release is not None and release.version in self.withdrawn for release in (beta, dev)):
+        if any(release is not None and release.version in self.withdrawn for release in (beta, dev, stable)):
             msg = "a withdrawn version is offered"
             raise ValueError(msg)
         if not timedelta(0) < self.expires_at - self.issued_at <= LONGEST:
@@ -114,6 +181,19 @@ class Channels(_Part):
         """What the file names for `channel`: Dev also takes Beta's candidate, whichever is newer."""
         found = (self.channels.beta, self.channels.dev) if channel == "edge" else (self.channels.beta,)
         return [release for release in found if release is not None]
+
+    def offered(self, channel: str) -> SignedRelease | None:
+        """The newest release `channel` takes, Stable's included; None when the file names none for it."""
+        found = [] if channel == "stable" else self.named(channel)
+        found += [] if self.channels.stable is None else [self.channels.stable]
+        return max(found, key=lambda release: Version(release.version), default=None)
+
+    def app(self, version: str, flavor: str) -> SignedArchive | None:
+        """The Mac app of `version` in `flavor` (native or electron); None when the file doesn't name it."""
+        for release in (self.channels.beta, self.channels.dev, self.channels.stable):
+            if release is not None and release.version == version and release.mac is not None:
+                return None if Version(version).is_devrelease else getattr(release.mac.archives, flavor)
+        return None
 
     def newest(self, channel: str, stable: EdgeRelease | None, accepted: Accepted) -> EdgeRelease:
         """The newer of what the file names for `channel` and `stable`, Stable's release; never a withdrawn version.
@@ -190,6 +270,12 @@ def verified(content: bytes, keys: dict[str, str]) -> bytes:
     raise ChannelFileError(msg)
 
 
+_LAST: dict[Path, tuple[float, Channels]] = {}
+_ACCEPTED: dict[str, str] = {}
+"""The file last used, by the place that remembers its serial number, and the digests acceptance markers agreed to.
+Services are made anew for each check, so this process keeps them here."""
+
+
 class ChannelFile:
     """Reads the file and remembers the highest serial number seen, so an older file is never used again."""
 
@@ -201,21 +287,88 @@ class ChannelFile:
     def read(self, timeout: float) -> Channels | None:
         """What the file names now; None only when this hz knows no key, so there is no file for it.
 
+        Our own address comes first. GitHub's is asked when that one gives no usable file, or one that should have been
+        renewed by now; the higher serial number wins. What one does wrong is told only when the other fails too.
+
         Raises:
-            ChannelFileError: If it is missing or must not be used; the message says why.
-            HTTPError: If github.com answers with another error (an `OSError`).
-            OSError: If github.com can't be reached.
+            ChannelFileError: If it is missing or must not be used at both; the message says why.
+            OSError: If neither can be reached, or they answer with an error.
         """
         if not self._keys:
             return None
-        try:
-            return self._checked(_github.read_asset(URL, timeout), datetime.now(UTC))
-        except urllib.error.HTTPError as exc:
-            exc.close()
-            if exc.code != HTTPStatus.NOT_FOUND:
-                raise
-            msg = "it is not there"
-            raise ChannelFileError(msg) from None
+        usable: list[Channels] = []
+        problems: list[ChannelFileError | OSError] = []
+        for ask in (_own_address, _github_address):
+            try:
+                read = self._checked(ask(timeout), now := datetime.now(UTC))
+            except (ChannelFileError, OSError) as exc:
+                problems.append(exc)
+                continue
+            usable.append(read)  # a lower serial number than the first one's was just refused
+            if now - read.issued_at < RENEWED:
+                break
+        if not usable:
+            refused = next((problem for problem in problems if isinstance(problem, ChannelFileError)), None)
+            if refused is not None:
+                raise refused
+            raise problems[-1]
+        if self._seen is not None:
+            _LAST[self._seen] = (SYSTEM_CLOCK.monotonic(), usable[-1])
+        return usable[-1]
+
+    def newest(
+        self, channel: str, timeout: float, indexed: Callable[[], EdgeRelease | None], accepted: Accepted
+    ) -> EdgeRelease | None:
+        """The release to follow on `channel`; None when this hz knows no key.
+
+        `indexed` finds Stable on the package index: asked only when the file doesn't name it, or its marker disagrees.
+        A digest the release's marker agreed to is not asked for again; installing always asks (`Channels.wheel`).
+
+        Raises:
+            NothingOfferedError: If there is nothing on the channel.
+            ChannelFileError: If the file must not be used, or a release's marker names another wheel.
+            OSError: If github.com can't be reached.
+        """
+        found = self.read(timeout)
+        if found is None:
+            return None
+
+        own, offered = found.channels.stable, found.offered(channel)
+        if own is not None and offered is not None:
+            release = offered.wheel_release()
+            if _ACCEPTED.get(release.version) == release.sha256:
+                return release
+            if offered is not own or accepted(own.version) == own.sha256:
+                _ACCEPTED[release.version] = _agreed(release, accepted).sha256
+                return release
+        return found.newest(channel, indexed(), accepted)
+
+    def stable(self, timeout: float) -> str | None:
+        """Stable's version; None when the file doesn't say or can't be used: Stable is then found as without it."""
+        with suppress(ChannelFileError, OSError):
+            found = self.read(timeout)
+            if found is not None and found.channels.stable is not None:
+                return found.channels.stable.version
+        return None
+
+    def plugins(self, channel: str, timeout: float) -> dict[str, SignedPlugin]:
+        """Our own plugins' newest versions for the hz `channel` offers; empty when the file doesn't say.
+
+        Whoever isn't named is asked for on the package index, as without the file. It never means that it is gone.
+        """
+        last = _LAST.get(self._seen) if self._seen is not None and self._keys else None
+        with suppress(ChannelFileError, OSError):
+            found = last[1] if last and SYSTEM_CLOCK.monotonic() - last[0] < RECENT else self.read(timeout)
+            offered = None if found is None else found.offered(channel)
+            return (offered.plugins if offered is not None else None) or {}
+        return {}
+
+    def app(self, version: str, flavor: str, timeout: float) -> SignedArchive | None:
+        """The Mac app of `version` the release side proved; None when no usable file names it."""
+        with suppress(ChannelFileError, OSError):
+            found = self.read(timeout)
+            return None if found is None else found.app(version, flavor)
+        return None
 
     def _checked(self, content: bytes, now: datetime) -> Channels:
         """The content of a file that may be used now; its serial number is remembered.
@@ -270,3 +423,29 @@ class ChannelFile:
             self._seen.parent.mkdir(parents=True, exist_ok=True)
             partial.write_text(json.dumps({"serial": serial, "sha256": digest}), encoding="utf-8")
             partial.replace(self._seen)
+
+
+def _own_address(timeout: float) -> bytes:
+    return _found(lambda: _github.read_unredirected(OWN_URL, timeout, MAX_BYTES))
+
+
+def _github_address(timeout: float) -> bytes:
+    return _found(lambda: _github.read_asset(URL, timeout))
+
+
+def _found(ask: Callable[[], bytes]) -> bytes:
+    """What an address answers.
+
+    Raises:
+        ChannelFileError: If there is no file.
+        HTTPError: If it answers with another error (an `OSError`).
+        OSError: If it can't be reached.
+    """
+    try:
+        return ask()
+    except urllib.error.HTTPError as exc:
+        exc.close()
+        if exc.code != HTTPStatus.NOT_FOUND:
+            raise
+        msg = "it is not there"
+        raise ChannelFileError(msg) from None

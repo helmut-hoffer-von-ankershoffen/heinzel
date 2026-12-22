@@ -121,7 +121,8 @@ class _CoreManifest(BaseModel):
 @dataclass(frozen=True)
 class _AssetIdentity:
     tag: str
-    identifier: int
+    identifier: int | None
+    """GitHub's number of the asset; None: its API is no other way to it."""
     sha256: str
 
 
@@ -410,8 +411,9 @@ def _download(
         with step("install", "release_fallback", tag=asset.tag, asset=target.name):
             fetch(api_request)
 
+    other = None if asset.identifier is None else fetch_from_api
     try:
-        _retrying(lambda: fetch(url), f"Downloading {target.name}", reporter, gateway_fallback=fetch_from_api)
+        _retrying(lambda: fetch(url), f"Downloading {target.name}", reporter, gateway_fallback=other)
     except _NotFoundError as exc:
         version = asset.tag.removeprefix("v")
         msg = f"No desktop app is published for hz {version} yet: {target.name} is missing from its release. {LATER}"
@@ -485,7 +487,9 @@ def fetch_archive(
         _refuse_withdrawn(version, name)
         if (kept := _desktop_kept.take(version, flavor, directory)) is not None:
             return kept  # proven before; the installer still checks the app in it
-    archive = _fetch_published(version, directory, reporter, flavor)
+    archive = _fetch_signed(version, directory, reporter, flavor) or _fetch_published(
+        version, directory, reporter, flavor
+    )
     _desktop_kept.keep(version, flavor, archive)
     return archive
 
@@ -505,13 +509,40 @@ def _refuse_withdrawn(version: str, name: str) -> None:
             return
     except HTTPError as exc:
         exc.close()
-        if exc.code != 404:  # noqa: PLR2004 - HTTP status; a redirect to the storage means that it is there
+        if exc.code not in {404, 410, 451}:  # a redirect to the storage means that it is there
             return
     except (OSError, HTTPException):
         return
     _desktop_kept.forget()
     msg = f"The desktop app of hz {version} was withdrawn: its release is no longer public. {LATER}"
     raise HeinzelError(msg)
+
+
+def _fetch_signed(version: str, directory: Path, reporter: Reporter, flavor: DesktopFlavor) -> Path | None:
+    """The archive the signed channel file names, from github.com; None when no usable file names it.
+
+    The release side proved these very bytes before it signed (docs/CHANNEL_FILE.md), so only the digest is left to
+    check: no request to GitHub's API and no GitHub CLI. The name is the one hz builds itself (`_channel_file`).
+
+    Raises:
+        HeinzelError: If the download fails or is not what was signed; it is never replaced by a way around the file.
+    """
+    from heinzel.heads._install_channel import release_source  # noqa: PLC0415 - only when an app is fetched
+    from heinzel.kernel import Settings  # noqa: PLC0415 - as above
+
+    kind = "native" if flavor == DesktopFlavor.NATIVE else "electron"
+    if (named := release_source(Settings()).signed_app(version, kind, API_TIMEOUT)) is None:
+        return None
+    name, sha256, size = named
+    archive = directory / name
+    with reporter.phase(copy.DOWNLOAD.format(megabytes=size / 1e6), size) as advance:
+        _download(archive, size, _AssetIdentity(f"v{version}", None, sha256), reporter, advance)
+    with reporter.phase(copy.VERIFY_CHECKSUM):
+        if archive.stat().st_size != size or _digest(archive) != sha256:
+            archive.unlink()
+            msg = "The downloaded desktop bundle differs from the one Heinzelmännchen signed."
+            raise HeinzelError(msg)
+    return archive
 
 
 def _fetch_published(version: str, directory: Path, reporter: Reporter, flavor: DesktopFlavor) -> Path:

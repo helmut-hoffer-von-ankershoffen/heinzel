@@ -1,14 +1,19 @@
 # The channel file
 
-hz on Beta and Dev learns of a new release from one small signed file, before it asks PyPI or GitHub's API
+hz learns of a new release from one small signed file, before it asks PyPI or GitHub
 ([ADR 0114](adr/0114-green-main-releases-to-edge-and-acceptance-promotes-to-stable.md)). The release side writes it; this
-page is the contract between the two. Stable never needs it. The reader is `src/heinzel/modules/system/_channel_file.py`.
+page is the contract between the two. Beta and Dev need it; Stable only learns faster from it. The reader is `src/heinzel/modules/system/_channel_file.py`.
 
-## Address
+## Two addresses
 
-`https://github.com/helmut-hoffer-von-ankershoffen/heinzel/releases/download/channels/channels.json`
+1. `https://updates.heinzel.team/channels.json`, our own. hz follows no redirect there.
+2. `https://github.com/helmut-hoffer-von-ankershoffen/heinzel/releases/download/channels/channels.json`
 
-It is the asset `channels.json` of a GitHub release with the tag `channels`, flagged as a pre-release and never Latest.
+Both serve the same bytes, and neither is trusted: only the signature counts. hz asks the second when the first gives no
+usable file, or one issued more than 24 hours ago, and takes the higher serial. A problem at one address is not reported
+while the other gives a usable file.
+
+The second is the asset `channels.json` of a GitHub release with the tag `channels`, flagged as a pre-release and never Latest.
 The tag is no version, so no lookup mistakes it for a release. Downloads of assets do not count toward the 60 requests an
 hour GitHub's API allows an address.
 
@@ -37,7 +42,23 @@ UTF-8 JSON:
   "issued_at": "2026-12-22T12:00:00Z",
   "expires_at": "2026-12-29T12:00:00Z",
   "channels": {
-    "beta": { "version": "X.Y.Z", "published_at": "2026-12-22T11:58:00Z", "sha256": "<64 lowercase hex digits>" },
+    "stable": null,
+    "beta": {
+      "version": "X.Y.Z",
+      "published_at": "2026-12-22T11:58:00Z",
+      "sha256": "<64 lowercase hex digits>",
+      "mac": {
+        "commit": "<40 lowercase hex digits>",
+        "source_ref": "refs/tags/vX.Y.Z",
+        "run_id": 1,
+        "attempt": 1,
+        "archives": {
+          "native": { "name": "heinzel-desktop-swift-X.Y.Z-darwin-arm64.tar.gz", "sha256": "<64 hex>", "size": 5192598 },
+          "electron": { "name": "heinzel-desktop-X.Y.Z-darwin-arm64.tar.gz", "sha256": "<64 hex>", "size": 118743913 }
+        }
+      },
+      "plugins": { "heinzel-clock": { "version": "X.Y.Z", "sha256": "<64 hex>" } }
+    },
     "dev": null
   },
   "withdrawn": ["X.Y.Z.devN"]
@@ -49,15 +70,29 @@ UTF-8 JSON:
 | `format`, `project` | exactly `1` and `heinzel` |
 | `serial` | a whole number, higher in every file: the larger of the Unix time in seconds and the last serial plus 1 |
 | `issued_at`, `expires_at` | with a time zone; at most 14 days apart. Use 7 days and write a new file every day |
+| `channels.stable` | the accepted release that is GitHub's Latest, or `null`; may be left out |
 | `channels.beta` | the newest accepted `X.Y.Z` that is not Stable yet, or `null` |
 | `channels.dev` | the newest accepted release before Stable: a build `X.Y.Z.devN`, `X.Y.ZrcN` or candidate; or `null` |
 | `version` | in the file form: `X.Y.Z.devN`, never `X.Y.Z-dev.N` |
 | `published_at` | when GitHub published it, with a time zone |
 | `sha256` | of the release's wheel `heinzel-<version>-py3-none-any.whl` |
+| `mac` | the Mac app, once the release side proved these bytes; may be left out, and is never used for a `.devN` |
+| `mac.source_ref` | `refs/heads/main` or `refs/tags/v<version>` |
+| `mac.archives` | each with exactly the name shown, its digest and a size from 1 byte to 256 MiB |
+| `plugins` | our own plugins only: the newest final version that works with this release, and its wheel on PyPI |
 | `withdrawn` | versions nobody may get any more; none of them may be offered in the same file |
 
-`withdrawn` may be left out. There is no address in the file: hz builds it from its own fixed repository and the release's
+Withdrawn versions are also listed on `main` in `scripts/withdrawn_versions.json`; the workflow warns when one is missing
+there. `withdrawn` may be left out. A field that breaks its rule makes the whole file unusable. There is no address in the file: hz builds it from its own fixed repository and the release's
 tag `v<version>`. hz ignores fields it does not know, so later files can say more.
+
+**The Mac app.** With `mac`, the installer checks the signature and the digest of what it downloaded; it asks neither
+GitHub's API nor the GitHub CLI. Without it, or without a usable file, it proves the release itself. A download that
+differs from the signed digest is refused; no other way is tried.
+
+**Plugins.** hz takes the map of the newest release its channel offers, so a channel with `null` takes Stable's. While
+the named version is installed, PyPI is not asked. For a newer one it is, and must have the named wheel. A plugin that is
+not named is asked for on PyPI as before; it never means that the plugin is gone.
 
 ## Signing step
 
@@ -86,6 +121,9 @@ The private key is a PKCS #8 PEM file (`openssl genpkey -algorithm ed25519`). It
 hz ships two public keys from the start, and a signature by either counts: the one in use, and a spare whose private half
 is kept offline. Each public key (32 raw bytes in base64) goes into `src/heinzel/modules/system/_channel_keys.py` under
 its 16 digits. Two secrets, two places: losing one never stops updates and never needs a hurried release.
+
+A change of keys touches three places together: the secret, the repository variable `CHANNEL_PUBLIC_KEYS` (the public keys
+in base64, separated by a blank; the release tail and the promotion verify the file with them) and `_channel_keys.py`.
 
 Start in this order:
 
@@ -118,7 +156,8 @@ does not read the file.
 The highest serial number is kept in the cache folder, one for all keys: a file with one signature cut out is still the
 same old file. Whoever empties the folder can be shown an older file again, but only until that one expires.
 
-**What this does not stop:** a leaked key alone cannot bring in another wheel, and neither can write access to the
-releases alone. Someone who has both can. hz does not check the wheel's build attestation.
+**What this does not stop:** a leaked key alone cannot bring in another wheel or Mac app, and neither can write access to
+the releases alone. Someone who has both can. For the Mac app that is less than before: a Mac no longer checks GitHub's
+attestation of an app the file names. hz does not check the wheel's build attestation.
 
 Both sides test against the same files in `tests/fixtures/channel_file/`; change them on both sides or not at all.

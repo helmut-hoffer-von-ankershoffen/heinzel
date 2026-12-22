@@ -127,14 +127,18 @@ to; the music player contacts the band host after you press Play (see "Music tra
 - **No telemetry.** The app contains no code that sends usage data, crash reports or metrics to us or to third parties; this is a
   project rule ([ADR 0027](adr/0027-nothing-is-sent-home.md)). The `hz report` command writes a local log in your state directory and copies it into your own team's repository only
   when you tell it to.
-- **Check for new versions (automatic).** When you run `hz` in a terminal, the app asks `github.com` for the latest
-  release in the background, at most once an hour (`api.github.com` only as a fallback, see
-  [ADR 0031](adr/0031-update-check.md)). GitHub receives your IP address and the identifier `heinzel/<version>`; no
+- **Check for new versions (automatic).** When you run `hz` in a terminal, the app asks for the latest release in the
+  background, at most once an hour: first `updates.heinzel.team`, our own address for one signed file that is the same
+  for everyone (hosted by Cloudflare), then `github.com` (`api.github.com` only as a fallback, see [ADR 0031](adr/0031-update-check.md)).
+  Whoever is asked receives your IP address and the identifier `heinzel/<version>`; no
   access token is sent. The check does not run in CI environments. Turn it off with the
   `update_check` setting or `HZ_UPDATE_CHECK=false`.
 - **Automatic updates (on; turn them off in the footer's Updates pane or in Settings).** Only while the web app's
   server (`hz ui serve`) runs, and only for an installed hz (never from a source checkout, under tests or in CI). Every 30
   minutes (plus up to 5 at random; the first 1 to 5 minutes after it starts) it asks:
+  - `updates.heinzel.team` (hosted by Cloudflare): one GET for the signed file with the newest versions of hz, its Mac app
+    and our own plugins. Whatever it names and is installed already is asked nowhere else. If it can't be used,
+    `github.com` is asked for the same file, and then as follows.
   - `github.com`: one `HEAD` of the repository's `releases/latest` page, for the latest release's version; only if
     that fails, one GET to `api.github.com` for the same.
   - `pypi.org`: one GET for each plugin installed from PyPI (its release list), and, only when a newer hz exists, one

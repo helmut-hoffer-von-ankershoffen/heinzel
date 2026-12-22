@@ -246,6 +246,22 @@ def read_asset(url: str, timeout: float) -> bytes:
         raise OSError(exc) from exc
 
 
+def read_unredirected(url: str, timeout: float, limit: int) -> bytes:
+    """A public file at a fixed HTTPS address of ours, without a token or a redirect; at most `limit` + 1 bytes.
+
+    Raises:
+        HTTPError: If it answers with an error or a redirect (an `OSError`).
+        OSError: If it can't be reached.
+    """
+    request = urllib.request.Request(url, headers={"User-Agent": f"heinzel/{__version__}"})  # noqa: S310 - a constant
+    try:
+        with urllib.request.build_opener(_NoRedirects).open(request, timeout=timeout) as response:
+            body: bytes = response.read(limit + 1)
+            return body
+    except http.client.HTTPException as exc:
+        raise OSError(exc) from exc
+
+
 def get_json(url: str, token: SecretStr | None, timeout: float) -> Any:  # noqa: ANN401 - free-form JSON
     """GET a GitHub API URL with a `heinzel/<version>` User-Agent and, if given, the token; parse the JSON answer.
 

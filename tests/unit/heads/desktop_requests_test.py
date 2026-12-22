@@ -18,11 +18,12 @@ from typer.testing import CliRunner
 
 from heinzel import __version__
 from heinzel.heads import _desktop_installation as desktop
-from heinzel.heads import _desktop_kept
+from heinzel.heads import _desktop_kept, _install_channel
 from heinzel.heads import _desktop_release as release
 from heinzel.heads.cli import _app, _uninstall
 from heinzel.heads.web import _auto_update, _updates
 from heinzel.heads.web._auto_update import AppAhead, AutoUpdater
+from heinzel.kernel import ReleaseSource
 from heinzel.kernel._desktop_app import read_bundle
 from heinzel.kernel._desktop_update_failure import desktop_update_failure
 from heinzel.modules.system import _github
@@ -56,7 +57,7 @@ class GitHub:
             name: body,
         }
         self.version, self.archive = version, name
-        self.heads, self.public = [], True
+        self.heads, self.public, self.gone = [], True, 404
 
     def open(self, request, timeout=None):
         url = request if isinstance(request, str) else request.full_url
@@ -64,7 +65,7 @@ class GitHub:
             self.heads.append(url)
             if self.public is None:
                 raise URLError(OSError())
-            raise HTTPError(url, 302 if self.public else 404, "", Message(), io.BytesIO())
+            raise HTTPError(url, 302 if self.public else self.gone, "", Message(), io.BytesIO())
         if not url.startswith("https://api.github.com/"):
             self.downloads.append(url.rsplit("/", 1)[1])
             return io.BytesIO(self.files[self.downloads[-1]])
@@ -89,6 +90,7 @@ def github(mac, monkeypatch):
     monkeypatch.setattr(release, "VERSION", SimpleNamespace(fullmatch=lambda _version: True))
     monkeypatch.setattr(release.shutil, "which", lambda _name: "/fixture/gh")
     monkeypatch.setattr(release, "build_opener", lambda *_handlers: found)
+    monkeypatch.setattr(_install_channel, "release_source", lambda _settings: ReleaseSource())  # no signed file
     monkeypatch.setattr(release, "_verify", lambda *_args: None)
     monkeypatch.setattr(release, "_check_producer", lambda *_args: None)
 
@@ -145,10 +147,11 @@ def test_an_install_that_fails_after_the_download_does_not_download_again(mac, g
     assert (len(github.api), github.downloads.count(github.archive)) == (2, 1)
 
 
-def test_a_release_withdrawn_since_is_never_installed_from_the_kept_download(mac, github, tmp_path):
+@pytest.mark.parametrize("gone", [404, 410, 451])
+def test_a_release_withdrawn_since_is_never_installed_from_the_kept_download(mac, github, tmp_path, gone):
     server = Server()
     server.check(1)
-    github.public = False
+    github.public, github.gone = False, gone
     code, error = update()
     assert (code, mac.open, mac.happened) == (1, True, [])
     assert "was withdrawn: its release is no longer public" in error.export_text()
@@ -238,3 +241,33 @@ def test_only_the_limit_makes_hz_wait_and_never_for_longer_than_its_hour(status,
     assert until == (None if wait is None else 1000.0 + wait)
     assert _github_limit.waits_until(1001.0) == until
     assert _github_limit.waits_until(1000.0 + _github_limit.LONGEST) is None
+
+
+class Signed:
+    """The release source with a signed channel file that names the app."""
+
+    def __init__(self, archive, body, **changes):
+        self.named = {"name": archive, "sha256": hashlib.sha256(body).hexdigest(), "size": len(body)} | changes
+
+    def signed_app(self, version, flavor, timeout):
+        assert (version, flavor) == (__version__, "electron")
+        return self.named["name"], self.named["sha256"], self.named["size"]
+
+
+def test_an_app_the_channel_file_names_needs_no_api_and_no_github_cli(mac, github, monkeypatch):
+    signed = Signed(github.archive, github.files[github.archive])
+    monkeypatch.setattr(_install_channel, "release_source", lambda _settings: signed)
+    monkeypatch.setattr(release.shutil, "which", lambda _name: None)
+    code, error = update()
+    assert code == 0, error.export_text()
+    assert (github.api, github.downloads) == ([], [github.archive])
+
+
+@pytest.mark.parametrize("changes", [{"sha256": "0" * 64}, {"size": 1}, {"size": 99}])
+def test_a_download_that_is_not_what_was_signed_is_refused_and_no_way_around_is_tried(
+    mac, github, monkeypatch, changes
+):
+    signed = Signed(github.archive, github.files[github.archive], **changes)
+    monkeypatch.setattr(_install_channel, "release_source", lambda _settings: signed)
+    assert update()[0] == 1
+    assert (github.api, mac.open, _desktop_kept.has(__version__, "electron")) == ([], True, False)

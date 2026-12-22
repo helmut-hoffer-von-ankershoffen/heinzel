@@ -38,11 +38,12 @@ from heinzel.kernel import (
     PluginNews,
     PluginRelease,
     PluginReleases,
+    ReleaseSource,
 )
 from heinzel.modules.system._pypi import PYPI
 from heinzel.modules.system._pypi import fetch as _fetch
 from heinzel.modules.system.plugin._sources import JsonGetter, PluginSource, github_getter, github_project_at
-from heinzel.modules.system.updater import _adapter_tags, _github_kept
+from heinzel.modules.system.updater import _adapter_tags, _github_kept, _named_plugins
 from heinzel.modules.system.updater._announced import plugin_requires
 from heinzel.modules.system.updater._download import raise_if_away
 
@@ -104,14 +105,16 @@ class PyPIPluginReleases(PluginReleases):
         fetch: Fetch = _fetch,
         github: JsonGetter | None = None,
         requires: Requires | None = None,
+        named: "_named_plugins.Named | None" = None,
     ) -> None:
         """Ask about the plugins in `installation`'s receipt: PyPI through `fetch`, GitHub through `github`.
 
-        `requires` reads what an installed plugin needs (its `Requires-Dist`); by default from the tool folder.
+        `requires` reads what an installed plugin needs (its `Requires-Dist`); by default from the tool folder. `named`
+        says what the signed channel file knows of our own plugins.
         """
         self._installation = installation
         self._fetch = fetch
-        self._github = github
+        self._github, self._named = github, named
         self._requires = requires or self._installed_requires
         self._older: dict[str, list[Tag]] = {}
         self._unread: list[str] = []
@@ -338,14 +341,12 @@ class PyPIPluginReleases(PluginReleases):
     def _indexed(
         self, indexed: dict[str, Requirement], installed: dict[str, str], timeout: float
     ) -> dict[str, PluginRelease]:
-        """Each index plugin whose latest stable release is newer than the installed one and allowed by its pin.
-
-        An exact pin that keeps a newer release out gets one held line, naming the update that moves it.
-        """
+        """Each index plugin with a newer stable release its pin allows; an exact pin gets a held line instead."""
         newer: dict[str, PluginRelease] = {}
+        named = self._named(timeout) if self._named is not None and indexed else dict[str, tuple[str, str]]()
         for name, requirement in indexed.items():
             current = installed.get(name)
-            latest = self._latest(name, timeout)
+            latest = _named_plugins.latest(named.get(name), name, current, timeout, self._latest, self._index_files)
             if current is None or latest is None or not _newer(latest.version, current):
                 continue
             if not requirement.specifier.contains(latest.version):
@@ -790,11 +791,9 @@ def _when(stamp: object) -> datetime | None:
 
 
 def plugin_releases(installation: Installation, kernel: Kernel) -> PluginReleases:
-    """The system module's `PluginReleases`: PyPI for plugins that follow the index, GitHub for tagged ones.
-
-    GitHub is read through the gh CLI when it is installed (your login), else with the plugin settings' token.
-    """
+    """The system module's `PluginReleases`: PyPI or GitHub, read through gh if installed, else with the token."""
     from heinzel.modules.system.plugin._models import PluginSettings  # noqa: PLC0415 - the submodule's settings
 
     token = kernel.resolve(PluginSettings).github_token if kernel.provides(PluginSettings) else None
-    return PyPIPluginReleases(installation, github=github_getter(token, _github_kept.KeptAnswers()))
+    named = kernel.resolve(ReleaseSource).named_plugins if kernel.provides(ReleaseSource) else None
+    return PyPIPluginReleases(installation, github=github_getter(token, _github_kept.KeptAnswers()), named=named)

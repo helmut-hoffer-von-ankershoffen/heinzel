@@ -1,6 +1,7 @@
 """The signed channel file: what is used, and what counts as absent (docs/CHANNEL_FILE.md)."""
 
 import base64
+import contextlib
 import email.message
 import hashlib
 import io
@@ -14,9 +15,10 @@ from pathlib import Path
 import pytest
 from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
 
+from heinzel import __version__
 from heinzel.kernel import EdgeRelease
 from heinzel.modules.system import GitHubReleases, _channel_file, _channel_keys, _github, _release_index
-from heinzel.modules.system._channel_file import CONTEXT, URL, WHEELS, ChannelFile
+from heinzel.modules.system._channel_file import CONTEXT, OWN_URL, URL, WHEELS, ChannelFile
 from heinzel.services.install._channels import ChannelFileError
 
 pytestmark = pytest.mark.unit
@@ -70,8 +72,19 @@ def signed_bytes(data, *, key=TEST_KEY, name=None, context=CONTEXT):
 
 @pytest.fixture
 def served(monkeypatch):
-    """What github.com serves at the fixed address; an exception is raised instead."""
-    answer = {"body": signed(content()), "asked": 0}
+    """What github.com serves (`body`) and our own address (`own`, not live here); an exception is raised instead."""
+    answer = {"body": signed(content()), "asked": 0, "own": urllib.error.URLError("not live"), "own_asked": 0}
+
+    def read_own(url, _timeout, limit):
+        assert (url, limit) == (OWN_URL, _channel_file.MAX_BYTES)
+        answer["own_asked"] += 1
+        if isinstance(answer["own"], Exception):
+            raise answer["own"]
+        return answer["own"]
+
+    monkeypatch.setattr(_github, "read_unredirected", read_own)
+    monkeypatch.setattr(_channel_file, "_ACCEPTED", {})
+    monkeypatch.setattr(_channel_file, "_LAST", {})
 
     def read_asset(url, _timeout):
         assert url == URL
@@ -229,7 +242,7 @@ def test_a_release_whose_acceptance_names_another_wheel_is_never_taken(served, r
 def test_without_a_key_or_for_another_repository_nothing_is_asked(served, tmp_path):
     assert reader(tmp_path, {}).read(1) is None
     assert ChannelFile("someone/heinzel", tmp_path, KEYS).read(1) is None
-    assert served["asked"] == 0
+    assert (served["asked"], served["own_asked"]) == (0, 0)
 
 
 def test_every_shipped_key_is_a_public_key_under_its_own_name_and_never_the_tests():
@@ -337,8 +350,214 @@ def test_the_reader_takes_exactly_what_the_release_side_writes(tmp_path):
 def test_the_document_and_the_reader_agree():
     text = (Path(__file__).parents[3] / "docs/CHANNEL_FILE.md").read_text(encoding="utf-8")
     assert URL in text
+    assert OWN_URL in text
     assert CONTEXT.decode().strip() in text
     example = json.loads(re.findall(r"```json\n(.*?)```", text, re.DOTALL)[1])
     known = _channel_file.Channels.model_fields.keys()
     assert example.keys() == known
+    assert example["channels"].keys() == _channel_file.SignedChannels.model_fields.keys()
     assert example["channels"]["beta"].keys() == _channel_file.SignedRelease.model_fields.keys()
+    assert example["channels"]["beta"]["mac"].keys() == _channel_file.SignedApp.model_fields.keys()
+    assert example["channels"]["beta"]["mac"]["archives"].keys() == _channel_file.SignedArchives.model_fields.keys()
+
+
+# Two addresses
+
+
+def test_our_own_address_comes_first_and_a_good_file_there_is_all_that_is_asked(served, tmp_path):
+    served["own"] = signed(content(serial=9, dev="0.9.101.dev9"))
+    assert reader(tmp_path).read(1).channels.dev.version == "0.9.101.dev9"
+    assert (served["own_asked"], served["asked"]) == (1, 0)
+
+
+@pytest.mark.parametrize(
+    "own",
+    [
+        pytest.param(not_found, id="missing"),
+        pytest.param(tampered, id="changed content"),
+        pytest.param(
+            lambda: urllib.error.HTTPError(OWN_URL, 301, "Moved", email.message.Message(), io.BytesIO()), id="redirect"
+        ),
+        pytest.param(lambda: OSError("offline"), id="offline"),
+        pytest.param(lambda: b"<html>", id="a page"),
+        pytest.param(lambda: signed(content(age=timedelta(days=8))), id="expired"),
+        pytest.param(lambda: signed(content(), key=OTHER_KEY), id="an unknown key"),
+        pytest.param(lambda: b" " * (_channel_file.MAX_BYTES + 1), id="too large"),
+    ],
+)
+def test_nothing_at_our_own_address_ever_blocks_githubs(served, tmp_path, own):
+    served["own"] = own()
+    assert reader(tmp_path).read(1).serial == 5
+
+
+def test_an_older_file_at_one_address_is_passed_over_without_a_word(served, tmp_path):
+    served["own"] = signed(content(serial=6))
+    made = reader(tmp_path)
+    assert made.read(1).serial == 6
+    served["own"], served["body"] = signed(content(serial=5)), served["own"]  # that copy is a minute behind
+    assert made.read(1).serial == 6
+    served["body"] = signed(content(serial=4))
+    with pytest.raises(ChannelFileError, match="serial number 5 is lower than 6"):
+        made.read(1)
+
+
+def test_a_file_that_should_have_been_renewed_is_compared_and_the_higher_number_wins(served, tmp_path):
+    """Whoever holds our address can serve a valid old file; GitHub's shows it within a day, not at its expiry."""
+    served["own"] = signed(content(serial=5, age=timedelta(hours=25)))
+    served["body"] = signed(content(serial=6, dev="0.9.101.dev4"))
+    assert reader(tmp_path).read(1).serial == 6
+    served["own"], served["body"] = signed(content(serial=7, age=timedelta(hours=25))), served["body"]
+    assert reader(tmp_path).read(1).serial == 7
+
+
+def test_our_own_address_is_read_without_following_a_redirect(monkeypatch):
+    seen = []
+
+    class Opener:
+        def open(self, request, timeout):
+            seen.append((request.full_url, dict(request.header_items())))
+            return contextlib.closing(io.BytesIO(b"x" * 50))
+
+    monkeypatch.setattr(_github.urllib.request, "build_opener", lambda handler: seen.append(handler) or Opener())
+    assert len(_github.read_unredirected(OWN_URL, 1, 10)) == 11
+    assert seen == [_github._NoRedirects, (OWN_URL, {"User-agent": f"heinzel/{__version__}"})]
+
+
+# Stable, the Mac app and our plugins
+
+
+def app_of(version, **changes):
+    archives = {
+        "native": {"name": f"heinzel-desktop-swift-{version}-darwin-arm64.tar.gz", "sha256": "c" * 64, "size": 7},
+        "electron": {"name": f"heinzel-desktop-{version}-darwin-arm64.tar.gz", "sha256": "d" * 64, "size": 8},
+    }
+    archives["native"] |= changes.pop("native", {})
+    return {
+        "commit": "e" * 40,
+        "source_ref": "refs/heads/main",
+        "run_id": 1,
+        "attempt": 1,
+        "archives": archives,
+    } | changes
+
+
+CLOCK = {"heinzel-clock": {"version": "0.9.18", "sha256": "f" * 64}}
+
+
+@pytest.mark.parametrize(
+    "changes",
+    [
+        {"mac": app_of("0.9.99")},
+        {"mac": app_of("0.9.100", native={"name": "../evil.tar.gz"})},
+        {"mac": app_of("0.9.100", native={"size": 0})},
+        {"mac": app_of("0.9.100", native={"size": 256 * 1024 * 1024 + 1})},
+        {"mac": app_of("0.9.100", source_ref="refs/heads/other")},
+        {"mac": app_of("0.9.100", source_ref="refs/tags/v0.9.99")},
+        {"plugins": {"heinzel-clock": {"version": "0.9.18rc1", "sha256": "f" * 64}}},
+        {"plugins": {"clock": {"version": "0.9.18", "sha256": "f" * 64}}},
+        {"plugins": {"heinzel-clock": {"version": "0.9.18"}}},
+    ],
+)
+def test_an_app_or_a_plugin_that_does_not_fit_makes_the_file_unusable(served, tmp_path, changes):
+    served["body"] = with_beta(**changes)
+    with pytest.raises(ChannelFileError, match="its content does not fit"):
+        reader(tmp_path).read(1)
+
+
+@pytest.mark.parametrize("changes", [{"stable": release("0.9.100rc1")}, {"stable": release("0.9.90")}])
+def test_stable_is_a_plain_version_that_was_not_withdrawn(served, tmp_path, changes):
+    channels = {"beta": None, "dev": None, **changes}
+    served["body"] = signed(content(channels=channels, withdrawn=["0.9.90"]))
+    with pytest.raises(ChannelFileError, match="does not fit"):
+        reader(tmp_path).read(1)
+
+
+def test_the_app_is_named_by_version_and_flavor_and_never_for_a_build(served, tmp_path):
+    channels = {
+        "beta": release("0.9.100", mac=app_of("0.9.100", source_ref="refs/tags/v0.9.100")),
+        "dev": release("0.9.101.dev3", mac=app_of("0.9.101.dev3")),
+    }
+    served["body"] = signed(content(channels=channels))
+    made = reader(tmp_path)
+    assert made.app("0.9.100", "native", 1).sha256 == "c" * 64
+    assert made.app("0.9.100", "electron", 1).size == 8
+    assert (made.app("0.9.101.dev3", "native", 1), made.app("0.9.99", "native", 1)) == (None, None)
+    served["body"] = OSError("offline")
+    assert made.app("0.9.100", "native", 1) is None  # the installer proves the release itself
+
+
+def test_the_largest_app_is_the_installers_own_limit():
+    from heinzel.heads._desktop_archive import MAX_ARCHIVE_BYTES
+
+    assert MAX_ARCHIVE_BYTES == _channel_file.MAX_ARCHIVE_BYTES
+
+
+def shared(tmp_path, monkeypatch):
+    """The reader at the moment `full.json` was written."""
+    facts = json.loads((SHARED / "facts-full.json").read_text(encoding="utf-8"))
+    made = reader(tmp_path)
+    found = made._checked((SHARED / "full.json").read_bytes(), datetime.fromisoformat(facts["now"]))
+    monkeypatch.setattr(made, "read", lambda _timeout: found)
+    return made, found, facts["content"]
+
+
+def test_the_reader_takes_the_full_file_the_release_side_writes(tmp_path, monkeypatch):
+    made, found, said = shared(tmp_path, monkeypatch)
+    for channel in ("stable", "dev"):
+        entry, given = said["channels"][channel], getattr(found.channels, channel)
+        assert given.model_dump(mode="json", exclude={"published_at"}, exclude_none=True) == {
+            key: value for key, value in entry.items() if key != "published_at"
+        }
+    assert found.channels.beta is None
+    slack = said["channels"]["stable"]["plugins"]["heinzel-slack"]
+    for channel in ("stable", "beta"):  # nothing on Beta: it follows Stable, and so do its plugins
+        assert made.plugins(channel, 1)["heinzel-slack"].model_dump() == slack
+    assert made.plugins("edge", 1) == {}  # its release names no plugins: the package index is asked
+    assert made.stable(1) == "0.9.99"
+
+
+def with_stable(version="0.9.99", **changes):
+    channels = {"beta": release("0.9.100"), "dev": None, "stable": release(version, **changes)}
+    return signed(content(channels=channels))
+
+
+def test_stable_learns_from_the_file_first_and_from_github_without_one(served, monkeypatch, tmp_path):
+    monkeypatch.setattr(_channel_keys, "KEYS", KEYS)
+    monkeypatch.setattr(
+        _github,
+        "latest_release_url",
+        lambda repository, _timeout: f"https://github.com/{repository}/releases/tag/v0.9.98",
+    )
+    source = GitHubReleases(_channel_file.REPOSITORY, "stable", tmp_path)
+    served["body"] = with_stable()
+    page = f"https://github.com/{_channel_file.REPOSITORY}/releases/tag/v0.9.99"
+    assert source.latest(1) == ("0.9.99", page)
+    for body in (signed(content()), tampered(), OSError("offline")):  # says nothing of Stable, or can't be used
+        served["body"] = body
+        assert source.latest(1)[0] == "0.9.98"
+
+
+def test_with_stable_in_the_file_the_package_index_is_not_asked_and_a_marker_only_once(served, releases, monkeypatch):
+    served["body"] = with_stable()
+    asked = []
+    monkeypatch.setattr(releases, "_newest_indexed", lambda *_a, **_k: pytest.fail("the file says it"))
+    monkeypatch.setattr(releases, "accepted_wheel", lambda version, timeout: asked.append(version) or "a" * 64)
+    for _ in range(3):
+        assert releases.edge_release(1).version == releases.beta_release(1).version == "0.9.100"
+    assert asked == ["0.9.100"]
+    releases.edge_wheel("0.9.100", 1)
+    assert asked == ["0.9.100"] * 2  # installing always asks
+
+
+def test_a_file_whose_stable_no_marker_confirms_leaves_stable_to_the_package_index(served, releases, monkeypatch):
+    served["body"] = with_stable("0.9.102")
+    releases.indexed = "0.9.101"
+    monkeypatch.setattr(releases, "accepted_wheel", lambda version, timeout: None)
+    assert releases.beta_release(1).version == "0.9.101"
+
+
+def test_the_plugin_check_uses_the_file_the_release_check_just_read(served, releases):
+    served["body"] = signed(content(channels={"beta": None, "dev": release("0.9.101", plugins=CLOCK)}))
+    assert releases.edge_release(1).version == "0.9.101"
+    assert releases.named_plugins(1) == {"heinzel-clock": ("0.9.18", "f" * 64)}
+    assert served["asked"] == 1
