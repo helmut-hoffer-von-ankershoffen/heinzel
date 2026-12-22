@@ -61,7 +61,7 @@ If the meeting you chose is cancelled or moves by over 15 minutes, Heinzel count
 A silent card shows it in your working hours, but not during a meeting, a call, focus time or time off.
 
 - On the card, **Accept** and **Maybe** go out after 5 seconds. Until then, **Undo** stops them. **Accept** in the
-  countdown goes out at once, and closing **Calendar** sends a waiting answer at once.
+  countdown goes out at once, and closing **Calendar** gives a waiting answer at once.
 - **Decline…** first shows what the organizer gets.
 - In a series, you answer for one date.
 
