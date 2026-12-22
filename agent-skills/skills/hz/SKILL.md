@@ -19,6 +19,8 @@ operation accepts `--json`: always use it when you read results.
 
 ## Discover
 
+Some commands here use `jq`. Without it, save the `--json` output to a file and read only the part you need with Python.
+
 ```bash
 hz system info --json | jq '{version, plugin_errors}'
 hz system tools > "${TMPDIR:-/tmp}/hz-tools.txt"              # every operation and its parameters: long
@@ -74,6 +76,8 @@ Plugins are named `heinzel-<name>` and add the command group `hz <name>`.
 
 ## If something is wrong
 
-`hz system doctor --json` says what is down, with the `fix` for each; `hz system doctor fix --dry-run` shows the repairs
-it would make. `HZ_PLUGINS_ENABLED=false hz ...` runs without plugins, `HZ_DISABLED_MODULES=<name>` without one module,
+`hz system doctor --json` says what is down, with the `fix` for each. `hz system doctor fix --dry-run` shows the repairs it
+would make. Without `--dry-run` it makes the safe ones without asking you, so ask the user first.
+
+`HZ_PLUGINS_ENABLED=false hz ...` runs without plugins, `HZ_DISABLED_MODULES=<name>` without one module, and
 `HZ_LOG_LEVEL=DEBUG` explains more.

@@ -110,8 +110,8 @@ stops, names the plugin and why, and changes nothing until you choose:
 
 ```sh
 hz system update --skip NAME   # update the rest; NAME stays installed until its repository can be read again
-hz system keep NAME            # keep the installed version in every update, automatic ones too
-hz system keep NAME --undo     # take it from its repository again
+hz system keep --plugin NAME           # keep the installed version in every update, automatic ones too
+hz system keep --plugin NAME --undo    # take it from its repository again
 ```
 
 **Coming from [this release](https://github.com/helmut-hoffer-von-ankershoffen/heinzel/releases/tag/v0.9.64)

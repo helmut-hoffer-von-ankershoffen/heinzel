@@ -256,22 +256,54 @@ def test_adr_amendment_reasons_and_pull_requests_are_well_formed():
             assert meta["status"] != "rejected"
 
 
-# What coding agents are told to do, here and in every plugin; agent-skills/ is what people's own agents load.
-AGENT_DOCUMENTS = [p for p in MARKDOWN if p.name in {"AGENTS.md", "SKILL.md"} or ".claude" in p.parts]
+# What agents and people are told to type: the instructions of coding agents, here and in every plugin, the skills
+# people's own agents load (agent-skills/), and the guides.
+COMMAND_DOCUMENTS = [
+    p
+    for p in MARKDOWN
+    if p.name in {"AGENTS.md", "SKILL.md"} or ".claude" in p.parts or p.is_relative_to(REPO / "docs/guides")
+]
 FENCE = re.compile(r"^[ \t]*```.*?^[ \t]*```", re.DOTALL | re.MULTILINE)
 HZ = re.compile(r"(?:^|[\s;|&(])hz((?:[ \t]+[^\s;|&()]+)+)")
 
 
 def hz_calls(text: str) -> list[str]:
-    """The arguments of every `hz ...` call a document shows as code: in backticks or in a fenced block."""
-    fenced = "\n".join(re.sub(r"(?m)#.*$", "", block) for block in FENCE.findall(text))
+    """The arguments of every `hz ...` call a document shows as code: in backticks or a fenced block, not in output."""
+    blocks = [block for block in FENCE.findall(text) if not block.lstrip().startswith("```text")]
+    fenced = "\n".join(re.sub(r"(?m)#.*$", "", block) for block in blocks)
     spans = [re.sub(r"\s+", " ", span) for span in re.findall(r"`([^`]+)`", FENCE.sub("", text))]
     return [call.strip() for source in [fenced, *spans] for call in HZ.findall(source)]
 
 
+def hz_words(call: str) -> list[str]:
+    """The words of a call: a placeholder such as `<a name>` or a quoted text is one word, a redirection ends it."""
+    call = re.sub(r"\s\d?>.*", "", re.sub(r"\"[^\"]*\"|'[^']*'", "TEXT", call))
+    while (shorter := re.sub(r"<[^<>]*>", "TEXT", call)) != call:
+        call = shorter
+    return call.split()
+
+
+def extra_words(command: Any, words: list[str]) -> list[str]:
+    """The words a command has no argument for; the value after an option belongs to the option."""
+    room, positional = 0, []
+    takes_value = set()
+    for parameter in command.params:
+        if parameter.param_type_name == "argument":
+            room = len(words) if parameter.nargs < 0 else room + parameter.nargs
+        elif not parameter.is_flag:
+            takes_value |= set(parameter.opts)
+    rest = iter(words)
+    for word in rest:
+        if word in takes_value:
+            next(rest, None)
+        elif not word.startswith("-"):
+            positional.append(word)
+    return positional[room:]
+
+
 def hz_problem(call: str, root: Any) -> str | None:
     """Why `hz <call>` does not exist, or None; a placeholder such as `<module>` ends the check of the command."""
-    command, words = root, call.split()
+    command, words = root, hz_words(call)
     while words and hasattr(command, "commands") and re.fullmatch(r"[a-z][a-z0-9-]*", words[0]):
         if words[0] not in command.commands:
             return f"hz {call}: no command {words[0]}"
@@ -281,15 +313,18 @@ def hz_problem(call: str, root: Any) -> str | None:
     options = {o for parameter in command.params for o in (*parameter.opts, *parameter.secondary_opts)}
     named = [re.split(r"[=|]", word)[0] for word in words if re.match(r"--[a-z]", word)]
     unknown = [option for option in named if option not in options | {"--help"}]
-    return f"hz {call}: no option {unknown[0]}" if unknown else None
+    if unknown:
+        return f"hz {call}: no option {unknown[0]}"
+    extra = [] if hasattr(command, "commands") or "..." in words else extra_words(command, words)
+    return f"hz {call}: takes no argument {extra[0]}" if extra else None
 
 
-def test_agent_documents_name_only_hz_commands_that_exist(make_kernel):
-    """An agent types what its instructions say; a wrong command or option costs a try in every session."""
+def test_documents_name_only_hz_commands_that_exist(make_kernel):
+    """People and agents type what a document says; a wrong command, option or argument leaves them stuck."""
     root = get_command(build(make_kernel(builtins=True)))
     problems = [
         f"{document.relative_to(REPO)}: {problem}"
-        for document in AGENT_DOCUMENTS
+        for document in COMMAND_DOCUMENTS
         for call in hz_calls(document.read_text(encoding="utf-8"))
         if (problem := hz_problem(call, root))
     ]
@@ -299,11 +334,14 @@ def test_agent_documents_name_only_hz_commands_that_exist(make_kernel):
 def test_finds_hz_commands_that_do_not_exist(make_kernel):
     text = (
         "`hz system nope`, `uv run hz system\ninfo --json`, `hz <module> --help`, `HZ_EXPERT=1 hz --help`\n"
-        "```sh\nhz system update --gone # hz not a call\nhz system info | jq .x\n```\n"
+        "```sh\nhz system update --gone # hz not a call\nhz system info | jq .x\nhz system keep NAME --undo\n"
+        "hz system keep --plugin NAME --undo\nhz system config set <the key> 'a b'\nhz system tools > 'a file'\n```\n"
+        "```text\nhz keeps your profile on this machine.\n```\n"
     )
     root = get_command(build(make_kernel(builtins=True)))
     assert [problem for call in hz_calls(text) if (problem := hz_problem(call, root))] == [
         "hz system update --gone: no option --gone",
+        "hz system keep NAME --undo: takes no argument NAME",
         "hz system nope: no command nope",
     ]
 

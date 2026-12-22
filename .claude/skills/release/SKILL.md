@@ -14,10 +14,12 @@ Automation cuts releases from `main`; never edit versions or `CHANGELOG.md` by h
 2. Start it. Every release needs an introduction: a few sentences on what changed for users.
    - A release candidate `vX.Y.ZrcN`: Actions → **Candidate** (`candidate.yml`). It cuts its own release branch and
      tag; `main` stays open.
-   - A final: Actions → **Release** (`release-chain.yml`) with `version` and `intro`. It opens and merges the release
-     PR, tags and publishes, runs acceptance and marks Latest. Dispatch it again to resume.
-   - By hand, when the chain can't: `make release INTRO="What changed for users."` (`BUMP=minor` for a minor release)
-     opens only the pull request `chore(release): vX.Y.Z`; `make release-local` prepares it on this machine. A
-     maintainer reviews and merges it; **Release tag** tags the merge and **Publish** builds, attests and publishes.
+   - A final: `sm release drive X.Y.Z --intro "What changed for users."` cuts and merges the release PR; run it again to
+     resume. Without `sm`: `make release INTRO="What changed for users."` (`BUMP=minor` for a minor release) opens the
+     pull request `chore(release): vX.Y.Z`, `make release-local` prepares it on this machine, and a maintainer reviews
+     and merges it. Either way **Release tag**, **Publish** and **Release tail** then tag, build, attest, publish, run
+     acceptance and mark Latest. From the first 0.9.100 on, a candidate that passed on Beta becomes the release
+     unchanged instead.
+   - Not Actions → **Release** and not `sm release X.Y.Z`: that workflow does only dry runs today and refuses the rest.
 3. Follow it with `gh run watch`.
 4. Verify in a throwaway environment, never over an installed hz: `uvx --from heinzel==X.Y.Z hz --version`.

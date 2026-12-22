@@ -13,16 +13,18 @@
 ## Where macOS jobs run
 
 Only on Apple silicon. Never add Intel macOS labels or runners; keep the bootstrap architecture check and
-`make ci-macos-arm`, so an unexpected architecture fails closed.
+`make ci-macos-arm`, so an unexpected architecture fails closed. Preserve the full ARM coverage (Python versions, native,
+browser, Electron, release acceptance) and its limits.
 
 - Trusted events (push, schedule, `workflow_run`, a pull request of this repository, a dispatch by the owner or this
   repository's workflows) run on the owner's Macs, one ephemeral VM per job, and wait for a VM: never a hosted
   fallback (owner, 2026-12-11). Fork pull requests and dispatches by others run on hosted `macos-latest`. The
   owner's switch `SELF_HOSTED_MAC=off` sends everything to hosted runners.
-- `runs-on` is the routing expression in `tests/_mac_runner.py`: CI jobs ask for `self-hosted` + `heinzel-mac-ci`,
-  release jobs for `self-hosted` + `heinzel-mac`. The long jobs `macos-web` and `macos-supervised` also ask for
-  `heinzel-mac-fast`, which the slower host does not register, while the variable `MAC_FAST_LABEL` is `on`. Host labels
-  such as `mini-pro` are for diagnostics only.
+- `runs-on` is the routing expression in `tests/_mac_runner.py`. CI jobs ask for `self-hosted` + `heinzel-mac-ci`, which
+  every host registers; release jobs for `self-hosted` + `heinzel-mac`, which only a host allowed to run them registers
+  (owner, 2026-12-11: the Mac mini, the Mac mini Pro and the MacBook Air). The long jobs `macos-web` and
+  `macos-supervised` also ask for `heinzel-mac-fast`, which the slower Air does not register, while the variable
+  `MAC_FAST_LABEL` is `on`. Host labels such as `mini-pro` are for diagnostics only.
 - Jobs with signing or publishing secrets (`publish.yml`, `release-ios.yml`) run there only for a push or an owner
   dispatch on `main` or a `v*` tag of this repository, never for a pull request. The secrets stay in protected
   environments, the signing identity goes into a temporary keychain, and the VM is destroyed after the job.
@@ -46,10 +48,17 @@ Only on Apple silicon. Never add Intel macOS labels or runners; keep the bootstr
 - In a focused run the Coverage job runs the selected tests once and requires 90 percent of the changed executable lines
   under `src/heinzel/`; the whole-project floor is judged on main and in full runs. Every lane keeps its job and
   name, so a green lane of a pull request does not mean its suite ran: the job summary says so.
-- The in-place upgrade job and the macOS unit and integration tests run on a pull request only when the upgrade
-  selector picks update, lifecycle, kernel, spec or upgrade paths; the Mac then runs the tests of the changed paths that
-  can behave differently there (`mac_relevant` in `scripts/ci_focus.py`, `[select] mac_python` in `contexts.toml`).
-  The macOS-specific tests need a path of `[select] macos`, the Apple build one of `[select] apple_paths`.
+- The in-place upgrade job, like the macOS unit and integration tests, runs on a pull request only when the upgrade
+  selector picks update, lifecycle, kernel, spec or upgrade paths; it always runs on main and on release commits (owner,
+  2026-11-23).
+- When the selector picks them, macOS unit and integration run only the tests of the changed paths that can behave
+  differently on a Mac (owner, 2026-12-13): installer, updater, daemon and launchd, lifecycle, launcher, the Apple and
+  desktop apps, build, CI and lock files, and Python that names subprocess, signals, sockets, `os.kill`, home or temp
+  paths (`mac_relevant` in `scripts/ci_focus.py`, `[select] mac_python` in `contexts.toml`). This holds even when Linux
+  runs everything. The same doubts run the full Mac suite, and so do Mac-relevant paths that select no test; only a
+  change without a Mac-relevant path runs none.
+- The macOS-specific tests start for a path of `[select] macos` or `mac_python_paths`, the Apple build for one of
+  `[select] apple_paths`.
 - `CI OK` passes a job the selection skipped and fails on a selected job that failed, was cancelled or did not run. It
   names a job no runner took as abandoned: an infra failure.
 - A test the selection misses fails on main: fix the selection with that fix (`tests/unit/ci_focus_test.py`).
@@ -84,22 +93,25 @@ Only on Apple silicon. Never add Intel macOS labels or runners; keep the bootstr
   approve the resulting CI runs. Closed code-scanning threads are resolved in both.
 - `acceptance.yml`: `contents: read`, no secrets, publishes nothing; uploads `result.json`, which promotion reads. A
   candidate run (release wheel URL + sha256 + profile URL) is labelled `CANDIDATE_*`, never a public-path pass.
-- `prepare-release.yml` (`make release`): opens a release PR `chore(release): vX.Y.Z` by hand and dispatches CI on it
-  (token-made PRs trigger none); a maintainer reviews it. The normal way to a final is `release-chain.yml`.
-- `release-chain.yml` ("Release", core only, `scripts/release_chain.py`, ADR 0172): one final release up to its tag: cut on a
-  first-attempt green main tip, candidate CI (full, at most 3 attempts), merge as the owner (secret `RELEASE_TOKEN`)
-  only if main has not moved since the candidate base, tag and Publish. Dispatch again to resume. The schedule does
-  nothing unless `vars.AUTO_CUT` is `true`, which the owner decided against. A PR touching the chain runs it as a dry
-  run; a dispatch with `dry_run`, `version` and `cut_sha` replans that cut and prints plan, gate and candidate verdict;
-  with `probe` (from main only) it tests the token on a throwaway branch and draft PR.
+- A final is cut and merged by the local driver, `sm release drive X.Y.Z`; `release-tag.yml`, `publish.yml` and
+  `release-tail.yml` then run in Actions.
+- `prepare-release.yml` (`make release`): the way without `sm`. It opens the release PR `chore(release): vX.Y.Z` and
+  dispatches CI on it (token-made PRs trigger none); a maintainer reviews and merges it.
+- `release-chain.yml` ("Release", core only, `scripts/release_chain.py`, ADR 0172):
+  **today only a dry run.** A real run, `probe` and so `sm release VERSION` stop with an error until the protected freeze
+  and the queue integration are built. A PR touching the chain runs it as a dry run; a dispatch with `dry_run`, `version` and
+  `cut_sha` replans that cut and prints plan, gate and candidate verdict. Built for later: cut on a first-attempt green
+  main tip, candidate CI (full, at most 3 attempts), merge as the owner only if main has not moved, tag and Publish. The
+  schedule does nothing unless `vars.AUTO_CUT` is `true`, which the owner decided against.
 - `release-tail.yml` ("Release tail", core only): everything after the tag of a final or a candidate: compose at the
   wheel asset, PyPI, the sharded `acceptance.yml` on both OSes, the verdict, the marker `acceptance.json`, then, for a
   final, Latest. One concurrency group per version, so tails overlap; a marker waits until every older release is
   terminal. **A verdict counts only from a run's first attempt: repeat acceptance by a new dispatch, never by a rerun.**
   A rejected marker is replaced only by a person's dispatch from a main that moved since and accepts the same wheel
   and profile; the rejection stays as `acceptance-run-RUN.json`.
-- `release-rerun.yml`: reruns a job no runner took or a fetch that failed on any branch, on attempts 1 and 2, and a known
-  flake of a release candidate once (`.github/known-flakes.toml`).
+- `release-rerun.yml`: reruns failed jobs: on any branch, on attempts 1 and 2, a job no runner took or a failed fetch; on
+  main, once, a stray failure of at most two jobs; on a release candidate, once, a known flake
+  (`.github/known-flakes.toml`).
 - `release-control.yml`: the operator's surface of a release (status, hold, resume, retry, waive, abort, replace-tag), only
   for actors in `vars.RELEASE_OPERATORS`.
 - `release-freeze.yml`: its job is switched off and always shows as skipped.
@@ -110,8 +122,7 @@ Only on Apple silicon. Never add Intel macOS labels or runners; keep the bootstr
   `release/` branch, B3' and B4b on `refs/tags/v*rc*`, B4a on `refs/tags/v*`, environment `release` on `main` only,
   tag `v*rc*` on `macos-developer-id` (every tag pattern it admits key-created) and a stamped tree whose signing policy
   signs the candidate's tag, and PyPI holds less than 80% of its storage limit; the push job reads them back again. Finals keep the release pull request.
-- `edge.yml`: dark until `vars.RELEASE_CHANNELS` is set (ADR 0114); then publishes pre-releases `edge-v<version>`,
-  never latest, never on PyPI.
+- `edge.yml`: disabled by hand; publishes nothing.
 - `pypi.yml`: manual dispatch on a version tag; verifies and promotes the exact signed official GitHub release
   wheel and sdist without rebuilding (a candidate `X.Y.ZrcN` uploads its wheel alone), uploads only core with isolated trusted publishing in environment `pypi`.
 - `release.yml`: manual dispatch for one optional plugin; never builds or tests core.
