@@ -3,6 +3,7 @@
 import subprocess
 import sys
 import time
+from pathlib import Path
 
 import pytest
 
@@ -53,14 +54,15 @@ def test_a_server_that_works_for_a_while_and_answers_late_has_started(tmp_path, 
     assert found.outcome == "started"
     assert found.cpu_seconds > 0.5
     assert found.seconds >= 2
-    assert found.errors == []
+    assert (found.error, found.where) == (None, [])
 
 
 def test_one_that_ends_by_itself_is_broken_and_says_why(tmp_path):
-    source = "import sys\nprint('ValueError: no such port', file=sys.stderr)\nsys.exit(3)\n"
-    found = trial(tmp_path, source, timeout=scaled(60))
+    found = trial(tmp_path, "import sys\nsys.exit(3)\n", timeout=scaled(60))
     assert (found.outcome, found.exit_code, found.broken) == ("ended", 3, True)
-    assert found.errors == ["ValueError: no such port"]
+    found = trial(tmp_path, "raise ValueError('/Users/anna/a letter.txt')\n", timeout=scaled(60))
+    assert (found.outcome, found.exit_code, found.error) == ("ended", 1, "ValueError")
+    assert "anna" not in found.model_dump_json()
 
 
 def test_one_that_never_gets_ready_is_slow_and_gone_afterwards(tmp_path):
@@ -75,7 +77,7 @@ def test_one_that_never_gets_ready_is_slow_and_gone_afterwards(tmp_path):
     assert (found.outcome, found.broken) == ("slow", False)
     assert found.cpu_seconds > 0
     assert found.load is not None
-    assert "Traceback" in "\n".join(found.errors) or "still loading" in found.errors
+    assert found.error is None  # the KeyboardInterrupt that ended it is ours
     assert subprocess.run(["ps", "-p", seen.read_text()], capture_output=True, check=False).returncode != 0
 
 
@@ -97,7 +99,7 @@ def test_a_tool_folder_without_python_is_broken_and_no_room_for_a_trial_is_not(t
     monkeypatch.setattr(_trial, "copy_configuration", full)
     found = _trial.trial_start("9.9.9", command=["hz"])
     assert (found.outcome, found.broken) == ("unprepared", False)
-    assert "No space left on device" in found.errors[0]
+    assert found.error == "OSError ENOSPC"
 
 
 def test_the_processor_time_of_what_it_started_counts(tmp_path):
@@ -111,3 +113,73 @@ def test_the_processor_time_of_what_it_started_counts(tmp_path):
             assert _trial.cpu_seconds(parent.pid) >= 1
         finally:
             _trial._stop(parent)
+
+
+@pytest.mark.parametrize(
+    ("error", "said"),
+    [
+        ("OSError(28, 'full')", "OSError ENOSPC"),
+        ("OSError(24, 'files')", "OSError EMFILE"),
+        ("TimeoutError()", "TimeoutError"),
+        ("MemoryError()", "MemoryError"),
+    ],
+)
+def test_one_that_lacked_room_or_time_is_not_broken(tmp_path, error, said):
+    found = trial(tmp_path, f"raise {error}\n", timeout=scaled(60))
+    assert (found.outcome, found.broken, found.exit_code, found.error) == ("starved", False, 1, said)
+
+
+@pytest.mark.parametrize("line", ["220 mail.example.org ESMTP", "HTTP/1.1 " + "x" * 70_000])
+def test_a_server_that_does_not_speak_http_is_a_wrong_answer(tmp_path, line):
+    source = (
+        "import socket, sys\n"
+        "server = socket.create_server(('127.0.0.1', 0))\n"
+        "print(f'http://127.0.0.1:{server.getsockname()[1]}/#token=t', flush=True)\n"
+        "while True:\n"
+        "    peer, _ = server.accept()\n"
+        "    peer.recv(4096)\n"
+        f"    peer.sendall({line!r}.encode() + b'\\r\\n\\r\\n')\n"
+        "    peer.close()\n"
+    )
+    found = trial(tmp_path, source, timeout=scaled(60))
+    assert (found.outcome, found.broken) == ("wrong-answer", True)
+
+
+@pytest.mark.parametrize("before", [0, 4060, 4090, 600_000])
+def test_an_output_nobody_can_decode_or_without_an_end_does_not_hold_it_up(tmp_path, before):
+    """Both outputs share one pipe, and the link may come right after a half line, or be read in two parts."""
+    source = SLOW_SERVER.replace(
+        'print("starting", flush=True)',
+        f"sys.stderr.buffer.write(b'\\xff' * {before}); sys.stderr.flush()",
+    )
+    assert trial(tmp_path, source, "0", "0", timeout=scaled(60)).outcome == "started"
+
+
+def test_the_trial_ends_with_the_updater_that_started_it(tmp_path):
+    """`kill -9` during a trial left the new server running, and its folder with a copy of the configuration."""
+    seen = tmp_path / "seen"
+    server = (
+        "import os, pathlib, time\n"
+        f"pathlib.Path({str(seen)!r}).write_text(str(os.getpid()) + ' ' + os.environ['HZ_CONFIG_HOME'])\n"
+        "time.sleep(600)\n"
+    )
+    updater = (
+        "import sys\n"
+        "from heinzel.modules.system.updater._trial import trial_start\n"
+        f"trial_start('9.9.9', command=[sys.executable, '-I', '-S', '-c', {server!r}])\n"
+    )
+    with subprocess.Popen([sys.executable, "-c", updater], start_new_session=True) as process:
+        deadline = time.monotonic() + scaled(60)
+        while not (seen.is_file() and seen.read_text()) and time.monotonic() < deadline:
+            time.sleep(scaled(0.05))
+        pid, config = seen.read_text().split(" ", 1)
+        assert Path(config).is_dir()
+        process.kill()
+    while time.monotonic() < deadline and (alive(pid) or Path(config).parent.exists()):
+        time.sleep(scaled(0.05))
+    assert not alive(pid)
+    assert not Path(config).parent.exists()
+
+
+def alive(pid):
+    return subprocess.run(["ps", "-p", pid], capture_output=True, check=False).returncode == 0

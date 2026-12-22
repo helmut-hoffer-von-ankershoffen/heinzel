@@ -11,7 +11,7 @@ import pytest
 from heinzel._testing_fakes import FakeClock
 from heinzel.modules.system._trial_start import TrialStart
 from heinzel.modules.system.updater import _trial
-from heinzel.modules.system.updater._trial import private_lines, put_back_message, trial_reason
+from heinzel.modules.system.updater._trial import known_failure, put_back_message, trial_reason
 
 pytestmark = pytest.mark.unit
 LINK = "http://127.0.0.1:4711/#token=t"
@@ -133,60 +133,90 @@ def test_the_configuration_is_copied_without_the_state_it_shares_a_folder_with(t
     assert len(copied("own", (tmp_path / "state",))) == 7  # a folder of its own holds nothing but configuration
 
 
-def test_the_kept_lines_are_the_last_ones_short_and_without_anything_private():
-    secret = "xoxb-" + "1234567890-" * 2 + "AbCdEfGhIjKlMnOpQrSt"
-    home = "/Users/somebody"
-    text = "\n".join(
-        [
-            *(f"line {n}" for n in range(40)),
-            f'  File "{home}/.local/share/uv/tools/heinzel/lib/site-packages/heinzel/heads/_serve.py", line 7',
-            "    ^^^^^^^^^^^^",
-            f"token = {secret}",
-            f"cannot open {home}/Documents/letter to a friend.txt for somebody@example.org",
-            "GET https://user:hunter2@example.org/api/things?key=abc#token=def failed",
-            "  Input should be a valid integer [type=int_parsing, input_value='my own words', input_type=str]",
-            "x" * 500,
-        ]
+PRIVATE = [
+    "cannot open /Users/anna/My Clients/Bank GmbH/offer 12.pdf",
+    "'my private calendar name' is not a calendar",
+    "password hunter2",
+    "1 validation error for Settings\nspaces\n  Not a list [input_value=['on the divorce of Anna'], input_type=list]",
+    "-----END KEY-----\nc2hvcnQ=",
+    "Anna: see /Users/anna/heinzel/diary.py\nLetterError: to a friend",
+]
+
+
+@pytest.mark.parametrize("words", PRIVATE)
+def test_of_what_an_error_says_nothing_is_kept_only_its_type_and_place(tmp_path, words):
+    package = tmp_path / "heinzel"
+    (package / "heads" / "web").mkdir(parents=True)
+    for name in ("heads/_compose.py", "heads/web/__init__.py", "heads/web/_serve.py"):
+        (package / name).touch()
+    text = (
+        f"starting with {words}\n"
+        "Traceback (most recent call last):\n"
+        '  File "/Users/anna/My Tools/lib/site-packages/typer/main.py", line 12, in __call__\n'
+        "    return get_command(self)(*args, **kwargs)\n"
+        '  File "/Users/anna/My Tools/lib/site-packages/heinzel/heads/_compose.py", line 241, in ui\n'
+        '  File "/Users/anna/My Tools/lib/site-packages/heinzel/heads/web/__init__.py", line 58, in <module>\n'
+        '  File "/Users/anna/My Tools/lib/site-packages/heinzel/heads/web/_serve.py", line 322, in <module>\n'
+        f"    raise RuntimeError({words!r})\n"
+        "    ^^^^^^^^^^^^^^^^^^^^^^^^^^^^\n"
+        '  File "/Users/anna/heinzel/letters to a friend.py", line 3, in anna\n'
+        '  File "/Users/anna/heinzel/diary.py", line 7, in anna\n'
+        f"pydantic_core._pydantic_core.ValidationError: {words}\n"
+        f"{words}\n"
     )
-    lines = private_lines(text)
-    assert len(lines) == 6
-    assert lines[0] == 'File "_serve.py", line 7'
-    said = "\n".join(lines)
-    for private in (secret, "somebody", "Documents", "hunter2", "key=abc", "token=def", "my own words", "example.org/"):
-        assert private not in said
-    assert max(map(len, lines)) <= 200
-    assert private_lines("") == []
-
-
-def test_of_a_boxed_traceback_the_calls_and_the_error_are_kept_not_the_box():
-    """As hz itself prints one, 80 columns wide: a path breaks where the box ends."""
-
-    def boxed(text):
-        return f"\u2502 {text:<76} \u2502"
-
-    text = "\n".join(
-        [
-            "\u256d" + "\u2500" * 30 + " Traceback (most recent call last) " + "\u2500" * 13 + "\u256e",
-            boxed("/Users/somebody/.local/share/uv/tools/heinzel/lib/python3.15/site-packages/h"),
-            boxed("einzel/heads/web/_serve.py:322 in <module>"),
-            boxed(""),
-            boxed("  321 "),
-            boxed("\u2771 322 raise RuntimeError(f'cannot open /Users/somebody/Documents/lett"),
-            boxed("  er-to-a-friend.txt')"),
-            "\u2570" + "\u2500" * 78 + "\u256f",
-            "RuntimeError: cannot open /Users/somebody/Documents/letter-to-a-friend.txt",
-        ]
+    assert known_failure(text.splitlines(keepends=True), package) == (
+        "ValidationError",
+        ["heinzel.heads._compose:241", "heinzel.heads.web:58", "heinzel.heads.web._serve:322"],
     )
-    assert private_lines(text) == ["_serve.py:322 in <module>", "RuntimeError: cannot open a file"]
+    assert known_failure([f"{words}\n"], package) == (None, [])  # without a traceback nothing is known
+
+
+def test_of_several_errors_the_last_one_counts_and_the_system_s_come_with_their_code():
+    text = """Traceback (most recent call last):
+  File "/x/site-packages/heinzel/kernel/_boot.py", line 12, in boot
+KeyError: 'anna'
+
+During handling of the above exception, another exception occurred:
+
+Traceback (most recent call last):
+  File "/x/site-packages/heinzel/modules/system/updater/_trial.py", line 7, in here
+OSError: [Errno 28] No space left on device: '/Users/anna/x'
+"""
+    assert known_failure(text.splitlines(keepends=True)) == (
+        "OSError ENOSPC",
+        ["heinzel.modules.system.updater._trial:7"],
+    )
+
+
+def test_a_trial_that_fails_itself_says_the_type_and_the_place():
+    def broken(_version):
+        return _trial.trial_environment(None, {}, None)  # a mistake in the trial's own code
+
+    tried = _trial.tried_start(broken, "9.9.9")
+    assert (tried.trial.outcome, tried.trial.broken, tried.trial.error, tried.ends) == (
+        "unprepared",
+        False,
+        "TypeError",
+        None,
+    )
+    assert tried.trial.where[-1].startswith("heinzel.modules.system.updater._trial:")
+
+    def ending(_version):
+        raise KeyboardInterrupt
+
+    assert isinstance(_trial.tried_start(ending, "9.9.9").ends, KeyboardInterrupt)
 
 
 BACK = "hz 1.0.0 and its plugins were put back as they were and keep running."
 
 
 def test_the_message_says_why_in_one_plain_sentence():
-    ended = TrialStart(outcome="ended", exit_code=3, seconds=12.2)
+    ended = TrialStart(
+        outcome="ended", exit_code=1, seconds=12.2, error="RuntimeError", where=["heinzel.heads.web._serve:322"]
+    )
     assert put_back_message("1.0.0", None, ("9.9.9", ended)) == (
-        "hz 9.9.9 was installed but didn't start: hz 9.9.9 ended by itself with exit code 3 after 12 seconds. "
+        "hz 9.9.9 was installed but didn't start: hz 9.9.9 ended by itself with exit code 1 after 12 seconds "
+        "(RuntimeError in heinzel.heads.web._serve, line 322). "
         f"{BACK} That update won't be tried again; a newer one will."
     )
     slow = TrialStart(outcome="slow", seconds=601, cpu_seconds=41, load=47.2, cores=12)
@@ -196,8 +226,15 @@ def test_the_message_says_why_in_one_plain_sentence():
     )
 
 
+def test_an_end_for_a_wrong_setting_is_said_in_words():
+    trial = TrialStart(outcome="ended", exit_code=78, seconds=1.0)
+    assert trial_reason("9.9.9", trial) == (
+        "hz 9.9.9 ended by itself with exit code 78, which means a setting it can't use, after 1 second"
+    )
+
+
 def test_every_outcome_has_its_words():
-    outcomes = ["ended", "wrong-answer", "missing", "stopped", "slow", "stalled", "unprepared"]
+    outcomes = ["ended", "wrong-answer", "missing", "stopped", "starved", "slow", "stalled", "unprepared"]
     said = [trial_reason("9.9.9", TrialStart(outcome=outcome, seconds=130.0)) for outcome in outcomes]
     assert len(set(said)) == len(outcomes)
     assert all(line.startswith("hz 9.9.9 ") and not line.endswith(".") for line in said)

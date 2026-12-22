@@ -153,10 +153,12 @@ place (ADR 0047, 0083) and runs whether or not a window is open.
   the standard app starts, and the daemon mutation completes with a handover to the same code, none left pending.
   One plain message says what happened. An update whose trial proved it broken (it ended by itself, or answered as
   another version) is never tried again; a newer one is. **Slow is not broken** (amended 22 Dec): one that still runs at
-  the end, makes no progress, was stopped by something else or found no room is tried again after an hour, from the
+  the end, makes no progress, was stopped by something else or lacked room, memory or time is tried again after an hour, from the
   second time in a row on once the computer is less busy (at most 12 hours later), and from the third on once a day,
-  which the message says. How it ended, its seconds, processor time, the load and the last lines of its error output
-  (cut, without secrets and paths) are in the log, the state file and `hz system doctor`. A refusal by hz 0.9.99rc33 or
+  which the message says. How it ended, its exit code, seconds, processor time and the load are in the log, the
+  state file and `hz system doctor`, with the type of its error and the calls inside hz (`module:line`); nothing the
+  trial wrote is kept, for an error's words can hold anything. An error of the trial itself is no verdict: everything is
+  put back, always. A trial whose updater is gone ends by itself and takes its folders along. A refusal by hz 0.9.99rc33 or
   older, which had 90 seconds and kept no reason, is forgotten once. Other failures try again no sooner than 6 hours later. An update that couldn't be downloaded (no server answered, and uv
   had not touched the tool folder) is tried again after 5 minutes, doubling with each one in a row up to 6 hours.
   Meeting another installation change (its gate, or the update lock

@@ -25,6 +25,7 @@ class RestoredHandoverError(HeinzelError):
         tried: tuple[str, TrialStart] | None = None,
     ) -> None:
         reason = "The new installation did not start and will not be retried." if refused else why
+        reason = reason or "The new installation did not finish starting and is tried again later."
         super().__init__(f"The previous installation was restored. {reason} {pending}")
         self.pending = pending
         self.refused = refused

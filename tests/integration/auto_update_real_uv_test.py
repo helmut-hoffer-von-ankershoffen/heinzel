@@ -9,6 +9,7 @@ folder, its tool, executable and cache folders are temporary, and no uv configur
 import base64
 import fcntl
 import hashlib
+import http.client
 import json
 import os
 import re
@@ -232,6 +233,31 @@ def test_real_uv_puts_everything_back_when_the_new_version_does_not_start(tool, 
     assert tool.startup_state_matches()
 
 
+@pytest.mark.parametrize(
+    "error", [http.client.BadStatusLine("220 mail"), RuntimeError(), KeyError("x"), KeyboardInterrupt()]
+)
+def test_real_uv_puts_everything_back_when_the_trial_itself_fails(tool, tmp_path, error):
+    """The new hz stayed installed, untried, and the web service refused every later update until it restarted."""
+    receipt = (tool.prefix / "uv-receipt.toml").read_bytes()
+
+    def fails(_version):
+        raise error
+
+    if isinstance(error, Exception):
+        result = apply(tool, tmp_path, starts=fails)
+        assert (result.updated, result.restored, result.refused) == (False, True, False), result.message
+        assert (result.trial.outcome, result.trial.error) == ("unprepared", type(error).__name__)
+    else:
+        with pytest.raises(type(error)):
+            apply(tool, tmp_path, starts=fails)
+    versions = environment_versions(tool.prefix)
+    assert (versions["heinzel"], versions["heinzel-clock"], versions["fakedep"]) == ("1.0.0", "1.0.0", "1.0.0")
+    assert (tool.prefix / "uv-receipt.toml").read_bytes() == receipt
+    assert tool.startup_state_matches()
+    assert not (tmp_path / "state" / "before-update").exists()  # nothing is left to recover
+    assert apply(tool, tmp_path, starts=True).updated  # and the next update goes through
+
+
 # A release that needs a newer Python than the tool runs on ------------------------------------------------------------
 
 NEWER = f"{sys.version_info.major}.{sys.version_info.minor + 1}"
@@ -347,17 +373,23 @@ def test_real_uv_keeps_the_continuity_record_across_a_successful_move(newer_rele
 
 
 @MANAGED_PYTHON
-def test_real_uv_interrupted_after_replacing_python_restores_verified_continuity(newer_release, tmp_path):
+def test_real_uv_interrupted_after_replacing_python_restores_verified_continuity(newer_release, tmp_path, monkeypatch):
+    """The updater is killed during the trial. An error there would be put back at once, a dead process puts nothing."""
     managed_python_or_skip()
     original = (newer_release.prefix / "bin/python").resolve(), newer_release.content_fingerprint()
 
-    def interrupted(version):
+    def tried(version):
         assert version == "2.0.0"
         assert (newer_release.prefix / "bin/python").resolve() != original[0]
+        return False
+
+    def killed(*_args, **_kwargs):
         raise InterruptedError
 
-    with pytest.raises(InterruptedError):
-        apply(newer_release, tmp_path, starts=interrupted, releases=NeedsNewerPython())
+    with monkeypatch.context() as dying:
+        dying.setattr(UpdateService, "_put_back", killed)
+        with pytest.raises(InterruptedError):
+            apply(newer_release, tmp_path, starts=tried, releases=NeedsNewerPython())
 
     state = tmp_path / "state"
     fresh = Installation(Progress(), prefix=newer_release.prefix, uv=shutil.which("uv"))

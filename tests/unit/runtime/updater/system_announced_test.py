@@ -749,6 +749,22 @@ def test_an_update_that_does_not_start_is_put_back_and_refused(tmp_path, monkeyp
     assert not lifecycle.pending
 
 
+def test_a_trial_that_fails_itself_is_put_back_and_leaves_no_mutation_open(tmp_path, monkeypatch):
+    update, tool, lifecycle, _ = service(tmp_path, monkeypatch)
+    before = contents(tool.prefix)
+
+    def fails(_version):
+        raise RuntimeError
+
+    result = update.apply_announced(
+        news(plugins={"heinzel-clock": "2.0.0"}), current="1.0.0", folder=tmp_path / "state", trial=fails
+    )
+    assert (result.updated, result.restored, result.refused) == (False, True, False)
+    assert contents(tool.prefix) == before
+    assert tool.startup_state_matches()
+    assert not lifecycle.pending
+
+
 GIT_CRM = '{ name = "heinzel-crm", git = "https://example.test/crm?rev=main" }'
 
 

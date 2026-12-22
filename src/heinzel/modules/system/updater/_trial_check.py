@@ -36,10 +36,10 @@ def update_trial_checks(state_dir: Path) -> list[Check]:
     detail = f"{at.astimezone():%Y-%m-%d %H:%M}: {trial_reason(version, trial)}"
     if trial.prepare_seconds:
         detail += f"; {round(trial.prepare_seconds)} seconds of that prepared its folders"
-    if trial.errors:
-        detail += f"; its last lines: {' | '.join(trial.errors)}"
+    if trial.where:
+        detail += f"; it was at {', '.join(trial.where)}"
     if trial.broken:
-        fix = "It is not tried again; a newer release is. The web server's log has the same lines"
+        fix = "It is not tried again; a newer release is"
         return [Check(name=NAME, status=Status.DEGRADED, detail=detail, fix=fix)]
     if plan.slow_starts < SLOW_TRIES:
         return [Check(name=NAME, status=Status.UP, detail=f"{detail}; it is tried again")]

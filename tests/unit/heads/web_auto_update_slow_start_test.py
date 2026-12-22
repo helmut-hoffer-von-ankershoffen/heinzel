@@ -11,6 +11,7 @@ from heinzel.modules.system._handover import PendingHandoverError, RestoredHando
 from heinzel.modules.system._models import AnnouncedUpdate
 from heinzel.modules.system._trial_start import TrialStart
 from heinzel.modules.system.updater import _schedule_slow
+from heinzel.modules.system.updater._download import DownloadFailedError
 from heinzel.modules.system.updater._schedule_plan import FILENAME, Plan
 from heinzel.modules.system.updater._trial import put_back_message
 from heinzel.modules.system.updater._trial_check import update_trial_checks
@@ -18,9 +19,9 @@ from tests.unit.heads.web_auto_update_test import AutoUpdater, Result, advance, 
 
 pytestmark = pytest.mark.unit
 SLOW = TrialStart(
-    outcome="slow", seconds=601, prepare_seconds=2, cpu_seconds=41, load=47, cores=12, errors=["still loading"]
+    outcome="slow", seconds=601, prepare_seconds=2, cpu_seconds=41, load=47, cores=12, where=["heinzel.kernel._boot:40"]
 )
-BROKEN = TrialStart(outcome="ended", exit_code=3, seconds=12, errors=["ValueError: no such port"])
+BROKEN = TrialStart(outcome="ended", exit_code=3, seconds=12, error="ValueError", where=["heinzel.heads.web:58"])
 HOUR = 3600
 
 
@@ -93,6 +94,25 @@ def test_the_next_ones_wait_for_a_calmer_computer_and_the_third_says_it_clearly(
     assert calls["update"] == 4
 
 
+def test_a_failed_download_in_between_does_not_start_the_count_again(make_kernel, tmp_path, busy):
+    """Else a hanging hz was tried 96 times in four days instead of 7."""
+    made, clock, _, _ = updater(make_kernel, tmp_path, outcome=put_back(SLOW))
+    slow = made._run_update
+    tried(made, clock)
+
+    def offline(_news):
+        raise DownloadFailedError
+
+    for expected in (1, 2, 3):
+        assert made.plan.slow_starts == expected
+        made._run_update = offline
+        tried(made, clock, 25 * HOUR)
+        assert (made.plan.slow_starts, made.plan.failed_downloads) == (expected, 1)
+        assert made.plan.trial["outcome"] == "slow"
+        made._run_update = slow
+        tried(made, clock, HOUR)
+
+
 def test_an_update_that_starts_in_the_end_leaves_nothing_behind(make_kernel, tmp_path, busy):
     made, clock, calls, kernel = updater(make_kernel, tmp_path, outcome=put_back(SLOW))
     tried(made, clock)
@@ -108,7 +128,7 @@ def test_a_broken_start_is_refused_for_good_with_its_reason_everywhere(make_kern
     caplog.set_level(logging.INFO)
     made, clock, calls, kernel = updater(make_kernel, tmp_path, outcome=put_back(BROKEN))
     tried(made, clock)
-    reason = "hz 9.9.9 ended by itself with exit code 3 after 12 seconds"
+    reason = "hz 9.9.9 ended by itself with exit code 3 after 12 seconds (ValueError in heinzel.heads.web, line 58)"
     assert reason in made.status().message
     assert made.status().last_failure.reason == reason
     for _ in range(20):
@@ -116,13 +136,13 @@ def test_a_broken_start_is_refused_for_good_with_its_reason_everywhere(make_kern
     assert calls["update"] == 1
     kept = json.loads((kernel.settings.state_dir / "web" / FILENAME).read_text())
     assert (kept["refused"]["core"], kept["refused_reason"]) == ("9.9.9", reason)
-    assert (kept["trial"]["outcome"], kept["trial"]["errors"]) == ("ended", ["ValueError: no such port"])
+    assert (kept["trial"]["outcome"], kept["trial"]["error"]) == ("ended", "ValueError")
     [record] = [r for r in caplog.records if getattr(r, "event", r.getMessage()).startswith("update.auto.trial")]
     assert record.levelno == logging.WARNING
     [check] = update_trial_checks(kernel.settings.state_dir)
     assert check.status is Status.DEGRADED
     assert reason in check.detail
-    assert "ValueError: no such port" in check.detail
+    assert "it was at heinzel.heads.web:58" in check.detail
     # The reason survives the restart, and with it the refusal.
     again = AutoUpdater(kernel, restart=lambda: None, development=None, clock=clock, version="1.0.0")
     assert (again.plan.refused["core"], again.plan.refused_reason) == ("9.9.9", reason)
@@ -135,7 +155,7 @@ def test_the_doctor_says_that_a_slow_start_is_tried_again(make_kernel, tmp_path,
     assert check.status is Status.UP
     assert "still starting after 10 minutes" in check.detail
     assert "2 seconds of that prepared its folders" in check.detail
-    assert check.detail.endswith("its last lines: still loading; it is tried again")
+    assert check.detail.endswith("it was at heinzel.kernel._boot:40; it is tried again")
     for _ in range(2):
         tried(made, clock, HOUR)
     [check] = update_trial_checks(kernel.settings.state_dir)
@@ -181,5 +201,6 @@ def test_a_put_back_whose_handover_is_uncertain_keeps_the_same_rule(make_kernel,
     assert calls["update"] == 1
     assert (made.plan.refused is not None) is trial.broken
     assert made.plan.trial["outcome"] == trial.outcome
+    assert "None" not in str(outcome)
     tried(made, clock, HOUR)
     assert calls["update"] == (1 if trial.broken else 2)

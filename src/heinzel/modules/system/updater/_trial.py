@@ -6,7 +6,13 @@ background process gets little of the processor and of the disk. So its own prog
 not the clock on the wall; if it doesn't get there, the update is tried again later.
 """
 
+__lazy_modules__ = [
+    "heinzel.modules.system.updater._adapter_trial_guard",
+]
+
 import contextlib
+import errno
+import http.client
 import json
 import os
 import re
@@ -19,21 +25,21 @@ import threading
 import urllib.error
 import urllib.parse
 import urllib.request
-from collections.abc import Callable, Collection, Mapping, Sequence
+from collections import deque
+from collections.abc import Callable, Collection, Iterable, Mapping, Sequence
 from dataclasses import dataclass
 from functools import partial
 from http import HTTPStatus
 from pathlib import Path
-from typing import Any, cast
+from typing import Any, NamedTuple, cast
 
 import psutil
 
 from heinzel._adapter_system import SYSTEM_CLOCK, SYSTEM_RUNNER
-from heinzel.kernel import clean_text, redact_emails, user_config_dir
+from heinzel.kernel import user_config_dir
 from heinzel.modules.system._trial_start import TrialOutcome, TrialStart
+from heinzel.modules.system.updater._adapter_trial_guard import GUARD
 from heinzel.ports import Clock, ProcessRunner, RunningProcess
-from heinzel.spec._redaction import REDACTED, redact_secrets
-from heinzel.spec._telemetry import looks_like_credential
 
 END_SECONDS = 600.0
 """A trial that still makes progress is waited for this long."""
@@ -42,6 +48,8 @@ STALL_SECONDS = 120.0
 LOOK_SECONDS = 2.0
 """How often its CPU time is read."""
 POLL_SECONDS = 0.1
+READ_SECONDS = 5.0
+"""How long the rest of the trial's output may take once it is over."""
 PROGRESS = 0.01
 """CPU seconds that count as progress: what the system clocks can tell apart."""
 ANSWER_SECONDS = 10.0
@@ -49,8 +57,10 @@ ANSWER_SECONDS = 10.0
 STOP_SECONDS = 15.0
 """How long the trial's server may take to stop, and to be gone once it was killed."""
 
-ERROR_LINES, ERROR_LENGTH, ERROR_BYTES = 6, 200, 16 * 1024
-"""How much of what the trial wrote to its error output is kept: its last lines, each cut."""
+OUTPUT_LINES, OUTPUT_LENGTH = 500, 4096
+"""How much of what the trial writes is held in memory, for its error; none of it is written anywhere."""
+CALLS = 3
+"""How many of the calls that led to its error are kept."""
 
 TRIAL_DIRECTORIES = {
     "HZ_STATE_DIR": "state",
@@ -66,24 +76,10 @@ CONFIGURATION = ("skills", "workflows")
 _OUTSIDE = frozenset({signal.SIGHUP, signal.SIGINT, signal.SIGKILL, signal.SIGTERM})
 """Signals that come from somebody else: a log-out, a shutdown, a system short of memory. They prove nothing."""
 
-INTERRUPTIBLE = (
-    "import os, signal, sys; signal.signal(signal.SIGINT, signal.SIG_DFL); os.execvp(sys.argv[1], sys.argv[1:])"
-)
-"""Starts a trial's command with SIGINT at its default, in the same process (it replaces itself with the command).
 
-A process started by a background shell job or under `nohup` ignores SIGINT, and every child inherits that. The trial
-is stopped with SIGINT, so a server that started with SIGINT ignored would stop the trial only after the wait and the
-kill. A function run between fork and exec would do the same, but is not safe in a process with threads.
-"""
-ERRORS = "import os, sys; os.dup2(os.open(sys.argv.pop(1), os.O_WRONLY | os.O_CREAT | os.O_APPEND, 0o600), 2); "
-"""Before that: its error output goes into the file named first, for the reason when it doesn't start."""
-
-
-def interruptible(command: Sequence[str], errors: Path | None = None) -> list[str]:
-    """`command`, started so that SIGINT stops it whatever this process inherited for that signal."""
-    if errors is None:
-        return [sys.executable, "-I", "-S", "-c", INTERRUPTIBLE, *command]
-    return [sys.executable, "-I", "-S", "-c", ERRORS + INTERRUPTIBLE, str(errors), *command]
+def guarded(command: Sequence[str], scratch: Path) -> list[str]:
+    """`command` under `GUARD`, for this process and the trial's folder `scratch`."""
+    return [sys.executable, "-I", "-S", "-c", GUARD, str(os.getpid()), str(scratch), *command]
 
 
 def copy_configuration(config: Path, copy: Path, shared: Collection[Path] = ()) -> None:
@@ -123,6 +119,7 @@ def trial_environment(
         env[variable] = str(scratch / name)
     env["HZ_AUTO_UPDATE"] = "false"
     env["HZ_UPDATE_CHECK"] = "false"
+    env["TYPER_STANDARD_TRACEBACK"] = "1"  # not the drawn one, which breaks long paths: `known_failure` reads it
     return env
 
 
@@ -132,7 +129,7 @@ def ready_trial(shared: Collection[Path]) -> Callable[[str], TrialStart]:
     To be called before anything is installed: afterwards the tool folder this process loads from holds another hz.
     """
     trial = partial(trial_start, shared=tuple(shared))
-    _ = (cpu_seconds(os.getpid()), private_lines(""), TrialStart(outcome="started"), SYSTEM_CLOCK.monotonic())
+    _ = (cpu_seconds(os.getpid()), TrialStart(outcome="started"), SYSTEM_CLOCK.monotonic(), SYSTEM_RUNNER, GUARD)
     return trial
 
 
@@ -164,19 +161,21 @@ def trial_start(  # noqa: PLR0913 - the two ends, then the seams tests replace, 
             scratch = Path(folder)
             env = trial_environment(scratch, os.environ, user_config_dir(), shared)
             prepared = clock.monotonic() - began
-            errors = scratch / "errors.txt"
             try:
-                child = runner.spawn(interruptible(command, errors), env=env, capture=True)
+                child = runner.spawn(guarded(command, scratch), env=env, capture=True)
             except (FileNotFoundError, NotADirectoryError, PermissionError) as exc:  # this tool folder has no Python
-                return TrialStart(outcome="missing", errors=private_lines(str(exc)))
+                return TrialStart(outcome="missing", error=_error(exc))
             watch = _Watch(child, version, clock, timeout, stall)
             try:
                 outcome, code = watch.verdict()
             finally:
                 _stop(child)
-                watch.reader.join(1)
+                watch.reader.join(READ_SECONDS)
                 if child.stdout is not None and not watch.reader.is_alive():  # else a grandchild still holds the pipe
                     child.stdout.close()
+            error, where = known_failure(watch.lines) if outcome != "started" else (None, [])
+            if outcome == "ended" and error is not None and not SCARCE.isdisjoint(error.split()):
+                outcome = "starved"
             return TrialStart(
                 outcome=outcome,
                 exit_code=code,
@@ -185,16 +184,14 @@ def trial_start(  # noqa: PLR0913 - the two ends, then the seams tests replace, 
                 cpu_seconds=None if watch.used is None else round(watch.used, 1),
                 load=_load(),
                 cores=os.cpu_count(),
-                errors=[] if outcome == "started" else private_lines(_tail(errors)),
+                error=error
+                if outcome in {"ended", "starved"}
+                else None,  # else it is the KeyboardInterrupt that stopped it
+                where=where,
             )
-    except OSError as exc:  # no room or no memory for a trial says nothing about the new hz
-        return TrialStart(
-            outcome="unprepared",
-            seconds=round(clock.monotonic() - began, 1),
-            load=_load(),
-            cores=os.cpu_count(),
-            errors=private_lines(f"{type(exc).__name__}: {exc.strerror or exc}"),
-        )
+    except Exception as exc:  # noqa: BLE001 - no room for a trial, or its own mistake: no word about the new hz
+        seconds = round(clock.monotonic() - began, 1)
+        return own_failure(exc).model_copy(update={"seconds": seconds, "load": _load(), "cores": os.cpu_count()})
 
 
 @dataclass
@@ -212,16 +209,25 @@ class _Watch:
     def __post_init__(self) -> None:
         """Read its output for the session link, on a thread: a pipe has no time limit."""
         self._link: str | None = None
+        self.lines: deque[str] = deque(maxlen=OUTPUT_LINES)
         self._seen: float | None = None
         self.reader = threading.Thread(target=self._read, name="hz-trial-output", daemon=True)
         self.reader.start()
 
     def _read(self) -> None:
+        """Read all of its output, to the end: a full pipe would hold the trial up."""
+        if self.child.stdout is None:
+            return
+        pipe: Any = getattr(self.child.stdout, "buffer", self.child.stdout)  # bytes: any output can be read
+        rest = ""
         with contextlib.suppress(OSError, ValueError):  # closed meanwhile
-            for line in self.child.stdout or ():
-                if _session(line) is not None:
-                    self._link = line
-                    return
+            while raw := pipe.readline(OUTPUT_LENGTH):
+                line: str = raw.decode("utf-8", "replace") if isinstance(raw, bytes) else raw
+                if self._link is None and (link := _LINK.search(rest + line)) is not None and _session(link.group()):
+                    self._link = link.group()
+                else:
+                    self.lines.append(line)
+                rest = "" if line.endswith("\n") else line
 
     def verdict(self) -> tuple[TrialOutcome, int | None]:
         """How the trial went, and its exit code when it ended by itself."""
@@ -318,9 +324,9 @@ def _answer(line: str, version: str) -> bool | None:
     except urllib.error.HTTPError as exc:
         with exc:
             return None if exc.code == HTTPStatus.SERVICE_UNAVAILABLE else False
-    except OSError:  # too slow to answer, or not listening yet
+    except (OSError, http.client.IncompleteRead):  # too slow to answer, not listening yet, or cut off
         return None
-    except ValueError:
+    except (ValueError, http.client.HTTPException):  # no JSON, or not even HTTP
         return False
     return isinstance(answer, dict) and cast("dict[str, object]", answer).get("version") == version
 
@@ -332,73 +338,111 @@ def _load() -> float | None:
         return None
 
 
-def _tail(path: Path) -> str:
-    try:
-        with path.open("rb") as file:
-            file.seek(max(0, path.stat().st_size - ERROR_BYTES))
-            return file.read(ERROR_BYTES).decode("utf-8", "replace")
-    except OSError:
-        return ""
+_LINK = re.compile(r"http://127\.0\.0\.1:\d+/\S*#\S+(?=\s)")
+"""The session link, once it is there to its end: half a token would get a refusal, and that a verdict."""
+_CALL = re.compile(r'\s+File "[^"]*/heinzel/((?:\w+/)*\w+)\.py", line (\d{1,6})(?:, in |$)')
+_ANY_CALL = re.compile(r'\s+File "')
+_TYPE = re.compile(r"(?:[A-Za-z_]\w*\.)*([A-Za-z_]\w{0,60})(?::|\s*$)")
+_NUMBER = re.compile(r"\[Errno (\d{1,3})\]")
+SCARCE = frozenset(
+    ["MemoryError", "TimeoutError", "TimeoutExpired", "EAGAIN", "EDQUOT", "EMFILE", "ENFILE", "ENOMEM", "ENOSPC"]
+)
+"""Errors that say what the computer lacked, room, memory or time, and nothing about the new hz."""
+PACKAGE = Path(__file__).parents[3]
+"""The folder of the `heinzel` package, which the new hz has as well: it was installed over this one."""
 
 
-_PATH = re.compile(r"(?:~|\.{1,2})?/[^\s'\"`,;:()]+")
-_QUERY = re.compile(r"(?<=[^\s?#])[?#][^\s'\"]{1,2000}")
-_INPUT = re.compile(r"(input_value=)[^\n]{0,2000}?(?=, input_type=|\]|$)")
+def known_failure(lines: Iterable[str], package: Path = PACKAGE) -> tuple[str | None, list[str]]:
+    """The type of the last error in a trial's output, and the last calls inside hz that led to it.
 
-
-_BOX = tuple("\u2502\u256d\u2570\u2500\u250c\u2514\u251c")
-_FRAME = re.compile(r"[\w-]+\.py:\d+ in [\w<>.]+")
-
-
-def private_lines(text: str) -> list[str]:
-    """The last lines of an error output, short and without secrets, addresses, links' queries, values and paths.
-
-    hz draws a traceback in a box that breaks long lines, also in the middle of a path: of a box, only where each call
-    was is kept.
+    Only names hz itself knows: a type that ends a traceback, and `module:line` for a file this package really has.
+    What an error says is free text. It can hold a path, a name from the calendar or a password in plain words, which
+    no pattern finds reliably, so none of it is kept.
     """
-    lines = [line for raw in text.splitlines() if (line := _plain(" ".join(clean_text(raw).split())))]
-    return [_private(line) for line in lines[-ERROR_LINES:]]
+    error, calls, inside = None, list[str](), False
+    for line in lines:
+        if _ANY_CALL.match(line):
+            if not inside:  # the next traceback, of the error that followed from this one
+                inside, calls = True, []
+            call = _CALL.match(line)
+            if call is not None and (package / f"{call[1]}.py").is_file():
+                calls.append(f"{'.'.join(('heinzel', *call[1].split('/'))).removesuffix('.__init__')}:{call[2]}")
+        elif inside and line.strip() and not line[0].isspace():
+            inside, named = False, _TYPE.match(line)
+            number = _NUMBER.search(line)
+            error = None if named is None else _numbered(named[1], None if number is None else int(number[1]))
+    return error, calls[-CALLS:]
 
 
-def _plain(line: str) -> str:
-    if line.startswith(_BOX):
-        frame = _FRAME.search(line)
-        return "" if frame is None else frame.group()
-    return line if line.strip("^~ ") else ""
+def _numbered(name: str, number: int | None) -> str:
+    code = None if number is None else errno.errorcode.get(number)
+    return name if code is None else f"{name} {code}"
 
 
-def _private(line: str) -> str:
-    line = _QUERY.sub("", _INPUT.sub(rf"\1{REDACTED}", line))
-    line = _PATH.sub(lambda found: name if (name := Path(found.group()).name).endswith(".py") else "a file", line)
-    line = redact_emails(redact_secrets(line))
-    if looks_like_credential(line, free_text=True):
-        return REDACTED
-    return line if len(line) <= ERROR_LENGTH else line[: ERROR_LENGTH - 1].rstrip() + "\u2026"
+def _error(exc: BaseException) -> str:
+    return _numbered(type(exc).__name__, exc.errno if isinstance(exc, OSError) else None)
+
+
+def own_failure(exc: BaseException) -> TrialStart:
+    """A trial that never came to a verdict because of `exc`: with its type and place, without its words."""
+    calls: list[str] = []
+    trace = exc.__traceback__
+    while trace is not None:
+        if (name := str(trace.tb_frame.f_globals.get("__name__"))).split(".")[0] == "heinzel":
+            calls.append(f"{name}:{trace.tb_lineno}")
+        trace = trace.tb_next
+    return TrialStart(outcome="unprepared", error=_error(exc), where=calls[-CALLS:])
 
 
 # What people read -----------------------------------------------------------------------------------------------------
 
 
-def tried_start(answer: TrialStart | bool) -> TrialStart:
-    """What a trial said; a bare no is one that ended."""
+class Tried(NamedTuple):
+    """A version and how its trial went."""
+
+    version: str
+    trial: TrialStart
+    ends: BaseException | None = None
+    """What asked this process to end during the trial; to be raised once everything is put back."""
+
+
+def tried_start(trial: Callable[[str], TrialStart | bool], version: str) -> Tried:
+    """What `trial` says about `version`; a bare no is one that ended. Never raises: the new hz is installed already."""
+    try:
+        answer = trial(version)
+    except Exception as exc:  # noqa: BLE001 - without a verdict the old hz comes back, whatever went wrong
+        return Tried(version, own_failure(exc))
+    except BaseException as exc:  # noqa: BLE001 - the same, and then it ends
+        return Tried(version, own_failure(exc), exc)
     if isinstance(answer, TrialStart):
-        return answer
-    return TrialStart(outcome="started" if answer else "ended")
+        return Tried(version, answer)
+    return Tried(version, TrialStart(outcome="started" if answer else "ended"))
 
 
 def trial_reason(version: str, trial: TrialStart) -> str:
     """Why the trial start of hz `version` didn't work, in one short sentence without a full stop."""
     code, after = trial.exit_code, "" if trial.seconds is None else f" after {_span(trial.seconds)}"
     how = "" if code is None else f" with exit code {code}" if code >= 0 else f" with signal {-code}"
+    if code == os.EX_CONFIG:  # hz ends so for settings it can't use, and `hz system doctor` names them
+        how += ", which means a setting it can't use,"
     said = {
-        "ended": f"ended by itself{how}{after}",
+        "ended": f"ended by itself{how}{after}{_place(trial)}",
         "wrong-answer": f"started, but didn't answer as hz {version}",
         "missing": "couldn't be run",
+        "starved": f"ended for lack of room, memory or time{after}{_place(trial)}",
         "stopped": f"was stopped by something else while it was starting{after}",
-        "unprepared": f"got no trial start: {' '.join(trial.errors) or 'its folders could not be prepared'}",
+        "unprepared": f"could not be tried{_place(trial)}",
         "stalled": f"was still starting{after} and had stopped making progress{_figures(trial)}",
     }
     return f"hz {version} {said.get(trial.outcome) or f'was still starting{after}{_figures(trial)}'}"
+
+
+def _place(trial: TrialStart) -> str:
+    said = [trial.error] if trial.error else []
+    if trial.where:
+        module, _, line = trial.where[-1].partition(":")
+        said.append(f"in {module}, line {line}")
+    return f" ({' '.join(said)})" if said else ""
 
 
 def _figures(trial: TrialStart) -> str:

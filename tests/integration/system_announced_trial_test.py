@@ -156,11 +156,3 @@ def test_a_trial_start_stops_its_server_at_once_when_this_process_ignores_sigint
     assert answered.outcome == "started"
     assert waits == [15]  # one wait: the server ended on SIGINT, no kill and no second wait
     assert took < 15
-
-
-def test_the_trial_command_resets_sigint_and_keeps_the_command_and_its_arguments():
-    command = announced.interruptible(["hz", "ui", "serve", "--port", "0"])
-    assert command[:4] == [sys.executable, "-I", "-S", "-c"]
-    assert "signal.signal(signal.SIGINT, signal.SIG_DFL)" in command[4]
-    assert "os.execvp(sys.argv[1], sys.argv[1:])" in command[4]
-    assert command[5:] == ["hz", "ui", "serve", "--port", "0"]

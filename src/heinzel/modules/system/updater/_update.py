@@ -72,7 +72,7 @@ from heinzel.modules.system.updater._announced import (
 from heinzel.modules.system.updater._download import DownloadFailedError, server_away
 from heinzel.modules.system.updater._plugin_releases import COMMIT, PinnedPlugins
 from heinzel.modules.system.updater._recovery_staging import supervised_recovery
-from heinzel.modules.system.updater._trial import put_back_message, tried_start
+from heinzel.modules.system.updater._trial import Tried, put_back_message, tried_start
 from heinzel.modules.system.updater._unreadable import KEEP_COMMAND, refusal, transient, unreadable
 from heinzel.modules.system.updater._update_channels import UpdateChannels
 from heinzel.modules.system.updater._update_heads import recorded_flavor
@@ -265,10 +265,10 @@ class UpdateService(UpdateChannels):
                         generation = self._installation.restore_receipt_requirements(
                             expected=generation, original=original_receipt, names=selection.held_at_commit
                         )
-                except (HeinzelError, OSError) as exc:
+                except Exception as exc:  # noqa: BLE001 - whatever failed, what it left is never what runs next
                     return self._put_back_failed(snapshot, (scope, plan), before, current, exc)
-                if (tried := tried_start(trial(target))).outcome != "started":
-                    return self._put_back(snapshot, (scope, plan), before, current, None, tried=(target, tried))
+                if (tried := tried_start(trial, target)).trial.outcome != "started":
+                    return self._put_back(snapshot, (scope, plan), before, current, None, tried=tried)
                 result = UpdateResult(
                     before=current,
                     after=target,
@@ -290,7 +290,7 @@ class UpdateService(UpdateChannels):
             restored=False,
             refused=False,
             message=with_heads(f"Installed hz {target}.", heads),
-            trial=tried,
+            trial=tried.trial,
             heads=heads,
         )
 
@@ -488,7 +488,7 @@ class UpdateService(UpdateChannels):
         current: str,
         why: str | None,
         *,
-        tried: tuple[str, TrialStart] | None = None,
+        tried: Tried | None = None,
     ) -> AnnouncedUpdate:
         """Put the tool folder back from `snapshot`; its continuity matches again and the mutation completes.
 
@@ -497,8 +497,7 @@ class UpdateService(UpdateChannels):
             RestoredHandoverError: If the rollback succeeded but the daemon handover is uncertain.
         """
         scope, plan = lifecycle
-        trial = tried[1] if tried else None
-        refused = trial is not None and trial.broken
+        refused = tried is not None and tried.trial.broken
         generation = self._restore_copy(snapshot, before, current)
         if scope is not None and plan is not None:
             # The folder is as it was, byte for byte, but not inode for inode: the mutation completes with the
@@ -508,8 +507,10 @@ class UpdateService(UpdateChannels):
                 scope.request(plan)
             except PendingHandoverError as exc:
                 # The manager failure must not hide a failed startup trial or its refusal.
-                raise RestoredHandoverError(exc, why, refused=refused, tried=tried) from exc
-        message = put_back_message(current, why, tried)
+                raise RestoredHandoverError(exc, why, refused=refused, tried=tried and tried[:2]) from exc
+        if tried is not None and tried.ends is not None:  # asked to end during the trial, this process now may
+            raise tried.ends
+        message, trial = put_back_message(current, why, tried and tried[:2]), tried and tried.trial
         return AnnouncedUpdate(
             updated=False, after=current, restored=True, refused=refused, message=message, trial=trial
         )

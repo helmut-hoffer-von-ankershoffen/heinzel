@@ -401,11 +401,12 @@ def failed(plan: Plan, message: str, now: datetime, running: str | None = None, 
 
 def download_failed(plan: Plan, reason: str, now: datetime, running: str) -> None:
     """As `failed`, for an update that couldn't be downloaded: nothing was installed, so it is tried again soon."""
-    downloads = plan.failed_downloads + 1
+    downloads, slow, calm, trial = plan.failed_downloads + 1, plan.slow_starts, plan.calm_by, plan.trial
     wait = min(DOWNLOAD_RETRY * 2 ** min(downloads - 1, 16), RETRY_AFTER_FAILURE)
     failed(plan, download_message(running, wait), now, running, reason)
     plan.retry_at = plan.window_at = now + wait
     plan.failed_downloads = downloads
+    plan.slow_starts, plan.calm_by, plan.trial = slow, calm, trial  # nothing was tried, so that row goes on
 
 
 _SUCCESS = "hz is up to date: {version}, updated automatically."

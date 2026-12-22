@@ -7,7 +7,9 @@ from typing import Literal
 
 from pydantic import BaseModel, Field
 
-TrialOutcome = Literal["started", "ended", "wrong-answer", "missing", "stopped", "slow", "stalled", "unprepared"]
+TrialOutcome = Literal[
+    "started", "ended", "wrong-answer", "missing", "stopped", "starved", "slow", "stalled", "unprepared"
+]
 """How the trial start of a newly installed hz went; `TrialStart.broken` says which prove that it can't start."""
 
 
@@ -16,6 +18,7 @@ class TrialStart(BaseModel):
 
     outcome: TrialOutcome = Field(
         description="started; ended by itself, a wrong answer or nothing to run (broken); stopped by something else, "
+        "starved (ended because the computer lacked room, memory or time), "
         "slow (still starting at the end), stalled (no progress) or unprepared (no room for a trial): tried again."
     )
     exit_code: int | None = Field(default=None, description="Its exit code, when it ended; a signal is negative.")
@@ -24,8 +27,11 @@ class TrialStart(BaseModel):
     cpu_seconds: float | None = Field(default=None, description="The processor time it used, with its children.")
     load: float | None = Field(default=None, description="The computer's load over the last minute, at its end.")
     cores: int | None = Field(default=None, description="How many processor cores the computer has.")
-    errors: list[str] = Field(
-        default_factory=list[str], description="The last lines of its error output, cut, without secrets and paths."
+    error: str | None = Field(
+        default=None, description="The type of its error, for one of the system with its code; never what it says."
+    )
+    where: list[str] = Field(
+        default_factory=list[str], description="The last calls inside hz that led there, as `module:line`."
     )
 
     @property
