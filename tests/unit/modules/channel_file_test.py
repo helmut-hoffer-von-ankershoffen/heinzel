@@ -432,7 +432,7 @@ def server():
             self.send_response(200)
             self.end_headers()
             self.wfile.write(b"x" * 50)
-            while self.path == "/slow" and not stop.wait(0.02):
+            while self.path == "/slow" and not stop.wait(scaled(0.02)):
                 try:
                     self.wfile.write(b"x")
                 except OSError:

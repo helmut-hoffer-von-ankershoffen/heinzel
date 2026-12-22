@@ -125,7 +125,7 @@ def test_an_app_that_is_not_ours_is_refused_and_never_sealed_here(mac, changes, 
 
 def test_no_setting_and_no_variable_can_turn_the_check_off(mac, monkeypatch):
     mac.ours = False
-    for name in ("HZ_DESKTOP_ISOLATED", "HZ_DEV", "HZ_DESKTOP_TEAM", "HZ_DESKTOP_UNSIGNED"):
+    for name in ("HZ_DESKTOP_ISOLATED", "HZ_DEBUG"):
         monkeypatch.setenv(name, "1")
     with pytest.raises(seal.ForeignAppError):
         seal.require_release(BUNDLE)

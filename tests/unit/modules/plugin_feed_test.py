@@ -480,9 +480,11 @@ def test_public_release_asset_fetch_is_anonymous_bounded_and_rejects_foreign_red
     read_limits = []
 
     class AssetResponse(Reply):
-        def read(self, limit):
+        def read1(self, limit):
+            """One packet at a time, never more than what is still allowed; empty at the end."""
             read_limits.append(limit)
-            return self.body[:limit]
+            packet, self.body = self.body[:4], self.body[4:]
+            return packet
 
     class Opener:
         def open(self, request, timeout):
@@ -497,7 +499,7 @@ def test_public_release_asset_fetch_is_anonymous_bounded_and_rejects_foreign_red
     url = "https://github.com/fictional-lab/harbor/releases/download/v1/catalog.json"
     assert _github.read_asset(url, 3) == b"release-data"
     assert seen == [(url, None, 3)]
-    assert read_limits == [_github.MAX_BYTES + 1]
+    assert read_limits == [_github.MAX_BYTES + 1 - read for read in (0, 4, 8, 12)]
     with pytest.raises(ValueError, match="not a GitHub asset URL"):
         _github.read_asset("https://evil.example/catalog.json", 3)
     request = urllib.request.Request(url)
