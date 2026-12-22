@@ -2697,7 +2697,7 @@ struct ConnectionView: View {
     }
 
     private func connectionSheet(for endpoint: Endpoint) -> some View {
-        WorkspaceInformationSurface(version: heinzelAppBuild?.version.map(WorkspaceReleaseText.readable), background: ConnectionPalette.appSurface) { information in
+        WorkspaceInformationSurface(version: (heinzelAppBuild?.version).map(WorkspaceReleaseText.readable), background: ConnectionPalette.appSurface) { information in
             connectedDirectory(for: endpoint, information: information)
         } details: { workspaceInformation }
         #if os(macOS)
@@ -2999,7 +2999,7 @@ struct ConnectionView: View {
     }
 
     private var setup: some View {
-        WorkspaceInformationSurface(version: heinzelAppBuild?.version.map(WorkspaceReleaseText.readable), background: ConnectionPalette.appSurface) { information in
+        WorkspaceInformationSurface(version: (heinzelAppBuild?.version).map(WorkspaceReleaseText.readable), background: ConnectionPalette.appSurface) { information in
             startDirectory(information)
         } details: { workspaceInformation }
         .environment(\.colorScheme, .light)
