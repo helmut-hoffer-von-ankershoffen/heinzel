@@ -2219,6 +2219,38 @@
         "title": "BookmarkList",
         "type": "object"
       },
+      "CalendarAnswered": {
+        "description": "The answer an invitation has now.",
+        "properties": {
+          "event": {
+            "description": "The invitation's id.",
+            "title": "Event",
+            "type": "string"
+          },
+          "response": {
+            "description": "Your answer.",
+            "enum": [
+              "accepted",
+              "tentative",
+              "declined"
+            ],
+            "title": "Response",
+            "type": "string"
+          },
+          "written": {
+            "description": "Whether the calendar was written; false when it had this answer already.",
+            "title": "Written",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "event",
+          "response",
+          "written"
+        ],
+        "title": "CalendarAnswered",
+        "type": "object"
+      },
       "CalendarChosen": {
         "description": "The calendars switched off for one adapter, as now kept.",
         "properties": {
@@ -33068,7 +33100,7 @@
     },
     "/org/calendar-answer": {
       "post": {
-        "description": "Answer one invitation; its organiser hears from the calendar.\n\nRaises:\n    HeinzelError: If declining was not confirmed, or the calendar did not confirm the answer.",
+        "description": "Answer one invitation; its organiser hears from the calendar.\n\nRaises:\n    HeinzelError: If declining was not confirmed, another answer is on its way, or the calendar refused this one.",
         "operationId": "org_calendar_answer",
         "requestBody": {
           "content": {
@@ -33085,7 +33117,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/Event"
+                  "$ref": "#/components/schemas/CalendarAnswered"
                 }
               }
             },

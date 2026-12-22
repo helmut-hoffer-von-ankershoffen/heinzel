@@ -12,7 +12,6 @@ __lazy_modules__ = [
     "heinzel.modules.org._reminder_worker",
 ]
 
-import hashlib
 import logging
 from collections.abc import Callable, Mapping
 from datetime import date, datetime, time, timedelta
@@ -62,7 +61,7 @@ from heinzel.modules.org._agenda import (
 from heinzel.modules.org._attention_drafts import Draft, Writes
 from heinzel.modules.org._attention_service import (
     Via,
-    answered,
+    answer_invitation,
     countdown_enabled,
     push_due,
     read_events,
@@ -75,7 +74,7 @@ from heinzel.modules.org._contract_check import (
     contract_status,
     render_contract,
 )
-from heinzel.modules.org._extend_followup import WAIT, Extension, carry_out, in_background, plan, selves
+from heinzel.modules.org._extend_followup import WAIT, Extension, carry_out, in_background, plan, selves, sender, teller
 from heinzel.modules.org._meetings import MeetingCards, read_meetings
 from heinzel.modules.org._meetings_cache import Loaders, MeetingsCache
 from heinzel.modules.org._models import ROLES, OrgSettings, Profile
@@ -96,6 +95,7 @@ from heinzel.modules.org._reminder_service import uninstall as uninstall_reminde
 from heinzel.modules.org._reminder_worker import WorkerReads
 from heinzel.modules.org._reminder_worker import run as run_reminders
 from heinzel.modules.org._selection import CalendarChoice
+from heinzel.modules.org._steady import LastGood
 from heinzel.modules.org._sync import SyncItem, SyncReport, SyncService, render_sync
 from heinzel.modules.org.countdown import MeetingSettings
 from heinzel.services.core._attention import (
@@ -130,6 +130,7 @@ module.service(CalendarMaintenance)
 module.service(CalendarChoice)
 module.service(SyncService)
 module.service(MeetingsCache)
+module.service(LastGood)
 
 CalendarOffset = Annotated[int, Field(ge=-52, le=52, description="Weeks before or after this week.")]
 CALENDAR_QUERY_LIMIT = 32_768
@@ -239,11 +240,11 @@ def calendar_reminders_status(notifications: Notifications, kernel: Kernel) -> C
     health_feature="attention_countdown",
 )
 def attention_events(
-    calendar: Calendar, view: CapabilityView, settings: OrgSettings, choice: CalendarChoice
+    calendar: Calendar, view: CapabilityView, settings: OrgSettings, choice: CalendarChoice, last: LastGood
 ) -> CalendarEvents:
     """The events of your selected calendars around now, for the meeting countdown."""
     # The zone set in your profile, else this computer's: its city places a room on a day without a working location.
-    return read_events(calendar, view, choice, getattr(local_now(settings.timezone).tzinfo, "key", None))
+    return read_events(calendar, view, choice, getattr(local_now(settings.timezone).tzinfo, "key", None), last)
 
 
 MAIL_WRITE = Requirement.parse("mail:write")
@@ -336,7 +337,7 @@ def _follow_up(kernel: Kernel, view: CapabilityView) -> Callable[[Extension], No
                 move=settings.extend_updates_calendar,
                 me=selves(extension.events, email),
             )
-            carry_out(work, _sender(kernel) if work.notice else None, _updater(kernel, view), _teller(kernel))
+            carry_out(work, sender(kernel) if work.notice else None, _updater(kernel, view), teller(kernel))
         except Exception:  # noqa: BLE001 - a follow-up never fails the extend, and it runs where nobody waits for it
             log_event(_MEETING_EVENTS, "org.countdown.extend.failed", level=logging.ERROR, exc_info=True)
 
@@ -344,18 +345,6 @@ def _follow_up(kernel: Kernel, view: CapabilityView) -> Callable[[Extension], No
         in_background(lambda: run(extension))
 
     return start
-
-
-def _sender(kernel: Kernel) -> Callable[[str, str], bool | None] | None:
-    """Send one line to a person through the bound chat adapter's `message_person`; None when it has none."""
-    channel = kernel.self_chat()
-    if channel is None or not channel.people:
-        return None
-
-    def send(to: str, text: str) -> bool | None:
-        return None if channel.message_person(to, text, wait=WAIT) is None else True
-
-    return send
 
 
 def _updater(kernel: Kernel, view: CapabilityView) -> Callable[[str, EventChange], object] | None:
@@ -369,24 +358,6 @@ def _updater(kernel: Kernel, view: CapabilityView) -> Callable[[str, EventChange
         )
 
     return update
-
-
-def _teller(kernel: Kernel) -> Callable[[str, str], None]:
-    """Show a failed follow-up as a calendar notice."""
-
-    def tell(title: str, line: str) -> None:
-        if not kernel.provides(Notifications):
-            return
-        kernel.resolve(Notifications).emit(
-            NoticeKind.CALENDAR,
-            title,
-            line,
-            route="/",
-            command="hz system config list",
-            key=f"meetings-extend:{hashlib.sha256(f'{title}{line}'.encode()).hexdigest()[:16]}",
-        )
-
-    return tell
 
 
 # The web app does what the native apps do (owner decision of 2026-12-06, ADR 0181): the same actions for a signed-in
@@ -536,6 +507,7 @@ def meetings(  # noqa: PLR0913, PLR0917 - the injected lets
     choice: CalendarChoice,
     kernel: Kernel,
     cache: MeetingsCache,
+    last: LastGood,
 ) -> MeetingCards:
     """Show the meeting cards: what runs now or comes next, what follows, and what may be done."""
     now = local_now(settings.timezone)
@@ -545,7 +517,7 @@ def meetings(  # noqa: PLR0913, PLR0917 - the injected lets
     loaders = Loaders(
         agenda=lambda: read_agenda(calendar, view, local_now(settings.timezone), choice),
         week=lambda: read_week(calendar, view, local_now(settings.timezone), 0, None, choice),
-        events=(lambda: read_events(calendar, view, choice)) if counting else None,
+        events=(lambda: read_events(calendar, view, choice, None, last)) if counting else None,
         speaker=lambda: _speaker(kernel),
     )
     reads = cache.reads(key, loaders)
@@ -553,7 +525,7 @@ def meetings(  # noqa: PLR0913, PLR0917 - the injected lets
     if counting and reads.events is not None:
         events = reads.events
         try:
-            item = serve_read(lambda: events, _writes(view), reads.speaker).object
+            item = serve_read(lambda: events, _writes(view), reads.speaker, keep=False).object
         except HeinzelError:
             item = None
     found = reads.agenda
@@ -650,6 +622,14 @@ def calendar_working_location(
     return calendar.set_working_location(day, location)
 
 
+class CalendarAnswered(BaseModel):
+    """The answer an invitation has now."""
+
+    event: str = Field(description="The invitation's id.")
+    response: Literal["accepted", "tentative", "declined"] = Field(description="Your answer.")
+    written: bool = Field(description="Whether the calendar was written; false when it had this answer already.")
+
+
 # The person's own click on Accept, Maybe or, after a preview, Decline confirms it (ADR 0059); never an agent.
 @module.operation(
     name="calendar-answer",
@@ -660,31 +640,34 @@ def calendar_working_location(
     requires=["calendar:write"],
     health_feature="attention_countdown",
 )
-def calendar_answer(
+def calendar_answer(  # noqa: PLR0913, PLR0917 - the injected lets and the answer
     calendar: Calendar,
     kernel: Kernel,
+    view: CapabilityView,
     event: Annotated[str, Field(min_length=1, max_length=1024, description="The invitation's id, one occurrence.")],
     response: Annotated[Literal["accepted", "tentative", "declined"], Field(description="Your answer.")],
     confirmed: Annotated[
         bool, Field(description="Needed to decline: the person saw what the organiser will get, and confirmed it.")
     ] = False,
-) -> Event:
+) -> CalendarAnswered:
     """Answer one invitation; its organiser hears from the calendar.
 
     Raises:
-        HeinzelError: If declining was not confirmed, or the calendar did not confirm the answer.
+        HeinzelError: If declining was not confirmed, another answer is on its way, or the calendar refused this one.
     """
     if response == "declined" and not confirmed:
         msg = "Confirm first that you decline: the organiser gets your answer."
         raise HeinzelError(msg)
-    answer = calendar.respond(event, response)
-    if answer.response == response:
-        answered(lambda: kernel.call(attention_events), event, response)
+    provider = view.serves(CALENDAR)[0] or ""
+    written = answer_invitation(
+        lambda: kernel.call(attention_events),
+        provider,
+        event,
+        response,
+        lambda: calendar.respond(event, response).response,
+    )
     _told(kernel, calendar=True)
-    if answer.response != response:
-        msg = "The calendar didn't confirm the answer. Look in the calendar before you try again."
-        raise HeinzelError(msg)
-    return answer
+    return CalendarAnswered(event=event, response=response, written=written)
 
 
 class CalendarChosen(BaseModel):

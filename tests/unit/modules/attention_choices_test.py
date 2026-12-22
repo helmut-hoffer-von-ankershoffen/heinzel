@@ -11,7 +11,7 @@ from typing import Any
 
 import pytest
 
-from heinzel.services.core._attention import Given, Object, State, for_apps, plan, stage, start_key
+from heinzel.services.core._attention import Given, Object, State, anchor_of, for_apps, plan, stage
 from heinzel.services.core._attention_alerts import alerts
 from heinzel.services.core._meeting_place import is_somewhere
 from heinzel.spec._calendar import Event
@@ -311,11 +311,11 @@ def test_an_answer_given_here_counts_before_the_calendar_says_so() -> None:
     event = meeting("next", 0, 30, "pending")
     first = plan([event], at(-4), provider="example")
     assert first is not None
-    about = start_key(event, "example")
+    about = anchor_of(event, "example")
 
     def answered(answer: Any, was: str = "pending") -> Object | None:
-        held = State(id=first.id, given={about: Given(answer=answer, was=was)})  # type: ignore[union-attr]
-        return plan([event], at(-4), held, provider="example")
+        held = {about: Given(answer=answer, was=was)}
+        return plan([event], at(-4), provider="example", answers=held)
 
     accepted = answered("accepted")
     assert accepted is not None

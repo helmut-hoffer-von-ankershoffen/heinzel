@@ -15,6 +15,7 @@ import pytest
 from cryptography.hazmat.primitives.asymmetric import ed25519, x25519
 
 from heinzel import (
+    CalendarSource,
     Config,
     DraftedMail,
     Event,
@@ -27,7 +28,7 @@ from heinzel import (
     SentMail,
 )
 from heinzel.modules import org
-from heinzel.modules.org import _attention_service
+from heinzel.modules.org import _attention_service, _attention_store
 from heinzel.modules.org._attention_service import FEATURE
 from heinzel.modules.org._reminder_worker import WorkerReads
 from heinzel.modules.org._reminder_worker import run as run_reminders
@@ -78,7 +79,9 @@ def _meeting(name: str, start: int, end: int, *, others: bool = True, mine: bool
 class World:
     """A web head with a fake calendar, a settable clock and one paired device holding both credentials."""
 
-    def __init__(self, make_kernel, monkeypatch, *, scopes=("attention",), writes=False) -> None:
+    def __init__(  # noqa: C901 - one fake per provider
+        self, make_kernel, monkeypatch, *, scopes=("attention",), writes=False, calendars=()
+    ) -> None:
         self.events: list[Event] = []
         self.declined: list[str] = []
         self.mailed: list[tuple[list[str], str, str]] = []
@@ -86,12 +89,19 @@ class World:
         self.drafted = None
         self.answered: str | None = None
         self.now = BOUNDARY - timedelta(minutes=4)
+        self.held: dict[str, str] = {}  # which of `calendars` holds an event, the first unless named
+        self.failing: set[str] = set()
+        self.unreadable = False
+        self.slow: tuple[threading.Event, threading.Event] | None = None
         monkeypatch.setattr(_push, "HttpRelay", Relay)
         monkeypatch.setattr(_attention_service, "clock", lambda: self.now)
         world = self
 
         class Calendar:
             def events(self, window):
+                if world.unreadable:
+                    msg = "the calendar does not answer"
+                    raise HeinzelError(msg)
                 return [e for e in world.events if e.start < window.until and e.end > window.since]
 
             def free_busy(self, people, window):
@@ -106,8 +116,22 @@ class World:
                 if world.refuse:
                     raise HeinzelError(world.refuse)
                 world.declined.append(event)
+                if world.slow is not None:
+                    entered, leave = world.slow
+                    entered.set()
+                    assert leave.wait(10)
                 found = next(e for e in world.events if e.id == event)
                 return found.model_copy(update={"response": world.answered or response})
+
+        class Calendars(Calendar):
+            def calendars(self):
+                return [CalendarSource(id=name, title=name, primary=name == calendars[0]) for name in calendars]
+
+            def events_for(self, calendar, window):
+                if calendar in world.failing:
+                    msg = "this calendar does not answer"
+                    raise HeinzelError(msg)
+                return [e for e in self.events(window) if world.held.get(e.id, calendars[0]) == calendar]
 
         class Mail:
             def messages(self, query, window):
@@ -137,7 +161,7 @@ class World:
 
         modes = {"read", "write"} if writes else {"read"}
         module = Module("fixturecalendar", "Test calendar")
-        module.provides("calendar", modes=modes)(Calendar)
+        module.provides("calendar", modes=modes)(Calendars if calendars else Calendar)
         mail = Module("fixturemail", "Test mail")
         mail.provides("mail", modes=modes)(Mail)
         capabilities = {"calendar": "fixturecalendar", "mail": "fixturemail"}
@@ -372,7 +396,7 @@ def test_a_second_device_waits_for_the_store_instead_of_failing(world, settings,
         assert world.done(item, "mute", on=True)["muted"] is True
         release.join()
         fcntl.flock(descriptor, fcntl.LOCK_EX)
-        monkeypatch.setattr(_attention_service, "LOCK_WAIT", 0.05)
+        monkeypatch.setattr(_attention_store, "LOCK_WAIT", 0.05)
         assert world.client.get(READ, headers=world.widget).status_code == 503, "a store held for good still refuses"
     finally:
         os.close(descriptor)
@@ -941,6 +965,7 @@ def test_an_invitation_is_answered_from_the_web_session_only_when_the_calendar_c
     assert answer.status_code == 200, answer.text
     assert (answer.json()["response"], writable.declined) == ("accepted", ["next"])
     writable.answered = "pending"
+    body["response"] = "tentative"
     assert writable.client.post("/api/org/calendar-answer", headers=session, json=body).status_code >= 400
     body["response"] = "pending"
     assert writable.client.post("/api/org/calendar-answer", headers=session, json=body).status_code == 422

@@ -6,14 +6,29 @@ colour and sound from it with their own clock.
 
 import hashlib
 import math
-from collections.abc import Iterable
-from dataclasses import dataclass
+from collections.abc import Iterable, Mapping, Sequence
+from dataclasses import dataclass, field
 from datetime import UTC, datetime, timedelta
-from typing import Literal
 
-from pydantic import BaseModel, ConfigDict, Field, JsonValue
-
-from heinzel.services.core._attention_choices import Act, Can, Choice, Level, Mode, choices, level, permitted
+from heinzel.services.core._attention_choices import Can, Choice, Mode, choices, level, permitted
+from heinzel.services.core._attention_models import (
+    HATS,
+    Also,
+    Asked,
+    AttentionAnswer,
+    AttentionRead,
+    CalendarEvents,
+    CountdownAlert,
+    Current,
+    Done,
+    Given,
+    Next,
+    Object,
+    Running,
+    Speaker,
+    State,
+    speaker_of,
+)
 from heinzel.services.core._meeting_events import (
     has_others,
     is_meeting,
@@ -26,7 +41,6 @@ from heinzel.services.core._meeting_events import (
 )
 from heinzel.services.core._meeting_place import meeting_place, near_places, street_address
 from heinzel.spec._calendar import Event
-from heinzel.spec._org import CalendarSpeaker
 
 HORIZON = timedelta(minutes=10)  # an untouched object appears this long before its target
 LINGER = timedelta(minutes=15)  # and is gone this long after it
@@ -39,227 +53,15 @@ WAY = timedelta(minutes=5)  # on the way, the object is gone this long after the
 JOIN_CLOSES = timedelta(minutes=2)  # and stays offered at least this long after it, whoever else is invited
 ALONE = timedelta(minutes=1)  # a block without other people or a link is gone this long after its start: nobody waits
 
-DoneKind = Literal["joined", "declined", "ended", "missed"]
 
+@dataclass(frozen=True)
+class Known:
+    """What is known when one object is looked up again: the events, and what was done and answered here."""
 
-class _Record(BaseModel):
-    model_config = ConfigDict(frozen=True, extra="forbid")
-
-
-class Current(_Record):
-    title: str = Field(description="The running meeting's title.")
-
-
-class Running(_Record):
-    """A meeting and its span, for the time left in it or until it beside the Mac's menu bar icon."""
-
-    title: str = Field(description="Its title.")
-    start: int = Field(description="When it began, in epoch seconds.")
-    end: int = Field(description="When it ends, in epoch seconds.")
-    where: str | None = Field(
-        default=None,
-        description='Where it is as one short line (the room nearest you, "+N" for other rooms, or the video '
-        "service when it has no room); null when the calendar says neither.",
-    )
-
-
-class Asked(Running):
-    """A meeting coming up that you have not settled: named as such, never as your next one."""
-
-    answer: Literal["pending", "tentative"] = Field(description="Not answered yet, or you said maybe.")
-
-
-class Next(_Record):
-    title: str = Field(description="The next meeting's title.")
-    place: str | None = Field(default=None, description="Where it is, if the calendar says.")
-    where: str | None = Field(
-        default=None,
-        description='`place` as one short line to show (the room nearest you, "+N" for other rooms, or the video '
-        "service when it has no room); `place` stays the full text for a tooltip. Null when neither is known.",
-    )
-    join: str | None = Field(default=None, description="Its https video link, if any.")
-    address: str | None = Field(
-        default=None,
-        description="`place` when it is somewhere to travel to, for directions; null for a link, a video service or "
-        "booked rooms.",
-    )
-
-
-class Also(_Record):
-    """One more meeting at the same time, or one not settled after the running one: one quiet line."""
-
-    title: str = Field(description="Its title.")
-    start: int = Field(description="When it starts, in epoch seconds.")
-    where: str | None = Field(default=None, description="Where it is as one short line; null when unknown.")
-    join: str | None = Field(default=None, description="Its https video link, if any.")
-    unanswered: bool = Field(default=False, description="Whether you have not answered its invitation.")
-    maybe: bool = Field(default=False, description="Whether you said maybe to it.")
-
-
-class Speaker(_Record):
-    name: str = Field(default="Heinzel", description="Who speaks the countdown's lines.")
-    hat: str = Field(default="#0f766e", description="The speaker's hat colour.")
-    session: str | None = Field(
-        default=None, description="The speaking Heinzel's session id, so clients draw its own look; null if unknown."
-    )
-
-
-HATS = {
-    "red": "#E8572A",
-    "rust": "#B5532F",
-    "ochre": "#B7841C",
-    "green": "#43A047",
-    "teal": "#1F9488",
-    "blue": "#1E88E5",
-    "purple": "#8E5BD8",
-    "slate": "#64748B",
-}
-"""The hat names and their colours, as `web/src/components/heinzel.ts` draws them."""
-
-
-def speaker_of(found: CalendarSpeaker | None) -> Speaker | None:
-    """The countdown's speaker for the Heinzel that keeps the calendar; None keeps the generic one."""
-    if found is None:
-        return None
-    return Speaker(name=found.name, hat=HATS.get(found.hat or "", HATS["red"]), session=found.session)
-
-
-class Done(_Record):
-    kind: DoneKind = Field(description="How the object ended.")
-    at: int = Field(description="When, in epoch seconds.")
-
-
-class Given(_Record):
-    """An answer given here, which counts while the calendar still says what it said then."""
-
-    answer: Literal["accepted", "tentative", "declined"]
-    was: str | None = None
-
-
-class State(_Record):
-    """What a person's actions left on the object `id`; a record for another object is ignored."""
-
-    id: str
-    rev: int = 0
-    mode: Literal["free", "going"] | None = None  # set by `ended` before a next meeting, `gonext` and `onmyway`
-    target: int | None = None
-    muted: bool = False
-    skip: bool = False
-    told: bool = False
-    done: Done | None = None
-    since: int | None = None  # when you set out, in epoch seconds
-    announced: bool = False  # the next meeting was told that you are coming
-    given: dict[str, Given] = Field(default_factory=dict[str, Given])  # answers given here, by the key of the start
-    to: str | None = None  # the next meeting these acts were about: its name without a time, "" for none
-    to_start: int = 0  # and its start then, in epoch seconds
-    other: bool = False  # joined the other meeting at the same time, the object's `also`
-
-
-class Object(_Record):
-    """The countdown object exactly as the read route serves it."""
-
-    id: str = Field(description="A digest naming this boundary, never the provider's event id.")
-    rev: int = Field(description="Raised by every action and calendar change.")
-    mode: Mode = Field(
-        description="The situation: free, in a meeting with or without a next one, or going to the next."
-    )
-    target: int = Field(description="What the clock counts to, in epoch seconds.")
-    next_start: int | None = Field(description="When the next meeting starts, in epoch seconds.")
-    current: Current | None = Field(description="The running meeting, if any.")
-    next: Next | None = Field(description="The next meeting, if any.")
-    speaker: Speaker = Field(description="Who speaks the lines.")
-    told: bool = Field(description="Whether others were told of a new time.")
-    muted: bool = Field(description="Whether sounds are off for this object.")
-    skip: bool = Field(description="Whether this object shows no window and makes no sound.")
-    quiet: bool = Field(
-        description="Whether nobody waits: an unanswered invitation or a block of one's own. Small, without sound."
-    )
-    done: Done | None = Field(description="How it ended; null while it counts.")
-    can: list[Act] = Field(
-        description="The actions a request may name now. An app that knows `choices` draws those instead."
-    )
-    level: Level | None = Field(
-        default=None,
-        description="How loud the display is: full, soft (you said maybe: never the middle, one soft step at the "
-        "start) or silent (not answered, or your own block).",
-    )
-    answer: Literal["accepted", "tentative", "pending"] | None = Field(
-        default=None, description="Your answer to the next meeting; null for your own or when unknown."
-    )
-    organizer: str | None = Field(default=None, description="Who asks, while the invitation is unanswered.")
-    choices: list[Choice] = Field(
-        default_factory=list[Choice],
-        description="The row to draw, in order: hz decides which acts, their order and the one filled button.",
-    )
-    also: Also | None = Field(
-        default=None,
-        description="Another meeting at the same time, or an unanswered invitation after the running meeting.",
-    )
-    follows: bool = Field(
-        default=False,
-        description="Whether a meeting comes after this one with a gap before it. `mode` is then meet-none, which an "
-        "app from before the gap shows without calling anybody late; an app that knows this field reads meet-follow.",
-    )
-    level_after: Level | None = Field(
-        default=None, description="How loud the display is once the running meeting is over; null when it is the same."
-    )
-    ended_at: int | None = Field(
-        default=None,
-        description="Between two meetings: when the one before ended by itself, in epoch seconds, so that its last "
-        "step is still said when the push comes a moment late.",
-    )
-
-    @property
-    def situation(self) -> Mode:
-        """The mode as it is, whatever an older app is told."""
-        return "meet-follow" if self.follows else self.mode
-
-
-class AttentionRead(BaseModel):
-    """What the countdown's read route serves."""
-
-    v: Literal[1] = Field(default=1, description="The body's version.")
-    object: Object | None = Field(default=None, description="The countdown now; null if there is none.")
-    running: Running | None = Field(
-        default=None, description="The meeting running now, the one that ends first; null between meetings."
-    )
-    coming: Running | None = Field(
-        default=None, description="The meeting that starts next within the read window; null if none does."
-    )
-    asked: Asked | None = Field(
-        default=None,
-        description="A meeting you have not answered or said maybe to, starting no later than `coming`; null if none.",
-    )
-
-
-class CountdownAlert(_Record):
-    """One step's alert as a push: the line and sound the iPhone's own scheduled notification has."""
-
-    object: str = Field(description="The countdown object it belongs to.")
-    offset: int = Field(description="Minutes from the target.")
-    due: int = Field(description="When it alerts, in epoch seconds.")
-    title: str = Field(description="Who speaks the line.")
-    body: str = Field(description="The line.")
-    sound: Literal["standard", "tap"] = Field(description="A sound, or `tap`: the phone only vibrates.")
-
-
-class AttentionAnswer(BaseModel):
-    """The HTTP status and body that answer one action."""
-
-    status: int = Field(description="The HTTP status.")
-    body: dict[str, JsonValue] = Field(description="The JSON body.")
-
-
-class CalendarEvents(BaseModel):
-    """The events around now from the connected calendar; `provider` is None while none is connected."""
-
-    provider: str | None = Field(default=None, description="The calendar adapter read; null while none is connected.")
-    events: list[Event] = Field(default_factory=list[Event], description="The events around now.")
-    home: str | None = Field(
-        default=None,
-        description="Your IANA time zone, whose city places a meeting's room on a day without a working "
-        "location; null when not set.",
-    )
+    events: list[Event]
+    provider: str = ""
+    states: Sequence[State] = ()
+    answers: Mapping[str, Given] = field(default_factory=dict[str, Given])
 
 
 @dataclass(frozen=True)
@@ -281,6 +83,7 @@ def plan(  # noqa: PLR0913 - the events, the instant, the state and what places 
     provider: str = "",
     speaker: Speaker | None = None,
     home: str | None = None,
+    answers: Mapping[str, Given] | None = None,
 ) -> Object | None:
     """The one countdown object to show at an aware instant, or None.
 
@@ -298,7 +101,7 @@ def plan(  # noqa: PLR0913 - the events, the instant, the state and what places 
     records = [state] if isinstance(state, State) else list(state or ())
     known = {record.id: record for record in records}
     objects: list[Object] = []
-    boundaries = _all_boundaries(events, instant, provider, records)
+    boundaries = _all_boundaries(Known(events, provider, records, answers or {}), instant)
     known |= {b.key: _resolved(b, known[b.key], provider) for b in boundaries if b.key in known}
     for boundary in _open(boundaries, known):
         held = known.get(boundary.key)
@@ -401,34 +204,33 @@ def _aware(now: datetime) -> None:
         raise ValueError(msg)
 
 
-def upcoming(
-    events: list[Event], now: datetime, key: str, *, provider: str = "", states: Iterable[State] = ()
-) -> Event | None:
+def upcoming(day: Known, now: datetime, key: str) -> Event | None:
     """The meeting that follows the boundary `key` at an aware instant: the one late, decline and extend concern.
 
     Raises:
         ValueError: If now is not timezone-aware.
     """
-    found = _boundary(events, now, key, provider, states)
+    found = _boundary(day, now, key)
     return None if found is None else found.upcoming
 
 
-def ending(events: list[Event], now: datetime, key: str, *, provider: str = "") -> Event | None:
+def ending(day: Known, now: datetime, key: str) -> Event | None:
     """The running meeting whose end is the boundary `key`, the one `extend` lengthens; none for a start.
 
     Raises:
         ValueError: If now is not timezone-aware.
     """
-    found = _boundary(events, now, key, provider)
+    found = _boundary(day, now, key)
     return None if found is None else found.current
 
 
-def resolved(
-    events: list[Event], now: datetime, state: State, *, provider: str = "", states: Iterable[State] = ()
-) -> State:
-    """`state` as it still holds: without what was said about a next meeting that is another one now."""
-    found = _boundary(events, now, state.id, provider, states)
-    return state if found is None else _resolved(found, state, provider)
+def resolved(day: Known, now: datetime, state: State) -> State:
+    """`state` as it holds with these events: without what was said about a next meeting that is another one now.
+
+    Only ever a view: the next read may bring that meeting back, and with it what was said.
+    """
+    found = _boundary(day, now, state.id)
+    return state if found is None else _resolved(found, state, day.provider)
 
 
 def _resolved(boundary: _Boundary, state: State, provider: str) -> State:
@@ -437,10 +239,14 @@ def _resolved(boundary: _Boundary, state: State, provider: str) -> State:
     The running meeting stays left: the next one is counted down to as always, and with nothing after it, it is over.
     """
     event = boundary.upcoming
-    if state.to is None or boundary.current is None or same_next(event, state, provider):
+    if state.to is None or same_next(event, state, provider):
+        return state
+    if state.other and boundary.also is not None and same_next(boundary.also, state, provider):
+        return state
+    if boundary.current is None:
         return state
     left = state.mode is not None or (state.done is not None and state.done.kind in {"joined", "ended"})
-    fresh = State(id=state.id, rev=state.rev, muted=state.muted, given=state.given)
+    fresh = State(id=state.id, rev=state.rev, muted=state.muted)
     if not left:
         return (
             state
@@ -469,32 +275,33 @@ def towards(state: State, event: Event | None, provider: str = "") -> State:
 
 def anchor_of(event: Event, provider: str = "") -> str:
     """The name of a meeting that a new time does not change."""
-    return hashlib.sha256(f"{provider}\0{event.id}\0meeting".encode()).hexdigest()[:16]
+    return anchor_name(event.id, provider)
 
 
-def anchor(
-    events: list[Event], now: datetime, key: str, *, provider: str = "", states: Iterable[State] = ()
-) -> tuple[str, int] | None:
+def anchor_name(event_id: str, provider: str = "") -> str:
+    """`anchor_of` the meeting with this id."""
+    return hashlib.sha256(f"{provider}\0{event_id}\0meeting".encode()).hexdigest()[:16]
+
+
+def anchor(day: Known, now: datetime, key: str) -> tuple[str, int] | None:
     """A name for the boundary `key` that a new start time doesn't change, and its meeting's start in epoch seconds.
 
     Raises:
         ValueError: If now is not timezone-aware.
     """
-    found = _boundary(events, now, key, provider, states)
+    found = _boundary(day, now, key)
     own = found and (found.current or found.upcoming)
     if not found or not own:
         return None
-    identity = f"{provider}\0{own.id}\0{'end' if found.current else 'start'}"
+    identity = f"{day.provider}\0{own.id}\0{'end' if found.current else 'start'}"
     return hashlib.sha256(identity.encode()).hexdigest()[:16], int(own.start.timestamp())
 
 
-def _boundary(
-    events: list[Event], now: datetime, key: str, provider: str, states: Iterable[State] = ()
-) -> _Boundary | None:
+def _boundary(day: Known, now: datetime, key: str) -> _Boundary | None:
     if now.tzinfo is None or now.utcoffset() is None:
         msg = "now must have a timezone"
         raise ValueError(msg)
-    found = (b for b in _all_boundaries(events, now.astimezone(UTC), provider, list(states)) if b.key == key)
+    found = (b for b in _all_boundaries(day, now.astimezone(UTC)) if b.key == key)
     return next(found, None)
 
 
@@ -506,18 +313,18 @@ def stage(item: Object, now: datetime) -> int:
     return sum(minutes <= limit for limit in (5, 2, 1, 0))
 
 
-def _known_answers(events: list[Event], records: list[State], provider: str) -> list[Event]:
+def _known_answers(events: list[Event], answers: Mapping[str, Given], provider: str) -> list[Event]:
     """The meetings, with the answers given here that the calendar may not say yet; one declined here is gone.
 
     An answer holds only while the calendar still says what it said at the click: a later answer there wins.
     """
-    given = {name: answer for record in records for name, answer in record.given.items()}
+    given = {name: held for name, held in answers.items() if not held.sending}
     if not given:
         return meetings(events)
     known = [
         event if held is None or held.was != event.response else event.model_copy(update={"response": held.answer})
         for event in events
-        for held in (given.get(_key(provider, event, "start")),)
+        for held in (given.get(anchor_of(event, provider)),)
     ]
     return meetings(known)
 
@@ -531,10 +338,18 @@ def _firm(event: Event) -> int:
     return {"tentative": 2, "pending": 4}.get(event.response or "", 0) + (not has_others(event))
 
 
-def _all_boundaries(events: list[Event], now: datetime, provider: str, states: list[State]) -> list[_Boundary]:
+def _all_boundaries(day: Known, now: datetime) -> list[_Boundary]:
     """The boundaries with what the person already did to them: answers given here, meetings gone to or joined."""
-    acted = frozenset(state.id for state in states if state.mode is not None or state.done is not None)
-    return _boundaries(_known_answers(events, states, provider), now, provider, acted)
+    # One declined just now is still shown as declined for a moment, then it is gone.
+    instant = now.timestamp()
+    shown = {
+        state.to
+        for state in day.states
+        if state.done is not None and state.done.kind == "declined" and instant < state.done.at + ANSWERED.seconds
+    }
+    answers = {name: held for name, held in day.answers.items() if name not in shown}
+    acted = frozenset(state.id for state in day.states if state.mode is not None or state.done is not None)
+    return _boundaries(_known_answers(day.events, answers, day.provider), now, day.provider, acted)
 
 
 def _boundaries(
@@ -710,6 +525,12 @@ def start_key(event: Event, provider: str = "") -> str:
     return _key(provider, event, "start")
 
 
+def beside(day: Known, now: datetime, key: str) -> Event | None:
+    """The other meeting at the same time, or the one not settled after the running one, of the boundary `key`."""
+    found = _boundary(day, now, key)
+    return None if found is None else found.also
+
+
 def _asks(event: Event | None) -> str | None:
     """Who sent the invitation, by display name; never an address."""
     name = line((event.organizer.name if event and event.organizer else None) or "")
@@ -762,3 +583,42 @@ def _select(objects: list[Object], now: datetime) -> Object | None:
     if ahead and (not overdue or ahead[0].target - instant <= TAKEOVER.total_seconds()):
         return ahead[0]
     return overdue[-1]
+
+
+__all__ = [
+    "HATS",
+    "Also",
+    "Asked",
+    "AttentionAnswer",
+    "AttentionRead",
+    "CalendarEvents",
+    "CountdownAlert",
+    "Current",
+    "Done",
+    "Given",
+    "Known",
+    "Next",
+    "Object",
+    "Running",
+    "Speaker",
+    "State",
+    "anchor",
+    "anchor_name",
+    "anchor_of",
+    "asked",
+    "beside",
+    "coming",
+    "ending",
+    "for_apps",
+    "plan",
+    "resolved",
+    "row_for",
+    "running",
+    "same_next",
+    "speaker_of",
+    "stage",
+    "start_key",
+    "towards",
+    "unsettled",
+    "upcoming",
+]

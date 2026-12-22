@@ -14,6 +14,7 @@ so it never holds up or fails the extend. Every outcome, sent, skipped with its 
 event; a failure is also a notice. No titles reach the log, only outcomes and reasons.
 """
 
+import hashlib
 import logging
 import math
 import threading
@@ -21,7 +22,8 @@ from collections.abc import Callable, Iterable
 from dataclasses import dataclass, field
 from datetime import datetime
 
-from heinzel import Event, EventChange
+from heinzel import Event, EventChange, NoticeKind, Notifications
+from heinzel.kernel import Kernel
 from heinzel.services.core._logging import get_logger, log_event
 from heinzel.services.core._meeting_events import meetings
 from heinzel.spec._text import clean_text
@@ -237,3 +239,33 @@ def in_background(work: Callable[[], object]) -> threading.Thread:
     thread = threading.Thread(target=work, name="hz-meeting-extend", daemon=True)
     thread.start()
     return thread
+
+
+def sender(kernel: Kernel) -> Callable[[str, str], bool | None] | None:
+    """Send one line to a person through the bound chat adapter's `message_person`; None when it has none."""
+    channel = kernel.self_chat()
+    if channel is None or not channel.people:
+        return None
+
+    def send(to: str, text: str) -> bool | None:
+        return None if channel.message_person(to, text, wait=WAIT) is None else True
+
+    return send
+
+
+def teller(kernel: Kernel) -> Callable[[str, str], None]:
+    """Show a failed follow-up as a calendar notice."""
+
+    def tell(title: str, line: str) -> None:
+        if not kernel.provides(Notifications):
+            return
+        kernel.resolve(Notifications).emit(
+            NoticeKind.CALENDAR,
+            title,
+            line,
+            route="/",
+            command="hz system config list",
+            key=f"meetings-extend:{hashlib.sha256(f'{title}{line}'.encode()).hexdigest()[:16]}",
+        )
+
+    return tell

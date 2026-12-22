@@ -8,8 +8,10 @@ between two.
 import threading
 from collections.abc import Callable
 from datetime import datetime, timedelta
+from typing import Literal
 
 import pytest
+from pydantic import BaseModel, ConfigDict, TypeAdapter
 
 from heinzel import Notifications
 from heinzel.modules import org
@@ -55,7 +57,7 @@ def runs(world: World, start: float, end: float, steps: dict[float, Callable[[],
         world.now = BOUNDARY + timedelta(seconds=second)
         for minute in sorted(minute for minute in waiting if minute * 60 <= second):
             waiting.pop(minute)()
-        source = CalendarEvents(provider="fixturecalendar", events=world.events)
+        source = CalendarEvents(provider="fixturecalendar", events=world.events, at=world.now)
         push_due(lambda found=source: found, phone, Writes(mail=True, calendar=True))
     return list(phone.rung.values())
 
@@ -143,7 +145,9 @@ def test_an_answer_in_the_details_beats_the_one_in_the_pop_up_while_the_calendar
     body = {"event": "next", "response": "declined", "confirmed": True}
     assert day.client.post("/api/org/calendar-answer", headers=session, json=body).status_code == 200
     assert day.read() is None, "declined: nothing, though the calendar still says pending"
-    assert runs(day, -8, 3) == []
+    assert runs(day, -8.9, -7.2) == []
+    calendar(day, next="declined")()
+    assert runs(day, -7, 3) == []
 
 
 def test_declining_in_the_details_needs_the_preview_confirmed(day: World) -> None:
@@ -291,3 +295,249 @@ def test_an_app_from_before_the_gap_is_never_told_somebody_is_late(day: World) -
     day.events = [_meeting("current b", -60, 0), _meeting("next b", 0, 60)]
     day.now = at(-4)
     assert day.read()["mode"] == "meet-follow", "back to back stays as it was"
+
+
+def three(world: World) -> None:
+    world.events = [_meeting("current", -60, 0), _meeting("first", 0, 20), _meeting("second", 10, 60)]
+
+
+def drops(world: World, name: str) -> tuple[Callable[[], None], Callable[[], None]]:
+    """One read misses a meeting, and the next one has it again."""
+    whole = list(world.events)
+
+    def gone() -> None:
+        world.events = [event for event in whole if event.id != name]
+
+    def back() -> None:
+        world.events = whole
+
+    return gone, back
+
+
+@pytest.mark.parametrize("name", ["onmyway", "join"])
+def test_one_read_without_the_next_meeting_never_takes_back_what_was_said(day: World, name: str) -> None:
+    three(day)
+    gone, back = drops(day, "first")
+    found = runs(day, -9, 4, {-8: act(day, name), -7: gone, -6.9: day.read, -6.6: back})
+    assert not [line for line in found if "first" in line or "waiting" in line or "late" in line]
+
+
+def test_a_failing_calendar_keeps_its_last_events(make_kernel, monkeypatch: pytest.MonkeyPatch) -> None:
+    """Two calendars; the one with the next meeting fails for a while after On my way."""
+    monkeypatch.setenv("HZ_FEATURES", FEATURE)
+    world = World(make_kernel, monkeypatch, writes=True, calendars=("work", "team"))
+    world.register()
+    three(world)
+    world.held = {"first": "team"}
+    world.now = at(-8)
+    world.done(world.read(), "onmyway")
+    world.failing = {"team"}
+    world.now = at(-6)
+    kept = world.read()
+    assert (kept["mode"], kept["next"]["title"]) == ("going", "first"), "the promise and its meeting stay"
+    world.failing = set()
+    world.now = at(-5)
+    assert world.read()["mode"] == "going"
+
+
+def test_the_cards_write_nothing_from_events_read_a_while_ago(day: World, monkeypatch: pytest.MonkeyPatch) -> None:
+    session = {"Authorization": f"Bearer {TOKEN}"}
+    monkeypatch.setattr(org, "local_now", lambda _: day.now)
+    day.events = [_meeting("current", -60, 0), _meeting("second", 10, 60)]
+    day.now = at(-9)
+    assert day.client.get("/api/org/meetings", headers=session).status_code == 200  # kept from here on
+    three(day)
+    assert day.done(day.read(), "onmyway")["next"]["title"] == "first"
+    assert day.client.get("/api/org/meetings", headers=session).status_code == 200
+    assert day.read()["mode"] == "going"
+    assert runs(day, -8, 4) == []
+
+
+def decline(world: World) -> Callable[[], object]:
+    def do() -> object:
+        item = world.read()
+        draft = _drafted(world, item, "decline")
+        answer = world.act(item, "approve", draft=draft["id"])
+        assert answer.json()["declined"] is True
+        return answer
+
+    return do
+
+
+@pytest.mark.parametrize("inside", [True, False], ids=["in a meeting", "free"])
+@pytest.mark.parametrize("seen", [True, False], ids=["confirmed in between", "changed between two reads"])
+def test_declined_here_and_accepted_again_in_the_calendar_is_announced(day: World, inside: bool, seen: bool) -> None:
+    day.events = [*([_meeting("current", -60, 0)] if inside else []), _meeting("next", 3, 60)]
+    day.now = at(-6.5)
+    decline(day)()
+    if seen:
+        day.now = at(-6.2)
+        calendar(day, next="declined")()
+        day.read()
+        day.now = at(-5.9)
+        assert (day.read() or {}).get("next") is None
+    calendar(day, next="accepted")()
+    found = runs(day, -5.5 if seen else -4.4, 6)
+    assert said(found, "waiting"), found
+    assert said(found, "Now.")
+
+
+def test_accepted_here_and_back_to_maybe_in_the_calendar_is_maybe(day: World) -> None:
+    day.events = [_maybe("next", 0, 60)]
+    day.now = at(-9)
+    assert day.act(day.read(), "accept").json()["answered"] is True
+    calendar(day, next="accepted")()
+    day.now = at(-8.5)
+    assert day.read()["level"] == "full"
+    calendar(day, next="tentative")()
+    day.now = at(-8)
+    assert day.read()["level"] == "soft"
+
+
+def answer_in_details(world: World, name: str, response: str):
+    session = {"Authorization": f"Bearer {TOKEN}"}
+    body = {"event": name, "response": response, "confirmed": True}
+    return world.client.post("/api/org/calendar-answer", headers=session, json=body)
+
+
+def test_declined_in_the_pop_up_and_accepted_in_the_details_is_announced(day: World) -> None:
+    day.events = [_meeting("next", 0, 60)]
+    day.now = at(-9)
+    decline(day)()
+    assert answer_in_details(day, "next", "accepted").status_code == 200
+    assert day.read()["done"] is None
+    assert said(runs(day, -8.8, 1), "waiting")
+
+
+def test_an_answer_that_went_out_is_a_success_whatever_happens_after(
+    day: World, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    woken: list[int] = []
+    monkeypatch.setattr(DeviceActionPort, "refresh_countdown", lambda self: woken.append(1))
+    monkeypatch.setattr(org, "in_background", lambda work: work())
+    day.events = [_meeting("next", 60, 90).model_copy(update={"response": "pending"})]
+    day.unreadable = True
+    assert answer_in_details(day, "next", "accepted").status_code == 200
+    assert (day.declined, woken) == (["next"], [1])
+    assert answer_in_details(day, "next", "accepted").status_code == 200
+    assert day.declined == ["next"], "the same answer again writes nothing"
+    day.unreadable = False
+    assert answer_in_details(day, "next", "tentative").status_code == 200
+    assert day.declined == ["next", "next"], "another answer does"
+
+
+@pytest.mark.parametrize("second", ["tentative", "decline", "details"])
+def test_every_way_to_answer_goes_through_the_same_claim(
+    day: World, monkeypatch: pytest.MonkeyPatch, second: str
+) -> None:
+    day.events = [_meeting("next", 0, 60).model_copy(update={"response": "pending"})]
+    item = day.read()
+    draft = _drafted(day, item, "decline")
+    entered, leave = threading.Event(), threading.Event()
+    day.slow = (entered, leave)
+    answers: list[int] = []
+    first = threading.Thread(target=lambda: answers.append(answer_in_details(day, "next", "accepted").status_code))
+    first.start()
+    assert entered.wait(10)
+    day.slow = None
+    if second == "tentative":
+        status = day.act(day.read(), "tentative").status_code
+    elif second == "decline":
+        status = day.act(item, "approve", draft=draft["id"]).status_code
+    else:
+        status = answer_in_details(day, "next", "tentative").status_code
+    leave.set()
+    first.join(10)
+    assert answers == [200]
+    assert status >= 400
+    assert day.declined == ["next"], "one write to the calendar"
+
+
+def test_the_other_of_two_joined_stays_joined_when_the_first_is_cancelled(day: World) -> None:
+    day.events = [_meeting("one", 0, 60), _meeting("two", 0, 60)]
+    day.now = at(-6)
+    day.done(day.read(), "join", other=True)
+    calendar(day, one="cancelled")()
+    assert runs(day, -5, 4) == []
+
+
+class _OldDone(BaseModel):
+    model_config = ConfigDict(frozen=True, extra="forbid")
+    kind: Literal["joined", "declined", "ended", "missed"]
+    at: int
+
+
+class _OldState(BaseModel):
+    """`State` of 0.9.99rc27, as released: it refuses what it does not know."""
+
+    model_config = ConfigDict(frozen=True, extra="forbid")
+    id: str
+    rev: int = 0
+    mode: Literal["free", "going"] | None = None
+    target: int | None = None
+    muted: bool = False
+    skip: bool = False
+    told: bool = False
+    done: _OldDone | None = None
+
+
+class _OldDraft(BaseModel):
+    model_config = ConfigDict(extra="forbid", frozen=True)
+    id: str
+    act: Literal["late", "decline", "extend", "onmyway"]
+    minutes: int | None = None
+    rev: int
+    effect: Literal["message", "decline"]
+    event: str
+    address: str | None = None
+    to: str = "organiser"
+    subject: str = ""
+    text: str
+
+
+class _OldRecord(BaseModel):
+    state: _OldState
+    seen: str
+    touched: datetime
+    draft: _OldDraft | None = None
+    anchor: str = ""
+    start: int = 0
+
+
+def test_an_older_hz_reads_what_this_one_wrote_and_this_one_reads_it_back(day: World, settings) -> None:
+    folder = settings.state_dir / "calendar-reminders"
+    old = TypeAdapter(dict[str, _OldRecord])
+    three(day)
+    day.now = at(-9)
+    steps: list[Callable[[], object]] = [
+        act(day, "mute", on=True),
+        lambda: _drafted(day, day.read(), "late", minutes=5),
+        act(day, "onmyway"),
+        lambda: _drafted(day, day.read(), "tell"),
+        act(day, "back"),
+        lambda: _drafted(day, day.read(), "decline"),
+        act(day, "extend", minutes=5),
+        act(day, "ended"),
+        act(day, "join"),
+    ]
+    for step in steps:
+        step()
+        old.validate_json((folder / "attention.json").read_bytes())
+    day.events = [_meeting("asked", 60, 90).model_copy(update={"response": "pending"})]
+    day.now = at(52)
+    assert day.act(day.read(), "accept").json()["answered"] is True
+    read = old.validate_json((folder / "attention.json").read_bytes())
+    # The older one goes on alone and raises a revision: its word counts, the newer facts of that object are dropped.
+    name = day.read()["id"]
+    changed = read[name].model_copy(update={"state": read[name].state.model_copy(update={"rev": 90, "muted": True})})
+    (folder / "attention.json").write_bytes(old.dump_json({**read, name: changed}))
+    back = day.read()
+    assert (back["rev"], back["muted"]) == (90, True)
+
+
+def test_facts_of_a_newer_hz_never_stop_the_countdown(day: World, settings) -> None:
+    day.events = [_meeting("next", 0, 60)]
+    day.done(day.read(), "mute", on=True)
+    more = settings.state_dir / "calendar-reminders/attention-more.json"
+    more.write_text('{"records": 7, "answers": "?"}', encoding="utf-8")
+    assert day.read()["muted"] is True

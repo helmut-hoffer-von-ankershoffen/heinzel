@@ -145,7 +145,10 @@ specified in 0176's Actions section, which this record amends.
   the button that says so is the confirmation ADR 0059 asks for. `join` and `onmyway` may carry `accept` only where the
   row offered them so. `can` stays for apps from before the row. The web head's private `calendar-answer` answers one
   invitation from a card or an event's details in the same way, a decline only once the person confirmed what the
-  organiser gets; no agent reaches it. An answer holds back a second one until the calendar replied, and counts here only
-  while the calendar still says what it said at the click. What was promised to a next meeting (On my way, joined) ends
+  organiser gets; no agent reaches it. New facts are kept beside `attention.json`, in a file of their own, so going
+  back to an older hz leaves it a file it can read. The calendar is the truth: an answer given here is only
+  a bridge until a complete read made after it says the same or something else, for two minutes at most, and a read
+  that is older, kept or incomplete changes nothing. Whatever way it is given, one answer is on its way at a time, the
+  same one again writes nothing, and once the calendar took it nothing after it is reported as a failure. What was promised to a next meeting (On my way, joined) ends
   with that meeting: another one is counted down to as always. After an act hz wakes the iPhones
   with an empty background push, so steps they scheduled themselves stop.

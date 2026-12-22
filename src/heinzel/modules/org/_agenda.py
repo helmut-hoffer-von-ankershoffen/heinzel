@@ -178,7 +178,7 @@ def read_selected(
     calendar: Calendar, window: Window, adapter: str, selection: CalendarSelection
 ) -> tuple[list[Event], list[str], bool]:
     """Plain events of every selected calendar, the warnings of those that failed, and whether any was selected."""
-    events, sources, warnings = _week_sources(calendar, window, adapter, selection)
+    events, sources, warnings = week_sources(calendar, window, adapter, selection)
     ignored: set[str] = set(selection.excluded) if adapter == selection.adapter else set()
     chosen = sources is None or any(source.id not in ignored for source in sources)
     return [Event.model_validate(e.model_dump(exclude={"calendar_id"})) for e in events], warnings, chosen
@@ -216,8 +216,12 @@ def _side_by_side[T](read: Callable[[CalendarSource], T], sources: list[Calendar
         return [one.result() for one in started]
 
 
-def _week_sources(
-    calendar: Calendar, window: Window, adapter: str, selection: CalendarSelection
+def week_sources(
+    calendar: Calendar,
+    window: Window,
+    adapter: str,
+    selection: CalendarSelection,
+    steady: Callable[[CalendarSource, list[Copy], str | None], list[Copy]] = lambda _, held, __: held,
 ) -> tuple[list[CalendarWeekEvent], list[CalendarSource] | None, list[str]]:
     source_reader = cast("CalendarSources", calendar)
     try:
@@ -235,11 +239,10 @@ def _week_sources(
     ignored: set[str] = set(selection.excluded) if adapter == selection.adapter else set()
     copies: list[Copy] = []
     warnings: list[str] = []
-    for held, warning in _side_by_side(
-        lambda source: _read_calendar(source_reader, source, window),
-        [source for source in sources if source.id not in ignored],
-    ):
-        copies += held
+    selected = [source for source in sources if source.id not in ignored]
+    read = _side_by_side(lambda source: _read_calendar(source_reader, source, window), selected)
+    for source, (held, warning) in zip(selected, read, strict=True):
+        copies += steady(source, held, warning)
         if warning is not None:
             warnings.append(warning)
     # The one merge point of every surface: an entry several calendars hold is shown once (`_calendar_merge`).
@@ -401,7 +404,7 @@ def read_week(  # noqa: PLR0913, PLR0917 - the week, and where the selection com
     try:
         window = Window(since=since, until=until)
         used = effective_selection(adapter, selection, choice)
-        events, sources, warnings = _week_sources(calendar, window, adapter, used)
+        events, sources, warnings = week_sources(calendar, window, adapter, used)
     except HeinzelError as exc:
         return CalendarWeek(timezone=zone, since=since, until=until, problem=str(exc))
     except Exception as exc:  # noqa: BLE001 - isolate a broken calendar adapter from the web view

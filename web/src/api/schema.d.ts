@@ -1999,7 +1999,7 @@ export interface paths {
          * @description Answer one invitation; its organiser hears from the calendar.
          *
          *     Raises:
-         *         HeinzelError: If declining was not confirmed, or the calendar did not confirm the answer.
+         *         HeinzelError: If declining was not confirmed, another answer is on its way, or the calendar refused this one.
          */
         post: operations["org_calendar_answer"];
         delete?: never;
@@ -6516,6 +6516,28 @@ export interface components {
              * @description Ids of removed entries `restore` can still bring back, latest first.
              */
             restorable?: string[];
+        };
+        /**
+         * CalendarAnswered
+         * @description The answer an invitation has now.
+         */
+        CalendarAnswered: {
+            /**
+             * Event
+             * @description The invitation's id.
+             */
+            event: string;
+            /**
+             * Response
+             * @description Your answer.
+             * @enum {string}
+             */
+            response: "accepted" | "tentative" | "declined";
+            /**
+             * Written
+             * @description Whether the calendar was written; false when it had this answer already.
+             */
+            written: boolean;
         };
         /**
          * CalendarChosen
@@ -21388,6 +21410,7 @@ export type SchemaBackgroundSettings = components['schemas']['BackgroundSettings
 export type SchemaBindingResult = components['schemas']['BindingResult'];
 export type SchemaBookmark = components['schemas']['Bookmark'];
 export type SchemaBookmarkList = components['schemas']['BookmarkList'];
+export type SchemaCalendarAnswered = components['schemas']['CalendarAnswered'];
 export type SchemaCalendarChosen = components['schemas']['CalendarChosen'];
 export type SchemaCalendarReminderStatus = components['schemas']['CalendarReminderStatus'];
 export type SchemaCalendarSource = components['schemas']['CalendarSource'];
@@ -24989,7 +25012,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["Event"];
+                    "application/json": components["schemas"]["CalendarAnswered"];
                 };
             };
             /** @description Validation Error */
