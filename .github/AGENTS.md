@@ -179,8 +179,8 @@ Constraints per workflow:
 - `dev-build.yml` (core only; `scripts/dev_build.py`): dark until `RELEASE_CHANNELS` names `dev`. Builds main's head as
   `X.Y.Z.devN` when it is tested, something that ships changed and the last build is an hour old: the wheel alone, as a
   GitHub pre-release, never Latest, never on PyPI, without a Mac app. Pushes the tag with `RELEASE_DEPLOY_KEY`, starts
-  `accept-build.yml`, and deletes builds (exact shape only) beyond the newest 10 that are 3 days old. `publish.yml`
-  ignores these tags.
+  `accept-build.yml`, and deletes builds (exact shape only) beyond the newest 10 that are 3 days old. The deleting has
+  its own switch, `DEV_CLEANUP=on`. `publish.yml` ignores these tags.
 - `pypi.yml`: manual dispatch on a version tag; verifies and promotes the exact signed official GitHub release
   wheel and sdist without rebuilding (a candidate `X.Y.ZrcN` and a promoted candidate upload their wheel
   alone), uploads only core with isolated trusted publishing in environment `pypi`.

@@ -12,7 +12,7 @@ name: Dev build
 # The version is stamped in the build checkout; nothing is committed to main. The tag is pushed with the release deploy
 # key, because only that key may create `v*` tags once the rules of the settings note, step 14, are in place; Publish
 # ignores `v*.dev*`. Then accept-build.yml proves the build in a few minutes; until then no Mac takes it. Last, builds
-# nobody needs are deleted.
+# nobody needs are deleted, once DEV_CLEANUP is `on`.
 
 on:
   workflow_run: # zizmor: ignore[dangerous-triggers] runs main's own code only, after a green push run of main
@@ -234,6 +234,8 @@ jobs:
   tidy:
     name: Delete builds nobody needs
     needs: publish
+    # Its own switch: an hz that still points at a deleted wheel could not reinstall it when only a plugin updates.
+    if: vars.DEV_CLEANUP == 'on'
     runs-on: ubuntu-24.04
     timeout-minutes: 10
     permissions:

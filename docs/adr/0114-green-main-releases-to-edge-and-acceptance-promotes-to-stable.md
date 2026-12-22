@@ -575,5 +575,5 @@ place to the build's published wheel on Linux and macOS, serves and answers. Its
 `edge.yml` and its `edge-v` tags. A build has no Mac app: hz keeps the signed and notarized app of the last candidate or
 release. hz takes an app only from Publish or Release tag, a Dev install needs no notarization, and signing every hour
 would hand the Developer ID key to code that only focused tests have seen. Builds beyond the newest 10 are deleted once
-they are 3 days old, by their exact tag shape. The tag is pushed with the release deploy key: a build's tag is a `v*` tag,
+they are 3 days old, by their exact tag shape, and only while `DEV_CLEANUP` is `on`. The tag is pushed with the release deploy key: a build's tag is a `v*` tag,
 and every pattern that a signing environment admits must be created by that key alone.

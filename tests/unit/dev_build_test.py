@@ -294,6 +294,7 @@ def test_every_job_after_the_plan_needs_a_planned_version_and_none_takes_another
         "accept": ["plan", "publish"],
         "tidy": "publish",
     }
+    assert jobs["tidy"]["if"] == "vars.DEV_CLEANUP == 'on'"  # building never switches deleting on
     for job in jobs.values():
         assert "always()" not in str(job.get("if", ""))
         for step in job["steps"]:
