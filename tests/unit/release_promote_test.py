@@ -426,7 +426,7 @@ def test_the_workflow_builds_and_signs_nothing_and_is_a_dry_run_by_default():
     assert act["needs"] == "check"
     assert act["if"].startswith("inputs.apply && ")
     assert all("environment" not in job and "id-token" not in job["permissions"] for job in data["jobs"].values())
-    assert re.findall(r"secrets\.(\w+)", text) == ["RELEASE_TOKEN", "HEINZEL_CHANNEL_KEY"]  # no Apple, no PyPI key
+    assert re.findall(r"secrets\.(\w+)", text) == ["RELEASE_TOKEN"]  # no Apple, no PyPI, no channel key
     assert not re.search(r"make build|uv build|codesign|notary|attest-build", text)
     for job_ in (check, act):
         (judged,) = [step for step in job_["steps"] if "release_promote.py" in step.get("run", "")]

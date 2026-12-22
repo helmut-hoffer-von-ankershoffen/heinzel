@@ -360,16 +360,21 @@ jobs:
           python3 -I scripts/release_control.py notify-plugins --version "$VERSION" --wheel-url "$WHEEL_URL"
           --wheel-sha256 "$WHEEL" --commit "$COMMIT"
 
-  # Beta takes only accepted releases, so the signed file that names the newest one is written after the verdict.
+  # Beta takes only accepted releases, so the signed file that names the newest one is written again now. It is a run of
+  # its own (channel-file.yml): this one gets neither its key nor a right to write releases.
   channel-file:
-    name: Name it in the signed channel file
+    name: Start the channel file
     needs: verdict
     if: ${{ !cancelled() && needs.verdict.result == 'success' && vars.CHANNEL_FILE == 'on' }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
     permissions:
-      contents: write
-    uses: ./.github/workflows/channel-file.yml
-    secrets:
-      HEINZEL_CHANNEL_KEY: ${{ secrets.HEINZEL_CHANNEL_KEY }}
+      actions: write
+    steps:
+      - name: Dispatch channel-file.yml
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh workflow run channel-file.yml -R "$GITHUB_REPOSITORY" --ref main
 
   close-tail:
     name: Record release/tail

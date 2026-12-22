@@ -160,6 +160,7 @@ KEPT = {
     ".github/workflows/release-tail.yml": 2,  # PyPI takes an rc; an rc never starts TestFlight from the tail
     "scripts/pypi_release.py": 2,  # is_candidate names the shape; exact_tag writes a tag again
     "scripts/release_chain.py": 1,  # bump_kind reads the number before the rc
+    "scripts/release_feed.py": 1,  # the order of two versions
     "scripts/release_notes.py": 1,  # a final's notes skip the rc tags
     "scripts/release_version.py": 2,  # numbers, never a stage
     "scripts/acceptance/run_acceptance.py": 1,  # the order of two versions

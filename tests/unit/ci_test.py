@@ -202,6 +202,7 @@ NOT_MAKE = {  # workflow: {start of the step's command: why}
         'picked="$(uv run': "reads the newest accepted release for the dry run's tail checks",
     },
     "release-tail.yml": {
+        "gh workflow run channel-file.yml": "starts the signed channel file, which has the key, as a run of its own",
         '[[ "$VERSION" =~': "refuses a tail off main, of no X.Y.Z, or of a release that is not published",
         'runs="$(gh run list': "dispatches a failed tail again, up to three runs a version",
         'if curl -fsS -o /dev/null "https://pypi.org': "dispatches PyPI on the tag unless the version is there",
@@ -332,6 +333,7 @@ NOT_MAKE = {  # workflow: {start of the step's command: why}
         "gh release view channels": "replaces the signed file at its fixed address",
     },
     "promote.yml": {
+        "gh workflow run channel-file.yml": "starts the signed channel file, which has the key, as a run of its own",
         "python3 -I scripts/release_control.py gate verdict": "the release hold gate before Latest moves",
         "uv run --no-project --frozen --no-build --python 3.15 python -I scripts/release_promote.py": (
             "judges the proofs of one candidate, then makes the same files the Stable release"

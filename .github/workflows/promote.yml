@@ -110,13 +110,18 @@ jobs:
           python3 -I scripts/release_control.py notify-plugins --version "$VERSION" --commit "$commit" \
             --wheel-url "https://github.com/$GITHUB_REPOSITORY/releases/download/v$VERSION/$wheel" --wheel-sha256 "${digest#sha256:}"
 
-  # Beta takes only accepted releases, so the signed file that names the newest one is written after a promotion.
+  # Beta takes only accepted releases, so the signed file that names the newest one is written again now. It is a run of
+  # its own (channel-file.yml): this one gets neither its key nor a right to write releases.
   channel-file:
-    name: Name it in the signed channel file
+    name: Start the channel file
     needs: promote
     if: ${{ !cancelled() && needs.promote.result == 'success' && vars.CHANNEL_FILE == 'on' }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
     permissions:
-      contents: write
-    uses: ./.github/workflows/channel-file.yml
-    secrets:
-      HEINZEL_CHANNEL_KEY: ${{ secrets.HEINZEL_CHANNEL_KEY }}
+      actions: write
+    steps:
+      - name: Dispatch channel-file.yml
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh workflow run channel-file.yml -R "$GITHUB_REPOSITORY" --ref main

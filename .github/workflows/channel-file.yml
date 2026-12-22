@@ -1,7 +1,7 @@
 name: Channel file
 
 # Write, sign and publish channels.json, the file that names the newest hz on Beta and Dev (docs/CHANNEL_FILE.md,
-# scripts/release_feed.py; ADR 0114). Called after an accepted verdict (release-tail.yml) and after a promotion
+# scripts/release_feed.py; ADR 0114). Dispatched after an accepted verdict (release-tail.yml) and after a promotion
 # (promote.yml), and once a day: the file is valid for 7 days, and an hz that knows a key gets nothing new on Beta and
 # Dev without a valid one. A failed run therefore needs a person within days.
 # Dark until the repository variable CHANNEL_FILE is `on`. That is a switch of its own: the first file must be online
@@ -10,10 +10,6 @@ name: Channel file
 
 on:
   workflow_dispatch:
-  workflow_call:
-    secrets:
-      HEINZEL_CHANNEL_KEY: # the environment's own secret, named by the caller as for Publish
-        required: false
   schedule:
     - cron: "23 4 * * *"
 
