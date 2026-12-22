@@ -24,7 +24,7 @@ export function Page({
   children: ReactNode;
 }) {
   return (
-    <div className="mx-auto flex w-full max-w-4xl flex-col gap-6 px-8 pt-4 pb-16">
+    <div className="mx-auto flex w-full max-w-4xl flex-col gap-6 px-4 pt-4 pb-16 sm:px-8">
       <header className="flex flex-wrap items-start justify-between gap-2">
         <div>
           <h1 className="sr-only">{title}</h1>
@@ -77,7 +77,7 @@ export function Loaded<T>({
 /** Over the content's corner and without a height of its own, so nothing jumps when a refresh fails or works again. */
 export function NotFresh({ since }: { since: number }) {
   return (
-    <div className="pointer-events-none sticky top-2 z-10 flex h-0 justify-end px-3">
+    <div className="pointer-events-none sticky top-2 z-10 flex h-0 justify-center px-3">
       <p
         role="status"
         className="h-fit rounded-full border border-border bg-popover px-2.5 py-1 text-xs text-muted-foreground shadow-sm"
