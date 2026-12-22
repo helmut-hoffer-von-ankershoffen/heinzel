@@ -130,9 +130,10 @@ def test_complete_genuine_full_candidate_preserves_event_source_and_wall_clock(e
     assert result["workflow_wall_seconds"] == 900
     assert result["event"] == event
     assert value == original
-    assert len(value["jobs"]) == 65  # 62 + Browser image (#1294) + Consumer (heinzel-sm) (#1311) + Sonar scan
+    # 62 + Browser image (#1294) + Consumer (heinzel-sm) (#1311) + Sonar scan + three more integration cells
+    assert len(value["jobs"]) == 68
     assert next(job for job in value["jobs"] if job["name"].startswith("Focused tests ("))["conclusion"] == "skipped"
-    assert len([j for j in value["jobs"] if j["name"].startswith("Test (")]) == 2
+    assert len([j for j in value["jobs"] if j["name"].startswith("Test (")]) == 5
     assert len([j for j in value["jobs"] if j["name"].startswith("End-to-end ")]) == 6
     assert set(candidate.MAC_JOBS) <= {job["name"] for job in value["jobs"]}
 
@@ -411,7 +412,7 @@ def test_verification_uses_unique_same_run_artifact_reviewed_sources_and_termina
             candidate.verify(get, lambda _: archive.getvalue(), candidate.ExpectedCandidate(RUN, PR, HEAD, TREE), pins)
         return
     result = candidate.verify(get, lambda _: archive.getvalue(), candidate.ExpectedCandidate(RUN, PR, HEAD, TREE), pins)
-    assert result["job_count"] == 65
+    assert result["job_count"] == 68
     assert calls.count(f"actions/runs/{RUN}") == 2
 
 
@@ -648,11 +649,8 @@ def test_a_rerun_duplicated_or_foreign_browser_journey_is_refused(defect):
 def test_candidate_demands_exactly_the_python_3_15_test_cells(event):
     names = {name for name in candidate.expected_jobs(event) if name.startswith("Test (")}
     assert names == {
-        f"Test ({runner}, Python 3.15, {level})"
-        for runner, level in (
-            ("ubuntu-24.04", "unit"),
-            ("ubuntu-24.04", "integration"),
-        )
+        f"Test (ubuntu-24.04, Python 3.15, {level})"
+        for level in ("unit", "integration-1", "integration-2", "integration-3", "integration-4")
     }
     # The Mac's unit, integration and macOS-only tests are one job, its suites two more.
     assert set(candidate.MAC_JOBS) <= set(candidate.expected_jobs(event))
@@ -726,7 +724,7 @@ def test_a_green_rerun_attempt_of_the_same_run_is_accepted_with_its_provenance()
         {"job": "CI OK", "attempt": 2, "first_conclusion": "failure"},
         {"job": FLAKY, "attempt": 2, "first_conclusion": "failure"},
     ]
-    assert result["job_count"] == 65
+    assert result["job_count"] == 68
     assert validate(evidence())["reruns"] == []
 
 
@@ -1003,7 +1001,7 @@ def test_a_final_is_never_admitted_on_the_focused_inventory(event):
     with pytest.raises(candidate.CandidateError, match="missing, extra or short-matrix"):
         validate(focused_evidence(event, version="0.9.18"))
     assert "inventory" not in validate(focused_evidence(event, version="0.9.18", jobs="full"))
-    assert len(candidate.expected_jobs(event)) == 65  # the full inventory is unchanged
+    assert len(candidate.expected_jobs(event)) == 68  # the full inventory is unchanged
 
 
 def test_a_focused_candidate_still_binds_its_exact_tree():
@@ -1026,7 +1024,7 @@ def test_the_focused_inventory_names_every_full_job_once(event):
     templates = set(candidate.SKIPPED_MATRICES.values())
     for name in full:
         if name.startswith("Test (") and name != candidate.UNIT_CELL:
-            assert name not in focused  # the integration cell is excluded from the matrix
+            assert name not in focused  # the integration cells are excluded from the matrix
         elif name not in success:
             prefix = next((p for p in candidate.SKIPPED_MATRICES if name.startswith(p)), None)
             assert focused[candidate.SKIPPED_MATRICES[prefix] if prefix else name] == "skipped"
@@ -1230,7 +1228,9 @@ def test_a_prose_only_base_whose_push_run_skipped_the_workload_is_refused(ancest
         candidate.focused_base(read, lambda _: b"", PARENT)
 
 
-@pytest.mark.parametrize("missing", ["Coverage", "Test (ubuntu-24.04, Python 3.15, integration)", "Performance tests"])
+@pytest.mark.parametrize(
+    "missing", ["Coverage", "Test (ubuntu-24.04, Python 3.15, integration-4)", "Performance tests"]
+)
 def test_a_base_with_one_workload_job_skipped_or_missing_is_refused(missing):
     skipped = _jobs([name for name in [*candidate.FULL_MAIN_PUSH, "CI OK"] if name != missing], [missing])
     absent = _jobs([name for name in [*candidate.FULL_MAIN_PUSH, "CI OK"] if name != missing])

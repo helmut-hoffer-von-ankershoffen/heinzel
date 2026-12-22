@@ -33,10 +33,8 @@ _ISOLATED_GIT = ("git", "-c", "user.name=Test", "-c", "user.email=test@example.c
 pytestmark = pytest.mark.unit
 
 REPO = Path(__file__).resolve().parents[2]
-TEST_MATRIX_TIMEOUT = (
-    "${{ contains(matrix.os, 'macos') && matrix.levels == 'integration' && 17 || "
-    "(matrix.levels == 'integration' || (contains(matrix.os, 'macos') && matrix.levels == 'unit')) && 15 || 10 }}"
-)
+INTEGRATION_CELLS = ["integration-1", "integration-2", "integration-3", "integration-4"]
+TEST_CELLS = ["unit", *INTEGRATION_CELLS]
 
 
 @lru_cache(maxsize=64)
@@ -1851,7 +1849,7 @@ def test_the_matrices_are_linux_only_and_the_mac_jobs_run_every_suite():
     jobs = _ci_jobs()
     test, e2e = jobs["test"], jobs["e2e"]
     matrix = test["strategy"]["matrix"]
-    assert (matrix["os"], matrix["levels"], "include" in matrix) == (["ubuntu-24.04"], ["unit", "integration"], False)
+    assert (matrix["os"], matrix["levels"], "include" in matrix) == (["ubuntu-24.04"], TEST_CELLS, False)
     assert e2e["strategy"]["matrix"]["os"] == ["ubuntu-24.04"]
     suites = e2e["strategy"]["matrix"]["suite"]
     assert suites == ["cli", "supervised", "web-1", "web-2", "web-3", "web-4"]
@@ -1890,7 +1888,7 @@ def test_matrices_and_mac_jobs_keep_every_workload_and_failure_required():
         assert "continue-on-error" not in jobs[name]
         assert "concurrency" not in jobs[name]
         assert name in jobs["ci-ok"]["needs"]
-    assert jobs["test"]["timeout-minutes"] == TEST_MATRIX_TIMEOUT
+    assert jobs["test"]["timeout-minutes"] == 10
     assert jobs["e2e"]["timeout-minutes"] == "${{ contains(matrix.os, 'macos') && 18 || 15 }}"
     assert any(step.get("run") == "make test-parallel" for step in jobs["test"]["steps"])
     assert any(step.get("run") == "make test-e2e SUITE=${{ matrix.suite }}" for step in jobs["e2e"]["steps"])
@@ -2065,7 +2063,7 @@ def test_e2e_sequence_stops_after_readme_failure(tmp_path, first_fails):
 
 def test_the_test_matrix_keeps_the_whole_output_of_a_failure():
     jobs = _ci_jobs()
-    assert jobs["test"]["timeout-minutes"] == TEST_MATRIX_TIMEOUT
+    assert jobs["test"]["timeout-minutes"] * 60 > 420 + 120  # so the session ends itself first, and says what ran
     recipe = (REPO / "Makefile").read_text(encoding="utf-8").split("\ntest-parallel:", 1)[1].split("\n\n", 1)[0]
     assert "--session-timeout=420" in recipe
     step = next(step for step in jobs["test"]["steps"] if step.get("run") == "make test-parallel")
@@ -2079,6 +2077,7 @@ def test_the_test_matrix_keeps_the_whole_output_of_a_failure():
         ("Darwin", "integration", ["420"] * 4, None),
         ("Linux", "unit", ["420"], "420"),
         ("Linux", "integration", ["420"] * 4, "420"),
+        *(("Linux", cell, ["420"], "420") for cell in INTEGRATION_CELLS),
     ],
 )
 def test_only_macos_unit_gets_a_longer_test_parallel_budget(host, level, sessions, step_timeout):
@@ -2094,7 +2093,85 @@ def test_only_macos_unit_gets_a_longer_test_parallel_budget(host, level, session
     assert re.findall(r"STEP_TIMEOUT=(\d+)", plan) == ([step_timeout] if step_timeout else [])
     # Integration: the four lanes cut by measured cost (tests/integration_lanes.py), one session each (bead 4okm1).
     lanes = re.findall(r"--integration-half=(\d) --integration-shards=(\d)", plan)
-    assert lanes == ([(str(lane), "4") for lane in range(1, 5)] if level == "integration" else [])
+    whole = {"unit": [], "integration": ["1", "2", "3", "4"]}
+    assert lanes == [(lane, "4") for lane in whole.get(level, [level[-1]])]
+    assert plan.count("(integration) and not perf") == len(lanes)
+    # Without it one worker got all 44 slow tests of one file, and the other three waited two minutes for it.
+    assert plan.count("--maxschedchunk=8") == len(lanes)
+
+
+@pytest.mark.parametrize(
+    ("release_only", "lane_exclude", "cells"),
+    [
+        ("false", "[]", TEST_CELLS),
+        ("", "", TEST_CELLS),
+        ("false", '[{"os":"macos-latest"}]', TEST_CELLS),  # a push to main
+        ("true", "[]", ["unit"]),  # a release bump alone on a base whose main run passed every cell
+    ],
+)
+def test_every_integration_lane_has_its_own_linux_cell(monkeypatch, release_only, lane_exclude, cells):
+    """A lane without a cell would be tests that never run, and CI OK sees the matrix only as one result."""
+    monkeypatch.syspath_prepend(str(REPO))
+    from scripts import main_schedule_policy
+    from tests import integration_lanes
+
+    assert len(INTEGRATION_CELLS) == integration_lanes.INTEGRATION_LANES
+    test = _ci_jobs()["test"]
+    context = {
+        "needs.changes.outputs.release_only": release_only,
+        "needs.changes.outputs.lane_exclude": lane_exclude,
+    }
+    matrix = test["strategy"]["matrix"]
+    excluded = main_schedule_policy.value(matrix["exclude"].split(" # ")[0], context)
+    left = [
+        level
+        for level in matrix["levels"]
+        if not any(row.items() <= {"os": "ubuntu-24.04", "levels": level}.items() for row in excluded)
+    ]
+    assert left == cells
+    step = next(step for step in test["steps"] if step.get("run") == "make test-parallel")
+    assert step["env"]["TEST_LEVELS"] == "${{ matrix.levels || 'unit or integration' }}"
+    assert "INTEGRATION_SESSIONS" not in step["env"]  # the cell's name alone picks its lane
+
+
+@pytest.mark.parametrize("result", ["cancelled", "failure", "skipped", None])
+def test_ci_ok_is_red_when_an_integration_lane_did_not_pass(result):
+    """GitHub gives a matrix one result: `cancelled` when a lane hit its limit, `failure` when one failed."""
+    jobs = _ci_jobs()
+    results = {name: {"result": "success", "outputs": {}} for name in jobs["ci-ok"]["needs"]}
+    verdicts = []
+    for test in ({"result": "success"}, result and {"result": result}):
+        results["test"] = test
+        state = {name: job for name, job in results.items() if job}
+        environment = {
+            "PATH": os.environ["PATH"],
+            "NEEDS": json.dumps(state),
+            "RESULTS": json.dumps(state),
+            "EVENT": "pull_request",
+            "FULL_RELEASE": "true",
+            "FULL_MATRIX": "true",
+            "PLUGINS": "False",
+        }
+        plain = {**environment, "RESULTS": " ".join(job["result"] for job in state.values())}
+        steps = {step["name"]: step["run"] for step in jobs["ci-ok"]["steps"]}
+        verdicts.append(
+            [
+                subprocess.run(
+                    ["bash", "-e", "-c", steps[name]],
+                    env=env,
+                    capture_output=True,
+                    text=True,
+                    check=False,
+                    timeout=scaled(30),
+                ).returncode
+                for name, env in (
+                    ("Fail if any required job failed, naming each with its verdict", plain),
+                    ("Require the complete direct CI workload", environment),
+                )
+            ]
+        )
+    assert verdicts[0] == [0, 0]
+    assert verdicts[1] == [1 if result in ("cancelled", "failure") else 0, 1]
 
 
 SITE_ONLY_PATHS = [
@@ -2460,7 +2537,7 @@ def test_every_event_tests_only_python_3_15(event, expected):
         "needs.changes.outputs.affected != 'true' && "
         "(matrix.os == 'ubuntu-24.04' && matrix.python == '3.15' && matrix.levels == 'unit')"
     )
-    assert test["strategy"]["matrix"]["levels"] == ["unit", "integration"]  # Linux shards by level under the cap
+    assert test["strategy"]["matrix"]["levels"] == TEST_CELLS  # Linux shards by level and lane under the cap
 
 
 @pytest.mark.parametrize(
@@ -3147,8 +3224,9 @@ def test_main_lanes_gate_every_platform_job():
         assert jobs[name]["strategy"]["matrix"]["exclude"] == (
             "${{ fromJSON(needs.changes.outputs.lane_exclude || '[]') }}"
         ), name
+    lanes = json.dumps([{"levels": cell} for cell in INTEGRATION_CELLS], separators=(",", ":"))
     assert jobs["test"]["strategy"]["matrix"]["exclude"] == (  # a focused release candidate runs the unit cell alone
-        "${{ fromJSON(needs.changes.outputs.release_only == 'true' && '[{\"levels\":\"integration\"}]' "
+        f"${{{{ fromJSON(needs.changes.outputs.release_only == 'true' && '{lanes}' "
         "|| needs.changes.outputs.lane_exclude || '[]') }}"
     )
     assert "lane" not in jobs["build"]["if"]  # the macOS lane builds the wheel with the notifier it just built
@@ -4028,7 +4106,7 @@ def test_a_focused_release_candidate_runs_exactly_the_focused_inventory(release_
     named = {jobs[name].get("name", name) for name in runs} - {jobs["test"]["name"], candidate.QUARANTINE_REGISTRY}
     assert named | {candidate.UNIT_CELL} == success
     exclude = jobs["test"]["strategy"]["matrix"]["exclude"]
-    assert "needs.changes.outputs.release_only == 'true' && '[{\"levels\":\"integration\"}]'" in exclude
+    assert 'needs.changes.outputs.release_only == \'true\' && \'[{"levels":"integration-1"},' in exclude
     # The Mac apps job keeps its CLI end-to-end suite, the app builds and the archive Publish promotes.
     for flag in ("MAC_E2E", "MAC_NOTIFIER", "MAC_APPLE", "MAC_ELECTRON"):
         assert _mac_flag("macos-apps", flag, "pull_request", outputs["changes"]), flag

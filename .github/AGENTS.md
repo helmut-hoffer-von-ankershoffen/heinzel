@@ -88,7 +88,11 @@ Constraints per workflow:
   ordinary PRs the focused selection above, without an external admission manifest. Schedules retain bounded maintenance. `CI OK` requires
   every selected owning job to succeed; skipped required jobs fail. Coverage runs read-only and enforces 90 percent.
   Candidate identity and source recording remain separate from ordinary full CI. Forks remain read-only.
-  A full run measures in three `Coverage tests` jobs (unit, integration-1, integration-2, `make test-cover`); the
+  A full run tests on Linux in five `Test` jobs side by side: unit and the four integration lanes (`integration-1` to
+  `integration-4`, `make test-parallel TEST_LEVELS=integration-1`), cut by each file's measured cost
+  (`tests/integration/lane_costs.toml`). Each lane is one session of at most 7 minutes. A lane that fails, is cancelled
+  or hits its limit makes `CI OK` red. A lane near 7 minutes needs cheaper tests or new costs, not a higher limit.
+  It measures in three `Coverage tests` jobs (unit, integration-1, integration-2, `make test-cover`); the
   `Coverage` job combines their data (`make coverage-combine`), fails unless all three passed and alone judges 90
   percent.
 - Merge policy: require `CI OK` from GitHub Actions and `SonarCloud Code Analysis` from the Sonar integration.
