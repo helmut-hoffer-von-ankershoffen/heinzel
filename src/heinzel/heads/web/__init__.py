@@ -239,6 +239,7 @@ def _add_update_routes(
         busy=_update_busy(updater),
         app_busy=_app_busy(updater),
         meeting=meeting_hold(kernel),
+        app_waits=updater.app_waits,
     )
     add_auto_update(endpoints, updater)
 

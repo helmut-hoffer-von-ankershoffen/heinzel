@@ -132,7 +132,8 @@ place (ADR 0047, 0083) and runs whether or not a window is open.
   When the window is in view as the page wakes, or someone moves the pointer, presses a key or focuses it, the full 30
   seconds with Cancel show again; behind a locked screen or in a hidden window it goes on. A refused restart is offered again after 10
   minutes, a cancelled one not before the next version.
-- **The app is quit last.** The new app is downloaded and verified first, wherever the open one is. Then it is asked
+- **The app is quit last.** The new app is downloaded and verified first, wherever the open one is. No countdown
+  starts before it is here, or while it can't be had; the page says why. Then it is asked
   to quit, its processes must really have ended (for a moment they are closed by name but still in use), the bundle is
   swapped and the new app opens. Only an app hz has no record of and one with an interrupted install are quit before the
   installer runs, after the same download. An app this account may not replace is never quit, and `hz system doctor`

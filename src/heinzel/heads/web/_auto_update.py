@@ -12,6 +12,7 @@ import platform
 import threading
 import weakref
 from collections.abc import AsyncGenerator, AsyncIterable, Awaitable, Callable
+from datetime import datetime
 from pathlib import Path
 from subprocess import SubprocessError
 from typing import Any, ClassVar, cast, override
@@ -139,6 +140,12 @@ class AutoUpdater(Schedule):
         super().__init__(kernel, **kwargs)
         self.log_folder = folder
         self._app_ahead = AppAhead()
+
+    def app_waits(self, flavor: str) -> tuple[str, datetime | None] | None:
+        """Why the open Mac app's countdown may not start yet, and when that is tried again; None when it may."""
+        if self.reason() is not None:  # no automatic updates here: nothing is fetched, and no countdown starts
+            return None
+        return self._app_ahead.holds(self._version, flavor, self._clock())
 
     def _refresh_desktop(self) -> None:
         """Bring an already installed desktop app up to this running hz; a build of Dev has none, so nobody asks."""

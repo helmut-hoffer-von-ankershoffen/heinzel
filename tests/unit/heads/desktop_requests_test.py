@@ -9,6 +9,7 @@ import json
 import time
 from datetime import UTC, datetime, timedelta
 from email.message import Message
+from pathlib import Path
 from types import SimpleNamespace
 from urllib.error import HTTPError, URLError
 
@@ -333,3 +334,37 @@ def test_a_repair_leaves_no_download_behind(github, changed):
     _, repairs = changed()
     assert "Installed the published app" in repairs[0]
     assert not _desktop_kept._folder().exists()
+
+
+def test_no_countdown_starts_while_the_new_app_cannot_be_had(mac, github):
+    """The page counted 30 seconds down every 6 hours, for a release that has no app."""
+    github.missing = True
+    server = Server()
+    server.reason = lambda: None
+
+    def desktop():
+        found = _updates._desktop_status(lambda flavor: AutoUpdater.app_waits(server, flavor))
+        assert found is not None
+        return found
+
+    first = desktop()
+    assert (first.held, first.waits_for) == (True, "The new app is downloaded and checked first.")
+    for _hour in range(24):
+        server.check(60)
+        assert desktop().held
+        assert "No desktop app is published" in desktop().waits_for
+    assert not (Path(mac.bundle).parents[1] / ".config/heinzel/desktop-update-failed.json").exists()
+    github.missing = False
+    server.check(31)
+    assert (desktop().held, desktop().waits_for) == (False, None)
+
+
+def test_an_app_nobody_fetches_ahead_still_follows_after_a_while(mac, github):
+    server = Server()
+    server.reason = lambda: None
+    assert AutoUpdater.app_waits(server, "electron") is not None
+    server.now += timedelta(minutes=10)
+    assert AutoUpdater.app_waits(server, "electron") is None
+    other = Server()
+    other.reason = lambda: "Automatic updates are off."
+    assert AutoUpdater.app_waits(other, "electron") is None  # no countdown there, so nothing to explain

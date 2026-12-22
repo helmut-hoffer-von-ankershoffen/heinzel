@@ -11,6 +11,7 @@ import threading
 import time
 from collections.abc import Callable
 from datetime import UTC, datetime
+from functools import partial
 from html.parser import HTMLParser
 from importlib import metadata
 from pathlib import Path
@@ -244,7 +245,11 @@ def _installed_core(installation: Installation) -> str | None:
     return installed if differs else None
 
 
-def _desktop_status() -> DesktopAppStatus | None:
+type AppWaits = Callable[[str], tuple[str, datetime | None] | None]
+"""Why the app of a flavor can't be installed yet, and when hz tries again; None when it is here."""
+
+
+def _desktop_status(app_waits: AppWaits = lambda _flavor: None) -> DesktopAppStatus | None:
     """The desktop app here and whether it is behind this server; one of unknown version, or beside a build, is not."""
     found = desktop_app_here()
     if found is None or found.variant is None:
@@ -261,6 +266,9 @@ def _desktop_status() -> DesktopAppStatus | None:
     limit = _github_limit.waits_until(now) if behind and not held else None
     if limit is not None and not _desktop_kept.has(__version__, found.variant):  # GitHub first, the app after it
         waits_for, next_try, held = _github_limit.USED_UP, limit, True
+    elif behind and not held and (waiting := app_waits(found.variant)) is not None:
+        waits_for, held = waiting[0], True
+        next_try = None if waiting[1] is None else waiting[1].timestamp()
     return DesktopAppStatus(
         version=found.version,
         variant=found.variant,
@@ -311,13 +319,16 @@ def add_updates(  # noqa: PLR0913 - the server's parts and its two busy checks, 
     busy: Callable[[], bool] = lambda: False,
     app_busy: Callable[[], bool] | None = None,
     meeting: Callable[[float], bool] = lambda _wait: False,
+    app_waits: AppWaits = lambda _flavor: None,
 ) -> None:
     """Expose only authenticated transport facts; never refresh releases or run the updater during a read."""
     frontend = _frontend(static)
     installation = kernel.resolve(Installation)
     installed_at = _installed_at(installation)
     app_busy = app_busy or busy
-    _add_desktop_update(app, kernel, restartable=restartable, busy=app_busy, meeting=meeting)
+    _add_desktop_update(
+        app, kernel, restartable=restartable, busy=app_busy, meeting=meeting, status=partial(_desktop_status, app_waits)
+    )
 
     @app.get("/update-status", tags=["web"])
     def status(response: Response) -> UpdateStatus:
@@ -340,7 +351,7 @@ def add_updates(  # noqa: PLR0913 - the server's parts and its two busy checks, 
             if not source_allowed
             else None
         )
-        desktop = _desktop_status()
+        desktop = _desktop_status(app_waits)
         return UpdateStatus(
             current=__version__,
             latest=cache.latest if enabled else None,
@@ -395,13 +406,14 @@ def _refuse_automatic(
         raise HTTPException(status_code=409, detail="A meeting starts or ends soon. The app is updated after it.")
 
 
-def _add_desktop_update(
+def _add_desktop_update(  # noqa: PLR0913 - the server's parts and its checks, all by keyword
     app: FastAPI,
     kernel: "_head_view.HeadKernel",
     *,
     restartable: bool,
     busy: Callable[[], bool],
     meeting: Callable[[float], bool],
+    status: Callable[[], DesktopAppStatus | None],
 ) -> None:
     """Register the detached desktop installer and coalesce concurrent requests."""
     desktop_update_lock = threading.Lock()
@@ -418,7 +430,7 @@ def _add_desktop_update(
         """  # noqa: D301 - FastAPI ends the description at a real form feed
         nonlocal desktop_update_process
         with desktop_update_lock:
-            desktop = _desktop_status()
+            desktop = status()
             if platform.system() != "Darwin" or desktop is None:
                 raise HTTPException(status_code=409, detail="There is no desktop app here to update.")
             if not desktop.behind and without_app(__version__):
