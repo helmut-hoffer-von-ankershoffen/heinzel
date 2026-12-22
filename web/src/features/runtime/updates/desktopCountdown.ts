@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from "react";
 import { type DesktopUse, followDesktopUse, noticeTyping, pageInUse } from "./appUse";
+import { watchArrivals } from "./arrival";
 import type { UpdateStatus } from "./controller";
 import { reloadHeld, workOnScreen } from "./work";
 
@@ -8,7 +9,9 @@ const COUNTDOWN_MS = 30_000;
 /** A restart the server refused (a chat had just begun) is tried again after this; a cancelled one never is. */
 const RETRY_MS = 10 * 60_000;
 /** `deadline` null: no countdown any more, the button only; from `retry` on, a countdown may open again. */
-type Decision = { target: string; deadline: number | null; retry?: number };
+type Decision = { target: string; deadline: number | null; retry?: number; unanswered?: number };
+/** How often a countdown starts over for a window that only came into view; someone who acts there gets it every time. */
+const UNANSWERED = 3;
 type DesktopClient = { clientFlavor?: string; clientOS?: string; remoteWorkspace?: boolean; lifecycle?: unknown };
 let inThisWindow: Decision | null = null;
 let localOnly = false;
@@ -67,14 +70,18 @@ export function useDesktopCountdown(target: string | null, enabled: boolean, idl
   const [manual, setManual] = useState(false);
   const desktopUse = useRef<() => DesktopUse>(() => "unknown");
   const askDesktop = useRef(false);
+  const arrivals = useRef<ReturnType<typeof watchArrivals> | null>(null);
   const onMac = localMacClient() !== null;
   useEffect(() => (onMac ? noticeTyping() : undefined), [onMac]);
   useEffect(() => {
     if (!target) return;
+    const watch = watchArrivals();
+    arrivals.current = watch;
     askDesktop.current = false;
     const desktop = followDesktopUse(() => askDesktop.current);
     desktopUse.current = desktop.use;
     return () => {
+      watch.stop();
       desktop.stop();
       desktopUse.current = () => "unknown";
     };
@@ -85,7 +92,8 @@ export function useDesktopCountdown(target: string | null, enabled: boolean, idl
     if (!target) return;
     let active = true;
     const update = () => {
-      const decision = read(target);
+      let decision = read(target);
+      const arrival = arrivals.current?.look(Date.now()) ?? "none";
       askDesktop.current = enabled && idle && decision?.deadline !== null && !held();
       setManual(decision?.deadline === null);
       if (!enabled || decision?.deadline === null) {
@@ -99,6 +107,13 @@ export function useDesktopCountdown(target: string | null, enabled: boolean, idl
         if (decision) store(null);
         setSeconds(null);
         return;
+      }
+      // Someone came back while it counted, perhaps unseen: it starts over in front of them. A window that comes into
+      // view again and again without anyone acting ends it at last, so the app always follows.
+      const unanswered = arrival === "acted" ? 0 : (decision?.unanswered ?? 0) + 1;
+      if (decision && arrival !== "none" && unanswered <= UNANSWERED) {
+        decision = { target, deadline: now + COUNTDOWN_MS, unanswered };
+        store(decision);
       }
       // Not known: no countdown begins and none ends, but one under way stays. After every sleep of the page the
       // desktop answers first; dropping the countdown instead would never let a page that sleeps most of the time end it.
@@ -126,9 +141,11 @@ export function useDesktopCountdown(target: string | null, enabled: boolean, idl
     };
     update();
     const timer = window.setInterval(update, 250);
+    document.addEventListener("visibilitychange", update);
     return () => {
       active = false;
       window.clearInterval(timer);
+      document.removeEventListener("visibilitychange", update);
     };
   }, [enabled, idle, restart, target]);
   return {

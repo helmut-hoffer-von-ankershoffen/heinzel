@@ -1968,9 +1968,11 @@ jobs:
 
   # The SonarQube Cloud analysis of the exact head (ADR 0167): every pull request of this repository and every push to
   # main that runs CI, never the macOS lane, a schedule or a dispatch. The one job that holds SONAR_TOKEN, so it runs
-  # no code of the checkout: no `run` step, no local action, no install, no credentials left in .git. The scanner waits
-  # for the quality gate and fails with it. Forks and Dependabot get no secrets: the scan is skipped there, and
-  # `Sonar ratings` stays red without an analysis of the head (.github/AGENTS.md names the way through).
+  # one file of the checkout only, whose bytes this workflow pins: no other `run` step, no local action, no install, no
+  # credentials left in .git. The scanner only uploads: waiting itself, it fails at the first error SonarCloud answers.
+  # That file, scripts/sonar_gate.py, asks again, and passes only with the gate of this run's own analysis. Forks and
+  # Dependabot get no secrets: the scan is skipped there, and `Sonar ratings` stays red without an analysis of the head
+  # (.github/AGENTS.md names the way through).
   #
   # The arguments below are the whole configuration (tests/unit/ci_test.py pins them). A settings file of the checkout
   # could name another server, another Java or a smaller scope, so none is read: the settings paths point to /dev/null,
@@ -1999,14 +2001,14 @@ jobs:
       && github.event.pull_request.user.login != 'dependabot[bot]'
       || github.event_name == 'push' && github.ref == 'refs/heads/main'
     runs-on: ubuntu-24.04
-    timeout-minutes: 20 # about 2 minutes; the quality gate is waited for up to 10
+    timeout-minutes: 20 # about 2 minutes; the analysis and its quality gate are waited for up to 10
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           ref: ${{ github.event.pull_request.head.sha || github.sha }}
           fetch-depth: 0 # Sonar tells new code from old by the history
           persist-credentials: false
-      - name: Analyse this head and wait for the quality gate
+      - name: Analyse this head and upload the report
         uses: SonarSource/sonarqube-scan-action@70bad232163b09d998ea0707ee80c0ec80798c16 # v8.5.1
         env:
           SONAR_TOKEN: ${{ secrets.SONAR_TOKEN }}
@@ -2034,8 +2036,13 @@ jobs:
             -Dsonar.scm.exclusions.disabled=true
             -Dsonar.working.directory=${{ runner.temp }}/scannerwork
             -Dsonar.scm.revision=${{ github.event.pull_request.head.sha || github.sha }}
-            -Dsonar.qualitygate.wait=true
-            -Dsonar.qualitygate.timeout=600
+      - name: Wait for this analysis and its quality gate
+        env:
+          SONAR_TOKEN: ${{ secrets.SONAR_TOKEN }}
+          GATE_SHA256: c552374bf2e9ce586aa0f300a95784543f396d320befbe80373ee3eabdf1dfe8
+        run: |
+          echo "$GATE_SHA256  sonar_gate.py" | (cd scripts && sha256sum --check --strict -)
+          python3 -I scripts/sonar_gate.py
 
   # Sonar ratings (scripts/sonar_ratings.py, ADR 0167), after the scan and without its token. On a pull request: its
   # new code must be rated A in SonarCloud's analysis of this head; main's overall ratings below A only warn. CI OK

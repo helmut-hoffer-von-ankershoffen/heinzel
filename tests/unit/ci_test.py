@@ -105,6 +105,7 @@ NOT_MAKE = {  # workflow: {start of the step's command: why}
         "python3 -I scripts/release_base.py record": "records the tested tree of a pull request run (ADR 0114)",
         'test "$PARTS" = success': "fails Coverage when a measuring job of its own run did not pass",
         "python3 -I scripts/coverage_floor.py": "judges this run's coverage floor, standard library only",
+        'echo "$GATE_SHA256  sonar_gate.py"': "waits for Sonar's quality gate, standard library only, bytes pinned",
         "python3 -I scripts/sonar_ratings.py": "judges Sonar's overall-code ratings, standard library only",
         "echo 'selected=true'": "selects complete CI directly without an external plan",
         'if [ "$GITHUB_REPOSITORY" != helmut-hoffer-von-ankershoffen/heinzel ]': (
@@ -3357,14 +3358,14 @@ def test_the_sonar_ratings_need_the_scan_and_judge_a_pull_request_without_one():
     assert "sonar-scan" in _ci_jobs()["ci-ok"]["needs"]
 
 
-def test_only_the_sonar_scan_holds_the_token_and_it_runs_no_code_of_the_checkout():
+def test_only_the_sonar_scan_holds_the_token_and_it_runs_one_pinned_file_of_the_checkout():
     holders = [name for name, job in _ci_jobs().items() if "SONAR_TOKEN" in json.dumps(job)]
     assert holders == ["sonar-scan"]
     job = _ci_jobs()["sonar-scan"]
     assert job["permissions"] == {"contents": "read"}
     assert job["environment"] == "sonar"
     assert "env" not in job
-    checkout, scan = job["steps"]  # nothing else: no `run` step, no local action, no cache
+    checkout, scan, gate = job["steps"]  # nothing else: no other `run` step, no local action, no cache
     head = "${{ github.event.pull_request.head.sha || github.sha }}"
     assert checkout["uses"].startswith("actions/checkout@")
     assert checkout["with"] == {"ref": head, "fetch-depth": 0, "persist-credentials": False}
@@ -3394,8 +3395,14 @@ def test_only_the_sonar_scan_holds_the_token_and_it_runs_no_code_of_the_checkout
         "-Dsonar.scm.exclusions.disabled=true",  # a .gitignore cannot hide tracked code
         *["-Dsonar.working.directory=${{", "runner.temp", "}}/scannerwork"],
         *f"-Dsonar.scm.revision={head}".split(),
-        "-Dsonar.qualitygate.wait=true",
-        "-Dsonar.qualitygate.timeout=600",
+    ]  # no sonar.qualitygate.wait: the scanner fails at the first error answer, the next step asks again
+    assert set(gate) == {"name", "env", "run"}
+    # The token reaches only the bytes ci.yml names, so changing them means changing the workflow.
+    digest = hashlib.sha256((REPO / "scripts/sonar_gate.py").read_bytes()).hexdigest()
+    assert gate["env"] == {"SONAR_TOKEN": "${{ secrets.SONAR_TOKEN }}", "GATE_SHA256": digest}
+    assert gate["run"].splitlines() == [
+        'echo "$GATE_SHA256  sonar_gate.py" | (cd scripts && sha256sum --check --strict -)',
+        "python3 -I scripts/sonar_gate.py",
     ]
     assert "continue-on-error" not in json.dumps(job)
     # The scanner also reads SONAR_* and SONARQUBE_* variables, and the action JAVA_* ones: nothing else sets any.

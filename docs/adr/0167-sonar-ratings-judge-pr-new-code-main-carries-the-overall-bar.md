@@ -61,8 +61,10 @@ SonarCloud's automatic analysis answered 25 to 45 minutes late or never and bloc
 otherwise green, while a scan of the same commit took two minutes. The analysis therefore moves into CI:
 
 - The `Sonar scan` job of `ci.yml` analyses the exact head on every pull request of this repository and on a push to
-  main, and waits for the quality gate, which it fails with. `Sonar ratings` runs after it and judges as decided above.
-  The macOS lane, the nightly and dispatched runs are not analysed.
+  main, and waits for the quality gate, which it fails with. The scanner only uploads: waiting itself, it failed at the
+  first error SonarCloud answered. `scripts/sonar_gate.py` then reads the task id the scanner left, asks for that task
+  and for the gate of exactly its analysis, and asks again after an error for up to ten minutes. `Sonar ratings` runs
+  after it and judges as decided above. The macOS lane, the nightly and dispatched runs are not analysed.
 - The job passes its whole configuration as arguments and points the scanner's settings files to `/dev/null`. A
   settings file of the checkout could send the token to another server, start another Java or shrink the scope to
   nothing, so none is read. A `.gitignore` cannot hide tracked code either: the scanner's git filter is off. Sonar's
@@ -77,9 +79,10 @@ otherwise green, while a scan of the same commit took two minutes. The analysis 
   so no file is left out, and a test pins the folders, so a new one is a decision. The automatic analysis recognised
   tests by itself; a scan without the list judges them as product code and rated main security E and reliability C.
 - SonarCloud's automatic analysis is turned off for the project.
-- `SONAR_TOKEN` is visible to that job's scanner step alone. The job checks out without credentials and runs no code of
-  the checkout. A person who can push a branch here can still change the workflow itself: this is the reviewed-PR trust
-  the other CI secrets have.
+- `SONAR_TOKEN` is visible to that job's scanner step and gate step alone. The job checks out without credentials and
+  runs one file of the checkout, `scripts/sonar_gate.py`, only after its bytes match the SHA-256 in `ci.yml`. A person
+  who can push a branch here can still change the workflow itself: this is the reviewed-PR trust the other CI secrets
+  have.
 - The token is a full token of a Sonar account: it may do whatever that account may, in every project, not only submit
   analyses. It expires on 20 March 2027; on that day every pull request and main turn red. The maintainer rotates it at
   least every 90 days and revokes it at the first doubt. Better, and still to do: a separate Sonar user for CI with
