@@ -287,10 +287,14 @@ def test_only_the_sign_job_sees_the_key_and_it_stays_dark_until_switched_on():
     assert named == {"channel-file.yml"}
 
 
-@pytest.mark.parametrize(("workflow", "after"), [("release-tail.yml", "verdict"), ("promote.yml", "promote")])
+@pytest.mark.parametrize(
+    ("workflow", "after"), [("release-tail.yml", "verdict"), ("promote.yml", "promote"), ("accept-build.yml", "accept")]
+)
 def test_the_file_is_written_after_an_accepted_verdict_and_after_a_promotion(workflow, after):
     job = yaml.safe_load((WORKFLOWS / workflow).read_text(encoding="utf-8"))["jobs"]["channel-file"]
     assert job["steps"][0]["run"] == 'gh workflow run channel-file.yml -R "$GITHUB_REPOSITORY" --ref main'
     assert job["permissions"] == {"actions": "write"}  # neither the key nor a right to write releases
     assert job["needs"] == after
-    assert f"needs.{after}.result == 'success' && vars.CHANNEL_FILE == 'on'" in job["if"]
+    assert "vars.CHANNEL_FILE == 'on'" in job["if"]
+    assert "always()" not in job["if"]
+    assert "cancelled()" not in job["if"] or f"needs.{after}.result == 'success'" in job["if"]

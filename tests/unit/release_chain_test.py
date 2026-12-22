@@ -2857,3 +2857,23 @@ def test_only_a_rejection_is_ever_superseded(monkeypatch):
     with pytest.raises(chain.ChainError, match="is not a rejection"):
         chain.supersede_marker(gh.read, RC, chain.marker(RC, str(NEW_RUN), good=True, snap=RC_SNAP), RC_SNAP)
     assert gh.calls == []
+
+
+def test_a_builds_small_acceptance_counts_for_a_build_only(monkeypatch):
+    def judged(version, **changes):
+        marker = {"schema": 1, "project": "heinzel", "version": version, "accepted": True, "wheel_sha256": WHEEL}
+        raw = json.dumps(marker | {"scope": "build"} | changes).encode()
+        monkeypatch.setattr(chain, "fetch", lambda _: raw)
+        found = release(version, prerelease=True)
+        found["assets"][-1]["digest"] = f"sha256:{hashlib.sha256(raw).hexdigest()}"
+        return chain.marker_of(found)
+
+    assert judged("0.9.101.dev31")["accepted"] is True
+    for version, changes in (
+        ("0.9.101", {}),  # a candidate needs the app it was accepted with
+        ("0.9.99rc28", {}),
+        ("0.9.101.dev31", {"scope": "release"}),
+        ("0.9.101.dev31", {"wheel_sha256": "9" * 64}),
+    ):
+        with pytest.raises(chain.ChainError, match="another schema or is not bound"):
+            judged(version, **changes)

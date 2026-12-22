@@ -78,6 +78,8 @@ RECEIPT_SCHEMA = 2  # the sharded acceptance reduction (scripts/acceptance/reduc
 RECEIPTS = {"Linux": "acceptance-result-Linux", "macOS": "acceptance-result-macOS"}
 VERSION = re.compile(r"(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)(?:rc([1-9][0-9]*))?")
 """An exact version: the final X.Y.Z or its release candidate X.Y.ZrcN (N from 1, no leading zero)."""
+BUILD = re.compile(r"(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.dev[1-9][0-9]*")
+"""A build for the channel Dev: never a release, never Latest, never in the chain."""
 FINAL = re.compile(r"(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)")
 """A final version: the only kind that is ever Latest, stable or the base the next release counts from."""
 SHA = re.compile(r"[0-9a-f]{40}")
@@ -2069,6 +2071,8 @@ def marker_of(release: dict[str, Any]) -> dict[str, Any] | None:
         raise ChainError(msg)
     wheel = asset_digest(release, f"heinzel-{str(tag)[1:]}-py3-none-any.whl")
     profile = found.get("profile_sha256")
+    if BUILD.fullmatch(str(tag)[1:]) and found.get("scope") == "build" and profile is None:
+        profile = "0" * 64  # a build has no app of its own: accept-build.yml proves its wheel alone
     if (
         found.get("schema") != 1
         or type(found.get("accepted")) is not bool

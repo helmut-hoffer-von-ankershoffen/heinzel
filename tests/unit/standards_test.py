@@ -168,6 +168,7 @@ CORE_ONLY = {  # path: why plugins don't get it
     "scripts/release_base.py": "chooses the base of Core's release candidates (ADR 0114), which plugins don't cut",
     "scripts/release_feed.py": "writes the signed file of Core's Beta and Dev (ADR 0114); plugins have no channels",
     ".github/workflows/channel-file.yml": "signs and publishes that file for Core (ADR 0114); plugins have none",
+    ".github/workflows/accept-build.yml": "accepts one Core build for the channel Dev; plugins have no channels",
     ".github/workflows/stable-update.yml": "updates a clean Mac from Core's Stable and back; plugins have none",
     "scripts/acceptance/stable_update.py": "the proof that workflow runs on its Mac; plugins ship no app",
     "scripts/release_performance.py": "measures a Core candidate beside Stable; plugins have no candidate",

@@ -332,6 +332,12 @@ NOT_MAKE = {  # workflow: {start of the step's command: why}
         'test -n "$CHANNEL_KEY"': "signs the content with the environment's key, which no make target may see",
         "gh release view channels": "replaces the signed file at its fixed address",
     },
+    "accept-build.yml": {
+        'stage="$(python3 -I scripts/release_stage.py github': "names the build and verifies its wheel's provenance",
+        'name="heinzel-$VERSION-py3-none-any.whl"': "takes exactly the published wheel instead of building one",
+        "jq -n --arg version": "writes the acceptance of the build onto its release",
+        "gh workflow run channel-file.yml": "starts the signed channel file, which has the key, as a run of its own",
+    },
     "stable-update.yml": {
         'stage="$(python3 -I scripts/release_stage.py github': "names the candidate, Stable and the exact wheel",
         "python3 -I scripts/acceptance/stable_update.py": "updates a clean Mac by hz's own updater, and goes back",

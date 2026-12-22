@@ -561,3 +561,7 @@ of its own in the GitHub environment `release-channel`, which admits `main` only
 release is public, and nothing is signed on top of a file this key did not sign. The repository variable `CHANNEL_FILE`
 switches it on. The first file is online before the release whose hz knows the key, because that hz no longer asks
 elsewhere.
+
+**Builds** get a small acceptance of their own (`accept-build.yml`, a few minutes): the published Stable updates in
+place to the build's published wheel on Linux and macOS, serves and answers. Its `acceptance.json` has the scope
+`build` and names no app, and the release tooling takes it for `X.Y.Z.devN` only. Without it no build is offered.
