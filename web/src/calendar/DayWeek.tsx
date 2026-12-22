@@ -17,6 +17,7 @@ import {
 import { type ReactNode, useEffect, useId, useState } from "react";
 import { readDeadline } from "@/api/deadline";
 import { keys } from "@/api/keys";
+import { ReadError, standing } from "@/api/standing";
 import { token } from "@/api/token";
 import { PaneAction } from "@/components/PaneActions";
 import { Button } from "@/components/ui/button";
@@ -87,7 +88,7 @@ export function useWeek(offset: number, enabled = true) {
           headers: { Authorization: `Bearer ${token() ?? ""}` },
         }),
       );
-      if (!response.ok) throw new Error(t("calendar.unavailable"));
+      if (!response.ok) throw new ReadError(response.status, t("calendar.unavailable"));
       return (await response.json()) as Week;
     },
     refetchInterval: 60_000,
@@ -190,7 +191,8 @@ export function DayWeek({
   selected?: string | null;
   disabled?: boolean;
 }) {
-  const data = week.data && !week.data.problem ? week.data : undefined;
+  const { shown: read, act } = standing(week);
+  const data = read && week.data && !week.data.problem ? week.data : undefined;
   // A calendar that could not be read may hold meetings: an empty day is then not "no events".
   const unread = Boolean(data?.warnings?.length);
   const [declined, setDeclined] = useDeclined();
@@ -276,7 +278,7 @@ export function DayWeek({
       )}
       {week.isPending ? (
         <p className="pt-2">{t("calendar.loading")}</p>
-      ) : week.isError && !week.data ? (
+      ) : !read ? (
         <p className="pt-2">{t("calendar.unavailable")}</p>
       ) : !data ? null : shown.length === 0 ? (
         <p className="pt-2 text-sm text-muted-foreground">
@@ -297,7 +299,8 @@ export function DayWeek({
                 selected={selected ?? null}
                 onOpen={onSelect}
                 scroll={view === "week"}
-                editable={!!data.working_location_editable}
+                editable={!!data.working_location_editable && act}
+                act={act}
                 unread={unread}
               />
             ))}
@@ -316,6 +319,7 @@ function DayGroup({
   onOpen,
   scroll,
   editable = false,
+  act = true,
   unread = false,
 }: {
   day: Day<Event>;
@@ -325,6 +329,8 @@ function DayGroup({
   onOpen: (event: Event, row: HTMLElement) => void;
   scroll: boolean;
   editable?: boolean;
+  /** The week is fresh: a meeting can be joined from its row. */
+  act?: boolean;
   unread?: boolean;
 }) {
   const isToday = day.relation === "today";
@@ -353,6 +359,7 @@ function DayGroup({
             dim={day.tense === "today" && rowState(item.event, now).state === "past"}
             next={next === item}
             chosen={selected === eventKey(item.event)}
+            act={act}
             onOpen={onOpen}
           />
         ))}
@@ -431,6 +438,7 @@ function EventRow({
   dim,
   next,
   chosen,
+  act,
   onOpen,
 }: {
   item: DayEvent<Event>;
@@ -439,6 +447,7 @@ function EventRow({
   dim: boolean;
   next: boolean;
   chosen: boolean;
+  act: boolean;
   onOpen: (event: Event, row: HTMLElement) => void;
 }) {
   const { event } = item;
@@ -539,7 +548,7 @@ function EventRow({
           {next && meeting && <span className="block text-sm text-muted-foreground">{startsIn}</span>}
         </span>
       </button>
-      {join && look !== "declined" && (
+      {join && act && look !== "declined" && (
         <PaneAction ghost icon={Video} href={join}>
           {joinLabel(event.conference_url)}
         </PaneAction>

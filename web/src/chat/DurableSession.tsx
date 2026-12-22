@@ -14,6 +14,7 @@ import {
   type SchemaUserChatAnswer,
 } from "@/api/client";
 import { useDaemonStatus } from "@/api/daemon";
+import { standing } from "@/api/standing";
 import { type StreamEvent, stream } from "@/api/stream";
 import { authorityEpoch, subscribeAuthority } from "@/api/token";
 import { ActionCard } from "@/chat/ActionCard";
@@ -30,6 +31,7 @@ import { ModelPolicyReviewCard, supportedPolicy } from "@/chat/ModelPolicyReview
 import { ReleaseDraftReviewDetails, releaseDraftReview } from "@/chat/ReleaseDraftActivity";
 import { ToolEvents } from "@/chat/ToolEvents";
 import { UncertainTurnRecovery, useTurnAction, useTurnState } from "@/chat/UncertainTurnRecovery";
+import { NotFresh } from "@/components/common";
 import { HeinzelAvatar } from "@/components/HeinzelAvatar";
 import { PaneAction } from "@/components/PaneActions";
 import { Prose } from "@/components/Prose";
@@ -333,6 +335,7 @@ function DurableSessionView({
     // until its reply lands, so opening the chat mid-turn shows it without a manual check.
     refetchInterval: (current) => answeringElsewhere(current.state.data?.queue_head, pending?.request_id),
   });
+  const reading = standing(query);
   useEffect(() => {
     if (
       searchJump &&
@@ -1016,7 +1019,12 @@ function DurableSessionView({
       {diagnosticsOpen && <ChatDiagnostics turns={diagnostics} onClose={closeDiagnostics} />}
       <div ref={list} className="min-h-0 flex-1 space-y-3 overflow-y-auto p-3">
         {query.isPending && <p role="status">{t("state.loading")}</p>}
-        {query.isError && <p role="alert">{t("durable.unavailable")}</p>}
+        {query.isError &&
+          (reading.since === null ? (
+            <p role="alert">{t("durable.unavailable")}</p>
+          ) : (
+            <NotFresh since={reading.since} />
+          ))}
         {searchOpen && query.data?.session_id === sessionId && (
           <ChatSearch key={`search:${sessionId}`} sessionId={sessionId} onClose={closeSearch} onJump={jumpTo} />
         )}

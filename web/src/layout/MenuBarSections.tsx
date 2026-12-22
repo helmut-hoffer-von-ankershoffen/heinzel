@@ -6,6 +6,8 @@ import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useEffect, useRef, useState } from "react";
 import { api } from "@/api/client";
 import { keys } from "@/api/keys";
+import { standing } from "@/api/standing";
+import { AsOf } from "@/calendar/AsOf";
 import { CalendarLink, DayWeek, eventKey, useView, useWeek } from "@/calendar/DayWeek";
 import { EventDetail, useEventDetail } from "@/calendar/EventDetail";
 import { GlanceSections } from "@/calendar/GlanceSections";
@@ -139,9 +141,10 @@ function Page({ layout }: { layout: SectionsLayout }) {
     plugins: layout.plugins,
   });
   const [offset, setOffset] = useState(0);
-  const detail = useEventDetail<NonNullable<ReturnType<typeof useWeek>["data"]>["events"][number]>();
   const [view, setView] = useView();
   const week = useWeek(offset, panel.shown);
+  const read = standing(week);
+  const detail = useEventDetail<NonNullable<ReturnType<typeof useWeek>["data"]>["events"][number]>(read.shown);
   const widgets = useMenuBarWidgets();
   const needs = useNeeds(panel.shown);
   const shownNeeds = useRef<NeedItem[]>([]);
@@ -215,6 +218,7 @@ function Page({ layout }: { layout: SectionsLayout }) {
             zone={week.data?.timezone ?? null}
             webLabel={week.data?.web?.label ?? state?.cards?.web_label}
             answerable={!!week.data?.answerable}
+            since={read.since}
             onAnswered={detail.replace}
             onClose={detail.close}
           />
@@ -244,6 +248,7 @@ function Page({ layout }: { layout: SectionsLayout }) {
                   fallback={url ? { label: state?.cards?.web_label, url } : null}
                 />
               </div>
+              <AsOf since={read.since} zone={week.data?.timezone ?? null} />
               <DayWeek
                 week={week}
                 offset={offset}

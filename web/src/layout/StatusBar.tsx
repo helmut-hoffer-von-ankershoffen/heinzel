@@ -2,7 +2,7 @@
 // one, and a clock, on the right, then what modules add (ADR 0056). The meeting comes from `hz org agenda` (the bound calendar), refreshed each minute.
 
 import { useQuery } from "@tanstack/react-query";
-import { ExternalLink, Info as InfoIcon } from "lucide-react";
+import { ExternalLink, Info as InfoIcon, TriangleAlert } from "lucide-react";
 import { useEffect, useState } from "react";
 import { requestMenuAction } from "@/about/menu";
 import { useChangelog, useInfo, useReleased } from "@/api/queries";
@@ -18,6 +18,7 @@ import { shownVersion, t } from "@/i18n";
 import { releaseTime } from "@/lib/releaseTime";
 import { installedTime, zoneDateTime } from "@/lib/zoneTime";
 import { UpdateStatus } from "../features/runtime/UpdateStatus";
+import { clock } from "./agendaModel";
 import { CalendarGlyph } from "./CalendarGlyph";
 import { CalendarFooterBody, useCalendarPane } from "./CalendarPane";
 import { calendarActions } from "./CalendarSummary";
@@ -150,22 +151,29 @@ function MeetingItem({ now, onOpen, panelOpen }: Readonly<{ now: Date; onOpen: (
   const cards = useMeetings();
   const meeting = useShown("org:meeting", "footer");
   if (!meeting) return null;
-  const { model, active, upcoming, agenda } = pane;
+  const { model, active, upcoming, agenda, since } = pane;
   const url = eventLink(cards.data?.first ?? null, cards.data);
   const webLink = url && cards.data?.web_label ? { label: cards.data.web_label, url } : null;
   const unavailable = model.kind === "unknown";
   const open = openText(agenda.data, ms);
   const waiting = agenda.data?.unanswered ?? 0;
-  const spoken = [model.description, open, waiting > 0 ? t("calendar.answer.waiting", { count: waiting }) : null];
+  const old = since === null ? null : t("calendar.offline.asOf", { time: clock(since, pane.zone ?? null) });
+  const spoken = [old, model.description, open, waiting > 0 ? t("calendar.answer.waiting", { count: waiting }) : null];
   return (
     // Opening the calendar closes this pane, so it never stays over the panel it opened.
     <FooterItem
       label="Calendar"
       triggerLabel={`Calendar: ${spoken.filter(Boolean).join("; ")}`}
-      state={unavailable ? "bad" : "off"}
+      state={unavailable ? "bad" : old ? "warn" : "off"}
       content={
         <span className="relative inline-flex">
-          <CalendarGlyph model={model} />
+          {/* Not fresh: it pales, and says since when; what it counted down to may have moved. */}
+          <span className={old ? "opacity-50" : undefined}>
+            <CalendarGlyph model={model} />
+          </span>
+          {old && (
+            <TriangleAlert aria-hidden className="absolute -bottom-1 -left-1.5 size-3.5 fill-background text-warn" />
+          )}
           {waiting > 0 && (
             <span
               data-unanswered=""
@@ -186,7 +194,7 @@ function MeetingItem({ now, onOpen, panelOpen }: Readonly<{ now: Date; onOpen: (
         upcoming,
         onOpen,
         writable: agenda.data?.writable,
-        full: pane.full,
+        full: pane.full && pane.act,
         link: webLink,
       })}
       popoverClassName="w-[min(24rem,calc(var(--hz-viewport-width,100vw)_-_2rem))]"
