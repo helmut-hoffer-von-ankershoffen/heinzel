@@ -124,6 +124,10 @@ place (ADR 0047, 0083) and runs whether or not a window is open.
   ask the app about that last one, only while nothing else holds the restart, and no answer counts as in use. macOS
   lets a hidden page run for a few seconds every few minutes: a countdown under way survives that sleep, but it ends in
   a restart only on an answer asked for after the page woke.
+  A page nobody could see for 30 seconds counts none down: that time was the countdown, and each wake is about 5 minutes
+  apart. It restarts the app at once when nothing held it all that time; after work ends, 30 seconds count from there.
+  From 10 minutes before a meeting starts or ends until its countdown is over or answered the restart waits, for the
+  countdown and its Join button belong to the app. hz decides that from the countdown it serves, not the page.
   When the window is in view as the page wakes, or someone moves the pointer, presses a key or focuses it, the full 30
   seconds with Cancel show again; behind a locked screen or in a hidden window it goes on. A refused restart is offered again after 10
   minutes, a cancelled one not before the next version.
