@@ -138,6 +138,7 @@ FOREGROUND_UI = {
     "0.9.99rc27": ("ui", "serve"),
     "0.9.99rc28": ("ui", "serve"),
     "0.9.99rc29": ("ui", "serve"),
+    "0.9.99rc30": ("ui", "serve"),
 }
 PROFILE_FIXTURE = {
     "HZ_ORG__NAME": "Mira Example",
