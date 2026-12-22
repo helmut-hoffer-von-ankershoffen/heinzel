@@ -30,6 +30,7 @@ import {
   thenLabel,
   unreadText,
   useMeetingState,
+  weekText,
 } from "./meetings";
 import { OverlapCard } from "./OverlapCard";
 
@@ -124,6 +125,7 @@ function Cards_({ variant, state }: { variant: Variant; state: MeetingState }) {
       )}
       {/* Under what is shown too: a meeting in the calendar that can't be read is not among these cards. */}
       {unread && (chosen || cards.asked) && <p className="text-sm text-muted-foreground">{unread}</p>}
+      {full && cards.week && <p className="text-xs text-muted-foreground">{weekText(cards.week)}</p>}
     </div>
   );
 }

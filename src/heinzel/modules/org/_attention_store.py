@@ -10,6 +10,7 @@ __lazy_modules__ = [
     "heinzel.modules.org._reminder_service",
 ]
 
+import contextlib
 import json
 import os
 import secrets
@@ -17,7 +18,7 @@ import time
 from collections.abc import Generator
 from contextlib import contextmanager
 from dataclasses import dataclass, field
-from datetime import datetime, timedelta
+from datetime import UTC, datetime, timedelta
 from pathlib import Path
 
 from pydantic import BaseModel, Field, JsonValue, TypeAdapter, ValidationError
@@ -31,6 +32,8 @@ from heinzel.services.core._attention_overlap import Picked
 
 KEEP = timedelta(days=1)
 """An object's record not served this long is dropped."""
+KEEP_WEEK = timedelta(days=7)
+"""How a meeting ended is kept this long, for the week's line."""
 LOCK_WAIT = 2.0
 """Seconds a request waits for the store while another device's request holds it; each holds it for an instant."""
 OLD_STATE = frozenset({"id", "rev", "mode", "target", "muted", "skip", "told", "done"})
@@ -66,10 +69,24 @@ class _More(BaseModel):
     draft: Draft | None = None
 
 
+class Ran(BaseModel):
+    """A meeting that ran: its planned times and what a click said about them, all in epoch seconds."""
+
+    start: int
+    end: int
+    over: int | None = None
+    """When you said it ended."""
+    longer: bool = False
+    """You made it longer."""
+    came: int | None = None
+    """When you joined it through hz."""
+
+
 class _Facts(BaseModel):
     records: dict[str, _More] = Field(default_factory=dict[str, _More])
     answers: dict[str, Given] = Field(default_factory=dict[str, Given])
     picks: dict[str, Picked] = Field(default_factory=dict[str, Picked])
+    week: dict[str, Ran] = Field(default_factory=dict[str, Ran])
 
 
 @dataclass
@@ -81,6 +98,8 @@ class Store:
     answers: dict[str, Given] = field(default_factory=dict[str, Given])
     picks: dict[str, Picked] = field(default_factory=dict[str, Picked])
     """Which of several meetings at once the person goes to, by that meeting."""
+    week: dict[str, Ran] = field(default_factory=dict[str, Ran])
+    """How this week's meetings ended, by a digest of the meeting and its start."""
 
 
 _RECORDS = TypeAdapter(dict[str, Record])
@@ -102,13 +121,14 @@ def _loaded(path: Path, more: Path, now: datetime) -> Store:
             records[name] = record.model_copy(update={"state": state, "draft": held.draft or record.draft})
     fresh = {name: record for name, record in records.items() if now - record.touched <= KEEP}
     picks = {name: held for name, held in facts.picks.items() if held.start > (now - KEEP).timestamp()}
-    return Store(records=fresh, folder=path.parent, answers=facts.answers, picks=picks)
+    week = {name: held for name, held in facts.week.items() if held.end > (now - KEEP_WEEK).timestamp()}
+    return Store(records=fresh, folder=path.parent, answers=facts.answers, picks=picks, week=week)
 
 
 def _split(store: Store) -> tuple[bytes, bytes]:
     """The two files' bytes: what every hz reads, and the newer facts."""
     old: dict[str, dict[str, JsonValue]] = {}
-    facts = _Facts(answers=store.answers, picks=store.picks)
+    facts = _Facts(answers=store.answers, picks=store.picks, week=store.week)
     for name, record in store.records.items():
         shown: dict[str, JsonValue] = record.model_dump(mode="json", exclude_defaults=True, exclude={"state", "draft"})
         state: dict[str, JsonValue] = record.state.model_dump(mode="json", exclude_defaults=True)
@@ -187,3 +207,12 @@ def opened(now: datetime, *, keep: bool = True) -> Generator[Store]:
     except (OSError, ValidationError) as exc:
         msg = f"The meeting countdown's state can't be used: {type(exc).__name__}"
         raise HeinzelError(msg) from None
+
+
+def forget_week() -> None:
+    """Nothing about the week is kept once no calendar is connected, it is signed out, or the countdown is off."""
+    path = Path(Profile.selected().environment["HZ_STATE_DIR"]) / "calendar-reminders" / "attention-more.json"
+    with contextlib.suppress(HeinzelError, OSError):  # the next read tries again
+        if path.exists() and b'"week"' in path.read_bytes():
+            with opened(datetime.now(UTC)) as store:
+                store.week.clear()

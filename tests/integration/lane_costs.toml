@@ -130,6 +130,7 @@
 "integration/mcp_parent_exit_test.py" = 3.1
 "integration/mcp_reader_scope_test.py" = 0.5
 "integration/meeting_sequences_test.py" = 82.8
+"integration/meeting_week_test.py" = 3.3
 "integration/mobile_timeout_privacy_test.py" = 1.1
 "integration/model_runtime_startup_test.py" = 2.6
 "integration/notify_stream_test.py" = 2.0
@@ -357,6 +358,7 @@
 "integration/mcp_parent_exit_test.py" = 3.1
 "integration/mcp_reader_scope_test.py" = 0.5
 "integration/meeting_sequences_test.py" = 82.8
+"integration/meeting_week_test.py" = 3.3
 "integration/mobile_timeout_privacy_test.py" = 1.1
 "integration/model_runtime_startup_test.py" = 2.6
 "integration/notify_stream_test.py" = 2.0

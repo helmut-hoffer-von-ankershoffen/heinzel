@@ -6,6 +6,7 @@ were known, and the answer says since when it can't be read.
 """
 
 __lazy_modules__ = [
+    "heinzel.modules.org._attention_store",
     "heinzel.modules.org._reminder_service",
 ]
 
@@ -26,6 +27,7 @@ from pydantic import AwareDatetime, BaseModel, ConfigDict, JsonValue
 from heinzel import Calendar, Event, HeinzelError, Kernel, Window
 from heinzel.kernel import CapabilityView, SignInLet
 from heinzel.modules.org._agenda import CALENDAR, CalendarSelection, SourceRead, week_sources
+from heinzel.modules.org._attention_store import forget_week
 from heinzel.modules.org._calendar_merge import Copy, copy_key, merge_copies
 from heinzel.modules.org._reminder_service import Profile
 from heinzel.services.core._attention import CalendarEvents, Unread
@@ -207,6 +209,7 @@ class LastGood:
         with self._lock:
             self._held = {}
             self._write({})
+        forget_week()
 
     def _write(self, entries: dict[str, _Entry]) -> None:
         path = self._path()

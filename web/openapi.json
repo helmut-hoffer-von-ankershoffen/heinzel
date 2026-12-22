@@ -12723,6 +12723,17 @@
             ],
             "description": "The https address of today in the calendar's web app.",
             "title": "Web Today"
+          },
+          "week": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/WeekLine"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "How this week's meetings ended, once there is something to say; for you alone."
           }
         },
         "required": [
@@ -26357,6 +26368,51 @@
           "late"
         ],
         "title": "Week",
+        "type": "object"
+      },
+      "WeekLine": {
+        "description": "How this week's meetings with others ended, as far as hz knows. For you alone.",
+        "properties": {
+          "given": {
+            "description": "Minutes given back by ending early.",
+            "title": "Given",
+            "type": "integer"
+          },
+          "in_time": {
+            "description": "How many ended by their planned end.",
+            "title": "In Time",
+            "type": "integer"
+          },
+          "joined": {
+            "description": "How many you joined through hz.",
+            "title": "Joined",
+            "type": "integer"
+          },
+          "meetings": {
+            "description": "How many ran and are over.",
+            "title": "Meetings",
+            "type": "integer"
+          },
+          "on_time": {
+            "description": "How many of those you joined by their start.",
+            "title": "On Time",
+            "type": "integer"
+          },
+          "unknown": {
+            "description": "How many ended without a click, so nobody knows when.",
+            "title": "Unknown",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "meetings",
+          "in_time",
+          "unknown",
+          "given",
+          "joined",
+          "on_time"
+        ],
+        "title": "WeekLine",
         "type": "object"
       },
       "WidgetAction": {

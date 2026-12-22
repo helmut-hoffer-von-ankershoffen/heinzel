@@ -12378,6 +12378,8 @@ export interface components {
              * @description The https address of today in the calendar's web app.
              */
             web_today?: string | null;
+            /** @description How this week's meetings ended, once there is something to say; for you alone. */
+            week?: components["schemas"]["WeekLine"] | null;
         };
         /**
          * MemberView
@@ -20367,6 +20369,42 @@ export interface components {
             week: string;
         };
         /**
+         * WeekLine
+         * @description How this week's meetings with others ended, as far as hz knows. For you alone.
+         */
+        WeekLine: {
+            /**
+             * Given
+             * @description Minutes given back by ending early.
+             */
+            given: number;
+            /**
+             * In Time
+             * @description How many ended by their planned end.
+             */
+            in_time: number;
+            /**
+             * Joined
+             * @description How many you joined through hz.
+             */
+            joined: number;
+            /**
+             * Meetings
+             * @description How many ran and are over.
+             */
+            meetings: number;
+            /**
+             * On Time
+             * @description How many of those you joined by their start.
+             */
+            on_time: number;
+            /**
+             * Unknown
+             * @description How many ended without a click, so nobody knows when.
+             */
+            unknown: number;
+        };
+        /**
          * WidgetAction
          * @description A button of a widget.
          */
@@ -22190,6 +22228,7 @@ export type SchemaViewEntry = components['schemas']['ViewEntry'];
 export type SchemaWaiting = components['schemas']['Waiting'];
 export type SchemaWakeScheduleView = components['schemas']['WakeScheduleView'];
 export type SchemaWeek = components['schemas']['Week'];
+export type SchemaWeekLine = components['schemas']['WeekLine'];
 export type SchemaWidgetAction = components['schemas']['WidgetAction'];
 export type SchemaWidgetEntry = components['schemas']['WidgetEntry'];
 export type SchemaWidgetView = components['schemas']['WidgetView'];

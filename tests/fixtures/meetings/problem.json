@@ -18,7 +18,8 @@
     "unread": null,
     "v": 1,
     "web_label": null,
-    "web_today": null
+    "web_today": null,
+    "week": null
   },
   "inputs": {
     "agenda": {
