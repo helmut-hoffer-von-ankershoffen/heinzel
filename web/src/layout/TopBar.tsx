@@ -46,7 +46,9 @@ function useScreen(): { title: string; command: string } {
   if (screen) return { title: t(screen.title), command: screen.command };
   // A plugin's page is named by its own declaration.
   const page = views.data?.find((view) => view.slot === "page" && view.route === pathname);
-  return { title: page?.title ?? "", command: "hz --help" };
+  if (page) return { title: page.title, command: "hz --help" };
+  const heinzel = matchPath("/heinzel/:id", pathname);
+  return { title: heinzel || !views.data ? "" : t("notFound.title"), command: "hz --help" };
 }
 
 type Props = {
