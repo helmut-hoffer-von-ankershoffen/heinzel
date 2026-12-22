@@ -800,6 +800,39 @@ try {
     }
     result.share = { cancellation: true, failure: true, copy: true, unsupported: true, wraps: true };
   }
+  if (cases.some((spec) => spec.name === "short-landscape")) {
+    stage("short-landscape-calendar");
+    const page = await browser.newPage({
+      viewport: { width: 844, height: 320 },
+      isMobile: true,
+      hasTouch: true,
+      serviceWorkers: "block",
+    });
+    await page.addInitScript(() =>
+      localStorage.setItem("hz.onboarding", JSON.stringify({ step: "you", visited: [], closed: true })),
+    );
+    await page.route("**/api/org/calendar-reminders-status", (route) =>
+      route.fulfill({ json: { enabled: false, service: "not installed", unit: null, owner: null } }),
+    );
+    await page.goto(url);
+    await page.locator("#splash").waitFor({ state: "hidden", timeout: 15_000 });
+    await page.getByRole("button", { name: "Open calendar", exact: true }).first().click();
+    const calendar = page.getByRole("tabpanel", { name: "Calendar" });
+    await assertShownAtRest(page, calendar, "short-landscape: opened calendar");
+    // The last action is reached by scrolling the panel itself, and is then whole and above the footer.
+    const last = calendar.getByRole("link", { name: "Notification settings" });
+    const area = calendar.locator("[data-calendar-scroll]");
+    await area.evaluate((element) => element.scrollTo({ top: element.scrollHeight }));
+    const [button, room] = [await last.boundingBox(), await calendar.boundingBox()];
+    assert.ok(
+      button && room && button.y >= room.y - 1 && button.y + button.height <= room.y + room.height + 1,
+      `short-landscape: the calendar's last action is cut off ${JSON.stringify({ button, room })}`,
+    );
+    await assertContained(page, calendar.getByRole("button", { name: "Close calendar" }), "short-landscape: close");
+    await page.screenshot({ path: join(shots, "mobile-short-landscape-calendar.png") });
+    await page.close();
+  }
+
   for (const spec of cases) {
     stage(`viewport-${spec.name}-start`);
     const context = await browser.newContext({

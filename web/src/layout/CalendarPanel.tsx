@@ -35,6 +35,7 @@ import { t } from "@/i18n";
 import { isLocalServer } from "@/lib/browser";
 import { contributionPath } from "@/lib/navigation";
 import { requestOperation } from "@/lib/operationRun";
+import { cn } from "@/lib/utils";
 import { clock, groupWeek, nextEvent, rowState } from "./agendaModel";
 import { selectionText } from "./CalendarSummary";
 import { spanText } from "./calendarModel";
@@ -131,11 +132,14 @@ function Panel({ onClose }: { onClose: () => void }) {
   const offline = Boolean(state?.offline) || (week.isError && week.data !== undefined);
   const asOf = Math.max(state?.query.dataUpdatedAt ?? 0, week.dataUpdatedAt);
   const phone = useMediaQuery("(max-width: 639px)");
+  // A phone in landscape: the notices, the events and the actions don't fit one above the other, so they scroll together
+  // under the title. The same height as the short workspace's in index.css.
+  const short = useMediaQuery("(max-height: 400px)");
   const fallbackLink = httpsOnly(state?.cards?.web_today);
   return (
     <section aria-label={t("calendar.title")} className="relative flex h-full min-h-0 flex-col">
       <OperationDialog />
-      <header className="flex items-center border-b border-border p-3">
+      <header className={cn("flex items-center border-b border-border", short ? "px-3 py-1" : "p-3")}>
         <PaneTitle
           as="h2"
           chrome={
@@ -147,136 +151,170 @@ function Panel({ onClose }: { onClose: () => void }) {
           {t("calendar.title")}
         </PaneTitle>
       </header>
-      {!signedOut && (
-        <div className="flex flex-wrap items-center justify-between gap-x-2 border-b border-border px-3 py-1">
-          {week.data?.calendars?.length && week.data.adapter ? (
-            <Button
-              type="button"
-              variant="outline"
-              size="sm"
-              aria-expanded={showCalendars}
-              aria-controls="calendar-chooser"
-              className="pointer-coarse:min-h-11"
-              onClick={() => setShowCalendars(!showCalendars)}
-            >
-              {selectionText(week.data) ?? t("calendar.sources")}
-              <ChevronDown aria-hidden="true" />
-            </Button>
-          ) : (
-            !week.isPending &&
-            !signedOut && (
-              <>
-                <p className="text-sm text-muted-foreground">
-                  {/* A connector that can't list calendars says so and how to update it, not a bare "unavailable" (k5azd). */}
-                  {week.data?.sources_note ??
-                    t(
-                      week.data?.calendars?.length === 0 ? "calendar.noReadableSources" : "calendar.sourcesUnavailable",
-                    )}
-                </p>
-                <Button
-                  type="button"
-                  variant="ghost"
-                  size="sm"
-                  className="pointer-coarse:min-h-11"
-                  onClick={() => {
-                    onClose();
-                    void navigate(`?settings=${CONNECTORS}`);
-                  }}
-                >
-                  <Plug aria-hidden />
-                  {t(week.data?.fix ? "calendar.connect" : "calendar.connectorSettings")}
-                </Button>
-              </>
-            )
-          )}
-          <CalendarLink
-            week={week.data}
-            view={view}
-            offset={offset}
-            fallback={fallbackLink ? { label: state?.cards?.web_label, url: fallbackLink } : null}
-          />
-        </div>
-      )}
-      {showCalendars && week.data?.calendars?.length && week.data.adapter && (
-        <fieldset id="calendar-chooser" className="border-b border-border px-3 py-2 text-sm">
-          <legend className="sr-only">{t("calendar.sources")}</legend>
-          {week.data.calendars.map((calendar) => (
-            <label key={calendar.id} className="mr-4 inline-flex min-h-8 items-center gap-2 pointer-coarse:min-h-11">
-              <input
-                type="checkbox"
-                disabled={offline}
-                checked={!excluded.includes(calendar.id)}
-                onChange={(event) => void toggleCalendar(calendar.id, event.target.checked)}
-              />
-              {calendar.title}
-              {calendar.primary ? t("calendar.primarySuffix") : ""}
-            </label>
-          ))}
-        </fieldset>
-      )}
-      {!signedOut && <ReminderBand reminders={reminders} />}
-      {offline && (
-        <p role="status" className="flex items-center gap-2 border-b border-border px-3 py-2 text-sm text-warn">
-          <TriangleAlert className="size-4 shrink-0" aria-hidden="true" />
-          {t("calendar.offline.asOf", { time: clock(asOf, week.data?.timezone ?? null) })}
-        </p>
-      )}
-      {!week.isPlaceholderData && !!week.data?.warnings?.length && (
-        <div role="status" className="border-b border-border px-3 py-2 text-sm">
-          <p>{t("calendar.partialRead")}</p>
-          <ul>
-            {week.data.warnings.map((warning) => (
-              <li key={warning}>
-                {/* One calendar of several whose sign-in expired: its connector's Sign in, by the name it gives (79dm). */}
-                <SignInProblem problem={warning} capability={null} />
-              </li>
-            ))}
-          </ul>
-        </div>
-      )}
-      {state && <CountdownStrip state={state} />}
-      {today && data && <TodayStatus day={today} now={now} tz={data.timezone} />}
-      {/* No padding on the scroller itself: a sticky day header sticks to its top edge, so top padding would leave a
-          strip above the header where the rows scrolling up show through. The bottom fades over its own padding. */}
       <div
-        data-calendar-scroll=""
-        className="min-h-0 flex-1 overflow-y-auto px-3 pb-3 [mask-image:linear-gradient(to_bottom,black_calc(100%-0.75rem),transparent)]"
+        data-calendar-scroll={short ? "" : undefined}
+        className={cn("min-h-0 flex-1", short ? "overflow-y-auto" : "flex flex-col")}
       >
-        <div className="space-y-3 pt-3">
-          {week.isPending ? (
-            <p>{t("calendar.loading")}</p>
-          ) : week.isError && !week.data ? (
-            <p>{t("calendar.unavailable")}</p>
-          ) : week.data?.problem ? (
-            <SignInProblem problem={week.data.problem} />
-          ) : (
-            <>
-              <MeetingCards variant="sidebar" />
-              <DayWeek
-                week={week}
-                offset={offset}
-                setOffset={(next) => {
-                  detail.close();
-                  setOffset(next);
-                }}
-                now={now}
-                view={view}
-                setView={setView}
-                paging
-                disabled={offline}
-                selected={detail.event ? eventKey(detail.event) : null}
-                onSelect={detail.open}
-              />
-              <GlanceGroup
-                onOpen={() => void navigate("/")}
-                onDetail={(path) => void navigate(contributionPath(path, window.location))}
-                phone={phone}
-              />
-            </>
+        {!signedOut && (
+          <div className="flex flex-wrap items-center justify-between gap-x-2 border-b border-border px-3 py-1">
+            {week.data?.calendars?.length && week.data.adapter ? (
+              <Button
+                type="button"
+                variant="outline"
+                size="sm"
+                aria-expanded={showCalendars}
+                aria-controls="calendar-chooser"
+                className="pointer-coarse:min-h-11"
+                onClick={() => setShowCalendars(!showCalendars)}
+              >
+                {selectionText(week.data) ?? t("calendar.sources")}
+                <ChevronDown aria-hidden="true" />
+              </Button>
+            ) : (
+              !week.isPending &&
+              !signedOut && (
+                <>
+                  <p className="text-sm text-muted-foreground">
+                    {/* A connector that can't list calendars says so and how to update it, not a bare "unavailable" (k5azd). */}
+                    {week.data?.sources_note ??
+                      t(
+                        week.data?.calendars?.length === 0
+                          ? "calendar.noReadableSources"
+                          : "calendar.sourcesUnavailable",
+                      )}
+                  </p>
+                  <Button
+                    type="button"
+                    variant="ghost"
+                    size="sm"
+                    className="pointer-coarse:min-h-11"
+                    onClick={() => {
+                      onClose();
+                      void navigate(`?settings=${CONNECTORS}`);
+                    }}
+                  >
+                    <Plug aria-hidden />
+                    {t(week.data?.fix ? "calendar.connect" : "calendar.connectorSettings")}
+                  </Button>
+                </>
+              )
+            )}
+            <CalendarLink
+              week={week.data}
+              view={view}
+              offset={offset}
+              fallback={fallbackLink ? { label: state?.cards?.web_label, url: fallbackLink } : null}
+            />
+          </div>
+        )}
+        {showCalendars && week.data?.calendars?.length && week.data.adapter && (
+          <fieldset id="calendar-chooser" className="border-b border-border px-3 py-2 text-sm">
+            <legend className="sr-only">{t("calendar.sources")}</legend>
+            {week.data.calendars.map((calendar) => (
+              <label key={calendar.id} className="mr-4 inline-flex min-h-8 items-center gap-2 pointer-coarse:min-h-11">
+                <input
+                  type="checkbox"
+                  disabled={offline}
+                  checked={!excluded.includes(calendar.id)}
+                  onChange={(event) => void toggleCalendar(calendar.id, event.target.checked)}
+                />
+                {calendar.title}
+                {calendar.primary ? t("calendar.primarySuffix") : ""}
+              </label>
+            ))}
+          </fieldset>
+        )}
+        {!signedOut && <ReminderBand reminders={reminders} />}
+        {offline && (
+          <p role="status" className="flex items-center gap-2 border-b border-border px-3 py-2 text-sm text-warn">
+            <TriangleAlert className="size-4 shrink-0" aria-hidden="true" />
+            {t("calendar.offline.asOf", { time: clock(asOf, week.data?.timezone ?? null) })}
+          </p>
+        )}
+        {!week.isPlaceholderData && !!week.data?.warnings?.length && (
+          <div role="status" className="border-b border-border px-3 py-2 text-sm">
+            <p>{t("calendar.partialRead")}</p>
+            <ul>
+              {week.data.warnings.map((warning) => (
+                <li key={warning}>
+                  {/* One calendar of several whose sign-in expired: its connector's Sign in, by the name it gives (79dm). */}
+                  <SignInProblem problem={warning} capability={null} />
+                </li>
+              ))}
+            </ul>
+          </div>
+        )}
+        {state && <CountdownStrip state={state} />}
+        {today && data && <TodayStatus day={today} now={now} tz={data.timezone} />}
+        {/* No padding on the scroller itself: a sticky day header sticks to its top edge, so top padding would leave a
+          strip above the header where the rows scrolling up show through. The bottom fades over its own padding. */}
+        <div
+          data-calendar-scroll={short ? undefined : ""}
+          className={cn(
+            "px-3 pb-3",
+            !short &&
+              "min-h-0 flex-1 overflow-y-auto [mask-image:linear-gradient(to_bottom,black_calc(100%-0.75rem),transparent)]",
           )}
+        >
+          <div className="space-y-3 pt-3">
+            {week.isPending ? (
+              <p>{t("calendar.loading")}</p>
+            ) : week.isError && !week.data ? (
+              <p>{t("calendar.unavailable")}</p>
+            ) : week.data?.problem ? (
+              <SignInProblem problem={week.data.problem} />
+            ) : (
+              <>
+                <MeetingCards variant="sidebar" />
+                <DayWeek
+                  week={week}
+                  offset={offset}
+                  setOffset={(next) => {
+                    detail.close();
+                    setOffset(next);
+                  }}
+                  now={now}
+                  view={view}
+                  setView={setView}
+                  paging
+                  disabled={offline}
+                  selected={detail.event ? eventKey(detail.event) : null}
+                  onSelect={detail.open}
+                />
+                <GlanceGroup
+                  onOpen={() => void navigate("/")}
+                  onDetail={(path) => void navigate(contributionPath(path, window.location))}
+                  phone={phone}
+                />
+              </>
+            )}
+          </div>
         </div>
+        {state && <PhoneActionBar state={state} />}
+        <PaneActions className="mx-3 mb-2">
+          {/* Reminders off: the setting is the first step, so it leads in words. */}
+          {reminders.data && !reminders.data.enabled && (
+            <PaneAction key="notifications" icon={Bell} to="?settings=notifications">
+              {t("calendar.notificationSettings")}
+            </PaneAction>
+          )}
+          {setUp && (
+            <PaneAction key="background" icon={service === "paused" ? Play : BellRing} onClick={backgroundAction}>
+              {t(service === "paused" ? "calendar.resumeBackground" : "calendar.setUpWorker")}
+            </PaneAction>
+          )}
+          {repair && (
+            <PaneAction key="doctor" icon={Stethoscope} to="/doctor">
+              {t("calendar.openDoctor")}
+            </PaneAction>
+          )}
+          {reminders.data && isLocalServer() && reminders.data.owner === "worker" && (
+            <PaneAction key="remove" icon={Trash2} destructive onClick={removeWorker}>
+              {t("calendar.removeWorker")}
+            </PaneAction>
+          )}
+        </PaneActions>
       </div>
-      {state && <PhoneActionBar state={state} />}
       {detail.event && (
         <EventDetail
           event={detail.event}
@@ -287,29 +325,6 @@ function Panel({ onClose }: { onClose: () => void }) {
           onClose={detail.close}
         />
       )}
-      <PaneActions className="mx-3 mb-2">
-        {/* Reminders off: the setting is the first step, so it leads in words. */}
-        {reminders.data && !reminders.data.enabled && (
-          <PaneAction key="notifications" icon={Bell} to="?settings=notifications">
-            {t("calendar.notificationSettings")}
-          </PaneAction>
-        )}
-        {setUp && (
-          <PaneAction key="background" icon={service === "paused" ? Play : BellRing} onClick={backgroundAction}>
-            {t(service === "paused" ? "calendar.resumeBackground" : "calendar.setUpWorker")}
-          </PaneAction>
-        )}
-        {repair && (
-          <PaneAction key="doctor" icon={Stethoscope} to="/doctor">
-            {t("calendar.openDoctor")}
-          </PaneAction>
-        )}
-        {reminders.data && isLocalServer() && reminders.data.owner === "worker" && (
-          <PaneAction key="remove" icon={Trash2} destructive onClick={removeWorker}>
-            {t("calendar.removeWorker")}
-          </PaneAction>
-        )}
-      </PaneActions>
     </section>
   );
 }

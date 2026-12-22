@@ -5,6 +5,7 @@ import { MemoryRouter, useLocation } from "react-router";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import * as browser from "@/lib/browser";
 import { shell } from "@/test/fixtures";
+import { stubMediaMatches } from "@/test/mediaQuery";
 import { eventStream, expectAccessible, mockApi } from "@/test/render";
 import { renderAt } from "@/test/renderApp";
 import { CalendarFooterBody, CalendarPaneBody, useCalendarPane } from "./CalendarPane";
@@ -653,6 +654,18 @@ it("mutes past days and finished rows, and the header says the day so colour is 
       .getByRole("button", { name: /Review/ })
       .closest("li"),
   ).not.toHaveClass("text-muted-foreground");
+});
+
+it("scrolls notices, events and actions together on a short screen, under the title", async () => {
+  stubMediaMatches((query) => query === "(max-height: 400px)");
+  agenda(agendaEvents, { enabled: false });
+  const event = (await screen.findByText("Standup")) as HTMLElement;
+  const area = event.closest("[data-calendar-scroll]") as HTMLElement;
+  expect(document.querySelectorAll("[data-calendar-scroll]")).toHaveLength(1);
+  expect(area).toHaveClass("overflow-y-auto", "min-h-0", "flex-1");
+  expect(area.querySelector(".overflow-y-auto")).toBeNull(); // no second scroller inside it
+  expect(area).toContainElement(await screen.findByRole("link", { name: "Notification settings" }));
+  expect(area).not.toContainElement(screen.getByRole("button", { name: "Close calendar" }));
 });
 
 it("pages weeks in the sidebar, and returns to this week and scrolls Today to the top", async () => {
