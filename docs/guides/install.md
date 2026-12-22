@@ -41,6 +41,7 @@ Tailscale sharing is opt-in; installing its plugin does not make your workspace 
 First interactive setup asks for your name, your team name and any other required profile detail. Values that exist
 stay. It also asks **Set up AI later?** (default yes): answer yes to use Heinzel without an AI account. Chat then still
 needs AI access, and a scheduled Heinzel reports what it lacks. Setup is complete only when system health is green.
+
 Without a terminal, a first run that lacks required details returns an incomplete result: it asks nothing and does not
 open the app.
 
@@ -117,8 +118,8 @@ hz system keep NAME            # keep the installed version in every update, aut
 hz system keep NAME --undo     # take it from its repository again
 ```
 
-**Coming from [0.9.64](https://github.com/helmut-hoffer-von-ankershoffen/heinzel/releases/tag/v0.9.64)
-or an earlier release**, which can't update past such a plugin: take it out once with
+**Coming from [the last release that can't do this](https://github.com/helmut-hoffer-von-ankershoffen/heinzel/releases/tag/v0.9.64)
+or an earlier one**, which can't update past such a plugin: take it out once with
 `hz system plugin remove NAME`, run `hz system update`, and add the plugin again if you still can. This removes the
 installed plugin. With two or more such plugins, `uv tool install --reinstall --managed-python heinzel` installs hz
 from PyPI without plugins; then add back those you can read.
