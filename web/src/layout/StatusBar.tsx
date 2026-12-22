@@ -232,9 +232,11 @@ export function StatusBar({
         <FooterLayout
           className={cn(
             "h-full flex-1 overflow-visible text-ui text-muted-foreground",
-            navigation ? cn("justify-end gap-0.5 pr-1", THUMB_SIZED) : "gap-2 px-4",
+            navigation ? cn("gap-0.5 pr-1", THUMB_SIZED) : "gap-2 px-4",
           )}
         >
+          {/* On a phone the items stand at the right edge, whichever of them are there. */}
+          {navigation && <span aria-hidden="true" className="ml-auto" />}
           <FooterPart id="@version" priority={navigation ? 5 : 950} className={navigation ? undefined : "mr-auto"}>
             {info.data && (
               <FooterItem

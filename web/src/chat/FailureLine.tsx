@@ -39,7 +39,7 @@ export function FailureLine({
     <div
       role={announce ? "alert" : undefined}
       data-message-state={sent ? "not-answered" : "not-sent"}
-      className={cn("flex flex-wrap items-center gap-x-2 gap-y-1 text-xs text-muted-foreground", own && "justify-end")}
+      className="space-y-1 text-xs text-muted-foreground"
     >
       <p className={cn("min-w-0 break-words", own && "text-right")}>
         <span className="font-medium text-bad">
@@ -49,7 +49,7 @@ export function FailureLine({
         {reason && ` ${reason}`}
         {acted && ` ${t("oneChat.acted")}`}
       </p>
-      <span className="flex flex-wrap items-center gap-2">
+      <span className={cn("flex w-fit flex-wrap items-center gap-2", own && "ml-auto")}>
         {onRetry && (
           <Button type="button" variant="outline" size="sm" data-pane-action disabled={disabled} onClick={onRetry}>
             <RotateCcw aria-hidden />

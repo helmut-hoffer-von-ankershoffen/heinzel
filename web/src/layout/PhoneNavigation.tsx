@@ -8,6 +8,7 @@ import { matchPath, NavLink, useLocation } from "react-router";
 import { useExpert } from "@/api/queries";
 import { useEffectRunner } from "@/components/Contributions";
 import { CountBadge, namedCount } from "@/components/CountBadge";
+import { Button } from "@/components/ui/button";
 import { t } from "@/i18n";
 import { cn } from "@/lib/utils";
 import { usePlayToggle } from "@/sound/SoundControls";
@@ -70,8 +71,10 @@ export function PhoneNavigation({
   const menu = namedCount(t("nav.openMenu"), elsewhere, t("nav.waitingWord"));
   return (
     <nav aria-label={t("nav.quick")} data-phone-navigation="" className="flex shrink-0 items-center pl-1">
-      <button
+      <Button
         type="button"
+        variant="ghost"
+        size="icon"
         onClick={(event) => {
           event.currentTarget.focus({ preventScroll: true });
           onOpenNavigation();
@@ -83,20 +86,22 @@ export function PhoneNavigation({
       >
         <Menu aria-hidden />
         <CountBadge count={elsewhere} className={cn("absolute", BADGE)} />
-      </button>
+      </Button>
       <NavLink to="/" end className={target} aria-label={t("nav.home")} title={t("nav.home")}>
         <Home aria-hidden />
       </NavLink>
       <BellButton onOpen={onNotifications} className={target({ isActive: false })} />
-      <button
+      <Button
         type="button"
+        variant="ghost"
+        size="icon"
         onClick={onSearch}
         aria-label={t("search.open")}
         title={t("search.open")}
         className={target({ isActive: false })}
       >
         <Search aria-hidden />
-      </button>
+      </Button>
       {providers
         .filter((entry) => picked.has(entry.id))
         .map((entry) => (
@@ -110,15 +115,17 @@ export function PhoneNavigation({
           </NavLink>
         ))}
       {sound && (
-        <button
+        <Button
           type="button"
+          variant="ghost"
+          size="icon"
           onClick={sound.act}
           aria-label={sound.label}
           title={sound.label}
           className={target({ isActive: false })}
         >
           {sound.playing ? <Pause aria-hidden /> : <Play aria-hidden />}
-        </button>
+        </Button>
       )}
       {dialog}
     </nav>
