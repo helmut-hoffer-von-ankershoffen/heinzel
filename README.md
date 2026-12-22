@@ -378,8 +378,8 @@ reference: [docs/HEINZELMAENNCHEN.md](docs/HEINZELMAENNCHEN.md). Decisions: [ADR
 
 Settings come from, lowest precedence first: defaults, the site file, your user file
 (`~/Library/Application Support/hz/config.toml` on macOS, `~/.config/hz/config.toml` on Linux; `HZ_CONFIG_HOME`
-moves it), the nearest `hz.toml` in the working directory or above (share it in a team repository), the file in
-`$HZ_CONFIG`, and environment variables.
+moves it), the nearest `hz.toml` in the working directory or above (share it in a team repository; it sets only what
+[the reference](docs/CONFIGURATION.md) allows a project), the file in `$HZ_CONFIG`, and environment variables.
 
 ```toml
 [hz]

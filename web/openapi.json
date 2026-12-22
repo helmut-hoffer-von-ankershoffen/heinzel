@@ -5799,6 +5799,14 @@
             "title": "Files",
             "type": "array"
           },
+          "ignored_in_project": {
+            "description": "What the project's `hz.toml` sets though a project can't, as section.key: it doesn't count.",
+            "items": {
+              "type": "string"
+            },
+            "title": "Ignored In Project",
+            "type": "array"
+          },
           "settings": {
             "description": "Every setting in effect.",
             "items": {
@@ -17848,6 +17856,12 @@
             "description": "The device's own id, random, made by the app.",
             "title": "Device",
             "type": "string"
+          },
+          "linked": {
+            "default": true,
+            "description": "Whether it belongs to a paired device, so that unpairing ends its pushes. False: remove it here if you no longer have it; it links itself when the app is next opened on it.",
+            "title": "Linked",
+            "type": "boolean"
           },
           "name": {
             "description": "What the app calls the device, such as `iPhone`.",

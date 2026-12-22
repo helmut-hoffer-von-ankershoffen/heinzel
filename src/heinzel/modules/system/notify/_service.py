@@ -747,7 +747,7 @@ class NotifyService(DeviceActionPort):
 
         First brings the relay's routes in line with the setting: registered when on, removed when off.
         """
-        self.pusher.sync()
+        self.sync_push()
         settings = self._push_settings()
         if settings is None:
             return 0

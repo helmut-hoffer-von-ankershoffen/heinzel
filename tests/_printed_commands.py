@@ -30,9 +30,9 @@ SOURCE = REPO / "src/heinzel"
 HOLE = "{}"
 COMING = "coming in the next release"
 _NOUN = """
-after again and answers app application are at before but can cannot can't did didn't does for from has here in instead
-is it keeps may must needs now of on only or reports repository right runs says service shows so that then through to
-until uses was went when which while will with without
+after again and answers app application are at before but can cannot can't did didn't does for from has here in
+instead is it keeps may must names needs now of on only or reports repository right runs says service shows so that
+then through to until uses was went when which while will with without
 """
 PROSE = frozenset(_NOUN.split())
 """Words after `hz ui`, `hz app` and other groups that make it a noun ("restart hz ui to load it"), not a command."""
@@ -332,6 +332,8 @@ def _in_shell(text: str, file: str, line: int) -> Iterator[Printed]:
 
 PAST = ("CHANGELOG.md", "docs/adr/", "docs/research/", "research/", "docs/CLI_REFERENCE.md")
 """What was true when it was written (changes, decisions, research), and the reference, which is made from the tree."""
+NAMES = frozenset({"web/src/lib/readOnlyCommands.ts"})
+"""Lists of commands by name: nobody is told to run them as they stand there."""
 MADE_UP = ("tests/", "web/e2e/", "web/src/test/", "apple/tests/", "src/heinzel/heads/web/static/")
 
 
@@ -370,5 +372,5 @@ def printed() -> tuple[Printed, ...]:
         elif kind == ".yml":
             found |= set(_in(source, name, 1, told=False)) if name.startswith(".github/ISSUE") else set()
         else:
-            found |= set(in_code(source, name))
+            found |= {replace(one, told=False) if name in NAMES else one for one in in_code(source, name)}
     return tuple(sorted(found))

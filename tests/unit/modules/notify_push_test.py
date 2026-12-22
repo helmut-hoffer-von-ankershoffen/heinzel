@@ -638,6 +638,7 @@ def test_an_action_key_registered_while_off_works_and_its_route_follows_the_swit
     calls = _http_calls(monkeypatch)
     service = _real_relay(make, push=False)
     service.actions.parent = lambda: "paired-app"
+    service.trust_paired(lambda device, _since: device == "paired-app")
     phone = Device()
     action_key = b64(ed25519.Ed25519PrivateKey.generate().public_key().public_bytes_raw())
     service.push_register(

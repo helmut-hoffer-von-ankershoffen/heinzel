@@ -3,9 +3,11 @@
 `hz system serve mcp-token create` makes a token for a named actor and shows it once; only its SHA-256 is kept, in the
 state directory (0700, the file 0600), with the actor, the scope, when it was made, when it expires and when it was
 last used. A token is 32 random bytes, so a plain SHA-256 makes the stored file useless to whoever reads it; lookups
-compare digests with `hmac.compare_digest`. This module imports no MCP code, so the CLI stays fast.
+compare digests with `hmac.compare_digest`. A token made in the web app on a paired device ends with that device
+(`_access`), also when only its pairing went unused. This module imports no MCP code, so the CLI stays fast.
 """
 
+import contextlib
 import fcntl
 import hashlib
 import hmac
@@ -23,6 +25,7 @@ from pydantic import AwareDatetime, BaseModel, Field, TypeAdapter, ValidationErr
 
 from heinzel.kernel import HeinzelError
 from heinzel.services.core._durable_state import StateUnreadableError, load
+from heinzel.services.core._paired_devices import StillPaired, paired_in
 
 PREFIX = "hzmcp_"
 """MCP tokens start with this, so they are told apart from other tokens at a glance (and in a secret scan)."""
@@ -51,6 +54,17 @@ class McpToken(BaseModel):
     expires: AwareDatetime = Field(description="When it stops working.")
     last_used: AwareDatetime | None = Field(default=None, description="When it was last used, to the hour.")
     sha256: str = Field(description="SHA-256 of the token.")
+    made_on: str | None = Field(
+        default=None,
+        description="Where it was made: `cli`, or `device:` and the paired device's id. None: not known, such as "
+        "before hz kept it.",
+    )
+
+    @property
+    def device(self) -> str | None:
+        """The paired device it was made on, and ends with."""
+        kind, _, device = (self.made_on or "").partition(":")
+        return device if kind == "device" and device else None
 
 
 _TOKENS = TypeAdapter(list[McpToken])
@@ -85,14 +99,17 @@ def digest(token: str) -> str:
 class McpTokens:
     """The MCP tokens of this machine, in `directory`/mcp-tokens.json."""
 
-    def __init__(self, directory: Path, clock: Callable[[], datetime] | None = None) -> None:
-        """Keep tokens in `directory`; perform no I/O yet."""
+    def __init__(
+        self, directory: Path, clock: Callable[[], datetime] | None = None, paired: StillPaired | None = None
+    ) -> None:
+        """Keep tokens in `directory`; perform no I/O yet. `paired` says whether a device is; by default beside it."""
         self.directory = directory
         self.path = directory / "mcp-tokens.json"
         self._lock = directory / "mcp-tokens.lock"
         self._clock = clock or (lambda: datetime.now(UTC))
         self._foreign: list[object] = []
         """Entries this build does not know: held while a change is under way, written back as they are."""
+        self._paired = paired or paired_in(directory.parent, self._clock)
 
     def tokens(self) -> list[McpToken]:
         """Every token, oldest first; a missing or damaged file is none, so nothing is accepted."""
@@ -111,8 +128,12 @@ class McpTokens:
         now = self._clock()
         return [token for token in self.tokens() if token.expires > now]
 
-    def create(self, actor: str, scope: Scope, lifetime: timedelta = LIFETIME) -> tuple[McpToken, str]:
+    def create(
+        self, actor: str, scope: Scope, lifetime: timedelta = LIFETIME, *, made_on: str | None = None
+    ) -> tuple[McpToken, str]:
         """Make a token for `actor`; the record and the token, which is shown this once.
+
+        `made_on` is `cli`, or `device:` and the id of the paired device whose removal ends it.
 
         Raises:
             HeinzelError: If the actor name or lifetime is invalid, or MAX_TOKENS exist already.
@@ -126,7 +147,13 @@ class McpTokens:
         token = PREFIX + secrets.token_urlsafe(32)
         now = self._clock()
         record = McpToken(
-            id=secrets.token_hex(4), actor=actor, scope=scope, created=now, expires=now + lifetime, sha256=digest(token)
+            id=secrets.token_hex(4),
+            actor=actor,
+            scope=scope,
+            created=now,
+            expires=now + lifetime,
+            sha256=digest(token),
+            made_on=made_on,
         )
         with self._locked():
             existing = self._tokens_for_change()
@@ -150,7 +177,7 @@ class McpTokens:
         for record in self.tokens():  # every digest is compared, so timing doesn't tell which one matched
             if hmac.compare_digest(record.sha256, presented):
                 found = record
-        if found is None:
+        if found is None or not self._device_stands(found):
             return None, "unknown"
         if found.expires <= self._clock():
             return None, "expired"
@@ -166,6 +193,25 @@ class McpTokens:
             if gone:
                 self._write([token for token in existing if token not in gone])
         return gone
+
+    def revoke_all_of(self, devices: set[str]) -> None:
+        """Remove every token made on one of the paired `devices`.
+
+        A list that can't be read now stays as it is, with everyone's tokens in it: those of a removed device stand
+        no more either way (`_device_stands`).
+        """
+        if any(token.device in devices for token in self.tokens()):
+            with contextlib.suppress(StateUnreadableError), self._locked():
+                self._write([token for token in self._tokens_for_change() if token.device not in devices])
+
+    def _device_stands(self, token: McpToken) -> bool:
+        """Whether the paired device it was made on is still there; not when that can't be told."""
+        if token.device is None:
+            return True
+        try:
+            return self._paired(token.device, None)
+        except (HeinzelError, OSError):
+            return False
 
     def _touch(self, which: str) -> None:
         try:

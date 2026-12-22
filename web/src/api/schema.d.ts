@@ -8529,6 +8529,11 @@ export interface components {
              */
             files: components["schemas"]["ConfigFileInfo"][];
             /**
+             * Ignored In Project
+             * @description What the project's `hz.toml` sets though a project can't, as section.key: it doesn't count.
+             */
+            ignored_in_project?: string[];
+            /**
              * Settings
              * @description Every setting in effect.
              */
@@ -15312,6 +15317,12 @@ export interface components {
              * @description The device's own id, random, made by the app.
              */
             device: string;
+            /**
+             * Linked
+             * @description Whether it belongs to a paired device, so that unpairing ends its pushes. False: remove it here if you no longer have it; it links itself when the app is next opened on it.
+             * @default true
+             */
+            linked: boolean;
             /**
              * Name
              * @description What the app calls the device, such as `iPhone`.

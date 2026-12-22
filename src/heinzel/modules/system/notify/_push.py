@@ -16,6 +16,11 @@ The meeting countdown's steps go the same way to iPhones and iPads only (`send_c
 `COUNTDOWN_PER_HOUR`. The phone may have scheduled the same step itself; its notification extension then shows the
 push silently.
 
+A registration belongs to the paired device that made it (`parent`), and unpairing that device ends it: nothing is
+sealed for it any more in any process, and `sync` forgets it here and removes its route at the relay, again and again
+until the relay did. A registration an older hz made names none; it keeps working and learns its parent the next time
+the device registers. Settings says which have none.
+
 A device registered by a paired device may add an Ed25519 action key with its scopes (ADR 0181): it signs the few
 background actions under `/api/_web/device-action/`, checked in `_device_action`. The key lives on the device's
 record, so forgetting the device forgets the key.
@@ -32,15 +37,10 @@ import logging
 import os
 import re
 import secrets
-import time
-import urllib.error
-import urllib.request
 from collections.abc import Callable, Sequence
 from datetime import datetime, timedelta
-from enum import StrEnum
-from http import HTTPStatus
 from pathlib import Path
-from typing import TYPE_CHECKING, Literal, Protocol
+from typing import TYPE_CHECKING, Literal
 
 from pydantic import BaseModel, Field, ValidationError
 
@@ -54,17 +54,15 @@ from heinzel.modules.system.notify._push_payload import (
     device_plaintext,
     no_offer,
 )
+from heinzel.modules.system.notify._push_relay import HttpRelay, Relay, RelayAnswer, Signer, signed_headers
 from heinzel.modules.system.notify._push_seal import b64, load_cipher, open_sealed, seal, unb64
+from heinzel.services.core._paired_devices import StillPaired, paired_in
 
-__all__ = ["b64", "open_sealed", "seal", "unb64"]
+__all__ = ["HttpRelay", "RelayAnswer", "b64", "open_sealed", "seal", "signed_headers", "unb64"]
 
 if TYPE_CHECKING:
-    from cryptography.hazmat.primitives.asymmetric import ed25519
-
     from heinzel.modules.system.notify._models import NotifySettings
     from heinzel.services.core._attention import CountdownAlert
-
-type Signer = ed25519.Ed25519PrivateKey
 
 _EVENTS = get_logger("system.notify")
 
@@ -72,7 +70,6 @@ FEATURE = "push_notices"
 RELAY_URL = "https://push.heinzel.team"
 WINDOW = timedelta(hours=1)
 """Only notices that became due this recently are pushed, so switching push on doesn't replay a backlog."""
-TIMEOUT = 10.0
 COUNTDOWN_PER_HOUR = 20
 """Countdown steps pushed in any hour, at most: four countdowns of five steps."""
 NEEDS_FEATURE = (
@@ -88,123 +85,6 @@ Environment = Literal["production", "sandbox"]
 ActionScope = Literal["notice.reply", "notice.decide", "share.send", "attention"]
 """What a device's action key may do, each a separate switch in its registration (ADR 0181)."""
 ACTION_KEY = r"^[A-Za-z0-9_-]{43}$"
-
-
-class RelayAnswer(StrEnum):
-    """What the relay said to a request."""
-
-    SENT = "sent"
-    GONE = "gone"
-    """The device's token is no longer valid: drop the device."""
-    LIMITED = "limited"
-    FAILED = "failed"
-
-
-class Relay(Protocol):
-    """The Heinzel push relay, as hz uses it."""
-
-    def put_route(self, route: str, token: str, environment: str, topic: str) -> RelayAnswer:
-        """Register or rotate a device's token under `route`."""
-        ...
-
-    def delete_route(self, route: str) -> RelayAnswer:
-        """Unregister `route`."""
-        ...
-
-    def push(
-        self, route: str, ciphertext: str, collapse: str | None, kind: str, hint: str | None = None
-    ) -> RelayAnswer:
-        """Send one sealed payload: `alert` (shown by the extension) or `background` (the app handles it).
-
-        `hint` is the device key's opaque hint, so a device with a key per workspace knows which one opens it.
-        """
-        ...
-
-
-def signed_headers(key: Signer, method: str, path: str, body: bytes, timestamp: int) -> dict[str, str]:
-    """The headers that sign one relay request: the install, the time and Ed25519 over what the relay checks."""
-    public = key.public_key().public_bytes_raw()
-    text = f"heinzel-push-v1\n{method}\n{path}\n{timestamp}\n{hashlib.sha256(body).hexdigest()}".encode()
-    return {
-        "Heinzel-Install": b64(hashlib.sha256(public).digest()[:16]),
-        "Heinzel-Timestamp": str(timestamp),
-        "Heinzel-Signature": b64(key.sign(text)),
-    }
-
-
-class HttpRelay:
-    """The relay over HTTPS; enrols this install's key once, before its first other request."""
-
-    def __init__(
-        self,
-        base: str,
-        key: Signer,
-        enrolled: Callable[[], bool],
-        enrol: Callable[[], None],
-        forget: Callable[[], None] = lambda: None,
-    ) -> None:
-        """`enrolled()` says whether this install enrolled at `base`; `enrol()` records that it did, `forget()` not."""
-        self.base = base.rstrip("/")
-        self.key = key
-        self._enrolled = enrolled
-        self._enrol = enrol
-        self._forget = forget
-
-    def _send(self, method: str, path: str, value: dict[str, object] | None) -> tuple[int, str]:
-        # A fresh nonce in every body: the relay accepts each signed request once (ADR 0176), so two identical intents
-        # (a second unregister, a repeated rotation) must be two distinct requests.
-        body = json.dumps({**(value or {}), "nonce": secrets.token_urlsafe(16)}, separators=(",", ":")).encode()
-        headers = signed_headers(self.key, method, path, body, int(time.time()))
-        headers["Content-Type"] = "application/json"
-        request = urllib.request.Request(  # noqa: S310 - the relay's fixed https base
-            self.base + path, data=body, method=method, headers=headers
-        )
-        try:
-            with urllib.request.urlopen(request, timeout=TIMEOUT) as response:  # noqa: S310 - the relay's fixed https base
-                return response.status, ""
-        except urllib.error.HTTPError as error:
-            error.close()  # its body is never read: free it now
-            return error.code, str(error.reason or "")
-        except (urllib.error.URLError, OSError, TimeoutError) as error:
-            return 0, type(error).__name__
-
-    def _call(self, method: str, path: str, value: dict[str, object] | None = None) -> RelayAnswer:
-        if not self._enrolled():
-            public = self.key.public_key().public_bytes_raw()
-            status, _ = self._send("POST", "/v1/installs", {"public_key": b64(public)})
-            if status != HTTPStatus.OK:
-                return RelayAnswer.FAILED
-            self._enrol()
-        status, reason = self._send(method, path, value)
-        if status == HTTPStatus.OK:
-            return RelayAnswer.SENT
-        if status == HTTPStatus.GONE:  # the device's token is no longer valid
-            return RelayAnswer.GONE
-        if status == HTTPStatus.TOO_MANY_REQUESTS:
-            return RelayAnswer.LIMITED
-        if status == HTTPStatus.UNAUTHORIZED:
-            self._forget()  # the relay forgot this install (its key expired): enrol again next time
-        log_event(_EVENTS, "notify.push.relay", level=logging.WARNING, status=status, problem=reason[:80])
-        return RelayAnswer.FAILED
-
-    def put_route(self, route: str, token: str, environment: str, topic: str) -> RelayAnswer:
-        """Register or rotate a device's token."""
-        return self._call("PUT", f"/v1/routes/{route}", {"token": token, "environment": environment, "topic": topic})
-
-    def delete_route(self, route: str) -> RelayAnswer:
-        """Unregister a device's route."""
-        return self._call("DELETE", f"/v1/routes/{route}")
-
-    def push(
-        self, route: str, ciphertext: str, collapse: str | None, kind: str, hint: str | None = None
-    ) -> RelayAnswer:
-        """Send one sealed payload."""
-        value: dict[str, object] = {"route": route, "ciphertext": ciphertext, "kind": kind}
-        if collapse is not None:
-            value["collapse"] = collapse
-        if hint is not None:
-            value["hint"] = hint
-        return self._call("POST", "/v1/push", value)
 
 
 class PushDevice(BaseModel):
@@ -224,7 +104,9 @@ class PushDevice(BaseModel):
     """The device's Ed25519 public key for signed background actions (ADR 0181); None: it has none."""
     action_scopes: list[ActionScope] = Field(default_factory=list[ActionScope], max_length=4)
     parent: str | None = Field(default=None, max_length=64)
-    """The paired device (ADR 0046) that registered the action key: unpaired, the key stops working."""
+    """The paired device (ADR 0046) that registered it: unpaired, its pushes and its action key end.
+
+    None: an older hz kept it only beside an action key, or a page without a paired device registered."""
     action_used: datetime | None = None
     """When the action key last signed an accepted request, to the hour."""
 
@@ -252,6 +134,11 @@ class PushDeviceView(BaseModel):
     name: str = Field(description="What the app calls the device, such as `iPhone`.")
     platform: Platform = Field(description="`ios` (iPhone and iPad) or `macos`.")
     registered: datetime = Field(description="When it last registered.")
+    linked: bool = Field(
+        default=True,
+        description="Whether it belongs to a paired device, so that unpairing ends its pushes. False: remove it here "
+        "if you no longer have it; it links itself when the app is next opened on it.",
+    )
     actions: list[ActionScope] = Field(
         default_factory=list[ActionScope],
         description="What it may do from a notification with its action key; empty: nothing.",
@@ -371,6 +258,8 @@ class Pusher:
         self.relay_url = relay_url
         self.on: Callable[[], bool] = lambda: False
         """Whether the person switched the relay on; the service sets it. Closed until then."""
+        self.paired: StillPaired = paired_in(directory.parent.parent)
+        """Whether a paired device still stands; raises when that can't be told."""
         self.relay: Callable[[], Relay] = lambda: HttpRelay(
             self.relay_url, self.install_key(), self._enrolled, self._enrol, self._forget
         )
@@ -441,9 +330,23 @@ class Pusher:
         with self.ledger.locked() as state:
             return self.devices_in(state)
 
+    def ended(self, device: PushDevice) -> bool | None:
+        """Whether the paired device that registered `device` is gone; None when that can't be told now."""
+        if device.parent is None:
+            return False
+        try:
+            return not self.paired(device.parent, device.registered)
+        except (HeinzelError, OSError) as exc:
+            log_event(_EVENTS, "notify.push.parent_unknown", level=logging.WARNING, problem=type(exc).__name__)
+            return None
+
+    def _parent(self, given: str | None, held: PushDevice | None) -> str | None:
+        """Whom a registration belongs to: the paired device that sends it, else the one it had that still stands."""
+        return held.parent if given is None and held is not None and self.ended(held) is False else given
+
     def pushable(self) -> list[PushDevice]:
-        """The registered devices a push can reach: not the key-only ones (ADR 0181)."""
-        return [d for d in self.devices() if d.pushable]
+        """The registered devices a push may go to: with a token (ADR 0181), and not unpaired as far as can be told."""
+        return [d for d in self.devices() if d.pushable and self.ended(d) is False]
 
     @staticmethod
     def devices_in(state: dict[str, dict[str, str]]) -> list[PushDevice]:
@@ -473,7 +376,8 @@ class Pusher:
         relay, and `sync` registers the route later, once it is on.
 
         Each registration replaces the action key: one without it leaves the device without one. `parent` is the
-        paired device that sends the registration, None for any other caller (ADR 0181). A key another caller
+        paired device that sends the registration, None for any other caller (ADR 0181), which leaves a parent that
+        still stands in place. A key another caller
         registered is replaced only when `replaceable` says its parent no longer stands.
 
         Raises:
@@ -496,11 +400,12 @@ class Pusher:
             action = {
                 "action_key": action_key,
                 "action_scopes": sorted(set(action_scopes)),
-                "parent": parent,
                 "action_used": None,
             }
         try:
-            device = PushDevice.model_validate({**values, **action, "route": route, "registered": now})
+            device = PushDevice.model_validate(
+                {**values, **action, "parent": self._parent(parent, held), "route": route, "registered": now}
+            )
         except ValidationError as error:
             msg = f"The registration is invalid: {error.errors()[0]['loc'][0]}"
             raise HeinzelError(msg) from None
@@ -535,12 +440,33 @@ class Pusher:
             with self.ledger.locked() as state:
                 state["removed"].pop(device, None)
 
-    def sync(self) -> None:
-        """Run `_sync`; never raises, since a push never costs a notice."""
+    def forget_ended(self, *, unlinked: bool = False) -> list[PushDevice]:
+        """Forget every device whose paired device is gone, with `unlinked` also those that name none; the ones gone.
+
+        Its route stays on the list of routes until the relay removed it (`sync`).
+        """
+        if not self.ledger.path.exists():
+            return []
+        self._track()
+        gone = [d for d in self.devices() if self.ended(d) or (unlinked and d.parent is None)]
+        with self.ledger.locked() as state:
+            current = self.devices_in(state)  # as read, not as text: an older hz wrote fewer fields
+            gone = [device for device in gone if device in current]  # not registered again since
+            for device in gone:
+                del state["devices"][device.device]
+        for device in gone:
+            log_event(_EVENTS, "notify.push.unpaired", level=logging.INFO, platform=device.platform)
+        return gone
+
+    def sync(self) -> list[PushDevice]:
+        """Run `forget_ended` and `_sync`; never raises, since a push never costs a notice. The devices forgotten."""
+        gone: list[PushDevice] = []
         try:
+            gone = self.forget_ended()
             self._sync()
         except Exception as exc:  # noqa: BLE001 - isolation boundary: a push never costs a notice
             log_event(_EVENTS, "notify.push.failed", level=logging.WARNING, problem=type(exc).__name__)
+        return gone
 
     def _sync(self) -> None:
         """Make the relay hold a route for every device while it is on, and none of this install's while it is off.
@@ -618,7 +544,7 @@ class Pusher:
         update: dict[str, object] = (
             {"action_used": used}
             if used is not None
-            else {"action_key": None, "action_scopes": [], "parent": None, "action_used": None}
+            else {"action_key": None, "action_scopes": [], "action_used": None}
         )
         with self.ledger.locked() as state:
             if state["devices"].get(device.device) == device.model_dump_json():
@@ -773,6 +699,7 @@ def status(
             name=d.name,
             platform=d.platform,
             registered=d.registered,
+            linked=d.parent is not None,
             actions=d.action_scopes if d.action_key is not None else [],
         )
         for d in registered

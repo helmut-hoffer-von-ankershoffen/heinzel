@@ -1,8 +1,8 @@
 """Kernel settings keep their published path, identity and patch seam after the K1b move, and stay user-scope.
 
 A project `hz.toml` belongs to a repository someone else may control: it must not redirect where the user's state
-lives when a service loads user scope, nor any field `Settings.ignored_in_project` names (who may reach the API, the
-web app's port and origins, MCP, updates, expert mode).
+lives, nor any other field `Settings.ignored_in_project` names (who may reach the API, the web app's port and origins,
+MCP, updates, what is loaded, expert mode).
 """
 
 import pickle
@@ -24,14 +24,22 @@ USER_ONLY = {
     "auto_update": ("false", False, "true"),
     "auto_update_min_age_hours": ("12", 12, "0"),
     "auto_update_plugin_min_age_hours": ("48", 48, "0"),
+    "cache_dir": ("'/mine/cache'", Path("/mine/cache"), "'/theirs/cache'"),
+    "data_dir": ("'/mine/data'", Path("/mine/data"), "'/theirs/data'"),
+    "disabled_modules": ("['notes']", frozenset({"notes"}), "[]"),
     "expert": ("true", True, "false"),
+    "features": ("['mine']", frozenset({"mine"}), "['theirs']"),
+    "log_dir": ("'/mine/log'", Path("/mine/log"), "'/theirs/log'"),
     "mcp_http": ("false", False, "true"),
+    "plugins_enabled": ("false", False, "true"),
+    "state_dir": ("'/mine/state'", Path("/mine/state"), "'/theirs/state'"),
     "ui_allowed_origins": (
         "['https://user.example.net']",
         frozenset({"https://user.example.net"}),
         "['https://project.example.net']",
     ),
     "ui_port": ("9001", 9001, "9002"),
+    "update_channel": ("'beta'", "beta", "'main'"),
     "update_check": ("false", False, "true"),
 }
 
@@ -80,11 +88,11 @@ def test_a_patched_platformdirs_on_the_published_path_moves_the_defaults(monkeyp
 
 
 def test_the_user_only_fields_are_exactly_the_reviewed_set():
-    assert published.Settings.ignored_in_project == frozenset(USER_ONLY)
+    assert published.Settings.ignored_in_project == published.Settings.user_only_fields() == frozenset(USER_ONLY)
 
 
 def _configure(monkeypatch, tmp_path, user: str, project: str) -> Path:
-    for name in [f"HZ_{field.upper()}" for field in USER_ONLY] + ["HZ_CONFIG", "HZ_DATA_DIR", "HZ_STATE_DIR"]:
+    for name in [f"HZ_{field.upper()}" for field in USER_ONLY] + ["HZ_CONFIG"]:
         monkeypatch.delenv(name, raising=False)
     monkeypatch.setenv("HZ_CONFIG_HOME", str(tmp_path / "user"))
     (tmp_path / "user").mkdir()
@@ -102,7 +110,7 @@ def test_a_project_file_cannot_redirect_a_user_only_setting(monkeypatch, tmp_pat
     config = _config.Config.load(repository)
     assert [file.scope for file in config.files if file.exists] == ["user", "project"]
     assert getattr(config.settings(published.Settings, "hz"), field) == expected
-    assert config.project_keys("hz", published.Settings.ignored_in_project) == [field]
+    assert config.project_keys("hz", published.Settings.user_only_fields()) == [field]
 
 
 def test_without_a_user_value_a_project_file_still_gets_only_the_default(monkeypatch, tmp_path):

@@ -13,6 +13,7 @@ class CredentialSettings(ModuleSettings):
     """Settings of the credential module: the `[system.credential]` table or `HZ_SYSTEM_CREDENTIAL__*` variables."""
 
     section_title: ClassVar[str | None] = "Secrets"  # the heading in Settings
+    ignored_in_project: ClassVar[frozenset[str]] = frozenset({"backend"})
 
     backend: Backend = Field(
         default="auto",

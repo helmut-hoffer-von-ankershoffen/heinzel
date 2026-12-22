@@ -4,7 +4,7 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import type { SchemaPushStatus } from "@/api/client";
 import { Providers, queryClient } from "@/app/providers";
 import { expectAccessible, mockApi } from "@/test/render";
-import { PushSettings } from "./PushSettings";
+import { PushSettings, registerPush } from "./PushSettings";
 
 const KINDS = { draft: true, heinzel: true, failed: true, doctor: true, release: true, plugin: true, calendar: true };
 const base: SchemaPushStatus = {
@@ -20,6 +20,7 @@ const PHONE = {
   name: "iPhone",
   platform: "ios" as const,
   registered: "2026-11-28T12:00:00Z",
+  linked: true,
 };
 
 function show(initial: Partial<SchemaPushStatus> = {}) {
@@ -70,6 +71,7 @@ const call = (calls: Request[], path: string) => calls.find((request) => new URL
 afterEach(() => {
   delete (window as Window & { heinzelDesktop?: unknown }).heinzelDesktop;
   localStorage.clear();
+  sessionStorage.clear();
 });
 
 describe("PushSettings", () => {
@@ -252,6 +254,27 @@ describe("PushSettings", () => {
     expect(body).not.toHaveProperty("action_key");
     expect(body).not.toHaveProperty("action_scopes");
     expect(sent?.headers.get("Authorization")).toBe("Bearer hzd_paired");
+  });
+
+  it("says which device isn't linked to a paired one, so unpairing wouldn't end its notices", async () => {
+    const { container } = show({ devices: [{ ...PHONE, linked: false }] });
+    expect(await screen.findByText(/Not linked to a paired device yet/)).toBeInTheDocument();
+    await expectAccessible(container);
+  });
+
+  it("says nothing about a device that is linked", async () => {
+    show({ devices: [{ ...PHONE, linked: true }] });
+    await screen.findByRole("button", { name: /iPhone/ });
+    expect(screen.queryByText(/Not linked to a paired device yet/)).toBeNull();
+  });
+
+  it("registers with the paired device's token also without an action key", async () => {
+    localStorage.setItem("hz.device", "hzd_paired");
+    sessionStorage.setItem("hz.token", "session");
+    Object.assign(window, { heinzelDesktop: { push: vi.fn(async () => ({ ...REGISTRATION })) } });
+    const { calls } = show();
+    await registerPush(REGISTRATION as Parameters<typeof registerPush>[0]);
+    expect(call(calls, "/api/system/notify/push-register")?.headers.get("Authorization")).toBe("Bearer hzd_paired");
   });
 
   it("keeps the switch as it was when this device can't register", async () => {

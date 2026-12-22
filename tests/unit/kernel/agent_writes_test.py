@@ -606,11 +606,11 @@ def test_stdio_runs_direct_writes_as_a_local_agent_not_the_person(kernel, ran, c
 
 def test_stdio_refuses_approve_with_the_persons_command_and_never_outright(kernel, ran, caplog):
     with caplog.at_level(logging.INFO, logger="heinzel.agent.audit"):
-        with pytest.raises(ToolError, match=r"needs the person's approval.*hz desk send --to team"):
+        with pytest.raises(ToolError, match=r"needs the person's approval.*hz desk send team"):
             stdio(kernel, ("desk", "send"))(to="team")
         with pytest.raises(ToolError, match="person's own"):
             stdio(kernel, ("desk", "confirm"))(action="a1")
-        with pytest.raises(ToolError, match="hz system bookmark remove --entry b-00000000"):
+        with pytest.raises(ToolError, match="hz system bookmark remove b-00000000"):
             stdio(kernel, ("system", "bookmark", "remove"))(entry="b-00000000")
     assert ran == []
     assert [line["outcome"] for line in audit_lines(caplog)] == ["refused", "refused", "refused"]

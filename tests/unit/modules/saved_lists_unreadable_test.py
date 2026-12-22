@@ -205,6 +205,23 @@ def test_a_damaged_file_is_kept_beside_the_new_one_once_with_its_date(tmp_path: 
     assert len(_json(tokens.path)) == 2
 
 
+def test_removing_a_device_never_costs_anybody_elses_tokens(tmp_path: Path, monkeypatch: pytest.MonkeyPatch):
+    """Its tokens go; the others and an entry of a newer hz stay, also when the list can't be read right then."""
+    tokens = McpTokens(tmp_path, paired=lambda *_: True)
+    tokens.create("phone", "read", made_on="device:1")
+    tokens.create("mac", "write", made_on="cli")
+    newer = {"id": "x", "scope": "admin"}
+    tokens.path.write_text(json.dumps([*_json(tokens.path), newer]), encoding="utf-8")
+    whole = tokens.path.read_bytes()
+    seen = tokens.tokens()
+    monkeypatch.setattr(McpTokens, "tokens", lambda _self: seen)  # the look before the change succeeds
+    _arm(monkeypatch, tokens.path)
+    tokens.revoke_all_of({"1"})
+    assert tokens.path.read_bytes() == whole
+    tokens.revoke_all_of({"1"})
+    assert [row.get("actor") or row for row in _json(tokens.path)] == ["mac", newer]
+
+
 def test_a_ledger_that_does_not_fit_is_kept_not_lost(tmp_path: Path):
     ledger = SelfChatLedger(tmp_path, "push", ("devices",))
     ledger.path.write_text('{"devices": [1, 2', encoding="utf-8")

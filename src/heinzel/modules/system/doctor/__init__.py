@@ -26,6 +26,7 @@ from heinzel.modules.system.doctor._saved_state import saved_state_checks
 from heinzel.modules.system.doctor._self_heal import Healer, HealReport
 from heinzel.services.core import _github_limit
 from heinzel.services.core._config_problem import of_setting, tables_of
+from heinzel.services.core._project_settings import environment_name, ignored_project_settings
 from heinzel.services.core._settings import unknown_update_channel
 from heinzel.services.install._channels import shown_version
 from heinzel.spec._activity import WINDOWS, ActivityReport
@@ -272,19 +273,18 @@ def core(kernel: Kernel) -> list[Check]:
         for name, problem in sources.items()
         if name not in kernel.errors
     )
-    # A repository someone else controls must not decide what runs or where data goes (ADR 0028): settings that
-    # do are ignored in a project hz.toml. Name the key, never the value.
+    # A repository someone else controls must not decide what runs or where data goes (ADR 0028): a project hz.toml
+    # sets only what is declared as allowed. Name the key it sets anyway, never the value.
     project = next((file.path for file in kernel.config.files if file.scope == "project"), None)
     checks.extend(
         Check(
-            name=f"project setting {section}.{key}",
+            name=f"project setting {key}",
             status=Status.DEGRADED,
-            detail=f"{project} sets it, which only the user, site or HZ_CONFIG file may; it is ignored",
-            fix=f"Remove it from {project}, or set it in your user configuration: "
-            f"hz system config set {section}.{key} VALUE",
+            detail=f"{project} sets it, which a project can't; it is ignored",
+            fix=f"Take it out of {project}. If you want it, set it for yourself: hz system config set {key} VALUE; for "
+            f"this project alone, set {environment_name(key)} in its environment",
         )
-        for model, section in tables_of(kernel)
-        for key in kernel.config.project_keys(section, model.ignored_in_project)
+        for key in ignored_project_settings(kernel)
     )
     checks.extend(continuity_checks(kernel))
     checks.extend(channel_checks(kernel))

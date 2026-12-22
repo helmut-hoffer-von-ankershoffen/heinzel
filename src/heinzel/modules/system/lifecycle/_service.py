@@ -631,8 +631,8 @@ class WebService(WebRegistration):
                 msg = "The service definition directory has unsafe ownership or links."
                 raise HeinzelError(msg)
 
-    def open_local(self) -> str | None:
-        """Return a fresh session link only to the explicit local Open action.
+    def open_local(self, *, new: bool = False) -> str | None:
+        """Return a session link only to the explicit local Open action; `new`: with a token of its own.
 
         Raises:
             HeinzelError: If owned integration exists but its runtime cannot be verified.
@@ -649,8 +649,7 @@ class WebService(WebRegistration):
         if record is None or not loaded or pid is None:
             msg = "The installed web service is not ready. Inspect `hz ui status`."
             raise HeinzelError(msg)
-        response = self._control(record, pid, "open")
-        url = response.get("url")
+        url = support.sign_in_link(lambda command: self._control(record, pid, command), new=new)
         if (
             not isinstance(url, str)
             or re.fullmatch(rf"http://127\.0\.0\.1:{record['port']}/#token=[A-Za-z0-9_-]{{43}}", url) is None

@@ -12,6 +12,7 @@ class AgentSettings(ModuleSettings):
     """Settings of the agent module: the `[system.agent]` table or `HZ_SYSTEM_AGENT__*` variables."""
 
     section_title: ClassVar[str | None] = "Agent skills"  # the heading in Settings
+    ignored_in_project: ClassVar[frozenset[str]] = frozenset({"skill_dirs"})
 
     skill_dirs: list[Path] = Field(
         default_factory=lambda: [Path("~/.claude/skills")],

@@ -59,6 +59,11 @@ credential, each device can be revoked on its own, and nothing new crosses the m
     `hmac.compare_digest`.
   - `hz ui --devices` lists them, `hz ui --revoke ID` (or `all`) unpairs; the app's Settings can unpair itself
     (`DELETE /api/_web/device`); a refused device token is dropped by the app, so the next link pairs again.
+  - Removing a device also ends what it has open. A terminal, an event stream and an MCP stream (for its own token)
+    outlive the check of the request that opened them, and the removal may come from another process, so the server
+    asks again every second while one is open and closes it; when the store can't be read, after 30 seconds
+    (`heads/web/_removed.py`). A browser on another computer or phone lets go of the link's session token once it is
+    paired, so its tab ends with the device too. The native apps and browsers on hz's own computer keep it.
   - A device token unused for 30 days stops working and is removed; pairing again takes a link from `hz ui`.
   - Trade-off, accepted: a device token lives until it is revoked or goes unused, in the browser profile's storage,
     where any script of this origin could read it, which the CSP limits to the app's own. Someone with the person's
@@ -164,3 +169,24 @@ page stays.
   measurements) and `web/e2e/sw-activation-bound.mjs` through `tests/e2e/sw_activation_bound_test.py` (a new build whose
   cleanup never answers, in WebKit and Chromium: a navigation during the update is answered; the worker before this
   change stalls it).
+
+**Removing a device removes all of it.** Its device token was refused at once, but the session token its page was opened
+with went on working, in the native apps for good.
+
+- **A session belongs to the devices whose pages hold it.** Whoever pairs with a session (`POST /api/_web/device`), or
+  says which paired device it is already (`PUT`), ties the two. Once one of these devices is removed the session is
+  refused, so the page can't pair itself again, and what was opened with it ends within seconds (`_removed.py`). Other
+  pages that shared the link go on with their own device token; this Mac's app and `hz ui open` ask for the new link.
+- **A link that is handed on has a token of its own** (`hz ui open`, "Copy sign-in link": `POST /api/_web/link`), so few
+  pages share one. It also ends with the devices of the page that made it.
+- **The one exception** is the sign-in this Mac's app shares through iCloud: it is not the app's own device, so the app's
+  session stays. Only a request that comes to a loopback name and through no proxy may ask for that one.
+- **A new key is no removal.** The Mac app renews that shared sign-in every two weeks: it asks for a new one, then deletes
+  the old. The record stays and gets the new key, so the pushes, shells, streams and access tokens of the devices that
+  use it go on; the delete with the old key only ends that key. A delete that means the device says `?whole=true`, and
+  with `hz ui serve --revoke` it ends at once with both keys, in the middle of a renewal too.
+- **A restart** hands on which devices hold which link, through the same pipe as the token. A link from an older hz comes
+  without that list; it ends with the first device that is removed.
+- **Using the session counts as using the device**, so an app that never shows its device token does not go unused.
+- **Confirmation**: `tests/integration/web_removed_device_test.py`, `tests/integration/web_renewed_device_test.py`,
+  `tests/unit/heads/web_sign_ins_test.py` and `web/src/pwa/pwa.test.ts`.
