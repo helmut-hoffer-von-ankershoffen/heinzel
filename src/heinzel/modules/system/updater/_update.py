@@ -93,7 +93,6 @@ from heinzel.modules.system.updater._update_rules import (
 )
 from heinzel.modules.system.updater._update_skip import SKIP
 from heinzel.modules.system.updater._update_steps import Steps, own_rows
-from heinzel.services.install import _chosen_wheel
 from heinzel.services.install._stale_pins import replacing_pins
 from heinzel.services.install._startup_adoption import AdoptionDeferredError, CoreRelease
 from heinzel.services.install._trusted_profile import bound_release
@@ -356,11 +355,12 @@ class UpdateService(UpdateChannels):
             msg = "Heinzelmännchen wasn't installed with `uv tool install`; it can't update itself."
             raise HeinzelError(msg)
         prefix = self._installation.prefix.resolve(strict=True)
-        own_wheel = _chosen_wheel.follows(None if self._state is None else self._state.folder, pin)
+        own_wheel = self._own_wheel(pin, "stable" if announced.digest is None else "edge")
         if announced.digest is not None:
             if announced.core is None or not (own_wheel or pin.kind in ("release", "index", "default")):
                 return refused_by_hand(target, "This installation is pinned on purpose")
             core_requirement = edge_requirement(pin, announced.core, announced.digest)
+            self._note_own(core_requirement)  # only a wheel hz moves to: a plugin's update keeps the one there is
         elif pin.kind == "release" and pin.git:
             commit = announced.commit if announced.core is not None else installed_commit(prefix)
             if commit is None:

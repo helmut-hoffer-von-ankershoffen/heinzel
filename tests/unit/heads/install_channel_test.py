@@ -270,6 +270,17 @@ def test_data_of_a_build_names_the_command_that_brings_the_build_back(mac, capsy
     assert status == 1
     assert 'run `uv tool install --managed-python "heinzel @ https://github.com/' in err
     assert "/v0.9.100.dev31/heinzel-0.9.100.dev31-py3-none-any.whl" in err
+    assert "without its plugins. Then run `hz system plugin restore --confirm` for the plugins you added" in err
+    assert "`hz system plugin add clock --confirm`" in err
+
+
+@pytest.mark.parametrize(("version", "said"), [("0.9.100.dev31", True), ("0.9.99rc21", False), ("0.9.98", False)])
+def test_the_uninstall_says_when_the_plugins_do_not_come_back(mac, monkeypatch, capsys, version, said):
+    choose(mac, "dev")
+    monkeypatch.setattr(_uninstall, "__version__", version)
+    monkeypatch.setattr(_uninstall, "_desktop", lambda: None)
+    assert _uninstall.main(["--dry-run"]) == 0
+    assert ("hz system plugin restore --confirm" in capsys.readouterr().out) is said
 
 
 def test_an_unpublished_writer_has_no_command_to_offer(mac, capsys):

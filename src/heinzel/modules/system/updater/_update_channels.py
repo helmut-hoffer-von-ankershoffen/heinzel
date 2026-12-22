@@ -7,6 +7,7 @@ __lazy_modules__ = [
     "heinzel.modules.system.updater._update_rules",
 ]
 
+import logging
 import shlex
 
 from packaging.requirements import Requirement
@@ -16,6 +17,7 @@ from heinzel import HeinzelError, __version__
 from heinzel.kernel import (
     CorePin,
 )
+from heinzel.kernel._logging import get_logger, log_event
 from heinzel.modules.system._github import RateLimitedError
 from heinzel.modules.system._models import UpdateResult
 from heinzel.modules.system._service import DEFAULT_REPOSITORY, RELEASE_TIMEOUT
@@ -33,6 +35,7 @@ from heinzel.modules.system.updater._update_rules import (
 from heinzel.services.install import _chosen_wheel
 from heinzel.services.install._channels import CANDIDATE_CHANNELS, channel_release, label, shown_version
 
+log = get_logger("update")
 EDGE_TODAY_SECONDS = 300
 """How long the answer of `channel_today` is kept for one repository: a Settings page and an open Updates pane ask it
 again and again, and each ask is an unauthenticated GitHub request shared with the updater's own budget."""
@@ -73,6 +76,19 @@ class UpdateChannels(UpdateInstall):
             _edge_today[key] = (self._clock(), version, candidate)
         return version
 
+    def _own_wheel(self, pin: CorePin, channel: str) -> bool:
+        """Whether hz is installed from a release wheel that hz itself chose (`_chosen_wheel`)."""
+        return _chosen_wheel.follows(None if self._state is None else self._state.folder, pin, channel)
+
+    def _note_own(self, requirement: str) -> None:
+        """Note the release wheel hz is about to install as its own; not being able to never stops an update."""
+        if self._state is None:
+            return
+        try:
+            _chosen_wheel.note_own(self._state.folder, requirement)
+        except (HeinzelError, OSError) as exc:
+            log_event(log, "update.own_wheel.unnoted", level=logging.WARNING, outcome="error", error=type(exc).__name__)
+
     def _today_key(self, channel: str) -> str | None:
         """Where `channel_today` keeps an answer; None when the release source names no repository."""
         repository = getattr(self._releases, "repository", None)
@@ -87,10 +103,9 @@ class UpdateChannels(UpdateInstall):
             raise HeinzelError(msg)
         plugins = self._installation.plugin_pins()
         if source is not None:
-            result = self._install(source, pin, plugins, current=current, latest=None, target=source, automatic=False)
-            if self._state is not None:
-                _chosen_wheel.remember(self._state.folder, self._installation.core_pin())
-            return result
+            if self._state is not None:  # first: a choice that can't be noted would be undone by the next update
+                _chosen_wheel.note_chosen(self._state.folder, source)
+            return self._install(source, pin, plugins, current=current, latest=None, target=source, automatic=False)
         generation = self._automatic_generation(current)
         if channel == "main":
             result = self._install(
@@ -187,6 +202,7 @@ class UpdateChannels(UpdateInstall):
                 next=[],
             )
             return self._with_plugins(same, pin, plugins, generation)
+        self._note_own(edge.wheel)
         return self._install(
             f"{pin.name} @ {edge.wheel}#sha256={edge.sha256}",
             pin,

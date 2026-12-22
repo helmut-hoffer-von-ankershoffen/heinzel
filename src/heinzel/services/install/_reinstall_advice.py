@@ -25,6 +25,8 @@ if TYPE_CHECKING:
 PROFILE_ROOT = "https://github.com/helmut-hoffer-von-ankershoffen/heinzel-plugins/releases/download"
 RELEASE_WHEELS = "https://github.com/helmut-hoffer-von-ankershoffen/heinzel/releases/download/v"
 """Where each release's wheel lives. Its own copy: an older hz that finishes its update imports this file only."""
+BUNDLED_PLUGINS = ("clock", "resource", "tailscale", "theme")
+"""The plugins of the standard app, which no record of added plugins names."""
 LATEST_COMMAND = "uvx heinzel@latest"
 LATEST_INSTALLER = "uvx --from heinzel@latest hz-install"
 MAX_RECORD = 1024 * 1024
@@ -105,6 +107,17 @@ def exact_command(version: Version) -> str:
     return f"uvx --from {core} hz-install --profile {PROFILE_ROOT}/app-v{version}/standard.json"
 
 
+def after_command(version: Version | None) -> str:
+    """What to do after `exact_command` or `reinstall_command` for `version`: a build comes back without plugins."""
+    if version is None or not is_build(version):
+        return ""
+    bundled = ", ".join(f"`hz system plugin add {name} --confirm`" for name in BUNDLED_PLUGINS)
+    return (
+        "This brings back hz without its plugins. Then run `hz system plugin restore --confirm` for the plugins you "
+        f"added, and for the bundled ones {bundled}."
+    )
+
+
 def _parsed(version: str | None) -> Version | None:
     try:
         return None if version is None else Version(version)
@@ -121,6 +134,11 @@ def _fitting(channel: str | None, version: Version | None, *, launcher: bool) ->
     # Name the exact app: on stable the installer would choose an older one, and the installers of 0.9.99rc1 to rc22
     # do so on every channel. Only the launcher of the running code or a newer one follows the channel.
     return f"uvx heinzel@{version}" if launcher and channel != "stable" else exact_command(version)
+
+
+def reinstall_advice(running: str) -> str:
+    """What to do after `reinstall_command` for the hz `running`; empty when it brings everything back."""
+    return after_command(_parsed(running))
 
 
 def reinstall_command(channel: str | None, running: str) -> str:

@@ -73,7 +73,7 @@ def _eligible_for_refresh(kernel: "_head_view.HeadKernel") -> bool:
         return False
     pin = kernel.resolve(Installation).core_pin()
     return pin is not None and (
-        _chosen_wheel.follows(settings.state_dir, pin)
+        _chosen_wheel.follows(settings.state_dir, pin, settings.update_channel)
         or (pin.kind == "release" and pin.git is not None)
         or (pin.kind in {"index", "default"} and pin.git is None and not (pin.ref or "").startswith("=="))
     )
