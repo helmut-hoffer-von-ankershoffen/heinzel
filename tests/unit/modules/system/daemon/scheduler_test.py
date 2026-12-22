@@ -21,11 +21,9 @@ from heinzel.modules.system.daemon._scheduler import (
     QUARANTINE_AFTER,
     RESIDENT_INACTIVE,
     RESIDENT_THROTTLE,
-    TRIAL_AFTER,
     Scheduler,
-    Task,
-    TaskState,
 )
+from heinzel.modules.system.daemon._task_state import TRIAL_AFTER, Task, TaskState
 from heinzel.services.core import _activity_recorder as activity
 from heinzel.spec._activity import BucketKey
 

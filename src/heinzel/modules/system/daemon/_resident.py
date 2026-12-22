@@ -56,8 +56,8 @@ from heinzel.modules.system.daemon._scheduler import (
     OVERDUE,
     Scheduler,
     Spawner,
-    Task,
 )
+from heinzel.modules.system.daemon._task_state import Task
 from heinzel.modules.system.daemon._wakeups import Wakeups
 from heinzel.services.core import _activity_recorder as activity
 from heinzel.services.core._activity import sampling
