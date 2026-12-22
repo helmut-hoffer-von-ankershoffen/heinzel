@@ -4,6 +4,7 @@ An uninstall keeps settings and data. The next install follows the channel in th
 the one that wrote them on top: an older app can refuse records it does not know.
 """
 
+import sys
 from collections.abc import Iterator
 from http import HTTPStatus
 from pathlib import Path
@@ -14,6 +15,7 @@ from pydantic import ValidationError
 
 from heinzel import Config, HeinzelError, Settings
 from heinzel.kernel import EdgeRelease, ReleaseSource, boot
+from heinzel.services.core._settings import unknown_update_channel
 from heinzel.services.install._reinstall_advice import exact_command, published_form
 
 RELEASE_TIMEOUT = 15
@@ -25,13 +27,17 @@ def installer_settings() -> Settings:
 
     The updater loads its settings from the home folder, so a project's `hz.toml` never moves a computer to edge.
 
+    A channel this version doesn't know counts as stable, as it does for the updater, and stderr says so.
+
     Raises:
-        HeinzelError: If they cannot be read or a value is not valid; an unknown channel is never taken for stable.
+        HeinzelError: If they cannot be read or a value is not valid.
     """
     advice = "Correct them and run the same command again; nothing was changed."
     try:
-        channel = Config.load(Path.home()).settings(Settings, "hz").update_channel
-        return Config.load().settings(Settings, "hz").model_copy(update={"update_channel": channel})
+        user = Config.load(Path.home())
+        channel = user.settings(Settings, "hz").update_channel
+        settings = Config.load().settings(Settings, "hz").model_copy(update={"update_channel": channel})
+        origin = unknown_update_channel(user)
     except HeinzelError as error:
         msg = f"Your Heinzel settings could not be read: {error} {advice}"
         raise HeinzelError(msg) from None
@@ -42,6 +48,10 @@ def installer_settings() -> Settings:
     except (OSError, ValueError):
         msg = f"Your Heinzel settings could not be read. {advice}"
         raise HeinzelError(msg) from None
+    if origin is not None:
+        line = f"{origin} names an update channel this version does not know, so the installer follows Stable."
+        print(line, file=sys.stderr)  # noqa: T201 - the installer runs before any head exists
+    return settings
 
 
 def release_source(settings: Settings) -> ReleaseSource:

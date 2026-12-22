@@ -7,11 +7,11 @@ from types import SimpleNamespace
 import pytest
 from pydantic import BaseModel
 
-from heinzel import Kernel, Module, ModuleRecord, Settings, Status, __version__
-from heinzel.kernel import Installation, Origin, Progress, ReleaseCache, ReleaseSource
+from heinzel import Config, Kernel, Module, ModuleRecord, Settings, Status, __version__
+from heinzel.kernel import ConfigFile, Installation, Origin, Progress, ReleaseCache, ReleaseSource
 from heinzel.modules.system import GitHubReleases, SystemService, _github, github_releases
 from heinzel.modules.system._service import DEFAULT_REPOSITORY, repository_of
-from heinzel.modules.system.doctor import release_check
+from heinzel.modules.system.doctor import channel_checks, release_check
 
 pytestmark = pytest.mark.unit
 
@@ -381,6 +381,32 @@ def test_doctor_says_what_the_release_cache_knows(settings, cache_state, update_
         cache.stamp(error=error)
     check = release_check(settings.model_copy(update={"update_check": update_check}))
     assert (check.name, check.status, (check.detail, check.fix)) == ("release", Status.UP, expected)
+
+
+@pytest.mark.parametrize(
+    ("stored", "variable", "expected"),
+    [
+        ('"of-tomorrow"', None, "hz system config set hz.update_channel stable"),
+        ('"edge"', "of-tomorrow", "Change HZ_UPDATE_CHANNEL on this computer"),
+        ('"of-tomorrow"', "edge", None),
+        ('"edge"', None, None),
+    ],
+)
+def test_doctor_names_a_stored_channel_it_does_not_know(tmp_path, monkeypatch, stored, variable, expected):
+    monkeypatch.delenv("HZ_UPDATE_CHANNEL", raising=False)
+    if variable is not None:
+        monkeypatch.setenv("HZ_UPDATE_CHANNEL", variable)
+    path = tmp_path / "config.toml"
+    path.write_text(f"[hz]\nupdate_channel = {stored}\n")
+    checks = channel_checks(Kernel(config=Config._read((ConfigFile("user", path),))))
+    if expected is None:
+        assert checks == []
+        return
+    (check,) = checks
+    assert (check.name, check.status) == ("update channel", Status.DEGRADED)
+    assert "does not know, so updates follow Stable" in check.detail
+    assert "of-tomorrow" not in check.detail
+    assert expected in check.fix
 
 
 def test_release_facts_name_the_publish_time_and_the_commit_behind_an_annotated_tag(monkeypatch):

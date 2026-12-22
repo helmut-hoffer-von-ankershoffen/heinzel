@@ -525,3 +525,9 @@ a minimum age set by hand hold back automatic updates only, not an installation 
 stable. An unreadable setting or candidate list stops the installation; it never becomes stable silently. On either
 channel it refuses to install an app older than the version that last wrote the kept data, unless a person names a
 profile, and prints the command for the fitting one. Without settings the installer stays on stable (ADR 0110).
+
+**Amendment, 22 Dec: an unknown stored channel reads as stable.** A newer hz can store a channel an older one has never
+heard of, and an update can roll back to the older one. `update_channel` therefore loads any value it does not know as
+`stable`, so the other settings always load. Doctor says so (`update channel`, degraded), `hz-install` says so on
+stderr and installs stable, and `hz system config set` still refuses to write such a value. Files that cannot be read
+at all still stop the installation. A channel is only offered once the release before it has this rule.

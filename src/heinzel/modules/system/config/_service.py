@@ -355,22 +355,24 @@ class ConfigService(ConfigEditor):
         return path
 
     def _checked_value(self, key: str, section: str, name: str, model: type[ModuleSettings], value: object) -> Any:  # noqa: ANN401 - any TOML value
-        """`value` as TOML can hold it, refusing null and values no longer offered.
+        """`value` as TOML can hold it, refusing null, unknown values and values no longer offered.
 
         Raises:
-            HeinzelError: If the value is null or no longer offered.
+            HeinzelError: If the value is null, unknown or no longer offered.
         """
         parsed = _without_none(jsonable(value))
         if parsed is None:
             msg = f"TOML has no null; to let {key} take its default, run `hz system config unset {key}`."
             raise HeinzelError(msg)
-        if isinstance(parsed, str) and parsed in model.refused_on_write.get(name, frozenset()):
+        known = model.known_on_write.get(name)
+        unknown = known is not None and not (isinstance(parsed, str) and parsed in known)
+        if unknown or (isinstance(parsed, str) and parsed in model.refused_on_write.get(name, frozenset())):
             schema: dict[str, Any] = model.model_json_schema()["properties"].get(name, {})
             options = cast("list[dict[str, Any]]", schema.get("anyOf", []))
             nested = next((cast("list[str]", o["enum"]) for o in options if "enum" in o), None)
             choices = cast("list[str]", schema.get("enum")) or nested or []
             offered = f"; one of: {', '.join(choices)}" if choices else ""
-            msg = f"Invalid value for {key}: {parsed!r} is no longer offered{offered}.\n"
+            msg = f"Invalid value for {key}: {parsed!r} is {'unknown' if unknown else 'no longer offered'}{offered}.\n"
             raise HeinzelError(msg + self._example(key, section, name, model))
         return parsed
 

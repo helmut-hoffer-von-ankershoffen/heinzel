@@ -92,3 +92,17 @@ def test_removing_a_setting_the_file_does_not_hold_is_already_done(service, tmp_
 def test_a_value_may_contain_an_equals_sign(service, tmp_path):
     service.set_many(["window.name=a=b"])
     assert _file(tmp_path) == {"window": {"name": "a=b"}}
+
+
+def test_an_update_channel_this_hz_does_not_know_is_kept_but_never_written(service, tmp_path):
+    path = tmp_path / "config.toml"
+    path.write_text('[hz]\nupdate_channel = "of-tomorrow"\n')
+    service.set_many(["hz.ui_port=4711"])  # any other setting can still be saved
+    assert 'update_channel = "of-tomorrow"' in path.read_text()
+    for change in (lambda: service.set("hz.update_channel", "nightly"), lambda: service.set("hz.update_channel", "3")):
+        with pytest.raises(HeinzelError, match="is unknown; one of: stable, edge"):
+            change()
+    with pytest.raises(HeinzelError, match="is unknown"):
+        service.set_many(["hz.update_channel=nightly"])
+    service.set("hz.update_channel", "edge")
+    assert 'update_channel = "edge"' in path.read_text()

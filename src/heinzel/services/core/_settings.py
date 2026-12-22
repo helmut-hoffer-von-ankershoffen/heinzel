@@ -6,6 +6,7 @@ Fields in `Settings.ignored_in_project` come from the user's own files and the e
 someone else controls can't redirect them (`Config.settings`).
 """
 
+import os
 import sys
 from pathlib import Path
 from typing import Annotated, ClassVar, Literal, cast
@@ -14,9 +15,10 @@ import platformdirs
 from pydantic import BeforeValidator, Field, field_validator
 from pydantic_settings import NoDecode, SettingsConfigDict
 
+from heinzel.services.core._config import Config
 from heinzel.services.core._origins import https_origins as _https_origin_values
 from heinzel.services.core._origins import split_origins as _split_origin_values
-from heinzel.spec._config import APP_NAME, ModuleSettings
+from heinzel.spec._config import APP_NAME, KERNEL_SECTION, ModuleSettings
 
 _PUBLISHED_MODULE = "heinzel.kernel._settings"
 
@@ -32,9 +34,32 @@ def _user_path(kind: str) -> Path:
     return cast("Path", getattr(_dirs(), f"user_{kind}_path")(APP_NAME))
 
 
-def _update_channel(value: object) -> object:
-    """Earlier configurations say `release`, which is now called stable."""
-    return "stable" if value == "release" else value
+CHANNEL_NAMES = {"stable": "stable", "edge": "edge", "main": "main", "release": "stable"}
+"""Each update channel a configuration may name, with the one it means: `release` is the earlier name of stable."""
+
+
+def _update_channel(value: object) -> str:
+    """The channel `value` names. One this version doesn't know reads as stable, so settings always load.
+
+    A newer hz can store a channel an older one has never heard of; after a rollback the older one must still start.
+    `Settings.known_on_write` keeps such a value from being written, and doctor says that one is stored.
+    """
+    return CHANNEL_NAMES.get(value, "stable") if isinstance(value, str) else "stable"
+
+
+def unknown_update_channel(config: Config) -> str | None:
+    """What sets an update channel this version doesn't know, so it follows stable; None when the channel is known.
+
+    `HZ_UPDATE_CHANNEL`, which wins over the files, or `hz.update_channel`: never the value.
+    """
+    names = [name for name in os.environ if name.upper() == "HZ_UPDATE_CHANNEL"]  # as pydantic-settings reads it
+    if names:
+        return names[0] if os.environ[names[0]] not in CHANNEL_NAMES else None
+    table = config.section(KERNEL_SECTION)
+    if "update_channel" not in table:
+        return None
+    value: object = table["update_channel"]
+    return None if isinstance(value, str) and value in CHANNEL_NAMES else "hz.update_channel"
 
 
 class Settings(ModuleSettings):
@@ -225,6 +250,8 @@ class Settings(ModuleSettings):
         "commas.",
         json_schema_extra={"x-expert": True},
     )
+
+    known_on_write: ClassVar[dict[str, frozenset[str]]] = {"update_channel": frozenset(CHANNEL_NAMES)}
 
     ignored_in_project: ClassVar[frozenset[str]] = frozenset(
         {

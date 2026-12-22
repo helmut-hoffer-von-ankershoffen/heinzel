@@ -172,8 +172,8 @@ def test_the_home_folder_and_the_environment_count_as_for_the_updater(mac, monke
     assert "Heinzelmännchen 0.9.99rc21: " in dry_run(capsys)[1]
 
 
-@pytest.mark.parametrize("content", ['[hz]\nupdate_channel = "nightly"\n', "[hz\n", b"\xff"])
-def test_an_unreadable_channel_stops_before_any_app_is_chosen(mac, capsys, content):
+@pytest.mark.parametrize("content", ['[hz]\nui_port = "nightly"\n', "[hz\n", b"\xff"])
+def test_unreadable_settings_stop_before_any_app_is_chosen(mac, capsys, content):
     mac.config.write_bytes(content if isinstance(content, bytes) else content.encode())
     assert install.main([]) == 1
     message = capsys.readouterr().err
@@ -181,6 +181,16 @@ def test_an_unreadable_channel_stops_before_any_app_is_chosen(mac, capsys, conte
     assert "nothing was changed" in message
     assert "nightly" not in message
     assert mac.read == []
+
+
+def test_a_channel_only_a_newer_hz_knows_installs_stable_and_says_so(mac, capsys):
+    choose(mac, "nightly")
+    status, out, err = dry_run(capsys)
+    assert status == 0
+    assert f"Heinzelmännchen {STABLE}: " in out
+    assert "hz.update_channel names an update channel this version does not know" in err
+    assert "follows Stable" in err
+    assert "nightly" not in err
 
 
 def test_a_uv_tool_does_not_vouch_for_an_app_in_another_python(mac, monkeypatch, capsys):
