@@ -543,21 +543,26 @@ the same source rule, base rule and protected-tag checks as a candidate `X.Y.Zrc
 and names whatever is missing of these, each about exactly this version: Publish's provenance for every file, the Mac
 apps like the wheel; the one complete CI run on the candidate's commit; the accepted `acceptance.json`; the standard app
 that was accepted with it; 24 hours on Beta since then (an urgent fix with a recorded reason: at least 60 minutes);
-`stable-update.json` (a copy of a Stable installation updated to it and back, by `.github/workflows/stable-update.yml`
-on `main`); the fresh installs of that acceptance run; `performance.json` (start, quiet CPU and memory, not more than 10% worse than Stable measured beside it in the same
-run); no open P0 or P1 as the caller read it within the hour; and a number above Latest. Then it writes
+a copy of a Stable installation updated to it and back, in a run of `.github/workflows/stable-update.yml` that an
+operator started; the fresh installs of that acceptance run; start, quiet CPU and memory not more than 10% worse than Stable's, measured beside it in that same run; no open P0 or P1 as the caller read it within the hour; and a number above Latest. Then it writes
 `promotion.json` with the proofs, who promoted it and every file's digest, clears the pre-release flag and sets Latest
 in one call, but never while Latest is newer. After that `pypi.yml` uploads the same wheel at the tag, without the
 source distribution, and the plugins repository makes the same `app-vX.Y.Z` its Latest. Nothing is rebuilt or signed. A
-stopped promotion goes on when it is started again; a file changed in between stops it.
+stopped promotion goes on when it is started again. Unless a promotion that counts was made already, every proof is
+judged again: a record or a cleared flag that somebody put there by hand is never taken over.
 
 PyPI can not be undone, so `pypi.yml` does not believe the record because it lies on the release. It asks for the
 `promote.yml` run on `main` by a release operator whose judging and writing jobs passed and whose own artifact is this
 record, byte for byte (`promoted_by` in `scripts/release_stage.py`). That run is still going then: it waits for PyPI.
 
+A run counts only when it ran main's own code (`ran_on_main`): its commit is in the history of the protected `main` and
+not older than the commit the judged version was cut from. GitHub shows a tag called `main` like the branch, and an old
+run can be started again. The same rule holds for the release tail, the update from Stable and a build's acceptance.
+
 **Channel file, the writing side** (`channel-file.yml`, `scripts/release_feed.py`; the contract is
 `docs/CHANNEL_FILE.md`): written after an accepted verdict, after a promotion and daily, and signed with an Ed25519 key
-of its own in the GitHub environment `release-channel`, which admits `main` only. A channel never goes back while its
+of its own in the GitHub environment `release-channel`, which admits `main` only. It names a version only when main's own
+run accepted it and the wheel carries our publishing workflow's provenance for the tag's commit. A channel never goes back while its
 release is public, and nothing is signed on top of a file this key did not sign. The repository variable `CHANNEL_FILE`
 switches it on. The first file is online before the release whose hz knows the key, because that hz no longer asks
 elsewhere.

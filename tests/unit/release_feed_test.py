@@ -1,6 +1,7 @@
 """The writing side of the channel file: what it names, that it only moves forward, and the exact signed bytes."""
 
 import base64
+import hashlib
 import importlib.util
 import json
 import shutil
@@ -109,6 +110,8 @@ def chain(monkeypatch):
         return None if row["ok"] is None else told | {"accepted": row["ok"]}
 
     monkeypatch.setattr(real, "marker_of", marker)
+    monkeypatch.setattr(real, "accepting_run", lambda *_: 7)
+    monkeypatch.setattr(feed, "verify_wheel", lambda *_: None)
     return real
 
 
@@ -152,10 +155,63 @@ def test_an_entry_names_a_version_and_its_wheel_but_never_an_address(chain):
         feed.finish(with_address, KEY, None, NOW)
 
 
-def test_nothing_is_named_whose_acceptance_is_about_another_wheel(chain):
+def test_nothing_is_named_whose_acceptance_is_about_another_wheel(chain, capsys):
     for wrong in ({"told": "c" * 64}, {"assets": []}):
-        with pytest.raises(feed.FeedError, match=r"acceptance of 0\.9\.101 is not about its uploaded wheel"):
-            feed.channels(chain, [release("v0.9.101") | wrong], "0.9.99")
+        assert newest(chain, release("v0.9.101") | wrong, release("v0.9.100")) == {"beta": "0.9.100", "dev": "0.9.100"}
+        assert (
+            "not named: v0.9.101: the acceptance of 0.9.101 is not about its uploaded wheel" in capsys.readouterr().err
+        )
+
+
+def test_what_lies_on_a_release_is_never_enough_to_be_named(chain, monkeypatch, capsys):
+    """Write access to releases alone makes a release, a wheel and an acceptance.json; it brings nothing in."""
+    rows = [release("v0.9.200"), release("v0.9.101")]
+
+    def accepting_run(_read, version, _marker):
+        if version == "0.9.200":
+            message = "the acceptance of v0.9.200 names no trusted run of main"
+            raise chain.ChainError(message)
+        return 7
+
+    monkeypatch.setattr(chain, "accepting_run", accepting_run)
+    assert newest(chain, *rows) == {"beta": "0.9.101", "dev": "0.9.101"}
+    assert "not named: v0.9.200: the acceptance of v0.9.200 names no trusted run" in capsys.readouterr().err
+
+    def verify_wheel(_chain, version, digest):
+        assert digest == WHEEL
+        if version == "0.9.200":
+            message = "gh attestation failed"
+            raise chain.ChainError(message)
+
+    monkeypatch.setattr(chain, "accepting_run", lambda *_: 7)  # a real run is named, but the wheel was swapped
+    monkeypatch.setattr(feed, "verify_wheel", verify_wheel)
+    assert newest(chain, *rows) == {"beta": "0.9.101", "dev": "0.9.101"}
+
+
+@pytest.mark.parametrize(
+    ("version", "builder"),
+    [("0.9.101", "publish.yml"), ("0.9.99rc28", "publish.yml"), ("0.9.101.dev3", "dev-build.yml")],
+)
+def test_the_wheels_provenance_must_be_our_own_builders_from_the_tags_commit(tmp_path, monkeypatch, version, builder):
+    chain, asked = feed.load_chain(), []
+    tag = {"ref": f"refs/tags/v{version}", "object": {"type": "commit", "sha": "a" * 40}}
+    monkeypatch.setattr(chain, "get", {f"git/ref/tags/v{version}": tag}.get)
+
+    def run(argv):
+        asked.append(argv)
+        if argv[1:3] == ["release", "download"]:
+            Path(argv[argv.index("-D") + 1], argv[argv.index("-p") + 1]).write_bytes(b"the wheel")
+        return ""
+
+    monkeypatch.setattr(chain, "run", run)
+    feed.verify_wheel(chain, version, hashlib.sha256(b"the wheel").hexdigest())
+    verify = asked[-1]
+    assert verify[:3] == ["gh", "attestation", "verify"]
+    assert verify[verify.index("--signer-workflow") + 1] == f"{chain.REPOSITORY}/.github/workflows/{builder}"
+    assert verify[verify.index("--source-digest") + 1] == "a" * 40
+    assert "--deny-self-hosted-runners" in verify
+    with pytest.raises(feed.FeedError, match="is not the uploaded one"):
+        feed.verify_wheel(chain, version, "0" * 64)
 
 
 def test_versions_sort_as_pep_440_does():

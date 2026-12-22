@@ -26,12 +26,29 @@ TIP, BASE, HEAD, OTHER = (c * 40 for c in "abcd")
 WHEEL, PROFILE = "e" * 64, "f" * 64
 
 
+MAIN_HEAD, STRANGE = "7" * 40, "9" * 40
+"""The head of main, which every other commit here belongs to, and a commit that is on no branch."""
+
+
+def of_main(path):
+    """What GitHub answers about main and a tag of it, unless a test says something else; None for any other path."""
+    if path == "git/ref/heads/main":
+        return {"ref": "refs/heads/main", "object": {"type": "commit", "sha": MAIN_HEAD}}
+    if path == "branches/main":
+        return {"name": "main", "protected": True}
+    if path.startswith("git/ref/tags/v"):
+        return {"ref": path.removeprefix("git/").replace("ref/", "refs/", 1), "object": {"type": "commit", "sha": BASE}}
+    if path.startswith("compare/") and re.fullmatch(r"[0-9a-f]{40}\.\.\.[0-9a-f]{40}", path.removeprefix("compare/")):
+        return {"status": "diverged" if STRANGE in path else "ahead"}
+    return None
+
+
 def reader(routes):
     def read(path):
         for prefix, value in routes.items():
             if path == prefix or path.startswith(prefix + "?"):
                 return value
-        return None
+        return of_main(path)
 
     return read
 
@@ -2123,6 +2140,7 @@ def test_a_listed_marker_is_bound_to_its_release_like_a_resumed_one(monkeypatch,
         {"status": "in_progress"},
         {"display_title": "Release tail v0.9.73"},
         {"head_branch": "x"},
+        {"head_sha": STRANGE},  # a tag called `main` shows the same head_branch
         None,
     ],
 )
@@ -2628,7 +2646,7 @@ class Assets:
             return {"tag_name": self.latest if repo == chain.REPOSITORY else "app-v0.9.54"}
         if path.startswith("actions/runs/"):
             return self.runs.get(int(path.rsplit("/", 1)[1]))
-        return None
+        return of_main(path)
 
     def run(self, argv, **_):
         self.calls.append(argv)
@@ -2877,3 +2895,43 @@ def test_a_builds_small_acceptance_counts_for_a_build_only(monkeypatch):
     ):
         with pytest.raises(chain.ChainError, match="another schema or is not bound"):
             judged(version, **changes)
+
+
+def accepted_by(job, *, version="0.9.101", path="release-tail.yml", title="Release tail v0.9.101", **run):
+    row = tail_origin(version, 4, path=f".github/workflows/{path}", display_title=title, **run)
+    jobs = {"jobs": [{"name": job, "status": "completed", "conclusion": "success"}]} if job else {"jobs": []}
+    read = reader({"actions/runs/4": row, "actions/runs/4/jobs": jobs})
+    return chain.accepting_run(read, version, {"accepted": True, "acceptance_run": 4})
+
+
+BUILD_RUN = {"version": "0.9.101.dev31", "path": "accept-build.yml", "title": "Accept build v0.9.101.dev31"}
+
+
+def test_an_acceptance_counts_by_the_accepting_job_of_mains_own_run():
+    assert accepted_by(chain.VERDICT_JOB) == 4
+    assert accepted_by(chain.ACCEPT_BUILD_JOB, **BUILD_RUN, status="in_progress") == 4  # it names itself while it runs
+    for given in (
+        {"job": None},  # the tail ran, but never accepted
+        {"job": chain.VERDICT_JOB, "head_sha": STRANGE},
+        {"job": chain.VERDICT_JOB, "run_attempt": 2},
+        {"job": chain.ACCEPT_BUILD_JOB, "path": "accept-build.yml", "title": "Accept build v0.9.101"},  # not a build
+        {"job": chain.VERDICT_JOB, "version": "0.9.101.dev31"},  # a build has no tail
+        {"job": chain.ACCEPT_BUILD_JOB, **BUILD_RUN, "head_sha": STRANGE},
+    ):
+        with pytest.raises(chain.ChainError, match=r"names no trusted run of main|did not accept"):
+            accepted_by(**given)
+    for marker in (
+        {"accepted": False, "acceptance_run": 4},
+        {"accepted": True},
+        {"accepted": True, "acceptance_run": 5},
+    ):
+        with pytest.raises(chain.ChainError, match=r"NOT ACCEPTED|names no trusted run"):
+            chain.accepting_run(reader({}), "0.9.101", marker)
+
+
+def test_the_accepting_jobs_have_the_names_the_workflows_give_them():
+    import yaml
+
+    for name, job in (("release-tail.yml", chain.VERDICT_JOB), (chain.ACCEPT_BUILD, chain.ACCEPT_BUILD_JOB)):
+        jobs = yaml.safe_load((ROOT / ".github/workflows" / name).read_text(encoding="utf-8"))["jobs"]
+        assert [row["name"] for row in jobs.values()].count(job) == 1

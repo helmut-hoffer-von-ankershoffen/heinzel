@@ -344,7 +344,6 @@ NOT_MAKE = {  # workflow: {start of the step's command: why}
         "uv run --no-project --frozen --no-build --python 3.15 python -I scripts/release_performance.py": (
             "measures the published candidate beside Stable on the same Mac"
         ),
-        "jq -e --arg version": "puts the proven results on the candidate's release",
     },
     "promote.yml": {
         "gh workflow run channel-file.yml": "starts the signed channel file, which has the key, as a run of its own",

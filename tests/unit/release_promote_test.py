@@ -23,13 +23,17 @@ promotion = importlib.util.module_from_spec(SPEC)
 sys.modules[SPEC.name] = promotion
 SPEC.loader.exec_module(promotion)
 chain, rules = promotion.script("release_chain"), promotion.script("release_candidate")
+stages = promotion.script("release_stage")
 
 VERSION, STABLE = "0.9.101", "0.9.99"  # 0.9.100 failed and used up its number
 TAG = f"v{VERSION}"
 COMMIT, WHEEL, PROFILE = "a" * 40, "b" * 64, "c" * 64
 WHEEL_NAME = f"heinzel-{VERSION}-py3-none-any.whl"
 NOW = datetime(2026, 12, 30, 12, tzinfo=UTC)
-CI, TAIL, UPDATE = 11, 22, 33
+CI, TAIL, UPDATE, PROMOTION = 11, 22, 33, 44
+MAIN_HEAD, BASE, RUN_HEAD, STRANGE = "d" * 40, "e" * 40, "f" * 40, "9" * 40
+HISTORY = ["0" * 40, BASE, RUN_HEAD, MAIN_HEAD]
+"""main's commits, oldest first; the candidate was cut from BASE, and STRANGE is on no branch."""
 MAC_APP = f"heinzel-desktop-swift-{VERSION}-darwin-arm64.tar.gz"
 
 
@@ -40,6 +44,7 @@ def iso(hours_ago):
 def official(number, path, **more):
     repo = {"full_name": chain.REPOSITORY}
     run = {"id": number, "path": path, "event": "workflow_dispatch", "head_branch": "main", "run_attempt": 1}
+    run |= {"head_sha": RUN_HEAD, "actor": {"login": "owner"}, "triggering_actor": {"login": "owner"}}
     return run | {"status": "completed", "conclusion": "success", "repository": repo, "head_repository": repo} | more
 
 
@@ -59,6 +64,8 @@ class GitHub:
                 "profile_sha256": PROFILE,
                 "at": iso(25),
             },
+        }
+        self.kept = {  # by the runs themselves, never on the release
             promotion.STABLE_UPDATE: {
                 "schema": 1,
                 "project": "heinzel",
@@ -71,7 +78,7 @@ class GitHub:
                 "run_id": UPDATE,
             },
         }
-        self.contents[promotion.PERFORMANCE] = self.contents[promotion.STABLE_UPDATE] | {
+        self.kept[promotion.PERFORMANCE] = self.kept[promotion.STABLE_UPDATE] | {
             "variants": {
                 "stable": dict.fromkeys(promotion.script("release_performance").METRICS, 100.0),
                 "candidate": dict.fromkeys(promotion.script("release_performance").METRICS, 105.0),
@@ -124,19 +131,34 @@ class GitHub:
                 TAIL, ".github/workflows/release-tail.yml", display_title=f"Release tail {TAG}"
             ),
             f"actions/runs/{TAIL}/jobs?filter=latest&per_page=100": {
-                "jobs": [{"name": promotion.VERDICT_JOB, "conclusion": "success"}]
+                "jobs": [{"name": chain.VERDICT_JOB, "status": "completed", "conclusion": "success"}]
             },
-            f"actions/runs/{UPDATE}": official(
-                UPDATE, promotion.STABLE_UPDATE_WORKFLOW, display_title=f"Stable update {TAG}"
-            ),
+            "git/ref/heads/main": {"ref": "refs/heads/main", "object": {"type": "commit", "sha": MAIN_HEAD}},
+            "branches/main": {"name": "main", "protected": True},
+            f"commits/{COMMIT}": {"sha": COMMIT, "parents": [{"sha": BASE}]},
+            "releases?per_page=100": [{"tag_name": f"v{STABLE}", "draft": False, "prerelease": False}],
         }
+        self.updates = [official(UPDATE, promotion.STABLE_UPDATE_WORKFLOW, display_title=f"Stable update {TAG}")]
+        self.promotions = []
 
         self.artifacts = {  # what each run kept: the artifact, its one file and where a test finds the content
-            101: (UPDATE, "stable-update", promotion.STABLE_UPDATE, lambda: self.contents[promotion.STABLE_UPDATE]),
-            102: (UPDATE, "performance", promotion.PERFORMANCE, lambda: self.contents[promotion.PERFORMANCE]),
+            101: (UPDATE, "stable-update", promotion.STABLE_UPDATE, lambda: self.kept[promotion.STABLE_UPDATE]),
+            102: (UPDATE, "performance", promotion.PERFORMANCE, lambda: self.kept[promotion.PERFORMANCE]),
             103: (TAIL, "acceptance-result-Linux", "result.json", lambda: self.receipts["Linux"]),
             104: (TAIL, "acceptance-result-macOS", "result.json", lambda: self.receipts["macOS"]),
         }
+
+    def keep(self, record):
+        """What promote.yml does after its second job: the run keeps the record as its artifact."""
+        number = PROMOTION + len(self.promotions)
+        self.promotions.insert(0, official(number, stages.PROMOTE_WORKFLOW, display_title=f"Promote {TAG}"))
+        self.promotions[0] |= {"status": "in_progress", "conclusion": None}
+        jobs = [
+            {"name": name.format(VERSION), "status": "completed", "conclusion": "success"}
+            for name in stages.PROMOTE_JOBS
+        ]
+        self.routes[f"actions/runs/{number}/jobs?filter=latest&per_page=100"] = {"jobs": jobs}
+        self.artifacts[200 + number] = (number, stages.RECORD_ARTIFACT, stages.PROMOTION, lambda: json.loads(record))
 
     def fetch(self, url):
         return json.dumps(self.contents[url.rpartition("/")[2]]).encode()
@@ -201,7 +223,18 @@ class GitHub:
                 if path.startswith(f"actions/runs/{run}/artifacts?name={name}&")
             ]
             return {"artifacts": rows}
-        return copy.deepcopy(self.routes.get(path))
+        return copy.deepcopy(self.routes.get(path) or self.of_main(path))
+
+    def of_main(self, path):
+        """The runs somebody started on main, and main's history."""
+        for name, runs in (("stable-update.yml", self.updates), ("promote.yml", self.promotions)):
+            if path.startswith(f"actions/workflows/{name}/runs?"):
+                return {"workflow_runs": runs}
+        if path.startswith("compare/"):
+            old, new = path.removeprefix("compare/").split("...")
+            known = old in HISTORY and new in HISTORY and HISTORY.index(old) < HISTORY.index(new)
+            return {"status": "ahead" if known else "diverged"}
+        return None
 
     def run(self, argv):
         self.stop_early()
@@ -209,7 +242,6 @@ class GitHub:
         if argv[:3] == ["gh", "release", "upload"]:
             path = Path(argv[4])
             assert path.name == "promotion.json"  # nothing else is ever written
-            assert self.prerelease is True  # and never once it is a release
             self.contents[path.name] = json.loads(path.read_text(encoding="utf-8"))
         elif argv[:3] == ["gh", "release", "edit"]:
             assert argv[3:6] == [TAG, "--prerelease=false", "--latest"]
@@ -236,6 +268,7 @@ class GitHub:
             signed=lambda *_: (self.manifest, self.signed),
             read_app=self.read_app,
             run_plugins=self.run_plugins,
+            operators="owner, helper",
             now=lambda: self.now,
             sleep=sleep,
         )
@@ -253,7 +286,9 @@ def promote(github, folder, **fields):
     lines, world = [], github.world()
     done = promotion.promote(world, request(github, **fields), record=folder / "promotion.json", say=lines.append)
     if done:
-        assert json.loads((folder / "promotion.json").read_bytes()) == github.contents["promotion.json"]
+        record = (folder / "promotion.json").read_bytes()
+        assert json.loads(record) == github.contents["promotion.json"]
+        github.keep(record)
         promotion.finish(world, VERSION, say=lines.append)
     return done, lines
 
@@ -286,8 +321,6 @@ def test_a_proven_candidate_becomes_stable_with_the_same_files_and_the_same_app(
         "owner",
     )
     assert set(record["proofs"]) == {name for name, _ in promotion.PROOFS}
-    for repeatable in (promotion.STABLE_UPDATE, promotion.PERFORMANCE):  # proofs, no files anybody installs
-        before.pop(repeatable)
     assert record["files"] == {name: digest.removeprefix("sha256:") for name, digest in before.items()}
     assert lines[-1] == f"ok   v{VERSION} is Stable: the files of its Beta"
 
@@ -312,12 +345,12 @@ def test_a_stopped_promotion_goes_on_where_it_stopped(tmp_path, writes):
     with pytest.raises(chain.ChainError, match="cancelled"):
         promote(github, tmp_path)
     github.fail_after = None
-    released = writes >= 2
-    if released:
-        github.now += timedelta(days=2)  # a proof of the moment is not asked again once it is a release
-    done, _ = promote(github, tmp_path, open_bugs="" if released else github.bugs())
+    promoted = writes >= 2  # its run keeps the record: that promotion counts
+    if promoted:
+        github.now += timedelta(days=2)  # a proof of the moment is not asked again
+    done, _ = promote(github, tmp_path, open_bugs="" if promoted else github.bugs())
     assert done is True
-    again = FOUR[:1] if writes == 1 else []  # still a candidate: judged and recorded once more
+    again = FOUR[:1] if writes == 1 else []  # judged and recorded once more
     assert github.writes == [*FOUR[:writes], *again, *FOUR[writes:]]
     assert promote(github, tmp_path)[0] is True
     assert len(github.writes) == len(FOUR) + len(again)  # nothing left to do
@@ -330,10 +363,43 @@ def test_a_promotion_stopped_after_its_record_goes_on_after_stable_moved(tmp_pat
         promote(github, tmp_path)
     github.fail_after, github.latest = None, "0.9.100"
     assert judged(github)[0] is False  # its update proof started from the old Stable
-    for name in (promotion.STABLE_UPDATE, promotion.PERFORMANCE):
-        github.contents[name]["from"] = "0.9.100"
+    for name in github.kept:
+        github.kept[name]["from"] = "0.9.100"
     assert promote(github, tmp_path)[0] is True
     assert github.contents["promotion.json"]["from"] == "0.9.100"
+
+
+def forged(github):
+    """What somebody with write access to releases alone can do: a record made by hand, and the flag cleared."""
+    facts = promotion.gather(github.world(), VERSION)
+    record = {"schema": 1, "project": "heinzel", "version": VERSION, "commit": COMMIT, "wheel_sha256": facts.wheel}
+    github.contents["promotion.json"] = record | {"proofs": {}, "files": {}}
+    github.prerelease, github.latest = False, VERSION
+
+
+def test_a_forged_promotion_is_judged_like_none_and_never_vouched_for(tmp_path):
+    github = GitHub()
+    github.contents["acceptance.json"]["accepted"] = False
+    forged(github)
+    done, lines = promote(github, tmp_path)
+    assert done is False
+    assert any(line.startswith("MISSING acceptance: ") and "NOT ACCEPTED" in line for line in lines)
+    assert github.writes == []
+    assert not (tmp_path / "promotion.json").exists()  # the run keeps nothing, so nothing starts to count
+    with pytest.raises(promotion.PromotionError, match="no promotion that counts; nothing goes to PyPI"):
+        promotion.finish(github.world(), VERSION, say=lambda _: None)
+
+
+def test_a_flag_cleared_by_hand_is_replaced_by_a_real_promotion_when_every_proof_holds(tmp_path):
+    """The same path mends a job that died after it cleared the flag and before its run kept the record."""
+    github = GitHub()
+    forged(github)
+    done, _ = promote(github, tmp_path)
+    assert done is True
+    assert github.writes == [FOUR[0], *FOUR[2:]]
+    record = github.contents["promotion.json"]
+    assert record["from"] == STABLE  # not itself, although it was Latest already
+    assert set(record["proofs"]) == {name for name, _ in promotion.PROOFS}
 
 
 @pytest.mark.parametrize("flag", [True, False])
@@ -386,8 +452,16 @@ def attribute(**fields):
     return act
 
 
+def kept(name, **fields):
+    return lambda github: github.kept[name].update(fields)
+
+
+def update_run(**fields):
+    return lambda github: github.updates[0].update(fields)
+
+
 def measured(variant, **metrics):
-    return lambda github: github.contents[promotion.PERFORMANCE]["variants"][variant].update(metrics)
+    return lambda github: github.kept[promotion.PERFORMANCE]["variants"][variant].update(metrics)
 
 
 ACCEPTANCE, UPDATED = "acceptance.json", promotion.STABLE_UPDATE
@@ -411,27 +485,34 @@ ACCEPTANCE, UPDATED = "acceptance.json", promotion.STABLE_UPDATE
         (drop(ACCEPTANCE), "acceptance", "has no acceptance.json"),
         (change(ACCEPTANCE, accepted=False), "acceptance", "NOT ACCEPTED"),
         (change(ACCEPTANCE, wheel_sha256="f" * 64), "acceptance", "about other files"),
-        (route(f"actions/runs/{TAIL}", run_attempt=2), "acceptance", "no trusted tail run"),
+        (route(f"actions/runs/{TAIL}", run_attempt=2), "acceptance", "acceptance of v0.9.101 names no trusted run"),
         (change(ACCEPTANCE, at=iso(5)), "time on Beta", "5.0 h of 24 h on Beta; ready at 2026-12-31 07:00 UTC"),
         (change(ACCEPTANCE, at="yesterday"), "time on Beta", "no time with a time zone"),
-        (drop(UPDATED), "stable update", "has no stable-update.json"),
-        (change(UPDATED, returned=False), "stable update", "way back to Stable failed"),
-        (change(UPDATED, updated="yes"), "stable update", "update from Stable failed"),
-        (change(UPDATED, **{"from": "0.9.98"}), "stable update", "started from 0.9.98, but Stable is 0.9.99"),
-        (change(UPDATED, commit="f" * 40), "stable update", f"{UPDATED} is about other files"),
-        (route(f"actions/runs/{UPDATE}", head_branch="topic"), "stable update", "names no successful run"),
+        (
+            lambda github: github.updates.clear(),
+            "stable update",
+            "no successful run of .github/workflows/stable-update",
+        ),
+        (kept(UPDATED, returned=False), "stable update", "way back to Stable failed"),
+        (kept(UPDATED, updated="yes"), "stable update", "update from Stable failed"),
+        (kept(UPDATED, **{"from": "0.9.98"}), "stable update", "started from 0.9.98, but Stable is 0.9.99"),
+        (kept(UPDATED, commit="f" * 40), "stable update", "is about other files"),
+        (kept(UPDATED, run_id=7), "stable update", "of run 33 is about other files"),
+        (update_run(head_branch="topic"), "stable update", "no successful run"),
+        (update_run(head_sha=STRANGE), "stable update", "for v0.9.101 by a release operator"),  # a tag called `main`
+        (update_run(head_sha=HISTORY[0]), "stable update", "no successful run of"),  # older than the candidate
+        (update_run(actor={"login": "stranger"}), "stable update", "by a release operator"),
+        (update_run(triggering_actor={"login": "stranger"}), "performance", "by a release operator"),
+        (update_run(conclusion="failure"), "performance", "no successful run of"),
+        (route(f"actions/runs/{TAIL}", head_sha=STRANGE), "acceptance", "names no trusted run of main"),
         (lambda github: github.digests.update({MAC_APP: "f" * 64}), "files", f"built and signed: {MAC_APP}"),
         (lambda github: github.digests.update({"extra.zip": "f" * 64}), "files", "built and signed: extra.zip"),
         (
             route(f"actions/runs/{TAIL}/jobs?filter=latest&per_page=100", jobs=[]),
             "acceptance",
-            "did not accept it",
+            "did not accept v0.9.101",
         ),
-        (
-            lambda github: github.artifacts.update({101: (*github.artifacts[101][:3], dict)}),
-            "stable update",
-            "run 33 wrote another",
-        ),
+        (lambda github: github.artifacts.pop(101), "stable update", "run 33 has no stable-update.json any more"),
         (lambda github: github.artifacts.pop(104), "fresh install", "macOS: tail run 22 has no receipt any more"),
         (
             lambda github: github.receipts["Linux"]["cases"]["2"].update(status="FAIL"),
@@ -443,7 +524,7 @@ ACCEPTANCE, UPDATED = "acceptance.json", promotion.STABLE_UPDATE
             "fresh install",
             "macOS: the receipt is about other files",
         ),
-        (drop(promotion.PERFORMANCE), "performance", "has no performance.json"),
+        (lambda github: github.artifacts.pop(102), "performance", "run 33 has no performance.json any more"),
         (
             measured("candidate", web_footprint_mb=111),
             "performance",
@@ -453,7 +534,7 @@ ACCEPTANCE, UPDATED = "acceptance.json", promotion.STABLE_UPDATE
         (measured("stable", web_footprint_mb=0), "performance", "not measured: web_footprint_mb"),
         (attribute(app=None), "standard app", "is not published in the plugins repository"),
         (lambda github: github.app.update(profile="f" * 64), "standard app", "not the app that was accepted"),
-        (lambda github: github.app.update(prerelease=False), "standard app", "no pre-release any more"),
+        (lambda github: github.app.update(draft=True), "standard app", "is not published"),
         (attribute(latest="0.9.102"), "order", "Latest is 0.9.102, not older"),
     ],
 )
@@ -519,8 +600,9 @@ def test_files_changed_after_the_record_stop_the_promotion(tmp_path):
         promote(github, tmp_path)
     github.fail_after = None
     github.digests[MAC_APP] = "f" * 64
-    with pytest.raises(promotion.PromotionError, match="changed since the promotion began: heinzel-desktop-swift"):
-        promote(github, tmp_path)
+    done, lines = promote(github, tmp_path)
+    assert done is False
+    assert any(MAC_APP in line for line in lines if line.startswith("MISSING files"))
     assert github.prerelease is True
 
 
@@ -563,14 +645,11 @@ def test_nothing_but_a_published_candidate_is_promoted(tmp_path):
     github = GitHub()
     github.routes[f"compare/{COMMIT}...main"] = {"status": "ahead"}
     github.prerelease = False
-    with pytest.raises(promotion.PromotionError, match="was released from main"):
+    with pytest.raises(promotion.PromotionError, match="was not cut on its release branch"):
         promote(github, tmp_path)
     github = GitHub()
-    with pytest.raises(promotion.PromotionError, match="still a candidate; nothing goes to PyPI"):
+    with pytest.raises(promotion.PromotionError, match="no promotion that counts; nothing goes to PyPI"):
         promotion.finish(github.world(), VERSION, say=lambda _: None)
-    github.prerelease = False  # the flag cleared by hand
-    with pytest.raises(ValueError, match="without a promotion"):
-        promote(github, tmp_path)
     for version in ("0.9.99rc27", "0.9.101.dev3", "v0.9.101"):
         with pytest.raises(promotion.PromotionError, match="no plain number"):
             promotion.promote(GitHub().world(), promotion.Request(version), record=None, say=lambda _: None)

@@ -187,27 +187,22 @@ def test_the_promotion_reads_exactly_this_result(tmp_path, monkeypatch):
     """The two scripts share only this file: what one writes, the other must accept."""
     _, result = prove(StandIn(), tmp_path)
     promotion = load("release_promote_for_update", "scripts/release_promote.py")
-    chain = promotion.script("release_chain")
-    repo = {"full_name": chain.REPOSITORY}
     run = {
         "id": 33,
-        "path": promotion.STABLE_UPDATE_WORKFLOW,
-        "event": "workflow_dispatch",
-        "head_branch": "main",
-        "display_title": f"Stable update v{NEW}",
         "status": "completed",
         "conclusion": "success",
-        "repository": repo,
-        "head_repository": repo,
+        "actor": {"login": "owner"},
+        "triggering_actor": {"login": "owner"},
     }
-    monkeypatch.setattr(promotion, "document", lambda *_: result)
-    monkeypatch.setattr(promotion, "raw_document", lambda *_: b"the same bytes")
-    monkeypatch.setattr(promotion.script("release_stage"), "run_file", lambda *_: b"the same bytes")
-    world = type("World", (), {"read": staticmethod({"actions/runs/33": run}.get), "download": None})
+    stages = promotion.script("release_stage")
+    monkeypatch.setattr(stages, "base_on_main", lambda *_: "b" * 40)
+    monkeypatch.setattr(stages, "ran_on_main", lambda _, row, path, title, since: row is run and since == "b" * 40)
+    monkeypatch.setattr(stages, "runs_titled", lambda *_: [run])
+    monkeypatch.setattr(stages, "run_file", lambda *_: json.dumps(result).encode())
+    world = type("World", (), {"read": None, "download": None, "operators": "owner"})
     facts = promotion.Facts(COMMIT, {}, STABLE, DIGEST)
-    assert (
-        promotion.prove_stable_update(world, facts, promotion.Request(NEW)) == f"{STABLE} to {NEW} and back in run 33"
-    )
+    told = promotion.prove_stable_update(world, facts, promotion.Request(NEW))
+    assert told == f"{STABLE} to {NEW} and back in run 33"
 
 
 def broken(**fields):
@@ -301,16 +296,18 @@ def test_the_installed_files_and_the_app_are_read_from_the_disk(monkeypatch, tmp
     assert mac.app_version() == NEW
 
 
-def test_the_workflow_is_a_dry_run_by_default_and_only_its_last_job_writes():
+def test_the_workflow_is_a_dry_run_by_default_and_writes_nothing():
     data = yaml.safe_load((ROOT / ".github/workflows/stable-update.yml").read_text(encoding="utf-8"))
     assert data[True]["workflow_dispatch"]["inputs"]["apply"]["default"] is False  # yaml reads `on` as True
     assert data["run-name"] == "Stable update v${{ inputs.version }}${{ !inputs.apply && ' (dry run)' || '' }}"
     jobs = data["jobs"]
-    assert jobs["prove"]["if"] == "inputs.apply"
-    assert jobs["prove"]["permissions"] == {"contents": "read", "attestations": "read"}
-    assert jobs["measure"]["if"] == "inputs.apply"
-    assert jobs["measure"]["permissions"] == {"contents": "read"}
-    assert jobs["record"]["needs"] == ["prove", "measure"]
-    assert [name for name, job in jobs.items() if job["permissions"]["contents"] == "write"] == ["record"]
+    assert {name: job.get("if") for name, job in jobs.items() if name != "pins"} == dict.fromkeys(
+        ("prove", "measure"), "inputs.apply"
+    )
+    assert "write" not in {right for job in jobs.values() for right in job["permissions"].values()}
     assert "secrets." not in str(data)
-    assert "checkout" not in str(jobs["record"])  # the job that writes runs nothing of the tree, and no hz
+    kept = [step["with"] for job in jobs.values() for step in job["steps"] if "upload-artifact" in step.get("uses", "")]
+    assert [(row["name"], row["path"]) for row in kept] == [
+        ("stable-update", "stable-update.json"),
+        ("performance", "performance.json"),
+    ]

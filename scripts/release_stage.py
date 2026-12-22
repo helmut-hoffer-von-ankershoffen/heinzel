@@ -149,6 +149,86 @@ def from_github(read: Callable[[str], Any], tag: str) -> str:
     return stage(tag, origin_on_github(read, tag), read(f"releases/tags/{tag}"))
 
 
+def base_on_main(read: Callable[[str], Any], commit: str) -> str:
+    """The commit of `main` that `commit` was cut from: itself, or the one parent of a release-branch stamp.
+
+    Raises:
+        StageError: Neither is on `main`.
+    """
+    if _ahead(read, commit, _main(read)):
+        return commit
+    parents = (read(f"commits/{commit}") or {}).get("parents") or []
+    parent = parents[0].get("sha") if len(parents) == 1 else None
+    if not isinstance(parent, str) or not SHA.fullmatch(parent) or not _ahead(read, parent, _main(read)):
+        msg = f"{commit[:9]} was not cut from a commit of main"
+        raise StageError(msg)
+    return parent
+
+
+def _main(read: Callable[[str], Any]) -> str:
+    """The head of the protected branch `main`, by its exact ref: a tag called `main` never counts.
+
+    Raises:
+        StageError: It cannot be read, or main is not protected.
+    """
+    ref = read("git/ref/heads/main") or {}
+    sha = (ref.get("object") or {}).get("sha") if ref.get("ref") == "refs/heads/main" else None
+    if not isinstance(sha, str) or not SHA.fullmatch(sha) or (read("branches/main") or {}).get("protected") is not True:
+        msg = "the protected branch main cannot be read"
+        raise StageError(msg)
+    return sha
+
+
+def _ahead(read: Callable[[str], Any], old: str, new: str) -> bool:
+    """Whether `new` is `old` or descends from it."""
+    return old == new or (read(f"compare/{old}...{new}") or {}).get("status") in ("ahead", "identical")
+
+
+def ran_on_main(read: Callable[[str], Any], run: object, workflow: str, title: str, since: str) -> bool:
+    """Whether `run` is a hand-started run of `workflow` with exactly this `title`, by code of the protected `main`.
+
+    GitHub shows a tag's name in the same field as a branch's, so `head_branch` proves nothing: a tag called `main`
+    can hold any workflow. What ran is the code at `head_sha`. That commit must be in the history of `main`, which is
+    linear by its ruleset, and not older than `since`, the commit of `main` that the judged version was cut from. The
+    judge itself comes from that version, so the run then knew every rule that the judge knows.
+    """
+    if not isinstance(run, dict):
+        return False
+    head = run.get("head_sha")
+    return (
+        type(run.get("id")) is int
+        and run.get("path") == workflow
+        and run.get("event") == "workflow_dispatch"
+        and run.get("head_branch") == "main"
+        and run.get("display_title") == title
+        and all((run.get(key) or {}).get("full_name") == REPOSITORY for key in ("repository", "head_repository"))
+        and isinstance(head, str)
+        and SHA.fullmatch(head) is not None
+        and _ahead(read, head, _main(read))
+        and _ahead(read, since, head)
+    )
+
+
+def runs_titled(read: Callable[[str], Any], workflow: str, title: str) -> list[dict[str, Any]]:
+    """The newest runs of `workflow` that show this title, newest first; nothing about them is checked yet."""
+    name = workflow.rpartition("/")[2]
+    data = read(f"actions/workflows/{name}/runs?branch=main&event=workflow_dispatch&per_page=100") or {}
+    return [run for run in data.get("workflow_runs", []) if run.get("display_title") == title][:MAX_RUNS]
+
+
+def by_operator(run: dict[str, Any], operators: str) -> bool:
+    """Whether a release operator (RELEASE_OPERATORS) started the run, or started it again."""
+    allowed = {name for name in re.split(r"[,\s]+", operators.strip()) if name}
+    return all((run.get(key) or {}).get("login") in allowed for key in ("actor", "triggering_actor"))
+
+
+def jobs_passed(read: Callable[[str], Any], run: int, names: tuple[str, ...]) -> bool:
+    """Whether each named job of the run's latest attempt is there once and succeeded."""
+    jobs = (read(f"actions/runs/{run}/jobs?filter=latest&per_page=100") or {}).get("jobs", [])
+    passed = [job.get("name") for job in jobs if (job.get("status"), job.get("conclusion")) == ("completed", "success")]
+    return all(passed.count(name) == 1 for name in names)
+
+
 def promoted_by(  # noqa: PLR0913 - the readers, and what the record must be about
     read: Callable[[str], Any],
     download: Callable[[int], bytes],
@@ -161,9 +241,9 @@ def promoted_by(  # noqa: PLR0913 - the readers, and what the record must be abo
 ) -> int:
     """The promotion run that wrote exactly this `record` for exactly this version, commit and wheel.
 
-    The run is `promote.yml` on `main`, started by a release operator, not a dry run (its title says so); its jobs that
-    judge the proofs and make the version Stable succeeded; and its artifact holds the record byte for byte. Only that
-    run can have made the artifact, so nobody makes a record count by putting a file on the release.
+    The run is `promote.yml` by code of `main` (`ran_on_main`), started by a release operator, not a dry run (its title
+    says so); its jobs that judge the proofs and make the version Stable succeeded; and its artifact holds the record
+    byte for byte. Only that run can have made the artifact, so no file on the release counts by itself.
 
     Raises:
         StageError: The record is about something else, or no such run wrote it.
@@ -173,31 +253,17 @@ def promoted_by(  # noqa: PLR0913 - the readers, and what the record must be abo
     if not isinstance(data, dict) or any(data.get(key) != value for key, value in wanted.items()):
         msg = f"{PROMOTION} is not about v{version}, its commit and its wheel"
         raise StageError(msg)
-    allowed = {name for name in re.split(r"[,\s]+", operators.strip()) if name}
-    name = PROMOTE_WORKFLOW.rpartition("/")[2]
-    listed = (read(f"actions/workflows/{name}/runs?branch=main&event=workflow_dispatch&per_page=100") or {}).get(
-        "workflow_runs", []
-    )
-    runs = [run for run in listed if run.get("display_title") == f"Promote v{version}"]
-    for run in runs[:MAX_RUNS]:
+    since, title = base_on_main(read, commit), f"Promote v{version}"
+    for run in runs_titled(read, PROMOTE_WORKFLOW, title):
         if (
-            run.get("path") == PROMOTE_WORKFLOW
-            and run.get("event") == "workflow_dispatch"
-            and run.get("head_branch") == "main"
-            and all((run.get(key) or {}).get("full_name") == REPOSITORY for key in ("repository", "head_repository"))
-            and (run.get("triggering_actor") or {}).get("login") in allowed
-            and _jobs_passed(read, run["id"], version)
+            ran_on_main(read, run, PROMOTE_WORKFLOW, title, since)
+            and by_operator(run, operators)
+            and jobs_passed(read, run["id"], tuple(name.format(version) for name in PROMOTE_JOBS))
             and run_file(read, download, run["id"], RECORD_ARTIFACT, PROMOTION) == record
         ):
             return int(run["id"])
     msg = f"no promotion run of v{version} by a release operator wrote this {PROMOTION}"
     raise StageError(msg)
-
-
-def _jobs_passed(read: Callable[[str], Any], run: int, version: str) -> bool:
-    jobs = (read(f"actions/runs/{run}/jobs?filter=latest&per_page=100") or {}).get("jobs", [])
-    passed = [job.get("name") for job in jobs if (job.get("status"), job.get("conclusion")) == ("completed", "success")]
-    return all(passed.count(name.format(version)) == 1 for name in PROMOTE_JOBS)
 
 
 def run_file(

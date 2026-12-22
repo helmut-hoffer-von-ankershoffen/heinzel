@@ -19,8 +19,8 @@ Only `promote.yml` applies: PyPI takes the wheel only with a record that one of 
   fresh install  that tail run installed the app on clean Macs and Linux machines (case 2 of its receipts)
   standard app   app-vX.Y.Z is the pre-release that was accepted, by its profile's digest
   time on Beta   BETA_HOURS since the candidate was accepted and public
-  stable update  `stable-update.json`: a copy of a Stable installation went from today's Latest to it, and back
-  performance    `performance.json`: start, quiet CPU and memory are not worse than Stable's, measured beside it
+  stable update  a run of `stable-update.yml` by an operator: a copy of today's Stable went to it, and back
+  performance    the same run: start, quiet CPU and memory are not worse than Stable's, measured beside it
   open bugs      no open P0 or P1 against it, said at most BUGS_MINUTES ago
   order          it is newer than Latest
 
@@ -31,8 +31,9 @@ Then, each step skipped when it is done already, so a stopped promotion is resum
   3. `pypi.yml` at the tag uploads the same wheel; PyPI must then serve the same sha256
   4. the plugins repository makes app-vX.Y.Z, unchanged, its Latest
 
-Until step 2 is done the version stays a candidate, and a second run judges everything again. After it the version is a
-release (`scripts/release_stage.py`), and a second run only finishes what is left. Exit 0 done or promotable, 1 refused.
+Judging is skipped only for a record that `promoted_by` accepts already. Whatever else lies on the release, a record
+made by hand and a flag cleared by hand too, is judged as if it were not there, and a new record is written: a run
+never vouches for something it did not judge. Exit 0 done or promotable, 1 refused.
 """
 
 from __future__ import annotations
@@ -60,16 +61,14 @@ BETA_HOURS = 24
 URGENT_MINUTES = 60
 BUGS_MINUTES = 60
 STABLE_UPDATE = "stable-update.json"
-VERDICT_JOB = "Verdict, marker, Latest"
 PERFORMANCE = "performance.json"
 STABLE_UPDATE_WORKFLOW = ".github/workflows/stable-update.yml"
-"""The workflow whose runs write both files, each as an artifact of its own name; its title is `Stable update vX.Y.Z`.
-
-`performance.json` is written by scripts/release_performance.py, whose `judge` is asked again here."""
+"""The workflow whose run keeps both files, each as an artifact of its own name. They are read from the run itself, so
+nothing of them lies on the release. `judge` of scripts/release_performance.py is asked again here."""
 FRESH_INSTALL_CASE = "2"
 """`uvx heinzel` on a machine without hz, in scripts/acceptance/run_acceptance.py."""
-CHANGING = frozenset({"promotion.json", "release-record.json", STABLE_UPDATE, PERFORMANCE})
-"""Records that a later run may write again: the promotion's own, the tail's stage table and a repeated proof."""
+CHANGING = frozenset({"promotion.json", "release-record.json"})
+"""Records that a later run may write again: the promotion's own and the tail's stage table."""
 UNSIGNED = CHANGING | {"acceptance.json", "provenance.intoto.jsonl", "provenance.sigstore.json"}
 """What Publish's provenance can not cover: later records and the provenance itself. Nobody installs any of them."""
 KEPT_VERDICT = re.compile(r"acceptance-run-[1-9][0-9]*\.json")
@@ -113,6 +112,8 @@ class World:
     """The signed manifest, and the sha256 of each release file whose provenance was verified."""
     read_app: Callable[[str], dict[str, Any] | None]
     run_plugins: Callable[[list[str]], str]
+    operators: str = ""
+    """RELEASE_OPERATORS: who may have started the runs that count."""
     now: Callable[[], datetime] = lambda: datetime.now(UTC)
     sleep: Callable[[float], None] = time.sleep
 
@@ -134,6 +135,7 @@ class Facts:
     commit: str
     release: dict[str, Any]
     latest: str
+    """What Stable users have; the one before, when this version is Latest without a promotion that counts."""
     wheel: str
     marker: dict[str, Any] = field(default_factory=dict)
 
@@ -280,17 +282,7 @@ def prove_acceptance(world: World, facts: Facts, request: Request) -> str:
         and marker.get("wheel_sha256") == facts.wheel,
         "the acceptance marker is about other files",
     )
-    need(marker.get("accepted") is True, f"NOT ACCEPTED in run {marker.get('acceptance_run')}")
-    run = marker.get("acceptance_run")
-    need(
-        type(run) is int and chain.trusted_tail_run(world.read, request.version, run),
-        "the acceptance marker names no trusted tail run",
-    )
-    jobs = (world.read(f"actions/runs/{run}/jobs?filter=latest&per_page=100") or {}).get("jobs", [])
-    need(
-        [job.get("conclusion") for job in jobs if job.get("name") == VERDICT_JOB] == ["success"],
-        f"the verdict job of tail run {run} did not accept it",
-    )
+    run = chain.accepting_run(world.read, request.version, marker)
     facts.marker = marker
     return f"accepted in run {run}"
 
@@ -310,10 +302,10 @@ def app_profile(app: dict[str, Any] | None, facts: Facts, version: str) -> dict[
 
 
 def prove_app(world: World, facts: Facts, request: Request) -> str:
-    """The standard app that was accepted with these files waits as a pre-release, ready for step 4."""
+    """The standard app that was accepted with these files is published, ready for step 4."""
     need(facts.marker, "hz is not accepted, so no app was accepted with it")
     app = app_profile(world.read_app(request.version), facts, request.version)
-    need(app.get("prerelease") is True, f"app-v{request.version} is no pre-release any more")
+    need(app.get("draft") is False, f"app-v{request.version} is a draft")
     return f"app-v{request.version}, profile {facts.marker['profile_sha256'][:12]}"
 
 
@@ -356,43 +348,48 @@ def prove_fresh(world: World, facts: Facts, request: Request) -> str:
     return f"on {' and '.join(script('release_chain').RECEIPTS)} in run {run}"
 
 
-def made_by_run(world: World, facts: Facts, request: Request, name: str) -> dict[str, Any]:
-    """The file `name` of the release, written about exactly these files by a successful run of STABLE_UPDATE_WORKFLOW.
+def from_update_run(world: World, facts: Facts, request: Request, name: str) -> dict[str, Any]:
+    """The file `name` that the newest good run of STABLE_UPDATE_WORKFLOW about exactly these files kept.
+
+    Good is: by main's own code (`ran_on_main`), started by a release operator, and finished without a failure.
 
     Raises:
-        PromotionError: It is missing, about others, from another Stable, or no such run wrote exactly these bytes.
+        PromotionError: There is none, or what it kept is about other files or another Stable.
     """
-    found = document(world, facts, name)
+    stages, title = script("release_stage"), f"Stable update v{request.version}"
+    since = stages.base_on_main(world.read, facts.commit)
+    run = next(
+        (
+            row
+            for row in stages.runs_titled(world.read, STABLE_UPDATE_WORKFLOW, title)
+            if (row.get("status"), row.get("conclusion")) == ("completed", "success")
+            and stages.ran_on_main(world.read, row, STABLE_UPDATE_WORKFLOW, title, since)
+            and stages.by_operator(row, world.operators)
+        ),
+        None,
+    )
+    need(run, f"no successful run of {STABLE_UPDATE_WORKFLOW} for v{request.version} by a release operator")
+    number = dict(run or {})["id"]
+    raw = stages.run_file(world.read, world.download, number, name.removesuffix(".json"), name)
+    need(raw, f"run {number} has no {name} any more")
+    found = json.loads(raw)
     need(
-        found.get("schema") == 1
+        isinstance(found, dict)
+        and found.get("schema") == 1
         and found.get("project") == "heinzel"
         and found.get("version") == request.version
         and found.get("commit") == facts.commit
-        and found.get("wheel_sha256") == facts.wheel,
-        f"{name} is about other files",
+        and found.get("wheel_sha256") == facts.wheel
+        and found.get("run_id") == number,
+        f"{name} of run {number} is about other files",
     )
     need(found.get("from") == facts.latest, f"it started from {found.get('from')}, but Stable is {facts.latest}")
-    number, chain = found.get("run_id"), script("release_chain")
-    run = (world.read(f"actions/runs/{number}") if type(number) is int else None) or {}
-    need(
-        run.get("id") == number
-        and run.get("path") == STABLE_UPDATE_WORKFLOW
-        and run.get("event") == "workflow_dispatch"
-        and run.get("head_branch") == "main"
-        and run.get("display_title") == f"Stable update v{request.version}"
-        and run.get("status") == "completed"
-        and run.get("conclusion") == "success"
-        and all((run.get(key) or {}).get("full_name") == chain.REPOSITORY for key in ("repository", "head_repository")),
-        f"{name} names no successful run of {STABLE_UPDATE_WORKFLOW} on main",
-    )
-    made = script("release_stage").run_file(world.read, world.download, number, name.removesuffix(".json"), name)
-    need(made == raw_document(world, facts, name), f"run {number} wrote another {name}")
-    return found
+    return dict(found)
 
 
 def prove_stable_update(world: World, facts: Facts, request: Request) -> str:
     """A copy of a real Stable installation went from today's Latest to these files and back, in the official run."""
-    found = made_by_run(world, facts, request, STABLE_UPDATE)
+    found = from_update_run(world, facts, request, STABLE_UPDATE)
     need(found.get("updated") is True, "the update from Stable failed")
     need(found.get("returned") is True, "the way back to Stable failed")
     return f"{found['from']} to {request.version} and back in run {found['run_id']}"
@@ -400,7 +397,7 @@ def prove_stable_update(world: World, facts: Facts, request: Request) -> str:
 
 def prove_performance(world: World, facts: Facts, request: Request) -> str:
     """The candidate is not slower, larger or busier than Stable was beside it on the same Mac."""
-    found = made_by_run(world, facts, request, PERFORMANCE)
+    found = from_update_run(world, facts, request, PERFORMANCE)
     stable, candidate = ((found.get("variants") or {}).get(name) or {} for name in ("stable", "candidate"))
     missing, worse = script("release_performance").judge(stable, candidate)
     need(not missing, f"not measured: {', '.join(missing)}")
@@ -458,7 +455,7 @@ def judge(world: World, facts: Facts, request: Request) -> list[Verdict]:
     for name, prove in PROOFS:
         try:
             found.append(Verdict(name, good=True, detail=prove(world, facts, request)))
-        except PromotionError as exc:
+        except (PromotionError, script("release_chain").ChainError, script("release_stage").StageError) as exc:
             found.append(Verdict(name, good=False, detail=str(exc)))
         except UNREADABLE as exc:
             found.append(Verdict(name, good=False, detail=f"cannot be read ({type(exc).__name__}: {exc})"))
@@ -479,31 +476,12 @@ def gather(world: World, version: str) -> Facts:
     commit = script("release_stage").tag_commit(world.read, f"v{version}")
     wheel = chain.asset_digest(release, f"heinzel-{version}-py3-none-any.whl")
     need(wheel, f"v{version} has no wheel with a digest")
-    return Facts(commit, release, chain.latest_final_version(world.read), wheel)
-
-
-def check_record(record: dict[str, Any], facts: Facts, version: str) -> None:
-    """The promotion record on the release is about exactly these files.
-
-    Raises:
-        PromotionError: It is about others, or a file changed since.
-    """
-    need(
-        record.get("schema") == 1
-        and record.get("project") == "heinzel"
-        and record.get("version") == version
-        and record.get("commit") == facts.commit
-        and record.get("wheel_sha256") == facts.wheel,
-        "promotion.json is about other files",
-    )
-    now, then = digests(facts.release), record.get("files")
-    need(isinstance(then, dict) and then, "promotion.json lists no files")
-    changed = sorted(name for name, digest in dict(then or {}).items() if now.get(name) != digest)
-    need(not changed, f"changed since the promotion began: {', '.join(changed)}")
+    latest = chain.latest_final_version(world.read)
+    return Facts(commit, release, chain.final_below(world.read, version) if latest == version else latest, wheel)
 
 
 def write_record(world: World, facts: Facts, request: Request, verdicts: list[Verdict]) -> None:
-    """Step 1: `promotion.json`, written again by each run that judged, while the version is still a candidate."""
+    """Step 1: `promotion.json`, written new by each run that judged; it replaces whatever lies there."""
     name = script("release_stage").PROMOTION
     data = {
         "schema": 1,
@@ -599,16 +577,35 @@ def promote_app(world: World, facts: Facts, version: str) -> None:
         world.sleep(POLL)
 
 
-def standing(world: World, version: str) -> tuple[Facts, bool, bool]:
-    """The facts, whether the version is a release already, and whether a record lies on it; both checked."""
-    stages = script("release_stage")
+def standing(world: World, version: str) -> tuple[Facts, bool]:
+    """The facts, and whether a promotion that counts was made already: its record is one `promoted_by` accepts.
+
+    Raises:
+        PromotionError: The version was released from main; there is nothing to promote.
+    """
+    stages, chain = script("release_stage"), script("release_chain")
     facts = gather(world, version)
-    released = stages.from_github(world.read, f"v{version}") == stages.RELEASE
-    recorded = script("release_chain").asset_digest(facts.release, stages.PROMOTION) is not None
-    if recorded:
-        check_record(document(world, facts, stages.PROMOTION), facts, version)
-    need(recorded or not released, f"v{version} was released from main; there is nothing to promote")
-    return facts, released, recorded
+    need(
+        stages.origin_on_github(world.read, f"v{version}") == stages.BRANCH,
+        f"v{version} was not cut on its release branch; there is nothing to promote",
+    )
+    if facts.release.get("prerelease") is not False or chain.asset_digest(facts.release, stages.PROMOTION) is None:
+        return facts, False
+    try:
+        stages.promoted_by(
+            world.read,
+            world.download,
+            raw_document(world, facts, stages.PROMOTION),
+            version=version,
+            commit=facts.commit,
+            wheel=facts.wheel,
+            operators=world.operators,
+        )
+    except (
+        UNREADABLE
+    ):  # made by hand, or by a run that stopped before it kept the record: judged as if it were not there
+        return facts, False
+    return facts, True
 
 
 def promote(world: World, request: Request, *, record: Path | None, say: Callable[[str], None] = print) -> bool:
@@ -618,10 +615,10 @@ def promote(world: World, request: Request, *, record: Path | None, say: Callabl
         PromotionError: A step failed; the steps done stay, and running it again goes on from there.
     """
     version, stages = request.version, script("release_stage")
-    facts, released, _ = standing(world, version)
+    facts, promoted = standing(world, version)
     verdicts: list[Verdict] = []
-    if released:
-        say(f"ok   v{version} is a release already; only what is left is done")
+    if promoted:
+        say(f"ok   v{version} was promoted by a run that counts; only what is left is done")
     else:
         verdicts = judge(world, facts, request)
         for verdict in verdicts:
@@ -638,13 +635,16 @@ def promote(world: World, request: Request, *, record: Path | None, say: Callabl
         ):
             say(f"dry  would {text}, unless it is done")
         return True
-    if not released:
+    if not promoted:
         write_record(world, facts, request, verdicts)
         say("ok   the proofs and digests are in promotion.json")
     make_latest(world, version)
     say(f"ok   v{version} is a full release; Latest is {script('release_chain').latest_final_version(world.read)}")
-    after, released, _ = standing(world, version)
+    after = gather(world, version)
+    released = stages.from_github(world.read, f"v{version}") == stages.RELEASE
     need(released, f"v{version} is no release after its promotion")
+    kept = document(world, after, stages.PROMOTION)
+    need(promoted or kept.get("run") == os.environ.get("GITHUB_RUN_ID", ""), "another record lies on the release")
     record.write_bytes(raw_document(world, after, stages.PROMOTION))
     return True
 
@@ -656,8 +656,8 @@ def finish(world: World, version: str, *, say: Callable[[str], None] = print) ->
         PromotionError: It is none, or a step failed; running the promotion again goes on from there.
     """
     chain = script("release_chain")
-    facts, released, _ = standing(world, version)
-    need(released, f"v{version} is still a candidate; nothing goes to PyPI")
+    facts, promoted = standing(world, version)
+    need(promoted, f"v{version} has no promotion that counts; nothing goes to PyPI")
     facts.marker = document(world, facts, chain.MARKER)
     upload_to_pypi(world, version, facts.wheel)
     say(f"ok   PyPI serves the same wheel {facts.wheel[:12]}")
@@ -718,6 +718,7 @@ def main(argv: list[str] | None = None) -> int:
         pypi=chain.pypi_wheel_digest,
         signed=signed_files,
         read_app=chain.get_app,
+        operators=env.get("RELEASE_OPERATORS", ""),
         run_plugins=lambda command: str(chain.run(command, env=chain.gh_env(env.get("RELEASE_TOKEN")))),
     )
     actor = env.get("GITHUB_TRIGGERING_ACTOR", "")

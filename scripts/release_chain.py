@@ -78,6 +78,9 @@ RECEIPT_SCHEMA = 2  # the sharded acceptance reduction (scripts/acceptance/reduc
 RECEIPTS = {"Linux": "acceptance-result-Linux", "macOS": "acceptance-result-macOS"}
 VERSION = re.compile(r"(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)(?:rc([1-9][0-9]*))?")
 """An exact version: the final X.Y.Z or its release candidate X.Y.ZrcN (N from 1, no leading zero)."""
+VERDICT_JOB = "Verdict, marker, Latest"
+ACCEPT_BUILD, ACCEPT_BUILD_JOB = "accept-build.yml", "Write its acceptance.json"
+"""The jobs that write an accepted marker: of the tail, and of a build's small acceptance."""
 BUILD = re.compile(r"(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.dev[1-9][0-9]*")
 """A build for the channel Dev: never a release, never Latest, never in the chain."""
 FINAL = re.compile(r"(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)")
@@ -2087,18 +2090,60 @@ def marker_of(release: dict[str, Any]) -> dict[str, Any] | None:
 
 
 def trusted_tail_run(read: Callable[[str], Any], version: str, run_id: int) -> bool:
-    """Whether `run_id` is the completed first attempt of the hosted tail of `version`, dispatched on main here."""
+    """Whether `run_id` is the completed first attempt of the hosted tail of `version`, by code of main here.
+
+    `ran_on_main` in scripts/release_stage.py is the rule: main's own commit, not older than what was released.
+    """
     origin = read(f"actions/runs/{run_id}")
-    return isinstance(origin, dict) and (
-        origin.get("id") == run_id
-        and origin.get("path") == f".github/workflows/{TAIL}"
-        and origin.get("event") == "workflow_dispatch"
-        and origin.get("head_branch") == "main"
-        and origin.get("status") == "completed"
-        and origin.get("display_title") == f"Release tail v{version}"
-        and origin.get("run_attempt") == 1
-        and all((origin.get(key) or {}).get("full_name") == REPOSITORY for key in ("repository", "head_repository"))
-    )
+    if (
+        not isinstance(origin, dict)
+        or origin.get("id") != run_id
+        or origin.get("status") != "completed"
+        or origin.get("run_attempt") != 1
+    ):
+        return False
+    return by_code_of_main(read, origin, TAIL, f"Release tail v{version}", version)
+
+
+def by_code_of_main(read: Callable[[str], Any], run: dict[str, Any], workflow: str, title: str, version: str) -> bool:
+    """`ran_on_main` for a run about the published `version`; anything unreadable is a no."""
+    stages = load_script("release_stage")
+    try:
+        since = stages.base_on_main(read, stages.tag_commit(read, f"v{version}"))
+        return bool(stages.ran_on_main(read, run, f".github/workflows/{workflow}", title, since))
+    except stages.StageError:
+        return False
+
+
+def accepting_run(read: Callable[[str], Any], version: str, marker: dict[str, Any]) -> int:
+    """The run that accepted `version`: its marker names one of main's own runs, whose accepting job succeeded.
+
+    A build is accepted by accept-build.yml, everything else by its release tail. The marker lies on the release, so
+    whoever may write releases can write one; the run behind it nobody can make up.
+
+    Raises:
+        ChainError: The marker does not accept, or names no such run.
+    """
+    run_id = marker.get("acceptance_run")
+    if marker.get("accepted") is not True:
+        msg = f"NOT ACCEPTED in run {run_id}"
+        raise ChainError(msg)
+    build = BUILD.fullmatch(version) is not None
+    run = read(f"actions/runs/{run_id}") if type(run_id) is int else None
+    if build:
+        trusted = isinstance(run, dict) and by_code_of_main(
+            read, run, ACCEPT_BUILD, f"Accept build v{version}", version
+        )
+    else:
+        trusted = type(run_id) is int and trusted_tail_run(read, version, run_id)
+    if not trusted:
+        msg = f"the acceptance of v{version} names no trusted run of main"
+        raise ChainError(msg)
+    job = ACCEPT_BUILD_JOB if build else VERDICT_JOB
+    if not load_script("release_stage").jobs_passed(read, run_id, (job,)):
+        msg = f"the job {job!r} of run {run_id} did not accept v{version}"
+        raise ChainError(msg)
+    return int(run_id)  # type: ignore[arg-type]
 
 
 def newest_accepted(read: Callable[[str], Any]) -> tuple[str, int, list[str]]:

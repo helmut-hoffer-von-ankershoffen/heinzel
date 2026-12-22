@@ -193,6 +193,24 @@ RECORD = json.dumps(
     {"schema": 1, "project": "heinzel", "version": "0.9.100", "commit": STAMP, "wheel_sha256": "c" * 64}
 ).encode()
 RUN = 7
+MAIN_HEAD, BASE, RUN_HEAD, STRANGE = "d" * 40, "e" * 40, "f" * 40, "9" * 40
+HISTORY = ["0" * 40, BASE, RUN_HEAD, MAIN_HEAD]
+"""main's commits, oldest first; the stamp STAMP was cut from BASE, and STRANGE is on no branch."""
+
+
+def of_main(path):
+    """GitHub's answers about main and the stamp's parent; None for any other path."""
+    if path == "git/ref/heads/main":
+        return {"ref": "refs/heads/main", "object": {"type": "commit", "sha": MAIN_HEAD}}
+    if path == "branches/main":
+        return {"name": "main", "protected": True}
+    if path == f"commits/{STAMP}":
+        return {"sha": STAMP, "parents": [{"sha": BASE}]}
+    if path.startswith("compare/"):
+        old, new = path.removeprefix("compare/").split("...")
+        known = old in HISTORY and new in HISTORY
+        return {"status": "ahead" if known and HISTORY.index(old) < HISTORY.index(new) else "diverged"}
+    return None
 
 
 class Promotions:
@@ -205,12 +223,15 @@ class Promotions:
             "path": stages.PROMOTE_WORKFLOW,
             "event": "workflow_dispatch",
             "head_branch": "main",
+            "head_sha": RUN_HEAD,
             "display_title": f"Promote {NUMBER}",
             "status": "in_progress",  # it waits for the upload that asks for it
             "repository": repo,
             "head_repository": repo,
+            "actor": {"login": "owner"},
             "triggering_actor": {"login": "owner"},
         }
+        self.main = of_main
         self.jobs = [
             {"name": name.format("0.9.100"), "status": "completed", "conclusion": "success"}
             for name in stages.PROMOTE_JOBS
@@ -223,8 +244,9 @@ class Promotions:
             return {"workflow_runs": [{"display_title": f"Promote {NUMBER} (dry run)"}, self.run]}
         if path.startswith(f"actions/runs/{RUN}/jobs?"):
             return {"jobs": self.jobs}
-        assert path.startswith(f"actions/runs/{RUN}/artifacts?")
-        return {"artifacts": [self.artifact]}
+        if path.startswith(f"actions/runs/{RUN}/artifacts?"):
+            return {"artifacts": [self.artifact]}
+        return self.main(path)
 
     def download(self, artifact):
         assert artifact == 9
@@ -253,6 +275,11 @@ def test_the_record_counts_when_a_promotion_run_of_an_operator_wrote_it():
         lambda facts: facts.run.update(event="push"),
         lambda facts: facts.run.update(head_repository={"full_name": "someone/heinzel"}),
         lambda facts: facts.run.update(triggering_actor={"login": "stranger"}),
+        lambda facts: facts.run.update(actor={"login": "stranger"}),
+        # A tag called `main` with a workflow of its own shows the right branch, path and title.
+        lambda facts: facts.run.update(head_sha=STRANGE),
+        lambda facts: facts.run.update(head_sha=HISTORY[0]),  # main's code from before the candidate was cut
+        lambda facts: facts.run.update(head_sha=None),
         lambda facts: facts.jobs[0].update(conclusion="failure"),
         lambda facts: facts.jobs[1].update(status="in_progress", conclusion=None),
         lambda facts: facts.jobs.pop(1),
@@ -268,7 +295,11 @@ def test_the_record_counts_when_a_promotion_run_of_an_operator_wrote_it():
         "branch",
         "event",
         "fork",
-        "actor",
+        "started-again-by",
+        "started-by",
+        "tag-called-main",
+        "older-than-the-candidate",
+        "no-commit",
         "not-judged",
         "not-made",
         "no-job",
@@ -295,6 +326,21 @@ def test_a_record_about_anything_else_or_without_operators_never_counts():
             facts.ask(record)
     with pytest.raises(stages.StageError, match="no promotion run"):
         facts.ask(operators="")
+
+
+def test_mains_history_is_read_by_the_exact_branch_and_only_while_it_is_protected():
+    facts = Promotions()
+    for path, answer in (
+        ("git/ref/heads/main", {"ref": "refs/heads/main-2", "object": {"sha": MAIN_HEAD}}),
+        ("branches/main", {"name": "main", "protected": False}),
+    ):
+        facts.main = lambda asked, path=path, answer=answer: answer if asked == path else of_main(asked)
+        with pytest.raises(stages.StageError, match="protected branch main cannot be read"):
+            facts.ask()
+    facts.main = lambda asked: {"parents": [{"sha": STRANGE}]} if asked == f"commits/{STAMP}" else of_main(asked)
+    with pytest.raises(stages.StageError, match="was not cut from a commit of main"):
+        facts.ask()
+    assert stages.base_on_main(of_main, RUN_HEAD) == RUN_HEAD  # a build and an old final are commits of main
 
 
 # The tests of a version's text for "rc" that stay, each with why the text is enough there.

@@ -57,6 +57,7 @@ jobs:
       - name: Judge every proof, write nothing
         env:
           GH_TOKEN: ${{ github.token }}
+          RELEASE_OPERATORS: ${{ vars.RELEASE_OPERATORS }} # only runs they started count
           VERSION: ${{ inputs.version }}
           OPEN_BUGS: ${{ inputs.open_bugs }}
           URGENT: ${{ inputs.urgent }}

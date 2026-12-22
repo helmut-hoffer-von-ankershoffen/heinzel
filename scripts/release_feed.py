@@ -20,8 +20,10 @@ leave it out only when there is none.
 
 **The key alone can do no harm.** The file names a version and its wheel's sha256, never an address: hz builds that from
 its own fixed repository. It installs only when this file, the release's `acceptance.json` and the downloaded bytes
-agree, never goes below the installed version, and refuses a serial or date more than ten minutes ahead. So neither a
-leaked key alone nor write access to the releases alone can bring in another wheel; whoever has both still can. hz
+agree, never goes below the installed version, and refuses a serial or date more than ten minutes ahead. And `build`
+names a version only when main's own run accepted it and the wheel carries the provenance of our own publishing workflow
+for the tag's commit; what lies on a release proves neither. So neither a leaked key alone nor write access to the
+releases alone can bring in another wheel; whoever has both still can. hz
 remembers the highest serial for each key name, so a spare key starts its own count.
 
 The private key does not exist yet; the owner makes it. It belongs in the secret `HEINZEL_CHANNEL_KEY` of a GitHub
@@ -55,6 +57,8 @@ RANK = {".dev": 0, "rc": 1, None: 2}
 ED25519_SPKI = bytes.fromhex("302a300506032b6570032100")
 """What precedes the raw 32 bytes in an Ed25519 public key's DER form."""
 PUBLIC_KEY_BYTES = 32
+PUBLISHER, BUILDER = "publish.yml", "dev-build.yml"
+"""The workflows that attest what they upload: of candidates and releases, and of builds."""
 STAMP = "%Y-%m-%dT%H:%M:%SZ"
 UNREADABLE = (ValueError, RuntimeError, LookupError, TypeError, OSError, subprocess.SubprocessError)
 
@@ -110,11 +114,32 @@ def order(version: str) -> tuple[int, int, int, int, int]:
 
 
 # ------------------------------------------------------------------------------------------------ the content
+def verify_wheel(chain: Any, version: str, digest: str) -> None:  # noqa: ANN401 - the sibling script
+    """The uploaded wheel was built and attested by our own publishing workflow, from the commit its tag names.
+
+    Raises:
+        FeedError: It is another file than `digest`, or its provenance does not say so.
+    """
+    commit = chain.load_script("release_stage").tag_commit(chain.get, f"v{version}")
+    builder = BUILDER if chain.BUILD.fullmatch(version) else PUBLISHER
+    name = f"heinzel-{version}-py3-none-any.whl"
+    with tempfile.TemporaryDirectory() as folder:
+        chain.run(["gh", "release", "download", f"v{version}", "-R", chain.REPOSITORY, "-p", name, "-D", folder])
+        wheel = Path(folder) / name
+        if hashlib.sha256(wheel.read_bytes()).hexdigest() != digest:
+            msg = f"the wheel of {version} is not the uploaded one"
+            raise FeedError(msg)
+        options = ("--signer-workflow", f"{chain.REPOSITORY}/.github/workflows/{builder}", "--source-digest", commit)
+        chain.run(
+            ["gh", "attestation", "verify", str(wheel), "-R", chain.REPOSITORY, *options, "--deny-self-hosted-runners"]
+        )
+
+
 def entry(chain: Any, release: dict[str, Any]) -> dict[str, Any] | None:  # noqa: ANN401 - the sibling script
     """What the file says about an accepted release: version, date and the wheel's sha256; None when it is not accepted.
 
     Raises:
-        FeedError: The acceptance is about another wheel than the uploaded one.
+        FeedError: The acceptance is about another wheel than the uploaded one, or it or the wheel is not our own.
     """
     marker = chain.marker_of(release)
     if marker is None or marker.get("accepted") is not True:
@@ -124,6 +149,8 @@ def entry(chain: Any, release: dict[str, Any]) -> dict[str, Any] | None:  # noqa
     if not digest or (marker.get("schema"), marker.get("version"), marker.get("wheel_sha256")) != (1, version, digest):
         msg = f"the acceptance of {version} is not about its uploaded wheel"
         raise FeedError(msg)
+    chain.accepting_run(chain.get, version, marker)
+    verify_wheel(chain, version, digest)
     return {"version": version, "published_at": release["published_at"], "sha256": digest}
 
 
@@ -136,7 +163,11 @@ def channels(chain: Any, releases: list[dict[str, Any]], stable: str) -> dict[st
         plain = chain.FINAL.fullmatch(version) is not None
         if order(version) <= order(stable) or release.get("prerelease") is not True or (found["dev"] and not plain):
             continue
-        offer = entry(chain, release)
+        try:
+            offer = entry(chain, release)
+        except (chain.ChainError, FeedError) as error:  # one bad release never hides the good ones below it
+            print(f"not named: v{version}: {error}", file=sys.stderr)
+            continue
         if offer is None:
             continue
         found["dev"] = found["dev"] or offer
