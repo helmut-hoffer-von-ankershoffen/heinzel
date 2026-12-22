@@ -21,7 +21,7 @@ IGNORED = {".heinzel-skill", ".DS_Store"}
 
 def git(*args: str) -> bytes:
     """Run git in the checkout and return its output."""
-    return subprocess.run(["git", "-C", str(ROOT), *args], check=True, capture_output=True).stdout  # noqa: S603, S607
+    return subprocess.run(["git", "-C", str(ROOT), *args], check=True, capture_output=True, timeout=60).stdout  # noqa: S603, S607
 
 
 def digest_of(files: dict[str, bytes]) -> str:

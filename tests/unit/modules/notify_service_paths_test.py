@@ -14,7 +14,7 @@ from heinzel import Delivery, HeinzelError, NoticeKind, ResolveWhen, Status
 from heinzel.modules.system.notify import NotifyService, NotifySettings
 from heinzel.modules.system.notify._macos import NotifierApp
 from heinzel.modules.system.notify._native import ALLOW, HEINZEL, Native
-from heinzel.modules.system.notify._service import SETTINGS_URL, _with_command, event_route
+from heinzel.modules.system.notify._service import SETTINGS_URL, event_route, with_command
 from heinzel.modules.system.notify._upkeep import STRAY_EVERY, forget_strays
 from heinzel.modules.system.notify._upkeep import open_command as _open
 from heinzel.testing import scaled
@@ -555,5 +555,5 @@ def test_a_route_gets_the_event_id_and_a_command_is_appended_where_clicks_open_n
     query = service.emit(NoticeKind.DRAFT, "t", route="/a?x=1", command="c", key="b")
     assert event_route(plain) == f"/a?event={plain.id}"
     assert event_route(query) == f"/a?x=1&event={query.id}"
-    assert _with_command("Body.", "hz x") == "Body. Run: hz x"
-    assert _with_command("", "hz x") == "Run: hz x"
+    assert with_command("Body.", "hz x") == "Body. Run: hz x"
+    assert with_command("", "hz x") == "Run: hz x"

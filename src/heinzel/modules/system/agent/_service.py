@@ -13,6 +13,7 @@ from importlib.resources import as_file, files
 from pathlib import Path
 
 from heinzel import HeinzelError, Progress
+from heinzel.kernel._logging import log_event
 from heinzel.modules.system.agent._earlier_skills import EARLIER
 from heinzel.modules.system.agent._models import AgentSettings, InstalledSkill, Skill
 
@@ -123,7 +124,7 @@ class AgentService:
                 if target.is_dir() and not target.is_symlink() and _is_ours(target, skill.path):
                     removed.append(InstalledSkill(name=skill.name, target=target, kept=_clear(target, skill.path)))
                 elif target.exists():
-                    _log.info("agent.uninstall.kept %s: not made by hz", target)
+                    log_event(_log, "agent.uninstall.kept", target=str(target), reason="not made by hz")
         return removed
 
 

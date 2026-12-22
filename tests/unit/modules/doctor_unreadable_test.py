@@ -66,6 +66,7 @@ def test_a_team_repository_and_links_are_no_fault(tmp_path):
             ["/usr/bin/git", "-C", str(team), "-c", "user.name=x", "-c", "user.email=x@example.org", *args],
             check=True,
             capture_output=True,
+            timeout=60,
         )
 
     git("init")
