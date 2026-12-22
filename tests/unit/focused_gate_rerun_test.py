@@ -22,6 +22,19 @@ FIRST, SECOND = (f"actions/runs/{RUN}/attempts/{number}/jobs?per_page=100&page=1
 TOTALS = f"actions/runs/{RUN}/artifacts?name=coverage-total"
 ARTIFACTS = f"actions/runs/{RUN}/artifacts?per_page=100"
 OTHER = "f" * 40
+INTEGRATION = "Test (ubuntu-24.04, Python 3.15, integration)"
+"""One job in the recorded run; four lanes side by side since then."""
+
+
+def in_lanes(listing):
+    """The recorded job listing as today's workflow makes it: the one integration job is four, each with its own ID."""
+    whole = next(job for job in listing["jobs"] if job["name"] == INTEGRATION)
+    at = listing["jobs"].index(whole)
+    lanes = [
+        deepcopy(whole) | {"name": f"{INTEGRATION[:-1]}-{lane})", "id": whole["id"] * 10 + lane} for lane in range(1, 5)
+    ]
+    listing["jobs"][at : at + 1] = lanes
+    listing["total_count"] += len(lanes) - 1
 
 
 class Recorded:
@@ -33,6 +46,8 @@ class Recorded:
             data[key] for key in ("github", "evidence", "merge", "tree")
         )
         self.pull = self.github["pulls/1475"]
+        for attempt in (FIRST, SECOND):
+            in_lanes(self.github[attempt])
         self.notes = []
 
     def job(self, name, attempt=2):
