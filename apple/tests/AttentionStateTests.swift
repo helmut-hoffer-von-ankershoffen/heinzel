@@ -317,6 +317,12 @@ struct AttentionStateTests {
         let extended = try client.actRequest(.extend(object, minutes: 5), signer: signer)
         precondition(String(decoding: extended.httpBody!, as: UTF8.self)
             == #"{"act":"extend","id":"f6d3f0142af40ce4","minutes":5,"rev":0}"#)
+        var priced = object
+        priced.prices = [.init(minutes: 5, costs: "nothing", until: 1_796_637_900, key: "ab"), .init(minutes: 10, costs: "nothing", key: "")]
+        let held = try AttentionClient.body(.extend(priced, minutes: 5))
+        precondition(String(decoding: held, as: UTF8.self)
+            == #"{"act":"extend","id":"f6d3f0142af40ce4","key":"ab","minutes":5,"rev":0,"until":1796637900}"#, "the line it was announced with")
+        precondition(AttentionAction.extend(priced, minutes: 10).until == nil, "a preview comes first: nothing to hold it to")
 
         let draft = AttentionDraft(id: "d-0123456789ab", to: "organiser", subject: "s", text: "t", effect: .message)
         let approving = try client.actRequest(.approve(object, draft), signer: signer)

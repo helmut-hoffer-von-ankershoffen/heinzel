@@ -71,6 +71,12 @@ class Price(_Record):
         description="What goes to whom and what moves at once with it, by your standing yes; empty when nobody is told "
         "or a preview comes first.",
     )
+    until: int = Field(default=0, description="The new end, in epoch seconds, as it is shown; 0 where a preview comes.")
+    key: str = Field(
+        default="",
+        description="A digest of what goes out and moves with it. A stay-longer without a preview sends it back with "
+        "`until`, and is made only while it would still do the same.",
+    )
 
 
 def lead(event: Event, travel: int | None = None) -> int:

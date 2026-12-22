@@ -261,6 +261,10 @@ struct AttentionObject: Codable, Equatable, Sendable {
         var late: Int? = nil
         /// What goes to whom at once, by the person's standing yes; empty: nobody is told. Nil from an hz before it.
         var says: String? = nil
+        /// The new end and hz's digest of what goes out and moves with it: sent back with a stay-longer that shows no
+        /// preview, so that it does nothing else. Nil, or 0 and empty, where a preview comes and from an older hz.
+        var until: Int? = nil
+        var key: String? = nil
 
         var line: String {
             let name = AttentionPresentation.short(title ?? "a private entry")
@@ -313,6 +317,14 @@ struct AttentionObject: Codable, Equatable, Sendable {
     var longer: [Int] {
         let priced = prices?.map(\.minutes) ?? []
         return priced.isEmpty ? [5, 10] : priced
+    }
+
+    /// When the meeting ends after a stay-longer: as hz announced it, else counted from `now`.
+    func end(longer minutes: Int, now: Date) -> Date {
+        if let until = prices?.first(where: { $0.minutes == minutes })?.until, until > 0 {
+            return Date(timeIntervalSince1970: Double(until))
+        }
+        return Date(timeIntervalSince1970: max(Double(target), now.timeIntervalSince1970) + Double(minutes * 60))
     }
 
     /// What a stay-longer without a preview does for others: a heading and a line. Never "nobody" when hz does not say.

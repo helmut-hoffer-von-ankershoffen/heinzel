@@ -724,8 +724,7 @@ struct AttentionPreviewSheet: View {
                 if let subject = draft.subject, !subject.isEmpty { Text(subject).bold() }
                 Text(draft.text)
             } else if tellsNobody {
-                let end = Date(timeIntervalSince1970: max(Double(object.target), Date.now.timeIntervalSince1970))
-                    .addingTimeInterval(Double(minutes) * 60)
+                let end = object.end(longer: minutes, now: .now)
                 let told = object.aside(longer: minutes, end: end.formatted(date: .omitted, time: .shortened))
                 Text(told.heading).bold()
                 Text(told.line)

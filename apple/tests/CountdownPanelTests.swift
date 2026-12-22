@@ -119,8 +119,8 @@ final class Host: @unchecked Sendable {
         let act = request.httpBody == nil ? "" : acts.last?["act"] as? String ?? ""
         let approving = act == "approve"
         let status = approving ? approval.status : actStatus
-        let asks = ["late", "decline", "extend"].contains(act) || (act == "onmyway" && tellsOnMyWay)
-            || (approving && status != 200)
+        let asks = ["late", "decline"].contains(act) || (act == "onmyway" && tellsOnMyWay)
+            || (act == "extend" && (status == 502 || object?.choice(.extend)?.tells == true)) || (approving && status != 200)
         // hz answers a message about one of several meetings with that meeting, not with the countdown.
         let about = asks && acts.last?["id"] as? String != object?.id ? other ?? object : object
         let data = try JSONEncoder().encode(AttentionResponse(
@@ -1057,6 +1057,26 @@ struct CountdownPanelTests {
         host.unread = nil
         await unread.send()
         precondition(host.approved == ["d-2", "d-2"] && unread.choice == nil)
+        // One that was to go out at once, and does something else by now: shown, then sent.
+        var plain = Fixture.object(.meetFollow)
+        plain.choices = [.init(.gonext, "gonext"), .init(.extend, "stay")]
+        plain.prices = [.init(minutes: 5, costs: "waits", says: "Slack, to Ada: late.", until: Fixture.target + 330,
+                              key: String(repeating: "a", count: 32))]
+        let longer = model(plain, at: 0.5)
+        await longer.preview(.extend)
+        precondition(!longer.tells && longer.draft == nil && host.acts.isEmpty, "the line is enough")
+        precondition(longer.object?.end(longer: 5, now: time.now) == Date(timeIntervalSince1970: Double(Fixture.target + 330)))
+        host.actStatus = 502
+        host.draft = message("d-4", "Slack, to Bo: late.")
+        await longer.send()
+        precondition(host.acts.last?["until"] as? Int == Fixture.target + 330 && (host.acts.last?["key"] as? String)?.count == 32)
+        precondition(longer.tells && longer.draft?.id == "d-4" && longer.choice == .extend && longer.problem != nil)
+        host.actStatus = 200
+        await longer.send()
+        precondition(host.approved == ["d-4"] && longer.choice == nil && longer.draft == nil)
+        await longer.preview(.extend)
+        await longer.pick(5)
+        precondition(!longer.tells, "another number of minutes is a new line")
         // The same for one of several.
         let which = await asked("chosen")
         let aside = which.question!.options.first(where: \.unsettled)!

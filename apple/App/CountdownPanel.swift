@@ -906,7 +906,8 @@ final class CountdownModel {
     var tells: Bool {
         switch choice {
         case .late, .decline, .onmyway, .tell: true
-        case .extend: object?.choice(.extend)?.tells == true
+        // One that was to go out at once has a draft when it would do something else than it said.
+        case .extend: draft != nil || object?.choice(.extend)?.tells == true
         case .hide, .more, nil: false
         }
     }
@@ -929,8 +930,9 @@ final class CountdownModel {
     func send() async {
         guard let object, choice != nil else { return }
         if !tells {
-            if choice == .extend { await act(.extend(object, minutes: minutes)) }
-            if problem == nil { dismiss() }
+            let response = choice == .extend ? await act(.extend(object, minutes: minutes)) : nil
+            // It would do something else than the line said: that is shown first (`act` has said why).
+            if problem == nil, response?.draft == nil { dismiss() } else if let shown = response?.draft { draft = shown }
             return
         }
         guard let draft, !busy else { return }
@@ -1913,8 +1915,8 @@ struct CountdownView: View {
                 } else if model.tells {
                     message(model.draft.map { Self.heading($0) } ?? "Preview", model.draft?.text ?? waiting)
                 } else {
-                    let end = max(Double(object.target), model.now.timeIntervalSince1970) + Double(model.minutes * 60)
-                    let told = object.aside(longer: model.minutes, end: Date(timeIntervalSince1970: end).formatted(date: .omitted, time: .shortened))
+                    let end = object.end(longer: model.minutes, now: model.now)
+                    let told = object.aside(longer: model.minutes, end: end.formatted(date: .omitted, time: .shortened))
                     message(told.heading, told.line)
                 }
                 if choice == .extend, let price = object.prices?.first(where: { $0.minutes == model.minutes }) {

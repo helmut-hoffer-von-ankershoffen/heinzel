@@ -19,6 +19,8 @@ class Request(Protocol):
     def minutes(self) -> int | None: ...
     @property
     def other(self) -> bool | None: ...
+    @property
+    def until(self) -> int | None: ...
 
 
 def applied(item: Object, state: State, request: Request, now: datetime) -> State:
@@ -43,7 +45,7 @@ def applied(item: Object, state: State, request: Request, now: datetime) -> Stat
             pause = request.act == "break" and not began
             changes = {"mode": "going" if began else "free", "target": kept, "since": instant, "pause": pause}
         case "extend":
-            target = max(item.target, instant) + (request.minutes or 0) * 60
+            target = request.until or max(item.target, instant) + (request.minutes or 0) * 60
             changes = {"target": target, "extended": state.extended + 1}
         case "join" | "arrived":
             changes = {"done": Done(kind="joined", at=instant), "other": request.other is True}

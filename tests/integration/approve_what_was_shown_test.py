@@ -276,6 +276,183 @@ def test_a_meeting_is_not_made_longer_by_an_old_read(world, longer, failing):
     assert len(longer()[0]) == 1
 
 
+# ------------------------------------------------------------------------ a stay-longer that goes out without a preview
+
+
+@pytest.fixture
+def plain(world, longer):
+    """The next meeting is another person's: by the standing yes a stay-longer goes out at once; what went out."""
+    ada = Participant(email="ada@example.com")
+    world.events[1] = _meeting("next", 0, 30).model_copy(update={"organizer": ada})
+    return longer
+
+
+def line(world: World, minutes: int = 5) -> tuple[dict, dict]:
+    """The object, and what the line above "Extend" stands for."""
+    item = world.read()
+    assert [choice["tells"] for choice in item["choices"] if choice["act"] == "extend"] == [False]
+    price = next(price for price in item["prices"] if price["minutes"] == minutes)
+    return item, price
+
+
+def press(world: World, item: dict, price: dict):
+    return world.act(item, "extend", minutes=price["minutes"], until=price["until"], key=price["key"])
+
+
+def shown_instead(answer, error: str) -> tuple[dict, dict]:
+    """The preview it shows, with the reason: nothing was made longer."""
+    body = answer.json()
+    assert (answer.status_code, body["error"], body["sent"]) == (502, error, False), answer.text
+    return body["object"], body["draft"]
+
+
+def test_without_a_preview_it_does_what_the_line_before_the_click_said(world, plain):
+    item, price = line(world)
+    assert price["says"].startswith('Slack, else mail, to the organiser: "I\'m running 5 min late for next."')
+    done = press(world, item, price)
+    assert done.status_code == 200, done.text
+    assert "draft" not in done.json()
+    assert (done.json()["object"]["target"], done.json()["object"]["followed"]) == (price["until"], price["says"])
+    assert plain() == ([("ada@example.com", "I'm running 5 min late for next.")], ["current"])
+
+
+def somebody_else(world: World) -> None:
+    world.events[1] = world.events[1].model_copy(update={"organizer": Participant(email="bo@example.com")})
+
+
+def starts_earlier(world: World) -> None:
+    world.events[1] = _meeting("next", -2, 30).model_copy(update={"organizer": world.events[1].organizer})
+
+
+def ends_earlier(world: World) -> None:
+    world.events[0] = _meeting("current", -30, -1, mine=True)
+
+
+def is_mine_now(world: World) -> None:
+    world.events[1] = _meeting("next", 0, 30, mine=True)
+
+
+def has_a_twin(world: World) -> None:
+    world.events.append(_meeting("twin", 0, 45))  # another length: not a copy of the same call
+
+
+def is_not_mine_now(world: World) -> None:
+    world.events[0] = _meeting("current", -30, 0)
+
+
+CHANGES = [somebody_else, starts_earlier, ends_earlier, is_mine_now, has_a_twin, is_not_mine_now]
+
+
+@pytest.mark.parametrize("change", CHANGES)
+def test_a_line_that_is_no_longer_true_becomes_a_preview(world, plain, change):
+    item, price = line(world)
+    change(world)
+
+    now, draft = shown_instead(press(world, item, price), CHANGED)
+
+    assert plain() == ([], [])
+    assert now["target"] <= item["target"], "not made longer either"
+    done = approve(world, now, draft)
+    assert (done.status_code, done.json()["sent"]) == (200, True)
+    told, moved = plain()
+    assert len(told) + len(moved) > 0
+
+
+@pytest.mark.parametrize("failing", [{"work"}, {"team"}, {"work", "team"}])
+def test_it_needs_every_calendar_just_now(world, plain, failing):
+    """Also right after a good read: an approval may use that one, a click that shows nothing may not."""
+    item, price = line(world)
+    world.failing = failing
+    now, draft = shown_instead(press(world, item, price), UNREAD if len(failing) == 2 else ONE_UNREAD)
+    assert plain() == ([], [])
+    world.failing = set()
+    assert approve(world, now, draft).status_code == 200
+    assert len(plain()[0]) == 1
+
+
+def test_while_a_calendar_cannot_be_read_the_button_says_that_it_shows_a_preview(world, plain):
+    world.read()
+    world.failing = {"work"}
+    item = world.read()
+    assert [choice["tells"] for choice in item["choices"] if choice["act"] == "extend"] == [True]
+    assert {(price["says"], price["until"], price["key"]) for price in item["prices"]} == {("", 0, "")}
+
+
+def test_the_same_line_on_two_devices_tells_one_time(world, plain):
+    item, price = line(world)
+    assert press(world, item, price).status_code == 200
+    shown_instead(press(world, item, price), CHANGED)
+    assert len(plain()[0]) == 1
+
+
+def test_after_the_end_the_announced_time_counts(world, plain):
+    world.events[1] = _meeting("next", 60, 90)
+    world.now = BOUNDARY + timedelta(minutes=1)
+    item, price = line(world)
+    assert price["says"].startswith("current ends at ")
+    later(world, 0.8)
+    assert press(world, item, price).json()["object"]["target"] == price["until"] < world.now.timestamp() + 300
+    assert plain() == ([], ["current"])
+
+
+def test_a_line_whose_time_is_over_is_shown_again(world, plain):
+    item, price = line(world)
+    world.now = BOUNDARY + timedelta(minutes=5)
+    answer = press(world, item, price)
+    assert answer.status_code >= 400
+    assert plain() == ([], [])
+
+
+def test_a_switch_turned_on_meanwhile_sends_nothing_that_was_not_shown(world, plain, monkeypatch):
+    switches = ("HZ_ORG_COUNTDOWN__EXTEND_NOTIFY_SLACK", "HZ_ORG_COUNTDOWN__EXTEND_UPDATES_CALENDAR")
+    world.events = world.events[:1]
+    for switch in switches:
+        monkeypatch.setenv(switch, "false")
+    item, price = line(world)
+    assert price["says"] == ""
+    for switch in switches:
+        monkeypatch.setenv(switch, "true")
+    shown_instead(press(world, item, price), CHANGED)
+    assert plain() == ([], [])
+
+
+def test_a_line_that_told_somebody_is_not_followed_by_silence(world, plain, monkeypatch):
+    item, price = line(world)
+    for switch in ("HZ_ORG_COUNTDOWN__EXTEND_NOTIFY_SLACK", "HZ_ORG_COUNTDOWN__EXTEND_UPDATES_CALENDAR"):
+        monkeypatch.setenv(switch, "false")
+    world.events = [world.events[0]]
+    now, draft = shown_instead(press(world, item, price), CHANGED)
+    assert draft["text"] == "Nobody is told, and nothing moves."
+    assert approve(world, now, draft).json()["object"]["target"] > item["target"]
+    assert plain() == ([], [])
+
+
+def test_with_nobody_to_tell_it_is_made_or_refused_as_ever(world):
+    world.events = world.events[:1]
+    item, price = line(world)
+    world.done(world.read(), "mute", on=True)
+    assert press(world, item, price).status_code == 409, "another revision"
+    item, price = line(world)
+    assert press(world, item, price).json()["object"]["target"] == price["until"]
+
+
+def test_an_app_from_before_the_line_was_bound_still_makes_it_longer(world, plain):
+    item, price = line(world)
+    done = world.done(item, "extend", minutes=5)
+    assert done["target"] == price["until"]
+    assert len(plain()[0]) == 1
+
+
+def test_the_line_belongs_to_a_stay_longer_and_never_reaches_further(world, plain):
+    item, price = line(world)
+    whole = {"until": price["until"], "key": price["key"]}
+    assert world.act(item, "mute", on=True, **whole).status_code == 400
+    assert world.act(item, "extend", minutes=5, until=price["until"]).status_code == 400
+    far = next(price for price in item["prices"] if price["minutes"] == 15)
+    shown_instead(press(world, item, {**far, "minutes": 5}), CHANGED)
+    assert plain() == ([], [])
+
+
 # ------------------------------------------------------------------------------------- an answer to an invitation
 
 

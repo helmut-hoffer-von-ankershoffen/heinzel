@@ -46,9 +46,15 @@ Chosen option: **hz serves what follows, the acts, the price of each stay-longer
 - **Longer tells only who it concerns, after a preview**: a stay-longer writes to or moves (ADR 0185) one meeting at
   most, the next one the person goes to and that has not begun, and only when it makes them late. Every line that goes
   out and every time that moves is shown first; if it would be another one by the approval, it is shown again. The
-  switches of ADR 0185 are the owner's standing yes to the plain case: the one next meeting, someone else's, from a
-  fresh read. That goes out at once, and the display says for a minute what went to whom and which way (`followed`).
-  Several that begin together, one the person organizes, or one from an old read is shown first there too.
+  switches of ADR 0185 are the owner's standing yes to the plain case: the one next meeting, someone else's, with every
+  selected calendar read just now. That goes out at once, and the display says for a minute what went to whom and which
+  way (`followed`). Several that begin together, one the person organizes, or a calendar that can't be read is shown
+  first there too.
+- **The yes is to the line above the button.** `prices` serves that line with the new end (`until`) and a digest (`key`)
+  of all it does; the app sends both back. If the calendar, read again for the click, gives another digest, another end
+  or no whole answer, nothing goes out and the card shows the preview with the reason. The new end is the one shown, and
+  a second device with the same line sends nothing twice. An app from before this sends no `key`: its click counts at the
+  revision it saw, as before.
 - **An approval does what was shown, or it is asked again.** The calendar is read again for it. While it can't be read,
   its last good read counts for 2 minutes; after that nothing goes out, the card says so in plain words and keeps the
   message for another try. A stay-longer needs every selected calendar, since any of them may have taken that time;

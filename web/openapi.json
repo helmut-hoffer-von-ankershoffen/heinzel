@@ -17288,6 +17288,12 @@
             "title": "Costs",
             "type": "string"
           },
+          "key": {
+            "default": "",
+            "description": "A digest of what goes out and moves with it. A stay-longer without a preview sends it back with `until`, and is made only while it would still do the same.",
+            "title": "Key",
+            "type": "string"
+          },
           "late": {
             "default": 0,
             "description": "How many meetings become late, the ones after the first included.",
@@ -17328,6 +17334,12 @@
             ],
             "description": "What it costs, by title.",
             "title": "Title"
+          },
+          "until": {
+            "default": 0,
+            "description": "The new end, in epoch seconds, as it is shown; 0 where a preview comes.",
+            "title": "Until",
+            "type": "integer"
           }
         },
         "required": [

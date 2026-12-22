@@ -1,13 +1,19 @@
 """What a stay-longer would do for others, worked out before it is done, so that the person sees it first (ADR 0191)."""
 
+__lazy_modules__ = [
+    "heinzel.modules.org._attention_choosing",
+]
+
 from dataclasses import dataclass
 from datetime import UTC, datetime
 from zoneinfo import ZoneInfo
 
 from heinzel import Event
-from heinzel.modules.org._attention_drafts import LONGEST, Writes
+from heinzel.modules.org._attention_choosing import day_of
+from heinzel.modules.org._attention_drafts import LONGEST, Writes, arrival, longer
+from heinzel.modules.org._attention_store import Store
 from heinzel.modules.org._extend_followup import Extension, Plan, Way, plan, selves
-from heinzel.services.core._attention import Known, Object, ending, told_late
+from heinzel.services.core._attention import CalendarEvents, Known, Object, ending, told_late
 from heinzel.services.core._attention_next import Price
 from heinzel.services.core._meeting_events import title_of
 
@@ -23,6 +29,8 @@ class Longer:
     writes: Writes
     kept: frozenset[str] = frozenset()
     """Ids of the events known only from an old read."""
+    whole: bool = True
+    """Whether every selected calendar was read just now."""
 
     def until(self, seconds: int, now: datetime) -> Extension | None:
         """The extension to the epoch second `seconds`; None when the object is no meeting's end."""
@@ -64,10 +72,18 @@ class Longer:
                 )
         return "\n".join(lines)
 
-    def priced(self, now: datetime) -> list[Price]:
-        """The prices with what each stay-longer sends and moves at once, for one that goes out without a preview."""
-        start = max(self.item.target, int(now.timestamp()))
-        return [p.model_copy(update={"says": self.says(start + p.minutes * 60, now)}) for p in self.item.prices]
+    def priced(self, event: Event | None, now: datetime) -> list[Price]:
+        """The prices of a stay-longer without a preview: what each sends and moves at once, its end, and their digest.
+
+        `event` is the meeting after the object's boundary.
+        """
+        plain, found = self.plain(now), list[Price]()
+        for price in self.item.prices:
+            until = arrival("extend", price.minutes, self.item, now)
+            shown = longer(price.minutes, self.item, event, now, self, until)
+            changes = {"says": self.says(until, now) if plain else "", "until": until, "key": shown.key}
+            found.append(price.model_copy(update=changes))
+        return found
 
     def _work(self, seconds: int, now: datetime) -> Plan | None:
         """What the switches do for others at that end; None when they are off or nothing runs."""
@@ -98,15 +114,21 @@ class Longer:
     def plain(self, now: datetime) -> bool:
         """Whether it goes out without a preview: the switches of ADR 0185 are the person's standing yes to one case.
 
-        That is the one next meeting, someone else's, read just now, and the person's own running one. Several that
-        begin together, one the person organizes, or one known only from an old read is shown first.
+        That is the one next meeting, someone else's, and the person's own running one, with every selected calendar
+        read just now. Several that begin together, one the person organizes, or a calendar that can't be read is shown
+        first.
         """
         running = ending(self.day, now, self.item.id)
-        if running is None or not self.tells(now) or running.id in self.kept:
+        if running is None or not self.whole or not self.tells(now) or running.id in self.kept:
             return False
         following = told_late(self.day, now, running)
         alone = len(following) == 1 and not following[0].organized_by_user and following[0].id not in self.kept
         return alone or not following
+
+
+def longer_by(found: CalendarEvents, store: Store, item: Object, writes: Writes) -> Longer:
+    """What making `item` longer may do, by what was read and chosen."""
+    return Longer(day_of(found, store), item, writes, found.kept, whole=found.unread is None)
 
 
 def _whom(event: Event, address: str) -> str:

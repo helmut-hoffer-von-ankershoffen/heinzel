@@ -573,27 +573,33 @@ export function useCountdownActs(cards: MeetingCards | undefined) {
     about?: number,
   ) => {
     if (!target) return;
+    const price = choice.act === "extend" ? countdown?.prices?.find((one) => one.minutes === minutes) : undefined;
     const answer = await settle({
       id: target.id,
       rev: target.rev,
       act: choice.act,
       ...(timed(choice.act) ? { minutes } : {}),
+      // What the line above the button said it does at once: hz does nothing else without showing it.
+      ...(price?.key ? { until: price.until, key: price.key } : {}),
       ...(choice.accept ? { accept: true } : {}),
       ...(choice.act === "choose" && about !== undefined ? { about } : {}),
     });
-    if (answer?.status !== 200) return;
-    if (choice.tells && answer.body.draft)
-      setPending({
-        choice,
-        on: where,
-        minutes,
-        draft: answer.body.draft,
-        target,
-      });
+    const asked = { choice, on: where, minutes, draft: null, target };
+    if (answer?.status !== 200) reshow(answer, asked);
+    else if (answer.body.draft) setPending({ ...asked, draft: answer.body.draft });
     else {
       setPending(null);
       setSent(true);
     }
+  };
+
+  /** Not sent, and here is what to approve now: the same message to try again, or what it would say and do instead. */
+  const reshow = (answer: AttentionAnswer | null, asked: Pending) => {
+    const { draft, object } = answer?.body ?? {};
+    if (!draft || !object) return;
+    const on = asked.on === asked.target.id ? object.id : asked.on;
+    setOn(on);
+    setPending({ ...asked, on, draft, target: { id: object.id, rev: object.rev } });
   };
 
   /** Runs a choice of the card `where`: drafts what tells someone, asks for the minutes of a silent extend. */
@@ -631,12 +637,7 @@ export function useCountdownActs(cards: MeetingCards | undefined) {
       setSent(true);
       return;
     }
-    // Not sent, and here is what to approve now: the same message to try again, or what it would say and do instead.
-    const { draft, object } = answer?.body ?? {};
-    if (!draft || !object) return;
-    const on = pending.on === pending.target.id ? object.id : pending.on;
-    setOn(on);
-    setPending({ ...pending, on, draft, target: { id: object.id, rev: object.rev } });
+    reshow(answer, pending);
   };
 
   const toggle = async (act: "mute" | "skip", value: boolean) => {
@@ -660,9 +661,9 @@ export function useCountdownActs(cards: MeetingCards | undefined) {
     toggle,
     dismiss: () => setPending(null),
     rechoose: (minutes: Minutes) =>
-      pending?.draft
+      pending?.draft && pending.choice.tells
         ? send(pending.choice, pending.on, minutes, pending.target)
-        : setPending((held) => (held ? { ...held, minutes } : held)),
+        : setPending((held) => (held ? { ...held, minutes, draft: null } : held)),
   };
 }
 

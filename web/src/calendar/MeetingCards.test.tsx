@@ -283,6 +283,60 @@ describe("the countdown's actions", () => {
     ]);
   });
 
+  it("holds a stay-longer to the line above its button, and shows the message when it would do something else", async () => {
+    const user = userEvent.setup();
+    vi.useFakeTimers({ toFake: ["Date"] });
+    const cards = structuredClone(FIXTURES["ended-extend"]) as unknown as {
+      now: string;
+      first: { choices: { act: string; tells: boolean }[] };
+      countdown: { prices: Record<string, unknown>[] };
+    };
+    vi.setSystemTime(new Date(cards.now));
+    const longer = cards.first.choices.find((choice) => choice.act === "extend");
+    if (longer) longer.tells = false;
+    cards.countdown.prices = [5, 10, 15].map((minutes) => ({
+      ...cards.countdown.prices[0],
+      ...{ minutes, says: `Slack, to Ada: ${minutes} min late`, until: 1000 + minutes, key: `key-${minutes}` },
+    }));
+    const why = "This changed since you saw it. Nothing was sent yet. Look again.";
+    const draft = { id: "d-1", to: "others", text: "Slack, to Bo: 10 min late" };
+    const answers = [
+      { status: 502, body: { draft, object: { id: "one", rev: 4 }, error: why, sent: false } },
+      { status: 502, body: { draft, object: { id: "one", rev: 4 }, error: why, sent: false } },
+      { status: 200, body: { sent: true, object: { id: "one", rev: 5 } } },
+    ];
+    const asked: Record<string, unknown>[] = [];
+    mockApi({
+      "/api/org/meetings": cards,
+      "/api/org/attention-web-act": async (request: Request) => {
+        asked.push(JSON.parse(((await request.json()) as { body: string }).body));
+        return Response.json(answers[asked.length - 1]);
+      },
+    });
+    render(
+      <QueryClientProvider client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}>
+        <MeetingCards variant="sidebar" />
+      </QueryClientProvider>,
+    );
+    await user.click(await screen.findByRole("button", { name: /Extend|Stay longer/ }));
+    expect(await screen.findByText(/Slack, to Ada: 5 min late/)).toBeInTheDocument();
+    await user.click(screen.getByRole("radio", { name: "10" }));
+    await user.click(screen.getByRole("button", { name: "Extend" }));
+    expect(await screen.findByText(why)).toBeInTheDocument();
+    expect(screen.getByText("Slack, to Bo: 10 min late")).toBeInTheDocument();
+    await user.click(screen.getByRole("radio", { name: "15" }));
+    expect(asked, "choosing other minutes sends nothing").toHaveLength(1);
+    expect(await screen.findByText(/Slack, to Ada: 15 min late/)).toBeInTheDocument();
+    await user.click(screen.getByRole("button", { name: "Extend" }));
+    await user.click(await screen.findByRole("button", { name: "Send" }));
+    expect(await screen.findByText("Done.")).toBeInTheDocument();
+    expect(asked).toMatchObject([
+      { act: "extend", minutes: 10, until: 1010, key: "key-10" },
+      { act: "extend", minutes: 15, until: 1015, key: "key-15" },
+      { act: "approve", draft: "d-1", rev: 4 },
+    ]);
+  });
+
   it("goes with one click: no message, no question", async () => {
     const user = userEvent.setup();
     vi.useFakeTimers({ toFake: ["Date"] });

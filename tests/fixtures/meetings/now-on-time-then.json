@@ -21,30 +21,36 @@
       "prices": [
         {
           "costs": "focus",
+          "key": "",
           "late": 0,
           "minutes": 5,
           "people": 0,
           "says": "",
           "takes": 10,
-          "title": "Deep work"
+          "title": "Deep work",
+          "until": 0
         },
         {
           "costs": "focus",
+          "key": "",
           "late": 0,
           "minutes": 10,
           "people": 0,
           "says": "",
           "takes": 15,
-          "title": "Deep work"
+          "title": "Deep work",
+          "until": 0
         },
         {
           "costs": "focus",
+          "key": "",
           "late": 0,
           "minutes": 15,
           "people": 0,
           "says": "",
           "takes": 20,
-          "title": "Deep work"
+          "title": "Deep work",
+          "until": 0
         }
       ],
       "rev": 0,
@@ -515,30 +521,36 @@
       "prices": [
         {
           "costs": "focus",
+          "key": "",
           "late": 0,
           "minutes": 5,
           "people": 0,
           "says": "",
           "takes": 10,
-          "title": "Deep work"
+          "title": "Deep work",
+          "until": 0
         },
         {
           "costs": "focus",
+          "key": "",
           "late": 0,
           "minutes": 10,
           "people": 0,
           "says": "",
           "takes": 15,
-          "title": "Deep work"
+          "title": "Deep work",
+          "until": 0
         },
         {
           "costs": "focus",
+          "key": "",
           "late": 0,
           "minutes": 15,
           "people": 0,
           "says": "",
           "takes": 20,
-          "title": "Deep work"
+          "title": "Deep work",
+          "until": 0
         }
       ],
       "quiet": false,

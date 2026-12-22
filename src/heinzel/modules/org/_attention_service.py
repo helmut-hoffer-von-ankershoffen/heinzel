@@ -48,7 +48,16 @@ from heinzel.modules.org._attention_choosing import (
     said_which,
     settled,
 )
-from heinzel.modules.org._attention_consent import OUTCOME, as_shown, asked_again, drafted, no_calendar, unanswerable
+from heinzel.modules.org._attention_consent import (
+    OUTCOME,
+    approvable,
+    as_shown,
+    asked_again,
+    at_once,
+    drafted,
+    no_calendar,
+    unanswerable,
+)
 from heinzel.modules.org._attention_drafts import (
     Draft,
     Writes,
@@ -64,7 +73,7 @@ from heinzel.modules.org._attention_store import Record, Store, opened
 from heinzel.modules.org._attention_week import acted as week_acted
 from heinzel.modules.org._attention_week import note
 from heinzel.modules.org._extend_followup import Extension, Way
-from heinzel.modules.org._extend_preview import Longer
+from heinzel.modules.org._extend_preview import Longer, longer_by
 from heinzel.modules.org._extend_settings import meeting_settings
 from heinzel.modules.org._steady import LastGood, read_steady
 from heinzel.services.core._attention import (
@@ -188,6 +197,9 @@ class _Request(BaseModel):
     """Join the other meeting at the same time, the object's `also`."""
     about: int | None = Field(default=None, ge=0)
     """With choose: the start the person was asked about (`overlap.start`), so that no other one is set aside."""
+    until: int | None = Field(default=None, ge=0)
+    key: str | None = Field(default=None, pattern=r"^[0-9a-f]{32}$")
+    """With extend: what its price announced (`prices`), so that nothing else is done without a preview."""
 
     @model_validator(mode="after")
     def _fields_fit_the_act(self) -> Self:
@@ -202,6 +214,9 @@ class _Request(BaseModel):
             raise ValueError(msg)
         if self.about is not None and self.act != "choose":
             msg = "`about` belongs to choose"
+            raise ValueError(msg)
+        if (self.until is None) != (self.key is None) or (self.key is not None and self.act != "extend"):
+            msg = "`until` and `key` go together and belong to extend"
             raise ValueError(msg)
         if (self.draft is not None) != (self.act == "approve"):
             msg = "`draft` belongs to approve"
@@ -228,9 +243,9 @@ def _offered(plans: Longer, item: Object, event: Event | None, now: datetime) ->
     either = None
     if item.either is not None:
         either = row_for(item.mode, event, way.model_copy(update={"either": True}), can)
-    prices = plans.priced(now) if plain else item.prices
-    changes = {"choices": row, "can": permitted(row), "either": either, "followed": followed, "prices": prices}
-    return item.model_copy(update=changes)
+    changes = {"choices": row, "can": permitted(row), "either": either, "followed": followed}
+    item = item.model_copy(update=changes)
+    return item if needs_draft("extend", item) else item.model_copy(update={"prices": plans.priced(event, now)})
 
 
 def _seen(item: Object) -> str:
@@ -458,9 +473,9 @@ def _decide(  # noqa: PLR0913, PLR0917 - the request's parts and who speaks
         about = (item, event) if item is not None else first  # it moved: a new object, a new preview
         if item is not None and request.act == "join":  # the choice made it the one counted down to: go on with that
             request = request.model_copy(update={"id": item.id, "rev": item.rev})
-    if request.act == "approve" and about[0] is not None:
-        plans = Longer(day_of(found, store), about[0], writes, found.kept)
-        again = asked_again(found, store, about[0], about[1], request, now, plans)
+    if about[0] is not None and (request.act == "approve" or request.key is not None):
+        check = asked_again if request.act == "approve" else at_once
+        again = check(found, store, about[0], about[1], request, now, longer_by(found, store, about[0], writes))
         if again is not None:
             return again
     if item is None:
@@ -510,7 +525,7 @@ def _on(  # noqa: PLR0913, PLR0917 - the request's parts and who speaks
 ) -> AttentionAnswer | tuple[Object, Draft]:
     """Carry out `request` on the object it names, or refuse it; what an answer tells goes out after this."""
     item, event = about
-    plans = Longer(day_of(found, store), item, writes, found.kept)
+    plans = longer_by(found, store, item, writes)
     taken = _approved(store, item, event, plans, now) if request.act == "approve" else None
     answer = _answer_of(request, taken)
     allowed = _allowed(item, event, request, taken)
@@ -556,7 +571,7 @@ def _one_of(  # noqa: PLR0913, PLR0917 - the request's parts and who speaks
         item, following = _current(found, store, now, writes, speaker)
         return (item, following) if following is not None and following.id == event.id else (None, None)
     item = on_its_own(day, store, event, now, speaker)
-    return _offered(Longer(day, item, writes, found.kept), item, event, now), event
+    return _offered(longer_by(found, store, item, writes), item, event, now), event
 
 
 def _allowed(item: Object, event: Event | None, request: _Request, taken: Draft | None) -> bool:
@@ -565,8 +580,8 @@ def _allowed(item: Object, event: Event | None, request: _Request, taken: Draft 
         return False
     if request.act == "approve":
         # Who may be told can change without a new revision: the draft's act must still be offered, and still tell.
-        current = taken is not None and taken.id == request.draft and taken.rev == item.rev and item.done is None
-        return current and taken is not None and taken.act in item.can and needs_draft(taken.act, item)
+        current = taken is not None and taken.id == request.draft and taken.rev == item.rev
+        return current and taken is not None and approvable(taken.act, item)
     if request.act not in item.can or (request.other is True and item.also is None):
         return False
     # A drafting or answering act without its meeting is never offered; it can't fall through to a silent change.
@@ -773,7 +788,7 @@ def _current(
     event = upcoming(day, now, item.id)
     store.records[item.id] = record = naming(record, event, day.provider)
     item = item.model_copy(update={"rev": record.state.rev})
-    return _offered(Longer(day_of(found, store), item, writes, found.kept), item, event, now), event
+    return _offered(longer_by(found, store, item, writes), item, event, now), event
 
 
 def _history(folder: Path, key: str, done: Done, via: Via | None = None) -> None:

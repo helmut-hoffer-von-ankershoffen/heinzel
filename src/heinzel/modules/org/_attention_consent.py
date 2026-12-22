@@ -1,9 +1,10 @@
-"""Whether what the person approved may go out: it does exactly what was shown, by a calendar read just now (ADR 0191).
+"""Whether what the person clicked may go out: it does exactly what was shown, by a calendar read just now (ADR 0191).
 
 The calendar is read again for every approval. What a failing calendar held before is good enough to show a preview; for
 an approval it counts for `FRESH` only. Whom a message goes to, its text, the times and what moves are bound by a digest
 (`Draft.key`), never by the words of the preview: "a guest" can be somebody else by now. Where anything differs, the new
-preview is shown instead, and where the calendar can't be read, the old one stays for another try. Nothing here writes a
+preview is shown instead, and where the calendar can't be read, the old one stays for another try. A stay-longer that
+goes out without a preview is bound the same way to the line it was announced with (`Price.key`). Nothing here writes a
 title, a name or an address anywhere.
 """
 
@@ -16,7 +17,7 @@ from http import HTTPStatus
 from typing import TYPE_CHECKING, Protocol
 
 from heinzel import Event
-from heinzel.modules.org._attention_drafts import Does, Draft, compose, longer, needs_draft
+from heinzel.modules.org._attention_drafts import Does, Draft, arrival, compose, longer, needs_draft
 from heinzel.modules.org._attention_old import served
 from heinzel.modules.org._attention_store import Store
 from heinzel.services.core._attention import AttentionAnswer, AttentionRead, CalendarEvents, Object
@@ -37,12 +38,33 @@ OUTCOME = {"decline": "declined", "answer": "answered", "message": "sent"}
 
 
 class Asked(Protocol):
-    """The parts of an approval that say which draft, at which revision."""
+    """The parts of a click that say what was shown, at which revision."""
 
+    @property
+    def id(self) -> str: ...
     @property
     def rev(self) -> int: ...
     @property
     def draft(self) -> str | None: ...
+    @property
+    def minutes(self) -> int | None: ...
+    @property
+    def until(self) -> int | None: ...
+    @property
+    def key(self) -> str | None: ...
+
+
+def approvable(act: str, item: Object) -> bool:
+    """Whether a draft of `act` may go out, once it is known to do what was shown.
+
+    A stay-longer may have one that tells nobody: shown because the line before the click said something else.
+    """
+    return item.done is None and act in item.can and (act == "extend" or needs_draft(act, item))
+
+
+def _tells(act: str, item: Object) -> bool:
+    """Whether `act` still concerns others, by a preview or, for a stay-longer, by the line above its button."""
+    return needs_draft(act, item) or (act == "extend" and any(price.says for price in item.prices))
 
 
 def drafted(  # noqa: PLR0913, PLR0917 - the act and what it is about
@@ -108,15 +130,52 @@ def asked_again(  # noqa: PLR0913, PLR0917 - what was read, what it is about and
         mine = store.records[item.id].draft is kept
         if mine and kept.rev == item.rev == asked.rev and as_shown(kept, item, event, now, does):
             return None
-        offered = item.done is None and kept.act in item.can and needs_draft(kept.act, item)
+        offered = item.done is None and kept.act in item.can and _tells(kept.act, item)
         draft = drafted(kept.act, kept.minutes, item, event, now, does) if offered else None
         if draft is None:
             return None
         kept, error = draft, CHANGED
         store.records[item.id] = store.records[item.id].model_copy(update={"draft": kept})
+    return _shown(found, store, item, kept, error, now)
+
+
+def _shown(  # noqa: PLR0913, PLR0917 - the message, why it is shown and what it is about
+    found: CalendarEvents, store: Store, item: Object, draft: Draft, error: str, now: datetime
+) -> AttentionAnswer:
     body: dict[str, JsonValue] = AttentionRead(object=served(found, store, item, now)).model_dump(mode="json")
-    body |= {"draft": kept.shown(), "error": error, OUTCOME[kept.effect]: False}
+    body |= {"draft": draft.shown(), "error": error, OUTCOME[draft.effect]: False}
     return AttentionAnswer(status=HTTPStatus.BAD_GATEWAY, body=body)
+
+
+def at_once(  # noqa: PLR0913, PLR0917 - what was read, what it is about and who asked
+    found: CalendarEvents,
+    store: Store,
+    item: Object,
+    event: Event | None,
+    asked: Asked,
+    now: datetime,
+    does: Does,
+) -> AttentionAnswer | None:
+    """The preview a stay-longer without one shows instead of being made; None when it does just what it said.
+
+    It said so in the line above its button: `asked` brings that line's end and digest back. None too where it can't be
+    made at all, so that it is refused as any act no longer offered.
+    """
+    mine, theirs = store.records[item.id], store.records.get(asked.id)
+    moved = item.id != asked.id
+    if moved and (theirs is None or not mine.anchor or mine.anchor != theirs.anchor):
+        return None
+    until = asked.until or 0
+    if not moved and max(item.target, now.timestamp()) < until <= arrival("extend", asked.minutes, item, now):
+        same = longer(asked.minutes or 0, item, event, now, does, until).key == asked.key
+        if same and not needs_draft("extend", item):
+            return None
+    if not approvable("extend", item):
+        return None
+    draft = longer(asked.minutes or 0, item, event, now, does)
+    store.records[item.id] = mine.model_copy(update={"draft": draft})
+    error = CHANGED if found.unread is None else UNREAD if found.unread.every else ONE_UNREAD
+    return _shown(found, store, item, draft, error, now)
 
 
 def no_calendar() -> AttentionAnswer:
