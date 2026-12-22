@@ -22,6 +22,7 @@ def test_workspace_alert_access(tmp_path: Path) -> None:
         [
             "xcrun",
             "swiftc",
+            "-whole-module-optimization",  # one compiler process: less CPU time than one for each file
             "-parse-as-library",
             "-swift-version",
             "6",

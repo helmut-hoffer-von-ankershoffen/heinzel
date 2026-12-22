@@ -2703,6 +2703,8 @@ def test_leaving_dev_for_stable_waits_and_says_so():
     [
         (f"heinzel @ {EDGE_WHEEL}#sha256={'a' * 64}", True),
         (EDGE_WHEEL, True),
+        (f"heinzel@{EDGE_WHEEL}#sha256={'a' * 64}", True),
+        (f"heinzel[all]@ {EDGE_WHEEL}", True),
         ("https://example.invalid/hz.whl", False),
     ],
 )
@@ -2714,6 +2716,27 @@ def test_a_release_wheel_named_with_source_is_noted_before_it_installs(tmp_path,
     assert (tmp_path / _chosen_wheel.NOTE).exists() is noted
     assert not _chosen_wheel.follows(tmp_path, pin, "stable")
     assert _chosen_wheel.follows(tmp_path, pin, "edge") is not noted
+
+
+@pytest.mark.parametrize("ending", [HeinzelError, KeyboardInterrupt])
+def test_a_second_choice_that_fails_leaves_the_first_one_a_pin(tmp_path, monkeypatch, ending):
+    """The note then named only the wheel that never was installed, and hz moved on from the one a person had chosen."""
+    first, second = EDGE_WHEEL, EDGE_WHEEL.replace("0.5.0", "0.6.0")
+    assert first != second
+    service = _channels(CorePin("index", "heinzel"), FakeChannels())
+    service._state = FileInstallationState(tmp_path)
+    service.update(first, current="0.4.0")
+
+    def fails(*_args, **_kwargs):
+        raise ending
+
+    monkeypatch.setattr(service, "_install", fails)
+    with pytest.raises(ending):
+        service._update(second, "0.5.0", "edge")  # after the look for an interrupted update, which needs a real tool
+    for channel in ("stable", "beta", "edge"):
+        assert not _chosen_wheel.follows(tmp_path, CorePin("url", first, first), channel)
+    _chosen_wheel.note_own(tmp_path, first)  # hz itself takes it later: no choice any more
+    assert _chosen_wheel.follows(tmp_path, CorePin("url", first, first), "edge")
 
 
 def test_a_choice_that_cannot_be_noted_installs_nothing(tmp_path):

@@ -1,7 +1,8 @@
 import { act, renderHook } from "@testing-library/react";
-import { afterEach, beforeEach, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { UpdateStatus } from "./controller";
 import { desktopRestartTarget, localMacClient, useDesktopCountdown } from "./desktopCountdown";
+import { registerAppUse } from "./work";
 
 beforeEach(() => {
   vi.useFakeTimers();
@@ -99,4 +100,106 @@ it("counts down once per attempt the server allows, and not while it holds the n
   expect(target(true, 1)).toBeNull();
   expect(target(false, 1)).toBe("native:0.9.59:0.9.60:1");
   expect(target(false, 2)).toBe("native:0.9.59:0.9.60:2");
+});
+
+function view(state: "visible" | "hidden"): void {
+  vi.spyOn(document, "visibilityState", "get").mockReturnValue(state);
+  document.dispatchEvent(new Event("visibilitychange"));
+}
+
+describe("behind a locked screen", () => {
+  const TARGET = "native:0.9.59:0.9.60";
+  const show = (target: string | null, restart: () => void) =>
+    renderHook(({ target }) => useDesktopCountdown(target, true, true, restart), { initialProps: { target } });
+  /** macOS stops the page's timers; only the clock goes on. */
+  const sleep = (ms: number) => vi.setSystemTime(Date.now() + ms);
+
+  beforeEach(() => sessionStorage.clear());
+  afterEach(() => vi.restoreAllMocks());
+
+  it("restarts the app at the first wake: the time it was hidden is the countdown", () => {
+    const restart = vi.fn();
+    const page = show(null, restart);
+    act(() => view("hidden"));
+    sleep(5 * 60_000);
+    page.rerender({ target: TARGET }); // awake for a moment, and hz is newer than the app
+    act(() => vi.advanceTimersByTime(2_000));
+    expect(restart).toHaveBeenCalledTimes(1);
+  });
+
+  it("remembers it over the reload that brings the new page", () => {
+    const restart = vi.fn();
+    const old = show(null, restart);
+    act(() => view("hidden"));
+    old.unmount();
+    sleep(5 * 60_000);
+    show(TARGET, restart);
+    act(() => vi.advanceTimersByTime(2_000));
+    expect(restart).toHaveBeenCalledTimes(1);
+  });
+
+  it("asks the app first, and waits while it is in use", async () => {
+    let used = true;
+    vi.stubGlobal("heinzelDesktop", { clientOS: "macOS", clientFlavor: "native", inUse: async () => used });
+    const restart = vi.fn();
+    const page = show(null, restart);
+    act(() => view("hidden"));
+    sleep(5 * 60_000);
+    page.rerender({ target: TARGET });
+    await act(() => vi.advanceTimersByTimeAsync(4_000));
+    expect(restart).not.toHaveBeenCalled();
+    used = false;
+    await act(() => vi.advanceTimersByTimeAsync(25_000));
+    expect(restart).not.toHaveBeenCalled();
+    await act(() => vi.advanceTimersByTimeAsync(12_000));
+    expect(restart).toHaveBeenCalledTimes(1);
+  });
+
+  it("counts 30 seconds from the end of a chat's answer or a meeting's countdown", () => {
+    const restart = vi.fn();
+    const page = renderHook(({ idle }) => useDesktopCountdown(TARGET, true, idle, restart), {
+      initialProps: { idle: false },
+    });
+    act(() => view("hidden"));
+    act(() => vi.advanceTimersByTime(5 * 60_000));
+    page.rerender({ idle: true });
+    act(() => vi.advanceTimersByTime(28_000));
+    expect(restart).not.toHaveBeenCalled();
+    act(() => vi.advanceTimersByTime(4_000));
+    expect(restart).toHaveBeenCalledTimes(1);
+  });
+
+  it("counts 30 seconds from the moment the music is paused", () => {
+    let plays = true;
+    const stop = registerAppUse(() => plays);
+    const restart = vi.fn();
+    show(TARGET, restart);
+    act(() => view("hidden"));
+    act(() => vi.advanceTimersByTime(5 * 60_000));
+    plays = false;
+    act(() => vi.advanceTimersByTime(28_000));
+    expect(restart).not.toHaveBeenCalled();
+    act(() => vi.advanceTimersByTime(4_000));
+    expect(restart).toHaveBeenCalledTimes(1);
+    stop();
+  });
+
+  it.each([
+    ["was hidden for a moment only", 5_000, () => {}],
+    ["wakes because the screen was unlocked", 300_000, () => view("visible")],
+    ["is used although it says hidden", 300_000, () => window.dispatchEvent(new Event("pointerdown"))],
+  ])("counts the full 30 seconds in a window that %s", (_why, hidden, then) => {
+    const restart = vi.fn();
+    const page = show(null, restart);
+    act(() => view("hidden"));
+    sleep(hidden);
+    page.rerender({ target: TARGET });
+    act(() => then());
+    act(() => vi.advanceTimersByTime(2_000));
+    expect(page.result.current.seconds).toBeGreaterThan(25);
+    act(() => vi.advanceTimersByTime(25_000));
+    expect(restart).not.toHaveBeenCalled();
+    act(() => vi.advanceTimersByTime(4_000));
+    expect(restart).toHaveBeenCalledTimes(1);
+  });
 });

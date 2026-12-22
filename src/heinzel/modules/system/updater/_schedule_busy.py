@@ -19,7 +19,7 @@ from heinzel.kernel import Installation
 from heinzel.kernel._logging import log_event
 from heinzel.modules.system.updater._busy import BUSY, BUSY_LIMIT, BUSY_RETRY, InstallationBusyError, gate_present
 from heinzel.modules.system.updater._schedule_kernel import UpdateKernel
-from heinzel.modules.system.updater._schedule_plan import failure_message
+from heinzel.modules.system.updater._schedule_plan import Plan, failure_message
 from heinzel.modules.system.updater._schedule_policy import error_reason
 from heinzel.modules.system.updater._schedule_state import unlock as _unlock
 
@@ -32,6 +32,7 @@ class ScheduleBusy:
 
     _kernel: UpdateKernel
     _version: str
+    plan: Plan
     _applying: IO[str] | None
     _error: str | None
     _clock: Callable[[], datetime]
@@ -49,6 +50,32 @@ class ScheduleBusy:
         """Drop a failure that is history (its retry time passed, or an older version ran) from the latest plan."""
         with self._editing() as plan:
             plan.expire(self._version, now)
+
+    def _repair_plugins(self) -> None:
+        """Install what plugins require but lack, declared by `Schedule`."""
+        raise NotImplementedError
+
+    def _after_quiet_check(self, *, busy: bool) -> None:
+        """After a check that installs nothing: the desktop app and missing plugins, unless an update is pending.
+
+        Then the app is only fetched: an update that stays pending must not keep the app from following for good. Not
+        while a countdown runs, which a download would hold up.
+        """
+        plan = self.plan
+        if not busy and not plan.core and not plan.plugins:
+            self._refresh_desktop()
+            self._repair_plugins()
+        elif plan.apply_at is None:
+            self._fetch_desktop()
+
+    def _fetch_desktop(self) -> None:
+        """Have this hz's desktop app here before it can be installed: the web head's `AutoUpdater` does."""
+
+    def _refresh_desktop(self) -> None:
+        """Bring an already installed desktop shell up to this running stable Core: the web head's `AutoUpdater` does.
+
+        The desktop installation belongs to the heads, which this context does not import.
+        """
 
     _gate_since: datetime | None = None
     """Since when a gate of another installation change has been there without a break; this process only."""

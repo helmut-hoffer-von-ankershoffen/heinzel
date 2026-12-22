@@ -366,11 +366,11 @@ def test_a_job_that_a_busy_machine_stopped_runs_again_once_a_trial_finishes_in_t
     assert len(game.runs.started) > 7 + 10  # back on its schedule of every five minutes
 
 
-def test_ten_days_of_hanging_trials_never_end_the_scheduler(play):
+def test_three_days_of_hanging_trials_never_end_the_scheduler(play):
     game = play(HANGS)
-    status = game.hours(240)
+    status = game.hours(72)  # without its cap the backoff overflowed after 45
     assert status.quarantined
-    assert 200 < len(game.runs.started) <= 245  # one an hour
+    assert 60 < len(game.runs.started) <= 77  # one an hour
     assert game.state.failures == QUARANTINE_AFTER
     game.state.lift()  # and a job that fails for ever outside a quarantine has a backoff that stays finite
     game.state.failures = 5000
@@ -435,10 +435,10 @@ def test_a_trial_and_the_time_of_the_next_one_are_told(play):
     status = game.hours(0.6)
     assert status.quarantined
     assert (status.trial, status.next) == (False, game.state.last_end + TRIAL_AFTER)
-    daily = play(HANGS, task=replace(OFTEN, id="example:daily", schedule="0 9 * * *"))
-    status = daily.hours(24 * 6)
-    assert status.quarantined
-    assert (status.next.hour, status.next.minute) == (9, 0)  # a rare job is tried at its next time, not hourly
+    rare = play(HANGS, task=replace(OFTEN, id="example:rare", schedule="0 */3 * * *"))
+    status = rare.hours(18)  # five runs, from 12:00 to midnight, and a failed trial at 03:00
+    assert (status.quarantined, len(rare.runs.started)) == (True, 6)
+    assert (status.next.hour, status.next.minute) == (6, 0)  # a rare job is tried at its next time, not hourly
     game = play(HANGS)
     while not (status := game.hours(1 / 60)).trial:
         pass

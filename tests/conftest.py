@@ -7,11 +7,13 @@ import math
 import os
 import re
 import shutil
+import socket
 import sys
 import tempfile
 import time
 from collections.abc import Callable, Iterator
 from pathlib import Path
+from typing import Any
 
 import pytest
 
@@ -125,6 +127,24 @@ def _release_redirect_offline(monkeypatch: pytest.MonkeyPatch) -> None:
         raise OSError(msg)
 
     monkeypatch.setattr(_github, "_head", offline)
+
+
+@pytest.fixture(autouse=True)
+def _github_api_offline(monkeypatch: pytest.MonkeyPatch, request: pytest.FixtureRequest) -> None:
+    """No test asks api.github.com: all the machines behind one address share its 60 anonymous requests an hour.
+
+    It refuses the name lookup, below everything a test may fake (`_github.get_json`, `_github._open`, the Mac app's own
+    reader), and names the test. An `hz` that a test starts has `tests/fixtures/github_offline` for this.
+    """
+    lookup, test = socket.getaddrinfo, request.node.nodeid
+
+    def offline(host: Any, *args: Any, **kwargs: Any) -> Any:
+        if host in {"api.github.com", b"api.github.com"}:
+            msg = f"the suite stays offline: {test} asked api.github.com; let it fake the answer"
+            raise OSError(msg)
+        return lookup(host, *args, **kwargs)
+
+    monkeypatch.setattr(socket, "getaddrinfo", offline)
 
 
 @pytest.fixture(autouse=True)
