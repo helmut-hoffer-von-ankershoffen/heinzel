@@ -22,7 +22,8 @@ the repository variable RELEASE_CHANNELS names `edge`, the rulesets B1, B2, B3',
 settings note words them (research: release-branch settings, section 2), environment `release` admits branch `main`
 only (A1), every tag pattern the signing environment admits has the key-only creation rule and it admits `v*rc*`
 (B5'), and the signing policy of the stamped tree (`--root`, the tree Publish runs on the tag) signs the candidate's
-tag ref. Anything it cannot read keeps the cut a dry run. Signing, notarization, PyPI and TestFlight are not here:
+tag ref. It also stops candidates once PyPI holds 80% of the project's storage limit (`pypi_gap`); finals go on.
+Anything it cannot read keeps the cut a dry run. Signing, notarization, PyPI and TestFlight are not here:
 they run on the pushed tag.
 
 Owner check, not read here: when the job token gets no `bypass_actors` for a ruleset, `ready` cannot see them; the
@@ -47,6 +48,7 @@ import subprocess
 import sys
 import time
 import tomllib
+import urllib.request
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
@@ -82,6 +84,11 @@ TAG_RULES = {(RC_TAGS, "creation"): KEY, (RC_TAGS, "deletion"): NOBODY, (ALL_TAG
 Finals still come from `release-tag.yml` with the job token and `release_retag.py replace`, so creation and deletion
 of a final tag stay open until finals move to the key path; then B3', B4b and B5' widen back to `v*` (a rule on
 `refs/tags/v*` also covers `refs/tags/v*rc*`)."""
+PYPI = "https://pypi.org/pypi/heinzel/json"
+PYPI_LIMIT_MB = 10_000
+"""PyPI's default storage limit of a project; the maintainer's PyPI settings show the project's own."""
+PYPI_STOP_MB = PYPI_LIMIT_MB * 8 // 10
+"""Candidates stop here, so stable releases keep the rest (ADR 0114, PyPI budget). A file name is never free again."""
 WAIT, TOOL_ERROR = 75, 70
 GIT = shutil.which("git") or "git"
 POLL = 60
@@ -456,6 +463,24 @@ def ready(read: Callable[[str], Any], tag: str, channels: str, root: Path = ROOT
     return missing
 
 
+def pypi_index() -> dict[str, Any]:
+    """PyPI's public record of the project: every release with its files."""
+    with urllib.request.urlopen(PYPI, timeout=30) as answer:
+        found: dict[str, Any] = json.load(answer)
+    return found
+
+
+def pypi_gap(index: Callable[[], dict[str, Any]] = pypi_index) -> list[str]:
+    """Why PyPI's storage stops candidates; empty while the project's files are below 80% of the limit."""
+    try:
+        used = sum(int(row["size"]) for files in index()["releases"].values() for row in files) // 1_000_000
+    except (*UNREADABLE, AttributeError) as exc:
+        return [f"PyPI's use of the project cannot be read ({type(exc).__name__})"]
+    if used < PYPI_STOP_MB:
+        return []
+    return [f"PyPI holds {used} MB of the project, candidates stop at {PYPI_STOP_MB} of {PYPI_LIMIT_MB} MB (ADR 0114)"]
+
+
 def cliff_requirement(lock: str) -> str:
     """git-cliff's locked version and the hashes of its wheels, as one `--require-hashes` requirements line.
 
@@ -566,7 +591,7 @@ def main(argv: list[str] | None = None) -> int:
         elif args.command == "cliff":
             print(cliff_requirement((args.root / "uv.lock").read_text(encoding="utf-8")))
         else:
-            missing = ready(github()[0], args.tag, args.channels, args.root)
+            missing = ready(github()[0], args.tag, args.channels, args.root) + pypi_gap()
             print(json.dumps({"push": not missing, "missing": missing}))
     except CutError as exc:
         print(f"refused: {exc}", file=sys.stderr)
