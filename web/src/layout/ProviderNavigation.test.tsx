@@ -1,4 +1,4 @@
-import { screen, waitFor, within } from "@testing-library/react";
+import { act, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { Palette } from "lucide-react";
 import { describe, expect, it } from "vitest";
@@ -235,6 +235,21 @@ describe("navigation declared by any installed provider", () => {
     renderAt("/doctor");
     await screen.findByRole("link", { name: "Local conditions" });
     expect(plain.calls.some((call) => call.url.endsWith("/ui/waiting"))).toBe(false);
+  });
+
+  it("drops the number once it is not fresh any more", async () => {
+    let up = true;
+    mockApi({
+      ...answers,
+      "/api/system/ui/navigation": [{ ...entry, waiting_label: "to read" }],
+      "/api/system/ui/waiting": () =>
+        up ? [{ id: entry.id, count: 3, problem: null }] : { status: 503, body: { error: "busy" } },
+    });
+    const { client } = renderAt("/doctor");
+    await screen.findByRole("link", { name: "Local conditions, 3 to read" });
+    up = false;
+    await act(() => client.refetchQueries({ queryKey: ["ui", "waiting"] }));
+    expect(await screen.findByRole("link", { name: "Local conditions" })).toBeInTheDocument();
   });
 
   it("keeps the entry without a number when counting fails", async () => {

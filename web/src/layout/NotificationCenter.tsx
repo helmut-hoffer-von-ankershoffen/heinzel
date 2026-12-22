@@ -17,7 +17,9 @@ import { useEffect, useState } from "react";
 import { useNavigate } from "react-router";
 import type { SchemaNotice } from "@/api/client";
 import { useNotices } from "@/api/queries";
+import { standing } from "@/api/standing";
 import { CountBadge } from "@/components/CountBadge";
+import { NotFresh } from "@/components/common";
 import { Gnome } from "@/components/Gnome";
 import { HeinzelAvatar } from "@/components/HeinzelAvatar";
 import { PaneAction, PaneTitle } from "@/components/PaneActions";
@@ -114,6 +116,7 @@ export function NotificationPanel({ onClose, navOpen }: { onClose: () => void; n
   const local = isLocalServer();
   const browser = useDesktopState();
   const notices = useLiveNotices();
+  const { since } = standing(notices);
   const [seen, markSeen] = useSeen();
   const [kind, setKind] = useState<SchemaNotice["kind"] | "all">("all");
   const navigate = useNavigate();
@@ -185,6 +188,7 @@ export function NotificationPanel({ onClose, navOpen }: { onClose: () => void; n
         ))}
       </div>
       <div className="min-h-0 flex-1 overflow-y-auto px-2 pb-3">
+        {since !== null && <NotFresh since={since} />}
         {groups.length === 0 && (
           <div className="flex flex-col items-center gap-2 px-3 py-8 text-center">
             {!notices.isLoading && <Gnome state="asleep" />}

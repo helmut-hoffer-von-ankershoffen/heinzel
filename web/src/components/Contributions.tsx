@@ -206,7 +206,8 @@ function useEntry<K extends Kind>(kind: K, entry: EntryOf<K>, updatedAt: number)
     refetchInterval: entry.refresh * 1000,
     retry: false,
   });
-  return query.data ?? entry;
+  // The list's own copy only starts it off. Nothing here means that the server refused this browser since.
+  return query.data ?? { ...entry, item: null, widget: null, views: null, badge: null };
 }
 
 export function useNow(every = 1000): Date {

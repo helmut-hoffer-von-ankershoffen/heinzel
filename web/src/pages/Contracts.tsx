@@ -107,7 +107,7 @@ export function Contracts() {
               <div className="flex flex-col gap-4 lg:flex-row">
                 <section
                   aria-label={t("workflow.graph")}
-                  className="h-[34rem] min-w-0 shrink-0 overflow-hidden lg:flex-1 lg:shrink rounded-xl border border-border bg-background"
+                  className="h-[min(34rem,75dvh)] min-w-0 shrink-0 overflow-hidden lg:flex-1 lg:shrink rounded-xl border border-border bg-background"
                 >
                   <GraphCanvas
                     nodes={placed.nodes}

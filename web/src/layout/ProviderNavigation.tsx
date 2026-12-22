@@ -4,6 +4,7 @@ import type { LucideIcon } from "lucide-react";
 import { Link, matchPath, useLocation } from "react-router";
 import type { SchemaNavEntry } from "@/api/client";
 import { useNavigation, useWaiting } from "@/api/queries";
+import { standing } from "@/api/standing";
 import { ICONS, useEffectRunner } from "@/components/Contributions";
 import { CountBadge, namedCount } from "@/components/CountBadge";
 import { type AppIcon, ownIcon } from "@/components/PluginIcon";
@@ -29,7 +30,8 @@ export function useProviderEntries(): ProviderEntry[] {
   const location = useLocation();
   const entries = (navigation.data ?? []).filter((entry) => entry.sidebar && !entry.problem);
   const waiting = useWaiting(entries.some((entry) => entry.waiting_label));
-  const counts = new Map((waiting.data ?? []).map((item) => [item.id, item.count ?? 0]));
+  // A number has no room for "as of": one that is not fresh is not shown.
+  const counts = new Map((standing(waiting).act ? (waiting.data ?? []) : []).map((item) => [item.id, item.count ?? 0]));
   return entries.flatMap((entry) => {
     const effect = entry.sidebar;
     if (!effect) return [];
