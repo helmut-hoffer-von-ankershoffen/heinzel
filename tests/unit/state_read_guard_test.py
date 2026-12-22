@@ -58,7 +58,7 @@ ALLOWED: dict[tuple[str, str], str] = {
     ("heads/install.py", "excluded_plugins"): INSTALLER,
     ("modules/system/notify/_told.py", "remember"): TOLD,
     ("modules/system/notify/_told.py", "told_names"): TOLD,
-    ("modules/system/runner/chat/_store.py", "ChatStore._naming"): NAMED,
+    ("modules/system/runner/chat/_find.py", "naming"): NAMED,
     ("modules/ai/_usage.py", "UsageLedger._foreign"): USAGE,
     ("heads/_desktop_release.py", "_accepted"): RUNTIME,
     ("heads/web/_terminal.py", "_authenticated"): RUNTIME,
