@@ -108,7 +108,14 @@ struct LiveActivityTests {
         }
         func titles(_ countdown: CountdownPresentation) -> [String] { countdown.buttons.map(\.title) }
         let free = shown(object(.free), -10)
-        precondition(free.headline == "Mina · Up next." && titles(free) == ["Join", "Running late", "Can't attend"])
+        precondition(free.headline == "Mina · Start at 11:00." && titles(free) == ["Join", "Running late", "Can't attend"])
+        // The system draws the activity once and never again (xg8hm): the line must stay true until it is removed.
+        for (mode, line) in [(AttentionMode.free, "Start at 11:00."), (.meetNone, "Time is up at 11:00."), (.meetFollow, "Time is up at 11:00.")] {
+            for minute in [-10, -5, -2, -1, 0, 1, 2] {
+                let words = shown(object(mode), minute)
+                precondition(words.headline == "Mina · " + line && words.spoken.hasPrefix(words.headline), "\(mode) \(minute): \(words.headline)")
+            }
+        }
         precondition(free.clock == .down(at(0)) && free.buttons.allSatisfy { !$0.inPlace } && free.muted == false)
         precondition(titles(shown(object(.free), -1)) == ["Join", "Running late", "Can't attend"])
         precondition(shown(object(.free), 1).clock == .up(at(0)) && shown(object(.free), 1).shown.colour == .red)
@@ -123,8 +130,26 @@ struct LiveActivityTests {
         precondition(titles(shown(object(.going), -5)) == ["Join"] && shown(object(.going), -5).waiting == nil)
         precondition(CountdownPresentation.redraw(object(.going)) == at(-10))
         precondition(CountdownPresentation.redraw(object(.free)) == at(0))
-        precondition(CountdownPresentation.dismissal(object(.free), now: at(0)) == at(15))
+        precondition(CountdownPresentation.dismissal(object(.free), now: at(0)) == at(2), "gone two minutes after the target")
         precondition(CountdownPresentation.dismissal(object(.free), now: at(0), grace: 60) == at(1))
+        var gap = object(.meetFollow)
+        gap.nextStart = target + 600
+        precondition(CountdownPresentation.dismissal(gap, now: at(0)) == at(2), "the running meeting's end counts, not the next start")
+        var travelling = object(.going)
+        travelling.nextStart = target + 600
+        precondition(CountdownPresentation.dismissal(travelling, now: at(0)) == at(12), "on the way, the start counts")
+        // Stay longer moves the removal, and brings back a countdown the system had removed at its old time.
+        let longer = AttentionObject(
+            id: "a1", rev: 2, mode: .meetFollow, target: target + 300, nextStart: target, current: .init(title: "Roadmap sync"),
+            next: .init(title: "Supplier review"), speaker: .init(name: "Mina", hat: "#0f766e"), told: true, muted: false,
+            skip: false, can: ["ended", "extend"])
+        let started = CountdownPresentation.Started(id: "countdown-a1", dismissal: at(2))
+        precondition(CountdownPresentation.dismissal(longer, now: at(1)) == at(7))
+        precondition(started.allows("countdown-a1", until: at(7), now: at(3)), "extended after it was removed")
+        precondition(!started.allows("countdown-a1", until: at(7), now: at(1)), "dismissed by the person: stays away")
+        precondition(!started.allows("countdown-a1", until: at(2), now: at(3)), "over: does not come back")
+        precondition(started.allows("countdown-b2", until: at(2), now: at(1)))
+        precondition(CountdownPresentation.Started(started.stored) == started && CountdownPresentation.Started("countdown-a1") == nil)
         precondition(CountdownPresentation.drawn(object(.free), now: at(-1), stale: true) == at(0))
         precondition(CountdownPresentation.drawn(object(.free), now: at(-1), stale: false) == at(-1))
         precondition(CountdownPresentation.drawn(object(.free), now: at(3), stale: true) == at(3))

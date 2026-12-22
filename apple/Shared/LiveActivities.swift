@@ -209,7 +209,8 @@ struct CountdownPresentation: Equatable {
         let joinOpen = joinable && now.timeIntervalSince1970 >= Double(start - Self.joinLead)
         self.shown = shown
         counting = shown.live && object.mode != .going
-        headline = shown.live ? "\(object.speaker.name) · \(shown.headline)" : shown.line
+        headline = shown.live
+            ? "\(object.speaker.name) · \(Self.lasting(object, time) ?? shown.headline)" : shown.line
         detail = shown.live ? shown.detail : nil
         clock = !shown.live ? .none
             : object.mode == .going ? .at(time(Date(timeIntervalSince1970: TimeInterval(start))))
@@ -242,6 +243,17 @@ struct CountdownPresentation: Equatable {
         spoken = headline + (detail.map { ", \($0)" } ?? "")
     }
 
+    /// The line of a live countdown. The system draws it once and keeps that drawing until it is removed (see `grace`),
+    /// so it names the time and holds before, at and after it: never the minutes left. The clock counts by itself.
+    private static func lasting(_ object: AttentionObject, _ time: (Date) -> String) -> String? {
+        let target = time(Date(timeIntervalSince1970: TimeInterval(object.target)))
+        return switch object.mode {
+        case .going: nil
+        case .free: object.told ? "They know: you join at \(target)." : "Start at \(target)."
+        case .meetNone, .meetFollow: "Time is up at \(target)."
+        }
+    }
+
     /// The latest time hz can still serve the cached countdown (_attention.plan).
     /// A missed meeting keeps its normal window. An explicit answer has a shorter one.
     static func expiredOffline(_ object: AttentionObject, now: Date) -> Bool {
@@ -252,15 +264,38 @@ struct CountdownPresentation: Equatable {
         return now.timeIntervalSince1970 >= last
     }
 
-    /// How long a live countdown stays on the Lock Screen after its target: hz's own window (see `expiredOffline`).
-    static let grace: TimeInterval = 15 * 60
+    /// How long a live countdown stays on the Lock Screen after its target. Its buttons work until then.
+    static let grace: TimeInterval = 2 * 60
     /// How long an explicit answer (joined, declined, ended, missed) leaves it.
     static let answerGrace: TimeInterval = 30
 
-    /// When the system removes a live countdown on its own: the later of target and start, plus the grace.
+    /// When the system removes a live countdown on its own: the grace after its target, on the way after the start.
     static func dismissal(_ object: AttentionObject, now: Date, grace: TimeInterval? = nil) -> Date {
-        let last = Double(max(object.target, object.nextStart ?? object.target))
-        return Date(timeIntervalSince1970: last + (grace ?? Self.grace))
+        let last = object.mode == .going ? max(object.target, object.nextStart ?? object.target) : object.target
+        return Date(timeIntervalSince1970: Double(last) + (grace ?? Self.grace))
+    }
+
+    /// The activity started last. One the person dismissed stays away; one the system removed at `dismissal` comes
+    /// back when the countdown was made longer after that.
+    struct Started: Equatable {
+        let id: String
+        let dismissal: Date
+
+        init(id: String, dismissal: Date) {
+            self.id = id
+            self.dismissal = dismissal
+        }
+
+        init?(_ stored: String?) {
+            guard let parts = stored?.split(separator: " "), parts.count == 2, let time = Double(parts[1]) else { return nil }
+            self.init(id: String(parts[0]), dismissal: Date(timeIntervalSince1970: time))
+        }
+
+        var stored: String { "\(id) \(dismissal.timeIntervalSince1970)" }
+
+        func allows(_ other: String, until: Date, now: Date) -> Bool {
+            other != id || (now >= dismissal && until > dismissal)
+        }
     }
 
     /// The instant to draw for: a stale activity was last drawn before its target, so it is drawn as of the redraw
