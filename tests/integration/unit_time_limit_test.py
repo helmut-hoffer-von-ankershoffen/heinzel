@@ -280,6 +280,9 @@ def test_a_new_test_close_to_its_limit_fails_and_one_from_main_is_named(tmp_path
     git = ["git", "-c", "user.name=T", "-c", "user.email=t@example.invalid", "-c", "core.hooksPath=/dev/null"]
     for step in (["init", "-q"], ["add", "."], ["commit", "-qm", "main"], ["update-ref", MAIN, "HEAD"]):
         subprocess.run([*git, *step], cwd=tmp_path, check=True, timeout=process_hang())
+    # The test from main moves to another file that also gets a comment: it stays the test from main.
+    (tmp_path / "known_test.py").rename(tmp_path / "moved_test.py")
+    (tmp_path / "moved_test.py").write_text("# Moved.\n" + CLOSE_PROBE.format(name="known"))
     (tmp_path / "new_test.py").write_text(CLOSE_PROBE.format(name="new"))
     own = {name: value for name, value in os.environ.items() if name != "CI" and not name.startswith("COVERAGE")}
     done = subprocess.run(
@@ -295,6 +298,6 @@ def test_a_new_test_close_to_its_limit_fails_and_one_from_main_is_named(tmp_path
     failed, _, named = done.stdout.partition("above 30% of their CPU limit")
     assert "ERROR at teardown of test_new[0.6] " in failed
     assert "Too close to its limit: 0." in failed
-    assert {"known_test.py::test_known[0.33]", "known_test.py::test_known[0.6]", "new_test.py::test_new[0.33]"} == {
+    assert {"moved_test.py::test_known[0.33]", "moved_test.py::test_known[0.6]", "new_test.py::test_new[0.33]"} == {
         line.partition(": ")[0] for line in named.splitlines() if " of its limit of 1 s" in line
     }

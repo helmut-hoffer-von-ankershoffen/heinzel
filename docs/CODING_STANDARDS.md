@@ -134,9 +134,9 @@ slow only when both its CPU time and its wall time are over the limit. A process
 `timeout=process_hang()` from `heinzel.testing`: that limit ends a hang and never judges speed.
 
 GitHub's Linux takes up to three times the CPU time of a Mac. So the end of every run names the tests above 30 % of their
-limit, and in Core, whose `pyproject.toml` sets `hz_cheap_tests`, a new or changed one above 40 % fails on your machine:
-simulate fewer hours, take larger steps or share one fixture, and keep what the test proves. Never raise its limit for
-that.
+limit, and in Core, whose `pyproject.toml` sets `hz_cheap_tests`, a new or changed one above 40 % fails on your machine.
+A test that `origin/main` has like this, in any file, is only named. Simulate fewer hours, take larger steps or share one
+fixture, and keep what the test proves. Never raise its limit for that.
 
 - File names end in `_test.py` and mirror `src/`: `tests/unit/kernel/kernel_test.py` tests `src/heinzel/kernel/_kernel.py`.
 - Arrange–act–assert, one behaviour per test, names that state the behaviour:

@@ -14,8 +14,8 @@ so CPU time over its budget counts only when its wall time is over it as well. A
 a hang alone (`_timing.process_hang`).
 
 A test that stays under its budget but above `CLOSE` of it is named in the summary: it may fail on a slower machine.
-In a project that sets `hz_cheap_tests` it fails above `REFUSED` when its file is new or changed, on a person's own
-machine (`_must_be_cheap`).
+In a project that sets `hz_cheap_tests` it fails above `REFUSED` when the test itself is new or changed, on a person's
+own machine (`_must_be_cheap`).
 
 Like `_timing`, this module imports nothing of Heinzelmännchen.
 """
@@ -34,6 +34,8 @@ from typing import TYPE_CHECKING
 
 import pytest
 from _pytest.runner import runtestprotocol  # what pytest-rerunfailures uses to run a test again
+
+from heinzel.testing._definition import definition
 
 if TYPE_CHECKING:
     from _pytest.terminal import TerminalReporter
@@ -77,7 +79,6 @@ NEAR = "close_to_its_limit"
 CHEAP = "hz_cheap_tests"
 """The pytest setting that refuses a new or changed test above `REFUSED` of its budget."""
 
-_CHANGED = pytest.StashKey[frozenset[Path]]()
 _times = os.times
 _waitid = getattr(os, "waitid", None)
 _THREADS = pytest.StashKey[int]()
@@ -144,39 +145,52 @@ def _close() -> float:
     return 2 * CLOSE if _hosted() else CLOSE
 
 
-def _changed_files(root: Path) -> frozenset[Path]:
-    """The files under `root` that differ from its merge base with `origin/main`, new ones included; none if unknown."""
+def _git(folder: Path, *arguments: str) -> str | None:
+    """What git says in `folder`, also when it found nothing (1); None when it can't answer."""
+    try:
+        done = subprocess.run(  # noqa: S603 - fixed arguments
+            ["git", *arguments],  # noqa: S607 - whichever git the person uses
+            cwd=folder,
+            capture_output=True,
+            encoding="utf-8",
+            errors="replace",
+            check=False,
+            timeout=30,
+        )
+    except (OSError, subprocess.SubprocessError):
+        return None
+    return done.stdout if done.returncode in (0, 1) else None
 
-    def git(*arguments: str) -> list[str]:
-        try:
-            done = subprocess.run(  # noqa: S603 - fixed arguments
-                ["git", *arguments],  # noqa: S607 - whichever git the person uses
-                cwd=root,
-                capture_output=True,
-                text=True,
-                check=False,
-                timeout=30,
-            )
-        except (OSError, subprocess.SubprocessError):
-            return []
-        return done.stdout.splitlines() if done.returncode == 0 else []
 
-    changed = git("diff", "--name-only", "--relative", "--merge-base", "origin/main")
-    return frozenset(root / name for name in [*changed, *git("ls-files", "--others", "--exclude-standard")])
+def _new_or_changed(root: Path, path: Path, function: str, owner: str | None = None) -> bool:
+    """Whether the merge base with `origin/main` has no test like this one in any file; False if that is unknown.
+
+    A comment beside the test, an edit elsewhere in its file and a move to another file leave it as it was.
+    """
+    name = owner or function
+    now = definition(path.read_text(encoding="utf-8"), name)
+    base = _git(root, "merge-base", "HEAD", "origin/main")
+    if not now or not base:
+        return False
+    files = _git(root, "grep", "-l", "--full-name", "--fixed-strings", f"def {function}(", base.strip(), "--", "*.py")
+    if files is None:
+        return False
+    before = [_git(root, "show", file) for file in files.splitlines()]
+    return all(text is not None and definition(text, name) != now for text in before)
 
 
 def _must_be_cheap(item: pytest.Item) -> bool:
-    """Whether a test close to its limit fails: where the project asks for it, and the test's file is new or changed.
+    """Whether a test close to its limit fails: where the project asks for it, and the test is new or changed.
 
     Only on a person's own machine, where it is still being written, and never under coverage, which costs time itself.
     """
-    config = item.config
     coverage = sys.modules.get("coverage")
-    if not config.getini(CHEAP) or _hosted() or (coverage and coverage.Coverage.current()):
+    if not item.config.getini(CHEAP) or _hosted() or (coverage and coverage.Coverage.current()):
         return False
-    if (changed := config.stash.get(_CHANGED, None)) is None:
-        changed = config.stash[_CHANGED] = _changed_files(config.rootpath)
-    return item.path in changed
+    if (function := getattr(item, "originalname", None)) is None:
+        return False  # no test function
+    owner = getattr(item, "cls", None)
+    return _new_or_changed(item.config.rootpath, item.path, function, owner and owner.__name__)
 
 
 @dataclass(slots=True)
@@ -281,7 +295,8 @@ def _warn(item: pytest.Item, run: _Run, report: pytest.TestReport, used: float) 
             _fail(
                 report,
                 f"Too close to its limit: {said}, and {needed:.1f} s when repeated. GitHub's Linux takes up to three "
-                f"times as long. A new or changed test may use {REFUSED:.0%}: let it do less for the same proof.",
+                f"times as long, so a test that origin/main does not have like this may use {REFUSED:.0%}: let it do "
+                "less for the same proof. If the change is not yours, fetch origin/main first.",
             )
             return
     report.user_properties.append((NEAR, said))

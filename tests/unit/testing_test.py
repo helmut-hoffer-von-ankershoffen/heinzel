@@ -4,6 +4,7 @@ import ast
 import os
 import re
 import stat
+import subprocess
 import sys
 import threading
 import time
@@ -27,9 +28,12 @@ from heinzel.testing import (
     scaled,
     timeout_scale,
 )
+from heinzel.testing._definition import definition
 from heinzel.testing._limits import BUDGET, CLOSE, PARALLEL, REFUSED, UNIT_HANG, _Clock, _counted, _over
 
 pytestmark = pytest.mark.unit
+
+GIT = ("git", "-c", "user.name=T", "-c", "user.email=t@example.invalid", "-c", "core.hooksPath=/dev/null")
 
 REPO = Path(__file__).resolve().parents[2]
 MARKERS = [f"{level}: description" for level in CATEGORIES]
@@ -159,34 +163,103 @@ def test_sets_no_timeout_without_pytest_timeout():
     ("changes", "refused"),
     [
         ({}, True),
-        ({"file": "old_test.py"}, False),  # as on main: named only
+        ({"new": False}, False),  # as on main: named only
         ({"asked": False}, False),  # a plugin's project
         ({"hosted": "true"}, False),
         ({"covered": object()}, False),  # coverage costs time of its own
+        ({"function": None}, False),
     ],
 )
 def test_only_a_new_or_changed_test_on_a_persons_machine_must_be_cheap(monkeypatch, tmp_path, changes, refused):
-    facts = {"file": "new_test.py", "asked": True, "hosted": "", "covered": None} | changes
+    facts = {"new": True, "asked": True, "hosted": "", "covered": None, "function": "test_it"} | changes
     monkeypatch.setenv("CI", facts["hosted"])
     coverage = SimpleNamespace(Coverage=SimpleNamespace(current=lambda: facts["covered"]))
     monkeypatch.setitem(sys.modules, "coverage", coverage)
-    asked_git = []
-
-    def changed(root):
-        asked_git.append(root)
-        return frozenset({tmp_path / "new_test.py"})
-
-    monkeypatch.setattr(_limits, "_changed_files", changed)
-    config = SimpleNamespace(getini=lambda name: facts["asked"], stash=pytest.Stash(), rootpath=tmp_path)
-    test = SimpleNamespace(config=config, path=tmp_path / facts["file"])
-    assert [_limits._must_be_cheap(test) for _ in range(2)] == [refused] * 2  # type: ignore[arg-type]
-    assert len(asked_git) <= 1  # git is asked once
+    monkeypatch.setattr(_limits, "_new_or_changed", lambda *_: facts["new"])
+    config = SimpleNamespace(getini=lambda name: facts["asked"], rootpath=tmp_path)
+    test = SimpleNamespace(config=config, path=tmp_path / "a_test.py", cls=None, originalname=facts["function"])
+    assert _limits._must_be_cheap(test) is refused  # type: ignore[arg-type]
 
 
-def test_without_git_or_origin_main_no_test_counts_as_changed(tmp_path, monkeypatch):
-    assert _limits._changed_files(tmp_path) == frozenset()
+COSTLY = """
+STEPS = [1, 2]
+OTHER = 3
+
+@pytest.fixture(autouse=True)
+def guard():
+    yield 1
+
+@pytest.fixture
+def case():
+    return helper(4)
+
+def helper(size):
+    return size
+
+@pytest.mark.parametrize("step", STEPS)
+def test_costly(case, step):
+    assert case
+
+def test_beside():
+    assert OTHER
+
+class TestGroup:
+    def test_inside(self):
+        assert OTHER
+"""
+
+
+@pytest.mark.parametrize(
+    ("old", "new", "same"),
+    [
+        ("assert case", "assert case  # why", True),
+        ("def test_costly(case, step):", 'def test_costly(\n    case,\n    step,\n):\n    """Said."""', True),
+        ("OTHER = 3", "OTHER = 5", True),  # not used by it
+        ("def test_beside():", "def test_new():\n    pass\n\ndef test_beside():", True),
+        ("assert case", "assert case\n    assert step", False),
+        ("STEPS = [1, 2]", "STEPS = [1, 2, 3]", False),  # one more case
+        ('("step", STEPS)', '("step", [9])', False),
+        ("return helper(4)", "return helper(40)", False),
+        ("return size", "return size * 2", False),
+        ("yield 1", "yield 2", False),  # a fixture it gets without asking
+    ],
+)
+def test_a_test_is_the_same_until_something_it_runs_in_its_file_changes(old, new, same):
+    assert COSTLY.count(old) == 1
+    before, after = (definition(text, "test_costly") for text in (COSTLY, COSTLY.replace(old, new)))
+    assert before
+    assert (before == after) is same
+
+
+def test_a_test_class_counts_as_one_and_what_is_not_there_as_nothing():
+    changed = COSTLY.replace("OTHER = 3", "OTHER = 5")
+    assert definition(COSTLY, "TestGroup") != definition(changed, "TestGroup")
+    assert definition(COSTLY, "test_inside") == definition("def (", "test_costly") == frozenset()
+
+
+def test_a_test_from_main_stays_known_when_its_file_is_edited_or_moved(tmp_path, monkeypatch):
+    def git(*arguments):
+        subprocess.run([*GIT, *arguments], cwd=tmp_path, check=True, capture_output=True, timeout=scaled(10))
+
+    file, other = tmp_path / "a_test.py", tmp_path / "folder" / "b_test.py"
+    file.write_text(COSTLY)
+    git("init", "-q")
+    git("add", ".")
+    git("commit", "-qm", "main")
+    unknown = _limits._new_or_changed(tmp_path, file, "test_never_seen")
+    git("update-ref", "refs/remotes/origin/main", "HEAD")
+    file.write_text("# A comment.\n" + COSTLY + "\ndef test_new():\n    pass\n")
+    answers = {name: _limits._new_or_changed(tmp_path, file, name) for name in ("test_costly", "test_new")}
+    inside = _limits._new_or_changed(tmp_path, file, "test_inside", "TestGroup")
+    other.parent.mkdir()
+    file.rename(other)  # not even added to git yet
+    moved = _limits._new_or_changed(tmp_path, other, "test_costly")
+    other.write_text(COSTLY.replace("helper(4)", "helper(40)"))
+    edited = _limits._new_or_changed(tmp_path, other, "test_costly")
     monkeypatch.setenv("PATH", str(tmp_path))
-    assert _limits._changed_files(tmp_path) == frozenset()
+    without_git = _limits._new_or_changed(tmp_path, other, "test_costly")
+    assert (unknown, answers, inside) == (False, {"test_costly": False, "test_new": True}, False)
+    assert (moved, edited, without_git) == (False, True, False)
 
 
 def test_a_runner_names_the_tests_that_are_close_on_its_own_speed(monkeypatch):
