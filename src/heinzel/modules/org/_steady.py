@@ -32,6 +32,7 @@ from heinzel.modules.org._calendar_merge import Copy, copy_key, merge_copies
 from heinzel.modules.org._reminder_service import Profile
 from heinzel.services.core._attention import CalendarEvents, Unread
 from heinzel.services.core._meeting_events import has_others
+from heinzel.services.core._remembered import remembered
 
 HELD_FIELDS = frozenset(
     {
@@ -157,13 +158,16 @@ class LastGood:
         """When it was read last and what it held then that is not long over; None when it was never read."""
         with self._lock:
             held = self._all().get(_name(adapter, calendar))
-        return None if held is None else (held.at, _still(held, calendar or None, now))
+        # Read while the clock was ahead, it may lack today's meetings: then nothing is known.
+        known = held is not None and remembered(held.at, now) is not None
+        return (held.at, _still(held, calendar or None, now)) if held is not None and known else None
 
     def whole(self, adapter: str, ignored: set[str], now: datetime) -> tuple[datetime, list[Copy]] | None:
         """What all its calendars but the `ignored` ones held, when not even their list can be read."""
         left_out = {_name(adapter, calendar) for calendar in ignored}
         with self._lock:
-            held = [read for name, read in self._all().items() if name not in left_out]
+            reads = [read for name, read in self._all().items() if name not in left_out]
+        held = [read for read in reads if remembered(read.at, now) is not None]
         if not held:
             return None
         return min(read.at for read in held), [copy for read in held for copy in _still(read, None, now)]
