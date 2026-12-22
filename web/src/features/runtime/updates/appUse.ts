@@ -107,42 +107,54 @@ function question(): (() => Promise<boolean>) | null {
   return async () => (await browser({ action: "tabs" }))?.tabs?.some((tab) => Boolean(tab.url)) ?? false;
 }
 
+/** An answer older than this says nothing: asked every `ASK_MS`, one this old means the page slept since. */
+const FRESH_MS = ASK_MS + ANSWER_MS + 3_000;
+
+/** What the desktop said about its own surfaces; `unknown` until it answered, and again after the page slept. */
+export type DesktopUse = "free" | "used" | "unknown";
+
 /**
  * Follow whether the desktop's own surfaces are in use (its built-in browser, a text typed in a native window). It is
- * asked only while `wanted`: when nothing but its answer holds a restart. Without a fresh answer it counts as in use.
+ * asked only while `wanted`: when nothing but its answer holds a restart. macOS lets a hidden page sleep for minutes
+ * and run for seconds, so an answer counts from when it was asked for, and one from before a sleep never does.
  */
-export function followDesktopUse(wanted: () => boolean, tell: (inUse: boolean) => void): () => void {
+export function followDesktopUse(wanted: () => boolean): { use: () => DesktopUse; stop: () => void } {
   const ask = question();
-  if (!ask) {
-    tell(false);
-    return () => {};
-  }
+  if (!ask) return { use: () => "free", stop: () => {} };
   let current = 0;
   let askedAt: number | null = null;
+  let said: { used: boolean; at: number } | null = null;
   const look = () => {
     const now = Date.now();
     if (!wanted()) {
       current++; // an answer still on its way is old by the time one is wanted again
       askedAt = null;
-      tell(true);
+      said = null;
       return;
     }
     if (askedAt !== null && now - askedAt < ASK_MS) return;
     askedAt = now;
     const mine = ++current;
-    const answer = (inUse: boolean) => {
-      if (mine === current) tell(inUse);
+    const answer = (used: boolean) => {
+      if (mine === current) said = { used, at: now };
     };
     const late = window.setTimeout(() => answer(true), ANSWER_MS);
     ask()
-      .then((inUse) => answer(inUse !== false))
+      .then((used) => answer(used !== false))
       .catch(() => answer(true))
       .finally(() => window.clearTimeout(late));
   };
   look();
   const timer = window.setInterval(look, 1_000);
-  return () => {
-    current++;
-    window.clearInterval(timer);
+  return {
+    use: () => {
+      const age = said ? Date.now() - said.at : Number.POSITIVE_INFINITY;
+      if (!said || age < 0 || age > FRESH_MS) return "unknown";
+      return said.used ? "used" : "free";
+    },
+    stop: () => {
+      current++;
+      window.clearInterval(timer);
+    },
   };
 }

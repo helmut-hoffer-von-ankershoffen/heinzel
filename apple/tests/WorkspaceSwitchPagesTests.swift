@@ -157,7 +157,8 @@ import WebKit
             WorkspacePage(endpoint: Endpoint(address + "/#token=" + String(repeating: "x", count: 40), loopback: true)!, id: index)
         }
         let recover = CommandLine.arguments[1] == "recover-draft"
-        let renew = CommandLine.arguments[1] == "renew-session"
+        let asleep = CommandLine.arguments[1] == "renew-asleep"
+        let renew = CommandLine.arguments[1] == "renew-session" || asleep
         let rotate = CommandLine.arguments[1] == "rotated-lifecycle"
         precondition(pages.count == (recover || rotate || renew ? 1 : 9))
         let firstOpen = CommandLine.arguments[1] == "first-open"
@@ -179,9 +180,18 @@ import WebKit
                 history.pushState(null, '', '/draft');
                 document.querySelector('textarea').value = 'An unsent note';
                 window.toldToReadAgain = 0;
-                addEventListener('storage', () => { window.toldToReadAgain++; });
+                window.readAgain = 'nothing';
+                addEventListener('storage', async () => {
+                    window.toldToReadAgain++;
+                    const answer = await fetch('/api/lifecycle', { headers: { Authorization: 'Bearer ' + sessionStorage.getItem('hz.token') } });
+                    window.readAgain = answer.status;
+                });
+                window.ran = [Date.now()];
+                setInterval(() => window.ran.push(Date.now()), 100);
                 void 0;
                 """)
+            // Nothing asks the page meanwhile, since every question wakes it: WebKit suspends a page nobody sees.
+            if asleep { try await Task.sleep(for: .seconds(15)) }
             let refused = await WorkspaceWebSession.issue(in: view, for: pages[0].endpoint)
             precondition(refused == .signIn)
             try await WorkspaceWebSession.renew(in: view, for: pages[0].endpoint, token: "fixture-value")
@@ -190,6 +200,12 @@ import WebKit
             let kept = try await view.evaluateJavaScript(
                 "[location.pathname, document.querySelector('textarea').value, window.toldToReadAgain].join('|')") as? String
             precondition(kept == "/draft|An unsent note|1", "The page was reloaded or not told: \(kept ?? "nil")")
+            try await Task.sleep(for: .seconds(2))
+            let after = try await view.evaluateJavaScript(
+                "[window.readAgain, Math.max(...window.ran.slice(1).map((at, index) => at - window.ran[index]))]") as? [Any]
+            precondition(after?.first as? Int == 200, "The page did not read again with its new session: \(after ?? [])")
+            let slept = (after?.last as? NSNumber)?.doubleValue ?? 0
+            print("SLEPT \(Int(slept)) ms")
             return
         }
         if recover {
