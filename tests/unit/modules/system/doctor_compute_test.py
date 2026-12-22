@@ -1,8 +1,13 @@
 """The compute breakdown of Doctor: Python, graphics and media, web content and other processes Heinzel costs."""
 
+import ctypes
 import json
+import os
+import subprocess
+import sys
 from pathlib import Path
 
+import psutil
 import pytest
 
 from heinzel import GraphicWidget, WidgetViews
@@ -175,6 +180,51 @@ def test_the_overview_renders_and_the_widget_shows_the_families():
     assert "Web content" in text
 
 
-def test_reading_the_live_table_never_raises():
-    rows = _compute.read_table()
-    assert all(row.pid > 0 for row in rows)
+def _everything() -> list[Row]:
+    """Every process as psutil sees it, with who is responsible for it: what the table is a part of."""
+    rows = [_compute._row(process.info) for process in psutil.process_iter(_compute.FIELDS)]
+    if sys.platform != "darwin":
+        return rows
+    owner_of = ctypes.CDLL(None).responsibility_get_pid_responsible_for_pid
+    return [row.model_copy(update={"responsible": owner_of(row.pid)}) for row in rows if row.pid > 0]
+
+
+@pytest.fixture
+def family():
+    """This process with a child that has a child of its own; each says when it runs."""
+    code = "import subprocess, sys; p = subprocess.Popen(['/bin/cat'], stdin=0); print(p.pid, flush=True); p.wait()"
+    child = subprocess.Popen([sys.executable, "-c", code], stdin=subprocess.PIPE, stdout=subprocess.PIPE)
+    grandchild = int(child.stdout.readline())
+    yield {os.getpid(), child.pid, grandchild}
+    child.stdin.close()  # ends the grandchild, and with it the child
+    child.stdout.close()
+    child.wait()
+
+
+def test_the_live_table_holds_every_process_of_a_family_as_psutil_describes_it(family):
+    found = {row.pid: row for row in _compute.heinzel_rows(_compute.read_table({os.getpid()}), {os.getpid()})}
+    assert family <= set(found)
+    expected = {row.pid: row for row in _compute.heinzel_rows(_everything(), {os.getpid()})}
+    for pid in family:
+        kept = ("ppid", "name", "path", "started")
+        assert [getattr(found[pid], name) for name in kept] == [getattr(expected[pid], name) for name in kept]
+
+
+@pytest.mark.skipif(sys.platform != "darwin", reason="only macOS has a cheaper list than psutil's")
+def test_only_heinzels_processes_are_read_in_full(monkeypatch, family):
+    read = []
+    row = _compute._row
+    monkeypatch.setattr(_compute, "_row", lambda info, owner: read.append(info["pid"]) or row(info, owner))
+    monkeypatch.setattr(psutil, "process_iter", lambda *_args: pytest.fail("every process was read"))
+    _compute.read_table({os.getpid()})
+    assert family <= set(read)
+    assert len(read) == len(set(read)) < len(psutil.pids())
+
+
+@pytest.mark.skipif(sys.platform != "darwin", reason="only macOS has a cheaper list than psutil's")
+def test_every_process_is_read_when_the_system_library_does_not_answer(monkeypatch, family):
+    def missing() -> None:
+        raise AttributeError
+
+    monkeypatch.setattr(_compute, "_MacProcesses", missing)
+    assert family <= {row.pid for row in _compute.read_table({os.getpid()})}

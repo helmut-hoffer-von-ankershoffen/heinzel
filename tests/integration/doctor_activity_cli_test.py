@@ -20,7 +20,7 @@ FIXTURE = Path(__file__).resolve().parents[1] / "fixtures" / "activity_report.js
 def _reader(monkeypatch):
     report = ActivityReport.model_validate(json.loads(FIXTURE.read_text()))
     monkeypatch.setattr(_activity, "read_report", lambda _state: report)
-    monkeypatch.setattr(_compute, "read_table", list)  # an empty table: the live one changes between heads
+    monkeypatch.setattr(_compute, "read_table", lambda _roots: [])  # an empty table: the live one changes between heads
 
 
 def test_json_carries_the_compute_breakdown_by_kind(kernel):
