@@ -7,6 +7,10 @@ A Decline makes hz quiet: it holds the same way while its calendar fails, but a 
 still says after `BRIDGE` what it said before, or a meeting that has moved. When in doubt, announce.
 """
 
+__lazy_modules__ = [
+    "heinzel.modules.org._attention_clock",
+]
+
 from datetime import datetime, timedelta
 from typing import Literal
 
