@@ -169,7 +169,7 @@ class GitHubReleases(SignedSource):
         except (OSError, ValueError):
             pass  # whatever is wrong there, the REST API answers or says why not
         answer = _github.get_json(self.latest_url, None, timeout)
-        version = _stable(answer["tag_name"], prerelease=bool(answer.get("prerelease")))
+        version = _stable(answer["tag_name"], prerelease=_release_index.flagged(answer))
         return str(version), _github_link(answer["html_url"])
 
     @override

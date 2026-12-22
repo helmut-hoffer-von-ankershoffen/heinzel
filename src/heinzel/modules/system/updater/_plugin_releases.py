@@ -42,6 +42,7 @@ from heinzel.kernel import (
 )
 from heinzel.modules.system._pypi import PYPI
 from heinzel.modules.system._pypi import fetch as _fetch
+from heinzel.modules.system._release_index import is_public
 from heinzel.modules.system.plugin._sources import JsonGetter, PluginSource, github_getter, github_project_at
 from heinzel.modules.system.updater import _adapter_tags, _github_kept, _named_plugins
 from heinzel.modules.system.updater._announced import plugin_requires
@@ -291,7 +292,7 @@ class PyPIPluginReleases(PluginReleases):
         """
         release: object = self._get()(f"{base}/releases/tags/{urllib.parse.quote(name)}/v{urllib.parse.quote(version)}")
         item = cast("dict[str, Any]", release) if isinstance(release, dict) else {}
-        if item.get("draft") or item.get("prerelease") or not isinstance(item.get("assets"), list):
+        if not is_public(item) or not isinstance(item.get("assets"), list):
             return set()
         digests: set[str] = set()
         for asset in cast("list[object]", item["assets"]):
@@ -444,7 +445,7 @@ class PyPIPluginReleases(PluginReleases):
         if not isinstance(release, dict):
             return None
         item = cast("dict[str, Any]", release)
-        if item.get("draft") or item.get("prerelease"):
+        if not is_public(item):
             return None
         return _when(item.get("published_at"))
 

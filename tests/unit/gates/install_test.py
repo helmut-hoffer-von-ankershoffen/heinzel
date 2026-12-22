@@ -8,9 +8,10 @@ import os
 import shutil
 import stat
 import subprocess
+import sys
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
-from types import SimpleNamespace
+from types import ModuleType, SimpleNamespace
 
 import pytest
 from packaging.version import Version
@@ -26,10 +27,10 @@ from heinzel.heads import (
     _tool_install,
 )
 from heinzel.heads.cli import _app, _app_closing
-from heinzel.kernel import EdgeRelease, HeinzelError, Installation, ReleaseFacts
-from heinzel.modules.system import _channel_file, _github, _release_index, _service
+from heinzel.kernel import EdgeRelease, HeinzelError, Installation, ReleaseFacts, _source_loading
+from heinzel.modules.system import _channel_file, _channel_list, _github, _release_index, _service
 from heinzel.modules.system.client import _state_directory
-from heinzel.modules.system.daemon import _abandoned_mutation, _manager_commands, _mutation_scope
+from heinzel.modules.system.daemon import _abandoned_mutation, _manager_commands, _mutation_scope, _resident
 from heinzel.modules.system.daemon import _service as _daemon_service
 from heinzel.modules.system.lifecycle import _profile, _web_support
 from heinzel.modules.system.plugin import _change_guards, _needs
@@ -37,6 +38,7 @@ from heinzel.modules.system.plugin import _service as _plugin_service
 from heinzel.modules.system.updater import (
     _announced,
     _busy,
+    _plugin_releases,
     _recovery_staging,
     _schedule,
     _schedule_policy,
@@ -65,7 +67,7 @@ from heinzel.services.install._receipt_pins import CorePin
 from heinzel.services.install._release import PluginRelease
 from heinzel.services.install._startup_adoption import AdoptionRefusedError
 from heinzel.services.install._trusted_profile import CoreRelease
-from tests._fail_closed import GONE, Case, Gate, assert_fails_closed, give, http_error, ids
+from tests._fail_closed import GONE, Case, Gate, assert_fails_closed, give, http_error, ids, inner
 from tests.unit.modules import channel_file_test
 
 pytestmark = pytest.mark.unit
@@ -546,6 +548,20 @@ def ask_facts(evidence, world):
     return _service.GitHubReleases(_service.DEFAULT_REPOSITORY).release_facts("0.9.100", 1.0).prerelease
 
 
+def ask_latest(evidence, world):
+    world.patch.setattr(_github, "latest_release_url", lambda *_: give(OSError("no redirect")))
+    world.patch.setattr(_github, "get_json", lambda *_: give(evidence["release"]))
+    return _service.GitHubReleases(_service.DEFAULT_REPOSITORY)._latest_listed(1.0)[0]
+
+
+def ask_plugin_release(method):
+    def ask(evidence, _world):
+        source = SimpleNamespace(_get=lambda: lambda _path: give(evidence["release"]))
+        return getattr(_plugin_releases.PyPIPluginReleases, method)(source, "repos/o/r", "heinzel-x", "0.9.100")
+
+    return ask
+
+
 FLAGS = [("release", "prerelease"), ("release", "draft")]
 MARKER_ODD = {
     "the marker is not there": (("marker",), not_found()),
@@ -614,6 +630,36 @@ CHANNELS = [
         refusal=(OSError, ValueError),
         refused=bool,
         crash="its docstring names KeyError and TypeError, and `check` treats all four alike: nothing is installed",
+    ),
+    Gate(
+        function=_service.GitHubReleases._latest_listed,
+        ask=ask_latest,
+        good=lambda: Case(release=listed_release(html_url="https://github.com/o/r/releases/tag/v0.9.100")),
+        parts=[("release", "prerelease"), ("release", "tag_name")],
+        sources=[("release",)],
+        refusal=(OSError, ValueError),
+        crash="its docstring names KeyError and TypeError; the release cache records any of them as a failure",
+    ),
+    Gate(
+        function=_plugin_releases.PyPIPluginReleases._published,
+        ask=ask_plugin_release("_published"),
+        good=lambda: Case(release=listed_release()),
+        parts=[*FLAGS, ("release", "published_at")],
+        sources=[("release",)],
+    ),
+    Gate(
+        function=_plugin_releases.PyPIPluginReleases._release_digests,
+        ask=ask_plugin_release("_release_digests"),
+        good=lambda: Case(release=listed_release()),
+        parts=[*FLAGS, ("release", "assets"), ("release", "assets", 0, "digest")],
+        sources=[("release",)],
+        refused=lambda digests: not digests,
+    ),
+    Gate(
+        function=_channel_list._is_stable,
+        ask=lambda release, _: _channel_list._is_stable(release),
+        good=listed_release,
+        parts=[(), ("draft",), ("prerelease",), ("tag_name",)],
     ),
     Gate(
         function=_service._published_version,
@@ -1387,6 +1433,88 @@ def ask_continuity(evidence, world):
     return _installation_continuity._verified_generation(world.tmp, lambda: None, "g1", 0)
 
 
+def ask_owned(evidence, world):
+    """Asked before the open app is replaced: is it still the one hz installed?"""
+    found = {"the same": ("app", "receipt"), "another": ("app", "other")}
+    world.patch.setattr(_desktop_update, "_owned", lambda *_: give(found.get(evidence["now"], evidence["now"])))
+    around = {"bundle": "app", "record": "receipt", "home": None, "config": None}
+    inner(_desktop_update.update_desktop, "verify", **around)()
+    return "passed"
+
+
+def ask_job_start(name):
+    """Whether the resident daemon may start a job, or a task of its own, now."""
+
+    def ask(evidence, world):
+        world.patch.setattr(_resident, "lock", lambda _path: contextlib.nullcontext(evidence["lifecycle"]))
+        world.patch.setattr(_resident, "acquire", lambda _path: evidence["tick"])
+        service = SimpleNamespace(state_dir=world.tmp, _handover_pending=lambda: give(evidence["handover"]))
+        held = {"held": []} if name == "admit" else {}
+        return inner(_resident.ResidentService._new_scheduler, name, self=service, **held)()
+
+    return ask
+
+
+def ask_module(evidence, world):
+    """Whether hz's own source still is what was captured, asked while one of its modules runs."""
+    module = ModuleType("hz_gate_module")
+    finder = SimpleNamespace(
+        runtime=SimpleNamespace(verify=lambda: give(evidence["runtime"])) if evidence["bound"] else None,
+        snapshot=SimpleNamespace(verify=lambda: give(evidence["snapshot"])),
+    )
+    module.__spec__ = SimpleNamespace(loader=finder if evidence["loader"] else None) if evidence["spec"] else None
+    world.patch.setitem(sys.modules, "hz_gate_module", module if evidence["loaded"] else ModuleType("other"))
+    return inner(_source_loading.SourceOnlyFinder.exec_module, "verify_context", self=finder, module=module)()
+
+
+INSIDE = [
+    Gate(
+        function=inner(_desktop_update.update_desktop, "verify"),
+        ask=ask_owned,
+        good=lambda: Case(now="the same"),
+        also={
+            "another app": (("now",), "another"),
+            "it is not hz's any more": (("now",), _desktop_installation.DesktopInstallationError("no")),
+        },
+        refusal=HeinzelError,
+    ),
+    Gate(
+        function=inner(_resident.ResidentService._new_scheduler, "admit"),
+        ask=ask_job_start("admit"),
+        good=lambda: Case(lifecycle=True, handover=False, tick=object()),
+        also={
+            "an update runs": (("lifecycle",), False),
+            "the daemon is being replaced": (("handover",), True),
+            "nobody knows whether it is": (("handover",), OSError("denied")),
+            "another job runs": (("tick",), None),
+        },
+    ),
+    Gate(
+        function=inner(_resident.ResidentService._new_scheduler, "admit_resident"),
+        ask=ask_job_start("admit_resident"),
+        good=lambda: Case(lifecycle=True, handover=False, tick=None),
+        also={
+            "an update runs": (("lifecycle",), False),
+            "the daemon is being replaced": (("handover",), True),
+            "nobody knows whether it is": (("handover",), OSError("denied")),
+        },
+    ),
+    Gate(
+        function=inner(_source_loading.SourceOnlyFinder.exec_module, "verify_context"),
+        ask=ask_module,
+        good=lambda: Case(bound=True, spec=True, loader=True, loaded=True, runtime=None, snapshot=None),
+        also={
+            "no runtime": (("bound",), False),
+            "no spec": (("spec",), False),
+            "another loader": (("loader",), False),
+            "another module of that name": (("loaded",), False),
+            "the files changed": (("snapshot",), HeinzelError("changed")),
+            "the runtime changed": (("runtime",), HeinzelError("changed")),
+        },
+        refusal=HeinzelError,
+    ),
+]
+
 PLUGINS = [
     Gate(
         function=_change_guards.require_settled,
@@ -1541,7 +1669,7 @@ PLUGINS = [
     ),
 ]
 
-GATES = [*APP, *CHANNELS, *INSTALLED, *PLUGINS]
+GATES = [*INSIDE, *APP, *CHANNELS, *INSTALLED, *PLUGINS]
 
 
 @pytest.mark.parametrize("gate", GATES, ids=ids(GATES))

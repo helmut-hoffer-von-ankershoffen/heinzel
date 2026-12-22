@@ -182,6 +182,11 @@ def flagged(release: Fields) -> bool:
     return release.get("prerelease") is not False
 
 
+def is_public(release: Fields) -> bool:
+    """Whether GitHub's answer clearly shows a published release that is Stable: no draft, no pre-release."""
+    return release.get("draft") is False and not flagged(release)
+
+
 def wheel_digest(release: Fields, version: Version) -> str | None:
     """The sha256 GitHub computed for a REST API release's wheel asset; None if it names none."""
     assets = release.get("assets")

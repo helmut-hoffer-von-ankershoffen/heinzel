@@ -53,7 +53,8 @@ def test_modules_lists_lets_by_kind(make_kernel):
 
 
 SOURCE = f"https://api.github.com/repos/{DEFAULT_REPOSITORY}/releases/latest"
-RELEASE = {"tag_name": "v99.0.0", "html_url": "https://github.com/org/heinzel/releases/tag/v99.0.0"}
+PUBLIC = {"draft": False, "prerelease": False}
+RELEASE = {"tag_name": "v99.0.0", "html_url": "https://github.com/org/heinzel/releases/tag/v99.0.0", **PUBLIC}
 
 
 class FakeGitHub:
@@ -270,7 +271,7 @@ def test_a_release_candidate_behind_the_redirect_is_not_taken_from_the_rest_api_
 
 @pytest.mark.parametrize("tag", ["v99.1.0rc", "v99.1.0-rc.1x", "v99.1.0rc1rc2", "release-candidate"])
 def test_a_malformed_latest_tag_is_refused(github, tag):
-    github.answer = {"tag_name": tag, "html_url": RC_PAGE}
+    github.answer = {"tag_name": tag, "html_url": RC_PAGE, **PUBLIC}
     with pytest.raises(ValueError):  # noqa: PT011 - InvalidVersion or the pre-release refusal, both a ValueError
         GitHubReleases("someone/heinzel").latest(2)
 
