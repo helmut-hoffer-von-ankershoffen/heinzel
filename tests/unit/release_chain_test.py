@@ -2889,6 +2889,7 @@ def test_a_builds_small_acceptance_counts_for_a_build_only(monkeypatch):
     assert judged("0.9.101.dev31")["accepted"] is True
     for version, changes in (
         ("0.9.101", {}),  # a candidate needs the app it was accepted with
+        ("0.9.101", {"profile_sha256": PROFILE}),  # and a build's acceptance is none, whatever else it says
         ("0.9.99rc28", {}),
         ("0.9.101.dev31", {"scope": "release"}),
         ("0.9.101.dev31", {"wheel_sha256": "9" * 64}),
@@ -2935,3 +2936,14 @@ def test_the_accepting_jobs_have_the_names_the_workflows_give_them():
     for name, job in (("release-tail.yml", chain.VERDICT_JOB), (chain.ACCEPT_BUILD, chain.ACCEPT_BUILD_JOB)):
         jobs = yaml.safe_load((ROOT / ".github/workflows" / name).read_text(encoding="utf-8"))["jobs"]
         assert [row["name"] for row in jobs.values()].count(job) == 1
+
+
+def test_builds_never_push_a_release_off_the_list():
+    """One build an hour for three days: dozens of releases above the last candidate and the last final."""
+    many = [release(f"0.9.101.dev{number}", prerelease=True) for number in range(150, 0, -1)]
+    listed = [*many, release("0.9.100", prerelease=True), release("0.9.99")]
+    pages = {"releases?per_page=100": listed[:100], "releases?per_page=100&page=2": listed[100:]}
+    assert [row["tag_name"] for row in chain.releases(pages.get)] == ["v0.9.100", "v0.9.99"]
+    assert chain.newest_final(pages.get) == "0.9.99"
+    with pytest.raises(chain.ChainError, match="cannot read the Core releases"):
+        chain.releases({"releases?per_page=100": listed[:100]}.get)

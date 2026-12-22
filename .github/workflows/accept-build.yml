@@ -6,7 +6,7 @@ run-name: "Accept build v${{ inputs.version }}"
 # exactly the published wheel, then serves and answers a chat (scripts/acceptance/scenario.py, the same gate that every
 # upgrade change passes in CI). Then the build gets its acceptance.json, without which no Mac installs it and the
 # channel file does not name it. A build that fails gets none; the next build replaces it.
-# The workflow that publishes a build dispatches this one for it.
+# dev-build.yml publishes the builds and dispatches this one for each.
 
 on:
   workflow_dispatch:
@@ -53,7 +53,8 @@ jobs:
           esac
           name="heinzel-$VERSION-py3-none-any.whl"
           gh release download "v$VERSION" -R "$GITHUB_REPOSITORY" -p "$name"
-          gh attestation verify "$name" --repo "$GITHUB_REPOSITORY" --source-digest "$commit" --deny-self-hosted-runners
+          gh attestation verify "$name" --repo "$GITHUB_REPOSITORY" --source-digest "$commit" \
+            --signer-workflow "$GITHUB_REPOSITORY/.github/workflows/dev-build.yml" --deny-self-hosted-runners
           echo "wheel=$(sha256sum "$name" | cut -d ' ' -f 1)" >> "$GITHUB_OUTPUT"
 
   prove:

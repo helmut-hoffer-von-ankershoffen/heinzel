@@ -310,6 +310,24 @@ def test_a_plain_tag_needs_every_rule_on_every_v_tag(signs_rc):
         cut.ready(plain_settings(wide, ("v*",)), "v0.9.100", "edge", signs_rc)
 
 
+@pytest.mark.parametrize(
+    ("number", "exclude", "fits"),
+    [
+        (5, ["refs/tags/v*.dev*"], True),  # old builds may be deleted
+        (5, ["refs/tags/v0*"], False),
+        (5, ["refs/tags/v*.dev*", "refs/tags/v1*"], False),
+        (3, ["refs/tags/v*.dev*"], False),  # but only the key ever creates one: signing admits every v* tag
+        (4, ["refs/tags/v*.dev*"], False),
+    ],
+)
+def test_only_the_deletion_rule_may_leave_out_builds(signs_rc, number, exclude, fits):
+    wide = owner_settings()
+    for rule in (3, 5):
+        wide[rule]["conditions"]["ref_name"]["include"] = ["refs/tags/v*"]
+    wide[number]["conditions"]["ref_name"]["exclude"] = exclude
+    assert (cut.ready(plain_settings(wide, ("v*",)), "v0.9.100", "beta", signs_rc) == []) is fits
+
+
 # ------------------------------------------------------------------------------------------------ waiting for a base
 def test_the_base_is_read_again_while_it_waits_up_to_the_ceiling():
     rules = cut.script("release_base")

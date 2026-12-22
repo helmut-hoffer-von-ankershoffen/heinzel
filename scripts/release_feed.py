@@ -100,6 +100,11 @@ def load_chain() -> Any:  # noqa: ANN401 - a reviewed sibling script, loaded by 
     return module
 
 
+def load_builds() -> Any:  # noqa: ANN401 - a reviewed sibling script, loaded by path
+    """`scripts/dev_build.py`, which lists the builds of Dev."""
+    return load_chain().load_script("dev_build")
+
+
 def order(version: str) -> tuple[int, int, int, int, int]:
     """PEP 440 order of a version: X.Y.Z.devN < X.Y.ZrcN < X.Y.Z.
 
@@ -328,7 +333,7 @@ def main(arguments: list[str]) -> int:
             chain = load_chain()
             stable = chain.latest_final_version(chain.get)
             data = content(
-                channels(chain, chain.releases(chain.get), stable),
+                channels(chain, load_builds().builds(chain.get) + chain.releases(chain.get), stable),
                 None if previous is None else json.loads(opened(previous)[0]),
                 stable,
                 lambda version: chain.release_of(chain.get, version) is not None,

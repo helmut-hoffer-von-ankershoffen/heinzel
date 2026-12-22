@@ -83,6 +83,8 @@ KEY, NOBODY = "deploy key only", "no bypass"
 """Who may pass a rule: exactly one `DeployKey` bypass actor (creation), or no bypass actor at all (immutability)."""
 BRANCH_RULES = {"creation": KEY, "update": NOBODY, "deletion": NOBODY, "non_fast_forward": NOBODY}
 """B1 and B2 on `release/*`, read as the effective rules of the candidate's exact branch."""
+BUILD_TAGS = "refs/tags/v*.dev*"
+"""The builds of the channel Dev; no candidate's or release's tag has this shape."""
 ALL_TAGS, RC_TAGS = "refs/tags/v*", "refs/tags/v*rc*"
 TAG_RULES = {(RC_TAGS, "creation"): KEY, (RC_TAGS, "deletion"): NOBODY, (ALL_TAGS, "update"): NOBODY}
 """B3' (creation by the key, on rc tags), B4b (no deletion, rc tags) and B4a (no update, every `v*` tag).
@@ -379,14 +381,20 @@ def active_rulesets(read: Callable[[str], Any]) -> dict[int, dict[str, Any]]:
 
 
 def tag_credits(rulesets: dict[int, dict[str, Any]]) -> set[tuple[str, str]]:
-    """(pattern, rule) pairs that an active tag ruleset with no exclude and the right bypass puts on a pattern."""
+    """(pattern, rule) pairs that an active tag ruleset with the right bypass puts on a pattern.
+
+    A ruleset that excludes anything counts for nothing, but for one case: the deletion rule may leave out BUILD_TAGS.
+    """
     granted: set[tuple[str, str]] = set()
     for one in rulesets.values():
         refs = one["conditions"]["ref_name"]
-        if one.get("enforcement") != "active" or one.get("target") != "tag" or refs.get("exclude", []) != []:
+        if one.get("enforcement") != "active" or one.get("target") != "tag":
             continue
         for rule in one.get("rules") or []:
             kind = str(rule["type"])
+            # Old builds are deleted (scripts/dev_build.py); nobody but the key creates one, so they stay key-made.
+            if refs.get("exclude", []) not in ([], *([[BUILD_TAGS]] if kind == "deletion" else [])):
+                continue
             who = KEY if kind == "creation" else NOBODY
             if bypass_fits(one, who):
                 granted |= {(str(pattern), kind) for pattern in refs["include"]}

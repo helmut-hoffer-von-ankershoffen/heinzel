@@ -310,6 +310,8 @@ def test_the_build_command_reads_the_releases_and_the_file_online(tmp_path, monk
     fake.get, fake.releases = {"releases/latest": {"tag_name": "v0.9.99"}}.get, lambda _: rows
     fake.release_of = lambda _, version: None if version == "0.9.101.dev3" else {"tag_name": f"v{version}"}
     monkeypatch.setattr(feed, "load_chain", lambda: fake)
+    built = [row for row in rows if ".dev" in row["tag_name"]]
+    monkeypatch.setattr(feed, "load_builds", lambda: SimpleNamespace(builds=lambda _: built if rows else []))
     out = tmp_path / "content.json"
     assert feed.main(["build", str(out), str(SHARED / "current.json")]) == 0
     data = json.loads(out.read_text())

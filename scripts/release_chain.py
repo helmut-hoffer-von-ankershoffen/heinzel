@@ -118,6 +118,7 @@ PAGE = 100
 POLL = 20
 COMPOSE_GRACE = 300  # seconds a successful compose run gets for its app release to become readable
 COMMAND_TIMEOUT = 300  # seconds for one gh, git or curl call
+RELEASE_PAGES = 3
 READ_RETRY_PAUSES = (5, 20, 60)  # seconds between tries of a GitHub read answered with a server error
 SERVER_ERROR = re.compile(r"HTTP 50[0234]\b|Server Error", re.IGNORECASE)
 RUN_OUTPUT = "GITHUB_OUTPUT"
@@ -327,15 +328,20 @@ def bump_kind(current: str, wanted: str) -> str:
 
 
 def releases(read: Callable[[str], Any]) -> list[dict[str, Any]]:
-    """The newest Core releases (one page is enough: the chain only looks at the last few).
+    """The newest Core releases, without the builds X.Y.Z.devN: dozens of them may lie above the last release.
 
     Raises:
         ChainError: The listing is unreadable.
     """
-    found = read(f"releases?per_page={PAGE}")
-    if not isinstance(found, list):
-        msg = "cannot read the Core releases"
-        raise ChainError(msg)
+    found: list[dict[str, Any]] = []
+    for page in range(1, RELEASE_PAGES + 1):
+        rows = read(f"releases?per_page={PAGE}" + (f"&page={page}" if page > 1 else ""))
+        if not isinstance(rows, list):
+            msg = "cannot read the Core releases"
+            raise ChainError(msg)
+        found += [row for row in rows if not BUILD.fullmatch(str(row.get("tag_name")).removeprefix("v"))]
+        if len(rows) < PAGE:
+            break
     return found
 
 
@@ -2074,8 +2080,11 @@ def marker_of(release: dict[str, Any]) -> dict[str, Any] | None:
         raise ChainError(msg)
     wheel = asset_digest(release, f"heinzel-{str(tag)[1:]}-py3-none-any.whl")
     profile = found.get("profile_sha256")
-    if BUILD.fullmatch(str(tag)[1:]) and found.get("scope") == "build" and profile is None:
+    build = BUILD.fullmatch(str(tag)[1:]) is not None
+    if build and profile is None:
         profile = "0" * 64  # a build has no app of its own: accept-build.yml proves its wheel alone
+    if build != (found.get("scope") == "build"):
+        profile = None  # a build's small acceptance says nothing about any other version, nor the other way round
     if (
         found.get("schema") != 1
         or type(found.get("accepted")) is not bool

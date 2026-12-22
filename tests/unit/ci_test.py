@@ -282,18 +282,21 @@ NOT_MAKE = {  # workflow: {start of the step's command: why}
         "tar -xzf notifier.tar.gz": "unpacks Heinzel Notifier into the package before the wheel is built",
         "unzip -l ": "asserts that the released wheel ships Heinzel Notifier",
     },
-    "edge.yml": {
-        'commit="$(git rev-parse HEAD)"': "plans the edge release from the commit and the releases so far",
+    "dev-build.yml": {
+        "python3 -I scripts/release_control.py gate tag": "the release hold gate before a build is decided",
+        'test "$(git rev-parse HEAD)" = "$GITHUB_SHA"': "decides whether main's head is built",
         "tar -czf notifier.tar.gz": "preserves the notifier executable bits and signature across runners",
         "tar -xzf notifier.tar.gz": "restores the notifier built without publishing credentials",
         "uv run --no-build --frozen --script scripts/check_confidentiality.py": "scans the tree with the term list",
-        "uv run --no-build --frozen --script scripts/release_channel.py": "stamps and describes the edge release",
-        "uv build --package heinzel": "builds only the core project",
-        'test -f "dist/heinzel-': "asserts the wheel's version and payload",
-        "uv export ": "exports the release's CycloneDX bill of materials",
-        'cliff="$(sed': "writes the release notes and the channel pointer with the locked git-cliff",
+        'cliff="$(sed': "writes the notes with the locked git-cliff",
+        "uv run --no-project --frozen --no-build --python 3.15 python -I scripts/dev_build.py": (
+            "stamps the version in the build checkout, and deletes builds nobody needs"
+        ),
+        "uv build --package heinzel": "builds only the core project's wheel",
+        'test "$(ls dist)" =': "asserts the wheel's version and payload",
+        '[[ "$VERSION" =~ ^(0|[1-9][0-9]*)': "pushes exactly the build's tag with the deploy key",
         'cp "$BUNDLE"': "attaches the provenance attestation and creates the pre-release",
-        "gh release view edge-channel": "moves the pointer the opt-in path reads",
+        "gh workflow run accept-build.yml": "starts the small acceptance of the build",
     },
     "pypi.yml": {
         'test "$(git rev-parse HEAD)" = "$GITHUB_SHA"': (

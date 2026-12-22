@@ -467,7 +467,7 @@ stable release before the first release-branch release.
 
 ### Confirmation
 
-`tests/unit/release_channel_test.py` and `tests/unit/ci_test.py` pin the candidate trigger, the version and tag rules
+`tests/unit/dev_build_test.py` and `tests/unit/ci_test.py` pin the candidate trigger, the version and tag rules
 and the activation variable. `tests/unit/pypi_release_test.py` pins the wheel-only candidate and the final-only sdist.
 Update tests prove these rules: stable never selects a pre-release; edge never falls behind stable; automatic
 updates on edge take only an accepted candidate and hold the version during a soak; a hand-pinned wheel stays put;
@@ -570,3 +570,10 @@ elsewhere.
 **Builds** get a small acceptance of their own (`accept-build.yml`, a few minutes): the published Stable updates in
 place to the build's published wheel on Linux and macOS, serves and answers. Its `acceptance.json` has the scope
 `build` and names no app, and the release tooling takes it for `X.Y.Z.devN` only. Without it no build is offered.
+
+`dev-build.yml` makes them from main's head, at most one an hour and only when something that ships changed, in place of
+`edge.yml` and its `edge-v` tags. A build has no Mac app: hz keeps the signed and notarized app of the last candidate or
+release. hz takes an app only from Publish or Release tag, a Dev install needs no notarization, and signing every hour
+would hand the Developer ID key to code that only focused tests have seen. Builds beyond the newest 10 are deleted once
+they are 3 days old, by their exact tag shape. The tag is pushed with the release deploy key: a build's tag is a `v*` tag,
+and every pattern that a signing environment admits must be created by that key alone.
