@@ -34,7 +34,7 @@ if TYPE_CHECKING:
 if TYPE_CHECKING:
     from rich.console import RenderableType
 
-    from heinzel.modules.system.client import Devices, McpToken, McpTokens
+    from heinzel.modules.system.client import DeviceAccess, McpToken, McpTokens
 
 
 def message(label: str, text: str) -> "RenderableType":
@@ -224,8 +224,13 @@ def ui_command(
             bool, typer.Option("--devices", help="List the browsers and installed apps paired with hz, then stop.")
         ] = False,
         revoke: Annotated[
-            str | None, typer.Option(help="Unpair a device by its id from --devices, or `all`, then stop.")
+            str | None,
+            typer.Option(
+                help="Unpair a device by its id from --devices, or `all`, with everything it holds, then stop. At a "
+                "terminal it first says what ends and asks."
+            ),
         ] = None,
+        yes: Annotated[bool, typer.Option("--yes", help="With --revoke: don't ask first.")] = False,
     ) -> None:
         """Open the web app in your browser, served on localhost; Ctrl-C stops it.
 
@@ -245,7 +250,7 @@ def ui_command(
             return
 
         if devices or revoke is not None:
-            _devices(web.devices_for_user(), revoke, err_console, kernel)
+            _devices(kernel, revoke, err_console, yes=yes)
             return
 
         announce = _ui_announcement(err_console, browser=browser)
@@ -368,28 +373,16 @@ def _open_persistent(kernel: "_kernel_view.KernelView", *, browser: bool) -> boo
     return True
 
 
-def _devices(paired: "Devices", revoke: str | None, err_console: Console, kernel: "_kernel_view.KernelView") -> None:
-    """List the paired devices, or unpair one (or `all`).
+def _devices(kernel: "_kernel_view.KernelView", revoke: str | None, err_console: Console, *, yes: bool) -> None:
+    """List the paired devices, or unpair one (or `all`); at a terminal it asks first unless `yes`."""
+    from heinzel.heads import web  # noqa: PLC0415 - heavy import, only when it is asked for
+    from heinzel.heads.cli._command import has_terminal  # noqa: PLC0415 - the CLI package imports this file
 
-    Raises:
-        typer.Exit: With 1 when no device has that id.
-    """
     if revoke is not None:
-        gone = paired.revoke(revoke)
-        if not gone:
-            err_console.print(message("No such device:", f"{revoke}; `hz ui serve --devices` lists them"))
-            raise typer.Exit(1)
-        for device in gone:
-            typer.echo(f"Unpaired {device.id} ({device.name}); it needs a new link from `hz ui open` to open the app.")
-        if kernel.provides(Notifications):  # its pushes end with it (ADR 0176)
-            unlinked = kernel.resolve(Notifications).device_unpaired(last=paired.nobody())
-            if unlinked:
-                typer.echo(
-                    f"Still getting push notices, not known to which paired device they belong: {', '.join(unlinked)}. "
-                    "If it was this one, remove it: `hz system notify push` lists the ids for `push-unregister`."
-                )
+        access = web.DeviceAccess(web.devices_for_user(), web.tokens_for_user())
+        _unpair(access, revoke, err_console, kernel, ask=has_terminal() and not yes)
         return
-    listed = paired.paired()
+    listed = web.devices_for_user().paired()
     if not listed:
         typer.echo("No devices are paired; opening the link `hz ui open` prints pairs the browser it opens in.")
         return
@@ -397,6 +390,37 @@ def _devices(paired: "Devices", revoke: str | None, err_console: Console, kernel
         typer.echo(
             f"{device.id}  {device.name}  paired {device.created:%Y-%m-%d}, last used {device.last_used:%Y-%m-%d}"
         )
+
+
+def _unpair(
+    access: "DeviceAccess", which: str, err_console: Console, kernel: "_kernel_view.KernelView", *, ask: bool
+) -> None:
+    """Unpair the device `which` (or `all`) with everything it holds; with `ask`, say what ends and ask first.
+
+    Raises:
+        typer.Exit: With 1 when no device has that id.
+    """
+    plan = access.plan(which)
+    if not plan.devices:
+        err_console.print(message("No such device:", f"{which}; `hz ui serve --devices` lists them"))
+        raise typer.Exit(1)
+    if ask:
+        names = ", ".join(device.name for device in plan.devices)
+        said = [f"Removing {names} signs it out at once and ends what it has open, its sign-in link and its pushes."]
+        typer.echo("\n".join([*said, *plan.words()]))
+        typer.confirm("Remove it?", abort=True)
+    removed = access.remove(which)
+    for device in removed.devices:
+        typer.echo(f"Unpaired {device.id} ({device.name}); it needs a new link from `hz ui open` to open the app.")
+    if not ask:
+        typer.echo("\n".join(removed.words()), nl=bool(removed.words()))
+    if kernel.provides(Notifications):  # its pushes end with it (ADR 0176)
+        unlinked = kernel.resolve(Notifications).device_unpaired(last=access.devices.nobody())
+        if unlinked:
+            typer.echo(
+                f"Still getting push notices, not known to which paired device they belong: {', '.join(unlinked)}. "
+                "If it was this one, remove it: `hz system notify push` lists the ids for `push-unregister`."
+            )
 
 
 _MAX_MCP_TOKEN_LENGTH = 4096
@@ -580,7 +604,7 @@ def _mcp_token_group(group_cls: type[TyperGroup], footer: str | None, err_consol
             typer.Exit: With 1 when the actor name is invalid or too many tokens exist.
         """  # noqa: D301 - Typer ends the help at a real form feed
         try:
-            record, token = _tokens().create(actor, scope.value, parse_duration(expires))
+            record, token = _tokens().create(actor, scope.value, parse_duration(expires), made_on="cli")
         except HeinzelError as exc:
             err_console.print(message("Can't make the token:", str(exc)))
             raise typer.Exit(1) from None

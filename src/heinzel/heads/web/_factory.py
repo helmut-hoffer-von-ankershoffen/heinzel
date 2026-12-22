@@ -319,7 +319,8 @@ def build(  # noqa: PLR0913 - all but the kernel by keyword
     app.state.lifecycle = endpoints.state.lifecycle
     web.add_recent_clients(endpoints)
     endpoints.state.chatgpt_sign_in.add_callback(app)
-    web.add_widget(app, endpoints, paired, kernel, sessions)
+    agents = mcp_tokens or web.tokens_for_user()
+    web.add_widget(app, endpoints, paired, kernel, sessions, agents)
     if kernel.provides(Notifications):  # an action key stands only while its paired device does (ADR 0181)
         kernel.resolve(Notifications).trust_paired(paired.still_paired)
     web.add_attention(app, paired, kernel)
@@ -329,9 +330,10 @@ def build(  # noqa: PLR0913 - all but the kernel by keyword
     app.state.auto_update = web.AutoUpdater(kernel, restart=restart, activity=activity)
     web.add_update_routes(endpoints, kernel, static, app.state.auto_update, restartable=restart is not None)
     web.add_stream(endpoints, kernel, stopping)  # behind the same middleware: Host, Origin and the token
-    agents = mcp_tokens or web.tokens_for_user()
     mcp = web.McpEndpoint(kernel, agents, stopping)
-    web.add_routes(endpoints, kernel, agents, mcp)  # the person's switch and tokens, behind the API's token
+    web.add_routes(
+        endpoints, kernel, agents, mcp, sessions.device_of
+    )  # the person's switch and tokens, behind the API's token
     web.add_endpoint(app, mcp)  # /mcp: 404 while `[hz] mcp_http` is off, else the bearer-token MCP head
 
     web.add_views(app, kernel)

@@ -63,6 +63,14 @@ def paired_in(state_dir: Path, clock: Callable[[], datetime] = lambda: datetime.
     return still
 
 
+def recorded_in(state_dir: Path) -> Callable[[str], bool]:
+    """Whether the store under `state_dir` still names a device, also one whose pairing ended unused.
+
+    The web head removes such a one with everything it holds and says so once; until then nobody else has to.
+    """
+    return lambda device_id: any(d.id == device_id for d in _read(state_dir / FOLDER / FILENAME))
+
+
 def _read(path: Path) -> list[_Record]:
     """The paired devices; none when nothing was ever paired.
 
@@ -85,4 +93,4 @@ def _read(path: Path) -> list[_Record]:
     raise HeinzelError(msg)
 
 
-__all__ = ["UNUSED_FOR", "PairedRecord", "StillPaired", "paired_in", "stands"]
+__all__ = ["UNUSED_FOR", "PairedRecord", "StillPaired", "paired_in", "recorded_in", "stands"]

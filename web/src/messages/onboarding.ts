@@ -156,6 +156,17 @@ export const onboarding = {
   "install.unsupported": "To install it, open this page in Chrome, Edge or Safari.",
   "device.paired": "This browser is paired: it opens the app without a new link while `hz ui serve` runs.",
   "device.forget": "Unpair",
-  "device.forgetHint": "Forget this browser's token; the next link from `hz ui serve` pairs it again.",
+  "device.forgetHint": "Sign this browser out and forget it; the next link from `hz ui serve` pairs it again.",
+  "device.ask": "Unpair this browser?",
+  "device.askBody":
+    "It is signed out at once. What it has open here ends, and so do its push notices. A new sign-in link pairs it again.",
+  "device.askToken": "1 access token for an agent was made on it and is revoked too: {names}.",
+  "device.askTokens": "{count} access tokens for agents were made on it and are revoked too: {names}.",
+  "device.askUnknown":
+    "1 access token stays, because nobody knows where it was made: {names}. If it was here, revoke it under MCP.",
+  "device.askUnknowns":
+    "{count} access tokens stay, because nobody knows where they were made: {names}. Revoke those made here under MCP.",
+  "device.askUnsure": "Heinzel couldn't say which access tokens for agents go with it. Look under MCP.",
+  "device.askKeep": "Keep it",
   "splash.retrying": "Trying again every few seconds; this page reconnects by itself.",
 } as const;

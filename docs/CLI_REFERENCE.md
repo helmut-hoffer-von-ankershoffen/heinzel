@@ -5877,7 +5877,8 @@ $ hz ui open [OPTIONS]
 * `--port <int>`: Port on 127.0.0.1;  ui_port by default, 0 picks a free one.
 * `--browser / --no-browser`: Open the default browser at the app; --no-browser prints only its URL.  [default: browser]
 * `--devices`: List the browsers and installed apps paired with hz, then stop.
-* `--revoke <str>`: Unpair a device by its id from --devices, or `all`, then stop.
+* `--revoke <str>`: Unpair a device by its id from --devices, or `all`, with everything it holds, then stop. At a terminal it first says what ends and asks.
+* `--yes`: With --revoke: don&#x27;t ask first.
 * `--help`: Show this message and exit.
 
 ### `hz ui restart`
@@ -5911,7 +5912,8 @@ $ hz ui serve [OPTIONS]
 * `--port <int>`: Port on 127.0.0.1;  ui_port by default, 0 picks a free one.
 * `--browser / --no-browser`: Open the default browser at the app; --no-browser prints only its URL.  [default: browser]
 * `--devices`: List the browsers and installed apps paired with hz, then stop.
-* `--revoke <str>`: Unpair a device by its id from --devices, or `all`, then stop.
+* `--revoke <str>`: Unpair a device by its id from --devices, or `all`, with everything it holds, then stop. At a terminal it first says what ends and asks.
+* `--yes`: With --revoke: don&#x27;t ask first.
 * `--help`: Show this message and exit.
 
 ### `hz ui status`

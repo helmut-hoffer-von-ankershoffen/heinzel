@@ -4,6 +4,7 @@ It also holds the notice actions `reply` and `decide` (`_notice_actions`): the g
 the other devices once a device acted, and the meeting countdown's pushes (ADR 0176).
 """
 
+import contextlib
 import logging
 import threading
 from collections.abc import Callable, Mapping
@@ -12,13 +13,13 @@ from typing import TYPE_CHECKING
 
 from pydantic import JsonValue
 
-from heinzel import Kernel, Notice, NoticeKind, Notifications
+from heinzel import HeinzelError, Kernel, Notice, NoticeKind, Notifications
 from heinzel.kernel._logging import get_logger, log_event
 from heinzel.modules.system.notify._device_action import DeviceActions
 from heinzel.modules.system.notify._notice_actions import NoticeActions, NoticeDecider, kernel_replier
 from heinzel.modules.system.notify._push import PushDevice, Pusher
 from heinzel.modules.system.notify._push_payload import GrantOffer
-from heinzel.services.core._paired_devices import StillPaired, paired_in
+from heinzel.services.core._paired_devices import StillPaired, paired_in, recorded_in
 
 if TYPE_CHECKING:
     from heinzel.modules.system.notify._models import NotifySettings
@@ -103,8 +104,15 @@ class DeviceActionPort(Notifications):
         self.actions.paired = self.pusher.paired = paired
 
     def sync_push(self) -> None:
-        """Bring the relay in line, and say so when a device's pushes ended because it isn't paired any more."""
+        """Bring the relay in line, and say so when a device's pushes ended because it isn't paired any more.
+
+        Not for a pairing that ended unused: the web head removes that device and says everything that ended at once.
+        """
+        recorded = recorded_in(self.pusher.directory.parent.parent)
         for device in self.pusher.sync():
+            with contextlib.suppress(HeinzelError, OSError):
+                if device.parent is not None and recorded(device.parent):
+                    continue
             self.emit(
                 NoticeKind.DOCTOR,
                 f"{device.name} gets no more push notices",

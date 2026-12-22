@@ -144,7 +144,10 @@ def test_a_device_unused_for_a_month_stops_working(tmp_path):
     assert devices.check(token) is not None
     now[0] += timedelta(days=31)
     assert devices.check(token) is None
+    # Its record goes with everything it holds, by the one who says so (`DeviceAccess.remove_unused`).
+    assert [device.name for device in devices.revoke_unused()] == ["Chrome on macOS"]
     assert devices.paired() == []
+    assert devices.revoke_unused() == []
 
 
 def test_pairing_reclaims_expired_pool_but_not_the_exact_ttl_boundary(tmp_path):
@@ -170,6 +173,8 @@ def test_pairing_reclaims_expired_pool_but_not_the_exact_ttl_boundary(tmp_path):
     assert any(device.sha256 == digest(token) for device in devices.paired())
     now[0] += timedelta(microseconds=1)
     new, new_token = devices.pair("new")
+    assert len(devices.paired()) == MAX_DEVICES  # the unused ones make room, no more than needed
+    assert len(devices.revoke_unused()) == MAX_DEVICES - 1
     assert [device.id for device in devices.paired()] == [new.id]
     assert devices.check(token) is None
     assert devices.check(new_token) is not None

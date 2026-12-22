@@ -3,9 +3,15 @@
 Under `/api/_web/`, a path no module's operation can take (module names have no underscore in front), outside the
 OpenAPI schema, behind the API's middleware like every call. Whoever pairs with a session, or says which paired device
 it is already, ties the two: removing the device ends that session too, so it can't pair itself again (`_sign_ins`).
+
+A pairing that ended unused ends like one the person removed, with everything the device held, and is said once: every
+use is refused the moment the 30 days are over, and `ending_unused` takes the record away with the rest.
 """
 
-from collections.abc import Callable
+import threading
+from collections.abc import Callable, Generator
+from contextlib import contextmanager
+from typing import TYPE_CHECKING
 
 from fastapi import FastAPI, Request
 from fastapi.responses import JSONResponse
@@ -14,11 +20,18 @@ from starlette.background import BackgroundTask
 
 from heinzel.heads import _kit
 from heinzel.heads.web._sign_ins import SignIns
-from heinzel.modules.system.client import Devices
+from heinzel.kernel import NoticeKind, Notifications
+from heinzel.modules.system.client import DeviceAccess, McpToken, Removal
+
+if TYPE_CHECKING:
+    from heinzel.kernel import _head_view
 
 FORBIDDEN = 403
 SHARED_SIGN_IN = "iCloud sign-in"
 """What the Mac app calls the sign-in it shares with the person's other devices (`CloudSignInPlan.deviceName`)."""
+EVERY_SECONDS = 3600.0
+FIRST_SECONDS = 60.0
+"""How long after its start the server looks first: a start has more urgent work."""
 
 
 class Pairing(BaseModel):
@@ -33,14 +46,14 @@ class Kept(BaseModel):
     token: str = Field(max_length=200, description="The device token.")
 
 
-def add_pairing(app: FastAPI, devices: Devices, sessions: SignIns, unpaired: Callable[[bool], object]) -> None:
+def add_pairing(app: FastAPI, access: DeviceAccess, sessions: SignIns, unpaired: Callable[[bool], object]) -> None:
     """Add `/_web/device` and `/_web/link`: what a page signed in with a link may ask, and what a paired device may.
 
     `unpaired` ends what a device registered elsewhere, its pushes, once it is unpaired; it learns whether that was the
     last one.
     """
-    _for_session(app, devices, sessions)
-    _for_device(app, devices, unpaired)
+    _for_session(app, access, sessions)
+    _for_device(app, access, unpaired)
 
 
 def _session(request: Request) -> str | None:
@@ -62,7 +75,7 @@ def _refused(problem: str) -> JSONResponse:
     return JSONResponse(status_code=FORBIDDEN, content={"error": f"Refused: {problem}"})
 
 
-def _for_session(app: FastAPI, devices: Devices, sessions: SignIns) -> None:
+def _for_session(app: FastAPI, access: DeviceAccess, sessions: SignIns) -> None:
     """`POST` pairs, `PUT` says which paired device this page is already; `/_web/link` makes a link to hand on."""
 
     @app.post("/_web/device", include_in_schema=False)
@@ -70,14 +83,14 @@ def _for_session(app: FastAPI, devices: Devices, sessions: SignIns) -> None:
         # Only the token `hz ui serve` opened this tab with may pair.
         if (session := _session(request)) is None:
             return _refused("pair with the link `hz ui serve` opened, not with a device token.")
-        device, token = devices.pair(body.name)
+        device, token = access.devices.pair(body.name)
         if not _for_others(request, body.name):
             sessions.holds(session, device.id)  # whoever pairs with a session ends with the device, that session too
         return JSONResponse({"id": device.id, "name": device.name, "token": token})
 
     @app.put("/_web/device", include_in_schema=False)
     async def keep(request: Request, body: Kept) -> JSONResponse:
-        session, device = _session(request), devices.check(body.token)
+        session, device = _session(request), access.devices.check(body.token)
         if session is None or device is None:
             return _refused("not a paired device's token.")
         sessions.holds(session, device.id)
@@ -90,14 +103,75 @@ def _for_session(app: FastAPI, devices: Devices, sessions: SignIns) -> None:
         return JSONResponse({"token": sessions.new(by=session)})
 
 
-def _for_device(app: FastAPI, devices: Devices, unpaired: Callable[[bool], object]) -> None:
-    """`DELETE` forgets this device."""
+def _for_device(app: FastAPI, access: DeviceAccess, unpaired: Callable[[bool], object]) -> None:
+    """`GET` says what goes with this device, for the question before `DELETE` forgets it."""
+
+    def this(request: Request) -> str:
+        # The device the request authenticated as, never one it names: a device asks for and forgets only itself.
+        device = getattr(request.state, "device", None)
+        return device if isinstance(device, str) else ""
+
+    @app.get("/_web/device", include_in_schema=False)
+    async def holds(request: Request) -> JSONResponse:
+        plan = access.plan(this(request))
+        if not plan.devices:
+            return _refused("only a paired device asks this.")
+        return JSONResponse({"id": this(request), "tokens": _names(plan.tokens), "unknown": _names(plan.unknown)})
 
     @app.delete("/_web/device", include_in_schema=False)
     async def forget(request: Request) -> JSONResponse:
-        # The device the request authenticated as, never one it names: a device forgets only itself.
-        device = getattr(request.state, "device", None)
-        gone = devices.revoke(device) if isinstance(device, str) and device != "all" else []
+        gone = access.remove(device).devices if (device := this(request)) not in {"", "all"} else []
         # After the answer: the relay may be slow, and nothing is sent to an unpaired device meanwhile anyway.
-        ends = BackgroundTask(lambda: unpaired(devices.nobody())) if gone else None
+        ends = BackgroundTask(lambda: unpaired(access.devices.nobody())) if gone else None
         return JSONResponse({"revoked": [d.id for d in gone]}, background=ends)
+
+
+def _names(tokens: list[McpToken]) -> list[dict[str, str]]:
+    return [{"id": token.id, "actor": token.actor, "scope": token.scope} for token in tokens]
+
+
+def end_unused(kernel: "_head_view.HeadKernel", access: DeviceAccess) -> Removal:
+    """Remove the devices whose pairing ended unused, with everything they held, and say so."""
+    removed = access.remove_unused()
+    if not removed.devices or not kernel.provides(Notifications):
+        return removed
+    notifications = kernel.resolve(Notifications)
+    notifications.device_unpaired(last=access.devices.nobody())
+    for device in removed.devices:
+        own = Removal([device], [token for token in removed.tokens if token.device == device.id], removed.unknown)
+        notifications.emit(
+            NoticeKind.DOCTOR,
+            f"{device.name} was unpaired: unused for 30 days",
+            " ".join(
+                [
+                    "It gets no more push notices and needs a new sign-in link to open Heinzel.",
+                    *own.words(),
+                ]
+            ),
+            route="/settings",
+            command="hz ui serve --devices",
+            key=f"device-ended:{device.id}",
+        )
+    return removed
+
+
+@contextmanager
+def ending_unused(kernel: "_head_view.HeadKernel", access: DeviceAccess) -> Generator[None]:
+    """Look every hour while the server runs.
+
+    Yields:
+        Nothing; the looking ends with the block.
+    """
+    done = threading.Event()
+
+    def look() -> None:
+        wait = FIRST_SECONDS
+        while not done.wait(wait):
+            wait = EVERY_SECONDS
+            end_unused(kernel, access)
+
+    threading.Thread(target=look, name="hz-unused-devices", daemon=True).start()
+    try:
+        yield
+    finally:
+        done.set()

@@ -86,6 +86,18 @@ def test_a_link_ends_with_the_page_that_made_it(links, store):
     assert links.accept(handed_on) is None
 
 
+def test_it_names_the_one_device_that_holds_a_session(links):
+    key = links.accept(FIRST)
+    assert key is not None
+    assert links.device_of(key) is None
+    links.holds(key, "mac")
+    assert links.device_of(key) == "mac"
+    links.holds(key, "phone")
+    assert links.device_of(key) is None  # it may be either
+    assert links.device_of("unknown") is None
+    links.holds("unknown", "mac")  # nothing to hold
+
+
 def test_using_the_session_counts_as_using_its_one_device(links, store):
     used = store.noted
     key = links.accept(FIRST)

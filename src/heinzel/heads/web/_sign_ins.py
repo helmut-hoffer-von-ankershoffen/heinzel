@@ -135,6 +135,12 @@ class SignIns:
             if (link := self._links.get(key)) is not None:
                 link.devices.add(device)
 
+    def device_of(self, key: str) -> str | None:
+        """The one device whose page holds the session `key`; None when nobody said so, or several share it."""
+        with self._lock:
+            link = self._links.get(key)
+            return next(iter(link.devices)) if link is not None and len(link.devices) == 1 else None
+
     def still(self, key: str) -> bool:
         """Whether the session `key` still stands; raises what reading the paired devices raises."""
         with self._lock:

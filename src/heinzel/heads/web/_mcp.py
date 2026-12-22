@@ -23,7 +23,7 @@ from collections.abc import Callable
 from datetime import timedelta
 from typing import TYPE_CHECKING, Literal
 
-from fastapi import FastAPI
+from fastapi import FastAPI, Request
 from fastapi.responses import JSONResponse
 from pydantic import BaseModel, ConfigDict, Field
 from starlette.datastructures import Headers
@@ -272,11 +272,18 @@ def _public(record: McpToken) -> dict[str, object]:
     return record.model_dump(mode="json", exclude={"sha256"})
 
 
-def add_routes(app: FastAPI, kernel: "_head_view.HeadKernel", tokens: McpTokens, endpoint: McpEndpoint) -> None:
+def add_routes(
+    app: FastAPI,
+    kernel: "_head_view.HeadKernel",
+    tokens: McpTokens,
+    endpoint: McpEndpoint,
+    device_of: Callable[[str], str | None] = lambda _session: None,
+) -> None:
     """Add `/_web/mcp` to the web head's API app: the switch, and the tokens made, listed and revoked.
 
     Only the person's own web session or paired device reaches these (the API's token check, which an MCP token never
-    passes), and none of them is an operation, so no MCP head or REST endpoint offers them.
+    passes), and none of them is an operation, so no MCP head or REST endpoint offers them. A token is noted as made on
+    the paired device that asks, or whose page holds the session that asks (`device_of`), and ends with it.
     """
 
     def state() -> dict[str, object]:
@@ -296,9 +303,12 @@ def add_routes(app: FastAPI, kernel: "_head_view.HeadKernel", tokens: McpTokens,
         return JSONResponse(state())
 
     @app.post("/_web/mcp/tokens", include_in_schema=False)
-    async def create(body: TokenRequest) -> JSONResponse:
+    async def create(request: Request, body: TokenRequest) -> JSONResponse:
+        session = getattr(request.state, "session", None)
+        device = getattr(request.state, "device", None) or (device_of(session) if session else None)
+        made_on = f"device:{device}" if device else None
         try:
-            record, token = tokens.create(body.actor, body.scope, timedelta(days=body.days))
+            record, token = tokens.create(body.actor, body.scope, timedelta(days=body.days), made_on=made_on)
         except HeinzelError as exc:
             return JSONResponse({"error": str(exc)}, status_code=FORBIDDEN)
         return JSONResponse({**_public(record), "token": token})

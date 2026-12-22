@@ -14,6 +14,7 @@ from starlette.testclient import TestClient
 
 from heinzel import HeinzelError, Kernel, Module, Notifications
 from heinzel.heads import web
+from heinzel.heads.web._pairing import end_unused
 from heinzel.heads.web._sign_ins import SignIns
 from heinzel.modules.system.client import Devices, McpTokens
 from heinzel.testing import scaled
@@ -246,6 +247,97 @@ def test_a_device_token_makes_no_link(world):
     app, devices, _, _ = world
     _, token = devices.pair("Phone")
     assert TestClient(app).post("/api/_web/link", headers=bearer(token)).status_code == 403
+
+
+def test_access_tokens_made_on_a_device_are_revoked_with_it(make_kernel, monkeypatch):
+    monkeypatch.setattr(web._kit, "LOOPBACK", web._kit.LOOPBACK | {"testserver"})
+    harness = WebHarness(make_kernel(builtins=True), token=TOKEN)
+    client, tokens = TestClient(harness.app), harness.mcp_tokens
+    session, device, own = signed_in(client, "Phone")
+    _, old = tokens.create("old-agent", "write")
+    _, here = tokens.create("terminal", "read", made_on="cli")
+    made = [
+        client.post("/api/_web/mcp/tokens", headers=bearer(who), json={"actor": actor, "scope": "read"}).json()
+        for who, actor in ((own, "codex"), (session, "cursor"))
+    ]
+    assert [entry["made_on"] for entry in made] == [f"device:{device}"] * 2
+    asked = client.get("/api/_web/device", headers=bearer(own)).json()
+    assert [entry["actor"] for entry in asked["tokens"]] == ["codex", "cursor"]
+    assert [entry["actor"] for entry in asked["unknown"]] == ["old-agent"]
+    assert client.get("/api/_web/device", headers=bearer(session)).status_code == 403
+    Devices(harness.devices.directory).revoke(device)  # by a process that knows nothing of the tokens
+    assert [tokens.verify(entry["token"])[1] for entry in made] == ["unknown", "unknown"]
+    assert [tokens.verify(token)[1] for token in (old, here)] == ["ok", "ok"]
+
+
+def test_unpairing_in_the_app_revokes_them_in_the_store_too(make_kernel, monkeypatch):
+    monkeypatch.setattr(web._kit, "LOOPBACK", web._kit.LOOPBACK | {"testserver"})
+    harness = WebHarness(make_kernel(builtins=True), token=TOKEN)
+    client = TestClient(harness.app)
+    session, _, own = signed_in(client, "Phone")
+    client.post("/api/_web/mcp/tokens", headers=bearer(own), json={"actor": "codex", "scope": "read"})
+    harness.mcp_tokens.create("old-agent", "write")
+    assert len(client.request("DELETE", "/api/_web/device", headers=bearer(session)).json()["revoked"]) == 0
+    assert len(client.request("DELETE", "/api/_web/device", headers=bearer(own)).json()["revoked"]) == 1
+    assert [token.actor for token in harness.mcp_tokens.tokens()] == ["old-agent"]
+    assert client.get("/api/system/info", headers=bearer(session)).status_code == 401
+
+
+@pytest.mark.parametrize("answer", ["n", "y"])
+def test_the_command_line_asks_first_and_names_what_goes_and_what_stays(make_kernel, monkeypatch, tmp_path, answer):
+    devices, tokens = Devices(tmp_path / "web"), McpTokens(tmp_path / "mcp")
+    monkeypatch.setattr(web, "devices_for_user", lambda: devices)
+    monkeypatch.setattr(web, "tokens_for_user", lambda: tokens)
+    monkeypatch.setattr("heinzel.heads.cli._command.has_terminal", lambda: True)
+    phone, _ = devices.pair("Lost phone")
+    for actor in ("codex", "cursor"):
+        tokens.create(actor, "write", made_on=f"device:{phone.id}")
+    tokens.create("old-agent", "read")
+    command = CliHarness(make_kernel(builtins=True))
+    done = command.invoke(["ui", "serve", "--revoke", phone.id], stdin=answer + "\n")
+    said = " ".join(done.output.split())
+    assert "Removing Lost phone signs it out at once" in said
+    assert "2 access tokens made there are revoked with it: codex (write), cursor (write)." in said
+    assert "1 access token of unknown origin stays: old-agent (read)." in said
+    assert done.exit_code == (0 if answer == "y" else 1)
+    assert [token.actor for token in tokens.tokens()] == (
+        ["old-agent"] if answer == "y" else ["codex", "cursor", "old-agent"]
+    )
+    assert len(devices.paired()) == (0 if answer == "y" else 1)
+
+
+def test_a_script_is_not_asked_and_still_told(make_kernel, monkeypatch, tmp_path):
+    devices, tokens = Devices(tmp_path / "web"), McpTokens(tmp_path / "mcp")
+    monkeypatch.setattr(web, "devices_for_user", lambda: devices)
+    monkeypatch.setattr(web, "tokens_for_user", lambda: tokens)
+    phone, _ = devices.pair("Lost phone")
+    tokens.create("codex", "write", made_on=f"device:{phone.id}")
+    done = CliHarness(make_kernel(builtins=True)).invoke(["ui", "serve", "--revoke", phone.id])
+    assert done.exit_code == 0, done.output
+    assert "Remove it?" not in done.output
+    assert "1 access token made there is revoked with it: codex (write)." in done.output
+
+
+def test_a_pairing_that_ended_unused_takes_everything_along_and_is_said_once(make_kernel, monkeypatch, tmp_path):
+    monkeypatch.setenv("HZ_SYSTEM_NOTIFY__DOCTOR", "true")  # the suite's isolation switches this kind off
+    now = [datetime(2026, 12, 1, tzinfo=UTC)]
+    devices = Devices(tmp_path / "web", clock=lambda: now[0])
+    tokens = McpTokens(tmp_path / "mcp", clock=lambda: now[0])
+    phone, token = devices.pair("Old phone")
+    _, access = tokens.create("codex", "write", made_on=f"device:{phone.id}")
+    _, other = tokens.create("terminal", "read", made_on="cli")
+    kernel = make_kernel(builtins=True)
+    everything = web.DeviceAccess(devices, tokens)
+    assert end_unused(kernel, everything).devices == []
+    now[0] += timedelta(days=31)
+    assert devices.check(token) is None  # refused at once, before anybody looked
+    assert tokens.verify(access)[1] == "unknown"
+    assert [device.name for device in end_unused(kernel, everything).devices] == ["Old phone"]
+    assert end_unused(kernel, everything).devices == []
+    [said] = [notice for notice in kernel.resolve(Notifications).recent(20) if "Old phone" in notice.title]
+    assert "unused for 30 days" in said.title
+    assert "1 access token made there is revoked with it: codex (write)." in said.body
+    assert tokens.verify(other)[1] == "ok"
 
 
 @pytest.fixture

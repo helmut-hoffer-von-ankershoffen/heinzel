@@ -173,8 +173,7 @@ class Devices:
         with self._locked() as folder:
             now = self._clock()
             previous = self._read(folder)
-            devices = [device for device in previous if now - device.last_used <= UNUSED_FOR]
-            if len(devices) >= MAX_DEVICES:
+            if sum(now - device.last_used <= UNUSED_FOR for device in previous) >= MAX_DEVICES:
                 msg = (
                     f"{MAX_DEVICES} devices are paired already; remove one with `hz ui serve --revoke ID` "
                     "(`hz ui serve --devices`)"
@@ -188,7 +187,10 @@ class Devices:
                 msg = "Could not allocate a unique device identifier"
                 raise HeinzelError(msg)
             device = Device(id=identifier, name=label, created=now, last_used=now, sha256=digest(token))
-            self._write(folder, [*devices, device])
+            # An unused one goes with all it holds (`revoke_unused`), or here when the store has no room for it.
+            unused = [other for other in previous if now - other.last_used > UNUSED_FOR]
+            dropped = unused[: max(0, len(previous) + 1 - MAX_DEVICES)]
+            self._write(folder, [*(other for other in previous if other not in dropped), device])
         return device, token
 
     def check(self, token: str) -> Device | None:
@@ -210,7 +212,6 @@ class Devices:
                     return None
                 now = self._clock()
                 if now - found.last_used > UNUSED_FOR:
-                    self._write(folder, [d for d in devices if d.id != found.id])
                     found = None
                 elif now - found.last_used > TOUCH_EVERY:
                     with contextlib.suppress(OSError, HeinzelError):
@@ -486,6 +487,17 @@ class Devices:
             gone = [d for d in devices if which in {"all", d.id}]
             if gone:
                 self._write(folder, [d for d in devices if d not in gone])
+        return gone
+
+    def revoke_unused(self) -> list[Device]:
+        """Remove every device whose pairing went unused too long; the ones removed."""
+        now = self._clock()
+        if not any(now - device.last_used > UNUSED_FOR for device in self.paired()):
+            return []
+        with self._locked() as folder:
+            devices = self._read(folder)
+            gone = [device for device in devices if now - device.last_used > UNUSED_FOR]
+            self._write(folder, [device for device in devices if device not in gone])
         return gone
 
     def _read(self, folder: int) -> list[Device]:

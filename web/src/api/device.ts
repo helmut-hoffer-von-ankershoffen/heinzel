@@ -69,6 +69,32 @@ export function followSessions(fetcher: typeof fetch = (request) => globalThis.f
   });
 }
 
+/** An access token for an agent that goes with this device, or that nobody knows where it was made. */
+export type DeviceHoldings = {
+  tokens: { actor: string; scope: string }[];
+  unknown: { actor: string; scope: string }[];
+};
+
+/** What removing this device takes along, for the question before it; null when the host can't say. */
+export async function deviceHoldings(
+  fetcher: typeof fetch = (request) => globalThis.fetch(request),
+): Promise<DeviceHoldings | null> {
+  const device = deviceToken();
+  if (!device) return null;
+  try {
+    const answer = await fetcher(
+      new Request(`${window.location.origin}/api/_web/device`, {
+        headers: { Authorization: `Bearer ${device}`, Accept: "application/json" },
+        cache: "no-store",
+        signal: AbortSignal.timeout(5000),
+      }),
+    );
+    return answer.ok ? ((await answer.json()) as DeviceHoldings) : null;
+  } catch {
+    return null;
+  }
+}
+
 let linkMade: { session: string; token: string } | undefined;
 
 /**

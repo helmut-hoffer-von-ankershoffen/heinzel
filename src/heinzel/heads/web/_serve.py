@@ -198,7 +198,7 @@ def serve(  # noqa: PLR0913 - the options of `hz ui serve`, one lifecycle
     handed: list[Handed] = []
     resume, bridge_token = accept(os.environ.pop(web.RESUME, None), os.environ.pop(web.BROWSER_BRIDGE, None), handed)
     sock, token, resumed = web._session(resume, port, waiting)  # noqa: SLF001
-    devices = web.devices_for_user()
+    devices, tokens = web.devices_for_user(), web.tokens_for_user()
     sign_ins = SignIns(token, devices, handed=handed if handed or not resumed else None)
     bridge = web._browser_bridge.BridgeSlot(token, bridge_token)  # noqa: SLF001
     browser = browser and not resumed
@@ -235,6 +235,7 @@ def serve(  # noqa: PLR0913 - the options of `hz ui serve`, one lifecycle
             stopping=stopping,
             bridge_token=bridge,
             devices=devices,
+            mcp_tokens=tokens,
             sign_ins=sign_ins,
         )
     except BaseException:
@@ -279,6 +280,7 @@ def serve(  # noqa: PLR0913 - the options of `hz ui serve`, one lifecycle
         with (
             sampling("web", kernel.settings.state_dir, enabled=kernel.settings.activity_sampling),
             healing(lambda: heal_command(kernel), lambda: bool(server.started)),
+            web.ending_unused(kernel, web.DeviceAccess(devices, tokens)),
         ):
             server.run(sockets=[sock])
     finally:
