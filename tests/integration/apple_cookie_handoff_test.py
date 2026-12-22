@@ -7,7 +7,7 @@ from pathlib import Path
 
 import pytest
 
-from heinzel.testing import scaled
+from heinzel.testing import process_hang, scaled
 
 ROOT = Path(__file__).resolve().parents[2]
 pytestmark = [
@@ -46,6 +46,6 @@ def test_the_app_opens_and_stores_the_cookies_hz_sealed_for_it(tmp_path: Path) -
         check=True,
         capture_output=True,
         text=True,
-        timeout=scaled(10),
+        timeout=process_hang(),
     )
     assert "cookie handoff probe passed" in done.stdout

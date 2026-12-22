@@ -11,7 +11,7 @@ from pathlib import Path
 
 import pytest
 
-from heinzel.testing import scaled
+from heinzel.testing import process_hang, scaled
 
 pytestmark = pytest.mark.integration
 
@@ -74,7 +74,7 @@ def environment(root: Path) -> dict[str, str]:
 
 def run_git(env: dict[str, str], cwd: Path, *args: str) -> str:
     done = subprocess.run(
-        ["git", *args], cwd=cwd, env=env, capture_output=True, text=True, check=True, timeout=scaled(30)
+        ["git", *args], cwd=cwd, env=env, capture_output=True, text=True, check=True, timeout=process_hang()
     )
     return done.stdout.strip()
 
@@ -675,7 +675,7 @@ def test_core_root_agent_scope_uses_owning_checks_including_deletions_and_untrac
         env=repo.env,
         capture_output=True,
         text=True,
-        timeout=scaled(30),
+        timeout=process_hang(),
         check=False,
     )
     assert done.returncode == 0, done.stderr
@@ -715,7 +715,7 @@ def test_actual_agent_stop_hook_dispatches_scoped_checks_only_in_core_hosts(repo
         capture_output=True,
         text=True,
         check=False,
-        timeout=scaled(30),
+        timeout=process_hang(),
     )
     assert done.returncode == 0, done.stderr
     if core_host:
@@ -742,7 +742,7 @@ def test_preserves_a_pushed_branch_after_merging_main(repo, conflict):
         env=repo.env,
         capture_output=True,
         check=False,
-        timeout=scaled(30),
+        timeout=process_hang(),
     )
     assert merged.returncode == (1 if conflict else 0)
     if conflict:
@@ -829,7 +829,7 @@ def test_scoped_preflight_rejects_untrusted_base_before_make(repo, attack):
         capture_output=True,
         text=True,
         check=False,
-        timeout=scaled(30),
+        timeout=process_hang(),
     )
     assert done.returncode == 2, done.stderr
     assert "valid commit revision" in done.stderr
@@ -851,7 +851,7 @@ def test_scoped_preflight_passes_only_canonical_commit_to_make(repo, reference):
         capture_output=True,
         text=True,
         check=False,
-        timeout=scaled(30),
+        timeout=process_hang(),
     )
     assert done.returncode == 0, done.stderr
     assert repo.log("make") == [f"preflight BASE={base}"]

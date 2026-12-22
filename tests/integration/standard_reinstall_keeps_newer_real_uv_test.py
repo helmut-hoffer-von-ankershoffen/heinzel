@@ -29,7 +29,7 @@ from heinzel import HeinzelError, Settings
 from heinzel.heads import _tool_install as tool
 from heinzel.heads import install
 from heinzel.kernel import Installation
-from heinzel.testing import scaled
+from heinzel.testing import process_hang, scaled
 from tests.fixtures.local_http import LoopbackThreadingHTTPServer
 from tests.integration.auto_update_real_uv_test import needs_uv, original_python, wheel  # noqa: F401
 from tests.integration.unrecorded_constraint_route_real_uv_test import app
@@ -62,7 +62,7 @@ def mac(tmp_path, monkeypatch, original_python):  # noqa: F811 - the imported fi
     uv = shutil.which("uv")
     assert uv
     pythons = subprocess.run(
-        [uv, "python", "dir"], capture_output=True, text=True, check=True, timeout=scaled(30)
+        [uv, "python", "dir"], capture_output=True, text=True, check=True, timeout=process_hang()
     ).stdout.strip()
     index = tmp_path / "index"
     index.mkdir()
@@ -269,7 +269,7 @@ def test_the_kept_versions_are_not_written_as_a_downgrade_record(mac):
 def _git(folder, *arguments):
     identity = ["-c", "user.name=test", "-c", "user.email=test@example.invalid", "-c", "commit.gpgsign=false"]
     return subprocess.run(
-        ["git", *identity, *arguments], cwd=folder, check=True, capture_output=True, text=True, timeout=scaled(30)
+        ["git", *identity, *arguments], cwd=folder, check=True, capture_output=True, text=True, timeout=process_hang()
     ).stdout.strip()
 
 

@@ -21,7 +21,7 @@ from heinzel.heads.cli import build as cli_app
 from heinzel.kernel import Installation, user_config_dir
 from heinzel.modules.system.plugin import PluginService, _sources
 from heinzel.modules.system.plugin._models import PluginInfo
-from heinzel.testing import scaled
+from heinzel.testing import process_hang, scaled
 
 pytestmark = pytest.mark.integration
 
@@ -444,7 +444,7 @@ def test_a_restarted_process_shows_no_token_to_other_programs_of_the_user():
         env={**os.environ, "HZ_TEST_CANARY": "the-environment-is-visible"},
         capture_output=True,
         text=True,
-        timeout=scaled(30),
+        timeout=process_hang(),
         check=True,
     )
     port, answer = done.stdout.splitlines()
@@ -475,7 +475,7 @@ def test_a_restart_into_a_version_that_reads_no_pipe_frees_the_port_for_it(tmp_p
         input=json.dumps([TOKEN, None, older]),
         capture_output=True,
         text=True,
-        timeout=scaled(30),
+        timeout=process_hang(),
         check=True,
     )
     assert done.stdout.splitlines()[1] == "True False"

@@ -9,7 +9,7 @@ from pathlib import Path
 
 import pytest
 
-from heinzel.testing import scaled
+from heinzel.testing import process_hang
 
 pytestmark = pytest.mark.integration
 ROOT = Path(__file__).resolve().parents[2]
@@ -35,7 +35,7 @@ def test_core_locks_a_pyyaml_with_wheels_so_the_bootstrap_has_nothing_to_build()
             capture_output=True,
             text=True,
             check=True,
-            timeout=scaled(10),
+            timeout=process_hang(),
         ).stdout
     )
     assert pins["version"] == "6.0.3"  # the reviewed source stays for consumers whose lock still selects it
@@ -66,7 +66,7 @@ def project_environment(tmp_path):
             capture_output=True,
             text=True,
             check=True,
-            timeout=scaled(10),
+            timeout=process_hang(),
         ).stdout
     )
     (tmp_path / "uv.lock").write_text(reviewed_lock(pins))
@@ -90,7 +90,7 @@ def test_tampered_source_never_reaches_build_backend(tmp_path):
         capture_output=True,
         text=True,
         check=False,
-        timeout=scaled(10),
+        timeout=process_hang(),
     )
     assert result.returncode != 0
     assert not marker.exists()
@@ -128,7 +128,7 @@ def test_unreviewed_lock_cannot_download_or_start_a_backend(tmp_path, mismatch):
         capture_output=True,
         text=True,
         check=False,
-        timeout=scaled(10),
+        timeout=process_hang(),
     )
     assert result.returncode != 0
     assert "lock differs from the reviewed PyYAML bootstrap" in result.stderr
@@ -151,6 +151,6 @@ def test_wheel_directory_uses_the_consumer_pin_for_an_upstream_core_lock(tmp_pat
         "raise SystemExit(main())\n"
     )
     for flag, name in (("--wheel-dir", "core"), ("--plugin-wheel-dir", "plugin")):
-        subprocess.run(["bash", str(script), flag, name], cwd=tmp_path, check=True, timeout=scaled(10))
+        subprocess.run(["bash", str(script), flag, name], cwd=tmp_path, check=True, timeout=process_hang())
     assert list((tmp_path / "core").iterdir()) == []
     assert (tmp_path / "plugin" / "fixture.whl").read_bytes() == b"reviewed fixture"

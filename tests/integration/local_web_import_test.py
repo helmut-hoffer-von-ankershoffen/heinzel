@@ -5,7 +5,7 @@ import sys
 
 import pytest
 
-from heinzel.testing import scaled
+from heinzel.testing import process_hang
 
 pytestmark = pytest.mark.integration
 
@@ -29,5 +29,5 @@ assert {key for key in namespace if not key.startswith('_')} == {
 }
 """
     subprocess.run(
-        [sys.executable, "-c", script, first], check=True, capture_output=True, text=True, timeout=scaled(10)
+        [sys.executable, "-c", script, first], check=True, capture_output=True, text=True, timeout=process_hang()
     )

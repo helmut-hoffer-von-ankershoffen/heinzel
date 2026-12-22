@@ -8,7 +8,7 @@ from threading import Thread
 
 import pytest
 
-from heinzel.testing import scaled
+from heinzel.testing import process_hang, scaled
 from tests.fixtures.local_http import LoopbackThreadingHTTPServer
 
 
@@ -61,7 +61,7 @@ def test_open_information_drops_facts_when_document_authority_changes(tmp_path: 
                 capture_output=True,
                 text=True,
                 check=False,
-                timeout=scaled(35),
+                timeout=process_hang(),
             )
             assert result.returncode == 0, result.stderr
             assert "PASS: a slow or failing full report through a proxy falls back" in result.stdout

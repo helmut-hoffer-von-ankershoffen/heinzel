@@ -7,7 +7,7 @@ from pathlib import Path
 
 import pytest
 
-from heinzel.testing import scaled
+from heinzel.testing import process_hang, scaled
 
 # Swift fixtures of the native apps: the macOS lane runs them (marker macos_specific); Linux has no Swift SDK.
 pytestmark = [pytest.mark.integration, pytest.mark.macos_specific]
@@ -36,9 +36,9 @@ def test_native_footer_rejects_untrusted_or_stale_geometry(tmp_path: Path) -> No
         check=True,
         timeout=scaled(120),
     )
-    subprocess.run(["codesign", "--force", "--sign", "-", str(binary)], check=True, timeout=scaled(20))
-    subprocess.run(["codesign", "--verify", "--strict", str(binary)], check=True, timeout=scaled(20))
-    result = subprocess.run([str(binary)], capture_output=True, text=True, check=True, timeout=scaled(20))
+    subprocess.run(["codesign", "--force", "--sign", "-", str(binary)], check=True, timeout=process_hang())
+    subprocess.run(["codesign", "--verify", "--strict", str(binary)], check=True, timeout=process_hang())
+    result = subprocess.run([str(binary)], capture_output=True, text=True, check=True, timeout=process_hang())
     assert "PASS: native footer slot is bounded" in result.stdout
     assert "PASS: every native app sends its kind and platform" in result.stdout
     assert "PASS: a release candidate shows its full version, never TestFlight's X.Y.Z alone" in result.stdout
@@ -78,7 +78,9 @@ def workspace_row_probe(tmp_path_factory: pytest.TempPathFactory) -> Path:
 @pytest.mark.skipif(sys.platform != "darwin", reason="Native row rendering requires SwiftUI and AppKit")
 @pytest.mark.timeout(func_only=True)  # The compiler fixture has its own cold-SDK deadline.
 def test_workspace_versions_follow_the_name_and_unused_actions_release_space(workspace_row_probe: Path) -> None:
-    result = subprocess.run([str(workspace_row_probe)], capture_output=True, text=True, check=False, timeout=scaled(15))
+    result = subprocess.run(
+        [str(workspace_row_probe)], capture_output=True, text=True, check=False, timeout=process_hang()
+    )
     assert result.returncode == 0, result.stderr
     for width in (320, 390, 420):
         assert f"PASS: width {width} " in result.stdout
@@ -120,7 +122,7 @@ def workspace_information_probe(tmp_path_factory: pytest.TempPathFactory) -> Pat
 @pytest.mark.timeout(func_only=True)
 def test_information_and_back_preserve_the_same_surface(workspace_information_probe: Path) -> None:
     result = subprocess.run(
-        [str(workspace_information_probe)], capture_output=True, text=True, check=True, timeout=scaled(15)
+        [str(workspace_information_probe)], capture_output=True, text=True, check=True, timeout=process_hang()
     )
     assert "PASS: Mac footer stays at bottom center" in result.stdout
     assert "PASS: large text at the smallest window scrolls the whole page" in result.stdout
@@ -146,7 +148,7 @@ def test_app_information_reads_signing_from_the_signature(tmp_path: Path) -> Non
         check=True,
         timeout=scaled(90),
     )
-    result = subprocess.run([str(binary)], capture_output=True, text=True, check=False, timeout=scaled(20))
+    result = subprocess.run([str(binary)], capture_output=True, text=True, check=False, timeout=process_hang())
     assert result.returncode == 0, result.stderr
     assert "PASS: app signing facts come from the signature, never a guess" in result.stdout
 
@@ -159,7 +161,7 @@ def connect_sheet_probe(tmp_path_factory: pytest.TempPathFactory) -> Path:
         capture_output=True,
         text=True,
         check=True,
-        timeout=scaled(20),
+        timeout=process_hang(),
     ).stdout.strip()
     return _compile(
         tmp_path_factory.mktemp("probe"),
@@ -178,7 +180,9 @@ def connect_sheet_probe(tmp_path_factory: pytest.TempPathFactory) -> Path:
 @pytest.mark.skipif(sys.platform != "darwin", reason="Native rendering requires SwiftUI")
 @pytest.mark.timeout(func_only=True)
 def test_prominent_button_labels_are_readable(connect_sheet_probe: Path) -> None:
-    result = subprocess.run([str(connect_sheet_probe)], capture_output=True, text=True, check=False, timeout=scaled(30))
+    result = subprocess.run(
+        [str(connect_sheet_probe)], capture_output=True, text=True, check=False, timeout=process_hang()
+    )
     assert result.returncode == 0, result.stderr
     assert "PASS: the failed sheet's Retry label contrasts with its fill" in result.stdout
     assert "PASS: a disabled prominent button keeps a readable label" in result.stdout
@@ -216,7 +220,7 @@ def test_directory_status_is_live_sorted_and_recovers_without_the_user(
     directory_status_is_live_sorted_and_recovers_without_the_user_probe: Path,
 ) -> None:
     binary = directory_status_is_live_sorted_and_recovers_without_the_user_probe
-    result = subprocess.run([str(binary)], capture_output=True, text=True, check=False, timeout=scaled(20))
+    result = subprocess.run([str(binary)], capture_output=True, text=True, check=False, timeout=process_hang())
     assert result.returncode == 0, result.stderr
     for line in (
         "PASS: removing a workspace clears its WebKit data and keeps other workspaces' data",
@@ -256,7 +260,9 @@ def start_screen_actions_logo_and_title_line_up_probe(tmp_path_factory: pytest.T
 def test_start_screen_actions_logo_and_title_line_up(start_screen_actions_logo_and_title_line_up_probe: Path) -> None:
     binary = start_screen_actions_logo_and_title_line_up_probe
     logo = ROOT / "apple/Shared/Brand.xcassets/HeinzelCrew.imageset/HeinzelCrew.svg"
-    result = subprocess.run([str(binary), str(logo)], capture_output=True, text=True, check=False, timeout=scaled(30))
+    result = subprocess.run(
+        [str(binary), str(logo)], capture_output=True, text=True, check=False, timeout=process_hang()
+    )
     assert result.returncode == 0, result.stderr
     assert result.stdout.count("PASS: + and - share one vertical axis") == 3
     assert "PASS: the logo ink and title block share a centre and the rows' leading inset" in result.stdout
@@ -278,7 +284,7 @@ def test_information_is_a_property_list_that_copies_in_full(
     information_is_a_property_list_that_copies_in_full_probe: Path,
 ) -> None:
     binary = information_is_a_property_list_that_copies_in_full_probe
-    result = subprocess.run([str(binary)], capture_output=True, text=True, check=False, timeout=scaled(30))
+    result = subprocess.run([str(binary)], capture_output=True, text=True, check=False, timeout=process_hang())
     assert result.returncode == 0, result.stderr
     assert "PASS: Information text shortens for display and copies every value in full" in result.stdout
     assert "PASS: Information is one column on iPhone, two from 700 pt, stacked at accessibility sizes" in result.stdout
@@ -305,7 +311,7 @@ def test_directory_merges_machines_and_says_why_unreachable(
     directory_merges_machines_and_says_why_unreachable_probe: Path,
 ) -> None:
     binary = directory_merges_machines_and_says_why_unreachable_probe
-    result = subprocess.run([str(binary)], capture_output=True, text=True, check=False, timeout=scaled(20))
+    result = subprocess.run([str(binary)], capture_output=True, text=True, check=False, timeout=process_hang())
     assert result.returncode == 0, result.stderr
     for line in (
         "PASS: the merge key ignores case, apostrophes, spaces and punctuation, never words",

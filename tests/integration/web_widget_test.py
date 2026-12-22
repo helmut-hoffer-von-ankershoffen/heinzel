@@ -17,7 +17,7 @@ from heinzel.heads import web
 from heinzel.heads.web import _browser_bridge
 from heinzel.modules.heinzel._session_crud import SessionCrud
 from heinzel.modules.system.client._devices import Devices
-from heinzel.testing import scaled
+from heinzel.testing import process_hang, scaled
 
 pytestmark = pytest.mark.integration
 TOKEN = "widget-test-session"
@@ -322,7 +322,7 @@ def test_two_devices_rotation_inactivity_and_cross_process_revocation(tmp_path):
         check=True,
         capture_output=True,
         text=True,
-        timeout=scaled(10),
+        timeout=process_hang(),
     )
     cross_process_token = json.loads(result.stdout)[0]
     assert devices.widget_check(cross_process_token, "owner", workspace) == first.id
@@ -334,7 +334,7 @@ def test_two_devices_rotation_inactivity_and_cross_process_revocation(tmp_path):
         [sys.executable, "-c", revoke_script, str(devices.directory), first.id],
         check=True,
         capture_output=True,
-        timeout=scaled(10),
+        timeout=process_hang(),
     )
     assert devices.widget_check(new, "owner", workspace) is None
     assert devices.widget_check(cross_process_token, "owner", workspace) is None
