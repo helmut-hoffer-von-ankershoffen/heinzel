@@ -5,6 +5,7 @@ from collections.abc import Callable
 from pathlib import Path
 
 from heinzel import HeinzelError
+from heinzel.heads import _desktop_kept
 from heinzel.heads import _desktop_messages as say
 from heinzel.heads._desktop_receipt import Receipt
 from heinzel.heads._desktop_release import DesktopFlavor, ReleaseGoneError
@@ -47,4 +48,5 @@ def install_again(install: Callable[..., str], bundle: Path, config: Path, recor
     if state == "deferred":
         msg = "Quit Heinzelmännchen before repairing the desktop app."
         raise DesktopInstallationError(msg, say.app_running(bundle.parent, command="doctor --fix"))
+    _desktop_kept.forget()  # installed: nothing needs the download any more
     return say.installed_again(record.release, reason)

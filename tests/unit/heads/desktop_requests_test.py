@@ -327,3 +327,9 @@ def test_the_doctors_advice_fits_the_reason(github, changed, monkeypatch, troubl
     with pytest.raises(desktop.DesktopInstallationError, match="nothing was changed") as caught:
         changed()
     assert caught.value.problem.action == advice
+
+
+def test_a_repair_leaves_no_download_behind(github, changed):
+    _, repairs = changed()
+    assert "Installed the published app" in repairs[0]
+    assert not _desktop_kept._folder().exists()
