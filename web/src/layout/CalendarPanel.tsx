@@ -133,8 +133,8 @@ function Panel({ onClose }: { onClose: () => void }) {
   const asOf = Math.max(state?.query.dataUpdatedAt ?? 0, week.dataUpdatedAt);
   const phone = useMediaQuery("(max-width: 639px)");
   // A phone in landscape: the notices, the events and the actions don't fit one above the other, so they scroll together
-  // under the title. The same height as the short workspace's in index.css.
-  const short = useMediaQuery("(max-height: 400px)");
+  // under the title. The largest iPhones are 440 px high then.
+  const short = useMediaQuery("(max-height: 480px)");
   const fallbackLink = httpsOnly(state?.cards?.web_today);
   return (
     <section aria-label={t("calendar.title")} className="relative flex h-full min-h-0 flex-col">

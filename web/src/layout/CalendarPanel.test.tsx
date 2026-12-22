@@ -657,7 +657,7 @@ it("mutes past days and finished rows, and the header says the day so colour is 
 });
 
 it("scrolls notices, events and actions together on a short screen, under the title", async () => {
-  stubMediaMatches((query) => query === "(max-height: 400px)");
+  stubMediaMatches((query) => query === "(max-height: 480px)");
   agenda(agendaEvents, { enabled: false });
   const event = (await screen.findByText("Standup")) as HTMLElement;
   const area = event.closest("[data-calendar-scroll]") as HTMLElement;
