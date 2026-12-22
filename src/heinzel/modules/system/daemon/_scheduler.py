@@ -32,6 +32,7 @@ from heinzel.modules.system.daemon import _schedule as schedule
 from heinzel.modules.system.daemon._runtime import write_private
 from heinzel.modules.system.daemon._task_state import Task, TaskState, TaskStatus, iso
 from heinzel.services.core import _activity_recorder as activity
+from heinzel.services.core._durable_state import StateUnreadableError, keep_damaged, read_text, refused_once
 from heinzel.spec._activity import BucketKey
 
 logger = logging.getLogger(__name__)
@@ -185,6 +186,8 @@ class Scheduler:
     _last_wall: datetime | None = None
     _last_monotonic: float | None = None
     _admitted: bool = False
+    _unread: bool = False
+    """The saved state couldn't be read at the start: nothing is saved over it until it can."""
     _refused_until: dict[bool, datetime] = field(default_factory=dict[bool, datetime])
     """By resident or not: while admission is refused, queued starts of that kind wait until then, not 50 ms."""
     _refusals: dict[bool, int] = field(default_factory=dict[bool, int])
@@ -192,14 +195,7 @@ class Scheduler:
 
     def __post_init__(self) -> None:
         """Load the durable state; a quarantine from another version of hz or of the job's plugin is lifted."""
-        stored: dict[str, object] = {}
-        if self.state_path is not None:
-            try:
-                data = json.loads(self.state_path.read_text(encoding="utf-8"))
-            except (OSError, ValueError):
-                data = {}
-            raw = cast("dict[str, object]", data).get("tasks") if isinstance(data, dict) else None
-            stored = cast("dict[str, object]", raw) if isinstance(raw, dict) else {}
+        stored = self._stored()
         for task in self.tasks:
             item = stored.get(task.id)
             state = TaskState.load(cast("dict[str, object]", item)) if isinstance(item, dict) else TaskState()
@@ -208,6 +204,37 @@ class Scheduler:
             self.states[task.id] = state
             self.running[task.id] = []
             self.queue[task.id] = deque()
+
+    def _stored(self) -> dict[str, object]:
+        """The saved state of each task; a file that can't be read now is left alone and tried again at the next save.
+
+        A file that is read but does not fit is kept beside as `name.damaged-DATE`.
+        """
+        if self.state_path is None:
+            return {}
+        try:
+            text = read_text(self.state_path, "The daemon's schedule")
+            data = json.loads(text) if text is not None else {}
+        except StateUnreadableError as refused:
+            refused_once(refused, self.state_path)
+            self._unread = True
+            return {}
+        except ValueError:
+            keep_damaged(self.state_path, "The daemon's schedule")
+            data = {}
+        self._unread = False
+        raw = cast("dict[str, object]", data).get("tasks") if isinstance(data, dict) else None
+        return cast("dict[str, object]", raw) if isinstance(raw, dict) else {}
+
+    def _adopt_stored(self) -> bool:
+        """Take the state from a file that couldn't be read at the start, now that it can be; False while it can't."""
+        stored = self._stored()
+        if self._unread:
+            return False
+        for task in self.tasks:
+            if isinstance(item := stored.get(task.id), dict):
+                self.states[task.id] = TaskState.load(cast("dict[str, object]", item))
+        return True
 
     # The loop ---------------------------------------------------------------------------------------------------------
 
@@ -326,6 +353,8 @@ class Scheduler:
         """Write the durable state, if it has a file."""
         if self.state_path is None:
             return
+        if self._unread and not self._adopt_stored():
+            return  # the file couldn't be read at the start: never write over it
         data = {"version": STATE_VERSION, "tasks": {key: state.dump() for key, state in self.states.items()}}
         write_private(self.state_path, json.dumps(data, indent=2, sort_keys=True) + "\n")
 

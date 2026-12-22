@@ -22,6 +22,7 @@ from typing import Any, cast
 
 from pydantic import ValidationError
 
+from heinzel.services.core._durable_state import StateUnreadableError, load, refused_once
 from heinzel.services.core._logging import log_event
 from heinzel.spec._agent_models import Effort
 from heinzel.spec._ai_model_types import (
@@ -306,6 +307,25 @@ def _unanswered(path: Path) -> frozenset[str]:
     return found
 
 
+def _marked(path: Path) -> frozenset[str]:
+    """The ids kept in `path` for a change: a file that can't be read refuses it, never reads as no marks.
+
+    Raises:
+        StateUnreadableError: If the file can't be read now.
+    """
+    ids = load(path, "The marks of the tests", _parse_ids, frozenset[str])
+    _unanswered_cache.pop(path, None)
+    return ids
+
+
+def _parse_ids(text: str) -> frozenset[str]:
+    rows: object = json.loads(text)
+    if not isinstance(rows, list):
+        msg = "not a list"
+        raise ValueError(msg)  # noqa: TRY004 - kept as damage by `load`
+    return frozenset(row for row in cast("list[object]", rows) if isinstance(row, str))
+
+
 def mark_answered(
     source: AiModelsSource, model_id: str, *, answered: bool, offered: Collection[str] | None = None
 ) -> None:
@@ -322,13 +342,15 @@ def mark_answered(
     try:
         path.parent.mkdir(parents=True, exist_ok=True, mode=0o700)
         with _mark_lock, _locked(path.with_name(f".{path.name}.lock")):
-            before = _unanswered(path)
+            before = _marked(path)
             kept = before & frozenset(offered) if offered is not None else before
             after = (kept - {model_id}) if answered else (kept | {model_id})
             if after != before:
                 _write_ids(path, sorted(after))
     except OSError as exc:
         log_event(logger, "ai.models.mark_failed", level=logging.WARNING, error=type(exc).__name__)
+    except StateUnreadableError as refused:  # the marks stay as they are; the test's result is not kept this time
+        refused_once(refused, path)
 
 
 @contextlib.contextmanager
