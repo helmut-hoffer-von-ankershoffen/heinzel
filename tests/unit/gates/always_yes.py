@@ -78,15 +78,14 @@ def changed(source: str, name: str, yes: str) -> str:
 
 def copied(to: Path) -> Path:
     """The working tree as it is now, with an environment of its own."""
-    names = subprocess.run(
-        ["git", "ls-files", "-co", "--exclude-standard", "-z"], cwd=ROOT, capture_output=True, text=True, check=True
-    ).stdout.split("\0")
+    listing = ["git", "ls-files", "-co", "--exclude-standard", "-z"]
+    names = subprocess.run(listing, cwd=ROOT, capture_output=True, text=True, check=True, timeout=60).stdout.split("\0")
     for name in filter(None, names):
         if (ROOT / name).is_file():
             (to / name).parent.mkdir(parents=True, exist_ok=True)
             shutil.copy2(ROOT / name, to / name)
-    subprocess.run(["git", "init", "-q"], cwd=to, check=True)
-    subprocess.run(["uv", "sync", "--frozen", "--all-extras", "-q"], cwd=to, check=True)
+    subprocess.run(["git", "init", "-q"], cwd=to, check=True, timeout=60)
+    subprocess.run(["uv", "sync", "--frozen", "--all-extras", "-q"], cwd=to, check=True, timeout=900)
     return to
 
 
@@ -100,7 +99,7 @@ def tested(tree: Path, tests: list[str]) -> list[tuple[str, str]]:
     report.unlink(missing_ok=True)
     command = ["uv", "run", "--frozen", "pytest", "-q", "-p", "no:cacheprovider", f"--junitxml={report}"]
     command += ["-n", WORKERS, *tests]
-    done = subprocess.run(command, cwd=tree, capture_output=True, text=True, check=False)
+    done = subprocess.run(command, cwd=tree, capture_output=True, text=True, check=False, timeout=1800)
     if done.returncode not in {0, 1} or not report.is_file():
         raise RuntimeError(done.stdout[-600:] + done.stderr[-600:])
     failed: list[tuple[str, str]] = []
