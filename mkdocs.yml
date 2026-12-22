@@ -114,6 +114,7 @@ nav:
       - Extension contracts: PLUGINS.md
       - Themes and soundscapes: THEMES.md
       - Publishing: PUBLISHING.md
+      - Install internals: INSTALL_INTERNALS.md
       - Branding: BRANDING.md
   - Vision & architecture:
       - Where we are going: VISION.md

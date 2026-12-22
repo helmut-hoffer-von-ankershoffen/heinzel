@@ -128,29 +128,8 @@ services (and, on Apple silicon Macs, the desktop app) to install, and opens Hei
 asks nothing, skips the desktop app (add `--yes` to install it) and opens the workspace in the foreground. Later runs
 open the installed app. **Ctrl-C** stops the foreground session; background operation stays optional.
 
-<details>
-<summary>Install details, updates and recovery</summary>
-
-The fresh standard-app installation requires a uv-managed Python: it overrides uv's configured Python preference
-and ignores `UV_PYTHON` for that installation step. Remove system-only `UV_NO_MANAGED_PYTHON` or
-`UV_PYTHON_PREFERENCE` environment settings before installing. If Python downloads are disabled, first install a
-compatible uv-managed Python. Refreshes keep the app's verified existing interpreter.
-On Linux, standard installation needs an accessible systemd user manager in your user session.
-When Git or the GitHub CLI is missing, the installer installs it with Homebrew on macOS if Homebrew is there, and
-explains the steps otherwise and on Linux; installing `gh` never signs you in (see [the install guide](docs/guides/install.md#tools-the-app-uses)).
-For a minimal core with no plugins use
-`uv tool install heinzel`. The installer selects the newest published standard app and verifies its artifacts;
-`hz system update` then moves core to the latest PyPI
-release in place, keeping plugins (`--source <spec>` moves to another source or ref). It follows releases
-(`--channel main` or setting `update_channel` for the newest commit of `main`); pinned to another branch or a commit,
-it says which `--source` moves it. Updates and plugin changes verify the current uv receipt and its linked entrypoints
-before selecting the tool and executable directories. If entrypoints are copied, missing or cannot be verified, use
-uv directly with the intended tool and executable directories explicitly selected. An unresolved symlink in the
-executable directory stops these changes until it is repaired; recovery may reuse an unchanged link verified for the
-original tool. This preflight cannot prevent another process from changing the directory between the check and uv's write.
-Shell completion: `hz --install-completion`.
-
-</details>
+Details are in the [installation guide](docs/guides/install.md): the background services, updates and channels, the
+tools the app uses, and recovery.
 
 **From Claude Code**, add the plugin and let `/hz-init` do everything — install, plugins, configuration, agent
 skills:
@@ -256,28 +235,8 @@ that says what it may cost before it runs. Modules can also advertise jobs that
 `hz system daemon install` runs in the background on a schedule, under launchd or systemd, with your
 rights; `hz system daemon pause` and `uninstall` stop them (see [SECURITY.md](SECURITY.md)).
 
-In **Settings → This computer → Web server**, choose **Restart web server** and confirm to restart the server
-connected to that window, keeping its profile and address. The page keeps your open work and reconnects automatically;
-it confirms success only after a replacement server answers. An unfinished installation change must complete or recover first.
-
-`hz ui` shows its command help. Use `hz ui serve` to run the web server in the foreground; **Ctrl-C** stops it.
-`hz ui open` opens the owned installed web service, or runs in the foreground when none is installed.
-
-For availability after login, run `hz ui install --port 8737`. No preview setting is required.
-`hz ui status` distinguishes a loaded service from a ready web server. `hz ui restart` keeps its session through a
-normal restart; `hz ui uninstall` removes only its web login service and keeps data and paired devices. Scheduled
-Heinzels and Tailscale sharing remain separate choices. An existing foreground server must be stopped before
-installing on its port. After an interrupted update, startup may refuse until supported recovery repairs it;
-status does not call that ready. The service retains the selected configuration files and storage roots. Put
-behavior settings in those files; installation refuses process-only `HZ_*` overrides. Reinstall to change profiles.
-
-In an interactive terminal, bare `uvx heinzel@latest` offers independent choices: the desktop app (Apple silicon Macs only), the
-scheduled daemon, web server after login and native notifier. Each defaults to **Yes** and runs only after the persistent standard app
-has been verified. First interactive setup asks for missing name, team name and genuinely required profile fields
-through normal configuration, preserving existing values. Setup is complete only when system health is green. Answer **No** to leave that choice unchanged. Help, explicit commands, machine-readable calls
-and noninteractive use never prompt or select services automatically; without a terminal the bare command still
-opens the workspace in the foreground, and `--yes` also installs the services and the desktop app. Native notification support and OS permission
-are reported separately; an installed notifier does not prove a visible notification.
+`hz ui open` opens the web app on localhost. How to keep it running after login, restart it and recover it:
+[the web server and the background service](docs/guides/install.md#the-web-server-and-the-background-service).
 
 Built in today:
 
