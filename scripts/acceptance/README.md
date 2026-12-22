@@ -46,8 +46,9 @@ and `HZ_TEAM__NAME` configuration. This is noninteractive setup input; it does n
 discover a real person's identity. Installed foreground starts read the private prefix's Core distribution metadata,
 require the case's expected version, and use `hz ui serve` for the versions with explicit entries in `FOREGROUND_UI`
 (0.9.66, the oldest app that can update, and later). A release candidate's own entry is only on its release branch, so
-the harness on main gives an unlisted candidate above every entry the newest entry's command. Other unknown
-versions fail before foreground startup. The harness still checks the
+the harness on main gives an unlisted `X.Y.ZrcN` above every entry the newest entry's command. For a candidate with a
+plain number it reads the entry from the candidate's stamp, once the release source rule accepts that stamp. Other
+unknown versions fail before foreground startup. The harness still checks the
 installed bytes and running app.
 
 Core release preparation verifies the current CLI command tree and adds the exact version to `FOREGROUND_UI` in the
