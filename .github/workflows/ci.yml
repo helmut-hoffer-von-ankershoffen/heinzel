@@ -24,6 +24,8 @@ permissions: {}
 # into the one group ci-main-macos. That group keeps the running run and the newest pending one: GitHub cancels
 # an older pending run when a newer one arrives. The macOS run always runs its full macOS set, so a replaced run
 # never hides a change behind a diff base, and no batch proof binds to it (proofs bind to push runs only).
+# One exception ends green at once without the set: a pure version bump whose release candidate tested the same tree,
+# on a parent that passed its own full macOS run (scripts/release_candidate.py merged).
 concurrency:
   group: ${{ github.event_name == 'workflow_dispatch' && inputs.lane == 'macos' && 'ci-main-macos' || format('ci-{0}-{1}', github.workflow, github.ref == 'refs/heads/main' && github.sha || github.ref) }}
   cancel-in-progress: ${{ github.event_name == 'pull_request' && !startsWith(github.head_ref, 'release/') }}
@@ -123,7 +125,8 @@ jobs:
       # focused inventory (scripts/release_candidate.py focused_jobs); a final and every other diff keep the full one.
       release_only: ${{ steps.release.outputs.focused_release }}
       # Select the normal app workload once; site and policy jobs have their own gates.
-      full_ci: ${{ steps.full.outputs.selected == 'true' && steps.paths.outputs.homepage_only != 'true' }}
+      full_ci: ${{ steps.full.outputs.selected == 'true' && steps.paths.outputs.homepage_only != 'true' && steps.tested.outputs.tested != 'true' }}
+      macos_tested: ${{ steps.tested.outputs.tested }} # main lanes
       # Keep the legacy skipped job names for existing candidate inventory readers.
       focused_mode: ""
       focused_matrix: '{"include":[]}'
@@ -178,6 +181,14 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: python3 -I scripts/release_candidate.py select --output "$GITHUB_OUTPUT"
+      # A pure version bump whose release candidate tested the same tree repeats no Mac suite: the lane ends green at
+      # once and the next commit's lane starts. Any doubt, a timeout too, leaves the output empty: the full lane runs.
+      - id: tested # main lanes
+        name: Find the release candidate that tested this macOS main commit
+        if: github.event_name == 'workflow_dispatch' && inputs.lane == 'macos'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: timeout 120 python3 -I scripts/release_candidate.py merged --output "$GITHUB_OUTPUT" | tee -a "$GITHUB_STEP_SUMMARY"
       - id: full
         name: Run the complete CI workload without an external admission plan
         run: echo 'selected=true' >> "$GITHUB_OUTPUT"
@@ -2160,6 +2171,7 @@ jobs:
           CONTRACTS: ${{ needs.changes.outputs.contracts }}
           PLUGIN_PATHS: ${{ needs.changes.outputs.plugins }}
           LANE: ${{ needs.changes.outputs.lane }} # main lanes
+          MACOS_TESTED: ${{ needs.changes.outputs.macos_tested }} # main lanes
           RELEASE_ONLY: ${{ needs.changes.outputs.release_only }} # Core focused release
         run: |
           required=(admission changes lint secrets setup audit test coverage-tests coverage perf e2e template macos-tests macos-web macos-supervised macos-apps electron build core-wheel local-plugin-plan consumer-plan consumer-check quarantine-registry)
@@ -2167,6 +2179,7 @@ jobs:
             linux) required=(admission changes lint secrets setup audit test coverage-tests coverage perf e2e template electron build core-wheel local-plugin-plan consumer-plan consumer-check quarantine-registry macos-main) ;; # main lanes
             macos) required=(admission changes secrets macos-tests macos-web macos-supervised macos-apps build quarantine-registry) ;; # main lanes
           esac # main lanes
+          if [ "${LANE:-all}" = macos ] && [ "${MACOS_TESTED:-false}" = true ]; then required=(admission changes secrets quarantine-registry); fi # main lanes
           if [ "$EVENT" = pull_request ]; then required+=(commits dependency-review); fi
           if [ "${PLUGINS:-False}" = True ]; then required+=(local-plugin-check); fi
           # The list follows the selector outputs of the changes job and the `if` of each job; ci_test.py runs this

@@ -102,6 +102,9 @@ NOT_MAKE = {  # workflow: {start of the step's command: why}
         ),
         'version="$(sed -n': "archives a release candidate's desktop apps under its version for Publish to promote",
         "python3 -I scripts/release_candidate.py": "records release source",
+        "timeout 120 python3 -I scripts/release_candidate.py merged": (
+            "finds the candidate that tested a release merge's tree, so its macOS lane ends at once"
+        ),
         "python3 -I scripts/release_base.py record": "records the tested tree of a pull request run (ADR 0114)",
         'test "$PARTS" = success': "fails Coverage when a measuring job of its own run did not pass",
         "python3 -I scripts/coverage_floor.py": "judges this run's coverage floor, standard library only",
@@ -2201,7 +2204,7 @@ def test_changed_paths_event_policy(event, candidate, selected):
     }
     [affected] = [step for step in changes["steps"] if step.get("id") == "affected"]
     assert affected["if"].startswith("github.event_name == 'pull_request' && ")
-    steps = [step for step in changes["steps"] if "id" in step and step["id"] != "affected"]
+    steps = [step for step in changes["steps"] if "id" in step and step["id"] not in ("affected", "tested")]
     assert {step["id"] for step in steps if conditions[step.get("if")]} == selected
     # checkout and setup-uv run on every event, the schedule included: the paths step reads the checkout
     assert all(
@@ -2210,7 +2213,8 @@ def test_changed_paths_event_policy(event, candidate, selected):
     assert changes["outputs"]["scheduled_maintenance"] == "${{ steps.maintenance.outputs.selected }}"
     assert changes["outputs"]["full_release"] == "${{ steps.release.outputs.full_release }}"
     assert changes["outputs"]["full_ci"] == (
-        "${{ steps.full.outputs.selected == 'true' && steps.paths.outputs.homepage_only != 'true' }}"
+        "${{ steps.full.outputs.selected == 'true' && steps.paths.outputs.homepage_only != 'true' "
+        "&& steps.tested.outputs.tested != 'true' }}"
     )
     assert not any("FOCUSED_CI_PLANS" in str(step) for step in changes["steps"])
 
@@ -3166,6 +3170,37 @@ def test_ci_ok_requires_each_lane_its_own_jobs():
     assert {"build", *MACOS_JOBS} <= macos
     assert not macos & set(LINUX_ONLY_JOBS)
     assert complete["env"]["LANE"] == "${{ needs.changes.outputs.lane }}"
+
+
+def test_a_tested_release_merge_ends_its_macos_lane_without_a_mac_suite():
+    jobs = _ci_jobs()
+    changes = jobs["changes"]
+    step = next(step for step in changes["steps"] if step.get("id") == "tested")
+    assert step["if"] == "github.event_name == 'workflow_dispatch' && inputs.lane == 'macos'"
+    assert step["run"].endswith('| tee -a "$GITHUB_STEP_SUMMARY"')  # its failure or timeout leaves the output empty
+    assert changes["outputs"]["macos_tested"] == "${{ steps.tested.outputs.tested }}"
+    assert "&& steps.tested.outputs.tested != 'true'" in changes["outputs"]["full_ci"]
+    outputs = {"changes": {"lane": "macos", "core": "true", "notifier": "true", "electron": "true"}}
+    for name in (*MACOS_JOBS, "build"):
+        for full_ci in ("true", "false"):
+            outputs["changes"]["full_ci"] = full_ci
+            selected = _evaluate_job_if(
+                jobs[name]["if"], "workflow_dispatch", outputs, lambda _: "success", "refs/heads/main"
+            )
+            assert selected is (full_ci == "true"), name
+
+
+def test_ci_ok_passes_a_macos_lane_without_suites_only_for_a_tested_release_merge():
+    env = {"EVENT": "workflow_dispatch", "LANE": "macos", "CORE": "true"}
+    short = "admission changes secrets quarantine-registry"
+    full = " ".join([short, "build", *MACOS_JOBS])
+    assert _ci_ok_run(full, **env)[0] == 0
+    assert _ci_ok_run(short, **env, MACOS_TESTED="true")[0] == 0
+    for tested in ("", "false"):
+        assert _ci_ok_run(short, **env, MACOS_TESTED=tested)[0] != 0
+    for lane in ("linux", "all"):  # only the macOS lane may end early
+        assert _ci_ok_run(short, **env | {"LANE": lane}, MACOS_TESTED="true")[0] != 0
+    assert _ci_ok_run(short.replace("secrets", ""), **env, MACOS_TESTED="true")[0] != 0
 
 
 def test_the_plugin_template_never_sees_the_main_lanes():

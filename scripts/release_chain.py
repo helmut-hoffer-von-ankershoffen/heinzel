@@ -664,6 +664,9 @@ def verify_main_jobs(read: Callable[[str], Any], tip: str, run_id: int, runner: 
 def main_gate(read: Callable[[str], Any], tip: str) -> MainCIProof:
     """Require both original full main lanes on the exact cut SHA.
 
+    A release merge's macOS lane skips its suites when the release candidate tested the same tree; that proof is then
+    read again here (release_candidate.tested_merge), never taken from the lane's green result.
+
     Raises:
         ChainError: The run listing or its evidence is invalid.
     """
@@ -685,7 +688,14 @@ def main_gate(read: Callable[[str], Any], tip: str) -> MainCIProof:
         msg = "main lanes share a run ID"
         raise ChainError(msg)
     verify_main_jobs(read, tip, linux, "ubuntu-24.04")
-    verify_main_jobs(read, tip, macos, "macos-latest")
+    try:
+        verify_main_jobs(read, tip, macos, "macos-latest")
+    except ChainError as refused:
+        try:
+            load_candidate_module().tested_merge(read, download_artifact, tip)
+        except Exception as exc:
+            msg = f"{refused}; no candidate stands in for the macOS lane: {exc}"
+            raise ChainError(msg) from exc
     return MainCIProof(tip, linux, macos)
 
 
