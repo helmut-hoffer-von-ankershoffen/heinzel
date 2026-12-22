@@ -4,18 +4,20 @@
 # ///
 """Sonar's ratings, judged inside CI: `python3 -I scripts/sonar_ratings.py` (ADR 0167).
 
-The `Sonar ratings` job of .github/workflows/ci.yml runs this; `CI OK` requires it on pull requests. On a pull request
-the verdict has three parts, all read with `pullRequest=N` once SonarCloud has analysed this head. First the pull
-request's own code: its new reliability, security and maintainability ratings must all be A. Second, it adds no open
-vulnerability or bug (`api/issues/search`, each one named), and its own security and reliability ratings are A, so
-merging it cannot drop main's overall A (learning L11 of 0.9.59: main went to security C while the gate passed).
-Third main's overall ratings: all A passes, anything below A still passes with a warning, so a sub-A main never blocks
-the pull request that fixes it. On a push to main the overall ratings must all be A or the job fails red, so a sub-A
-main stays loud. No answer is never a pass: an unreachable or unreadable API, or no analysis of this head in time,
-fails as TOOL ERROR. Read-only: anonymous GET requests to SonarCloud's public API, no token.
+The `Sonar ratings` job of .github/workflows/ci.yml runs this after the `Sonar scan` job, which analyses the head and
+holds the token this script never sees; `CI OK` requires it on pull requests. On a pull request the verdict has three
+parts, all read with `pullRequest=N` once SonarCloud has analysed this head. First the pull request's own code: its new
+reliability, security and maintainability ratings must all be A. Second, it adds no open vulnerability or bug
+(`api/issues/search`, each one named), and its own security and reliability ratings are A, so merging it cannot drop
+main's overall A (learning L11 of 0.9.59: main went to security C while the gate passed). Third main's overall ratings:
+all A passes, anything below A still passes with a warning, so a sub-A main never blocks the pull request that fixes
+it. On a push to main the overall ratings in the analysis of exactly this commit must all be A or the job fails red, so
+a sub-A main stays loud. No answer is never a pass: an unreachable or unreadable API, or no analysis of this head in
+time, fails as TOOL ERROR. Read-only: anonymous GET requests to SonarCloud's public API, no token.
 
-Environment: GITHUB_REPOSITORY (the Sonar project is the repository with an underscore), GITHUB_EVENT_NAME, on a pull
-request PR_NUMBER and HEAD_SHA, GITHUB_OUTPUT and GITHUB_STEP_SUMMARY. Standard library only.
+Environment: GITHUB_REPOSITORY (the Sonar project is the repository with an underscore), GITHUB_EVENT_NAME, GITHUB_SHA,
+on a pull request PR_NUMBER, HEAD_SHA and SCAN_RESULT (the `Sonar scan` job's result), GITHUB_OUTPUT and
+GITHUB_STEP_SUMMARY. Standard library only.
 """
 
 from __future__ import annotations
@@ -37,6 +39,9 @@ NAME = "Sonar ratings"
 API = "https://sonarcloud.io/api/measures/component"
 PULL_REQUESTS_API = "https://sonarcloud.io/api/project_pull_requests/list"
 ISSUES_API = "https://sonarcloud.io/api/issues/search"
+ANALYSES_API = "https://sonarcloud.io/api/project_analyses/search"
+HISTORY_API = "https://sonarcloud.io/api/measures/search_history"
+ANALYSES = "50"  # main's newest analyses searched for the commit of this run
 ISSUE_TYPES = "VULNERABILITY,BUG"
 ISSUE_PAGE = 10  # issues named in the verdict; the total counts them all
 RATINGS = {"reliability_rating": "reliability", "security_rating": "security", "sqale_rating": "maintainability"}
@@ -52,6 +57,10 @@ TRIES = 4
 PAUSE = 15  # seconds between tries
 PR_TRIES = 20  # polls for SonarCloud's analysis of this pull request's head
 PR_PAUSE = 30  # seconds between polls: 10 minutes in all
+NOT_SCANNED = (
+    "; CI scans no fork or Dependabot pull request (they get no token): after review, carry its commits on a branch of "
+    "this repository, see .github/AGENTS.md"
+)
 MAX_BODY = 64 * 1024
 MAX_LIST_BODY = 4 * 1024 * 1024
 """The pull request list holds every pull request SonarCloud keeps (640 KiB at #1009), not one answer's worth."""
@@ -177,29 +186,40 @@ def pr_issues(project: str, number: str, read: Callable[[str], Any]) -> tuple[in
     return total, named
 
 
-def wait_for_analysis(
-    project: str, number: str, head: str, read: Callable[[str], Any], sleep: Callable[[float], None]
+def wait_for_analysis(  # noqa: PLR0913 - one pull request head, the two injected effects and the scan
+    project: str,
+    number: str,
+    head: str,
+    read: Callable[[str], Any],
+    sleep: Callable[[float], None],
+    *,
+    scanned: bool = True,
 ) -> None:
     """Return once SonarCloud has analysed this head of the pull request.
 
+    Without a scan in this run (`scanned` false: a fork or Dependabot) no analysis is on its way, so only TRIES polls.
+
     Raises:
-        ToolError: No number or head is given, or no analysis of this head came within PR_TRIES polls.
+        ToolError: No number or head is given, or no analysis of this head came within the polls.
     """
+    tries = PR_TRIES if scanned else TRIES
     if not number or not head:
         message = "PR_NUMBER and HEAD_SHA are required on a pull request"
         raise ToolError(message)
     seen = ""
-    for attempt in range(1, PR_TRIES + 1):
+    for attempt in range(1, tries + 1):
         try:
             seen = analysed_head(project, number, read)
         except ToolError as error:
             seen = f"({error})"
         if seen == head:
             return
-        if attempt < PR_TRIES:
-            print(f"poll {attempt}/{PR_TRIES}: SonarCloud analysed {seen[:12] or 'nothing'}; again in {PR_PAUSE}s")
+        if attempt < tries:
+            print(f"poll {attempt}/{tries}: SonarCloud analysed {seen[:12] or 'nothing'}; again in {PR_PAUSE}s")
             sleep(PR_PAUSE)
     message = f"SonarCloud has no analysis of pull request {number} at {head[:12]} (latest: {seen[:12] or 'none'})"
+    if not scanned:
+        message += NOT_SCANNED
     raise ToolError(message)
 
 
@@ -270,7 +290,7 @@ def judge(project: str, values: Mapping[str, str], notes: list[str]) -> str:
         RatingError: A rating is below A or not reported.
     """
     letters, low = below_a(values, RATINGS)
-    notes.append(f"Scope: overall code of the SonarCloud project {project} (main's latest analysis).")
+    notes.append(f"Scope: overall code of the SonarCloud project {project} (main's analysis of this commit).")
     notes.append("Measured: " + ", ".join(f"{label} {letter}" for label, letter in letters.items()) + "; required A.")
     if low:
         message = ", ".join(low) + ", needs A (see the project's issues on SonarCloud)"
@@ -291,46 +311,45 @@ def publish(env: Mapping[str, str], headline: str, notes: list[str], *, failed: 
             summary.write(f"### {headline}\n\n" + "\n".join(f"- {note}" for note in notes) + "\n")
 
 
-def read_ratings(
-    project: str,
-    read: Callable[[str], Any],
-    sleep: Callable[[float], None],
-    *,
-    metrics: Mapping[str, str] = RATINGS,
-    pull_request: str = "",
-) -> dict[str, str]:
-    """The project's ratings (or one pull request's new-code ratings), tried TRIES times before giving up.
+def retried(once: Callable[[], Any], sleep: Callable[[float], None]) -> Any:  # noqa: ANN401 - what `once` returns
+    """The answer of `once`, tried TRIES times before giving up; the last try's ToolError is the caller's."""
+    for attempt in range(1, TRIES):
+        try:
+            return once()
+        except ToolError as error:
+            print(f"try {attempt}/{TRIES}: {error}; again in {PAUSE}s", flush=True)
+            sleep(PAUSE)
+    return once()
+
+
+def commit_ratings(project: str, sha: str, read: Callable[[str], Any]) -> dict[str, str]:
+    """Main's overall ratings in the newest analysis of exactly this commit, whatever a neighbouring run analysed since.
 
     Raises:
-        ToolError: No project is named, or the last try had no usable answer.
+        ToolError: No commit is named, main has no recent analysis of it, or that analysis reports no ratings.
     """
-    if not project:
-        message = "GITHUB_REPOSITORY is not set"
+    answer = read(f"{ANALYSES_API}?{urllib.parse.urlencode({'project': project, 'ps': ANALYSES})}")
+    listed = answer.get("analyses") if isinstance(answer, dict) else None
+    dates = [
+        str(item.get("date"))
+        for item in (listed if isinstance(listed, list) else [])
+        if isinstance(item, dict) and sha and item.get("revision") == sha
+    ]
+    if not dates:
+        message = f"SonarCloud has no analysis of main at {sha[:12] or 'no commit'}"
         raise ToolError(message)
-    for attempt in range(1, TRIES):
-        try:
-            return ratings(project, read, metrics=metrics, pull_request=pull_request)
-        except ToolError as error:
-            print(f"try {attempt}/{TRIES}: {error}; again in {PAUSE}s", flush=True)
-            sleep(PAUSE)
-    return ratings(project, read, metrics=metrics, pull_request=pull_request)
-
-
-def read_issues(
-    project: str, number: str, read: Callable[[str], Any], sleep: Callable[[float], None]
-) -> tuple[int, list[str]]:
-    """The pull request's open vulnerabilities and bugs, tried TRIES times before giving up.
-
-    Raises:
-        ToolError: The last try had no usable answer.
-    """
-    for attempt in range(1, TRIES):
-        try:
-            return pr_issues(project, number, read)
-        except ToolError as error:
-            print(f"try {attempt}/{TRIES}: {error}; again in {PAUSE}s", flush=True)
-            sleep(PAUSE)
-    return pr_issues(project, number, read)
+    fields = {"component": project, "metrics": ",".join(RATINGS), "from": max(dates), "to": max(dates)}
+    answer = read(f"{HISTORY_API}?{urllib.parse.urlencode(fields)}")
+    measures = answer.get("measures") if isinstance(answer, dict) else None
+    if not isinstance(measures, list):
+        message = f"SonarCloud reports no ratings of main at {sha[:12]}"
+        raise ToolError(message)
+    return {
+        measure["metric"]: str(point.get("value"))
+        for measure in measures
+        for point in measure["history"]
+        if measure["metric"] in RATINGS and point.get("date") == max(dates)
+    }
 
 
 def verdict_of(
@@ -342,17 +361,20 @@ def verdict_of(
         ToolError: No project is named, or SonarCloud gave no usable answer.
     """
     project = env.get("GITHUB_REPOSITORY", "").replace("/", "_")
-    if env.get("GITHUB_EVENT_NAME") != "pull_request":
-        return judge(project, read_ratings(project, read, sleep), notes)
     if not project:
         message = "GITHUB_REPOSITORY is not set"
         raise ToolError(message)
+    if env.get("GITHUB_EVENT_NAME") != "pull_request":
+        sha = env.get("GITHUB_SHA", "")
+        notes.append(f"Commit: main at {sha[:12]}.")
+        return judge(project, retried(lambda: commit_ratings(project, sha, read), sleep), notes)
     number, head = env.get("PR_NUMBER", ""), env.get("HEAD_SHA", "")
-    wait_for_analysis(project, number, head, read, sleep)
-    new = read_ratings(project, read, sleep, metrics=NEW_RATINGS, pull_request=number)
-    own = read_ratings(project, read, sleep, metrics=PR_RATINGS, pull_request=number)
-    issues = read_issues(project, number, read, sleep)
-    return judge_pull_request(project, new, read_ratings(project, read, sleep), notes, own=own, issues=issues)
+    wait_for_analysis(project, number, head, read, sleep, scanned=env.get("SCAN_RESULT") != "skipped")
+    new = retried(lambda: ratings(project, read, metrics=NEW_RATINGS, pull_request=number), sleep)
+    own = retried(lambda: ratings(project, read, metrics=PR_RATINGS, pull_request=number), sleep)
+    issues = retried(lambda: pr_issues(project, number, read), sleep)
+    overall = retried(lambda: ratings(project, read), sleep)
+    return judge_pull_request(project, new, overall, notes, own=own, issues=issues)
 
 
 def main(

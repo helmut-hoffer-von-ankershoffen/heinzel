@@ -1,6 +1,7 @@
 """Sonar's overall-code ratings are judged inside CI, and anything below A, or no answer, fails."""
 
 import json
+import urllib.parse
 
 import pytest
 
@@ -27,9 +28,37 @@ def _answer(**values: str) -> dict:
 ALL_A = {"reliability_rating": "1.0", "security_rating": "1.0", "sqale_rating": "1.0"}
 
 
+MAIN_SHA = "a" * 40
+NEIGHBOUR_SHA = "b" * 40
+
+
+def _main_reader(sonar, analyses, seen=None):
+    """main's analyses, newest first: (date, revision, ratings)."""
+
+    def read(url: str) -> dict:
+        if seen is not None:
+            seen.append(url)
+        if url.startswith(sonar.ANALYSES_API + "?"):
+            return {"analyses": [{"date": date, "revision": revision} for date, revision, _ in analyses]}
+        assert url.startswith(sonar.HISTORY_API + "?")
+        query = dict(urllib.parse.parse_qsl(urllib.parse.urlsplit(url).query))
+        assert query["component"] == PROJECT
+        assert query["from"] == query["to"]
+        values = next(values for date, _, values in analyses if date == query["from"])
+        history = [{"metric": m, "history": [{"date": query["from"], "value": v}]} for m, v in values.items()]
+        return {"measures": history}
+
+    return read
+
+
 def _run(sonar, tmp_path, read) -> tuple[int, str, list[float]]:
     slept: list[float] = []
-    env = {"GITHUB_REPOSITORY": "owner/thing", "GITHUB_OUTPUT": str(tmp_path / "out")}
+    env = {
+        "GITHUB_REPOSITORY": "owner/thing",
+        "GITHUB_OUTPUT": str(tmp_path / "out"),
+        "GITHUB_EVENT_NAME": "push",
+        "GITHUB_SHA": MAIN_SHA,
+    }
     code = sonar.main(env, read, slept.append)
     return code, (tmp_path / "out").read_text(encoding="utf-8"), slept
 
@@ -37,14 +66,40 @@ def _run(sonar, tmp_path, read) -> tuple[int, str, list[float]]:
 def test_all_three_ratings_a_pass(sonar, tmp_path):
     seen: list[str] = []
 
-    def read(url: str) -> dict:
-        seen.append(url)
-        return _answer(**ALL_A)
-
+    read = _main_reader(sonar, [("2026-12-22T01:44:27+0000", MAIN_SHA, ALL_A)], seen)
     code, output, _ = _run(sonar, tmp_path, read)
     assert code == 0
     assert output == "verdict=Sonar ratings passed: reliability, security and maintainability are A\n"
-    assert seen == [f"{sonar.API}?component={PROJECT}&metricKeys=reliability_rating%2Csecurity_rating%2Csqale_rating"]
+    assert len(seen) == 2
+    assert "%2B0000" in seen[1]  # the date's plus sign survives the query
+
+
+@pytest.mark.parametrize("neighbour_first", [True, False])
+def test_main_is_judged_by_the_analysis_of_its_own_commit(sonar, tmp_path, neighbour_first):
+    """Main runs overlap: a neighbour's newer or older analysis neither passes nor fails this commit."""
+    low = {**ALL_A, "security_rating": "5.0"}
+    late, early = "2026-12-22T01:44:27+0000", "2026-12-22T01:36:24+0000"
+    for own, other, expected in ((ALL_A, low, 0), (low, ALL_A, 1)):
+        analyses = (
+            [(late, NEIGHBOUR_SHA, other), (early, MAIN_SHA, own)]
+            if neighbour_first
+            else [(late, MAIN_SHA, own), (early, NEIGHBOUR_SHA, other)]
+        )
+        assert _run(sonar, tmp_path, _main_reader(sonar, analyses))[0] == expected
+
+
+def test_main_scanned_twice_is_judged_by_the_newer_analysis(sonar, tmp_path):
+    low = {**ALL_A, "security_rating": "5.0"}
+    analyses = [("2026-12-22T01:44:27+0000", MAIN_SHA, ALL_A), ("2026-12-22T01:36:24+0000", MAIN_SHA, low)]
+    assert _run(sonar, tmp_path, _main_reader(sonar, analyses))[0] == 0
+
+
+def test_main_without_an_analysis_of_its_commit_is_a_tool_error(sonar, tmp_path):
+    read = _main_reader(sonar, [("2026-12-22T01:44:27+0000", NEIGHBOUR_SHA, ALL_A)])
+    code, output, slept = _run(sonar, tmp_path, read)
+    assert code == 2
+    assert f"no analysis of main at {MAIN_SHA[:12]}" in output
+    assert slept == [sonar.PAUSE] * (sonar.TRIES - 1)
 
 
 @pytest.mark.parametrize(
@@ -57,7 +112,7 @@ def test_all_three_ratings_a_pass(sonar, tmp_path):
 )
 def test_a_rating_below_a_fails_as_not_met(sonar, tmp_path, case):
     values, reason = case
-    code, output, _ = _run(sonar, tmp_path, lambda _url: _answer(**values))
+    code, output, _ = _run(sonar, tmp_path, _main_reader(sonar, [("2026-12-22", MAIN_SHA, values)]))
     assert code == 1
     assert output.startswith("verdict=Sonar ratings FAILED (not met): ")
     assert reason in output
@@ -86,13 +141,13 @@ def test_an_unreachable_api_is_retried_then_a_tool_error(sonar, tmp_path):
 
 
 def test_a_late_answer_still_counts(sonar, tmp_path):
-    answers = iter([sonar.ToolError("down"), _answer(**ALL_A)])
+    down = [sonar.ToolError("down")]
+    answer = _main_reader(sonar, [("2026-12-22", MAIN_SHA, ALL_A)])
 
-    def read(_url: str) -> dict:
-        answer = next(answers)
-        if isinstance(answer, Exception):
-            raise answer
-        return answer
+    def read(url: str) -> dict:
+        if down:
+            raise down.pop()
+        return answer(url)
 
     code, _, slept = _run(sonar, tmp_path, read)
     assert code == 0
@@ -185,6 +240,23 @@ def test_a_missing_or_stale_pull_request_analysis_is_a_tool_error_after_polling(
     assert slept == [sonar.PR_PAUSE] * (sonar.PR_TRIES - 1)
 
 
+def test_a_pull_request_ci_did_not_scan_fails_soon_and_says_the_way_through(sonar, tmp_path):
+    """A fork or Dependabot gets no token: no analysis is on its way, and none is never a pass."""
+    slept: list[float] = []
+    env = {
+        "GITHUB_REPOSITORY": "owner/thing",
+        "GITHUB_OUTPUT": str(tmp_path / "out"),
+        "GITHUB_EVENT_NAME": "pull_request",
+        "PR_NUMBER": "7",
+        "HEAD_SHA": HEAD,
+        "SCAN_RESULT": "skipped",
+    }
+    assert sonar.main(env, _pull_request_reader(sonar, analysed=None), slept.append) == 2
+    assert slept == [sonar.PR_PAUSE] * (sonar.TRIES - 1)
+    assert "carry its commits on a branch of this repository" in (tmp_path / "out").read_text(encoding="utf-8")
+    assert sonar.main(env, _pull_request_reader(sonar), slept.append) == 0  # this head was analysed by hand
+
+
 def test_a_late_pull_request_analysis_still_counts(sonar, tmp_path):
     shas = iter(["d" * 40, HEAD])
     base = _pull_request_reader(sonar)
@@ -209,10 +281,10 @@ def test_a_pull_request_run_without_its_number_or_head_is_a_tool_error(sonar, tm
 
 
 def test_the_main_run_fails_red_when_main_is_below_a(sonar, tmp_path):
-    env = {"GITHUB_REPOSITORY": "owner/thing", "GITHUB_OUTPUT": str(tmp_path / "out"), "GITHUB_EVENT_NAME": "push"}
-    code = sonar.main(env, lambda _url: _answer(**{**ALL_A, "security_rating": "3.0"}), lambda _s: None)
+    low = {**ALL_A, "security_rating": "3.0"}
+    code, output, _ = _run(sonar, tmp_path, _main_reader(sonar, [("2026-12-22", MAIN_SHA, low)]))
     assert code == 1
-    assert "security is C, needs A" in (tmp_path / "out").read_text(encoding="utf-8")
+    assert "security is C, needs A" in output
 
 
 class _Reply:

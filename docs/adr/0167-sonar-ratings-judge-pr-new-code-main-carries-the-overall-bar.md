@@ -52,3 +52,46 @@ The unit tests of the ratings script pin the four verdicts (new code A with main
 B fails, an added vulnerability or a sub-A own rating fails, a missing or stale analysis is a tool error, a sub-A main
 run fails), and the coverage floor tests pin the
 job's events and inputs in the CI workflow.
+
+## More Information
+
+**Amendment, 22 December 2026: CI runs the analysis.**
+
+SonarCloud's automatic analysis answered 25 to 45 minutes late or never and blocked two release candidates that were
+otherwise green, while a scan of the same commit took two minutes. The analysis therefore moves into CI:
+
+- The `Sonar scan` job of `ci.yml` analyses the exact head on every pull request of this repository and on a push to
+  main, and waits for the quality gate, which it fails with. `Sonar ratings` runs after it and judges as decided above.
+  The macOS lane, the nightly and dispatched runs are not analysed.
+- The job passes its whole configuration as arguments and points the scanner's settings files to `/dev/null`. A
+  settings file of the checkout could send the token to another server, start another Java or shrink the scope to
+  nothing, so none is read. A `.gitignore` cannot hide tracked code either: the scanner's git filter is off. Sonar's
+  default JavaScript and TypeScript exclusions (`dist`, `vendor`, `external`, every `.d.ts` and more) are replaced too:
+  only `.git` and the generated `web/src/api/schema.d.ts` are left out, by name. Its guesses for bundles, generated
+  code and large files are off; a test refuses tracked files it would take for minified. `.sonarcloud.properties` stays
+  only for the local duplication estimate of the ship tool. Coverage stays with the coverage jobs; dependency analysis
+  is off, as `Dependency audit` covers it.
+- Test code is classified by path: the folders `tests`, `test` and `e2e` and files named `*_test.py`, `conftest.py` or
+  `*.test.{ts,tsx,js,mjs}` are test code, judged by Sonar's rules for tests; everything else is product code, including
+  `src/heinzel/testing`, which the wheel ships. One pattern list takes test code out of the sources and into the tests,
+  so no file is left out, and a test pins the folders, so a new one is a decision. The automatic analysis recognised
+  tests by itself; a scan without the list judges them as product code and rated main security E and reliability C.
+- SonarCloud's automatic analysis is turned off for the project.
+- `SONAR_TOKEN` is visible to that job's scanner step alone. The job checks out without credentials and runs no code of
+  the checkout. A person who can push a branch here can still change the workflow itself: this is the reviewed-PR trust
+  the other CI secrets have.
+- The token is a full token of a Sonar account: it may do whatever that account may, in every project, not only submit
+  analyses. It expires on 20 March 2027; on that day every pull request and main turn red. The maintainer rotates it at
+  least every 90 days and revokes it at the first doubt. Better, and still to do: a separate Sonar user for CI with
+  only "Execute Analysis" on this project. The job uses the GitHub environment `sonar`, meant to hold the secret for
+  `main` and `refs/pull/*/merge` only, so that a workflow on another branch or tag cannot read it.
+- Forks and Dependabot get no secret and so no scan. Their pull requests stay red, because no analysis is never a pass;
+  a maintainer carries the reviewed commits on a branch of this repository.
+
+- On a push to main the ratings are read from the analysis of exactly that commit, so overlapping main runs do not
+  judge each other's code.
+
+Consequences: a quality gate that fails on main, or a scanner that cannot reach SonarCloud, now fails main's run too.
+There is no bypass: wait and rerun the failed jobs. A final is cut only from a main commit whose first attempt was
+green, so after an outage it is cut from the next main commit. The unit tests pin when the scan runs, what the ratings
+need and that no other job holds the token.

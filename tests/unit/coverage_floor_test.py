@@ -167,6 +167,7 @@ def test_the_floor_is_a_ci_job_that_ci_ok_requires_and_no_merge_gate_workflow_is
     assert judge["env"] == {
         "PR_NUMBER": "${{ github.event.pull_request.number }}",
         "HEAD_SHA": "${{ github.event.pull_request.head.sha }}",
+        "SCAN_RESULT": "${{ needs.sonar-scan.result }}",
     }
     assert [step["run"] for step in jobs["sonar-ratings"]["steps"] if "run" in step] == [
         "python3 -I scripts/sonar_ratings.py"
@@ -200,6 +201,7 @@ def test_gate_review_covers_what_could_weaken_the_floor():
         ".github/workflows/ci.yml",
         "scripts/coverage_floor.py",
         "scripts/sonar_ratings.py",
+        ".sonarcloud.properties",
         "tests/unit/coverage_floor_test.py",
         "tests/unit/sonar_ratings_test.py",
     ):
