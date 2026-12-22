@@ -38,6 +38,7 @@ const MAX_CHANGES = 50;
 const MAX_STORED = 64_000;
 
 function plain(value: unknown, depth = 0): boolean {
+  if (value === undefined) return true; // a reset to the default: JSON leaves it out and the restore reads it back so
   if (value === null || ["string", "number", "boolean"].includes(typeof value)) return true;
   if (depth > 6 || typeof value !== "object") return false;
   const parts = Array.isArray(value) ? value : Object.values(value as object);
@@ -85,17 +86,19 @@ let kept = true;
 function remember(next: State) {
   // A secret's change never reaches the storage (its `expected` is null); it holds the reload instead. Written
   // changes wait only for the restart and are in the configuration: nothing is lost with them.
-  const storable = next.saved ? [] : next.changes.filter((change) => change.expected !== null);
+  const waiting = next.saved ? [] : next.changes.filter((change) => change.expected !== null);
+  // Only what `restore` will accept is stored (a text over the limit, a long list are not): the rest holds the reload.
+  const storable = waiting.filter((change) => isSetting(JSON.parse(JSON.stringify(change))));
   try {
     if (storable.length === 0) {
       sessionStorage.removeItem(STORAGE_KEY);
-      kept = true;
+      kept = waiting.length === 0;
       return;
     }
     const encoded = JSON.stringify({ version: 1, changes: storable });
     if (encoded.length > MAX_STORED) throw new Error("too large");
     sessionStorage.setItem(STORAGE_KEY, encoded);
-    kept = sessionStorage.getItem(STORAGE_KEY) === encoded;
+    kept = storable.length === waiting.length && sessionStorage.getItem(STORAGE_KEY) === encoded;
   } catch {
     kept = false;
   }

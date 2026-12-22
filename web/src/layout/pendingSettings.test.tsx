@@ -69,3 +69,25 @@ it("says that settings wait for a restart, outside Settings, and offers to apply
   expect(await screen.findByText("Kept for later: Port. They take effect after a restart.")).toBeInTheDocument();
   expect(screen.getByRole("button", { name: "Restart now" })).toBeInTheDocument();
 });
+
+it("holds the reload for a setting the tab can not keep, instead of losing the whole list", async () => {
+  const long = { ...port, key: "hz.b", value: "x".repeat(5000), text: "x".repeat(5000) };
+  pendingSettings.stage(port, 8765);
+  pendingSettings.stage(long, "other");
+  expect(reloadHeld()).toBe(true); // base: nothing held it, and the reload dropped both
+  vi.resetModules();
+  expect((await import("./pendingSettings")).pendingSettings.get().changes).toEqual([port]);
+});
+
+it("keeps a reset to the default across a reload", async () => {
+  const reset = {
+    ...port,
+    key: "hz.a",
+    value: null,
+    text: null,
+    expected: { section: "hz", key: "a", value: undefined },
+  };
+  pendingSettings.stage(reset, 5);
+  vi.resetModules();
+  expect((await import("./pendingSettings")).pendingSettings.get().changes).toHaveLength(1);
+});
