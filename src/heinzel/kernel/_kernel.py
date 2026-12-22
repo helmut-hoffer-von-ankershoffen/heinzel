@@ -60,6 +60,7 @@ from heinzel.kernel.session._self_chat import SelfChat
 from heinzel.services.core import _activity_recorder as activity
 from heinzel.services.core._live_settings import LiveSettings, merged_bindings
 from heinzel.services.core._operation_requester import operation_requester
+from heinzel.services.install import _replaced_files
 from heinzel.spec._signatures import parameter_signature
 
 if TYPE_CHECKING:
@@ -563,9 +564,8 @@ class Kernel:
         """Take up what the configuration files say now, if they changed (`_live_settings`): settings and runner.
 
         `hz ui serve`, the daemon and the MCP server run for days: a module setting `hz system config set` writes, and
-        a runner or AI access picked in Settings > AI (`LIVE_BINDINGS`), apply to the next call without a restart, so
-        doctor and its host checks see them. Cheap when nothing changed: the files are only looked at, not parsed. An
-        unreadable file keeps everything as it is and logs why. Returns whether a binding changed.
+        a runner or AI access picked in Settings > AI (`LIVE_BINDINGS`), apply to the next call without a restart.
+        Unchanged files are not parsed; an unreadable one changes nothing and logs why. Returns whether one changed.
         """
         with self._live.lock:
             if (reread := self._live.reread(self.config)) is None:
@@ -596,6 +596,7 @@ class Kernel:
         with notice_producer_scope(owner), activity.operation(owner):  # its CPU time is its module's (ADR 0184)
             return func(**arguments)
 
+    @_replaced_files.answering()  # an update may have replaced the files this process still had to load
     def invoke(self, operation: OperationLet, /, **kwargs: Any) -> Any:  # noqa: ANN401 - operations return anything
         """Run an operation for a head: inject dependencies and validate the arguments against their annotations.
 
@@ -615,9 +616,8 @@ class Kernel:
         if forged := [n for n, p in signature.parameters.items() if n in kwargs and _is_caller(p.annotation)]:
             msg = f"{operation.name} takes no {', '.join(forged)} argument: the caller is never an argument"
             raise HeinzelError(msg)
-        # What the kernel injects is its own and not validated; everything the caller passes is, before anything is
-        # injected, so invalid input never builds a service or an adapter. Capability protocols aren't
-        # runtime-checkable, so a caller passing one explicitly is validated as Any.
+        # What the kernel injects is not validated. Everything the caller passes is, before anything is injected, so
+        # invalid input builds no service or adapter; an explicit capability protocol isn't checkable: it is Any.
         public = [
             p.replace(annotation=Any) if capability_of(_injected_type(p.annotation)) else p
             for name, p in signature.parameters.items()

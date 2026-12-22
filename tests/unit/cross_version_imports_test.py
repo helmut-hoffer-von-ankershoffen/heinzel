@@ -30,8 +30,9 @@ REPO = Path(__file__).resolve().parents[2]
 SOURCE = REPO / "src"
 MANIFESTS = REPO / "tests/fixtures/published_resident"
 # What users update from.
-VERSIONS = ("0.9.66", "0.9.99rc33")
-"""The oldest release users update from (ADR 0180), and the last one with the channel Dev's earlier names."""
+VERSIONS = ("0.9.66", "0.9.99rc33", "0.9.99rc33-web")
+"""The oldest release users update from (ADR 0180), and the last one with the channel Dev's earlier names: a command
+after boot, and its web server after a window opened, whose files another process replaces."""
 DEFINING = VERSIONS  # recorded with their `define` lines
 # Packages the kernel move (KERNEL-HARNESS-056) fills: loading a moved resident class here
 # after a swap bypasses its compatibility facade. Helper and package loads alone are harmless.
@@ -88,7 +89,7 @@ class Published:
 def published(version: str) -> Published:
     record = Published()
     header, *lines = gzip.decompress((MANIFESTS / f"{version}.txt.gz").read_bytes()).decode().splitlines()
-    assert header == f"version {version}", f"record {version} again with record.py"
+    assert header == f"version {version.removesuffix('-web')}", f"record {version} again with record.py"
     for line in lines:
         kind, *rest = line.split(" ")
         if kind == "resident":

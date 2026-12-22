@@ -314,7 +314,8 @@ class Schedule(SchedulePluginNews, ScheduleRetry):
             try:
                 if self._stopped_during_wake(before_wait, self.reason):
                     return
-                self.tick()
+                if not self._files_replaced(self._clock()):
+                    self.tick()
             except Exception:
                 log.exception("automatic update step failed")
             before_wait = self._clock()

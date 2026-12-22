@@ -62,6 +62,7 @@ from heinzel.modules.system.daemon._wakeups import Wakeups
 from heinzel.services.core import _activity_recorder as activity
 from heinzel.services.core._activity import sampling
 from heinzel.services.core._job_start import JobStart, job_starts, loaded_lets
+from heinzel.services.install import _replaced_files
 
 if TYPE_CHECKING:
     from datetime import tzinfo
@@ -329,16 +330,17 @@ class ResidentService:
         count = 0
         with Wakeups(drain) as wakeups:
             try:
-                while not stop.is_set() and (loops is None or count < loops):
-                    attested = attested or self._attest_start()
-                    delay = self._loop_once(scheduler, started, manager_bound=manager_bound)
-                    count += 1
-                    if loops is not None and count >= loops:
-                        break
-                    if sleep is not None:
-                        sleep(delay)
-                    else:
-                        self._wait(wakeups, scheduler, delay, stop)
+                with _replaced_files.answering():  # an update replaced its files: launchd or systemd starts it again
+                    while not stop.is_set() and (loops is None or count < loops):
+                        attested = attested or self._attest_start()
+                        delay = self._loop_once(scheduler, started, manager_bound=manager_bound)
+                        count += 1
+                        if loops is not None and count >= loops:
+                            break
+                        if sleep is not None:
+                            sleep(delay)
+                        else:
+                            self._wait(wakeups, scheduler, delay, stop)
             finally:
                 killed = scheduler.drain(sleep=time.sleep if sleep is None else sleep, seconds=drain_seconds)
                 free()

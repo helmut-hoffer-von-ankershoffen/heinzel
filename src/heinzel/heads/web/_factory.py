@@ -13,6 +13,7 @@ from fastapi.responses import FileResponse, JSONResponse
 from fastapi.staticfiles import StaticFiles
 
 from heinzel.heads import _kit
+from heinzel.heads._files_replaced import answer_replaced_files
 from heinzel.heads._route_schema import serialize_routes
 from heinzel.heads._stream import StreamProgress
 from heinzel.heads.web import _terminal
@@ -273,6 +274,7 @@ def build(  # noqa: PLR0913 - all but the kernel by keyword
     terminal_sessions, runtime, activity = lifecycle(kernel, port, web.WEB_LIFECYCLE_WAIT_SECONDS)
     middleware(app, port, runtime, activity, web.secure)
     app.add_middleware(ViewCompression, sources=view_sources(kernel))  # outermost: sees the final answer
+    answer_replaced_files(app)
 
     paired = devices or web.devices_for_user()
     stopping = stopping or web.Stopping()

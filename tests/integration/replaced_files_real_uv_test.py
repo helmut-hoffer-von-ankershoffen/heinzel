@@ -1,4 +1,4 @@
-"""What `hz system update` still loads after real uv has replaced the files it runs from.
+"""What `hz system update` and a running web server still load after real uv has replaced the files they run from.
 
 The running hz is a real one, in a temporary uv tool: this source tree, and the published 0.9.99rc33. Python loads a
 module at its first use, so whatever the rest of the command uses for the first time comes from the new version's files.
@@ -12,9 +12,11 @@ import shutil
 import subprocess
 import sys
 import sysconfig
+import time
 import zipfile
 from pathlib import Path
 
+import httpx
 import pytest
 
 from heinzel.testing import scaled
@@ -29,10 +31,10 @@ ANSWERS = 'import sys\n\nprint("hz 2.0.0" if "--version" in sys.argv else "[]")\
 """All a version without any module answers: what an update asks a newly installed hz in a process of its own."""
 
 
-def tree_wheel(folder: Path, version: str, root: Path) -> Path:
+def tree_wheel(folder: Path, version: str, root: Path, *, without: str = "") -> Path:
     """The hz in `root` as a wheel of `version`. It has no dependencies: its first line finds those of this test run.
 
-    hz refuses to update a tool with a path file (`.pth`), so none can name them.
+    hz refuses to update a tool with a path file (`.pth`), so none can name them. `without` is a file it lacks.
     """
     dist = f"heinzel-{version}"
     paths = [root / "_heinzel_launcher.py", *sorted((root / "heinzel").rglob("*"))]
@@ -42,6 +44,8 @@ def tree_wheel(folder: Path, version: str, root: Path) -> Path:
         for path in paths
         if path.is_file() and not left_out & set(path.relative_to(root).parts)
     }
+    files.pop(without, None)
+    files["heinzel/heads/web/static/index.html"] = b"<!doctype html><title>hz</title>"
     dependencies = f"import sys; sys.path.append({sysconfig.get_path('purelib')!r})\n"
     files["heinzel/__init__.py"] = dependencies.encode() + files["heinzel/__init__.py"]
     files[f"{dist}.dist-info/METADATA"] = f"Metadata-Version: 2.1\nName: heinzel\nVersion: {version}\n".encode()
@@ -105,10 +109,10 @@ def published(tmp_path, environment) -> Path:
     return target
 
 
-def update(tmp_path: Path, environment: dict[str, str], python: str, running: Path, to: Path) -> dict[str, object]:
-    """Install the wheel `running` as a uv tool; let that hz update itself to the wheel `to`. What was recorded."""
+def install(environment: dict[str, str], python: str, built: Path) -> None:
+    """Put the wheel `built` in place as the uv tool, as a process other than a running hz does."""
     installed = subprocess.run(
-        ["uv", "tool", "install", "-q", "--python", python, str(running)],
+        ["uv", "tool", "install", "-q", "--force", "--python", python, str(built)],
         env=environment,
         capture_output=True,
         text=True,
@@ -116,6 +120,11 @@ def update(tmp_path: Path, environment: dict[str, str], python: str, running: Pa
         timeout=scaled(60),
     )
     assert installed.returncode == 0, installed.stderr
+
+
+def update(tmp_path: Path, environment: dict[str, str], python: str, running: Path, to: Path) -> dict[str, object]:
+    """Install the wheel `running` as a uv tool; let that hz update itself to the wheel `to`. What was recorded."""
+    install(environment, python, running)
     record = tmp_path / "record.json"
     tool = tmp_path / "tools/heinzel/bin/python"
     done = subprocess.run(
@@ -152,3 +161,57 @@ def test_the_published_hz_finds_what_it_still_loads_in_this_tree(tmp_path, envir
     result = update(tmp_path, environment, python, running, tree_wheel(tmp_path, "1.0.0", ROOT / "src"))
     assert result["failed"] == []
     assert "heinzel.modules.system._render" in result["after"]  # recorded at all: it prints its result last
+
+
+# The web server, whose files another process replaces ----------------------------------------------------------------
+
+NO_LAUNCHCTL = '(version 1)(allow default)(deny process-exec (literal "/bin/launchctl"))'
+NO_MANAGER = ["/usr/bin/sandbox-exec", "-p", NO_LAUNCHCTL]
+"""On a Mac nothing here reaches the service manager, where the person's own hz is registered."""
+
+
+@pytest.fixture
+def server(tmp_path, environment, python):
+    """`hz ui serve` of this tree as version 1.0.0, automatic updates off; a function that asks its API."""
+    install(environment, python, tree_wheel(tmp_path, "1.0.0", ROOT / "src"))
+    printed = tmp_path / "printed"
+    command = [tmp_path / "bin/hz", "ui", "serve", "--port", "0", "--no-browser"]
+    with printed.open("w") as out:
+        process = subprocess.Popen(
+            [*(NO_MANAGER if sys.platform == "darwin" else []), *command],
+            env=environment | {"HZ_AUTO_UPDATE": "false"},
+            cwd=tmp_path,
+            stdout=out,
+            stderr=subprocess.STDOUT,
+        )
+
+    def ask(path: str) -> tuple[int, dict[str, object]]:
+        base, _, fragment = printed.read_text().split()[0].partition("/#token=")
+        headers = {"Authorization": f"Bearer {fragment.split('&')[0]}"}
+        answer = httpx.get(base + path, headers=headers, timeout=scaled(20))
+        return answer.status_code, answer.json()
+
+    try:
+        until(lambda: "#token=" in printed.read_text(), printed.read_text)
+        yield ask
+    finally:
+        process.terminate()
+        process.wait(timeout=scaled(20))
+
+
+def until(done, told) -> None:
+    deadline = time.monotonic() + scaled(30)
+    while not done():
+        assert time.monotonic() < deadline, told()
+        time.sleep(0.1)
+
+
+def test_a_server_that_misses_a_file_of_the_new_version_says_so_and_restarts_into_it(
+    server, tmp_path, environment, python
+):
+    assert server("/api/lifecycle")[1]["version"] == "1.0.0"
+    lacking = tree_wheel(tmp_path, "2.0.0", ROOT / "src", without="heinzel/modules/graph/_build.py")
+    install(environment, python, lacking)
+    status, answer = server("/api/graph")  # the first use of the file that is gone
+    assert (status, "was updated and is restarting" in str(answer["error"])) == (503, True), answer
+    until(lambda: server("/api/lifecycle")[1]["version"] == "2.0.0", lambda: "the server did not restart")

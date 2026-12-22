@@ -35,6 +35,7 @@ from heinzel.modules.system.updater import _schedule_plan as auto_plan
 from heinzel.modules.system.updater import _schedule_policy
 from heinzel.modules.system.updater._schedule import Plan
 from heinzel.modules.system.updater._schedule_plugins import ScheduledPlugins
+from heinzel.services.install import _replaced_files
 from heinzel.services.install._receipt_pins import RELEASE_WHEEL_PREFIX
 from heinzel.testing import scaled
 
@@ -1885,6 +1886,35 @@ def test_the_restart_into_the_installed_hz_waits_for_work_and_retries_a_failed_r
     advance(made, clock, 60)
     assert attempts == [1, 1]
     assert calls["update"] == 0
+
+
+@pytest.mark.parametrize("enabled", [True, False])
+def test_a_server_that_failed_on_replaced_files_restarts_at_once(make_kernel, tmp_path, monkeypatch, enabled):
+    """Not at the next check, half an hour away, and with automatic updates off too: nothing is installed."""
+    made, clock, calls, kernel = updater(make_kernel, tmp_path)
+    monkeypatch.setattr(made, "reason", lambda: None if enabled else "off")
+    installed_under(kernel, tmp_path, "9.9.9")
+
+    def run(seconds):
+        """The background thread's own loop, a step each second."""
+        steps = iter(range(seconds + 1))
+
+        def wait(_seconds):
+            clock.now += timedelta(seconds=1)
+            return next(steps) == seconds
+
+        monkeypatch.setattr(made, "_stop", SimpleNamespace(wait=wait, is_set=lambda: False))
+        made._run()
+
+    run(2)
+    assert calls["restart"] == 0
+    monkeypatch.setattr(_replaced_files, "noticed", lambda: True)
+    made._activity.enter()
+    run(2)
+    assert calls["restart"] == 0  # work comes first
+    made._activity.leave()
+    run(60)
+    assert calls == {"restart": 1, "update": 0}
 
 
 def test_an_install_under_the_server_during_the_countdown_restarts_instead_of_applying(make_kernel, tmp_path):

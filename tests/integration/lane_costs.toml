@@ -161,7 +161,7 @@
 "integration/readme_process_test.py" = 5.8
 "integration/release_wheel_real_uv_test.py" = 18.2
 "integration/renamed_module_test.py" = 2.3
-"integration/replaced_files_real_uv_test.py" = 15.6
+"integration/replaced_files_real_uv_test.py" = 25.9
 "integration/resources_heads_test.py" = 0.1
 "integration/rest_security_test.py" = 2.6
 "integration/runner_process_test.py" = 3.3
@@ -392,7 +392,7 @@
 "integration/readme_process_test.py" = 5.8
 "integration/release_wheel_real_uv_test.py" = 18.2
 "integration/renamed_module_test.py" = 2.3
-"integration/replaced_files_real_uv_test.py" = 15.6
+"integration/replaced_files_real_uv_test.py" = 25.9
 "integration/resources_heads_test.py" = 0.1
 "integration/rest_security_test.py" = 2.6
 "integration/runner_process_test.py" = 3.3

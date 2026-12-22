@@ -25,3 +25,7 @@ checks read the manifest of that release, and of 0.9.99rc33, the last one with t
 - Two runs of `record.py` with CPython 3.15, isolated uv environments and fresh private homes produced identical text.
 - The manifest records 524 resident modules, 272 defining modules and 591 lazy imports. Compressed with
   `gzip -n -9`, its SHA-256 is `19db456ef5c03d621c9dddf50ad540f6896a960710c9f34c03c83ad638f3731e`.
+
+`0.9.99rc33-web` is the same release as the web server, recorded with `record.py web` after a window opened: what an
+update by another process replaces beneath it until it restarts. It records 652 resident modules, 358 defining
+modules and 585 lazy imports; its SHA-256 is `25e9614d45abafcb23f18ffb31f6e3659327ec4258872dd9a17899681fe00f4e`.

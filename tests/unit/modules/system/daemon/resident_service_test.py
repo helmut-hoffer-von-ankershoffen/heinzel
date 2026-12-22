@@ -24,6 +24,7 @@ from heinzel.modules.system.daemon._scheduler import EXIT_INACTIVE, EXIT_TIMED_O
 from heinzel.modules.system.daemon._status_item import status_item
 from heinzel.modules.system.daemon._units import plist_path
 from heinzel.services.core._job_start import VARIABLE, JobStart
+from heinzel.services.install import _replaced_files
 from heinzel.testing import scaled
 
 pytestmark = pytest.mark.unit
@@ -276,6 +277,22 @@ def test_serve_starts_nothing_while_paused(service, clock):
         loops=2,
     )
     assert started == []
+
+
+def test_a_supervisor_whose_files_were_replaced_ends_so_that_it_is_started_again(service, monkeypatch):
+    monkeypatch.setattr(_replaced_files, "_started_with", (0, 0, 0, 0))
+    monkeypatch.setattr(_replaced_files, "_loaded", False)
+    monkeypatch.setattr(_replaced_files, "_noticed", threading.Event())
+
+    def first_use(*_args, **_kwargs):
+        raise ModuleNotFoundError(name="heinzel.modules.system.daemon._later")
+
+    monkeypatch.setattr(service, "_attest_start", lambda: True)
+    monkeypatch.setattr(service, "_consume_resume_requests", first_use)
+    with pytest.raises(HeinzelError, match="was updated and is restarting"):
+        service.serve(foreground=True, spawner=lambda task, slot: Child(1), sleep=lambda _s: None)
+    heartbeat = json.loads((service.state_dir / "heartbeat.json").read_text())
+    assert "stopped_at" in heartbeat  # drained, as after SIGTERM; launchd and systemd start it again (KeepAlive)
 
 
 def test_resume_job_is_consumed_by_the_next_loop(service, clock, tmp_path):

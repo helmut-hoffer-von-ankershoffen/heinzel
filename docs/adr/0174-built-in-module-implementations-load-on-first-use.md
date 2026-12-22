@@ -56,6 +56,10 @@ the names stay where they were, and Python resolves them on first use.
    and the cross-version test checks it from the next release on.
 6. The process that replaces hz's files loads every built-in module right before (`services.install._replaced_files`),
    about a second of work: from then on it takes nothing from the disk, whatever the new version has or lacks.
+7. A server, a daemon or an MCP process whose files another process replaced answers what it can no longer load with
+   "Heinzelmännchen was updated and is restarting" (HTTP 503). The web server then restarts within seconds, or once
+   its work is done, and the daemon ends and is started again by launchd or systemd. An MCP process over stdio stays until its
+   client starts it again.
 
 ### Consequences
 
