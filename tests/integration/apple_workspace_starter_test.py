@@ -6,7 +6,7 @@ from pathlib import Path
 
 import pytest
 
-from heinzel.testing import scaled
+from heinzel.testing import process_hang, scaled
 
 ROOT = Path(__file__).resolve().parents[2]
 pytestmark = [
@@ -35,5 +35,5 @@ def test_the_starter_starts_restarts_and_waits_for_the_workspace_with_exact_erro
         check=True,
         timeout=scaled(120),
     )
-    result = subprocess.run([str(probe)], check=True, capture_output=True, text=True, timeout=scaled(10))
+    result = subprocess.run([str(probe)], check=True, capture_output=True, text=True, timeout=process_hang())
     assert "PASS: the workspace starter" in result.stdout

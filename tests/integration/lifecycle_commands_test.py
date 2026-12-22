@@ -11,7 +11,7 @@ import pytest
 from heinzel import HeinzelError
 from heinzel.modules.system.lifecycle._models import Activation, RuntimeManifest
 from heinzel.modules.system.lifecycle._store import LifecycleStore, atomic_record
-from heinzel.testing import scaled
+from heinzel.testing import process_hang, scaled
 
 pytestmark = [pytest.mark.integration, pytest.mark.real_system]
 
@@ -190,7 +190,7 @@ def test_private_typed_authority_controls_do_not_take_an_ordinary_writer_lease(i
         input=json.dumps({"directory": str(store.directory), "action": "cancel", "id": str(plan.id)}),
         text=True,
         capture_output=True,
-        timeout=scaled(5),
+        timeout=process_hang(),
         check=False,
     )
     assert result.returncode == 0, result.stderr
@@ -203,7 +203,7 @@ def test_private_typed_authority_controls_do_not_take_an_ordinary_writer_lease(i
         input=json.dumps({"directory": str(store.directory), "action": "switch", "id": str(plan.id)}),
         text=True,
         capture_output=True,
-        timeout=scaled(5),
+        timeout=process_hang(),
         check=False,
     )
     assert result.returncode == 0, result.stderr

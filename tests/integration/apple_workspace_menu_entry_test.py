@@ -6,7 +6,7 @@ from pathlib import Path
 
 import pytest
 
-from heinzel.testing import scaled
+from heinzel.testing import process_hang, scaled
 
 ROOT = Path(__file__).resolve().parents[2]
 pytestmark = [
@@ -36,4 +36,4 @@ def test_menu_entries_say_what_the_workspaces_list_says(tmp_path: Path) -> None:
         check=True,
         timeout=scaled(120),
     )
-    subprocess.run([str(probe)], check=True, timeout=scaled(10))
+    subprocess.run([str(probe)], check=True, timeout=process_hang())

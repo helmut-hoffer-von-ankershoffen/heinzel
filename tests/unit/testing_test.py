@@ -19,12 +19,13 @@ from heinzel.testing import (
     account_home,
     hz_isolation,
     isolate_home,
+    process_hang,
     pytest_collection_modifyitems,
     reaching_home,
     scaled,
     timeout_scale,
 )
-from heinzel.testing._limits import BUDGET, UNIT_HANG, _Clock
+from heinzel.testing._limits import BUDGET, PARALLEL, UNIT_HANG, _Clock, _counted, _over
 
 pytestmark = pytest.mark.unit
 
@@ -70,15 +71,32 @@ def test_orders_tests_by_level_and_gives_each_its_timeout_unless_set():
         scaled(60),
         scaled(TIMEOUTS["e2e"]),
     ]
-    assert [i.stash.get(BUDGET, None) for i in items] == [scaled(TIMEOUTS["unit"]), None, None]
+    assert [i.stash.get(BUDGET, None) for i in items] == [scaled(TIMEOUTS["unit"]), scaled(60), None]
+    assert [i.stash.get(PARALLEL, None) for i in items] == [False, True, None]
 
 
 @pytest.mark.parametrize(("own", "hang"), [(2, 60), (30, 60), (120, 120)])
-def test_a_unit_tests_own_timeout_is_its_budget_and_a_hang_ends_no_earlier_than_the_limit(own, hang):
-    marked = item("u", "unit", timeout=own)
+@pytest.mark.parametrize("level", ["unit", "integration"])
+def test_a_tests_own_timeout_is_its_budget_and_a_hang_ends_no_earlier_than_the_limit(level, own, hang):
+    marked = item("t", level, timeout=own)
     pytest_collection_modifyitems(config(MARKERS), [marked])  # type: ignore[arg-type]
     assert marked.stash[BUDGET] == scaled(own)
     assert marked.markers["timeout"].args[0] == scaled(hang)
+
+
+@pytest.mark.parametrize(
+    ("level", "wall", "cpu", "counted", "over"),
+    [
+        ("unit", 3, 20, 20, 20),  # a unit test has nothing to run side by side
+        ("integration", 6, 20, 6, 6),  # four processes at once: 20 s of CPU time in 6 s
+        ("integration", 20, 18, 18, 20),  # really slow
+        ("integration", 40, 4, 4, 40),  # it waited or the machine stalled: repeated, not failed
+    ],
+)
+def test_processes_side_by_side_are_not_slow(level, wall, cpu, counted, over):
+    marked = item("t", level)
+    pytest_collection_modifyitems(config(MARKERS), [marked])  # type: ignore[arg-type]
+    assert (_counted(marked, wall, cpu), _over(marked, wall, cpu)) == (counted, over)
 
 
 def test_cpu_time_of_a_thread_or_child_from_before_the_test_is_not_certainly_its_own():
@@ -112,7 +130,8 @@ def test_a_scaled_timeout_keeps_the_markers_other_options(monkeypatch):
     marked = FakeItem("i", {"integration": pytest.mark.integration.mark})
     marked.markers["timeout"] = pytest.mark.timeout(15, func_only=True).mark
     pytest_collection_modifyitems(config(MARKERS), [marked])  # type: ignore[arg-type]
-    assert (marked.markers["timeout"].args, marked.markers["timeout"].kwargs) == ((30,), {"func_only": True})
+    assert marked.stash[BUDGET] == scaled(15)
+    assert (marked.markers["timeout"].args, marked.markers["timeout"].kwargs) == ((120,), {"func_only": True})
 
 
 def test_refuses_tests_without_exactly_one_level():
@@ -152,6 +171,10 @@ def test_timeout_scale_reads_the_variable_and_ignores_unusable_values(monkeypatc
     assert scaled(10) == 10 * expected
 
 
+def test_a_process_that_hangs_ends_before_its_test_does_so_its_output_is_shown():
+    assert scaled(TIMEOUTS["integration"]) < process_hang() < scaled(UNIT_HANG)
+
+
 def test_scale_multiplies_level_and_explicit_timeouts(monkeypatch):
     monkeypatch.setenv("HZ_TEST_TIMEOUT_SCALE", "3")
     integration_item = item("i", "integration", timeout=60)  # unscaled: the marker under test
@@ -169,7 +192,8 @@ def test_coding_standards_state_the_enforced_timeouts():
         for level, seconds in re.findall(r"^\| `(\w+)` \|.*\| (\d+) s\b[^|]*\|$", standards, re.MULTILINE)
     }
     assert documented == TIMEOUTS
-    assert f"| {TIMEOUTS['unit']} s of CPU time; a hang ends after {UNIT_HANG} s |" in standards
+    for level in ("unit", "integration"):
+        assert f"| {TIMEOUTS[level]} s of CPU time; a hang ends after {UNIT_HANG} s |" in standards
 
 
 @pytest.mark.parametrize("pyproject", ["pyproject.toml", "template/pyproject.toml.jinja"])
@@ -177,7 +201,8 @@ def test_marker_descriptions_state_the_enforced_timeouts(pyproject):
     text = (REPO / pyproject).read_text(encoding="utf-8")
     described = {level: int(seconds) for level, seconds in re.findall(r'"(\w+): [^"]*Timeout (\d+) s\b', text)}
     assert described == TIMEOUTS
-    assert f"Timeout {TIMEOUTS['unit']} s of CPU time; a hang ends after {UNIT_HANG} s." in text
+    for level in ("unit", "integration"):
+        assert f"Timeout {TIMEOUTS[level]} s of CPU time; a hang ends after {UNIT_HANG} s." in text
 
 
 def test_plugins_get_the_policy_from_heinzel_testing():

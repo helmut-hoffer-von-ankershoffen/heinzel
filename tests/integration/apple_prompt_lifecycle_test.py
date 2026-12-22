@@ -8,7 +8,7 @@ from pathlib import Path
 
 import pytest
 
-from heinzel.testing import scaled
+from heinzel.testing import process_hang, scaled
 
 pytestmark = [
     pytest.mark.real_system,
@@ -58,6 +58,6 @@ def test_prompt_sheet_and_suspended_send_lifecycle(tmp_path):
         capture_output=True,
         text=True,
         check=True,
-        timeout=scaled(15),
+        timeout=process_hang(),
     )
     assert "PASS: a widget chat link waits for its workspace page and opens once" in result.stdout

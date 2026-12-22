@@ -18,8 +18,8 @@ stores credentials asks for `hz_credentials`, which keeps them in memory; one th
 
 A project that declares the markers `unit`, `integration` and `e2e` (Heinzelmännchen and every plugin from its
 template) also gets the test-suite policy of docs/CODING_STANDARDS.md: every test carries exactly one of them, they
-run in that order, and each test has its level's timeout (`TIMEOUTS`) unless it sets `@pytest.mark.timeout`. A unit
-test's timeout is CPU time, so a stalled machine turns no test red (`heinzel.testing._limits`).
+run in that order, and each test has its level's timeout (`TIMEOUTS`) unless it sets `@pytest.mark.timeout`. The
+timeout of a unit or integration test is CPU time, so a stalled machine turns none red (`heinzel.testing._limits`).
 """
 
 import json
@@ -30,7 +30,7 @@ from typing import TYPE_CHECKING, Any, Protocol, cast
 
 import pytest
 
-from heinzel.testing._limits import BUDGET, UNIT_HANG
+from heinzel.testing._limits import BUDGET, PARALLEL, UNIT_HANG
 
 # pytest finds the hooks in this module; `as` marks them as exported.
 from heinzel.testing._limits import pytest_runtest_makereport as pytest_runtest_makereport
@@ -42,6 +42,7 @@ from heinzel.testing._limits import pytest_timeout_set_timer as pytest_timeout_s
 # then does not depend, for the pre-push test selection (scripts/related_tests.py), on the kernel the fixtures build.
 from heinzel.testing._timing import CATEGORIES, TIMEOUTS, scaled, timeout_scale
 from heinzel.testing._timing import TIMEOUT_SCALE_VARIABLE as TIMEOUT_SCALE_VARIABLE
+from heinzel.testing._timing import process_hang as process_hang
 
 if TYPE_CHECKING:
     from pathlib import Path
@@ -254,8 +255,9 @@ def pytest_collection_modifyitems(config: pytest.Config, items: list[pytest.Item
             seconds = marker.args[0] if marker.args else marker.kwargs["timeout"]
             options = {key: value for key, value in marker.kwargs.items() if key != "timeout"}
         limit = seconds
-        if level == "unit" and seconds:  # 0 or None switches the timeout off
+        if level != "e2e" and seconds:  # 0 or None switches the timeout off
             item.stash[BUDGET] = scaled(seconds)
+            item.stash[PARALLEL] = level == "integration"
             limit = max(seconds, UNIT_HANG)
         if limit and (marker is None or scale != 1 or limit != seconds):
             item.add_marker(pytest.mark.timeout(limit * scale, **options), append=False)  # first marker wins

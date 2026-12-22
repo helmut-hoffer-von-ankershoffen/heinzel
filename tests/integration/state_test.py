@@ -16,7 +16,7 @@ from heinzel import HeinzelError
 from heinzel.heads.cli import build
 from heinzel.kernel import Settings, boot
 from heinzel.modules.system.state import _service
-from heinzel.testing import scaled
+from heinzel.testing import process_hang, scaled
 
 pytestmark = pytest.mark.integration
 
@@ -34,7 +34,7 @@ def hz(*args: str) -> tuple[int, dict]:
 
 def git(*args: str | Path) -> str:
     return subprocess.run(
-        ["git", *map(str, args)], check=True, capture_output=True, text=True, timeout=scaled(30)
+        ["git", *map(str, args)], check=True, capture_output=True, text=True, timeout=process_hang()
     ).stdout
 
 

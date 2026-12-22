@@ -32,6 +32,7 @@ from heinzel.modules.system.lifecycle._service import LABEL, WebService
 from heinzel.modules.system.lifecycle._web_models import SCHEDULE_UNAVAILABLE, UpdateSchedule
 from heinzel.modules.system.runner.chat._policy import refusal
 from heinzel.services.core._origins import MAX_ORIGINS
+from heinzel.testing import process_hang
 from tests._ports import ephemeral_range, unallocated_port
 
 pytestmark = [pytest.mark.integration, pytest.mark.real_system]
@@ -646,17 +647,23 @@ def test_external_startup_guard_refuses_interrupted_update_before_any_tool_code_
     service.executable.chmod(0o700)
     backup = service.directory.parent / "auto-update/before-update"
     backup.mkdir(parents=True)
-    refused = subprocess.run(["/bin/sh", str(service.launcher)], check=False, capture_output=True, timeout=2)
+    refused = subprocess.run(
+        ["/bin/sh", str(service.launcher)], check=False, capture_output=True, timeout=process_hang()
+    )
     assert refused.returncode == 75
     assert not trace.exists()
     assert refused.stdout == refused.stderr == b""
     backup.rmdir()
     backup.symlink_to(tmp_path / "missing-recovery")
-    linked = subprocess.run(["/bin/sh", str(service.launcher)], check=False, capture_output=True, timeout=2)
+    linked = subprocess.run(
+        ["/bin/sh", str(service.launcher)], check=False, capture_output=True, timeout=process_hang()
+    )
     assert linked.returncode == 75
     assert not trace.exists()
     backup.unlink()
-    started = subprocess.run(["/bin/sh", str(service.launcher)], check=False, capture_output=True, timeout=2)
+    started = subprocess.run(
+        ["/bin/sh", str(service.launcher)], check=False, capture_output=True, timeout=process_hang()
+    )
     assert started.returncode == 0
     assert trace.read_text() == "started"
 
@@ -755,7 +762,9 @@ def test_every_durable_mutation_gate_refuses_cold_exec_and_private_restart(servi
             pending.symlink_to(tmp_path / "nonexistent-target")
         else:
             pending.write_text("pending")
-        refused = subprocess.run(["/bin/sh", str(service.launcher)], check=False, capture_output=True, timeout=2)
+        refused = subprocess.run(
+            ["/bin/sh", str(service.launcher)], check=False, capture_output=True, timeout=process_hang()
+        )
         assert refused.returncode == 75
         assert refused.stdout == refused.stderr == b""
         assert not trace.exists()
@@ -789,7 +798,7 @@ def test_launcher_pins_guarded_state_and_verified_uv_path_with_minimal_inherited
         env={"PATH": "/usr/bin:/bin", "HZ_STATE_DIR": str(tmp_path / "foreign-state")},
         check=False,
         capture_output=True,
-        timeout=2,
+        timeout=process_hang(),
     )
     assert result.returncode == 0, result.stderr
     assert trace.read_text().splitlines() == [str(service.directory.parent), "fixture-uv"]
@@ -1075,7 +1084,9 @@ def test_profile_binding_survives_minimal_and_conflicting_manager_environment(se
         "OPENAI_API_KEY": "fixture-secret-never-persist",
         "DBUS_SESSION_BUS_ADDRESS": "fixture-session",
     }
-    subprocess.run(["/bin/sh", str(selected.launcher)], env=environment, check=True, capture_output=True, timeout=5)
+    subprocess.run(
+        ["/bin/sh", str(selected.launcher)], env=environment, check=True, capture_output=True, timeout=process_hang()
+    )
     observed = json.loads(output.read_text())
     assert observed["home"] == str(selected.home)
     assert observed["features"] == ["persistent_web"]
@@ -1092,7 +1103,9 @@ def test_profile_binding_survives_minimal_and_conflicting_manager_environment(se
         assert "fixture-secret-never-persist" not in path.read_text()
         assert "fixture-session" not in path.read_text()
     config.write_text("[hz]\nfeatures = []\nauto_update = true\n")
-    subprocess.run(["/bin/sh", str(selected.launcher)], env=environment, check=True, capture_output=True, timeout=5)
+    subprocess.run(
+        ["/bin/sh", str(selected.launcher)], env=environment, check=True, capture_output=True, timeout=process_hang()
+    )
     changed = json.loads(output.read_text())
     assert changed["features"] == []
     assert changed["auto_update"] is True
@@ -1384,7 +1397,9 @@ def test_explicit_install_migrates_an_unbound_launcher_and_both_shell_fences(ser
     selected, manager, port, old = seed_unbound_service(service)
     compatibility = selected.compatibility_gate()
     private_write(compatibility, "fixture fence")
-    cold = subprocess.run(["/bin/sh", str(selected.launcher)], env={}, capture_output=True, check=False, timeout=5)
+    cold = subprocess.run(
+        ["/bin/sh", str(selected.launcher)], env={}, capture_output=True, check=False, timeout=process_hang()
+    )
     assert cold.returncode == 75
     compatibility.unlink()
     assert not selected.status().ready
@@ -1401,7 +1416,9 @@ def test_explicit_install_migrates_an_unbound_launcher_and_both_shell_fences(ser
     assert not host_maintenance_gate(selected.prefix).exists()
     assert list((selected.directory / "launcher-history").glob("*.json"))
     private_write(host_maintenance_gate(selected.prefix), "fixture SDK fence")
-    cold = subprocess.run(["/bin/sh", str(selected.launcher)], env={}, capture_output=True, check=False, timeout=5)
+    cold = subprocess.run(
+        ["/bin/sh", str(selected.launcher)], env={}, capture_output=True, check=False, timeout=process_hang()
+    )
     assert cold.returncode == 75
 
 

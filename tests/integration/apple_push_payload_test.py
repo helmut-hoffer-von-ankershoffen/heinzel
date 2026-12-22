@@ -6,7 +6,7 @@ from pathlib import Path
 
 import pytest
 
-from heinzel.testing import scaled
+from heinzel.testing import process_hang, scaled
 
 ROOT = Path(__file__).resolve().parents[2]
 pytestmark = [
@@ -43,6 +43,6 @@ def test_the_apps_open_what_hz_seals(tmp_path: Path) -> None:
         check=True,
         capture_output=True,
         text=True,
-        timeout=scaled(10),
+        timeout=process_hang(),
     )
     assert "push payload probe passed" in done.stdout

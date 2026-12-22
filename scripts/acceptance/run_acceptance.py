@@ -5,11 +5,13 @@ Stdlib only. Run isolated (`python3 -I`). Downloaded or installed code is never 
 """
 
 import argparse
+import ast
 import base64
 import csv
 import datetime
 import hashlib
 import http.client
+import importlib.util
 import json
 import math
 import os
@@ -1893,13 +1895,50 @@ def foreground_ui_command(version):
 
     A candidate's own row is in the stamp commit on its release branch, never on main, whose harness judges it. Its
     publication already required that row (`--check-foreground-ui` in its own tree). A command that no longer fits
-    fails to start the app: it can reject a candidate, never accept one.
+    fails to start the app: it can reject a candidate, never accept one. A plain X.Y.Z looks the same whether it is a
+    candidate or not, so its row comes from its stamp or not at all (`stamped_command`).
     """
     if version not in FOREGROUND_UI and RC_VERSION.fullmatch(version):
         newest = max(FOREGROUND_UI, key=release_key)
         version = newest if release_key(version) > release_key(newest) else version
     check(version in FOREGROUND_UI, "The installed Core has no recognized foreground UI command")
     return FOREGROUND_UI[version]
+
+
+def stamped_command(version):
+    """The command that the stamp of candidate `version` lists; a version without a genuine stamp has none.
+
+    The stamp is read with git, not GitHub's API: a shard has no token, and strangers use up its address's quota. The
+    release source rule of scripts/pypi_release.py judges it: an annotated tag at the head of release/vX.Y.Z, one parent
+    on main, and nothing changed but what the release stamp writes.
+    """
+    spec = importlib.util.spec_from_file_location("_acceptance_source_rule", HERE.parent / "pypi_release.py")
+    rule = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(rule)
+    tag = f"v{version}"
+
+    def git(*arguments):
+        done = subprocess.run(["git", *arguments], capture_output=True, text=True, check=False, timeout=PHASE_DEADLINE)
+        check(done.returncode == 0, f"git could not read the stamp of {tag}")
+        return done.stdout
+
+    with tempfile.TemporaryDirectory(prefix="hz-stamp-") as folder:
+        clone = Path(folder) / "core"
+        git("clone", "--quiet", "--no-checkout", "--filter=blob:none", CORE_REPOSITORY, str(clone))
+        commit = git("-C", str(clone), "rev-parse", "--verify", f"refs/tags/{tag}^{{commit}}").strip()
+        try:
+            stamped = rule.verify_source_rule(clone, tag, commit) != ""  # "": a commit of main, which stamps nothing
+        except rule.ReleaseError as error:
+            fail(f"{tag} has no genuine stamp: {error}")
+        check(stamped, f"{tag} is a commit of main and no stamped candidate, and main does not list it")
+        source = git("-C", str(clone), "show", f"{commit}:scripts/acceptance/run_acceptance.py")
+    tables = [
+        ast.literal_eval(node.value)
+        for node in ast.parse(source).body
+        if isinstance(node, ast.Assign) and [getattr(name, "id", None) for name in node.targets] == ["FOREGROUND_UI"]
+    ]
+    check(len(tables) == 1 and version in tables[0], f"The stamp of {tag} lists no foreground UI command")
+    return tuple(tables[0][version])
 
 
 def ui_app(case, label):
@@ -3188,6 +3227,8 @@ def bind_release_candidate(args, parent):
     check(
         wheel_version(wheel, "heinzel") == version, "The release wheel's metadata version differs from --expect-version"
     )
+    if is_final_version(version) and version not in FOREGROUND_UI:  # a plain number still on its release branch
+        FOREGROUND_UI[version] = stamped_command(version)
 
     profile_bytes = fetch(profile_url, 1024 * 1024)
     profile = json.loads(profile_bytes)

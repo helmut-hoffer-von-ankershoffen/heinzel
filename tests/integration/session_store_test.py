@@ -9,7 +9,7 @@ from time import perf_counter
 import pytest
 
 from heinzel import HeinzelError, SessionStore
-from heinzel.testing import scaled
+from heinzel.testing import process_hang
 
 pytestmark = pytest.mark.integration
 NOW = datetime(2026, 10, 25, 10, tzinfo=UTC)
@@ -17,7 +17,7 @@ NOW = datetime(2026, 10, 25, 10, tzinfo=UTC)
 
 def child(root, program):
     return subprocess.run(
-        [sys.executable, "-c", program, str(root)], check=False, capture_output=True, timeout=scaled(10)
+        [sys.executable, "-c", program, str(root)], check=False, capture_output=True, timeout=process_hang()
     )
 
 

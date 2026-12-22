@@ -7,7 +7,7 @@ from pathlib import Path
 
 import pytest
 
-from heinzel.testing import scaled
+from heinzel.testing import process_hang
 
 pytestmark = pytest.mark.integration
 ROOT = Path(__file__).resolve().parents[2]
@@ -122,4 +122,4 @@ globalThis.fetch = async (url, opts) => {
   assert.equal((await run(origin, 'negotiate', '')).state, 'unavailable');
 })().catch(error => { console.error(error); process.exit(1); });
 """.replace("SCRIPT", json.dumps(script))
-    subprocess.run([node, "-e", harness], check=True, timeout=scaled(15))
+    subprocess.run([node, "-e", harness], check=True, timeout=process_hang())

@@ -8,7 +8,7 @@ from pathlib import Path
 
 import pytest
 
-from heinzel.testing import scaled
+from heinzel.testing import process_hang
 
 pytestmark = pytest.mark.integration
 
@@ -33,7 +33,7 @@ def test_starter_make_bootstraps_its_pinned_toolkit_without_overrides(tmp_path):
         capture_output=True,
         text=True,
         check=False,
-        timeout=scaled(10),
+        timeout=process_hang(),
     )
     assert result.returncode == 0, result.stderr
     arguments = result.stdout.splitlines()
@@ -70,7 +70,7 @@ def test_standalone_make_forwards_values_without_evaluating_them(tmp_path, optio
         capture_output=True,
         text=True,
         check=False,
-        timeout=scaled(10),
+        timeout=process_hang(),
     )
     assert result.returncode == 0, result.stderr
     assert not sentinel.exists()
@@ -100,7 +100,7 @@ def test_dependency_validator_refuses_stale_metadata_without_rewriting_its_lock(
         check=False,
         capture_output=True,
         text=True,
-        timeout=scaled(15),
+        timeout=process_hang(),
     )
     assert created.returncode == 0, created.stderr
     lock = (tmp_path / "uv.lock").read_bytes()
@@ -112,7 +112,7 @@ def test_dependency_validator_refuses_stale_metadata_without_rewriting_its_lock(
         env=environment,
         check=False,
         capture_output=True,
-        timeout=scaled(15),
+        timeout=process_hang(),
     )
     assert valid.returncode == 0, valid.stderr
     project.write_text(source.replace("0.1.0", "0.2.0"))
@@ -122,7 +122,7 @@ def test_dependency_validator_refuses_stale_metadata_without_rewriting_its_lock(
         env=environment,
         check=False,
         capture_output=True,
-        timeout=scaled(15),
+        timeout=process_hang(),
     )
     assert result.returncode != 0
     assert (tmp_path / "uv.lock").read_bytes() == lock
@@ -197,7 +197,7 @@ def test_fresh_governed_setup_creates_its_lock_before_frozen_install(tmp_path):
             capture_output=True,
             text=True,
             check=False,
-            timeout=scaled(20),
+            timeout=process_hang(),
         )
         assert result.returncode == 0, result.stderr
     commands = [json.loads(line) for line in trace.read_text().splitlines()]

@@ -9,7 +9,7 @@ from pathlib import Path
 import pytest
 import yaml
 
-from heinzel.testing import scaled
+from heinzel.testing import process_hang
 
 pytestmark = pytest.mark.integration
 ROOT = Path(__file__).resolve().parents[2]
@@ -27,7 +27,7 @@ def candidate(tmp_path):
 
     def run(*arguments):
         return subprocess.run(
-            [git, *arguments], cwd=tmp_path, check=True, capture_output=True, text=True, timeout=scaled(15)
+            [git, *arguments], cwd=tmp_path, check=True, capture_output=True, text=True, timeout=process_hang()
         ).stdout.strip()
 
     run("init", "--initial-branch=main")
