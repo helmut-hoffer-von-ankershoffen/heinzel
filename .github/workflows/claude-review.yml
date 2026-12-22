@@ -55,7 +55,7 @@ jobs:
           ENABLED: ${{ vars.CLAUDE_REVIEW }}
           CHANGED_FILES: ${{ github.event.pull_request.changed_files }}
         run: |
-          gate_paths='^(\.github/(workflows/|actions/|AGENTS\.md$|CODEOWNERS$|dependabot\.yml$|zizmor\.yml$|browser-image/)|\.claude/|(CLAUDE|AGENTS)\.md$|\.pre-commit-config\.yaml$|\.sonarcloud\.properties$|contexts\.toml$|Makefile$|scripts/(release_|release\.sh|merge_gate|coverage_floor|sonar_ratings|focused_|ci_|pypi_release|prepare_release|check_|review_|acceptance/|browser_image)|tools/release_|src/heinzel/bootstrap_|tests/.*(acceptance|merge_gate|coverage_floor|sonar_ratings|focused_gate|release_policy|ci|browser_image)_test\.py$)'
+          gate_paths='^(\.github/(workflows/|actions/|AGENTS\.md$|CODEOWNERS$|dependabot\.yml$|zizmor\.yml$|browser-image/)|\.claude/|(CLAUDE|AGENTS)\.md$|\.pre-commit-config\.yaml$|\.sonarcloud\.properties$|contexts\.toml$|Makefile$|scripts/(release_|release\.sh|merge_gate|coverage_floor|sonar_ratings|sonar_gate|focused_|ci_|pypi_release|prepare_release|check_|review_|acceptance/|browser_image)|tools/release_|src/heinzel/bootstrap_|tests/.*(acceptance|merge_gate|coverage_floor|sonar_ratings|sonar_gate|focused_gate|release_policy|ci|browser_image)_test\.py$)'
           if [[ "$ENABLED" == false ]]; then
             echo "mode=paused" >> "$GITHUB_OUTPUT"
             exit 0

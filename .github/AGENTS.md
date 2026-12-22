@@ -98,10 +98,11 @@ Constraints per workflow:
   pull requests: it judges the total this run measured at its own merge commit, so it has no stale base, and its
   verdict names measured vs required percent, the scope and the least covered files (`TOOL ERROR` when the judge
   broke). There is no `merge-gate` workflow and no separate `merge-gate` or `coverage-floor` check.
-- `ci.yml` `Sonar scan` (core only, ADR 0167): analyses the exact head on SonarQube Cloud and waits for its quality gate, on every pull request of this repository (ordinary,
+- `ci.yml` `Sonar scan` (core only, ADR 0167): analyses the exact head on SonarQube Cloud, then `scripts/sonar_gate.py` waits for that analysis and its quality gate and asks again after an error answer, on every pull request of this repository (ordinary,
   `release/*`, `integrate/*` and the queue's `batch/*`) and on a push to main; not in the macOS lane, a schedule or a
   dispatch. `Sonar ratings` then judges that analysis. It is the only job with `SONAR_TOKEN` and must run no code of
-  the checkout: no `run` step, no local action, no install, no cache. Its `args` are the whole configuration, and no
+  the checkout except `scripts/sonar_gate.py`, whose SHA-256 `ci.yml` pins and checks first (after a change, put the new
+  digest there): no other `run` step, no local action, no install, no cache. Its `args` are the whole configuration, and no
   settings file of the checkout is read, since one could name another server or Java or shrink the scope: change the
   scope in `ci.yml`, never through a `sonar-project.properties`. The secret belongs in the environment `sonar`
   (`main` and `refs/pull/*/merge`); it is a full account token, rotated at least every 90 days (ADR 0167). SonarCloud's automatic analysis stays off for the
