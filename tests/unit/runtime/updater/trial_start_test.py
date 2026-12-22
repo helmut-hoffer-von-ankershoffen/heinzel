@@ -158,6 +158,28 @@ def test_the_kept_lines_are_the_last_ones_short_and_without_anything_private():
     assert private_lines("") == []
 
 
+def test_of_a_boxed_traceback_the_calls_and_the_error_are_kept_not_the_box():
+    """As hz itself prints one, 80 columns wide: a path breaks where the box ends."""
+
+    def boxed(text):
+        return f"\u2502 {text:<76} \u2502"
+
+    text = "\n".join(
+        [
+            "\u256d" + "\u2500" * 30 + " Traceback (most recent call last) " + "\u2500" * 13 + "\u256e",
+            boxed("/Users/somebody/.local/share/uv/tools/heinzel/lib/python3.15/site-packages/h"),
+            boxed("einzel/heads/web/_serve.py:322 in <module>"),
+            boxed(""),
+            boxed("  321 "),
+            boxed("\u2771 322 raise RuntimeError(f'cannot open /Users/somebody/Documents/lett"),
+            boxed("  er-to-a-friend.txt')"),
+            "\u2570" + "\u2500" * 78 + "\u256f",
+            "RuntimeError: cannot open /Users/somebody/Documents/letter-to-a-friend.txt",
+        ]
+    )
+    assert private_lines(text) == ["_serve.py:322 in <module>", "RuntimeError: cannot open a file"]
+
+
 BACK = "hz 1.0.0 and its plugins were put back as they were and keep running."
 
 

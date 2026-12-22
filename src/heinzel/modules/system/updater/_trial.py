@@ -346,10 +346,25 @@ _QUERY = re.compile(r"(?<=[^\s?#])[?#][^\s'\"]{1,2000}")
 _INPUT = re.compile(r"(input_value=)[^\n]{0,2000}?(?=, input_type=|\]|$)")
 
 
+_BOX = tuple("\u2502\u256d\u2570\u2500\u250c\u2514\u251c")
+_FRAME = re.compile(r"[\w-]+\.py:\d+ in [\w<>.]+")
+
+
 def private_lines(text: str) -> list[str]:
-    """The last lines of an error output, short and without secrets, addresses, links' queries, values and paths."""
-    lines = [line for raw in text.splitlines() if (line := " ".join(clean_text(raw).split())).strip("^~ ")]
+    """The last lines of an error output, short and without secrets, addresses, links' queries, values and paths.
+
+    hz draws a traceback in a box that breaks long lines, also in the middle of a path: of a box, only where each call
+    was is kept.
+    """
+    lines = [line for raw in text.splitlines() if (line := _plain(" ".join(clean_text(raw).split())))]
     return [_private(line) for line in lines[-ERROR_LINES:]]
+
+
+def _plain(line: str) -> str:
+    if line.startswith(_BOX):
+        frame = _FRAME.search(line)
+        return "" if frame is None else frame.group()
+    return line if line.strip("^~ ") else ""
 
 
 def _private(line: str) -> str:
