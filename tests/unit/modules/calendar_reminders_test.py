@@ -203,3 +203,98 @@ def test_worker_hands_one_valid_reminder_to_the_native_notifier(settings, monkey
     cycle(lambda: agenda, service, now, enabled=True)
     assert native.post.call_count == 1
     assert native.post.call_args.args[0] == "Meeting starts soon"
+
+
+class Reminded:
+    """The real store and planner with a clock to set, and one look every time it is asked."""
+
+    def __init__(self, settings, *events, now):
+        self.settings, self.events, self.now = settings, events, now
+        self.restart()
+
+    def restart(self):
+        from heinzel.kernel._calendar_reminders import agenda_plan
+        from heinzel.modules.system.notify import NotifyService, NotifySettings
+
+        chosen = NotifySettings(calendar=True, native=False, working_hours=False)
+        self.service = NotifyService(self.settings, chosen, {}, clock=lambda: self.now)
+        self.service.calendar_valid = lambda now: {
+            item.key for item in agenda_plan(self.agenda(), now) if item.due <= now < item.expires
+        }
+
+    def agenda(self):
+        from heinzel.modules.org._agenda import Agenda
+
+        on = [e for e in self.events if e.start <= self.now < e.end]
+        later = [e for e in self.events if e.start > self.now]
+        return Agenda(now=self.now, current=max(on, key=lambda e: (e.start, e.id), default=None),
+                      next=min(later, key=lambda e: (e.start, e.id), default=None), calendar="fixture")  # fmt: skip
+
+    def looks(self, now):
+        """The titles that pop up when hz looks at `now`, as the app claims them."""
+        from heinzel import Delivery
+        from heinzel.kernel._calendar_reminders import cycle
+
+        self.now = now
+        cycle(self.agenda, self.service, now, enabled=True, clock=lambda: self.now)
+        shown = self.service.deliver([notice.id for notice in self.service.due()], Delivery.WEB)
+        return [notice.title for notice in shown]
+
+
+START = datetime(2026, 12, 23, 10, tzinfo=UTC)
+SOON, BEGUN = "Meeting starts soon", "Meeting has started"
+
+
+def minutes(count):
+    return timedelta(minutes=count)
+
+
+@pytest.mark.parametrize("ahead", [30, 180, 24 * 60])
+def test_a_reminder_told_by_a_clock_that_was_ahead_goes_again_at_its_time_and_only_once(settings, ahead):
+    hz = Reminded(settings, event("meeting", START, START + minutes(60)), now=START - minutes(6))
+    assert hz.looks(START - minutes(5)) == [SOON]
+    assert hz.looks(START - minutes(4)) == []
+    for passed in (0, 1, 2):
+        assert hz.looks(START - minutes(ahead - passed)) == []
+    assert hz.looks(START - minutes(5)) == [SOON]
+    hz.restart()
+    assert [title for passed in range(20) for title in hz.looks(START - minutes(4 - passed))] == []
+
+
+def test_a_reminder_nobody_saw_before_the_clock_was_right_pops_up_once(settings):
+    from heinzel.kernel._calendar_reminders import cycle
+
+    hz = Reminded(settings, event("meeting", START, START + minutes(60)), now=START - minutes(5))
+    cycle(hz.agenda, hz.service, hz.now, enabled=True)
+    assert hz.looks(START - minutes(180)) == []
+    assert hz.looks(START - minutes(5)) == [SOON]
+
+
+def test_a_correction_by_a_few_minutes_or_a_new_time_zone_tells_nothing_twice(settings):
+    meeting = event("meeting", START, START + minutes(60))
+    hz = Reminded(settings, meeting, now=START - minutes(6))
+    assert hz.looks(START - minutes(2)) == [SOON]
+    assert hz.looks(START - minutes(5)) == []
+    away = ZoneInfo("America/New_York")
+    hz.events = [meeting.model_copy(update={"start": START.astimezone(away), "end": meeting.end.astimezone(away)})]
+    assert hz.looks((START - minutes(3)).astimezone(away)) == []
+
+
+@pytest.mark.parametrize(("woke", "said"), [(0, [BEGUN]), (3, [BEGUN]), (9, [BEGUN]), (10, []), (40, [])])
+def test_a_mac_that_slept_through_the_start_says_so_once(settings, woke, said):
+    hz = Reminded(settings, event("meeting", START, START + minutes(60)), now=START - minutes(20))
+    assert hz.looks(START - minutes(10)) == []
+    assert hz.looks(START + minutes(woke)) == said
+    assert hz.looks(START + minutes(woke) + timedelta(seconds=30)) == []
+
+
+def test_a_meeting_beside_the_one_that_was_reminded_of_is_not_said_late(settings):
+    both = [event(name, START, START + minutes(60)) for name in ("one", "two")]
+    hz = Reminded(settings, *both, now=START - minutes(6))
+    assert hz.looks(START - minutes(5)) == [SOON]
+    assert hz.looks(START + minutes(1)) == []
+
+
+def test_a_short_meeting_slept_through_is_over(settings):
+    hz = Reminded(settings, event("short", START, START + minutes(3)), now=START - minutes(20))
+    assert hz.looks(START + minutes(3)) == []
