@@ -15412,6 +15412,11 @@ export interface components {
              */
             lifted_by: string;
             /**
+             * Next Trial
+             * @description When it is tried next; None if it never is.
+             */
+            next_trial?: string | null;
+            /**
              * Reason
              * @description What went wrong in the run that stopped it.
              */
@@ -15421,6 +15426,12 @@ export interface components {
              * @description When the job was stopped; None if that wasn't recorded.
              */
             since: string | null;
+            /**
+             * Trying
+             * @description Whether a trial run goes now; it runs again if that works.
+             * @default false
+             */
+            trying: boolean;
         };
         /**
          * Question
@@ -18617,7 +18628,7 @@ export interface components {
             last?: string | null;
             /**
              * Next
-             * @description When it is due next; None while it runs or is stopped.
+             * @description When it is due next, or tried next if it is quarantined; None while it runs.
              */
             next?: string | null;
             /**
@@ -18653,6 +18664,12 @@ export interface components {
              * @description When its oldest running run started.
              */
             since?: string | null;
+            /**
+             * Trial
+             * @description Whether a trial run of the quarantined job goes now.
+             * @default false
+             */
+            trial: boolean;
             /**
              * Trigger
              * @description cron, every or resident.

@@ -114,6 +114,19 @@ def test_cancelled_and_running_first_attempts_say_nothing():
     assert base.verdict([failed(1), passed(2)]) == "pass"  # the newest run decides
 
 
+@pytest.mark.parametrize("conclusion", sorted(base.SILENT))
+def test_a_retry_that_ends_without_a_result_is_a_failure_not_a_silence(conclusion):
+    """GitHub lists only the latest attempt: the red first attempt is no longer to be seen."""
+    retry = Run(5, 2, "completed", conclusion)
+    assert base.verdict([retry]) == base.verdict([passed(4), retry]) == "fail"
+    assert base.verdict([retry, running(9)]) == "retry"
+    assert base.verdict([retry, passed(9)]) == "pass"
+    commits = [commit(1, push=[passed()], macos=[passed(2)]), commit(2, push=[retry], receipt=True)]
+    commits.append(commit(3, push=[passed(9)]))  # another tree passed: that does not decide the base's own failure
+    with pytest.raises(base.BaseError, match="main is red"):
+        base.red(commits, 1)
+
+
 def test_a_requested_commit_outside_the_window_is_refused():
     with pytest.raises(base.BaseError, match="not among"):
         base.choose([commit(1, push=[passed()])], contains="9" * 40)
@@ -728,6 +741,36 @@ def test_main_runs_read_ci_ok_only_for_the_deciding_run():
         base.main_runs(Main({sha: [main_row(5, sha, run_attempt=0)]}).read, sha)
     with pytest.raises(base.ToolError, match="incomplete"):
         base.main_runs(lambda _: None, sha)
+
+
+def test_a_red_run_that_vanishes_is_remembered_until_the_commit_passes():
+    sha, lost = f"{1:040x}", f"{2:040x}"
+    rows = [
+        main_row(1, sha, conclusion="failure"),
+        main_row(2, sha, "workflow_dispatch"),
+        main_row(3, sha, conclusion="cancelled"),
+    ]
+    fake = Main({sha: rows})
+    read = base.remembering(fake.read)
+
+    def verdicts():
+        return tuple(base.verdict(runs) for runs in base.main_runs(read, sha))
+
+    assert verdicts() == ("retry", "pass")
+    fake.rows = {}  # all three are deleted: only the red one is remembered, on its own commit
+    assert [run.id for run in base.main_runs(read, sha)[0]] == [1]
+    assert verdicts() == ("retry", None)
+    assert base.main_runs(read, lost) == ([], [])
+    fake.rows = {sha: [main_row(1, sha, run_attempt=2, status="in_progress", conclusion=None)]}
+    assert verdicts()[0] == "retry"
+    fake.rows = {}  # its retry is deleted while it runs
+    assert verdicts()[0] == "retry"
+    fake.rows = {sha: [main_row(9, sha)]}
+    assert verdicts()[0] == "pass"  # a newer run on that commit
+    fake.rows = {sha: [main_row(1, sha, run_attempt=2)]}
+    assert verdicts()[0] == "pass"
+    fake.rows = {}
+    assert verdicts()[0] is None  # it passed in the end: nothing red is left to remember
 
 
 def test_decide_waits_when_head_is_not_mains_head_or_moves():

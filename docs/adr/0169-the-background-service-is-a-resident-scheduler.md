@@ -71,6 +71,12 @@ isolates each run.
    ledger.
 4. **Crashes.** A failed or killed run backs off from 1 s, doubling, to at most 15 min. After 5 failures in a row the
    task is quarantined until another version of hz or of the job's plugin runs, or `hz system daemon resume-job ID`.
+   (Amended 22 December 2026: a task whose failures in that row were all timeouts is tried again, one run of its newest
+   slot, at most once an hour. A trial that finishes in time lifts the quarantine, one that times out leaves it for the
+   next trial, and one that crashes or takes too much memory ends the trials. A child ends itself when its job used up
+   its time and says so with exit code 124. Children run at background priority, so a busy machine stretches runs of ten
+   seconds to minutes; before, five of those stopped a job for days. An error in one task's bookkeeping never ends the
+   scheduler: that task waits a quarter of an hour.)
 5. **Loop.** The supervisor sleeps until the next due slot, look at a child or time limit, at most 30 s, and writes
    `heartbeat.json` every loop. The end of a child (SIGCHLD) or a stop signal ends the sleep at once,
    and so do pause, resume and `resume-job`, which send the supervisor a SIGCHLD.
@@ -84,7 +90,7 @@ isolates each run.
    killed then did.
 7. **Status.** `DaemonStatus` gains `mode`, `supervisor{pid,since,version}`, `tasks[{id,trigger,next,running,last,
    failing,rss_mb}]`, `keeping[{label,memory_mb,since}]` and `overdue`; the Background service pane shows why it keeps
-   running. A quarantined job has no next run anywhere: the doctor, the job list and `failing` name it with since when,
+   running. A quarantined job has no next run anywhere, only its next trial if it gets one: the doctor, the job list and `failing` name it with since when,
    why and what lifts it, read from the heartbeat, as a killed run leaves no receipt.
 8. **Default.** `install` writes the resident unit unless `--mode tick` is given; `daemon.mode = "tick"` keeps the
    tick. A changed unit is never replaced; status and doctor report it.

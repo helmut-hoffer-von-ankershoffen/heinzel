@@ -1516,6 +1516,7 @@ class DaemonService(_Quiescence, _HandoverRequest, _Removal, _Resident, _UnitPla
             disposition=disposition,
             error=outcome.error,
             receipt=receipt.id,
+            timed_out=outcome.abandoned is not None,
         )
 
     def _due(self, ledger: Ledger, job: Job, manual: str | None, now: datetime, log: TickLog | None) -> list[Due]:
