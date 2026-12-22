@@ -92,3 +92,86 @@ it("does nothing once the panel left the scroller", () => {
   expect(view.scrollTo).not.toHaveBeenCalled();
   view.stop();
 });
+
+/** The room for the panel and the height of its content, below a page of 5000 px; the panel itself is capped. */
+function measured(view: ReturnType<typeof layout>, room: number, panelHeight: number) {
+  Object.defineProperty(view.scroller, "clientHeight", { value: room });
+  Object.defineProperty(view.scroller, "scrollHeight", { get: () => view.panel.offsetTop + panelHeight });
+  Object.defineProperty(view.panel, "offsetHeight", { value: Math.min(panelHeight, room) });
+}
+
+it("finishes a scroll that was cut short, also while the person types, and then leaves it alone", () => {
+  vi.useFakeTimers();
+  try {
+    const view = layout();
+    measured(view, 571, 534);
+    const composer = view.panel.appendChild(document.createElement("textarea"));
+    view.scroller.scrollTop = 4930; // the browser stopped here: the composer shows, its panel's end does not
+    view.scroller.dispatchEvent(new Event("scroll"));
+    composer.dispatchEvent(new KeyboardEvent("keydown", { key: "a", bubbles: true }));
+    vi.advanceTimersByTime(150);
+    expect(view.scrollTo.mock.calls).toEqual([[{ top: 5000, behavior: "smooth" }]]);
+    view.scroller.scrollTop = 4963; // as far as it goes
+    view.scroller.dispatchEvent(new Event("scroll"));
+    vi.advanceTimersByTime(150);
+    view.scroller.scrollTop = 4000; // whatever scrolls it later is meant
+    view.scroller.dispatchEvent(new Event("scroll"));
+    vi.advanceTimersByTime(1000);
+    expect(view.scrollTo).toHaveBeenCalledTimes(1);
+    view.stop();
+  } finally {
+    vi.useRealTimers();
+  }
+});
+
+it.each([
+  ["a panel taller than the room", 900, null],
+  ["content taller than the room a keyboard leaves", 195, null, 144],
+  ["Tab, which moves the focus", 534, "Tab"],
+  ["Page Up, which scrolls", 534, "PageUp"],
+] as [string, number, string | null, number?][])(
+  "does not pull the scroll back for %s",
+  (_case, height, key, room = 571) => {
+    vi.useFakeTimers();
+    try {
+      const view = layout();
+      measured(view, room, height);
+      const field = view.panel.appendChild(document.createElement("textarea"));
+      view.scroller.scrollTop = 4700;
+      if (key) field.dispatchEvent(new KeyboardEvent("keydown", { key, bubbles: true }));
+      vi.advanceTimersByTime(1000);
+      expect(view.scrollTo).not.toHaveBeenCalled();
+      view.stop();
+    } finally {
+      vi.useRealTimers();
+    }
+  },
+);
+
+it("keeps the field in use when the page grows above a panel that runs over, but follows one without focus", () => {
+  const view = layout();
+  measured(view, 144, 195);
+  const field = view.panel.appendChild(document.createElement("textarea"));
+  field.focus();
+  view.grow(50);
+  resized();
+  expect(view.scrollTo).not.toHaveBeenCalled();
+  field.blur();
+  view.grow(50);
+  resized();
+  expect(view.scrollTo).toHaveBeenLastCalledWith({ top: 5100, behavior: "smooth" });
+  view.stop();
+});
+
+it("gives up when something keeps cutting the scroll short", () => {
+  vi.useFakeTimers();
+  try {
+    const view = layout();
+    measured(view, 571, 534);
+    vi.advanceTimersByTime(5000);
+    expect(view.scrollTo).toHaveBeenCalledTimes(3);
+    view.stop();
+  } finally {
+    vi.useRealTimers();
+  }
+});

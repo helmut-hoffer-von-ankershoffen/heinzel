@@ -235,20 +235,51 @@ async function assertShownAtRest(page, locator, name) {
   assert.fail(`${name}: not all in view after the app scrolled to it ${JSON.stringify(box)}`);
 }
 
+/**
+ * Focus the composer and send a resize in the middle of the app's next smooth scroll: the app then brings the field
+ * alone into view, which drops the rest of that scroll. Filling the composer did the same on slow hosted Linux.
+ * With `keyboard` the visual viewport really shrinks at that moment, too.
+ */
+async function interruptNextScroll(page, { keyboard }) {
+  await installVisualKeyboard(page);
+  await page.waitForFunction(() => document.querySelector(".workspace-scroll").scrollTop === 0);
+  await page.evaluate((keyboard) => {
+    window.__scrollInterruptedAt = undefined;
+    const scroller = document.querySelector(".workspace-scroll");
+    const focus = () => {
+      const composer = document.querySelector('[aria-label="Chat"] textarea');
+      if (!composer || scroller.scrollTop < 1) return;
+      scroller.removeEventListener("scroll", focus);
+      window.__scrollInterruptedAt = scroller.scrollTop;
+      composer.focus({ preventScroll: true });
+      if (keyboard) window.__openVisualKeyboard();
+      else window.dispatchEvent(new Event("resize"));
+    };
+    scroller.addEventListener("scroll", focus);
+  }, keyboard);
+}
+
 /** Shrink only the visual viewport, as Safari's on-screen keyboard does. */
-async function openVisualKeyboard(page) {
+async function installVisualKeyboard(page) {
   await page.evaluate(() => {
-    window.originalVisualViewport = Object.getOwnPropertyDescriptor(window, "visualViewport");
-    const viewport = Object.assign(new EventTarget(), {
-      width: innerWidth,
-      height: Math.max(240, innerHeight - 250),
-      offsetLeft: 0,
-      offsetTop: 0,
-      scale: 1,
-    });
-    Object.defineProperty(window, "visualViewport", { configurable: true, value: viewport });
-    window.dispatchEvent(new Event("resize"));
+    window.__openVisualKeyboard = () => {
+      window.originalVisualViewport = Object.getOwnPropertyDescriptor(window, "visualViewport");
+      const viewport = Object.assign(new EventTarget(), {
+        width: innerWidth,
+        height: Math.max(240, innerHeight - 250),
+        offsetLeft: 0,
+        offsetTop: 0,
+        scale: 1,
+      });
+      Object.defineProperty(window, "visualViewport", { configurable: true, value: viewport });
+      window.dispatchEvent(new Event("resize"));
+    };
   });
+}
+
+async function openVisualKeyboard(page) {
+  await installVisualKeyboard(page);
+  await page.evaluate(() => window.__openVisualKeyboard());
 }
 
 async function closeVisualKeyboard(page) {
@@ -1253,7 +1284,28 @@ try {
     await terminal.getByRole("button", { name: "Close the terminal", exact: true }).click();
     await page.getByRole("button", { name: "Close the chat", exact: true }).first().click();
     await showPage(page);
-    await page.getByRole("button", { name: "Chat with your Heinzelmännchen", exact: true }).click();
+    const openChat = page.getByRole("button", { name: "Chat with your Heinzelmännchen", exact: true });
+    if (below) {
+      await interruptNextScroll(page, { keyboard: true });
+      await openChat.click();
+      await page.waitForFunction(() => window.__scrollInterruptedAt !== undefined);
+      await assertShownAtRest(
+        page,
+        heinzelComposer,
+        `${spec.name}: composer after the keyboard opened during a scroll`,
+      );
+      await closeVisualKeyboard(page);
+      await page.getByRole("button", { name: "Close the chat", exact: true }).first().click();
+      await showPage(page);
+      await interruptNextScroll(page, { keyboard: false });
+      await openChat.click();
+      await page.waitForFunction(() => window.__scrollInterruptedAt !== undefined);
+      const openedChat = page.getByRole("tabpanel", { name: "Chat" });
+      await assertShownAtRest(page, openedChat, `${spec.name}: chat after an interrupted scroll`);
+      await page.getByRole("button", { name: "Close the chat", exact: true }).first().click();
+      await showPage(page);
+    }
+    await openChat.click();
     const composer = heinzelComposer;
     await composer.waitFor();
     await composer.fill("");
