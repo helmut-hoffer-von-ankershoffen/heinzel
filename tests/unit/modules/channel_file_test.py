@@ -9,6 +9,7 @@ import re
 import threading
 import time
 import urllib.error
+from concurrent.futures import Future, ThreadPoolExecutor
 from datetime import UTC, datetime, timedelta
 from http.server import BaseHTTPRequestHandler
 from pathlib import Path
@@ -472,9 +473,30 @@ def test_a_server_that_sends_slowly_for_ever_is_given_up_after_one_limit(server,
 
 
 def test_an_address_that_still_hangs_is_not_asked_a_second_time(monkeypatch):
-    monkeypatch.setattr(_github, "_reading", {OWN_URL})
+    monkeypatch.setattr(_github, "_reading", {OWN_URL: (SYSTEM_CLOCK.monotonic() - 1, Future())})
     with pytest.raises(TimeoutError):
         _github._within(OWN_URL, lambda: pytest.fail("asked again"))
+
+
+def test_who_reads_the_same_file_meanwhile_gets_the_same_answer():
+    """Two checks of one server at the same moment: the second failed as if the address hung."""
+    go, asked = threading.Event(), []
+
+    def ask():
+        asked.append(1)
+        assert go.wait(scaled(5))
+        return b"file"
+
+    with ThreadPoolExecutor(4) as pool:
+        reads = [pool.submit(_github._within, OWN_URL, ask) for _ in range(4)]
+        limit = SYSTEM_CLOCK.deadline(scaled(5))
+        while not all(read.running() for read in reads) and SYSTEM_CLOCK.monotonic() < limit:
+            SYSTEM_CLOCK.sleep(0.005)
+        SYSTEM_CLOCK.sleep(0.05)
+        go.set()
+        assert [read.result(scaled(5)) for read in reads] == [b"file"] * 4
+    assert asked == [1]
+    assert _github._within(OWN_URL, lambda: b"next") == b"next"
 
 
 # Stable, the Mac app and our plugins

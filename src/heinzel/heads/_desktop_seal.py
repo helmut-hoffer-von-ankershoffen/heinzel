@@ -7,7 +7,7 @@ macOS offers its standard Open Anyway path in System Settings.
 
 Heinzel downloads the release itself, so macOS adds no quarantine and never asks Apple about the app. The installer
 therefore asks itself, whatever vouched for the download: only an app signed with this project's Developer ID and
-notarized by Apple is installed (`require_release`). A local ad-hoc seal only repairs an app that is installed already.
+notarized by Apple is installed (`require_release`). Nothing is ever sealed here: that would hide a changed app.
 Nothing here ever launches the app.
 """
 
@@ -39,7 +39,7 @@ type QuarantineState = Literal["none", "ours", "other"]
 
 
 class DesktopSealError(HeinzelError):
-    """The desktop bundle's code signature could not be made valid."""
+    """The desktop app's signature or quarantine mark is not as it must be."""
 
 
 class ForeignAppError(DesktopSealError):
@@ -48,6 +48,7 @@ class ForeignAppError(DesktopSealError):
     def __init__(self, reason: str) -> None:
         """Keep `reason` for the log and tell a person what happened."""
         super().__init__(f"The desktop app was refused: {reason}")
+        self.reason = reason
         self.problem = say.not_our_app(reason)
 
 
@@ -97,23 +98,13 @@ def require_release(bundle: Path) -> None:
         raise ForeignAppError(reason)
 
 
-def ensure_sealed(bundle: Path) -> bool:
-    """Make the bundle's code seal valid, ad-hoc signing it locally only when it is broken.
-
-    Returns:
-        True when the bundle had to be sealed locally, False when it already carried a valid seal.
-
-    Raises:
-        DesktopSealError: If the bundle still has no valid signature afterwards.
-    """
-    if seal_problem(bundle) is None:
-        return False
-    signed = _run(_CODESIGN, "--force", "--deep", "--sign", "-", str(bundle))
-    problem = _last_line(signed) if signed.returncode else seal_problem(bundle)
-    if problem is not None:
-        msg = f"macOS would report the desktop app as damaged: its code signature is not valid ({problem})."
-        raise DesktopSealError(msg)
-    return True
+def foreign(bundle: Path) -> str | None:
+    """Why the bundle is not a published app of this project as it was signed; None when it is."""
+    try:
+        require_release(bundle)
+    except ForeignAppError as exc:
+        return exc.reason
+    return None
 
 
 def quarantine_state(bundle: Path) -> QuarantineState:
@@ -168,6 +159,8 @@ class SealReport:
     problem: str | None
     quarantine: QuarantineState
     gatekeeper: str
+    foreign: str | None = None
+    """Why it is no published app of this project, as it was signed; macOS may open it all the same."""
 
     @property
     def opens(self) -> bool:
@@ -180,6 +173,7 @@ class SealReport:
             "app": str(self.bundle),
             "opens": self.opens,
             "signature_problem": self.problem,
+            "foreign": self.foreign,
             "quarantine": self.quarantine,
             "gatekeeper": self.gatekeeper,
         }
@@ -187,7 +181,7 @@ class SealReport:
     def lines(self) -> list[str]:
         """Describe the state for a person, one fact per line."""
         signature = (
-            "Signature: valid."
+            ("Signature: valid." if self.foreign is None else f"Signature: not the published app: {self.foreign}")
             if self.problem is None
             else f"Signature: broken ({self.problem}). macOS will call the app damaged."
         )
@@ -203,4 +197,6 @@ class SealReport:
 
 def inspect_bundle(bundle: Path) -> SealReport:
     """Check signature, quarantine and Gatekeeper's verdict without launching anything."""
-    return SealReport(bundle, seal_problem(bundle), quarantine_state(bundle), gatekeeper_verdict(bundle))
+    return SealReport(
+        bundle, seal_problem(bundle), quarantine_state(bundle), gatekeeper_verdict(bundle), foreign(bundle)
+    )

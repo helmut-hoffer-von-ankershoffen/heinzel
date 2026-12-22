@@ -101,8 +101,9 @@ What macOS does with it (macOS 15 to 27 on Apple silicon):
 
 `hz app doctor` reports the signature, quarantine and Gatekeeper's `spctl --assess` verdict in plain words without
 launching anything (a local build is always "rejected" there; that is expected). `hz app doctor --fix`, with the
-app closed, reseals a broken installed bundle ad hoc and removes only the quarantine mark Heinzel
-itself added.
+app closed, never seals a changed app: it says what is wrong and installs the published app of the same version again,
+with the same check as every install. Without a network it changes nothing and says so. It also removes the quarantine
+mark, but only one that Heinzel itself added.
 
 ## Local unsigned packaging
 

@@ -232,37 +232,42 @@ def asset_host(url: str) -> bool:
 
 WHOLE_READ = 10.0
 """Seconds one small file may take in all: the timeout of a connection counts only between two packets."""
-_reading: set[str] = set()
+_reading: dict[str, tuple[float, Future[bytes]]] = {}
+"""What is being read now: when it is given up, and its answer."""
+_reading_lock = threading.Lock()
 
 
-def _within[T](url: str, ask: Callable[[], T]) -> T:
+def _within(url: str, ask: Callable[[], bytes]) -> bytes:
     """What `ask` reads from `url`, or no answer after `WHOLE_READ`, however slowly the server sends.
 
-    A read that is given up ends in the background; until then `url` is not asked again, so none pile up.
+    Who wants the same file meanwhile waits for the same answer. A read that is given up ends in the background; until
+    then `url` is not asked again, so none pile up.
 
     Raises:
-        TimeoutError: If it takes longer, or the read before still does.
+        TimeoutError: If it takes longer.
     """
-    msg = f"no whole answer within {WHOLE_READ:.0f} s"
-    if url in _reading:
-        raise TimeoutError(msg)
-    answer: Future[T] = Future()
+    with _reading_lock:
+        running = _reading.get(url)
+        until, answer = running or (SYSTEM_CLOCK.deadline(WHOLE_READ), Future[bytes]())
+        if running is None:
+            _reading[url] = until, answer
 
     def read() -> None:
         try:
             found = ask()
         except BaseException as exc:  # noqa: BLE001 - raised again where it was asked
-            _reading.discard(url)
+            _reading.pop(url, None)
             answer.set_exception(exc)
         else:
-            _reading.discard(url)  # before the answer: whoever gets it may ask again at once
+            _reading.pop(url, None)  # before the answer: whoever gets it may ask again at once
             answer.set_result(found)
 
-    _reading.add(url)
-    threading.Thread(target=read, name="hz-read", daemon=True).start()
+    if running is None:
+        threading.Thread(target=read, name="hz-read", daemon=True).start()
     try:
-        return answer.result(WHOLE_READ)
+        return answer.result(max(0.0, until - SYSTEM_CLOCK.monotonic()))
     except TimeoutError as exc:
+        msg = f"no whole answer within {WHOLE_READ:.0f} s"
         raise TimeoutError(msg) from exc
 
 

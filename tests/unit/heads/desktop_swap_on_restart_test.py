@@ -264,3 +264,45 @@ def test_a_process_that_is_ending_still_counts_as_in_use():
                 seen = seen or not native.zombie(child.pid)
         child.communicate()
     assert seen
+
+
+@pytest.mark.parametrize("network", [True, False])
+def test_doctor_really_replaces_a_changed_app_of_the_same_version_or_leaves_it(mac, monkeypatch, tmp_path, network):
+    """The real installer: an install of the version that is there already did nothing."""
+    mac.open = False
+    changed = mac.bundle / "Contents/changed"
+    changed.touch()
+
+    def foreign(bundle):
+        return "it was changed." if (bundle / "Contents/changed").exists() else None
+
+    monkeypatch.setattr(desktop, "foreign", foreign)
+    monkeypatch.setattr(desktop, "inspect_bundle", lambda bundle: _desktop_seal.SealReport(bundle, None, "none", ""))
+    monkeypatch.setattr(desktop, "clear_our_quarantine", lambda _bundle: False)
+    if not network:
+        monkeypatch.setattr(desktop, "fetch_archive", offline)
+        with pytest.raises(desktop.DesktopInstallationError, match="nothing was changed"):
+            desktop.doctor_desktop(fix=True, home=tmp_path)
+        assert changed.exists()
+        return
+    _, repairs = desktop.doctor_desktop(fix=True, home=tmp_path)
+    assert (len(repairs), mac.happened) == (1, ["download"])
+    assert not changed.exists()
+    assert (mac.bundle / "release").read_text() == "0.0.1"
+    assert desktop.doctor_desktop(fix=True, home=tmp_path)[1] == []
+
+
+def test_an_app_changed_after_its_check_is_never_moved_into_place(mac, monkeypatch, tmp_path):
+    """The signature is asked once more, as the last thing before the move."""
+
+    def changed_since(bundle):
+        assert mac.happened == ["download", "quit"]  # nothing comes between this and the move
+        assert (bundle / "release").read_text() == __version__
+        reason = "it was changed since."
+        raise _desktop_seal.ForeignAppError(reason)
+
+    monkeypatch.setattr(desktop, "require_release", changed_since)
+    code, _ = update()
+    assert (code, mac.happened) == (1, ["download", "quit", "open 0.0.1"])
+    assert (mac.bundle / "release").read_text() == "0.0.1"
+    assert "changed since" in record(tmp_path)["reason"]

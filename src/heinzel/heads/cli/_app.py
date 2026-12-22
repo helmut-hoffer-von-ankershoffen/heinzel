@@ -156,8 +156,9 @@ def _doctor(output: Console, error: Console, *, fix: bool, as_json: bool = False
         seal_lines = report.lines()[1:]  # its "App: ..." line gives way to the copy module's, which names the folder
         for line in [*repairs, say.doctor_app(report.bundle, SYSTEM_APPLICATIONS), *seal_lines]:
             output.print(line, markup=False)
-    if not report.opens:
+    if report.foreign is not None or not report.opens:
         error.print(say.DOCTOR_FIX)
+    if not report.opens:
         raise typer.Exit(1)
 
 
@@ -649,7 +650,7 @@ def desktop_group(kernel: "_head_view.HeadKernel", output: Console, error: Conso
     def doctor(
         fix: Annotated[
             bool,
-            typer.Option("--fix", help="Reseal a broken app ad hoc and remove the quarantine mark Heinzel added."),
+            typer.Option("--fix", help="Install a changed app again and remove the quarantine mark Heinzel added."),
         ] = False,
         as_json: Annotated[bool, typer.Option("--json", help="Print the state as JSON on stdout.")] = False,
     ) -> None:

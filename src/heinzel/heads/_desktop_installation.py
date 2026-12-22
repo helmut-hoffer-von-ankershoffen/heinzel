@@ -31,11 +31,12 @@ from heinzel.heads._desktop_log import step
 from heinzel.heads._desktop_receipt import Receipt as _Receipt
 from heinzel.heads._desktop_release import VERSION, DesktopFlavor, fetch_archive
 from heinzel.heads._desktop_release import version_parts as _version_parts
+from heinzel.heads._desktop_repair import install_again
 from heinzel.heads._desktop_report import SILENT, Reporter
 from heinzel.heads._desktop_seal import (
     SealReport,
     clear_our_quarantine,
-    ensure_sealed,
+    foreign,
     inspect_bundle,
     mark_quarantined,
     require_release,
@@ -958,6 +959,7 @@ def _install_release(  # noqa: PLR0913, PLR0917 - the transaction needs each of 
     guard: Callable[[], None] | None = None,
     committed: Callable[[_Receipt], None] | None = None,
     closing: Closing | None = None,
+    repair: bool = False,
 ) -> DesktopInstallStatus:
     if (
         not VERSION.fullmatch(version)
@@ -969,6 +971,7 @@ def _install_release(  # noqa: PLR0913, PLR0917 - the transaction needs each of 
         raise DesktopInstallationError(msg, say.needs_stable_hz())
     if (
         existing
+        and not repair
         and DesktopFlavor(existing.flavor) == flavor
         and existing.release == version
         and existing.executable == str(executable)
@@ -1053,6 +1056,7 @@ def _install_candidate(  # noqa: PLR0913, PLR0917 - staged transaction context
             return "deferred"
         if guard is not None:
             guard()
+        require_release(staging / BUNDLE_NAME)  # again: nothing may have changed it since it was checked
         _commit(
             bundle,
             config,
@@ -1115,17 +1119,15 @@ def _uninstall_steps(home: Path, config: Path, notes: list[str], reporter: Repor
 
 
 def doctor_desktop(*, fix: bool = False, home: Path | None = None) -> tuple[SealReport | None, list[str]]:
-    """Inspect the receipt-owned bundle; with `fix`, reseal it ad hoc and remove our own quarantine mark.
+    """Inspect the receipt-owned bundle; with `fix`, repair it and remove our own quarantine mark.
 
-    Only a bundle this installer owns (matching receipt) is repaired, and only while it is not running.
-    The ad-hoc seal records the installed bytes and adds no trust; the download was checked against its
-    published sha256 and build provenance when it was installed. Nothing is launched.
+    Only an owned app that is not running is repaired: a changed one by the published app of its version, never a seal.
 
     Returns:
         The state after any repair (None when no owned app is installed) and the repairs made.
 
     Raises:
-        DesktopInstallationError: If the app is running or its ownership metadata does not match.
+        DesktopInstallationError: If the app is running, can't be installed again, or its record does not match.
     """
     _check_platform()
     home = (home or Path.home()).resolve(strict=True)
@@ -1136,17 +1138,15 @@ def doctor_desktop(*, fix: bool = False, home: Path | None = None) -> tuple[Seal
         bundle, record = _locate(home, config)
         if record is None:
             return None, []
-        repairs: list[str] = []
+        reason = foreign(bundle) if fix and not _in_use(bundle) else None
+        repairs = [install_again(_install_release, bundle, config, record, reason)] if reason else []
         if fix:
             with _desktop_use(config) as locked:
                 if not locked or _in_use(bundle):
                     msg = "Quit Heinzelmännchen before repairing the desktop app."
                     raise DesktopInstallationError(msg, say.app_running(bundle.parent, command="doctor --fix"))
-                if ensure_sealed(bundle):
-                    repairs.append("Sealed the installed app with a local ad-hoc signature.")
                 if clear_our_quarantine(bundle):
                     repairs.append("Removed the quarantine mark Heinzel had added.")
-                if repairs:
                     _sync_tree(bundle)
         return inspect_bundle(bundle), repairs
 

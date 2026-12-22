@@ -4,6 +4,7 @@ import inspect
 import subprocess
 from dataclasses import dataclass, field
 from pathlib import Path
+from types import SimpleNamespace
 
 import pytest
 
@@ -60,27 +61,6 @@ def mac(monkeypatch):
 
 
 BUNDLE = Path("/nonexistent/Heinzelmaennchen.app")
-
-
-def test_a_valid_seal_is_left_untouched(mac):
-    assert not seal.ensure_sealed(BUNDLE)
-    assert [call[1] for call in mac.calls] == ["--verify"]
-
-
-def test_a_broken_seal_is_resealed_ad_hoc_and_verified_again(mac):
-    mac.sealed = False
-    assert seal.ensure_sealed(BUNDLE)
-    assert mac.calls == [
-        ("/usr/bin/codesign", "--verify", "--deep", "--strict", str(BUNDLE)),
-        ("/usr/bin/codesign", "--force", "--deep", "--sign", "-", str(BUNDLE)),
-        ("/usr/bin/codesign", "--verify", "--deep", "--strict", str(BUNDLE)),
-    ]
-
-
-def test_a_seal_that_cannot_be_repaired_fails_closed_and_says_damaged(mac):
-    mac.sealed = mac.signable = False
-    with pytest.raises(seal.DesktopSealError, match=r"damaged.*no resources"):
-        seal.ensure_sealed(BUNDLE)
 
 
 @pytest.mark.parametrize(
@@ -159,7 +139,8 @@ def owned(monkeypatch, tmp_path):
     """An owned installation whose bundle is never created on disk, so nothing can be launched or registered."""
     monkeypatch.setattr(desktop, "_check_platform", lambda: None)
     monkeypatch.setattr(desktop, "SYSTEM_APPLICATIONS", tmp_path / "no-system-Applications")
-    monkeypatch.setattr(desktop, "_owned_installation", lambda *_: object())
+    record = SimpleNamespace(release="1.0.0", executable="/bin/hz", flavor="electron")
+    monkeypatch.setattr(desktop, "_owned_installation", lambda *_: record)
     monkeypatch.setattr(desktop, "_in_use", lambda _: False)
     monkeypatch.setattr(desktop, "_sync_tree", lambda _: None)
     return tmp_path
@@ -175,13 +156,53 @@ def test_doctor_reports_without_changing_anything(mac, owned):
     assert not any(call[1] in {"--force", "-d", "-w"} for call in mac.calls)
 
 
-def test_doctor_fix_reseals_and_clears_only_our_mark(mac, owned):
-    mac.sealed, mac.quarantine = False, "0081;00000000;Heinzel;"
+def test_doctor_fix_leaves_a_genuine_app_and_clears_only_our_mark(mac, owned, monkeypatch):
+    mac.quarantine = "0081;00000000;Heinzel;"
+    monkeypatch.setattr(desktop, "_install_release", lambda *_a, **_k: pytest.fail("nothing is wrong with it"))
     report, repairs = desktop.doctor_desktop(fix=True, home=owned)
     assert report is not None
+    assert (report.opens, report.quarantine, len(repairs)) == (True, "none", 1)
+
+
+@pytest.mark.parametrize("wrong", ["sealed", "ours", "notarized"])
+def test_doctor_fix_installs_a_changed_app_again_and_never_seals_it(mac, owned, monkeypatch, wrong):
+    """It sealed a changed app with a local signature: then nobody could see any more that it was changed."""
+    setattr(mac, wrong, False)
+    installs = []
+
+    def install(version, executable, *_args, **options):
+        installs.append((version, str(executable), options["repair"]))
+        setattr(mac, wrong, True)
+        return "updated"
+
+    monkeypatch.setattr(desktop, "_install_release", install)
+    report, repairs = desktop.doctor_desktop(fix=True, home=owned)
+    assert installs == [("1.0.0", "/bin/hz", True)]
+    assert report is not None
+    assert (report.opens, report.foreign) == (True, None)
+    assert "Installed the published app 1.0.0 again." in repairs[0]
+    assert not any("--sign" in call for call in mac.calls)
+
+
+def test_doctor_fix_without_a_network_changes_nothing_and_says_so(mac, owned, monkeypatch):
+    mac.sealed = False
+
+    def offline(*_args, **_options):
+        raise OSError("no route to host")  # noqa: EM101, TRY003 - as the system words it
+
+    monkeypatch.setattr(desktop, "_install_release", offline)
+    with pytest.raises(desktop.DesktopInstallationError, match=r"nothing was changed: no route to host") as caught:
+        desktop.doctor_desktop(fix=True, home=owned)
+    assert "changed since" in str(caught.value)
+    assert not any(call[1] in {"--force", "-d", "-w"} for call in mac.calls)
+
+
+def test_doctor_says_when_a_working_app_is_not_the_published_one(mac, owned):
+    mac.ours = False
+    report, _ = desktop.doctor_desktop(home=owned)
+    assert report is not None
     assert report.opens
-    assert report.quarantine == "none"
-    assert len(repairs) == 2
+    assert "not the published app: it is not signed by this project" in " ".join(report.lines())
 
 
 def test_doctor_fix_refuses_while_the_app_runs(mac, owned, monkeypatch):

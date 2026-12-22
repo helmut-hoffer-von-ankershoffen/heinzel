@@ -213,6 +213,21 @@ def not_our_app(reason: str) -> Problem:
     )
 
 
+def not_repaired(reason: str, why: Exception) -> str:
+    """Why a changed app stayed as it is."""
+    return f"The installed app is not the published one: {reason} It was not repaired, nothing was changed: {why}"
+
+
+def kept_damaged(reason: str, why: Exception) -> Problem:
+    """The published app could not be had, so the changed one stays."""
+    return Problem(not_repaired(reason, why), "Check the network, then run hz app doctor --fix again.")
+
+
+def installed_again(version: str, reason: str) -> str:
+    """Doctor's line for the one repair of the app itself."""
+    return f"The installed app was not the published one: {reason} Installed the published app {version} again."
+
+
 def isolated_session() -> Problem:
     """The person explicitly opted out of the desktop app for this session."""
     return Problem(
