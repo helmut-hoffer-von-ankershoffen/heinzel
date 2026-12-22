@@ -11,6 +11,8 @@ from collections.abc import Generator
 from contextlib import contextmanager
 from pathlib import Path
 
+from heinzel.services.core._durable_state import lock_exclusive
+
 LOCK = "ui-choices.lock"
 
 
@@ -20,7 +22,7 @@ def choices_locked(state_dir: Path) -> Generator[None]:
     state_dir.mkdir(parents=True, exist_ok=True, mode=0o700)
     descriptor = os.open(state_dir / LOCK, os.O_WRONLY | os.O_CREAT | os.O_APPEND, 0o600)
     with os.fdopen(descriptor, "a") as handle:
-        fcntl.flock(handle, fcntl.LOCK_EX)
+        lock_exclusive(handle, "The choices about surfaces and views")
         try:
             yield
         finally:

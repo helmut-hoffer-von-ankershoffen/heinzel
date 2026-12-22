@@ -24,7 +24,7 @@ from pydantic import BaseModel, Field, ValidationError
 from heinzel import Config, ModuleSettings, Settings, UsageEntry, UsageLog
 from heinzel.kernel._logging import log_event
 from heinzel.modules.ai.access._models import Bindings
-from heinzel.services.core._durable_state import StateUnreadableError, read_text, refused_once
+from heinzel.services.core._durable_state import StateUnreadableError, lock_exclusive, read_text, refused_once
 
 logger = logging.getLogger(__name__)
 
@@ -137,7 +137,7 @@ class UsageLedger(UsageLog):
         """Hold `usage.lock` beside the file, across processes, while a line is added and the file maybe cut back."""
         descriptor = os.open(self.path.with_name("usage.lock"), os.O_WRONLY | os.O_CREAT | os.O_APPEND, 0o600)
         with os.fdopen(descriptor, "a") as handle:
-            fcntl.flock(handle, fcntl.LOCK_EX)
+            lock_exclusive(handle, "The usage record")
             try:
                 yield
             finally:

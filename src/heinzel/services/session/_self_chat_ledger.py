@@ -9,7 +9,7 @@ from contextlib import contextmanager
 from pathlib import Path
 from typing import cast
 
-from heinzel.services.core._durable_state import StateUnreadableError, load
+from heinzel.services.core._durable_state import StateUnreadableError, load, lock_exclusive
 
 MAX_LEDGER = 500
 """Most entries one part of a self-chat ledger keeps; the oldest go first."""
@@ -42,7 +42,7 @@ class SelfChatLedger:
         self.directory.mkdir(parents=True, exist_ok=True, mode=0o700)
         descriptor = os.open(self._lock, os.O_WRONLY | os.O_CREAT | os.O_APPEND, 0o600)
         with os.fdopen(descriptor, "a") as handle:
-            fcntl.flock(handle, fcntl.LOCK_EX)
+            lock_exclusive(handle, "The chat ledger")
             try:
                 refused: StateUnreadableError | None = None
                 try:

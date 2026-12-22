@@ -19,8 +19,10 @@ Reads that are never written back (a cache, a gate that is strict when unreadabl
 """
 
 import errno
+import fcntl
 import logging
 import os
+import time
 from collections.abc import Callable
 from datetime import UTC, datetime
 from pathlib import Path
@@ -38,8 +40,36 @@ _CLOSED = {errno.EACCES, errno.EPERM}
 _set_aside: list[tuple[str, Path, Path]] = []
 
 
+LOCK_SECONDS = 10.0
+"""How long a change waits for the lock of a list another process holds, before it says so."""
+
+
 class StateUnreadableError(HeinzelError):
     """A saved list could not be read, so the change to it is refused; the file is left as it is."""
+
+
+class StateBusyError(StateUnreadableError):
+    """The lock of a saved list stayed held; the change is refused and nothing was changed (callers treat it so)."""
+
+
+def lock_exclusive(handle: object, what: str, seconds: float | None = None) -> None:
+    """Take the exclusive lock on the open file `handle`, waiting at most `seconds`.
+
+    Raises:
+        StateBusyError: If another process holds it for that long (a stopped or stuck one): plain message.
+    """
+    seconds = LOCK_SECONDS if seconds is None else seconds
+    deadline = time.monotonic() + seconds
+    while True:
+        try:
+            fcntl.flock(handle, fcntl.LOCK_EX | fcntl.LOCK_NB)  # type: ignore[arg-type]
+        except BlockingIOError:
+            if time.monotonic() >= deadline:
+                msg = f"{what} is in use by another hz process for {seconds:g} seconds; nothing was changed. Try again."
+                raise StateBusyError(msg) from None
+            time.sleep(0.02)
+        else:
+            return
 
 
 def read_text(path: Path, what: str) -> str | None:

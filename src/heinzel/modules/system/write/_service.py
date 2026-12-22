@@ -28,7 +28,7 @@ from heinzel.kernel import AgentWriteLog, ByArguments, Caller, OperationLet, dec
 from heinzel.kernel.ai._agent_writes import AgentWrites as Policy
 from heinzel.kernel.ai._agent_writes import WriteOutcome, arguments_digest, reaches_people, target_of
 from heinzel.modules.system.write._models import AgentWrite, AgentWrites, CallerActivity, PluginWrite, PluginWrites
-from heinzel.services.core._durable_state import load
+from heinzel.services.core._durable_state import load, lock_exclusive
 
 PRIVATE_DIR = 0o700
 PRIVATE_FILE = 0o600
@@ -101,7 +101,7 @@ class WriteLog(AgentWriteLog):
         """Hold `name.lock` of the record's folder, across processes: a file of its own, never the one replaced."""
         descriptor = os.open(self._directory / f"{name}.lock", os.O_WRONLY | os.O_CREAT | os.O_APPEND, PRIVATE_FILE)
         with os.fdopen(descriptor, "a") as handle:
-            fcntl.flock(handle, fcntl.LOCK_EX)
+            lock_exclusive(handle, "The record of written changes")
             try:
                 yield
             finally:
