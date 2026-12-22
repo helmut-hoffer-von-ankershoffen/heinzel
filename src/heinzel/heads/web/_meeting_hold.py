@@ -19,6 +19,11 @@ if TYPE_CHECKING:
 
 AHEAD = 10 * 60
 """Seconds before a start or an end from which the app stays."""
+AFTER = 15 * 60
+"""Seconds after a start or an end until which its countdown can still be on screen. hz ends each one itself before
+that; the limit is for what was read last when the calendar can't be read any more."""
+GIVE_UP = 120.0
+"""Seconds after which a first look that never came back counts as failed."""
 LOOK_AGAIN = 20.0
 """Seconds for which one look at the calendar answers the page, which asks every two seconds."""
 
@@ -26,13 +31,13 @@ LOOK_AGAIN = 20.0
 def on_screen(read: "AttentionRead", now: float) -> bool:
     """Whether the countdown in `read` is on screen at `now`, or will be within `AHEAD`.
 
-    An answered one (joined, declined, ended), one the person skipped and a meeting far from its next step don't count.
+    An answered one (joined, declined, ended), one the person skipped and a meeting far from its steps don't count.
     """
     item = read.object
     if item is None or item.done is not None or item.skip:
         return False
     steps = [step for step in (item.target, item.next_start, item.runs_until) if step is not None]
-    return any(step - AHEAD <= now for step in steps)
+    return any(step - AHEAD <= now < step + AFTER for step in steps)
 
 
 class MeetingHold:
@@ -43,6 +48,7 @@ class MeetingHold:
         self._read = read
         self._lock = threading.Lock()
         self._looking: threading.Thread | None = None
+        self._began = 0.0
         self._looked: float | None = None
         self._known = False
         self._last: AttentionRead | None = None
@@ -51,18 +57,20 @@ class MeetingHold:
         """Whether the app must stay now, waiting at most `wait` seconds for a new look.
 
         A look that is not back yet, or failed, leaves what was known before: its times still hold. Before the first
-        answer nobody knows, so the app stays; a look that fails ends that, so a broken calendar never blocks updates.
+        answer nobody knows, so the app stays; a look that fails or takes longer than `GIVE_UP` ends that, so a broken
+        calendar never blocks updates.
         """
         with self._lock:
             now = SYSTEM_CLOCK.monotonic()
             if self._looking is None and (self._looked is None or now - self._looked >= LOOK_AGAIN):
+                self._began = now
                 self._looking = threading.Thread(target=self._look, name="hz-meeting-hold", daemon=True)
                 self._looking.start()
             looking = self._looking
         if looking is not None:
             looking.join(wait)
         if not self._known:
-            return True
+            return SYSTEM_CLOCK.monotonic() - self._began < GIVE_UP
         return self._last is not None and on_screen(self._last, SYSTEM_CLOCK.now().timestamp())
 
     def _look(self) -> None:

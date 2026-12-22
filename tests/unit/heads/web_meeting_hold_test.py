@@ -45,6 +45,8 @@ def countdown(target, **changes):
         pytest.param(countdown(NOW + 10 * MINUTE, mode="meet-none"), True, id="10 minutes before an end"),
         pytest.param(countdown(NOW + 50 * MINUTE, mode="meet-none"), False, id="in the middle of a meeting"),
         pytest.param(countdown(NOW - 2 * MINUTE), True, id="begun and not answered"),
+        pytest.param(countdown(NOW - 14 * MINUTE), True, id="begun 14 minutes ago"),
+        pytest.param(countdown(NOW - 15 * MINUTE), False, id="begun 15 minutes ago: hz ended it, or can't be asked"),
         pytest.param(countdown(NOW + 40 * MINUTE, next_start=NOW + 5 * MINUTE), True, id="the next starts first"),
         pytest.param(countdown(NOW + 40 * MINUTE, runs_until=NOW + 5 * MINUTE), True, id="the running one ends first"),
         pytest.param(countdown(NOW, done=Done(kind="joined", at=NOW)), False, id="joined"),
@@ -120,3 +122,40 @@ def test_a_slow_calendar_never_blocks_the_page_and_until_it_answers_the_app_stay
     go.set()
     assert not hold(scaled(5))
     assert reads == [1]
+
+
+def test_what_was_known_before_the_calendar_failed_never_holds_for_days(clock):
+    answers = [countdown(NOW + 5 * MINUTE)]
+
+    def read():
+        if not answers:
+            raise OSError
+        return answers.pop()
+
+    hold = MeetingHold(read)
+    assert hold(scaled(5))
+    clock.seconds = 19 * MINUTE  # 14 minutes after the start
+    assert hold(scaled(5))
+    for days in (1, 30):
+        clock.seconds = days * 24 * 60 * MINUTE
+        assert not hold(scaled(5))
+
+
+def test_a_first_look_that_hangs_counts_as_failed_after_two_minutes(clock):
+    never = threading.Event()
+    reads = []
+
+    def hangs():
+        reads.append(1)
+        never.wait()
+
+    hold = MeetingHold(hangs)
+    try:
+        assert hold(0.01)
+        clock.seconds = _meeting_hold.GIVE_UP - 1
+        assert hold(0.01)
+        clock.seconds = _meeting_hold.GIVE_UP
+        assert not hold(0.01)
+        assert reads == [1]  # the one that hangs is not joined by more
+    finally:
+        never.set()
