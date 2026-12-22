@@ -2,6 +2,7 @@
 // tone in the media host's place, so nothing reaches the network. Emulation: it can't show lock-screen playback.
 import assert from "node:assert/strict";
 import { join } from "node:path";
+import { closeNavigation, openNavigation } from "./open-navigation.mjs";
 
 const HOST = "https://media.heinzel.team";
 const ELSEWHERE = "https://elsewhere.example";
@@ -91,8 +92,7 @@ export async function exerciseNativeAudio({ browser, url, shots, cases, assertCo
     }
     await page.goto(url);
     await page.locator("#splash").waitFor({ state: "hidden", timeout: 15_000 });
-    const expand = page.getByRole("button", { name: "Expand navigation" });
-    if (await expand.isVisible()) await expand.tap();
+    await openNavigation(page);
     await still(page);
     await page.getByRole("button", { name: "Choose a soundscape", exact: true }).tap();
     const dialog = page.getByRole("dialog", { name: "Sound", exact: true });
@@ -137,12 +137,12 @@ export async function exerciseNativeAudio({ browser, url, shots, cases, assertCo
       await player.getByRole("button", { name: "Next track" }).tap();
       await player.getByText("Third tone", { exact: true }).waitFor();
       await playing(page);
-      await page.getByRole("button", { name: "Collapse navigation" }).tap();
+      await closeNavigation(page);
       await page.getByRole("button", { name: "Pause Fixture album", exact: true }).tap();
       await page.waitForFunction(() => document.querySelector("audio").paused, undefined, { timeout: 10_000 });
       await page.getByRole("button", { name: "Play Fixture album", exact: true }).tap();
       await playing(page);
-      assert.equal(await player.isVisible(), false, "the collapsed player doesn't cover the workspace");
+      assert.equal(await player.isVisible(), false, "the docked player leaves with the drawer, the page is free");
 
       // The page's policy admits that one host for media, and nothing of it for scripts to read.
       const refused = await page.evaluate(

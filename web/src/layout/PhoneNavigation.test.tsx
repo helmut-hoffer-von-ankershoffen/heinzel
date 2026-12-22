@@ -98,8 +98,37 @@ describe("the phone's navigation", () => {
     expect(bar.queryByRole("link", { name: "Alpha" })).not.toBeInTheDocument();
     // The number stands on the entry itself, so the menu button does not repeat it.
     expect(bar.getByRole("button", { name: "Open navigation" })).toBeInTheDocument();
-    expect([360, 390, 430, 479].map(roomFor)).toEqual([2, 2, 3, 4]);
+    expect([360, 390, 430, 479].map((width) => roomFor(width))).toEqual([2, 2, 3, 4]);
     expect(roomFor(320)).toBe(1);
+  });
+
+  it("plays and pauses a chosen sound with one tap, as the rail did; its player is in the drawer", async () => {
+    const stream = { provider: "youtube", video: "x", embed_url: "about:blank", watch_url: "https://example.com/" };
+    const rain = { name: "rain", title: "Rain", kind: "stream", stream, selected: true, effective: true };
+    mockApi({
+      ...answers,
+      "/api/system/sound/list": {
+        selected: "rain",
+        effective: "rain",
+        soundscapes: [rain],
+        signals: {},
+        volume: 50,
+        follow_theme: false,
+        mute_in_meetings: false,
+        duck_while_typing: false,
+      },
+    });
+    const user = userEvent.setup();
+    renderAt("/doctor");
+    const bar = await quick();
+    await user.click(await bar.findByRole("button", { name: "Play Rain" }));
+    await user.click(await bar.findByRole("button", { name: "Pause Rain" }));
+    expect(await bar.findByRole("button", { name: "Play Rain" })).toBeInTheDocument();
+    // It takes the place of one entry, so the bar never grows beyond its screen.
+    expect(bar.getByRole("link", { name: "Alpha" })).toBeInTheDocument();
+    expect(bar.queryByRole("link", { name: "Beta" })).not.toBeInTheDocument();
+    expect(roomFor(390, true)).toBe(1);
+    expect(roomFor(320, true)).toBe(0);
   });
 
   it("learns from every way an entry is opened", async () => {

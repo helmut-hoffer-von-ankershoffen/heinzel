@@ -102,7 +102,7 @@ describe("the mini-player docked in the sidebar", () => {
     // so the hairline still runs across the window.
     expect(account.className).toContain("h-12");
     expect(account.className).not.toContain("h-[60px]");
-    expect(screen.getByRole("contentinfo").className).toContain("h-12");
+    expect(screen.getByRole("contentinfo").parentElement?.className).toContain("h-12");
   });
 
   it("widens only for a docked YouTube card and restores the width on pop-out and close", async () => {

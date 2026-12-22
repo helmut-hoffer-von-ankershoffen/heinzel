@@ -13,6 +13,7 @@ import { contributePanel } from "./contributed-panel.mjs";
 import { fetchOnce, ONE_CONNECTION } from "./fetch-once.mjs";
 import { reportMediaFailure, watchMedia } from "./media-diagnostics.mjs";
 import { exerciseNativeAudio } from "./native-audio.mjs";
+import { closeNavigation, hasDrawer, openNavigation, openTerminal } from "./open-navigation.mjs";
 import { contributeGallery, exercisePluginGallery } from "./plugin-gallery.mjs";
 import { scrollSettled } from "./settle.mjs";
 
@@ -81,6 +82,28 @@ const result = {
   evidence: "mobile/touch emulation; not physical iPhone Safari",
   cases: [],
 };
+
+/**
+ * A phone's bottom bar: the menu, Today, Notifications and Search stay one tap away at the thumb, every target is whole
+ * and at least 44 px high, and none covers the next.
+ */
+async function assertQuickNavigation(page, name) {
+  const bar = page.getByRole("navigation", { name: "Quick navigation" });
+  for (const target of [
+    bar.getByRole("button", { name: /^Open navigation/ }),
+    bar.getByRole("link", { name: "Today", exact: true }),
+    bar.getByRole("button", { name: /^Notifications(,|$)/ }),
+    bar.getByRole("button", { name: "Search", exact: true }),
+  ])
+    await assertTouchTarget(target, "quick navigation", name);
+  const boxes = await bar
+    .locator("a:visible, button:visible")
+    .evaluateAll((targets) => targets.map((target) => target.getBoundingClientRect().toJSON()));
+  for (const [index, box] of boxes.entries()) {
+    assert.ok(box.bottom <= page.viewportSize().height + 0.5, `${name}: the bar is on screen`);
+    if (index) assert.ok(box.left >= boxes[index - 1].right - 0.5, `${name}: targets overlap in the bottom bar`);
+  }
+}
 
 async function viewportFacts(page, name) {
   // The chat renders after the page: measure its scroll owner only once the conversation is there.
@@ -1230,14 +1253,15 @@ try {
     await page.getByRole("heading", { name: "Today" }).waitFor();
     await page.locator("#splash").waitFor({ state: "hidden", timeout: 15_000 });
     // Both sides of the workspace: full navigation, top menu, chat switcher and terminal menus/full screen.
-    await page.getByRole("button", { name: "Expand navigation" }).click();
+    await openNavigation(page);
     await assertContained(
       page,
       page.getByRole("navigation", { name: "Main" }),
       `${spec.name}: expanded left navigation`,
     );
-    await page.getByRole("button", { name: "Collapse navigation" }).click();
-    await page.getByRole("button", { name: "Today", exact: true }).click();
+    await closeNavigation(page);
+    if (await hasDrawer(page)) await assertQuickNavigation(page, spec.name);
+    await page.locator(".workspace-topbar").getByRole("button", { name: "Today", exact: true }).click();
     await assertContained(page, page.getByRole("menu"), `${spec.name}: screen menu`);
     await page.keyboard.press("Escape");
     const initialChatTab = page.getByRole("tab", { name: "Chat", exact: true });
@@ -1279,7 +1303,7 @@ try {
     await page.keyboard.press("Escape");
     await heinzelComposer.fill("A draft to keep.");
     await showPage(page);
-    await page.getByRole("button", { name: "Open a terminal", exact: true }).click();
+    await openTerminal(page);
     const terminal = page.getByRole("region", { name: "Terminal", exact: true });
     await terminal.waitFor();
     const below = (await page.locator('[data-placement="below"]').count()) > 0;
@@ -1691,7 +1715,7 @@ try {
     await atPanel("chat");
     await scrollPage.getByRole("tab", { name: "Page", exact: true }).tap();
     await atPage();
-    await scrollPage.getByRole("button", { name: "Open a terminal" }).tap();
+    await openTerminal(scrollPage);
     await atPanel("terminal");
     assert.equal((await lastScroll()).behavior, "smooth", "terminal header scrolls smoothly");
     await workspaceScroll.evaluate((element) => {
@@ -1717,7 +1741,7 @@ try {
     await scrollPage.getByRole("tab", { name: "Page", exact: true }).tap();
     await atPage();
     assert.equal((await lastScroll()).behavior, "auto", "reduced motion avoids animation");
-    await scrollPage.getByRole("button", { name: "Open a terminal" }).tap();
+    await openTerminal(scrollPage);
     await atPanel("terminal");
     assert.equal((await lastScroll()).behavior, "auto", "reduced motion also applies to panel navigation");
     await scrollPage.emulateMedia({ reducedMotion: "no-preference" });
@@ -1726,7 +1750,11 @@ try {
     });
     await scrollPage.getByRole("tab", { name: "Page", exact: true }).tap();
     await scrollPage.waitForFunction(() => window.workspaceTimers.started.length > 0);
-    await scrollPage.getByRole("link", { name: "Heinzelmännchen", exact: true }).tap();
+    await openNavigation(scrollPage);
+    await scrollPage
+      .locator("dialog.mobile-navigation")
+      .getByRole("link", { name: "Heinzelmännchen", exact: true })
+      .tap();
     await scrollPage.waitForURL("**/heinzel");
     await scrollPage.waitForFunction(() =>
       window.workspaceTimers.cleared.includes(window.workspaceTimers.started.at(-1)),
@@ -1751,7 +1779,7 @@ try {
     await scrollPage.goto(url);
     await scrollPage.getByRole("heading", { name: "Today" }).waitFor();
     await scrollPage.locator("#splash").waitFor({ state: "hidden", timeout: 15_000 });
-    await scrollPage.getByRole("button", { name: "Open a terminal" }).tap();
+    await openTerminal(scrollPage);
     await atPanel("terminal");
     const terminal = scrollPage.getByRole("region", { name: "Terminal", exact: true });
     const terminalKeys = terminal.getByRole("group", { name: "Terminal keys", exact: true });
@@ -1928,10 +1956,7 @@ try {
     await soundPage.goto(url);
     await soundPage.getByRole("heading", { name: "Today" }).waitFor();
     await soundPage.locator("#splash").waitFor({ state: "hidden", timeout: 15_000 });
-    await soundPage.getByRole("button", { name: "Expand navigation" }).click();
-    await soundPage.getByRole("button", { name: "Collapse navigation" }).waitFor();
-    // The expanding sidebar can move the sound button between mouse down and mouse up.
-    await soundPage.waitForFunction(() => !document.getAnimations().some((run) => run instanceof CSSTransition));
+    await openNavigation(soundPage);
     await soundPage.getByRole("button", { name: "Choose a soundscape", exact: true }).click();
     const soundDialog = soundPage.getByRole("dialog", { name: "Sound" });
     await soundDialog.getByText("Use your iPhone or iPad volume buttons to adjust YouTube audio.").waitFor();
@@ -1976,15 +2001,13 @@ try {
         playerBox.y + playerBox.height <= 932 + 1,
       `wide-portrait: docked player must fit viewport: ${JSON.stringify(playerBox)}`,
     );
-    await soundPage.getByRole("button", { name: "Collapse navigation" }).click();
+    await closeNavigation(soundPage);
+    assert.equal(await player.isVisible(), false, "a closed drawer takes its docked player along: the page is free");
     await soundPage.getByRole("button", { name: "Pause Mobile dock probe", exact: true }).tap();
     await soundPage.getByRole("button", { name: "Play Mobile dock probe", exact: true }).tap();
-    assert.equal(await player.isVisible(), false, "collapsed dock must not cover the workspace");
     await soundPage.screenshot({ path: join(shots, "mobile-compact-sound.png") });
-    await soundPage.getByRole("button", { name: "Expand navigation" }).click();
+    await openNavigation(soundPage);
     await player.waitFor();
-    // The player moves with the navigation's width transition: a tap during it can land beside the button.
-    await soundPage.waitForFunction(() => !document.getAnimations().some((run) => run instanceof CSSTransition));
     await popOut.tap();
     await soundPage.waitForFunction(() => document.querySelector('[data-dock="floating"]'));
     await soundPage.setViewportSize({ width: 360, height: 400 });
@@ -2043,8 +2066,7 @@ try {
     stage("phone-notifications");
     // A phone tests this device, even when a Mac backend reports its own notification failures.
     await soundPage.setViewportSize({ width: 390, height: 844 });
-    const collapseNavigation = soundPage.getByRole("button", { name: "Collapse navigation" });
-    if (await collapseNavigation.isVisible()) await collapseNavigation.tap();
+    await closeNavigation(soundPage);
     const testNotice = {
       id: "20261028T190000Z-iphone",
       kind: "test",

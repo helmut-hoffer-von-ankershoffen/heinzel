@@ -7,6 +7,7 @@ import assert from "node:assert/strict";
 import { mkdirSync } from "node:fs";
 import { join } from "node:path";
 import { chromium, webkit } from "playwright-core";
+import { closeNavigation, openNavigation } from "./open-navigation.mjs";
 import { journeyServer } from "./vite-server.mjs";
 
 const [shots] = process.argv.slice(2);
@@ -223,24 +224,27 @@ try {
           continue;
         }
         if (form === "phone") {
-          // The phone starts in the compact rail: its speaker popover must fit the narrow window too (xccg5).
-          await page.getByRole("button", { name: "Expand navigation" }).waitFor();
+          // Upright the speaker is in the drawer, sideways in the rail: its popover must fit both windows (xccg5).
+          await openNavigation(page);
           const speaker = page.getByRole("button", { name: /^Choose a soundscape/ });
-          await inWindow(speaker, `${where} rail speaker beside the floating album`);
+          await inWindow(speaker, `${where} drawer speaker`);
           await speaker.click();
           const sound = page.getByRole("dialog", { name: "Sound", exact: true });
           await sound.getByRole("slider").first().waitFor();
-          await inWindow(sound, `${where} rail popover`);
-          await shot("popover-rail");
+          await inWindow(sound, `${where} drawer popover`);
+          await shot("popover-drawer");
           await page.keyboard.press("Escape");
           await sound.waitFor({ state: "hidden" });
+          await closeNavigation(page);
           await page.setViewportSize({ width: 667, height: 375 });
+          await page.getByRole("button", { name: "Expand navigation" }).waitFor();
+          await inWindow(speaker, `${where} rail speaker beside the floating album`);
           await speaker.click();
           await inWindow(sound, `${where} landscape rail popover`);
           await page.keyboard.press("Escape");
           await sound.waitFor({ state: "hidden" });
           await page.setViewportSize(options.viewport);
-          await page.getByRole("button", { name: "Expand navigation" }).click();
+          await page.getByRole("button", { name: /^Open navigation/ }).waitFor();
         }
         await player.waitFor();
         // Measure the sidebar at its final width, not during its expand transition.
@@ -351,6 +355,13 @@ try {
         assert.equal(await page.evaluate(() => window.albumState.positionSeconds), 0, `${where}: playback moved`);
         assert.equal(await page.evaluate(() => window.albumState.playing), true, `${where}: the chosen track plays`);
 
+        if (form === "phone") {
+          // The rest where a phone keeps the player: docked in the drawer, which opens with it. Floating, the page's
+          // whole width would hold the long name.
+          await player.getByRole("button", { name: "Dock the player in the sidebar", exact: true }).click();
+          await page.waitForFunction(() => document.querySelector('section[data-dock="docked"]'));
+          await page.locator("dialog.mobile-navigation").waitFor();
+        }
         // q95ko: the truncated name carries the full name as its tooltip and shows it in full on keyboard focus.
         const name = player.locator("p", { hasText: LONG });
         assert.equal(await name.getAttribute("title"), LONG);

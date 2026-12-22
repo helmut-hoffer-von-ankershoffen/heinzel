@@ -6,6 +6,7 @@ import { mkdirSync, readFileSync } from "node:fs";
 import { createRequire } from "node:module";
 import { join } from "node:path";
 import { chromium, webkit } from "playwright-core";
+import { openNavigation } from "./open-navigation.mjs";
 
 const require = createRequire(import.meta.url);
 const axe = readFileSync(require.resolve("axe-core/axe.min.js"), "utf8");
@@ -139,8 +140,7 @@ try {
     const view = await context.newPage();
     await view.goto(home);
     await settled(view);
-    const expand = view.getByRole("button", { name: "Expand navigation" });
-    if (touch && (await expand.count())) await expand.first().tap();
+    if (touch) await openNavigation(view);
     const tree = view.getByRole("tree", { name: "Bookmarks" });
     await tree.getByRole("treeitem").nth(2).waitFor();
     await navigationListed(view);
@@ -197,7 +197,7 @@ try {
     const dragged = await order(view);
     await view.reload();
     await settled(view);
-    if (touch && (await expand.count())) await expand.first().tap();
+    if (touch) await openNavigation(view);
     await tree.getByRole("treeitem").nth(2).waitFor();
     await navigationListed(view);
     assert.deepEqual(await order(view), dragged, `${name}: hz kept the new order over a reload`);

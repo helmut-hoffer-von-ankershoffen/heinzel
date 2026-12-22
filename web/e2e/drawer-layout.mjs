@@ -50,7 +50,8 @@ const facts = (page) =>
         max: nav.scrollHeight - nav.clientHeight,
         overscroll: getComputedStyle(nav).overscrollBehaviorY,
       },
-      home: box(dialog.querySelector('a[aria-label="Home"], a[href="/"]')),
+      // What stands first: the header's Home, or on a phone, whose bottom bar has Home, the Close beside the account.
+      fixed: box(dialog.querySelector('a[href="/"], button[aria-label="Close"]')),
       account: box(account.parentElement),
       last: box(
         [...nav.querySelectorAll("a, button")].find((element) => element.textContent?.trim() === lastTitle) ?? nav,
@@ -152,7 +153,7 @@ async function drive(viewport) {
       "nothing but the list scrolled: not the drawer, not the page behind",
     );
     // Header and account row stay where they were; the account row ends at the drawer's content edge: no empty band.
-    near(scrolled.home.top, before.home.top, "header pinned");
+    near(scrolled.fixed.top, before.fixed.top, "header or Close pinned");
     near(scrolled.account.bottom, before.account.bottom, "account row pinned");
     near(scrolled.account.bottom, scrolled.dialog.bottom - scrolled.dialog.padBottom, "no band below the account row");
     assert.ok(scrolled.account.top >= scrolled.nav.bottom - 1, "the account row is below the list, never over it");

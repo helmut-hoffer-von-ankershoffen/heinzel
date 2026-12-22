@@ -1,7 +1,8 @@
 // A phone's navigation, under the thumb: the left part of the bottom bar. The menu button opens every entry with its
 // name (the drawer); Today, Notifications and Search stand beside it, then the entries this person opens most, as many
-// as fit. So the page keeps the whole width, and what the rail offered with one tap for most uses still takes one.
-import { Home, Menu, Search } from "lucide-react";
+// as fit, and Play or Pause for a chosen sound, whose player is in the drawer. So the page keeps the whole width, and
+// what the rail offered with one tap for most uses still takes one.
+import { Home, Menu, Pause, Play, Search } from "lucide-react";
 import { useEffect, useMemo } from "react";
 import { matchPath, NavLink, useLocation } from "react-router";
 import { useExpert } from "@/api/queries";
@@ -9,6 +10,7 @@ import { useEffectRunner } from "@/components/Contributions";
 import { CountBadge, namedCount } from "@/components/CountBadge";
 import { t } from "@/i18n";
 import { cn } from "@/lib/utils";
+import { usePlayToggle } from "@/sound/SoundControls";
 import { BellButton } from "./NotificationCenter";
 import { railItems, sections, visibleSections } from "./navigation";
 import { mostUsed, noteUse } from "./navUse";
@@ -22,9 +24,9 @@ const TARGET = 44;
 const FIXED = 4;
 const STATUS = 2 * TARGET;
 
-/** How many of the most used entries fit beside the fixed buttons on a screen this wide. */
-export const roomFor = (width: number) =>
-  Math.max(0, Math.min(4, Math.floor((width - 8 - FIXED * TARGET - STATUS) / TARGET)));
+/** How many of the most used entries fit beside the fixed buttons on a screen this wide; `sound`: Play stands there too. */
+export const roomFor = (width: number, sound = false) =>
+  Math.max(0, Math.min(4, Math.floor((width - 8 - FIXED * TARGET - STATUS) / TARGET) - Number(sound)));
 
 const target = ({ isActive }: { isActive: boolean }) =>
   cn(
@@ -55,7 +57,9 @@ export function PhoneNavigation({
   const known = [...providers.map((entry) => entry.id), ...screens.map((item) => item.to)];
   const key = known.join("\n");
   // Chosen once for as long as the app is open: a button never moves away from under the thumb.
-  const picked = useMemo(() => new Set(mostUsed(key ? key.split("\n") : [], roomFor(width))), [key, width]);
+  const sound = usePlayToggle();
+  const room = roomFor(width, sound !== null);
+  const picked = useMemo(() => new Set(mostUsed(key ? key.split("\n") : [], room)), [key, room]);
   const open =
     providers.find((entry) => entry.active)?.id ??
     screens.find((item) => matchPath({ path: item.to, end: true }, location.pathname))?.to;
@@ -105,6 +109,17 @@ export function PhoneNavigation({
             <item.icon aria-hidden />
           </NavLink>
         ))}
+      {sound && (
+        <button
+          type="button"
+          onClick={sound.act}
+          aria-label={sound.label}
+          title={sound.label}
+          className={target({ isActive: false })}
+        >
+          {sound.playing ? <Pause aria-hidden /> : <Play aria-hidden />}
+        </button>
+      )}
       {dialog}
     </nav>
   );

@@ -5,6 +5,7 @@ import assert from "node:assert/strict";
 import { mkdirSync } from "node:fs";
 import { join } from "node:path";
 import { chromium } from "playwright-core";
+import { openNavigation } from "./open-navigation.mjs";
 
 const [url, shots] = process.argv.slice(2);
 if (!url || !shots) throw new Error("Usage: node e2e/bookmarks.mjs URL SCREENSHOT_DIR");
@@ -226,7 +227,7 @@ try {
   await row(small, "example.com").waitFor();
   assert.equal(await fits(), true);
   await small.screenshot({ path: join(shots, "bookmarks-manager-phone.png") });
-  await small.getByRole("button", { name: "Expand navigation" }).tap();
+  await openNavigation(small);
   const phoneTree = small.getByRole("tree", { name: "Bookmarks" });
   await phoneTree.waitFor();
   const phoneWork = phoneTree.getByRole("treeitem", { name: "Work" });
