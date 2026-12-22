@@ -12,7 +12,8 @@ from datetime import UTC, datetime, timedelta
 import pytest
 
 from heinzel.modules.system.daemon._children import ProcessSpawner
-from heinzel.modules.system.daemon._scheduler import Scheduler, Task
+from heinzel.modules.system.daemon._scheduler import Scheduler
+from heinzel.modules.system.daemon._task_state import Task
 from heinzel.modules.system.daemon._wakeups import Wakeups
 from heinzel.testing import scaled
 
