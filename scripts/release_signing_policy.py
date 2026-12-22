@@ -209,12 +209,13 @@ def tested_base(parent: str) -> None:
         rules = script("release_base")
         command = rules.candidate_module().command
 
-        def read(path: str) -> Any:  # noqa: ANN401 - GitHub JSON that each reader validates
+        def fetch(path: str) -> Any:  # noqa: ANN401 - GitHub JSON that each reader validates
             return json.loads(command(["gh", "api", f"repos/{REPOSITORY}/{path}"]))
 
         def download(artifact: int) -> bytes:
             return bytes(command(["gh", "api", f"repos/{REPOSITORY}/actions/artifacts/{artifact}/zip"]))
 
+        read = rules.remembering(fetch)  # over the whole wait: a red run that is deleted meanwhile still counts
         decided_base(rules, lambda: check_base(rules, read, download, parent), clock=time.monotonic, sleep=time.sleep)
     except PolicyError:
         raise

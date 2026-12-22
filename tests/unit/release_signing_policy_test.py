@@ -1,6 +1,7 @@
 """The signing environments are admitted by policy, not by a click (ADR 0172)."""
 
 import ast
+import json
 import re
 import shutil
 import subprocess
@@ -549,6 +550,46 @@ def test_signing_refuses_when_nothing_decides_in_time_and_a_green_descendant_is_
     with pytest.raises(rules.Wait, match="waiting for its retry"):
         _wait(policy, rules, main, time)
     assert time.now == policy.BASE_WAIT
+
+
+@pytest.mark.parametrize("conclusion", ["cancelled", "skipped", "stale"])
+def test_signing_refuses_when_the_retry_ends_without_a_result(policy, rules, flaky, conclusion):
+    main, failed = flaky
+    main.push.add(3)
+    time = Time(lambda now: failed.update(run_attempt=2, conclusion=conclusion) if now == 120 else None)
+    with pytest.raises(rules.BaseError, match="main is red"):
+        _wait(policy, rules, main, time)
+    assert time.now == 120
+
+
+@pytest.mark.parametrize("passes", [False, True])
+def test_signing_does_not_forget_a_red_run_that_is_deleted(policy, rules, flaky, monkeypatch, passes):
+    """Through `tested_base`, as the job runs it: only a pass on the base itself ends the wait well."""
+    main, _ = flaky
+    main.push.add(3)
+    newer = {"id": 26, "event": "push", "display_title": "CI", "run_attempt": 1, "conclusion": "success"}
+
+    def github(now):
+        if now == 120:
+            main.extra[2].clear()
+        if now == 300 and passes:
+            main.extra[2].append(newer)
+
+    def command(argv):
+        return json.dumps(main.read(argv[-1].partition(f"repos/{REPO}/")[2]))
+
+    time = Time(github)
+    monkeypatch.setattr(policy, "time", SimpleNamespace(monotonic=time.clock, sleep=time.sleep))
+    reader = rules.candidate_module()
+    monkeypatch.setattr(reader, "command", command)
+    monkeypatch.setattr(rules, "candidate_module", lambda: reader)
+    if passes:
+        policy.tested_base(main.shas[1])
+        assert time.now == 300
+    else:
+        with pytest.raises(policy.PolicyError, match="waiting for its retry"):
+            policy.tested_base(main.shas[1])
+        assert time.now == policy.BASE_WAIT
 
 
 def test_a_main_that_moved_is_read_again(policy, rules):
