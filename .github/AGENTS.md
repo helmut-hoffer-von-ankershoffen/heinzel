@@ -164,6 +164,10 @@ Constraints per workflow:
   (`scripts/release_promote.py`): every proof about exactly this version, then the record `promotion.json`, the
   pre-release flag and Latest, then `pypi.yml` at the tag with the same wheel. A missing proof refuses by name. A dry run
   unless `apply` is set; dispatch it again to resume. It builds and signs nothing.
+- `stable-update.yml` (core only): on a clean macOS VM installs today's Stable, updates to one candidate by
+  `hz system update` on Beta, proves the versions of command line, service, Mac app and plugin, goes back and proves
+  them again (`scripts/acceptance/stable_update.py`). Its result, `stable-update.json` on the candidate's release, is a
+  proof of `promote.yml`. A dry run unless `apply` is set; no secret, and it refuses any Mac that is not thrown away.
 - `channel-file.yml` (core only): signs and replaces `channels.json` on the release `channels`, which names the newest
   Beta and Dev (`docs/CHANNEL_FILE.md`, `scripts/release_feed.py`). Dark until the repository variable `CHANNEL_FILE` is
   `on`; then it runs daily, and a failure is urgent: after 7 days without a new file, Beta and Dev stop updating. Only

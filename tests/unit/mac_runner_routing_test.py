@@ -85,10 +85,10 @@ def test_no_macos_job_names_a_hosted_or_self_hosted_label_outside_the_routing():
 
 def test_every_known_macos_job_without_release_secrets_is_routed():
     routed = {(w, j) for w, j, r in _runs_on() if isinstance(r, str) and (TRUSTED in r or TRUSTED_FAST in r)}
-    assert len(routed) == 16
+    assert len(routed) == 17
     assert {("ci.yml", "macos-tests"), ("ci.yml", "macos-smoke"), ("edge.yml", "notifier")} <= routed
     assert {("ci.yml", "macos-web"), ("ci.yml", "macos-supervised"), ("ci.yml", "macos-apps")} <= routed
-    assert {("acceptance.yml", "shard"), ("focused-job.yml", "focused")} <= routed
+    assert {("acceptance.yml", "shard"), ("focused-job.yml", "focused"), ("stable-update.yml", "prove")} <= routed
 
 
 def test_jobs_with_signing_or_publishing_secrets_use_only_the_release_routing():
