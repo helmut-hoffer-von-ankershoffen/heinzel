@@ -588,10 +588,8 @@ logger = logging.getLogger(__name__)
 
 def _name(distribution: importlib.metadata.Distribution) -> str | None:
     """The name its metadata gives, without parsing the long description after the headers."""
-    text = distribution.read_text("METADATA")
-    if not text:
-        return distribution.metadata.get("Name")
-    return str(HeaderParser().parsestr(text.partition("\n\n")[0]).get("Name") or "")
+    headers = (distribution.read_text("METADATA") or "").partition("\n\n")[0]
+    return HeaderParser().parsestr(headers).get("Name") or distribution.metadata.get("Name")
 
 
 def _installed_distributions() -> dict[str, importlib.metadata.Distribution]:
