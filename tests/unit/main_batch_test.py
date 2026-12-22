@@ -19,6 +19,10 @@ BASE, FIRST, FINAL = "a" * 40, "b" * 40, "c" * 40
 
 @pytest.fixture
 def evidence():
+    return batch_rows()
+
+
+def batch_rows():
     proof = {"v": 1, "base": BASE, "prs": [[12, FIRST], [13, FINAL]], "run": 99}
     status = {
         "context": batch.CONTEXT,
