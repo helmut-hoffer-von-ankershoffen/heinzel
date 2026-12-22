@@ -35,7 +35,8 @@ class _Found:
 def _listed(folder: Path, found: _Found) -> list[os.DirEntry[str]]:
     """The entries of `folder`; a folder that can't be listed is named as closed."""
     try:
-        return sorted(os.scandir(folder), key=lambda entry: entry.name)
+        # git keeps its objects read-only: a checkout (a team's) is not hz's list
+        return sorted((e for e in os.scandir(folder) if e.name != ".git"), key=lambda entry: entry.name)
     except FileNotFoundError:
         return []
     except OSError:
@@ -43,10 +44,12 @@ def _listed(folder: Path, found: _Found) -> list[os.DirEntry[str]]:
         return []
 
 
-def _walk(root: Path, found: _Found, me: int | None, seen: list[int]) -> None:
+def _walk(roots: Sequence[Path], found: _Found, me: int | None) -> None:
     """Level by level, so the lists near the top come before the masses below: each folder and file is judged."""
-    _judge(root, found, me, is_folder=True)
-    pending = deque([(root, 1)])
+    seen = [0]
+    for root in roots:
+        _judge(root, found, me, is_folder=True)
+    pending = deque((root, 1) for root in roots)
     while pending:
         folder, depth = pending.popleft()
         entries = _listed(folder, found)
@@ -75,7 +78,9 @@ def _judge(path: Path, found: _Found, me: int | None, *, is_folder: bool) -> Non
         found.closed.append(path)
         found.foreign.append(path)
         return
-    if not is_folder and path.name.endswith(LIST_SUFFIXES):
+    if not is_folder and not path.name.endswith(LIST_SUFFIXES):
+        return  # no list: git keeps its objects read-only, a venv links to the system's Python
+    if not is_folder:
         try:
             with path.open("rb") as handle:
                 handle.read(MAX_LIST)
@@ -117,9 +122,8 @@ def saved_state_checks(roots: Path | Sequence[Path]) -> list[Check]:
     """
     folders_of_hz = [roots] if isinstance(roots, Path) else [root for root in roots if root.is_dir()]
     me = os.getuid() if hasattr(os, "getuid") else None
-    found, seen = _Found(), [0]
-    for root in folders_of_hz:
-        _walk(root, found, me, seen)
+    found = _Found()
+    _walk(folders_of_hz, found, me)
     checks: list[Check] = []
     if found.closed:
         closed = sorted(set(found.closed))

@@ -50,3 +50,29 @@ def test_a_closed_list_beside_masses_is_named_and_the_limit_is_said(tmp_path, mo
         closed.chmod(0o600)
     assert "notices.json" in checks["saved files"].detail  # base: the walk ended before it
     assert "saved files looked at" in checks
+
+
+def test_a_team_repository_and_links_are_no_fault(tmp_path):
+    import subprocess
+
+    from heinzel.modules.system.doctor._saved_state import saved_state_checks
+
+    data = tmp_path / "data"
+    team = data / "team" / "our-team"
+    team.mkdir(parents=True)
+
+    def git(*args):
+        subprocess.run(
+            ["/usr/bin/git", "-C", str(team), "-c", "user.name=x", "-c", "user.email=x@example.org", *args],
+            check=True,
+            capture_output=True,
+        )
+
+    git("init")
+    (team / "team.toml").write_text("x", encoding="utf-8")
+    git("add", ".")
+    git("commit", "-m", "x")
+    (data / "v" / "bin").mkdir(parents=True)
+    (data / "v" / "bin" / "python3").symlink_to("/usr/bin/python3")  # a venv links to the system's Python
+    (data / "SingletonLock").symlink_to("host-4711")  # a browser's lock: a link to nowhere
+    assert [check.name for check in saved_state_checks([data])] == []  # base: "saved files ... closed to you"
