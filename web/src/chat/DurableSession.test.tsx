@@ -249,6 +249,27 @@ describe("personal conversation links", () => {
     await waitFor(() => expect(panel.queryByRole("region", { name: "Model policy review" })).not.toBeInTheDocument());
   });
 
+  it("calls only what waits after the newest reply queued, never an answered message", async () => {
+    const said = (seq: number, role: string, text: string) => ({
+      id: `m${seq}`,
+      seq,
+      role,
+      text,
+      status: role === "user" ? "pending" : "completed", // as the record keeps it, answered or not
+    });
+    const answered = [said(1, "user", "Hello"), said(2, "assistant", "Hi"), said(3, "user", "And today?")];
+    let messages = [...answered, said(4, "assistant", "Three meetings")];
+    mockApi({ ...shell, "/api/heinzel/session": () => ({ ...snapshot, messages }) });
+    const first = renderAt(`/heinzel?chat=${sessionId}`);
+    expect(await screen.findByText("Three meetings")).toBeInTheDocument();
+    expect(screen.queryByText(/^Queued/)).not.toBeInTheDocument();
+    first.unmount();
+    messages = [...answered, said(4, "user", "One more")];
+    renderAt(`/heinzel?chat=${sessionId}`);
+    expect(await screen.findByText("One more")).toBeInTheDocument();
+    expect(screen.getAllByText(/^Queued/)).toHaveLength(1);
+  });
+
   it("pages to newer queued messages and back without presenting the first page as complete", async () => {
     const { calls } = mockApi({
       ...shell,
