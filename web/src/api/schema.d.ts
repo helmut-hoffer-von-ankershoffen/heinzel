@@ -4451,8 +4451,10 @@ export interface paths {
          * Delete a chat session and everything it holds; returns the sessions left.
          * @description Delete a chat session and everything it holds; returns the sessions left.
          *
+         *     With `set_aside` nothing is deleted: the chat's folder is moved away, which works for a chat that can't be read.
+         *
          *     Raises:
-         *         HeinzelError: If there is no such session.
+         *         HeinzelError: If there is no such session, or it can't be moved.
          */
         post: operations["system_runner_chat_remove"];
         delete?: never;
@@ -28977,6 +28979,8 @@ export interface operations {
             query: {
                 /** @description The chat session's id, from `hz chat list`. */
                 session: string;
+                /** @description Move a chat that can't be read to `.ID.damaged-DATE` in the chat folder; deletes nothing. */
+                set_aside?: boolean;
             };
             header?: never;
             path?: never;

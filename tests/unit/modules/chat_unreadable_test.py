@@ -69,17 +69,32 @@ def test_the_owners_chat_with_a_word_of_a_newer_hz_makes_no_second_chat(tmp_path
         assert store.find_personal_chat(mine).id == first.id
 
 
-def test_a_failed_second_read_of_an_actions_chat_makes_no_second_one(tmp_path, failing):
+def test_a_new_heinzel_goes_on_beside_an_unreadable_chat(tmp_path, failing):
+    current, _, store = _chats(tmp_path)
+    with current.local("cli"):
+        last = store.create(None)
+        failing(store.root / last.id / "session.json", "EIO", -1)
+        fresh = "hz-" + "1" * 26
+        assert store.heinzel_actions(fresh)  # base: refused, because one chat could not be read
+        assert store.heinzel_actions_chats("hz-" + "2" * 26) == []
+
+
+def test_the_chat_that_can_not_be_read_can_be_set_aside_and_is_never_deleted(tmp_path, failing):
     from heinzel import HeinzelError
 
     current, _, store = _chats(tmp_path)
     with current.local("cli"):
-        one = store.heinzel_actions(HEINZEL_B)
-        failing(store.root / one / "session.json", "EIO", -1)
-        with pytest.raises(HeinzelError):
-            store.heinzel_actions(HEINZEL_B)
+        broken = store.create(None)
+        folder = store.root / broken.id
+        failing(folder / "session.json", "EIO", -1)
+        with pytest.raises(HeinzelError, match="--set-aside"):  # base: the message named a command that refused too
+            store.remove(broken.id)
+        store.remove(broken.id, set_aside=True)
         failing.off()
-        assert len(store.heinzel_actions_chats(HEINZEL_B)) == 1
+        assert not folder.exists()
+        (kept,) = store.root.glob(f".{broken.id}.damaged-*")
+        assert (kept / "session.json").is_file()
+        assert store.sessions() == []
 
 
 def test_one_failed_look_deletes_no_personal_chat(tmp_path, monkeypatch):

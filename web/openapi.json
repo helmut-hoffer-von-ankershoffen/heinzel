@@ -39531,7 +39531,7 @@
     },
     "/system/runner/chat/remove": {
       "post": {
-        "description": "Delete a chat session and everything it holds; returns the sessions left.\n\nRaises:\n    HeinzelError: If there is no such session.",
+        "description": "Delete a chat session and everything it holds; returns the sessions left.\n\nWith `set_aside` nothing is deleted: the chat's folder is moved away, which works for a chat that can't be read.\n\nRaises:\n    HeinzelError: If there is no such session, or it can't be moved.",
         "operationId": "system_runner_chat_remove",
         "parameters": [
           {
@@ -39543,6 +39543,18 @@
               "description": "The chat session's id, from `hz chat list`.",
               "title": "Session",
               "type": "string"
+            }
+          },
+          {
+            "description": "Move a chat that can't be read to `.ID.damaged-DATE` in the chat folder; deletes nothing.",
+            "in": "query",
+            "name": "set_aside",
+            "required": false,
+            "schema": {
+              "default": false,
+              "description": "Move a chat that can't be read to `.ID.damaged-DATE` in the chat folder; deletes nothing.",
+              "title": "Set Aside",
+              "type": "boolean"
             }
           }
         ],
