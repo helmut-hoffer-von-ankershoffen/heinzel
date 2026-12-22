@@ -43,6 +43,7 @@ import { CalendarPanel } from "./CalendarPanel";
 import { ChatPanel } from "./ChatPanel";
 import { InfoDialog, type Panel } from "./InfoDialog";
 import { NotificationPanel } from "./NotificationCenter";
+import { PHONE_WIDTH, PhoneNavigation } from "./PhoneNavigation";
 import { SearchPalette } from "./SearchPalette";
 import { SettingsDialog } from "./SettingsDialog";
 import { Sidebar, VizStageSlot } from "./Sidebar";
@@ -227,7 +228,10 @@ function Layout() {
   const [sidebarWidth, setSidebarWidth] = useState(readSidebarWidth);
   const windowWidth = useWidth(WINDOW);
   // Window width covers phone rotation and iPad multitasking without reacting to the keyboard.
-  const compact = mobile && windowWidth < 960;
+  // On a phone the page takes the whole width, in every browser as in the iPhone app: no rail, the navigation in the
+  // bottom bar and its drawer (6p5cv).
+  const phone = windowWidth > 0 && windowWidth < PHONE_WIDTH;
+  const compact = phone || (mobile && windowWidth < 960);
   // A phone browser has no width to spare for the visualiser rail either: it moves into the top bar (8h41).
   const audioInBar = compact || windowWidth < 640;
   const youtubeDock = useYoutubeDock();
@@ -710,25 +714,28 @@ function Layout() {
       ),
     [navigate, setNavOpen, setParams],
   );
+  const openSearch = () => {
+    closeNavigation();
+    setSearchOpen(true);
+  };
+  const toggleNotifications = () => {
+    closeNavigation();
+    setParams((current) => {
+      const next = new URLSearchParams(current);
+      if (next.get("panel") === "notifications") next.delete("panel");
+      else next.set("panel", "notifications");
+      return next;
+    });
+  };
   const sidebar = (
     <Sidebar
       collapsed={!compact && !navOpen}
       drawer={compact}
+      phone={phone}
       titlebar={titlebar.bar !== null}
       onToggle={compact ? closeNavigation : () => setNavOpen((open) => !open)}
-      onSearch={() => {
-        closeNavigation();
-        setSearchOpen(true);
-      }}
-      onNotifications={() => {
-        closeNavigation();
-        setParams((current) => {
-          const next = new URLSearchParams(current);
-          if (next.get("panel") === "notifications") next.delete("panel");
-          else next.set("panel", "notifications");
-          return next;
-        });
-      }}
+      onSearch={openSearch}
+      onNotifications={toggleNotifications}
     />
   );
   return (
@@ -967,6 +974,7 @@ function Layout() {
           <TopBar
             navigationMode={!beside}
             onOpenNavigation={compact ? openNavigation : undefined}
+            navigationBelow={phone}
             audioSlot={audioInBar && showAudioVisualizer ? audioSlot : undefined}
             calendarOpen={calendarOpen && selectedPanel === "calendar"}
             onOpenCalendar={openCalendar}
@@ -982,7 +990,20 @@ function Layout() {
         )}
         {/* Moving the mounted controls preserves their state when the side panel moves below. */}
         {createPortal(
-          <StatusBar onOpenCalendar={openCalendar} calendarOpen={calendarOpen && selectedPanel === "calendar"} />,
+          <StatusBar
+            onOpenCalendar={openCalendar}
+            calendarOpen={calendarOpen && selectedPanel === "calendar"}
+            navigation={
+              phone ? (
+                <PhoneNavigation
+                  width={windowWidth}
+                  onOpenNavigation={openNavigation}
+                  onSearch={openSearch}
+                  onNotifications={toggleNotifications}
+                />
+              ) : undefined
+            }
+          />,
           footerHost,
         )}
       </div>

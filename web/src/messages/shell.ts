@@ -43,6 +43,8 @@ export const shell = {
   "nav.profile": "Profile",
   "nav.collapse": "Collapse navigation",
   "nav.expand": "Expand navigation",
+  "nav.waitingWord": "waiting",
+  "nav.quick": "Quick navigation",
   "nav.waiting": "{name}, {count} {label}",
   "nav.waitingMany": "{name}, more than {count} {label}",
   "search.open": "Search",

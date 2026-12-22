@@ -3,7 +3,7 @@
 
 import { useQuery } from "@tanstack/react-query";
 import { ExternalLink, Info as InfoIcon } from "lucide-react";
-import { useEffect, useState } from "react";
+import { type ReactNode, useEffect, useState } from "react";
 import { requestMenuAction } from "@/about/menu";
 import { useChangelog, useInfo, useReleased } from "@/api/queries";
 import { eventLink, useMeetings } from "@/calendar/meetings";
@@ -16,6 +16,7 @@ import { Prose } from "@/components/Prose";
 import { AutoUpdate } from "@/features/runtime/updates/AutoUpdate";
 import { shownVersion, t } from "@/i18n";
 import { releaseTime } from "@/lib/releaseTime";
+import { cn } from "@/lib/utils";
 import { installedTime, zoneDateTime } from "@/lib/zoneTime";
 import { UpdateStatus } from "../features/runtime/UpdateStatus";
 import { CalendarGlyph } from "./CalendarGlyph";
@@ -196,11 +197,18 @@ function MeetingItem({ now, onOpen, panelOpen }: Readonly<{ now: Date; onOpen: (
   );
 }
 
+/** On a phone each item is as tall as the bar and wide enough for a thumb; fewer fit, the rest is under More. */
+const THUMB_SIZED =
+  "[&_[data-footer-content]_button]:min-h-11 [&_[data-footer-content]_button]:min-w-9 [&_[data-footer-content]_button]:justify-center";
+
 export function StatusBar({
   onOpenCalendar = () => {},
   calendarOpen = false,
+  navigation,
 }: Readonly<{
   onOpenCalendar?: () => void;
+  /** On a phone the bar leads with the navigation; what then has no room, the version first, is under More. */
+  navigation?: ReactNode;
   /** The calendar panel is on screen: the footer pane would only float over it and repeat it. */
   calendarOpen?: boolean;
 }>) {
@@ -209,40 +217,50 @@ export function StatusBar({
   return (
     <>
       <AutoUpdate />
-      <FooterLayout className="h-12 shrink-0 gap-2 overflow-visible border-t-[0.5px] border-foreground/20 px-4 text-ui text-muted-foreground">
-        <FooterPart id="@version" priority={950} className="mr-auto">
-          {info.data && (
-            <FooterItem
-              label={`v${shownVersion(info.data.version)}`}
-              state="off"
-              text={`v${shownVersion(info.data.version)}`}
-              align="left"
-              freeform="The about card links to its release on GitHub and the release notes are prose with their own links."
-              popoverClassName="w-[min(28rem,calc(var(--hz-viewport-width,100vw)_-_2rem))]"
-            >
-              <ReleaseNotes version={info.data.version} />
-            </FooterItem>
+      {/* The navigation is beside the footer, not in it: it is always all there, while the footer's items make room for
+          each other in what is left. One row, so crossing a phone's width never mounts the items anew. */}
+      <div className="flex h-12 shrink-0 items-center border-t-[0.5px] border-foreground/20">
+        {navigation}
+        <FooterLayout
+          className={cn(
+            "h-full flex-1 overflow-visible text-ui text-muted-foreground",
+            navigation ? cn("justify-end gap-0.5 pr-1", THUMB_SIZED) : "gap-2 px-4",
           )}
-        </FooterPart>
-        <FooterPart id="@plugins-pending" priority={110} label={t("pluginsPending.title")}>
-          <PluginsPending />
-        </FooterPart>
-        <FooterPart id="@updates" priority={100} label={t("updates.title")}>
-          <UpdateStatus />
-        </FooterPart>
-        <FooterPart id="@heinzels" priority={70} label={t("nav.heinzelmaennchen")}>
-          <DurableHeinzelStatus />
-        </FooterPart>
-        <FooterPart id="@health" priority={90} label={t("health.title")}>
-          <HealthStatus />
-        </FooterPart>
-        {/* Even the generic error promotion keeps this contribution below the version priority. */}
-        <FooterPart id="@meeting" priority={725}>
-          <MeetingItem now={now} onOpen={onOpenCalendar} panelOpen={calendarOpen} />
-        </FooterPart>
-        <FooterMore />
-        <StatusItems slot="footer" except={NATIVE_FOOTER} measured />
-      </FooterLayout>
+        >
+          <FooterPart id="@version" priority={navigation ? 5 : 950} className={navigation ? undefined : "mr-auto"}>
+            {info.data && (
+              <FooterItem
+                label={`v${shownVersion(info.data.version)}`}
+                state="off"
+                text={`v${shownVersion(info.data.version)}`}
+                align="left"
+                freeform="The about card links to its release on GitHub and the release notes are prose with their own links."
+                popoverClassName="w-[min(28rem,calc(var(--hz-viewport-width,100vw)_-_2rem))]"
+              >
+                <ReleaseNotes version={info.data.version} />
+              </FooterItem>
+            )}
+          </FooterPart>
+          <FooterPart id="@plugins-pending" priority={110} label={t("pluginsPending.title")}>
+            <PluginsPending />
+          </FooterPart>
+          <FooterPart id="@updates" priority={100} label={t("updates.title")}>
+            <UpdateStatus />
+          </FooterPart>
+          <FooterPart id="@heinzels" priority={70} label={t("nav.heinzelmaennchen")}>
+            <DurableHeinzelStatus />
+          </FooterPart>
+          <FooterPart id="@health" priority={90} label={t("health.title")}>
+            <HealthStatus />
+          </FooterPart>
+          {/* Even the generic error promotion keeps this contribution below the version priority. */}
+          <FooterPart id="@meeting" priority={725}>
+            <MeetingItem now={now} onOpen={onOpenCalendar} panelOpen={calendarOpen} />
+          </FooterPart>
+          <FooterMore />
+          <StatusItems slot="footer" except={NATIVE_FOOTER} measured />
+        </FooterLayout>
+      </div>
     </>
   );
 }

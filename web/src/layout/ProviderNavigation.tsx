@@ -64,18 +64,21 @@ export function ProviderLink({
   icon = false,
   run,
   className,
+  badge = "top-0.5 right-0.5",
 }: {
   entry: ProviderEntry;
   icon?: boolean;
   run: ReturnType<typeof useEffectRunner>["run"];
   className: ({ isActive }: { isActive: boolean }) => string;
+  /** Where the number stands on the icon alone. */
+  badge?: string;
 }) {
   const location = useLocation();
   const { effect, icon: Icon } = entry;
   const content = icon ? (
     <>
       <Icon aria-hidden />
-      <CountBadge count={entry.count} className="absolute top-0.5 right-0.5" />
+      <CountBadge count={entry.count} className={cn("absolute", badge)} />
     </>
   ) : (
     <>

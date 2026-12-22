@@ -64,6 +64,8 @@ type Props = {
   browserAgents?: BrowserAgents;
   navigationMode?: boolean;
   onOpenNavigation?: () => void;
+  /** The menu button stands in the bottom bar (a phone): its place here goes to the calendar. */
+  navigationBelow?: boolean;
   audioSlot?: (element: HTMLDivElement | null) => void;
 };
 
@@ -79,6 +81,7 @@ export function TopBar({
   browserAgents = "none",
   navigationMode = false,
   onOpenNavigation,
+  navigationBelow = false,
   audioSlot,
 }: Props) {
   const { title, command } = useScreen();
@@ -209,7 +212,7 @@ export function TopBar({
     // The sidebar's top line has the same height and hairline, so both run across the window as one.
     // Keep the screen title and the workspace tools on separate anchors at compact widths.
     <header className="workspace-topbar flex h-12 shrink-0 items-center gap-1 border-b-[0.5px] border-foreground/20 px-3 max-sm:px-2">
-      {compact && (
+      {compact && !navigationBelow && (
         <Button
           variant="ghost"
           size="icon"
@@ -322,6 +325,19 @@ export function TopBar({
             </Button>
           </>
         )}
+        {compact && navigationBelow && (
+          <Button
+            variant="ghost"
+            size="icon"
+            onClick={onOpenCalendar}
+            aria-label="Open calendar"
+            title="Open calendar"
+            aria-pressed={calendarOpen}
+            className={cn("size-11 rounded-full", calendarOpen && "bg-accent text-accent-foreground")}
+          >
+            <Calendar aria-hidden />
+          </Button>
+        )}
         {/* The chat is a conversation with your Heinzelmännchen, so its button is a Heinzelmännchen head (not the sidebar's logo); open shows as a dot under it, never a background. */}
         <Button
           variant="ghost"
@@ -377,16 +393,18 @@ export function TopBar({
                       >
                         {t(terminalOpen ? "terminal.show" : "terminal.open")}
                       </HeaderShortcut>
-                      <HeaderShortcut
-                        icon={<Calendar aria-hidden />}
-                        aria-pressed={calendarOpen}
-                        onClick={() => {
-                          closeTools();
-                          onOpenCalendar();
-                        }}
-                      >
-                        Open calendar
-                      </HeaderShortcut>
+                      {!navigationBelow && (
+                        <HeaderShortcut
+                          icon={<Calendar aria-hidden />}
+                          aria-pressed={calendarOpen}
+                          onClick={() => {
+                            closeTools();
+                            onOpenCalendar();
+                          }}
+                        >
+                          Open calendar
+                        </HeaderShortcut>
+                      )}
                       <HeaderShortcut
                         icon={
                           <RefreshCw

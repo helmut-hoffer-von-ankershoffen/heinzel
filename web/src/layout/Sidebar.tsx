@@ -24,7 +24,7 @@ import {
   UserRound,
   X,
 } from "lucide-react";
-import { useEffect, useLayoutEffect, useRef, useState } from "react";
+import { type ReactNode, useEffect, useLayoutEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import { Link, NavLink } from "react-router";
 import { useConfig, useContracts, useExpert, usePlayful, useProfile, useSetExpert, useTeam } from "@/api/queries";
@@ -60,6 +60,8 @@ const HAIRLINE_BELOW = "-mx-2 flex shrink-0 items-center gap-1 border-b-[0.5px] 
 type Props = {
   collapsed: boolean;
   drawer?: boolean;
+  /** The drawer of a phone: Today, Notifications and Search are in the bottom bar, and everything here is near it. */
+  phone?: boolean;
   /** The desktop app draws no native title bar: the first line becomes its 44 px row, after the traffic lights. */
   titlebar?: boolean;
   onToggle: () => void;
@@ -71,12 +73,21 @@ type Props = {
 const TITLEBAR_ROW =
   "-mx-2 flex h-(--titlebar-height) shrink-0 items-center gap-1 border-b-[0.5px] border-foreground/20";
 
-export function Sidebar({ collapsed, drawer = false, titlebar = false, onToggle, onSearch, onNotifications }: Props) {
+export function Sidebar({
+  collapsed,
+  drawer = false,
+  phone = false,
+  titlebar = false,
+  onToggle,
+  onSearch,
+  onNotifications,
+}: Props) {
   return collapsed ? (
     <Rail titlebar={titlebar} onToggle={onToggle} onSearch={onSearch} onNotifications={onNotifications} />
   ) : (
     <Full
       drawer={drawer}
+      phone={phone}
       titlebar={titlebar}
       onToggle={onToggle}
       onSearch={onSearch}
@@ -85,7 +96,7 @@ export function Sidebar({ collapsed, drawer = false, titlebar = false, onToggle,
   );
 }
 
-function Full({ drawer, titlebar, onToggle, onSearch, onNotifications }: Omit<Props, "collapsed">) {
+function Full({ drawer, phone, titlebar, onToggle, onSearch, onNotifications }: Omit<Props, "collapsed">) {
   const contracts = useContracts();
   const expert = useExpert();
   const [folded, toggle] = useFolded();
@@ -149,7 +160,7 @@ function Full({ drawer, titlebar, onToggle, onSearch, onNotifications }: Omit<Pr
       title={t(drawer ? "op.close" : "nav.collapse")}
       className={cn(
         "relative shrink-0 text-icon before:absolute before:-inset-1 before:content-['']",
-        !titlebar && brand && "ml-auto",
+        !titlebar && !phone && brand && "ml-auto",
       )}
     >
       {drawer ? <X aria-hidden /> : <PanelLeftClose aria-hidden />}
@@ -160,40 +171,46 @@ function Full({ drawer, titlebar, onToggle, onSearch, onNotifications }: Omit<Pr
       {!titlebar && brand && (
         <div className={cn(HAIRLINE_BELOW, "h-12")}>
           {brand}
-          {toggleButton}
+          {!phone && toggleButton}
         </div>
       )}
-      <div
-        data-titlebar={titlebar ? true : undefined}
-        className={
-          titlebar
-            ? cn(TITLEBAR_ROW, "pr-3 pl-[calc(var(--titlebar-inset-left)+0.25rem)]")
-            : cn(HAIRLINE_BELOW, "h-12 justify-evenly")
-        }
-      >
-        {titlebar && toggleButton}
-        <NavLink to="/" end className={topButton} aria-label={t("nav.home")} title={t("nav.home")}>
-          <Home aria-hidden />
-        </NavLink>
-        <BellButton onOpen={onNotifications} className={topButton({ isActive: false })} />
-        <button
-          type="button"
-          onClick={onSearch}
-          aria-keyshortcuts="Meta+K Control+K"
-          aria-label={t("search.open")}
-          title={`${t("search.open")} (⌘K)`}
-          className={topButton({ isActive: false })}
+      {!phone && (
+        <div
+          data-titlebar={titlebar ? true : undefined}
+          className={
+            titlebar
+              ? cn(TITLEBAR_ROW, "pr-3 pl-[calc(var(--titlebar-inset-left)+0.25rem)]")
+              : cn(HAIRLINE_BELOW, "h-12 justify-evenly")
+          }
         >
-          <Search aria-hidden />
-        </button>
-        {!titlebar && !brand && toggleButton}
-      </div>
+          {titlebar && toggleButton}
+          <NavLink to="/" end className={topButton} aria-label={t("nav.home")} title={t("nav.home")}>
+            <Home aria-hidden />
+          </NavLink>
+          <BellButton onOpen={onNotifications} className={topButton({ isActive: false })} />
+          <button
+            type="button"
+            onClick={onSearch}
+            aria-keyshortcuts="Meta+K Control+K"
+            aria-label={t("search.open")}
+            title={`${t("search.open")} (⌘K)`}
+            className={topButton({ isActive: false })}
+          >
+            <Search aria-hidden />
+          </button>
+          {!titlebar && !brand && toggleButton}
+        </div>
+      )}
       {titlebar && brand && <div className={cn(HAIRLINE_BELOW, "h-12")}>{brand}</div>}
       {/* Sized by its links first (basis auto), so the audio stage below takes only the room they leave. Positioned, so
           its hidden live regions scroll and clip with it instead of overflowing the drawer; it never chains a scroll. */}
       <nav
         aria-label={t("nav.label")}
-        className="relative mt-2 min-h-0 flex-[1_1_auto] overflow-y-auto overscroll-contain"
+        className={cn(
+          "relative mt-2 min-h-0 flex-[1_1_auto] overflow-y-auto overscroll-contain",
+          // A short list ends above the thumb instead of at the top of the screen; a long one scrolls as ever.
+          phone && "flex flex-col [&>:first-child]:mt-auto [&>*]:shrink-0",
+        )}
       >
         <ul className={NAV_LIST}>
           {listedSections.map((section) => (
@@ -256,7 +273,7 @@ function Full({ drawer, titlebar, onToggle, onSearch, onNotifications }: Omit<Pr
           the column, never over its neighbours. Empty (and invisible) when the player isn't docked. */}
       {!drawer && <VizStageSlot />}
       <div ref={drawer ? registerDrawerSlot : registerSlot} data-sound-dock className="-mx-2 shrink-0" />
-      <Footer closeNavigation={drawer ? onToggle : undefined} />
+      <Footer closeNavigation={drawer ? onToggle : undefined} leading={phone ? toggleButton : undefined} />
     </div>
   );
 }
@@ -399,7 +416,16 @@ const ROLE_SHORT: Record<string, string> = {
 };
 
 /** The account at the bottom: the line with name and role, or in the rail just the avatar; both open the same menu. */
-function Footer({ compact = false, closeNavigation }: { compact?: boolean; closeNavigation?: () => void }) {
+function Footer({
+  compact = false,
+  closeNavigation,
+  leading,
+}: {
+  compact?: boolean;
+  closeNavigation?: () => void;
+  /** Before the account: a phone's Close, where the menu button that opened the drawer is. */
+  leading?: ReactNode;
+}) {
   const overlayTarget = useOverlayTarget();
   const profile = useProfile();
   const me = profile.data;
@@ -520,6 +546,7 @@ function Footer({ compact = false, closeNavigation }: { compact?: boolean; close
           </div>,
           overlayTarget(),
         )}
+      {leading}
       {compact && <SoundButton compact />}
       {compact && <ThemeButton compact />}
       <button
