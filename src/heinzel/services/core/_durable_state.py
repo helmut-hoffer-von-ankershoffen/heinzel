@@ -4,13 +4,14 @@ A read that fails for any other reason (no free file handles, no permission, a h
 list is empty": the next change would save the empty list over the real one. The rules, for every such list:
 
 - A missing file is empty.
-- A file that cannot be read for now (no free file handles, no memory) refuses the change with a plain message and
+- A file that cannot be read (for now, as far as hz can tell) refuses the change with a plain message and
   leaves the file alone: `StateUnreadableError`. A background job logs that once (`refused_once`) and tries again at
   its next run.
 - A file that belongs to another user or is closed to the reader (after one `sudo hz`) refuses the same way, and the
   message points to `hz system doctor`, which names the command that fixes it.
-- A file that fails for any other lasting reason (a bad block) is set aside as it is (a rename needs no read) and the
-  list starts new.
+- A file that fails to read for any other reason (a network home, a file macOS is still fetching, a bad block) is
+  never set aside: only content that was read completely and can't be parsed counts as damaged. `hz system doctor`
+  names a file that can't be read.
 - A file that is read but does not fit (half a file, a schema this version does not know) is kept beside the new one,
   once, with its date (`name.damaged-YYYYMMDD`), before anything new is written; the list then starts empty.
 
@@ -35,7 +36,6 @@ _log = logging.getLogger("heinzel.state")
 _MAX_COPIES = 9
 _MAX_QUEUED = 50
 _refused: set[str] = set()
-_TRANSIENT = {errno.EMFILE, errno.ENFILE, errno.ENOMEM, errno.EAGAIN, errno.EINTR, errno.EBUSY}
 _CLOSED = {errno.EACCES, errno.EPERM}
 _set_aside: list[tuple[str, Path, Path]] = []
 
@@ -82,12 +82,8 @@ def read_text(path: Path, what: str) -> str | None:
         return path.read_bytes().decode("utf-8", errors="replace")  # bytes that are no text fail the parser: damage
     except FileNotFoundError:
         return None
-    except OSError as error:
-        if error.errno in _TRANSIENT or error.errno in _CLOSED:
-            _refuse(what, error)
-        if set_aside(path, what) is None:
-            _refuse(what, error)
-        return None
+    except OSError as error:  # whatever the error (a bad block too): the file is left alone and the change refused
+        _refuse(what, error)
 
 
 def load[T](path: Path, what: str, parse: Callable[[str], T], empty: Callable[[], T]) -> T:

@@ -30,7 +30,7 @@ from heinzel.modules.org._attention_drafts import Draft
 from heinzel.modules.org._reminder_service import Profile
 from heinzel.services.core._attention import Given, State
 from heinzel.services.core._attention_overlap import Picked
-from heinzel.services.core._durable_state import keep_damaged, load, read_text
+from heinzel.services.core._durable_state import StateUnreadableError, keep_damaged, load, read_text, refused_once
 from heinzel.services.core._invitations import Known as Invited
 
 KEEP = timedelta(days=1)
@@ -267,9 +267,16 @@ def opened(now: datetime, *, keep: bool = True) -> Generator[Store]:
     try:
         folder.mkdir(parents=True, exist_ok=True, mode=0o700)
         with _locked(folder / "attention.lock"):
-            store = _loaded(path, more, now)
+            readable = True
+            try:
+                store = _loaded(path, more, now)
+            except (
+                StateUnreadableError
+            ) as refused:  # go on with nothing in memory; the unread file is never written over
+                refused_once(refused, path)
+                store, readable = Store(records={}, folder=folder), False
             yield store
-            if keep:
+            if keep and readable:
                 old, facts = _split(store)
                 # The newer facts first: without their record they are dropped, never the other way round.
                 _write(more, facts)

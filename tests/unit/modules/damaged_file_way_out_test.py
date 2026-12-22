@@ -1,6 +1,5 @@
 """A damaged or closed file has a way out: set aside and new, or a doctor that names the command."""
 
-import errno
 import os
 import stat
 from datetime import UTC, datetime
@@ -28,23 +27,6 @@ def test_a_damaged_countdown_file_never_stops_the_countdown():
     with store.opened(now) as opened:  # base: "The meeting countdown's state can't be used", every time
         assert opened.answers == {}
     assert any(_attention().parent.glob("attention.json.damaged-*"))
-
-
-def test_a_file_that_fails_for_good_is_set_aside_and_the_list_starts_new(tmp_path, monkeypatch):
-    path = tmp_path / "list.json"
-    path.write_text('["old"]', encoding="utf-8")
-    real = Path.read_bytes
-
-    def bad_block(self):
-        if self == path:
-            raise OSError(errno.EIO, "Input/output error")
-        return real(self)
-
-    monkeypatch.setattr(Path, "read_bytes", bad_block)
-    assert durable.read_text(path, "The list") is None
-    [kept] = tmp_path.glob("list.json.damaged-*")
-    assert kept.read_text(encoding="utf-8") == '["old"]'
-    assert [what for what, *_ in durable.take_set_aside(tmp_path)] == ["The list"]
 
 
 def test_a_file_closed_to_the_reader_refuses_and_points_to_the_doctor(tmp_path):

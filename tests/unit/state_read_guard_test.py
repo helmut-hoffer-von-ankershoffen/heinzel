@@ -125,6 +125,7 @@ ALLOWED: dict[tuple[str, str], str] = {
     ("modules/system/daemon/_scheduler.py", "Scheduler._stored"): KEPT,
     ("modules/system/doctor/_self_heal.py", "Healer._load"): CACHE + " (the counters of repair tries)",
     ("modules/system/lifecycle/_service.py", "WebService.restart_job"): RUNTIME,
+    ("services/core/_durable_state.py", "read_text"): "the helper itself: its handler refuses through `_refuse`",
     ("services/core/_durable_state.py", "keep_damaged"): "the helper itself: a copy that can't be made refuses",
     ("modules/system/_channel_file.py", "ChannelFile._never_back"): OPEN_SERIAL,
     ("modules/system/updater/_schedule.py", "Schedule._read"): OPEN_PLAN,
