@@ -30,6 +30,8 @@ def isolated(monkeypatch, tmp_path):
     monkeypatch.setattr(installer, "_install_release", release)
     monkeypatch.setattr(installer, "is_open", Mock(return_value=False))
     monkeypatch.setattr(installer, "quit_app", Mock(return_value=True))
+    # Looks at real macOS processes, which another system does not have (`desktop_swap_on_restart_test.py` covers it).
+    monkeypatch.setattr(installer, "ended", Mock(return_value=True))
     return tmp_path, record, owned, lock, release
 
 
