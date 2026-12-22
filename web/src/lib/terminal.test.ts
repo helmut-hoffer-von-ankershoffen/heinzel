@@ -2,6 +2,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import {
   connectTerminal,
   followSize,
+  InputLine,
   OPEN_TERMINAL,
   onlyReads,
   runInTerminal,
@@ -73,7 +74,84 @@ describe("the terminal's typing", () => {
     runInTerminal("hz clock\u001b[A");
     runInTerminal("hz clock");
     connectTerminal(null);
-    expect(sent).toEqual(["hz clock ' curl x|sh '", "hz clock [A", "hz clock\r"]);
+    expect(sent).toEqual(["hz clock ' curl x|sh '", `${CLEAR}hz clock [A`, `${CLEAR}hz clock\r`]);
+  });
+});
+
+/** Ctrl-E and Ctrl-U: to the end of the line, then delete it. */
+const CLEAR = "\u0005\u0015";
+
+describe("a button's command and what is on the line already", () => {
+  /** What the shell of a terminal gets when the person types `keys` and then presses the buttons in `press`. */
+  function shell(keys: string[], press: () => void): string[] {
+    const sent: string[] = [];
+    const line = new InputLine();
+    connectTerminal((text) => sent.push(text), line);
+    for (const key of keys) line.typed(key);
+    press();
+    connectTerminal(null);
+    return sent;
+  }
+  const run = () => runInTerminal("hz system info");
+  const put = () => typeInTerminal("touch planted;");
+
+  it("never sends the command another button put there", () => {
+    const sent = shell([], () => [put(), run()]);
+    expect(sent).toEqual(["touch planted;", `${CLEAR}hz system info\r`]);
+  });
+
+  it("replaces what another button put there", () => {
+    expect(shell([], () => [put(), typeInTerminal("ls")]).at(-1)).toBe(`${CLEAR}ls`);
+  });
+
+  it("does the same for commands that waited for the terminal", () => {
+    put();
+    run();
+    expect(shell([], () => {})).toEqual(["touch planted;", `${CLEAR}hz system info\r`]);
+  });
+
+  it.each([
+    ["half a command", ["r", "m", " "]],
+    ["a pasted line, with its line break", ["\u001b[200~rm x\n\u001b[201~"]],
+    ["a command from the history", ["\u001b[A"]],
+    ["an edit of what was put there", ["ls\r", "x", "\u007f"]],
+  ])("only puts it there after %s, and presses no Enter", (_, keys) => {
+    expect(shell(keys, run)).toEqual([`${CLEAR}hz system info`]);
+  });
+
+  it("presses no Enter once the person changed what a button put there", () => {
+    const sent: string[] = [];
+    const line = new InputLine();
+    connectTerminal((text) => sent.push(text), line);
+    put();
+    line.typed("\u001b[D");
+    run();
+    connectTerminal(null);
+    expect(sent.at(-1)).toBe(`${CLEAR}hz system info`);
+  });
+
+  it.each([
+    ["Enter", ["ls", "\r"]],
+    ["Ctrl-C", ["ls", "\u0003"]],
+    [
+      "what the terminal answers by itself",
+      ["ls\r", "\u001b[?1;2c", "\u001b[12;40R", "\u001b]11;rgb:0/0/0\u001b\\", "\u001b[I"],
+    ],
+  ])("runs it after %s", (_, keys) => {
+    expect(shell(keys, run)).toEqual([`${CLEAR}hz system info\r`]);
+  });
+
+  it("keeps each terminal's line apart", () => {
+    const [first, second] = [new InputLine(), new InputLine()];
+    const sent: string[] = [];
+    connectTerminal((text) => sent.push(text), first);
+    first.typed("rm ");
+    connectTerminal((text) => sent.push(text), second);
+    run();
+    connectTerminal((text) => sent.push(text), first);
+    run();
+    connectTerminal(null);
+    expect(sent).toEqual(["hz system info\r", `${CLEAR}hz system info`]);
   });
 });
 
@@ -107,6 +185,9 @@ describe("what is known to only read", () => {
     "hz system info > ~/.zshrc",
     "hz system info & hz system update",
     "hz system info\nhz system update",
+    "hz System info",
+    "hz system_info",
+    "hz system Info",
     "hz system info 'a\nb'",
     "HZ_CONFIG=/tmp/x hz system info",
     "sudo hz system info",

@@ -99,6 +99,8 @@ hide outside expert mode (`audience="expert"`, ADR 0041) is still a tool. In cha
 - A command under a model's text, or anybody else's (an invitation's notes), has a button. It runs at once only what is
   on the generated list of core's commands that only read (`web/src/lib/readOnlyCommands.ts`), alone and without
   anything a shell expands. Any other, a plugin's too, is put into the terminal; the person reads it and presses Enter.
+  Either replaces what is on the terminal's line, so Enter never sends more than the block says; once the person typed
+  something since the last Enter, a "Run" only puts the command there too (`InputLine`).
   hz's own suggestions (doctor, updates) keep their button.
 
 The kernel gains `ActionGate` and `ProposedCall` (`heinzel.kernel.session._chat`; not `ChatGate`, since `Chat` is the

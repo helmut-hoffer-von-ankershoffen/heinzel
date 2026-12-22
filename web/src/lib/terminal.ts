@@ -6,9 +6,43 @@ import { requestOperation } from "./operationRun";
 import { READ_ONLY, READ_ONLY_ABOVE } from "./readOnlyCommands";
 
 type Sender = (text: string) => void;
+type Waiting = { text: string; enter: boolean };
 let sender: Sender | null = null;
-const pending: string[] = [];
+const pending: Waiting[] = [];
 export const OPEN_TERMINAL = "hz:open-terminal";
+
+/** To the end of the line, then delete it back to its start: what every shell does with Ctrl-E and Ctrl-U. */
+const CLEAR = "\u0005\u0015";
+/** What the terminal answers by itself when a program asks it something; nobody typed that. */
+// biome-ignore lint/suspicious/noControlCharactersInRegex: escape sequences are what it matches
+const ANSWERS = /^(?:\u001b\[[?>=]?[\d;]*(?:\$y|[cnRt])|\u001b\[[IO]|\u001b[\]P][^\u0007\u001b]*(?:\u0007|\u001b\\))+$/;
+
+/**
+ * What this page knows of the line one shell is waiting with. A button's command never joins what is there already: the
+ * line is cleared first. Enter is pressed only when nothing can be left on it, so when the person has typed something
+ * since the last Enter, where the cursor is and what the shell makes of it are unknown, and the command is only put
+ * there for them to send.
+ */
+export class InputLine {
+  private known = true;
+  private used = false;
+
+  /** The person typed `data`. Enter and Ctrl-C leave an empty line. */
+  typed(data: string): void {
+    if (ANSWERS.test(data)) return;
+    this.used = true;
+    this.known = ["\r", "\n", "\u0003"].includes(data.slice(-1));
+  }
+
+  /** What to send so that the line holds `text` alone, and Enter after it when `enter` and that is certain. */
+  replace({ text, enter }: Waiting): string {
+    const line = `${this.used ? CLEAR : ""}${text}${enter && this.known ? "\r" : ""}`;
+    this.used = true;
+    return line;
+  }
+}
+
+let current = new InputLine();
 
 /**
  * Whether `command` runs as it stands: `hz` and plain words, or single-quoted arguments as `configValue` writes them.
@@ -46,30 +80,34 @@ function inApp(command: string): boolean {
   return call !== undefined;
 }
 
-/** Type `command` into the terminal, opening it; Enter only when `runsAsIs`. */
+function hand(waiting: Waiting): void {
+  if (sender) sender(current.replace(waiting));
+  else pending.push(waiting);
+  window.dispatchEvent(new Event(OPEN_TERMINAL));
+}
+
+/** Put `command` on the terminal's line, opening it; Enter only when `runsAsIs` and nothing else is on that line. */
 export function runInTerminal(command: string): void {
   if (inApp(command)) return;
   // A line break or other control character inside would run what comes before it: they become spaces.
-  const line = withoutControls(command);
-  const text = runsAsIs(line) ? `${line}\r` : line;
-  if (sender) sender(text);
-  else pending.push(text);
-  window.dispatchEvent(new Event(OPEN_TERMINAL));
+  const text = withoutControls(command);
+  hand({ text, enter: runsAsIs(text) });
 }
 
-/** Type `command` into the terminal, opening it, and never press Enter: the person reads it and decides. */
+/** Put `command` on the terminal's line, opening it, and never press Enter: the person reads it and decides. */
 export function typeInTerminal(command: string): void {
   if (inApp(command)) return;
-  const typed = withoutControls(command);
-  if (sender) sender(typed);
-  else pending.push(typed);
-  window.dispatchEvent(new Event(OPEN_TERMINAL));
+  hand({ text: withoutControls(command), enter: false });
 }
 
-/** The connected terminal's sender, or null when it closes; waiting commands go out on connect. */
-export function connectTerminal(send: Sender | null): void {
+/**
+ * The connected terminal's sender and what is known of its `line`, or null when it closes; waiting commands go out on
+ * connect.
+ */
+export function connectTerminal(send: Sender | null, line: InputLine = new InputLine()): void {
   sender = send;
-  if (send) for (const text of pending.splice(0)) send(text);
+  current = line;
+  if (send) for (const waiting of pending.splice(0)) send(line.replace(waiting));
 }
 
 type Fitting = { cols: number; rows: number; refresh: (start: number, end: number) => void };
