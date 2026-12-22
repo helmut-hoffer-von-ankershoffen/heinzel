@@ -3402,22 +3402,37 @@ def test_only_the_sonar_scan_holds_the_token_and_it_runs_no_code_of_the_checkout
     assert not [name for name in _workflow("ci.yml")["env"] if name.startswith(("SONAR", "JAVA", "JDK"))]
 
 
+TRACKED = [
+    line.split("\t")
+    for line in subprocess.run(
+        ["git", "ls-files", "-s"],
+        cwd=REPO,
+        env=git_environment(),
+        capture_output=True,
+        text=True,
+        check=True,
+        timeout=scaled(30),
+    ).stdout.splitlines()
+]
+LINKED_FOLDER = "template/scripts/"
+"""Holds links only (tested below), so it is named as a folder: a script's own name in a workflow reads as a call."""
 SONAR_LINKS = ",".join(
     sorted(
-        line.split("\t")[1]
-        for line in subprocess.run(
-            ["git", "ls-files", "-s", "--", "*.py", "*.ts", "*.tsx", "*.js", "*.mjs", "*.css", "*.swift"],
-            cwd=REPO,
-            env=git_environment(),
-            capture_output=True,
-            text=True,
-            check=True,
-            timeout=scaled(30),
-        ).stdout.splitlines()
-        if line.startswith("120000")
+        {
+            f"{LINKED_FOLDER}**" if path.startswith(LINKED_FOLDER) else path
+            for entry, path in TRACKED
+            if entry.startswith("120000") and path.endswith((".py", ".ts", ".tsx", ".js", ".mjs", ".css", ".swift"))
+        }
     )
 )
 """Every tracked link to a code file, and nothing else: its text is counted once, at the file it points to."""
+
+
+def test_the_folder_sonar_skips_for_duplication_holds_links_only():
+    entries = [entry for entry, path in TRACKED if path.startswith(LINKED_FOLDER)]
+    assert entries
+    assert all(entry.startswith("120000") for entry in entries)
+
 
 SONAR_TESTS = (
     "**/tests/**,**/test/**,**/e2e/**,**/*_test.py,**/conftest.py,**/*.test.ts,**/*.test.tsx,**/*.test.js,**/*.test.mjs"

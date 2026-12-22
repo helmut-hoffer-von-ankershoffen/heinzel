@@ -2029,7 +2029,7 @@ jobs:
             -Dsonar.javascript.detectGeneratedCode=false
             -Dsonar.javascript.maxFileSize=100000
             -Dsonar.coverage.exclusions=**
-            -Dsonar.cpd.exclusions=web/src/i18n.ts,web/src/messages/**,tests/unit/public_api_test.py,template/.claude/hooks/check_before_stop.py,template/.claude/hooks/guard_bash.py,template/.claude/hooks/lint_python.py,template/.claude/hooks/queue_transcript.py,template/scripts/docs_record.py,template/sdk/index.d.ts
+            -Dsonar.cpd.exclusions=web/src/i18n.ts,web/src/messages/**,tests/unit/public_api_test.py,template/.claude/hooks/check_before_stop.py,template/.claude/hooks/guard_bash.py,template/.claude/hooks/lint_python.py,template/.claude/hooks/queue_transcript.py,template/scripts/**,template/sdk/index.d.ts
             -Dsonar.sca.enabled=false
             -Dsonar.scm.exclusions.disabled=true
             -Dsonar.working.directory=${{ runner.temp }}/scannerwork
