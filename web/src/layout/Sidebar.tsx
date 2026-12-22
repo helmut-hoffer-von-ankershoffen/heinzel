@@ -159,7 +159,9 @@ function Full({ drawer, phone, titlebar, onToggle, onSearch, onNotifications }: 
       aria-label={t(drawer ? "op.close" : "nav.collapse")}
       title={t(drawer ? "op.close" : "nav.collapse")}
       className={cn(
-        "relative shrink-0 text-icon before:absolute before:-inset-1 before:content-['']",
+        "relative shrink-0 text-icon",
+        // The drawer's buttons are 44 px already; a larger invisible edge would stand out below the screen.
+        !drawer && "before:absolute before:-inset-1 before:content-['']",
         !titlebar && !phone && brand && "ml-auto",
       )}
     >
