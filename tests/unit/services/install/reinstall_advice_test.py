@@ -33,7 +33,7 @@ def edge(mac):
         ("0.9.98", "0.9.99rc2", advice.exact_command(advice.Version("0.9.99rc2"))),
         ("0.9.99rc3", "0.9.99rc2", advice.exact_command(advice.Version("0.9.99rc3"))),
         ("0.9.99rc3", "0.9.99", "uvx --from heinzel@latest hz-install"),
-        ("0.9.99.dev1", None, advice.exact_command(advice.Version("0.9.99.dev1"))),
+        ("0.9.99.dev1", None, "uvx --from heinzel@latest hz-install"),
         ("not a version", None, "uvx --from heinzel@latest hz-install"),
     ],
 )

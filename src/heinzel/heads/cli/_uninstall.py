@@ -19,6 +19,7 @@ from heinzel.services.install._reinstall_advice import LATEST_COMMAND, reinstall
 REMOVED = (
     "the Heinzel tool with its plugins and the `hz` command",
     "the background services it owns: web server at login, daemon and calendar reminders",
+    "its own copy of the release it came from, if it keeps one",
 )
 """What `hz system uninstall` removes (ADR 0131); the removal itself verifies each before it touches it."""
 KEPT_ELSEWHERE = ("agent skills", "the notifier app", "saved credentials in your keychain")

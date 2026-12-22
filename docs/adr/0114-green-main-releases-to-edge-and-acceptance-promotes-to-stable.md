@@ -567,8 +567,16 @@ they run a version with this rule. One that was only ever updated by hand, witho
 `hz system update`.
 
 GitHub's list is read on, at most 6 pages, until it names a stable release, so many builds never hide Beta's candidate;
-an answer that took more pages is kept longer. A build has no app profile: the command that brings it back installs its
-wheel alone with `uv tool install`, and says how the plugins come back.
+an answer that took more pages is kept longer. A build has no app profile, so it comes back as its wheel alone, installed
+with `uv tool install`.
+
+**Amendment, 22 Dec: nothing depends on the address of a deleted build.** Dev builds are deleted after a few days, but
+uv asks the address in its receipt again whenever a plugin changes. hz therefore keeps the wheel it runs, verified by its
+sha256, in its cache (`services/install/_own_wheel.py`) and hands uv that file. The receipt keeps naming the release. One
+wheel is kept, replaced once a newer hz started, and removed by an uninstall or a move to the package index. Without a
+good copy a plugin change stops, changes nothing and names `hz system update`, which moves hz to the newest accepted
+version of its channel. After an uninstall on Dev, `uvx heinzel@latest` asks for the newest accepted build and names its
+command, never the old one, and says how the plugins come back.
 
 **Amendment, 22 Dec: a signed channel file for Beta and Dev.** One file at a fixed address names the newest version on
 each, the sha256 of its wheel and the withdrawn versions ([the format and the signing step](../CHANNEL_FILE.md)). An

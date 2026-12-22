@@ -263,16 +263,29 @@ def test_a_named_profile_is_the_persons_choice(mac, capsys):
     assert f"Heinzelmännchen {STABLE}: " in out
 
 
-def test_data_of_a_build_names_the_command_that_brings_the_build_back(mac, capsys):
-    """A build has no app of its own, so its wheel comes back alone; `uvx heinzel@latest` refused in a circle."""
-    choose(mac, "dev")
+@pytest.mark.parametrize(
+    "case",
+    [
+        (("0.9.100.dev40",), "0.9.100-dev.40, the newest build on Dev, run `uv tool install --managed-python"),
+        (("0.9.100.dev31",), "0.9.100-dev.31, the newest build on Dev, run `uv tool install --managed-python"),
+        (("0.9.100.dev30",), "no newer release is published yet, so wait for the next one"),
+        (("0.9.100",), "to install 0.9.100, the newest that fits it, run `uvx --from https://github.com/"),
+    ],
+)
+@pytest.mark.parametrize("name", ["dev", "stable"])
+def test_data_of_a_deleted_build_names_the_newest_one_never_the_old(mac, capsys, case, name):
+    """The advice named the build that wrote the data, which is deleted after a few days."""
+    published_now, names = case
+    choose(mac, name)
     wrote(mac, "0.9.100.dev31")
+    mac.releases = Releases(STABLE, *published_now, accepted=published_now)
     status, _out, err = dry_run(capsys)
     assert status == 1
-    assert 'run `uv tool install --managed-python "heinzel @ https://github.com/' in err
-    assert "/v0.9.100.dev31/heinzel-0.9.100.dev31-py3-none-any.whl" in err
-    assert "without its plugins. Then run `hz system plugin restore --confirm` for the plugins you added" in err
-    assert "`hz system plugin add clock --confirm`" in err
+    assert "written by 0.9.100-dev.31" in err
+    assert names in err
+    assert ("without its plugins. Then run `hz system plugin restore --confirm`" in err) is ("uv tool install" in names)
+    assert ("`hz system plugin add clock --confirm`" in err) is ("uv tool install" in names)
+    assert ("dev31-py3" in err) is (published_now == ("0.9.100.dev31",))
 
 
 @pytest.mark.parametrize(("version", "said"), [("0.9.100.dev31", True), ("0.9.99rc21", False), ("0.9.98", False)])
@@ -461,7 +474,7 @@ def test_the_bare_launchers_recovery_follows_the_channel_too(mac, monkeypatch, t
         ("edge", "0.9.99rc21", "uvx heinzel@0.9.99rc21"),
         (None, "0.9.99rc21", "uvx heinzel@0.9.99rc21"),
         ("stable", "0.9.99rc21", advice.exact_command(Version("0.9.99rc21"))),
-        ("edge", "0.9.99.dev1", advice.exact_command(Version("0.9.99.dev1"))),
+        ("edge", "0.9.99.dev1", "uvx heinzel@latest"),
         ("edge", "0.9.99.dev1+gabc", "uvx heinzel@latest"),
         ("edge", "unknown", "uvx heinzel@latest"),
     ],

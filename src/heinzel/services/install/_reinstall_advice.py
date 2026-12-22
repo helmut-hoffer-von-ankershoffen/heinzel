@@ -94,21 +94,24 @@ def is_build(version: Version) -> bool:
 
 
 def exact_command(version: Version) -> str:
-    """The command that installs exactly the standard app `version`, whatever the channel says.
-
-    A build has no app profile: it comes back alone, from its own wheel, and its plugins are added again.
-    """
+    """The command that installs exactly the standard app `version`, whatever the channel says."""
     wheel = f"{RELEASE_WHEELS}{version}/heinzel-{version}-py3-none-any.whl"
-    if is_build(version):
-        return f'uv tool install --managed-python "heinzel @ {wheel}"'
     # Only release candidates and stable are on PyPI. A candidate for Beta has a stable number, so its number can't
     # tell; its wheel is on GitHub either way.
     core = f"heinzel=={version}" if version.pre else wheel
     return f"uvx --from {core} hz-install --profile {PROFILE_ROOT}/app-v{version}/standard.json"
 
 
+def build_command(version: Version) -> str:
+    """The command that installs the build `version` of Dev alone, from its own wheel: a build has no app profile.
+
+    A build is deleted after a few days, so only one that was just asked for may be named here.
+    """
+    return f'uv tool install --managed-python "heinzel @ {RELEASE_WHEELS}{version}/heinzel-{version}-py3-none-any.whl"'
+
+
 def after_command(version: Version | None) -> str:
-    """What to do after `exact_command` or `reinstall_command` for `version`: a build comes back without plugins."""
+    """What to do after `build_command` for `version`: a build comes back without plugins; empty for any other."""
     if version is None or not is_build(version):
         return ""
     bundled = ", ".join(f"`hz system plugin add {name} --confirm`" for name in BUNDLED_PLUGINS)
@@ -127,8 +130,7 @@ def _parsed(version: str | None) -> Version | None:
 
 def _fitting(channel: str | None, version: Version | None, *, launcher: bool) -> str:
     """The command for an app no older than `version` on `channel` (None: unknown)."""
-    if version is not None and is_build(version):
-        return exact_command(version)
+    # A build is not named: it may be deleted by now. The installer asks for the newest one and names its command.
     if version is None or not version.is_prerelease or not published_form(version):
         return LATEST_COMMAND if launcher else LATEST_INSTALLER
     # Name the exact app: on stable the installer would choose an older one, and the installers of 0.9.99rc1 to rc22
@@ -137,8 +139,11 @@ def _fitting(channel: str | None, version: Version | None, *, launcher: bool) ->
 
 
 def reinstall_advice(running: str) -> str:
-    """What to do after `reinstall_command` for the hz `running`; empty when it brings everything back."""
-    return after_command(_parsed(running))
+    """What to expect of `reinstall_command` for the hz `running`; empty when it brings everything back."""
+    version = _parsed(running)
+    if version is None or not is_build(version):
+        return ""
+    return f"It names the command for the newest build on Dev. {after_command(version)}"
 
 
 def reinstall_command(channel: str | None, running: str) -> str:

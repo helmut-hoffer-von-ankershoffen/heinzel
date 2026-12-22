@@ -222,6 +222,7 @@ class UpdateInstall(UpdateSkip):
                     explicit_source=not automatic,
                     exact_core=exact_core,
                 )
+                self._settle_own_wheel()
                 if scope is not None and plan is not None and candidate is not None:
                     result = self._finish_mutation(scope, plan, candidate, result)
                 return result

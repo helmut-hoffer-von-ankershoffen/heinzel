@@ -5,7 +5,7 @@ the one that wrote them on top: an older app can refuse records it does not know
 """
 
 import sys
-from collections.abc import Iterator
+from collections.abc import Callable, Iterator
 from http import HTTPStatus
 from pathlib import Path
 from urllib.error import HTTPError
@@ -16,8 +16,14 @@ from pydantic import ValidationError
 from heinzel import Config, HeinzelError, Settings
 from heinzel.kernel import EdgeRelease, ReleaseSource, boot
 from heinzel.services.core._settings import unknown_update_channel
-from heinzel.services.install._channels import ChannelFileError, channel_release, label
-from heinzel.services.install._reinstall_advice import after_command, exact_command, is_build, published_form
+from heinzel.services.install._channels import ChannelFileError, channel_release, label, shown_version
+from heinzel.services.install._reinstall_advice import (
+    after_command,
+    build_command,
+    exact_command,
+    is_build,
+    published_form,
+)
 
 RELEASE_TIMEOUT = 15
 """Seconds to wait for each answer about a release candidate."""
@@ -125,23 +131,41 @@ def _candidate(source: ReleaseSource, version: str) -> EdgeRelease | None:
         return None
 
 
-def refuse_older(selected: Version, kept: Version | None) -> None:
+def refuse_older(selected: Version, kept: Version | None, source: Callable[[], ReleaseSource]) -> None:
     """Refuse to put an app on data a newer one wrote.
+
+    `source` is asked only when a build of Dev wrote it: that build may be deleted, so the newest one is named.
 
     Raises:
         HeinzelError: If `kept` is newer than `selected`; it names the command that installs the fitting app.
     """
     if kept is None or kept <= selected:
         return
-    way = (
-        f"to install the app that fits it, run `{exact_command(kept)}`, or name another app with --profile."
-        if published_form(kept) or is_build(kept)
-        else "no published app fits it, so name the one you want with --profile."
-    )
+    if is_build(kept):
+        way = _newest_build(kept, source())
+    elif published_form(kept):
+        way = f"to install the app that fits it, run `{exact_command(kept)}`, or name another app with --profile."
+    else:
+        way = "no published app fits it, so name the one you want with --profile."
     msg = (
-        f"The Heinzel data on this computer was written by {kept}, which is newer than {selected}, the app this "
-        f"command would install, so nothing was changed; {way}"
+        f"The Heinzel data on this computer was written by {shown_version(str(kept))}, which is newer than {selected}, "
+        f"the app this command would install, so nothing was changed; {way}"
     )
-    if more := after_command(kept):
-        msg = f"{msg}\n{more}"
     raise HeinzelError(msg)
+
+
+def _newest_build(kept: Version, source: ReleaseSource) -> str:
+    """How to install the newest accepted release on Dev that fits data the build `kept` wrote.
+
+    Raises:
+        HeinzelError: If the releases can't be read.
+    """
+    newest = next((Version(item.version) for item in accepted_candidates(source)), None)
+    if newest is None or newest < kept:
+        return "no newer release is published yet, so wait for the next one and run this command again."
+    if not is_build(newest):
+        return f"to install {newest}, the newest that fits it, run `{exact_command(newest)}`."
+    return (
+        f"to install {shown_version(str(newest))}, the newest build on Dev, run `{build_command(newest)}`.\n"
+        f"{after_command(newest)}"
+    )

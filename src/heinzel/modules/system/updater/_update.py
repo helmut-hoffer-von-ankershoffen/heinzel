@@ -67,7 +67,6 @@ from heinzel.modules.system.updater._announced import (
     installed_commit,
     installed_identity,
     plugin_commit,
-    sync_tree,
 )
 from heinzel.modules.system.updater._download import DownloadFailedError, server_away
 from heinzel.modules.system.updater._plugin_releases import COMMIT, PinnedPlugins
@@ -277,7 +276,7 @@ class UpdateService(UpdateChannels):
                     message="",
                     next=[],
                 )
-                sync_tree(prefix)
+                self._installed_for_good(prefix)
                 if scope is not None and plan is not None:
                     self._finish_mutation(scope, plan, generation, result, before_handover=snapshot.discard)
                 else:
@@ -344,7 +343,7 @@ class UpdateService(UpdateChannels):
         """What goes into uv, before anything changes: the exact core, and every plugin as it must stay or move.
 
         Plugins from git, a folder or a URL are updated by hand: they go in as installed (one from git at its commit)
-        and must be unchanged afterwards. An answer instead when a release tag has no commit or such a plugin refuses.
+        and must be unchanged afterwards. An answer instead: a release tag has no commit or such a plugin refuses.
 
         Raises:
             HeinzelError: If hz isn't a uv tool from a release or a person chose its wheel, a plugin from git has no

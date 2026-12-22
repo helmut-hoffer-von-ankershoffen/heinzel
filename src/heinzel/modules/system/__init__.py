@@ -70,6 +70,7 @@ from heinzel.modules.system.updater._schedule_edge import core_min_age_hours
 from heinzel.modules.system.updater._schedule_plugins import ScheduledPlugins
 from heinzel.modules.system.updater._update import UpdateService
 from heinzel.services.install._channels import CANDIDATE_CHANNELS
+from heinzel.services.install._own_wheel import OwnWheel
 
 
 def render_channel(report: ChannelReport) -> RenderableType:
@@ -120,6 +121,7 @@ def _update_service(installation: Installation, releases: ReleaseSource, kernel:
     notifier = kernel.resolve(NotifierHeadRefresh) if kernel.provides(NotifierHeadRefresh) else None
     plugins = kernel.resolve(PluginReleases) if kernel.provides(PluginReleases) else None
     daemon = kernel.resolve(DaemonAttestation) if kernel.provides(DaemonAttestation) else None
+    installation.own_wheel = OwnWheel(kernel.settings.cache_dir)
     return UpdateService(
         installation,
         releases,

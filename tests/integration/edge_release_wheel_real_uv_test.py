@@ -31,6 +31,7 @@ from heinzel.modules.system.updater._schedule_state import unlock
 from heinzel.modules.system.updater._update import UpdateService
 from heinzel.services.install import _chosen_wheel, _receipt_pins, _trusted_profile
 from heinzel.services.install import _startup_adoption as proof
+from heinzel.services.install._own_wheel import OwnWheel
 from tests.fixtures.local_http import LoopbackThreadingHTTPServer
 from tests.integration.auto_update_real_uv_test import needs_uv, original_python, tool, wheel  # noqa: F401 - fixtures
 
@@ -38,8 +39,9 @@ pytestmark = [pytest.mark.integration, pytest.mark.timeout(90)]
 
 
 @pytest.fixture
-def installed(tool):  # noqa: F811 - the imported fixture
+def installed(tool, tmp_path):  # noqa: F811 - the imported fixture
     """hz 1.0.0 from the index with a plugin, installed and recorded by real uv (`auto_update_real_uv_test.tool`)."""
+    tool.own_wheel = OwnWheel(tmp_path / "hz-cache")
     return tool
 
 

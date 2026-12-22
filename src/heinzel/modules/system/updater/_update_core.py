@@ -4,6 +4,7 @@ __lazy_modules__ = [
     "heinzel.modules.system._models",
     "heinzel.modules.system._service",
     "heinzel.modules.system.updater._adapter_state",
+    "heinzel.modules.system.updater._announced",
     "heinzel.modules.system.updater._busy",
     "heinzel.modules.system.updater._plugin_releases",
     "heinzel.modules.system.updater._update_rules",
@@ -43,6 +44,7 @@ from heinzel.kernel.install._tool_python import PythonNeed, newer_python
 from heinzel.modules.system._models import UpdateResult
 from heinzel.modules.system._service import RELEASE_TIMEOUT
 from heinzel.modules.system.updater._adapter_state import FileInstallationState
+from heinzel.modules.system.updater._announced import sync_tree
 from heinzel.modules.system.updater._busy import InstallationBusyError
 from heinzel.modules.system.updater._plugin_releases import PinnedPlugins
 from heinzel.modules.system.updater._update_rules import (
@@ -55,6 +57,7 @@ from heinzel.modules.system.updater._update_rules import (
     release_version,
 )
 from heinzel.ports import Clock, InstallationState, ProcessRunner, ReleaseSource
+from heinzel.services.install._trusted_profile import trusted_release
 
 if TYPE_CHECKING:
     from heinzel.modules.system.updater._adapter_state import UpdateKind
@@ -332,6 +335,28 @@ class UpdateCore:
             return
         if plugins:
             log_event(log, "update.plugins.recorded", plugins=plugins)
+
+    def _installed_for_good(self, prefix: Path) -> None:
+        """The new hz started: bring the tool folder to disk and keep the wheel it came from."""
+        sync_tree(prefix)
+        self._settle_own_wheel()
+
+    def _settle_own_wheel(self) -> None:
+        """Keep the release wheel hz runs from now on, for the next change; none once it is from the index.
+
+        Only after the install worked: until then the wheel before it is what a restore needs. Failing never undoes
+        an update that worked: the next change then asks the release itself.
+        """
+        store, release, pin = self._installation.own_wheel, trusted_release(), self._installation.core_pin()
+        if store is None or pin is None:
+            return
+        try:
+            if release is not None and release.url is not None and release.data:
+                store.keep(release.url, release.wheel_sha256, release.data)
+            elif not pin.is_edge:
+                store.forget()
+        except (HeinzelError, OSError) as exc:
+            log_event(log, "update.own_wheel.unkept", level=logging.WARNING, outcome="error", error=type(exc).__name__)
 
     def _state_folder(self) -> Path:
         """The state folder of the installation, for what has to be kept beside it.
