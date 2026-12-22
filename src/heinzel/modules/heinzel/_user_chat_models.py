@@ -34,6 +34,12 @@ class UserTurnState(BaseModel):
     status: Literal["pending", "unresolved", "abandoned", "completed"] = Field(
         description="Recorded request state; an unresolved turn may still be running."
     )
+    running: bool = Field(
+        default=False, description="An unresolved turn still holds the conversation: its answer may yet come."
+    )
+    tools: int = Field(
+        default=0, ge=0, description="How many tools beyond plain reads this turn had asked for; none is undone."
+    )
 
 
 class UserToolActivity(BaseModel):

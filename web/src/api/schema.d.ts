@@ -17014,6 +17014,11 @@ export interface components {
              */
             session_id: string;
             /**
+             * Set Aside
+             * @description The accepted messages on this page that were left without an answer.
+             */
+            set_aside?: string[];
+            /**
              * State
              * @description The authoritative projected lifecycle state.
              * @default proposed
@@ -20278,6 +20283,12 @@ export interface components {
              */
             request_id: string;
             /**
+             * Running
+             * @description An unresolved turn still holds the conversation: its answer may yet come.
+             * @default false
+             */
+            running: boolean;
+            /**
              * Session Id
              * @description The authenticated owner's durable agent session.
              */
@@ -20288,6 +20299,12 @@ export interface components {
              * @enum {string}
              */
             status: "pending" | "unresolved" | "abandoned" | "completed";
+            /**
+             * Tools
+             * @description How many tools beyond plain reads this turn had asked for; none is undone.
+             * @default 0
+             */
+            tools: number;
         };
         /** ValidationError */
         ValidationError: {

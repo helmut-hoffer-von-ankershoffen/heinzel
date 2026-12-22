@@ -1755,6 +1755,7 @@ class SessionCrud(ApprovalIssuer):
             next_cursor = base64.urlsafe_b64encode(encoded).decode().rstrip("=")
         projected = [self.read_message(session_id, event) for event in page]
         queue_head = self._queue_head(events)
+        resolved = {event.data.get("message_id") for event in events if event.kind == "interactive.abandoned"}
         if search_jump and (not projected or projected[0].status == "expired"):
             msg = "This search result is no longer retained; run the search again"
             raise HeinzelError(msg)
@@ -1772,6 +1773,7 @@ class SessionCrud(ApprovalIssuer):
             last_seq=events[-1].seq if events else 0,
             messages=projected,
             queue_head=self.read_message(session_id, queue_head) if queue_head else None,
+            set_aside=[item.id for item in projected if item.role == "user" and item.id in resolved],
             costs=costs.model_copy(
                 update={
                     "unknown_turns": costs.unknown_turns

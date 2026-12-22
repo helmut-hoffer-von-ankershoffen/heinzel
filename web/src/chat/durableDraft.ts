@@ -9,7 +9,12 @@ export type DurableRequest = {
   message: string;
   accepted?: boolean;
   outcome?: "subscription_usage_limit";
+  /** Why it got no answer, in one sentence, so that the line under it still says so after a reload. */
+  reason?: string;
 };
+
+/** What hz accepts as one message; the composer itself takes less. */
+const MAX_MESSAGE = 32_000;
 export type DurableComposerState = {
   text: string;
   pending: DurableRequest | null;
@@ -28,7 +33,8 @@ function isRequest(value: unknown): value is DurableRequest {
     REQUEST_ID.test(request.request_id) &&
     typeof request.message === "string" &&
     request.message.length > 0 &&
-    request.message.length <= 4000 &&
+    request.message.length <= MAX_MESSAGE &&
+    (request.reason === undefined || typeof request.reason === "string") &&
     (request.accepted === undefined || typeof request.accepted === "boolean") &&
     (request.outcome === undefined || (request.outcome === "subscription_usage_limit" && request.accepted === true))
   );

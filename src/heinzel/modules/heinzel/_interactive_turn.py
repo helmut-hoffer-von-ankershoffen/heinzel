@@ -67,7 +67,12 @@ from heinzel.modules.heinzel._session_crud import SessionCrud, is_retired
 from heinzel.modules.heinzel._session_models import QUESTION_ASKED, BackendBinding, SessionMessage
 from heinzel.modules.heinzel._source_set_suggestions import SourceSetSuggestionTools, source_set_suggestion_schemas
 from heinzel.modules.heinzel._source_suggestions import SourceSuggestionTools, source_suggestion_schemas
-from heinzel.modules.heinzel._turn_activity import ToolActivity, TurnActivityProjection, interactive_turn_id
+from heinzel.modules.heinzel._turn_activity import (
+    ToolActivity,
+    TurnActivityProjection,
+    interactive_turn_id,
+    tools_called,
+)
 from heinzel.modules.heinzel._turn_authority_fence import TurnAuthorityFence
 from heinzel.modules.heinzel._turn_skill_adapter import TurnSkillAdapter, skill_tool_schemas
 from heinzel.modules.heinzel._user_proposal_tools import UserProposalTools, user_proposal_schemas
@@ -87,6 +92,15 @@ def _word_count(arguments: dict[str, JsonValue]) -> str:
 
 # Host-owned implementations only. External adapters require separately enforced grants before registration.
 _READ_TOOLS: dict[str, Callable[[dict[str, JsonValue]], str]] = {"text.word_count": _word_count}
+
+
+def _set_aside(event: SessionEvent, events: list[SessionEvent]) -> str:
+    """What the next turn is told about one that was left: whether it ran, and what it may already have done."""
+    if event.data.get("withdrawn") is True:
+        return "The prior message was left unanswered by the person; nothing was done for it."
+    tools = sorted(set(tools_called(events, event.key or "")))
+    done = f" It had already asked for these tools, which may have taken effect: {', '.join(tools)}." if tools else ""
+    return f"The prior turn was set aside with an uncertain outcome; it was not retried.{done}"
 
 
 def _billing(binding: BackendBinding) -> Literal["plan", "api"]:
@@ -374,10 +388,7 @@ class InteractiveTurn:
             omitted = False
             for previous_event in reversed(ordered[:-1]):
                 if previous_event.kind == "interactive.abandoned":
-                    entry = {
-                        "role": "system",
-                        "text": "The prior turn was set aside with an uncertain outcome; it was not retried.",
-                    }
+                    entry = {"role": "system", "text": _set_aside(previous_event, events)}
                     size = len(json.dumps(entry, ensure_ascii=True).encode()) + 2
                     if size > remaining:
                         omitted = True

@@ -2,7 +2,6 @@ import assert from "node:assert/strict";
 import { writeFileSync } from "node:fs";
 import { join } from "node:path";
 import {
-  checkUntilKept,
   createHeinzelWith,
   openAppWithSetupClosed,
   openChatJourney,
@@ -385,27 +384,17 @@ try {
   );
   await page.getByLabel(/^Message /).fill("Continue after the interruption.");
   await page.getByRole("button", { name: "Send" }).click();
-  await page.getByText(/reported its subscription usage limit/).waitFor();
-  // An uncertain turn is never a plain retry (T2): its bubble stays in the conversation with no Try again under it.
-  const uncertain = page
+  // One line under the bubble says what happened and offers both ways on; it is there again after a reload.
+  const unanswered = page
     .locator('[data-message-speaker="you"]')
-    .filter({ hasText: "Continue after the interruption." });
-  await uncertain.first().waitFor();
-  // Once it is no longer on its way, the bubble carries no failure line (not sent, not answered) to retry from.
-  await uncertain.locator('[data-message-state="sending"]').first().waitFor({ state: "detached", timeout: 15000 });
-  assert.equal(
-    await uncertain.locator('[data-message-state="not-sent"], [data-message-state="not-answered"]').count(),
-    0,
-    `uncertain bubble states: ${await uncertain.locator("[data-message-state]").evaluateAll((all) => all.map((e) => e.getAttribute("data-message-state")))}`,
-  );
-  assert.equal(await page.locator("[data-message-state]").getByRole("button", { name: "Try again" }).count(), 0);
+    .filter({ hasText: "Continue after the interruption." })
+    .locator('[data-message-state="not-answered"]');
+  await unanswered.getByText(/usage limit is reached/).waitFor();
+  await unanswered.getByRole("button", { name: "Try again" }).waitFor();
+  assert.equal(await page.getByLabel(/^Message /).isEnabled(), false, "the message waits for a decision");
   await page.reload();
   await revealChat(page);
-  await page.getByText(/may still be running/).waitFor();
-  const setAside = page.getByRole("button", { name: "Set aside this turn" });
-  await checkUntilKept(page.getByRole("checkbox", { name: /will not retry it or undo/ }), setAside);
-  await setAside.click();
-  await page.getByText(/This turn was set aside/).waitFor();
+  await unanswered.getByText(/usage limit is reached/).waitFor();
   const ready = Promise.withResolvers();
   const release = Promise.withResolvers();
   const inserted = Promise.withResolvers();
@@ -424,13 +413,13 @@ try {
   list.search = `?chat=${list.searchParams.get("chat")}`;
   await page.goto(list.href);
   await revealChat(page);
-  await page.getByText(/This turn was set aside/).waitFor();
-  const continueConversation = page.getByRole("button", { name: "Continue conversation" });
-  await watchDisclosure(continueConversation, "continue-conversation-after-reload");
+  const leave = unanswered.getByRole("button", { name: "Leave it" });
+  await leave.waitFor();
+  await watchDisclosure(leave, "leave-it-after-reload");
   if (latePage) {
     await ready.promise;
-    await continueConversation.hover();
-    const box = await continueConversation.boundingBox();
+    await leave.hover();
+    const box = await leave.boundingBox();
     assert.ok(box);
     const pointer = { x: box.x + box.width / 2, y: box.y + box.height / 2 };
     const priorHeight = await page.locator("#content").evaluate((node) => node.getBoundingClientRect().height);
@@ -445,16 +434,18 @@ try {
         (height) => document.getElementById("content").getBoundingClientRect().height > height,
         priorHeight,
       );
-      const stillUnderPointer = await continueConversation.evaluate(
+      const stillUnderPointer = await leave.evaluate(
         (node, { x, y }) => node.contains(document.elementFromPoint(x, y)),
         pointer,
       );
       await page.mouse.up();
-      assert.equal(stillUnderPointer, true, "late page loading keeps the pressed Continue control under the pointer");
+      assert.equal(stillUnderPointer, true, "late page loading keeps the pressed "Leave it" under the pointer");
     } finally {
       await page.evaluate(() => window.__hzReleasePageResize());
     }
-  } else await continueConversation.click();
+  } else await leave.click();
+  // The turn is set aside, its message stays with a quiet mark, and the composer takes the next one.
+  await page.locator('[data-message-state="left"]').waitFor();
   const composer = page.getByLabel(/^Message /);
   await composer.fill("Please continue with the draft.");
   const submit = page.getByRole("button", { name: "Send" });
