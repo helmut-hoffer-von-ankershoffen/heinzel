@@ -147,20 +147,13 @@ def original_python(tmp_path_factory) -> str:
     return private_python(shared)
 
 
-def uv_tool(tmp_path, monkeypatch, wheels, command):
-    """Run `command`, a `uv tool install` of hz, offline from `wheels` into tool folders in `tmp_path`; its
-    `Installation`. The receipt then has no `[tool.options]` table, as one from PyPI has none."""
-    for variable, folder in [("UV_TOOL_DIR", "tools"), ("UV_TOOL_BIN_DIR", "bin"), ("UV_CACHE_DIR", "cache")]:
-        monkeypatch.setenv(variable, str(tmp_path / folder))
-    monkeypatch.setenv("UV_NO_CONFIG", "1")
-    monkeypatch.delenv("UV_EXCLUDE_NEWER", raising=False)
+def offline_uv(wheels, receipt):
+    """Real uv, offline from `wheels`; the receipt then forgets the two offline flags (only those lines), as a PyPI
+    install records neither. Anything else uv writes, an empty `[tool.options]` table included, stays for the test to
+    see."""
     offline = ["--no-index", "--find-links", str(wheels)]
-    receipt = tmp_path / "tools" / "heinzel" / "uv-receipt.toml"
 
     def runner(command, environment=None):
-        """Real uv, offline; the receipt then forgets the two offline flags (only those lines), as a PyPI install
-        records neither. Anything else uv writes, an empty `[tool.options]` table included, stays for the test to see.
-        """
         result = _run([*command, *offline] if command[1:3] == ["tool", "install"] else command, environment)
         if receipt.is_file():
             text = receipt.read_text()
@@ -168,6 +161,19 @@ def uv_tool(tmp_path, monkeypatch, wheels, command):
                 text = text.replace(line, "")
             receipt.write_text(text)
         return result
+
+    return runner
+
+
+def uv_tool(tmp_path, monkeypatch, wheels, command):
+    """Run `command`, a `uv tool install` of hz, offline from `wheels` into tool folders in `tmp_path`; its
+    `Installation`. The receipt then has no `[tool.options]` table, as one from PyPI has none."""
+    for variable, folder in [("UV_TOOL_DIR", "tools"), ("UV_TOOL_BIN_DIR", "bin"), ("UV_CACHE_DIR", "cache")]:
+        monkeypatch.setenv(variable, str(tmp_path / folder))
+    monkeypatch.setenv("UV_NO_CONFIG", "1")
+    monkeypatch.delenv("UV_EXCLUDE_NEWER", raising=False)
+    receipt = tmp_path / "tools" / "heinzel" / "uv-receipt.toml"
+    runner = offline_uv(wheels, receipt)
 
     first = runner(command)
     assert first.returncode == 0, first.stderr

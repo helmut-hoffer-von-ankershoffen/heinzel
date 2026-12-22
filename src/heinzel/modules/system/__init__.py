@@ -9,6 +9,7 @@ __lazy_modules__ = [
     "heinzel.modules.system.plugin._probe",
     "heinzel.modules.system.updater._adapter_state",
     "heinzel.modules.system.updater._announced",
+    "heinzel.modules.system.updater._earlier_names",
     "heinzel.modules.system.updater._schedule_early",
 ]
 
@@ -66,8 +67,9 @@ from heinzel.modules.system.plugin._follow import follow
 from heinzel.modules.system.plugin._probe import probe_github
 from heinzel.modules.system.updater._adapter_state import FileInstallationState
 from heinzel.modules.system.updater._announced import Announcement, cutoffs, trial_start
+from heinzel.modules.system.updater._earlier_names import retire_earlier_names
 from heinzel.modules.system.updater._plugin_releases import PyPIPluginReleases, plugin_releases
-from heinzel.modules.system.updater._schedule_early import core_min_age_hours, name_channel
+from heinzel.modules.system.updater._schedule_early import core_min_age_hours
 from heinzel.modules.system.updater._schedule_plugins import ScheduledPlugins
 from heinzel.modules.system.updater._update import UpdateService
 from heinzel.services.install._channels import CANDIDATE_CHANNELS
@@ -376,8 +378,6 @@ def update(  # noqa: PLR0913 - the service, where to install from, and each answ
         return _previewed(shown, "This was a preview; nothing was changed.", source)
     if shown is not None and plan is not None and plan != shown.token:
         return _previewed(shown, PLAN_CHANGED, source)
-    if source is None:  # an update by hand is how a computer without a web server gets here
-        name_channel(kernel, logging.getLogger(__name__))
     result = service.update(
         source,
         channel=chosen,
@@ -389,6 +389,7 @@ def update(  # noqa: PLR0913 - the service, where to install from, and each answ
         daemon=daemon,
         skip=skip,
     )
+    retire_earlier_names(kernel, __version__, logging.getLogger(__name__))  # a computer without a web server
     return result.model_copy(update={"automatic": _with_schedule(kernel, automatic), "plan": shown})
 
 

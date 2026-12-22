@@ -106,6 +106,8 @@ class Plan:
     """On Dev and Beta: the newest release this installation saw there; `seen_digest` is its wheel's digest then."""
     seen_digest: str | None = None
     """The first digest of `seen_version`'s wheel: another one later holds that release for good (ADR 0114)."""
+    earlier: bool = False
+    """The file also keeps the names an earlier hz knows, which can still be put back (`_earlier_names`)."""
     failed_at: datetime | None = None
     """When the last automatic update failed; None once one worked (zeqvc)."""
     failed_reason: str | None = None
@@ -158,7 +160,7 @@ class Plan:
         def stamp(value: datetime | None) -> str | None:
             return value.isoformat() if value else None
 
-        return {
+        saved = {
             "core": self.core,
             "plugins": self.plugins,
             "window_at": stamp(self.window_at),
@@ -189,6 +191,7 @@ class Plan:
             "failed_downloads": self.failed_downloads,
             "handover_retry_until": stamp(self.handover_retry_until),
         }
+        return _earlier_channel.beside(saved) if self.earlier else saved
 
     @classmethod
     def from_json(cls, data: object, *, fresh: bool = False) -> "Plan":
@@ -264,6 +267,7 @@ class Plan:
             digest=text("digest"),
             seen_version=_earlier_channel.seen(values, "seen_version"),
             seen_digest=_earlier_channel.seen(values, "seen_digest"),
+            earlier=_earlier_channel.in_plan(values),
         )
 
 
@@ -389,7 +393,7 @@ def success_message(running: str) -> str:
 
 def done(plan: Plan, message: str) -> None:
     """Forget what was pending after an update that worked, keeping the message that says so and what is followed."""
-    plan.__dict__.update(Plan(message=message, followed=list(plan.followed)).__dict__)
+    plan.__dict__.update(Plan(message=message, followed=list(plan.followed), earlier=plan.earlier).__dict__)
 
 
 def settle(plan: Plan, running: str, now: datetime) -> None:

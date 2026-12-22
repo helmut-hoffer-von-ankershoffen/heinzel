@@ -16,18 +16,15 @@ import logging
 from collections.abc import Callable
 from dataclasses import dataclass
 from datetime import UTC, datetime, timedelta
-from typing import Any, Protocol
+from typing import Protocol
 
 from packaging.version import InvalidVersion, Version
 
-from heinzel import ConfigEditor, HeinzelError
 from heinzel.kernel import ReleaseCache, ReleaseSource, Settings
-from heinzel.kernel._logging import log_event
 from heinzel.kernel._logging import step as log_step
 from heinzel.modules.system.updater._schedule_kernel import UpdateKernel
 from heinzel.modules.system.updater._schedule_plan import ACCEPTANCE_EVENT, TIMEOUT, Plan, found, success_message
 from heinzel.modules.system.updater._schedule_plan import done as _done
-from heinzel.services.core._earlier_channel import rewrite
 from heinzel.services.install._channels import CANDIDATE_CHANNELS, channel_release, shown_version
 
 _SHA256_LENGTH = 64
@@ -103,18 +100,6 @@ class CoreCheck:
         plan.core_held, plan.core_held_reason = self.held, self.reason
         if self.seen is not None:  # `early_core` keeps the first digest of the same release
             plan.seen_version, plan.seen_digest = self.seen
-
-
-def name_channel(kernel: Any, events: logging.Logger) -> None:  # noqa: ANN401 - any head's kernel
-    """Store Dev under its name now in the user's settings file, once this hz runs for good (`_earlier_channel`).
-
-    A file that can't be written loses nothing: every read translates it, and the next start tries again.
-    """
-    try:
-        if kernel.provides(ConfigEditor) and rewrite(kernel.config, kernel.resolve(ConfigEditor).write):
-            log_event(events, "update.channel_named", outcome="ok")
-    except (HeinzelError, OSError) as exc:
-        log_event(events, "update.channel_named", level=logging.WARNING, outcome="error", error=type(exc).__name__)
 
 
 def restarted(plan: Plan, version: str, kernel: UpdateKernel) -> None:

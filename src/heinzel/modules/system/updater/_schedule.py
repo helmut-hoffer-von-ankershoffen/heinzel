@@ -52,6 +52,7 @@ from heinzel.kernel._logging import step as log_step
 from heinzel.modules.system._handover import RestoredHandoverError
 from heinzel.modules.system.updater import _github_kept, _schedule_early, _schedule_kernel, _schedule_release
 from heinzel.modules.system.updater._download import DownloadFailedError
+from heinzel.modules.system.updater._earlier_names import retire_earlier_names
 from heinzel.modules.system.updater._schedule_held import SchedulePluginNews
 from heinzel.modules.system.updater._schedule_plan import (
     ACCEPTANCE_EVENT,
@@ -228,8 +229,9 @@ class Schedule(SchedulePluginNews, ScheduleRetry):
         with self._editing() as plan:
             self._forget_installed_plugins(plan)
             settle(plan, version, now)
-        if self.development is None:
-            _schedule_early.name_channel(kernel, log)  # after an update came to stay, never before
+        if self.development is None and retire_earlier_names(kernel, version, log, plan=self.plan.earlier):
+            with self._editing() as plan:
+                plan.earlier = False
 
     # Settings and conditions ----------------------------------------------------------------------------------------
 

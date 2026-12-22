@@ -1,15 +1,15 @@
 """The one place that knows the name under which hz stored the channel Dev up to 0.9.99: `edge`.
 
-A computer that followed it keeps its channel: every read translates the word, and the first web server of a newer hz,
-or the next `hz system update`, writes `dev` into the user's settings file. That happens only once the newer hz runs for
-good: an update that is put back leaves the file as the older hz wrote it. The environment variable
-`HZ_UPDATE_CHANNEL` and files hz does not write are translated and stay as they are.
+A computer that followed it keeps its channel: every read translates the word, in the settings file, in
+`HZ_UPDATE_CHANNEL` and in the updater's saved plan. Only an hz that is installed for good writes `dev` into the user's
+settings file and drops the plan's earlier names (`updater._earlier_names`). Until then the older hz can still come
+back by itself, and it knows only the earlier ones. The variable and files hz does not write stay as they are.
 
 End: an update can start from any version since 0.9.66 (ADR 0180), so such a file can turn up at any time until then.
 Delete this file and what calls it in the release that raises that floor to 0.9.100 or later.
 """
 
-from collections.abc import Callable, Mapping
+from collections.abc import Mapping
 
 from heinzel.services.core._config import Config
 from heinzel.spec._config import KERNEL_SECTION
@@ -17,6 +17,8 @@ from heinzel.spec._config import KERNEL_SECTION
 EARLIER = "edge"
 NAME = "dev"
 KEY = "update_channel"
+_PLAN = {"seen_version": "edge_seen", "seen_digest": "edge_seen_digest"}
+"""The updater's saved plan: each key that was renamed, with its earlier name."""
 
 
 def channel(value: object) -> object:
@@ -24,17 +26,10 @@ def channel(value: object) -> object:
     return NAME if value == EARLIER else value
 
 
-def rewrite(config: Config, write: Callable[[str, object], object]) -> bool:
-    """Store Dev under its name now when the user's own file still has the earlier one; whether it did.
-
-    `write` is `ConfigEditor.write`, which locks the file and keeps its comments; what it raises passes through.
-    """
+def stored(config: Config) -> bool:
+    """Whether the user's own settings file, read again now, still has the earlier name."""
     user = next((content for file, content in config.reread().layers if file.scope == "user"), None)
-    table = {} if user is None else Config(files=(), data=user).section(KERNEL_SECTION)
-    if table.get(KEY) != EARLIER:
-        return False
-    write(f"{KERNEL_SECTION}.{KEY}", NAME)
-    return True
+    return user is not None and Config(files=(), data=user).section(KERNEL_SECTION).get(KEY) == EARLIER
 
 
 def seen(plan: Mapping[str, object], key: str) -> str | None:
@@ -42,8 +37,18 @@ def seen(plan: Mapping[str, object], key: str) -> str | None:
 
     Forgetting it would turn a release wheel that hz itself chose on Dev into a person's pin, which never updates.
     """
-    value = plan.get(key, plan.get({"seen_version": "edge_seen", "seen_digest": "edge_seen_digest"}[key]))
+    value = plan.get(key, plan.get(_PLAN[key]))
     return value if isinstance(value, str) else None
 
 
-__all__ = ["channel", "rewrite", "seen"]
+def in_plan(plan: Mapping[str, object]) -> bool:
+    """Whether a saved plan has the earlier names, so an earlier hz wrote it or can still come back to read it."""
+    return any(name in plan for name in _PLAN.values())
+
+
+def beside(plan: Mapping[str, object]) -> dict[str, object]:
+    """`plan` with the earlier names beside the ones now, for an earlier hz that is put back."""
+    return {**plan, **{earlier: plan[now] for now, earlier in _PLAN.items()}}
+
+
+__all__ = ["EARLIER", "KEY", "NAME", "beside", "channel", "in_plan", "seen", "stored"]

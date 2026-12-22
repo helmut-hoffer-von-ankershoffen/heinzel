@@ -8,13 +8,14 @@ import sys
 from collections.abc import Callable, Iterator
 from http import HTTPStatus
 from pathlib import Path
+from typing import TYPE_CHECKING
 from urllib.error import HTTPError
 
 from packaging.version import Version
 from pydantic import ValidationError
 
 from heinzel import Config, HeinzelError, Settings
-from heinzel.kernel import ReleaseSource, WheelRelease, boot
+from heinzel.kernel import ReleaseSource, boot
 from heinzel.services.core._settings import unknown_update_channel
 from heinzel.services.install._channels import ChannelFileError, channel_release, label, shown_version
 from heinzel.services.install._reinstall_advice import (
@@ -24,6 +25,9 @@ from heinzel.services.install._reinstall_advice import (
     is_build,
     published_form,
 )
+
+if TYPE_CHECKING:  # an earlier hz loads this file beside its own kernel, which has no such name
+    from heinzel.kernel import WheelRelease
 
 RELEASE_TIMEOUT = 15
 """Seconds to wait for each answer about a release candidate."""
@@ -68,7 +72,7 @@ def release_source(settings: Settings) -> ReleaseSource:
     return boot(settings.model_copy(update={"plugins_enabled": False})).resolve(ReleaseSource)
 
 
-def accepted_candidates(source: ReleaseSource, channel: str = "dev") -> Iterator[WheelRelease]:
+def accepted_candidates(source: ReleaseSource, channel: str = "dev") -> "Iterator[WheelRelease]":
     """What `channel` offers before it is stable and passed acceptance, newest first; none once stable is newer.
 
     What a channel offers is the updater's own rule (`channel_release`): Dev takes builds and candidates, Beta takes
@@ -113,7 +117,7 @@ def _with_earlier(version: Version) -> list[str]:
     return [str(version)]
 
 
-def _candidate(source: ReleaseSource, version: str) -> WheelRelease | None:
+def _candidate(source: ReleaseSource, version: str) -> "WheelRelease | None":
     """Release candidate `version`, or None when it was withdrawn or never published.
 
     Raises:

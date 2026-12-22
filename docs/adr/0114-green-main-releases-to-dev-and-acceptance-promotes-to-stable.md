@@ -594,11 +594,14 @@ and every pattern that a signing environment admits must be created by that key 
 | Beta | `beta` | those, and accepted `X.Y.Z` that GitHub flags as a pre-release |
 | Dev | `dev` | everything: also builds `X.Y.Z.devN` and today's `X.Y.ZrcN` |
 
-- Dev was called Edge until 0.9.99, and stored under that name. hz reads the old name in a settings file or in
-  `HZ_UPDATE_CHANNEL` as Dev, and stores `dev` once the newer version runs for good, so an update that is put back
-  finds its own word. An hz up to 0.9.99rc32 that a person installs again later doesn't know `dev`: it follows Stable,
-  doctor says so, and nothing is downgraded. Reading the old name ends with the release that raises the update floor
-  (ADR 0180) to 0.9.100 or later. People read Dev everywhere, and a build as `0.9.100-dev.31`.
+- Dev was called Edge until 0.9.99, and stored under that name. hz reads the old name in a settings file, in
+  `HZ_UPDATE_CHANNEL` and in the updater's saved plan as Dev. It stores `dev` only when the running hz is the installed
+  uv tool, that tool is recorded as verified after its trial start, and no rollback copy or other open change is left
+  (`updater/_earlier_names.py`): an earlier hz that comes back by itself finds its own word. An hz up to 0.9.99rc32
+  that a person installs again later doesn't know `dev`: it follows Stable, doctor says so, and nothing is downgraded.
+  0.9.98 and earlier don't start with it until the line `update_channel` is taken out of the settings file. Reading the
+  old name ends with the release that raises the update floor (ADR 0180) to 0.9.100 or later. People read Dev
+  everywhere, and a build as `0.9.100-dev.31`.
 - A flagged `X.Y.Z` counts on Beta and Dev only once its acceptance marker names its wheel's digest. Automatic updates
   ask the same of every release on both channels, a build included.
 - Versions decide by order and nothing downgrades. Leaving Dev for Beta or Stable waits until that channel is as new
