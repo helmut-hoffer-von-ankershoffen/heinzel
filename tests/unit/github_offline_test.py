@@ -10,6 +10,7 @@ import pytest
 from heinzel.heads import _desktop_release
 from heinzel.modules.system import _github
 from heinzel.testing import scaled
+from tests.unit.conftest import no_real_gh
 
 pytestmark = pytest.mark.unit
 
@@ -42,3 +43,20 @@ def test_a_process_with_the_fixture_on_its_path_is_refused():
     )
     assert done.returncode == 1
     assert "the suite stays offline: an hz started by a test asked api.github.com" in done.stderr
+
+
+def test_a_unit_test_that_starts_the_machines_gh_fails_and_names_the_call(tmp_path):
+    def ask(path):
+        command = ["sh", "-c", "gh api user"]  # as a script of the repository would, without a HOME
+        return subprocess.run(command, env={"PATH": path}, cwd=tmp_path, check=False, timeout=scaled(10)).returncode
+
+    refused = pytest.raises(pytest.fail.Exception, match=r"put a stub first on its PATH:\ngh api user\n")
+    with refused, no_real_gh(tmp_path):
+        assert ask(os.environ["PATH"]) == 1
+    assert sorted(path.name for path in tmp_path.iterdir()) == ["gh"]  # no `.local/state/gh/device-id`
+    own = tmp_path / "own"
+    own.mkdir()
+    (own / "gh").write_text("#!/bin/sh\nexit 0\n")
+    (own / "gh").chmod(0o755)
+    with no_real_gh(tmp_path):
+        assert ask(f"{own}{os.pathsep}{os.environ['PATH']}") == 0

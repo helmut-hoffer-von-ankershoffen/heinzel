@@ -7,7 +7,10 @@ examples and takes the same time; `dev` explores new examples on every local run
 import functools
 import os
 import sqlite3
+from collections.abc import Iterator
+from contextlib import contextmanager
 from importlib import import_module
+from pathlib import Path
 from typing import Any
 
 import pytest
@@ -34,6 +37,44 @@ def pytest_collection_finish() -> None:
 def no_paid_model_requests(monkeypatch: pytest.MonkeyPatch) -> None:
     """Unit tests can use FunctionModel/TestModel, never a real paid provider by accident."""
     monkeypatch.setattr(models, "ALLOW_MODEL_REQUESTS", False)
+
+
+REFUSING_GH = """#!/bin/sh
+echo "gh $*" >> "${0%/*}/started"
+echo "the suite stays offline: a unit test started gh" >&2
+exit 1
+"""
+
+
+@contextmanager
+def no_real_gh(folder: Path) -> Iterator[None]:
+    """Put `folder` first on the PATH, with a `gh` that only notes that it was started; one start fails the test."""
+    gh, started = folder / "gh", folder / "started"
+    if not gh.exists():
+        gh.write_text(REFUSING_GH, encoding="utf-8")
+        gh.chmod(0o755)
+    with pytest.MonkeyPatch.context() as patch:  # not the test's own, whose undo() would bring the real one back
+        patch.setenv("PATH", str(folder), prepend=os.pathsep)
+        yield
+    if started.exists():
+        calls = started.read_text(encoding="utf-8")
+        started.unlink()
+        pytest.fail(f"a unit test started the machine's gh; put a stub first on its PATH:\n{calls}", pytrace=False)
+
+
+@pytest.fixture(scope="session")
+def _refusing_gh_folder(tmp_path_factory: pytest.TempPathFactory) -> Path:
+    return tmp_path_factory.mktemp("no-real-gh")
+
+
+@pytest.fixture(autouse=True)
+def _no_real_gh(_refusing_gh_folder: Path) -> Iterator[None]:
+    """No unit test starts the GitHub CLI of the machine: it would ask GitHub as whoever runs the tests.
+
+    Without a HOME it also leaves `.local/state/gh/device-id` in the folder it was started in, which was this checkout.
+    """
+    with no_real_gh(_refusing_gh_folder):
+        yield
 
 
 class _UnsyncedConnection(sqlite3.Connection):

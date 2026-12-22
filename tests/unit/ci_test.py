@@ -2134,44 +2134,19 @@ def test_every_integration_lane_has_its_own_linux_cell(monkeypatch, release_only
     assert "INTEGRATION_SESSIONS" not in step["env"]  # the cell's name alone picks its lane
 
 
-@pytest.mark.parametrize("result", ["cancelled", "failure", "skipped", None])
-def test_ci_ok_is_red_when_an_integration_lane_did_not_pass(result):
+@pytest.mark.parametrize("result", ["success", "cancelled", "failure", "skipped", None])
+def test_ci_ok_is_red_when_an_integration_lane_did_not_pass(tmp_path, result):
     """GitHub gives a matrix one result: `cancelled` when a lane hit its limit, `failure` when one failed."""
-    jobs = _ci_jobs()
-    results = {name: {"result": "success", "outputs": {}} for name in jobs["ci-ok"]["needs"]}
-    verdicts = []
-    for test in ({"result": "success"}, result and {"result": result}):
-        results["test"] = test
-        state = {name: job for name, job in results.items() if job}
-        environment = {
-            "PATH": os.environ["PATH"],
-            "NEEDS": json.dumps(state),
-            "RESULTS": json.dumps(state),
-            "EVENT": "pull_request",
-            "FULL_RELEASE": "true",
-            "FULL_MATRIX": "true",
-            "PLUGINS": "False",
-        }
-        plain = {**environment, "RESULTS": " ".join(job["result"] for job in state.values())}
-        steps = {step["name"]: step["run"] for step in jobs["ci-ok"]["steps"]}
-        verdicts.append(
-            [
-                subprocess.run(
-                    ["bash", "-e", "-c", steps[name]],
-                    env=env,
-                    capture_output=True,
-                    text=True,
-                    check=False,
-                    timeout=scaled(30),
-                ).returncode
-                for name, env in (
-                    ("Fail if any required job failed, naming each with its verdict", plain),
-                    ("Require the complete direct CI workload", environment),
-                )
-            ]
-        )
-    assert verdicts[0] == [0, 0]
-    assert verdicts[1] == [1 if result in ("cancelled", "failure") else 0, 1]
+    results = dict.fromkeys(_ci_jobs()["ci-ok"]["needs"], "success")
+    del results["test"]
+    if result:
+        results["test"] = result
+    code, _ = _ci_ok_verdicts(tmp_path, results, '{"jobs": []}', "")
+    assert code == (1 if result in ("cancelled", "failure") else 0)
+    state = json.dumps({name: {"result": outcome} for name, outcome in results.items()})
+    code, out = _ci_ok_run("", RESULTS=state, FULL_RELEASE="true", FULL_MATRIX="true", PLUGINS="False")
+    assert code == (0 if result == "success" else 1)
+    assert ("Required full CI job did not pass: test" in out) is (result != "success")
 
 
 SITE_ONLY_PATHS = [
@@ -3835,16 +3810,24 @@ def test_homepage_diff_rejects_unavailable_base(homepage_git_repo, event):
 
 
 @pytest.mark.parametrize("result", ["success", "failure", "cancelled"])
-def test_generated_plugin_ci_aggregate_runtime(result):
+def test_generated_plugin_ci_aggregate_runtime(tmp_path, result):
     job = _generated_plugin_ci()["jobs"]["ci-ok"]
     step = next(step for step in job["steps"] if "RESULTS" in step.get("env", {}))
+    gh = tmp_path / "gh"  # asked for the run's jobs after a failure
+    gh.write_text("#!/bin/sh\n")
+    gh.chmod(0o755)
     run = subprocess.run(
         ["bash", "-e", "-c", step["run"]],
         capture_output=True,
         text=True,
         check=False,
         timeout=scaled(30),
-        env={**os.environ, "RESULTS": result, "NEEDS": json.dumps({"test": {"result": result, "outputs": {}}})},
+        env={
+            **os.environ,
+            "PATH": f"{tmp_path}:{os.environ['PATH']}",
+            "RESULTS": result,
+            "NEEDS": json.dumps({"test": {"result": result, "outputs": {}}}),
+        },
     )
     assert (run.returncode == 0) is (result == "success")
 
