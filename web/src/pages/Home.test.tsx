@@ -107,6 +107,19 @@ describe("Home", () => {
     expect(document.querySelector('[data-widget="meeting-tile"]')).toBeNull();
   });
 
+  it("says that the calendar could not be read, and stays quiet when none is connected", async () => {
+    let problem = "Work: The calendar sign-in has expired. Sign in again.";
+    mockApi({ ...base, "/api/org/meetings": () => ({ ...FIXTURES.nothing, problem }) });
+    const { unmount } = renderAt("/");
+    const tile = (await screen.findByRole("heading", { name: "Your calendar could not be read" })).closest("li");
+    expect(within(tile as HTMLElement).getByRole("button", { name: "Open calendar" })).toBeInTheDocument();
+    unmount();
+    problem = "No calendar connected (calendar: no adapter bound).";
+    renderAt("/");
+    await screen.findByRole("heading", { level: 1, hidden: true });
+    expect(document.querySelector('[data-widget="meeting-tile"]')).toBeNull();
+  });
+
   it("leaves the tile out when there is no meeting", async () => {
     mockApi({ ...base, "/api/org/meetings": FIXTURES.nothing });
     renderAt("/");

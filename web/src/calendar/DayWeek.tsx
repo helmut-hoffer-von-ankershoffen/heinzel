@@ -191,6 +191,8 @@ export function DayWeek({
   disabled?: boolean;
 }) {
   const data = week.data && !week.data.problem ? week.data : undefined;
+  // A calendar that could not be read may hold meetings: an empty day is then not "no events".
+  const unread = Boolean(data?.warnings?.length);
   const [declined, setDeclined] = useDeclined();
   const refused = data?.events.filter((event) => lookOf(event) === "declined").length ?? 0;
   const days = data
@@ -277,7 +279,9 @@ export function DayWeek({
       ) : week.isError && !week.data ? (
         <p className="pt-2">{t("calendar.unavailable")}</p>
       ) : !data ? null : shown.length === 0 ? (
-        <p className="pt-2 text-sm text-muted-foreground">{t("calendar.noEventsWeek")}</p>
+        <p className="pt-2 text-sm text-muted-foreground">
+          {t(unread ? "calendar.noEventsRead" : "calendar.noEventsWeek")}
+        </p>
       ) : (
         <>
           {!today && view === "today" && (
@@ -294,6 +298,7 @@ export function DayWeek({
                 onOpen={onSelect}
                 scroll={view === "week"}
                 editable={!!data.working_location_editable}
+                unread={unread}
               />
             ))}
           </ol>
@@ -311,6 +316,7 @@ function DayGroup({
   onOpen,
   scroll,
   editable = false,
+  unread = false,
 }: {
   day: Day<Event>;
   now: number;
@@ -319,6 +325,7 @@ function DayGroup({
   onOpen: (event: Event, row: HTMLElement) => void;
   scroll: boolean;
   editable?: boolean;
+  unread?: boolean;
 }) {
   const isToday = day.relation === "today";
   const id = `agenda-day-${day.key}`;
@@ -391,7 +398,9 @@ function DayGroup({
           {allDay.length > 0 && <div className="pb-1">{rows(allDay)}</div>}
         </div>
         {listed.length === 0 ? (
-          <p className="pb-2 text-sm text-muted-foreground">{t("calendar.noEventsToday")}</p>
+          <p className="pb-2 text-sm text-muted-foreground">
+            {t(unread ? "calendar.noEventsRead" : "calendar.noEventsToday")}
+          </p>
         ) : (
           <>
             {rows(timed.slice(0, split === -1 ? undefined : split))}
@@ -454,8 +463,8 @@ function EventRow({
       className={cn(
         "flex items-start gap-1 border-l-2 border-transparent",
         running && "border-primary",
-        kind === "focus_time" &&
-          "border-muted-foreground/40 bg-[repeating-linear-gradient(135deg,transparent_0_6px,var(--color-muted)_6px_8px)] text-muted-foreground",
+        // Never hatched: that is a meeting you said maybe to.
+        kind === "focus_time" && "border-muted-foreground/40 text-muted-foreground",
         kind === "out_of_office" && "border-warn bg-warn/10",
         (dim || event.choice === "aside") && "text-muted-foreground",
         event.choice === "aside" && "pl-6",
