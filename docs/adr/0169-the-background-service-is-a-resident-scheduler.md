@@ -71,6 +71,9 @@ isolates each run.
    ledger.
 4. **Crashes.** A failed or killed run backs off from 1 s, doubling, to at most 15 min. After 5 failures in a row the
    task is quarantined until another version of hz or of the job's plugin runs, or `hz system daemon resume-job ID`.
+   (Amended 22 December 2026: a task stopped only because its runs took too long is tried again an hour after its last
+   run, then hourly, and one run that finishes in time lifts the quarantine. Children run at background priority, so a
+   busy machine stretches runs of ten seconds to minutes; before, five of those stopped a job for days.)
 5. **Loop.** The supervisor sleeps until the next due slot, look at a child or time limit, at most 30 s, and writes
    `heartbeat.json` every loop. The end of a child (SIGCHLD) or a stop signal ends the sleep at once,
    and so do pause, resume and `resume-job`, which send the supervisor a SIGCHLD.

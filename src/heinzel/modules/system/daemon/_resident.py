@@ -53,6 +53,7 @@ from heinzel.modules.system.daemon._scheduler import (
     DRAIN_SECONDS,
     EXIT_INACTIVE,
     OVERDUE,
+    TOO_LONG,
     Scheduler,
     Spawner,
     Task,
@@ -76,6 +77,13 @@ SUPERVISOR_LOCK = "supervisor.lock"
 RESUME_REQUESTS = "resume-requests.json"
 KEEPING_LABELS = {"org:calendar-reminders": "Calendar reminders"}
 """Plain words for why the service keeps running, by resident task (e9g0); others show their id."""
+
+
+TRIED_HOURLY = (
+    "It is tried once an hour and runs again when it finishes in time, with another version of hz or of its plugin"
+)
+NEEDS_ANOTHER_VERSION = "It runs again with another version of hz or of its plugin"
+"""What lifts a quarantine for running too long, and any other."""
 
 
 class ResidentService:
@@ -223,10 +231,11 @@ class ResidentService:
             task.id: Quarantine(
                 since=since.astimezone(self._zone) if (since := task.quarantined_since or task.last) else None,
                 reason=task.error or "it failed repeatedly",
-                lifted_by="It runs again with another version of hz or of its plugin, or now with "
+                lifted_by=f"{TRIED_HOURLY if slow else NEEDS_ANOTHER_VERSION}, or now with "
                 f"`hz system daemon resume-job {task.id}`",
             )
             for task in stopped
+            for slow in [(task.error or "").startswith(TOO_LONG)]
         }
 
     # The supervisor ---------------------------------------------------------------------------------------------------

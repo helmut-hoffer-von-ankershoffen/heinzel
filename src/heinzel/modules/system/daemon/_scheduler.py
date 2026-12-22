@@ -42,6 +42,16 @@ BACKOFF_FIRST = timedelta(seconds=1)
 BACKOFF_MAX = timedelta(minutes=15)
 QUARANTINE_AFTER = 5
 """Failed runs in a row after which a task stops until another version of hz or its plugin, or `resume-job`."""
+TOO_LONG = "killed: ran longer than"
+"""How the error of a run that used up its time begins."""
+SHUT_DOWN = "stopped: the background service shut down"
+"""The error of a run that outlasted the shutdown."""
+TRIAL_AFTER = timedelta(hours=1)
+"""How long after its last run a task that was quarantined for running too long gets one trial run.
+
+Children run at background priority, so on a busy machine a run of ten seconds can take minutes, and five in a row soon
+come together. That passes; a crash or a memory limit says something about the job, so those wait for a change.
+"""
 MEMORY_LIMIT_MB = 512.0
 """A child above this resident memory is killed and its run recorded as failed."""
 LOOK_FIRST = 1.0
@@ -150,6 +160,11 @@ class TaskState:
     last_error: str | None = None
     skipped: int = 0
     restart_at: datetime | None = None
+
+    def trial_due(self, now: datetime) -> bool:
+        """Whether a quarantined task may show that it finishes in time again: hourly, and only if time stopped it."""
+        slow = self.last_error is not None and self.last_error.startswith(TOO_LONG)
+        return slow and (self.last_end is None or now - self.last_end >= TRIAL_AFTER)
 
     def lift(self) -> None:
         """End the quarantine and the backoff."""
@@ -351,7 +366,7 @@ class Scheduler:
                 if run.child.poll() is None:
                     _quietly(run.child.kill)
                     killed.append(task_id)
-                    self._ended(task_id, run, now, -signal.SIGKILL, "stopped: the background service shut down")
+                    self._ended(task_id, run, now, -signal.SIGKILL, SHUT_DOWN)
                     runs.remove(run)
         self._release_if_idle()
         self.save()
@@ -430,7 +445,7 @@ class Scheduler:
 
     def _plan(self, task: Task, now: datetime) -> None:
         state = self.states[task.id]
-        if state.quarantined is not None or (state.backoff_until is not None and now < state.backoff_until):
+        if self._held(task, state, now):
             return
         if task.trigger == "resident":
             if (
@@ -466,6 +481,12 @@ class Scheduler:
                 continue
             self.queue[task.id].append(slot)
             self.queued_at.setdefault(task.id, now)
+
+    def _held(self, task: Task, state: TaskState, now: datetime) -> bool:
+        """Whether a quarantine without a trial due, or the backoff, keeps the task from starting."""
+        if state.quarantined is not None and (self.running[task.id] or not state.trial_due(now)):
+            return True
+        return state.backoff_until is not None and now < state.backoff_until
 
     def _start_queued(self, now: datetime, mono: float) -> None:
         pending = sorted(
@@ -536,7 +557,7 @@ class Scheduler:
                         code, error = -signal.SIGKILL, f"killed: {run.rss_mb:.0f} MB above {self.memory_limit_mb:.0f}"
                     elif mono >= self._deadline(task, run):
                         _quietly(run.child.kill)
-                        code, error = -signal.SIGKILL, f"killed: ran longer than {task.timeout}"
+                        code, error = -signal.SIGKILL, f"{TOO_LONG} {task.timeout}"
                     else:
                         continue
                 elif run.stopped_as_asked(code):
@@ -562,6 +583,9 @@ class Scheduler:
         if error is not None:
             self._failed(task_id, state, now, error)
             return
+        if state.quarantined_at is not None and run.started > state.quarantined_at:  # the trial run finished in time
+            state.lift()
+            log_event(logger, "daemon.task.released", task=task_id)
         state.failures, state.backoff_until = 0, None
         if state.quarantined is None:  # a parallel run that worked doesn't lift it, so its reason stays
             state.last_error = None
@@ -575,7 +599,8 @@ class Scheduler:
 
     def _failed(self, task_id: str, state: TaskState, now: datetime, error: str) -> None:
         state.failures += 1
-        state.last_error = error
+        if state.quarantined is None or error != SHUT_DOWN:  # a trial cut off there says nothing new about the job
+            state.last_error = error
         backoff = min(BACKOFF_FIRST * 2 ** (state.failures - 1), BACKOFF_MAX)
         state.backoff_until = now + backoff
         if state.failures >= QUARANTINE_AFTER:

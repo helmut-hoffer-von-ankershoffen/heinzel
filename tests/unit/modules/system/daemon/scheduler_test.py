@@ -300,6 +300,77 @@ def test_another_version_of_the_jobs_plugin_lifts_its_quarantine_and_no_other(ma
     assert spawner.ids()[before:] == ["sm:release-notices"]
 
 
+def _quarantine_for_time(make, clocks, spawner):
+    """A job of every five minutes whose runs each take longer than its time, as on a machine under heavy load."""
+    scheduler = make(Task("slack:listen", "cron", "*/5 * * * *", timeout=timedelta(minutes=2)))
+    scheduler.step()
+    while not scheduler.snapshot()[0].quarantined:
+        clocks.advance(30)
+        scheduler.step()
+    assert scheduler.states["slack:listen"].failures == 5
+    return scheduler
+
+
+def test_a_job_stopped_by_a_busy_machine_runs_again_once_a_run_finishes_in_time(make, clocks, spawner):
+    scheduler = _quarantine_for_time(make, clocks, spawner)
+    ran = len(spawner.started)
+    for _ in range(110):  # nothing for 55 minutes
+        clocks.advance(30)
+        scheduler.step()
+    assert len(spawner.started) == ran
+    while len(spawner.started) == ran:
+        clocks.advance(30)
+        scheduler.step()
+    clocks.advance(60)
+    scheduler.step()
+    assert len(spawner.started) == ran + 1  # one trial, and no second beside it
+    assert scheduler.snapshot()[0].quarantined  # until it proves something
+    spawner.finish()
+    scheduler.step()
+    status = scheduler.snapshot()[0]
+    assert (status.quarantined, status.failing, status.error) == (False, False, None)
+    clocks.advance(300)
+    scheduler.step()
+    assert len(spawner.started) == ran + 2  # and it is back on its schedule
+
+
+def test_a_trial_that_takes_too_long_again_waits_another_hour(make, clocks, spawner):
+    scheduler = _quarantine_for_time(make, clocks, spawner)
+    since, ran = scheduler.states["slack:listen"].quarantined_at, len(spawner.started)
+    for _ in range(6 * 120):  # six hours
+        clocks.advance(30)
+        scheduler.step()
+    assert 5 <= len(spawner.started) - ran <= 6
+    status = scheduler.snapshot()[0]
+    assert (status.quarantined, status.quarantined_since) == (True, since)
+
+
+def test_a_trial_cut_off_by_a_shutdown_is_tried_again(make, clocks, spawner):
+    scheduler = _quarantine_for_time(make, clocks, spawner)
+    clocks.advance(3600)
+    scheduler.step()
+    assert len(spawner.live()) == 1
+    scheduler.drain(clocks.advance, seconds=1)
+    restarted = make(*scheduler.tasks)
+    ran = len(spawner.started)
+    for _ in range(130):
+        clocks.advance(30)
+        restarted.step()
+    assert len(spawner.started) == ran + 1
+
+
+def test_a_job_that_crashes_or_grows_too_large_gets_no_trial(make, clocks, spawner):
+    for error in ("exited with 1", "killed: 600 MB above 512"):
+        scheduler = _quarantine_for_time(make, clocks, spawner)
+        scheduler.states["slack:listen"].last_error = error
+        ran = len(spawner.started)
+        for _ in range(3 * 120):
+            clocks.advance(30)
+            scheduler.step()
+        assert len(spawner.started) == ran
+        scheduler.resume("slack:listen")
+
+
 def test_resume_lifts_a_quarantine(make, clocks, spawner):
     scheduler = make(Task(id="org:resident", trigger="resident"))
     scheduler.states["org:resident"].quarantined = "1.0"
