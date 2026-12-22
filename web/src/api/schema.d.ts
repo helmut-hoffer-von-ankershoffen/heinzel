@@ -6820,6 +6820,11 @@ export interface components {
              */
             url?: string | null;
             /**
+             * Where
+             * @description Where it is as one short line, as the countdown shows it; `location` stays the full text.
+             */
+            where?: string | null;
+            /**
              * Withheld
              * @description Fields the connector left out on purpose, so a window can say so (contract 2).
              */
@@ -12113,6 +12118,11 @@ export interface components {
              * @description `then` only: `back_to_back` when it starts within a minute of the first card's end, `overlap` when it starts before that.
              */
             relation?: ("back_to_back" | "overlap") | null;
+            /**
+             * Where
+             * @description Where it is as one short line, as the countdown shows it; the event's `location` is the full text. None when the calendar names no place.
+             */
+            where?: string | null;
         };
         /**
          * MeetingCards

@@ -41,7 +41,11 @@ import type { CardEvent } from "./meetings";
 import { httpsOnly, openUrl } from "./meetings";
 import { ColorDot, dayPlaces, PlaceEditor, PlaceMarkers } from "./WorkingLocation";
 
-export type Event = CardEvent & { calendar_id?: string | null };
+export type Event = CardEvent & {
+  calendar_id?: string | null;
+  /** hz's one short line for `location`, as the countdown shows it. */
+  where?: string | null;
+};
 export type Week = {
   timezone: string | null;
   since: string;
@@ -440,7 +444,7 @@ function EventRow({
   const title = event.title || t("calendar.noTitle");
   const left = t("calendar.left", { span: spanText(state.minutesLeft) });
   const startsIn = t("calendar.startsIn", { span: spanText(state.startsIn) });
-  const where = [event.rooms?.[0] ?? event.location, conferenceProvider(event.conference_url)]
+  const where = [event.rooms?.[0] ?? event.where ?? event.location, conferenceProvider(event.conference_url)]
     .filter(Boolean)
     .join(" · ");
   return (
@@ -489,7 +493,11 @@ function EventRow({
           )}
           <span className={cn("block font-medium break-words", look === "declined" && "line-through")}>{title}</span>
           {meeting && <AnswerMark look={look} />}
-          {where && <span className="block text-sm break-words text-muted-foreground">{where}</span>}
+          {where && (
+            <span className="block text-sm break-words text-muted-foreground" title={event.location ?? undefined}>
+              {where}
+            </span>
+          )}
           {running && (
             <>
               <span className="mt-0.5 flex items-center gap-2 text-sm">

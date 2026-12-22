@@ -991,6 +991,18 @@ struct CountdownPanelTests {
         window.close()
     }
 
+    static func object(_ name: String) -> AttentionObject { situations[name]! }
+
+    /// The real view's pixels at one animation instant.
+    @MainActor
+    static func pixels(_ model: CountdownModel, _ instant: TimeInterval) -> Data {
+        let (window, host) = window(CountdownView(model: model, still: instant, reducesMotion: false), appearance: .aqua)
+        defer { window.close() }
+        let rep = host.bitmapImageRepForCachingDisplay(in: host.bounds)!
+        host.cacheDisplay(in: host.bounds, to: rep)
+        return Data(bytes: rep.bitmapData!, count: rep.bytesPerRow * rep.pixelsHigh)
+    }
+
     @MainActor
     static func snapshots(_ output: URL) async throws {
         try FileManager.default.createDirectory(at: output, withIntermediateDirectories: true)
@@ -1026,8 +1038,17 @@ struct CountdownPanelTests {
         for name in ["free-room-and-link", "in-meeting-next-after", "maybe", "unanswered"] {
             let shown = model(situations[name], at: -1)
             shown.art = CountdownArt(script: artwork ?? "")
+            host.look = CountdownLook(name: "Helmi", age: "grown", build: "regular", beard: nil, hat: "teal", shirt: "blue",
+                                      accessories: [])
             await shown.refresh()
+            precondition(shown.look?.name == "Helmi" && shown.figure != nil, name)
             try write("mac-\(name)-last-minute", shown)
+            // The owner's moment: in the middle, full figure, 180 points, and he moves between two instants.
+            let loud = object(name).loudness == .full
+            precondition((shown.form == .centre && shown.figure == CountdownFigure(view: .full, height: 180, pose: .waiting)) == loud, name)
+            if artwork != nil {
+                precondition((pixels(shown, 1.7) != pixels(shown, 1.95)) == loud, "\(name): moves only in the middle")
+            }
         }
         try write("1-pill", model(Fixture.object(.free), at: -10))
         try write("2-grown", model(Fixture.object(.free), at: -5))

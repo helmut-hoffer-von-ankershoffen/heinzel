@@ -17,6 +17,7 @@ from heinzel.kernel import clean_text
 from heinzel.modules.org._agenda import LOOKAHEAD_DAYS, Agenda, CalendarWeek
 from heinzel.services.core._attention import COUNTED_KINDS, Object, is_meeting, titled
 from heinzel.services.core._attention_choices import Act, Choice, permitted
+from heinzel.services.core._meeting_place import meeting_place, near_places
 
 LATE_WINDOW = timedelta(minutes=15)
 """A meeting that started less than this long ago, with its join still offered, is one the person is late for."""
@@ -62,6 +63,11 @@ class MeetingCard(BaseModel):
         "`asked` for one you have not answered or said maybe to."
     )
     event: Event = Field(description="The meeting, as the calendar connector gave it.")
+    where: str | None = Field(
+        default=None,
+        description="Where it is as one short line, as the countdown shows it; the event's `location` is the full "
+        "text. None when the calendar names no place.",
+    )
     late: bool = Field(default=False, description="`now` only: it started under 15 minutes ago and join is offered.")
     relation: Relation | None = Field(
         default=None,
@@ -178,7 +184,7 @@ def _plain(events: Iterable[Event]) -> list[Event]:
 def _pool(agenda: Agenda, week: CalendarWeek | None) -> list[Event]:
     found: dict[tuple[str, datetime], Event] = {}
     each = [*(week.events if week is not None else ()), *(e for e in (agenda.current, agenda.next) if e is not None)]
-    for event in _plain(Event.model_validate(e.model_dump(exclude={"calendar_id"})) for e in each):
+    for event in _plain(Event.model_validate(e.model_dump(exclude={"calendar_id", "where"})) for e in each):
         found.setdefault((event.id, event.start.astimezone(UTC)), event)
     return sorted(found.values(), key=lambda e: (e.start.astimezone(UTC), e.id))
 
@@ -302,4 +308,12 @@ def read_meetings(
         then = _card("then", follow, owner_email, attention).model_copy(
             update={"relation": _relation(first.event, follow)}
         )
-    return empty.model_copy(update={"first": first, "then": then, "asked": asked})
+    events: list[Event] = list(week.events) if week is not None else []
+
+    def placed(card: MeetingCard | None) -> MeetingCard | None:
+        if card is None or not card.event.location:
+            return card
+        near = near_places(events, card.event.start, agenda.timezone)
+        return card.model_copy(update={"where": meeting_place(card.event, near)})
+
+    return empty.model_copy(update={"first": placed(first), "then": placed(then), "asked": placed(asked)})

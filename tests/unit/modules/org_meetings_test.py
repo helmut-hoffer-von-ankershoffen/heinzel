@@ -241,3 +241,13 @@ def test_on_the_way_no_card_says_late() -> None:
     assert cards.countdown is not None
     assert (cards.first.late, cards.countdown.going) == (False, True)
     assert "arrived" in cards.first.can
+
+
+def test_a_card_and_the_week_name_the_place_as_the_countdown_does() -> None:
+    raw = "Room Linde (7) [Video Room]"
+    cards = cards_for(event("a", NOW + timedelta(hours=1), NOW + timedelta(hours=2), location=raw), now=NOW)
+    assert cards.first is not None
+    assert (cards.first.where, cards.first.event.location) == ("Room Linde", raw)
+    bare = cards_for(event("a", NOW + timedelta(hours=1), NOW + timedelta(hours=2)), now=NOW)
+    assert bare.first is not None
+    assert bare.first.where is None, "a link alone is no place"

@@ -192,7 +192,7 @@ function FirstCard({
       </div>
       {!ended && (
         <>
-          {running ? <NowBody event={event} /> : <PlaceRows event={event} compact={compact} />}
+          {running ? <NowBody card={card} /> : <PlaceRows card={card} compact={compact} />}
           {plainJoin && variant === "tile" && <JoinLink url={plainJoin} />}
           <p className="text-sm text-muted-foreground">
             {running ? (
@@ -265,8 +265,14 @@ function OpenIn({ url, label }: { url: string; label: string }) {
   );
 }
 
+/** The place as hz's one short line, the calendar's full text as its tooltip. */
+function PlaceLine({ card, full }: { card: MeetingCard; full: string }) {
+  return <span title={full}>{card.where ?? full}</span>;
+}
+
 /** The running meeting: room first and large, then the place. */
-function NowBody({ event }: { event: CardEvent }) {
+function NowBody({ card }: { card: MeetingCard }) {
+  const { event } = card;
   const where = room(event);
   const at = place(event);
   return (
@@ -281,30 +287,40 @@ function NowBody({ event }: { event: CardEvent }) {
       {at && (
         <p className={cn("break-words", where && "pl-[22px]")}>
           <span className="sr-only">{t("calendar.card.place")}: </span>
-          {at}
+          <PlaceLine card={card} full={at} />
         </p>
       )}
     </div>
   );
 }
 
-function Fact({ term, children }: { term: string; children: ReactNode }) {
+/** One column for every label of the card, as wide as the longest ("No answer yet (12)"). */
+function Fact({ term, short = false, children }: { term: string; short?: boolean; children: ReactNode }) {
   return (
     <div className="flex gap-2">
-      <dt className="w-20 shrink-0 text-muted-foreground">{term}</dt>
+      <dt className={cn("shrink-0 whitespace-nowrap text-muted-foreground", short ? "w-14" : "w-32")}>{term}</dt>
       <dd className="min-w-0 flex-1 break-words">{children}</dd>
     </div>
   );
 }
 
-function PlaceRows({ event, compact }: { event: CardEvent; compact: boolean }) {
+function PlaceRows({ card, compact }: { card: MeetingCard; compact: boolean }) {
+  const { event } = card;
   const where = room(event);
   const at = place(event);
   if (!where && !at) return null;
   return (
     <dl className={cn("space-y-0.5", compact && "text-[13px]")}>
-      {where && <Fact term={t("calendar.card.room")}>{where}</Fact>}
-      {at && <Fact term={t("calendar.card.place")}>{at}</Fact>}
+      {where && (
+        <Fact short={compact} term={t("calendar.card.room")}>
+          {where}
+        </Fact>
+      )}
+      {at && (
+        <Fact short={compact} term={t("calendar.card.place")}>
+          <PlaceLine card={card} full={at} />
+        </Fact>
+      )}
     </dl>
   );
 }
@@ -495,7 +511,8 @@ function ThenCard({
   const conference = conferenceLink(event.conference_url);
   const join = row.length ? null : conference;
   const link = eventLink(card, cards);
-  const where = room(event) ?? place(event);
+  const at = place(event);
+  const where = room(event) ?? (at ? (card.where ?? at) : null);
   const title = event.title || t("calendar.noTitle");
   return (
     <section aria-label={label.text} className="space-y-1.5">
@@ -508,7 +525,7 @@ function ThenCard({
               variant="ghost"
               aria-expanded={open}
               aria-label={t(open ? "calendar.card.fold" : "calendar.card.unfold", { title })}
-              className="h-auto min-w-0 flex-1 justify-start px-1 py-1 text-left text-[15px] font-semibold whitespace-normal break-words pointer-coarse:min-h-11"
+              className="h-auto min-w-0 flex-1 justify-start px-0 py-1 text-left text-[15px] font-semibold whitespace-normal break-words pointer-coarse:min-h-11"
               onClick={() => setOpen(!open)}
             >
               {title}
@@ -520,7 +537,7 @@ function ThenCard({
         </div>
         {!open && (
           <div className="mt-1 flex items-center justify-between gap-2 text-muted-foreground">
-            <p className="min-w-0 break-words">
+            <p className="min-w-0 break-words" title={at ?? undefined}>
               {timeRange(event, cards)}
               {where ? ` · ${where}` : ""}
             </p>
@@ -552,7 +569,7 @@ function ThenCard({
         {open && (
           <div className="mt-2 space-y-2">
             {join && <JoinLink url={join} />}
-            <PlaceRows event={event} compact={false} />
+            <PlaceRows card={card} compact={false} />
             <p className="text-muted-foreground">{whenLine(event, now, cards)}</p>
             <Guests card={card} running={false} />
             <NotesAndOrganizer event={event} />

@@ -123,7 +123,8 @@
       },
       "kind": "ended",
       "late": false,
-      "relation": null
+      "relation": null,
+      "where": "Main street 1, Springfield"
     },
     "fix": null,
     "now": "2026-12-07T15:02:00Z",

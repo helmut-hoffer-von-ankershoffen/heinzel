@@ -71,7 +71,10 @@ export function MeetingActs({
       )}
       {row.length > 0 && !(mine && acts.pending && !bar) && (
         <div
-          className={cn("flex w-full flex-wrap items-center gap-2 max-sm:gap-1", barred && "max-sm:hidden")}
+          className={cn(
+            "flex w-full flex-wrap items-center gap-2 max-sm:flex-nowrap max-sm:gap-1",
+            barred && "max-sm:hidden",
+          )}
           data-meeting-acts=""
         >
           {row.filter((choice) => !choice.more).map(draw)}
@@ -83,14 +86,16 @@ export function MeetingActs({
               title={t("calendar.card.more")}
               aria-label={t("calendar.card.more")}
               aria-expanded={more}
-              className={cn(small && "size-8", "max-sm:w-9 pointer-coarse:h-11 sm:pointer-coarse:w-11")}
+              className={cn(small && "size-8", "max-sm:w-7 max-sm:shrink-0 pointer-coarse:h-11 sm:pointer-coarse:w-11")}
               onClick={() => setMore(!more)}
             >
               <Ellipsis aria-hidden="true" />
             </Button>
           )}
-          {more && <div className="flex w-full flex-wrap gap-2">{behind.map(draw)}</div>}
         </div>
+      )}
+      {more && row.length > 0 && !(mine && acts.pending && !bar) && (
+        <div className={cn("flex w-full flex-wrap gap-2", barred && "max-sm:hidden")}>{behind.map(draw)}</div>
       )}
       {mine && !bar && <Draft state={state} title={card.event.title || t("calendar.noTitle")} />}
       {mine && !bar && <Status state={state} />}
@@ -108,7 +113,7 @@ function Act({
   choice: Choice;
   state: MeetingState;
   small: boolean;
-  /** Four buttons or more: on a phone they give up their icons and some padding. */
+  /** Four buttons or more: on a phone they give up icons and padding, never a word, so More stays on their line. */
   tight: boolean;
   press: (choice: Choice) => void;
 }) {
@@ -126,7 +131,11 @@ function Act({
       type="button"
       variant={choice.primary ? "solid" : "outline"}
       size={small ? "sm" : "default"}
-      className={cn(tight ? "max-sm:px-2" : "max-sm:px-2.5", "pointer-coarse:min-h-11")}
+      className={cn(
+        tight ? "max-sm:px-1 max-sm:text-[13px]" : "max-sm:px-2",
+        "max-sm:min-w-0 max-sm:flex-auto",
+        "pointer-coarse:min-h-11",
+      )}
       disabled={state.acts.busy}
       onClick={() => press(choice)}
     >

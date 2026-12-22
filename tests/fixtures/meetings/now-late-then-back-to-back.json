@@ -143,7 +143,8 @@
       },
       "kind": "now",
       "late": true,
-      "relation": null
+      "relation": null,
+      "where": "Main street 1, Springfield"
     },
     "fix": null,
     "now": "2026-12-07T14:03:00Z",
@@ -239,7 +240,8 @@
       },
       "kind": "then",
       "late": false,
-      "relation": "back_to_back"
+      "relation": "back_to_back",
+      "where": "Main street 1, Springfield"
     },
     "timezone": "UTC",
     "unanswered": 0,

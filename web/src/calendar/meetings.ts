@@ -57,6 +57,8 @@ export type GuestGroups = {
 export type MeetingCard = {
   kind: "now" | "next" | "ended" | "then" | "asked";
   event: CardEvent;
+  /** Where it is as one short line, from hz's one formatter; `event.location` is the full text. */
+  where?: string | null;
   late?: boolean;
   relation?: "back_to_back" | "overlap" | null;
   guests: GuestGroups;

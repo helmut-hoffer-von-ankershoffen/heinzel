@@ -152,6 +152,10 @@ class CalendarWeekEvent(Event):
     """An occurrence in the weekly view, labeled with its source when available."""
 
     calendar_id: str | None = Field(default=None, description="Source calendar id, when reading several calendars.")
+    where: str | None = Field(
+        default=None,
+        description="Where it is as one short line, as the countdown shows it; `location` stays the full text.",
+    )
 
 
 class CalendarSelection(BaseModel):
@@ -403,6 +407,13 @@ def read_week(  # noqa: PLR0913, PLR0917 - the week, and where the selection com
         return CalendarWeek(
             timezone=zone, since=since, until=until, problem=f"Reading your calendar failed: {type(exc).__name__}"
         )
+    plain: list[Event] = list(events)
+    placed = [
+        event.model_copy(update={"where": meeting_place(event, near_places(plain, event.start, zone))})
+        if event.location
+        else event
+        for event in events
+    ]
     return CalendarWeek(
         timezone=zone,
         since=since,
@@ -416,7 +427,7 @@ def read_week(  # noqa: PLR0913, PLR0917 - the week, and where the selection com
         events=sorted(
             (
                 event
-                for event in events
+                for event in placed
                 if event.status != "cancelled"
                 and event.start.astimezone(UTC) < until.astimezone(UTC)
                 and event.end.astimezone(UTC) > since.astimezone(UTC)
