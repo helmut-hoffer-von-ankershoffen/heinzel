@@ -7,12 +7,13 @@ import signal
 import subprocess
 import time
 from collections.abc import Mapping, Sequence
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from datetime import datetime
 from pathlib import Path
 from typing import IO, TYPE_CHECKING, cast
 
 from heinzel.kernel._logging import log_event
+from heinzel.services.core._job_start import VARIABLE, JobStart
 
 if TYPE_CHECKING:
     from psutil import Process
@@ -132,6 +133,8 @@ class ProcessSpawner:
     """How to run hz: the shim, or `python -m heinzel`."""
     environment: Mapping[str, str] | None = None
     stderr: Path | None = None
+    starts: Mapping[str, JobStart] = field(default_factory=dict[str, JobStart])
+    """The jobs whose plugin may be loaded alone; every other run loads all plugins."""
 
     def __call__(self, task_id: str, slot: datetime | None) -> "Child":
         """Start the child for one run.
@@ -141,17 +144,24 @@ class ProcessSpawner:
         """
         argv = [*self.command, "system", "daemon", "run-job", task_id, *(["--slot", slot.isoformat()] if slot else [])]
         if self.stderr is None:
-            return self._start(argv, subprocess.DEVNULL)
+            return self._start(argv, subprocess.DEVNULL, self._environment(task_id))
         with self.stderr.open("ab") as errors:
-            return self._start(argv, errors)
+            return self._start(argv, errors, self._environment(task_id))
 
-    def _start(self, argv: list[str], errors: int | IO[bytes]) -> "Child":
+    def _environment(self, task_id: str) -> dict[str, str] | None:
+        own = dict(self.environment) if self.environment is not None else None
+        if (start := self.starts.get(task_id)) is None:
+            return own
+        return {**(os.environ if own is None else own), VARIABLE: start.variable()}
+
+    @staticmethod
+    def _start(argv: list[str], errors: int | IO[bytes], environment: dict[str, str] | None) -> "Child":
         process = subprocess.Popen(  # noqa: S603 - the fixed hz command and a registered job id, no shell
             argv,
             stdin=subprocess.DEVNULL,
             stdout=subprocess.DEVNULL,
             stderr=errors,
-            env=dict(self.environment) if self.environment is not None else None,
+            env=environment,
             start_new_session=True,
             close_fds=True,
         )

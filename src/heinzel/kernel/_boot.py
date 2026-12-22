@@ -1,14 +1,37 @@
-"""Boot: load the configuration, discover every module and build the kernel. What heads call on start-up."""
+"""Boot: load the configuration, discover every module and build the kernel. What heads call on start-up.
 
+One run of a scheduled job may boot through `boot_job`: loading every installed plugin is half the cost of a run that
+mostly finds nothing to do (ADR 0169). Nothing there guesses what a job needs. `JobKernel` answers alone only what
+other plugins can't change: a service or settings that Core or the job's own plugin provides. Everything else,
+including whatever `Kernel` learns later, loads the other plugins first, through the same discovery and source checks
+as an ordinary start, and is then answered by the complete kernel. What was built until then stays.
+"""
+
+import contextlib
+import contextvars
 import email.policy
+import logging
 import mimetypes
+import sys
+import threading
+from collections.abc import Callable, Generator, Iterable, Mapping
+from importlib.metadata import entry_points
 from pathlib import Path
+from typing import Any
 
+from heinzel.kernel._bindings import CapabilityView
 from heinzel.kernel._config import KERNEL_SECTION, Config
-from heinzel.kernel._discovery import discover
-from heinzel.kernel._kernel import Kernel
+from heinzel.kernel._discovery import ENTRY_POINT_GROUP, discover
+from heinzel.kernel._errors import HeinzelError
+from heinzel.kernel._injection_types import injected_type
+from heinzel.kernel._kernel import Kernel, ModuleRecord
+from heinzel.kernel._logging import log_event
 from heinzel.kernel._settings import Settings
 from heinzel.kernel._source_loading import SourceDiscovery
+from heinzel.services.core._job_start import JobStart, NeedsFullStartError, OtherPlugins, installed_plugins, plain
+from heinzel.services.core._live_settings import LiveSettings
+
+logger = logging.getLogger(__name__)
 
 _installed_sources = SourceDiscovery(installed=True)
 # Fixed host bootstrap for MIME parsing, independent of any plugin declaration.
@@ -43,3 +66,154 @@ def boot(
         settings = settings.model_copy(update={"disabled_modules": frozenset()})
     records, errors = discover(plugins=not builtin_only and settings.plugins_enabled, source_discovery=source_discovery)
     return Kernel(settings, records, errors, config, source_discovery=source_discovery)
+
+
+type Found = tuple[Iterable[ModuleRecord], Mapping[str, str]]
+"""What discovery returns: the modules, and the plugins that failed to load."""
+
+_OWN = frozenset({"complete", "loaded_only", "_answers_alone", "_find_all", "_full", "_loading", "_scope"})
+"""What `JobKernel` adds; it stays its own once the kernel is complete."""
+
+ANSWERED_ALONE = _OWN | {
+    # Asking: the methods below, or `Kernel`'s own where they only go through these.
+    *("available", "bind", "call", "fresh_settings", "invoke", "provides", "refresh_live_bindings", "resolve"),
+    *("_available", "_inject"),
+    # What those read: Core's and the job's plugin's own registrations, which other plugins only add to.
+    *("config", "settings", "_callback_owners", "_factories", "_factory_instances", "_instances", "_live"),
+    *("_unavailable", "capability_settings"),
+}
+"""All a `JobKernel` answers before the other plugins are loaded; every other name loads them first."""
+
+
+class JobKernel(Kernel):
+    """A kernel with one plugin that becomes the complete one when asked for anything other plugins may change."""
+
+    def __init__(
+        self,
+        settings: Settings,
+        found: Found,
+        config: Config,
+        *,
+        find_all: Callable[[], Found],
+        source_discovery: SourceDiscovery | None = None,
+    ) -> None:
+        """Register `found`; `find_all` discovers every plugin, at most once."""
+        self._full: Kernel | None = None
+        self._loading = False
+        self._scope = threading.local()
+        self._find_all = find_all
+        with self.loaded_only():
+            super().__init__(settings, *found, config, source_discovery)
+
+    def __getattribute__(self, name: str) -> Any:  # noqa: ANN401 - whatever `Kernel` has
+        """Answer from the complete kernel once there is one; before, only `ANSWERED_ALONE` needs none."""
+        own = super().__getattribute__
+        if name.startswith("__"):
+            return own(name)
+        if (full := own("__dict__").get("_full")) is not None:
+            return own(name) if name in _OWN else getattr(full, name)
+        if name in ANSWERED_ALONE or own("_answers_alone")():
+            return own(name)
+        return getattr(own("complete")(name), name)
+
+    def _answers_alone(self) -> bool:
+        return getattr(self._scope, "depth", 0) > 0
+
+    @contextlib.contextmanager
+    def loaded_only(self) -> Generator[None]:
+        """Let this thread look only at what is loaded: for a question whose answer other plugins can't change."""
+        self._scope.depth = getattr(self._scope, "depth", 0) + 1
+        try:
+            yield
+        finally:
+            self._scope.depth -= 1
+
+    def provides(self, kind: object) -> bool:
+        """As `Kernel.provides`: Core or the job's plugin provides it, or any plugin once all are loaded."""
+        if super().provides(kind):
+            return True
+        kind = injected_type(kind)
+        if not isinstance(kind, type) or plain(kind) or self._answers_alone():
+            return False
+        return self.complete(kind.__name__).provides(kind)
+
+    def resolve[T](self, kind: type[T]) -> T:
+        """As `Kernel.resolve`; the capability view and a type nothing loaded provides need every plugin."""
+        if not self._answers_alone() and (kind is CapabilityView or not self.provides(kind)):
+            return self.complete(kind.__name__).resolve(kind)
+        return super().resolve(kind)
+
+    def complete(self, asked: str) -> Kernel:
+        """Load every other plugin, once, and return the complete kernel; `asked` is what needed them, for the log.
+
+        Raises:
+            HeinzelError: If loading them asks for them again.
+        """
+        with self._live.lock:
+            if self._full is not None:
+                return self._full
+            if self._loading:
+                msg = f"Loading every plugin for this job asked for {asked}, which needs every plugin."
+                raise HeinzelError(msg)
+            self._loading = True
+            try:
+                log_event(logger, "kernel.job.completed", asked=asked)
+                self._full = _CompleteKernel(self, self._find_all())
+            finally:
+                self._loading = False
+            return self._full
+
+
+class _CompleteKernel(Kernel):
+    """The kernel with every plugin, holding what the job's kernel already built; injected as that one."""
+
+    def __init__(self, started: JobKernel, found: Found) -> None:
+        self._started_live = started._live  # noqa: SLF001 - the same kernel, completed
+        with started.loaded_only():
+            super().__init__(started.settings, *found, started.config, started.source_discovery)
+            built, made = started._instances, started._factory_instances  # noqa: SLF001 - as above
+            own = {CapabilityView}  # with every plugin's adapters; the earlier one was never handed out
+            self._instances |= {kind: instance for kind, instance in dict(built).items() if kind not in own}
+            self._instances[Kernel] = started
+            self._factory_instances |= made
+
+    @property
+    def _live(self) -> LiveSettings:  # the record of what was built moves over
+        return self._started_live
+
+    @_live.setter
+    def _live(self, value: LiveSettings) -> None:
+        del value
+
+
+def boot_job(start: JobStart, *, cwd: Path | None = None) -> Kernel:
+    """Boot for one run with only the plugin `start` names, or in full if what is installed changed since.
+
+    Raises:
+        NeedsFullStartError: If that plugin can't be loaded alone; no code of the job ran.
+    """
+    config = Config.load(cwd)
+    settings = config.settings(Settings, KERNEL_SECTION)
+    if start.installed != installed_plugins(settings):
+        return boot(settings, cwd=cwd)
+    sources = _installed_sources
+    others = OtherPlugins(
+        entry.module
+        for entry in entry_points(group=ENTRY_POINT_GROUP)
+        if entry.dist is None or entry.dist.name != start.distribution
+    )
+    sys.meta_path.insert(0, others)
+    records, errors = discover(source_discovery=sources, only={start.distribution})
+    if errors or others.refused:
+        problem = others.refused or "; ".join(errors.values())
+        msg = f"{start.distribution} can't be loaded alone: {problem}"
+        raise NeedsFullStartError(msg)
+    context = contextvars.copy_context()  # what this start skips, such as view bundles, a later load skips too
+
+    def find_all() -> Found:
+        others.packages = frozenset()
+        return context.run(discover, source_discovery=sources)
+
+    kernel = JobKernel(settings, (records, errors), config, find_all=find_all, source_discovery=sources)
+    others.load = kernel.complete
+    return kernel

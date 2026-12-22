@@ -53,6 +53,13 @@ isolates each run.
    within about 2 s. Looking for new descendants lists every process, so that happens 1 s after the start and then after
    twice as long each time, at most 15 s, and at once when the known ones grew by a quarter of the limit: a new
    descendant that grows alone is found after up to 15 s. The time limit stays exact.
+   Loading every plugin is half of what a run costs, so the supervisor, which has them all, tells the child of a slot
+   when the job's plugin may be loaded alone: neither the job nor its module requires a capability, and its
+   distribution neither needs another plugin's nor is needed by one, shares no service type and loaded without a
+   problem. Everything else starts in full. This is not a promise the child relies on: its kernel answers alone only
+   what Core or the job's plugin provides, and any other question loads every plugin first, through the same source
+   checks. A child that finds other plugins installed than the supervisor starts in full, and one that can't load the
+   plugin alone starts again in full before any job ran.
 3. **Triggers.** A job has exactly one of `schedule` (cron, as before), `every` (an interval, slots on a fixed grid) or
    `resident=True` (started again whenever it exits). It has `max_parallel` (default 1) and `overlap` `skip` or
    `queue`. `daemon.max_children` (default 4) caps the children running at once. Slots, `catch_up`, idempotency and
