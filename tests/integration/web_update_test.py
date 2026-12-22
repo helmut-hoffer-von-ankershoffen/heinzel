@@ -339,7 +339,7 @@ def test_the_status_says_when_the_desktop_app_is_older_than_this_server(
 ):
     _app_here(monkeypatch, version)
     desktop = client(make_kernel, tmp_path).get("/api/update-status", headers=AUTH).json()["desktop"]
-    unfailed = {"held": False, "failures": 0}
+    unfailed = {"held": False, "failures": 0, "waits_for": None, "next_try_at": None}
     assert desktop == {"version": version, "variant": "electron", "behind": behind} | unfailed
 
 

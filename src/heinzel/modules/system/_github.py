@@ -16,6 +16,7 @@ from typing import Any, override
 from pydantic import SecretStr
 
 from heinzel import __version__
+from heinzel.services.core import _github_limit
 
 GITHUB_API = "https://api.github.com"
 MAX_BYTES = 1_000_000
@@ -157,6 +158,9 @@ def _open(request: urllib.request.Request, timeout: float) -> bytes:
         HTTPError: If GitHub answers with another error.
         OSError: If GitHub cannot be reached.
     """
+    anonymous = not request.has_header("Authorization")
+    if anonymous and (until := _github_limit.waits_until()) is not None:
+        raise RateLimitedError(int(until), authenticated=False)
     opener = urllib.request.build_opener(_GitHubApiRedirects)
     authority = hashlib.sha256(str(request.get_header("Authorization", "")).encode()).hexdigest()
     key = f"{request.full_url}\n{authority}"
@@ -188,8 +192,10 @@ def _open(request: urllib.request.Request, timeout: float) -> bytes:
                 if reset and reset.isdigit()
                 else (int(time.time()) + int(retry) if retry and retry.isdigit() else None)
             )
+            if anonymous:  # every part of hz here shares that limit, so all of them wait
+                _github_limit.refused(exc.code, dict(headers.items()) if headers else None)
             exc.close()
-            raise RateLimitedError(when, authenticated=request.has_header("Authorization")) from None
+            raise RateLimitedError(when, authenticated=not anonymous) from None
         raise
     except http.client.HTTPException as exc:  # e.g. a truncated answer: as unreachable as a refused connection
         raise OSError(exc) from exc

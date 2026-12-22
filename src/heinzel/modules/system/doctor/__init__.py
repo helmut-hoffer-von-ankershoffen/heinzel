@@ -19,6 +19,7 @@ from heinzel.kernel.install._uv_locate import find_uv
 from heinzel.modules.system.doctor import _activity, _compute
 from heinzel.modules.system.doctor import _repair_walk as fixing
 from heinzel.modules.system.doctor._self_heal import Healer, HealReport
+from heinzel.services.core import _github_limit
 from heinzel.services.core._settings import unknown_update_channel
 from heinzel.services.install._channels import shown_version
 from heinzel.spec._activity import WINDOWS, ActivityReport
@@ -279,6 +280,8 @@ def core(kernel: Kernel) -> list[Check]:
     checks.extend(continuity_checks(kernel))
     checks.extend(channel_checks(kernel))
     checks.append(release_check(settings))
+    if (until := _github_limit.waits_until()) is not None:  # not a fault: hz waits, and says until when
+        checks.append(Check(name="github limit", status=Status.UP, detail=_github_limit.sentence(until)))
     checks.append(activity_check(settings))
     for name, directory in (("data_dir", settings.data_dir), ("cache_dir", settings.cache_dir)):
         existing = next((p for p in (directory, *directory.parents) if p.exists()), None)

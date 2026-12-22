@@ -1029,6 +1029,34 @@ it("says when the desktop app is older than the server and updates it with one b
   expect(startUpdate).not.toHaveBeenCalled();
 });
 
+it("says why the desktop app's update waits and when hz tries again", async () => {
+  const next = new Date(2026, 11, 22, 14, 32);
+  mockApi({
+    ...shell,
+    "/api/update-status": {
+      ...status,
+      latest: status.current,
+      available: false,
+      desktop: {
+        version: "0.0.9",
+        variant: "native",
+        behind: true,
+        held: true,
+        waits_for: "GitHub's limit for requests without a login is used up on this network.",
+        next_try_at: next.toISOString(),
+      },
+    },
+  });
+  const user = userEvent.setup();
+  renderAt("/");
+  await user.click(await screen.findByRole("button", { name: /^Desktop app 0\.0\.9 is older than 0\.1\.0/ }));
+  const time = next.toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" });
+  expect(await screen.findByText(/used up on this network\./)).toHaveTextContent(
+    `hz tries again by itself after ${time}.`,
+  );
+  expect(screen.getByRole("button", { name: "Update desktop app" })).toBeInTheDocument(); // a person still may
+});
+
 it("offers no desktop update when the desktop app is current", async () => {
   const current = { ...status, latest: status.current, available: false };
   mockApi({

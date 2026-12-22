@@ -142,6 +142,11 @@ to; the music player contacts the band host after you press Play (see "Music tra
   - `api.github.com`: only for an hz installed from a release tag and only when a newer one exists, up to three GETs
     (the release, its tag, and the tag object) for the commit the tag names; again up to three right before
     installing.
+  - `api.github.com`, for plugins installed from GitHub: what is new, at most 6 requests an hour after the first look.
+  - For the installed Mac app, once per new release: `github.com` for the app and its proof, and `api.github.com` to
+    check them. The verified download is kept in the cache folder until it is installed.
+  - When GitHub answers that its limit for requests without a login is used up, hz asks nothing there until the time
+    GitHub names.
   - When installing, after a 30-second warning: `uv` downloads exactly the announced versions from PyPI (`pypi.org`,
     `files.pythonhosted.org`) or, for hz from a release tag, from `github.com`. It may also contact the git remote of a
     plugin you installed from git, to find the commit already installed; it installs nothing new from there.

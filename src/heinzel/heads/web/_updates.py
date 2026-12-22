@@ -28,8 +28,10 @@ from heinzel.kernel._desktop_app import DesktopVariant, desktop_app_here
 if TYPE_CHECKING:
     from heinzel.kernel import _head_view
 
+from heinzel.heads import _desktop_kept
 from heinzel.kernel._desktop_update_failure import desktop_update_failure, desktop_update_started, may_replace_app
 from heinzel.kernel._logging import log_event
+from heinzel.services.core import _github_limit
 from heinzel.services.install._channels import app_stays, without_app
 
 if TYPE_CHECKING:
@@ -71,6 +73,12 @@ class DesktopAppStatus(BaseModel):
         "comes, or this account may not replace the app.",
     )
     failures: int = Field(default=0, description="How many attempts to bring it to this release have not succeeded.")
+    waits_for: str | None = Field(
+        default=None, description="Why its update waits now, in one plain line; none while nothing holds it."
+    )
+    next_try_at: datetime | None = Field(
+        default=None, description="When hz tries again by itself; none when nothing failed or a person has to."
+    )
 
 
 class DesktopUpdateStarted(BaseModel):
@@ -246,13 +254,21 @@ def _desktop_status() -> DesktopAppStatus | None:
         behind = older and not without_app(__version__)
     except InvalidVersion:
         behind = False
+    now = time.time()
     failure = desktop_update_failure(Path.home(), __version__) if behind else None
+    held = failure is not None and failure.holds(now)
+    waits_for, next_try = (failure.reason, failure.next_try) if failure is not None and held else (None, None)
+    limit = _github_limit.waits_until(now) if behind and not held else None
+    if limit is not None and not _desktop_kept.has(__version__, found.variant):  # GitHub first, the app after it
+        waits_for, next_try, held = _github_limit.USED_UP, limit, True
     return DesktopAppStatus(
         version=found.version,
         variant=found.variant,
         behind=behind,
-        held=behind and (not may_replace_app(Path(found.path)) or (failure is not None and failure.holds(time.time()))),
+        held=behind and (held or not may_replace_app(Path(found.path))),
         failures=0 if failure is None else failure.tries,
+        waits_for=waits_for,
+        next_try_at=None if next_try is None else datetime.fromtimestamp(next_try, UTC),
     )
 
 

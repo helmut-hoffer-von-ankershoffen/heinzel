@@ -583,6 +583,18 @@ export function UpdateStatus() {
                   {t(manualRestart ? "updates.desktopRestartManual" : "updates.desktopHow")}
                 </p>
               )}
+              {desktop.waits_for && !desktopUpdate.isSuccess && (
+                <p className="text-xs text-muted-foreground">
+                  {desktop.waits_for}
+                  {desktop.next_try_at &&
+                    ` ${t("updates.desktopNextTry", {
+                      time: new Date(desktop.next_try_at).toLocaleTimeString([], {
+                        hour: "2-digit",
+                        minute: "2-digit",
+                      }),
+                    })}`}
+                </p>
+              )}
               {desktopUpdate.error && (
                 <p role="alert" className="text-bad">
                   {desktopUpdate.error.message}

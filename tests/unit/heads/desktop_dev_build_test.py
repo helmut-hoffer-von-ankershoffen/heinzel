@@ -1,6 +1,7 @@
 """A build of Dev (`X.Y.Z.devN`) has no Mac app: the installed one stays, and nothing calls that a failure."""
 
 import json
+from datetime import UTC, datetime
 from pathlib import Path
 from types import SimpleNamespace
 
@@ -170,7 +171,10 @@ def test_the_web_servers_check_never_asks_github_for_a_builds_app(on, mac, monke
     monkeypatch.delenv("HZ_DESKTOP_ISOLATED", raising=False)
     entry = _app.desktop_executable(None)  # type: ignore[arg-type] - the fixture's
     server = SimpleNamespace(
-        _version=version, _kernel=SimpleNamespace(resolve=lambda _: SimpleNamespace(tool_entrypoints=lambda: [entry]))
+        _version=version,
+        _app_ahead=_auto_update.AppAhead(),
+        _clock=lambda: datetime.now(UTC),
+        _kernel=SimpleNamespace(resolve=lambda _: SimpleNamespace(tool_entrypoints=lambda: [entry])),
     )
     for _ in range(3):
         _auto_update.AutoUpdater._refresh_desktop(server)  # type: ignore[arg-type]

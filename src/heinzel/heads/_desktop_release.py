@@ -19,11 +19,13 @@ from urllib.request import HTTPRedirectHandler, Request, build_opener
 from pydantic import BaseModel, ConfigDict, Field, TypeAdapter, ValidationError
 
 from heinzel import HeinzelError
+from heinzel.heads import _desktop_kept
 from heinzel.heads import _desktop_messages as copy
 from heinzel.heads._desktop_archive import MAX_ARCHIVE_BYTES
 from heinzel.heads._desktop_log import step
 from heinzel.heads._desktop_report import SILENT, Advance, Reporter
 from heinzel.heads._release_source import ReleaseSourceError, check_release_ref, check_stamp
+from heinzel.services.core import _github_limit
 
 
 class DesktopFlavor(StrEnum):
@@ -127,6 +129,15 @@ class _NotFoundError(HeinzelError):
     """GitHub has no such resource."""
 
 
+class GitHubLimitError(HeinzelError):
+    """GitHub's limit for requests without a login is used up; `until` says when hz asks again (since 1970)."""
+
+    def __init__(self, until: float) -> None:
+        """Say so in a sentence a person can act on."""
+        super().__init__(_github_limit.sentence(until))
+        self.until = until
+
+
 def _reason(exc: Exception) -> str:
     if isinstance(exc, HTTPError):
         return f"HTTP {exc.code}"
@@ -186,9 +197,18 @@ def _api(resource: str, reporter: Reporter = SILENT) -> dict[str, Any]:
     url = f"https://api.github.com/repos/{REPOSITORY}/{resource}"
     request = Request(url, headers={"Accept": "application/vnd.github+json"})
 
+    if (until := _github_limit.waits_until()) is not None:
+        raise GitHubLimitError(until)
+
     def fetch() -> bytes:
-        with build_opener(_ReleaseRedirects()).open(request, timeout=API_TIMEOUT) as response:
-            return cast("bytes", response.read(4 * 1024 * 1024 + 1))
+        try:
+            with build_opener(_ReleaseRedirects()).open(request, timeout=API_TIMEOUT) as response:
+                return cast("bytes", response.read(4 * 1024 * 1024 + 1))
+        except HTTPError as exc:
+            if (until := _github_limit.refused(exc.code, dict(exc.headers.items()) if exc.headers else None)) is None:
+                raise
+            exc.close()
+            raise GitHubLimitError(until) from None
 
     data = _retrying(fetch, "Asking GitHub about the release", reporter)
     if len(data) > 4 * 1024 * 1024:
@@ -448,6 +468,19 @@ def _run_gh(gh: str, asset: Path, proof: Path, core: _CoreManifest) -> subproces
 def fetch_archive(
     version: str, directory: Path, reporter: Reporter = SILENT, *, flavor: DesktopFlavor = DesktopFlavor.ELECTRON
 ) -> Path:
+    """The authenticated archive of the exact published version in `directory`, asked for and proven only once.
+
+    Raises:
+        HeinzelError: If the official release is unavailable or any identity check fails.
+    """
+    if (kept := _desktop_kept.take(version, flavor, directory)) is not None:
+        return kept  # proven before; the installer still checks the app in it
+    archive = _fetch_published(version, directory, reporter, flavor)
+    _desktop_kept.keep(version, flavor, archive)
+    return archive
+
+
+def _fetch_published(version: str, directory: Path, reporter: Reporter, flavor: DesktopFlavor) -> Path:
     """Download the exact published version, stable or a release candidate, and authenticate both desktop artifacts.
 
     Raises:

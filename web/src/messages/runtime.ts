@@ -200,6 +200,7 @@ export const runtime = {
   "updates.fact.every": "It checks by itself about every {minutes} minutes.",
   "updates.desktopBehind": "Desktop app {app} is older than {version}",
   "updates.desktopAction": "Update desktop app",
+  "updates.desktopNextTry": "hz tries again by itself after {time}.",
   "updates.desktopHow": "It quits, updates and opens again by itself.",
   "updates.desktopStarted": "Updating the desktop app; it reopens in a moment.",
   "updates.desktopRestartTitle": "Restarting the Mac app",

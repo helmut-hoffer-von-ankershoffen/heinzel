@@ -14,6 +14,7 @@ import typer
 from rich.console import Console
 
 from heinzel import HeinzelError, Settings, __version__
+from heinzel.heads import _desktop_kept
 from heinzel.heads import _desktop_messages as say
 from heinzel.heads._desktop_log import step
 from heinzel.heads._desktop_release import DesktopFlavor, platform_flavor
@@ -101,6 +102,7 @@ def _refresh_after_exit(kernel: "_head_view.HeadKernel", home: Path | None = Non
         if state in {"updated", "current", "installed-pending", "absent"}:
             update_on_quit_done(home)
             desktop_update_succeeded(home)
+            _desktop_kept.forget()
         if state != "deferred" or time.monotonic() >= deadline:
             return
         time.sleep(0.25)
@@ -348,6 +350,7 @@ def _install_closing(  # noqa: PLR0913 - as `_install_app`, with how the open ap
     _print_notes(steps, notes)
     if state != "deferred":
         desktop_update_succeeded(Path.home())
+        _desktop_kept.forget()
     else:
         closing.record(say.app_running(_where_installed()))
     _installed(state, output, error, folder, reopen=closing.quit)

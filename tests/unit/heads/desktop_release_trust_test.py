@@ -404,6 +404,7 @@ def test_swift_fetch_selects_and_verifies_only_swift_assets(fictional_archive, m
     assert ("verify", manifest) in calls
     assert ("verify", archive) in calls
 
+    release._desktop_kept.forget()  # a verified release is not asked for again
     payload["archive"]["name"] = old
     contents[manifest] = json.dumps(payload).encode()
     with pytest.raises(release.HeinzelError, match="different artifact"):

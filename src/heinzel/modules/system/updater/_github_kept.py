@@ -1,0 +1,69 @@
+"""GitHub's answers about plugins, kept so that the update check stays far below the limit without a login.
+
+On Dev the check runs every minute, and each plugin pinned to a GitHub commit costs several requests. Without a login
+GitHub answers 60 an hour for the whole network. What names a full commit never changes and is asked once. Anything
+else is asked again after an hour, or later when there is so much of it that `PER_HOUR` would be passed.
+"""
+
+__lazy_modules__ = ["heinzel.modules.system._github"]
+
+import re
+import time
+import urllib.error
+from collections.abc import Callable
+from email.message import Message
+from http import HTTPStatus
+from math import ceil
+from typing import Any
+
+from pydantic import SecretStr
+
+from heinzel.modules.system._github import get_json
+
+PER_HOUR = 6
+"""How many answers that can change are asked again per hour, for all plugins together."""
+HOUR = 3600.0
+_FIXED = re.compile(r"/(?:commits|git/tags|git/commits|git/blobs)/[0-9a-f]{40}$|[?&]ref=[0-9a-f]{40}$")
+_MISSING = object()
+
+
+class KeptAnswers:
+    """Reads the GitHub API like `get_json`, but asks again only when an answer may have changed."""
+
+    def __init__(self, clock: Callable[[], float] = time.monotonic) -> None:
+        """Nothing is known yet; `clock` counts seconds."""
+        self._clock = clock
+        self._known: dict[str, tuple[float, object]] = {}
+
+    def __call__(self, url: str, token: SecretStr | None, timeout: float) -> Any:  # noqa: ANN401 - free-form JSON
+        """The answer of `url`; with a login it is always asked, for that limit is far away.
+
+        Raises:
+            HTTPError: If GitHub has no such thing (kept as well), or refuses.
+            OSError: If GitHub can't be reached or its limit is used up; nothing is kept then.
+        """
+        if token is not None:
+            return get_json(url, token, timeout)
+        now, known = self._clock(), self._known.get(url)
+        if known is None or now - known[0] >= self._lasts(url, known[1]):
+            known = (now, self._ask(url, timeout))
+            self._known[url] = known
+        if known[1] is _MISSING:
+            raise urllib.error.HTTPError(url, HTTPStatus.NOT_FOUND, "Not Found", Message(), None)
+        return known[1]
+
+    def _lasts(self, url: str, answer: object) -> float:
+        if answer is not _MISSING and _FIXED.search(url):
+            return float("inf")
+        changing = sum(1 for path, (_, kept) in self._known.items() if kept is _MISSING or not _FIXED.search(path))
+        return HOUR * max(1, ceil(changing / PER_HOUR))
+
+    @staticmethod
+    def _ask(url: str, timeout: float) -> object:
+        try:
+            return get_json(url, None, timeout)
+        except urllib.error.HTTPError as exc:
+            if exc.code != HTTPStatus.NOT_FOUND:
+                raise
+            exc.close()
+            return _MISSING

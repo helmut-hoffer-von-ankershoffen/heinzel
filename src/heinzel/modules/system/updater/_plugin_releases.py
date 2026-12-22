@@ -42,7 +42,7 @@ from heinzel.kernel import (
 from heinzel.modules.system._pypi import PYPI
 from heinzel.modules.system._pypi import fetch as _fetch
 from heinzel.modules.system.plugin._sources import JsonGetter, PluginSource, github_getter, github_project_at
-from heinzel.modules.system.updater import _adapter_tags
+from heinzel.modules.system.updater import _adapter_tags, _github_kept
 from heinzel.modules.system.updater._announced import plugin_requires
 from heinzel.modules.system.updater._download import raise_if_away
 
@@ -128,7 +128,7 @@ class PyPIPluginReleases(PluginReleases):
 
     def _get(self) -> JsonGetter:
         if self._github is None:
-            self._github = github_getter(None)
+            self._github = github_getter(None, _github_kept.KeptAnswers())
         return self._github
 
     def newer(self, timeout: float) -> dict[str, str]:
@@ -797,4 +797,4 @@ def plugin_releases(installation: Installation, kernel: Kernel) -> PluginRelease
     from heinzel.modules.system.plugin._models import PluginSettings  # noqa: PLC0415 - the submodule's settings
 
     token = kernel.resolve(PluginSettings).github_token if kernel.provides(PluginSettings) else None
-    return PyPIPluginReleases(installation, github=github_getter(token))
+    return PyPIPluginReleases(installation, github=github_getter(token, _github_kept.KeptAnswers()))
