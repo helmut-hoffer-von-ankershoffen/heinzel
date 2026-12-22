@@ -2,6 +2,7 @@
 
 import json
 from pathlib import Path
+from types import SimpleNamespace
 
 import pytest
 from rich.console import Console
@@ -10,7 +11,7 @@ from typer.testing import CliRunner
 from heinzel.heads import _desktop_installation as desktop
 from heinzel.heads import _desktop_release
 from heinzel.heads.cli import _app, _app_closing
-from heinzel.heads.web import _updates
+from heinzel.heads.web import _auto_update, _updates
 from heinzel.kernel._desktop_app import DesktopApp, read_bundle
 from heinzel.kernel._desktop_update_failure import desktop_update_failed
 from heinzel.kernel._desktop_update_promise import promise_update_on_quit, update_on_quit_promised
@@ -154,3 +155,24 @@ def test_the_plan_offers_the_app_only_with_a_version_that_has_one(monkeypatch, n
     heads = _update_heads.UpdateHeads.__new__(_update_heads.UpdateHeads)
     monkeypatch.setattr(heads, "_desktop_installed", lambda: True)
     assert heads._app_comes_along(newest) is comes
+
+
+@pytest.mark.parametrize("case", [(BUILD, 0), (NEXT, 1)])
+def test_the_web_servers_check_never_asks_github_for_a_builds_app(on, mac, monkeypatch, case):
+    """With the app closed it asked at every check, each minute on Dev: the whole hourly limit of the address."""
+    version, asked = case
+    on(version)
+    mac.open = False
+    fetched = []
+    fetch = desktop.fetch_archive
+    monkeypatch.setattr(desktop, "fetch_archive", lambda *a, **k: fetched.append(a[0]) or fetch(*a, **k))
+    monkeypatch.setattr(_auto_update.platform, "system", lambda: "Darwin")
+    monkeypatch.delenv("HZ_DESKTOP_ISOLATED", raising=False)
+    entry = _app.desktop_executable(None)  # type: ignore[arg-type] - the fixture's
+    server = SimpleNamespace(
+        _version=version, _kernel=SimpleNamespace(resolve=lambda _: SimpleNamespace(tool_entrypoints=lambda: [entry]))
+    )
+    for _ in range(3):
+        _auto_update.AutoUpdater._refresh_desktop(server)  # type: ignore[arg-type]
+    assert len(fetched) == asked
+    assert (mac.bundle / "release").read_text() == ("0.0.1" if version == BUILD else NEXT)

@@ -488,7 +488,12 @@ class ToolCommands:
         kept = _installation_continuity.kept_records(self.prefix) if command[1:3] == ["tool", "install"] else {}
         with self._progress.task(activity):
             try:
-                result = self._run_from_kept(command, environment)
+                result = _own_wheel.run(
+                    command,
+                    self.own_wheel,
+                    self.prefix,
+                    lambda given: self._runner(given, environment) if environment else self._runner(given),
+                )
             except BaseException as exc:
                 if lost := self._put_back(kept):
                     exc.add_note(lost)
@@ -497,23 +502,6 @@ class ToolCommands:
                 stderr = f"{result.stderr}\n" if result.stderr else ""
                 result = subprocess.CompletedProcess(result.args, result.returncode, result.stdout, stderr + lost)
             return result
-
-    def _run_from_kept(
-        self, command: list[str], environment: Mapping[str, str] | None
-    ) -> subprocess.CompletedProcess[str]:
-        """Run `command`, with hz's own kept wheel in place of its release's address when there is a copy.
-
-        The release may be deleted by now. Without a copy, a failure to read it says what to do.
-        """
-        given, name_release = _own_wheel.from_kept(command, self.own_wheel)
-        result = self._runner(given, environment) if environment else self._runner(given)
-        if result.returncode == 0:
-            if name_release is not None:
-                name_release(self.prefix)
-        elif gone := _own_wheel.explained(given, f"{result.stderr}{result.stdout}"):
-            said = f"{result.stderr.rstrip()}\n{gone}\n"
-            result = subprocess.CompletedProcess(result.args, result.returncode, result.stdout, said)
-        return result
 
     def _put_back(self, kept: dict[str, bytes]) -> str:
         """Put back the records uv deleted when it recreated the tool folder; why not, or empty when they are back."""

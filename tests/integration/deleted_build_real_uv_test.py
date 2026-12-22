@@ -16,6 +16,7 @@ from heinzel import HeinzelError
 from heinzel.modules.system.plugin._models import PluginSettings
 from heinzel.modules.system.plugin._service import PluginService, _PackageMutation
 from heinzel.modules.system.updater._announced import Announcement, environment_versions
+from heinzel.services.install._own_wheel import OwnWheel
 from tests.integration.auto_update_real_uv_test import needs_uv, original_python, tool, wheel  # noqa: F401 - fixtures
 from tests.integration.edge_release_wheel_real_uv_test import Web, announce, installed, releases  # noqa: F401 - fixtures
 
@@ -139,3 +140,57 @@ def test_moving_to_stable_forgets_the_copy(deleted, installed, tmp_path):  # noq
     deleted.pass_time()
     assert installed.core_pin().kind == "index"
     assert kept(tmp_path) == []
+
+
+def test_a_cache_path_uv_spells_differently_changes_the_plugin_and_keeps_the_address(
+    deleted,
+    installed,  # noqa: F811
+    tmp_path,
+    make_kernel,
+):
+    """uv and Python escape some characters of a file's address differently. The change was done, but told as failed."""
+    [copy] = (tmp_path / "hz-cache/own-wheel").glob("*/*")
+    installed.own_wheel = OwnWheel(tmp_path / "we+ird @(cache), 'it&that'!")
+    data = copy.read_bytes()
+    installed.own_wheel.keep(installed.core_pin().ref, hashlib.sha256(data).hexdigest(), data)
+    before, service = records(installed), plugins(installed, make_kernel)
+    change(service, installed, without_clock(installed))
+    assert "heinzel-clock" not in environment_versions(installed.prefix)
+    assert records(installed) == before
+
+
+@pytest.mark.parametrize("odd", ["source record", "receipt"])
+def test_when_the_address_cannot_be_put_back_the_tool_is_as_it_was(
+    deleted,
+    installed,  # noqa: F811
+    tmp_path,
+    make_kernel,
+    odd,
+):
+    installed.record_startup_state(expected=installed.startup_fingerprint())
+    before, service, run = records(installed), plugins(installed, make_kernel), installed._runner
+    versions, content = environment_versions(installed.prefix), installed.content_fingerprint()
+    assert installed.startup_state_matches()
+
+    def another_uv(command, environment=None):
+        result = run(command, environment)
+        if command[1:3] == ["tool", "install"]:
+            [source] = installed.prefix.glob("lib/python*/site-packages/heinzel-2.0.0.dist-info/direct_url.json")
+            receipt = installed.prefix / "uv-receipt.toml"
+            if odd == "source record":
+                source.write_text('{"url": "file:///elsewhere/heinzel.whl"}')
+            else:
+                receipt.write_text(receipt.read_text().replace("path = ", "file = "))
+        return result
+
+    installed._runner = another_uv
+    with pytest.raises(HeinzelError, match="put back as it was, so nothing changed"):
+        change(service, installed, without_clock(installed))
+    assert (records(installed), environment_versions(installed.prefix)) == (before, versions)
+    assert installed.content_fingerprint() == content
+    assert installed.startup_state_matches()  # the next update and the next change still start
+    assert deleted.updater.reason() is None  # no pin
+    assert sorted(path.name for path in (tmp_path / "hz-cache").iterdir()) == ["own-wheel"]  # no copy is left
+    installed._runner = run
+    change(service, installed, without_clock(installed))
+    assert "heinzel-clock" not in environment_versions(installed.prefix)
