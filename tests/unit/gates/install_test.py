@@ -407,6 +407,17 @@ APP = [
         also={"no record": (("record",), GONE), "no archive": (("archive",), GONE)},
     ),
     Gate(
+        function=_desktop_update_failure.may_replace_app,
+        ask=ask_replaceable,
+        good=lambda: Case(app=None, mode=0o700),
+        also={
+            "the app can't be read": (("app",), PermissionError(13, "denied")),
+            "a disk error": (("app",), OSError(5, "input/output error")),
+            "a folder anyone may write": (("mode",), 0o777),
+            "a folder nobody may write": (("mode",), 0o500),
+        },
+    ),
+    Gate(
         function=_app_closing.Closing._may_replace,
         ask=ask_replacement,
         good=lambda: Case(app=None, mode=0o700),
