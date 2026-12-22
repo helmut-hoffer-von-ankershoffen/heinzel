@@ -127,6 +127,14 @@ place (ADR 0047, 0083) and runs whether or not a window is open.
   When the window is in view as the page wakes, or someone moves the pointer, presses a key or focuses it, the full 30
   seconds with Cancel show again; behind a locked screen or in a hidden window it goes on. A refused restart is offered again after 10
   minutes, a cancelled one not before the next version.
+- **The app is quit last.** The new app is downloaded and verified first, wherever the open one is. Then it is asked
+  to quit, its processes must really have ended (for a moment they are closed by name but still in use), the bundle is
+  swapped and the new app opens. Only an app hz has no record of and one with an interrupted install are quit before the
+  installer runs, after the same download. An app this account may not replace is never quit, and `hz system doctor`
+  says who must update it. The server counts each automatic attempt before it starts. One that asked the app to quit, or
+  died without a word, lets the next start after 1 hour, then after 6 hours, then none for that release. One that left
+  the app alone, as a failed download, is repeated every 6 hours without an end. The reason is in the updater's log, in
+  `hz system update` and in `hz system doctor`, until the app follows.
 - **Rollback.** If uv fails, the metadata or the commit differ, or the trial start fails, nothing restarts. The tool
   folder itself is never replaced: first everything the update left moves aside, then each entry of the copy moves
   back into it, each an atomic rename. hz, every plugin and the receipt are byte for byte as they were, so the

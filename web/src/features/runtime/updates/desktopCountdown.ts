@@ -31,9 +31,11 @@ export function localMacClient(): string | null {
 export function desktopRestartTarget(status: UpdateStatus | undefined): string | null {
   if (!status) return null;
   const desktop = status.desktop;
-  return desktop?.behind && desktop.version && desktop.variant && desktop.variant === localMacClient()
-    ? `${desktop.variant}:${desktop.version}:${status.current}`
-    : null;
+  if (!desktop?.behind || desktop.held || !desktop.version || desktop.variant !== localMacClient()) return null;
+  // One countdown per attempt the server counts: after a failed install it holds the next one, for hours and at last
+  // for good, so the app never restarts again and again for a release it can't take.
+  const again = desktop.failures ? `:${desktop.failures}` : "";
+  return desktop.variant ? `${desktop.variant}:${desktop.version}:${status.current}${again}` : null;
 }
 
 function read(target: string): Decision | null {

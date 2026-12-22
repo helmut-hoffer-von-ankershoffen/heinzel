@@ -20,7 +20,7 @@ from heinzel.heads import _desktop_installation as installer
 from heinzel.heads import _desktop_native as native_module
 from heinzel.heads import _desktop_release
 from heinzel.heads import _desktop_widget as widget
-from heinzel.heads.cli import _app
+from heinzel.heads.cli import _app, _app_closing
 from heinzel.kernel import CorePin
 from heinzel.kernel import _desktop_update_promise as update_promise
 from heinzel.kernel._desktop_app import DesktopApp
@@ -135,6 +135,11 @@ def _installed(monkeypatch, *, variant: str, release: str, open_now: bool, quits
     )
     monkeypatch.setattr(installer, "is_open", lambda _bundle: open_now)
     monkeypatch.setattr(installer, "quit_app", lambda bundle: calls["quit"].append(bundle) or quits_ok)
+    monkeypatch.setattr(_app_closing, "closes_late", lambda: False)
+    monkeypatch.setattr(_app_closing, "own_copy_open", lambda _bundle: open_now)
+    monkeypatch.setattr(_app_closing, "may_replace_app", lambda _bundle: True)
+    monkeypatch.setattr(_app_closing, "verified_archive", lambda *_args: BUNDLE)
+    monkeypatch.setattr(_app_closing, "ended", lambda _bundle: True)
     monkeypatch.setattr(_app, "_launch", calls["open"].append)
     monkeypatch.setattr(_app, "_located", lambda _error: BUNDLE)
     return calls
@@ -253,6 +258,19 @@ def test_the_update_that_says_installs_when_you_quit_records_the_promise(tmp_pat
     head = heads._app_outcome(result, App("1.0.0", running=True, variant="electron"), (True, True, True))
     assert head.detail == "installs when you quit the app."
     assert (tmp_path / update_promise.UPDATE_ON_QUIT).read_text() == "9.9.9"
+
+
+def test_an_update_that_leaves_the_app_for_later_says_why_its_own_update_failed(tmp_path):
+    from heinzel.kernel._desktop_update_failure import desktop_update_failed
+    from heinzel.modules.system._models import UpdateResult
+    from heinzel.modules.system.updater._update_heads import App, UpdateHeads
+
+    desktop_update_failed(tmp_path, "2.0.0", "GitHub did not answer.", 1.0, touched=False)
+    heads = UpdateHeads.__new__(UpdateHeads)
+    heads._home = tmp_path  # type: ignore[attr-defined]
+    result = UpdateResult.model_construct(after="2.0.0", updated=False)
+    head = heads._app_outcome(result, App("1.0.0", running=True, variant="native"), (True, True, True))
+    assert head.detail.endswith("Its last update failed: GitHub did not answer.")
 
 
 def test_the_exit_code_of_a_deferred_switch_is_the_one_the_update_reads():

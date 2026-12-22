@@ -140,6 +140,14 @@ def app_running(applications: Path, *, command: str = "install") -> Problem:
     )
 
 
+def other_account(app: Path) -> Problem:
+    """This account may not replace the app, so it is not even asked to quit."""
+    return Problem(
+        f"This account may not replace the app in {app.parent}: another account installed it.",
+        "Sign in to that account, then run hz app install.",
+    )
+
+
 def restart_deferred(seconds: float = 20.0) -> Problem:
     """The open app did not quit when asked, so it was not replaced and was left open."""
     return Problem(

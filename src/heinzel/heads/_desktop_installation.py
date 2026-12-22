@@ -25,6 +25,7 @@ from heinzel.heads import _desktop_messages as say
 from heinzel.heads import _desktop_widget as widget
 from heinzel.heads._desktop_archive import BUNDLE_NAME, extract_bundle
 from heinzel.heads._desktop_bundle import check_bundle
+from heinzel.heads._desktop_closing import Closing
 from heinzel.heads._desktop_lifecycle import QUIT_SECONDS, bundle_in_use, is_open, quit_app
 from heinzel.heads._desktop_log import step
 from heinzel.heads._desktop_receipt import Receipt as _Receipt
@@ -39,6 +40,8 @@ from heinzel.heads._desktop_seal import (
     mark_quarantined,
 )
 from heinzel.heads._desktop_stale import STAGE_PREFIX, clear_stale_staging
+from heinzel.heads._desktop_sync import sync_directory as _sync_directory
+from heinzel.heads._desktop_sync import sync_tree as _sync_tree
 from heinzel.kernel._desktop_app import (
     EXECUTABLES,
     NATIVE_ID,
@@ -549,28 +552,6 @@ def _identity(path: Path) -> _Identity | None:
     return (info.st_dev, info.st_ino, getattr(info, "st_birthtime_ns", None))
 
 
-def _sync_directory(path: Path) -> None:
-    fd = os.open(path, os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW)
-    try:
-        os.fsync(fd)
-    finally:
-        os.close(fd)
-
-
-def _raise_walk_error(error: OSError) -> None:
-    raise error
-
-
-def _sync_tree(root: Path) -> None:
-    for directory, _, files in os.walk(root, topdown=False, onerror=_raise_walk_error):
-        for name in files:
-            path = Path(directory, name)
-            if not path.is_symlink():
-                with path.open("rb") as file:
-                    os.fsync(file.fileno())
-        _sync_directory(Path(directory))
-
-
 def _write_journal(config: Path, journal: _Journal) -> None:
     with NamedTemporaryFile(dir=config, prefix=".desktop-journal-", delete=False) as file:
         temp = Path(file.name)
@@ -856,8 +837,11 @@ def install_desktop(  # noqa: PLR0913 - keyword-only options of one CLI command
     forget: bool = False,
     notes: list[str] | None = None,
     flavor: DesktopFlavor | None = None,
+    closing: Closing | None = None,
 ) -> DesktopInstallStatus:
     """Install or refresh a verified desktop release, or defer if the bundle is in use.
+
+    `closing` closes an open app once its replacement is downloaded and verified; False defers the install.
 
     With `forget`, a record whose app is gone is set aside first (without it, LeftoverInstallError says so). With
     `replace`, an app this installer did not install is moved to the Trash first. Both are appended to `notes`.
@@ -883,6 +867,7 @@ def install_desktop(  # noqa: PLR0913 - keyword-only options of one CLI command
             forget=forget,
             keep_quarantine=keep_quarantine,
             flavor=flavor,
+            closing=closing,
         )
         result["outcome"] = state
         return state
@@ -901,6 +886,7 @@ def _install_steps(  # noqa: PLR0913, PLR0917 - the options of install_desktop, 
     forget: bool,
     keep_quarantine: bool,
     flavor: DesktopFlavor | None,
+    closing: Closing | None,
 ) -> DesktopInstallStatus:
     if os.path.lexists(home / "Applications"):
         _owned_directory(home / "Applications")
@@ -937,7 +923,15 @@ def _install_steps(  # noqa: PLR0913, PLR0917 - the options of install_desktop, 
     _applications_directory(bundle.parent, home)
     with step("install", "release", path=str(bundle), version=version) as result:
         state = _install_release(
-            version, executable, bundle, config, existing, reporter, keep_quarantine=keep_quarantine, flavor=selected
+            version,
+            executable,
+            bundle,
+            config,
+            existing,
+            reporter,
+            keep_quarantine=keep_quarantine,
+            flavor=selected,
+            closing=closing,
         )
         result["outcome"] = state
     if state != "deferred":
@@ -963,6 +957,7 @@ def _install_release(  # noqa: PLR0913, PLR0917 - the transaction needs each of 
     flavor: DesktopFlavor,
     guard: Callable[[], None] | None = None,
     committed: Callable[[_Receipt], None] | None = None,
+    closing: Closing | None = None,
 ) -> DesktopInstallStatus:
     if (
         not VERSION.fullmatch(version)
@@ -984,6 +979,7 @@ def _install_release(  # noqa: PLR0913, PLR0917 - the transaction needs each of 
     in_use = widget.in_use if native_lifecycle else _in_use
     if (
         existing
+        and closing is None
         and in_use(bundle)
         and not (native_lifecycle and existing.flavor == "swift" and widget.can_stage(bundle))
     ):
@@ -991,7 +987,7 @@ def _install_release(  # noqa: PLR0913, PLR0917 - the transaction needs each of 
     if guard is not None:
         guard()
     with _staging(bundle.parent, config) as (staging, files):
-        archive = (
+        archive = (closing.archive if closing else None) or (
             fetch_archive(version, staging, reporter, flavor=flavor)
             if flavor == DesktopFlavor.NATIVE
             else fetch_archive(version, staging, reporter)
@@ -1016,6 +1012,10 @@ def _install_release(  # noqa: PLR0913, PLR0917 - the transaction needs each of 
             _write_private(files / _BINDING, binding)
             _sync_tree(staging / BUNDLE_NAME)
             _sync_tree(files)
+        if (
+            existing and closing is not None and not closing(bundle)
+        ):  # as late as possible: all that can fail before did
+            return "deferred"
         result = _install_candidate(
             bundle, config, staging, files, existing, reporter, native_lifecycle=native_lifecycle, guard=guard
         )

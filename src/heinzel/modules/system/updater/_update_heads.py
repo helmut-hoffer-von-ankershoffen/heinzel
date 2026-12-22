@@ -23,6 +23,7 @@ from heinzel.kernel import (
 )
 from heinzel.kernel._desktop_app import DesktopApp
 from heinzel.kernel._desktop_isolation import desktop_isolated
+from heinzel.kernel._desktop_update_failure import desktop_update_failure
 from heinzel.kernel._desktop_update_promise import promise_update_on_quit
 from heinzel.kernel._logging import log_event, step
 from heinzel.modules.system._models import UpdateResult
@@ -138,8 +139,14 @@ class UpdateHeads(UpdateCore):
             why = "installs when you quit the app" if from_app else "installs when you quit it"
             # The app's quit installs it only under automatic updates; this record keeps the promise either way.
             promise_update_on_quit(self._home or Path.home(), target)
-            return HeadRefresh(head="desktop", status="pending", detail=f"{why}.", before=release, was_running=running)
+            detail = f"{why}.{self._app_failure(target)}"
+            return HeadRefresh(head="desktop", status="pending", detail=detail, before=release, was_running=running)
         return self._desktop_install(target, restart=running and restart, known=known)
+
+    def _app_failure(self, target: str) -> str:
+        """Why the app's own update to `target` failed, as a sentence to append; nothing without a failure."""
+        failure = desktop_update_failure(self._home or Path.home(), target)
+        return "" if failure is None else f" Its last update failed: {failure.reason}"
 
     def _desktop_install(self, target: str, *, restart: bool, known: tuple[str | None, bool]) -> HeadRefresh:
         """Update the installed desktop app with the new hz's own `hz app install`; never raises."""
@@ -203,7 +210,8 @@ class UpdateHeads(UpdateCore):
                     head="desktop",
                     status="pending",
                     detail="Not updated by this command: the desktop app updates itself at the web server's next "
-                    "automatic update check, if automatic updates are on. Update it now with `hz app install`.",
+                    "automatic update check, if automatic updates are on. Update it now with `hz app install`."
+                    + self._app_failure(target),
                 )
             )
         return heads

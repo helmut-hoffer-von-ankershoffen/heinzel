@@ -24,6 +24,7 @@ from heinzel.heads._stream import WORK
 from heinzel.heads.web._updates import DESKTOP_UPDATE_PATH
 from heinzel.kernel import Installation
 from heinzel.kernel._desktop_isolation import desktop_isolated
+from heinzel.kernel._desktop_update_failure import desktop_update_succeeded
 from heinzel.kernel._logging import JsonFormatter, log_event
 from heinzel.modules.system.client import open_updater_file, private_directory
 from heinzel.modules.system.updater.api import Activity, AutoUpdateStatus, Schedule, StateFiles
@@ -149,6 +150,8 @@ class AutoUpdater(Schedule):
             executable = next((entry for entry in entries if entry.name == "hz"), None)
             if executable is not None:
                 status = install_desktop(self._version, executable, update_only=True)
+                if status in {"updated", "current", "installed-pending"}:
+                    desktop_update_succeeded(Path.home())
                 if status in {"updated", "deferred", "installed-pending"}:
                     log_event(log, "update.auto.desktop", status=status)
         except (HeinzelError, OSError, SubprocessError) as exc:

@@ -13,7 +13,7 @@ from rich.console import Console
 
 from heinzel import __version__
 from heinzel.heads import _desktop_installation as installer
-from heinzel.heads.cli import _app
+from heinzel.heads.cli import _app, _app_closing
 
 pytestmark = pytest.mark.unit
 
@@ -76,7 +76,24 @@ def patched(monkeypatch, *, installed, open_now, quit_ok=True):
     monkeypatch.setattr(installer, "desktop_to_update", lambda: installed)
     monkeypatch.setattr(installer, "is_open", lambda bundle: open_now)
     monkeypatch.setattr(installer, "quit_app", lambda bundle: quits.append(bundle) or quit_ok)
+    # What the closing needs besides: this account's own copy is the open one, hz has no record of it, and the release
+    # is here and verified before any quit.
+    monkeypatch.setattr(_app_closing, "own_copy_open", lambda _bundle: open_now)
+    monkeypatch.setattr(_app_closing, "closes_late", lambda: False)
+    monkeypatch.setattr(_app_closing, "may_replace_app", lambda _bundle: True)
+    monkeypatch.setattr(_app_closing, "verified_archive", lambda *_args: BUNDLE)
+    monkeypatch.setattr(_app_closing, "ended", lambda _bundle: True)
     return quits
+
+
+def quit_for_update(error):
+    """Close the open app for an update; whether it was quit."""
+    closing = _app_closing.Closing(error, None, restart=True, switching=False, reopen=lambda: None)
+    try:
+        closing.early(installer.SILENT)
+    finally:
+        closing.close()
+    return closing.quit
 
 
 def test_only_an_open_app_that_needs_the_update_is_quit(monkeypatch):
@@ -84,17 +101,17 @@ def test_only_an_open_app_that_needs_the_update_is_quit(monkeypatch):
     old = (BUNDLE, "0.0.1")
     for installed, open_now in ((None, True), ((BUNDLE, __version__), True), (old, False)):
         quits = patched(monkeypatch, installed=installed, open_now=open_now)
-        assert _app._quit_for_update(error) is False
+        assert quit_for_update(error) is False
         assert quits == []  # not installed, already current, or not open: nothing is quit
     quits = patched(monkeypatch, installed=old, open_now=True)
-    assert _app._quit_for_update(error) is True
+    assert quit_for_update(error) is True
     assert quits == [BUNDLE]
 
 
 def test_an_open_genuine_app_hz_did_not_record_is_quit_and_reopened(monkeypatch):
     # From a download, an older hz or the app's own updater: no release on record, so it needs the update.
     quits = patched(monkeypatch, installed=(BUNDLE, None), open_now=True)
-    assert _app._quit_for_update(Console(record=True, width=120)) is True
+    assert quit_for_update(Console(record=True, width=120)) is True
     assert quits == [BUNDLE]
 
 
@@ -102,7 +119,7 @@ def test_an_app_that_will_not_quit_ends_the_install_with_the_deferred_code_and_s
     error = Console(record=True, width=120)
     patched(monkeypatch, installed=(BUNDLE, "0.0.1"), open_now=True, quit_ok=False)
     with pytest.raises(typer.Exit) as exit_:
-        _app._quit_for_update(error)
+        quit_for_update(error)
     assert exit_.value.exit_code == _app.RESTART_DEFERRED == 75
     text = error.export_text()
     assert "is still open after 20 s, so it was not replaced and was left open." in text
@@ -112,7 +129,7 @@ def test_an_app_that_will_not_quit_ends_the_install_with_the_deferred_code_and_s
 def install_with(monkeypatch, *, restart: bool, was_open: bool):
     """Run `_install_app` where the installer succeeds; whether the app was opened again."""
     opened = []
-    monkeypatch.setattr(_app, "_quit_for_update", lambda error, flavor=None: was_open)
+    patched(monkeypatch, installed=(BUNDLE, "0.0.1"), open_now=was_open)
     monkeypatch.setattr(_app, "desktop_executable", lambda kernel: Path("/hz"))
     monkeypatch.setattr(
         _app, "_plan", lambda error, keep_quarantine: (SimpleNamespace(close=lambda complete: None), BUNDLE.parent)

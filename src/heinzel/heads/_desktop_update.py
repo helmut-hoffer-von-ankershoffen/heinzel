@@ -10,6 +10,7 @@ from pathlib import Path
 from typing import Never
 
 from heinzel.heads import _desktop_messages as say
+from heinzel.heads._desktop_closing import ended
 from heinzel.heads._desktop_installation import (
     INSTALLATION_JOURNAL as _JOURNAL,
 )
@@ -151,7 +152,7 @@ def _verify_executable(executable: Path) -> None:
 
 
 def _quit_for_update(bundle: Path) -> None:
-    if not quit_app(bundle):
+    if not quit_app(bundle) or not ended(bundle):
         reason = "The app did not quit in time."
         raise UpdateRestartDeferredError(reason, say.restart_deferred(QUIT_SECONDS))
 

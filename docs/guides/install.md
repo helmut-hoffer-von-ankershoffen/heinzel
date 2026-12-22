@@ -97,7 +97,9 @@ the row says so with a warning.
 
 `--yes` is still accepted and does nothing. With automatic updates enabled, the local Mac app offers a
 30-second countdown after the backend updates. The app then quits, updates and reopens. Cancel to keep it open,
-then choose **Restart to update** from the footer when you're ready. The countdown waits while you type, while text you
+then choose **Restart to update** from the footer when you're ready. The new app is downloaded before the open one is
+quit. If the download fails, hz tries again every 6 hours. If the update fails after the app was quit, hz tries again after
+1 hour and after 6 hours, then leaves it to you: `hz system doctor` says why. The countdown waits while you type, while text you
 haven't sent or saved is left in a field, while a dialog or terminal is open, while music plays and while a page in the
 built-in browser plays or holds text you typed. An open window that nobody uses and a locked screen don't hold it.
 

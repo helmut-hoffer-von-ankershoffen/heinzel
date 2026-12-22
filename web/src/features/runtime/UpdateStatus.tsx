@@ -159,7 +159,12 @@ export function UpdateStatus() {
     onSuccess: () => console.info(JSON.stringify({ event: "web.update.desktop", outcome: "started" })),
     onError: () => console.info(JSON.stringify({ event: "web.update.desktop", outcome: "failed" })),
   });
-  const { mutate: runDesktopUpdate } = desktopUpdate;
+  const { mutate: runDesktopUpdate, reset: forgetDesktopUpdate } = desktopUpdate;
+  // The update started, but this page is still here: it failed, and the server lets it be tried again by now.
+  const desktopDue = Boolean(query.data?.desktop?.failures && !query.data.desktop.held);
+  useEffect(() => {
+    if (desktopUpdate.isSuccess && desktopDue) forgetDesktopUpdate();
+  }, [desktopUpdate.isSuccess, desktopDue, forgetDesktopUpdate]);
   const desktopTarget = desktopRestartTarget(query.data);
   const restartDesktop = useCallback(
     () =>
