@@ -47,7 +47,7 @@ open the app.
 
 The first start asks whether to install the Mac app, run scheduled work in the background, start Heinzel after login
 and show notices. Enter means yes. Without a terminal nothing is asked, and `--yes` installs the services and the
-Mac app.
+Mac app. The Mac app needs a Mac with Apple silicon.
 
 If macOS has notifications turned off for Heinzel Notifier, open **System Settings → Notifications → Heinzel
 Notifier** and enable **Allow notifications**. Run `hz system notify install` to send a test notification, then

@@ -97,12 +97,11 @@ See [Troubleshooting](troubleshooting.md).
 
 ## Lost phone
 
-Do this at once, on the Mac and with your accounts. It stays safe in later versions, when removing a device ends its
-access on its own.
+Do this at once.
 
 1. Remove the phone from your Tailscale network. Without it, the phone can't reach your Mac.
 2. Remove it from your Apple Account, or iCloud signs it in again.
 3. In **Settings → Notifications**, under **Devices**, choose **Remove** beside the phone.
 4. In Terminal, run `hz ui serve --devices`. Run `hz ui serve --revoke ID` for the phone (it is called "A browser on
    macOS"; compare the dates) and for "iCloud sign-in".
-5. Restart the Mac. The link you once sent works until then.
+5. Restart the Mac. After that, no link you sent earlier works. Your other devices get a new one by themselves.

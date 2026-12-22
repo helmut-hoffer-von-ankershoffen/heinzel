@@ -16,7 +16,8 @@ platform, the installation and the desktop app.
 
 ## 2. `hz` stops with an error about configuration
 
-Exit code 78 means a setting is invalid. Until it is fixed no `hz` command works. The message names the setting.
+Exit code 78 means a setting is invalid. Until it is fixed no `hz` command works. The message names the
+setting or the file.
 Open the settings file, on a Mac `~/Library/Application Support/hz/config.toml`, on Linux `~/.config/hz/config.toml`,
 and correct or delete that line. If it isn't there, look for an `HZ_…` variable in your terminal or an `hz.toml` in
 the folder.

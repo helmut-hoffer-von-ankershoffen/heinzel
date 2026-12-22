@@ -30,7 +30,7 @@ The window needs the native Mac app: `hz app install --flavor native` installs i
 
 ## Before a meeting
 
-It appears 10 minutes before a meeting, 20 if you have to travel to an address. In the last minute it moves to the middle
+The countdown appears 10 minutes before a meeting, 20 if you have to travel to an address. In the last minute it moves to the middle
 of the screen. It rings too, unless you are in a meeting or a call.
 
 - **Join** opens the video call.
@@ -61,7 +61,7 @@ If the meeting you chose is cancelled or moves by over 15 minutes, Heinzel count
 A silent card shows it in your working hours, but not during a meeting, a call, focus time or time off.
 
 - On the card, **Accept** and **Maybe** go out after 5 seconds. Until then, **Undo** stops them. **Accept** in the
-  countdown goes out at once, and closing **Calendar** gives a waiting answer at once.
+  countdown goes out at once, and closing **Calendar** sends a waiting answer at once.
 - **Decline…** first shows what the organizer gets.
 - In a series, you answer for one date.
 
@@ -75,7 +75,7 @@ After half a minute the card closes. The invitation stays in **Calendar**.
 
 - Joining, ending and breaks tell nobody.
 - If staying longer makes you late, you first see a mail to the next organizer. You decide if it goes out.
-- Two switches act without asking. Both are off. One tells the next meeting that you are late, on Slack
+- Two switches can act without asking. Both are off. One tells the next meeting that you are late, on Slack
   or else by mail, in simple cases at once. It needs the Slack plugin. The other moves your own meetings, and their
   guests get an update.
 - No message names the meeting you are in.

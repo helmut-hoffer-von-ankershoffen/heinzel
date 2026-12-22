@@ -36,7 +36,7 @@ own local installer. No purge or network bootstrap runs as part of this command.
 
 If removal is interrupted, follow the concrete offline recovery command printed by the failure. Its private script
 uses the already installed external Python and retained verified remover, so it remains usable after the command's
-SDK is gone. Keep its journal and integration files until recovery reports completion. Delete nothing until it says it is done.
+SDK is gone. Keep its journal and integration files until recovery reports completion.
 
 
 Older owned web launchers remain inspectable after an upgrade. Run `hz ui status` to find the current port, then use
