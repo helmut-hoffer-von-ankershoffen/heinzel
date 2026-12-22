@@ -227,7 +227,7 @@ does not inherit it.
 | --- | --- | --- | --- |
 | `session_max_usd` | `HZ_SYSTEM_RUNNER_CHAT__SESSION_MAX_USD` | `2.0` | Stops new messages at the recorded spending limit. Never read from a project's hz.toml. |
 | `keep_days` | `HZ_SYSTEM_RUNNER_CHAT__KEEP_DAYS` | `30` | Runner chats only; personal conversations are excluded. |
-| `keep_sessions` | `HZ_SYSTEM_RUNNER_CHAT__KEEP_SESSIONS` | `50` | Oldest runner chats are removed; personal chats stay. |
+| `keep_sessions` | `HZ_SYSTEM_RUNNER_CHAT__KEEP_SESSIONS` | `50` | Beyond this, chats empty for a day go first, then the oldest; a waiting approval stays. |
 | `tools` | `HZ_SYSTEM_RUNNER_CHAT__TOOLS` | `'everyday'` | Which operations the chat's Heinzel can use: the everyday ones, or all of them. Every tool is included with every message, so fewer make each message cheaper. Choices: everyday, all. Never read from a project's hz.toml. |
 
 ## `[system.skill]`

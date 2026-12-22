@@ -16,6 +16,7 @@ from pathlib import Path
 from typing import Any, cast
 
 from heinzel.kernel import HeinzelError, toml_value
+from heinzel.services.core._durable_state import load
 
 STATE_FILE = "setup.json"
 STATE_VERSION = 1
@@ -77,17 +78,24 @@ class SetupState:
 
     @classmethod
     def load(cls, state_dir: Path) -> "SetupState":
-        """The state in `state_dir`; empty when there is none, or when it is unreadable (setup then starts over)."""
+        """The state in `state_dir`; empty when there is none.
+
+        A file that is read but does not fit is kept beside as `setup.json.damaged-DATE` and setup starts over.
+
+        Raises:
+            StateUnreadableError: If the file can't be read now: setup says so and changes nothing, so the finished
+                steps and their answers stay on disk.
+        """
         path = state_dir / STATE_FILE
-        try:
-            data = json.loads(path.read_text(encoding="utf-8"))
-            steps = {
+
+        def parse(text: str) -> dict[str, Finished]:
+            data = json.loads(text)
+            return {
                 name: Finished(outcome=str(step["outcome"]), at=str(step["at"]), answers=dict(step.get("answers", {})))
                 for name, step in data["steps"].items()
             }
-        except (OSError, ValueError, KeyError, TypeError, AttributeError):
-            return cls(path)
-        return cls(path, steps)
+
+        return cls(path, load(path, "The record of `hz setup`", parse, dict))
 
     def record(self, module: str, outcome: str, answers: Mapping[str, object]) -> None:
         """Record a finished step and write the file at once, so Ctrl-C after it keeps it."""

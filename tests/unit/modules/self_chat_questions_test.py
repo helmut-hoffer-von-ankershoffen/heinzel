@@ -898,3 +898,37 @@ def test_a_helper_ends_although_a_thread_it_started_never_does(tmp_path):
             child.kill()
             child.wait(scaled(10))
     assert code == 0
+
+
+def test_the_answer_still_arrives_when_the_ledger_is_unreadable_just_then(world, monkeypatch):
+    import errno
+    from pathlib import Path
+
+    current, crud, session = world
+    until = [0.0]
+
+    class Answers(Inbox):
+        def ask_self(self, *args, **kwargs):
+            found = super().ask_self(*args, **kwargs)
+            until[0] = time.monotonic() + 0.3  # the handles are gone just as the owner's answer comes back
+            return found
+
+    inbox, chat = Answers(SelfAnswer(text="Yes, send it", thread="t-1")), Chat()
+    with current.local("cli"):
+        _ask(crud, session, "turn-1")
+    relay = _relay(world, inbox, chat)
+    path = relay.ledger.path
+    real = {name: getattr(Path, name) for name in ("read_text", "read_bytes")}
+
+    def patched(name):
+        def read(self, *args, **kwargs):
+            if self == path and time.monotonic() < until[0]:
+                raise OSError(errno.EMFILE, "Too many open files")
+            return real[name](self, *args, **kwargs)
+
+        return read
+
+    for name in real:
+        monkeypatch.setattr(Path, name, patched(name))
+    _run(relay, session, "turn-1")
+    assert len(_accepted(crud, session)) == 1

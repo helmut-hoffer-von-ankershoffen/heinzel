@@ -1,6 +1,7 @@
 """Service of the ui module: runs each contribution's source, views its result, and builds the calls the app runs."""
 
 __lazy_modules__ = [
+    "heinzel.modules.system.ui._choices_lock",
     "heinzel.modules.system.ui._click",
     "heinzel.modules.system.ui._effects",
     "heinzel.modules.system.ui._models",
@@ -52,6 +53,7 @@ from heinzel.kernel import (
     public_parameters,
 )
 from heinzel.kernel._text import display_name
+from heinzel.modules.system.ui._choices_lock import choices_locked
 from heinzel.modules.system.ui._click import SaveOnClickChoices
 from heinzel.modules.system.ui._effects import map_effects
 from heinzel.modules.system.ui._models import (
@@ -226,11 +228,12 @@ class UiService:
         if picked is None:
             msg = f"{item} shows in {', '.join(allowed)}; name one with --slot"
             raise HeinzelError(msg)
-        chosen = self._in_user_file()
-        decided: dict[Slot, bool] = dict(chosen.get(item, {}))
-        decided[picked] = shown
-        chosen[item] = decided
-        self._editor.write(KEY, chosen, "user")
+        with choices_locked(self._kernel.settings.state_dir):  # read, change and write in one hold
+            chosen = self._in_user_file()
+            decided: dict[Slot, bool] = dict(chosen.get(item, {}))
+            decided[picked] = shown
+            chosen[item] = decided
+            self._editor.write(KEY, chosen, "user")
         return self.listing()
 
     def restore(self, slot: Slot) -> list[ContributionInfo]:
@@ -239,13 +242,14 @@ class UiService:
         Raises:
             HeinzelError: If the user file's table isn't valid, rather than overwriting what the person wrote.
         """
-        chosen = self._in_user_file()
         every = [c for let_type in KINDS.values() for c in self.contributions(let_type)]
-        hidden = [c.id for c in every if c.let.slots.get(slot) and chosen.get(c.id, {}).get(slot) is False]
-        if hidden:
-            for item in hidden:
-                chosen[item] = {**chosen[item], slot: True}
-            self._editor.write(KEY, chosen, "user")
+        with choices_locked(self._kernel.settings.state_dir):
+            chosen = self._in_user_file()
+            hidden = [c.id for c in every if c.let.slots.get(slot) and chosen.get(c.id, {}).get(slot) is False]
+            if hidden:
+                for item in hidden:
+                    chosen[item] = {**chosen[item], slot: True}
+                self._editor.write(KEY, chosen, "user")
         return self.listing()
 
     def contributions[L: ContributionLet](self, kind: type[L]) -> list[Contribution]:
@@ -348,17 +352,18 @@ class UiService:
         except ValidationError as exc:
             msg = f"{view!r} is no view's name: {_problems(exc)}"
             raise HeinzelError(msg) from exc
-        chosen: dict[str, str] = {}
-        for file, content in Config.load().layers:  # the user file alone, as `_in_user_file` reads
-            if file.scope == "user":
-                try:
-                    table = Config(files=(), data=content).section(SECTION)
-                    chosen = UiSettings.model_validate({"views": table.get("views", {})}).views
-                except ValidationError as exc:
-                    msg = f"`[{SECTION}] views` in {file.path} isn't valid; fix or remove it first"
-                    raise HeinzelError(msg) from exc
-        if chosen.get(item) != view:
-            self._editor.write(VIEWS_KEY, {**chosen, item: view}, "user")
+        with choices_locked(self._kernel.settings.state_dir):  # read, change and write in one hold
+            chosen: dict[str, str] = {}
+            for file, content in Config.load().layers:  # the user file alone, as `_in_user_file` reads
+                if file.scope == "user":
+                    try:
+                        table = Config(files=(), data=content).section(SECTION)
+                        chosen = UiSettings.model_validate({"views": table.get("views", {})}).views
+                    except ValidationError as exc:
+                        msg = f"`[{SECTION}] views` in {file.path} isn't valid; fix or remove it first"
+                        raise HeinzelError(msg) from exc
+            if chosen.get(item) != view:
+                self._editor.write(VIEWS_KEY, {**chosen, item: view}, "user")
         return self.listing()
 
     def actions(self, item: str | None = None) -> list[ActionEntry]:

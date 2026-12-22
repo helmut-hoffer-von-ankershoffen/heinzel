@@ -24,6 +24,7 @@ import yaml
 
 from heinzel.kernel import read_skill_file, skill_name_problem
 from heinzel.modules.system.skill._models import ExportAction, ExportItem, ExportResult
+from heinzel.services.core._durable_state import load
 
 if TYPE_CHECKING:
     from heinzel.modules.system.skill._service import Offered
@@ -52,6 +53,14 @@ def exported_skill_md(offered: "Offered") -> str:
     return f"---\n{head}---\n\n{offered.skill.body}"
 
 
+def _as_table(text: str) -> dict[object, object]:
+    data: object = json.loads(text)
+    if not isinstance(data, dict):
+        msg = "not a table"
+        raise ValueError(msg)  # noqa: TRY004 - read as damage by `load`
+    return cast("dict[object, object]", data)
+
+
 class Exporter:
     """Writes, refreshes and removes exports in each export directory, keeping a manifest of what it wrote."""
 
@@ -62,18 +71,26 @@ class Exporter:
 
     # The manifest: what hz exported where, with each skill's fingerprint then.
 
-    def _manifest(self) -> dict[str, dict[str, str]]:
+    def _table(self, *, for_change: bool) -> dict[object, object]:
+        """The manifest file as a table.
+
+        Before a change that is written back an unreadable file refuses the change (`StateUnreadableError`) and a
+        damaged one is kept beside the new one; a pure read sees an empty table instead.
+        """
+        if for_change:
+            return load(self._manifest_path, "The list of exported skills", _as_table, dict)
         try:
-            data = json.loads(self._manifest_path.read_text(encoding="utf-8"))
+            return _as_table(self._manifest_path.read_text(encoding="utf-8"))
         except (OSError, ValueError):
             return {}
-        if not isinstance(data, dict):
-            return {}
+
+    def _manifest(self, *, for_change: bool = True) -> dict[str, dict[str, str]]:
+        data = self._table(for_change=for_change)
         # Only directories exports go to now and names a skill can have: a manifest someone edited can't make hz
         # remove anything else.
         bases = {str(directory) for directory in self._directories}
         manifest: dict[str, dict[str, str]] = {}
-        for base, entries in cast("dict[object, object]", data).items():
+        for base, entries in data.items():
             if str(base) in bases and isinstance(entries, dict):
                 pairs = cast("dict[object, object]", entries).items()
                 manifest[str(base)] = {str(k): str(v) for k, v in pairs if skill_name_problem(str(k)) is None}
@@ -90,23 +107,18 @@ class Exporter:
 
     def _stored(self) -> dict[str, dict[str, str]]:
         """Entries for directories no longer configured, kept as they are so a later configuration finds them."""
-        try:
-            data = json.loads(self._manifest_path.read_text(encoding="utf-8"))
-        except (OSError, ValueError):
-            return {}
-        if not isinstance(data, dict):
-            return {}
+        data = self._table(for_change=True)
         bases = {str(directory) for directory in self._directories}
         return {
             str(base): {str(k): str(v) for k, v in cast("dict[object, object]", entries).items()}
-            for base, entries in cast("dict[object, object]", data).items()
+            for base, entries in data.items()
             if str(base) not in bases and isinstance(entries, dict)
         }
 
     def exported(self) -> dict[str, list[Path]]:
         """Each exported skill's name with the directories it is exported to."""
         found: dict[str, list[Path]] = {}
-        for base, entries in self._manifest().items():
+        for base, entries in self._manifest(for_change=False).items():
             for name in entries:
                 found.setdefault(name, []).append(Path(base) / f"{PREFIX}{name}")
         return found

@@ -1,0 +1,481 @@
+"""A read that fails must never turn into "empty" in a file that is written back later.
+
+The pattern: a `try` that reads a file (or parses its text), an `except` of `OSError`, `ValueError`, a JSON or
+validation error, and an empty list, dict, set or default object as the answer. When the list is saved after that, one
+failed read (no free file handles, a half file) wipes it. Lists that are written back read through
+`heinzel.services.core._durable_state`. Every place below keeps the old pattern on purpose: it is a read that is never
+written back, a cache that is fetched again, or a record that is replaced whole. A new place fails this test until it
+uses the shared helper or is listed here with its reason.
+"""
+
+import ast
+import pathlib
+
+import pytest
+
+pytestmark = pytest.mark.unit
+
+SOURCE = pathlib.Path(__file__).resolve().parents[2] / "src" / "heinzel"
+DAMAGE = {
+    "OSError", "ValueError", "JSONDecodeError", "ValidationError", "UnicodeDecodeError", "UnicodeError",
+    "IOError", "TOMLDecodeError", "Exception", "EnvironmentError",
+}  # fmt: skip
+WRITES = {
+    "write_text", "write_bytes", "dump", "dumps_to", "replace", "rename", "_write", "write", "_write_private",
+    "atomic_write", "save", "_save",
+}  # fmt: skip
+READS = {
+    "read_text", "read_bytes", "open", "read", "readlines", "safe_load", "read_file", "loads", "validate_json",
+    "model_validate_json",
+}  # fmt: skip
+
+PURE_READ = "the pure-read side: every change reads through `_durable_state` and refuses when it can't"
+CACHE = "a cache or a note made again: lost, it is fetched or made again"
+WHOLE = "a record its writer replaces whole, never read, changed and written back"
+RUNTIME = "not a saved list: a process, the network, a pipe, the system's time zone or an app's own file"
+SETTINGS = "a switch read from the user's settings file, which this code never writes; unreadable means off"
+OPEN_SERIAL = "OPEN, older than this fix: a failed read forgets the highest serial seen, so an older file is accepted"
+OPEN_PLAN = (
+    "OPEN: a failed read keeps this process's own plan, which it saved last; another server's newer change may go"
+)
+GATE = "a gate: unreadable means refused or nothing allowed, never more"
+INSTALLER = (
+    "the installer stops when this can't be read or is cut: a removed plugin is not installed again, a record is kept"
+)
+USAGE = "reading only; the cut (`_prune`) keeps every line this build can't parse, as it is (`_foreign`)"
+PARSE_ONLY = "parses a file hz does not write (a service file, an installed plugin's data); nothing is written back"
+SHOWN = "hz's own log, only shown; nothing is written back"
+UNUSED_ENTRY = (
+    "an entry of `push.json` that does not parse stays in the file and gets no pushes; it is never written over"
+)
+TOLD = "a note of what was told: a failure leaves the memory of the process and the notice key"
+NAMED = "the chat is skipped and named; refused if nothing else is found"
+LINES = "a journal of lines: a line that does not parse is skipped, a failed read is the caller's or not swallowed"
+READ_PARSE = "content that was read completely and does not fit is not a record; a failed read refuses (`read_text`)"
+KEPT = "a copy of the file is kept first (`keep_damaged`), then the entries are judged one by one"
+
+ALLOWED: dict[tuple[str, str], str] = {
+    ("heads/install.py", "excluded_plugins"): INSTALLER,
+    ("modules/system/notify/_told.py", "remember"): TOLD,
+    ("modules/system/notify/_told.py", "told_names"): TOLD,
+    ("modules/system/runner/chat/_store.py", "ChatStore._naming"): NAMED,
+    ("modules/ai/_usage.py", "UsageLedger._foreign"): USAGE,
+    ("heads/_desktop_release.py", "_accepted"): RUNTIME,
+    ("heads/web/_terminal.py", "_authenticated"): RUNTIME,
+    ("heads/web/_terminal.py", "_control"): RUNTIME,
+    ("modules/ai/_usage.py", "UsageLedger._parsed"): USAGE,
+    ("modules/ai/access/_chatgpt.py", "_stored_fields"): RUNTIME,
+    ("modules/ai/access/_mcp_stdio.py", "StdioMcp._take"): RUNTIME,
+    ("modules/org/_attention_store.py", "_facts_of"): KEPT,
+    ("modules/org/_reminder_service.py", "_recorded_executable"): PARSE_ONLY,
+    ("modules/system/bookmark/_service.py", "BookmarkService._favicon"): CACHE,
+    ("modules/system/claude/_client.py", "_message"): RUNTIME,
+    ("modules/system/daemon/_runtime.py", "tail"): SHOWN,
+    ("modules/system/notify/_push.py", "Pusher.devices_in"): UNUSED_ENTRY,
+    ("modules/system/plugin/_service.py", "PluginService.history"): LINES,
+    ("modules/system/runner/_claude.py", "_auth_status"): RUNTIME,
+    ("modules/system/runner/_claude.py", "_events"): RUNTIME,
+    ("modules/system/runner/chat/_store.py", "ChatStore.proposals"): LINES,
+    ("modules/system/state/_streams.py", "_lines"): LINES,
+    ("modules/system/state/_streams.py", "problems"): LINES,
+    ("modules/system/updater/_announced.py", "plugin_commit"): PARSE_ONLY,
+    ("modules/system/write/_service.py", "WriteLog._entries"): LINES,
+    ("modules/telemetry/_service.py", "_parse"): LINES,
+    ("modules/telemetry/_service.py", "_parsed"): LINES,
+    ("services/install/_trusted_profile.py", "profile_artifacts"): RUNTIME,
+    ("services/session/_tool_presentation.py", "pre_parsed"): RUNTIME,
+    ("_testing_fakes.py", "install_fake_release.now"): RUNTIME,
+    ("heads/_desktop_installation.py", "_chosen_flavor"): RUNTIME,
+    ("heads/_desktop_release.py", "_refuse_withdrawn"): RUNTIME,
+    ("heads/_harness_install.py", "_receipts"): PURE_READ,
+    ("heads/_tool_install.py", "_wheel_python_requirement"): RUNTIME,
+    ("heads/bootstrap.py", "_app_declined"): WHOLE,
+    ("heads/web/_resume.py", "_drain"): RUNTIME,
+    ("heads/web/_terminal.py", "_Terminal._readable"): RUNTIME,
+    ("modules/ai/_usage.py", "UsageLedger.entries"): PURE_READ,
+    ("modules/ai/_usage.py", "UsageLedger.record"): "recording never fails the run; the entry is then not written",
+    ("modules/ai/access/_chatgpt.py", "host_id"): WHOLE,
+    ("modules/ai/access/_discovery.py", "ModelCache.keep"): CACHE,
+    ("modules/ai/access/_discovery.py", "ModelCache.load"): CACHE,
+    ("modules/ai/access/_engine_history.py", "SessionHistory.load"): CACHE,
+    ("modules/ai/access/_service.py", "ResultStore.load"): CACHE,
+    ("modules/graph/_schedule.py", "local_zone"): RUNTIME,
+    ("modules/heinzel/_calendar_heinzel.py", "ChosenCalendarHeinzel._chosen"): WHOLE,
+    ("modules/org/_attention_service.py", "countdown_enabled"): SETTINGS,
+    ("modules/org/_attention_store.py", "forget"): "removes the newer facts; nothing is read back from what is removed",
+    ("modules/org/_reminder_service.py", "_written_for"): RUNTIME,
+    ("modules/org/_selection.py", "CalendarChoice.excluded"): PURE_READ,
+    ("modules/org/_steady.py", "LastGood._all"): CACHE,
+    ("modules/org/_steady.py", "LastGood._write"): CACHE,
+    ("modules/system/_channel_file.py", "ChannelFile.app"): RUNTIME,
+    ("modules/system/_channel_file.py", "ChannelFile.plugins"): RUNTIME,
+    ("modules/system/_channel_file.py", "ChannelFile.stable"): RUNTIME,
+    ("modules/system/_channel_list.py", "ChannelList._kept"): CACHE,
+    ("modules/system/_release_index.py", "_read"): CACHE,
+    ("modules/system/_service.py", "release_time"): RUNTIME,
+    ("modules/system/_startup_adoption.py", "_history"): CACHE,
+    ("modules/system/_startup_adoption.py", "_note"): CACHE,
+    ("modules/system/_startup_adoption.py", "_old_record"): CACHE,
+    ("modules/system/claude/_scan.py", "_frontmatter"): RUNTIME,
+    ("modules/system/claude/_switch.py", "SwitchStore.read"): GATE,
+    ("modules/system/client/_devices.py", "Devices.paired"): PURE_READ,
+    ("modules/system/client/_mcp_tokens.py", "McpTokens.tokens"): PURE_READ,
+    ("modules/system/daemon/_lifecycle_repair.py", "LifecycleRepair._units_match_record"): RUNTIME,
+    ("modules/system/daemon/_runtime.py", "held"): RUNTIME,
+    ("modules/system/daemon/_schedule.py", "local_zone"): RUNTIME,
+    ("modules/system/daemon/_service.py", "DaemonService._handover_marker_valid"): RUNTIME,
+    ("modules/system/daemon/_service.py", "DaemonService._read_state"): WHOLE,
+    ("modules/system/daemon/_service.py", "DaemonService._rearm_handover_locked"): RUNTIME,
+    ("modules/system/daemon/_service.py", "_platform_boot_identity"): RUNTIME,
+    ("modules/system/lifecycle/_service.py", "WebService._record"): WHOLE,
+    ("modules/system/lifecycle/_supervision.py", "redirect_supervised_log"): RUNTIME,
+    ("modules/system/notify/_macos.py", "bundle_version"): RUNTIME,
+    ("modules/system/notify/_push.py", "Pusher._can_seal"): RUNTIME,
+    ("modules/system/notify/_push.py", "Pusher.install_key"): "a damaged key is made and enrolled again, by design",
+    ("modules/system/notify/_store.py", "Store.looked_at"): CACHE,
+    ("modules/system/notify/_store.py", "Store.native_problem"): CACHE,
+    ("modules/system/notify/_store.py", "Store.watched_at"): CACHE,
+    ("modules/system/notify/_upkeep.py", "forget_strays"): CACHE,
+    ("modules/system/plugin/_feed.py", "load_feed"): CACHE,
+    ("modules/system/plugin/_needs.py", "NeedsMemory.__init__"): CACHE,
+    ("modules/system/plugin/_service.py", "PluginService._restore_catalog"): WHOLE,
+    ("modules/system/plugin/_setup.py", "SetupService._state"): PURE_READ,
+    ("modules/system/plugin/_stall_guard.py", "StallGuard._record"): CACHE,
+    ("modules/system/runner/chat/_store.py", "ChatStore.take_mcp_approval"): RUNTIME,
+    ("modules/system/skill/_export.py", "Exporter._table"): PURE_READ,
+    ("modules/system/ui/_service.py", "UiService._selected"): SETTINGS,
+    ("modules/system/ui/_service.py", "UiService.chosen"): SETTINGS,
+    ("modules/system/updater/_adapter_state.py", "FileInstallationState.home_file"): WHOLE,
+    ("modules/system/updater/_adapter_state.py", "FileInstallationState.update_owner"): WHOLE,
+    ("modules/system/updater/_announced.py", "_answers"): RUNTIME,
+    ("modules/system/updater/_announced.py", "_read_change"): RUNTIME,
+    ("modules/system/updater/_announced.py", "installed_commit"): RUNTIME,
+    ("modules/system/write/_service.py", "WriteLog._allowances"): PURE_READ,
+    ("modules/telemetry/_service.py", "TelemetryService._entries"): WHOLE,
+    ("services/ai/_models.py", "_kept"): CACHE,
+    ("services/ai/_models.py", "_unanswered"): PURE_READ,
+    ("services/core/_desktop_update_failure.py", "_write"): WHOLE,
+    ("services/core/_desktop_update_failure.py", "desktop_update_failure"): WHOLE,
+    ("services/core/_desktop_update_promise.py", "promise_update_on_quit"): WHOLE,
+    ("services/core/_github_limit.py", "waits_until"): CACHE,
+    ("services/install/_chosen_wheel.py", "_followed_dev"): RUNTIME,
+    ("services/install/_chosen_wheel.py", "_read"): PURE_READ,
+    ("services/install/_installation_continuity.py", "_metadata"): RUNTIME,
+    ("services/install/_installation_continuity.py", "matches"): RUNTIME,
+    ("services/install/_release.py", "ReleaseCache._read"): CACHE,
+    ("services/install/_tool_python.py", "PythonNeed.read"): WHOLE,
+    ("services/install/_trusted_profile.py", "core_release"): RUNTIME,
+    ("services/install/_trusted_profile.py", "local_profile"): RUNTIME,
+    ("services/install/_trusted_profile.py", "local_wheel"): RUNTIME,
+    ("modules/system/daemon/_scheduler.py", "Scheduler._stored"): KEPT,
+    ("modules/system/doctor/_self_heal.py", "Healer._load"): CACHE + " (the counters of repair tries)",
+    ("modules/system/lifecycle/_service.py", "WebService.restart_job"): RUNTIME,
+    ("services/core/_durable_state.py", "read_text"): "the helper itself: its handler refuses through `_refuse`",
+    ("services/core/_durable_state.py", "keep_damaged"): "the helper itself: a copy that can't be made refuses",
+    ("modules/system/_channel_file.py", "ChannelFile._never_back"): OPEN_SERIAL,
+    ("modules/system/updater/_schedule.py", "Schedule._read"): OPEN_PLAN,
+}  # fmt: skip
+
+
+def _names(node: ast.expr | None) -> set[str]:
+    if node is None:
+        return {"Exception"}
+    return {
+        n.id if isinstance(n, ast.Name) else n.attr for n in ast.walk(node) if isinstance(n, (ast.Name, ast.Attribute))
+    }
+
+
+def _called(nodes: list[ast.stmt]) -> set[str]:
+    found: set[str] = set()
+    for statement in nodes:
+        for node in ast.walk(statement):
+            if isinstance(node, ast.Call):
+                function = node.func
+                found.add(function.attr if isinstance(function, ast.Attribute) else getattr(function, "id", ""))
+    return found
+
+
+def _reads(nodes: list[ast.stmt]) -> bool:
+    """Whether the statements read something: a known read, or any call named like one (a helper)."""
+    return any(
+        name in READS or bool({"read", "load", "slurp"} & set(name.lower().split("_"))) for name in _called(nodes)
+    )
+
+
+def _raises(nodes: list[ast.stmt]) -> bool:
+    """Whether the handler refuses: it raises, or hands the error on."""
+    return any(isinstance(node, ast.Raise) for statement in nodes for node in ast.walk(statement))
+
+
+def _nothing(value: ast.expr | None) -> bool:
+    """A value that stands for "no list": None, an empty collection, a `{}` text, or an object made from the path."""
+    if value is None or isinstance(value, ast.Constant):
+        return value is None or value.value in {None, "", "{}", "[]", "null", b"", 0}
+    if isinstance(value, ast.Tuple):
+        return all(_nothing(item) for item in value.elts)
+    if isinstance(value, (ast.List, ast.Dict, ast.Set)):
+        return not (getattr(value, "elts", None) or getattr(value, "keys", None))
+    if isinstance(value, ast.Call):  # `set()`, `dict()`, `cls(path)`, `State(path)`
+        return len(value.args) + len(value.keywords) <= 1
+    return False
+
+
+def _swallows(handler: ast.ExceptHandler) -> bool:
+    """Whether the handler turns the error into "nothing": it passes or answers empty, None or a default object."""
+    for statement in handler.body:
+        if isinstance(statement, ast.Pass | ast.Continue) or (
+            isinstance(statement, ast.Expr) and not _raises([statement])
+        ):
+            continue
+        if isinstance(statement, ast.Return) and _nothing(statement.value):
+            continue
+        if isinstance(statement, (ast.Assign, ast.AnnAssign)) and _nothing(statement.value):
+            continue
+        return False
+    return True
+
+
+def _damage(names: set[str]) -> bool:
+    """A read error other than "the file is missing" (which is rightly empty)."""
+    return bool(names & DAMAGE) or ("FileNotFoundError" in names and bool(names & {"PermissionError", "OSError"}))
+
+
+def _writes(tree: ast.AST) -> bool:
+    return any(
+        isinstance(node, ast.Call) and (getattr(node.func, "attr", getattr(node.func, "id", "")) in WRITES)
+        for node in ast.walk(tree)
+    )
+
+
+class _Places(ast.NodeVisitor):
+    def __init__(self, relative: str) -> None:
+        self.relative = relative
+        self.scope: list[str] = []
+        self.functions = 0
+        self.classes: list[bool] = []
+        self.places: set[tuple[str, str]] = set()
+
+    def _place(self) -> None:
+        if self.classes and not self.classes[-1]:
+            return  # a class that never writes keeps nothing to lose
+        self.places.add((self.relative, ".".join(self.scope)))
+
+    def visit_ClassDef(self, node: ast.ClassDef) -> None:
+        self.scope.append(node.name)
+        self.classes.append(_writes(node))
+        self.generic_visit(node)
+        self.classes.pop()
+        self.scope.pop()
+
+    def visit_FunctionDef(self, node: ast.FunctionDef) -> None:
+        self.scope.append(node.name)
+        self.functions += 1
+        self.generic_visit(node)
+        self.functions -= 1
+        self.scope.pop()
+
+    visit_AsyncFunctionDef = visit_FunctionDef  # type: ignore[assignment]  # noqa: N815
+
+    def visit_Try(self, node: ast.Try) -> None:
+        if self.functions and _reads(node.body):
+            for handler in node.handlers:
+                if _damage(_names(handler.type)) and not _raises(handler.body) and _swallows(handler):
+                    self._place()
+        self.generic_visit(node)
+
+    def visit_With(self, node: ast.With) -> None:
+        if self.functions and _reads(node.body):
+            for item in node.items:
+                call = item.context_expr
+                suppressed = isinstance(call, ast.Call) and "suppress" in _called([ast.Expr(call)])
+                if suppressed and _damage({n for arg in call.args for n in _names(arg)}):  # type: ignore[attr-defined]
+                    self._place()  # `suppress` turns the error into nothing by itself
+        self.generic_visit(node)
+
+
+def found_places() -> set[tuple[str, str]]:
+    """Every (file, function) whose failed read becomes an empty answer."""
+    places: set[tuple[str, str]] = set()
+    for path in sorted(SOURCE.rglob("*.py")):
+        places |= places_in(path.read_text(encoding="utf-8"), path.relative_to(SOURCE).as_posix())
+    return places
+
+
+def places_in(text: str, relative: str) -> set[tuple[str, str]]:
+    """The places in one file's `text`: a swallowed read error, in a file that also writes."""
+    tree = ast.parse(text)
+    if not _writes(tree):
+        return set()
+    visitor = _Places(relative)
+    visitor.visit(tree)
+    return visitor.places
+
+
+def test_a_failed_read_is_not_an_empty_list_unless_it_is_listed_with_its_reason():
+    places = found_places()
+    assert sorted(places - ALLOWED.keys()) == [], (
+        "a failed read answers 'empty' here; if the list is written back later, read it with "
+        "heinzel.services.core._durable_state.load, else list the place in ALLOWED with the reason"
+    )
+
+
+def test_every_listed_place_still_exists():
+    assert sorted(ALLOWED.keys() - found_places()) == [], "remove the places that no longer hold the pattern"
+
+
+def test_every_reason_is_given():
+    assert all(len(reason) > 10 for reason in ALLOWED.values())
+
+
+WRITES_BACK = """
+def save(path, data):
+    path.write_text(json.dumps(data))
+"""
+BAD = {
+    "continue in a loop": """
+def find(paths):
+    for p in paths:
+        try:
+            data = json.loads(p.read_text())
+        except OSError:
+            continue
+        if data:
+            return data
+""",
+    "pass in a loop": """
+def find(paths):
+    out = []
+    for p in paths:
+        try:
+            out.append(json.loads(p.read_text()))
+        except OSError:
+            pass
+    return out
+""",
+    "model_validate_json of text read outside": """
+def load(p):
+    text = p.read_text()
+    try:
+        return State.model_validate_json(text)
+    except ValueError:
+        return State()
+""",
+    "empty list": """
+def tokens(path):
+    try:
+        return json.loads(path.read_text())
+    except (OSError, ValueError):
+        return []
+""",
+    "preset, then pass": """
+def add(p, x):
+    data = {}
+    try:
+        data = json.loads(p.read_text())
+    except (OSError, ValueError):
+        pass
+    data[x] = 1
+""",
+    "contextlib.suppress": """
+def add(p, x):
+    data = {}
+    with contextlib.suppress(OSError, ValueError):
+        data = json.loads(p.read_text())
+    data[x] = 1
+""",
+    "empty object with an argument": """
+def load(p):
+    try:
+        return State(p, json.loads(p.read_text()))
+    except (OSError, ValueError):
+        return State(p)
+""",
+    "None, then `or {}`": """
+def load(p):
+    try:
+        return json.loads(p.read_text())
+    except (OSError, ValueError):
+        return None
+""",
+    "annotated assignment": """
+def add(p, x):
+    try:
+        data = json.loads(p.read_text())
+    except (OSError, ValueError):
+        data: dict[str, int] = {}
+""",
+    "read through a helper": """
+def load(p):
+    try:
+        return private_read(p)
+    except (OSError, ValueError):
+        return {}
+""",
+    "a preset text": """
+def load(p):
+    try:
+        text = p.read_text()
+    except OSError:
+        text = '{}'
+    return json.loads(text)
+""",
+    "missing or no permission": """
+def load(p):
+    try:
+        return json.loads(p.read_text())
+    except (FileNotFoundError, PermissionError):
+        return {}
+""",
+}
+GOOD = {
+    "only a missing file is empty": """
+def tokens(path):
+    try:
+        return json.loads(path.read_text())
+    except FileNotFoundError:
+        return []
+""",
+    "the error is raised on": """
+def tokens(path):
+    try:
+        return json.loads(path.read_text())
+    except OSError as error:
+        raise Refused() from error
+""",
+}
+TWO_CLASSES = """
+class A:
+    def load(self):
+        try:
+            return json.loads(self.p.read_text())
+        except (OSError, ValueError):
+            return {}
+    def save(self):
+        self.p.write_text('x')
+class B:
+    def load(self):
+        try:
+            return json.loads(self.q.read_text())
+        except (OSError, ValueError):
+            return {}
+    def save(self):
+        self.q.write_text('x')
+"""
+
+
+@pytest.mark.parametrize("name", BAD)
+def test_the_guard_sees_each_form_of_the_mistake(name):
+    assert places_in(BAD[name] + WRITES_BACK, "x.py"), name
+
+
+@pytest.mark.parametrize("name", GOOD)
+def test_the_guard_lets_the_right_forms_pass(name):
+    assert places_in(GOOD[name] + WRITES_BACK, "x.py") == set(), name
+
+
+def test_a_file_that_never_writes_has_nothing_to_lose():
+    assert places_in(BAD["empty list"], "x.py") == set()
+
+
+def test_two_classes_with_the_same_function_name_are_two_places():
+    assert places_in(TWO_CLASSES, "x.py") == {("x.py", "A.load"), ("x.py", "B.load")}

@@ -16,6 +16,7 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import cast
 
+from heinzel.services.core._durable_state import load
 from heinzel.services.core._private_control import private_write
 from heinzel.services.install import _receipt_pins
 from heinzel.services.install._channels import CANDIDATE_CHANNELS
@@ -36,18 +37,25 @@ class _Notes:
     """What a person chose before `chosen`; versions from before this field read `chosen` alone."""
 
 
-def _read(state: Path) -> _Notes:
-    try:
-        data = cast("dict[str, object]", json.loads((state / NOTE).read_text(encoding="utf-8")))
-        chosen, own, before = data.get("chosen"), _texts(data.get("own")), _texts(data.get("before"))
-    except (OSError, ValueError, AttributeError):  # no note, or one nobody can read
-        return _Notes()
-    return _Notes(chosen if isinstance(chosen, str) else None, own, before)
+def _parse(text: str) -> _Notes:
+    data = cast("dict[str, object]", json.loads(text))
+    chosen = data.get("chosen")
+    return _Notes(chosen if isinstance(chosen, str) else None, _texts(data.get("own")), _texts(data.get("before")))
 
 
 def _texts(value: object) -> tuple[str, ...]:
     listed = cast("list[object]", value) if isinstance(value, list) else []
     return tuple(item for item in listed if isinstance(item, str))
+
+
+def _read(state: Path, *, for_change: bool = False) -> _Notes:
+    """The notes; before a change that is written back, an unreadable note refuses it (`StateUnreadableError`)."""
+    if for_change:
+        return load(state / NOTE, "The note of the chosen release wheel", _parse, _Notes)
+    try:
+        return _parse((state / NOTE).read_text(encoding="utf-8"))
+    except (OSError, ValueError, AttributeError):  # no note, or one nobody can read
+        return _Notes()
 
 
 def _write(state: Path, notes: _Notes) -> None:
@@ -68,7 +76,7 @@ def note_chosen(state: Path, source: str) -> None:
         OSError: If the note can't be written.
     """
     if (url := release_wheel(source)) is not None:
-        notes = _read(state)
+        notes = _read(state, for_change=True)
         earlier = (*notes.before, *([] if notes.chosen is None else [notes.chosen]))
         before = tuple(item for item in earlier if item != url)[-KEPT:]
         _write(state, _Notes(url, tuple(item for item in notes.own if item != url), before))
@@ -82,7 +90,7 @@ def note_own(state: Path, source: str) -> None:
         OSError: If the note can't be written.
     """
     if (url := release_wheel(source)) is not None:
-        notes = _read(state)
+        notes = _read(state, for_change=True)
         own = (*(item for item in notes.own if item != url), url)[-KEPT:]
         before = tuple(item for item in notes.before if item != url)
         _write(state, _Notes(None if notes.chosen == url else notes.chosen, own, before))

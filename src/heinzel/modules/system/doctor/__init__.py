@@ -1,5 +1,9 @@
 """The doctor submodule of system: every module's health checks in one report, for people, agents and CI."""
 
+__lazy_modules__ = [
+    "heinzel.modules.system.doctor._saved_state",
+]
+
 import os
 import sys
 from pathlib import Path
@@ -12,12 +16,13 @@ from rich.table import Table
 from rich.text import Text
 
 from heinzel import Check, HealthLet, HeinzelError, Kernel, Module, Settings, Status, WidgetViews, __version__
-from heinzel.kernel import Installation, Prompter, ReleaseCache
+from heinzel.kernel import Installation, Prompter, ReleaseCache, user_config_dir
 from heinzel.kernel._lifecycle_repair import LifecycleRepair
 from heinzel.kernel.install._tool_python import PythonNeed, managed_root
 from heinzel.kernel.install._uv_locate import find_uv
 from heinzel.modules.system.doctor import _activity, _compute
 from heinzel.modules.system.doctor import _repair_walk as fixing
+from heinzel.modules.system.doctor._saved_state import saved_state_checks
 from heinzel.modules.system.doctor._self_heal import Healer, HealReport
 from heinzel.services.core import _github_limit
 from heinzel.services.core._settings import unknown_update_channel
@@ -283,6 +288,7 @@ def core(kernel: Kernel) -> list[Check]:
     if (until := _github_limit.waits_until()) is not None:  # not a fault: hz waits, and says until when
         checks.append(Check(name="github limit", status=Status.UP, detail=_github_limit.sentence(until)))
     checks.append(activity_check(settings))
+    checks.extend(saved_state_checks([settings.state_dir, settings.data_dir, user_config_dir()]))
     for name, directory in (("data_dir", settings.data_dir), ("cache_dir", settings.cache_dir)):
         existing = next((p for p in (directory, *directory.parents) if p.exists()), None)
         writable = existing is not None and os.access(existing, os.W_OK)

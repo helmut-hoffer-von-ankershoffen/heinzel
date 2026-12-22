@@ -43,7 +43,7 @@ class ChatSettings(ModuleSettings):
         ge=1,
         le=1000,
         title="Chats kept",
-        description="Oldest runner chats are removed; personal chats stay.",
+        description="Beyond this, chats empty for a day go first, then the oldest; a waiting approval stays.",
     )
 
     tools: Literal["everyday", "all"] = Field(

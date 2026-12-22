@@ -1,17 +1,27 @@
 """Service of the agent module."""
 
 __lazy_modules__ = [
+    "heinzel.modules.system.agent._earlier_skills",
     "heinzel.modules.system.agent._models",
 ]
 
+import hashlib
+import logging
 import shutil
+from datetime import UTC, datetime
 from importlib.resources import as_file, files
 from pathlib import Path
 
 from heinzel import HeinzelError, Progress
+from heinzel.modules.system.agent._earlier_skills import EARLIER
 from heinzel.modules.system.agent._models import AgentSettings, InstalledSkill, Skill
 
+_log = logging.getLogger(__name__)
+
 SKILL_FILE = "SKILL.md"
+MARKER = ".heinzel-skill"
+"""A file hz puts into each skill folder it makes: install replaces and uninstall removes only folders that carry it."""
+_IGNORED = {MARKER, ".DS_Store"}
 
 
 def parse_frontmatter(text: str) -> dict[str, str]:
@@ -69,29 +79,96 @@ class AgentService:
             )
         return skills
 
-    def install(self) -> list[InstalledSkill]:
-        """Copy every skill into every configured skill directory, replacing older copies."""
-        installed: list[InstalledSkill] = []
+    def install(self, *, replace: bool = False) -> list[InstalledSkill]:
+        """Copy every skill into every configured skill directory, replacing the copies hz made earlier.
+
+        A folder of the same name that hz did not make (it has no hz mark and is not an unchanged copy of the skill)
+        is refused before anything is copied, unless `replace` says to replace it.
+
+        Raises:
+            HeinzelError: If a folder of a skill's name is not hz's and `replace` is not set.
+        """
         skills = self.skills()
+        foreign = [
+            target
+            for skill_dir in self._settings.skill_dirs
+            for skill in skills
+            if (target := skill_dir.expanduser() / skill.name).exists() and not _is_ours(target, skill.path)
+        ]
+        if foreign and not replace:
+            msg = (
+                f"{', '.join(str(path) for path in foreign)} {'is' if len(foreign) == 1 else 'are'} not made by hz; "
+                "nothing was changed. Move it away, or run `hz system agent install --replace` to replace it."
+            )
+            raise HeinzelError(msg)
+        installed: list[InstalledSkill] = []
         with self._progress.task("Installing skills", total=len(skills) * len(self._settings.skill_dirs)) as advance:
             for skill_dir in self._settings.skill_dirs:
                 base = skill_dir.expanduser()
                 for skill in skills:
                     target = base / skill.name
-                    if target.exists():
-                        shutil.rmtree(target)
+                    kept = _clear(target, skill.path)
                     shutil.copytree(skill.path, target)
-                    installed.append(InstalledSkill(name=skill.name, target=target))
+                    (target / MARKER).write_text(f"{skill.name}\n{skill_digest(target)}\n", encoding="utf-8")
+                    installed.append(InstalledSkill(name=skill.name, target=target, kept=kept))
                     advance(1)
         return installed
 
     def uninstall(self) -> list[InstalledSkill]:
-        """Remove Heinzelmännchen's skills from every configured skill directory; other skills are left alone."""
+        """Remove Heinzelmännchen's skills from every configured skill directory; other folders are left alone."""
         removed: list[InstalledSkill] = []
         for skill_dir in self._settings.skill_dirs:
             for skill in self.skills():
                 target = skill_dir.expanduser() / skill.name
-                if target.is_dir():
-                    shutil.rmtree(target)
-                    removed.append(InstalledSkill(name=skill.name, target=target))
+                if target.is_dir() and not target.is_symlink() and _is_ours(target, skill.path):
+                    removed.append(InstalledSkill(name=skill.name, target=target, kept=_clear(target, skill.path)))
+                elif target.exists():
+                    _log.info("agent.uninstall.kept %s: not made by hz", target)
         return removed
+
+
+def skill_digest(folder: Path) -> str | None:
+    """The digest of a skill folder (relative paths and bytes; hz's mark and Finder's `.DS_Store` do not count).
+
+    The rule is the one of `scripts/skill_digests.py`. A folder with a link inside has none.
+    """
+    whole = hashlib.sha256()
+    for path in sorted(p for p in folder.rglob("*") if p.name not in _IGNORED):
+        if path.is_symlink():
+            return None
+        if path.is_file():
+            name = path.relative_to(folder).as_posix()
+            whole.update(name.encode() + b"\0" + hashlib.sha256(path.read_bytes()).digest())
+    return whole.hexdigest()
+
+
+def _clear(target: Path, shipped: Path) -> Path | None:
+    """Make room for a skill: a copy exactly as hz made it goes; anything else (edited, or replaced) is moved.
+
+    It goes to `<skills folder>-kept/NAME-DATE`, beside the skills folder, so no coding agent reads it as a skill.
+    """
+    if target.is_symlink():
+        target.unlink()
+        return None
+    if not target.exists():
+        return None
+    mark = target / MARKER
+    made = set(mark.read_text(encoding="utf-8").split()) if mark.is_file() and not mark.is_symlink() else set[str]()
+    if skill_digest(target) in {skill_digest(shipped), *EARLIER.get(shipped.name, frozenset()), *made}:
+        shutil.rmtree(target)
+        return None
+    folder = target.parent.with_name(f"{target.parent.name}-kept")
+    folder.mkdir(parents=True, exist_ok=True)
+    kept = folder / f"{target.name}-{datetime.now(UTC):%Y%m%d-%H%M%S-%f}"
+    return Path(shutil.move(target, kept))
+
+
+def _is_ours(target: Path, shipped: Path) -> bool:
+    """Whether hz made this folder: it has hz's mark, or it is a copy of a skill hz published (older installs)."""
+    if target.is_symlink() or not target.is_dir():
+        return False
+    mark = target / MARKER
+    if mark.is_file() and not mark.is_symlink():
+        return True
+    digest = skill_digest(target)
+    return digest is not None and (digest == skill_digest(shipped) or digest in EARLIER.get(shipped.name, frozenset()))
