@@ -53,6 +53,8 @@ def test_a_suite_started_by_a_hook_cannot_reach_the_hooks_repository(tmp_path):
             "tests.conftest",
             "-p",
             "no:cacheprovider",
+            "-p",
+            "no:hypothesispytest",  # not used here, and a fifth of what starting pytest costs
             "-c",
             str(ROOT / "pyproject.toml"),
             "--rootdir",
