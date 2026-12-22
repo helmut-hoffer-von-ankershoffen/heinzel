@@ -10,9 +10,8 @@ import { startBudget } from "./budget";
 // default of 1 s a full-route render failed 4 of 6 runs at CPU stress; no test measures speed with it.
 configure({ asyncUtilTimeout: 10_000 });
 
-beforeEach(({ onTestFinished, task }) => {
-  const judge = startBudget();
-  onTestFinished(() => judge(task.name));
+beforeEach(({ onTestFinished }) => {
+  onTestFinished(startBudget());
 });
 
 afterEach(() => {

@@ -81,7 +81,7 @@ export default defineConfig({
     include: ["src/**/*.test.{ts,tsx}", "e2e/**/*.test.mjs"],
     css: false,
     // Only stops a hang: several builds running at once (agents, CI neighbours) can starve a jsdom render of CPU, and a
-    // test cut off half-way runs on into the next ones. src/test/budget.ts judges a slow test by its CPU time.
+    // test cut off half-way runs on into the next ones. src/test/budget.ts fails a slow test at 20 s, stalls left out.
     testTimeout: 60_000,
     hookTimeout: 60_000,
   },

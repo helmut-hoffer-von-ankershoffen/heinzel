@@ -36,6 +36,7 @@ from heinzel.testing._limits import (
     pytest_runtest_makereport,  # noqa: F401 - pytest finds the hooks in this module
     pytest_runtest_protocol,  # noqa: F401
     pytest_terminal_summary,  # noqa: F401
+    pytest_timeout_set_timer,  # noqa: F401
 )
 
 # The levels and deadline helpers live in a module without a Heinzelmännchen import: a test that needs only `scaled`

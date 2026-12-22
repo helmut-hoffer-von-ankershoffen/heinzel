@@ -4,6 +4,8 @@ import ast
 import os
 import re
 import stat
+import threading
+import time
 from dataclasses import dataclass, field
 from pathlib import Path
 from types import SimpleNamespace
@@ -22,7 +24,7 @@ from heinzel.testing import (
     scaled,
     timeout_scale,
 )
-from heinzel.testing._limits import BUDGET, UNIT_HANG
+from heinzel.testing._limits import BUDGET, UNIT_HANG, _Clock
 
 pytestmark = pytest.mark.unit
 
@@ -77,6 +79,23 @@ def test_a_unit_tests_own_timeout_is_its_budget_and_a_hang_ends_no_earlier_than_
     pytest_collection_modifyitems(config(MARKERS), [marked])  # type: ignore[arg-type]
     assert marked.stash[BUDGET] == scaled(own)
     assert marked.markers["timeout"].args[0] == scaled(hang)
+
+
+def test_cpu_time_of_a_thread_or_child_from_before_the_test_is_not_certainly_its_own():
+    clock = _Clock()
+
+    def burn():
+        end = time.thread_time() + 0.1
+        while time.thread_time() < end:
+            pass
+
+    thread = threading.Thread(target=burn)
+    thread.start()
+    thread.join()
+    clock.children_start -= 7  # a child that used 7 s has been waited for
+    assert clock.certain_cpu(threads=False, children=False) > 7.1
+    assert 0.1 <= clock.certain_cpu(threads=False, children=True) < 7
+    assert 7 <= clock.certain_cpu(threads=True, children=False) < clock.cpu - 0.05
 
 
 @pytest.mark.parametrize("mark", [pytest.mark.timeout(0), pytest.mark.timeout(func_only=True)])
