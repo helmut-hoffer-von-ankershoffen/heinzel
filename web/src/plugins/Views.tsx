@@ -321,6 +321,7 @@ export function InstalledView({
         const result = await runOnClick(call);
         setSaving({ stage: "saved", label });
         void queries.invalidateQueries({ queryKey: keys["view-data"](entry.id) });
+        void queries.invalidateQueries({ queryKey: keys.ui.waiting }); // the save may have settled something waiting
         return result;
       } catch (error) {
         const message = error instanceof Error ? error.message : String(error);

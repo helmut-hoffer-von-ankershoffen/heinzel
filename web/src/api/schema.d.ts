@@ -4969,6 +4969,26 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/system/ui/waiting": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * List how many things wait behind each sidebar entry that shows a number, from what the plugins keep.
+         * @description List how many things wait behind each sidebar entry that shows a number, from what the plugins keep.
+         */
+        get: operations["system_ui_waiting"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/system/ui/widgets": {
         parameters: {
             query?: never;
@@ -10720,7 +10740,7 @@ export interface components {
              * Waiting
              * @description Where the flow waits now.
              */
-            waiting: components["schemas"]["Waiting"][];
+            waiting: components["schemas"]["heinzel__modules__graph___models__Waiting"][];
             /**
              * Weeks
              * @description Promises kept per week, oldest first.
@@ -12808,6 +12828,11 @@ export interface components {
              * @description The provider's checked display title.
              */
             title: string;
+            /**
+             * Waiting Label
+             * @description What the small number on the sidebar entry counts, e.g. `to read`; none when it has no number. The numbers themselves are read on their own (`waiting`).
+             */
+            waiting_label?: string | null;
         };
         /**
          * NavSettings
@@ -20369,27 +20394,6 @@ export interface components {
             title: string;
         };
         /**
-         * Waiting
-         * @description Where the flow waits now: an artifact whose current promise isn't kept yet, and what it waits on.
-         */
-        Waiting: {
-            /**
-             * Artifact
-             * @description The artifact's node id.
-             */
-            artifact: string;
-            /**
-             * On
-             * @description The node ids of the inputs (or their parts) not updated yet.
-             */
-            on: string[];
-            /**
-             * Summary
-             * @description One line, e.g. `Weekly report waiting on 2 updates`.
-             */
-            summary: string;
-        };
-        /**
          * WakeScheduleView
          * @description An authoritative schedule preview or active contract; the browser never runs its own wake timer.
          */
@@ -20845,6 +20849,48 @@ export interface components {
              * @description The API key, as the vendor shows it.
              */
             value: string;
+        };
+        /**
+         * Waiting
+         * @description Where the flow waits now: an artifact whose current promise isn't kept yet, and what it waits on.
+         */
+        heinzel__modules__graph___models__Waiting: {
+            /**
+             * Artifact
+             * @description The artifact's node id.
+             */
+            artifact: string;
+            /**
+             * On
+             * @description The node ids of the inputs (or their parts) not updated yet.
+             */
+            on: string[];
+            /**
+             * Summary
+             * @description One line, e.g. `Weekly report waiting on 2 updates`.
+             */
+            summary: string;
+        };
+        /**
+         * Waiting
+         * @description How many things wait for the person behind one sidebar entry, counted from what its plugin keeps.
+         */
+        heinzel__modules__system__ui___models__Waiting: {
+            /**
+             * Count
+             * @description How many; none when nothing is known (`problem`).
+             */
+            count?: number | null;
+            /**
+             * Id
+             * @description The navigation entry, `<qualified-module>:<name>`.
+             */
+            id: string;
+            /**
+             * Problem
+             * @description Why there is no number: its source failed or can't work.
+             */
+            problem?: string | null;
         };
         /** heinzel_abandon_chat_turn_Input */
         heinzel_abandon_chat_turn_Input: {
@@ -22341,7 +22387,6 @@ export type SchemaUserTurnResolution = components['schemas']['UserTurnResolution
 export type SchemaUserTurnState = components['schemas']['UserTurnState'];
 export type SchemaValidationError = components['schemas']['ValidationError'];
 export type SchemaViewEntry = components['schemas']['ViewEntry'];
-export type SchemaWaiting = components['schemas']['Waiting'];
 export type SchemaWakeScheduleView = components['schemas']['WakeScheduleView'];
 export type SchemaWeek = components['schemas']['Week'];
 export type SchemaWeekLine = components['schemas']['WeekLine'];
@@ -22356,6 +22401,8 @@ export type SchemaWorkspaceVersion = components['schemas']['WorkspaceVersion'];
 export type SchemaWorkspaceWebVersion = components['schemas']['WorkspaceWebVersion'];
 export type SchemaAiAccessRemoveKeyInput = components['schemas']['ai_access_remove_key_Input'];
 export type SchemaAiAccessSetKeyInput = components['schemas']['ai_access_set_key_Input'];
+export type SchemaHeinzelModulesGraphModelsWaiting = components['schemas']['heinzel__modules__graph___models__Waiting'];
+export type SchemaHeinzelModulesSystemUiModelsWaiting = components['schemas']['heinzel__modules__system__ui___models__Waiting'];
 export type SchemaHeinzelAbandonChatTurnInput = components['schemas']['heinzel_abandon_chat_turn_Input'];
 export type SchemaHeinzelAcceptAgentContractInput = components['schemas']['heinzel_accept_agent_contract_Input'];
 export type SchemaHeinzelAmendScheduledAgentInput = components['schemas']['heinzel_amend_scheduled_agent_Input'];
@@ -29664,6 +29711,26 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["ViewEntry"][];
+                };
+            };
+        };
+    };
+    system_ui_waiting: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["heinzel__modules__system__ui___models__Waiting"][];
                 };
             };
         };

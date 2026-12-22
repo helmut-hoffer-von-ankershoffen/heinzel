@@ -17,6 +17,7 @@ repository's `make setup`, `make preview`, `make check` and `make acceptance`. T
 | A footer indicator | `@module.status`, a `StatusItem` with detail and actions | Keep the generic accessible icon and detail pane |
 | A header action | `module.action` and a checked effect | Keep the generic button for ordinary actions |
 | Settings or sidebar navigation | `module.nav`, checked icons and existing effects | Rich custom views remain separate |
+| How many things wait, on the sidebar entry | `module.nav(..., source=, waiting=, waiting_label=)` | One number, counted from kept state |
 | A Today card | `@module.widget` and a supported widget shape | Keep data shapes for common views |
 | A colour palette, logo or fonts | `module.theme` | Optional theme figure sets, with core fallbacks |
 | Background work | `@module.job` | Persisted triggers and wake scheduling need their own implementation |
@@ -46,6 +47,36 @@ module.nav(
 are absent. An invalid declaration has a diagnostic and no executable target. Explicit valid entries replace the
 generic Settings compatibility entry, so the app needs no plugin-name map. [ADR 0072](adr/0072-plugins-declare-navigation-and-settings-as-data.md)
 records the ownership rules. Declare the core range that supplies this additive API when publishing a plugin.
+
+### A number on the sidebar entry
+
+A sidebar entry may carry one small number: how many things wait for the person there, such as drafts to read. Name a
+read-only operation of the module that lists or counts them, and a function that turns its result into the number:
+
+```python
+module.nav(
+    title="Harbor",
+    icon="inbox",
+    sidebar=Navigate(path="/plugins/harbor/drafts"),
+    source="drafts",  # an operation of this module: what its own folder keeps
+    waiting=len,  # from that operation's result to a number; 0 or None shows nothing
+    waiting_label="to read",  # said after the number: "Harbor, 3 to read"
+)
+```
+
+- **Count only what waits for the person** and goes away when they deal with it, never a total, a score or news.
+- **From kept state only.** The app asks about once a minute while it is open, for every plugin in one request, and
+  again at once after a write it made. The operation reads what the plugin already keeps (a file or a database of its
+  own) and never asks a service: one with `requires=` is refused, and `hz system doctor` names it. Let a job fetch,
+  and count what it stored.
+- **Where it shows:** on the entry in the open navigation, in the rail of icons, in a phone's navigation and, for an
+  entry in use there, in its bottom bar. The app draws the number; above 99 it shows 99+.
+- **How it is said:** a screen reader hears the title, the number and `waiting_label`. Choose words that fit one and
+  many ("to read", "to approve"); left out, it is "waiting".
+- A count that fails shows no number, and the entry works as before. `hz system ui waiting` lists every number, or why
+  there is none.
+
+An older core refuses the three arguments, so raise the plugin's lower bound of `heinzel` to the release that has them.
 
 Repository badges describe the installed source: the official core and plugins repositories are **First-party**, the contrib repository is
 **Community**, and other repositories are **Custom** when public or **Private** when private. Package names and

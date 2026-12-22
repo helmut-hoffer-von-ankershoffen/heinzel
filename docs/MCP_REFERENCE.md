@@ -4358,12 +4358,26 @@ Module `system.ui`. Read-only. Result: `list[ViewEntry] {id: string, module: str
 
 List active providers' navigation and owned Settings metadata without running their operations.
 
-Module `system.ui`. Read-only. Result: `list[NavEntry] {id: string, module: string, declared: boolean, plugin: string \| null, title: string, icon: 'activity' \| 'alarm-clock' \| 'bell' \| 'bot' \| 'briefcase-business' \| 'calendar' \| 'calendar-clock' \| 'chart-line' \| 'circle-alert' \| 'circle-check' \| 'clock' \| 'cloud' \| 'cloud-drizzle' \| 'cloud-fog' \| 'cloud-lightning' \| 'cloud-rain' \| 'cloud-snow' \| 'cloud-sun' \| 'code' \| 'file-text' \| 'git-pull-request' \| 'globe' \| 'heart' \| 'inbox' \| 'info' \| 'link' \| 'list-checks' \| 'mail' \| 'message-square' \| 'moon' \| 'party-popper' \| 'play' \| 'rocket' \| 'ship-wheel' \| 'star' \| 'sun' \| 'terminal' \| 'timer' \| 'users' \| 'video' \| 'wind' \| 'zap', icon_src: string \| null, order: integer, settings: NavSettings \| null, sidebar: Navigate \| OpenUrl \| RunOperation \| RunCommand \| null, problem: string \| null}`.
+Module `system.ui`. Read-only. Result: `list[NavEntry] {id: string, module: string, declared: boolean, plugin: string \| null, title: string, icon: 'activity' \| 'alarm-clock' \| 'bell' \| 'bot' \| 'briefcase-business' \| 'calendar' \| 'calendar-clock' \| 'chart-line' \| 'circle-alert' \| 'circle-check' \| 'clock' \| 'cloud' \| 'cloud-drizzle' \| 'cloud-fog' \| 'cloud-lightning' \| 'cloud-rain' \| 'cloud-snow' \| 'cloud-sun' \| 'code' \| 'file-text' \| 'git-pull-request' \| 'globe' \| 'heart' \| 'inbox' \| 'info' \| 'link' \| 'list-checks' \| 'mail' \| 'message-square' \| 'moon' \| 'party-popper' \| 'play' \| 'rocket' \| 'ship-wheel' \| 'star' \| 'sun' \| 'terminal' \| 'timer' \| 'users' \| 'video' \| 'wind' \| 'zap', icon_src: string \| null, order: integer, settings: NavSettings \| null, sidebar: Navigate \| OpenUrl \| RunOperation \| RunCommand \| null, waiting_label: string \| null, problem: string \| null}`.
 
 ```json
 {
   "properties": {},
   "title": "system_ui_navigationArguments",
+  "type": "object"
+}
+```
+
+## `system_ui_waiting`
+
+List how many things wait behind each sidebar entry that shows a number, from what the plugins keep.
+
+Module `system.ui`. Read-only. Result: `list[Waiting] {id: string, count: integer \| null, problem: string \| null}`.
+
+```json
+{
+  "properties": {},
+  "title": "system_ui_waitingArguments",
   "type": "object"
 }
 ```

@@ -48,6 +48,40 @@ def test_sections_are_bounded_distinct_qualified_prefixes(sections):
         NavSettings(sections=sections)
 
 
+HERE = Navigate(path="/plugins/harbor/drafts")
+
+
+def test_a_sidebar_entry_declares_the_number_of_things_that_wait():
+    let = Module("harbor", "Harbor tools.").nav(
+        title="Harbor", icon="inbox", sidebar=HERE, source="drafts", waiting=len, waiting_label=" to  read "
+    )
+    assert (let.source, let.waiting([1, 2]), let.waiting_label) == ("drafts", 2, "to read")
+    plain = Module("harbor", "Harbor tools.").nav(
+        title="Harbor", icon="inbox", sidebar=HERE, source="drafts", waiting=len
+    )
+    assert plain.waiting_label == "waiting"
+
+
+@pytest.mark.parametrize(
+    ("changes", "words"),
+    [
+        ({"waiting": len}, "needs a source"),
+        ({"source": "drafts"}, "a source a number"),
+        ({"waiting_label": "to read"}, "needs a waiting number"),
+        ({"source": "../drafts", "waiting": len}, "operation name of the same module"),
+        ({"source": "drafts", "waiting": 3}, "function of its source"),
+        ({"source": "drafts", "waiting": len, "waiting_label": "x" * 81}, "at most 80"),
+        (
+            {"source": "drafts", "waiting": len, "sidebar": None, "settings": NavSettings(sections=("harbor",))},
+            "declare sidebar=",
+        ),
+    ],
+)
+def test_a_number_that_could_not_show_is_refused(changes, words):
+    with pytest.raises(ValueError, match=words):
+        NavLet(**({"name": "main", "title": "Harbor", "icon": "inbox", "sidebar": HERE} | changes))
+
+
 def test_navigation_uses_existing_duplicate_and_per_provider_caps():
     module = Module("harbor", "Harbor tools.")
     for number in range(4):

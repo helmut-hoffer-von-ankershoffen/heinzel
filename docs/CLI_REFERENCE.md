@@ -5203,6 +5203,7 @@ $ hz system ui [OPTIONS] COMMAND [ARGS]...
 * `show`: (expert) Show a contribution in a slot of...
 * `status`: (expert) List the status items modules add...
 * `views`: (expert) List active installed views,...
+* `waiting`: (expert) List how many things wait behind...
 * `widgets`: (expert) List the widgets modules add to...
 
 #### `hz system ui actions`
@@ -5397,6 +5398,22 @@ $ hz system ui status [OPTIONS]
 
 ```console
 $ hz system ui views [OPTIONS]
+```
+
+**Options**:
+
+* `--format <text|json>`: Output format; defaults to the output_format setting (HZ_OUTPUT_FORMAT), which is text.
+* `--json`: Shorthand for --format json, for scripts and agents.
+* `--help`: Show this message and exit.
+
+#### `hz system ui waiting`
+
+(expert) List how many things wait behind each sidebar entry that shows a number, from what the plugins keep.
+
+**Usage**:
+
+```console
+$ hz system ui waiting [OPTIONS]
 ```
 
 **Options**:

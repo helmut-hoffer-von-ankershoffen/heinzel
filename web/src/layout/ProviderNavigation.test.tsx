@@ -1,4 +1,4 @@
-import { screen, within } from "@testing-library/react";
+import { screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { Palette } from "lucide-react";
 import { describe, expect, it } from "vitest";
@@ -198,6 +198,55 @@ describe("navigation declared by any installed provider", () => {
     await userEvent.setup().click(screen.getByRole("button", { name: "Collapse navigation" }));
     expect(screen.getByRole("link", { name: "Local conditions" })).toHaveAttribute("aria-current", "page");
     expect(screen.getByRole("link", { name: "World Clock" })).not.toHaveAttribute("aria-current");
+  });
+
+  it("shows how many things wait on the entry, says it in words, and asks no plugin that does not count", async () => {
+    const counted = { ...entry, waiting_label: "to read" };
+    let count = 3;
+    const { calls } = mockApi({
+      ...answers,
+      "/api/system/ui/navigation": [counted],
+      "/api/system/ui/waiting": () => [{ id: entry.id, count, problem: null }],
+    });
+    const user = userEvent.setup();
+    const { unmount } = renderAt("/doctor");
+    const full = await screen.findByRole("link", { name: "Local conditions, 3 to read" });
+    expect(within(full).getByText("3")).toHaveAttribute("aria-hidden", "true");
+    await user.click(screen.getByRole("button", { name: "Collapse navigation" }));
+    const rail = screen.getByRole("link", { name: "Local conditions, 3 to read" });
+    expect(within(rail).getByText("3")).toBeInTheDocument();
+    unmount();
+
+    count = 140;
+    const many = renderAt("/doctor");
+    expect(await screen.findByRole("link", { name: "Local conditions, more than 99 to read" })).toHaveTextContent(
+      "99+",
+    );
+    many.unmount();
+
+    count = 0;
+    const none = renderAt("/doctor");
+    const quiet = await screen.findByRole("link", { name: "Local conditions" });
+    await waitFor(() => expect(calls.filter((call) => call.url.endsWith("/ui/waiting")).length).toBeGreaterThan(2));
+    expect(quiet.querySelector("[data-count]")).toBeNull();
+    none.unmount();
+
+    const plain = mockApi(answers);
+    renderAt("/doctor");
+    await screen.findByRole("link", { name: "Local conditions" });
+    expect(plain.calls.some((call) => call.url.endsWith("/ui/waiting"))).toBe(false);
+  });
+
+  it("keeps the entry without a number when counting fails", async () => {
+    mockApi({
+      ...answers,
+      "/api/system/ui/navigation": [{ ...entry, waiting_label: "to read" }],
+      "/api/system/ui/waiting": [{ id: entry.id, count: null, problem: "harbor:main failed: OSError" }],
+    });
+    renderAt("/doctor");
+    const link = await screen.findByRole("link", { name: "Local conditions" });
+    expect(link.querySelector("[data-count]")).toBeNull();
+    expect(screen.queryByText(/OSError/)).not.toBeInTheDocument();
   });
 
   it.each([

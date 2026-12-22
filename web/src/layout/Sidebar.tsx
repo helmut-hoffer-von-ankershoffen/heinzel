@@ -26,24 +26,13 @@ import {
 } from "lucide-react";
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
-import { Link, matchPath, NavLink, useLocation } from "react-router";
-import {
-  useConfig,
-  useContracts,
-  useExpert,
-  useNavigation,
-  usePlayful,
-  useProfile,
-  useSetExpert,
-  useTeam,
-} from "@/api/queries";
+import { Link, NavLink } from "react-router";
+import { useConfig, useContracts, useExpert, usePlayful, useProfile, useSetExpert, useTeam } from "@/api/queries";
 import { setVizStage } from "@/audio/viz/stage";
 import { BookmarkNavigation } from "@/bookmarks/BookmarkNavigation";
-import { ICONS, StatusItems, useEffectRunner } from "@/components/Contributions";
-import { ownIcon } from "@/components/PluginIcon";
+import { StatusItems } from "@/components/Contributions";
 import { Button } from "@/components/ui/button";
 import { t } from "@/i18n";
-import { contributionIsActive, contributionPath } from "@/lib/navigation";
 import { placePopover, popoverHeight } from "@/lib/placement";
 import { cn } from "@/lib/utils";
 import { ViewSlot } from "@/plugins/Views";
@@ -54,6 +43,7 @@ import { Branding } from "./Branding";
 import { BellButton } from "./NotificationCenter";
 import { CONTRACTS_SECTION, contractPath, railItems, sections, visibleSections } from "./navigation";
 import { navLink as link, NAV_LIST, RAIL_LIST, railLink } from "./navRows";
+import { ProviderNavigation } from "./ProviderNavigation";
 import { useDark, useSelectedTheme } from "./ThemeTokens";
 import { useTheme } from "./theme";
 import { nativeWorkspaces } from "./titlebar";
@@ -391,72 +381,6 @@ function Rail({ titlebar, onToggle, onSearch, onNotifications }: Omit<Props, "co
       <div ref={registerSlot} data-sound-dock data-sound-compact="true" className="shrink-0" />
       <Footer compact />
     </div>
-  );
-}
-
-/** Provider entries use the same checked effect runner as status/actions, with no plugin-name routing table. */
-function ProviderNavigation({ compact = false }: { compact?: boolean }) {
-  const navigation = useNavigation();
-  const { run, dialog } = useEffectRunner();
-  const location = useLocation();
-  const entries = (navigation.data ?? []).filter((entry) => entry.sidebar && !entry.problem);
-  if (!entries.length) return null;
-  return (
-    <>
-      <ul className={cn("mt-5", compact ? RAIL_LIST : NAV_LIST)}>
-        {entries.map((entry) => {
-          const Icon = ownIcon(entry.icon_src, ICONS[entry.icon]);
-          const effect = entry.sidebar;
-          if (!effect) return null;
-          const active =
-            effect.kind === "navigate"
-              ? contributionIsActive(
-                  effect.path,
-                  location,
-                  matchPath(
-                    { path: new URL(effect.path, "https://navigation.invalid").pathname, end: true },
-                    location.pathname,
-                  ) !== null,
-                )
-              : false;
-          const content = (
-            <>
-              <Icon aria-hidden />
-              {!compact && entry.title}
-            </>
-          );
-          return (
-            <li key={entry.id}>
-              {effect.kind === "navigate" ? (
-                <Link
-                  to={contributionPath(effect.path, location)}
-                  className={compact ? railLink({ isActive: active }) : link({ isActive: active })}
-                  title={entry.title}
-                  aria-label={compact ? entry.title : undefined}
-                  aria-current={active ? "page" : undefined}
-                >
-                  {content}
-                </Link>
-              ) : (
-                <button
-                  type="button"
-                  className={cn(
-                    compact ? railLink({ isActive: false }) : link({ isActive: false }),
-                    !compact && "w-full text-left",
-                  )}
-                  title={entry.title}
-                  aria-label={compact ? entry.title : undefined}
-                  onClick={() => run(effect)}
-                >
-                  {content}
-                </button>
-              )}
-            </li>
-          );
-        })}
-      </ul>
-      {dialog}
-    </>
   );
 }
 

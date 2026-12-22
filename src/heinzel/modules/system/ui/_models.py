@@ -153,7 +153,20 @@ class NavEntry(BaseModel):
     sidebar: Effect | None = Field(
         default=None, description="The canonical sidebar effect; no new route is registered."
     )
+    waiting_label: str | None = Field(
+        default=None,
+        description="What the small number on the sidebar entry counts, e.g. `to read`; none when it has no number. "
+        "The numbers themselves are read on their own (`waiting`).",
+    )
     problem: str | None = Field(default=None, description="Why this declaration has no executable target.")
+
+
+class Waiting(BaseModel):
+    """How many things wait for the person behind one sidebar entry, counted from what its plugin keeps."""
+
+    id: str = Field(description="The navigation entry, `<qualified-module>:<name>`.")
+    count: int | None = Field(default=None, ge=0, description="How many; none when nothing is known (`problem`).")
+    problem: str | None = Field(default=None, description="Why there is no number: its source failed or can't work.")
 
 
 class ViewEntry(BaseModel):
