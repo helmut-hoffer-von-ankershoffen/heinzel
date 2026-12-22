@@ -146,12 +146,13 @@ complete).
 
 The tested tree of a pull request run is `HEAD^{tree}` of the run's checkout, recorded by the run itself and verified
 as `scripts/release_candidate.py` does for release branches: recorder bytes equal to `main`'s, a complete job
-inventory, and every job of the first attempt green. The API's `head_sha` of a pull request run is the branch head,
+inventory, and every job of the latest attempt green. The API's `head_sha` of a pull request run is the branch head,
 not the merge commit it tested, so it is never used. The receipt's base is that merge's first parent `HEAD^1`, the
 `main` commit the run tested on, not the event payload's `base.sha`, which is stale once `main` moved after the branch
 was cut; the recorder fails the run when the checkout is not a merge of exactly two present parents whose second is
 the pull request's head, and the reader requires GitHub to show the tested commit as exactly `[base, head]`. Only the
-merged pull request's first-attempt run on the same tree counts, as in the release chain (`.github/AGENTS.md`).
+merged pull request's newest run on the same tree counts, and a rerun counts as in the release chain: up to the third
+attempt, when each job that did not pass on an earlier attempt ran again and passed (amended 22 December 2026).
 
 In every case the cut refuses while `main` is known red at `B`: the newest completed push run or macOS main lane that
 covers `B` (on `B` or on the first descendant that kind ran on), or one on an ancestor of `B` after the last commit both
@@ -401,7 +402,7 @@ stable release before the first release-branch release.
    marker together before any Mac saw either; only verifying the wheel's attestation closes that, on stable too.
 9. **Focused acceptance**: `acceptance.yml` takes a shard selection, and a candidate runs `public` and `update`.
 10. **Tested-tree receipt on pull request runs**: `ci.yml` records `HEAD^{tree}` of every pull request run's checkout,
-    verified like `release-candidate-source` (recorder bytes, job inventory, every job of the first attempt green).
+    verified like `release-candidate-source` (recorder bytes, job inventory, every job of the latest attempt green).
 11. **Publish fans out and commits once**: one attested wheel build, the four parallel steps, the commit job that makes
     the draft public after it checks the base rule again (known red after the retry, watcher mark; one concurrency group
     with the watcher), the PyPI upload of a final version only after that, composition only after it, and the cleanup on

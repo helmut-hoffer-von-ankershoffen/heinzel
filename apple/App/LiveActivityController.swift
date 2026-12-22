@@ -50,45 +50,50 @@ enum LiveActivityController {
             return
         }
         let update = ActivityContent(state: state, staleDate: CountdownPresentation.redraw(object))
-        let live = AttentionPresentation(object).live
         let dismissal = CountdownPresentation.dismissal(object, now: .now, grace: graceOverride(defaults))
+        let live = AttentionPresentation(object).live && dismissal > .now
+        let started = CountdownPresentation.Started(id: id, dismissal: dismissal)
         if running != nil {
             await change(id, to: update, live: live, dismissal: dismissal)
             return
         }
         // Ended by an earlier call (see `change`): the system removes it at its dismissal date, no app needed. It
-        // cannot be updated, so a newer object replaces it while the app is in front, and an answer ends it.
-        let ended = all.first { $0.activityState == .ended }
-        let newer = ended.map { $0.attributes.open($0.content.state)?.attention?.rev != object.rev } ?? false
-        if newer {
+        // cannot be updated, so a newer object replaces it, and an answer ends it. The system allows the new one while
+        // the app is in front or runs one of the activity's buttons; otherwise the old one stays until its date.
+        let ended = all.filter { $0.activityState == .ended }
+        if let shown = ended.first {
+            guard shown.attributes.open(shown.content.state)?.attention?.rev != object.rev else { return }
+            let old = Set(ended.map(\.id))
             if !live {
-                await endEnded(id, .after(Date.now.addingTimeInterval(CountdownPresentation.answerGrace)))
-            } else if UIApplication.shared.applicationState == .active {
-                await endEnded(id, .immediate)
-                await start(attributes, update, id: id, dismissal: dismissal)
+                await endEnded(old, .after(Date.now.addingTimeInterval(CountdownPresentation.answerGrace)))
+            } else if await start(attributes, update, dismissal: dismissal) {
+                await endEnded(old, .immediate)
+                defaults.set(started.stored, forKey: startedKey)
             }
-        } else if ended == nil, live, defaults.string(forKey: startedKey) != id {
-            await start(attributes, update, id: id, dismissal: dismissal)
-            defaults.set(id, forKey: startedKey)
+        } else if live, CountdownPresentation.Started(defaults.string(forKey: startedKey))?
+            .allows(id, until: dismissal, now: .now) ?? true {
+            if await start(attributes, update, dismissal: dismissal) { defaults.set(started.stored, forKey: startedKey) }
         }
     }
 
-    private nonisolated static func endEnded(_ id: String, _ policy: ActivityUIDismissalPolicy) async {
-        for activity in Activity<MeetingActivity>.activities
-            where activity.attributes.id == id && activity.activityState == .ended {
+    private nonisolated static func endEnded(_ ids: Set<String>, _ policy: ActivityUIDismissalPolicy) async {
+        for activity in Activity<MeetingActivity>.activities where ids.contains(activity.id) {
             await activity.end(nil, dismissalPolicy: policy)
         }
     }
 
     /// Requests the activity and, at once, ends it with a dismissal date: the system keeps showing it, then removes
-    /// it after the target plus the grace with the app closed. Nothing else can end it on time.
-    private nonisolated static func start(_ attributes: MeetingActivity, _ content: ActivityContent<LiveSealedState>, id _: String,
-                              dismissal: Date) async {
+    /// it after the target plus the grace with the app closed. Nothing else on the device can end it on time. The price:
+    /// the system draws it once, and the Dynamic Island shows only activities that are not ended.
+    private nonisolated static func start(_ attributes: MeetingActivity, _ content: ActivityContent<LiveSealedState>,
+                                          dismissal: Date) async -> Bool {
         do {
             let activity = try Activity.request(attributes: attributes, content: content, pushType: nil)
             await activity.end(content, dismissalPolicy: .after(dismissal))
+            return true
         } catch {
             NSLog("Heinzel countdown: not started: %@", String(describing: error))
+            return false
         }
     }
 
@@ -108,7 +113,7 @@ enum LiveActivityController {
             guard let object = activity.attributes.open(activity.content.state)?.attention,
                   CountdownPresentation.expiredOffline(object, now: now) else { continue }
             await activity.end(nil, dismissalPolicy: .immediate)
-            if defaults.string(forKey: startedKey) == activity.attributes.id { defaults.removeObject(forKey: startedKey) }
+            if CountdownPresentation.Started(defaults.string(forKey: startedKey))?.id == activity.attributes.id { defaults.removeObject(forKey: startedKey) }
         }
     }
 

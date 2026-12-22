@@ -496,6 +496,37 @@ def test_ready_refuses_a_tag_that_is_no_candidate(signs_rc, tag):
         cut.ready(config, tag, "edge", signs_rc)
 
 
+def pypi(*megabytes):
+    return {"releases": {f"0.0.{n}": [{"size": size * 1_000_000}] for n, size in enumerate(megabytes)} | {"0.1.0": []}}
+
+
+@pytest.mark.parametrize(
+    ("index", "gap"),
+    [
+        (lambda: pypi(2469), None),  # 22 December 2026
+        (lambda: pypi(4000, 3999), None),
+        (lambda: pypi(4000, 4000), "PyPI holds 8000 MB of the project, candidates stop at 8000 of 10000 MB"),
+        (dict, "cannot be read (KeyError)"),
+        (lambda: {"releases": None}, "cannot be read (AttributeError)"),
+        (lambda: {"releases": {"1": [{"size": None}]}}, "cannot be read (TypeError)"),
+        (lambda: (_ for _ in ()).throw(OSError("offline")), "cannot be read (OSError)"),
+    ],
+    ids=["today", "just-below", "full", "no-releases", "null-releases", "no-size", "offline"],
+)
+def test_candidates_stop_at_eighty_percent_of_pypis_storage(index, gap):
+    found = cut.pypi_gap(index)
+    assert found == [] if gap is None else (len(found) == 1 and gap in found[0])
+
+
+def test_the_ready_command_keeps_the_cut_a_dry_run_when_pypi_is_full(monkeypatch, capsys):
+    monkeypatch.setattr(cut, "github", lambda: (None, None))
+    monkeypatch.setattr(cut, "ready", lambda *_: [])
+    for gap in ([], ["PyPI holds 8000 MB"]):
+        monkeypatch.setattr(cut, "pypi_gap", lambda gap=gap: gap)
+        assert cut.main(["ready", "--tag", TAG]) == 0
+        assert json.loads(capsys.readouterr().out) == {"push": not gap, "missing": gap}
+
+
 def test_git_cliff_comes_from_the_lock_with_its_wheel_hashes():
     line = cut.cliff_requirement((ROOT / "uv.lock").read_text(encoding="utf-8"))
     name, *hashes = line.split()

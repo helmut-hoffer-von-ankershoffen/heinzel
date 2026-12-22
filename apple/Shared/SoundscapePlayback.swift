@@ -2,6 +2,9 @@ import AVFoundation
 import ImageIO
 import Observation
 import WidgetKit
+#if os(macOS) && HEINZEL_APP_INTENTS
+import AppKit
+#endif
 #if os(iOS) && HEINZEL_APP_INTENTS
 import MediaPlayer
 import UIKit
@@ -138,6 +141,8 @@ final class SoundscapePlayback {
     private var downloadObserver: NSObjectProtocol?
     private var positionObserver: Any?
     private var restoredPosition: Double = 0
+    /// The last known length of a track, also from the previous process: without a player item nothing reports it.
+    private var lastDuration: (id: String, seconds: Double)?
     private var pendingResumePosition: Double?
     var isResuming: Bool { pendingResumePosition != nil }
     private var loadedURL: URL?
@@ -183,6 +188,7 @@ final class SoundscapePlayback {
     private var publishedDuration: Double?
     private var endObserver: NSObjectProtocol?
     private var failureObserver: NSObjectProtocol?
+    private var quitObserver: NSObjectProtocol?
     /// The next track, already queued behind the current item so the player crosses the boundary by itself.
     private var upcoming: (item: AVPlayerItem, id: String)?
     private var currentItemObservation: NSKeyValueObservation?
@@ -202,6 +208,7 @@ final class SoundscapePlayback {
         var repeatMode: String?
         var video: Bool?
         var position: Double?
+        var duration: Double?
         var albumArtwork: Bool?
     }
 
@@ -235,6 +242,9 @@ final class SoundscapePlayback {
         showsAlbumArtwork = saved?.albumArtwork ?? (saved?.selectedID == nil)
         let position = saved?.position ?? 0
         restoredPosition = position.isFinite ? min(max(0, position), 2_678_400) : 0
+        if let id = saved?.selectedID, let seconds = saved?.duration, seconds.isFinite, seconds > 0 {
+            lastDuration = (id, seconds)
+        }
         downloadObserver = NotificationCenter.default.addObserver(
             forName: AlbumLibrary.changed, object: nil, queue: .main
         ) { [weak self] _ in
@@ -302,6 +312,25 @@ final class SoundscapePlayback {
                 self.failCurrentItem("Playback stopped. Open Sound and try again.")
             }
         }
+        observeQuit()
+    }
+
+    /// Playback ends with the app, but the widget keeps what it was told last: Pause and a clock that runs on. The
+    /// process is gone right after this notification, so the state is published before the handler returns.
+    private func observeQuit() {
+        #if HEINZEL_APP_INTENTS
+        #if os(macOS)
+        let quit = NSApplication.willTerminateNotification
+        #else
+        let quit = UIApplication.willTerminateNotification
+        #endif
+        quitObserver = NotificationCenter.default.addObserver(forName: quit, object: nil, queue: nil) { [weak self] _ in
+            MainActor.assumeIsolated {
+                guard let self, self.isPlaying else { return }
+                self.pause()
+            }
+        }
+        #endif
     }
 
     func savedTracks() throws -> [AlbumPlayableTrack] {
@@ -810,6 +839,11 @@ final class SoundscapePlayback {
         let duration = player.currentItem?.duration.seconds
         state.duration = duration.flatMap { $0.isFinite && $0 > 0 ? $0 : nil }
         publishedDuration = state.duration
+        if let id = selectedID, let seconds = state.duration {
+            lastDuration = (id, seconds)
+        } else if let lastDuration, lastDuration.id == selectedID {
+            state.duration = lastDuration.seconds
+        }
         // Waiting/buffering must freeze the widget clock until media actually advances.
         state.advancing = isAdvancing
         let saved = (try? savedTracks()) ?? []
@@ -841,13 +875,14 @@ final class SoundscapePlayback {
         isPlaying = false
         if let positionObserver { player.removeTimeObserver(positionObserver) }
         positionObserver = nil
-        for observer in [downloadObserver, seekObserver, endObserver, failureObserver].compactMap({ $0 }) {
+        for observer in [downloadObserver, seekObserver, endObserver, failureObserver, quitObserver].compactMap({ $0 }) {
             NotificationCenter.default.removeObserver(observer)
         }
         downloadObserver = nil
         seekObserver = nil
         endObserver = nil
         failureObserver = nil
+        quitObserver = nil
         rateObservation = nil
         timeControlObservation = nil
         currentItemObservation = nil

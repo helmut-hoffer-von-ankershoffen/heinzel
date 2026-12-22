@@ -551,6 +551,23 @@ def verify_remote_tag(root: Path, tag: str, commit: str) -> None:
         raise ReleaseError(msg)
 
 
+def upload_names(tag: str) -> set[str]:
+    """The distributions PyPI gets: a candidate's wheel alone, a final's wheel and source distribution (ADR 0114).
+
+    Nothing installs a candidate from its sdist, which is three quarters of its size; the GitHub release keeps it.
+    """
+    version = version_for(tag)
+    wheel = f"heinzel-{version}-py3-none-any.whl"
+    return {wheel} if is_candidate(tag) else {wheel, f"heinzel-{version}.tar.gz"}
+
+
+def keep_back(dist: Path, tag: str) -> None:
+    """Move the verified distributions that PyPI does not get out of the upload directory `dist`."""
+    for path in sorted(dist.iterdir()):
+        if path.name not in upload_names(tag):
+            path.rename(dist.parent / path.name)
+
+
 def _asset_identity(release: dict) -> dict:
     # Download counters may legitimately change; source and asset identity must remain unchanged.
     fields = ("id", "tag_name", "draft", "prerelease", "published_at", "html_url")
@@ -563,6 +580,8 @@ def _asset_identity(release: dict) -> dict:
 
 def promote(directory: Path, tag: str, root: Path = ROOT) -> None:
     """Reverify the genuine signed GitHub bytes without rebuilding, and stage only core distributions.
+
+    Every signed distribution is verified; `dist` then holds what PyPI gets (`upload_names`).
 
     Raises:
         ReleaseError: If any source, producer, provenance, asset or payload check fails.
@@ -640,6 +659,7 @@ def promote(directory: Path, tag: str, root: Path = ROOT) -> None:
     if _asset_identity(refreshed) != _asset_identity(published):
         msg = "The published release changed during promotion."
         raise ReleaseError(msg)
+    keep_back(dist, tag)
 
 
 def exact_tag(argument: str) -> str:

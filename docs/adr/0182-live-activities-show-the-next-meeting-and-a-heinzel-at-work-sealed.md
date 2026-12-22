@@ -52,6 +52,10 @@ Chosen option: **sealed state opened by the widget extension with a display key 
 - The relay starts with a fixed alert named by `LIVE_MEETING_ALERT` or `LIVE_WORK_ALERT`, which the app ships. The
   relay and Apple see the type, timing, `stale-date`, `dismissal-date`, the key hint and the two opaque attributes.
 - Meeting: starts 10 minutes ahead, `stale-date` is the start (the view then reads "Now"), ends 5 minutes after.
+  The meeting countdown the app starts itself is gone 2 minutes after its target (30 seconds after an answer), with the
+  app closed too: the app ends it as it starts it, with that dismissal date, which is the only one the system keeps
+  without the app or a push. The system then draws it once, so its line names the time ("Time is up at 14:30.") and
+  never the minutes left, and the Dynamic Island does not show it.
   Work: starts after 20 seconds of a running turn, updates on a phase change at most every 15 seconds, ends 15 minutes
   after "Done" or "Waiting for you". At most one of each per device; several working Heinzels share one.
 - hz decides and starts through the relay (push-to-start; the woken app registers the update token with a signed
@@ -68,7 +72,8 @@ Chosen option: **sealed state opened by the widget extension with a display key 
 - Bad: a second key per workspace, on disk rather than in the Keychain. It opens only what an activity shows.
 - Bad: the relay and Apple learn that a meeting is near or a Heinzel works, and when.
 - Bad: a locally scheduled countdown cannot be ended without the app or a push; it reads "Now" until dismissed or the
-  system removes it.
+  system removes it. The meeting countdown avoids this at the price of the Dynamic Island; a push that ends it on time
+  would allow both.
 - Open: whether a locked device lets the extension read the file while rendering is unproven.
 
 ### Confirmation

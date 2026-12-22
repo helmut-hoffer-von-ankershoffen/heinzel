@@ -100,7 +100,7 @@ struct CookieHandoffDemo: ViewModifier {
 
     /// A page of the fixture site in the Browser panel's store: it names the cookies script can see.
     struct FixturePage: UIViewRepresentable {
-        final class Coordinator {
+        @MainActor final class Coordinator {
             let gate = CookieHandoffNavigationGate(allowing: URL(string: "https://\(CookieHandoffDemo.site)/"))
         }
 

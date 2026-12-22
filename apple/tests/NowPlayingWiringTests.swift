@@ -19,6 +19,7 @@ struct NowPlayingWiringTests {
             try await MainActor.run { try infoFacts() }
             try await webSource()
             try await albumSource()
+            try await quitWhilePlaying()
             print("PASS: Now Playing info, remote commands and transport snapshot follow the playing source")
         } catch {
             print("FAIL: \(error)")
@@ -60,9 +61,10 @@ struct NowPlayingWiringTests {
     }
 
     @MainActor
-    static func playback(_ library: AlbumLibrary) -> SoundscapePlayback {
-        let defaults = UserDefaults(suiteName: "example.now-playing.\(UUID().uuidString)")!
-        return SoundscapePlayback(library: library, defaults: defaults, player: AVQueuePlayer(), publish: { _ in })
+    static func playback(_ library: AlbumLibrary, defaults: UserDefaults? = nil,
+                         publish: @escaping @MainActor (SoundscapeWidgetState) -> Void = { _ in }) -> SoundscapePlayback {
+        let defaults = defaults ?? UserDefaults(suiteName: "example.now-playing.\(UUID().uuidString)")!
+        return SoundscapePlayback(library: library, defaults: defaults, player: AVQueuePlayer(), publish: publish)
     }
 
     @MainActor
@@ -218,6 +220,30 @@ struct NowPlayingWiringTests {
         playback.publishWebNowPlaying(nil)
         try require(center.nowPlayingInfo == nil && playback.remoteCommandCount == 0, "cleared")
         playback.teardown()
+    }
+
+    /// Nothing plays once the app has ended, so the widget must not keep showing Pause and a running clock (mbrtk).
+    @MainActor
+    static func quitWhilePlaying() async throws {
+        let library = try savedLibrary()
+        try await wait("saved track verified") { ((try? library.savedTracks()) ?? []).count == 1 }
+        var shown = SoundscapeWidgetState()
+        let defaults = UserDefaults(suiteName: "example.now-playing.\(UUID().uuidString)")!
+        let playback = playback(library, defaults: defaults) { shown = $0 }
+        try playback.setVolume(0)
+        try playback.playSavedAlbum()
+        try await wait("album advancing") { shown.playing && shown.advancing && shown.duration != nil }
+        NotificationCenter.default.post(name: UIApplication.willTerminateNotification, object: nil)
+        try require(!shown.playing && !shown.advancing, "the widget is told before the app is gone")
+        try require(shown.selectedID == "example-track-1" && shown.canPlaySaved, "the track stays ready to resume")
+        playback.teardown()
+
+        // The next start has no player item yet: the widget's bar needs the track's length beside its position.
+        let next = Self.playback(library, defaults: defaults) { shown = $0 }
+        shown = SoundscapeWidgetState()
+        next.publishWidgetState()
+        try require(!shown.playing && shown.duration.map { abs($0 - 4) < 0.5 } == true, "restored length: \(String(describing: shown.duration))")
+        next.teardown()
     }
     #endif
 }

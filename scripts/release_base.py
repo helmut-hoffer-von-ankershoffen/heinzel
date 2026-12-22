@@ -5,11 +5,13 @@
 """The base of an on-demand release candidate: the newest merged `main` commit whose tree is tested (ADR 0114).
 
 A commit's tree is tested when a `main` push run passed `CI OK` on it, or when the pull request that merged it has, as
-its newest run on its final head, a first attempt that passed `CI OK` on a tree with that commit's own git tree hash,
+its newest run on its final head, a run that passed `CI OK` on a tree with that commit's own git tree hash,
 and its parent's tree is tested the same way. One commit without either breaks the chain: the base is then the newest
 commit at or after the break that has its own passed push run, and until that run exists there is no base after the
 break. A merged change to `ci.yml` or this recorder breaks the chain the same way, on purpose: a receipt counts only
-when the workflow and the recorder that wrote it are byte-identical to the ones at `main`'s head.
+when the workflow and the recorder that wrote it are byte-identical to the ones at `main`'s head. A rerun counts: the
+run's latest attempt decides, at most the third, when every job of it is green and each job that did not pass on an
+earlier attempt ran again and passed.
 
 `record` runs inside every pull request CI run and writes the tested-tree receipt: `HEAD^{tree}` of the run's own
 checkout (the merge commit it tested, never the API's `head_sha`) and that merge's first parent `HEAD^1` as its base
@@ -179,7 +181,7 @@ def record(root: Path, env: dict[str, str]) -> dict[str, Any]:
 
 
 def check_receipt(receipt: object, run: dict[str, Any], pull: dict[str, Any], tree: str) -> None:
-    """A receipt admits a merged commit only from this pull request's green first attempt, on exactly its tree.
+    """A receipt admits a merged commit only from this pull request's green run, on exactly its tree.
 
     The tested commit itself (tree and parents) and the executed sources are checked against GitHub by `has_receipt`.
 
@@ -202,7 +204,7 @@ def check_receipt(receipt: object, run: dict[str, Any], pull: dict[str, Any], tr
         type(receipt.get("run_id")) is int
         and receipt["run_id"] == run.get("id")
         and type(receipt.get("run_attempt")) is int
-        and receipt["run_attempt"] == 1,
+        and 1 <= receipt["run_attempt"] <= run["run_attempt"],
         "receipt of another attempt",
     )
     require(receipt["head"] == run.get("head_sha") == pull.get("head", {}).get("sha"), "receipt of another head")
@@ -441,15 +443,39 @@ def blob_digests(read: Callable[[str], Any], ref: str) -> dict[str, str]:
     return found
 
 
+def green_jobs(read: Callable[[str], Any], run: dict[str, Any]) -> list[dict[str, Any]]:
+    """The jobs of the run's latest attempt, all green with `CI OK`, after every earlier attempt was made good.
+
+    A rerun that skipped a job which had failed (or was cancelled) would hide it, so each such job must have passed in
+    the latest attempt. Only a matrix that was never expanded has no job of that name later.
+
+    Raises:
+        BaseError: The run is not green in the end, or an earlier attempt's failure was not repeated and passed.
+    """
+    final = run["run_attempt"]
+    jobs = gate_passed(read, run, final)
+    require(jobs is not None, "the latest attempt is not green with CI OK")
+    assert jobs is not None  # noqa: S101 - narrowed by the require above
+    passed = {job.get("name") for job in jobs if job.get("conclusion") == "success"}
+    for number in range(1, final):
+        hidden = sorted(
+            str(job.get("name"))
+            for job in candidate_module().job_inventory(read, run["id"], number)
+            if job.get("conclusion") not in PASSED
+            and job.get("name") not in passed
+            and not (job.get("conclusion") == "cancelled" and "${{" in str(job.get("name")))
+        )
+        require(not hidden, f"attempt {number} did not pass {', '.join(hidden)}, and no later attempt did")
+    return jobs
+
+
 def receipt_of(read: Callable[[str], Any], download: Callable[[int], bytes], run: dict[str, Any]) -> object:
-    """The receipt this run's `Changed paths` job uploaded on its first attempt.
+    """The receipt this run's `Changed paths` job uploaded, in the attempt that job last ran in.
 
     Raises:
         BaseError: Missing, duplicated, expired, oversized or malformed: the run admits nothing.
     """
-    jobs = gate_passed(read, run, 1)
-    require(jobs is not None, "the first attempt is not green with CI OK")
-    assert jobs is not None  # noqa: S101 - narrowed by the require above
+    jobs = green_jobs(read, run)
     artifacts = listing(read(f"actions/runs/{run['id']}/artifacts?per_page=100"), "artifacts")
     producer = next((job for job in jobs if job.get("name") == RECEIPT_JOB), None)
     candidate = candidate_module()
@@ -485,7 +511,7 @@ def has_receipt(
     approved: dict[str, str],
     walked: frozenset[str],
 ) -> bool:
-    """Whether the merged pull request's newest run on its final head is a green first attempt that tested this tree.
+    """Whether the merged pull request's newest run on its final head is green in the end and tested this tree.
 
     The receipt must name this commit's tree, a tested merge of exactly that head onto its recorded base, and the
     workflow and recorder of `main`'s head; its base must be one of the walked first-parent `main` commits. Anything
@@ -525,7 +551,9 @@ def has_receipt(
     if not mine:
         return False
     run = max(mine, key=lambda row: row["id"])  # the newest run of the head decides; a stacked PR's run names another
-    if not (run.get("run_attempt") == 1 and run.get("status") == "completed" and run.get("conclusion") == "success"):
+    attempt = run.get("run_attempt")
+    counts = type(attempt) is int and 1 <= attempt <= candidate_module().MAX_ATTEMPTS
+    if not (counts and run.get("status") == "completed" and run.get("conclusion") == "success"):
         return False
     try:
         receipt = receipt_of(read, download, run)
