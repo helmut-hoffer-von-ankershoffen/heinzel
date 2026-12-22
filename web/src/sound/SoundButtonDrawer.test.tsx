@@ -48,12 +48,24 @@ function phone() {
       mute_in_meetings: false,
       duck_while_typing: false,
       signals: {},
-      soundscapes: [],
+      soundscapes: [
+        {
+          name: "rain",
+          title: "Rain",
+          kind: "layers",
+          plugin: "heinzel",
+          module: "system.sound",
+          selected: false,
+          effective: false,
+          fade_seconds: 1,
+          layers: [],
+        },
+      ],
     },
   });
 }
 
-async function pickAlbumInDrawer() {
+async function pickInDrawer(name = /Dreaming of Electric Snow/) {
   phone();
   const closeNavigation = vi.fn();
   const user = userEvent.setup();
@@ -66,19 +78,23 @@ async function pickAlbumInDrawer() {
   );
   await user.click(await screen.findByRole("button", { name: /^Choose a soundscape/ }));
   const picker = await screen.findByRole("dialog", { name: "Sound" });
-  await user.click(within(picker).getByRole("radio", { name: /Dreaming of Electric Snow/ }));
+  await user.click(within(picker).getByRole("radio", { name }));
   expect(picker).not.toBeInTheDocument();
   return closeNavigation;
 }
 
 describe("a Sound pick in the phone drawer", () => {
   it("keeps the drawer open: the player it asked for is docked there", async () => {
-    expect(await pickAlbumInDrawer()).not.toHaveBeenCalled();
+    expect(await pickInDrawer()).not.toHaveBeenCalled();
   });
 
   it("closes the drawer for a player the viewer detached, which floats over the page", async () => {
     act(() => setPhoneDocked(false));
-    expect(await pickAlbumInDrawer()).toHaveBeenCalledOnce();
+    expect(await pickInDrawer()).toHaveBeenCalledOnce();
+  });
+
+  it("closes the drawer for a layered soundscape, which has no player to show", async () => {
+    expect(await pickInDrawer(/Rain/)).toHaveBeenCalledOnce();
   });
 
   it("uncovers the player in the drawer it was picked in", async () => {
