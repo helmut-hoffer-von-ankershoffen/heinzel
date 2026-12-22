@@ -27,7 +27,8 @@ The two talk over Tailscale, a private network. Nothing is public.
 4. Send the link to your phone and copy it there.
 5. In the app, tap **+** (Add Workspace), then **Paste**, then the arrow.
 
-The link works like a password. The phone needs it once and is then paired. After 30 unused days it needs a new one.
+The link works like a password: send it only to yourself and delete the message afterwards. The phone needs it once.
+After 30 unused days it needs a new one.
 
 Your Mac may already be in the list, through iCloud. That opens Heinzel, but widgets and the countdown need the
 link once.
@@ -45,7 +46,7 @@ Open the app once a day. Widgets and the countdown lose their access after 24 ho
 
 Previews may still change.
 
-1. On the Mac, open **Settings → Configuration files**.
+1. On the Mac, open **Settings → This computer → Configuration files**.
 2. Under **Preview features**, turn on **Attention countdown**, **Push notices** or both.
 3. Choose **Restart now**.
 
@@ -57,8 +58,10 @@ It needs a [connected calendar](calendar-and-meetings.md).
 2. Allow notifications when iOS asks.
 3. Lock the phone. The countdown is there, but not in the Dynamic Island.
 
-**On my way** and **End meeting** work right there. **Join** and **Running late…** open the app. If several meetings
-start together, you see **Choose…** instead of **Join**. A private meeting shows no title.
+**On my way** and **End meeting** work right there.
+
+**Join** and **Running late…** open the app. **Running late…** needs a connected mailbox that can send. If several meetings
+start together, you see **Choose…** instead of **Join**. A private meeting shows no title. A meeting of 15 minutes or less shows its end only in the last 5.
 
 The phone also reminds you, for example 5, 2 and 1 minutes before. A Focus can silence that. The countdown goes
 away 2 minutes after its time.
@@ -69,7 +72,8 @@ away 2 minutes after its time.
 2. Turn on **Push to your devices** and pick the kinds.
 3. Tap **Push to this device** and allow notifications.
 
-Our relay, `push.heinzel.team`, and Apple carry them. Both see only encrypted text. Nothing is pushed while a
+Our relay, `push.heinzel.team`, and Apple carry them. Neither can read them. The relay also gets your device's push
+address and an ID for your installation. Nothing is pushed while a
 Heinzel window that shows notifications is open.
 
 ## When the Mac sleeps
@@ -93,8 +97,12 @@ See [Troubleshooting](troubleshooting.md).
 
 ## Lost phone
 
-Do both steps on the Mac. Unpairing alone does not stop notices yet.
+Do this at once, on the Mac and with your accounts. It stays safe in later versions, when removing a device ends its
+access on its own.
 
-1. In **Settings → Notifications**, under **Devices**, choose **Remove** beside the phone.
-2. In Terminal, run `hz ui serve --devices`. The phone is called "A browser on macOS", so compare the dates. Then run
-   `hz ui serve --revoke ID`.
+1. Remove the phone from your Tailscale network. Without it, the phone can't reach your Mac.
+2. Remove it from your Apple Account, or iCloud signs it in again.
+3. In **Settings → Notifications**, under **Devices**, choose **Remove** beside the phone.
+4. In Terminal, run `hz ui serve --devices`. Run `hz ui serve --revoke ID` for the phone (it is called "A browser on
+   macOS"; compare the dates) and for "iCloud sign-in".
+5. Restart the Mac. The link you once sent works until then.

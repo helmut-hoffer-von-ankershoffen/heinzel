@@ -6,7 +6,8 @@ description: Ten questions people ask when something does not work, each with on
 # Troubleshooting
 
 Start with `hz system doctor`. It lists every check and the fix for each problem. If an answer below does not help,
-the doctor's text is what to paste when you ask for help.
+paste the doctor's text when you ask for help. It names your computer, your user name and your plugins: take out what
+others should not see.
 
 ## 1. The command `hz` is not found
 
@@ -15,14 +16,15 @@ platform, the installation and the desktop app.
 
 ## 2. `hz` stops with an error about configuration
 
-Exit code 78 means a setting is invalid. Run `hz system config show`. It lists the configuration files and the
-value in effect for every setting, and where each value came from. Fix the file it names.
+Exit code 78 means a setting is invalid. Until it is fixed no `hz` command works. The message names the setting.
+Open the settings file, on a Mac `~/Library/Application Support/hz/config.toml`, on Linux `~/.config/hz/config.toml`,
+and correct or delete that line. If it isn't there, look for an `HZ_…` variable in your terminal or an `hz.toml` in
+the folder.
 
 ## 3. An update hangs or fails
 
 Run `hz system update --preview`. It shows the plan and installs nothing. If it names a plugin whose repository
-can no longer be read, run `hz system update --skip NAME`. If hz says the daemon or the web service refuses after an
-update, run `hz system doctor fix` in a terminal. It walks four checks, asks before each fix and says what it did.
+can no longer be read, run `hz system update --skip NAME`. If Heinzel does not start after an update, run `hz system doctor fix` in Terminal. It asks before each repair.
 
 ## 4. The background service stopped a job
 
@@ -36,7 +38,7 @@ paused, run `hz system daemon resume`.
 button there, such as **Sign in to Google with read and write access**.
 
 If there is no button, run `hz system connector test google`. It makes one read-only call and says whether it worked.
-`hz system connector list` shows the name to use for another calendar.
+With a wrong name it lists the right ones.
 
 ## 6. No meeting reminders on the Mac
 

@@ -5,8 +5,8 @@ description: Install the standard Heinzel app, start the web workspace, and veri
 
 # Install Heinzel.
 
-The standard app installs the core and the default Clock, Resource, Tailscale and theme plugins. It runs on
-**macOS and Linux**. Windows may work, but is not supported. You need no separate Python.
+One command installs Heinzel on your Mac or Linux computer and opens it. You need no Python. It brings the default
+Clock, Resource, Tailscale and theme plugins. Windows may work, but is not supported.
 
 ## Install the standard app
 
@@ -45,20 +45,16 @@ needs AI access, and a scheduled Heinzel reports what it lacks. Setup is complet
 Without a terminal, a first run that lacks required details returns an incomplete result: it asks nothing and does not
 open the app.
 
-The interactive launcher offers the scheduled daemon, web server after login and native notifier separately;
-each prompt defaults to **Yes**. Decline any choice with **No**. All selected installation runs in the verified
-persistent standard app. Noninteractive, help and machine-readable calls make no automatic service choices.
-Unsupported native notification platforms or desktops are reported; OS permission and visible delivery remain
-separate checks.
+The first start asks whether to install the Mac app, run scheduled work in the background, start Heinzel after login
+and show notices. Enter means yes. Without a terminal nothing is asked, and `--yes` installs the services and the
+Mac app.
 
 If macOS has notifications turned off for Heinzel Notifier, open **System Settings → Notifications → Heinzel
 Notifier** and enable **Allow notifications**. Run `hz system notify install` to send a test notification, then
 run `uvx heinzel@latest` again to finish setup.
 
-`hz ui` displays help. Use `hz ui serve` for foreground serving, stopped with **Ctrl-C**, or `hz ui open` to open
-the installed service and otherwise serve in the foreground. `hz ui install` is available without a preview flag;
-`hz ui status`, `restart` and `uninstall` manage its owned service. Run `hz setup` to configure AI access.
-`hz system doctor` may report missing optional credentials; configure an integration before you rely on it.
+Run `hz setup` to configure AI access. `hz system doctor` may report missing optional credentials; configure an
+integration before you rely on it.
 
 [Continue to your first session →](first-steps.md)
 
@@ -67,29 +63,23 @@ the installed service and otherwise serve in the foreground. `hz ui install` is 
 Open the web app with `hz ui open`. It opens the installed web service, or runs in the foreground when none is
 installed. `hz ui serve` always runs in the foreground, and **Ctrl-C** stops it. `hz ui` alone shows help.
 
-To keep it available after login, run `hz ui install --port 8737`. `hz ui status` tells a loaded service from a
-ready web server. `hz ui restart` keeps the session. `hz ui uninstall` removes only the web login service and keeps
+To keep it available after login, run `hz ui install --port 8737`. `hz ui status` says whether Heinzel is running and
+answers. `hz ui restart` keeps the session. `hz ui uninstall` removes only the web login service and keeps
 your data and paired devices. Scheduled Heinzels and Tailscale sharing are separate choices.
 
-Stop an existing foreground server before you install on its port. The service keeps the configuration files and
-storage folders it was installed with. Put behavior settings in those files, because installation refuses
-process-only `HZ_*` overrides. Reinstall to change profiles. After an interrupted update, startup may refuse until
+Stop an existing foreground server before you install on its port. Write settings into the configuration file: the
+service ignores `HZ_*` variables of your terminal, and the installation refuses them. Reinstall to change profiles. After an interrupted update, startup may refuse until
 recovery repairs it, and status does not call that ready.
 
 To restart from the app, choose **Settings → This computer → Web server**, then **Restart web server**, and confirm.
 The server keeps its profile and address. The page keeps your open work and reconnects. Success shows only after a
 replacement server answers. An unfinished installation change must complete or recover first.
 
-The interactive launcher also offers the desktop app (Apple silicon Macs only). Without a terminal the bare command
-opens the workspace in the foreground, and `--yes` also installs the services and the desktop app.
-
 ## Install details
 
-- The fresh standard-app installation needs a uv-managed Python. It overrides uv's Python preference and ignores
-  `UV_PYTHON` for that step. Remove system-only `UV_NO_MANAGED_PYTHON` or `UV_PYTHON_PREFERENCE` settings before
-  installing. If Python downloads are disabled, first install a compatible uv-managed Python. Refreshes keep the
-  app's verified interpreter.
-- On Linux, installation needs a systemd user manager in your session.
+If the installer complains about uv's Python settings or about entrypoints, see the
+[install internals](../INSTALL_INTERNALS.md).
+
 - When Git or the GitHub CLI is missing, the installer installs it with Homebrew on macOS if Homebrew is there. It
   explains the steps otherwise and on Linux. Installing `gh` never signs you in; see
   [tools the app uses](#tools-the-app-uses).
@@ -97,9 +87,6 @@ opens the workspace in the foreground, and `--yes` also installs the services an
 - The installer picks the newest published standard app and verifies its artifacts. `hz system update` then moves
   core to the latest PyPI release in place and keeps your plugins. `--source <spec>` moves it to another source or ref.
   Pinned to another branch or a commit, hz says which `--source` moves it.
-- Updates and plugin changes verify the current uv receipt and its linked entrypoints first. If entrypoints are
-  copied, missing or cannot be verified, use uv directly and select the tool and executable directories yourself.
-  An unresolved symlink in the executable directory stops these changes until you repair it.
 - Shell completion: `hz --install-completion`.
 
 ## One update for everything
@@ -154,8 +141,8 @@ stops, names the plugin and why, and changes nothing until you choose:
 
 ```sh
 hz system update --skip NAME   # update the rest; NAME stays installed until its repository can be read again
-hz system keep NAME            # keep the installed version in every update, automatic ones too
-hz system keep NAME --undo     # take it from its repository again
+hz system keep --plugin NAME           # keep the installed version in every update, automatic ones too
+hz system keep --plugin NAME --undo    # take it from its repository again
 ```
 
 **Coming from [the last release that can't do this](https://github.com/helmut-hoffer-von-ankershoffen/heinzel/releases/tag/v0.9.64)
@@ -294,5 +281,5 @@ The desktop app is not removed and stops working without the tool: run `hz app u
 It needs no network or running web UI. Your logged-in user service manager must be available: it stops only the installation's verified owned web, daemon and calendar-reminder jobs across all recorded profiles, then removes its uv tool
 and command scripts. Your data, configuration, agent skills, notifier and private recovery history stay.
 
-If removal is interrupted, the command prints the exact recovery command to run. Details for maintainers:
+If removal is interrupted, the command prints the exact recovery command to run. Delete nothing until it says it is done. Details for maintainers:
 [install internals](../INSTALL_INTERNALS.md).

@@ -36,7 +36,7 @@ own local installer. No purge or network bootstrap runs as part of this command.
 
 If removal is interrupted, follow the concrete offline recovery command printed by the failure. Its private script
 uses the already installed external Python and retained verified remover, so it remains usable after the command's
-SDK is gone. Keep its journal and integration files until recovery reports completion.
+SDK is gone. Keep its journal and integration files until recovery reports completion. Delete nothing until it says it is done.
 
 
 Older owned web launchers remain inspectable after an upgrade. Run `hz ui status` to find the current port, then use
@@ -45,3 +45,13 @@ before loading current code. An interrupted update prints the exact install or u
 journal and recovery fences until that
 operation completes. Offline uninstall retains compatible fences for older shells through verified SDK removal and
 integration cleanup, and its copied recovery remains usable after the SDK is gone.
+
+## Python and uv
+
+- The fresh standard-app installation needs a uv-managed Python. It overrides uv's Python preference and ignores
+  `UV_PYTHON` for that step. Remove system-only `UV_NO_MANAGED_PYTHON` or `UV_PYTHON_PREFERENCE` settings before
+  installing. If Python downloads are disabled, first install a compatible uv-managed Python. Refreshes keep the
+  app's verified interpreter.
+- Updates and plugin changes verify the current uv receipt and its linked entrypoints first. If entrypoints are
+  copied, missing or cannot be verified, use uv directly and select the tool and executable directories yourself.
+  An unresolved symlink in the executable directory stops these changes until you repair it.
