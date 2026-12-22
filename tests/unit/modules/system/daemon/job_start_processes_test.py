@@ -7,6 +7,7 @@ import sys
 
 import pytest
 
+from heinzel.modules.system.daemon._scheduler import EXIT_TIMED_OUT
 from heinzel.testing import scaled
 
 pytestmark = [pytest.mark.unit, pytest.mark.timeout(scaled(120))]  # each run is a start of hz, about a second
@@ -96,6 +97,15 @@ def locates() -> list[str]:
     spec = importlib.util.find_spec("heinzel_other")
     return [str(spec.origin), *spec.submodule_search_locations]
 """
+SLOW = """
+import time
+from datetime import timedelta
+
+@module.job(schedule="@daily", timeout=timedelta(seconds=0.2), name="slow")
+def slow() -> None:
+    '''Longer than it may.'''
+    time.sleep(60)
+"""
 STARTS = """
 import json
 from heinzel.kernel import boot
@@ -151,12 +161,12 @@ class Site:
         assert done.returncode == 0, done.stderr
         return json.loads(done.stdout)
 
-    def run_failing(self, job, start):
-        """Run `job` once, which must fail; what it printed."""
+    def run_failing(self, job, start, code=1):
+        """Run `job` once, which must fail with `code`; what it printed."""
         slot = "2026-12-22T10:00:00+00:00"
         arguments = ("system", "daemon", "run-job", job, "--slot", slot, "--json")
         done = self._run("-m", "heinzel", *arguments, HEINZEL_JOB_START=start)
-        assert done.returncode == 1, done.stdout + done.stderr
+        assert done.returncode == code, done.stdout + done.stderr
         return done.stdout
 
     def run(self, job, start):
@@ -239,3 +249,10 @@ def test_a_broken_plugin_says_why_its_import_fails(site):
     site.install("other", before="raise RuntimeError('no licence')\n")
     said = " ".join(site.run_failing("own:imports", site.starts()["own:imports"]).split())
     assert "heinzel_other could not be loaded: RuntimeError: no licence" in said
+
+
+def test_a_real_run_that_used_up_its_time_ends_with_the_code_of_a_timeout(site):
+    """The supervisor tells it from a crash by this code alone."""
+    site.install("own", jobs=SLOW)
+    said = site.run_failing("own:slow", site.starts()["own:slow"], code=EXIT_TIMED_OUT)
+    assert "timed out after 0.2s" in " ".join(said.split())

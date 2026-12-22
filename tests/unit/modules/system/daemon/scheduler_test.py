@@ -2,13 +2,16 @@
 
 import json
 import signal
+from dataclasses import replace
 from datetime import UTC, datetime, timedelta
 from itertools import pairwise
+from types import SimpleNamespace
 from zoneinfo import ZoneInfo
 
 import pytest
 
 from heinzel import CatchUp
+from heinzel.modules.system.daemon import _schedule as schedule
 from heinzel.modules.system.daemon._scheduler import (
     ADMIT_RETRY,
     BACKOFF_MAX,
@@ -18,6 +21,7 @@ from heinzel.modules.system.daemon._scheduler import (
     QUARANTINE_AFTER,
     RESIDENT_INACTIVE,
     RESIDENT_THROTTLE,
+    TRIAL_AFTER,
     Scheduler,
     Task,
     TaskState,
@@ -300,75 +304,202 @@ def test_another_version_of_the_jobs_plugin_lifts_its_quarantine_and_no_other(ma
     assert spawner.ids()[before:] == ["sm:release-notices"]
 
 
-def _quarantine_for_time(make, clocks, spawner):
-    """A job of every five minutes whose runs each take longer than its time, as on a machine under heavy load."""
-    scheduler = make(Task("slack:listen", "cron", "*/5 * * * *", timeout=timedelta(minutes=2)))
+OFTEN = Task("slack:listen", "cron", "*/5 * * * *", timeout=timedelta(minutes=2))
+
+
+class Runs:
+    """Children that end by themselves: each start takes the next outcome (seconds, exit code), the last for ever."""
+
+    def __init__(self, clocks, *outcomes):
+        self.clocks, self.outcomes, self.started = clocks, list(outcomes), []
+
+    def __call__(self, task, slot):
+        seconds, code = self.outcomes.pop(0) if len(self.outcomes) > 1 else self.outcomes[0]
+        child, ends = FakeChild(100 + len(self.started)), self.clocks.mono + seconds
+        child.poll = lambda: child.code if child.code is not None else code if self.clocks.mono >= ends else None
+        self.started.append((self.clocks.now, slot, child))
+        return child
+
+
+HANGS, SLOW, CRASH, WORKS = (9999, 0), (120, 124), (1, 1), (10, 0)
+"""Killed by the supervisor, ended by its own time limit (EXIT_TIMED_OUT), crashed, fine."""
+
+
+@pytest.fixture
+def play(clocks, tmp_path):
+    """A scheduler over one task whose runs end as told, and a way to let hours pass."""
+
+    def build(*outcomes, task=OFTEN, saved=False):
+        runs = Runs(clocks, *outcomes)
+        scheduler = Scheduler(
+            tasks=[task],
+            spawner=runs,
+            clock=clocks.wall,
+            monotonic=clocks.monotonic,
+            zone=BERLIN,
+            version="1.0",
+            state_path=tmp_path / "scheduler.json" if saved else None,
+        )
+
+        def hours(count):
+            end = clocks.mono + count * 3600
+            while clocks.mono < end:
+                clocks.advance(max(0.05, min(scheduler.step(), end - clocks.mono)))
+            return scheduler.snapshot()[0]
+
+        return SimpleNamespace(scheduler=scheduler, runs=runs, hours=hours, state=scheduler.states[task.id])
+
+    return build
+
+
+@pytest.mark.parametrize("slow", [HANGS, SLOW], ids=["killed", "ended-itself"])
+def test_a_job_that_a_busy_machine_stopped_runs_again_once_a_trial_finishes_in_time(play, slow):
+    """However the time limit ended the runs; the child's own limit is 30 s shorter, so that is the usual way."""
+    game = play(*[slow] * 6, WORKS)
+    status = game.hours(0.5)
+    assert (status.quarantined, len(game.runs.started)) == (True, 5)
+    stopped = game.state.last_end
+    game.hours(2)
+    first, second = game.runs.started[5][0], game.runs.started[6][0]
+    assert timedelta(hours=1) <= first - stopped < timedelta(hours=1, minutes=5)
+    assert first + timedelta(hours=1) < second < first + timedelta(hours=1, minutes=8)  # still slow, then it worked
+    status = game.hours(1)
+    assert (status.quarantined, status.failing, status.error) == (False, False, None)
+    assert len(game.runs.started) > 7 + 10  # back on its schedule of every five minutes
+
+
+def test_ten_days_of_hanging_trials_never_end_the_scheduler(play):
+    game = play(HANGS)
+    status = game.hours(240)
+    assert status.quarantined
+    assert 200 < len(game.runs.started) <= 245  # one an hour
+    assert game.state.failures == QUARANTINE_AFTER
+    game.state.lift()  # and a job that fails for ever outside a quarantine has a backoff that stays finite
+    game.state.failures = 5000
+    game.scheduler._failed(OFTEN.id, game.state, game.scheduler.clock(), "exited with 1")
+    assert game.state.backoff_until - game.scheduler.clock() == BACKOFF_MAX
+
+
+@pytest.mark.parametrize(
+    "outcomes",
+    [[CRASH] * 4 + [HANGS], [CRASH] * 4 + [SLOW], [SLOW, SLOW, CRASH, SLOW, SLOW], [CRASH] * 5],
+    ids=["then-killed", "then-timed-out", "one-crash", "crashes"],
+)
+def test_one_crash_in_the_row_that_stopped_a_job_means_no_trial(play, outcomes):
+    game = play(*outcomes, WORKS)
+    game.hours(1)
+    assert game.state.quarantined
+    status = game.hours(12)
+    assert (len(game.runs.started), status.quarantined, status.next) == (5, True, None)
+
+
+def test_a_run_too_large_ends_the_trials(play):
+    game = play(HANGS)
+    game.hours(0.6)
+    while len(game.runs.started) == 5:
+        game.hours(1 / 60)
+    game.runs.started[-1][2].memory = 900.0
+    status = game.hours(12)
+    assert (len(game.runs.started), status.quarantined, status.next) == (6, True, None)
+    assert "MB above" in status.error
+
+
+def test_an_older_parallel_run_neither_starts_trials_nor_lifts_the_quarantine(play):
+    """Five crashes stop the job; a run from before then reaches its limit, or works."""
+    task = replace(OFTEN, schedule="* * * * *", max_parallel=2, timeout=timedelta(minutes=30))
+    for older in (HANGS, (1500, 0)):
+        game = play(older, CRASH, task=task)
+        status = game.hours(8)
+        assert (status.quarantined, status.error, status.next) == (True, "exited with 1", None)
+        assert len(game.runs.started) == 6
+
+
+def test_slots_that_waited_are_dropped_by_a_quarantine(play):
+    task = replace(OFTEN, schedule="* * * * *", overlap="queue", catch_up=CatchUp.ALL, timeout=timedelta(minutes=9))
+    game = play(*[(200, 1)] * 5, WORKS, task=task)  # each crash takes over three minutes: slots pile up
+    status = game.hours(5)
+    assert (status.quarantined, len(game.runs.started), status.overdue) == (True, 5, False)
+
+
+@pytest.mark.parametrize("slow", [HANGS, SLOW])
+def test_a_trial_is_one_run_also_for_a_job_that_makes_up_for_every_slot(play, slow):
+    game = play(slow, task=replace(OFTEN, overlap="queue", catch_up=CatchUp.ALL))
+    game.hours(1)
+    before = len(game.runs.started)
+    game.hours(6)
+    trials = game.runs.started[before:]
+    assert 5 <= len(trials) <= 6
+    assert all(start - slot < timedelta(minutes=5) for start, slot, _child in trials)  # its newest slot
+
+
+def test_a_trial_and_the_time_of_the_next_one_are_told(play):
+    game = play(HANGS)
+    status = game.hours(0.6)
+    assert status.quarantined
+    assert (status.trial, status.next) == (False, game.state.last_end + TRIAL_AFTER)
+    daily = play(HANGS, task=replace(OFTEN, id="example:daily", schedule="0 9 * * *"))
+    status = daily.hours(24 * 6)
+    assert status.quarantined
+    assert (status.next.hour, status.next.minute) == (9, 0)  # a rare job is tried at its next time, not hourly
+    game = play(HANGS)
+    while not (status := game.hours(1 / 60)).trial:
+        pass
+    assert (status.quarantined, status.running, status.next) == (True, 1, None)
+
+
+def test_a_clock_that_was_ahead_holds_no_trial_back(play, clocks):
+    game = play(*[HANGS] * 5, WORKS)
+    game.hours(0.6)
+    game.state.last_end = clocks.now + timedelta(days=30)
+    assert game.hours(0.2).quarantined is False
+
+
+def test_a_trial_that_waits_for_admission_does_not_spin(play):
+    game = play(HANGS)
+    game.hours(0.6)
+    game.scheduler.admit = lambda: False
+    game.hours(1.1)
+    assert game.scheduler.queue[OFTEN.id]
+    assert game.scheduler.step() >= 1
+
+
+def test_the_reason_for_a_quarantine_survives_a_restart_and_a_shutdown_during_a_trial(play, clocks):
+    game = play(HANGS, saved=True)
+    while not game.hours(1 / 60).trial:
+        pass
+    assert game.scheduler.drain(clocks.advance, seconds=1) == [OFTEN.id]
+    again = play(WORKS, saved=True)
+    status = again.hours(0.5)
+    assert (status.quarantined, status.error, again.runs.started) == (True, "killed: ran longer than 0:02:00", [])
+    assert again.hours(1).quarantined is False
+
+
+def test_an_error_in_one_jobs_bookkeeping_stays_with_that_job(make, clocks, spawner, monkeypatch):
+    broken, fine = Task("a:broken", "cron", "* * * * *"), Task("b:fine", "cron", "* * * * *")
+    scheduler = make(broken, fine)
     scheduler.step()
-    while not scheduler.snapshot()[0].quarantined:
-        clocks.advance(30)
-        scheduler.step()
-    assert scheduler.states["slack:listen"].failures == 5
-    return scheduler
-
-
-def test_a_job_stopped_by_a_busy_machine_runs_again_once_a_run_finishes_in_time(make, clocks, spawner):
-    scheduler = _quarantine_for_time(make, clocks, spawner)
-    ran = len(spawner.started)
-    for _ in range(110):  # nothing for 55 minutes
-        clocks.advance(30)
-        scheduler.step()
-    assert len(spawner.started) == ran
-    while len(spawner.started) == ran:
-        clocks.advance(30)
-        scheduler.step()
     clocks.advance(60)
     scheduler.step()
-    assert len(spawner.started) == ran + 1  # one trial, and no second beside it
-    assert scheduler.snapshot()[0].quarantined  # until it proves something
-    spawner.finish()
-    scheduler.step()
-    status = scheduler.snapshot()[0]
-    assert (status.quarantined, status.failing, status.error) == (False, False, None)
-    clocks.advance(300)
-    scheduler.step()
-    assert len(spawner.started) == ran + 2  # and it is back on its schedule
+    ended = Scheduler._ended
 
+    def fail(self, task_id, *args, **more):
+        if task_id == broken.id:
+            message = "days=1000000000"
+            raise OverflowError(message)
+        ended(self, task_id, *args, **more)
 
-def test_a_trial_that_takes_too_long_again_waits_another_hour(make, clocks, spawner):
-    scheduler = _quarantine_for_time(make, clocks, spawner)
-    since, ran = scheduler.states["slack:listen"].quarantined_at, len(spawner.started)
-    for _ in range(6 * 120):  # six hours
-        clocks.advance(30)
+    monkeypatch.setattr(Scheduler, "_ended", fail)
+    for _ in range(10):
+        spawner.finish()
         scheduler.step()
-    assert 5 <= len(spawner.started) - ran <= 6
-    status = scheduler.snapshot()[0]
-    assert (status.quarantined, status.quarantined_since) == (True, since)
-
-
-def test_a_trial_cut_off_by_a_shutdown_is_tried_again(make, clocks, spawner):
-    scheduler = _quarantine_for_time(make, clocks, spawner)
-    clocks.advance(3600)
-    scheduler.step()
-    assert len(spawner.live()) == 1
-    scheduler.drain(clocks.advance, seconds=1)
-    restarted = make(*scheduler.tasks)
-    ran = len(spawner.started)
-    for _ in range(130):
-        clocks.advance(30)
-        restarted.step()
-    assert len(spawner.started) == ran + 1
-
-
-def test_a_job_that_crashes_or_grows_too_large_gets_no_trial(make, clocks, spawner):
-    for error in ("exited with 1", "killed: 600 MB above 512"):
-        scheduler = _quarantine_for_time(make, clocks, spawner)
-        scheduler.states["slack:listen"].last_error = error
-        ran = len(spawner.started)
-        for _ in range(3 * 120):
-            clocks.advance(30)
-            scheduler.step()
-        assert len(spawner.started) == ran
-        scheduler.resume("slack:listen")
+        clocks.advance(60)
+    assert spawner.ids().count(fine.id) >= 9
+    assert spawner.ids().count(broken.id) == 1  # it waits a quarter of an hour
+    assert scheduler.drain(clocks.advance, seconds=1) is not None
+    monkeypatch.setattr(schedule, "latest_due", lambda *_: 1 / 0)
+    monkeypatch.setattr(schedule, "next_due", lambda *_: 1 / 0)
+    assert make(broken, fine).step() > 0
+    assert len(scheduler.snapshot()) == 2
 
 
 def test_resume_lifts_a_quarantine(make, clocks, spawner):

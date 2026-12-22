@@ -20,7 +20,7 @@ from heinzel.modules.system.daemon._models import Disposition, Wake
 from heinzel.modules.system.daemon._render import render_jobs
 from heinzel.modules.system.daemon._resident import exit_code
 from heinzel.modules.system.daemon._runtime import lock
-from heinzel.modules.system.daemon._scheduler import EXIT_INACTIVE
+from heinzel.modules.system.daemon._scheduler import EXIT_INACTIVE, EXIT_TIMED_OUT
 from heinzel.modules.system.daemon._status_item import status_item
 from heinzel.modules.system.daemon._units import plist_path
 from heinzel.services.core._job_start import VARIABLE, JobStart
@@ -189,6 +189,23 @@ def test_run_job_reports_a_failing_resident_job_as_failed(make_kernel, settings,
     )
     run = service.run_job("example:broken")
     assert (run.disposition, run.error, exit_code(run)) == (Disposition.FAILED, "RuntimeError: boom", 1)
+
+
+def test_a_job_that_used_up_its_time_ends_with_its_own_exit_code(make_kernel, settings, tmp_path, clock):
+    """The child stops itself before the supervisor would kill it; that is a timeout and no crash."""
+    module = Module("example", "Jobs for tests.")
+
+    @module.job(schedule="*/5 * * * *", timeout=timedelta(milliseconds=50))
+    def slow() -> None:
+        """Takes longer than it may."""
+        threading.Event().wait(scaled(2))
+
+    service = DaemonService(
+        make_kernel(example=module), settings, DaemonSettings(unit_dir=tmp_path / "units"), clock=clock, zone=BERLIN
+    )
+    run = service.run_job("example:slow", T0)
+    assert (run.disposition, run.timed_out, exit_code(run)) == (Disposition.FAILED, True, EXIT_TIMED_OUT)
+    assert run.error.startswith("timed out after 0.05s")
 
 
 @pytest.mark.parametrize(
@@ -360,7 +377,8 @@ def test_the_doctor_and_the_status_report_a_quarantined_job(quarantined):
     check = checks["job example:often"]
     assert check.status is Status.DEGRADED
     assert check.detail.startswith("quarantined since 2026-10-05 ")
-    assert check.detail.endswith(": killed: ran longer than 0:15:00")
+    assert ": killed: ran longer than 0:15:00; next trial 2026-10-05 " in check.detail
+    assert "It is tried at its next time, at most once an hour" in check.fix
     assert "hz system daemon resume-job example:often" in check.fix
     assert "jobs" not in checks
     status = quarantined.status()
