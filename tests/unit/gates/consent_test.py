@@ -11,7 +11,9 @@ from importlib import import_module
 from pathlib import Path
 from types import SimpleNamespace
 
+import jwt
 import pytest
+from cryptography.hazmat.primitives.asymmetric import rsa
 from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
 from fastapi import HTTPException
 from starlette.datastructures import Headers
@@ -21,10 +23,20 @@ from heinzel.heads import mcp as mcp_head
 from heinzel.heads.api import _auth, _serve
 from heinzel.heads.mcp import _auth as _mcp_auth
 from heinzel.heads.mcp import _schedule_approval, _tools
-from heinzel.heads.web import _browser_bridge, _updates
+from heinzel.heads.web import _browser_bridge, _lifecycle, _updates
 from heinzel.kernel import HeinzelError
-from heinzel.modules.heinzel import _autonomous_schedule, _connected_grants, _model_grants
+from heinzel.modules.ai.access import _chatgpt
+from heinzel.modules.heinzel import (
+    _autonomous_schedule,
+    _connected_grants,
+    _interactive_turn,
+    _model_grants,
+    _session_operations,
+    _session_repository,
+    _user_chat,
+)
 from heinzel.modules.heinzel import _connected_read_set_approvals as _connected_sets
+from heinzel.modules.heinzel import _draft_workflow_operations as _draft_operations
 from heinzel.modules.heinzel import _service as _playbook_service
 from heinzel.modules.org import _reminder_service
 from heinzel.modules.system.claude import _scan
@@ -36,9 +48,9 @@ from heinzel.modules.system.runner.chat import _service as _chat_service
 from heinzel.modules.system.ui import _click
 from heinzel.modules.system.ui._models import SaveOnClick
 from heinzel.services.core import _approval, _claude_code
-from heinzel.services.core._identity import Principal
+from heinzel.services.core._identity import CurrentUser, Principal
 from heinzel.services.core._local_web import LocalWebRuntime
-from tests._fail_closed import Case, Gate, assert_fails_closed, give, ids
+from tests._fail_closed import GONE, Case, Gate, assert_fails_closed, give, ids, inner
 
 pytestmark = pytest.mark.unit
 
@@ -483,7 +495,87 @@ def ask_bound(evidence, world):
     return "passed"
 
 
+CLIENT, NONCE, ISSUER = "oaiapp_fictional", "n" * 22, _chatgpt.ISSUER
+SIGNING, FORGED = (rsa.generate_private_key(public_exponent=65537, key_size=2048) for _ in range(2))
+
+
+def identity_claims():
+    return {"iss": ISSUER, "aud": CLIENT, "sub": "user", "nonce": NONCE, "exp": 4_102_444_800, "iat": 1}
+
+
+def ask_identity(evidence, world):
+    published = jwt.algorithms.RSAAlgorithm.to_jwk(SIGNING.public_key(), as_dict=True) | {"kid": "k", "use": "sig"}
+    keys = {"keys": [published]} if evidence["keys"] is None else evidence["keys"]
+    world.patch.setattr(jwt.PyJWKClient, "fetch_data", lambda _self: give(keys))
+    token = evidence["token"]
+    if token == "signed":
+        claims = {name: value for name, value in evidence["claims"].items() if value is not GONE}
+        payload = json.dumps(claims, default=str).encode()  # raw: `jwt.encode` itself refuses odd claims
+        token = jwt.api_jws.encode(payload, evidence["key"], evidence["algorithm"], headers={"kid": "k"})
+    _chatgpt._verify_web_identity(SimpleNamespace(id_token=token, client_id=CLIENT), NONCE)
+    return "passed"
+
+
+def ask_journal(damaged, world):
+    """A real approval journal with a revocation at its end, damaged on disk, read as every approval is."""
+    current = CurrentUser(world.tmp / "identity")
+    with current.local("cli"):
+        repository = _session_repository.PersonalSessionRepository(current)
+        session = repository.reserve("request-1", "a" * 64)
+        with repository._store("control").writer(session) as writer:
+            for number, kind in enumerate(("approval.issued", "model.grant-approved", "approval.revoked")):
+                writer.append(kind, key=f"k{number}", data={"number": number})
+        journal = next(world.tmp.rglob(f"control/{session}/session.jsonl"))
+        journal.write_bytes(damaged(journal.read_bytes()))
+        return [event.kind for event in repository.control_read(session).events]
+
+
+def lines(data):
+    return data.splitlines(keepends=True)
+
+
 READS = [
+    Gate(
+        function=_session_repository._verified,
+        ask=ask_journal,
+        good=lambda: lambda data: data,
+        also={
+            "the revocation at its end is gone": ((), lambda data: b"".join(lines(data)[:-1])),
+            "a cut line": ((), lambda data: data[:-9]),
+            "a changed byte": ((), lambda data: data.replace(b'"number":1', b'"number":7')),
+            "a line is missing": ((), lambda data: lines(data)[0] + lines(data)[2]),
+            "two lines changed places": ((), lambda data: lines(data)[1] + lines(data)[0] + lines(data)[2]),
+            "a line is there twice": ((), lambda data: data + lines(data)[-1]),
+            "a line of something else": ((), lambda data: data + b"{}\n"),
+            "nothing is in it": ((), lambda _: b""),
+        },
+        refusal=HeinzelError,
+    ),
+    Gate(
+        function=_chatgpt._verify_web_identity,
+        ask=ask_identity,
+        good=lambda: Case(token="signed", claims=identity_claims(), key=SIGNING, algorithm="RS256", keys=None),
+        parts=[("claims", name) for name in ("iss", "aud", "nonce")],
+        also={
+            **{f"no {name}": (("claims", name), GONE) for name in ("iss", "aud", "sub", "nonce", "exp")},
+            "another attempt": (("claims", "nonce"), "m" * 22),
+            "another app": (("claims", "aud"), "oaiapp_other"),
+            "another issuer": (("claims", "iss"), "https://evil.example"),
+            "it expired": (("claims", "exp"), 1),
+            "a forged signature": (("key",), FORGED),
+            "no signature": ((), Case(token="signed", claims=identity_claims(), key=None, algorithm="none", keys=None)),
+            "signed with a password": (
+                (),
+                Case(token="signed", claims=identity_claims(), key="p" * 64, algorithm="HS256", keys=None),
+            ),
+            "no identity": (("token",), None),
+            "an empty one": (("token",), ""),
+            "a cut one": (("token",), "eyJhbGciOiJSUzI1NiJ9.e30"),
+            "OpenAI names no keys": (("keys",), {"keys": []}),
+            "OpenAI's keys can't be read": (("keys",), jwt.PyJWKClientConnectionError("no network")),
+        },
+        refusal=HeinzelError,
+    ),
     Gate(
         function=_connected_grants.ConnectedReadGrants.verify_approved,
         ask=ask_current_read,
@@ -939,7 +1031,181 @@ QUESTIONS = [
     ),
 ]
 
-GATES = [*APPROVALS, *SAVED, *READS, *ACCESS, *QUESTIONS]
+# ------------------------------------------------------------------------------------------------ inside a function
+
+
+def ask_scheduled_turn(evidence, world):
+    """Asked again before every request of the agent's scheduled turn."""
+    world.patch.setattr(_autonomous_schedule, "_same_binding", lambda left, right: left is right)
+    binding = SimpleNamespace(owner=OWNER.id, cadence_seconds=60, in_quiet_hours=lambda _now: evidence["quiet"])
+    approved = {"the same": binding, "another": SimpleNamespace()}
+    service = SimpleNamespace(
+        chat=SimpleNamespace(current=signed_in(evidence["who"])),
+        approved=lambda *_: give(approved.get(evidence["approved"], evidence["approved"])),
+    )
+    slot = int(datetime.now(UTC).timestamp()) // 60 + evidence["later"]
+    verify = inner(
+        _autonomous_schedule.AutonomousSchedules.tick,
+        "verify",
+        self=service,
+        binding=binding,
+        session="s",
+        request="r",
+        slot=slot,
+    )
+    verify()
+    return "passed"
+
+
+def ask_granted_turn(evidence, world):
+    """Asked again before every request of a turn on a configured model."""
+    grant = object()
+    answer = {"the same": grant, "another": object()}.get(evidence["grant"], evidence["grant"])
+    grants = lambda _crud: SimpleNamespace(approved=lambda _session: give(answer))  # noqa: E731 - stands for a class
+    world.patch.setattr(_interactive_turn, "ModelGrants", grants)
+    binding = SimpleNamespace(recheck=lambda _approved: give(evidence["access"]))
+    verify = inner(
+        _interactive_turn.InteractiveTurn.run_granted,
+        "verify_grant",
+        self=SimpleNamespace(_crud=None),
+        binding=binding,
+        approved_binding=None,
+        grant=grant,
+        session_id="s",
+    )
+    verify()
+    return "passed"
+
+
+def ask_chat_answer(evidence, _world):
+    """Whether a turn for a message from the chat really has one the owner sent there."""
+    events = [event("message.accepted", "message-m1", 1, {"origin": evidence["origin"]})] * evidence["times"]
+    service = SimpleNamespace(
+        current=signed_in(evidence["who"]),
+        _crud=SimpleNamespace(repository=SimpleNamespace(control_read=lambda _: SimpleNamespace(events=events))),
+    )
+    verify = inner(
+        _user_chat.UserChatService.answer_from_chat, "verify", self=service, session="s", request=evidence["message"]
+    )
+    verify()
+    return "passed"
+
+
+def ask_contract(evidence, world):
+    review = SimpleNamespace(
+        current=lambda *_: SimpleNamespace(model_dump=lambda **_named: evidence["now"]), accept=lambda *_: "accepted"
+    )
+    world.patch.setattr(_session_operations, "ContractReview", lambda _service: review)
+    accept = inner(_session_operations._register_contract_review_operations, "accept_agent_contract")
+    confirmation = SimpleNamespace(matches=lambda *_: evidence["confirmed"])
+    return accept(None, confirmation, "s", "r", {"text": "x"}, PROOF)
+
+
+def ask_draft_share(evidence, world):
+    world.patch.setattr(_draft_operations, "_confirm", lambda *_: give(evidence["person"]))
+    world.patch.setattr(_draft_operations, "share_payload", lambda _review: {})
+    approve = inner(_draft_operations.register_draft_workflow_operations, "approve_release_draft")
+    return approve(None, SimpleNamespace(propose=lambda *_: None), None, "s", "d")
+
+
+def ask_lifecycle(evidence, world):
+    """The page that proves a new origin policy; only the owner's own web session may."""
+
+    async def expectation(_request):
+        return SimpleNamespace(instance="i", version="v")
+
+    world.patch.setattr(_lifecycle, "_expectation", expectation)
+    world.patch.setattr(_lifecycle, "requires_owner_session", lambda _: True)
+    world.patch.setattr(_lifecycle, "mismatches", lambda *_: evidence["mismatched"])
+    verify = inner(
+        _lifecycle.add_lifecycle,
+        "verify",
+        kernel=SimpleNamespace(resolve=lambda _: signed_in(evidence["who"])),
+        lifecycle=SimpleNamespace(instance="i", version=evidence["version"]),
+        loaded=None,
+        startup=None,
+        origin_policy=None,
+    )
+    return asyncio.run(verify(None, SimpleNamespace(headers={}))).matches
+
+
+INSIDE = [
+    Gate(
+        function=inner(_autonomous_schedule.AutonomousSchedules.tick, "verify"),
+        ask=ask_scheduled_turn,
+        good=lambda: Case(who=identity("daemon"), quiet=False, approved="the same", later=0),
+        also={
+            "nobody": (("who",), HeinzelError("no")),
+            "a person": (("who",), identity()),
+            "another account": (("who",), identity("daemon", OTHER)),
+            "its time is over": (("later",), -1),
+            "its time has not come": (("later",), 2),
+            "quiet hours began": (("quiet",), True),
+            "another schedule is approved": (("approved",), "another"),
+            "the approval is gone": (("approved",), HeinzelError("revoked")),
+            "the journal is damaged": (("approved",), HeinzelError("needs repair")),
+        },
+        refusal=HeinzelError,
+    ),
+    Gate(
+        function=inner(_interactive_turn.InteractiveTurn.run_granted, "verify_grant"),
+        ask=ask_granted_turn,
+        good=lambda: Case(grant="the same", access=None),
+        also={
+            "another grant": (("grant",), "another"),
+            "no grant": (("grant",), None),
+            "the grant is gone": (("grant",), HeinzelError("revoked")),
+            "the access changed": (("access",), HeinzelError("changed")),
+        },
+        refusal=HeinzelError,
+    ),
+    Gate(
+        function=inner(_user_chat.UserChatService.answer_from_chat, "verify"),
+        ask=ask_chat_answer,
+        good=lambda: Case(who=identity("self-chat"), origin="self-chat", times=1, message="m1"),
+        parts=[("origin",)],
+        also={
+            "nobody": (("who",), HeinzelError("no")),
+            "another way in": (("who",), identity("web-session")),
+            "another account": (("who",), identity("self-chat", OTHER)),
+            "a call that may only read": (("who",), identity("self-chat", permissions=("private:read",))),
+            "a message typed elsewhere": (("origin",), "web-session"),
+            "no such message": (("message",), "m2"),
+            "the message is there twice": (("times",), 2),
+            "nothing was accepted": (("times",), 0),
+        },
+        refusal=HeinzelError,
+    ),
+    Gate(
+        function=inner(_session_operations._register_contract_review_operations, "accept_agent_contract"),
+        ask=ask_contract,
+        good=lambda: Case(confirmed=True, now={"text": "x"}),
+        parts=[("now",)],
+        also={"nobody confirmed it": (("confirmed",), False), "the contract changed": (("now",), {"text": "y"})},
+        refusal=HeinzelError,
+    ),
+    Gate(
+        function=inner(_draft_operations.register_draft_workflow_operations, "approve_release_draft"),
+        ask=ask_draft_share,
+        good=lambda: Case(person="sent"),
+        also={"no result": (("person",), None), "the person says no": (("person",), HeinzelError("declined"))},
+        refusal=HeinzelError,
+    ),
+    Gate(
+        function=inner(_lifecycle.add_lifecycle, "verify"),
+        ask=ask_lifecycle,
+        good=lambda: Case(who=identity("web-session"), mismatched=[], version="v"),
+        also={
+            "nobody": (("who",), HeinzelError("no")),
+            "another way in": (("who",), identity()),
+            "another version": (("version",), "w"),
+            "something differs": (("mismatched",), ["origins"]),
+        },
+        refusal=HTTPException,
+    ),
+]
+
+GATES = [*INSIDE, *APPROVALS, *SAVED, *READS, *ACCESS, *QUESTIONS]
 
 
 @pytest.mark.parametrize("gate", GATES, ids=ids(GATES))

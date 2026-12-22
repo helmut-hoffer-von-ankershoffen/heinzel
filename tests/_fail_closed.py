@@ -17,11 +17,13 @@ import copy
 import dataclasses
 import http.client
 import importlib.util
+import inspect
 import json
 import re
 import subprocess
 import sys
 import tempfile
+import types
 import urllib.error
 from collections.abc import Callable, Iterator, Mapping, Sequence
 from pathlib import Path
@@ -129,6 +131,28 @@ def script(name: str) -> Any:
             patch.syspath_prepend(str(ROOT))  # some of them import each other as `scripts.NAME`
             spec.loader.exec_module(module)
     return sys.modules[known]
+
+
+def inner(outer: Callable[..., Any], name: str, **around: Any) -> Any:
+    """The function `name` defined inside `outer`, with `around` as what it reads from there.
+
+    A gate inside another function can then be asked alone; what the case leaves out is unset, and reading it fails.
+    """
+    whole = inspect.unwrap(getattr(outer, "__func__", outer))
+    waiting = [whole.__code__]
+    while waiting:
+        code = waiting.pop()
+        for one in code.co_consts:
+            if isinstance(one, types.CodeType):
+                if one.co_name == name:
+                    if unknown := set(around) - set(one.co_freevars):
+                        pytest.fail(f"{one.co_qualname} reads no {', '.join(sorted(unknown))} from around it")
+                    cells = [
+                        types.CellType(around[free]) if free in around else types.CellType() for free in one.co_freevars
+                    ]
+                    return types.FunctionType(one, whole.__globals__, name, None, tuple(cells))
+                waiting.append(one)
+    pytest.fail(f"{whole.__qualname__} has no function {name} inside")
 
 
 def give(answer: Any) -> Any:
