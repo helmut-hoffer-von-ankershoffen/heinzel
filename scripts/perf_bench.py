@@ -1,3 +1,7 @@
+# /// script
+# requires-python = ">=3.15"
+# dependencies = []
+# ///
 """Measure one or more installed `hz` in private sandboxes, interleaved, and print the metrics as JSON.
 
     python scripts/perf_bench.py --hz base=/path/a/bin/hz --hz cand=/path/b/bin/hz --rounds 10 --idle 300
