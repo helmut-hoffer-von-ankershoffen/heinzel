@@ -1,5 +1,7 @@
 """One calendar selection for every surface: all calendars by default, the ones switched off kept on the server."""
 
+import threading
+from contextvars import ContextVar
 from datetime import datetime, timedelta
 from types import SimpleNamespace
 from zoneinfo import ZoneInfo
@@ -8,10 +10,12 @@ import pytest
 
 from heinzel import CalendarSource, Event, FreeBusy, HeinzelError, Window
 from heinzel.kernel import Requirement
+from heinzel.modules.org import _agenda
 from heinzel.modules.org import _attention_service as service
-from heinzel.modules.org._agenda import read_agenda, read_week
+from heinzel.modules.org._agenda import READERS, read_agenda, read_week
 from heinzel.modules.org._attention_service import read_events
 from heinzel.modules.org._selection import CalendarChoice
+from heinzel.testing import scaled
 
 pytestmark = pytest.mark.unit
 
@@ -169,3 +173,61 @@ def test_a_connector_that_cannot_list_calendars_is_named_with_the_update_not_a_b
     assert week.sources_note.endswith("hz system update")
     listed = read_week(TwoCalendars(), Bindings(), NOW, 0, choice=choice)
     assert listed.sources_note is None
+
+
+class ManyCalendars(TwoCalendars):
+    """A connector whose calendars each hold one meeting; it knows how many are read at the same time."""
+
+    def __init__(self, count: int, together: int) -> None:
+        super().__init__()
+        self.sources = [CalendarSource(id=str(n), title=f"Calendar {n}", primary=n == 0) for n in range(count)]
+        self.by_id = {str(n): [meeting(f"Meeting {n}", 15 + n // 4, n % 4 * 10, 5)] for n in range(count)}
+        self.together = threading.Barrier(together)
+        self.lock = threading.Lock()
+        self.read: list[tuple[str, str | None]] = []
+        self.reading = self.most = 0
+        self.broken: set[str] = set()
+
+    def events_for(self, calendar: str, window: Window) -> list[Event]:
+        with self.lock:
+            self.read.append((calendar, CALLER.get()))
+            self.reading += 1
+            self.most = max(self.most, self.reading)
+        try:
+            self.together.wait(scaled(10))  # raises unless as many reads run at the same time
+            if calendar in self.broken:
+                msg = f"no answer from {calendar}"
+                raise HeinzelError(msg)
+            return self.by_id[calendar]
+        finally:
+            with self.lock:
+                self.reading -= 1
+
+
+CALLER: ContextVar[str | None] = ContextVar("test_caller", default=None)
+
+
+def test_the_calendars_of_one_answer_are_read_side_by_side_each_once():
+    calendar = ManyCalendars(2 * READERS, together=READERS)
+    token = CALLER.set("web")
+    try:
+        week = read_week(calendar, Bindings(), NOW, 0)
+    finally:
+        CALLER.reset(token)
+    assert week.warnings == []
+    assert [event.title for event in week.events] == [f"Meeting {n}" for n in range(2 * READERS)]
+    assert sorted(calendar.read) == [(str(n), "web") for n in range(2 * READERS)]
+    assert calendar.most == READERS
+
+
+def test_failed_calendars_are_named_in_the_order_of_the_list():
+    calendar = ManyCalendars(READERS, together=READERS)
+    calendar.broken = {"0", "2"}
+    week = read_week(calendar, Bindings(), NOW, 0)
+    assert week.warnings == ["Calendar 0: no answer from 0", "Calendar 2: no answer from 2"]
+    assert [event.title for event in week.events] == ["Meeting 1", "Meeting 3"]
+
+
+def test_one_calendar_is_read_in_the_callers_own_thread(monkeypatch):
+    monkeypatch.setattr(_agenda, "ThreadPoolExecutor", lambda **_kwargs: pytest.fail("a pool for one read"))
+    assert len(read_week(ManyCalendars(1, together=1), Bindings(), NOW, 0).events) == 1
