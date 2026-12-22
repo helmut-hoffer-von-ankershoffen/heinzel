@@ -10,14 +10,18 @@ from pathlib import Path
 from tempfile import TemporaryDirectory
 
 from heinzel.heads import _desktop_kept
+from heinzel.heads import _desktop_messages as say
 from heinzel.heads._desktop_release import DesktopFlavor
 from heinzel.heads._desktop_report import SILENT
+from heinzel.heads._desktop_seal import ForeignAppError
 from heinzel.kernel._desktop_app import desktop_app_here
 
 AGAIN = timedelta(minutes=30)
 """How long a failed try stands when GitHub doesn't say when to ask again."""
 
 
+REFUSED_AGAIN = timedelta(hours=6)
+"""The same for an app that was refused: the same download, up to 119 MB, is hardly another one half an hour later."""
 FIRST = timedelta(minutes=10)
 """How long the countdown waits for the first try, which comes with the server's first check after its start."""
 DOWNLOADS = "The new app is downloaded and checked first."
@@ -38,10 +42,13 @@ class AppAhead:
         return self._failed == version and now < self._until
 
     def failed(self, version: str, now: datetime, why: Exception) -> None:
-        """No try before GitHub's own time, or before `AGAIN`."""
+        """No try before GitHub's own time, or before `AGAIN` or `REFUSED_AGAIN`."""
+        refused = isinstance(why, ForeignAppError) or getattr(why, "problem", None) == say.bad_archive()
         until = getattr(why, "until", None)
         self._failed, self._why = version, str(why)
-        self._until = now + AGAIN if until is None else datetime.fromtimestamp(until, UTC)
+        self._until = (
+            now + (REFUSED_AGAIN if refused else AGAIN) if until is None else datetime.fromtimestamp(until, UTC)
+        )
 
     def holds(self, version: str, flavor: str, now: datetime) -> tuple[str, datetime | None] | None:
         """Why no countdown may start for `version`, and when it is tried again; None once its app is here.
@@ -49,7 +56,7 @@ class AppAhead:
         A failed try holds until one succeeds. Without any try it holds for `FIRST` only: an app hz has no record of is
         never fetched ahead.
         """
-        if _desktop_kept.has(version, flavor):
+        if _desktop_kept.ready(version, flavor):
             return None
         if self._failed == version:
             return self._why, self._until if self._until > now else None
@@ -66,7 +73,7 @@ class AppAhead:
         """
         app = desktop_app_here()
         flavor = DesktopFlavor((app and app.variant) or DesktopFlavor.NATIVE)
-        if _desktop_kept.has(version, flavor):
+        if _desktop_kept.ready(version, flavor):
             return
         from heinzel.heads._desktop_closing import verified_archive  # noqa: PLC0415 - only when there is one to fetch
 

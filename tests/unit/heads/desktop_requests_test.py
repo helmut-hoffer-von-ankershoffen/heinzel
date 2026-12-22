@@ -113,6 +113,8 @@ def github(mac, monkeypatch):
 class Server:
     """What `_refresh_desktop` needs of the web server's updater, with a clock of its own."""
 
+    _app_refreshes = AutoUpdater._app_refreshes
+
     def __init__(self):
         self.now, self._version, self._app_ahead = START, __version__, AppAhead()
         entry = _app.desktop_executable(None)  # type: ignore[arg-type] - the fixture's
@@ -141,7 +143,7 @@ def test_two_hours_beside_an_open_app_cost_one_lookup_and_one_download(mac, gith
     assert code == 0, error.export_text()
     assert mac.happened == ["quit", f"open {__version__}"]
     assert (len(github.api), github.downloads.count(github.archive)) == (asked, 1)
-    assert not _desktop_kept.has(__version__, "electron")  # installed: nothing keeps 100 MB
+    assert not _desktop_kept.ready(__version__, "electron")  # installed: nothing keeps 100 MB
 
 
 def test_an_install_that_fails_after_the_download_does_not_download_again(mac, github, monkeypatch):
@@ -162,14 +164,14 @@ def test_a_release_withdrawn_since_is_never_installed_from_the_kept_download(mac
     assert github.heads == [
         f"https://github.com/{release.REPOSITORY}/releases/download/v{__version__}/{github.archive}"
     ]
-    assert not _desktop_kept.has(__version__, "electron")
+    assert not _desktop_kept.ready(__version__, "electron")
     assert "withdrawn" in desktop_update_failure(tmp_path, __version__).reason
 
 
 @pytest.mark.parametrize("command", ["app", "system"])
 def test_an_uninstall_removes_the_kept_download(mac, github, monkeypatch, command):
     Server().check(1)
-    assert _desktop_kept.has(__version__, "electron")
+    assert _desktop_kept.ready(__version__, "electron")
     if command == "app":
         mac.open = False
         group = _app.desktop_group(None, Console(), Console(stderr=True))  # type: ignore[arg-type]
@@ -274,7 +276,7 @@ def test_a_download_that_is_not_what_was_signed_is_refused_and_no_way_around_is_
     signed = Signed(github.archive, github.files[github.archive], **changes)
     monkeypatch.setattr(_install_channel, "release_source", lambda _settings: signed)
     assert update()[0] == 1
-    assert (github.api, mac.open, _desktop_kept.has(__version__, "electron")) == ([], True, False)
+    assert (github.api, mac.open, _desktop_kept.ready(__version__, "electron")) == ([], True, False)
 
 
 @pytest.fixture
@@ -307,7 +309,7 @@ def _never_notarized(monkeypatch, _github):
         reason = "Apple's notarization of it can't be confirmed."
         raise _desktop_seal.ForeignAppError(reason)
 
-    monkeypatch.setattr(desktop, "require_release", refuse)
+    monkeypatch.setattr(desktop, "require_download", refuse)
 
 
 def _limited(_monkeypatch, github):
@@ -368,3 +370,44 @@ def test_an_app_nobody_fetches_ahead_still_follows_after_a_while(mac, github):
     other = Server()
     other.reason = lambda: "Automatic updates are off."
     assert AutoUpdater.app_waits(other, "electron") is None  # no countdown there, so nothing to explain
+
+
+def refuse(_bundle):
+    reason = "it is not signed by this project."
+    raise _desktop_seal.ForeignAppError(reason)
+
+
+@pytest.mark.parametrize("way", ["fetched ahead", "installed by hand"])
+def test_an_app_refused_for_its_signature_is_not_kept_and_never_counts_as_ready(mac, github, monkeypatch, way):
+    """The refused file stayed in the cache and passed for the new app: the countdown ran, failed and came back."""
+    monkeypatch.setattr(_desktop_seal, "require_release", refuse)
+    monkeypatch.setattr(desktop, "_prepare_for_gatekeeper", lambda b, **_: _desktop_seal.require_download(b))
+    server = Server()
+    server.reason = lambda: None
+    if way == "installed by hand":
+        assert update()[0] == 1
+        assert not _desktop_kept._folder().exists()
+    server.check(5 * 60)
+    assert not _desktop_kept._folder().exists()
+    waits = AutoUpdater.app_waits(server, "electron")
+    assert waits is not None
+    assert "not signed by this project" in waits[0]
+    loads = github.downloads.count(github.archive)
+    server.check(24 * 60)
+    assert github.downloads.count(github.archive) - loads == 4  # every 6 hours, not every 30 minutes
+    assert mac.open
+
+
+def test_a_download_the_installer_never_accepted_is_not_ready_but_is_not_loaded_again(mac, github):
+    """A person's install ended between the download and the checks."""
+    desktop.fetch_archive(__version__, _fresh(mac), desktop.SILENT)
+    assert not _desktop_kept.ready(__version__, "electron")
+    Server().check(1)
+    assert _desktop_kept.ready(__version__, "electron")
+    assert github.downloads.count(github.archive) == 1
+
+
+def _fresh(mac):
+    folder = mac.bundle.parents[1] / "fresh"
+    folder.mkdir()
+    return folder

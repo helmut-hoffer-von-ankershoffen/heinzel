@@ -301,7 +301,7 @@ def test_an_app_changed_after_its_check_is_never_moved_into_place(mac, monkeypat
         reason = "it was changed since."
         raise _desktop_seal.ForeignAppError(reason)
 
-    monkeypatch.setattr(desktop, "require_release", changed_since)
+    monkeypatch.setattr(desktop, "require_download", changed_since)
     code, _ = update()
     assert (code, mac.happened) == (1, ["download", "quit", "open 0.0.1"])
     assert (mac.bundle / "release").read_text() == "0.0.1"

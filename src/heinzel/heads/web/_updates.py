@@ -264,7 +264,7 @@ def _desktop_status(app_waits: AppWaits = lambda _flavor: None) -> DesktopAppSta
     held = failure is not None and failure.holds(now)
     waits_for, next_try = (failure.reason, failure.next_try) if failure is not None and held else (None, None)
     limit = _github_limit.waits_until(now) if behind and not held else None
-    if limit is not None and not _desktop_kept.has(__version__, found.variant):  # GitHub first, the app after it
+    if limit is not None and not _desktop_kept.ready(__version__, found.variant):  # GitHub first, the app after it
         waits_for, next_try, held = _github_limit.USED_UP, limit, True
     elif behind and not held and (waiting := app_waits(found.variant)) is not None:
         waits_for, held = waiting[0], True
