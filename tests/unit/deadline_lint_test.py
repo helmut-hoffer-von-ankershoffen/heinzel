@@ -26,7 +26,7 @@ LEGACY = {
     "tests/integration/mcp_http_check_test.py": 3,
     "tests/integration/theme_test.py": 2,
     "tests/integration/ui_service_test.py": 9,
-    "tests/integration/ui_stop_test.py": 3,
+    "tests/integration/ui_stop_test.py": 2,
     "tests/integration/ui_terminal_test.py": 1,
     "tests/integration/ui_test.py": 5,
     "tests/integration/web_auto_update_stream_test.py": 6,

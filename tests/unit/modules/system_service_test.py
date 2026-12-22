@@ -530,7 +530,7 @@ def test_installed_on_is_none_for_an_unknown_distribution():
 def test_info_lists_the_distributions_once_and_only_for_plugins(plugins, monkeypatch):
     from heinzel.modules.system import _service
 
-    names = ["pytest", "ruff", "hypothesis"][:plugins]  # installed here, standing in for plugins
+    names = ["pytest", "pydantic", "hypothesis"][:plugins]  # installed wherever tests run, standing in for plugins
     records = [
         ModuleRecord(f"p{index}", Module(name=f"p{index}", summary="P."), Origin(name, "1", builtin=False))
         for index, name in enumerate(names)
