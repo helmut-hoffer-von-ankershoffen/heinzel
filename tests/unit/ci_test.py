@@ -326,6 +326,13 @@ NOT_MAKE = {  # workflow: {start of the step's command: why}
         "uv run --no-build --frozen --script scripts/source_review.py": "the guard and the tool-free review",
         ': "source-review final identity"': "rechecks the pull request and the protected ref on a fresh runner",
     },
+    "channel-file.yml": {
+        "uv run --no-project --frozen --no-build --python 3.15 python -I scripts/release_feed.py build": (
+            "reads the newest Beta and Dev from the published releases"
+        ),
+        'test -n "$CHANNEL_KEY"': "signs the payload with the environment's key, which no make target may see",
+        "gh release view update-channels": "replaces the signed file at its fixed address",
+    },
     "promote.yml": {
         "python3 -I scripts/release_control.py gate verdict": "the release hold gate before Latest moves",
         "uv run --no-project --frozen --no-build --python 3.15 python -I scripts/release_promote.py": (

@@ -360,6 +360,17 @@ jobs:
           python3 -I scripts/release_control.py notify-plugins --version "$VERSION" --wheel-url "$WHEEL_URL"
           --wheel-sha256 "$WHEEL" --commit "$COMMIT"
 
+  # Beta takes only accepted releases, so the signed file that names the newest one is written after the verdict.
+  channel-file:
+    name: Name it in the signed channel file
+    needs: verdict
+    if: ${{ !cancelled() && needs.verdict.result == 'success' && contains(vars.RELEASE_CHANNELS, 'beta') }}
+    permissions:
+      contents: write
+    uses: ./.github/workflows/channel-file.yml
+    secrets:
+      HEINZEL_CHANNEL_KEY: ${{ secrets.HEINZEL_CHANNEL_KEY }}
+
   close-tail:
     name: Record release/tail
     needs: [publish, verdict]

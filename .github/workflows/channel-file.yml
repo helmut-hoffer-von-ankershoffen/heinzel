@@ -1,0 +1,82 @@
+name: Channel file
+
+# Write, sign and publish the file that names the newest hz on Beta and Dev (format, client rules and key:
+# scripts/release_feed.py; ADR 0114). Called after a candidate's acceptance (release-tail.yml) and after a promotion
+# (promote.yml), and once a day, because the file expires after 7 days. Dark until RELEASE_CHANNELS names `beta`.
+# Only the sign job names environment `release-channel`, the only holder of HEINZEL_CHANNEL_KEY, and it runs no code
+# but the signing script; the build job reads GitHub without the key. Without the key the sign job fails, and clients
+# keep what they have.
+
+on:
+  workflow_dispatch:
+  workflow_call:
+    secrets:
+      HEINZEL_CHANNEL_KEY: # the environment's own secret, named by the caller as for Publish
+        required: false
+  schedule:
+    - cron: "23 4 * * *"
+
+permissions: {}
+
+concurrency:
+  group: channel-file # one writer at a time: the serial only rises
+  cancel-in-progress: false
+
+jobs:
+  build:
+    name: Read the newest Beta and Dev
+    if: github.repository == 'helmut-hoffer-von-ankershoffen/heinzel' && github.ref == 'refs/heads/main' && contains(vars.RELEASE_CHANNELS, 'beta')
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: ./.github/actions/setup-uv
+        with:
+          enable-cache: false
+      - name: Write the payload from the published releases
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: uv run --no-project --frozen --no-build --python 3.15 python -I scripts/release_feed.py build payload.json
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: channel-payload
+          path: payload.json
+          if-no-files-found: error
+          retention-days: 7
+
+  sign:
+    name: Sign and publish the file
+    needs: build
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-24.04 # GitHub-hosted only: the key never reaches a self-hosted runner
+    timeout-minutes: 10
+    environment: release-channel # admits main only; the only holder of the key
+    permissions:
+      contents: write # the one asset of the release `update-channels`
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: channel-payload
+      - name: Sign the payload
+        env:
+          CHANNEL_KEY: ${{ secrets.HEINZEL_CHANNEL_KEY }}
+        run: |
+          test -n "$CHANNEL_KEY" || { echo "error: environment release-channel has no HEINZEL_CHANNEL_KEY" >&2; exit 1; }
+          trap 'rm -f "$RUNNER_TEMP/channel.pem"' EXIT
+          (umask 077 && printf '%s\n' "$CHANNEL_KEY" > "$RUNNER_TEMP/channel.pem")
+          python3 -I scripts/release_feed.py sign payload.json "$RUNNER_TEMP/channel.pem" channels.json
+      - name: Replace the file at its fixed address
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release view update-channels -R "$GITHUB_REPOSITORY" > /dev/null 2>&1 \
+            || gh release create update-channels -R "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" --prerelease --latest=false \
+              --title "Update channels" --notes "The signed file that names the newest hz on Beta and Dev. Not a version."
+          gh release upload update-channels channels.json -R "$GITHUB_REPOSITORY" --clobber

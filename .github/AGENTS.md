@@ -164,6 +164,9 @@ Constraints per workflow:
   (`scripts/release_promote.py`): every proof about exactly this version, then the record `promotion.json`, the
   pre-release flag and Latest, then `pypi.yml` at the tag with the same wheel. A missing proof refuses by name. A dry run
   unless `apply` is set; dispatch it again to resume. It builds and signs nothing.
+- `channel-file.yml` (core only): signs and replaces `channels.json` on the release `update-channels`, which names the
+  newest Beta and Dev (`scripts/release_feed.py`: format, client rules, key). Dark until `RELEASE_CHANNELS` names `beta`;
+  only its sign job may name environment `release-channel`, the only holder of `HEINZEL_CHANNEL_KEY`.
 - `edge.yml`: dark until `vars.RELEASE_CHANNELS` is set (ADR 0114); then publishes pre-releases `edge-v<version>`,
   never latest, never on PyPI.
 - `pypi.yml`: manual dispatch on a version tag; verifies and promotes the exact signed official GitHub release

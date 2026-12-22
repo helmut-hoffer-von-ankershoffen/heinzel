@@ -109,3 +109,14 @@ jobs:
           python3 -I scripts/release_control.py status pypi success --commit "$commit" --description "PyPI serves the promoted wheel"
           python3 -I scripts/release_control.py notify-plugins --version "$VERSION" --commit "$commit" \
             --wheel-url "https://github.com/$GITHUB_REPOSITORY/releases/download/v$VERSION/$wheel" --wheel-sha256 "${digest#sha256:}"
+
+  # Beta takes only accepted releases, so the signed file that names the newest one is written after a promotion.
+  channel-file:
+    name: Name it in the signed channel file
+    needs: promote
+    if: ${{ !cancelled() && needs.promote.result == 'success' && contains(vars.RELEASE_CHANNELS, 'beta') }}
+    permissions:
+      contents: write
+    uses: ./.github/workflows/channel-file.yml
+    secrets:
+      HEINZEL_CHANNEL_KEY: ${{ secrets.HEINZEL_CHANNEL_KEY }}
