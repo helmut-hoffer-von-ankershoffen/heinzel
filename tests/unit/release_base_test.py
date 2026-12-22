@@ -200,7 +200,8 @@ def receipt(**change):
     ("change", "message"),
     [
         ({"tree": "f" * 40}, "tree differs"),
-        ({"run_attempt": 2}, "another attempt"),
+        ({"run_attempt": 2}, "another attempt"),  # later than the run's own latest attempt
+        ({"run_attempt": 0}, "another attempt"),
         ({"run_attempt": True}, "another attempt"),
         ({"run_id": 12}, "another attempt"),
         ({"head": "f" * 40}, "another head"),
@@ -251,6 +252,7 @@ class Api:
         self.pulls = change.get("pulls", [PULL])
         self.runs = change.get("runs", [RUN])
         self.jobs = change.get("jobs", JOBS)
+        self.earlier = change.get("earlier", {})
         self.artifacts = change.get("artifacts", [ARTIFACT])
         self.archive = change.get("archive", zipped(receipt()))
         tested = {"sha": MERGE, "commit": {"tree": {"sha": TREE}}, "parents": [{"sha": BASE}, {"sha": HEAD}]}
@@ -262,8 +264,9 @@ class Api:
             return self.pulls
         if path.startswith("actions/workflows/ci.yml/runs?event=pull_request"):
             return {"total_count": len(self.runs), "workflow_runs": self.runs}
-        if re.match(r"actions/runs/1[12]/attempts/1/jobs", path):
-            return {"total_count": len(self.jobs), "jobs": self.jobs}
+        if attempt := re.match(r"actions/runs/1[12]/attempts/(\d)/jobs", path):
+            jobs = self.earlier.get(int(attempt[1]), self.jobs)
+            return {"total_count": len(jobs), "jobs": jobs}
         if re.match(r"actions/runs/1[12]/artifacts", path):
             return {"total_count": len(self.artifacts), "artifacts": self.artifacts}
         if path == f"commits/{MERGE}":
@@ -289,7 +292,6 @@ def test_has_receipt_accepts_the_merged_pull_requests_own_green_first_attempt():
 @pytest.mark.parametrize(
     "api",
     [
-        Api(runs=[RUN | {"run_attempt": 2}]),  # only the first attempt counts
         Api(runs=[RUN | {"conclusion": "failure"}]),
         Api(runs=[RUN | {"head_repository": {"full_name": "fork/heinzel"}}]),
         Api(runs=[RUN | {"event": "workflow_dispatch"}]),
@@ -334,6 +336,59 @@ def test_has_receipt_accepts_the_merged_pull_requests_own_green_first_attempt():
 )
 def test_has_receipt_fails_closed(api):
     assert not found(api)
+
+
+def job(number, name, conclusion):
+    return {"id": number, "name": name, "conclusion": conclusion}
+
+
+UNIT = "Test (ubuntu-24.04, Python 3.15, unit)"
+FAILED = [job(1, "CI OK", "failure"), JOBS[1], job(3, UNIT, "failure"), job(4, "Sonar scan", "failure")]
+"""Attempt 1 of the CI run 50976240794 of pull request 1452, 22 December 2026; its attempt 2 passed all of it."""
+PASSED_AGAIN = [*JOBS, job(3, UNIT, "success"), job(4, "Sonar scan", "success")]
+MATRIX = job(5, "Consumer (${{ matrix.name }})", "cancelled")
+
+
+@pytest.mark.parametrize(
+    ("attempts", "jobs", "earlier", "counts"),
+    [
+        (2, PASSED_AGAIN, {1: FAILED}, True),
+        (3, PASSED_AGAIN, {1: FAILED, 2: FAILED}, True),
+        (4, PASSED_AGAIN, {1: FAILED, 2: FAILED, 3: FAILED}, False),  # past the limit
+        (2, [*JOBS, job(3, UNIT, "skipped"), job(4, "Sonar scan", "success")], {1: FAILED}, False),  # a hidden failure
+        (2, [*JOBS, job(4, "Sonar scan", "success")], {1: FAILED}, False),
+        (3, PASSED_AGAIN, {1: FAILED, 2: [*JOBS, job(6, "macOS tests", "failure")]}, False),  # any earlier attempt
+        (2, JOBS, {1: [*JOBS, job(6, "macOS tests", "cancelled")]}, False),
+        (2, PASSED_AGAIN, {1: [*FAILED, MATRIX]}, True),  # a matrix that attempt never expanded
+        (2, [job(1, "CI OK", "success"), JOBS[1], job(3, UNIT, "failure")], {1: FAILED}, False),
+        (True, JOBS, {}, False),
+        (None, JOBS, {}, False),
+    ],
+    ids=[
+        "green-rerun",
+        "third",
+        "fourth",
+        "skipped",
+        "absent",
+        "second-failed",
+        "cancelled",
+        "matrix",
+        "red",
+        "bool",
+        "none",
+    ],
+)
+def test_a_pull_request_that_passed_on_a_rerun_counts_when_nothing_red_was_left_out(attempts, jobs, earlier, counts):
+    api = Api(runs=[RUN | {"run_attempt": attempts}], jobs=jobs, earlier=earlier)
+    assert found(api) is counts
+
+
+def test_the_receipt_of_a_rerun_is_the_one_its_job_uploaded_last():
+    late = JOBS[1] | {"started_at": "2026-12-13T11:00:00Z", "completed_at": "2026-12-13T11:02:00Z"}
+    both = [ARTIFACT | {"id": 6}, ARTIFACT | {"created_at": "2026-12-13T11:01:00Z"}]
+    rerun = {"runs": [RUN | {"run_attempt": 2}], "jobs": [JOBS[0], late], "earlier": {1: FAILED[:2]}}
+    assert found(Api(**rerun, artifacts=both, archive=zipped(receipt(run_attempt=2))))
+    assert not found(Api(**rerun, artifacts=both[:1]))  # only the earlier attempt's upload
 
 
 def test_has_receipt_needs_the_merged_tree_and_a_main_base():
