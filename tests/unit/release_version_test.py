@@ -5,6 +5,8 @@ from pathlib import Path
 
 import pytest
 
+from heinzel.testing import scaled
+
 pytestmark = pytest.mark.unit
 
 spec = importlib.util.spec_from_file_location(
@@ -162,7 +164,7 @@ def test_the_command_line_takes_the_used_numbers_beside_the_merged_tags():
             capture_output=True,
             text=True,
             check=False,
-            timeout=60,
+            timeout=scaled(60),
         )
 
     done = run("exact", "0.9.99", "0.9.101", "v0.9.99", "v0.9.99\nv0.9.100")
