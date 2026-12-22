@@ -18,6 +18,20 @@ struct AttentionAction: Encodable, Equatable, Sendable {
     /// Join the other meeting at the same time, the object's `also`.
     var other: Bool? = nil
 
+    /// Decline an invitation: the person saw that the organiser gets it.
+    var confirmed: Bool? = nil
+    /// The times of the invitation the person saw: hz answers nothing that moved since.
+    var start: Int? = nil
+    var end: Int? = nil
+
+    /// An answer to an invitation, or later for a whole card.
+    static func invitation(_ id: String, _ act: AttentionAct, of seen: AttentionInvitation? = nil) -> Self {
+        var action = Self(id: id, rev: 0, act: act, minutes: nil, draft: nil)
+        (action.start, action.end) = (seen?.start, seen?.end)
+        if act == .decline { action.confirmed = true }
+        return action
+    }
+
     private init(id: String, rev: Int, act: AttentionAct, minutes: Int?, draft: String?) {
         (self.id, self.rev, self.act, self.minutes, self.draft) = (id, rev, act, minutes, draft)
     }
@@ -134,7 +148,7 @@ struct AttentionClient: Sendable {
         let body = try Self.body(action)
         var request = request(Self.actPath)
         // Approving waits for the mail or calendar service.
-        if [.approve, .accept, .tentative].contains(action.act) || action.accept == true { request.timeoutInterval = 30 }
+        if [.approve, .accept, .tentative].contains(action.act) || action.accept == true || action.confirmed == true { request.timeoutInterval = 30 }
         request.httpMethod = "POST"
         request.httpBody = body
         request.setValue("application/json", forHTTPHeaderField: "Content-Type")

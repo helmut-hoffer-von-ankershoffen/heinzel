@@ -99,6 +99,7 @@
       "where": "Main street 1, Springfield"
     },
     "fix": null,
+    "invitations": [],
     "long_run": null,
     "notice": null,
     "now": "2026-12-07T14:30:00Z",
@@ -204,7 +205,8 @@
     "unread": null,
     "v": 1,
     "web_label": "Calendar",
-    "web_today": "https://calendar.example.com/day/2026/12/7"
+    "web_today": "https://calendar.example.com/day/2026/12/7",
+    "week": null
   },
   "inputs": {
     "agenda": {

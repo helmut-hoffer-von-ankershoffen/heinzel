@@ -72,6 +72,11 @@ Chosen option: **hz serves what follows, the acts, the price of each stay-longer
   it had planned; iOS does not wake an app the person closed by force, so there it can still ring. The iPhone does not
   know whether somebody sits at the Mac, so this holds at the Mac too: rather one sign too many than a missed meeting.
   Without Apple's time-sensitive entitlement iOS shows it as a normal notification.
+- **The week in one line**, for the person alone and never as a score: "This week: 14 of 17 meetings ended in time, 35
+  minutes given back, 2 unknown." hz counts the meetings with others that ran while it looked. Only a click says when
+  one ended, so without one it is unknown and never in time. Digests and times are kept for a week, no titles and no
+  people. The line stands under the meeting cards from the third meeting of the week, on Friday from the first; one
+  setting switches it off and deletes them.
 - **No message names the running meeting**, nor its guests or room, in Slack, mail or a preview: who gets it need not
   know of it. Only the meeting it is about, and the delay.
 - **When to set out** (`go_at`): 2 minutes before a call, 5 before a room, the way there plus 5 before an address. hz

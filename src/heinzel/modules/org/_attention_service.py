@@ -16,6 +16,8 @@ __lazy_modules__ = [
     "heinzel.modules.org._attention_effects",
     "heinzel.modules.org._attention_notice",
     "heinzel.modules.org._attention_old",
+    "heinzel.modules.org._attention_week",
+    "heinzel.modules.org._extend_settings",
 ]
 
 import contextlib
@@ -59,8 +61,11 @@ from heinzel.modules.org._attention_effects import acted, approved
 from heinzel.modules.org._attention_notice import naming, notice_of
 from heinzel.modules.org._attention_old import asked_about, dated, from_old, served
 from heinzel.modules.org._attention_store import Record, Store, opened
+from heinzel.modules.org._attention_week import acted as week_acted
+from heinzel.modules.org._attention_week import note
 from heinzel.modules.org._extend_followup import Extension, Way
 from heinzel.modules.org._extend_preview import Longer
+from heinzel.modules.org._extend_settings import meeting_settings
 from heinzel.modules.org._steady import LastGood, read_steady
 from heinzel.services.core._attention import (
     AttentionAnswer,
@@ -134,12 +139,13 @@ def clock() -> datetime:
     return datetime.now(UTC)
 
 
-def read_events(
+def read_events(  # noqa: PLR0913, PLR0917 - what is read, from where, and how far
     calendar: Calendar,
     view: CapabilityView,
     choice: Chosen | None = None,
     home: str | None = None,
     last: LastGood | None = None,
+    ahead: timedelta = AHEAD,
 ) -> CalendarEvents:
     """Read the connected calendar around `now`; a calendar that fails this once keeps its last good events.
 
@@ -153,7 +159,7 @@ def read_events(
         return CalendarEvents()
     try:
         now = clock()
-        window = Window(since=now - AROUND, until=now + AHEAD)
+        window = Window(since=now - AROUND, until=now + ahead)
         selection = effective_selection(adapter, None, choice)
         events, warnings, chosen, complete, kept, unread = read_steady(calendar, window, adapter, selection, last, now)
     except HeinzelError:
@@ -253,6 +259,8 @@ def serve_read(
         item = _current(found, store, now, writes or Writes(), speaker)[0]
         notice = notice_of(found, store, now)
         overlap = asked_about(found, store, now, writes or Writes())
+        if keep:
+            note(found, store, now, wanted=meeting_settings()[0].week_line)
         day = day_of(found, store)
         item = None if item is None else served(found, store, item, now)
     if found.provider is None:
@@ -569,6 +577,7 @@ def _apply(  # noqa: PLR0913, PLR0917 - the request, what it concerns and who as
         go_to_if_asked(day, store, about)
         if about is None:
             back_to(day, store, ending(day, now, item.id))
+    week_acted(store, day, item.id, request.act, about, now)
     applied = acted(found, item, resolved(day, now, store.records[item.id].state), request, now)
     _change(store, item, towards(applied, about, day.provider), via)
     if request.other is True and about is not None:
@@ -671,6 +680,8 @@ def _settled(  # noqa: PLR0913, PLR0917 - the draft, what it was about and what 
     if draft.also:
         after = after.model_copy(update={"followed": int(now.timestamp()), "way": None})
     _change(store, item, after, via)
+    if draft.act == "extend":
+        week_acted(store, day, item.id, "extend", None, now)
     if draft.act == "extend" and made is not None and after.target is not None:
         extension = Longer(day, item, writes, found.kept).until(after.target, now)
         if extension is not None:

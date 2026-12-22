@@ -3,7 +3,7 @@
 // through. Never by colour alone: each state has its own shape and its word, which a screen reader says too.
 import { useQueryClient } from "@tanstack/react-query";
 import { Check, CircleHelp, X } from "lucide-react";
-import { useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { keys } from "@/api/keys";
 import { stream } from "@/api/stream";
 import { Button } from "@/components/ui/button";
@@ -74,8 +74,16 @@ const ANSWERS = [
   { response: "declined", icon: X },
 ] as const;
 
-/** Accept, Maybe and Decline; the one given is marked as current. A click answers the calendar, which is what then shows. */
-export function AnswerButtons({ event, onAnswered }: { event: CardEvent; onAnswered?: (event: CardEvent) => void }) {
+/** How long an Accept or Maybe waits for an Undo. */
+export const UNDO_MS = 5_000;
+
+type Answered = { event: CardEvent; onAnswered?: (event: CardEvent) => void; undo?: boolean };
+
+/**
+ * Accept, Maybe and Decline; the one given is marked as current. A click answers the calendar, which is what then shows.
+ * With `undo` an Accept or Maybe goes out five seconds later, or at once when this view closes: a click is never lost.
+ */
+export function AnswerButtons({ event, onAnswered, undo = false }: Answered) {
   const queries = useQueryClient();
   const [busy, setBusy] = useState<string | null>(null);
   const [failed, setFailed] = useState<string | null>(null);
@@ -100,6 +108,37 @@ export function AnswerButtons({ event, onAnswered }: { event: CardEvent; onAnswe
       await queries.invalidateQueries({ queryKey: keys.org.all });
     }
   };
+  const [waiting, setWaiting] = useState<"accepted" | "tentative" | null>(null);
+  const send = useRef(answer);
+  const undone = useRef(() => {});
+  send.current = answer;
+  useEffect(() => {
+    if (!waiting) return;
+    let open = true;
+    const go = () => {
+      if (!open) return;
+      open = false;
+      setWaiting(null);
+      void send.current(waiting);
+    };
+    const timer = window.setTimeout(go, UNDO_MS);
+    undone.current = () => {
+      open = false;
+      setWaiting(null);
+    };
+    return () => {
+      window.clearTimeout(timer);
+      go();
+    };
+  }, [waiting]);
+  const click = (response: (typeof ANSWERS)[number]["response"]) => {
+    if (response === "declined") return setDeclining(!declining);
+    if (undo) {
+      setDeclining(false);
+      return setWaiting(response);
+    }
+    void answer(response);
+  };
   return (
     <div className="space-y-1.5">
       <fieldset className="flex flex-wrap gap-2 max-sm:gap-1.5">
@@ -115,10 +154,10 @@ export function AnswerButtons({ event, onAnswered }: { event: CardEvent; onAnswe
               }
               size="sm"
               aria-current={given || undefined}
-              disabled={busy !== null || given}
+              disabled={busy !== null || waiting !== null || given}
               className="disabled:opacity-100 pointer-coarse:min-h-11"
               aria-expanded={response === "declined" ? declining : undefined}
-              onClick={() => (response === "declined" ? setDeclining(!declining) : void answer(response))}
+              onClick={() => click(response)}
             >
               <Icon aria-hidden="true" />
               {t(`calendar.answer.give.${response}`)}
@@ -155,6 +194,20 @@ export function AnswerButtons({ event, onAnswered }: { event: CardEvent; onAnswe
             </Button>
           </div>
         </fieldset>
+      )}
+      {waiting && (
+        <p role="status" className="flex flex-wrap items-center gap-2 text-sm">
+          {t("calendar.answer.goesOut")}
+          <Button
+            type="button"
+            variant="outline"
+            size="sm"
+            className="pointer-coarse:min-h-11"
+            onClick={() => undone.current()}
+          >
+            {t("calendar.answer.undo")}
+          </Button>
+        </p>
       )}
       {(busy || failed) && (
         <p role="status" className={cn("text-sm", failed ? "text-warn" : "text-muted-foreground")}>

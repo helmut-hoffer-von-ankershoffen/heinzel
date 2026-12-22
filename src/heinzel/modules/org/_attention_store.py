@@ -10,6 +10,7 @@ __lazy_modules__ = [
     "heinzel.modules.org._reminder_service",
 ]
 
+import contextlib
 import json
 import os
 import secrets
@@ -17,7 +18,7 @@ import time
 from collections.abc import Generator
 from contextlib import contextmanager
 from dataclasses import dataclass, field
-from datetime import datetime, timedelta
+from datetime import UTC, datetime, timedelta
 from pathlib import Path
 
 from pydantic import BaseModel, Field, JsonValue, TypeAdapter, ValidationError
@@ -28,9 +29,12 @@ from heinzel.modules.org._attention_drafts import Draft
 from heinzel.modules.org._reminder_service import Profile
 from heinzel.services.core._attention import Given, State
 from heinzel.services.core._attention_overlap import Picked
+from heinzel.services.core._invitations import Known as Invited
 
 KEEP = timedelta(days=1)
 """An object's record not served this long is dropped."""
+KEEP_WEEK = timedelta(days=7)
+"""How a meeting ended is kept this long, for the week's line."""
 LOCK_WAIT = 2.0
 """Seconds a request waits for the store while another device's request holds it; each holds it for an instant."""
 OLD_STATE = frozenset({"id", "rev", "mode", "target", "muted", "skip", "told", "done"})
@@ -66,10 +70,26 @@ class _More(BaseModel):
     draft: Draft | None = None
 
 
+class Ran(BaseModel):
+    """A meeting that ran: its planned times and what a click said about them, all in epoch seconds."""
+
+    start: int
+    end: int
+    over: int | None = None
+    """When you said it ended."""
+    longer: bool = False
+    """You made it longer."""
+    came: int | None = None
+    """When you joined it through hz."""
+
+
 class _Facts(BaseModel):
     records: dict[str, _More] = Field(default_factory=dict[str, _More])
     answers: dict[str, Given] = Field(default_factory=dict[str, Given])
     picks: dict[str, Picked] = Field(default_factory=dict[str, Picked])
+    week: dict[str, Ran] = Field(default_factory=dict[str, Ran])
+    invitations: dict[str, Invited] | None = None
+    reviewed: str = ""
 
 
 @dataclass
@@ -81,6 +101,12 @@ class Store:
     answers: dict[str, Given] = field(default_factory=dict[str, Given])
     picks: dict[str, Picked] = field(default_factory=dict[str, Picked])
     """Which of several meetings at once the person goes to, by that meeting."""
+    week: dict[str, Ran] = field(default_factory=dict[str, Ran])
+    """How this week's meetings ended, by a digest of the meeting and its start."""
+    invitations: dict[str, Invited] | None = None
+    """What is known of invitations, by occurrence; None before the first read ever, which makes nothing new."""
+    reviewed: str = ""
+    """The day whose morning review was put away or answered."""
 
 
 _RECORDS = TypeAdapter(dict[str, Record])
@@ -102,13 +128,28 @@ def _loaded(path: Path, more: Path, now: datetime) -> Store:
             records[name] = record.model_copy(update={"state": state, "draft": held.draft or record.draft})
     fresh = {name: record for name, record in records.items() if now - record.touched <= KEEP}
     picks = {name: held for name, held in facts.picks.items() if held.start > (now - KEEP).timestamp()}
-    return Store(records=fresh, folder=path.parent, answers=facts.answers, picks=picks)
+    week = {name: held for name, held in facts.week.items() if held.end > (now - KEEP_WEEK).timestamp()}
+    return Store(
+        records=fresh,
+        folder=path.parent,
+        answers=facts.answers,
+        picks=picks,
+        week=week,
+        invitations=facts.invitations,
+        reviewed=facts.reviewed,
+    )
 
 
 def _split(store: Store) -> tuple[bytes, bytes]:
     """The two files' bytes: what every hz reads, and the newer facts."""
     old: dict[str, dict[str, JsonValue]] = {}
-    facts = _Facts(answers=store.answers, picks=store.picks)
+    facts = _Facts(
+        answers=store.answers,
+        picks=store.picks,
+        week=store.week,
+        invitations=store.invitations,
+        reviewed=store.reviewed,
+    )
     for name, record in store.records.items():
         shown: dict[str, JsonValue] = record.model_dump(mode="json", exclude_defaults=True, exclude={"state", "draft"})
         state: dict[str, JsonValue] = record.state.model_dump(mode="json", exclude_defaults=True)
@@ -187,3 +228,15 @@ def opened(now: datetime, *, keep: bool = True) -> Generator[Store]:
     except (OSError, ValidationError) as exc:
         msg = f"The meeting countdown's state can't be used: {type(exc).__name__}"
         raise HeinzelError(msg) from None
+
+
+def forget(*, week: bool = True) -> None:
+    """Nothing is kept of invitations once they are off; nor of the `week` once the countdown is off or signed out."""
+    path = Path(Profile.selected().environment["HZ_STATE_DIR"]) / "calendar-reminders" / "attention-more.json"
+    with contextlib.suppress(HeinzelError, OSError):  # the next read tries again
+        held = path.read_bytes() if path.exists() else b""
+        if b'"invitations"' in held or (week and b'"week"' in held):
+            with opened(datetime.now(UTC)) as store:
+                store.invitations = None
+                if week:
+                    store.week.clear()

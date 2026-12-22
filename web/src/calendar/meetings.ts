@@ -122,6 +122,10 @@ export type MeetingCards = {
   overlap?: Overlap | null;
   long_run?: SchemaLongRun | null;
   notice?: SchemaChanged | null;
+  /** The invitations of the next days without an answer. */
+  invitations?: SchemaMeetingCards["invitations"];
+  /** How this week's meetings ended, once there is something to say. */
+  week?: SchemaMeetingCards["week"];
   problem?: string | null;
   fix?: string | null;
   /** Since when (epoch seconds) a calendar can't be read; `every` when none can. */
@@ -299,6 +303,15 @@ export const spanBetween = (from: number, to: number) => spanText(minutesBetween
 export type Label = { text: string; tone: "ink" | "warn" };
 
 /** The first card's label: "Now · 12 min left", "Ended · 2 min ago", "Next · in 40 min", "Next · tomorrow 09:30". */
+/** An invitation this close is marked: it pops up only once the meeting is over. */
+export const SOON_MS = 30 * 60_000;
+
+/** That it starts within half an hour, or has begun; null for one further away. */
+export function soonText(start: number, now: number): string | null {
+  if (start <= now) return t("calendar.invite.begun");
+  return start - now <= SOON_MS ? t("calendar.startsIn", { span: spanBetween(now, start) }) : null;
+}
+
 export function cardLabel(card: MeetingCard, now: number, cards: MeetingCards): Label {
   const start = Date.parse(card.event.start);
   const end = Date.parse(card.event.end);
@@ -318,7 +331,7 @@ export function cardLabel(card: MeetingCard, now: number, cards: MeetingCards): 
     const when = start <= now ? t("calendar.card.now_") : whenText(start, now, zone);
     return {
       text: t(card.event.response === "tentative" ? "calendar.card.maybeAt" : "calendar.card.asked", { when }),
-      tone: "ink",
+      tone: card.event.response === "pending" && start - now <= SOON_MS ? "warn" : "ink",
     };
   }
   if (card.kind === "ended") return { text: t("calendar.card.ended", { span: spanBetween(end, now) }), tone: "ink" };
@@ -477,6 +490,17 @@ export function noticeText(notice: SchemaChanged, zone: string | null): string {
           start: clock((notice.start ?? notice.was) * 1000, zone),
         });
   return notice.instead ? `${said} ${t("calendar.notice.instead", { title: notice.instead })}` : said;
+}
+
+/** "This week: 14 of 17 meetings ended in time, 35 min given back, 2 unknown." No score, no blame. */
+export function weekText(week: NonNullable<SchemaMeetingCards["week"]>): string {
+  const ended = [
+    t("calendar.week.ended", { inTime: week.in_time, meetings: week.meetings }),
+    week.given > 0 ? t("calendar.week.given", { minutes: week.given }) : null,
+    week.unknown > 0 ? t("calendar.week.unknown", { count: week.unknown }) : null,
+  ].filter((part): part is string => part !== null);
+  const joined = week.joined > 0 ? ` ${t("calendar.week.joined", { onTime: week.on_time, joined: week.joined })}` : "";
+  return `${ended.join(", ")}.${joined}`;
 }
 
 /** "7 min back for 5 people.", said once after a meeting was ended early. */
