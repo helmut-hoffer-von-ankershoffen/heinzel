@@ -20,6 +20,7 @@ MOVED = {
     "heinzel.kernel._daemon_attestation": "heinzel.spec._daemon_attestation",
     "heinzel.kernel._head_refresh": "heinzel.spec._head_refresh",
     "heinzel.kernel._captured_source": "heinzel.services.core._captured_source",
+    "heinzel.kernel._desktop_update_failure": "heinzel.services.core._desktop_update_failure",
     "heinzel.kernel._desktop_update_promise": "heinzel.services.core._desktop_update_promise",
     "heinzel.kernel._desktop_app": "heinzel.services.core._desktop_app",
     "heinzel.kernel._bounded_process": "heinzel.services.core._bounded_process",

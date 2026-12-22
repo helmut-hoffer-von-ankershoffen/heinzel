@@ -1,7 +1,9 @@
 """Web update facts describe the running profile and frontend without checking the network or changing a pin."""
 
 import hashlib
+import threading
 from datetime import UTC, datetime
+from pathlib import Path
 from types import SimpleNamespace
 
 import pytest
@@ -12,6 +14,8 @@ from heinzel.heads import web
 from heinzel.heads.web import _updates
 from heinzel.kernel import CorePin, Installation, Kernel, ReleaseCache
 from heinzel.kernel._desktop_app import DesktopApp
+from heinzel.kernel._desktop_update_failure import desktop_update_failed
+from heinzel.testing import scaled
 
 pytestmark = [pytest.mark.integration, pytest.mark.real_system]
 TOKEN = "t" * 43
@@ -39,6 +43,15 @@ class Receipt(Installation):
 def no_desktop_app(monkeypatch):
     """No case reads this machine's /Applications: the desktop app is what a case sets."""
     monkeypatch.setattr(_updates, "desktop_app_here", lambda: None)
+
+
+REPORT_END = _updates._report_end
+
+
+@pytest.fixture(autouse=True)
+def nobody_waits_for_a_fake_installer(monkeypatch):
+    monkeypatch.setattr(_updates, "_report_end", lambda _process: None)
+    monkeypatch.setattr(_updates, "may_replace_app", lambda _app: True)  # never this machine's own /Applications
 
 
 def client(make_kernel, tmp_path, **options):
@@ -314,7 +327,8 @@ def test_the_status_says_when_the_desktop_app_is_older_than_this_server(
 ):
     _app_here(monkeypatch, version)
     desktop = client(make_kernel, tmp_path).get("/api/update-status", headers=AUTH).json()["desktop"]
-    assert desktop == {"version": version, "variant": "electron", "behind": behind}
+    unfailed = {"held": False, "failures": 0}
+    assert desktop == {"version": version, "variant": "electron", "behind": behind} | unfailed
 
 
 def test_update_desktop_app_starts_the_restart_install_in_its_own_session(make_kernel, tmp_path, monkeypatch):
@@ -390,6 +404,91 @@ def test_a_daemon_job_every_minute_never_holds_off_the_apps_own_restart(make_ker
     monkeypatch.setattr(web.AutoUpdater, "serving", lambda _self: False)
     assert app.post("/api/update-status/desktop?automatic=true", headers=AUTH).status_code == 202
     assert len(started) == 1
+
+
+def test_a_failed_app_update_is_tried_again_after_hours_and_never_a_fourth_time(make_kernel, tmp_path, monkeypatch):
+    """22 Dec 10:10: the app restarted and was the old one. Without a limit it would have done so again and again."""
+    _app_here(monkeypatch, "0.0.1", "native")
+    monkeypatch.setattr(_updates.platform, "system", lambda: "Darwin")
+    monkeypatch.setattr(Kernel, "fresh_settings", lambda self: self.settings)
+    clock = SimpleNamespace(now=1_000_000.0)
+    monkeypatch.setattr(_updates.time, "time", lambda: clock.now)
+    started = []
+    # Each installer dies at once and says nothing.
+    process = SimpleNamespace(poll=lambda: -9)
+    monkeypatch.setattr(_updates.SYSTEM_RUNNER, "spawn", lambda command, **_kwargs: started.append(command) or process)
+    app = client(make_kernel, tmp_path, automatic=True, channel="edge")
+    route = "/api/update-status/desktop?automatic=true"
+
+    def desktop():
+        found = app.get("/api/update-status", headers=AUTH).json()["desktop"]
+        return found["held"], found["failures"]
+
+    assert desktop() == (False, 0)
+    for attempt, hours in ((1, 1), (2, 6)):
+        assert app.post(route, headers=AUTH).status_code == 202
+        assert desktop() == (True, attempt)
+        clock.now += hours * 3600 - 1
+        assert app.post(route, headers=AUTH).status_code == 409
+        clock.now += 1
+        assert desktop() == (False, attempt)
+    assert app.post(route, headers=AUTH).status_code == 202
+    clock.now += 365 * 24 * 3600
+    assert desktop() == (True, 3)
+    assert app.post(route, headers=AUTH).status_code == 409
+    assert len(started) == 3
+    assert app.post("/api/update-status/desktop", headers=AUTH).status_code == 202  # a person always can
+
+
+def test_failed_downloads_never_end_the_automatic_updates(make_kernel, tmp_path, monkeypatch):
+    """No restart happened, so nothing is used up: a Mac that is offline for weeks still follows."""
+    _app_here(monkeypatch, "0.0.1", "native")
+    monkeypatch.setattr(_updates.platform, "system", lambda: "Darwin")
+    monkeypatch.setattr(Kernel, "fresh_settings", lambda self: self.settings)
+    clock = SimpleNamespace(now=1_000_000.0)
+    monkeypatch.setattr(_updates.time, "time", lambda: clock.now)
+    process = SimpleNamespace(poll=lambda: 1)
+
+    def offline(_command, **_kwargs):
+        desktop_update_failed(Path.home(), __version__, "GitHub did not answer.", clock.now, touched=False)
+        return process
+
+    monkeypatch.setattr(_updates.SYSTEM_RUNNER, "spawn", offline)
+    app = client(make_kernel, tmp_path, automatic=True)
+    route = "/api/update-status/desktop?automatic=true"
+    for attempt in range(1, 121):  # 30 days
+        assert app.post(route, headers=AUTH).status_code == 202
+        desktop = app.get("/api/update-status", headers=AUTH).json()["desktop"]
+        assert (desktop["held"], desktop["failures"]) == (True, attempt)  # a new number: the page counts down again
+        assert app.post(route, headers=AUTH).status_code == 409
+        clock.now += 6 * 3600
+
+
+def test_an_app_this_account_may_not_replace_is_never_restarted_on_its_own(make_kernel, tmp_path, monkeypatch):
+    _app_here(monkeypatch, "0.0.1", "native")
+    monkeypatch.setattr(_updates.platform, "system", lambda: "Darwin")
+    monkeypatch.setattr(Kernel, "fresh_settings", lambda self: self.settings)
+    monkeypatch.setattr(_updates, "may_replace_app", lambda _app: False)
+    monkeypatch.setattr(_updates.SYSTEM_RUNNER, "spawn", lambda *_args, **_kwargs: pytest.fail("restarted"))
+    app = client(make_kernel, tmp_path, automatic=True)
+    assert app.get("/api/update-status", headers=AUTH).json()["desktop"]["held"] is True
+    assert app.post("/api/update-status/desktop?automatic=true", headers=AUTH).status_code == 409
+
+
+@pytest.mark.parametrize(("code", "outcome"), [(0, "ok"), (1, "error")])
+def test_the_updaters_log_says_how_the_detached_installer_ended(caplog, code, outcome):
+    if code:
+        desktop_update_failed(Path.home(), __version__, "The download stopped.", 1.0, touched=False)
+    waited = threading.Event()
+    with caplog.at_level("INFO", logger="heinzel.heads.web._auto_update"):
+        REPORT_END(SimpleNamespace(wait=lambda: waited.set() or code))
+        assert waited.wait(scaled(2))
+        for thread in [t for t in threading.enumerate() if t.name == "hz-desktop-installer"]:
+            thread.join(scaled(2))
+    said = [vars(record) for record in caplog.records if record.getMessage() == "update.auto.desktop_installer"]
+    assert len(said) == 1
+    assert outcome in str(said[0])
+    assert ("The download stopped." in str(said[0])) is bool(code)
 
 
 @pytest.mark.parametrize("version", [__version__, None])

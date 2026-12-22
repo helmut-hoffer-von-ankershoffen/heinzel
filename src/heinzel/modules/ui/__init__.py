@@ -11,7 +11,8 @@ from pydantic import Field
 from heinzel import Check, Config, Kernel, Module, Progress, Settings, Status, __version__
 from heinzel import HeinzelError as HeinzelError
 from heinzel.kernel import HeadRefresh, OwnedWebFacts, PersistentWeb, WebHeadRefresh, WebOverview
-from heinzel.modules.system.lifecycle._runtime import runtime_checks
+from heinzel.kernel._desktop_app import desktop_app_here
+from heinzel.modules.system.lifecycle._runtime import desktop_app_checks, runtime_checks
 from heinzel.modules.system.lifecycle._service import WebService
 from heinzel.modules.system.lifecycle._web_models import WebChange, WebRestart
 from heinzel.modules.ui._clients import UiStatus, read_status, render_status
@@ -109,12 +110,13 @@ module.service(WebHeadRefresh, _web_head_refresh)
 
 @module.health
 def runtime(kernel: Kernel) -> list[Check]:
-    """One owned web backend per user: it serves the installed version."""
+    """One owned web backend per user: it serves the installed version, and the desktop app followed it."""
+    app = desktop_app_checks(__version__, desktop_app_here(), Path.home())
     try:
         service = kernel.resolve(WebService)
     except HeinzelError as exc:
-        return [Check(name="runtime: one backend", status=Status.UP, detail=f"no owned web service here ({exc})")]
-    return runtime_checks(service.status, __version__)
+        return [Check(name="runtime: one backend", status=Status.UP, detail=f"no owned web service here ({exc})"), *app]
+    return [*runtime_checks(service.status, __version__), *app]
 
 
 @module.operation(read_only=False, heads={"cli"}, audience="everyday")

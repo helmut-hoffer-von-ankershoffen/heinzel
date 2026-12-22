@@ -37,7 +37,15 @@ export type UpdateStatus = {
   /** The desktop app on this Mac and whether it is older than this server; none without one or on older servers. */
   desktop?: DesktopAppStatus | null;
 };
-export type DesktopAppStatus = { version: string | null; variant: "native" | "electron" | null; behind: boolean };
+export type DesktopAppStatus = {
+  version: string | null;
+  variant: "native" | "electron" | null;
+  behind: boolean;
+  /** Its update to this release failed and the next automatic one is not due, or never comes; older servers omit it. */
+  held?: boolean;
+  /** How many attempts to bring it to this release failed. */
+  failures?: number;
+};
 export type Frontend = { version: string; identity: string; entrypoints: string[]; files: Record<string, string> };
 type Receipt = {
   stage: "uncertain" | "installed" | "reloading";

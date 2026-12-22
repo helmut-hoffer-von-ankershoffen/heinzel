@@ -8,6 +8,7 @@ import re
 import stat
 import sys
 import threading
+import time
 from collections.abc import Callable
 from datetime import UTC, datetime
 from html.parser import HTMLParser
@@ -27,12 +28,15 @@ from heinzel.kernel._desktop_app import DesktopVariant, desktop_app_here
 if TYPE_CHECKING:
     from heinzel.kernel import _head_view
 
+from heinzel.kernel._desktop_update_failure import desktop_update_failure, desktop_update_started, may_replace_app
 from heinzel.kernel._logging import log_event
 
 if TYPE_CHECKING:
     from heinzel.ports import RunningProcess
 
 _log = logging.getLogger(__name__)
+_updater_log = logging.getLogger("heinzel.heads.web._auto_update")
+"""The updater's own log, which `log_to_file` keeps in the state folder."""
 MAX_FILES = 128
 MAX_ASSET_BYTES = 8 * 1024 * 1024
 MAX_TOTAL_BYTES = 32 * 1024 * 1024
@@ -60,6 +64,12 @@ class DesktopAppStatus(BaseModel):
     behind: bool = Field(
         description="Whether the app is older than this server, so `Update desktop app` installs this release."
     )
+    held: bool = Field(
+        default=False,
+        description="Whether no automatic update may start now: the last one failed and the next is not due or never "
+        "comes, or this account may not replace the app.",
+    )
+    failures: int = Field(default=0, description="How many attempts to bring it to this release have not succeeded.")
 
 
 class DesktopUpdateStarted(BaseModel):
@@ -234,7 +244,14 @@ def _desktop_status() -> DesktopAppStatus | None:
         behind = found.version is not None and Version(found.version) < Version(__version__)
     except InvalidVersion:
         behind = False
-    return DesktopAppStatus(version=found.version, variant=found.variant, behind=behind)
+    failure = desktop_update_failure(Path.home(), __version__) if behind else None
+    return DesktopAppStatus(
+        version=found.version,
+        variant=found.variant,
+        behind=behind,
+        held=behind and (not may_replace_app(Path(found.path)) or (failure is not None and failure.holds(time.time()))),
+        failures=0 if failure is None else failure.tries,
+    )
 
 
 DESKTOP_COMMAND = "hz app install --restart"
@@ -252,6 +269,19 @@ def _start_desktop_update() -> "RunningProcess":
         env=subprocess_environment() | {"HZ_UPDATE_CHECK": "false"},
         detached=True,
     )
+
+
+def _report_end(process: "RunningProcess") -> None:
+    """Log how the detached installer ended: its own output goes nowhere, and nobody else waits for it."""
+
+    def wait() -> None:
+        code = process.wait()
+        failure = desktop_update_failure(Path.home(), __version__)
+        outcome = "ok" if code == 0 else "error"
+        reason = None if failure is None else failure.reason
+        log_event(_updater_log, "update.auto.desktop_installer", outcome=outcome, exit_code=code, reason=reason)
+
+    threading.Thread(target=wait, name="hz-desktop-installer", daemon=True).start()
 
 
 def add_updates(  # noqa: PLR0913 - the server's parts and its two busy checks, all by keyword
@@ -316,6 +346,25 @@ def add_updates(  # noqa: PLR0913 - the server's parts and its two busy checks, 
         return frontend
 
 
+def _refuse_automatic(
+    kernel: "_head_view.HeadKernel", request: Request, *, restartable: bool, busy: Callable[[], bool]
+) -> None:
+    """Only this Mac's own page may restart the app unasked, while automatic updates are on and nothing runs here.
+
+    Raises:
+        HTTPException: 409 otherwise.
+    """
+    settings = kernel.fresh_settings()
+    if request.url.hostname not in {"127.0.0.1", "localhost", "::1"}:
+        raise HTTPException(status_code=409, detail="Only the local workspace can restart the Mac app.")
+    if not (
+        restartable and settings.auto_update and settings.update_check and settings.update_channel in {"stable", "edge"}
+    ):
+        raise HTTPException(status_code=409, detail="Automatic desktop updates are off.")
+    if busy():
+        raise HTTPException(status_code=409, detail="Heinzel is busy. Restart the app when ready.")
+
+
 def _add_desktop_update(
     app: FastAPI, kernel: "_head_view.HeadKernel", *, restartable: bool, busy: Callable[[], bool]
 ) -> None:
@@ -340,21 +389,14 @@ def _add_desktop_update(
             if not desktop.behind:
                 raise HTTPException(status_code=409, detail=f"The desktop app is already at {desktop.version}.")
             if automatic:
-                settings = kernel.fresh_settings()
-                if request.url.hostname not in {"127.0.0.1", "localhost", "::1"}:
-                    raise HTTPException(status_code=409, detail="Only the local workspace can restart the Mac app.")
-                if not (
-                    restartable
-                    and settings.auto_update
-                    and settings.update_check
-                    and settings.update_channel in {"stable", "edge"}
-                ):
-                    raise HTTPException(status_code=409, detail="Automatic desktop updates are off.")
-                if busy():
-                    raise HTTPException(status_code=409, detail="Heinzel is busy. Restart the app when ready.")
+                _refuse_automatic(kernel, request, restartable=restartable, busy=busy)
             if desktop_update_process is None or desktop_update_process.poll() is not None:
+                # Counted before it starts: an installer that dies without a word must not restart the app for ever.
+                if automatic and (desktop.held or not desktop_update_started(Path.home(), __version__, time.time())):
+                    raise HTTPException(status_code=409, detail="The last update of the app failed. Update it by hand.")
                 try:
                     desktop_update_process = _start_desktop_update()
+                    _report_end(desktop_update_process)
                 except OSError as exc:
                     log_event(_log, "web.update.desktop", outcome="error", error=type(exc).__name__)
                     raise HTTPException(status_code=500, detail="The desktop app update couldn't be started.") from exc

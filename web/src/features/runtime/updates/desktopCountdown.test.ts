@@ -1,6 +1,7 @@
 import { act, renderHook } from "@testing-library/react";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
-import { localMacClient, useDesktopCountdown } from "./desktopCountdown";
+import type { UpdateStatus } from "./controller";
+import { desktopRestartTarget, localMacClient, useDesktopCountdown } from "./desktopCountdown";
 
 beforeEach(() => {
   vi.useFakeTimers();
@@ -85,4 +86,17 @@ it("keeps the timer and cancellation when storage is readable but full", () => {
   } finally {
     write.mockRestore();
   }
+});
+
+it("counts down once per attempt the server allows, and not while it holds the next one", () => {
+  vi.stubGlobal("heinzelDesktop", { clientOS: "macOS", clientFlavor: "native" });
+  const target = (held: boolean, failures: number) =>
+    desktopRestartTarget({
+      current: "0.9.60",
+      desktop: { version: "0.9.59", variant: "native", behind: true, held, failures },
+    } as UpdateStatus);
+  expect(target(false, 0)).toBe("native:0.9.59:0.9.60");
+  expect(target(true, 1)).toBeNull();
+  expect(target(false, 1)).toBe("native:0.9.59:0.9.60:1");
+  expect(target(false, 2)).toBe("native:0.9.59:0.9.60:2");
 });

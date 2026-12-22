@@ -3,14 +3,45 @@
 __lazy_modules__ = ["heinzel.modules.system.lifecycle._web_models"]
 
 from collections.abc import Callable
+from pathlib import Path
 
 from heinzel import Check, Status
+from heinzel.kernel._desktop_app import DesktopApp
+from heinzel.kernel._desktop_update_failure import desktop_update_failure, may_replace_app
 from heinzel.modules.system.lifecycle._web_models import WebStatus
 
 
 def runtime_checks(status: Callable[[], WebStatus], installed: str) -> list[Check]:
     """The finding: the owned service serves the installed version."""
     return [_service(status(), installed)]
+
+
+def desktop_app_checks(installed: str, app: DesktopApp | None, home: Path) -> list[Check]:
+    """The finding when the desktop app stayed behind because its update failed; none while it is current or waits."""
+    if app is None or app.version in {None, installed}:
+        return []
+    if not may_replace_app(Path(app.path)):
+        return [
+            Check(
+                name="runtime: desktop app",
+                status=Status.DEGRADED,
+                detail=f"the desktop app is still {app.version}, not {installed}: another account installed it, "
+                "and this one may not replace it",
+                fix="Run `hz app install` from that account, or ask an administrator of this Mac",
+            )
+        ]
+    failure = desktop_update_failure(home, installed)
+    if failure is None:
+        return []
+    again = "hz tries again on its own" if failure.next_try is not None else "hz does not try again on its own"
+    return [
+        Check(
+            name="runtime: desktop app",
+            status=Status.DEGRADED,
+            detail=f"the desktop app is still {app.version}, not {installed}: {failure.reason} ({again})",
+            fix="Run `hz app install --restart`",
+        )
+    ]
 
 
 def _service(observed: WebStatus, installed: str) -> Check:

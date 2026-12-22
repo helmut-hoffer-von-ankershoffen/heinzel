@@ -17,11 +17,13 @@ from heinzel import HeinzelError, Settings, __version__
 from heinzel.heads import _desktop_messages as say
 from heinzel.heads._desktop_log import step
 from heinzel.heads._desktop_release import DesktopFlavor, platform_flavor
+from heinzel.heads.cli._app_closing import RESTART_DEFERRED, Closing
 from heinzel.heads.cli._progress import StepReporter
 from heinzel.heads.cli._render import message
 from heinzel.kernel import KERNEL_SECTION, Installation
 from heinzel.kernel._desktop_app import read_bundle
 from heinzel.kernel._desktop_isolation import desktop_isolated
+from heinzel.kernel._desktop_update_failure import desktop_update_succeeded
 from heinzel.kernel._desktop_update_promise import update_on_quit_done, update_on_quit_promised
 
 if TYPE_CHECKING:
@@ -96,6 +98,7 @@ def _refresh_after_exit(kernel: "_head_view.HeadKernel", home: Path | None = Non
         state = install_desktop(__version__, desktop_executable(kernel), update_only=True)
         if state in {"updated", "current", "installed-pending", "absent"}:
             update_on_quit_done(home)
+            desktop_update_succeeded(home)
         if state != "deferred" or time.monotonic() >= deadline:
             return
         time.sleep(0.25)
@@ -242,17 +245,48 @@ def _install_app(  # noqa: PLR0913 - the options of hz app install, shared with 
     """
     if desktop_isolated():
         _say(error, say.isolated_session())
+    # Switching to the other flavor replaces the app the person has open, so it is quit and reopened unasked.
+    closing = Closing(
+        error,
+        flavor,
+        restart=restart,
+        switching=_switching(flavor),
+        reopen=lambda: _reopen_any(error, reopen=True),
+    )
+    try:
+        _install_closing(
+            kernel, output, error, closing, keep_quarantine=keep_quarantine, replace=replace, yes=yes, details=details
+        )
+    finally:
+        closing.close()
+
+
+def _install_closing(  # noqa: PLR0913 - as `_install_app`, with how the open app is closed
+    kernel: "_head_view.HeadKernel",
+    output: Console,
+    error: Console,
+    closing: Closing,
+    *,
+    keep_quarantine: bool,
+    replace: bool,
+    yes: bool,
+    details: bool,
+) -> None:
+    """Run the installer, say how it ended, and open the app again when it was quit.
+
+    Raises:
+        typer.Exit: If the app cannot be installed now.
+    """
     from heinzel.heads._desktop_installation import (  # noqa: PLC0415 - native install only
         LeftoverInstallError,
         install_desktop,
     )
 
-    # Switching to the other flavor replaces the app the person has open, so it is quit and reopened unasked.
-    reopen = (restart or _switching(flavor)) and _quit_for_update(error, flavor)
     notes: list[str] = []
     steps, folder = _plan(error, keep_quarantine=keep_quarantine)
 
     def run(*, forget: bool) -> str:
+        closing.early(steps)
         return install_desktop(
             __version__,
             desktop_executable(kernel),
@@ -261,7 +295,8 @@ def _install_app(  # noqa: PLR0913 - the options of hz app install, shared with 
             replace=replace,
             forget=forget,
             notes=notes,
-            flavor=flavor,
+            flavor=closing.flavor,
+            closing=closing if closing.wanted else None,
         )
 
     try:
@@ -276,20 +311,26 @@ def _install_app(  # noqa: PLR0913 - the options of hz app install, shared with 
     except KeyboardInterrupt as exc:
         steps.close(complete=False)
         error.print(say.CANCELLED_INSTALL)
-        _reopen_any(error, reopen=reopen)
+        _reopen_any(error, reopen=closing.quit)
         raise typer.Exit(130) from exc
     except typer.Exit:
+        steps.close(complete=False)
         raise  # already told (typer.Exit is a RuntimeError)
     except (HeinzelError, OSError, SubprocessError, RuntimeError, ValueError) as exc:
         # RuntimeError and ValueError too (an unverifiable process identity, a damaged record): never an exit
         # without a line that says why.
         steps.close(complete=False)
         _print_notes(steps, notes)
-        _reopen_any(error, reopen=reopen)  # the app it quit comes back, as it was
+        closing.record(exc)
+        _reopen_any(error, reopen=closing.quit)
         _fail(error, exc, say.INSTALL_FAILED, details=details)
     steps.close(complete=state in {"installed", "updated"})
     _print_notes(steps, notes)
-    _installed(state, output, error, folder, reopen=reopen)
+    if state != "deferred":
+        desktop_update_succeeded(Path.home())
+    else:
+        closing.record(say.app_running(_where_installed()))
+    _installed(state, output, error, folder, reopen=closing.quit)
 
 
 def _installed(state: str, output: Console, error: Console, folder: Path, *, reopen: bool) -> None:
@@ -339,31 +380,6 @@ def _switching(flavor: DesktopFlavor | None) -> bool:
     return found is not None and found.variant is not None and found.variant != flavor.value
 
 
-def _quit_for_update(error: Console, flavor: DesktopFlavor | None = None) -> bool:
-    """Quit the open app that needs the update or the flavor switch, so it can be replaced; whether it was open.
-
-    An app that was open is reopened after the install.
-
-    Raises:
-        typer.Exit: With `RESTART_DEFERRED` if the app is still open after `QUIT_SECONDS`; it is left open.
-    """
-    from heinzel.heads._desktop_installation import (  # noqa: PLC0415 - native install only
-        QUIT_SECONDS,
-        desktop_to_update,
-        is_open,
-        quit_app,
-    )
-
-    installed = desktop_to_update()
-    if installed is None or (installed[1] == __version__ and not _switching(flavor)) or not is_open(installed[0]):
-        return False
-    if not quit_app(installed[0]):
-        for line in say.restart_deferred(QUIT_SECONDS).lines():
-            error.print(line, markup=False)
-        raise typer.Exit(RESTART_DEFERRED)
-    return True
-
-
 def _reopen(error: Console, location: Path) -> None:
     """Open the app again after a restart; the app is updated either way, so a failure is only told."""
     try:
@@ -371,10 +387,6 @@ def _reopen(error: Console, location: Path) -> None:
     except _RefusedError as refused:
         for line in refused.problem.lines():
             error.print(line, markup=False)
-
-
-RESTART_DEFERRED = 75
-"""The exit code when `--restart` found the app still open (EX_TEMPFAIL); `hz system update` reads it as deferred."""
 
 
 def _installed_status(state: str, location: Path, output: Console) -> bool:
