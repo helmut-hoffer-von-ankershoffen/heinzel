@@ -24,7 +24,10 @@ WRITES = {
     "write_text", "write_bytes", "dump", "dumps_to", "replace", "rename", "_write", "write", "_write_private",
     "atomic_write", "save", "_save",
 }  # fmt: skip
-READS = {"read_text", "read_bytes", "open", "read", "readlines", "safe_load", "read_file"}
+READS = {
+    "read_text", "read_bytes", "open", "read", "readlines", "safe_load", "read_file", "loads", "validate_json",
+    "model_validate_json",
+}  # fmt: skip
 
 PURE_READ = "the pure-read side: every change reads through `_durable_state` and refuses when it can't"
 CACHE = "a cache or a note made again: lost, it is fetched or made again"
@@ -36,9 +39,39 @@ OPEN_PLAN = (
     "OPEN: a failed read keeps this process's own plan, which it saved last; another server's newer change may go"
 )
 GATE = "a gate: unreadable means refused or nothing allowed, never more"
+LINES = "a journal of lines: a line that does not parse is skipped, a failed read is the caller's or not swallowed"
+READ_PARSE = "content that was read completely and does not fit is not a record; a failed read refuses (`read_text`)"
 KEPT = "a copy of the file is kept first (`keep_damaged`), then the entries are judged one by one"
 
 ALLOWED: dict[tuple[str, str], str] = {
+    ("heads/_desktop_release.py", "_accepted"): RUNTIME,
+    ("heads/install.py", "excluded_plugins"): SETTINGS,
+    ("heads/web/_terminal.py", "_authenticated"): RUNTIME,
+    ("heads/web/_terminal.py", "_control"): RUNTIME,
+    ("modules/ai/_usage.py", "UsageLedger._parsed"): LINES,
+    ("modules/ai/access/_chatgpt.py", "_stored_fields"): RUNTIME,
+    ("modules/ai/access/_mcp_stdio.py", "StdioMcp._take"): RUNTIME,
+    ("modules/org/_attention_store.py", "_facts_of"): KEPT,
+    ("modules/org/_reminder_service.py", "_recorded_executable"): CACHE,
+    ("modules/system/bookmark/_service.py", "BookmarkService._favicon"): CACHE,
+    ("modules/system/claude/_client.py", "_message"): RUNTIME,
+    ("modules/system/daemon/_runtime.py", "tail"): RUNTIME,
+    ("modules/system/notify/_push.py", "Pusher.devices_in"): LINES,
+    ("modules/system/plugin/_service.py", "PluginService.history"): LINES,
+    ("modules/system/runner/_claude.py", "_auth_status"): RUNTIME,
+    ("modules/system/runner/_claude.py", "_events"): RUNTIME,
+    ("modules/system/runner/chat/_store.py", "ChatStore._actions_chats"): READ_PARSE,
+    ("modules/system/runner/chat/_store.py", "ChatStore.find_personal_chat"): READ_PARSE,
+    ("modules/system/runner/chat/_store.py", "ChatStore.proposals"): LINES,
+    ("modules/system/state/_streams.py", "_lines"): LINES,
+    ("modules/system/state/_streams.py", "problems"): LINES,
+    ("modules/system/updater/_announced.py", "plugin_commit"): CACHE,
+    ("modules/system/write/_service.py", "WriteLog._entries"): LINES,
+    ("modules/telemetry/_service.py", "_parse"): LINES,
+    ("modules/telemetry/_service.py", "_parsed"): LINES,
+    ("services/install/_continuity_records.py", "kept_records"): RUNTIME,
+    ("services/install/_trusted_profile.py", "profile_artifacts"): RUNTIME,
+    ("services/session/_tool_presentation.py", "pre_parsed"): RUNTIME,
     ("_testing_fakes.py", "install_fake_release.now"): RUNTIME,
     ("heads/_desktop_installation.py", "_chosen_flavor"): RUNTIME,
     ("heads/_desktop_release.py", "_refuse_withdrawn"): RUNTIME,
@@ -178,7 +211,9 @@ def _nothing(value: ast.expr | None) -> bool:
 def _swallows(handler: ast.ExceptHandler) -> bool:
     """Whether the handler turns the error into "nothing": it passes or answers empty, None or a default object."""
     for statement in handler.body:
-        if isinstance(statement, ast.Pass) or (isinstance(statement, ast.Expr) and not _raises([statement])):
+        if isinstance(statement, ast.Pass | ast.Continue) or (
+            isinstance(statement, ast.Expr) and not _raises([statement])
+        ):
             continue
         if isinstance(statement, ast.Return) and _nothing(statement.value):
             continue
@@ -285,6 +320,34 @@ def save(path, data):
     path.write_text(json.dumps(data))
 """
 BAD = {
+    "continue in a loop": """
+def find(paths):
+    for p in paths:
+        try:
+            data = json.loads(p.read_text())
+        except OSError:
+            continue
+        if data:
+            return data
+""",
+    "pass in a loop": """
+def find(paths):
+    out = []
+    for p in paths:
+        try:
+            out.append(json.loads(p.read_text()))
+        except OSError:
+            pass
+    return out
+""",
+    "model_validate_json of text read outside": """
+def load(p):
+    text = p.read_text()
+    try:
+        return State.model_validate_json(text)
+    except ValueError:
+        return State()
+""",
     "empty list": """
 def tokens(path):
     try:

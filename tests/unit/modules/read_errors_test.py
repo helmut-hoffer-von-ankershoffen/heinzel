@@ -174,3 +174,22 @@ def test_an_unknown_scope_in_one_of_three_tokens_loses_none(tmp_path):
     assert len(written) == 4
     assert {"calendar", "read"} == {row["scope"] for row in written}
     assert len(tokens.tokens()) == 3  # the one with the unknown scope is never used
+
+
+def test_one_failed_read_of_the_personal_chat_creates_no_second_chat(tmp_path, failing):
+    from heinzel import CurrentUser, HeinzelError, Settings
+    from heinzel.modules.system.runner._models import RunnerSettings
+    from heinzel.modules.system.runner.chat._models import ChatContext, ChatSettings
+    from heinzel.modules.system.runner.chat._store import ChatStore
+
+    current = CurrentUser(tmp_path / "identity")
+    session = "a" * 32
+    with current.local("cli"):
+        store = ChatStore(Settings(state_dir=tmp_path / "state"), ChatSettings(), RunnerSettings(), current)
+        first = store.create(ChatContext(kind="text", ref=session), personal_session_id=session)
+        assert store.find_personal_chat(session).id == first.id
+        failing(store.root / first.id / "session.json", "EMFILE", -1)
+        with pytest.raises(HeinzelError, match="can't be read"):  # base: "none", and the service made a second chat
+            store.find_personal_chat(session)
+        failing.off()
+        assert store.find_personal_chat(session).id == first.id

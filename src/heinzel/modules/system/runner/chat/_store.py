@@ -41,6 +41,7 @@ from heinzel.modules.system.runner.chat._models import (
     ChatSummary,
 )
 from heinzel.modules.system.runner.chat._policy import guarded_settings, refusal
+from heinzel.services.core._durable_state import read_text
 
 PRIVATE_DIR = 0o700
 PRIVATE_FILE = 0o600
@@ -422,9 +423,9 @@ class ChatStore(McpChatSessions):
         paths = sorted(self.root.glob(f"*/{SESSION}")) if self.root.is_dir() else []
         for path in paths:
             try:
-                raw = ChatSession.model_validate_json(path.read_text(encoding="utf-8"))
-            except (OSError, ValidationError):
-                continue
+                raw = ChatSession.model_validate_json(read_text(path, "A chat") or "")
+            except ValidationError:
+                continue  # content that was read and does not fit: not a chat
             context = raw.context
             if context is None or context.kind != "heinzel" or context.ref != durable_session:
                 continue
@@ -587,15 +588,15 @@ class ChatStore(McpChatSessions):
         """Find the single owner-bound chat, refusing ambiguous or unbound legacy associations.
 
         Raises:
-            HeinzelError: If multiple or unbound chats claim this personal session.
+            HeinzelError: If multiple or unbound chats claim this personal session, or a chat can't be read now.
         """
         found: ChatSession | None = None
         paths = sorted(self.root.glob(f"*/{SESSION}")) if self.root.is_dir() else []
         for path in paths:
             try:
-                raw = ChatSession.model_validate_json(path.read_text(encoding="utf-8"))
-            except (OSError, ValidationError):
-                continue
+                raw = ChatSession.model_validate_json(read_text(path, "A chat") or "")
+            except ValidationError:
+                continue  # content that was read and does not fit: not a chat
             if (
                 raw.context is not None
                 and raw.context.kind == "check-in"
