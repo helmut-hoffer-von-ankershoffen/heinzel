@@ -2,6 +2,10 @@
 
 import io
 import json
+import os
+import signal
+import threading
+import time
 from datetime import datetime, timedelta
 from zoneinfo import ZoneInfo
 
@@ -18,6 +22,7 @@ from heinzel.modules.system.daemon._runtime import lock
 from heinzel.modules.system.daemon._scheduler import EXIT_INACTIVE
 from heinzel.modules.system.daemon._status_item import status_item
 from heinzel.modules.system.daemon._units import plist_path
+from heinzel.testing import scaled
 
 pytestmark = pytest.mark.unit
 
@@ -48,6 +53,9 @@ class Child:
         self.code = -9
 
     def rss_mb(self) -> float | None:
+        return 12.5
+
+    def known_mb(self) -> float:
         return 12.5
 
     def cpu_seconds(self) -> float | None:
@@ -364,3 +372,37 @@ def test_an_uninstalled_service_quarantines_nothing(quarantined, tmp_path):
     plist_path(tmp_path / "units").unlink()
     assert {job.job: job.quarantine for job in quarantined.jobs()}["example:often"] is None
     assert quarantined.status().alarming == []
+
+
+@pytest.mark.parametrize("ask", ["pause", "resume", "resume_job"])
+@pytest.mark.parametrize("busy", [True, False])
+def test_the_running_service_notices_what_is_asked_at_once(service, clock, monkeypatch, ask, busy):
+    """The supervisor runs here, in the main thread, with real signals; a thread asks for something in its sleep."""
+    if not busy:
+        monkeypatch.setattr(service, "tasks", list)
+    if ask == "resume":
+        service.pause()
+    asked, noticed, threads = [], [], []
+    loop = service._loop_once
+
+    def request():
+        time.sleep(scaled(0.2))  # the loop sleeps by now
+        asked.append(time.monotonic())
+        _ = service.resume_job("example:keeper") if ask == "resume_job" else getattr(service, ask)()
+
+    def looped(scheduler, started, *, manager_bound):
+        delay = loop(scheduler, started, manager_bound=manager_bound)
+        if not threads:
+            threads.append(threading.Thread(target=request))
+            threads[0].start()
+        elif asked:
+            noticed.append(time.monotonic())
+            os.kill(os.getpid(), signal.SIGTERM)
+        return max(delay, 20.0)
+
+    monkeypatch.setattr(service, "_loop_once", looped)
+    report = service.serve(foreground=True, spawner=lambda task, slot: Child(1), drain_seconds=0)
+    threads[0].join()
+    assert noticed[0] - asked[0] < scaled(5)
+    assert report.loops >= 2
+    assert not (service.state_dir / "resume-requests.json").exists()

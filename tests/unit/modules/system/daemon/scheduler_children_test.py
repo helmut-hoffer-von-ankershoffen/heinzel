@@ -1,13 +1,19 @@
 """The resident scheduler with real child processes: a crash or a hang stays in its child (ADR 0169)."""
 
 import os
+import signal
+import subprocess
 import sys
+import threading
 import time
+from concurrent.futures import ThreadPoolExecutor
 from datetime import UTC, datetime, timedelta
 
 import pytest
 
-from heinzel.modules.system.daemon._scheduler import ProcessSpawner, Scheduler, Task
+from heinzel.modules.system.daemon._children import ProcessSpawner
+from heinzel.modules.system.daemon._scheduler import Scheduler, Task
+from heinzel.modules.system.daemon._wakeups import Wakeups
 from heinzel.testing import scaled
 
 pytestmark = pytest.mark.unit
@@ -128,9 +134,141 @@ def test_a_look_at_a_child_lists_the_process_table_once(scheduler, monkeypatch):
         return children(self, recursive=recursive)
 
     monkeypatch.setattr(psutil.Process, "children", counted)
+    [run] = scheduler.running["org:resident"]
+    for looks in (1, 2):
+        run.look_at = 0.0
+        scheduler.step()
+        assert walks.count(child.pid) == looks
     scheduler.step()
-    assert walks.count(child.pid) == 1
-    scheduler.step()
-    assert walks.count(child.pid) == 2
+    assert walks.count(child.pid) == 2  # not due yet
     assert child.rss_mb() > 0
     assert child.cpu_seconds() > 0
+
+
+def _spawn(code: str):
+    return ProcessSpawner(command=(sys.executable, "-c", code))("example:job", None)
+
+
+def _sleep_until_it_ends(child, seconds: float) -> float:
+    started = time.monotonic()
+    with Wakeups(lambda: None) as wakeups:
+        wakeups.wait(seconds, lambda: child.poll() is not None)
+    return time.monotonic() - started
+
+
+def test_the_end_of_a_child_ends_the_sleep_at_once():
+    child = _spawn("import time; time.sleep(0.5)")
+    assert _sleep_until_it_ends(child, scaled(60)) < scaled(20)
+    assert child.poll() == 0
+
+
+def test_without_signals_the_end_of_a_child_is_still_noticed():
+    child = _spawn("import time; time.sleep(0.5)")
+    with ThreadPoolExecutor(1) as pool:
+        assert pool.submit(_sleep_until_it_ends, child, scaled(60)).result() < scaled(20)
+    assert child.poll() == 0
+
+
+def test_the_end_of_an_unrelated_child_does_not_end_the_sleep():
+    other = subprocess.Popen([sys.executable, "-c", "import time; time.sleep(0.2)"])
+    pause, started = scaled(1.5), time.monotonic()
+    with Wakeups(lambda: None) as wakeups:
+        wakeups.wait(pause, lambda: False)
+    assert time.monotonic() - started >= pause
+    assert other.wait() == 0
+
+
+def test_a_stop_signal_that_comes_just_before_the_sleep_ends_it():
+    asked = []
+    started = time.monotonic()
+    with Wakeups(lambda: asked.append(True)) as wakeups:
+        os.kill(os.getpid(), signal.SIGTERM)
+        wakeups.wait(scaled(60), lambda: bool(asked))
+    assert asked == [True]
+    assert time.monotonic() - started < scaled(20)
+
+
+def test_an_ended_child_says_what_it_and_its_own_children_used():
+    burn = "import time\nwhile time.process_time() < 0.2: pass"
+    child = _spawn(f"import subprocess, sys; subprocess.run([sys.executable, '-c', {burn!r}])")
+    _sleep_until_it_ends(child, scaled(60))
+    assert child.poll() == 0
+    assert child.cpu_seconds() >= 0.2
+
+
+def test_a_killed_child_is_reaped_with_its_exit_code():
+    child = _spawn("import time; time.sleep(300)")
+    child.kill()
+    assert child.poll() == -signal.SIGKILL
+    assert child.cpu_seconds() is not None
+
+
+def _watched(code: str, limit: float) -> Scheduler:
+    """A scheduler whose child was just looked at, so the next look is a long time away."""
+    built = Scheduler(
+        tasks=[Task(id="org:resident", trigger="resident")],
+        spawner=lambda _task, _slot: _spawn(code),
+        clock=lambda: datetime.now(UTC),
+        monotonic=time.monotonic,
+        zone=UTC,
+        version="1.0",
+        memory_limit_mb=limit,
+    )
+    built.step()
+    return built
+
+
+def test_a_real_child_that_grows_between_two_looks_is_killed_soon():
+    scheduler = _watched("import time; time.sleep(1); kept = b'x' * 400_000_000; time.sleep(300)", 200)
+    [run] = scheduler.running["org:resident"]
+    run.look_at = time.monotonic() + scaled(120)
+    started = time.monotonic()
+    try:
+        with Wakeups(lambda: None) as wakeups:
+            wakeups.wait(scaled(60), scheduler.wants_step, poll=True)
+        scheduler.step()
+        assert time.monotonic() - started < scaled(30)
+        assert "above 200" in scheduler.states["org:resident"].last_error
+    finally:
+        scheduler.drain(sleep=time.sleep, seconds=0)
+
+
+def test_a_zombie_grandchild_does_not_switch_the_memory_limit_off(tmp_path):
+    ready = tmp_path / "ready"
+    code = (
+        "import os, pathlib, subprocess, sys, time; child = subprocess.Popen([sys.executable, '-c', 'pass']); "
+        "os.waitid(os.P_PID, child.pid, os.WEXITED | os.WNOWAIT); "
+        f"pathlib.Path({str(ready)!r}).touch(); time.sleep(300)"
+    )
+    child = _spawn(code)
+    try:
+        deadline = time.monotonic() + scaled(20)
+        while not ready.exists() and time.monotonic() < deadline:
+            time.sleep(scaled(0.05))
+        assert child.rss_mb() > 1
+    finally:
+        child.kill()
+
+
+def test_a_signal_that_another_thread_gets_ends_the_sleep():
+    done = threading.Event()
+    side = threading.Thread(target=done.wait)
+    side.start()
+    asked = []
+
+    def send():
+        time.sleep(scaled(0.3))  # the main thread sleeps by now
+        signal.pthread_kill(side.ident, signal.SIGTERM)
+
+    sender = threading.Thread(target=send)
+    started = time.monotonic()
+    try:
+        with Wakeups(lambda: asked.append(True)) as wakeups:
+            sender.start()
+            wakeups.wait(scaled(60), lambda: bool(asked))
+        assert asked == [True]
+        assert time.monotonic() - started < scaled(20)
+    finally:
+        done.set()
+        sender.join()
+        side.join()

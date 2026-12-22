@@ -1118,7 +1118,7 @@ class DaemonService(_Quiescence, _HandoverRequest, _Removal, _Resident, _UnitPla
     def pause(self) -> Toggled:
         """Turn the local kill switch on: ticks run no job until `resume`."""
         write_private(self.state_dir / "paused", "")
-        return Toggled(paused=True)
+        return self._nudged(Toggled(paused=True))
 
     def resume(self) -> Toggled:
         """Turn the local kill switch off under the lifecycle lock.
@@ -1131,7 +1131,7 @@ class DaemonService(_Quiescence, _HandoverRequest, _Removal, _Resident, _UnitPla
                 msg = "The daemon lifecycle is changing or requires recovery."
                 raise HeinzelError(msg)
             (self.state_dir / "paused").unlink(missing_ok=True)
-            return Toggled(paused=False)
+        return self._nudged(Toggled(paused=False))
 
     # Ticking ---------------------------------------------------------------------------------------------------------
 

@@ -7,10 +7,12 @@ tick did, once per process. SIGTERM drains: no new runs, running children get a 
 """
 
 __lazy_modules__ = [
+    "heinzel.modules.system.daemon._children",
     "heinzel.modules.system.daemon._jobs",
     "heinzel.modules.system.daemon._ledger",
     "heinzel.modules.system.daemon._models",
     "heinzel.modules.system.daemon._runtime",
+    "heinzel.modules.system.daemon._wakeups",
 ]
 
 import contextlib
@@ -26,13 +28,13 @@ import time
 from collections.abc import Callable, Mapping
 from dataclasses import dataclass, field
 from datetime import datetime, timedelta
-from types import FrameType
 from typing import TYPE_CHECKING, cast
 
 from pydantic import TypeAdapter
 
 from heinzel import HeinzelError, JobInactive, __version__
 from heinzel.kernel._logging import log_event
+from heinzel.modules.system.daemon._children import ProcessSpawner
 from heinzel.modules.system.daemon._jobs import Due, Job
 from heinzel.modules.system.daemon._ledger import Ledger
 from heinzel.modules.system.daemon._models import (
@@ -51,11 +53,11 @@ from heinzel.modules.system.daemon._scheduler import (
     DRAIN_SECONDS,
     EXIT_INACTIVE,
     OVERDUE,
-    ProcessSpawner,
     Scheduler,
     Spawner,
     Task,
 )
+from heinzel.modules.system.daemon._wakeups import Wakeups
 from heinzel.services.core import _activity_recorder as activity
 from heinzel.services.core._activity import sampling
 
@@ -172,7 +174,7 @@ class ResidentService:
         with lock(self.state_dir / "resume.lock"):
             pending = sorted({*self._resume_requests(), job})
             write_private(self.state_dir / RESUME_REQUESTS, json.dumps(pending) + "\n")
-        return pending
+        return self._nudged(pending)
 
     def _resume_requests(self) -> list[str]:
         try:
@@ -299,28 +301,55 @@ class ResidentService:
                 release(held.pop())
 
         scheduler = self._new_scheduler(spawner or self._spawner(), monotonic, held, free)
-        wait = sleep or stop.wait
 
         def drain() -> None:
             scheduler.request_drain()
             stop.set()
 
-        restore = _on_signals(drain)
         attested = not manager_bound
         count = 0
-        try:
-            while not stop.is_set() and (loops is None or count < loops):
-                attested = attested or self._attest_start()
-                delay = self._loop_once(scheduler, started, manager_bound=manager_bound)
-                count += 1
-                if loops is None or count < loops:
-                    wait(delay)
-        finally:
-            killed = scheduler.drain(sleep=time.sleep if sleep is None else sleep, seconds=drain_seconds)
-            free()
-            restore()
-            self._write_heartbeat(scheduler, started, manager_bound=manager_bound, stopped=True)
+        with Wakeups(drain) as wakeups:
+            try:
+                while not stop.is_set() and (loops is None or count < loops):
+                    attested = attested or self._attest_start()
+                    delay = self._loop_once(scheduler, started, manager_bound=manager_bound)
+                    count += 1
+                    if loops is not None and count >= loops:
+                        break
+                    if sleep is not None:
+                        sleep(delay)
+                    else:
+                        self._wait(wakeups, scheduler, delay, stop)
+            finally:
+                killed = scheduler.drain(sleep=time.sleep if sleep is None else sleep, seconds=drain_seconds)
+                free()
+                self._write_heartbeat(scheduler, started, manager_bound=manager_bound, stopped=True)
         return ServeReport(started=started, stopped=self._clock(), loops=count, killed=killed)
+
+    def _wait(self, wakeups: Wakeups, scheduler: Scheduler, delay: float, stop: threading.Event) -> None:
+        """Sleep until the next loop is due or somebody asks for something."""
+        left = self._asked(scheduler)  # the loop could not take it now, e.g. behind a lock: again in a second
+
+        def ready() -> bool:
+            return stop.is_set() or scheduler.wants_step() or (not left and self._asked(scheduler))
+
+        wakeups.wait(min(delay, 1.0) if left else delay, ready, poll=scheduler.watching())
+
+    def _asked(self, scheduler: Scheduler) -> bool:
+        """Whether a pause, a resume or a `resume-job` waits for the next loop."""
+        return self.paused != scheduler.paused or (self.state_dir / RESUME_REQUESTS).exists()
+
+    def _nudged[T](self, answer: T) -> T:
+        """Wake the running supervisor, so what was just asked for holds at once; returns `answer`.
+
+        SIGCHLD is ignored by default, so a supervisor of an older version, or a process that has its id now, stays
+        as it is.
+        """
+        supervisor = resident_view(self._read_state("heartbeat.json"), self._clock()).supervisor
+        if supervisor is not None and supervisor.pid > 1:
+            with contextlib.suppress(ProcessLookupError, PermissionError):
+                os.kill(supervisor.pid, signal.SIGCHLD)
+        return answer
 
     def _new_scheduler(
         self,
@@ -460,24 +489,6 @@ def _rss() -> float | None:
         return round(psutil.Process().memory_info().rss / 1_000_000, 1)
     except psutil.Error:
         return None
-
-
-def _on_signals(drain: Callable[[], None]) -> Callable[[], None]:
-    """SIGTERM and SIGINT drain the supervisor; returns what puts the old handlers back. Main thread only."""
-    if threading.current_thread() is not threading.main_thread():
-        return lambda: None
-
-    def handler(_signum: int, _frame: FrameType | None) -> None:
-        drain()
-
-    previous = {sig: signal.signal(sig, handler) for sig in (signal.SIGTERM, signal.SIGINT)}
-
-    def restore() -> None:
-        for sig, old in previous.items():
-            with contextlib.suppress(ValueError, TypeError):
-                signal.signal(sig, old)
-
-    return restore
 
 
 def exit_code(run: JobRun) -> int:

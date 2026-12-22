@@ -57,6 +57,7 @@ class SealedRuntime:
 
     def __init__(self, snapshot: SourceSnapshot, package: str, approved: frozenset[str]) -> None:
         self.package = package
+        self.snapshot = snapshot
         self.modules: dict[str, ModuleType] = {}
         self.attributes: dict[tuple[str, str], object] = {}
         self.specs: dict[str, tuple[object, object, object, object]] = {}
@@ -66,8 +67,14 @@ class SealedRuntime:
         for name, attrs in snapshot.imports:
             self._seal_import(name, attrs or ())
 
+    def seals(self, root: Path, package: str, approved: frozenset[str]) -> bool:
+        """Whether this was made for `package` at `root` with exactly these approved dependencies."""
+        return (self.snapshot.root, self.package, self.approved) == (root, package, approved)
+
     def _seal(self, name: str) -> ModuleType:
         module = sys.modules.get(name)
+        if module is not None and self.modules.get(name) is module:  # sealed for an earlier import; `verify` rechecks
+            return module
         if not isinstance(module, ModuleType):
             module = self.origins.load(name)
         spec = vars(module).get("__spec__")
@@ -367,13 +374,13 @@ def capture_entry(
     root: Path,
     origin: Origin,
     approved_runtime: frozenset[str] = frozenset(),
-    snapshot: SourceSnapshot | None = None,
+    sealed: SealedRuntime | None = None,
 ) -> CapturedEntry:
     """Load an exact selected entry point from captured source before its package is imported.
 
     The caller must derive the selected package and source root from trusted host discovery.
     This creates no access authority; external imports use the already-loaded sealed runtime.
-    `snapshot` is what the host already read of `root`; it is verified here instead of read again.
+    `sealed` is what the host already read of `root` and sealed for it; both are verified here instead of made again.
 
     Raises:
         HeinzelError: If the entry point is unsuitable or returns an unbound package.
@@ -381,15 +388,19 @@ def capture_entry(
     if entry.module != entry.value or "." in entry.module:
         msg = "The source-bound entry point must name one root package"
         raise HeinzelError(msg)
-    if snapshot is None or snapshot.root != root:
+    if sealed is not None and not sealed.seals(root, entry.module, approved_runtime):
+        sealed = None
+    if sealed is None:
         snapshot = SourceSnapshot.capture(root)
     else:
+        snapshot = sealed.snapshot
         snapshot.verify()
     _check_dependencies(snapshot, entry.module, approved_runtime)
     if not root.is_absolute():
         msg = "The host source root must be absolute"
         raise HeinzelError(msg)
-    runtime = SealedRuntime(snapshot, entry.module, approved_runtime)
+    runtime = sealed or SealedRuntime(snapshot, entry.module, approved_runtime)
+    runtime.verify()
     finder = SourceOnlyFinder(entry.module, snapshot, runtime)
     sys.meta_path.insert(0, finder)
     try:
@@ -429,7 +440,7 @@ class CaptureCatalog:
         root: Path,
         origin: Origin,
         approved_runtime: frozenset[str],
-        snapshot: SourceSnapshot | None = None,
+        sealed: SealedRuntime | None = None,
     ) -> CapturedEntry:
         """Reuse the host's exact capture, or capture a fresh not-yet-imported entry point.
 
@@ -453,7 +464,7 @@ class CaptureCatalog:
             loaded = sys.modules.get(entry.module)
             _check_entry_loaded(loaded, captured.finder)
             return captured
-        captured = capture_entry(entry, root, origin, approved_runtime, snapshot)
+        captured = capture_entry(entry, root, origin, approved_runtime, sealed)
         self._entries[entry.module] = (entry, root, origin, approved_runtime, captured.require_declaration, captured)
         return captured
 
@@ -661,7 +672,7 @@ class SourceDiscovery:
             snapshot = SourceSnapshot.capture(reviewed.root)
             _validate_distribution_source(entry, reviewed.root, origin, require_declaration, snapshot)
             _check_dependencies(snapshot, entry.module, reviewed.approved_runtime)
-            SealedRuntime(snapshot, entry.module, reviewed.approved_runtime)
+            sealed = SealedRuntime(snapshot, entry.module, reviewed.approved_runtime)
         except UnreadableSourceError as exc:  # the ordinary import may work, so say what is lost and why
             self._unreadable[entry.name] = str(exc)
             log_event(logger, "kernel.source.unreadable", level=logging.WARNING, plugin=entry.name, problem=str(exc))
@@ -670,7 +681,7 @@ class SourceDiscovery:
             return None
         preloaded = entry.module in sys.modules
         try:
-            capture = self._catalog.capture(entry, reviewed.root, origin, reviewed.approved_runtime, snapshot)
+            capture = self._catalog.capture(entry, reviewed.root, origin, reviewed.approved_runtime, sealed)
         except (HeinzelError, OSError, SyntaxError, ValueError):
             if preloaded:
                 return None

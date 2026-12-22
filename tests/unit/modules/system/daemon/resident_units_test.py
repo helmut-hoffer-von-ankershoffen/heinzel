@@ -208,6 +208,9 @@ def test_the_supervisor_completes_the_update_handover_like_a_manager_bound_tick(
         def rss_mb(self):
             return 30.0
 
+        def known_mb(self):
+            return 1.0
+
         def cpu_seconds(self):
             return None
 

@@ -2,7 +2,7 @@
 
 The supervisor never runs job code. It asks a spawner for a child per run and only watches it: a crash, a hang or a
 memory spike stays in that child. Everything here takes its clocks and its spawner as arguments, so tests drive it
-with a fake clock and fake children; `ProcessSpawner` is the real one.
+with a fake clock and fake children; `ProcessSpawner` in `_children` is the real one.
 
 Time follows two clocks. Slots are wall-clock (cron means local time), so the scheduler computes them from the wall
 clock; the monotonic clock measures how long a child has run. A wall clock that moved much further than the monotonic
@@ -14,18 +14,16 @@ __lazy_modules__ = [
     "heinzel.modules.system.daemon._runtime",
 ]
 
-import contextlib
 import json
 import logging
-import os
+import math
 import signal
-import subprocess
 from collections import deque
 from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass, field
 from datetime import datetime, timedelta, tzinfo
 from pathlib import Path
-from typing import IO, TYPE_CHECKING, Literal, Protocol, cast
+from typing import Literal, Protocol, cast
 
 from heinzel import CatchUp
 from heinzel.kernel._logging import log_event
@@ -33,9 +31,6 @@ from heinzel.modules.system.daemon import _schedule as schedule
 from heinzel.modules.system.daemon._runtime import write_private
 from heinzel.services.core import _activity_recorder as activity
 from heinzel.spec._activity import BucketKey
-
-if TYPE_CHECKING:
-    from psutil import Process
 
 logger = logging.getLogger(__name__)
 
@@ -49,6 +44,20 @@ QUARANTINE_AFTER = 5
 """Failed runs in a row after which a task stops until another version of hz or its plugin, or `resume-job`."""
 MEMORY_LIMIT_MB = 512.0
 """A child above this resident memory is killed and its run recorded as failed."""
+LOOK_FIRST = 1.0
+"""A new child is looked at this many seconds after its start, then after twice as long each time.
+
+A look lists every process of the machine to find the child's descendants, and reads their memory and CPU time.
+"""
+LOOK_MAX = 15.0
+"""The longest time between two looks (seconds): a new descendant is found at most this late."""
+CHECK_GAP = 0.5
+"""The shortest time (seconds) between two reads of the memory of the processes the last look found.
+
+The sleep asks once a second (`wants_step`). Such a read lists nothing, so it is nearly free.
+"""
+GROWTH = 0.25
+"""A child that grew by this part of the memory limit since the last look is looked at again at once."""
 DRAIN_SECONDS = 60.0
 """How long running children may finish after SIGTERM before they are killed."""
 KILL_GRACE = timedelta(seconds=30)
@@ -94,6 +103,10 @@ class Child(Protocol):
 
     def rss_mb(self) -> float | None:
         """Its resident memory with its descendants, in MB; None when unknown."""
+        ...
+
+    def known_mb(self) -> float:
+        """The resident memory of it and the descendants the last `rss_mb` found, in MB, without looking for others."""
         ...
 
     def cpu_seconds(self) -> float | None:
@@ -188,6 +201,11 @@ class Running:
     started: datetime
     started_monotonic: float
     rss_mb: float | None = None
+    look_at: float = 0.0
+    """When, on the monotonic clock, its memory and CPU time are read next."""
+    look_every: float = LOOK_FIRST
+    check_at: float = 0.0
+    """When, on the monotonic clock, the memory of its known processes may be read again."""
     cpu_credited: float = 0.0
     """The child tree's CPU seconds already credited to the job's activity bucket."""
     stop_asked: bool = False
@@ -295,7 +313,7 @@ class Scheduler:
 
     def step(self) -> float:
         """Reap ended children, kill overdue ones, start what is due; return how long to sleep (seconds)."""
-        now, mono = self.clock(), self.monotonic()
+        now, mono = self.clock(), self.monotonic()  # what falls due during the step is due at once after it
         self._notice_wake(now, mono)
         self._reap(now, mono)
         if not self.draining and not self.paused:
@@ -304,7 +322,7 @@ class Scheduler:
             self._start_queued(now, mono)
         self._release_if_idle()
         self.save()
-        return self._sleep_for(self.clock())
+        return self._sleep_for(now)
 
     def request_drain(self) -> None:
         """Start no new runs; resident tasks are asked to stop."""
@@ -345,6 +363,27 @@ class Scheduler:
             return False
         state.lift()
         self.save()
+        return True
+
+    def watching(self) -> bool:
+        """Whether a child runs, so that `wants_step` has to be asked every second."""
+        return self._busy()
+
+    def wants_step(self) -> bool:
+        """Whether to end the sleep early: a child ended, or grew so much that the next `step` has to look at it."""
+        mono = self.monotonic()
+        return any(
+            run.child.poll() is not None or self._grew(run, mono) for runs in self.running.values() for run in runs
+        )
+
+    def _grew(self, run: Running, mono: float) -> bool:
+        if mono < run.check_at:
+            return False
+        run.check_at = mono + CHECK_GAP
+        known = run.child.known_mb()
+        if known <= self.memory_limit_mb and known - (run.rss_mb or 0.0) <= self.memory_limit_mb * GROWTH:
+            return False
+        run.look_at = mono
         return True
 
     # Status -----------------------------------------------------------------------------------------------------------
@@ -477,7 +516,7 @@ class Scheduler:
             self._failed(task.id, state, now, f"could not start: {exc}")
             return
         state.last_start = now
-        self.running[task.id].append(Running(child, slot, now, mono))
+        self.running[task.id].append(Running(child, slot, now, mono, look_at=mono + LOOK_FIRST))
         log_event(logger, "daemon.child.started", task=task.id, pid=child.pid, slot=_iso(slot) or "resident")
 
     # Watching ---------------------------------------------------------------------------------------------------------
@@ -490,20 +529,17 @@ class Scheduler:
                 error: str | None = None
                 code = run.child.poll()
                 if code is None:
-                    run.rss_mb = run.child.rss_mb()
-                    _credit_cpu(task_id, run)
-                    if run.rss_mb is not None and run.rss_mb > self.memory_limit_mb:
+                    looked = _look(task_id, run, mono)
+                    if looked and run.rss_mb is not None and run.rss_mb > self.memory_limit_mb:
                         _quietly(run.child.kill)
                         code, error = -signal.SIGKILL, f"killed: {run.rss_mb:.0f} MB above {self.memory_limit_mb:.0f}"
-                    elif (
-                        task.trigger != "resident"
-                        and mono - run.started_monotonic > (task.timeout + self.kill_grace).total_seconds()
-                    ):
+                    elif mono >= self._deadline(task, run):
                         _quietly(run.child.kill)
                         code, error = -signal.SIGKILL, f"killed: ran longer than {task.timeout}"
                     else:
                         continue
                 elif run.stopped_as_asked(code):
+                    _credit_cpu(task_id, run)
                     self._stopped(task_id, now, code)
                     runs.remove(run)
                     continue
@@ -519,6 +555,7 @@ class Scheduler:
         log_event(logger, "daemon.child.stopped", task=task_id)
 
     def _ended(self, task_id: str, run: Running, now: datetime, code: int, error: str | None) -> None:
+        _credit_cpu(task_id, run)
         state = self.states[task_id]
         state.last_end, state.last_exit = now, code
         if error is not None:
@@ -602,132 +639,49 @@ class Scheduler:
         upcoming = schedule.next_due(task.schedule, task.every, now, self.zone)
         return max(upcoming, state.backoff_until) if state.backoff_until else upcoming
 
+    def _deadline(self, task: Task, run: Running) -> float:
+        """When, on the monotonic clock, a run has used up its time; a resident one never does."""
+        if task.trigger == "resident":
+            return math.inf
+        return run.started_monotonic + (task.timeout + self.kill_grace).total_seconds()
+
     def _sleep_for(self, now: datetime) -> float:
-        if self._busy():
-            return 1.0  # watch children closely: timeouts and memory
-        times = [moment for task in self.tasks if (moment := self._next(task, now)) is not None]
-        if not times or self.paused or self.draining:
-            return MAX_SLEEP
-        return max(0.05, min(MAX_SLEEP, (min(times) - now).total_seconds()))
+        """Until the next look at a child, time limit or start after `now`, the time the step planned with."""
+        clock, mono, waits = self.clock(), self.monotonic(), [MAX_SLEEP]
+        for task in self.tasks:
+            runs = self.running[task.id]
+            waits += [min(run.look_at, self._deadline(task, run)) - mono for run in runs]
+            if self.paused or self.draining:
+                continue
+            if self.queue[task.id] and (self._total() >= self.max_children or len(runs) >= task.max_parallel):
+                continue  # only the end of a child lets it start
+            if (moment := self._next(task, now)) is not None:
+                waits.append((moment - clock).total_seconds())
+        return max(0.05, min(waits))
+
+
+def _look(task_id: str, run: Running, mono: float) -> bool:
+    """Read the child's memory and CPU time if a look is due; whether it was."""
+    if mono < run.look_at:
+        return False
+    run.rss_mb = run.child.rss_mb()
+    _credit_cpu(task_id, run)
+    run.look_every = LOOK_FIRST if run.rss_mb is None else min(run.look_every * 2, LOOK_MAX)
+    run.look_at, run.check_at = mono + run.look_every, mono + CHECK_GAP
+    return True
 
 
 def _credit_cpu(task_id: str, run: Running) -> None:
     """Credit what the child's process tree used since the last look to the job's bucket `job <module>:<job>`.
 
-    Descendants that ended between two looks take their CPU time with them; only growth is credited, never a drop.
+    A last time after the child ended, when the system knows what it used. Descendants that ended between two looks
+    without the child waiting for them take their CPU time with them; only growth is credited, never a drop.
     """
     total = run.child.cpu_seconds()
     if total is None or total <= run.cpu_credited:
         return
     activity.credit(BucketKey("job", task_id), total - run.cpu_credited)
     run.cpu_credited = total
-
-
-class ProcessChild:
-    """A real child in its own process group."""
-
-    def __init__(self, process: subprocess.Popen[bytes]) -> None:
-        """Watch `process`."""
-        self._process = process
-        self._tree: list[Process] | None = None
-
-    @property
-    def pid(self) -> int:
-        """Its process id, which is also its process group id."""
-        return self._process.pid
-
-    def poll(self) -> int | None:
-        """Its exit code once it ended."""
-        return self._process.poll()
-
-    def terminate(self) -> None:
-        """SIGTERM to its process group."""
-        _signal_group(self._process.pid, signal.SIGTERM)
-
-    def kill(self) -> None:
-        """SIGKILL to its process group, then reap it."""
-        _signal_group(self._process.pid, signal.SIGKILL)
-        try:
-            self._process.wait(timeout=5)
-        except subprocess.TimeoutExpired:
-            log_event(logger, "daemon.child.unkillable", level=logging.WARNING, pid=self._process.pid)
-
-    def cpu_seconds(self) -> float | None:
-        """User and system CPU time of the child and its descendants, in seconds."""
-        import psutil  # noqa: PLC0415 - only the resident service measures children
-
-        try:
-            total = 0.0
-            for process in self._look(again=False):
-                with contextlib.suppress(psutil.Error):  # one that ended meanwhile counts nothing
-                    times = cast("tuple[float, ...]", process.cpu_times())  # user and system are the first two
-                    total += times[0] + times[1]
-        except psutil.Error:
-            return None
-        return total
-
-    def rss_mb(self) -> float | None:
-        """Resident memory of the child and its descendants."""
-        import psutil  # noqa: PLC0415 - only the resident service measures children
-
-        try:
-            return sum(process.memory_info().rss for process in self._look(again=True)) / 1_000_000
-        except psutil.Error:
-            return None
-
-    def _look(self, *, again: bool) -> "list[Process]":
-        """The child and its descendants; the CPU time takes the ones its memory was just read from.
-
-        Finding descendants lists every process of the machine, once a second while a child runs.
-        """
-        import psutil  # noqa: PLC0415 - only the resident service measures children
-
-        found, self._tree = self._tree, None
-        if again or found is None:
-            parent = psutil.Process(self._process.pid)
-            found = [parent, *parent.children(recursive=True)]
-        if again:
-            self._tree = found
-        return found
-
-
-@dataclass(frozen=True, slots=True)
-class ProcessSpawner:
-    """Starts `<command> system daemon run-job ID [--slot ISO]`, each in its own session and process group."""
-
-    command: Sequence[str]
-    """How to run hz: the shim, or `python -m heinzel`."""
-    environment: Mapping[str, str] | None = None
-    stderr: Path | None = None
-
-    def __call__(self, task_id: str, slot: datetime | None) -> Child:
-        """Start the child for one run.
-
-        Raises:
-            OSError: If it can't be started.
-        """
-        argv = [*self.command, "system", "daemon", "run-job", task_id, *(["--slot", slot.isoformat()] if slot else [])]
-        if self.stderr is None:
-            return self._start(argv, subprocess.DEVNULL)
-        with self.stderr.open("ab") as errors:
-            return self._start(argv, errors)
-
-    def _start(self, argv: list[str], errors: int | IO[bytes]) -> Child:
-        process = subprocess.Popen(  # noqa: S603 - the fixed hz command and a registered job id, no shell
-            argv,
-            stdin=subprocess.DEVNULL,
-            stdout=subprocess.DEVNULL,
-            stderr=errors,
-            env=dict(self.environment) if self.environment is not None else None,
-            start_new_session=True,
-            close_fds=True,
-        )
-        return ProcessChild(process)
-
-
-def _signal_group(pid: int, sig: signal.Signals) -> None:
-    with contextlib.suppress(ProcessLookupError, PermissionError):
-        os.killpg(pid, sig)
 
 
 def _quietly(action: Callable[[], None]) -> None:

@@ -5,7 +5,10 @@ class there keeps its own after a wheel swap, and the checks read the
 limits and helpers here at call time, which the published facade forwards a patch to.
 """
 
+import contextlib
 import re
+from collections.abc import Generator
+from contextvars import ContextVar
 from dataclasses import dataclass, field, replace
 from pathlib import Path
 from typing import Literal
@@ -27,6 +30,21 @@ MAX_TEXT = 280
 MAX_ACTIONS = 8
 ViewSlot = Literal["page", "panel", "sidebar", "settings", "background"]
 _ASSET = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._/-]{0,240}$")
+
+_unread: ContextVar[bool] = ContextVar("heinzel_view_bundles_unread", default=False)
+
+
+@contextlib.contextmanager
+def bundles_unread() -> Generator[None]:
+    """Declare views without reading their bundles, for a process that serves none, such as the run of one job.
+
+    Such a view is like one whose bundle was not built yet: `ViewLet.prepared` reads it when somebody asks for it.
+    """
+    token = _unread.set(True)
+    try:
+        yield
+    finally:
+        _unread.reset(token)
 
 
 @_published
@@ -104,7 +122,7 @@ class ViewLet(Let):
     def __post_init__(self) -> None:
         """Validate the declaration without making a broken optional view hide Python operations."""
         self._validate_metadata()
-        if not self.directory.exists():
+        if _unread.get() or not self.directory.exists():
             # Editable Python installs remain useful before the independent frontend build has run.
             object.__setattr__(self, "files", ())
             object.__setattr__(self, "fingerprint", "")

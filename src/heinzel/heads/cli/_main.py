@@ -5,6 +5,11 @@ Every collaborator resolves through the `heinzel.heads.cli` facade at call time,
 `cli.sys` keep steering a run started through `cli.main`.
 """
 
+import contextlib
+
+RUN_JOB = ["system", "daemon", "run-job"]
+"""What the background service starts for every run of a job: it serves no views, so their bundles stay unread."""
+
 
 def main() -> None:
     """Entry point of the `hz` executable."""
@@ -16,8 +21,11 @@ def main() -> None:
         from heinzel.heads.cli._uninstall import main as uninstall_main  # noqa: PLC0415 - parse maintenance before discovery
 
         sys.exit(uninstall_main(sys.argv[3:]))
+    from heinzel.services.look._view_let import bundles_unread  # noqa: PLC0415 - as above
+
     try:
-        kernel = cli.boot()
+        with bundles_unread() if sys.argv[1:4] == RUN_JOB else contextlib.nullcontext():
+            kernel = cli.boot()
     except (cli.HeinzelError, cli.ValidationError) as exc:
         cli.err_console.print(cli.message("Configuration error:", str(exc)))
         cli.err_console.print("Check the files `hz system config show` lists and your HZ_* environment variables.")
