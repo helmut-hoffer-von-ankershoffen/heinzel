@@ -268,7 +268,8 @@ def test_actual_schedule_selectors_and_aggregate_guards(policy, tmp_path):
         "RELEASE_FULL": "",
     }
     steps = workflow["jobs"]["changes"]["steps"]
-    emitted = {"release": {}, "affected": {}}  # the actual schedule skips the release and focus selectors
+    # the actual schedule skips the release, focus and macOS lane selectors
+    emitted = {"release": {}, "affected": {}, "tested": {}}
     for ident in ("lane", "maintenance", "full", "paths"):
         step = next(s for s in steps if s.get("id") == ident)
         output = tmp_path / ident

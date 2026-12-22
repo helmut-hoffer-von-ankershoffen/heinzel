@@ -278,6 +278,29 @@ def test_main_refuses_incomplete_or_nonexecuting_jobs(damage):
         chain.main_gate(reader(data), TIP)
 
 
+@pytest.mark.parametrize("tested", [True, False])
+def test_a_macos_lane_without_suites_counts_only_with_the_candidate_proof(monkeypatch, tested):
+    data = routes()
+    module = chain.load_candidate_module()
+    for job in data["actions/runs/9/attempts/1/jobs"]["jobs"]:
+        if job["name"] in (*module.MAC_JOBS, "Build"):
+            job.update(conclusion="skipped", runner_id=0, steps=[])
+    asked = []
+
+    def tested_merge(_read, _download, commit):
+        asked.append(commit)
+        module.require(tested, "candidate is red")
+
+    monkeypatch.setattr(module, "tested_merge", tested_merge)
+    monkeypatch.setattr(chain, "load_candidate_module", lambda: module)
+    if tested:
+        assert chain.main_gate(reader(data), TIP) == chain.MainCIProof(TIP, 7, 9)
+    else:
+        with pytest.raises(chain.ChainError, match=r"macos-latest.*candidate is red"):
+            chain.main_gate(reader(data), TIP)
+    assert asked == [TIP]
+
+
 @pytest.mark.parametrize("damage", ["skip", "remove"])
 @pytest.mark.parametrize(
     ("run_id", "job_name", "step_name"),

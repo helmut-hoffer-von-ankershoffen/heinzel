@@ -1394,3 +1394,98 @@ def test_the_shared_bump_vectors_name_the_policy_scope():
     manifest = json.loads((ROOT / "scripts/release_policy.json").read_text(encoding="utf-8"))
     assert manifest["focused_scope"] == sorted(candidate.FOCUSED_SCOPE)
     assert {case["expect"] for case in FOCUSED_BUMP_CASES["cases"]} == {"focused", "full"}
+
+
+# ------------------------------------------------------------------ a release merge its candidate already tested
+SQUASH = "7" * 40
+
+
+def _merge(monkeypatch, jobs="focused", base_ok=True, compare=None, blobs=None, **changed):
+    """The GitHub of release merge SQUASH on BASE; `changed` replaces an answer by its short name."""
+    value = focused_evidence(jobs=jobs)
+    value.pop("scope")
+    value["pr"].update(state="closed", merged=True, merge_commit_sha=SQUASH)
+    value["head"]["parents"] = [{"sha": BASE}]
+    value["run"].update(changed.pop("run", {}))
+    serve, download, _ = _serve(value, [_artifact(10, candidate.ARTIFACT, "2026-01-01T00:05:00Z")])
+    answers = {
+        f"commits/{SQUASH}/pulls?per_page=100": changed.pop("pulls", [value["pr"]]),
+        f"commits/{SQUASH}": {
+            "sha": SQUASH,
+            "commit": {"tree": {"sha": changed.pop("tree", TREE)}},
+            "parents": [{"sha": changed.pop("parent", BASE)}],
+        },
+        f"actions/workflows/ci.yml/runs?head_sha={HEAD}&per_page=100&page=1": {
+            "total_count": changed.get("runs", 1),
+            "workflow_runs": [value["run"]] * changed.pop("runs", 1),
+        },
+    }
+    assert not changed
+    bases = []
+
+    def get(path):
+        if path.startswith("compare/"):
+            return compare or _compare()
+        name, _, ref = path.removeprefix("contents/").partition("?ref=")
+        if path.startswith("contents/") and name in RELEASE_FILES:
+            text = (blobs or {}).get(name, release_text(name, RC))
+            return _contents(release_text(name, OLD) if ref == BASE else text)
+        return answers[path] if path in answers else serve(path.replace(SQUASH, MERGE))
+
+    def focused_base(_get, _download, parent):
+        bases.append(parent)
+        candidate.require(base_ok, "the base has no full main macOS lane of its own")
+
+    monkeypatch.setattr(candidate, "focused_base", focused_base)
+    return get, download, bases
+
+
+@pytest.mark.parametrize("jobs", ["focused", "full"])
+def test_a_release_merge_its_green_candidate_tested_needs_no_macos_lane(monkeypatch, jobs):
+    get, download, bases = _merge(monkeypatch, jobs)
+    assert f"run {RUN} tested the tree of {SQUASH[:9]}" in candidate.tested_merge(get, download, SQUASH)
+    assert bases == [BASE]  # a full candidate's base is held to its own full lanes too
+
+
+@pytest.mark.parametrize("jobs", ["focused", "full"])
+@pytest.mark.parametrize(
+    "changed",
+    [
+        {"run": {"conclusion": "failure"}},  # a red candidate
+        {"run": {"status": "in_progress", "conclusion": None}},
+        {"base_ok": False},  # red, cancelled or missing lane below the bump
+        {"tree": "9" * 40},
+        {"parent": "9" * 40},
+        {"runs": 2},  # a competing run on the head
+        {"pulls": []},  # an ordinary push
+        {"pulls": [pr() | {"title": "fix: a content change", "merge_commit_sha": SQUASH}]},
+        {"pulls": None},
+        {"compare": {"files": None}},
+        {"compare": _compare(scope=BUMP | {"src/heinzel/kernel/_kernel.py": "modified"})},
+        {"blobs": {"pyproject.toml": release_text("pyproject.toml", RC).replace("6.0", "7.0")}},
+    ],
+)
+def test_any_other_main_commit_keeps_its_full_macos_lane(monkeypatch, tmp_path, capsys, jobs, changed):
+    get, download, _ = _merge(monkeypatch, jobs, **copy.deepcopy(changed))
+    monkeypatch.setattr(candidate, "github_read", get)
+    monkeypatch.setattr(candidate, "github_artifact", download)
+    monkeypatch.setenv("GITHUB_SHA", SQUASH)
+    output = tmp_path / "output"
+    monkeypatch.setattr(sys, "argv", ["release_candidate.py", "merged", "--output", str(output)])
+    assert candidate.merged_release(SQUASH) is False
+    assert candidate.main() == 0
+    assert output.read_text() == "tested=false\n"
+    assert "macOS lane: runs in full" in capsys.readouterr().out
+
+
+def test_the_merged_command_writes_the_verdict_and_one_line_with_the_reason(monkeypatch, tmp_path, capsys):
+    get, download, _ = _merge(monkeypatch)
+    monkeypatch.setattr(candidate, "github_read", get)
+    monkeypatch.setattr(candidate, "github_artifact", download)
+    monkeypatch.setenv("GITHUB_SHA", SQUASH)
+    output = tmp_path / "output"
+    monkeypatch.setattr(sys, "argv", ["release_candidate.py", "merged", "--output", str(output)])
+    assert candidate.main() == 0
+    assert output.read_text() == "tested=true\n"
+    tested = f"release candidate run {RUN} tested the tree of {SQUASH[:9]}, only the version changed"
+    assert capsys.readouterr().out == f"macOS lane: not run again, {tested}\n"

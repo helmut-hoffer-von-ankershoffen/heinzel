@@ -1218,6 +1218,60 @@ def verify(
     return result
 
 
+def tested_merge(get: Callable[[str], Any], download: Callable[[int], bytes], commit: str) -> str:
+    """Why `main`'s `commit` needs no macOS lane of its own: a release merge whose tree its candidate already tested.
+
+    The commit is the merge of one release PR and changes only the version (release_bump_only); its tree and its one
+    parent are the PR head's; that head's one CI run passes `verify`; and the parent passed main's full push run and
+    macOS lane itself (focused_base), for a full candidate too. The lane's green result then hides no red run below it.
+
+    Raises:
+        CandidateError: Any of it does not hold.
+    """
+    require(valid_sha(commit), "invalid main commit")
+    pulls = get(f"commits/{commit}/pulls?per_page={PR_PAGE_SIZE}")
+    require(
+        isinstance(pulls, list)
+        and len(pulls) == 1
+        and pulls[0].get("merge_commit_sha") == commit
+        and release_version("pull_request", REPOSITORY, "", {"pull_request": pulls[0]}),
+        "not the merge of one release pull request",
+    )
+    number, head = pulls[0]["number"], pulls[0]["head"]["sha"]
+    require(valid_sha(head), "invalid release head")
+    merged, source = (
+        (row["sha"], row["commit"]["tree"]["sha"], [parent["sha"] for parent in row["parents"]])
+        for row in (get(f"commits/{commit}"), get(f"commits/{head}"))
+    )
+    require(merged[0] == commit and source[0] == head, "the merge or the release head cannot be read")
+    require(merged[1:] == source[1:], "the merge has another tree or parent than the release head")
+    require(len(merged[2]) == 1 and valid_sha(merged[2][0]), "the release merge has not exactly one parent")
+    tree, base = merged[1], merged[2][0]
+    require(
+        release_bump_only(
+            release_diff(get, base, commit), lambda path, ref: release_blob(get, path, ref), base, commit
+        ),
+        "the merge changes more than the version",
+    )
+    pins = {path: hashlib.sha256(source_bytes(get, path, commit)).hexdigest() for path in (WORKFLOW, RECORDER)}
+    expected = ExpectedCandidate(discover(get, head), number, head, tree, merged=(commit, base))
+    result = verify(get, download, expected, pins)
+    if result.get("inventory") != "focused":  # verify() held a focused candidate's base to it already
+        focused_base(get, download, base)
+    return f"release candidate run {result['run_id']} tested the tree of {commit[:9]}, only the version changed"
+
+
+def merged_release(commit: str) -> bool:
+    """Whether `tested_merge` holds for `commit`, read from GitHub; the reason is printed, any doubt is a no."""
+    try:
+        reason = tested_merge(github_read, github_artifact, commit)
+    except Exception as exc:  # noqa: BLE001 - unreadable evidence of any shape runs the full lane
+        print(f"macOS lane: runs in full ({type(exc).__name__}: {exc})")
+        return False
+    print(f"macOS lane: not run again, {reason}")
+    return True
+
+
 def main() -> int:
     """Select full release CI, record its real checkout, or verify one externally selected immutable run."""
     parser = argparse.ArgumentParser(description=__doc__)
@@ -1226,6 +1280,8 @@ def main() -> int:
     select.add_argument("--output", type=Path, required=True)
     recording = commands.add_parser("record")
     recording.add_argument("--output", type=Path, required=True)
+    merging = commands.add_parser("merged")
+    merging.add_argument("--output", type=Path, required=True)
     checking = commands.add_parser("verify")
     checking.add_argument("--run-id", type=int, required=True)
     checking.add_argument("--pr", type=int, required=True)
@@ -1245,6 +1301,10 @@ def main() -> int:
             output.write(f"full_matrix={str(matrix).lower()}\n")
             # A release candidate of the release bump alone on a fully tested base: the focused inventory.
             output.write(f"focused_release={str(focused).lower()}\n")
+    elif args.command == "merged":
+        tested = merged_release(os.environ["GITHUB_SHA"])
+        with args.output.open("a") as output:
+            output.write(f"tested={str(tested).lower()}\n")
     elif args.command == "verify":
 
         def get(path: str) -> Any:  # noqa: ANN401 - the GitHub JSON response is validated at the evidence boundary
