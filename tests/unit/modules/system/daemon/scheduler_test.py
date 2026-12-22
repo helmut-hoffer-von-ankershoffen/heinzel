@@ -13,6 +13,8 @@ from heinzel.modules.system.daemon._scheduler import (
     ADMIT_RETRY,
     BACKOFF_MAX,
     EXIT_INACTIVE,
+    LOOK_FIRST,
+    LOOK_MAX,
     QUARANTINE_AFTER,
     RESIDENT_INACTIVE,
     RESIDENT_THROTTLE,
@@ -71,6 +73,9 @@ class FakeChild:
 
     def rss_mb(self) -> float | None:
         return self.memory
+
+    def known_mb(self) -> float:
+        return self.memory or 0.0
 
     def cpu_seconds(self) -> float | None:
         return self.cpu
@@ -616,6 +621,7 @@ def test_a_spawn_that_fails_counts_as_a_failed_run(make, clocks):
 def test_the_snapshot_reports_running_memory_and_next(make, clocks, spawner):
     scheduler = make(MINUTELY, Task(id="org:resident", trigger="resident"))
     scheduler.step()
+    clocks.advance(LOOK_FIRST)
     scheduler.step()
     minutely, resident = scheduler.snapshot()
     assert (resident.running, resident.rss_mb, resident.next) == (1, 40.0, None)
@@ -731,3 +737,148 @@ def test_a_quarantine_from_before_its_time_was_kept_counts_from_the_last_run():
     ended = "2026-12-17T10:00:00+01:00"
     assert TaskState.load({"quarantined": "1.0", "last_end": ended}).quarantined_at == datetime.fromisoformat(ended)
     assert TaskState.load({"last_end": ended}).quarantined_at is None
+
+
+RESIDENT = Task(id="org:resident", trigger="resident")
+
+
+def _run(scheduler, clocks, seconds: float) -> list[float]:
+    """Drive the loop as the supervisor does: sleep as long as each step says, but ask `wants_step` every second."""
+    delays, end = [], clocks.mono + seconds
+    while clocks.mono < end:
+        delays.append(_sleep(scheduler, clocks, min(scheduler.step(), end - clocks.mono)))
+    scheduler.step()
+    return delays
+
+
+def _sleep(scheduler, clocks, seconds: float) -> float:
+    started = clocks.mono
+    while not scheduler.wants_step() and (left := started + seconds - clocks.mono) > 0:
+        clocks.advance(min(left, 1.0))
+    return clocks.mono - started
+
+
+def test_watching_a_permanent_child_takes_few_looks(make, clocks, spawner):
+    scheduler = make(RESIDENT)
+    looks = []
+    scheduler.step()
+    child = spawner.started[0][2]
+    child.rss_mb = lambda: looks.append(clocks.mono) or 40.0
+    delays = _run(scheduler, clocks, 3600)
+    assert len(looks) <= 3600 / LOOK_MAX + 5
+    assert len(delays) <= 3600 / LOOK_MAX + 5
+    assert max(later - earlier for earlier, later in pairwise(looks)) == LOOK_MAX
+
+
+@pytest.mark.parametrize("after", [0, 1.5, 8, 100, 1000.5])
+def test_a_child_that_grows_at_any_time_is_killed_within_two_seconds(make, clocks, spawner, after):
+    scheduler = make(RESIDENT, memory_limit_mb=100)
+    _run(scheduler, clocks, after)
+    child = spawner.started[0][2]
+    child.memory = 600
+    grew = clocks.mono
+    while not child.killed:
+        assert clocks.mono - grew <= 2
+        _sleep(scheduler, clocks, scheduler.step())
+    assert "600 MB above 100" in scheduler.states["org:resident"].last_error
+
+
+def test_a_time_limit_is_exact_between_two_looks(make, clocks, spawner):
+    task = Task(id="example:hang", trigger="every", every=timedelta(hours=1), timeout=timedelta(seconds=70))
+    scheduler = make(task, kill_grace=timedelta(seconds=3))
+    scheduler.step()
+    while not spawner.started:
+        clocks.advance(scheduler.step())
+    child, [run] = spawner.started[0][2], scheduler.running[task.id]
+    delay = scheduler.step()
+    while not child.killed:
+        clocks.advance(delay)
+        delay = scheduler.step()
+    assert clocks.mono - run.started_monotonic == pytest.approx(73, abs=0.06)
+
+
+def test_a_slot_starts_on_time_while_another_child_runs(make, clocks, spawner):
+    scheduler = make(RESIDENT, MINUTELY)
+    scheduler.step()
+    _run(scheduler, clocks, 30)
+    assert spawner.ids() == ["org:resident", "example:minutely"]
+
+
+def test_the_machine_sleeping_neither_ages_a_child_nor_hides_what_is_due(make, clocks, spawner):
+    job = Task(id="example:job", trigger="cron", schedule="* * * * *", overlap="queue")
+    scheduler = make(RESIDENT, job, memory_limit_mb=100)
+    _run(scheduler, clocks, 40)
+    resident, first = (child for _task, _slot, child in spawner.started)
+    clocks.sleep_machine(8 * 3600)
+    delay = scheduler.step()
+    assert scheduler.wakes == 1
+    assert not first.killed  # its limit counts the time the machine was awake
+    assert delay <= LOOK_MAX
+    first.code = 0
+    scheduler.step()
+    assert spawner.ids() == ["org:resident", "example:job", "example:job"]  # one run for all missed slots
+    resident.memory = 600
+    _run(scheduler, clocks, LOOK_MAX)
+    assert resident.killed
+
+
+def test_a_full_house_waits_for_a_child_to_end_without_spinning(make, clocks, spawner):
+    tasks = [Task(id=f"example:job{i}", trigger="every", every=timedelta(seconds=10)) for i in range(6)]
+    scheduler = make(*tasks, max_children=4)
+    scheduler.step()
+    clocks.advance(10)
+    delays = _run(scheduler, clocks, 120)
+    assert len(spawner.live()) == 4
+    assert len(delays) <= 2 * 120 / LOOK_MAX + 14  # the looks, and the slots of the four that run
+    assert not scheduler.wants_step()
+    spawner.finish("example:job0")
+    assert scheduler.wants_step()
+    scheduler.step()
+    assert len(spawner.live()) == 4
+    assert "example:job4" in spawner.ids()
+
+
+def test_the_cpu_of_a_child_that_ended_before_the_first_look_is_credited(make, clocks, spawner):
+    scheduler = make(RESIDENT)
+    scheduler.step()
+    child = spawner.started[0][2]
+    child.cpu, child.code = 2.5, 0
+    run = scheduler.running["org:resident"][0]
+    clocks.advance(LOOK_FIRST / 2)
+    scheduler.step()
+    assert run.cpu_credited == 2.5
+
+
+def test_a_look_that_finds_less_than_the_check_never_spins(make, clocks, spawner):
+    """The check may count a process that took an ended one's id; only a look decides, and once a second at most."""
+    scheduler = make(RESIDENT, memory_limit_mb=100)
+    scheduler.step()
+    child = spawner.started[0][2]
+    child.known_mb = lambda: 600.0
+    delays = _run(scheduler, clocks, 60)
+    assert not child.killed
+    assert len(delays) <= 61
+
+
+def test_a_child_whose_memory_could_not_be_read_is_looked_at_again_in_a_second(make, clocks, spawner):
+    scheduler = make(RESIDENT, memory_limit_mb=100)
+    _run(scheduler, clocks, 100)
+    child = spawner.started[0][2]
+    child.memory = None
+    _run(scheduler, clocks, LOOK_MAX)
+    child.known_mb = lambda: 0.0  # only a look sees it
+    child.memory = 600
+    _run(scheduler, clocks, 2 * LOOK_FIRST)
+    assert child.killed
+
+
+@pytest.mark.parametrize("busy", [True, False])
+def test_a_slot_that_falls_due_during_a_step_starts_at_once(make, clocks, spawner, monkeypatch, busy):
+    scheduler = make(*([RESIDENT] if busy else []), MINUTELY)
+    clocks.advance(29.995)
+    # The step takes from 10:00:59.995 to 10:01:00.005.
+    monkeypatch.setattr(Scheduler, "save", lambda _self: clocks.advance(0.01))
+    clocks.advance(scheduler.step())
+    scheduler.step()
+    assert "example:minutely" in spawner.ids()
+    assert clocks.now < datetime(2026, 10, 5, 10, 1, 1, tzinfo=BERLIN)

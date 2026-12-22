@@ -49,6 +49,10 @@ isolates each run.
    a stopped service at login and every five minutes. One supervisor per profile holds `supervisor.lock`.
 2. **Runs are children.** The supervisor never runs job code. Each run is `hz system daemon run-job ID --slot ISO` in
    its own process group at Nice 10. A timeout kills the group; a child over 512 MB RSS is killed and recorded.
+   The memory of the child and its known descendants is read every second, so one of them over the limit is killed
+   within about 2 s. Looking for new descendants lists every process, so that happens 1 s after the start and then after
+   twice as long each time, at most 15 s, and at once when the known ones grew by a quarter of the limit: a new
+   descendant that grows alone is found after up to 15 s. The time limit stays exact.
 3. **Triggers.** A job has exactly one of `schedule` (cron, as before), `every` (an interval, slots on a fixed grid) or
    `resident=True` (started again whenever it exits). It has `max_parallel` (default 1) and `overlap` `skip` or
    `queue`. `daemon.max_children` (default 4) caps the children running at once. Slots, `catch_up`, idempotency and
@@ -56,7 +60,9 @@ isolates each run.
    ledger.
 4. **Crashes.** A failed or killed run backs off from 1 s, doubling, to at most 15 min. After 5 failures in a row the
    task is quarantined until another version of hz or of the job's plugin runs, or `hz system daemon resume-job ID`.
-5. **Loop.** The supervisor sleeps until the next due slot, at most 30 s, and writes `heartbeat.json` every loop.
+5. **Loop.** The supervisor sleeps until the next due slot, look at a child or time limit, at most 30 s, and writes
+   `heartbeat.json` every loop. The end of a child (SIGCHLD) or a stop signal ends the sleep at once,
+   and so do pause, resume and `resume-job`, which send the supervisor a SIGCHLD.
    A wall clock that moved further than the monotonic clock is logged as a wake from sleep; slots are wall-clock, so
    missed ones follow `catch_up`.
 6. **Update handover.** SIGTERM drains: no new runs, running children get 60 s, then are killed, and the supervisor
