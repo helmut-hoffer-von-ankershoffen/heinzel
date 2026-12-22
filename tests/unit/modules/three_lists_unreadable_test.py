@@ -109,3 +109,17 @@ def test_a_schedule_that_can_not_be_read_at_the_start_is_never_written_over(tmp_
     failing.clear()
     scheduler.save()
     assert json.loads(path.read_text())["tasks"][task.id]["failures"] == 4
+
+
+def test_a_quarantine_of_another_version_is_lifted_after_a_late_read_too(tmp_path, failing):
+    path = tmp_path / "scheduler.json"
+    task = Task(id="example:minutely", trigger="cron", schedule="* * * * *")
+    stored = {"version": 1, "tasks": {task.id: {"quarantined": "0.9.0", "failures": 4, "timeouts": 3}}}
+    path.write_text(json.dumps(stored), encoding="utf-8")
+    failing.append(path)
+    scheduler = Scheduler(
+        tasks=(task,), spawner=None, clock=None, monotonic=None, zone=None, version="1.0", state_path=path
+    )  # type: ignore[arg-type]
+    failing.clear()
+    scheduler._adopt_stored()
+    assert scheduler.states[task.id].quarantined is None  # base: it stayed, and the task never started again

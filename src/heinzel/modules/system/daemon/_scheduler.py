@@ -198,12 +198,16 @@ class Scheduler:
         stored = self._stored()
         for task in self.tasks:
             item = stored.get(task.id)
-            state = TaskState.load(cast("dict[str, object]", item)) if isinstance(item, dict) else TaskState()
-            if state.quarantined is not None and state.quarantined != self._release_of(task):
-                state.lift()
-            self.states[task.id] = state
+            self.states[task.id] = self._state_from(task, item)
             self.running[task.id] = []
             self.queue[task.id] = deque()
+
+    def _state_from(self, task: Task, item: object) -> TaskState:
+        """The state kept for `task`; a quarantine from another version of hz or of the plugin is lifted."""
+        state = TaskState.load(cast("dict[str, object]", item)) if isinstance(item, dict) else TaskState()
+        if state.quarantined is not None and state.quarantined != self._release_of(task):
+            state.lift()
+        return state
 
     def _stored(self) -> dict[str, object]:
         """The saved state of each task; a file that can't be read now is left alone and tried again at the next save.
@@ -233,7 +237,7 @@ class Scheduler:
             return False
         for task in self.tasks:
             if isinstance(item := stored.get(task.id), dict):
-                self.states[task.id] = TaskState.load(cast("dict[str, object]", item))
+                self.states[task.id] = self._state_from(task, item)
         return True
 
     # The loop ---------------------------------------------------------------------------------------------------------
