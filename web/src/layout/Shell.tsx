@@ -28,7 +28,14 @@ import { useNoticeStream } from "@/notifications/useNoticeStream";
 import { usePushRegistration } from "@/notifications/usePushRegistration";
 import { Onboarding } from "@/onboarding/OnboardingWizard";
 import { InstalledView, useViews, ViewSlot } from "@/plugins/Views";
-import { DRAWER_EVENT, drawerHostsPlayer, registerSlot, useYoutubeDock, useYoutubeDrawer } from "@/sound/dock";
+import {
+  DRAWER_EVENT,
+  drawerHostsPlayer,
+  registerSlot,
+  useDrawerHostsPlayer,
+  useYoutubeDock,
+  useYoutubeDrawer,
+} from "@/sound/dock";
 import { SoundEngine } from "@/sound/SoundEngine";
 import { BrowserPanel, desktopBrowserAvailable } from "./BrowserPanel";
 import { useBrowserAgents, useCommitAttention } from "./browserAgents";
@@ -242,6 +249,18 @@ function Layout() {
     else dialog.showModal();
     setDrawerOpen(true);
   }, []);
+  // A pick in the open drawer brings the player: a modal drawer would cover it, so it goes on non-modal.
+  const hostsPlayer = useDrawerHostsPlayer();
+  useEffect(() => {
+    const dialog = navDrawer.current;
+    if (!hostsPlayer || inlineDrawer || !drawerOpen || !dialog?.open) return;
+    const focused = document.activeElement;
+    dialog.close();
+    dialog.show();
+    if (focused instanceof HTMLElement && dialog.contains(focused)) focused.focus({ preventScroll: true });
+    setInlineDrawer(true);
+    setDrawerOpen(true);
+  }, [hostsPlayer, inlineDrawer, drawerOpen]);
   const closeNavigation = useCallback(() => {
     navDrawer.current?.close();
     setDrawerOpen(false);
@@ -735,7 +754,7 @@ function Layout() {
       {compact ? (
         <dialog
           ref={navDrawer}
-          onClose={() => setDrawerOpen(false)}
+          onClose={(event) => setDrawerOpen(event.currentTarget.open)}
           aria-label={t("nav.label")}
           data-inline={inlineDrawer || undefined}
           data-youtube={youtubeDrawer || undefined}

@@ -325,7 +325,8 @@ export function SoundButton({ compact = false, closeNavigation }: { compact?: bo
   const size = compact ? "size-7" : "size-9";
   const finishSelection = () => {
     setOpen(false);
-    if (closeNavigation) closeNavigation();
+    // A player docked in the phone drawer shows there: the drawer stays open, so a pick shows its player at once.
+    if (closeNavigation && !phone) closeNavigation();
     else opener.current?.focus();
   };
   return (

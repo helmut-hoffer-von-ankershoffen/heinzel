@@ -120,6 +120,7 @@ export function mountCard(): () => void {
 }
 /** Whether the phone drawer has a player to show, so it must not make the page's body (the card) inert. */
 export const drawerHostsPlayer = (): boolean => pref.phone && cards > 0;
+export const useDrawerHostsPlayer = (): boolean => useSyncExternalStore(subscribe, drawerHostsPlayer);
 
 /** A mounted YouTube card requests room only while docked. */
 export function setYoutubeCard(active: boolean): void {
