@@ -32,17 +32,25 @@ paused, run `hz system daemon resume`.
 
 ## 5. The calendar is not read
 
-The Calendar page says "Can't read your calendar since" and a time. Run `hz system connector test google`
-(use the name of your calendar connector). It makes one cheap read-only call and says whether it worked. If the
-sign-in expired, run `hz system connector connect google`, or choose **Sign in** on the Calendar page.
+**Calendar** says "Can't read your calendar since" and a time. On the computer that runs Heinzel, choose the sign-in
+button there, such as **Sign in to Google with read and write access**.
+
+If there is no button, run `hz system connector test google`. It makes one read-only call and says whether it worked.
+`hz system connector list` shows the name to use for another calendar.
 
 ## 6. No meeting reminders on the Mac
 
-Check three things. **Settings → Notifications** has **Calendar reminders** on.
-`hz system daemon status` says the service is installed and loaded.
+First see which of the two you use. The countdown replaces the short notices.
 
-macOS must allow Heinzel Notifier: run `hz system notify settings` to open the
-right page, then `hz system notify test` to pop up a test notice. The test exits 1 if nothing could show it.
+**The countdown window:** the Mac app must run, and it must be the native one. In **Settings → This computer →
+Configuration files**, **Attention countdown** must be on. If you hid the window, choose **Show countdown window** in
+**Calendar**.
+
+**The short notices:** **Attention countdown** must be off, and **Calendar reminders** on in **Settings →
+Notifications**. `hz system daemon status` must say the background service is installed and loaded.
+
+macOS must also allow Heinzel Notifier. `hz system notify settings` opens the right page. Then
+`hz system notify test --native` pops up a test notice, and exits 1 if nothing could show it.
 
 ## 7. No notices on the phone
 
@@ -72,4 +80,4 @@ foreground, and **Ctrl-C** stops it.
 ## Still stuck
 
 Run `hz system doctor --json` and read the failing checks. [Install](install.md) covers updates and recovery.
-The [calendar guide](calendar-and-meetings.md) covers reminders.
+The [calendar guide](calendar-and-meetings.md) covers reminders and the countdown.

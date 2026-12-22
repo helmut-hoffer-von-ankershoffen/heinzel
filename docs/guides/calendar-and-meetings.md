@@ -1,76 +1,94 @@
 ---
 title: Calendar and meetings
-description: Meeting reminders, the countdown, overlapping meetings, running late, invitations and what others are told.
+description: A countdown on your Mac to join and end meetings in time.
 ---
 
 # Calendar and meetings
 
-Heinzel reads your calendar and helps you reach each meeting and end it on time. It changes nothing in your
-calendar unless you answer, extend or move a meeting.
+Heinzel reads your calendar and helps you through the day.
 
-## Turn it on
+- A small window on your Mac counts down to the next meeting, or to the end of this one.
+- When meetings overlap, it asks which one you go to.
+- New invitations wait until you are free.
 
-1. Connect a calendar with **Connect a calendar…** on the Calendar page.
-2. In **Settings → Notifications**, turn on **Calendar reminders**.
-3. Turn on the background service when the page asks. It reads your calendar about every 30 seconds, also while
-   the app is closed,.
+## Switch it on
 
-## The countdown and the pop-up
+The countdown is a preview: off at first, and it may still change.
 
-The Mac app shows a countdown window and a pop-up before and during a meeting, with the buttons that fit now: **Join**, **On my way**, **Running late…**, **End meeting**. At most
-four are in sight. The rest are behind **More**. Ending comes first. Staying longer comes last.
+1. Open **Calendar** in the app. Choose **Connect a calendar…** and sign in.
+2. Open **Settings → This computer → Configuration files**. Under **Preview features**, turn on **Attention
+   countdown**.
+3. Choose **Restart now**. Keep the Mac app running.
+
+The window needs the native Mac app: `hz app install --flavor native` installs it.
+
+**Only want a short notice?** Leave the preview off. Turn on **Settings → Notifications → Calendar reminders**, and
+**Turn on background service** in **Calendar**. A notice comes 5 minutes before a meeting starts or ends.
+
+## Before a meeting
+
+The countdown appears 10 minutes before, or 20 for a meeting at an address. In the last minute it moves to the middle
+of the screen. It rings too, unless you are in a meeting or a call.
+
+- **Join** opens the video call.
+- **On my way** stops the sounds and tells nobody.
+- **Running late…** shows a mail to the organizer, or to the guests of your own meeting. **Send** approves it.
+- **…** holds the rest, such as **Decline…**, **Mute** and **Hide**.
 
 ## Two meetings at once
 
-When accepted meetings overlap, Heinzel names them all and asks once: **Which one do you go to?** It never
-picks for you, drops none and changes none of your answers.
+Heinzel asks **Which one do you go to?** It never picks for you.
 
-- It hints with a reason: you organize it, you are required, or the group is smaller.
-- It asks from 30 minutes before. From 10 minutes before, the pop-up shows each meeting with its **Join**.
-- Joining one is your choice. **Stay here** keeps the running one. The choice holds on every device.
-- If the chosen meeting is cancelled, declined or moved by more than 15 minutes, the others count again.
+- One may stand first, with the reason, such as "you organize it".
+- **Join** or **I’ll go** chooses. **Stay here** keeps you in the running meeting.
+- Then you say what happens to the other one.
 
-## End on time, or stay longer
+If your choice is cancelled or moves by over 15 minutes, the other one counts again.
 
-**End meeting** is one click. **Stay longer…** offers 5, 10 or 15 minutes and shows the price first: nothing, a
-meeting that waits with its people, or minutes of your focus time or time off.
+## End on time
 
-Heinzel also shows what comes next, by the calendar's own types (meeting, focus time, time off, a block of your own,
-nothing), never by a guess from a title. **Short break** is offered while 3 minutes or more
-remain before you must go. **Start focus** starts focus time.
+- **End meeting** takes one click. **Join** and **On my way** for the next meeting end this one too.
+- **Short break** is quiet until 2 minutes before a call, or 5 before a room.
+- **Start focus** appears when focus time comes next.
+- **Stay longer…** or **Extend…** offers 5, 10 or 15 minutes. It first shows what that costs.
 
-A quiet line under the meeting cards counts the week's meetings that ended in time. It is for you alone.
+## When an invitation comes
 
-## On my way and running late
+A silent card shows it in your working hours, but not during a meeting, a call, focus time or time off.
 
-**On my way** says when to set out: 2 minutes before a call, 5 before a room, and for an address the way plus 5.
-Heinzel cannot measure a way. Without a shared location it counts 20 minutes.
+- **Accept** and **Maybe** go out after 5 seconds. Until then, **Undo** stops them.
+- **Decline…** first shows what the organizer gets.
+- In a series, you answer for one date.
 
-**Running late…** drafts a short message to the organizer. You see it first.
+After half a minute the card closes. The invitation stays in **Calendar**.
 
-## Invitations
+## Your week
 
-New invitations show only while you are free, in your working hours, with no meeting in the next 5 minutes. Each
-asks once, then folds into a list under the meeting cards after half a minute.
+**Calendar** tells only you how many meetings ended in time, going by your clicks.
 
-**Accept** and **Maybe** go out after 5 seconds, so you can undo. **Decline…** first shows what the organizer
-gets. In a series, your answer is for that date. `org.countdown.invitations` chooses where they show: `pop-up`
-(default, a silent card), `menu` (only the calendar and its menu) or `off` (also deletes the stored
-digest).
+## What others are told
 
-## What others are told, and what never
+- Joining, ending and breaks tell nobody.
+- If staying longer makes you late, you first see a mail to the next organizer. You decide if it goes out.
+- Two switches, both off, change that. One tells the next meeting on Slack, in simple cases at once. The other moves
+  your own meetings, and their guests get a calendar update.
+- No message names the meeting you are in.
 
-- Only one person can hear from a stay-longer: the organizer of the next meeting you would be late for. It is one
-  fixed line, such as "I'm running N min late for Y". You see it first, unless it is the plain case you switched on.
-- Two switches, both off: `org.countdown.extend_notify_slack` (Slack, needs the Slack plugin) and
-  `org.countdown.extend_updates_calendar` (moves the end of a meeting you organize, that date only).
-- No message names the running meeting, its guests or its room.
-- A private meeting has no title in the pop-up or on a locked screen.
+The window hides a private title until you click, and all titles on a mirrored display. Heinzel cannot see that you
+share your screen: turn on **Hide titles in the pop-up** first.
 
 ## Settings
 
-`system.notify.calendar` (off), `org.countdown.invitations` (`pop-up`), `org.countdown.hide_titles` (off),
-`org.countdown.week_line` (on), `org.countdown.extend_notify_slack` (off) and `org.countdown.extend_updates_calendar`
-(off). They are yours alone: a project's `hz.toml` cannot set them. Find them in **Settings** or with
-`hz system config show`. Heinzel cannot tell when you share a window, so
-`hide_titles` (or the switch behind **More**) hides them in the pop-up. If the calendar cannot be read, see [Troubleshooting](troubleshooting.md).
+The last five: **Settings → Organisation → You**.
+
+| In the app | Key | At first |
+| --- | --- | --- |
+| Preview features | `hz.features` | none |
+| Calendar reminders | `system.notify.calendar` | off |
+| Invitations | `org.countdown.invitations` | `pop-up` |
+| Hide titles in the pop-up | `org.countdown.hide_titles` | off |
+| Show how your week's meetings ended | `org.countdown.week_line` | on |
+| Tell your next meeting on Slack when you extend | `org.countdown.extend_notify_slack` | off |
+| Move your own meetings when you extend | `org.countdown.extend_updates_calendar` | off |
+
+See [iPhone and iPad](iphone-and-ipad.md), [Troubleshooting](troubleshooting.md).
