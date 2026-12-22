@@ -1,5 +1,5 @@
 import { QueryClient, QueryClientProvider, useQuery } from "@tanstack/react-query";
-import { render, screen } from "@testing-library/react";
+import { fireEvent, render, screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { Play } from "lucide-react";
 import { afterEach, expect, it, vi } from "vitest";
@@ -121,6 +121,32 @@ it("keeps a pinned footer pane above a neighbouring hover preview", async () => 
     "z-[calc(var(--layer-popover,40)+1)]",
   );
   expect(screen.getByRole("region", { name: "Daemon" }).parentElement).toHaveClass("z-[var(--layer-popover,40)]");
+});
+
+it("opens for a mouse that moves onto it, not for one it appears under", async () => {
+  render(<FooterItem label="Audio" state="off" text="Audio" />);
+  const button = screen.getByRole("button", { name: "Audio" });
+  // What a browser sends when the pane that covered the button closes: the resting mouse is now over it.
+  fireEvent.pointerOver(button, { pointerType: "mouse" });
+  fireEvent.mouseOver(button);
+  expect(screen.queryByRole("region", { name: "Audio" })).not.toBeInTheDocument();
+  fireEvent.pointerMove(button, { pointerType: "mouse" });
+  expect(screen.getByRole("region", { name: "Audio" })).toBeInTheDocument();
+});
+
+it("closes at the second tap on a touch screen", async () => {
+  const user = userEvent.setup();
+  render(<FooterItem label="Audio" state="off" text="Audio" />);
+  const button = screen.getByRole("button", { name: "Audio" });
+  const tap = async () => {
+    fireEvent.pointerMove(button, { pointerType: "touch" });
+    fireEvent.mouseOver(button); // phones add the mouse events of a click after the touch
+    await user.pointer({ target: button, keys: "[TouchA]" });
+  };
+  await tap();
+  expect(screen.getByRole("region", { name: "Audio" })).toBeInTheDocument();
+  await tap();
+  expect(screen.queryByRole("region", { name: "Audio" })).not.toBeInTheDocument();
 });
 
 it("keeps a steady footer value at a fixed digit width that never shrinks", () => {
