@@ -53,6 +53,8 @@ HEX_64_PATTERN = r"^[0-9a-f]{64}$"
 HEX_32_PATTERN = r"^[0-9a-f]{32}$"
 DEVICES_FILENAME = "devices.json"
 MAX_EARLIER = 2
+SHARED_SIGN_IN = "iCloud sign-in"
+"""What the Mac app calls the sign-in it shares with the person's other devices (`CloudSignInPlan.deviceName`)."""
 
 
 class Device(BaseModel):

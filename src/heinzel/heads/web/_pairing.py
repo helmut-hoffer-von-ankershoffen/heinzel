@@ -25,14 +25,12 @@ from heinzel.heads import _kit
 from heinzel.heads.web._sign_ins import SignIns
 from heinzel.heads.web._widget_fence_routes import paired_token
 from heinzel.kernel import NoticeKind, Notifications
-from heinzel.modules.system.client import DeviceAccess, McpToken, Removal
+from heinzel.modules.system.client import SHARED_SIGN_IN, DeviceAccess, McpToken, Removal
 
 if TYPE_CHECKING:
     from heinzel.kernel import _head_view
 
 FORBIDDEN = 403
-SHARED_SIGN_IN = "iCloud sign-in"
-"""What the Mac app calls the sign-in it shares with the person's other devices (`CloudSignInPlan.deviceName`)."""
 EVERY_SECONDS = 3600.0
 FIRST_SECONDS = 60.0
 """How long after its start the server looks first: a start has more urgent work."""
@@ -122,7 +120,14 @@ def _for_device(app: FastAPI, access: DeviceAccess, unpaired: Callable[[bool], o
         plan = access.plan(this(request))
         if not plan.devices:
             return _refused("only a paired device asks this.")
-        return JSONResponse({"id": this(request), "tokens": _names(plan.tokens), "unknown": _names(plan.unknown)})
+        return JSONResponse(
+            {
+                "id": this(request),
+                "shared": plan.shared,
+                "tokens": _names(plan.tokens),
+                "unknown": _names(plan.unknown),
+            }
+        )
 
     @app.delete("/_web/device", include_in_schema=False)
     async def forget(request: Request, whole: bool = False) -> JSONResponse:

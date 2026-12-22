@@ -8,7 +8,7 @@ asks the person first lists those too, by `words`.
 from collections.abc import Iterable
 from dataclasses import dataclass, field
 
-from heinzel.modules.system.client._devices import Device, Devices
+from heinzel.modules.system.client._devices import SHARED_SIGN_IN, Device, Devices
 from heinzel.modules.system.client._mcp_tokens import McpToken, McpTokens
 
 
@@ -22,9 +22,20 @@ class Removal:
     unknown: list[McpToken] = field(default_factory=list[McpToken])
     """Of unknown origin: they stay."""
 
+    @property
+    def shared(self) -> bool:
+        """Whether the sign-in the Mac app shares through iCloud is among them."""
+        return any(device.name == SHARED_SIGN_IN for device in self.devices)
+
     def words(self) -> list[str]:
-        """What happens to the access tokens, one sentence per line; none when there is nothing to say."""
+        """What else the person has to know, one sentence or two per line; none when there is nothing to say."""
         lines: list[str] = []
+        if self.shared:
+            lines.append(
+                f"{SHARED_SIGN_IN} is every device that signs in through iCloud. While Sync Sign-in with iCloud is on "
+                "in the Mac app, it makes a new one within a minute, and they all get it. To keep a lost device out, "
+                "remove it from your Apple account first."
+            )
         if len(self.tokens) == 1:
             lines.append(f"1 access token made there is revoked with it: {_names(self.tokens)}.")
         elif self.tokens:

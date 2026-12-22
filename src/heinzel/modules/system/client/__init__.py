@@ -15,7 +15,7 @@ __lazy_modules__ = [
 ]
 
 from heinzel.modules.system.client._access import DeviceAccess, Removal
-from heinzel.modules.system.client._devices import Devices
+from heinzel.modules.system.client._devices import SHARED_SIGN_IN, Devices
 from heinzel.modules.system.client._mcp_tokens import (
     READ,
     SCOPES,
@@ -35,6 +35,7 @@ from heinzel.modules.system.client._workspace_version import observe as observe_
 __all__ = [
     "READ",
     "SCOPES",
+    "SHARED_SIGN_IN",
     "WRITE",
     "DeviceAccess",
     "Devices",

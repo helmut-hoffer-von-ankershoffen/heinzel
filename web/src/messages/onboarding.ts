@@ -160,6 +160,8 @@ export const onboarding = {
   "device.ask": "Unpair this browser?",
   "device.askBody":
     "It is signed out at once. What it has open here ends, and so do its push notices. A new sign-in link pairs it again.",
+  "device.askShared":
+    "It is signed in through iCloud, so every device that uses that sign-in goes with it. While Sync Sign-in with iCloud is on in the Mac app, they all get a new one within a minute.",
   "device.askToken": "1 access token for an agent was made on it and is revoked too: {names}.",
   "device.askTokens": "{count} access tokens for agents were made on it and are revoked too: {names}.",
   "device.askUnknown":

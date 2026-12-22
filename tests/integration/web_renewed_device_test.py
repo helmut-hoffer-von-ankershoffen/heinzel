@@ -5,6 +5,7 @@ import threading
 import pytest
 from starlette.testclient import TestClient
 
+from heinzel.modules.system.client import DeviceAccess, Devices, McpTokens
 from heinzel.testing import scaled
 from tests.integration.web_removed_device_test import (
     AT_ONCE,
@@ -94,6 +95,18 @@ def test_a_removal_in_the_middle_of_a_renewal_wins(world, by):  # noqa: F811
     assert mint(client)["id"] != old["id"]
 
 
+def test_whoever_removes_it_learns_that_the_mac_app_makes_a_new_one(world):  # noqa: F811
+    app, devices, _, _ = world
+    client = TestClient(app)
+    shared = mint(client)
+    own = client.post("/api/_web/device", headers=bearer(TOKEN), json={"name": "Safari on iPhone"}).json()
+    asked = [client.get("/api/_web/device", headers=bearer(key["token"])).json() for key in (shared, own)]
+    assert [answer["shared"] for answer in asked] == [True, False]
+    access = DeviceAccess(devices, McpTokens(devices.directory))
+    assert "remove it from your Apple account" in " ".join(access.plan(shared["id"]).words())
+    assert access.plan(own["id"]).words() == []
+
+
 def test_switching_the_sharing_off_removes_the_device(world):  # noqa: F811
     app, _, elsewhere, _ = world
     client = TestClient(app)
@@ -113,7 +126,6 @@ def test_only_the_shared_sign_in_is_one_device(world):  # noqa: F811
 
 
 def test_a_widgets_fence_goes_on_with_the_new_key(tmp_path):
-    from heinzel.modules.system.client import Devices
 
     devices = Devices(tmp_path / "web")
     first, old = devices.pair_shared("iCloud sign-in")
@@ -128,7 +140,6 @@ def test_a_widgets_fence_goes_on_with_the_new_key(tmp_path):
 
 
 def test_the_keys_before_the_last_two_renewals_are_gone(tmp_path):
-    from heinzel.modules.system.client import Devices
 
     devices = Devices(tmp_path / "web")
     keys = [devices.pair_shared("iCloud sign-in")[1] for _ in range(4)]  # the Mac never came to let one go

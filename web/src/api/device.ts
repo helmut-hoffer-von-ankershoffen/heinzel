@@ -71,6 +71,8 @@ export function followSessions(fetcher: typeof fetch = (request) => globalThis.f
 
 /** An access token for an agent that goes with this device, or that nobody knows where it was made. */
 export type DeviceHoldings = {
+  /** Whether it is the sign-in the Mac app shares through iCloud, so other devices go with it. */
+  shared?: boolean;
   tokens: { actor: string; scope: string }[];
   unknown: { actor: string; scope: string }[];
 };

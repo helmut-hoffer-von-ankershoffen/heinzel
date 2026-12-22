@@ -55,6 +55,13 @@ it("asks first, naming the access tokens that go and those that may have been ma
   expect(sessionStorage.getItem("hz.token")).toBeNull();
 });
 
+it("says that a sign-in shared through iCloud is more than this device", async () => {
+  holdings = Response.json({ id: "ab12", shared: true, tokens: [], unknown: [] });
+  render(<UnpairDevice onUnpaired={() => {}} />);
+  await userEvent.setup().click(screen.getByRole("button", { name: "Unpair" }));
+  expect(await screen.findByRole("alertdialog")).toHaveTextContent("every device that uses that sign-in goes with it");
+});
+
 it("says so when the host can't tell which tokens go with it", async () => {
   holdings = new Response(null, { status: 405 });
   render(<UnpairDevice onUnpaired={() => {}} />);

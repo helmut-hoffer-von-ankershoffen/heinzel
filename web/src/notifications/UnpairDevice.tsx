@@ -53,6 +53,7 @@ export function UnpairDevice({ onUnpaired }: Readonly<{ onUnpaired: () => void }
         {t("device.ask")}
       </p>
       <p className="text-muted-foreground">{t("device.askBody")}</p>
+      {holds?.shared && <p>{t("device.askShared")}</p>}
       {made.length > 0 && (
         <p>
           {t(made.length === 1 ? "device.askToken" : "device.askTokens", { count: made.length, names: names(made) })}
