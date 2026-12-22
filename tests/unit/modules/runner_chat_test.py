@@ -628,9 +628,22 @@ def test_empty_chats_go_before_an_older_chat_with_something_in_it(settings):
     store.save(talked)
     _aged(store, talked.id, 10_000)
     for _ in range(5):
-        store.create(None)
+        _aged(store, store.create(None).id, 2 * 86400)  # empty for a day: a chat nobody came back to
+    store.create(None)
     assert talked.id in {s.id for s in store.sessions()}
     assert len(store.sessions()) == 2
+
+
+def test_an_empty_chat_just_opened_in_another_window_is_not_removed_by_the_next_one(settings):
+    store = ChatStore(settings, ChatSettings(keep_sessions=5), RunnerSettings())
+    for index in range(5):
+        used = store.create(None)
+        used.messages = [ChatMessage(role="user", text=f"question {index}", at=now())]
+        store.save(used)
+    window_one = store.create(None)  # nothing said yet
+    window_two = store.create(None)
+    assert {window_one.id, window_two.id} <= {s.id for s in store.sessions()}
+    assert store.load(window_one.id).id == window_one.id  # base: "There is no chat session"
 
 
 def test_the_chat_just_made_is_never_the_one_removed(settings):

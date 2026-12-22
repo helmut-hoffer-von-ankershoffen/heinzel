@@ -113,6 +113,10 @@ def _write_private(path: Path, text: str) -> None:
             temporary.unlink()
 
 
+EMPTY_GRACE = timedelta(days=1)
+"""How long a chat without a message is a chat still to be used, not yet one to clear first."""
+
+
 class ChatStore(McpChatSessions):
     """Reads, writes and prunes chat sessions."""
 
@@ -665,6 +669,8 @@ class ChatStore(McpChatSessions):
 
         A session with an action that still waits for an answer is never removed here, and neither is `protect`
         (the one just made). Over the count, empty sessions go first, the oldest of them, then the oldest of the rest.
+        A session is empty for this only when it has been empty for a day: one opened a moment ago in another window
+        is a chat still to be used.
 
         Returns:
             The ids removed.
@@ -682,8 +688,10 @@ class ChatStore(McpChatSessions):
                     continue
                 if chat.personal_session_id is not None:
                     continue  # A personal agent's continuous chat is not subject to generic chat retention.
-                kind = "waiting" if chat.pending else "used" if chat.messages else "empty"
-                found.append((marker.stat().st_mtime, path, kind))
+                modified = marker.stat().st_mtime
+                abandoned = not chat.messages and datetime.fromtimestamp(modified, UTC) < now() - EMPTY_GRACE
+                kind = "waiting" if chat.pending else "empty" if abandoned else "used"
+                found.append((modified, path, kind))
             elif path.is_dir() and not path.name.startswith("."):
                 with contextlib.suppress(OSError):
                     if datetime.fromtimestamp(path.stat().st_mtime, UTC) < cutoff:
