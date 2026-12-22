@@ -162,7 +162,7 @@ class ServiceManager(Protocol):
         ...
 
 
-class _EdgeRelease(Protocol):
+class _WheelRelease(Protocol):
     @property
     def version(self) -> str: ...
     @property
@@ -196,16 +196,16 @@ class ReleaseSource(Protocol):
         """The highest published version among the newest releases, in version order rather than by date."""
         ...
 
-    def edge_release(self, timeout: float) -> _EdgeRelease:
-        """The newest edge release: what the edge channel installs, and what Settings shows Edge takes today."""
+    def dev_release(self, timeout: float) -> _WheelRelease:
+        """The newest Dev release: what Dev installs, and what Settings shows Dev takes today."""
         ...
 
-    def beta_release(self, timeout: float) -> _EdgeRelease:
+    def beta_release(self, timeout: float) -> _WheelRelease:
         """The newest release on Beta: an accepted candidate, or Stable."""
         ...
 
-    def edge_wheel(self, version: str, timeout: float) -> _EdgeRelease:
-        """Release `version`'s wheel and digest as edge installs it, asked again before an automatic install."""
+    def release_wheel(self, version: str, timeout: float) -> _WheelRelease:
+        """Release `version`'s wheel and digest as Dev installs it, asked again before an automatic install."""
         ...
 
     def release_facts(self, version: str, timeout: float) -> _ReleaseFacts:

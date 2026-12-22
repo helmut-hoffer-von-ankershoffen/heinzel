@@ -14,7 +14,7 @@ pytestmark = pytest.mark.unit
 def test_release_service_keeps_published_class_paths():
     """The kernel facade and the original module resolve the same injectable types."""
     classes = (
-        "EdgeRelease",
+        "WheelRelease",
         "ReleaseFacts",
         "PluginRelease",
         "PluginNews",

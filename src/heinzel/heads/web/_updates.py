@@ -339,7 +339,9 @@ def add_updates(  # noqa: PLR0913 - the server's parts and its two busy checks, 
         enabled = current.update_check
         pin = installation.core_pin()
         source_allowed = pin is not None and (
-            pin.kind in {"release", "default", "index"} or pin.is_edge or (pin.kind == "ref" and pin.ref == "main")
+            pin.kind in {"release", "default", "index"}
+            or pin.is_release_wheel
+            or (pin.kind == "ref" and pin.ref == "main")
         )
         reason = (
             "Restart this UI with hz ui before updating."
@@ -352,6 +354,7 @@ def add_updates(  # noqa: PLR0913 - the server's parts and its two busy checks, 
             else None
         )
         desktop = _desktop_status(app_waits)
+        installed = _installed_core(installation) if restartable else None
         return UpdateStatus(
             current=__version__,
             latest=cache.latest if enabled else None,
@@ -363,8 +366,8 @@ def add_updates(  # noqa: PLR0913 - the server's parts and its two busy checks, 
             check_failed=enabled and cache.error is not None,
             check_error=" ".join(cache.error.split())[:300] if enabled and cache.error else None,
             reason=reason,
-            installed=_installed_core(installation) if restartable else None,
-            idle=not busy(),
+            installed=installed,
+            idle=not busy() and not (installed is not None and meeting(1.0)),  # idle, a window restarts this server
             app_idle=not app_busy() and not (desktop is not None and desktop.behind and meeting(1.0)),
             desktop=desktop,
         )
@@ -397,7 +400,7 @@ def _refuse_automatic(
         restartable
         and settings.auto_update
         and settings.update_check
-        and settings.update_channel in {"stable", "beta", "edge"}
+        and settings.update_channel in {"stable", "beta", "dev"}
     ):
         raise HTTPException(status_code=409, detail="Automatic desktop updates are off.")
     if busy():

@@ -10,7 +10,7 @@ until the hour resets. So the newest release is asked here first:
 2. github.com's release download URL of that wheel (a HEAD, not followed): a public release redirects to GitHub's
    storage, a draft or a deleted one answers 404. Only a public release counts, as the REST API's list said.
 3. The REST API, once per version, confirms what PyPI can't say: that a final version is not held for acceptance
-   (flagged pre-release, ADR 0114), and the moment GitHub published it, which the edge channel's age gate
+   (flagged pre-release, ADR 0114), and the moment GitHub published it, which Dev's age gate
    (`auto_update_min_age_hours`) measures from. Both never change, so a confirmed release is kept on disk. While the
    limit is used up, a final version is confirmed only by being Latest (github.com's redirect, never a pre-release);
    any other final version is never chosen. An unknown moment counts as too new, which holds an automatic update and
@@ -33,14 +33,16 @@ import urllib.request
 from dataclasses import dataclass
 from datetime import UTC, datetime
 from pathlib import Path
-from typing import cast
+from typing import TYPE_CHECKING, cast
 
 from packaging.version import InvalidVersion, Version
 
 from heinzel import __version__
-from heinzel.kernel import EdgeRelease
 from heinzel.modules.system import _github
 from heinzel.modules.system._pypi import MAX_BYTES, PYPI
+
+if TYPE_CHECKING:
+    from heinzel.kernel import WheelRelease
 
 PROJECT = "heinzel"
 PROJECT_URL = f"{PYPI}/pypi/{PROJECT}/json"
@@ -258,9 +260,11 @@ class Lookup:
         """Where GitHub serves the wheel of `version`."""
         return f"{self.wheels}{version}/{PROJECT}-{version}-py3-none-any.whl"
 
-    def edge(self, release: IndexRelease, published_at: datetime | None) -> EdgeRelease:
-        """`release` as the edge channel installs it: GitHub's wheel URL, bound by PyPI's digest of the same bytes."""
-        return EdgeRelease(str(release.version), self.wheel_url(release.version), release.sha256, published_at)
+    def bound(self, release: IndexRelease, published_at: datetime | None) -> "WheelRelease":
+        """`release` as Dev and Beta install it: GitHub's wheel URL, bound by PyPI's digest of the same bytes."""
+        from heinzel.kernel import WheelRelease  # noqa: PLC0415 - an earlier hz loads this file beside its own kernel
+
+        return WheelRelease(str(release.version), self.wheel_url(release.version), release.sha256, published_at)
 
     def newest(self, timeout: float, *, prereleases: bool) -> tuple[IndexRelease, datetime | None]:
         """The highest public, published version on PyPI (with `prereleases`, candidates too) and when it was published.

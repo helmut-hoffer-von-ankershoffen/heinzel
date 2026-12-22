@@ -9,6 +9,7 @@ from typing import Any, Literal, cast
 from packaging.version import InvalidVersion, Version
 from pydantic import BaseModel, Field, JsonValue
 
+from heinzel.services.core import _earlier_channel
 from heinzel.services.install._channels import shown_version
 
 ACCEPTANCE_EVENT = "web.auto_update.acceptance"
@@ -16,16 +17,16 @@ ACCEPTANCE_EVENT = "web.auto_update.acceptance"
 
 CHECK_EVERY = timedelta(minutes=30)
 """How often the server asks for newer releases."""
-EDGE_CHECK_EVERY = timedelta(minutes=1)
-"""How often a server on the edge channel asks, so a new release, hz or plugin, installs a minute after it is published
+DEV_CHECK_EVERY = timedelta(minutes=1)
+"""How often a server on Dev asks, so a new release, hz or plugin, installs a minute after it is published
 (ADR 0137 and 0114, amended 18 Dec). None of it spends GitHub's anonymous REST budget of 60 requests an hour: hz
 itself is found on PyPI (kept with its ETag, so an unchanged answer is a `304`) and github.com's download redirect
 (`_release_index`), its acceptance marker is one asset download; each plugin from the index is one GET of PyPI; a
 tagged plugin's tags come from an anonymous `git ls-remote`. Only a new release is asked further, through the
 person's `gh` login (`gh api --cache 10m`): its commit, its GitHub Release and, for an index plugin, that Release's
 files."""
-EDGE_JITTER = timedelta(seconds=15)
-"""At most this much is added to each check on edge at random."""
+DEV_JITTER = timedelta(seconds=15)
+"""At most this much is added to each check on Dev at random."""
 
 
 RECHECK_GAP = timedelta(seconds=60)
@@ -89,7 +90,7 @@ class Plan:
     plugin_commits: dict[str, str] = field(default_factory=dict[str, str])
     """For announced plugins pinned to a GitHub commit: the commit their release tag named when announced."""
     plugin_cutoffs: dict[str, str] = field(default_factory=dict[str, str])
-    """For plugins that install at once on edge: the upload time (RFC 3339) of the last file the check verified;
+    """For plugins that install at once on Dev: the upload time (RFC 3339) of the last file the check verified;
     the install resolves nothing newer (ADR 0137, amended 13 Dec)."""
     followed: list[str] = field(default_factory=list[str])
     """Plugins pinned to a GitHub commit whose release tags the last check could read: not updated by hand."""
@@ -98,13 +99,15 @@ class Plan:
     core_held: str | None = None
     """A newer hz release the last check held back, because its release is not accepted (yet)."""
     core_held_reason: str | None = None
-    """Why `core_held` waits, in plain words, when the edge channel holds it; None for stable's acceptance wait."""
+    """Why `core_held` waits, in plain words, when Dev or Beta holds it; None for stable's acceptance wait."""
     digest: str | None = None
-    """On edge: the sha256 of the announced hz release's wheel when it was announced; asked again before installing."""
-    edge_seen: str | None = None
-    """On edge: the newest release this installation saw there; `edge_seen_digest` is its wheel's digest then."""
-    edge_seen_digest: str | None = None
-    """The first digest of `edge_seen`'s wheel: another one later holds that release for good (ADR 0114)."""
+    """On Dev and Beta: the sha256 of the announced hz release's wheel as announced; asked again before installing."""
+    seen_version: str | None = None
+    """On Dev and Beta: the newest release this installation saw there; `seen_digest` is its wheel's digest then."""
+    seen_digest: str | None = None
+    """The first digest of `seen_version`'s wheel: another one later holds that release for good (ADR 0114)."""
+    earlier: bool = False
+    """The file also keeps the names an earlier hz knows, which can still be put back (`_earlier_names`)."""
     failed_at: datetime | None = None
     """When the last automatic update failed; None once one worked (zeqvc)."""
     failed_reason: str | None = None
@@ -129,6 +132,10 @@ class Plan:
     def pending(self) -> bool:
         """Whether anything newer is waiting to be installed."""
         return self.core is not None or bool(self.plugins)
+
+    def opens(self, now: datetime) -> bool:
+        """Whether the countdown runs, or may start at `now` if nothing holds it off."""
+        return self.pending and (self.apply_at is not None or self.window_at is None or now >= self.window_at)
 
     def expired(self, running: str, now: datetime) -> bool:
         """Whether the failure kept is history: its version is older than `running`, or its retry time passed."""
@@ -157,7 +164,7 @@ class Plan:
         def stamp(value: datetime | None) -> str | None:
             return value.isoformat() if value else None
 
-        return {
+        saved = {
             "core": self.core,
             "plugins": self.plugins,
             "window_at": stamp(self.window_at),
@@ -177,8 +184,8 @@ class Plan:
             "core_held": self.core_held,
             "core_held_reason": self.core_held_reason,
             "digest": self.digest,
-            "edge_seen": self.edge_seen,
-            "edge_seen_digest": self.edge_seen_digest,
+            "seen_version": self.seen_version,
+            "seen_digest": self.seen_digest,
             "failed_at": stamp(self.failed_at),
             "failed_reason": self.failed_reason,
             "blocked": self.blocked,
@@ -188,6 +195,7 @@ class Plan:
             "failed_downloads": self.failed_downloads,
             "handover_retry_until": stamp(self.handover_retry_until),
         }
+        return _earlier_channel.beside(saved) if self.earlier else saved
 
     @classmethod
     def from_json(cls, data: object, *, fresh: bool = False) -> "Plan":
@@ -261,8 +269,9 @@ class Plan:
             core_held=text("core_held"),
             core_held_reason=text("core_held_reason"),
             digest=text("digest"),
-            edge_seen=text("edge_seen"),
-            edge_seen_digest=text("edge_seen_digest"),
+            seen_version=_earlier_channel.seen(values, "seen_version"),
+            seen_digest=_earlier_channel.seen(values, "seen_digest"),
+            earlier=_earlier_channel.in_plan(values),
         )
 
 
@@ -388,7 +397,7 @@ def success_message(running: str) -> str:
 
 def done(plan: Plan, message: str) -> None:
     """Forget what was pending after an update that worked, keeping the message that says so and what is followed."""
-    plan.__dict__.update(Plan(message=message, followed=list(plan.followed)).__dict__)
+    plan.__dict__.update(Plan(message=message, followed=list(plan.followed), earlier=plan.earlier).__dict__)
 
 
 def settle(plan: Plan, running: str, now: datetime) -> None:
@@ -527,7 +536,7 @@ class AutoUpdateStatus(BaseModel):
     )
     core_held_reason: str | None = Field(
         default=None,
-        description="On the edge channel: why automatic updates hold `core_held` back, in plain words (not accepted "
+        description="On Dev and Beta: why automatic updates hold `core_held` back, in plain words (not accepted "
         "yet, too new, or the installed one is still being tried out); None on stable, where it is acceptance.",
     )
     blocked: str | None = Field(

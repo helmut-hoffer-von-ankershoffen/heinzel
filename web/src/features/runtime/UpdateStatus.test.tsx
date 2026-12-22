@@ -909,7 +909,7 @@ it("refuses a click when what would be installed changed, shows it, and waits fo
   expect(vi.mocked(startUpdate).mock.calls[1]?.[4]).toEqual({ plan: "server-plan", desktop: true });
 });
 
-it.each(["edge", "main"])(
+it.each(["dev", "main"])(
   "names the %s build on the button, never a stable version, and sends that plan",
   async (channel) => {
     const followed = {
@@ -925,22 +925,22 @@ it.each(["edge", "main"])(
       "/api/system/config/show": { ...config, settings: [autoUpdate, followed] },
       "/api/auto-update": { ...autoOn, core_held: null, message: null },
     });
-    const core = channel === "edge" ? "hz 0.1.0 → 0.3.0rc1" : "hz 0.1.0 moves to the newest commit of main.";
+    const core = channel === "dev" ? "hz 0.1.0 → 0.3.0rc1" : "hz 0.1.0 moves to the newest commit of main.";
     vi.mocked(readUpdatePlan).mockResolvedValue({ ...updatePlan, core, token: "channel-plan" });
     const user = userEvent.setup();
     renderAt("/");
-    // On edge automatic updates install release candidates themselves, so the pane says one waits; on main a person acts.
+    // On Dev automatic updates install release candidates themselves, so the pane says one waits; on main a person acts.
     const headline =
-      channel === "edge" ? "You have 0.1.0 · 0.2.0 is waiting" : "A newer build is available · install it here";
+      channel === "dev" ? "You have 0.1.0 · 0.2.0 is waiting" : "A newer build is available · install it here";
     await user.click(await screen.findByRole("button", { name: new RegExp(`^${headline}, `) }));
     const pane = await screen.findByRole("region", { name: headline });
     const button = await within(pane).findByRole("button", {
-      name: `Get the newest ${channel === "edge" ? "Dev" : channel} build`,
+      name: `Get the newest ${channel === "dev" ? "Dev" : channel} build`,
     });
     // The click does not install the stable release the plan's `latest` names: no line of the pane says it would.
     expect(
       within(pane).getByText(
-        `${channel === "edge" ? "Skips its tests: installs" : "Installs"} the newest ${channel === "edge" ? "Dev" : channel} build of Heinzelmännchen and heinzel-weather 0.5.4, then restarts.`,
+        `${channel === "dev" ? "Skips its tests: installs" : "Installs"} the newest ${channel === "dev" ? "Dev" : channel} build of Heinzelmännchen and heinzel-weather 0.5.4, then restarts.`,
       ),
     ).toBeVisible();
     expect(pane).not.toHaveTextContent(/(Heinzelmännchen|→|to|Install) 0\.2\.0/);
@@ -954,12 +954,12 @@ it.each(["edge", "main"])(
 );
 
 it("offers no install before the settings say which channel hz follows", async () => {
-  // On edge the plan's `latest` is the newest stable release, which a click does not install.
+  // On Dev the plan's `latest` is the newest stable release, which a click does not install.
   let answer: (value: unknown) => void = () => {};
   const answered = new Promise((resolve) => {
     answer = resolve;
   });
-  const followed = { ...autoUpdate, key: "update_channel", value: "edge", default: "stable", env: "HZ_UPDATE_CHANNEL" };
+  const followed = { ...autoUpdate, key: "update_channel", value: "dev", default: "stable", env: "HZ_UPDATE_CHANNEL" };
   mockApi({ ...shell, "/api/update-status": status, "/api/system/config/show": () => answered });
   vi.mocked(readUpdatePlan).mockResolvedValue(updatePlan);
   const user = userEvent.setup();

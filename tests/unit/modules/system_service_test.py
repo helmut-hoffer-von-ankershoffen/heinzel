@@ -280,10 +280,10 @@ def test_a_final_release_with_the_flag_false_is_still_offered(github):
     assert GitHubReleases("someone/heinzel").latest(2) == ("99.0.0", RELEASE["html_url"])
 
 
-def test_the_edge_channel_still_follows_release_candidates(monkeypatch):
-    edge = GitHubReleases("someone/heinzel", channel="edge")
-    monkeypatch.setattr(edge, "edge_release", lambda _t: SimpleNamespace(version="99.1.0rc1"))
-    assert edge.latest(2) == ("99.1.0rc1", None)
+def test_the_dev_channel_still_follows_release_candidates(monkeypatch):
+    dev = GitHubReleases("someone/heinzel", channel="dev")
+    monkeypatch.setattr(dev, "dev_release", lambda _t: SimpleNamespace(version="99.1.0rc1"))
+    assert dev.latest(2) == ("99.1.0rc1", None)
 
 
 def test_the_redirect_is_asked_without_a_token_and_never_followed(monkeypatch):
@@ -387,9 +387,9 @@ def test_doctor_says_what_the_release_cache_knows(settings, cache_state, update_
     ("stored", "variable", "expected"),
     [
         ('"of-tomorrow"', None, "hz system config set hz.update_channel stable"),
-        ('"edge"', "of-tomorrow", "Change HZ_UPDATE_CHANNEL on this computer"),
-        ('"of-tomorrow"', "edge", None),
-        ('"edge"', None, None),
+        ('"dev"', "of-tomorrow", "Change HZ_UPDATE_CHANNEL on this computer"),
+        ('"of-tomorrow"', "dev", None),
+        ('"dev"', None, None),
     ],
 )
 def test_doctor_names_a_stored_channel_it_does_not_know(tmp_path, monkeypatch, stored, variable, expected):
@@ -492,7 +492,7 @@ ACCEPTED = {"schema": 1, "project": "heinzel", "version": "1.2.4", "accepted": T
         ({k: v for k, v in ACCEPTED.items() if k != "schema"}, ""),
     ],
 )
-def test_edge_reads_which_wheel_a_marker_accepted_and_nothing_unbound_matches(monkeypatch, marker, expected):
+def test_dev_reads_which_wheel_a_marker_accepted_and_nothing_unbound_matches(monkeypatch, marker, expected):
     _marker(monkeypatch, json.dumps(marker).encode())
     assert GitHubReleases("org/heinzel").accepted_wheel("1.2.4", 1.0) == expected
 

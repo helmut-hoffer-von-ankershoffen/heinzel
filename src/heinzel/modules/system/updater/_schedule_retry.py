@@ -9,7 +9,7 @@ A part of `_schedule.Schedule`, which it extends.
   (a doctor fix, the standard reinstall), the next check tries again (4d0pr).
 - An update that couldn't be downloaded installed nothing: it is tried again after `DOWNLOAD_RETRY`, doubling up to
   the six hours, so a short network drop costs minutes (6m5cb).
-- A verified plugin rollback whose handover was uncertain gets one early countdown on edge if a fresh check
+- A verified plugin rollback whose handover was uncertain gets one early countdown on Dev if a fresh check
   confirms the same selection and the daemon has observed that exact restored installation (82t2x).
 """
 

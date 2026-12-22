@@ -47,7 +47,7 @@ export type Inputs = {
   /** The check the person just asked for, until it is old news. */
   checked?: Checked | null;
   /**
-   * The channel hz follows. On `main` automatic updates never move hz itself: a person does. On `edge` they install
+   * The channel hz follows. On `main` automatic updates never move hz itself: a person does. On `dev` they install
    * an accepted release candidate like a stable release, and name the one they hold back with why.
    */
   channel?: string | null;
@@ -207,10 +207,10 @@ export function describe(input: Inputs): View {
   const planOff = plan?.phase === "off";
   const applying = input.phase !== null || plan?.phase === "applying";
   // hz on main is moved by a person; what a click installs there is that branch's newest build, which no published
-  // version number names. On edge automatic updates move hz too, by the release candidate's version.
+  // version number names. On Dev automatic updates move hz too, by the release candidate's version.
   const byChannel = input.channel === "main";
-  // Where the server itself asks for hz: on edge and main its own look is the one that counts.
-  const early = input.channel === "edge" || input.channel === "beta";
+  // Where the server itself asks for hz: on Dev and main its own look is the one that counts.
+  const early = input.channel === "dev" || input.channel === "beta";
   const serverAsks = byChannel || early;
   // Whether this installation can be updated from this pane at all.
   const canHere = status?.supported === true;
@@ -399,7 +399,7 @@ export function describe(input: Inputs): View {
     else if (plan.core_held === waiting) waitingWhy = `${t("updates.why.verdict")} ${t("updates.why.verdictNext")}`;
     else if (!looked || (lookedAt && lastOk && lookedAt.getTime() < lastOk.getTime()))
       waitingWhy = `${t("updates.why.unlooked")} ${t("updates.why.nothing")}`;
-    // On edge the server names every release it holds; without its words, no reason is guessed.
+    // On Dev the server names every release it holds; without its words, no reason is guessed.
     else if (early) waitingWhy = `${t("updates.why.unsaid")} ${t("updates.why.nothing")}`;
     else
       waitingWhy = `${hours ? t("updates.why.young", { hours }) : t("updates.why.youngUnknown")} ${t("updates.why.nothing")}`;
@@ -452,7 +452,7 @@ export function describe(input: Inputs): View {
   }
 
   // One time for both checks, and what it covers; each check's own time is a fact for the details. The server's own
-  // look counts for hz on edge and main, where it is the one that asks.
+  // look counts for hz on Dev and main, where it is the one that asks.
   const lookedAt = parse(plan?.checked_at);
   const coreAt = serverAsks ? later(lastOk, plan?.core_checked === true ? lookedAt : null) : lastOk;
   const pluginsAt = plan?.plugins_checked === true ? lookedAt : null;
@@ -474,7 +474,7 @@ export function describe(input: Inputs): View {
     facts.push(t("updates.fact.checkedPlugins", { when: whenText(pluginsAt, now) }));
   }
   for (const line of plan?.plugins_held ?? []) facts.push(line);
-  if (plan?.enabled) facts.push(t("updates.fact.every", { minutes: input.channel === "edge" ? 5 : 30 }));
+  if (plan?.enabled) facts.push(t("updates.fact.every", { minutes: input.channel === "dev" ? 5 : 30 }));
 
   if (input.checked) rows.unshift({ id: "checked", tone: "off", text: checkedText(input.checked, plan, now) });
 

@@ -95,9 +95,9 @@ def test_a_release_wheel_that_cannot_be_reached_is_a_failed_download(tmp_path, m
         raise AdoptionDeferredError(msg)
 
     monkeypatch.setattr(update, "_read_release_wheel", away)
-    edge = replace(news("9.9.10rc1"), digest="d" * 64)
+    dev = replace(news("9.9.10rc1"), digest="d" * 64)
     with pytest.raises(DownloadFailedError):
-        update.apply_announced(edge, current="1.0.0", folder=tmp_path / "state", trial=lambda _: True)
+        update.apply_announced(dev, current="1.0.0", folder=tmp_path / "state", trial=lambda _: True)
     assert runs == []
 
 

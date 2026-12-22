@@ -24,6 +24,7 @@ from heinzel.modules.system.daemon._scheduler import EXIT_INACTIVE, EXIT_TIMED_O
 from heinzel.modules.system.daemon._status_item import status_item
 from heinzel.modules.system.daemon._units import plist_path
 from heinzel.services.core._job_start import VARIABLE, JobStart
+from heinzel.services.install import _replaced_files, _start_check
 from heinzel.testing import scaled
 
 pytestmark = pytest.mark.unit
@@ -276,6 +277,27 @@ def test_serve_starts_nothing_while_paused(service, clock):
         loops=2,
     )
     assert started == []
+
+
+def test_a_supervisor_whose_files_were_replaced_ends_once_the_new_hz_starts(service, monkeypatch):
+    another = _replaced_files.Files(None, ("heinzel-0.0.1.dist-info",))
+    monkeypatch.setattr(_replaced_files, "_started_with", another)
+    monkeypatch.setattr(_replaced_files, "_loaded", False)
+    monkeypatch.setattr(_replaced_files, "_noticed", threading.Event())
+    monkeypatch.setattr(_replaced_files, "_words", _replaced_files.UPDATED)
+    starts, waited = iter([None, None, "2.0.0"]), []
+
+    def first_use(*_args, **_kwargs):
+        raise ModuleNotFoundError(name="heinzel.modules.system.daemon._later")
+
+    monkeypatch.setattr(service, "_attest_start", lambda: True)
+    monkeypatch.setattr(service, "_consume_resume_requests", first_use)
+    monkeypatch.setattr(_start_check, "starts", lambda: next(starts))
+    with pytest.raises(HeinzelError, match="was updated while this ran"):
+        service.serve(foreground=True, spawner=lambda task, slot: Child(1), sleep=waited.append)
+    assert waited == [60, 60]  # half replaced files: it stays, launchd would only start it into them again and again
+    heartbeat = json.loads((service.state_dir / "heartbeat.json").read_text())
+    assert "stopped_at" in heartbeat  # drained, as after SIGTERM
 
 
 def test_resume_job_is_consumed_by_the_next_loop(service, clock, tmp_path):

@@ -62,6 +62,7 @@ from heinzel.modules.system.daemon._wakeups import Wakeups
 from heinzel.services.core import _activity_recorder as activity
 from heinzel.services.core._activity import sampling
 from heinzel.services.core._job_start import JobStart, job_starts, loaded_lets
+from heinzel.services.install import _replaced_files, _start_check
 
 if TYPE_CHECKING:
     from datetime import tzinfo
@@ -423,12 +424,24 @@ class ResidentService:
         return [job for job in cast("list[object]", jobs) if isinstance(job, str)] if isinstance(jobs, list) else []
 
     def _loop_once(self, scheduler: Scheduler, started: datetime, *, manager_bound: bool) -> float:
-        scheduler.paused = self.paused
-        self._consume_resume_requests(scheduler)
-        with activity.head("scheduler"):
-            delay = scheduler.step()
-        self._write_heartbeat(scheduler, started, manager_bound=manager_bound)
-        return delay
+        """One look at the jobs; the seconds until the next.
+
+        Raises:
+            RestartingError: If an update replaced files this process still needs and the new hz starts: launchd or
+                systemd then starts it. As long as it doesn't, this process stays and looks again.
+        """
+        try:
+            with _replaced_files.answering():
+                scheduler.paused = self.paused
+                self._consume_resume_requests(scheduler)
+                with activity.head("scheduler"):
+                    delay = scheduler.step()
+                self._write_heartbeat(scheduler, started, manager_bound=manager_bound)
+                return delay
+        except _replaced_files.RestartingError:
+            if _start_check.starts() is not None:
+                raise
+            return _start_check.LATER.total_seconds()
 
     def _spawner(self) -> Spawner:
         """Children run this interpreter's hz, the same code as the supervisor, with its environment."""

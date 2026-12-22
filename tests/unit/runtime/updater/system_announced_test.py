@@ -565,12 +565,12 @@ def test_everything_is_held_but_the_announced_versions_and_nothing_installed_run
     assert (lifecycle.requested, lifecycle.pending) == (1, False)
 
 
-def test_on_edge_only_the_plugins_move_hz_stays_its_release_wheel_and_a_fresh_plugin_may_resolve(tmp_path, monkeypatch):
+def test_on_dev_only_the_plugins_move_hz_stays_its_release_wheel_and_a_fresh_plugin_may_resolve(tmp_path, monkeypatch):
     update, tool, lifecycle, runs = service(tmp_path, monkeypatch)
     wheel = f"{RELEASE_WHEEL_PREFIX}0.9.90rc1/heinzel-0.9.90rc1-py3-none-any.whl"
-    edge = CorePin("url", f"heinzel @ {wheel}", ref=wheel)
-    assert edge.is_edge
-    monkeypatch.setattr(tool, "core_pin", lambda: edge)
+    dev = CorePin("url", f"heinzel @ {wheel}", ref=wheel)
+    assert dev.is_release_wheel
+    monkeypatch.setattr(tool, "core_pin", lambda: dev)
     fresh = datetime(2026, 12, 13, 9, 4, tzinfo=UTC)
     plugins = Announcement(
         None,
@@ -632,18 +632,18 @@ def test_a_plugins_update_never_makes_a_chosen_wheel_hzs_own(tmp_path, monkeypat
 
 
 @pytest.mark.parametrize("from_tag", [False, True])
-def test_an_edge_release_installs_its_own_wheel_bound_by_the_announced_digest(tmp_path, monkeypatch, from_tag):
+def test_a_dev_release_installs_its_own_wheel_bound_by_the_announced_digest(tmp_path, monkeypatch, from_tag):
     core = f'{{ name = "heinzel", git = "{REPO}?rev=v1.0.0" }}' if from_tag else '{ name = "heinzel" }'
     update, tool, _, runs = service(tmp_path, monkeypatch, core=core)
     if not from_tag:
         wheel = f"{RELEASE_WHEEL_PREFIX}0.9.90rc1/heinzel-0.9.90rc1-py3-none-any.whl"
         monkeypatch.setattr(tool, "core_pin", lambda: CorePin("url", f"heinzel @ {wheel}", ref=wheel))
-    edge = replace(news("9.9.10rc1"), digest="d" * 64)
+    dev = replace(news("9.9.10rc1"), digest="d" * 64)
     read: list[tuple[str, str, int]] = []
     monkeypatch.setattr(
         update, "_read_release_wheel", lambda version, digest: read.append((version, digest, len(runs)))
     )
-    result = update.apply_announced(edge, current="1.0.0", folder=tmp_path / "state", trial=lambda v: True)
+    result = update.apply_announced(dev, current="1.0.0", folder=tmp_path / "state", trial=lambda v: True)
     assert (result.updated, result.after) == (True, "9.9.10rc1")
     assert read == [("9.9.10rc1", "d" * 64, 0)]  # uv checks no digest: hz reads the wheel first, before uv runs
     command, constraints = runs[0]
@@ -655,11 +655,11 @@ def test_an_edge_release_installs_its_own_wheel_bound_by_the_announced_digest(tm
     assert update.retagged == []  # no tag names this installation any more
 
 
-def test_an_edge_release_never_moves_an_installation_pinned_on_purpose(tmp_path, monkeypatch):
+def test_a_dev_release_never_moves_an_installation_pinned_on_purpose(tmp_path, monkeypatch):
     update, tool, _, runs = service(tmp_path, monkeypatch)
     monkeypatch.setattr(tool, "core_pin", lambda: CorePin("commit", f"heinzel @ git+{REPO}@{TAG_COMMIT}", TAG_COMMIT))
-    edge = replace(news("9.9.10rc1"), digest="d" * 64)
-    result = update.apply_announced(edge, current="1.0.0", folder=tmp_path / "state", trial=lambda v: True)
+    dev = replace(news("9.9.10rc1"), digest="d" * 64)
+    result = update.apply_announced(dev, current="1.0.0", folder=tmp_path / "state", trial=lambda v: True)
     assert (result.updated, result.refused, runs) == (False, True, [])
 
 
@@ -982,13 +982,13 @@ def test_a_marker_over_an_uncertain_installation_stays(tmp_path, monkeypatch):
     ("channel", "core", "digest"),
     [
         ("stable", "9.9.10rc1", "d" * 64),
-        ("edge", None, "d" * 64),
-        ("edge", "9.9.10rc1", "D" * 64),
-        ("edge", "9.9.10rc1/../../evil", "d" * 64),
-        ("edge", "9.9.10-rc1", "d" * 64),  # a version, but not as the wheel URL names it
+        ("dev", None, "d" * 64),
+        ("dev", "9.9.10rc1", "D" * 64),
+        ("dev", "9.9.10rc1/../../evil", "d" * 64),
+        ("dev", "9.9.10-rc1", "d" * 64),  # a version, but not as the wheel URL names it
     ],
 )
-def test_the_operation_installs_an_edge_wheel_only_on_edge_by_version_and_a_real_digest(channel, core, digest):
+def test_the_operation_installs_a_dev_wheel_only_on_dev_by_version_and_a_real_digest(channel, core, digest):
     from heinzel.modules.system import apply_announced
 
     settings = Settings(update_channel=channel)

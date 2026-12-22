@@ -304,6 +304,17 @@ def test_the_status_says_when_server_work_holds_an_automatic_restart(make_kernel
     assert app.get("/api/update-status", headers=AUTH).json()["idle"] is True
 
 
+def test_a_meeting_countdown_holds_the_restart_a_window_asks_for_by_itself(make_kernel, tmp_path, monkeypatch):
+    """An idle server that runs an older hz than is installed is restarted by the open window (`autoLoad.ts`)."""
+    on_screen = [True]
+    monkeypatch.setattr(web, "meeting_hold", lambda _kernel: lambda _wait: on_screen[0])
+    app = client(make_kernel, tmp_path, installation=Upgraded(tmp_path, "999.0.0"))
+    held = app.get("/api/update-status", headers=AUTH).json()
+    assert (held["installed"], held["idle"]) == ("999.0.0", False)
+    on_screen[0] = False
+    assert app.get("/api/update-status", headers=AUTH).json()["idle"] is True
+
+
 @pytest.mark.parametrize("step", ["applying", "restarting_to"])
 def test_an_automatic_update_in_progress_holds_an_automatic_restart(make_kernel, tmp_path, step):
     app = client(make_kernel, tmp_path, installation=Upgraded(tmp_path, "999.0.0"))
@@ -385,11 +396,11 @@ def test_automatic_desktop_restart_checks_enabled_local_policy_and_coalesces_req
     assert len(started) == 1
 
 
-@pytest.mark.parametrize(("channel", "status"), [("stable", 202), ("edge", 202), ("main", 409)])
+@pytest.mark.parametrize(("channel", "status"), [("stable", 202), ("dev", 202), ("main", 409)])
 def test_automatic_desktop_restart_follows_the_channels_automatic_updates_follow(
     make_kernel, tmp_path, monkeypatch, channel, status
 ):
-    """The open app's countdown ends here: on edge hz moved to rc18 and the app stayed on rc16 (bead bc8p1)."""
+    """The open app's countdown ends here: on Dev hz moved to rc18 and the app stayed on rc16 (bead bc8p1)."""
     _app_here(monkeypatch, "0.0.1", "native")
     monkeypatch.setattr(_updates.platform, "system", lambda: "Darwin")
     monkeypatch.setattr(Kernel, "fresh_settings", lambda self: self.settings)
@@ -408,7 +419,7 @@ def test_a_meeting_countdown_holds_the_apps_restart_until_it_is_answered(make_ke
     started, on_screen = [], [True]
     monkeypatch.setattr(web, "meeting_hold", lambda _kernel: lambda _wait: on_screen[0])
     monkeypatch.setattr(_updates.SYSTEM_RUNNER, "spawn", lambda command, **_kwargs: started.append(command))
-    app = client(make_kernel, tmp_path, automatic=True, channel="edge")
+    app = client(make_kernel, tmp_path, automatic=True, channel="dev")
     route = "/api/update-status/desktop"
 
     status = app.get("/api/update-status", headers=AUTH).json()
@@ -448,7 +459,7 @@ def test_a_daemon_job_every_minute_never_holds_off_the_apps_own_restart(make_ker
     monkeypatch.setattr(web.AutoUpdater, "waiting_for", lambda _self: ["a daemon job"])
     started = []
     monkeypatch.setattr(_updates.SYSTEM_RUNNER, "spawn", lambda command, **_kwargs: started.append(command))
-    app = client(make_kernel, tmp_path, automatic=True, channel="edge")
+    app = client(make_kernel, tmp_path, automatic=True, channel="dev")
     status = app.get("/api/update-status", headers=AUTH).json()
     assert (status["idle"], status["app_idle"]) == (False, True)
     monkeypatch.setattr(web.AutoUpdater, "serving", lambda _self: True)
@@ -470,7 +481,7 @@ def test_a_failed_app_update_is_tried_again_after_hours_and_never_a_fourth_time(
     # Each installer dies at once and says nothing.
     process = SimpleNamespace(poll=lambda: -9)
     monkeypatch.setattr(_updates.SYSTEM_RUNNER, "spawn", lambda command, **_kwargs: started.append(command) or process)
-    app = client(make_kernel, tmp_path, automatic=True, channel="edge")
+    app = client(make_kernel, tmp_path, automatic=True, channel="dev")
     route = "/api/update-status/desktop?automatic=true"
 
     def desktop():

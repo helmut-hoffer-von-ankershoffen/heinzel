@@ -62,7 +62,6 @@ _validate_receipt_policy = _policy.validate_receipt_policy
 # Receipt and pin parsing lives in services (K2a); these names stay this module's historical exports and patch
 # points (`_CompatibilityModule` below forwards a patch to the leaf that reads it).
 CORE_DISTRIBUTION = _receipt_pins.CORE_DISTRIBUTION
-EDGE_WHEEL_PREFIX = _receipt_pins.EDGE_WHEEL_PREFIX
 CorePin = _receipt_pins.CorePin
 IndexPluginPin = _receipt_pins.IndexPluginPin
 PinKind = _receipt_pins.PinKind

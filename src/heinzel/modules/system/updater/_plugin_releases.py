@@ -534,15 +534,15 @@ class PyPIPluginReleases(PluginReleases):
     def _at_once(
         self, found: dict[str, PluginRelease], old_enough: Callable[[PluginRelease], bool], timeout: float
     ) -> dict[str, datetime | None]:
-        """The releases too new for the gate that install at once on edge, each with its cutoff (None: no index file).
+        """The releases too new for the gate that install at once on Dev, each with its cutoff (None: no index file).
 
-        Only a gate that says `edge` asks (ADR 0137, amended 18 Dec: on edge nothing waits for a new release of a
+        Only a gate that says `dev` asks (ADR 0137, amended 18 Dec: on Dev nothing waits for a new release of a
         plugin the person follows or of a first-party one). A followed plugin's tagged release installs from its
         tag's commit, without a cutoff, but only from a maintainer's repository (`_adapter_tags.OWNER_REPOSITORIES`),
         with its published GitHub Release and a commit that says its version. A release from PyPI must be first-party
         (`released_until`); its cutoff is the upload time of its last file. All else keeps the minimum age.
         """
-        if not getattr(old_enough, "edge", False):
+        if not getattr(old_enough, "dev", False):
             return {}
         cutoffs: dict[str, datetime | None] = {}
         for name, release in found.items():

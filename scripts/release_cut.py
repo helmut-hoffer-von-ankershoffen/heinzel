@@ -19,7 +19,7 @@ release pull request path.
 `stamp` writes each release file with the release source rule's own `stamp` (`src/heinzel/heads/_release_source.py`),
 so the cut cannot write a byte the installed clients, Publish and PyPI would refuse; `verify` then runs Publish's
 check (`scripts/pypi_release.py`) on the commit and the local tag. `ready` is the switch: the cut pushes only when
-the repository variable RELEASE_CHANNELS names `edge` (or `beta`, below), the rulesets B1, B2, B3', B4a and B4b are
+the repository variable RELEASE_CHANNELS names `rc` (or `beta`, below), the rulesets B1, B2, B3', B4a and B4b are
 active as the settings note words them (research: release-branch settings, section 2), environment `release` admits
 branch `main` only (A1), every tag pattern the signing environment admits has the key-only creation rule and it
 admits `v*rc*` (B5'), and the signing policy of the stamped tree (`--root`, the tree Publish runs on the tag) signs the
@@ -35,7 +35,7 @@ The next candidate number counts `release/vX.Y.ZrcN` branches as taken as well a
 tag never makes a later cut plan the same version.
 
 **Plain numbers** (`--channels`, the value of RELEASE_CHANNELS, names `beta`): the candidate is cut as `vX.Y.Z`, the
-next number no tag or branch used up, and the same files are promoted to Stable later. Then `edge` is not needed, no
+next number no tag or branch used up, and the same files are promoted to Stable later. Then `rc` is not needed, no
 rc is cut any more, and the rules asked of `v*rc*` above are asked of every `v*` tag. Without `beta` a plain tag is
 refused everywhere here, as before.
 
@@ -76,7 +76,7 @@ STAMPED = (
 )
 """The release files a candidate stamps besides the changelog; `copier.yml` keeps the last final (release.sh)."""
 CHANGELOG = "CHANGELOG.md"
-CHANNEL = "edge"
+CHANNEL = "rc"
 SIGNING_ENVIRONMENT = "macos-developer-id"
 RELEASE_ENVIRONMENT = "release"
 KEY, NOBODY = "deploy key only", "no bypass"

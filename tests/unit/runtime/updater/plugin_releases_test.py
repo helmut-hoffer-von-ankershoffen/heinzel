@@ -293,18 +293,18 @@ def test_a_release_too_new_for_the_age_gate_is_listed_with_when_it_is_accepted()
     assert AgeGate(0, TAGGED).accepted_at(PluginRelease("1.0.0", None)) is None  # no gate: nothing waits
 
 
-@pytest.mark.parametrize("edge", [False, True])
-def test_an_explicit_wheel_path_inside_app_artifacts_is_never_followed(tmp_path, edge):
+@pytest.mark.parametrize("dev", [False, True])
+def test_an_explicit_wheel_path_inside_app_artifacts_is_never_followed(tmp_path, dev):
     path = tmp_path / "app-artifacts" / "heinzel_weather-0.4.0-py3-none-any.whl"
     pin = CorePin("local", f"heinzel-weather @ {path.as_uri()}", str(path), "heinzel-weather")
     releases = PyPIPluginReleases(
         Receipt([pin], {"heinzel-weather": "0.4.0"}), fetch=lambda *_: pytest.fail("asked the index for a local pin")
     )
-    assert releases.announceable(5.0, AgeGate(0, TAGGED, edge=edge)).releases == {}
+    assert releases.announceable(5.0, AgeGate(0, TAGGED, dev=dev)).releases == {}
 
 
-@pytest.mark.parametrize("edge", [False, True])
-def test_a_frequently_tagged_plugin_can_move_while_its_newest_tag_waits(edge):
+@pytest.mark.parametrize("dev", [False, True])
+def test_a_frequently_tagged_plugin_can_move_while_its_newest_tag_waits(dev):
     newest = "c" * 40
     github = GitHub(
         {"heinzel-weather": [("0.4.1", NEW["heinzel-weather"]), ("0.4.2", newest)]},
@@ -312,7 +312,7 @@ def test_a_frequently_tagged_plugin_can_move_while_its_newest_tag_waits(edge):
         dates={newest: TAGGED + timedelta(hours=20)},
     )
     receipt = Receipt([tagged_pin("heinzel-weather")], {"heinzel-weather": "0.4.0"})
-    gate = AgeGate(24, TAGGED + timedelta(hours=25), edge=edge)
+    gate = AgeGate(24, TAGGED + timedelta(hours=25), dev=dev)
     news = PyPIPluginReleases(receipt, github=github, requires=lambda name: []).announceable(5.0, gate)
     assert news.releases == {"heinzel-weather": PluginRelease("0.4.1", TAGGED, commit=NEW["heinzel-weather"])}
     assert news.held == [

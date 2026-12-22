@@ -42,6 +42,7 @@ from heinzel import __version__ as __version__
 from heinzel.heads import _kit as _kit
 from heinzel.heads._error_body import error_body
 from heinzel.heads._exposure import API_PRIVATE, Exposed, exposed
+from heinzel.heads._files_replaced import answer_replaced_files
 from heinzel.heads._kit import (
     API_HOST_HELP,
     DEFAULT_PORTS,
@@ -193,6 +194,8 @@ def bind_error_handlers(app: FastAPI, *, private: bool) -> None:
     @app.exception_handler(HeinzelError)
     async def heinzel_error(request: object, exc: HeinzelError) -> JSONResponse:  # noqa: ARG001 - FastAPI signature
         return _error_response(exc, private=private)
+
+    answer_replaced_files(app)
 
 
 def authorization_allowed(

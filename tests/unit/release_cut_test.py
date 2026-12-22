@@ -37,7 +37,7 @@ SECTION = (
         (["v0.9.98", "v0.9.99rc15", "v0.9.99rc16"], "0.9.99rc16", "0.9.99rc17"),
         (["v0.9.98", "v0.9.99rc9", "v0.9.99rc10"], "0.9.99rc9", "0.9.99rc11"),  # numeric, never by text
         (["v0.9.98", "v0.9.99rc3", "v0.9.99"], "0.9.99", "0.9.100rc1"),  # a final ends its candidates
-        (["v0.9.98", "edge-v0.9.99.dev4", "v0.9.99rc1-probe", "v0.9.99rc1"], "0.9.99rc1", "0.9.99rc2"),
+        (["v0.9.98", "nightly-v0.9.99.dev4", "v0.9.99rc1-probe", "v0.9.99rc1"], "0.9.99rc1", "0.9.99rc2"),
     ],
 )
 def test_the_next_candidate_counts_from_the_release_tags(tags, current, expected):
@@ -344,7 +344,7 @@ def test_a_plain_candidate_is_planned_stamped_and_verified_only_while_beta_is_na
     base, _ = stamp_and_tag(root, git, "0.9.101")
     assert cut.verify(root, "v0.9.101", base, "beta") == git("rev-parse", "HEAD")
     with pytest.raises(cut.CutError, match="not a release candidate tag"):
-        cut.verify(root, "v0.9.101", base, "edge")
+        cut.verify(root, "v0.9.101", base, "rc")
 
 
 def test_a_plain_candidate_waits_for_the_last_rc_series_and_a_lower_base(repo):
@@ -372,7 +372,7 @@ def test_a_plain_tag_needs_every_rule_on_every_v_tag(signs_rc):
     wide[5]["conditions"]["ref_name"]["include"] = ["refs/tags/v*"]
     assert cut.ready(plain_settings(wide, ("v*",)), "v0.9.100", "beta", signs_rc) == []
     with pytest.raises(cut.CutError, match="not a release candidate tag"):
-        cut.ready(plain_settings(wide, ("v*",)), "v0.9.100", "edge", signs_rc)
+        cut.ready(plain_settings(wide, ("v*",)), "v0.9.100", "rc", signs_rc)
 
 
 @pytest.mark.parametrize(
@@ -490,34 +490,34 @@ def signs_rc(tmp_path):
 
 
 def test_the_cut_pushes_only_when_every_owner_setting_is_read_back(signs_rc):
-    assert cut.ready(settings(), TAG, "edge", signs_rc) == []
-    assert cut.ready(settings(), TAG, "stable, edge", signs_rc) == []
+    assert cut.ready(settings(), TAG, "rc", signs_rc) == []
+    assert cut.ready(settings(), TAG, "stable, rc", signs_rc) == []
 
 
 def test_rules_widened_back_to_every_v_tag_still_pass(signs_rc):
     wide = owner_settings()
     wide[3]["conditions"]["ref_name"]["include"] = ["refs/tags/v*"]
     wide[5]["conditions"]["ref_name"]["include"] = ["refs/tags/v*"]
-    assert cut.ready(settings(wide, signing_tags=("v*",)), TAG, "edge", signs_rc) == []
+    assert cut.ready(settings(wide, signing_tags=("v*",)), TAG, "rc", signs_rc) == []
 
 
 def test_the_signing_policy_is_read_from_the_stamped_tree_not_from_main(monkeypatch, tmp_path):
     """Publish on the tag runs the base's policy: main may sign rc tags while the base does not yet (Core C3)."""
     main = cut.script("release_signing_policy")
     monkeypatch.setattr(main, "TAG_REF", re.compile(r"refs/tags/(v\d+\.\d+\.\d+(?:rc\d+)?)"))
-    assert cut.ready(settings(), TAG, "edge", policy_tree(tmp_path, rc=False)) == [
+    assert cut.ready(settings(), TAG, "rc", policy_tree(tmp_path, rc=False)) == [
         f"the stamped tree's signing policy does not sign refs/tags/{TAG} in Publish"
     ]
 
 
 def test_todays_signing_policy_signs_the_candidate_tag_so_only_the_settings_gate_the_cut():
     """Core C3: Publish signs at an rc tag; only the owner's settings, each on its own, keep the cut a dry run."""
-    assert cut.ready(settings(), TAG, "edge", ROOT) == []
-    assert cut.ready(settings(), TAG, "", ROOT) == ["repository variable RELEASE_CHANNELS does not name edge"]
+    assert cut.ready(settings(), TAG, "rc", ROOT) == []
+    assert cut.ready(settings(), TAG, "", ROOT) == ["repository variable RELEASE_CHANNELS does not name rc"]
 
 
 def test_a_tree_without_a_signing_policy_keeps_the_cut_a_dry_run(tmp_path):
-    assert cut.ready(settings(), TAG, "edge", tmp_path) == [
+    assert cut.ready(settings(), TAG, "rc", tmp_path) == [
         f"the signing policy at {tmp_path} cannot be read (FileNotFoundError)"
     ]
 
@@ -550,54 +550,54 @@ def branch_gap(who, kind):
 @pytest.mark.parametrize(
     ("read", "channels", "missing"),
     [
-        (settings(), "", ["repository variable RELEASE_CHANNELS does not name edge"]),
-        (settings(), "stable", ["repository variable RELEASE_CHANNELS does not name edge"]),
+        (settings(), "", ["repository variable RELEASE_CHANNELS does not name rc"]),
+        (settings(), "stable", ["repository variable RELEASE_CHANNELS does not name rc"]),
         # B1 and B2 on the exact branch, as GitHub applies them
-        (settings(without(1)), "edge", [branch_gap("deploy key only", "creation")]),
+        (settings(without(1)), "rc", [branch_gap("deploy key only", "creation")]),
         (
             settings(without(2)),
-            "edge",
+            "rc",
             [branch_gap("no bypass", kind) for kind in ("update", "deletion", "non_fast_forward")],
         ),
         (
             settings(effective=[]),
-            "edge",
+            "rc",
             [branch_gap("deploy key only", "creation")]
             + [branch_gap("no bypass", kind) for kind in ("update", "deletion", "non_fast_forward")],
         ),  # an exclude that spares this branch: the effective rules say so
-        (settings(without(1, target="tag")), "edge", [branch_gap("deploy key only", "creation")]),
+        (settings(without(1, target="tag")), "rc", [branch_gap("deploy key only", "creation")]),
         (
             settings(without(2, bypass_actors=KEY)),
-            "edge",
+            "rc",
             [branch_gap("no bypass", kind) for kind in ("update", "deletion", "non_fast_forward")],
         ),
         (
             settings(without(1, bypass_actors=[*KEY, {"actor_id": 5, "actor_type": "RepositoryRole"}])),
-            "edge",
+            "rc",
             [branch_gap("deploy key only", "creation")],
         ),
         # B3', B4a, B4b on the tags
         (
             settings(without(3)),
-            "edge",
+            "rc",
             [CREATE_RC, "environment macos-developer-id admits tag v*rc*, which no key-only creation rule covers"],
         ),
-        (settings(without(4)), "edge", [UPDATE_ALL]),
-        (settings(without(5)), "edge", [DELETE_RC]),
-        (settings(excluded(5)), "edge", [DELETE_RC]),
-        (settings(without(4, target="branch")), "edge", [UPDATE_ALL]),
-        (settings(without(4, bypass_actors=[{"actor_id": 5, "actor_type": "RepositoryRole"}])), "edge", [UPDATE_ALL]),
-        (settings(without(5, enforcement="evaluate")), "edge", [DELETE_RC]),
+        (settings(without(4)), "rc", [UPDATE_ALL]),
+        (settings(without(5)), "rc", [DELETE_RC]),
+        (settings(excluded(5)), "rc", [DELETE_RC]),
+        (settings(without(4, target="branch")), "rc", [UPDATE_ALL]),
+        (settings(without(4, bypass_actors=[{"actor_id": 5, "actor_type": "RepositoryRole"}])), "rc", [UPDATE_ALL]),
+        (settings(without(5, enforcement="evaluate")), "rc", [DELETE_RC]),
         # A1 and B5'
         (
             settings(release_env=[{"name": "main", "type": "branch"}, {"name": "*", "type": "branch"}]),
-            "edge",
+            "rc",
             ["environment release does not admit branch main only"],
         ),
-        (settings(signing_tags=()), "edge", ["environment macos-developer-id does not admit tag v*rc*"]),
+        (settings(signing_tags=()), "rc", ["environment macos-developer-id does not admit tag v*rc*"]),
         (
             settings(signing_tags=("v*rc*", "v*")),
-            "edge",
+            "rc",
             ["environment macos-developer-id admits tag v*, which no key-only creation rule covers"],
         ),
     ],
@@ -610,25 +610,25 @@ def test_bypass_actors_the_token_cannot_read_are_left_to_the_owner_check(signs_r
     hidden = owner_settings()
     for one in hidden.values():
         one.pop("bypass_actors", None)
-    assert cut.ready(settings(hidden), TAG, "edge", signs_rc) == []
+    assert cut.ready(settings(hidden), TAG, "rc", signs_rc) == []
 
 
 def test_settings_that_cannot_be_read_keep_the_cut_a_dry_run(signs_rc):
     def broken(path):
         raise subprocess.CalledProcessError(1, ["gh", "api", path])
 
-    assert cut.ready(broken, TAG, "edge", signs_rc) == [
+    assert cut.ready(broken, TAG, "rc", signs_rc) == [
         "the rulesets cannot be read (CalledProcessError)",
         "environment release cannot be read (CalledProcessError)",
         "environment macos-developer-id cannot be read (CalledProcessError)",
     ]
 
 
-@pytest.mark.parametrize("tag", ["v0.9.99", "v1.0.0", "edge-v0.9.99"])
+@pytest.mark.parametrize("tag", ["v0.9.99", "v1.0.0", "nightly-v0.9.99"])
 def test_ready_refuses_a_tag_that_is_no_candidate(signs_rc, tag):
     config = settings()
     with pytest.raises(cut.CutError, match="not a release candidate tag"):
-        cut.ready(config, tag, "edge", signs_rc)
+        cut.ready(config, tag, "rc", signs_rc)
 
 
 def pypi(*megabytes):
@@ -774,7 +774,7 @@ def test_the_command_line_reports_a_refusal_and_a_tool_error(repo, capsys, monke
     assert cut.main(["--root", str(root), "verify", "--tag", "v0.9.99rc17", "--base", git("rev-parse", "HEAD")]) == 1
     assert "refused:" in capsys.readouterr().err
     monkeypatch.setattr(cut, "github", lambda: (lambda path: (_ for _ in ()).throw(OSError("offline")), None))
-    assert cut.main(["ready", "--tag", "v0.9.99rc17", "--channels", "edge"]) == 0
+    assert cut.main(["ready", "--tag", "v0.9.99rc17", "--channels", "rc"]) == 0
     assert json.loads(capsys.readouterr().out)["push"] is False
 
 
@@ -821,11 +821,11 @@ def test_the_push_checks_the_stamp_and_readiness_again_before_the_key():
 @pytest.mark.parametrize(
     ("tag", "channels", "admitted"),
     [
-        ("v0.9.99rc28", "edge", True),
+        ("v0.9.99rc28", "rc", True),
         ("v0.9.99rc28", "", True),  # the shape alone; `ready` keeps it a dry run
-        ("v0.9.99", "edge", False),
+        ("v0.9.99", "rc", False),
         ("v0.9.100", "", False),
-        ("v0.9.100", "edge, beta", True),
+        ("v0.9.100", "rc, beta", True),
         ("v0.9.100rc1", "beta", False),  # one numbering at a time
         ("v0.9.100.dev3", "beta", False),
         ("v0.9.100 x", "beta", False),

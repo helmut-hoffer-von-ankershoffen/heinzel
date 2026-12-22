@@ -93,7 +93,7 @@ export const runtime = {
   "updates.target.and": "{first} and {second}",
   "updates.target.installs": "Installs {what}, then restarts",
   "updates.target.optional": "To skip the wait: installs {what}, then restarts",
-  "updates.target.optionalEdge": "Skips its tests: installs {what}, then restarts",
+  "updates.target.optionalDev": "Skips its tests: installs {what}, then restarts",
   "updates.target.notReady": "Install now gets {core}, not {ready}.",
   "updates.target.retries": "This tries the failed update again now.",
   "updates.target.asksAgain": "Nothing newer is known; asks the plugins again",
@@ -260,20 +260,19 @@ export const runtime = {
   // The update channel (setting `hz.update_channel`): Settings → Updates and the Updates pane (bead 51mra).
   "channel.title": "Update channel",
   "channel.stable": "Stable",
-  // `edge` is the stored word of the channel people read as Dev.
-  "channel.edge": "Dev",
+  "channel.dev": "Dev",
   "channel.beta": "Beta",
   "channel.main": "Main branch",
   "channel.stableWhat":
     "Stable: releases that passed every test. Going back to Stable never downgrades: you stay on your version until Stable is newer.",
   "channel.betaWhat": "Beta: the next release about a day earlier, while it is still being tried out.",
-  "channel.edgeWhat": "Dev: every new build at once, with fewer tests. You can switch back any time.",
+  "channel.devWhat": "Dev: every new build at once, with fewer tests. You can switch back any time.",
   "channel.today": "{channel} today: {version}.",
   "channel.todayUnknown": "{channel} today: couldn't check right now.",
   "channel.confirmTitle": "Switch to {channel}?",
   "channel.confirmWhat": "Nothing installs now.",
   "channel.betaUpdates": "On Beta, Heinzelmännchen installs each accepted candidate by itself, about one a day.",
-  "channel.edgeUpdates":
+  "channel.devUpdates":
     "On Dev, Heinzelmännchen installs each new build by itself once its checks passed, often several a day.",
   "channel.stays": "You stay on {version} until {channel} is newer. Then it updates by itself; nothing is downgraded.",
   "channel.confirm": "Switch to {channel}",

@@ -353,7 +353,7 @@ class UpdateCore:
         try:
             if release is not None and release.url is not None and release.data:
                 store.keep(release.url, release.wheel_sha256, release.data)
-            elif not pin.is_edge:
+            elif not pin.is_release_wheel:
                 store.forget()
         except (HeinzelError, OSError) as exc:
             log_event(log, "update.own_wheel.unkept", level=logging.WARNING, outcome="error", error=type(exc).__name__)
@@ -508,7 +508,7 @@ class UpdateCore:
     def _latest(self, current: str) -> str:
         """The highest stable release: never a pre-release, even when one is installed (ADR 0116 amends ADR 0006).
 
-        Edge builds are GitHub pre-releases (ADR 0114); the stable channel must never move onto one by itself.
+        Dev builds are GitHub pre-releases (ADR 0114); the stable channel must never move onto one by itself.
         """
         del current
         return self._releases.highest_version(RELEASE_TIMEOUT, prereleases=False)

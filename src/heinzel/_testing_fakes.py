@@ -15,7 +15,7 @@ from dataclasses import dataclass, field
 from datetime import UTC, datetime, timedelta
 from typing import TYPE_CHECKING
 
-from heinzel.kernel import EdgeRelease, ReleaseFacts
+from heinzel.kernel import ReleaseFacts, WheelRelease
 
 if TYPE_CHECKING:
     from collections.abc import Callable, Generator, Iterator, Mapping, Sequence
@@ -246,7 +246,7 @@ class FakeReleaseSource:
         self._accepted: set[str] = set()
         self._requires: dict[str, str] = {}
         self._latest = latest
-        self._edge: EdgeRelease | None = None
+        self._dev: WheelRelease | None = None
         self.publish(latest, published=published)
 
     def publish(self, version: str, *, published: datetime | None = None, accepted: bool = True) -> None:
@@ -274,43 +274,43 @@ class FakeReleaseSource:
 
         return str(max(Version(v) for v in self._facts))
 
-    def edge_release(self, timeout: float) -> EdgeRelease:
-        """The edge release the test set with `set_edge`.
+    def dev_release(self, timeout: float) -> WheelRelease:
+        """The Dev release the test set with `set_dev`.
 
         Raises:
             OSError: If none was set, like an unreachable pointer.
         """
         del timeout
-        if self._edge is None:
-            msg = "no edge release"
+        if self._dev is None:
+            msg = "no Dev release"
             raise OSError(msg)
-        return self._edge
+        return self._dev
 
-    def beta_release(self, timeout: float) -> EdgeRelease:
+    def beta_release(self, timeout: float) -> WheelRelease:
         """The same release: a test that sets one means the channel under test."""
-        return self.edge_release(timeout)
+        return self.dev_release(timeout)
 
-    def set_edge(self, version: str, *, sha256: str = "0" * 64, published: datetime | None = None) -> None:
-        """Publish an edge release."""
-        self._edge = EdgeRelease(version, f"https://example.invalid/heinzel-{version}.whl", sha256, published)
+    def set_dev(self, version: str, *, sha256: str = "0" * 64, published: datetime | None = None) -> None:
+        """Publish a Dev release."""
+        self._dev = WheelRelease(version, f"https://example.invalid/heinzel-{version}.whl", sha256, published)
 
     def accepted_wheel(self, version: str, timeout: float) -> str | None:
-        """The edge release's digest when `version` is accepted and is the edge release; else "" or None."""
+        """The Dev release's digest when `version` is accepted and is the Dev release; else "" or None."""
         if not self.accepted(version, timeout):
             return None
-        return self._edge.sha256 if self._edge is not None and self._edge.version == version else ""
+        return self._dev.sha256 if self._dev is not None and self._dev.version == version else ""
 
-    def edge_wheel(self, version: str, timeout: float) -> EdgeRelease:
-        """The edge release the test set, asked again by its version.
+    def release_wheel(self, version: str, timeout: float) -> WheelRelease:
+        """The Dev release the test set, asked again by its version.
 
         Raises:
             OSError: If none was set or it is another version, like a withdrawn release.
         """
         del timeout
-        if self._edge is None or self._edge.version != version:
-            msg = f"no edge release {version}"
+        if self._dev is None or self._dev.version != version:
+            msg = f"no Dev release {version}"
             raise OSError(msg)
-        return self._edge
+        return self._dev
 
     def release_facts(self, version: str, timeout: float) -> ReleaseFacts:
         """The facts of a published release.

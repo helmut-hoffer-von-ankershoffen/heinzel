@@ -233,6 +233,14 @@ class ConfigEditor:
         """
         raise NotImplementedError
 
+    def replace(self, key: str, stored: str, value: str) -> bool:
+        """Write `value` to the user's file only where the file still has `stored`, both under its lock; whether it did.
+
+        Raises:
+            HeinzelError: If the key or value is invalid or the configuration lock is unsafe.
+        """
+        raise NotImplementedError
+
     def change_list(
         self,
         key: str,

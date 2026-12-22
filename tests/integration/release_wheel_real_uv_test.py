@@ -1,4 +1,4 @@
-"""An update to a release's own wheel URL bound by its digest, against real uv (the edge channel, ADR 0114).
+"""An update to a release's own wheel URL bound by its digest, against real uv (Dev, ADR 0114).
 
 Real uv neither checks the `#sha256=` digest of a wheel URL nor records it: `direct_url.json` names the URL alone,
 with an empty `archive_info`. The update reads the wheel itself, holds it to the digest before anything changes, and
@@ -91,7 +91,7 @@ def test_real_uv_moves_to_the_release_wheel_url_and_its_digest_is_proven_from_th
     record = next(installed.prefix.glob("lib/python*/site-packages/heinzel-2.0.0.dist-info")) / "direct_url.json"
     url = _trusted_profile.release_wheel_url("2.0.0")
     assert json.loads(record.read_text()) == {"url": url, "archive_info": {}}  # what real uv records: no digest
-    assert installed.core_pin().ref == url  # the receipt names the release wheel: the installation is on edge
+    assert installed.core_pin().ref == url  # the receipt names the release wheel: the installation is on Dev
 
 
 def test_a_release_wheel_whose_bytes_are_not_the_digest_installs_nothing(installed, tmp_path, releases):
@@ -106,11 +106,11 @@ def unpublished(version: str) -> tuple[str, bytes] | None:
     pytest.fail(f"a standard-app profile of {version} was asked, though the core is on its release wheel")
 
 
-def adopt(installed, tmp_path, edge):
+def adopt(installed, tmp_path, dev):
     state, data = tmp_path / "adoption-state", tmp_path / "adoption-data"
     for folder in (state, data):
         folder.mkdir(mode=0o700, exist_ok=True)
-    return _startup_adoption.adopt(installed, state, data, published=unpublished, edge=edge)
+    return _startup_adoption.adopt(installed, state, data, published=unpublished, release_core=dev)
 
 
 def test_doctor_records_a_tool_on_its_release_wheel_again_once_its_bytes_are_proven(installed, tmp_path, releases):
@@ -118,7 +118,7 @@ def test_doctor_records_a_tool_on_its_release_wheel_again_once_its_bytes_are_pro
     assert announce(installed, tmp_path, digest).updated
     assert (
         not installed.startup_state_matches()
-    )  # as on a machine whose edge update ended before it recorded the installed
+    )  # as on a machine whose Dev update ended before it recorded the installed
     result = adopt(installed, tmp_path, lambda version: _trusted_profile.release_wheel(version, digest))
     assert result.adopted, result.reason
     assert installed.startup_state_matches()
@@ -152,12 +152,12 @@ def test_a_tool_whose_core_is_not_the_bytes_of_its_release_wheel_is_not_recorded
     assert "was checked before and is not proven" in retry.reason
 
 
-def test_without_a_release_wheel_to_hold_it_to_an_edge_core_is_not_recorded(installed, tmp_path, releases):
+def test_without_a_release_wheel_to_hold_it_to_a_dev_core_is_not_recorded(installed, tmp_path, releases):
     digest = hashlib.sha256(releases.read_bytes()).hexdigest()
     assert announce(installed, tmp_path, digest).updated
     result = adopt(installed, tmp_path, lambda _version: None)
     assert not result.adopted
-    assert "no verified Edge wheel is available for heinzel 2.0.0" in result.reason
+    assert "no verified release wheel is available for heinzel 2.0.0" in result.reason
     retry = adopt(installed, tmp_path, lambda _version: pytest.fail("the wheel was already asked for"))
     assert not retry.adopted
     assert "looked at again after" in retry.reason
@@ -210,7 +210,7 @@ def test_a_core_changed_together_with_its_record_is_not_the_release_wheel_after_
         installed.verify_installed_requirements(selected, expected_version="2.0.0")
 
 
-def test_a_receipt_that_names_another_url_for_an_edge_core_is_not_proven(installed, tmp_path, releases):
+def test_a_receipt_that_names_another_url_for_a_dev_core_is_not_proven(installed, tmp_path, releases):
     digest = hashlib.sha256(releases.read_bytes()).hexdigest()
     assert announce(installed, tmp_path, digest).updated
     url = _trusted_profile.release_wheel_url("2.0.0")
@@ -299,7 +299,7 @@ def test_from_beta_back_to_stable_waits_and_then_the_newer_stable_installs_by_it
     digest = hashlib.sha256(releases.read_bytes()).hexdigest()
     assert announce(installed, tmp_path, digest).updated  # Beta installed 2.0.0 from its release's wheel
     assert _chosen_wheel.follows(tmp_path / "person", installed.core_pin(), "stable")  # and noted it as hz's own
-    assert installed.core_pin().is_edge
+    assert installed.core_pin().is_release_wheel
     web = Web(make_kernel, installed, tmp_path, running="2.0.0")
     assert web.updater.reason() is None  # it said "pinned", for good
     web.pass_time()
@@ -349,7 +349,7 @@ def test_a_wheel_chosen_with_an_earlier_hz_stays_a_pin_and_one_stuck_since_dev_i
     assert web.installs == []
     assert environment_versions(installed.prefix)["heinzel"] == "2.0.0"
     with web.updater._editing() as plan:
-        plan.edge_seen = "2.0.0"
+        plan.seen_version = "2.0.0"
     web.pass_time()
     assert web.installs == ["2.1.0"]
     assert environment_versions(installed.prefix)["heinzel"] == "2.1.0"

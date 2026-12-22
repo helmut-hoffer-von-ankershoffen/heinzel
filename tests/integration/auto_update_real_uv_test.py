@@ -102,8 +102,8 @@ def release(folder: Path, version: str) -> None:
     wheel(folder, "fakedep", version)
 
 
-def private_python(shared: Path) -> str:
-    """Reuse an accepted runner interpreter or provision one old Python for this isolated pytest run."""
+def private_python(shared: Path, minor: str = "3.13") -> str:
+    """Reuse an accepted runner interpreter or provision one Python `minor` for this isolated pytest run."""
     runner = Path(sys.executable).resolve()
     try:
         _installation_continuity.external_python(runner)
@@ -114,13 +114,14 @@ def private_python(shared: Path) -> str:
 
     # Hosted images can have a controller Python outside the ownership policy. The old interpreter is immutable
     # input to these tests; cache only that interpreter rather than spending each case's 15 seconds provisioning it.
-    folder = shared / "rollback-source-python"
-    with (shared / "rollback-source-python.lock").open("a") as lock:
+    name = "rollback-source-python" if minor == "3.13" else f"source-python-{minor}"
+    folder = shared / name
+    with (shared / f"{name}.lock").open("a") as lock:
         fcntl.flock(lock, fcntl.LOCK_EX)
         if not (folder / "complete").is_file():
             env = {**os.environ, "UV_NO_CONFIG": "1", "UV_CACHE_DIR": str(folder / "cache")}
             found = subprocess.run(
-                [shutil.which("uv") or "uv", "python", "install", "--no-bin", "3.13", "--install-dir", str(folder)],
+                [shutil.which("uv") or "uv", "python", "install", "--no-bin", minor, "--install-dir", str(folder)],
                 env=env,
                 capture_output=True,
                 text=True,
@@ -129,9 +130,9 @@ def private_python(shared: Path) -> str:
             )
             if found.returncode != 0:
                 unavailable(f"no private Python for a uv tool, and uv couldn't install one: {found.stderr}")
-        candidates = sorted(folder.glob("cpython-3.13.*/bin/python3.13"))
+        candidates = sorted(folder.glob(f"cpython-{minor}.*/bin/python{minor}"))
         if len(candidates) != 1:
-            unavailable("uv did not provide one unambiguous private Python 3.13")
+            unavailable(f"uv did not provide one unambiguous private Python {minor}")
         python = candidates[0].resolve(strict=True)
         if not python.is_relative_to(folder.resolve(strict=True)):
             pytest.fail("uv selected an interpreter outside the private rollback fixture")
@@ -147,20 +148,13 @@ def original_python(tmp_path_factory) -> str:
     return private_python(shared)
 
 
-def uv_tool(tmp_path, monkeypatch, wheels, command):
-    """Run `command`, a `uv tool install` of hz, offline from `wheels` into tool folders in `tmp_path`; its
-    `Installation`. The receipt then has no `[tool.options]` table, as one from PyPI has none."""
-    for variable, folder in [("UV_TOOL_DIR", "tools"), ("UV_TOOL_BIN_DIR", "bin"), ("UV_CACHE_DIR", "cache")]:
-        monkeypatch.setenv(variable, str(tmp_path / folder))
-    monkeypatch.setenv("UV_NO_CONFIG", "1")
-    monkeypatch.delenv("UV_EXCLUDE_NEWER", raising=False)
+def offline_uv(wheels, receipt):
+    """Real uv, offline from `wheels`; the receipt then forgets the two offline flags (only those lines), as a PyPI
+    install records neither. Anything else uv writes, an empty `[tool.options]` table included, stays for the test to
+    see."""
     offline = ["--no-index", "--find-links", str(wheels)]
-    receipt = tmp_path / "tools" / "heinzel" / "uv-receipt.toml"
 
     def runner(command, environment=None):
-        """Real uv, offline; the receipt then forgets the two offline flags (only those lines), as a PyPI install
-        records neither. Anything else uv writes, an empty `[tool.options]` table included, stays for the test to see.
-        """
         result = _run([*command, *offline] if command[1:3] == ["tool", "install"] else command, environment)
         if receipt.is_file():
             text = receipt.read_text()
@@ -168,6 +162,19 @@ def uv_tool(tmp_path, monkeypatch, wheels, command):
                 text = text.replace(line, "")
             receipt.write_text(text)
         return result
+
+    return runner
+
+
+def uv_tool(tmp_path, monkeypatch, wheels, command):
+    """Run `command`, a `uv tool install` of hz, offline from `wheels` into tool folders in `tmp_path`; its
+    `Installation`. The receipt then has no `[tool.options]` table, as one from PyPI has none."""
+    for variable, folder in [("UV_TOOL_DIR", "tools"), ("UV_TOOL_BIN_DIR", "bin"), ("UV_CACHE_DIR", "cache")]:
+        monkeypatch.setenv(variable, str(tmp_path / folder))
+    monkeypatch.setenv("UV_NO_CONFIG", "1")
+    monkeypatch.delenv("UV_EXCLUDE_NEWER", raising=False)
+    receipt = tmp_path / "tools" / "heinzel" / "uv-receipt.toml"
+    runner = offline_uv(wheels, receipt)
 
     first = runner(command)
     assert first.returncode == 0, first.stderr
@@ -662,7 +669,7 @@ def test_adding_a_newer_tag_of_a_plugin_replaces_only_its_old_exact_pin(pinned_g
 
 
 @pytest.fixture
-def edge_mac(tmp_path, monkeypatch, original_python):
+def dev_mac(tmp_path, monkeypatch, original_python):
     """A Mac on 18 Dec: hz 0.9.99rc8, the only release in the index, with heinzel-hm 0.3.61 pinned `==0.3.61`.
     Both releases of the plugin need `heinzel>=0.9.83,<0.10`, as heinzel-hm's do."""
     wheels = tmp_path / "wheels"
@@ -679,18 +686,18 @@ def edge_mac(tmp_path, monkeypatch, original_python):
 
 
 @pytest.mark.timeout(120)
-def test_an_automatic_update_moves_a_plugin_past_its_old_pin_on_a_release_candidate(edge_mac, tmp_path):
+def test_an_automatic_update_moves_a_plugin_past_its_old_pin_on_a_release_candidate(dev_mac, tmp_path):
     announced = Announcement(None, {"heinzel-hm": "0.3.62"}, exclude_newer=datetime.now(UTC) + timedelta(days=1))
-    service = UpdateService(edge_mac, None, home=tmp_path / "home")  # type: ignore[arg-type]
+    service = UpdateService(dev_mac, None, home=tmp_path / "home")  # type: ignore[arg-type]
     result = service.apply_announced(announced, current="0.9.99rc8", folder=tmp_path / "state", trial=lambda v: True)
     assert result.updated, result.message
-    found = environment_versions(edge_mac.prefix)
+    found = environment_versions(dev_mac.prefix)
     assert (found["heinzel"], found["heinzel-hm"]) == ("0.9.99rc8", "0.3.62")  # the range allows the candidate
-    assert constraints(edge_mac) == []  # the old pin went
+    assert constraints(dev_mac) == []  # the old pin went
 
 
 class Candidate(ReleaseSource):
-    """The release source of an edge Mac whose newest release is the candidate it runs."""
+    """The release source of a Dev Mac whose newest release is the candidate it runs."""
 
     def latest_version(self, timeout):
         return "0.9.99rc8"
@@ -700,23 +707,23 @@ class Candidate(ReleaseSource):
 
 
 @pytest.mark.timeout(120)
-def test_an_update_by_hand_moves_a_plugin_past_its_old_pin_instead_of_holding_it_back(edge_mac, tmp_path, monkeypatch):
+def test_an_update_by_hand_moves_a_plugin_past_its_old_pin_instead_of_holding_it_back(dev_mac, tmp_path, monkeypatch):
     """`hz system update` said "Held back at 0.3.61: it does not allow the new hz yet": uv refused the old pin."""
     wheel(tmp_path / "wheels", "heinzel-hm", "0.3.63", requires=("heinzel>=0.9.83,<0.10",))
 
     def hz(*args):
-        found = environment_versions(edge_mac.prefix)
+        found = environment_versions(dev_mac.prefix)
         if args == ("--version",):
             return f"hz {found['heinzel']}"
         return json.dumps([{"distribution": n, "version": v} for n, v in found.items() if n.startswith("heinzel-")])
 
-    monkeypatch.setattr(edge_mac, "hz", hz)
+    monkeypatch.setattr(dev_mac, "hz", hz)
     state = FileInstallationState(tmp_path / "state")
-    service = UpdateService(edge_mac, Candidate(), home=tmp_path / "home", state=state, probe=lambda url: None)
+    service = UpdateService(dev_mac, Candidate(), home=tmp_path / "home", state=state, probe=lambda url: None)
     result = service.update(None, current="0.9.99rc8", daemon=False)
     [hm] = [plugin for plugin in result.plugins if plugin.distribution == "heinzel-hm"]
     assert (hm.status, hm.after) == ("upgraded", "0.3.63"), hm.reason
-    assert environment_versions(edge_mac.prefix)["heinzel-hm"] == "0.3.63"
+    assert environment_versions(dev_mac.prefix)["heinzel-hm"] == "0.3.63"
 
 
 @pytest.mark.timeout(60)
