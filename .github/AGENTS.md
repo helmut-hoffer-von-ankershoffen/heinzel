@@ -232,7 +232,9 @@ An entry has these fields.
 Run `python3 -I scripts/focused_plan.py --suggest BASE` in the checkout to get the advisory affected-selector
 result. The selector's full or broad recommendations request an explicit bounded plan. They never schedule tests.
 The protected judge replays the detached plan and checks the actual first attempt, job suite, uploaded artifact
-identity and digest, exact case inventory, and source opportunities. The protected evidence reader accepts a single
+identity and digest, exact case inventory, and source opportunities. An ordinary full pull request run counts by its
+latest attempt, up to the third: every job passed in it or is kept from the attempt it passed in, `CI OK` ran last, and
+the coverage comes from the executions that count. The protected evidence reader accepts a single
 authenticated GitHub API delegation to numeric production-results storage, without forwarding credentials or proxies.
 The focused integration verifier takes the expected aggregate base from the queue and emits
 `focused-main/v1` evidence for the exact current main run. The queue still checks that base and the tested PR source.

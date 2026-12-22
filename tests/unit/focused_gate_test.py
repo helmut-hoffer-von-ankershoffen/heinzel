@@ -1106,7 +1106,7 @@ def test_full_pr_inventory_binds_existing_checkout_without_a_focused_plan(focuse
         "event": "workflow_dispatch" if defect == "dispatch" else "pull_request",
         "pull_requests": [{"base": {"sha": head if defect == "stale-base" else base}}],
     }
-    source = SimpleNamespace(run=run, source=SimpleNamespace(head=head), commit=merge)
+    source = SimpleNamespace(run=run, source=SimpleNamespace(head=head), commit=merge, attempt=1)
     monkeypatch.setattr(focused_gate, "jobs_for", lambda *_: jobs)
     monkeypatch.setattr(focused_gate, "quarantine_lane", lambda rows, *_: rows)
     checked = []
@@ -1181,8 +1181,8 @@ def test_full_pr_verdict_keeps_original_coverage_and_final_source_guards(
     authorization = {"kind": focused_gate.FULL_PR_KIND} if reviewed or defect == "duplicate" else None
     if defect == "unknown-kind":
         authorization = {"kind": "full-pr-unreviewed"}
-    if defect == "rerun":
-        rows[f"actions/runs/{run}"]["run_attempt"] = 2
+    if defect == "rerun":  # up to the third attempt counts: focused_gate_rerun_test.py
+        rows[f"actions/runs/{run}"]["run_attempt"] = 4
     manifest = json.dumps({f"pull_request:{gate.head}": authorization}) if authorization else "{}"
     slots = ()
     if reviewed == "slot":
@@ -1248,6 +1248,7 @@ def test_full_homepage_pr_binds_the_selector_to_the_authenticated_git_diff(focus
         run={"id": 123, "event": "pull_request", "pull_requests": [{"base": {"sha": base}}]},
         source=SimpleNamespace(head=head),
         commit=merge,
+        attempt=1,
     )
     jobs = [
         {"id": index, "name": name, "conclusion": conclusion}
