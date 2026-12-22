@@ -85,6 +85,7 @@ head and makes the dangerous step explicit and checkable.
    action, distribution, exact requirement, source, version, publisher); `hz system plugin history` lists it. One
    change runs at a time. A plugin that an update or the installer moved gets an `add` line too, taken from the tool's
    receipt after every update and when the web server starts, so `restore` offers the versions installed last.
+   Its `recorded_by` is `updater`: nobody asked for that change.
 6. **Enable and disable** add or remove the plugin's top-level modules in `[hz] disabled_modules` of the user file,
    the kernel's existing switch; the kernel keeps the blocked records (`Kernel.blocked`), so `list` shows a disabled
    plugin with `enabled: false`. A plugin disabled by another file or `HZ_DISABLED_MODULES` is not silently "enabled".

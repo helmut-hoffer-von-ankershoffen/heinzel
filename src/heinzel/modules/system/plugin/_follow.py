@@ -2,7 +2,8 @@
 
 A plugin moves in more ways than an add: an automatic update, `hz system update`, the installer, or an older hz whose
 updates wrote nothing. So the history is compared with the tool's own receipt after every update and whenever the web
-server starts, and a plugin that moved gets a new `add` line. `add` is the action every released hz already reads.
+server starts, and a plugin that moved, or that no line names yet, gets an `add` line. `add` is the action every
+released hz already reads; `recorded_by` says that the updater wrote it, not that someone added the plugin.
 """
 
 __lazy_modules__ = ["heinzel.modules.system.plugin._models", "heinzel.modules.system.plugin._restore"]
@@ -42,9 +43,9 @@ def moved(installation: Installation, history: Path) -> list[PluginEvent]:
         if (version := versions.get(name)) is None:
             continue
         wanted = _exact(requirement, version)
-        if _same(wanted, (known or {}).get(name)):
-            continue
-        before = last.get(name)
+        before, latest = last.get(name, (None, None))
+        if _same(wanted, (known or {}).get(name)) or (not requirement.url and _unmoved(latest, version)):
+            continue  # an unpin names no version in its requirement, but the plugin has not moved since
         lines.append(
             PluginEvent(
                 at=datetime.now(UTC),
@@ -55,6 +56,7 @@ def moved(installation: Installation, history: Path) -> list[PluginEvent]:
                 version=version,
                 publisher=before.publisher if before else None,
                 private_repository=before.private_repository if before else None,
+                recorded_by="updater",
             )
         )
     return lines
@@ -102,9 +104,25 @@ def _same(wanted: str, known: str | None) -> bool:
         return False
 
 
-def _last_events(history: Path) -> Mapping[str, PluginEvent]:
-    """The last add of each plugin, for what the receipt doesn't know: its publisher and whether it is private."""
+def _unmoved(latest: PluginEvent | None, version: str) -> bool:
+    """Whether the last line already names an index plugin at the installed version."""
+    if latest is None or latest.version != version or latest.requirement is None or latest.action == "develop":
+        return False
+    return " @ " not in latest.requirement
+
+
+def _last_events(history: Path) -> Mapping[str, tuple[PluginEvent | None, PluginEvent]]:
+    """Each plugin's last add (its publisher, whether it is private) and its last line that sets a requirement."""
     if not history.is_file():
         return {}
-    events = (PluginEvent.model_validate_json(x) for x in history.read_text("utf-8").splitlines() if x.strip())
-    return {str(canonicalize_name(e.distribution)): e for e in events if e.distribution and e.action == "add"}
+    found: dict[str, tuple[PluginEvent | None, PluginEvent]] = {}
+    for text in filter(str.strip, history.read_text(encoding="utf-8").splitlines()):
+        event = PluginEvent.model_validate_json(text)
+        if not event.distribution:
+            continue
+        name = str(canonicalize_name(event.distribution))
+        if event.action == "remove":
+            found.pop(name, None)
+        elif event.action in {"add", "develop", "unpin"}:
+            found[name] = (event if event.action == "add" else found.get(name, (None, event))[0], event)
+    return found

@@ -32,6 +32,7 @@ _HOLD_UPDATE = """\
 import os
 import sys
 from pathlib import Path
+from types import SimpleNamespace
 from heinzel.modules.system.updater._adapter_state import FileInstallationState
 from heinzel.modules.system.updater._update import UpdateService
 
@@ -46,7 +47,7 @@ if mode == "manual":
     service._update_with_steps = hold
     service.update(current="0.2.0")
 elif mode == "automatic":
-    service._apply_announced = hold
+    service._apply_announced = lambda *_a, **_k: hold() or SimpleNamespace(updated=False)
     service.apply_announced(object(), trial=lambda version: True)
 else:
     with state.lock("update"):

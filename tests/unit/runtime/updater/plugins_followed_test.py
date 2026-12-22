@@ -9,6 +9,7 @@ from heinzel import Settings
 from heinzel.kernel import Installation
 from heinzel.modules.system.plugin import _restore
 from heinzel.modules.system.plugin._follow import append, follow, moved
+from heinzel.modules.system.plugin._models import PluginEvent
 from heinzel.modules.system.updater._update import UpdateService
 from tests.unit.runtime.updater.system_announced_test import (
     CRM_COMMIT,
@@ -151,6 +152,24 @@ def test_the_system_module_gives_the_update_service_the_history_of_the_data_fold
     kernel.bind(Installation, _tool(["heinzel-x"], {"heinzel-x": "1.0"}))
     kernel.resolve(UpdateService)._follow_plugins(settled=True)
     assert _offers(tmp_path / "data" / "plugins.jsonl") == {"heinzel-x": "heinzel-x>=1.0"}
+
+
+def test_a_line_says_the_updater_wrote_it_and_older_lines_say_nobody_special(history):
+    history.write_text(_line("heinzel-x", "heinzel-x==1.0", version="1.0"))
+    append(history, moved(_tool(["heinzel-x"], {"heinzel-x": "1.1"}), history))
+    events = [PluginEvent.model_validate_json(line) for line in history.read_text().splitlines()]
+    assert [(event.requirement, event.recorded_by) for event in events] == [
+        ("heinzel-x==1.0", None),
+        ("heinzel-x==1.1", "updater"),
+    ]
+
+
+def test_an_unpinned_plugin_that_stayed_where_it_is_gets_no_line(history):
+    pinned = _line("heinzel-x", "heinzel-x==1.0", version="1.0")
+    history.write_text(pinned + _line("heinzel-x", "heinzel-x", action="unpin", version="1.0"))
+    assert moved(_tool(["heinzel-x"], {"heinzel-x": "1.0"}), history) == []
+    (line,) = moved(_tool(["heinzel-x"], {"heinzel-x": "1.1"}), history)
+    assert (line.requirement, line.publisher) == ("heinzel-x==1.1", "someone")
 
 
 def test_a_removed_plugin_stays_removed(history):

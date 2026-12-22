@@ -3745,7 +3745,7 @@ Module `system.plugin`. Changes state. Result: `PluginChange {action: 'add' \| '
 
 List plugin changes made on this machine, oldest first: what was installed, from where, by whom.
 
-Module `system.plugin`. Read-only. Result: `list[PluginEvent] {at: string, action: 'add' \| 'develop' \| 'remove' \| 'enable' \| 'disable' \| 'unpin', distribution: string \| null, requirement: string \| null, source: 'pypi' \| 'git' \| 'path' \| 'unknown' \| null, version: string \| null, publisher: string \| null, private_repository: boolean \| null}`.
+Module `system.plugin`. Read-only. Result: `list[PluginEvent] {at: string, action: 'add' \| 'develop' \| 'remove' \| 'enable' \| 'disable' \| 'unpin', distribution: string \| null, requirement: string \| null, source: 'pypi' \| 'git' \| 'path' \| 'unknown' \| null, version: string \| null, publisher: string \| null, private_repository: boolean \| null, recorded_by: 'updater' \| null}`.
 
 ```json
 {
