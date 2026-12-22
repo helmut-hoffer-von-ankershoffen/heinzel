@@ -48,6 +48,12 @@ def _found(version: str, flavor: str) -> tuple[Path, str] | None:
     return (archive, str(record["sha256"])) if ours and info.st_size <= MAX_ARCHIVE_BYTES else None
 
 
+def name(version: str, flavor: str) -> str | None:
+    """The kept archive's file name; None when there is none for this release and flavor."""
+    found = _found(version, flavor)
+    return None if found is None else found[0].name
+
+
 def has(version: str, flavor: str) -> bool:
     """Whether the release is here already; its bytes are checked when it is taken."""
     return _found(version, flavor) is not None

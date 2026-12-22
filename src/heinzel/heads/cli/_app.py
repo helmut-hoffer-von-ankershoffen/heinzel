@@ -491,6 +491,7 @@ def _uninstall(output: Console, error: Console, *, details: bool = False) -> Non
     except (HeinzelError, OSError, SubprocessError) as exc:
         _print_notes(steps, notes)
         _fail(error, exc, say.UNINSTALL_FAILED, details=details)
+    _desktop_kept.forget()
     _print_notes(steps, notes)
     if removed is None:
         output.print(say.NOT_INSTALLED, markup=False, soft_wrap=True)

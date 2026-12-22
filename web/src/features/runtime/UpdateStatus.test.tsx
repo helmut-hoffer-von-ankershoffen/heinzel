@@ -1052,7 +1052,7 @@ it("says why the desktop app's update waits and when hz tries again", async () =
   await user.click(await screen.findByRole("button", { name: /^Desktop app 0\.0\.9 is older than 0\.1\.0/ }));
   const time = next.toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" });
   expect(await screen.findByText(/used up on this network\./)).toHaveTextContent(
-    `hz tries again by itself after ${time}.`,
+    `Heinzelmännchen tries again by itself after ${time}.`,
   );
   expect(screen.getByRole("button", { name: "Update desktop app" })).toBeInTheDocument(); // a person still may
 });

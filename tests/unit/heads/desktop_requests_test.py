@@ -10,15 +10,17 @@ import time
 from datetime import UTC, datetime, timedelta
 from email.message import Message
 from types import SimpleNamespace
-from urllib.error import HTTPError
+from urllib.error import HTTPError, URLError
 
 import pytest
+from rich.console import Console
+from typer.testing import CliRunner
 
 from heinzel import __version__
 from heinzel.heads import _desktop_installation as desktop
 from heinzel.heads import _desktop_kept
 from heinzel.heads import _desktop_release as release
-from heinzel.heads.cli import _app
+from heinzel.heads.cli import _app, _uninstall
 from heinzel.heads.web import _auto_update, _updates
 from heinzel.heads.web._auto_update import AppAhead, AutoUpdater
 from heinzel.kernel._desktop_app import read_bundle
@@ -54,9 +56,15 @@ class GitHub:
             name: body,
         }
         self.version, self.archive = version, name
+        self.heads, self.public = [], True
 
     def open(self, request, timeout=None):
         url = request if isinstance(request, str) else request.full_url
+        if not isinstance(request, str) and request.get_method() == "HEAD":
+            self.heads.append(url)
+            if self.public is None:
+                raise URLError(OSError())
+            raise HTTPError(url, 302 if self.public else 404, "", Message(), io.BytesIO())
         if not url.startswith("https://api.github.com/"):
             self.downloads.append(url.rsplit("/", 1)[1])
             return io.BytesIO(self.files[self.downloads[-1]])
@@ -113,14 +121,16 @@ class Server:
             self.now += timedelta(minutes=1)
 
 
-def test_two_hours_beside_an_open_app_cost_one_lookup_and_one_download(mac, github):
+@pytest.mark.parametrize("network", [True, None])
+def test_two_hours_beside_an_open_app_cost_one_lookup_and_one_download(mac, github, network):
     server = Server()
     server.check(120)
     asked = len(github.api)
     assert asked == 2  # one lookup: the release's facts before and after the download, which must agree
     assert github.downloads.count(github.archive) == 1
     assert (mac.open, mac.happened) == (True, [])
-    github.left = 0  # the network may be gone at the countdown's end
+    assert github.heads == []
+    github.left, github.public = 0, network  # the network may be gone at the countdown's end
     code, error = update()
     assert code == 0, error.export_text()
     assert mac.happened == ["quit", f"open {__version__}"]
@@ -133,6 +143,37 @@ def test_an_install_that_fails_after_the_download_does_not_download_again(mac, g
     for _ in range(3):
         assert update()[0] == _app.RESTART_DEFERRED
     assert (len(github.api), github.downloads.count(github.archive)) == (2, 1)
+
+
+def test_a_release_withdrawn_since_is_never_installed_from_the_kept_download(mac, github, tmp_path):
+    server = Server()
+    server.check(1)
+    github.public = False
+    code, error = update()
+    assert (code, mac.open, mac.happened) == (1, True, [])
+    assert "was withdrawn: its release is no longer public" in error.export_text()
+    assert github.heads == [
+        f"https://github.com/{release.REPOSITORY}/releases/download/v{__version__}/{github.archive}"
+    ]
+    assert not _desktop_kept.has(__version__, "electron")
+    assert "withdrawn" in desktop_update_failure(tmp_path, __version__).reason
+
+
+@pytest.mark.parametrize("command", ["app", "system"])
+def test_an_uninstall_removes_the_kept_download(mac, github, monkeypatch, command):
+    Server().check(1)
+    assert _desktop_kept.has(__version__, "electron")
+    if command == "app":
+        mac.open = False
+        group = _app.desktop_group(None, Console(), Console(stderr=True))  # type: ignore[arg-type]
+        assert CliRunner().invoke(group, ["uninstall"]).exit_code == 0
+    else:
+        result = SimpleNamespace(model_dump_json=lambda: "{}")
+        service = SimpleNamespace(uninstall=lambda **_: result)
+        kernel = SimpleNamespace(resolve_builtin_service=lambda *_: service)
+        monkeypatch.setattr(_uninstall, "boot", lambda **_: kernel)
+        assert _uninstall.main(["--yes", "--json"]) == 0
+    assert not _desktop_kept._folder().exists()
 
 
 def test_a_damaged_kept_download_is_fetched_again(mac, github):

@@ -50,7 +50,7 @@ from heinzel.kernel import (
 from heinzel.kernel._logging import get_logger, log_event
 from heinzel.kernel._logging import step as log_step
 from heinzel.modules.system._handover import RestoredHandoverError
-from heinzel.modules.system.updater import _schedule_edge, _schedule_kernel, _schedule_release
+from heinzel.modules.system.updater import _github_kept, _schedule_edge, _schedule_kernel, _schedule_release
 from heinzel.modules.system.updater._download import DownloadFailedError
 from heinzel.modules.system.updater._schedule_held import SchedulePluginNews
 from heinzel.modules.system.updater._schedule_plan import (
@@ -714,6 +714,7 @@ class Schedule(SchedulePluginNews, ScheduleRetry):
             now = self._clock()
             if self._looked is not None and now - self._looked[0] < RECHECK_GAP:
                 return self.status()
+            _github_kept.ask_again()
             if self.reason() is None:
                 self.check(now)
             elif self.development is None and self._read_settings().update_check:

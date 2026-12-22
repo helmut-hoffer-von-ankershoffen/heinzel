@@ -190,6 +190,8 @@ def main(arguments: list[str]) -> int:
             return 1
     elif not args.yes and (as_json or not _interactive()):
         sys.stderr.write(YES_NOTICE)
+    from heinzel.heads import _desktop_kept  # noqa: PLC0415 - now: the removal takes hz's own files away
+
     try:
         kernel = boot(builtin_only=True, cwd=Path.home(), maintenance=True)
         service = kernel.resolve_builtin_service(OfflineUninstall, "system")
@@ -197,5 +199,6 @@ def main(arguments: list[str]) -> int:
     except (HeinzelError, OSError, ValueError) as error:
         sys.stderr.write(f"Heinzel was not fully uninstalled. {error}\n")
         return 1
+    _desktop_kept.forget()  # a download, up to 256 MB, nobody needs any more
     sys.stdout.write(result.model_dump_json() + "\n" if as_json else _summary(result.message, found))
     return 0

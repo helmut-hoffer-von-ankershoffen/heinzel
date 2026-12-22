@@ -67,6 +67,15 @@ def test_a_commit_is_asked_once_and_a_missing_thing_is_remembered_too(asked):
     assert asked.count(f"{API}/releases/tags/missing") == 5
 
 
+def test_a_persons_check_asks_again_what_can_change(asked):
+    read = _github_kept.KeptAnswers(Clock())
+    for _ in range(2):
+        for path in ("/releases/tags/p/v1", f"/commits/{SHA}"):
+            read(API + path, None, 1.0)
+        _github_kept.ask_again()
+    assert (asked.count(f"{API}/releases/tags/p/v1"), asked.count(f"{API}/commits/{SHA}")) == (2, 1)
+
+
 def test_with_a_login_every_answer_is_fresh(asked):
     read = _github_kept.KeptAnswers()
     for _ in range(3):

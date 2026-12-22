@@ -356,6 +356,14 @@ class _ReleaseRedirects(HTTPRedirectHandler):
         return Request(newurl, method=req.get_method())  # noqa: S310 - official HTTPS host checked above
 
 
+class _Unfollowed(HTTPRedirectHandler):
+    @override
+    def redirect_request(
+        self, req: Request, fp: IO[bytes], code: int, msg: str, headers: HTTPMessage, newurl: str
+    ) -> None:
+        del req, fp, code, msg, headers, newurl
+
+
 def _ignore(amount: int) -> None:
     del amount
 
@@ -473,11 +481,37 @@ def fetch_archive(
     Raises:
         HeinzelError: If the official release is unavailable or any identity check fails.
     """
-    if (kept := _desktop_kept.take(version, flavor, directory)) is not None:
-        return kept  # proven before; the installer still checks the app in it
+    if (name := _desktop_kept.name(version, flavor)) is not None:
+        _refuse_withdrawn(version, name)
+        if (kept := _desktop_kept.take(version, flavor, directory)) is not None:
+            return kept  # proven before; the installer still checks the app in it
     archive = _fetch_published(version, directory, reporter, flavor)
     _desktop_kept.keep(version, flavor, archive)
     return archive
+
+
+def _refuse_withdrawn(version: str, name: str) -> None:
+    """Drop the kept archive when its release is no longer public: github.com's download address says so.
+
+    One request that is not followed and costs none of the API's hourly limit. Any other answer, or none, keeps the
+    file: an update must also work without a network.
+
+    Raises:
+        HeinzelError: If the release or its archive is gone.
+    """
+    url = f"https://github.com/{REPOSITORY}/releases/download/v{version}/{name}"
+    try:
+        with build_opener(_Unfollowed()).open(Request(url, method="HEAD"), timeout=API_TIMEOUT):
+            return
+    except HTTPError as exc:
+        exc.close()
+        if exc.code != 404:  # noqa: PLR2004 - HTTP status; a redirect to the storage means that it is there
+            return
+    except (OSError, HTTPException):
+        return
+    _desktop_kept.forget()
+    msg = f"The desktop app of hz {version} was withdrawn: its release is no longer public. {LATER}"
+    raise HeinzelError(msg)
 
 
 def _fetch_published(version: str, directory: Path, reporter: Reporter, flavor: DesktopFlavor) -> Path:

@@ -8,7 +8,6 @@ else is asked again after an hour, or later when there is so much of it that `PE
 __lazy_modules__ = ["heinzel.modules.system._github"]
 
 import re
-import time
 import urllib.error
 from collections.abc import Callable
 from email.message import Message
@@ -18,6 +17,7 @@ from typing import Any
 
 from pydantic import SecretStr
 
+from heinzel._adapter_system import SYSTEM_CLOCK
 from heinzel.modules.system._github import get_json
 
 PER_HOUR = 6
@@ -25,15 +25,22 @@ PER_HOUR = 6
 HOUR = 3600.0
 _FIXED = re.compile(r"/(?:commits|git/tags|git/commits|git/blobs)/[0-9a-f]{40}$|[?&]ref=[0-9a-f]{40}$")
 _MISSING = object()
+_asked_by_person = [0]
+
+
+def ask_again() -> None:
+    """A person wants to know now: every answer that can change is asked for once more."""
+    _asked_by_person[0] += 1
 
 
 class KeptAnswers:
     """Reads the GitHub API like `get_json`, but asks again only when an answer may have changed."""
 
-    def __init__(self, clock: Callable[[], float] = time.monotonic) -> None:
+    def __init__(self, clock: Callable[[], float] = SYSTEM_CLOCK.monotonic) -> None:
         """Nothing is known yet; `clock` counts seconds."""
         self._clock = clock
         self._known: dict[str, tuple[float, object]] = {}
+        self._asks = _asked_by_person[0]
 
     def __call__(self, url: str, token: SecretStr | None, timeout: float) -> Any:  # noqa: ANN401 - free-form JSON
         """The answer of `url`; with a login it is always asked, for that limit is far away.
@@ -44,6 +51,9 @@ class KeptAnswers:
         """
         if token is not None:
             return get_json(url, token, timeout)
+        if self._asks != _asked_by_person[0]:
+            self._asks = _asked_by_person[0]
+            self._known = {url: kept for url, kept in self._known.items() if self._fixed(url, kept[1])}
         now, known = self._clock(), self._known.get(url)
         if known is None or now - known[0] >= self._lasts(url, known[1]):
             known = (now, self._ask(url, timeout))
@@ -52,10 +62,14 @@ class KeptAnswers:
             raise urllib.error.HTTPError(url, HTTPStatus.NOT_FOUND, "Not Found", Message(), None)
         return known[1]
 
+    @staticmethod
+    def _fixed(url: str, answer: object) -> bool:
+        return answer is not _MISSING and _FIXED.search(url) is not None
+
     def _lasts(self, url: str, answer: object) -> float:
-        if answer is not _MISSING and _FIXED.search(url):
+        if self._fixed(url, answer):
             return float("inf")
-        changing = sum(1 for path, (_, kept) in self._known.items() if kept is _MISSING or not _FIXED.search(path))
+        changing = sum(1 for path, (_, kept) in self._known.items() if not self._fixed(path, kept))
         return HOUR * max(1, ceil(changing / PER_HOUR))
 
     @staticmethod
