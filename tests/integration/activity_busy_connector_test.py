@@ -10,6 +10,7 @@ import time
 from collections.abc import Callable
 from datetime import UTC, datetime
 from pathlib import Path
+from typing import Any, ClassVar
 
 import pytest
 
@@ -24,13 +25,44 @@ pytestmark = pytest.mark.integration
 BUSY_CPU_SECONDS = 0.6
 
 
+class Samples:
+    """Counts the samples the sampler thread recorded, so a test waits for one instead of for time to pass."""
+
+    def __init__(self, sampler: Sampler, monkeypatch: pytest.MonkeyPatch) -> None:
+        self._count = 0
+        self._recorded = threading.Condition()
+        record = sampler.ring.record
+
+        def counted(*sample: Any) -> None:
+            record(*sample)
+            with self._recorded:
+                self._count += 1
+                self._recorded.notify_all()
+
+        monkeypatch.setattr(sampler.ring, "record", counted)
+
+    def wait_for(self, more: int) -> None:
+        """Return once the sampler recorded `more` samples from now on."""
+        with self._recorded:
+            target = self._count + more
+            assert self._recorded.wait_for(lambda: self._count >= target, scaled(30)), "the sampler took no sample"
+
+
 class Busy:
-    """A test-only documents adapter that spins on the CPU before it answers."""
+    """A test-only documents adapter that spins on the CPU, then answers once the sampler has seen it.
+
+    The sampler reads the clocks of living threads only: what a thread burns after its last sample and before it ends
+    is `native/unattributed`. On a loaded runner the sampler woke so late that this was most of the connector's time.
+    The first sample recorded after the spin may have read the clock during it; the second read it afterwards.
+    """
+
+    samples: ClassVar[Samples]
 
     def read(self, ref: str) -> Document:
         start = time.thread_time()
         while time.thread_time() - start < BUSY_CPU_SECONDS:
             sum(range(1000))
+        self.samples.wait_for(2)
         return Document(ref=ref, title="busy", text="")
 
 
@@ -57,31 +89,23 @@ def _kernel(make_kernel: Callable[..., Kernel]) -> Kernel:
     )
 
 
-def _wait_for_the_baseline(sampler: Sampler) -> None:
-    """Return once the sampler thread took its first sample.
-
-    Time a thread burns before that sample is charged to no thread, so it lands in `native/unattributed`. On a loaded
-    runner the sampler thread started late, the connector had spun for most of its time by then, and the native bucket
-    outranked it. A real process starts its sampler before it serves anything.
-    """
-    deadline = time.monotonic() + scaled(30)
-    while not any(window.covered_seconds > 0 for window in sampler.activity().windows):
-        assert time.monotonic() < deadline, "the sampler took no first sample"
-        time.sleep(scaled(0.01))
-
-
-def test_a_busy_connector_is_the_top_bucket_with_its_plugin(make_kernel: Callable[..., Kernel], tmp_path: Path) -> None:
+def test_a_busy_connector_is_the_top_bucket_with_its_plugin(
+    make_kernel: Callable[..., Kernel], tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
     kernel = _kernel(make_kernel)
     show = next(let for record, let in kernel.lets(OperationLet) if record.qualname == "desk" and let.name == "show")
 
     with sampling("web", tmp_path, enabled=True) as sampler:
         assert sampler is not None
         assert running() is sampler
-        _wait_for_the_baseline(sampler)
+        samples = Samples(sampler, monkeypatch)
+        monkeypatch.setattr(Busy, "samples", samples, raising=False)
+        # Time burned before the first sample is charged to no thread; a real process samples before it serves.
+        samples.wait_for(1)
         worker = threading.Thread(target=lambda: kernel.invoke(show, ref="a"))
         worker.start()
-        worker.join(scaled(30))
-        time.sleep(scaled(0.3))  # the next samples
+        worker.join(scaled(60))
+        assert not worker.is_alive()
         sampler.write()
         path = snapshot_path(tmp_path, os.getpid())
         assert stat.S_IMODE(path.stat().st_mode) == 0o600

@@ -20,6 +20,7 @@ import stat
 import subprocess
 from collections.abc import Callable, Generator, Mapping
 from contextlib import contextmanager, suppress
+from functools import partial
 from pathlib import Path
 from typing import TYPE_CHECKING
 
@@ -79,6 +80,30 @@ if TYPE_CHECKING:
 GUI_PRINT_ARGUMENTS = 3  # `/bin/launchctl print gui/UID/LABEL`
 
 
+def _gui_login_handle(output: str, uid: int) -> str | None:
+    """The login handle in `launchctl print gui/UID`, only when it describes this user's own desktop login.
+
+    The facts stand before the first service; a service's name or environment can never supply one. Anything missing,
+    repeated or nested elsewhere is unknown.
+    """
+    lines = output.splitlines()
+    if not lines or lines[0] != f"gui/{uid} = {{" or "\tservices = {" not in lines:
+        return None
+    head = lines[1 : lines.index("\tservices = {")]
+    facts = [line for line in head if re.match(r"\t(type|session|handle) = ", line)]
+    handle = next((line.removeprefix("\thandle = ") for line in facts if line.startswith("\thandle = ")), "")
+    if sorted(facts) != sorted(["\ttype = login", "\tsession = Aqua", f"\thandle = {handle}"]) or not re.fullmatch(
+        r"[0-9]+", handle
+    ):
+        return None
+    if head.count("\tsecurity context = {") != 1:
+        return None
+    context = head[head.index("\tsecurity context = {") + 1 :]
+    if "\t}" not in context or f"\t\tuid = {uid}" not in context[: context.index("\t}")]:
+        return None
+    return handle
+
+
 class QuiescenceChecks:
     """Quiescence and recovery checks of DaemonService; their state lives on the service."""
 
@@ -101,6 +126,9 @@ class QuiescenceChecks:
         unit_dir: Path
 
         def _handover_pending(self) -> bool: ...
+        def _handover_settled(self) -> bool: ...
+        def _retire_settled_handover(self) -> None: ...
+        def _unsettled_advice(self, retry: str = ...) -> str: ...
         def _handover_signature(self, marker_override: bytes | None = None) -> str: ...
         @contextmanager
         def _lifecycle_writer(self) -> Generator[None]: ...
@@ -159,8 +187,12 @@ class QuiescenceChecks:
         else:
             return True
 
-    def owned_manager_command(self, command: list[str]) -> subprocess.CompletedProcess[str]:
+    def owned_manager_command(self, command: list[str], *, handover: bool = False) -> subprocess.CompletedProcess[str]:
         """Use only the fixed, bounded manager in this verified user session, before and after the request.
+
+        On macOS that is the desktop session. Only the `handover` of a verified package change may also read or restart
+        exactly this daemon's job from the user's other sessions (SSH), while the same desktop login is proven before
+        and after the request. Every other caller refuses there at its first read, before it writes a gate.
 
         Raises:
             HeinzelError: If manager authority changes or the request cannot be observed completely.
@@ -169,27 +201,59 @@ class QuiescenceChecks:
         if self._platform not in PLATFORMS or not command or command[0] != expected:
             msg = "The daemon request is not addressed to the fixed local user manager."
             raise HeinzelError(msg)
-        identity = self._linux_manager_identity() if self._platform == "linux" else None
-        if (self._platform == "linux" and identity is None) or (
-            self._platform == "darwin" and not self._mac_session_verified()
-        ):
-            msg = "The daemon's user service manager cannot be verified; nothing was changed."
+        identity = self._manager_identity(command, handover=handover)
+        if identity is None:
+            # A handover's restart follows the package change, so there something was changed.
+            kept = (
+                "the daemon was not asked to restart" if handover and "kickstart" in command else "nothing was changed"
+            )
+            msg = f"The daemon's user service manager cannot be verified; {kept}."
             raise HeinzelError(msg)
         result = self._quiescence_probe(command)
-        stable = (
-            self._linux_manager_identity() == identity if self._platform == "linux" else self._mac_session_verified()
-        )
-        if not stable or result.truncated or result.returncode is None:
+        if (
+            self._manager_identity(command, handover=handover) != identity
+            or result.truncated
+            or result.returncode is None
+        ):
             msg = "The daemon manager request is uncertain; inspect its actual state before retrying."
             raise HeinzelError(msg)
         return subprocess.CompletedProcess(command, result.returncode, result.stdout, result.stderr)
+
+    def owned_handover_command(self, command: list[str]) -> subprocess.CompletedProcess[str]:
+        """`owned_manager_command` for the handover of a verified package change, the only one SSH may serve."""
+        return self.owned_manager_command(command, handover=True)
+
+    def _manager_identity(self, command: list[str], *, handover: bool) -> tuple[int, ...] | str | None:
+        """The verified manager session that may serve `command`, to compare before and after; None when unproven."""
+        if self._platform == "linux":
+            return self._linux_manager_identity()
+        if self._mac_session_verified():
+            return "Aqua"
+        return self._mac_login_identity() if handover and self._own_job_request(command) else None
+
+    def _own_job_request(self, command: list[str]) -> bool:
+        """Whether `command` only reads or restarts exactly this daemon's job, named in this user's gui domain."""
+        job = f"gui/{self._uid()}/{LABEL}"
+        return command[1:] in (["print", job], ["kickstart", job], ["kickstart", "-k", job])
+
+    def _mac_login_identity(self) -> str | None:
+        """The handle of this user's desktop login, read from another session of the same user; None when unproven."""
+        if not self._mac_user_verified():
+            return None
+        try:
+            result = self._quiescence_probe(["/bin/launchctl", "print", f"gui/{self._uid()}"])
+        except (OSError, ValueError, HeinzelError):
+            return None
+        if result.returncode != 0 or result.truncated:
+            return None
+        return _gui_login_handle(result.stdout, self._uid())
 
     def owned_manager_inspection(self, command: list[str]) -> subprocess.CompletedProcess[str]:
         """Read one job of this user's gui domain from any of the user's sessions; anything else is a command.
 
         `launchctl print gui/UID/LABEL` names its domain itself, so over SSH (session `Background`) it reads the same
-        desktop job; `list` answers for the caller's own session and every change needs the desktop, so both keep
-        the desktop-session check of `owned_manager_command`.
+        desktop job; `list` answers for the caller's own session, so it and every change keep the stricter checks of
+        `owned_manager_command`.
 
         Raises:
             HeinzelError: If the request is not a gui-domain read of this user, or launchd serves another user.
@@ -227,11 +291,12 @@ class QuiescenceChecks:
         present = not all(_safely_absent(path) for path in (*self._unit_paths(), self.state_dir / "install.json"))
         return (present or allow_absent) and self._quiescence_unit_state(binary)
 
-    def owned_manager_state(self, binary: Path, *, inspection: bool = False) -> ManagerState:
+    def owned_manager_state(self, binary: Path, *, inspection: bool = False, handover: bool = False) -> ManagerState:
         """Observe an owned registration and activation, or verified absence, with its current tick PID.
 
         With `inspection` (status only) a loaded job is read from any session of this user, SSH included; absence
-        still needs the desktop session, whose `list` is the only complete evidence of it.
+        still needs the desktop session, whose `list` is the only complete evidence of it. With `handover` (a verified
+        package change only) the loaded job is read as `owned_manager_command` allows it.
 
         Raises:
             HeinzelError: If files, manager argv/profile or user-session authority cannot be verified.
@@ -243,6 +308,8 @@ class QuiescenceChecks:
         environment = tick_environment(executable, self._profile)
         if self._platform == "darwin":
             read = self.owned_manager_inspection if inspection else self.owned_manager_command
+            if handover:
+                read = self.owned_handover_command
             result = read(["/bin/launchctl", "print", f"gui/{self._uid()}/{LABEL}"])
             if result.returncode != 0:
                 records = self.owned_manager_command(["/bin/launchctl", "list"])
@@ -353,8 +420,9 @@ class QuiescenceChecks:
         if self._platform not in {"darwin", "linux"} or not self._quiescence_target(binary):
             return False
         # A reinstall that retires a dead owner's marker keeps it, and any request beside it, until it is verified.
-        names = ("handover-pending.json", "handover-request.json", "mutation-pending.json")
+        names = ("handover-pending.json", "mutation-pending.json")
         paths = [self.state_dir / name for name in (names[:1] if orphan else names)]
+        settled = partial(self._transactions_settled, paths, orphan)
 
         def pending_valid() -> bool:
             if gate is not None:
@@ -380,22 +448,17 @@ class QuiescenceChecks:
             return self._standard_matches(token, binary)
 
         self._quiescence_problem = "A previous daemon or installation transaction requires recovery."
-        if not (pending_valid() and all(_safely_absent(path) for path in paths)):
+        if not (pending_valid() and settled()):
             return False
         self._quiescence_problem = "The retained daemon unit or install receipt could not be verified."
         if not self._quiescence_unit_state(binary):
             return False
         if self._platform == "linux":
-            return self._linux_quiescent_snapshot(binary, pending_valid, paths)
+            return self._linux_quiescent_snapshot(binary, pending_valid, settled)
         if not self._mac_manager_absent():
             return False
         self._quiescence_problem = "The installation or daemon evidence changed during verification."
-        return (
-            pending_valid()
-            and all(_safely_absent(path) for path in paths)
-            and self._quiescence_unit_state(binary)
-            and self._quiescence_target(binary)
-        )
+        return pending_valid() and settled() and self._quiescence_unit_state(binary) and self._quiescence_target(binary)
 
     def _mac_session_verified(self) -> bool:
         try:
@@ -438,7 +501,9 @@ class QuiescenceChecks:
         except (OSError, ValueError, HeinzelError):
             return False
 
-    def _linux_quiescent_snapshot(self, binary: Path, pending_valid: Callable[[], bool], paths: list[Path]) -> bool:
+    def _linux_quiescent_snapshot(
+        self, binary: Path, pending_valid: Callable[[], bool], settled: Callable[[], bool]
+    ) -> bool:
         identity = self._linux_manager_identity()
         if identity is None:
             return False
@@ -472,7 +537,7 @@ class QuiescenceChecks:
                 )
                 and self._linux_manager_identity() == identity
                 and pending_valid()
-                and all(_safely_absent(path) for path in paths)
+                and settled()
                 and self._quiescence_unit_state(binary)
                 and self._quiescence_target(binary)
             )
@@ -512,6 +577,15 @@ class QuiescenceChecks:
             raise HeinzelError(msg)
         retire_orphan(self.state_dir.parent, installation, orphan, self._orphan_evidence, self._clock)
 
+    def _transactions_settled(self, gates: list[Path], orphan: Orphan | None) -> bool:
+        """Whether no gate and no open handover is there; an open handover leaves its next step as the advice."""
+        if not all(_safely_absent(path) for path in gates):
+            return False
+        if orphan is not None or self._handover_settled():
+            return True
+        self._quiescence_advice = self._unsettled_advice()
+        return False
+
     @contextmanager
     def quiescence_guard(self, binary: Path) -> Generator[Mapping[str, object] | None]:
         """Hold lifecycle and tick locks through a trusted, quiescent standard installation.
@@ -550,9 +624,11 @@ class QuiescenceChecks:
                 if not tick or not self._quiescent_snapshot(binary, previous, orphan=orphan):
                     if self._platform == "linux":
                         msg = (
-                            "The daemon is not proven quiescent. In your Linux user session, check that the user "
-                            "service manager is available and inspect `hz system daemon status`; ensure both the "
-                            "service and timer are stopped before retrying."
+                            "The daemon is not proven quiescent. "
+                            f"{self._quiescence_advice + ' ' if self._quiescence_advice else ''}"
+                            "In your Linux user session, check that the user service manager is available and "
+                            "inspect `hz system daemon status`; ensure both the service and timer are stopped "
+                            "before retrying."
                         )
                     elif self._platform == "darwin":
                         problem = self._quiescence_problem if tick else "The daemon tick lock is busy."
@@ -568,6 +644,7 @@ class QuiescenceChecks:
                 if orphan is not None:
                     yield added_by(self.state_dir, orphan.owner.token)
                     self._replace_orphaned_mutation(binary, orphan)
+                    self._retire_settled_handover()
                     (self.state_dir / CONSTRAINTS).unlink(missing_ok=True)
                     return
                 with self._pending_install(binary, previous):
@@ -576,7 +653,9 @@ class QuiescenceChecks:
     def _interrupted_standard(self, binary: Path) -> RecoveryFile:
         installation = self._quiescence_installation
         if installation is not None and not _safely_absent(self.state_dir / STANDARD):
-            marker = interrupted_standard(self.state_dir, installation, binary, self._orphan_evidence())
+            marker = interrupted_standard(
+                self.state_dir, installation, binary, self._orphan_evidence(), self._handover_settled
+            )
             if marker is not None:
                 return marker
             msg = (
@@ -657,6 +736,7 @@ class QuiescenceChecks:
         ):
             msg = "The installation or daemon could not be verified; explicit recovery is required."
             raise HeinzelError(msg)
+        self._retire_settled_handover()
         (self.state_dir / name).unlink()
 
     def recover_quiescent_install(self, binary: Path) -> None:

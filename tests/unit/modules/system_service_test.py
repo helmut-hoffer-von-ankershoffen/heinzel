@@ -7,8 +7,8 @@ from types import SimpleNamespace
 import pytest
 from pydantic import BaseModel
 
-from heinzel import Module, Status, __version__
-from heinzel.kernel import Installation, Progress, ReleaseCache, ReleaseSource
+from heinzel import Kernel, Module, ModuleRecord, Settings, Status, __version__
+from heinzel.kernel import Installation, Origin, Progress, ReleaseCache, ReleaseSource
 from heinzel.modules.system import GitHubReleases, SystemService, _github, github_releases
 from heinzel.modules.system._service import DEFAULT_REPOSITORY, repository_of
 from heinzel.modules.system.doctor import release_check
@@ -524,3 +524,34 @@ def test_installed_on_is_none_for_an_unknown_distribution():
     from heinzel.modules.system import _service
 
     assert _service._installed_on("no-such-distribution-xyz") is None
+
+
+@pytest.mark.parametrize("plugins", [0, 3])
+def test_info_lists_the_distributions_once_and_only_for_plugins(plugins, monkeypatch):
+    from heinzel.modules.system import _service
+
+    names = ["pytest", "pydantic", "hypothesis"][:plugins]  # installed wherever tests run, standing in for plugins
+    records = [
+        ModuleRecord(f"p{index}", Module(name=f"p{index}", summary="P."), Origin(name, "1", builtin=False))
+        for index, name in enumerate(names)
+    ]
+    listed: list[int] = []
+    asked: list[str] = []
+    found, one = _service.importlib.metadata.distributions, _service.importlib.metadata.distribution
+    monkeypatch.setattr(_service.importlib.metadata, "distributions", lambda: listed.append(1) or found())
+    monkeypatch.setattr(_service.importlib.metadata, "distribution", lambda name: asked.append(name) or one(name))
+    info = SystemService(Kernel(Settings(), records)).info()
+    assert [plugin.name for plugin in info.plugins] == sorted(names)
+    assert all(plugin.installed is not None for plugin in info.plugins)
+    assert info.installed is not None
+    assert len(listed) == (1 if plugins else 0)
+    assert asked == ([] if plugins else ["heinzel"])
+
+
+def test_a_distribution_is_named_by_its_headers_not_by_its_description():
+    from heinzel.modules.system import _service
+
+    text = "Metadata-Version: 2.4\nName: Acme.Plugin\nVersion: 1\n\nName: not-this-one\n"
+    assert _service._name(SimpleNamespace(read_text=lambda name: text)) == "Acme.Plugin"
+    old = SimpleNamespace(read_text=lambda name: None, metadata={"Name": "egg-info"})
+    assert _service._name(old) == "egg-info"

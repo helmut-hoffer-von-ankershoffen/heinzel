@@ -225,6 +225,12 @@ describe("Onboarding", { timeout: 20_000 }, () => {
     expect(within(dialog).getByRole("heading", { name: "Who you are" })).toHaveFocus();
     const next = within(dialog).getByRole("button", { name: "Next" });
     expect(next).toBeDisabled();
+    // Each field's save line is there before the first save, so a save never moves the control being pressed.
+    expect(
+      within(dialog)
+        .getAllByRole("status")
+        .filter((line) => line.textContent === ""),
+    ).toHaveLength(4);
     expect(within(dialog).getByRole("button", { name: "Close setup" })).toBeDisabled();
     expect(within(dialog).queryByRole("button", { name: "Skip" })).not.toBeInTheDocument();
     expect(within(dialog).getByRole("button", { name: /Meet your first/ })).toBeDisabled();

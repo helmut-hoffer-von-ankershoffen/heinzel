@@ -142,6 +142,19 @@ def test_a_broken_configuration_file_falls_back_to_the_machines():
     assert _service._zone()[1] == "Asia/Tokyo"
 
 
+def test_a_known_zone_whose_file_is_gone_falls_back_to_the_machines(monkeypatch):
+    real = _service.ZoneInfo
+
+    def gone(name):
+        if name == "Europe/Lisbon":
+            raise _service.ZoneInfoNotFoundError(name)
+        return real(name)
+
+    monkeypatch.setenv("HZ_ORG__TIMEZONE", "Europe/Lisbon")
+    monkeypatch.setattr(_service, "ZoneInfo", gone)
+    assert _service._zone()[1] == "Asia/Tokyo"
+
+
 def test_without_any_zone_it_is_utc(monkeypatch):
     monkeypatch.setattr(_service, "local_timezone", lambda: None)
     assert _service._zone()[1] == "UTC"

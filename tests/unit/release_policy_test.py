@@ -102,10 +102,15 @@ def test_check_refuses_a_stale_or_missing_manifest(release_policy, monkeypatch, 
 
 
 def test_manifest_has_exactly_the_keys_the_release_tooling_parses(manifest):
+    # focused_*: sm's core_policy.py must list them among its keys before this manifest reaches main.
     assert sorted(manifest) == [
         "aggregate",
         "expected_jobs",
+        "focused_base_macos_jobs",
+        "focused_base_push_jobs",
         "focused_job",
+        "focused_jobs",
+        "focused_scope",
         "lanes",
         "nonblocking_jobs",
         "not_ci",
@@ -370,3 +375,26 @@ def test_every_matched_file_that_configures_pytest_is_an_exception(manifest, tmp
         (tmp_path / "tests/unit/kernel/a_test.py").write_text(body, encoding="utf-8")
         listed = ci_paths.exceptions(tmp_path, ["tests/unit/kernel/a_test.py"])
         assert listed == (["tests/unit/kernel/a_test.py"] if not body.startswith("def test_") else []), body
+
+
+def test_focused_jobs_name_the_recorders_focused_inventory_for_release_bump_candidates(release_policy, manifest):
+    """A focused rc inventory beside the full one; the full inventory, which finals need, is unchanged."""
+    for event in release_policy.EVENTS:
+        split = manifest["focused_jobs"][event]
+        inventory = release_policy.focused_jobs(event)
+        assert sorted(split["success"]) == sorted(name for name, state in inventory.items() if state == "success")
+        assert sorted(split["skipped"]) == sorted(name for name, state in inventory.items() if state == "skipped")
+        assert not set(split["success"]) & set(split["skipped"])
+        assert manifest["aggregate"] in split["success"]
+        assert set(split["success"]) < set(manifest["expected_jobs"][event]["success"])
+
+
+def test_focused_base_and_scope_are_the_constants_core_itself_applies(manifest):
+    """sm reads these lists instead of deriving its own: the base jobs of focused_base, the scope of the bump rule."""
+    from scripts import release_candidate as candidate
+
+    assert manifest["focused_base_push_jobs"] == sorted(candidate.FULL_MAIN_PUSH)
+    assert manifest["focused_base_macos_jobs"] == sorted(candidate.FULL_MAIN_MACOS)
+    assert manifest["focused_scope"] == sorted(candidate.FOCUSED_SCOPE)
+    assert "copier.yml" not in manifest["focused_scope"]
+    assert not set(manifest["focused_base_push_jobs"]) & set(manifest["focused_base_macos_jobs"])

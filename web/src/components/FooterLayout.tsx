@@ -254,6 +254,12 @@ export function FooterPart({
     parent.appendChild(host);
     host.className = inOverflow ? "w-full" : "inline-flex";
     if (focused && (!concealed || inOverflow)) focused.focus({ preventScroll: true });
+    // While the page changes between its phone and desktop layout the footer is not shown and refuses focus. Try once
+    // more when it is, unless something else has it by then; closing More reruns this effect, so nothing cancels it.
+    if (focused && document.activeElement === document.body)
+      requestAnimationFrame(() => {
+        if (host.contains(focused) && document.activeElement === document.body) focused.focus({ preventScroll: true });
+      });
     // Clamped panes recalculate when their anchor relocates without changing size.
     const frame = requestAnimationFrame(() => window.dispatchEvent(new Event(FOOTER_RELOCATED)));
     return () => cancelAnimationFrame(frame);
@@ -369,7 +375,10 @@ export function FooterMore() {
     window.addEventListener(FOOTER_RELOCATED, position);
     window.addEventListener("scroll", position, true);
     // Focusing a status trigger previews its detail, which can cover the other rows in a narrow More list.
-    const frame = requestAnimationFrame(() => panel.focus({ preventScroll: true }));
+    // A person who already moved on into the list or one of its details keeps the focus.
+    const frame = requestAnimationFrame(() => {
+      if (!containsControlled(panel, document.activeElement)) panel.focus({ preventScroll: true });
+    });
     const outside = (event: MouseEvent) => {
       if (!trigger.current?.contains(event.target as Node) && !containsControlled(panel, event.target))
         setOverflowOpen(false);

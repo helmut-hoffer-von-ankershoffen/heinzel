@@ -91,13 +91,14 @@ jobs:
 
   changes:
     permissions:
+      actions: read # a focused release candidate reads its base's main runs (scripts/release_candidate.py select)
       contents: read
       pull-requests: read
     needs: admission
     if: github.event_name != 'push' || needs.admission.outputs.full != 'false'
     name: Changed paths
     runs-on: ${{ (github.event_name == 'push' || (github.event_name == 'workflow_dispatch' && inputs.lane == 'macos')) && 'ubuntu-24.04-arm' || 'ubuntu-24.04' }}
-    timeout-minutes: 3
+    timeout-minutes: 5 # the release step's base read retries a GitHub server error for up to 85 seconds
     outputs:
       batch_base: ${{ needs.admission.outputs.base }}
       lane: ${{ steps.lane.outputs.lane }} # main lanes
@@ -118,6 +119,9 @@ jobs:
       full_release: ${{ steps.release.outputs.full_release }}
       # The full candidate matrix: a release candidate, or an integration PR (`integrate/*`) that predicts it (L10).
       full_matrix: ${{ steps.release.outputs.full_matrix }}
+      # A release candidate of the release bump alone on a base that passed main's full push run and macOS lane: the
+      # focused inventory (scripts/release_candidate.py focused_jobs); a final and every other diff keep the full one.
+      release_only: ${{ steps.release.outputs.focused_release }}
       # Select the normal app workload once; site and policy jobs have their own gates.
       full_ci: ${{ steps.full.outputs.selected == 'true' && steps.paths.outputs.homepage_only != 'true' }}
       # Keep the legacy skipped job names for existing candidate inventory readers.
@@ -486,7 +490,7 @@ jobs:
       contents: read
     name: make setup (${{ matrix.os }})
     needs: changes
-    if: needs.changes.outputs.full_ci == 'true' && (needs.changes.outputs.core == 'true') && needs.changes.outputs.lane != 'macos' # Core candidate-only
+    if: needs.changes.outputs.full_ci == 'true' && (needs.changes.outputs.core == 'true') && needs.changes.outputs.release_only != 'true' && needs.changes.outputs.lane != 'macos' # Core candidate-only
     # What a contributor runs on Linux architectures and Apple-silicon macOS: `make setup` installs
     # everything the build needs, relying only on git, make and uv, and `make doctor` confirms it.
     runs-on: ${{ matrix.os == 'macos-latest' && vars.SELF_HOSTED_MAC != 'off' && (github.event_name == 'push' || github.event_name == 'schedule' || github.event_name == 'workflow_run' || (github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository) || (github.event_name == 'workflow_dispatch' && (github.triggering_actor == github.repository_owner || github.triggering_actor == 'github-actions[bot]'))) && fromJSON('["self-hosted","heinzel-mac-ci"]') || matrix.os }} # heinzel-mac: trusted events only, fork PRs stay hosted
@@ -548,7 +552,7 @@ jobs:
     strategy:
       fail-fast: false # every red cell shows in one run, so one fix covers them all
       matrix:
-        exclude: ${{ fromJSON(needs.changes.outputs.lane_exclude || '[]') }} # main lanes
+        exclude: ${{ fromJSON(needs.changes.outputs.release_only == 'true' && '[{"levels":"integration"}]' || needs.changes.outputs.lane_exclude || '[]') }} # main lanes
         os: [ubuntu-24.04]
         # Linux: oldest and newest Python on a pull request, every supported one on main, schedule and dispatch.
         python: ${{ fromJSON('["3.15"]') }}
@@ -605,7 +609,7 @@ jobs:
   # Each uploads its raw coverage data; the Coverage job combines them and alone judges the threshold.
   coverage-tests:
     needs: changes
-    if: needs.changes.outputs.full_ci == 'true' && (needs.changes.outputs.core == 'true' && needs.changes.outputs.site_only != 'true') && needs.changes.outputs.lane != 'macos' # Core candidate-only
+    if: needs.changes.outputs.full_ci == 'true' && (needs.changes.outputs.core == 'true' && needs.changes.outputs.site_only != 'true') && needs.changes.outputs.release_only != 'true' && needs.changes.outputs.lane != 'macos' # Core candidate-only
     name: Coverage tests (${{ matrix.part }})
     runs-on: ubuntu-24.04
     timeout-minutes: 26 # Dependency setup, one covered session and its data upload.
@@ -659,7 +663,7 @@ jobs:
 
   coverage:
     needs: [changes, coverage-tests]
-    if: ${{ !cancelled() && needs.changes.outputs.full_ci == 'true' && (needs.changes.outputs.core == 'true' && needs.changes.outputs.site_only != 'true') && needs.changes.outputs.lane != 'macos' }} # Core candidate-only
+    if: ${{ !cancelled() && needs.changes.outputs.full_ci == 'true' && (needs.changes.outputs.core == 'true' && needs.changes.outputs.site_only != 'true') && needs.changes.outputs.release_only != 'true' && needs.changes.outputs.lane != 'macos' }} # Core candidate-only
     name: Coverage
     # The verdict on the data of the three coverage-tests parts; a focused run measures its selected tests here.
     runs-on: ubuntu-24.04
@@ -731,7 +735,7 @@ jobs:
     permissions:
       contents: read
     needs: changes
-    if: needs.changes.outputs.full_ci == 'true' && (needs.changes.outputs.core == 'true' && needs.changes.outputs.site_only != 'true') && needs.changes.outputs.lane != 'macos' # Core candidate-only
+    if: needs.changes.outputs.full_ci == 'true' && (needs.changes.outputs.core == 'true' && needs.changes.outputs.site_only != 'true') && needs.changes.outputs.release_only != 'true' && needs.changes.outputs.lane != 'macos' # Core candidate-only
     name: Performance tests
     # Timing assertions (linear time) run here only: on a loaded developer machine they flake, so neither the
     # pre-push hook nor the test matrix runs them.
@@ -783,7 +787,7 @@ jobs:
   browser-image:
     name: Browser image
     needs: changes
-    if: needs.changes.outputs.full_ci == 'true' && (needs.changes.outputs.core == 'true' && needs.changes.outputs.site_only != 'true') && needs.changes.outputs.lane != 'macos' # as e2e
+    if: needs.changes.outputs.full_ci == 'true' && (needs.changes.outputs.core == 'true' && needs.changes.outputs.site_only != 'true') && needs.changes.outputs.release_only != 'true' && needs.changes.outputs.lane != 'macos' # as e2e
     runs-on: ubuntu-24.04
     timeout-minutes: 3
     permissions:
@@ -810,7 +814,7 @@ jobs:
   e2e:
     name: End-to-end ${{ matrix.suite }} (${{ matrix.os }})
     needs: [changes, browser-image]
-    if: needs.changes.outputs.full_ci == 'true' && (needs.changes.outputs.core == 'true' && needs.changes.outputs.site_only != 'true') && needs.changes.outputs.lane != 'macos' # Core candidate-only
+    if: needs.changes.outputs.full_ci == 'true' && (needs.changes.outputs.core == 'true' && needs.changes.outputs.site_only != 'true') && needs.changes.outputs.release_only != 'true' && needs.changes.outputs.lane != 'macos' # Core candidate-only
     runs-on: ${{ matrix.os == 'macos-latest' && vars.SELF_HOSTED_MAC != 'off' && (github.event_name == 'push' || github.event_name == 'schedule' || github.event_name == 'workflow_run' || (github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository) || (github.event_name == 'workflow_dispatch' && (github.triggering_actor == github.repository_owner || github.triggering_actor == 'github-actions[bot]'))) && fromJSON('["self-hosted","heinzel-mac-ci"]') || matrix.os }} # heinzel-mac: trusted events only, fork PRs stay hosted
     # The browser lanes run in the pinned job container with browsers and host libraries baked in (bead 08jv0); an
     # empty value (no usable image, or the cli lane) runs the job on the runner itself, as before.
@@ -932,7 +936,7 @@ jobs:
     name: Plugin template
     needs: changes # starts with the Linux jobs; lint gates the merge through CI OK
     # Apple-only PRs affect neither the generated plugin nor its Linux Core wheel.
-    if: needs.changes.outputs.full_ci == 'true' && needs.changes.outputs.site_only != 'true' && (github.event_name != 'pull_request' || needs.changes.outputs.full_matrix == 'true' || needs.changes.outputs.apple_only != 'true') && needs.changes.outputs.lane != 'macos'
+    if: needs.changes.outputs.full_ci == 'true' && needs.changes.outputs.site_only != 'true' && (github.event_name != 'pull_request' || needs.changes.outputs.full_matrix == 'true' || needs.changes.outputs.apple_only != 'true') && needs.changes.outputs.release_only != 'true' && needs.changes.outputs.lane != 'macos'
     runs-on: ubuntu-24.04
     timeout-minutes: 10
     steps:
@@ -952,7 +956,7 @@ jobs:
       contents: read
     name: macOS tests
     needs: changes
-    if: needs.changes.outputs.full_ci == 'true' && (needs.changes.outputs.core == 'true' && needs.changes.outputs.site_only != 'true' && (github.event_name != 'pull_request' || needs.changes.outputs.upgrade == 'true') || (github.event_name != 'pull_request' || needs.changes.outputs.full_matrix == 'true' || needs.changes.outputs.macos_full == 'true' || needs.changes.outputs.surface_only == 'true') && (needs.changes.outputs.core == 'true' || needs.changes.outputs.surface_only == 'true') && needs.changes.outputs.site_only != 'true') && needs.changes.outputs.lane != 'linux' # Core candidate-only
+    if: needs.changes.outputs.full_ci == 'true' && (needs.changes.outputs.core == 'true' && needs.changes.outputs.site_only != 'true' && (github.event_name != 'pull_request' || needs.changes.outputs.upgrade == 'true') || (github.event_name != 'pull_request' || needs.changes.outputs.full_matrix == 'true' || needs.changes.outputs.macos_full == 'true' || needs.changes.outputs.surface_only == 'true') && (needs.changes.outputs.core == 'true' || needs.changes.outputs.surface_only == 'true') && needs.changes.outputs.site_only != 'true') && needs.changes.outputs.release_only != 'true' && needs.changes.outputs.lane != 'linux' # Core candidate-only
     runs-on: ${{ vars.SELF_HOSTED_MAC != 'off' && (github.event_name == 'push' || github.event_name == 'schedule' || github.event_name == 'workflow_run' || (github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository) || (github.event_name == 'workflow_dispatch' && (github.triggering_actor == github.repository_owner || github.triggering_actor == 'github-actions[bot]'))) && fromJSON('["self-hosted","heinzel-mac-ci"]') || 'macos-latest' }} # heinzel-mac: trusted events only, fork PRs stay hosted
     timeout-minutes: 45 # setup, then unit, four integration sessions and the macOS-only tests (tests/fixtures/ci/macos_sessions.toml)
     env:
@@ -1034,7 +1038,7 @@ jobs:
       contents: read
     name: macOS web end-to-end
     needs: changes
-    if: needs.changes.outputs.full_ci == 'true' && (needs.changes.outputs.core == 'true' && needs.changes.outputs.site_only != 'true' && (github.event_name != 'pull_request' || needs.changes.outputs.full_matrix == 'true')) && needs.changes.outputs.lane != 'linux' # Core candidate-only
+    if: needs.changes.outputs.full_ci == 'true' && (needs.changes.outputs.core == 'true' && needs.changes.outputs.site_only != 'true' && (github.event_name != 'pull_request' || needs.changes.outputs.full_matrix == 'true')) && needs.changes.outputs.release_only != 'true' && needs.changes.outputs.lane != 'linux' # Core candidate-only
     runs-on: ${{ vars.SELF_HOSTED_MAC != 'off' && (github.event_name == 'push' || github.event_name == 'schedule' || github.event_name == 'workflow_run' || (github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository) || (github.event_name == 'workflow_dispatch' && (github.triggering_actor == github.repository_owner || github.triggering_actor == 'github-actions[bot]'))) && (vars.MAC_FAST_LABEL == 'on' && fromJSON('["self-hosted","heinzel-mac-ci","heinzel-mac-fast"]') || fromJSON('["self-hosted","heinzel-mac-ci"]')) || 'macos-latest' }} # heinzel-mac: trusted events only, fork PRs stay hosted
     timeout-minutes: 50 # setup, browsers and two web sessions (web-1, web-3), each with its own prepare, one after another
     env:
@@ -1095,7 +1099,7 @@ jobs:
       contents: read
     name: macOS supervised and web end-to-end
     needs: changes
-    if: needs.changes.outputs.full_ci == 'true' && (needs.changes.outputs.core == 'true' && needs.changes.outputs.site_only != 'true' && (github.event_name != 'pull_request' || needs.changes.outputs.full_matrix == 'true')) && needs.changes.outputs.lane != 'linux' # Core candidate-only
+    if: needs.changes.outputs.full_ci == 'true' && (needs.changes.outputs.core == 'true' && needs.changes.outputs.site_only != 'true' && (github.event_name != 'pull_request' || needs.changes.outputs.full_matrix == 'true')) && needs.changes.outputs.release_only != 'true' && needs.changes.outputs.lane != 'linux' # Core candidate-only
     runs-on: ${{ vars.SELF_HOSTED_MAC != 'off' && (github.event_name == 'push' || github.event_name == 'schedule' || github.event_name == 'workflow_run' || (github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository) || (github.event_name == 'workflow_dispatch' && (github.triggering_actor == github.repository_owner || github.triggering_actor == 'github-actions[bot]'))) && (vars.MAC_FAST_LABEL == 'on' && fromJSON('["self-hosted","heinzel-mac-ci","heinzel-mac-fast"]') || fromJSON('["self-hosted","heinzel-mac-ci"]')) || 'macos-latest' }} # heinzel-mac: trusted events only, fork PRs stay hosted
     timeout-minutes: 40 # setup, browsers, the supervised session and two web sessions, each with its own prepare, one after another
     env:
@@ -1333,7 +1337,7 @@ jobs:
       contents: read
     name: Electron (${{ matrix.os }})
     needs: changes
-    if: needs.changes.outputs.full_ci == 'true' && (needs.changes.outputs.electron == 'true') && needs.changes.outputs.lane != 'macos' # Core candidate-only
+    if: needs.changes.outputs.full_ci == 'true' && (needs.changes.outputs.electron == 'true') && needs.changes.outputs.release_only != 'true' && needs.changes.outputs.lane != 'macos' # Core candidate-only
     runs-on: ${{ matrix.os == 'macos-latest' && vars.SELF_HOSTED_MAC != 'off' && (github.event_name == 'push' || github.event_name == 'schedule' || github.event_name == 'workflow_run' || (github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository) || (github.event_name == 'workflow_dispatch' && (github.triggering_actor == github.repository_owner || github.triggering_actor == 'github-actions[bot]'))) && fromJSON('["self-hosted","heinzel-mac-ci"]') || matrix.os }} # heinzel-mac: trusted events only, fork PRs stay hosted
     timeout-minutes: 25
     strategy:
@@ -1378,7 +1382,7 @@ jobs:
       contents: read
     name: Browser journey (Xvfb)
     needs: changes
-    if: needs.changes.outputs.full_matrix == 'true' && needs.changes.outputs.electron == 'true' # candidate-only
+    if: needs.changes.outputs.full_matrix == 'true' && needs.changes.outputs.electron == 'true' && needs.changes.outputs.release_only != 'true' # candidate-only
     runs-on: ubuntu-24.04
     timeout-minutes: 25
     steps:
@@ -1501,7 +1505,7 @@ jobs:
       contents: read
     name: Optional source plugins
     needs: changes
-    if: needs.changes.outputs.full_ci == 'true' && (needs.changes.outputs.plugins == 'true' || needs.changes.outputs.contracts == 'true') && needs.changes.outputs.lane != 'macos' # Core candidate-only
+    if: needs.changes.outputs.full_ci == 'true' && (needs.changes.outputs.plugins == 'true' || needs.changes.outputs.contracts == 'true') && needs.changes.outputs.release_only != 'true' && needs.changes.outputs.lane != 'macos' # Core candidate-only
     runs-on: ubuntu-24.04
     timeout-minutes: 3
     outputs:
@@ -1595,7 +1599,7 @@ jobs:
       contents: read
     name: Public contract consumers
     needs: [changes, core-wheel]
-    if: needs.changes.outputs.full_ci == 'true' && (needs.changes.outputs.contracts == 'true') && needs.changes.outputs.lane != 'macos' # Core candidate-only
+    if: needs.changes.outputs.full_ci == 'true' && (needs.changes.outputs.contracts == 'true') && needs.changes.outputs.release_only != 'true' && needs.changes.outputs.lane != 'macos' # Core candidate-only
     runs-on: ubuntu-24.04
     timeout-minutes: 3
     outputs:
@@ -1813,7 +1817,7 @@ jobs:
       contents: read
     name: Quarantine plan
     needs: changes
-    if: needs.changes.outputs.full_ci == 'true' && ((github.event_name != 'pull_request' || needs.changes.outputs.full_ci == 'true') && needs.changes.outputs.core == 'true' && needs.changes.outputs.site_only != 'true') # Core candidate-only
+    if: needs.changes.outputs.full_ci == 'true' && ((github.event_name != 'pull_request' || needs.changes.outputs.full_ci == 'true') && needs.changes.outputs.core == 'true' && needs.changes.outputs.site_only != 'true') && needs.changes.outputs.release_only != 'true' # Core candidate-only
     runs-on: ubuntu-24.04
     timeout-minutes: 3
     outputs:
@@ -1936,7 +1940,7 @@ jobs:
       contents: read
     name: Coverage floor
     needs: [changes, coverage]
-    if: ${{ !cancelled() && needs.changes.outputs.full_ci == 'true' && (github.event_name == 'pull_request' || github.event_name == 'workflow_dispatch' && needs.changes.outputs.lane != 'macos') }} # Core coverage floor
+    if: ${{ !cancelled() && needs.changes.outputs.full_ci == 'true' && (github.event_name == 'pull_request' || github.event_name == 'workflow_dispatch' && needs.changes.outputs.lane != 'macos') && needs.changes.outputs.release_only != 'true' }} # Core coverage floor
     runs-on: ubuntu-24.04
     timeout-minutes: 5
     outputs:
@@ -2072,6 +2076,7 @@ jobs:
           CONTRACTS: ${{ needs.changes.outputs.contracts }}
           PLUGIN_PATHS: ${{ needs.changes.outputs.plugins }}
           LANE: ${{ needs.changes.outputs.lane }} # main lanes
+          RELEASE_ONLY: ${{ needs.changes.outputs.release_only }} # Core focused release
         run: |
           required=(admission changes lint secrets setup audit test coverage-tests coverage perf e2e template macos-tests macos-web macos-supervised macos-apps electron build core-wheel local-plugin-plan consumer-plan consumer-check quarantine-registry)
           case "${LANE:-all}" in # main lanes
@@ -2114,6 +2119,11 @@ jobs:
           # The coverage floor: on every pull request, and on a dispatched run outside the macOS main lane.
           if [ "$EVENT" = pull_request ] || { [ "$EVENT" = workflow_dispatch ] && [ "${LANE:-all}" != macos ]; }; then required+=(coverage-floor); fi # Core coverage floor
           if [ "$EVENT" = pull_request ]; then required+=(sonar-ratings); fi # Core coverage floor
+          # Core focused release: a release candidate of the release bump alone on a fully tested base (focused_jobs).
+          if [ "${RELEASE_ONLY:-false}" = true ] && [ "${FULL_RELEASE:-false}" = true ] && [ "${LANE:-all}" = all ]; then # Core focused release
+            required=(admission changes lint secrets audit test macos-apps build core-wheel upgrade release-candidate-source quarantine-registry) # Core focused release
+            if [ "$EVENT" = pull_request ]; then required+=(commits dependency-review sonar-ratings); fi # Core focused release
+          fi # Core focused release
           if [ "${HOMEPAGE_ONLY:-false}" = true ]; then
             required=(admission changes lint secrets audit quarantine-registry site-tests)
             if [ "$EVENT" = pull_request ]; then required+=(commits dependency-review sonar-ratings); fi

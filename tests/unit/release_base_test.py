@@ -541,7 +541,8 @@ def test_ci_records_and_uploads_the_receipt_on_canonical_same_repository_pull_re
     job = workflow["jobs"]["changes"]
     steps = job["steps"]
     assert job["name"] == base.RECEIPT_JOB
-    assert job["permissions"] == {"contents": "read", "pull-requests": "read"}
+    # actions: read lets a focused release candidate read its base's main runs (scripts/release_candidate.py select).
+    assert job["permissions"] == {"actions": "read", "contents": "read", "pull-requests": "read"}
     checkout = next(i for i, step in enumerate(steps) if "actions/checkout" in step.get("uses", ""))
     record_at = next(i for i, step in enumerate(steps) if "release_base.py record" in step.get("run", ""))
     upload_at = next(i for i, step in enumerate(steps) if step.get("with", {}).get("name") == base.ARTIFACT)

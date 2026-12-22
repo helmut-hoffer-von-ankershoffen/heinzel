@@ -243,13 +243,10 @@ class Kernel:
 
     def lets[L: Let](self, kind: type[L]) -> list[tuple[ModuleRecord, L]]:
         """Every let of a kind, with the module advertising it, in module order."""
-        found: list[tuple[ModuleRecord, L]] = []
-        for impl in self._manager.hook.heinzel_lets.get_hookimpls():
-            record = self._records[impl.plugin_name]
-            lets = cast("Sequence[Let]", impl.function())
-            found.extend((record, let) for let in lets if isinstance(let, kind))
-        found.sort(key=lambda pair: pair[0].path)
-        return found
+        hooks = self._manager.hook.heinzel_lets.get_hookimpls()
+        found = [(self._records[impl.plugin_name], cast("Sequence[Let]", impl.function())) for impl in hooks]
+        found.sort(key=lambda pair: pair[0].path)  # modules, not their many lets: doctor asks this a hundred times
+        return [(record, let) for record, lets in found for let in lets if isinstance(let, kind)]
 
     def provides(self, kind: object) -> bool:
         """Whether the kernel injects a parameter annotated `kind`: a service, settings, a capability, the caller."""

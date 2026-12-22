@@ -3211,7 +3211,7 @@ $ hz system daemon install [OPTIONS]
 
 #### `hz system daemon jobs`
 
-(expert) List every job with its schedule, next slot and last run.
+(expert) List every job with its schedule, next slot and last run, or why it is quarantined.
 
 **Usage**:
 

@@ -63,7 +63,10 @@ def client(make_kernel, tmp_path, **options):
             outside.write_text("not an installed asset")
             (static / "assets" / "app-a.js").symlink_to(outside)
     settings = Settings(
-        cache_dir=tmp_path / "cache", update_check=checking, auto_update=options.get("automatic", False)
+        cache_dir=tmp_path / "cache",
+        update_check=checking,
+        auto_update=options.get("automatic", False),
+        update_channel=options.get("channel", "stable"),
     )
     kernel = make_kernel(builtins=True, settings_=settings)
     kernel.bind(
@@ -352,6 +355,21 @@ def test_automatic_desktop_restart_checks_enabled_local_policy_and_coalesces_req
     assert enabled.post(route, headers=AUTH).status_code == 202
     assert enabled.post(route, headers=AUTH).status_code == 202
     assert len(started) == 1
+
+
+@pytest.mark.parametrize(("channel", "status"), [("stable", 202), ("edge", 202), ("main", 409)])
+def test_automatic_desktop_restart_follows_the_channels_automatic_updates_follow(
+    make_kernel, tmp_path, monkeypatch, channel, status
+):
+    """The open app's countdown ends here: on edge hz moved to rc18 and the app stayed on rc16 (bead bc8p1)."""
+    _app_here(monkeypatch, "0.0.1", "native")
+    monkeypatch.setattr(_updates.platform, "system", lambda: "Darwin")
+    monkeypatch.setattr(Kernel, "fresh_settings", lambda self: self.settings)
+    started = []
+    monkeypatch.setattr(_updates.SYSTEM_RUNNER, "spawn", lambda command, **_kwargs: started.append(command))
+    app = client(make_kernel, tmp_path, automatic=True, channel=channel)
+    assert app.post("/api/update-status/desktop?automatic=true", headers=AUTH).status_code == status
+    assert len(started) == (status == 202)
 
 
 @pytest.mark.parametrize("version", [__version__, None])

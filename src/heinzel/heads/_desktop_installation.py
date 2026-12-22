@@ -38,6 +38,7 @@ from heinzel.heads._desktop_seal import (
     inspect_bundle,
     mark_quarantined,
 )
+from heinzel.heads._desktop_stale import STAGE_PREFIX, clear_stale_staging
 from heinzel.kernel._desktop_app import (
     EXECUTABLES,
     NATIVE_ID,
@@ -54,11 +55,8 @@ _RECEIPT = "desktop-installation.json"
 _BINDING = "desktop-owned-cli.json"
 INSTALLATION_JOURNAL = _JOURNAL = "desktop-installation-journal.json"
 _USE_LOCK = "desktop-use.lock"
-_STAGE_PREFIX = ".heinzel-desktop-"
 _CONFLICT = "The desktop bundle or its metadata is present without a matching ownership receipt."
 _REPLACE_HINT = say.REPLACE_HINT
-_MSG_NOT_PRIVATE = say.MSG_NOT_PRIVATE
-_MSG_TOO_LARGE = say.MSG_TOO_LARGE
 _MSG_ORPHANED = say.MSG_ORPHANED
 _MSG_NO_RECORD = say.MSG_NO_RECORD
 _MSG_MISMATCH = say.MSG_MISMATCH
@@ -307,11 +305,11 @@ def _read_metadata(path: Path) -> bytes | None:
     with os.fdopen(fd, "rb") as source:
         info = os.fstat(source.fileno())
         if not stat.S_ISREG(info.st_mode) or info.st_uid != os.getuid() or info.st_nlink != 1 or info.st_mode & 0o077:
-            msg = _MSG_NOT_PRIVATE.format(path=path)
+            msg = say.MSG_NOT_PRIVATE.format(path=path)
             raise _conflict(msg, say.untrusted_record(path))
         contents = source.read(_MAX_METADATA_BYTES + 1)
         if len(contents) > _MAX_METADATA_BYTES:
-            msg = _MSG_TOO_LARGE.format(path=path)
+            msg = say.MSG_TOO_LARGE.format(path=path)
             raise _conflict(msg, say.untrusted_record(path))
         return contents
 
@@ -736,9 +734,9 @@ def _commit(  # noqa: PLR0913 - one transaction and its native cleanup policy
 
 @contextmanager
 def _staging(applications: Path, config: Path) -> Generator[tuple[Path, Path]]:
-    files = Path(mkdtemp(prefix=_STAGE_PREFIX, dir=config))
+    files = Path(mkdtemp(prefix=STAGE_PREFIX, dir=config))
     try:
-        staging = Path(mkdtemp(prefix=_STAGE_PREFIX, dir=applications))
+        staging = Path(mkdtemp(prefix=STAGE_PREFIX, dir=applications))
         try:
             yield staging, files
         finally:
@@ -753,6 +751,8 @@ def _staging(applications: Path, config: Path) -> Generator[tuple[Path, Path]]:
 
 def _recover_before_use(home: Path, config: Path) -> bool:
     if not os.path.lexists(config / _JOURNAL):
+        system = [SYSTEM_APPLICATIONS] if system_applications_usable() else []
+        clear_stale_staging([config, home / "Applications", *system], lambda app: _in_use(app) or widget.in_use(app))
         return True
     with _desktop_use(config) as locked:
         if not locked or _any_in_use(home):

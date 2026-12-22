@@ -31,7 +31,7 @@ import stat
 import sys
 import time
 import tomllib
-from collections.abc import Callable, Generator
+from collections.abc import Callable, Generator, Mapping
 from contextlib import ExitStack, contextmanager, suppress
 from datetime import datetime, timedelta, tzinfo
 from pathlib import Path
@@ -75,7 +75,7 @@ from heinzel.kernel._logging import log_event
 from heinzel.modules.system.daemon import _process_birth
 from heinzel.modules.system.daemon import _schedule as schedule
 from heinzel.modules.system.daemon._abandoned_mutation import host_boot, mutation_record
-from heinzel.modules.system.daemon._alarming import alarming_jobs
+from heinzel.modules.system.daemon._alarming import alarming_jobs, job_checks
 from heinzel.modules.system.daemon._handover_files import handover_absolute_path as _handover_absolute_path
 from heinzel.modules.system.daemon._handover_files import handover_pending as _files_pending
 from heinzel.modules.system.daemon._handover_files import invalid_handover as _invalid_handover
@@ -606,8 +606,8 @@ class DaemonService(_Quiescence, _HandoverRequest, _Removal, _Resident, _UnitPla
             if current.pid is not None and self._mode() != "resident":
                 return False
             if self._platform == "darwin" and current.registered:
-                stopped = self.owned_manager_command(["/bin/launchctl", "bootout", f"gui/{self._uid()}/{LABEL}"])
-                if stopped.returncode != 0 or self.owned_manager_state(executable.parent).registered:
+                stopped = self._request_stop(["/bin/launchctl", "bootout", f"gui/{self._uid()}/{LABEL}"])
+                if not stopped or self.owned_manager_state(executable.parent).registered:
                     return False
             restoring = self._capture_install_files()
             self._restore_units(original, expected=restoring)
@@ -723,7 +723,7 @@ class DaemonService(_Quiescence, _HandoverRequest, _Removal, _Resident, _UnitPla
             return DaemonHandoverPlan(active=False, platform=self._platform, unit_signature=None)
         signature = self._handover_signature()
         binary = self._shim(dry_run=False).parent
-        state = self.owned_manager_state(binary)
+        state = self.owned_manager_state(binary, handover=True)
         return DaemonHandoverPlan(state.active, self._platform, signature)
 
     @contextmanager
@@ -852,7 +852,7 @@ class DaemonService(_Quiescence, _HandoverRequest, _Removal, _Resident, _UnitPla
                     msg = "The daemon changed before stopping; its files were retained."
                     raise HeinzelError(msg)
                 commands.append(command)
-                self.owned_manager_command(command)
+                self._request_stop(command)
                 if resident and self._platform == "linux":  # the supervisor drains on SIGTERM
                     command = ["/usr/bin/systemctl", "--user", "stop", f"{SYSTEMD_NAME}.service"]
                     commands.append(command)
@@ -891,10 +891,10 @@ class DaemonService(_Quiescence, _HandoverRequest, _Removal, _Resident, _UnitPla
         """Installed, loaded, paused, ticks, failing jobs; `polled` (polled views only) reads a kept fingerprint."""
         installed = self._platform in PLATFORMS and all(path.exists() for path in self._unit_paths())
         recorded = self._read_state("install.json")
-        jobs = self.jobs()
         # install.json records the intended unit version, not the code that actually ran. The tick heartbeat is
         # written by the executing process and intentionally stays unknown for older versions without this field.
         heartbeat = self._read_state("heartbeat.json")
+        jobs = self.jobs(heartbeat)
         version = str(heartbeat["version"]) if installed and isinstance(heartbeat.get("version"), str) else None
         tick_interval = heartbeat.get("interval_minutes")
         tick_interval = tick_interval if type(tick_interval) is int and tick_interval > 0 and version else None
@@ -932,7 +932,9 @@ class DaemonService(_Quiescence, _HandoverRequest, _Removal, _Resident, _UnitPla
             last_tick=self._state_timestamp(heartbeat, "last_tick"),
             last_tick_interval_minutes=tick_interval,
             jobs=len(jobs),
-            failing=[job.job for job in jobs if job.problem or job.last_disposition is Disposition.FAILED],
+            failing=[
+                job.job for job in jobs if job.problem or job.quarantine or job.last_disposition is Disposition.FAILED
+            ],
             alarming=alarming_jobs(jobs, Ledger(self.receipts_dir), self._clock(), self._zone),
             version=version,
             installed_version=installed_version,
@@ -1064,22 +1066,14 @@ class DaemonService(_Quiescence, _HandoverRequest, _Removal, _Resident, _UnitPla
                     fix="See `hz system daemon logs`; `hz heinzel check` lists problems in contracts",
                 )
             )
-        failing = alarming_jobs(self.jobs(), Ledger(self.receipts_dir), self._clock(), self._zone)
-        if failing:
-            checks.append(
-                Check(
-                    name="jobs",
-                    status=Status.DEGRADED,
-                    detail=f"failing: {', '.join(failing)}",
-                    fix="See `hz system daemon jobs` and `hz system daemon logs`",
-                )
-            )
+        checks.extend(job_checks(self.jobs(), Ledger(self.receipts_dir), self._clock(), self._zone))
         return checks
 
-    def jobs(self) -> list[JobInfo]:
+    def jobs(self, heartbeat: Mapping[str, object] | None = None) -> list[JobInfo]:
         """Every job the kernel knows, with its schedule, next slot and last run; a damaged ledger is a problem."""
         ledger = Ledger(self.receipts_dir)
         now = self._clock()
+        quarantined = self.quarantined(heartbeat)
         infos: list[JobInfo] = []
         for job in self._jobs():
             problem = _problem(job)
@@ -1097,7 +1091,7 @@ class DaemonService(_Quiescence, _HandoverRequest, _Removal, _Resident, _UnitPla
                     retries=job.let.retries,
                     catch_up=job.let.catch_up,
                     next_run=None
-                    if _problem(job) or job.let.resident
+                    if _problem(job) or job.let.resident or job.id in quarantined
                     else schedule.next_due(job.let.schedule, job.let.every, now, self._zone),
                     trigger=job.let.trigger,
                     every_seconds=job.let.every.total_seconds() if job.let.every else None,
@@ -1105,6 +1099,7 @@ class DaemonService(_Quiescence, _HandoverRequest, _Removal, _Resident, _UnitPla
                     last_disposition=last.disposition if last else None,
                     last_as_of=last.as_of if last else None,
                     problem=problem,
+                    quarantine=quarantined.get(job.id),
                 )
             )
         return infos

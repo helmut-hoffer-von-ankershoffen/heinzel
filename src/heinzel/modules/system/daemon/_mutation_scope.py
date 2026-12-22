@@ -7,7 +7,7 @@ import json
 import re
 from collections.abc import Callable, Mapping
 from contextlib import suppress
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from pathlib import Path
 from typing import cast
 
@@ -225,3 +225,5 @@ class DaemonRemoval:
     stop: Callable[[str], None]
     finish: Callable[[], None]
     manager_units: dict[str, dict[str, object]]
+    archives: dict[Path, Path] = field(default_factory=dict[Path, Path])
+    """Captured files that final cleanup, also an SDK-free recovery, moves here instead of deleting them."""

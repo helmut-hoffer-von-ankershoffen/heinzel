@@ -14,7 +14,8 @@ A token is archived only while the caller holds the daemon lifecycle and tick lo
 with all of this evidence:
 
 - it is exactly one of the two forms, byte for byte;
-- no `handover-request.json` exists, so no later tick can complete a handover;
+- no `handover-request.json` waits for an answer (none exists, or its observation is there), so no later tick can
+  complete a handover;
 - for the commit form, `install.json` is older than the token and a record whose `handover_id` is not the token's
   request (a clock that stepped back can fake the order, so the content must say the same): the commit never wrote
   its marker, so the recorded installation is the one before;
@@ -106,10 +107,16 @@ def _other_gates_absent(state: Path, installation: Installation) -> bool:
     return all(path_absent(path) for path in paths)
 
 
+def _request_settled(daemon: Path) -> bool:
+    from heinzel.modules.system.daemon._handover_answer import handover_answered  # noqa: PLC0415 - recovery only
+
+    return path_absent(daemon / REQUEST) or handover_answered(daemon)
+
+
 def _unchanged(state: Path, installation: Installation, found: AbandonedHandover) -> bool:
     daemon = state / "daemon"
     return (
-        path_absent(daemon / REQUEST)
+        _request_settled(daemon)
         and _other_gates_absent(state, installation)
         and recovery_file(daemon / INSTALL) == found.install
         and recovery_file(daemon / HANDOVER) == found.token
@@ -143,7 +150,7 @@ def find_abandoned_handover(
     try:
         token = recovery_file(daemon / HANDOVER)
         form = token_form(token.content)
-        if form is None or not path_absent(daemon / REQUEST) or not _other_gates_absent(state, installation):
+        if form is None or not _request_settled(daemon) or not _other_gates_absent(state, installation):
             return None
         install = recovery_file(daemon / INSTALL)
         older = install.modified_ns < token.modified_ns
@@ -205,7 +212,7 @@ def recover_abandoned_handover(
         "token": found.token.facts(),
         "token_form": found.form,
         "install_marker": found.install.facts(),
-        "handover_request": "absent",
+        "handover_request": "absent" if path_absent(daemon / REQUEST) else "answered",
         "recovering_pid": os.getpid(),
         "prefix": str(installation.prefix),
         "archive": str(archive),

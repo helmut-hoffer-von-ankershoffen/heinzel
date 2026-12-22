@@ -84,6 +84,8 @@ export const chat = {
   "today.doctor.one": "Doctor: 1 check needs attention",
   "today.doctor.many": "Doctor: {count} checks need attention",
   "today.runFailed": "A run failed: {job}",
+  "today.jobStopped": "Quarantined: {job}",
+  "today.jobStoppedSince": "Not run since {when}: {reason}",
   "today.lastRun": "Last run {when}",
   "today.profile": "Finish your profile",
   "chat.title": "Chat",

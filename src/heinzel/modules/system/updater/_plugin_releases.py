@@ -14,8 +14,10 @@ __lazy_modules__ = [
     "heinzel.modules.system.plugin._sources",
     "heinzel.modules.system.updater",
     "heinzel.modules.system.updater._announced",
+    "heinzel.modules.system.updater._download",
 ]
 
+import contextlib
 import re
 import urllib.parse
 from collections.abc import Callable, Iterable
@@ -42,6 +44,7 @@ from heinzel.modules.system._pypi import fetch as _fetch
 from heinzel.modules.system.plugin._sources import JsonGetter, PluginSource, github_getter, github_project_at
 from heinzel.modules.system.updater import _adapter_tags
 from heinzel.modules.system.updater._announced import plugin_requires
+from heinzel.modules.system.updater._download import raise_if_away
 
 MAX_TAGS = 1000
 """At most this many release tags of one plugin are read; a repository with more is read only that far."""
@@ -533,12 +536,10 @@ class PyPIPluginReleases(PluginReleases):
         """The releases too new for the gate that install at once on edge, each with its cutoff (None: no index file).
 
         Only a gate that says `edge` asks (ADR 0137, amended 18 Dec: on edge nothing waits for a new release of a
-        plugin the person follows or of a first-party one). A tagged release of a plugin pinned to a GitHub commit
-        (followed) installs from the commit its tag names, so it has no cutoff, but only from one of the
-        maintainer's repositories (`_adapter_tags.OWNER_REPOSITORIES`); it still needs its published GitHub Release and
-        a commit that says its version, checked as for every tagged release. A release from PyPI must be
-        first-party (`released_until`); its cutoff is the upload time of its last file. Everything else, and every
-        release on stable, keeps the minimum age.
+        plugin the person follows or of a first-party one). A followed plugin's tagged release installs from its
+        tag's commit, without a cutoff, but only from a maintainer's repository (`_adapter_tags.OWNER_REPOSITORIES`),
+        with its published GitHub Release and a commit that says its version. A release from PyPI must be first-party
+        (`released_until`); its cutoff is the upload time of its last file. All else keeps the minimum age.
         """
         if not getattr(old_enough, "edge", False):
             return {}
@@ -549,8 +550,10 @@ class PyPIPluginReleases(PluginReleases):
             if release.commit is not None:
                 if _adapter_tags.owned(self._repositories.get(name)):
                     cutoffs[name] = None
-            elif (until := self.released_until(name, release.version, timeout)) is not None:
-                cutoffs[name] = until
+            else:
+                with contextlib.suppress(OSError):  # not reached now: it keeps the minimum age
+                    if (until := self.released_until(name, release.version, timeout)) is not None:
+                        cutoffs[name] = until
         return cutoffs
 
     def released_until(self, name: str, version: str, timeout: float) -> datetime | None:
@@ -559,13 +562,13 @@ class PyPIPluginReleases(PluginReleases):
         The release must be a published GitHub Release (no draft, no pre-release) of the first-party plugin repository
         on the tag `<name>/v<version>`, and PyPI's files must be exactly files of it (the same SHA-256, none yanked):
         only someone who can publish that repository's Releases can make both agree. Fail closed: anything that can't
-        be read or doesn't match is None. The install must resolve nothing uploaded after this time: files added to
-        the version later are never installed.
+        be read or doesn't match is None; an unreachable server raises. The install resolves nothing uploaded later.
         """
         try:
             files, last = self._index_files(name, version, timeout)
             released = self._release_digests(PLUGINS_REPOSITORY, name, version)
-        except (OSError, ValueError, LookupError):
+        except (OSError, ValueError, LookupError) as exc:
+            raise_if_away(exc)
             return None
         return last if last is not None and files and files <= released else None
 

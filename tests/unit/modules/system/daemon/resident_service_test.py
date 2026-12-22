@@ -1,18 +1,23 @@
 """`serve`, `run-job` and the new job triggers on DaemonService, with a fake clock and fake children (ADR 0169)."""
 
+import io
 import json
 from datetime import datetime, timedelta
 from zoneinfo import ZoneInfo
 
 import pytest
+from rich.console import Console
 
-from heinzel import HeinzelError, JobInactive, JobLet, Module
+from heinzel import HeinzelError, JobInactive, JobLet, Module, Status
 from heinzel.modules.system.daemon import DaemonService, DaemonSettings
 from heinzel.modules.system.daemon._ledger import Ledger
 from heinzel.modules.system.daemon._models import Disposition, Wake
+from heinzel.modules.system.daemon._render import render_jobs
 from heinzel.modules.system.daemon._resident import exit_code
 from heinzel.modules.system.daemon._runtime import lock
 from heinzel.modules.system.daemon._scheduler import EXIT_INACTIVE
+from heinzel.modules.system.daemon._status_item import status_item
+from heinzel.modules.system.daemon._units import plist_path
 
 pytestmark = pytest.mark.unit
 
@@ -257,6 +262,11 @@ def test_resume_job_is_consumed_by_the_next_loop(service, clock, tmp_path):
         service.resume_job("example:nothing")
 
 
+def test_a_plugins_task_names_the_release_it_comes_from(service):
+    releases = {task.id: task.release for task in service.tasks()}
+    assert releases["example:keeper"] == "heinzel-test 9.9.9"
+
+
 def test_a_quarantined_resident_task_never_stops_the_supervisor(make_kernel, settings, tmp_path, jobs, clock):
     """The notebook's daemon stopped 17 minutes after org:calendar-reminders was quarantined: not by the quarantine."""
     managed: list[list[str]] = []
@@ -292,3 +302,65 @@ def test_a_quarantined_resident_task_never_stops_the_supervisor(make_kernel, set
     assert started[quarantined_at:].count("example:often") > 0  # the other tasks keep running afterwards
     assert keeper_runs == 5  # quarantined after its fifth failure, then never started again
     assert managed == []  # nothing asked launchd to unload or stop it
+
+
+@pytest.fixture
+def quarantined(service, clock, tmp_path) -> DaemonService:
+    """An installed service whose example:often was killed for running too long until it was quarantined."""
+
+    def spawner(task, _slot):
+        child = Child(1)
+        child.code = None if task == "example:often" else 0
+        return child
+
+    def sleep(_seconds):
+        clock.now += timedelta(minutes=16)  # past the job's timeout and every backoff
+
+    def monotonic():
+        return (clock.now - T0).total_seconds()
+
+    service.serve(foreground=True, spawner=spawner, monotonic=monotonic, sleep=sleep, loops=20, drain_seconds=0)
+    (tmp_path / "units").mkdir()
+    plist_path(tmp_path / "units").write_text("installed")
+    return service
+
+
+def test_a_quarantined_job_has_no_next_run_and_says_since_when_why_and_what_lifts_it(quarantined):
+    found = {job.job: job for job in quarantined.jobs()}
+    job = found["example:often"]
+    assert Ledger(quarantined.receipts_dir).last("example:often") is None  # a killed run leaves no receipt
+    assert job.next_run is None
+    assert job.quarantine is not None
+    [task] = [task for task in quarantined.status().tasks if task.id == "example:often"]
+    assert job.quarantine.since == task.quarantined_since
+    assert T0 < job.quarantine.since < quarantined._clock()
+    assert job.quarantine.reason == "killed: ran longer than 0:15:00"
+    assert "another version" in job.quarantine.lifted_by
+    assert "hz system daemon resume-job example:often" in job.quarantine.lifted_by
+    assert found["example:minutely"].next_run is not None
+    assert found["example:minutely"].quarantine is None
+    console = Console(width=300, record=True, file=io.StringIO())
+    console.print(render_jobs(quarantined.jobs()))
+    [row] = [line for line in console.export_text().splitlines() if "example:often" in line]
+    assert job.quarantine.text in row
+
+
+def test_the_doctor_and_the_status_report_a_quarantined_job(quarantined):
+    checks = {check.name: check for check in quarantined.health()}
+    check = checks["job example:often"]
+    assert check.status is Status.DEGRADED
+    assert check.detail.startswith("quarantined since 2026-10-05 ")
+    assert check.detail.endswith(": killed: ran longer than 0:15:00")
+    assert "hz system daemon resume-job example:often" in check.fix
+    assert "jobs" not in checks
+    status = quarantined.status()
+    assert (status.failing, status.alarming) == (["example:often"], ["example:often"])
+    lines = [line.text for line in status_item(status, quarantined._clock()).detail]
+    assert "Quarantined: example:often" in lines
+    assert "Failing: example:often" not in lines
+
+
+def test_an_uninstalled_service_quarantines_nothing(quarantined, tmp_path):
+    plist_path(tmp_path / "units").unlink()
+    assert {job.job: job.quarantine for job in quarantined.jobs()}["example:often"] is None
+    assert quarantined.status().alarming == []

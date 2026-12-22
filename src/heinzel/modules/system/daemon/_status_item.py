@@ -104,10 +104,14 @@ def status_item(status: DaemonStatus, now: datetime | None = None) -> StatusItem
     interval = timedelta(minutes=status.interval_minutes or 0)
     installed = status.installed_at.astimezone(UTC) if status.installed_at else None
     waiting = last is None and (installed is None or now - installed <= STALE_INTERVALS * timedelta(minutes=minutes))
+    quarantined = {task.id for task in status.tasks if task.quarantined}
+    stopped = [job for job in status.failing if job in quarantined]
+    failing = [job for job in status.failing if job not in quarantined]
     detail = [
         DetailLine(text=f"Last check {_ago(last, now)}" if last else "Waiting for its first check"),
         DetailLine(text=f"Jobs: {status.jobs}"),
-        *(DetailLine(text=f"Failing: {job}", tone="bad") for job in status.failing[:5]),
+        *(DetailLine(text=f"Quarantined: {job}", tone="bad") for job in stopped[:5]),
+        *(DetailLine(text=f"Failing: {job}", tone="bad") for job in failing[:5]),
         *_keeping(status),
         *_repaired(status, now),
     ]

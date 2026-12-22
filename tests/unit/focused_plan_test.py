@@ -245,3 +245,26 @@ def test_reviewed_plan_refuses_the_whole_vitest_suite_mixed_or_outside_the_web_l
 ):
     with pytest.raises(focused_plan.CandidateError):
         focused_plan._selections({"selection": selection}, MERGE)
+
+
+def _bump_plan(focused_plan, monkeypatch, pyproject_head):
+    """A focused rc plan of a pyproject.toml and uv.lock bump whose head pyproject.toml is `pyproject_head`."""
+    from scripts import release_candidate
+
+    files = {
+        "pyproject.toml": ('[project]\nversion = "0.9.17"\n', pyproject_head),
+        "uv.lock": ('name = "heinzel"\nversion = "0.9.17"\n', 'name = "heinzel"\nversion = "0.9.18rc1"\n'),
+    }
+    monkeypatch.setattr(focused_plan, "release_file", lambda path, ref: files[path][ref == HEAD])
+    raw = "".join(f":100644 100644 {'1' * 40} {'2' * 40} M\0{path}\0" for path in files).encode()
+    source = focused_plan.WorkloadSource("pull_request", focused_plan.REPOSITORY, "refs/x", {}, BASE, HEAD, raw)
+    jobs = tuple(sorted(release_candidate.focused_jobs("pull_request").items()))
+    plan = focused_plan.CandidatePlan("0.9.18rc1", (), focused_jobs=jobs)
+    return focused_plan.focused_by_content(source, plan)
+
+
+def test_the_merge_gate_plan_keeps_a_focused_inventory_only_for_the_version_bump_in_content(focused_plan, monkeypatch):
+    """F2 at the merge gate: a release file that changes more than the version drops the focused inventory."""
+    assert _bump_plan(focused_plan, monkeypatch, '[project]\nversion = "0.9.18rc1"\n').focused_jobs
+    widened = '[project]\nversion = "0.9.18rc1"\ndependencies = ["x"]\n'
+    assert _bump_plan(focused_plan, monkeypatch, widened).focused_jobs == ()

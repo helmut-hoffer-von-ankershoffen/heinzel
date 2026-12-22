@@ -1614,8 +1614,14 @@ def test_attestation_boundary_exposes_scoped_handover_and_rejects_forged_snapsho
 
     service = make()
     # Read-only facts only: the status, whether a tick runs jobs now (automatic updates wait, ADR 0116), whether the
-    # resident service runs a task, and whether it is paused (ADR 0169).
-    assert [field.name for field in fields(DaemonAttestation)] == ["status", "job_running", "task_running", "paused"]
+    # resident service runs a task, whether it is paused and which jobs it quarantined (ADR 0169).
+    assert [field.name for field in fields(DaemonAttestation)] == [
+        "status",
+        "job_running",
+        "task_running",
+        "paused",
+        "quarantined",
+    ]
     assert _attestation(service).status().installed is False
     assert _attestation(service).job_running() is False
     assert _attestation(service).task_running("org:calendar-reminders") is False
@@ -2111,6 +2117,229 @@ def test_status_over_ssh_reads_the_owned_loaded_daemon_but_list_and_changes_stay
     for command in (["/bin/launchctl", "list"], ["/bin/launchctl", "bootout", f"gui/{service._uid()}/{LABEL}"]):
         with pytest.raises(HeinzelError, match="cannot be verified; nothing was changed"):
             service.owned_manager_command(command)
+
+
+def _gui_domain(uid=501, *, session="Aqua", owner=None, handle=100002):
+    """What `launchctl print gui/UID` starts with on macOS 27, services shortened."""
+    return (
+        f"gui/{uid} = {{\n\ttype = login\n\thandle = {handle}\n\tcreator = loginwindow[175]\n"
+        f"\tsession = {session}\n\tsecurity context = {{\n\t\tuid = {owner or uid}\n\t\tasid = {handle}\n\t}}\n"
+        "\n\tservices = {\n\t\t       0      - \tcom.example.other\n\t}\n}\n"
+    )
+
+
+def _over_ssh(service, domains, *, manager_uid="501\n"):
+    """Answer as launchd does to an SSH process; `domains` are the answers to `print gui/UID`, the last one repeats."""
+    from heinzel.kernel import ProcessOutcome
+
+    desktop, asked = service._quiescence_probe, []
+
+    def probe(command):
+        asked.append(command)
+        if command[1] == "managername":
+            return ProcessOutcome(0, "Background\n", "")
+        if command[1] == "manageruid":
+            return ProcessOutcome(0, manager_uid, "")
+        if command[1:] == ["print", "gui/501"]:
+            answer = domains.pop(0) if len(domains) > 1 else domains[0]
+            return answer if isinstance(answer, ProcessOutcome) else ProcessOutcome(0, answer, "")
+        return desktop(command)
+
+    service._quiescence_probe = probe
+    return asked
+
+
+@pytest.mark.parametrize("mode", ["tick", "resident"])
+def test_a_verified_change_over_ssh_hands_the_daemon_over_in_the_users_gui_domain(make, bin_dir, mode):
+    """`hz system plugin add --confirm` over SSH: the exact owned job of the logged-in desktop is restarted (mcyom)."""
+    runner = Runner(bin_dir)
+    service = make(runner=runner, mode=mode)
+    service.install(timedelta(minutes=5))
+    service._continuity_fingerprint = lambda: "a" * 64
+    _over_ssh(service, [_gui_domain()])
+    runner.commands.clear()
+
+    with service.mutation_guard(lambda: True, lambda: "b" * 64) as scope:
+        plan = scope.capture()
+        scope.verified_complete("a" * 64)
+        assert scope.request(plan).requested
+
+    assert plan.active
+    assert not (service.state_dir / "mutation-pending.json").exists()
+    assert [command[-1] for command in runner.commands if "kickstart" in command] == [f"gui/501/{LABEL}"]
+
+
+@pytest.mark.parametrize(
+    "domain",
+    [
+        "missing",
+        "truncated",
+        "timeout",
+        "empty",
+        _gui_domain(502),
+        _gui_domain(owner=502),
+        _gui_domain(session="Background"),
+        _gui_domain().replace("type = login", "type = user"),
+        _gui_domain().replace("\thandle = 100002\n", ""),
+        "warning\n" + _gui_domain(),
+        _gui_domain().replace("\tsession = Aqua\n", "") + "\tsession = Aqua\n",
+    ],
+)
+def test_a_change_over_ssh_without_a_proven_gui_login_changes_nothing(make, bin_dir, domain):
+    from heinzel.kernel import ProcessOutcome
+
+    answers = {
+        "missing": ProcessOutcome(112, "", "Could not find domain for user gui: 501"),
+        "truncated": ProcessOutcome(0, _gui_domain(), "", truncated=True),
+        "timeout": ProcessOutcome(None, "", ""),
+        "empty": ProcessOutcome(0, "", ""),
+    }
+    runner = Runner(bin_dir)
+    service = make(runner=runner)
+    service.install(timedelta(minutes=5))
+    service._continuity_fingerprint = lambda: "a" * 64
+    _over_ssh(service, [answers.get(domain, domain)])
+    runner.commands.clear()
+
+    def attempt():
+        with service.mutation_guard(lambda: True, lambda: "b" * 64) as scope:
+            scope.capture()
+
+    with pytest.raises(HeinzelError, match="cannot be verified; nothing was changed"):
+        attempt()
+    assert not (service.state_dir / "mutation-pending.json").exists()
+    assert runner.commands == []
+
+
+def test_a_change_over_ssh_refuses_another_manager_user_and_a_changed_login(make, bin_dir):
+    runner = Runner(bin_dir)
+    service = make(runner=runner)
+    service.install(timedelta(minutes=5))
+    command = ["/bin/launchctl", "kickstart", f"gui/501/{LABEL}"]
+    desktop = service._quiescence_probe
+
+    _over_ssh(service, [_gui_domain()], manager_uid="0\n")
+    with pytest.raises(HeinzelError, match="cannot be verified; the daemon was not asked to restart"):
+        service.owned_manager_command(command, handover=True)
+
+    for after in (_gui_domain(handle=100777), "", "unreadable"):  # another login, none, or no answer to trust
+        service._quiescence_probe = desktop
+        _over_ssh(service, [_gui_domain(), after])
+        with pytest.raises(HeinzelError, match="uncertain; inspect its actual state"):
+            service.owned_manager_command(command, handover=True)
+
+
+def _daemon_state(service):
+    """Every file of the daemon's state and definitions with its bytes; a lock file says nothing about the state."""
+    roots = (service.state_dir, service.unit_dir)
+    files = (path for root in roots for path in root.rglob("*") if path.is_file() and path.suffix != ".lock")
+    return {path: path.read_bytes() for path in files}
+
+
+@pytest.mark.parametrize("mode", ["tick", "resident"])
+@pytest.mark.parametrize("change", ["install", "uninstall", "restart", "repair", "offline removal"])
+def test_every_service_change_over_ssh_refuses_before_it_writes_anything(make, bin_dir, mode, change):
+    """Only a package change hands over by SSH: uninstall once wrote its gate, then had `bootout` refused (#1438)."""
+    runner = Runner(bin_dir)
+    service = make(runner=runner, mode=mode)
+    service.install(timedelta(minutes=5))
+    asked = _over_ssh(service, [_gui_domain()])
+    service._desktop_session = service._launchd_session
+    before = _daemon_state(service)
+    runner.commands.clear()
+
+    def remove_offline():
+        with service.offline_removal_guard(bin_dir):
+            pytest.fail("an offline removal must not begin")
+
+    changes = {
+        "install": lambda: service.install(timedelta(minutes=10)),
+        "uninstall": service.uninstall,
+        "restart": service.restart,
+        "repair": service._restart_for_repair,
+        "offline removal": remove_offline,
+    }
+    with pytest.raises(HeinzelError, match="cannot be verified; nothing was changed"):
+        changes[change]()
+
+    assert _daemon_state(service) == before  # the error is true
+    assert not list(service.state_dir.glob("*pending*"))
+    assert not service._handover_pending()
+    assert runner.verbs() == []
+    assert ["/bin/launchctl", "print", "gui/501"] not in asked  # no exception was even considered
+
+
+def test_a_daemon_paused_and_resumed_over_ssh_asks_no_manager_and_leaves_no_gate(make, bin_dir):
+    service = make(runner=Runner(bin_dir))
+    service.install(timedelta(minutes=5))
+    before = _daemon_state(service)
+    asked = _over_ssh(service, [_gui_domain()])
+    assert service.pause().paused
+    assert not service.resume().paused
+    assert _daemon_state(service) == before
+    assert asked == []
+
+
+def test_after_a_refused_uninstall_over_ssh_the_desktop_can_still_uninstall(make, bin_dir):
+    service = make(runner=Runner(bin_dir))
+    service.install(timedelta(minutes=5))
+    desktop = service._quiescence_probe
+    _over_ssh(service, [_gui_domain()])
+    with pytest.raises(HeinzelError, match="nothing was changed"):
+        service.uninstall()
+    service._quiescence_probe = desktop
+    assert service.uninstall().removed
+
+
+def test_a_login_that_ends_before_the_handover_says_the_daemon_was_not_asked(make, bin_dir):
+    """The package has changed by then, so "nothing was changed" would be false; its gate stays for recovery."""
+    from heinzel.modules.system._handover import PendingHandoverError
+
+    runner = Runner(bin_dir)
+    service = make(runner=runner)
+    service.install(timedelta(minutes=5))
+    service._continuity_fingerprint = lambda: "a" * 64
+    # Two captures read the login before and after; the restart then finds none.
+    _over_ssh(service, [_gui_domain()] * 4 + [""])
+    runner.commands.clear()
+
+    def attempt():
+        with service.mutation_guard(lambda: True, lambda: "b" * 64) as scope:
+            plan = scope.capture()
+            scope.verified_complete("a" * 64)
+            scope.request(plan)
+
+    with pytest.raises(PendingHandoverError, match="the daemon was not asked to restart") as refused:
+        attempt()
+    assert "nothing was changed" not in str(refused.value)
+    assert (service.state_dir / "mutation-pending.json").exists()
+    assert not [command for command in runner.commands if "kickstart" in command]
+
+
+@pytest.mark.parametrize(
+    "arguments",
+    [
+        ["list"],
+        ["print", "gui/501"],
+        ["print", "gui/501/com.example.other"],
+        ["print", f"gui/502/{LABEL}"],
+        ["kickstart", "gui/501/com.example.other"],
+        ["kickstart", "-p", f"gui/501/{LABEL}"],
+        ["kickstart", "-k", f"gui/501/{LABEL}", "extra"],
+        ["bootout", f"gui/501/{LABEL}"],
+        ["bootstrap", "gui/501", "unit.plist"],
+        ["enable", f"gui/501/{LABEL}"],
+    ],
+)
+def test_every_other_manager_command_over_ssh_stays_desktop_only(make, bin_dir, arguments):
+    service = make(runner=Runner(bin_dir))
+    service.install(timedelta(minutes=5))
+    command = ["/bin/launchctl", *arguments]
+    asked = _over_ssh(service, [_gui_domain()])
+    for handover in (False, True):
+        with pytest.raises(HeinzelError, match="cannot be verified"):
+            service.owned_manager_command(command, handover=handover)
+    assert command not in asked
 
 
 @pytest.mark.parametrize("state", ["off", "paused"])

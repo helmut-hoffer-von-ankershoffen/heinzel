@@ -7,7 +7,8 @@ import re
 import secrets
 import shlex
 import sys
-from dataclasses import dataclass
+from collections.abc import Mapping
+from dataclasses import dataclass, field
 from pathlib import Path
 
 from heinzel.services import _resident
@@ -31,6 +32,7 @@ class RemovalCapture:
     integrations: tuple[CapturedIntegration, ...] = ()
     scopes: tuple[CapturedScope, ...] = ()
     compatibility_gates: tuple[Path, ...] = ()
+    archives: Mapping[Path, Path] = field(default_factory=dict[Path, Path])
 
 
 class RemovalJournal:
@@ -103,6 +105,7 @@ class RemovalJournal:
                     "path": str(file.path),
                     "identity": list(file.identity),
                     "sha256": hashlib.sha256(file.content).hexdigest(),
+                    **({"archive": str(captured.archives[file.path])} if file.path in captured.archives else {}),
                 }
                 for file in files
             ],

@@ -21,7 +21,10 @@ background actions under `/api/_web/device-action/`, checked in `_device_action`
 record, so forgetting the device forgets the key.
 """
 
-import base64
+__lazy_modules__ = [
+    "heinzel.modules.system.notify._push_seal",
+]
+
 import hashlib
 import hmac
 import json
@@ -39,8 +42,6 @@ from http import HTTPStatus
 from pathlib import Path
 from typing import TYPE_CHECKING, Literal, Protocol
 
-from cryptography.hazmat.primitives import hpke
-from cryptography.hazmat.primitives.asymmetric import ed25519, x25519
 from pydantic import BaseModel, Field, ValidationError
 
 from heinzel import HeinzelError, Notice, NoticeKind
@@ -53,22 +54,27 @@ from heinzel.modules.system.notify._push_payload import (
     device_plaintext,
     no_offer,
 )
+from heinzel.modules.system.notify._push_seal import b64, load_cipher, open_sealed, seal, unb64
+
+__all__ = ["b64", "open_sealed", "seal", "unb64"]
 
 if TYPE_CHECKING:
+    from cryptography.hazmat.primitives.asymmetric import ed25519
+
     from heinzel.modules.system.notify._models import NotifySettings
     from heinzel.services.core._attention import CountdownAlert
+
+type Signer = ed25519.Ed25519PrivateKey
 
 _EVENTS = get_logger("system.notify")
 
 FEATURE = "push_notices"
 RELAY_URL = "https://push.heinzel.team"
-INFO = b"heinzel-push-v1"
 WINDOW = timedelta(hours=1)
 """Only notices that became due this recently are pushed, so switching push on doesn't replay a backlog."""
 TIMEOUT = 10.0
 COUNTDOWN_PER_HOUR = 20
 """Countdown steps pushed in any hour, at most: four countdowns of five steps."""
-SUITE = hpke.Suite(hpke.KEM.X25519, hpke.KDF.HKDF_SHA256, hpke.AEAD.CHACHA20_POLY1305)
 NEEDS_FEATURE = (
     f"Push notifications need the preview feature {FEATURE}: add it to `features` under [hz] in your user "
     f"configuration or set HZ_FEATURES={FEATURE}"
@@ -115,41 +121,7 @@ class Relay(Protocol):
         ...
 
 
-def b64(data: bytes) -> str:
-    """base64url without padding."""
-    return base64.urlsafe_b64encode(data).rstrip(b"=").decode()
-
-
-def unb64(text: str) -> bytes:
-    """Bytes of base64url without padding.
-
-    Raises:
-        ValueError: If `text` isn't base64url.
-    """
-    if not re.fullmatch(r"[A-Za-z0-9_-]*", text):
-        msg = "not base64url"
-        raise ValueError(msg)
-    return base64.urlsafe_b64decode(text + "=" * (-len(text) % 4))
-
-
-def _info(device: str) -> bytes:
-    return INFO + b"\x00" + device.encode()
-
-
-def seal(public_key: str, device: str, plaintext: bytes) -> str:
-    """`plaintext` sealed for one device: HPKE's encapsulated key, then the ciphertext, base64url."""
-    key = x25519.X25519PublicKey.from_public_bytes(unb64(public_key))
-    return b64(SUITE.encrypt(plaintext, key, info=_info(device)))
-
-
-def open_sealed(private_key: x25519.X25519PrivateKey, device: str, sealed: str) -> bytes:
-    """What `seal` sealed for this device; for tests and fixtures, the apps open it with CryptoKit."""
-    return SUITE.decrypt(unb64(sealed), private_key, info=_info(device))
-
-
-def signed_headers(
-    key: ed25519.Ed25519PrivateKey, method: str, path: str, body: bytes, timestamp: int
-) -> dict[str, str]:
+def signed_headers(key: Signer, method: str, path: str, body: bytes, timestamp: int) -> dict[str, str]:
     """The headers that sign one relay request: the install, the time and Ed25519 over what the relay checks."""
     public = key.public_key().public_bytes_raw()
     text = f"heinzel-push-v1\n{method}\n{path}\n{timestamp}\n{hashlib.sha256(body).hexdigest()}".encode()
@@ -166,7 +138,7 @@ class HttpRelay:
     def __init__(
         self,
         base: str,
-        key: ed25519.Ed25519PrivateKey,
+        key: Signer,
         enrolled: Callable[[], bool],
         enrol: Callable[[], None],
         forget: Callable[[], None] = lambda: None,
@@ -327,6 +299,8 @@ def _check_action(action_key: str | None, scopes: Sequence[str], parent: str | N
             msg = "Action scopes need an action key"
             raise HeinzelError(msg)
         return
+    from cryptography.hazmat.primitives.asymmetric import ed25519  # noqa: PLC0415 - as in _push_seal
+
     try:
         ed25519.Ed25519PublicKey.from_public_bytes(unb64(action_key))
     except ValueError:
@@ -359,6 +333,8 @@ def _check(values: dict[str, str]) -> None:
     if len(given) != len(PUSH_FIELDS):
         msg = "A push registration needs the token, public key, topic and environment together"
         raise HeinzelError(msg)
+    from cryptography.hazmat.primitives.asymmetric import x25519  # noqa: PLC0415 - as in _push_seal
+
     try:
         key = unb64(values["public_key"])
         x25519.X25519PublicKey.from_public_bytes(key)
@@ -423,8 +399,11 @@ class Pusher:
                 for device in self.devices_in(state):
                     state["routes"][device.route] = ""
 
-    def install_key(self) -> ed25519.Ed25519PrivateKey:
+    def install_key(self) -> Signer:
         """This install's Ed25519 key for the relay, made once, kept 0600."""
+        from cryptography.hazmat.primitives.asymmetric import ed25519  # noqa: PLC0415 - as in _push_seal
+
+        load_cipher()
         self.directory.mkdir(parents=True, exist_ok=True, mode=0o700)
         path = self.directory / "install.key"
         try:
@@ -645,6 +624,16 @@ class Pusher:
             if state["devices"].get(device.device) == device.model_dump_json():
                 state["devices"][device.device] = device.model_copy(update=update).model_dump_json()
 
+    @staticmethod
+    def _can_seal() -> bool:
+        """Whether a push can be sealed now; asked before anything is marked as sent, so a refusal loses nothing."""
+        try:
+            load_cipher()
+        except Exception as exc:  # noqa: BLE001 - half replaced files fail in any way; the next call tries again
+            log_event(_EVENTS, "notify.push.unavailable", level=logging.WARNING, problem=type(exc).__name__)
+            return False
+        return True
+
     def send(
         self,
         notices: Sequence[Notice],
@@ -659,7 +648,7 @@ class Pusher:
         Never raises for the relay: a failure is logged and the rest wait for the next notice.
         """
         devices = self.pushable()
-        if not devices:
+        if not devices or not self._can_seal():
             return 0, []
         relay = self.relay()
         pushed, to_mac = 0, list[str]()
@@ -698,7 +687,7 @@ class Pusher:
         All steps of one countdown share an opaque collapse id. Never raises for the relay.
         """
         devices = [d for d in self.pushable() if d.platform == "ios"]
-        if not devices:
+        if not devices or not self._can_seal():
             return 0
         key = f"{alert.object}:{alert.offset}:{alert.due}"
         with self.ledger.locked() as state:
@@ -717,7 +706,7 @@ class Pusher:
         if not self.ledger.path.exists():
             return 0
         with self.ledger.locked() as state:
-            if notice_id not in state["sent"] or notice_id in state["cleared"]:
+            if notice_id not in state["sent"] or notice_id in state["cleared"] or not self._can_seal():
                 return 0
             state["cleared"][notice_id] = "1"
             targets = set(json.loads(state["sent"][notice_id]).get("devices", [])) - {by}
@@ -739,10 +728,10 @@ class Pusher:
                 for n in notices
                 if n.id in state["sent"] and n.id not in state["cleared"] and seen(n)
             }
+            if not pending or not self._can_seal():
+                return 0
             for notice_id in pending:
                 state["cleared"][notice_id] = "1"
-        if not pending:
-            return 0
         relay, sent = self.relay(), 0
         for device in self.pushable():
             ids = sorted(i for i, targets in pending.items() if device.device in targets)

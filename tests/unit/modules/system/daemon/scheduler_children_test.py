@@ -96,6 +96,7 @@ def test_drain_asks_a_resident_child_to_stop_and_reaps_it(scheduler):
     assert scheduler.drain(sleep=time.sleep, seconds=scaled(10)) == []
     assert child.poll() is not None
     assert child.rss_mb() is None
+    assert scheduler.states["org:resident"].failures == 0  # SIGTERM ended it because the supervisor asked
 
 
 def test_the_spawner_runs_run_job_with_the_slot(tmp_path):
@@ -109,3 +110,25 @@ def test_the_spawner_runs_run_job_with_the_slot(tmp_path):
         time.sleep(scaled(0.05))
     assert child.poll() == 0
     assert target.read_text() == "system daemon run-job example:job --slot 2026-10-05T10:01:00+00:00"
+
+
+def test_a_look_at_a_child_lists_the_process_table_once(scheduler, monkeypatch):
+    import psutil
+
+    scheduler, out = scheduler
+    _until((out / "resident").exists, scheduler, 20)
+    child = scheduler.running["org:resident"][0].child
+    walks = []
+    children = psutil.Process.children
+
+    def counted(self, recursive=False):
+        walks.append(self.pid)
+        return children(self, recursive=recursive)
+
+    monkeypatch.setattr(psutil.Process, "children", counted)
+    scheduler.step()
+    assert walks.count(child.pid) == 1
+    scheduler.step()
+    assert walks.count(child.pid) == 2
+    assert child.rss_mb() > 0
+    assert child.cpu_seconds() > 0

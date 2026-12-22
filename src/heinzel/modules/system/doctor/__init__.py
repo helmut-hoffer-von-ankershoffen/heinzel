@@ -248,6 +248,19 @@ def core(kernel: Kernel) -> list[Check]:
         Check(name=f"plugin {name}", status=Status.DEGRADED, detail=error, fix=f"Reinstall or remove the plugin {name}")
         for name, error in kernel.errors.items()
     )
+    # Not part of the kernel surface heads and plugin fixtures share: a kernel without it reads no plugin sources.
+    discovery = getattr(kernel, "source_discovery", None)
+    sources: dict[str, str] = {} if discovery is None else discovery.unreadable
+    checks.extend(
+        Check(
+            name=f"plugin source {name}",
+            status=Status.DEGRADED,
+            detail=f"{problem}, so its connected reads are off",
+            fix=f"Make it readable for your user, or reinstall the plugin {name}; then restart hz",
+        )
+        for name, problem in sources.items()
+        if name not in kernel.errors
+    )
     # A repository someone else controls must not decide what runs or where data goes (ADR 0028): settings that
     # do are ignored in a project hz.toml. Name the key, never the value.
     project = next((file.path for file in kernel.config.files if file.scope == "project"), None)

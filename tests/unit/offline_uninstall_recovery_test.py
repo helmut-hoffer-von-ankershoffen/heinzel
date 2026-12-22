@@ -14,7 +14,7 @@ import pytest
 
 from heinzel.kernel.install import _uninstall_recovery as recovery
 from heinzel.kernel.install._tool_uninstall import owned_file
-from heinzel.kernel.install._uninstall_journal import RemovalJournal
+from heinzel.kernel.install._uninstall_journal import RemovalCapture, RemovalJournal
 from tests.unit.kernel.installation_continuity_test import tool
 from tests.unit.offline_uninstall_test import removable
 
@@ -454,3 +454,43 @@ def test_copied_recovery_keeps_exact_owned_interpreter_checks(journal, tmp_path,
     )
     with pytest.raises(ValueError, match="original recovery interpreter changed"):
         module.recover(record.directory, module.EXPECTED_AUTHORITY)
+
+
+@pytest.mark.parametrize("phase", ["prepared", "stopped", "removed"])
+def test_copied_recovery_archives_an_answered_handover_instead_of_deleting_it(
+    removable, tmp_path, monkeypatch, phase, request
+):
+    """A request left behind, or lost, is what kept the next install out or without its history."""
+    base, tool, unit = request.getfixturevalue("journal")
+    base.gate.unlink()
+    state = tmp_path / "state"
+    answered = state / "daemon/handover-request.json"
+    answered.write_text("answered request")
+    answered.chmod(0o600)
+    kept = state / "daemon/uninstall-fixture" / answered.name
+    directory = tmp_path / "second-recovery"
+    directory.mkdir(mode=0o700)
+    uv = directory / "uv"
+    uv.write_bytes(removable.test_remover.path.read_bytes())
+    uv.chmod(0o500)
+    captured = owned_file(uv)
+    record = RemovalJournal(
+        type(removable.test_remover)(uv, hashlib.sha256(captured.content).hexdigest(), captured.identity),
+        prefix=removable.prefix,
+        binary=removable.tool_destination()[1],
+        state=state,
+        captured=RemovalCapture(
+            (owned_file(unit), owned_file(answered)), removable.tool_entrypoints(), {}, archives={answered: kept}
+        ),
+    )
+    record.begin()
+    record.phase(phase)
+    module = copy_module(record)
+    monkeypatch.setattr(module, "managers_absent", lambda platform: None)
+    monkeypatch.setattr(module.subprocess, "run", successful_uv(tool, []))
+    assert module.recover(record.directory, module.EXPECTED_AUTHORITY)["phase"] == "complete"
+    assert not answered.exists()
+    assert not unit.exists()
+    assert kept.read_text() == "answered request"
+    assert kept.parent.stat().st_mode & 0o777 == 0o700
+    assert module.recover(record.directory, module.EXPECTED_AUTHORITY)["phase"] == "complete"

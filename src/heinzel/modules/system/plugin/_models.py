@@ -452,3 +452,8 @@ class PluginEvent(BaseModel):
     private_repository: bool | None = Field(
         default=None, description="Whether the GitHub repository was private when it was installed."
     )
+    recorded_by: Literal["updater"] | None = Field(
+        default=None,
+        description="`updater` when hz noted what it found installed, at an update or a start; null for a change a "
+        "person or agent asked for.",
+    )

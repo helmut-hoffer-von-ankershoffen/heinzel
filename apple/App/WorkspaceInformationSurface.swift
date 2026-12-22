@@ -51,14 +51,41 @@ struct WorkspaceStartLayout<Brand: View, Heading: View, Rows: View, Footer: View
         }
         .scrollBounceBehavior(.always, axes: .vertical)
         #else
-        page
+        // Pinned while the rows keep a usable height; with large text in a small window everything scrolls instead.
+        ViewThatFits(in: .vertical) {
+            page
+            ScrollView { flowingPage }
+        }
         #endif
     }
 
+    private var brandBlock: some View {
+        brand().frame(maxWidth: 440).padding(.horizontal, 16).padding(.top, brandTop).padding(.bottom, 8)
+    }
+
+    #if os(macOS)
+    /// About two rows: less room than this for a longer directory would only show a slit of it.
+    private var usableRowsHeight: CGFloat { min(contentHeight ?? 120, 120) }
+
+    private var flowingPage: some View {
+        VStack(spacing: 0) {
+            brandBlock
+            VStack(alignment: .leading, spacing: 6) {
+                heading().fixedSize(horizontal: false, vertical: true)
+                rows()
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { contentHeight = $0 }
+            }
+            .frame(maxWidth: 440).padding(.horizontal, 16)
+            footer().frame(maxWidth: .infinity, alignment: .center)
+        }
+        .frame(maxWidth: .infinity)
+    }
+    #endif
+
     private var page: some View {
         VStack(spacing: 0) {
-            brand()
-                .frame(maxWidth: 440).padding(.horizontal, 16).padding(.top, brandTop).padding(.bottom, 8)
+            brandBlock
             VStack(alignment: .leading, spacing: 6) {
                 heading().fixedSize(horizontal: false, vertical: true)
                 ScrollView {
@@ -66,7 +93,11 @@ struct WorkspaceStartLayout<Brand: View, Heading: View, Rows: View, Footer: View
                         .frame(maxWidth: .infinity, alignment: .leading)
                         .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { contentHeight = $0 }
                 }
+                #if os(macOS)
+                .frame(minHeight: usableRowsHeight, idealHeight: usableRowsHeight, maxHeight: contentHeight)
+                #else
                 .frame(maxHeight: contentHeight)
+                #endif
                 .scrollBounceBehavior(.basedOnSize)
             }
             .frame(maxWidth: 440).padding(.horizontal, 16)

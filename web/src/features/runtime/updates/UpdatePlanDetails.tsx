@@ -73,7 +73,11 @@ export function UpdatePlanDetails({
           </ul>
         </div>
       ) : (
-        plan.latest && target.migrating.length === 0 && <p>{t("updates.plan.nothing")}</p>
+        plan.latest &&
+        target.migrating.length === 0 && (
+          // A release candidate on stable is newer than the newest release: the plan's own line says why it stays.
+          <p>{plan.core && plan.latest !== plan.current ? plan.core : t("updates.plan.nothing")}</p>
+        )
       )}
       {target.current.length > 0 && (
         <details>

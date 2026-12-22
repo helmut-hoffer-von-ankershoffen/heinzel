@@ -17,6 +17,7 @@ __lazy_modules__ = [
     "heinzel.modules.heinzel._measure",
     "heinzel.modules.heinzel._minimise",
     "heinzel.modules.heinzel._models",
+    "heinzel.modules.heinzel._next_run",
     "heinzel.modules.heinzel._notices",
     "heinzel.modules.heinzel._results",
     "heinzel.modules.heinzel._retention",
@@ -95,6 +96,7 @@ from heinzel.modules.heinzel._models import (
     HeinzelSettings,
     Input,
 )
+from heinzel.modules.heinzel._next_run import next_run, quarantined_jobs
 from heinzel.modules.heinzel._notices import fingerprint, tell
 from heinzel.modules.heinzel._results import (
     CheckReport,
@@ -640,7 +642,8 @@ class HeinzelService:
             artifact: Only those that maintain or read this artifact (`contract:<namespace>/<name>#<output>`).
         """
         contracts = self.contracts()
-        found = [self._summary(c) for c in contracts]
+        quarantined = quarantined_jobs(self._kernel)
+        found = [self._summary(c, quarantined.get(f"{MODULE}:{self.job_name(c)}")) for c in contracts]
         kept = [
             h
             for h, c in zip(found, contracts, strict=True)
@@ -663,10 +666,11 @@ class HeinzelService:
             directories=self.searched(), heinzelmaennchen=kept, filtered=len(kept) < len(found), next=steps
         )
 
-    def _summary(self, contract: Contract) -> HeinzelSummary:
-        """One Heinzelmännchen: its contract's summary, its state and its runs."""
+    def _summary(self, contract: Contract, quarantine: str | None) -> HeinzelSummary:
+        """One Heinzelmännchen: its contract's summary, its state, its runs and why the daemon stopped it, if it did."""
         hz = contract.frontmatter.hz if contract.frontmatter else None
         scheduled = self.scheduled(contract) is None
+        stopped = quarantine if scheduled else None
         unmet = [s.requirement for s in self._requirements(contract) if s.problem] if contract.valid else []
         drafts = self._draft_files(self._drafts_of(contract))
         state: HeinzelState
@@ -689,24 +693,14 @@ class HeinzelService:
             state=state,
             unmet=unmet,
             last_run=max((d.created for d in drafts), default=None),
-            next_run=self._next_run(hz.schedule) if scheduled and hz and hz.schedule else None,
+            next_run=self._next_run(hz.schedule) if scheduled and not stopped and hz and hz.schedule else None,
+            quarantine=stopped,
             drafts=len(drafts),
         )
 
     def _next_run(self, schedule: str) -> datetime | None:
         """The next slot of a cron expression in local time, as the daemon reads it; none if it never fires."""
-        from croniter import CroniterBadDateError, croniter  # noqa: PLC0415 - parse only when a schedule is used
-
-        now = self._clock().astimezone()
-        try:
-            iterator = croniter(schedule, now.replace(tzinfo=None))
-            # Match the daemon: a repeated wall time runs once (fold0); a missing time shifts by the gap.
-            slot = iterator.get_next(datetime).replace(fold=0).astimezone()
-            while slot <= now:
-                slot = iterator.get_next(datetime).replace(fold=0).astimezone()
-        except (CroniterBadDateError, ValueError):
-            return None
-        return slot
+        return next_run(schedule, self._clock().astimezone())
 
     def show(self, name: str) -> CompiledContract:
         """A contract as the daemon runs it: schedule, requirements with their adapters, inputs, publishes, limits.

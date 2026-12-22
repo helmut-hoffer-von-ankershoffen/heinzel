@@ -34,6 +34,8 @@ class DaemonAttestation:
     """Whether the resident background service runs this task (`<module>:<job>`) right now (ADR 0169)."""
     paused: Callable[[], bool] = lambda: False
     """Whether the background service is installed and paused."""
+    quarantined: Callable[[], Mapping[str, str]] = dict[str, str]
+    """The jobs (`<module>:<job>`) it no longer runs after repeated failures, each with since when and why."""
 
 
 @dataclass(frozen=True, slots=True)

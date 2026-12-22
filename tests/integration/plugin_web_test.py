@@ -4,6 +4,7 @@ import asyncio
 import json
 import os
 import subprocess
+import sys
 import threading
 import tomllib
 
@@ -363,7 +364,7 @@ def test_a_restart_hands_the_port_and_the_token_to_the_process_it_becomes(make_k
     monkeypatch.setattr(uvicorn, "Server", Recorded)
     monkeypatch.setattr(web.sys, "argv", ["hz", "ui", "serve", "--port", "0"])
     kernel = make_kernel(builtins=True)
-    # The desktop app's bridge token arrives in the environment, as it does when the app starts the service.
+    # A version from before the pipe handed the bridge token on in the environment: still read, once.
     monkeypatch.setenv(web.BROWSER_BRIDGE, "b" * 43)
     first = threading.Thread(
         target=web.serve,
@@ -380,9 +381,9 @@ def test_a_restart_hands_the_port_and_the_token_to_the_process_it_becomes(make_k
     assert web.BROWSER_BRIDGE not in os.environ  # read and removed: nothing the service starts inherits it
     [(executable, command, environment)] = executed
     assert command == [executable, "-m", "heinzel", "ui", "serve", "--port", "0"]
-    fd, handed = environment[web.RESUME].split(":", 1)
-    assert (fd.isdigit(), handed) == (True, token)
-    assert environment[web.BROWSER_BRIDGE] == "b" * 43  # the desktop app does not start the process it becomes
+    # The tokens travel through the pipe the variable names; `ps` shows this environment to every program of the user.
+    assert not any(secret in value for value in environment.values() for secret in (token, "b" * 43))
+    assert web.BROWSER_BRIDGE not in environment
 
     # The process it becomes: the same port, the same token, no new browser tab.
     started.clear()
@@ -403,6 +404,58 @@ def test_a_restart_hands_the_port_and_the_token_to_the_process_it_becomes(make_k
     finally:
         servers[-1].should_exit = True
         second.join(scaled(10))
+
+
+SUCCESSOR = """
+import json, os, subprocess, sys
+from pathlib import Path
+from heinzel.heads import web
+from heinzel.heads.web._resume import accept
+resume, bridge = accept(os.environ.pop(web.RESUME, None), os.environ.pop(web.BROWSER_BRIDGE, None))
+sock, token, resumed = web._session(resume, 0)
+if sys.platform == "linux":
+    seen = Path("/proc/self/environ").read_text() + Path("/proc/self/cmdline").read_text()
+else:
+    seen = subprocess.run(["/bin/ps", "eww", "-p", str(os.getpid())], capture_output=True, text=True).stdout
+print(json.dumps({"port": sock.getsockname()[1], "token": token, "resumed": resumed, "bridge": bridge, "seen": seen}))
+"""
+PREDECESSOR = """
+import json, os, sys
+from heinzel.heads import web
+from heinzel.heads.web import _serve
+session, bridge, successor = json.loads(sys.stdin.read())
+sock = web.free_socket("127.0.0.1", 0)
+print(sock.getsockname()[1], flush=True)
+become = lambda executable, _command, environment: os.execve(executable, [executable, "-c", successor], environment)
+handover = _serve._Handover(sock, session, lambda: bridge, become, pending=lambda: False)
+handover.fd = os.dup(sock.fileno())
+os.set_inheritable(handover.fd, True)
+handover.take_over()
+"""
+
+
+@pytest.mark.skipif(sys.platform == "win32", reason="the service restarts by exec on macOS and Linux")
+def test_a_restarted_process_shows_no_token_to_other_programs_of_the_user():
+    """A real exec, seen as another program sees it: `ps eww` on macOS, `/proc` on Linux (bead 7mweu)."""
+    bridge = "b" * 43
+    done = subprocess.run(
+        [sys.executable, "-c", PREDECESSOR],
+        input=json.dumps([TOKEN, bridge, SUCCESSOR]),
+        env={**os.environ, "HZ_TEST_CANARY": "the-environment-is-visible"},
+        capture_output=True,
+        text=True,
+        timeout=scaled(30),
+        check=True,
+    )
+    port, answer = done.stdout.splitlines()
+    became = json.loads(answer)
+    assert (became["port"], became["token"], became["resumed"]) == (int(port), TOKEN, True)
+    assert became["bridge"] == bridge
+    assert "the-environment-is-visible" in became["seen"]  # else this test would prove nothing
+    assert TOKEN not in became["seen"]
+    assert bridge not in became["seen"]
+    assert TOKEN not in done.stderr
+    assert bridge not in done.stderr
 
 
 def test_the_cli_shows_what_it_would_install_and_how_to_confirm(kernel):

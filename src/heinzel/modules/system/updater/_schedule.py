@@ -12,6 +12,7 @@ guarded state folder of the client context (`StateFiles`), which this context do
 
 __lazy_modules__ = [
     "heinzel.modules.system._handover",
+    "heinzel.modules.system.updater._download",
     "heinzel.modules.system.updater._schedule_plan",
     "heinzel.modules.system.updater._schedule_state",
 ]
@@ -50,6 +51,7 @@ from heinzel.kernel._logging import get_logger, log_event
 from heinzel.kernel._logging import step as log_step
 from heinzel.modules.system._handover import RestoredHandoverError
 from heinzel.modules.system.updater import _schedule_edge, _schedule_kernel, _schedule_release
+from heinzel.modules.system.updater._download import DownloadFailedError
 from heinzel.modules.system.updater._schedule_held import SchedulePluginNews
 from heinzel.modules.system.updater._schedule_plan import (
     ACCEPTANCE_EVENT,
@@ -509,17 +511,19 @@ class Schedule(SchedulePluginNews, ScheduleRetry):
             return
         news = _schedule_release.plan_news(self.plan)
         # A moved tag of hz fails the plan; one of a plugin holds only that plugin and what needs it.
-        if (moved := self._tag_moved(news) or self._hold_moved_plugins(news)) is not None:
-            self._fail(moved)
-            return
         try:
+            if (moved := self._tag_moved(news) or self._hold_moved_plugins(news)) is not None:
+                self._fail(moved)
+                return
             if (result := self._attempt(news)) is None:  # another change held the tool: it tries again in minutes
                 return
         except Exception as exc:  # noqa: BLE001 - every failure leaves the old version running and is reported once
             log_event(log, "update.auto.apply_failed", level=logging.WARNING, outcome="error", error=str(exc))
             self._error = error_reason(exc)
             rollback = (exc, news) if isinstance(exc, RestoredHandoverError) else None
-            self._fail(failure_message(self._version), reason=self._error, rollback=rollback)
+            download = isinstance(exc, DownloadFailedError)  # nothing was installed: it tries again soon
+            words = self._error if download else failure_message(self._version)
+            self._fail(words, reason=self._error, rollback=rollback, download=download)
             return
         after = getattr(result, "after", None)
         message = getattr(result, "message", None) or failure_message(self._version)

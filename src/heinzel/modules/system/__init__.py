@@ -2,8 +2,10 @@
 
 __lazy_modules__ = [
     "heinzel.modules.system._models",
+    "heinzel.modules.system._startup_adoption",
     "heinzel.modules.system._tools",
     "heinzel.modules.system.config._service",
+    "heinzel.modules.system.plugin._follow",
     "heinzel.modules.system.plugin._probe",
     "heinzel.modules.system.updater._adapter_state",
     "heinzel.modules.system.updater._announced",
@@ -54,10 +56,12 @@ from heinzel.modules.system._models import (
 )
 from heinzel.modules.system._repair import lifecycle_repair
 from heinzel.modules.system._service import GitHubReleases, SystemService, github_releases
+from heinzel.modules.system._startup_adoption import HISTORY
 from heinzel.modules.system._tools import render as render_tools_text
 from heinzel.modules.system._tools import tools as tool_list
 from heinzel.modules.system._uninstall import SystemOfflineUninstall
 from heinzel.modules.system.config._service import ConfigService
+from heinzel.modules.system.plugin._follow import follow
 from heinzel.modules.system.plugin._probe import probe_github
 from heinzel.modules.system.updater._adapter_state import FileInstallationState
 from heinzel.modules.system.updater._announced import Announcement, cutoffs, trial_start
@@ -130,6 +134,7 @@ def _update_service(installation: Installation, releases: ReleaseSource, kernel:
         state=FileInstallationState(kernel.settings.state_dir),
         probe=probe_github,
         data=kernel.settings.data_dir,
+        follow=lambda settled: follow(installation, kernel.settings.data_dir / HISTORY, settled=settled),
     )
 
 

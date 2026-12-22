@@ -51,6 +51,7 @@ from heinzel.heads.web._shutdown import GRACE_SECONDS, Stopping, server
 app = FastAPI()
 @app.get("/busy")
 def busy():
+    print("busy", flush=True)
     time.sleep(60)  # a plain `def` endpoint runs in a worker thread that uvicorn can't cancel
 sock = socket.socket()
 sock.bind(("127.0.0.1", 0))
@@ -187,7 +188,7 @@ def test_ctrl_c_stops_within_the_deadline_while_a_request_is_still_running():
         threading.Thread(
             target=lambda: httpx.get(f"http://127.0.0.1:{port}/busy", timeout=STOP_SECONDS * 4), daemon=True
         ).start()
-        time.sleep(0.5)  # the request is in its worker thread
+        assert process.stdout.readline() == "busy\n"  # the request is in its worker thread, however slow the machine
         started = time.monotonic()
         process.send_signal(signal.SIGINT)
         _, err = process.communicate(timeout=STOP_SECONDS * 3)

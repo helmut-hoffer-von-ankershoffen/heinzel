@@ -144,6 +144,26 @@ def test_interrupted_index_setup_closes_its_connection(tmp_path, monkeypatch):
     assert sessions.heads() == []
 
 
+@pytest.mark.parametrize(("fixture", "level"), [(None, 2), ("no_disk_waits", 0)])
+def test_only_a_test_that_asks_for_it_skips_the_disk_sync(tmp_path, monkeypatch, request, fixture, level):
+    synced, levels = [], []
+    real = os.fsync
+    monkeypatch.setattr(os, "fsync", lambda descriptor: synced.append(descriptor) or real(descriptor))
+    if fixture:
+        request.getfixturevalue(fixture)
+    sessions = store(tmp_path)
+    sync = sessions._sync
+
+    def observed(root, index, **options):
+        levels.append(index.execute("PRAGMA synchronous").fetchone()[0])
+        return sync(root, index, **options)
+
+    monkeypatch.setattr(sessions, "_sync", observed)
+    append(sessions, data={"state": "ready"})
+    assert set(levels) == {level}
+    assert bool(synced) is (fixture is None)
+
+
 def test_the_envelope_chains_exact_bytes_and_fsyncs_before_indexing(tmp_path, monkeypatch):
     sessions = store(tmp_path)
     calls = []

@@ -14,7 +14,7 @@ from heinzel.kernel import (
 )
 from heinzel.kernel._desktop_app import app_hint
 from heinzel.modules.system._models import UpdatePlan, UpdateResult
-from heinzel.modules.system.updater._update_rules import SETTLED, plugin_step
+from heinzel.modules.system.updater._update_rules import SETTLED, is_newer, plugin_step
 
 
 def own_rows(names: Sequence[str], plan: UpdatePlan | None) -> list[str]:
@@ -67,8 +67,13 @@ class Steps:
 
     def installed(self, result: UpdateResult) -> None:
         """Finish hz, then tell what became of each plugin; the ones that stay as they are share one row."""
-        moved = result.updated and result.after != result.before
-        self._note("check", "done", f"{result.before} → {result.after}" if moved else "newest release")
+        if result.updated and result.after != result.before:
+            detail = f"{result.before} → {result.after}"
+        elif result.latest is not None and is_newer(result.after, result.latest):
+            detail = f"stays, newer than {result.latest}"
+        else:
+            detail = "newest release"
+        self._note("check", "done", detail)
         self._running = None
         told = {update.distribution: update for update in result.plugins}
         for id_ in [key for key in self._labels if key.startswith("plugin:")]:

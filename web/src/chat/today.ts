@@ -60,14 +60,19 @@ export function doctorCards(report: SchemaHealthReport | undefined): TodayCard[]
   ];
 }
 
+const stoppedDetail = ({ since, reason }: NonNullable<SchemaJobInfo["quarantine"]>): string =>
+  since ? t("today.jobStoppedSince", { when: format.dateTime(since), reason }) : reason;
+
 export function jobCards(jobs: SchemaJobInfo[] | undefined): TodayCard[] {
   return (jobs ?? [])
-    .filter((job) => job.last_disposition === "failed" || job.problem)
+    .filter((job) => job.last_disposition === "failed" || job.problem || job.quarantine)
     .map((job) => ({
-      id: `job:${job.job}:${job.last_as_of ?? ""}:${job.problem ?? ""}`,
+      id: `job:${job.job}:${job.quarantine?.since ?? job.last_as_of ?? ""}:${job.problem ?? ""}`,
       tone: "bad" as const,
-      title: t("today.runFailed", { job: job.job }),
-      detail: job.problem ?? (job.last_as_of ? t("today.lastRun", { when: format.dateTime(job.last_as_of) }) : ""),
+      title: t(job.quarantine ? "today.jobStopped" : "today.runFailed", { job: job.job }),
+      detail: job.quarantine
+        ? stoppedDetail(job.quarantine)
+        : (job.problem ?? (job.last_as_of ? t("today.lastRun", { when: format.dateTime(job.last_as_of) }) : "")),
       route: "/contracts",
     }));
 }

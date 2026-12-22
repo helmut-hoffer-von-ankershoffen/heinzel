@@ -39,6 +39,7 @@ from heinzel.modules.system.daemon._models import (
     Disposition,
     JobRun,
     Keeping,
+    Quarantine,
     Restarted,
     ServeReport,
     Supervisor,
@@ -98,6 +99,7 @@ class ResidentService:
         def _handover_pending(self) -> bool: ...
         def _read_state(self, name: str) -> dict[str, str | int]: ...
         def _mode(self) -> str: ...
+        def _unit_paths(self) -> list[Path]: ...
         def _wanted_mode(self) -> str: ...
         def _handover_marker_valid(self, recorded: dict[str, str | int], *, polled: bool = False) -> bool: ...
         def _shim(self, *, dry_run: bool) -> Path: ...
@@ -194,6 +196,26 @@ class ResidentService:
         view = resident_view(self._read_state("heartbeat.json"), self._clock())
         return view.supervisor is not None and any(item.id == task and item.running for item in view.tasks)
 
+    def quarantined(self, heartbeat: Mapping[str, object] | None = None) -> dict[str, Quarantine]:
+        """The jobs the resident service no longer runs after repeated failures, from its heartbeat.
+
+        The receipts can't tell: a run that was killed writes none. Without an installed or running service nothing
+        is quarantined, as in `status`, which passes the `heartbeat` it read.
+        """
+        view = resident_view(self._read_state("heartbeat.json") if heartbeat is None else heartbeat, self._clock())
+        stopped = [task for task in view.tasks if task.quarantined]
+        if not stopped or (view.supervisor is None and not all(path.exists() for path in self._unit_paths())):
+            return {}
+        return {
+            task.id: Quarantine(
+                since=since.astimezone(self._zone) if (since := task.quarantined_since or task.last) else None,
+                reason=task.error or "it failed repeatedly",
+                lifted_by="It runs again with another version of hz or of its plugin, or now with "
+                f"`hz system daemon resume-job {task.id}`",
+            )
+            for task in stopped
+        }
+
     # The supervisor ---------------------------------------------------------------------------------------------------
 
     def tasks(self) -> list[Task]:
@@ -201,6 +223,11 @@ class ResidentService:
         from heinzel.modules.system.daemon import _schedule as schedule  # noqa: PLC0415 - small, avoids a cycle
 
         result: list[Task] = []
+        plugins = {
+            record.qualname: f"{record.origin.distribution} {record.origin.version}"
+            for record in self._kernel.modules
+            if not record.origin.builtin
+        }
         for job in self._jobs():
             let = job.let
             if let.trigger == "cron" and schedule.problem(let.schedule):
@@ -215,6 +242,7 @@ class ResidentService:
                     overlap=let.overlap,
                     timeout=let.timeout,
                     catch_up=let.catch_up,
+                    release=plugins.get(job.id.rpartition(":")[0], ""),
                 )
             )
         return result

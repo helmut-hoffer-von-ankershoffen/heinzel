@@ -120,6 +120,7 @@ class Tree:
             parts = list(path.relative_to(root).with_suffix("").parts)
             paths[".".join(parts[:-1] if parts[-1] == "__init__" else parts)] = path
         self.modules = _Parsed(paths)
+        self._names: dict[str, tuple[ast.Module, frozenset[str]]] = {}
 
     def defines(self, module: str, name: str) -> bool:
         if f"{module}.{name}" in self.modules:
@@ -127,19 +128,26 @@ class Tree:
         return name in self.defined_names(module)
 
     def defined_names(self, module: str) -> frozenset[str]:
-        """Names anywhere in the file, preserving the cross-version model's broad definition."""
+        """Names anywhere in the file, preserving the cross-version model's broad definition.
+
+        A swap asks each file hundreds of times: walk it once, and again only after a probe replaces its AST.
+        """
         tree, _ = self.modules[module]
-        return frozenset(
-            {
-                *(n.id for n in ast.walk(tree) if isinstance(n, ast.Name) and isinstance(n.ctx, ast.Store)),
-                *(
-                    n.name
-                    for n in ast.walk(tree)
-                    if isinstance(n, (ast.FunctionDef, ast.AsyncFunctionDef, ast.ClassDef))
-                ),
-                *(a.asname or a.name for n in ast.walk(tree) if isinstance(n, ast.ImportFrom) for a in n.names),
-            }
-        )
+        known = self._names.get(module)
+        if known is not None and known[0] is tree:
+            return known[1]
+        found: set[str] = set()
+        for node in ast.walk(tree):
+            if isinstance(node, ast.Name):
+                if isinstance(node.ctx, ast.Store):
+                    found.add(node.id)
+            elif isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef, ast.ClassDef)):
+                found.add(node.name)
+            elif isinstance(node, ast.ImportFrom):
+                found.update(alias.asname or alias.name for alias in node.names)
+        names = frozenset(found)
+        self._names[module] = (tree, names)
+        return names
 
     def hook_imports(self, module: str) -> Iterator[tuple[str, list[str]]]:
         """What the module's PEP 562 `__getattr__` imports when it serves a name on first use."""
@@ -534,6 +542,26 @@ def test_stale_published_look_class_still_reports_a_split() -> None:
     found = swap_identity_problems(old, tree)[fresh]
     assert f"{fresh} defines Soundscape again; the process holds it from {held}" in found
     assert f"{fresh} is facade-only and loads fresh" in found
+
+
+def test_a_swap_walks_each_file_once_and_sees_a_replaced_one(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Walking the syntax tree again for every name asked for made two probes miss the limit under load (cjai6)."""
+    tree, module = Tree(SOURCE), "heinzel.kernel"
+    walks: list[ast.AST] = []
+    real = ast.walk
+
+    def counted(node: ast.AST) -> Iterator[ast.AST]:
+        walks.append(node)
+        return real(node)
+
+    monkeypatch.setattr(ast, "walk", counted)
+    assert tree.defines(module, "Kernel")
+    assert len(walks) == 1
+    assert not tree.defines(module, "Replaced")
+    assert len(walks) == 1
+    tree.modules[module] = (ast.parse("class Replaced: ..."), True)
+    assert tree.defines(module, "Replaced")
+    assert not tree.defines(module, "Kernel")
 
 
 def test_a_mutation_probe_parses_only_the_files_its_swap_reaches(monkeypatch: pytest.MonkeyPatch) -> None:

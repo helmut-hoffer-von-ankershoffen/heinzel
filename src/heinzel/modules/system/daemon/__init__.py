@@ -85,6 +85,7 @@ def _attestation(service: DaemonService) -> DaemonAttestation:
         job_running=service.job_running,
         task_running=service.task_running,
         paused=lambda: service.paused and service.status().installed,
+        quarantined=lambda: {job: found.text for job, found in service.quarantined().items()},
     )
 
 
@@ -264,7 +265,7 @@ def resume(service: DaemonService) -> Toggled:
 
 @module.operation(render=render_jobs)
 def jobs(service: DaemonService) -> list[JobInfo]:
-    """List every job with its schedule, next slot and last run."""
+    """List every job with its schedule, next slot and last run, or why it is quarantined."""
     return service.jobs()
 
 

@@ -83,7 +83,9 @@ head and makes the dangerous step explicit and checkable.
    through Heinzelmännchen or lands in a URL, the receipt or the history.
 5. **What was installed is recorded.** Every carried-out change appends a line to `<data_dir>/plugins.jsonl` (time,
    action, distribution, exact requirement, source, version, publisher); `hz system plugin history` lists it. One
-   change runs at a time.
+   change runs at a time. A plugin that an update or the installer moved gets an `add` line too, taken from the tool's
+   receipt after every update and when the web server starts, so `restore` offers the versions installed last.
+   Its `recorded_by` is `updater`: nobody asked for that change.
 6. **Enable and disable** add or remove the plugin's top-level modules in `[hz] disabled_modules` of the user file,
    the kernel's existing switch; the kernel keeps the blocked records (`Kernel.blocked`), so `list` shows a disabled
    plugin with `enabled: false`. A plugin disabled by another file or `HZ_DISABLED_MODULES` is not silently "enabled".
@@ -93,7 +95,8 @@ head and makes the dangerous step explicit and checkable.
 8. **Restart instead of reload.** Every result of a change says `restart_required: true`: a new `hz` command sees it at
    once, a running `hz ui` or MCP server doesn't. The web head adds `POST /api/restart` (behind the token, like every
    `/api` call): `hz ui` stops serving and executes `hz` again with its arguments, handing the new process a duplicate of
-   its listening socket and its token (`HEINZEL_UI_RESUME`, read and removed at start; a handed-over socket that isn't a
+   its listening socket and, through an inherited pipe, its token (`HEINZEL_UI_RESUME` names both descriptors and
+   never holds the token, which `ps` would show; it is read and removed at start, and a handed-over socket that isn't a
    TCP listener on 127.0.0.1 starts a fresh session instead), so the open tab keeps its URL
    and token, and requests made meanwhile wait in the socket's backlog. A server that isn't `hz ui` (`make web-dev`)
    answers 400. This amends ADR 0039's "the API is the operations": the restart is the head's own endpoint, because

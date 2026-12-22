@@ -115,6 +115,13 @@ it("carries the server's line about a pin that moves with a plugin's update", ()
   ]);
 });
 
+it("never offers an older stable release to a newer candidate", () => {
+  const ahead = { ...plan("0.9.98"), current: "0.9.99rc18", target: null };
+  const aim = target(ahead, { auto });
+  expect([aim.core, aim.changes, aim.label]).toEqual([null, false, "Nothing to install"]);
+  expect(target({ ...plan("0.9.98"), target: "0.9.98" }, { auto }).core).toBe("0.9.98");
+});
+
 it("offers nothing when nothing would change", () => {
   const aim = target(plan("0.9.92", [plugin("heinzel-clock", "0.9.17")]), { auto });
   expect(aim.changes).toBe(false);

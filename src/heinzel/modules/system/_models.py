@@ -166,7 +166,11 @@ class UpdatePlan(BaseModel):
     """What `hz system update` would change, shown before a person agrees."""
 
     current: str = Field(description="Heinzelmännchen version installed now.")
-    latest: str | None = Field(description="The newest stable release, when it could be asked.")
+    latest: str | None = Field(description="The newest release on the channel, when it could be asked.")
+    target: str | None = Field(
+        default=None,
+        description="The release Heinzelmännchen moves to; none when it stays, or follows main, which names none.",
+    )
     core: str = Field(description="What happens to Heinzelmännchen itself, in one line.")
     plugins: list[PluginPlan] = Field(default_factory=list[PluginPlan], description="Each installed plugin.")
     desktop: bool = Field(

@@ -503,10 +503,11 @@ function YouForm({ me }: { me: SchemaProfile }) {
   );
 }
 
+/** Always holds its line: leaving a field saves it, and a line that appeared only then moved the next control away
+ * between press and release, so its click (the time zone button's) was lost. */
 function ProfileSave({ save }: { save: ReturnType<typeof useSetSetting> }) {
-  if (save.isIdle) return null;
   return save.isError ? (
-    <p role="alert" className="text-xs text-bad">
+    <p role="alert" className="min-h-5 text-xs text-bad">
       {save.error.message}
     </p>
   ) : (

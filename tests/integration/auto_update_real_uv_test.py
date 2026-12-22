@@ -13,6 +13,7 @@ import json
 import os
 import re
 import shutil
+import socket
 import subprocess
 import sys
 import tomllib
@@ -30,13 +31,16 @@ from heinzel.kernel import Installation, ReleaseSource
 from heinzel.kernel.install import _installation_continuity
 from heinzel.kernel.install._installation import _run
 from heinzel.modules.system._models import PluginPlan, UpdatePlan
+from heinzel.modules.system.plugin._follow import follow
 from heinzel.modules.system.plugin._models import PluginSettings
 from heinzel.modules.system.plugin._service import PluginService, _PackageMutation
 from heinzel.modules.system.updater._adapter_state import FileInstallationState
 from heinzel.modules.system.updater._announced import Announcement, environment_versions
+from heinzel.modules.system.updater._download import DownloadFailedError
 from heinzel.modules.system.updater._plugin_releases import PyPIPluginReleases
 from heinzel.modules.system.updater._update import UpdateService
 from heinzel.testing import TIMEOUTS, scaled
+from tests.fixtures.installed_profile import automatic_update, mac, recover, uninstall  # noqa: F401
 
 pytestmark = [pytest.mark.integration, pytest.mark.real_system]
 
@@ -378,6 +382,20 @@ def test_real_uv_without_the_newer_python_stops_before_installing(newer_release,
     assert newer_release.startup_state_matches()
 
 
+def test_real_uv_without_a_network_is_a_failed_download_that_changed_nothing(tool, tmp_path, monkeypatch):
+    receipt = (tool.prefix / "uv-receipt.toml").read_bytes()
+    with socket.socket() as closed:  # bound but not listening: every connection is refused
+        closed.bind(("127.0.0.1", 0))
+        monkeypatch.setattr(tool, "_runner", _run)  # real uv with an index, without the fixture's offline flags
+        monkeypatch.setenv("UV_DEFAULT_INDEX", f"http://127.0.0.1:{closed.getsockname()[1]}/simple")
+        monkeypatch.setenv("UV_HTTP_RETRIES", "0")
+        with pytest.raises(DownloadFailedError):
+            apply(tool, tmp_path, starts=True)
+    assert environment_versions(tool.prefix)["heinzel"] == "1.0.0"
+    assert (tool.prefix / "uv-receipt.toml").read_bytes() == receipt
+    assert tool.startup_state_matches()
+
+
 @pytest.mark.parametrize(("environ", "outcome"), [({"CI": "true"}, pytest.fail.Exception), ({}, pytest.skip.Exception)])
 def test_without_uv_or_a_python_the_test_fails_in_ci_and_skips_elsewhere(environ, outcome):
     with pytest.raises(outcome, match="no real uv"):
@@ -492,6 +510,8 @@ def test_real_uv_moves_a_tagged_git_plugin_to_exactly_the_announced_commit(tool,
         "Adding heinzel-maps",
     )
     tool.record_startup_state(expected=tool.startup_fingerprint())
+    history = tmp_path / "data" / "plugins.jsonl"
+    history.parent.mkdir()
     second = plugin_commit(repository, "0.3.0")
     before = environment_versions(tool.prefix)
     now = datetime.now(UTC)
@@ -501,11 +521,16 @@ def test_real_uv_moves_a_tagged_git_plugin_to_exactly_the_announced_commit(tool,
         plugin_commits={"heinzel-maps": second},
         exclude_newer=now + timedelta(days=1),
     )
-    service = UpdateService(tool, None)  # type: ignore[arg-type] - no release source is asked
+    service = UpdateService(
+        tool,
+        None,  # type: ignore[arg-type] - no release source is asked
+        follow=lambda settled: follow(tool, history, settled=settled),
+    )
     result = service.apply_announced(announced, current="1.0.0", folder=tmp_path / "state", trial=lambda v: True)
     assert result.updated, result.message
     versions = environment_versions(tool.prefix)
     assert versions["heinzel-maps"] == "0.3.0"
+    assert '"heinzel-clock==1.0.0"' in history.read_text()  # what a restore offers after a fresh install
     assert {k: v for k, v in versions.items() if k != "heinzel-maps"} == {
         k: v for k, v in before.items() if k != "heinzel-maps"
     }  # hz, heinzel-clock and fakedep stay, though 2.0.0 of each is there
@@ -764,3 +789,56 @@ def test_real_uv_keeps_following_the_index_after_a_plugin_update_falls_back(
         )
         assert updated.updated, updated.message
         assert environment_versions(installation.prefix)["heinzel-clock"] == "2.0.0"
+
+
+@pytest.mark.parametrize("ending", ["one run", "recovery", "left by 0.9.98"])
+@pytest.mark.timeout(180)
+def test_a_fresh_install_works_after_an_update_and_an_uninstall(mac, monkeypatch, ending):  # noqa: F811 - the imported fixture
+    """What a person made stays byte for byte; `left by 0.9.98`: its recovery kept the answered request in place."""
+    assert mac.install() == 0
+    mac.daemon(mac.installed()).install(timedelta(minutes=5), notifier=False, mode="resident")
+    mine = {
+        mac.settings.data_dir / "sessions/work.json": "my work",
+        mac.settings.state_dir / "identity.json": "this Mac",
+        Path(os.environ["HZ_CONFIG_HOME"]) / "config.toml": '[hz]\nlanguage = "de"\n',
+    }
+    for path, text in mine.items():
+        path.parent.mkdir(parents=True, exist_ok=True, mode=0o700)
+        path.write_text(text)
+        path.chmod(0o600)
+    request = automatic_update(mac)
+    state = mac.settings.state_dir / "daemon"
+
+    if ending == "one run":
+        assert uninstall(mac).daemon_removed
+    else:
+
+        def interrupted(*_args, **_kwargs):
+            raise KeyboardInterrupt
+
+        with monkeypatch.context() as patch:
+            patch.setattr(Installation, "uninstall_offline", interrupted)
+            with pytest.raises(KeyboardInterrupt):
+                uninstall(mac)
+        recover(mac)
+    assert not mac.target.prefix.exists()
+    assert not mac.launchd.registered
+    assert not (state / "handover-request.json").exists()
+    (archive,) = state.glob("uninstall-*")
+    assert (archive / "handover-request.json").read_bytes() == request
+    if ending == "left by 0.9.98":
+        shutil.move(archive / "handover-request.json", state)
+        shutil.rmtree(archive)
+
+    assert mac.install() == 0
+
+    selected = mac.installed()
+    assert selected.startup_state_matches()
+    assert not (state / "handover-request.json").exists()
+    service = mac.daemon(selected)
+    service.install(timedelta(minutes=5), notifier=False, mode="resident")
+    service.tick()
+    assert service.status().loaded
+    assert not service.status().version_mismatch
+    assert {path: path.read_text() for path in mine} == mine
+    automatic_update(mac)  # and the next update is an ordinary one

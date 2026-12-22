@@ -76,6 +76,21 @@ def test_lets_by_kind_with_owner(make_kernel):
     assert [(r.qualname, let.name) for r, let in kernel.lets(OperationLet)] == [("a", "x"), ("a", "y"), ("b", "z")]
 
 
+def test_lets_are_ordered_by_module_not_one_by_one(make_kernel, monkeypatch):
+    def operation() -> None:
+        """Do nothing."""
+
+    many = Module(name="b", summary="B.")
+    for number in range(40):
+        many.operation(name=f"n{number}")(operation)
+    kernel = make_kernel(b=many, a=Module(name="a", summary="A."))
+    read = ModuleRecord.path.fget
+    asked: list[str] = []
+    monkeypatch.setattr(ModuleRecord, "path", property(lambda self: asked.append(self.qualname) or read(self)))
+    assert [let.name for _, let in kernel.lets(OperationLet)] == [f"n{number}" for number in range(40)]
+    assert sorted(asked) == ["a", "b"]
+
+
 def test_disabled_modules_and_their_submodules_are_blocked(make_kernel):
     settings = Settings(disabled_modules=frozenset({"a"}))
     kernel = make_kernel(settings_=settings, a=_module("a"), a__child=_module("child"), b=_module("b"))

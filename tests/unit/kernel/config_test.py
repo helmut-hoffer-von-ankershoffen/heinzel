@@ -212,3 +212,14 @@ def test_fresh_settings_keep_the_booted_ones_when_there_is_no_file_or_it_is_brok
     assert kernel.fresh_settings() is booted  # half-written edit
     path.write_text('[hz]\nupdate_channel = "not-a-channel"\n')
     assert kernel.fresh_settings() is booted  # invalid value
+
+
+def test_a_deleted_working_directory_reads_the_configuration_from_home(tmp_path, monkeypatch):
+    home, gone = tmp_path / "home", tmp_path / "gone"
+    home.mkdir()
+    gone.mkdir()
+    (home / "hz.toml").write_text('[hz]\nlog_level = "ERROR"\n')
+    monkeypatch.setenv("HOME", str(home))
+    monkeypatch.chdir(gone)
+    gone.rmdir()
+    assert Config.load().section("hz") == {"log_level": "ERROR"}

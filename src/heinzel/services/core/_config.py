@@ -52,6 +52,14 @@ def _published[T](name: str, default: T) -> T:
     return default if published is None else cast("T", vars(published).get(name, default))
 
 
+def _working_directory() -> Path:
+    """The working directory, or the home directory when it was deleted while a process still runs in it."""
+    try:
+        return Path.cwd()
+    except FileNotFoundError:
+        return Path.home()
+
+
 def env_prefix(section: str) -> str:
     """Environment variable prefix of a section: `HZ_` for the kernel, `HZ_<MODULE>__` for modules."""
     if section == KERNEL_SECTION:
@@ -72,13 +80,13 @@ class Config:
 
     @classmethod
     def load(cls, cwd: Path | None = None) -> "Config":
-        """Find and merge the configuration files for the working directory.
+        """Find and merge the configuration files for the working directory; the home directory when that is gone.
 
         Raises:
             HeinzelError: If a configuration file is not valid TOML.
         """
         find = cast("Callable[[Path], tuple[ConfigFile, ...]]", _published("config_files", config_files))
-        return cls._read(find(cwd or Path.cwd()))
+        return cls._read(find(cwd or _working_directory()))
 
     def reread(self) -> "Config":
         """The same files read again now, so a long-running head sees what was written since.

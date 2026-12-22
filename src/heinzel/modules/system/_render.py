@@ -8,6 +8,7 @@ __lazy_modules__ = [
 import json
 from typing import TYPE_CHECKING, Any, cast
 
+from packaging.version import InvalidVersion, Version
 from rich.console import Group, RenderableType
 from rich.markup import escape
 from rich.panel import Panel
@@ -136,7 +137,7 @@ def update_rows(result: UpdateResult) -> list[tuple[str, str, str]]:
     elif result.updated and result.message.startswith("Reinstalled"):
         rows.append((CHECK, f"hz {result.after}", "reinstalled"))
     else:
-        rows.append((CHECK, f"hz {result.after}", "newest release"))
+        rows.append((CHECK, f"hz {result.after}", _standing_word(result)))
     quiet = 0
     for update in result.plugins:
         if update.status == "upgraded":
@@ -157,6 +158,15 @@ def update_rows(result: UpdateResult) -> list[tuple[str, str, str]]:
     if app is not None:  # checked first when nothing was installed; after the services restarted when something was
         ends = [*ends, _app_row(app, result.after)] if result.updated else [_app_row(app, result.after), *ends]
     return [*rows, *ends]
+
+
+def _standing_word(result: "UpdateResult") -> str:
+    """What an hz that stays is: the newest release, or newer than it, as a release candidate on stable is."""
+    try:
+        ahead = result.latest is not None and Version(result.after) > Version(result.latest)
+    except InvalidVersion:  # a local build
+        ahead = False
+    return f"stays, newer than {result.latest}" if ahead else "newest release"
 
 
 def _plugin_word(update: "PluginUpdate") -> str:

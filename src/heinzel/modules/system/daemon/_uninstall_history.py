@@ -11,7 +11,7 @@ from pathlib import Path
 
 from heinzel import HeinzelError
 from heinzel.kernel import private_directory
-from heinzel.modules.system.daemon._recovery_files import RecoveryFile, recovery_file, rename_exclusive
+from heinzel.modules.system.daemon._recovery_files import RecoveryFile, path_absent, recovery_file, rename_exclusive
 from heinzel.modules.system.daemon._runtime import fsync_dir
 
 
@@ -24,17 +24,18 @@ class UninstallHistory:
 
     @classmethod
     def capture(cls, daemon: Path, installed: dict[Path, bytes | None]) -> "UninstallHistory":
-        """Capture original unit, marker and independent tick records for a completed handover.
+        """Capture original unit, marker and independent tick records for a completed handover, those that are there.
 
         Raises:
             HeinzelError: If the installation changed.
         """
         request = recovery_file(daemon / "handover-request.json")
-        units = tuple(recovery_file(path, private=False) for path in installed)
+        units = tuple(recovery_file(path, private=False) for path, content in installed.items() if content is not None)
         if any(record.content != installed[record.path] for record in units):
             msg = "The daemon installation changed before its handover could be archived."
             raise HeinzelError(msg)
-        evidence = tuple(recovery_file(daemon / name) for name in ("handover-observation.json", "heartbeat.json"))
+        paths = [daemon / name for name in ("handover-observation.json", "heartbeat.json")]
+        evidence = tuple(recovery_file(path) for path in paths if not path_absent(path))
         return cls(request, (*units, *evidence))
 
     def archive(self, directory: Path) -> None:

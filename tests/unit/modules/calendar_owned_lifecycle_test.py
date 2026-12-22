@@ -180,7 +180,7 @@ def test_concurrent_setup_and_worker_cycles_cannot_pass_the_sdk_fence(calendar):
     installation, _, descriptors, _, profiles = calendar
     with (
         MaintenanceLocks([host_maintenance_lock(installation.prefix)]),
-        pytest.raises(HeinzelError, match="progress"),
+        pytest.raises(HeinzelError, match="Another change of this Heinzel installation is running"),
         supervisor.lifecycle(profiles[0]),
     ):
         pytest.fail("A concurrent setup/worker must not enter")

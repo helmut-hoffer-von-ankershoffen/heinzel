@@ -73,3 +73,44 @@ class RemoveRequest(BaseModel):
 
     grant: Annotated[str, Field(pattern=GRANT)]
     cookies: Annotated[list[WireRemoval], Field(min_length=1, max_length=500)]
+
+
+class ImportRequest(BaseModel):
+    """`cookies_import` (bead ei58y): the signed Mac app reads, decrypts and writes these sites' cookies itself.
+
+    Names sites only: whoever holds the bridge learns no more than Chrome's cookie file already shows.
+    """
+
+    model_config = ConfigDict(extra="forbid", strict=True)
+
+    grant: Annotated[str, Field(pattern=GRANT)]
+    profile: Annotated[str, Field(pattern=r"^(Default|Profile [1-9][0-9]{0,2})$")]
+    sites: Annotated[list[Annotated[str, Field(pattern=SITE)]], Field(min_length=1, max_length=DIALOG_SITES)]
+
+
+class LedgerEntry(BaseModel):
+    """Where one cookie the app wrote is, to take it out again; a `value` key makes the whole answer refused."""
+
+    model_config = ConfigDict(extra="forbid", strict=True)
+
+    url: Annotated[str, Field(pattern=r"^https?://[a-z0-9.-]{1,253}/", max_length=2048)]
+    name: Annotated[str, Field(max_length=VALUE_LIMIT)]
+    domain: Annotated[str, Field(pattern=r"^\.?[a-z0-9.-]{1,253}$")]
+    path: Annotated[str, Field(pattern=r"^/", max_length=1024)]
+
+
+class ImportedCount(BaseModel):
+    model_config = ConfigDict(extra="forbid", strict=True)
+
+    site: Annotated[str, Field(pattern=SITE)]
+    imported: Annotated[int, Field(ge=0, le=100_000)]
+    skipped: Annotated[int, Field(ge=0, le=100_000)]
+
+
+class ImportAnswer(BaseModel):
+    """The app's answer to `cookies_import`: counts and names, never a value."""
+
+    model_config = ConfigDict(extra="forbid", strict=True)
+
+    sites: Annotated[list[ImportedCount], Field(max_length=DIALOG_SITES)]
+    ledger: Annotated[list[LedgerEntry], Field(max_length=100_000)]

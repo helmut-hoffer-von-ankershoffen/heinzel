@@ -203,6 +203,7 @@ def _compose_removal(context: _RemovalContext, on_recovery: Callable[[str], None
                     integrations=integrations,
                     scopes=scopes,
                     compatibility_gates=remove_web.compatibility_gates,
+                    archives=daemon_removal.archives,
                 ),
             )
             if not installation.startup_state_matches() or installation.startup_fingerprint() != before:

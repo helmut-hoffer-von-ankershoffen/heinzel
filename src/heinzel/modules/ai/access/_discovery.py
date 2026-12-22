@@ -7,6 +7,7 @@ for `status`, which stays offline. A key is sent only over https, or over http t
 """
 
 import contextlib
+import functools
 import ipaddress
 import json
 import os
@@ -67,7 +68,7 @@ def fetch(url: str, headers: dict[str, str]) -> bytes:
         raise ValueError(msg)
     request = urllib.request.Request(url, headers=headers)  # noqa: S310 - the scheme is checked just above
     # A request to this machine never goes through a proxy: its key would cross the network in clear text.
-    opener = LOCAL_OPENER if is_local(url) else OPENER
+    opener = _opener(local=is_local(url))
     try:
         with opener.open(request, timeout=TIMEOUT) as response:
             data = cast("bytes", response.read(LIMIT + 1))
@@ -89,8 +90,10 @@ class _NoRedirect(urllib.request.HTTPRedirectHandler):
         return
 
 
-OPENER = urllib.request.build_opener(_NoRedirect)
-LOCAL_OPENER = urllib.request.build_opener(_NoRedirect, urllib.request.ProxyHandler({}))
+@functools.cache
+def _opener(*, local: bool) -> urllib.request.OpenerDirector:
+    """What sends a request; built when one is sent, since it reads the certificates of every authority."""
+    return urllib.request.build_opener(_NoRedirect, *([urllib.request.ProxyHandler({})] if local else []))
 
 
 def listing(vendor: str, base_url: str | None, key: str | None, get: Fetch = fetch) -> list[str]:

@@ -25,6 +25,7 @@ from packaging.utils import canonicalize_name
 from packaging.version import InvalidVersion, Version
 
 from heinzel import HeinzelError, Progress
+from heinzel.heads._kept_versions import Kept, keep
 from heinzel.kernel import Installation, run_bounded_process, subprocess_environment
 
 ENTRYPOINTS = ("hz", "hz-install", "heinzel")
@@ -405,10 +406,24 @@ def run_tool(  # noqa: PLR0913, PLR0917 - explicit selected installation and ver
         raise HeinzelError(msg)
     _check_entrypoints(target, existing=existing)
     if existing:
-        before = _verify_existing_versions(target, installation, expected)
+        before, newer = _verify_existing_versions(target, installation, expected)
+        kept = keep(
+            installation,
+            newer,
+            {name: version for name, (version, _digest) in expected.items()},
+            lambda: _removal_route(target, command[0], installation, sys.platform),
+        )
+        expected = {name: item for name, item in expected.items() if name not in newer}
+        wheels = {name: path for name, path in wheels.items() if name not in newer}
         constraints = tuple(installation.tool_constraints())
         selected_artifacts = [f"{name} @ {path.as_uri()}#sha256={expected[name][1]}" for name, path in wheels.items()]
-        _validate_kept_constraints(target, command[0], installation, [*selected_artifacts, *preserved], constraints)
+        _validate_kept_constraints(
+            target,
+            command[0],
+            installation,
+            [*selected_artifacts, *kept.requirements.values(), *preserved],
+            constraints,
+        )
         # The kernel verifies the genuine receipt, target and owned links, and recovers a failed refresh.
         with installation.tool_transaction():
             if installation.startup_fingerprint() != before:
@@ -416,12 +431,17 @@ def run_tool(  # noqa: PLR0913, PLR0917 - explicit selected installation and ver
                 raise HeinzelError(msg)
             recovery = installation.tool_install_command("heinzel", [])
             python = recovery[recovery.index("--python") + 1]
-            selected = [*command[:3], "--reinstall", *command[3:], "--python", python]
-            installation.run(selected, "The app refresh failed.", "Installing Heinzelmännchen", target.environment)
+            with kept.command(command, wheels, {name: item[1] for name, item in expected.items()}) as selected:
+                installation.run(
+                    [*selected, "--python", python],
+                    "The app refresh failed.",
+                    "Installing Heinzelmännchen",
+                    target.environment,
+                )
         try:
             generation = installation.startup_fingerprint()
             generation = _verify_and_normalize(
-                target, expected, wheels, installation, preserved, constraints, generation
+                target, expected, wheels, installation, preserved, constraints, generation, kept
             )
         except HeinzelError as exc:
             # A successful uv command followed by a provenance mismatch does not prove ownership of the
@@ -454,11 +474,14 @@ def run_tool(  # noqa: PLR0913, PLR0917 - explicit selected installation and ver
 
 def _verify_existing_versions(
     target: ToolTarget, installation: Installation, expected: Mapping[str, tuple[str, str]]
-) -> str:
+) -> tuple[str, dict[str, str]]:
     """Bracket local version observations with the verified original installation generation.
 
+    Returns:
+        The generation, and each package whose installed version is newer than the selected one.
+
     Raises:
-        HeinzelError: If a selected version is newer or the existing generation cannot be inspected.
+        HeinzelError: If the existing generation cannot be inspected.
     """
     installation.verify_tool_destination(target.store, target.binary)
     before = installation.startup_fingerprint()
@@ -472,11 +495,7 @@ def _verify_existing_versions(
     if versions.get("heinzel") != Version(current) or installation.startup_fingerprint() != before:
         msg = "The installation changed during version inspection; inspect it before refreshing."
         raise HeinzelError(msg)
-    for name, version in versions.items():
-        if version > Version(expected[name][0]):
-            msg = f"The selected app profile would downgrade {name}; inspect the selected versions before installing."
-            raise HeinzelError(msg)
-    return before
+    return before, {name: str(item) for name, item in versions.items() if item > Version(expected[name][0])}
 
 
 def _installed_versions(prefix: Path, selected: set[str], required: set[str]) -> dict[str, Version]:  # noqa: C901
@@ -567,6 +586,7 @@ def _verify_and_normalize(  # noqa: PLR0913, PLR0917 - bind all verification inp
     preserved: Sequence[str],
     constraints: tuple[str, ...],
     generation: str,
+    kept: Kept | None = None,
 ) -> str:
     """Verify exact selected artifacts and startup paths before any target interpreter call.
 
@@ -574,17 +594,23 @@ def _verify_and_normalize(  # noqa: PLR0913, PLR0917 - bind all verification inp
         HeinzelError: If the selected generation or runtime cannot be verified.
     """
     requirements = [f"{name} @ {path.as_uri()}#sha256={expected[name][1]}" for name, path in wheels.items()]
+    kept = kept or Kept()
+    core = kept.versions["heinzel"] if "heinzel" in kept.versions else expected["heinzel"][0]
     _verify_wheels(expected, wheels)
     installation.verify_installed_requirements(
-        [*requirements, *preserved], expected_version=expected["heinzel"][0], constraints=constraints
+        [*requirements, *kept.requirements.values(), *preserved], expected_version=core, constraints=constraints
     )
-    verify_artifacts(target, expected)
+    if expected:
+        verify_artifacts(target, expected)
+    kept.verify(target.prefix)
     if installation.startup_fingerprint() != generation:
         msg = "The app changed during artifact verification; inspect the selected tool."
         raise HeinzelError(msg)
-    generation = installation.remove_tool_overrides(expected=generation, overrides=wheels)
+    if wheels:
+        generation = installation.remove_tool_overrides(expected=generation, overrides=wheels)
+    generation = kept.restore(installation, generation)
     version = installation.hz("--version")
-    if not version.splitlines() or version.splitlines()[0].strip() != f"hz {expected['heinzel'][0]}":
+    if not version.splitlines() or version.splitlines()[0].strip() != f"hz {core}":
         msg = "The selected app reported an unexpected version; inspect the selected tool."
         raise HeinzelError(msg)
     if installation.startup_fingerprint() != generation:

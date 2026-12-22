@@ -51,6 +51,16 @@ describe("The Today cards from the daemon's jobs", () => {
     expect(cards[0]).toMatchObject({ tone: "bad", route: "/contracts" });
   });
 
+  it("shows a quarantined job with since when and why, though its last run worked", () => {
+    const quarantine = { since: "2026-12-17T10:00:00Z", reason: "killed: ran longer than 0:15:00", lifted_by: "x" };
+    const jobs = [{ job: "weather:watch", last_disposition: "rendered", quarantine }] as unknown as SchemaJobInfo[];
+    const [card] = jobCards(jobs);
+    expect(card).toMatchObject({ tone: "bad", title: "Quarantined: weather:watch" });
+    expect(card?.detail).toMatch(/^Not run since .+: killed: ran longer than 0:15:00$/);
+    const unknown = [{ job: "a", quarantine: { ...quarantine, since: null } }] as unknown as SchemaJobInfo[];
+    expect(jobCards(unknown)[0]?.detail).toBe("killed: ran longer than 0:15:00");
+  });
+
   it("has none without jobs", () => {
     expect(jobCards(undefined)).toEqual([]);
   });

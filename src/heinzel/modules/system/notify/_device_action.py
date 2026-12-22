@@ -28,8 +28,6 @@ from http import HTTPStatus
 from pathlib import Path
 from typing import TYPE_CHECKING
 
-from cryptography.exceptions import InvalidSignature
-from cryptography.hazmat.primitives.asymmetric import ed25519
 from pydantic import JsonValue, TypeAdapter
 
 from heinzel import CurrentUser, HeinzelError, Kernel
@@ -47,7 +45,11 @@ from heinzel.modules.system.notify._push import (
 )
 
 if TYPE_CHECKING:
+    from cryptography.hazmat.primitives.asymmetric import ed25519
+
     from heinzel.modules.system.notify._models import NotifySettings
+
+type Signer = ed25519.Ed25519PrivateKey
 
 _EVENTS = get_logger("system.notify")
 
@@ -107,7 +109,7 @@ def canonical(  # noqa: PLR0913, PLR0917 - every part of what is signed
 
 
 def signed_headers(  # noqa: PLR0913, PLR0917 - every part of what is signed
-    key: ed25519.Ed25519PrivateKey, device: str, method: str, path: str, body: bytes, timestamp: int, nonce: str
+    key: Signer, device: str, method: str, path: str, body: bytes, timestamp: int, nonce: str
 ) -> dict[str, str]:
     """The headers of one signed request, as the app sends them; for tests and fixtures."""
     signature = key.sign(canonical(device, method, path, timestamp, nonce, body))
@@ -229,6 +231,9 @@ def _header(headers: Mapping[str, str], name: str, pattern: re.Pattern[str]) -> 
 
 
 def _verify_signature(device: PushDevice, message: bytes, signature: str) -> None:
+    from cryptography.exceptions import InvalidSignature  # noqa: PLC0415 - only for a signed request, 2 MB less else
+    from cryptography.hazmat.primitives.asymmetric import ed25519  # noqa: PLC0415 - as above
+
     try:
         key = ed25519.Ed25519PublicKey.from_public_bytes(unb64(device.action_key or ""))
         key.verify(unb64(signature), message)

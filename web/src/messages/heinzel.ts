@@ -318,6 +318,7 @@ export const heinzel = {
   "heinzel.nextRun": "Next run",
   "heinzel.never": "never",
   "heinzel.byHand": "when you wake it",
+  "heinzel.quarantined": "none, {why}",
   "heinzel.drafts": "Drafts",
   "heinzel.noDrafts": "none yet",
   "contract.schedule": "Schedule",

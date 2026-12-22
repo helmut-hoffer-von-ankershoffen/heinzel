@@ -66,7 +66,9 @@ def render_list(listing: HeinzelList) -> RenderableType:
             "team" if heinzel.namespace == "team" else "you",
             f"[{style}]{escape(state)}[/{style}]" if style else escape(state),
             f"{heinzel.last_run:%Y-%m-%d %H:%M}" if heinzel.last_run else "never",
-            f"{heinzel.next_run:%Y-%m-%d %H:%M}" if heinzel.next_run else escape(heinzel.schedule or "when woken"),
+            f"{heinzel.next_run:%Y-%m-%d %H:%M}"
+            if heinzel.next_run
+            else escape(heinzel.quarantine or heinzel.schedule or "when woken"),
         )
     return Group(table, _directories("Directories", listing.directories), _next(listing.next))
 

@@ -3185,9 +3185,9 @@ Module `system.daemon`. Changes state. Result: `Toggled {paused: boolean}`.
 
 ## `system_daemon_jobs`
 
-List every job with its schedule, next slot and last run.
+List every job with its schedule, next slot and last run, or why it is quarantined.
 
-Module `system.daemon`. Read-only. Result: `list[JobInfo] {job: string, summary: string, schedule: string, scope: string, timeout_seconds: number, retries: integer, catch_up: CatchUp, next_run: string \| null, last_disposition: Disposition \| null, last_as_of: string \| null, problem: string \| null, trigger: string, every_seconds: number \| null, max_parallel: integer}`.
+Module `system.daemon`. Read-only. Result: `list[JobInfo] {job: string, summary: string, schedule: string, scope: string, timeout_seconds: number, retries: integer, catch_up: CatchUp, next_run: string \| null, last_disposition: Disposition \| null, last_as_of: string \| null, problem: string \| null, quarantine: Quarantine \| null, trigger: string, every_seconds: number \| null, max_parallel: integer}`.
 
 ```json
 {
@@ -3745,7 +3745,7 @@ Module `system.plugin`. Changes state. Result: `PluginChange {action: 'add' \| '
 
 List plugin changes made on this machine, oldest first: what was installed, from where, by whom.
 
-Module `system.plugin`. Read-only. Result: `list[PluginEvent] {at: string, action: 'add' \| 'develop' \| 'remove' \| 'enable' \| 'disable' \| 'unpin', distribution: string \| null, requirement: string \| null, source: 'pypi' \| 'git' \| 'path' \| 'unknown' \| null, version: string \| null, publisher: string \| null, private_repository: boolean \| null}`.
+Module `system.plugin`. Read-only. Result: `list[PluginEvent] {at: string, action: 'add' \| 'develop' \| 'remove' \| 'enable' \| 'disable' \| 'unpin', distribution: string \| null, requirement: string \| null, source: 'pypi' \| 'git' \| 'path' \| 'unknown' \| null, version: string \| null, publisher: string \| null, private_repository: boolean \| null, recorded_by: 'updater' \| null}`.
 
 ```json
 {

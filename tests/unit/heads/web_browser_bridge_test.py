@@ -12,7 +12,7 @@ from starlette.testclient import TestClient
 from starlette.websockets import WebSocketDisconnect
 
 from heinzel.heads import _kit, web
-from heinzel.heads.web import _browser_bridge, _serve
+from heinzel.heads.web import _browser_bridge, _resume, _serve
 from heinzel.kernel._browser import NEEDS_DESKTOP, BrowserBridge, BrowserCommand, BrowserError
 from heinzel.testing import scaled
 
@@ -411,9 +411,13 @@ def test_a_web_restart_hands_the_registered_desktop_token_to_its_successor(monke
     handover = _serve._Handover(
         None, SESSION, first.current, lambda *call: executed.append(call), pending=lambda: False
     )
+    handover.fd = 7
     handover._replace()
     [(_executable, _command, environment)] = executed
-    successor = _browser_bridge.BridgeSlot(SESSION, environment[web.BROWSER_BRIDGE])
+    assert web.BROWSER_BRIDGE not in environment
+    assert not any(secret in value for value in environment.values() for secret in (SESSION, TOKEN))
+    _session, bridge_token = _resume.accept(environment[web.RESUME], None)
+    successor = _browser_bridge.BridgeSlot(SESSION, bridge_token)
     assert successor.current() == TOKEN
     assert successor.register(TOKEN) is True  # the desktop's re-attach is taken
     assert successor.admit(OTHER) is False
