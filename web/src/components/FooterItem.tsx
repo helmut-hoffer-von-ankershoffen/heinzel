@@ -1,7 +1,7 @@
 // One item of the footer: only an icon, in the colour and shape of its state, or a short text; what it says in a pane
 // above it on hover, focus or a click (which pins it), like the clock's. Every footer item is drawn with this, so
 // plugin items get it for free: they declare `tone` as data and the renderer does the rest.
-import { type ReactNode, useEffect, useId, useLayoutEffect, useRef, useState } from "react";
+import { type PointerEvent, type ReactNode, useEffect, useId, useLayoutEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import type { AppIcon } from "@/components/PluginIcon";
 import { t } from "@/i18n";
@@ -217,6 +217,13 @@ export function FooterItem({
     setFocused(false);
     setPinned(false);
   };
+  // Only a mouse that moves here hovers. When something above closes, the browser reports the resting mouse as entering
+  // what appears under it, and a touch never leaves: either way the pane would open, or stay, over the panel tabs.
+  const hover = (event: PointerEvent) => {
+    if (event.pointerType === "touch") return;
+    window.clearTimeout(timer.current);
+    setHovered(true);
+  };
   const leave = () => {
     close();
     openOverflow?.(false);
@@ -227,10 +234,7 @@ export function FooterItem({
       ref={wrapper}
       className="relative inline-flex shrink-0"
       data-state={state}
-      onMouseEnter={() => {
-        window.clearTimeout(timer.current);
-        setHovered(true);
-      }}
+      onPointerMove={hover}
       onMouseLeave={() => {
         window.clearTimeout(timer.current);
         timer.current = window.setTimeout(() => setHovered(false), CLOSE_DELAY);
@@ -257,7 +261,14 @@ export function FooterItem({
     >
       <button
         type="button"
-        onClick={onActivate ?? (() => setPinned((was) => !was))}
+        onClick={
+          onActivate ??
+          (() => {
+            // The press itself can have focused the button: the second one closes the pane all the same.
+            if (pinned) setFocused(false);
+            setPinned(!pinned);
+          })
+        }
         disabled={disabled}
         aria-expanded={onActivate ? undefined : open}
         aria-label={
@@ -309,10 +320,7 @@ export function FooterItem({
               pinned ? "z-[calc(var(--layer-popover,40)+1)]" : "z-[var(--layer-popover,40)]",
             )}
             style={{ visibility: positioned ? undefined : "hidden" }}
-            onMouseEnter={() => {
-              window.clearTimeout(timer.current);
-              setHovered(true);
-            }}
+            onPointerMove={hover}
             onMouseLeave={() => {
               window.clearTimeout(timer.current);
               timer.current = window.setTimeout(() => setHovered(false), CLOSE_DELAY);
