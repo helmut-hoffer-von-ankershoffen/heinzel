@@ -177,12 +177,24 @@ struct LiveActivityTests {
             precondition(step(answered(kind), now, ended: 2) == .keep, "once")
             precondition(step(answered(kind), now) == .keep, "nothing to say it on")
         }
+        // Declined, and accepted again a minute later: the card was not swiped away, so it comes back.
+        let first = CountdownPresentation.Started(id: "countdown-a1", dismissal: at(2))
+        for began in [true, false] {
+            let after = step(answered(.declined), now, ended: 1).remembered(first, id: "countdown-a1", began: began)
+            precondition(step(object(.free), at(-2), started: after) == .start(until: at(2)), "undone")
+        }
+        precondition(step(object(.free), now).remembered(nil, id: "countdown-a1", began: true) == first)
+        precondition(step(object(.free), now).remembered(nil, id: "countdown-a1", began: false) == nil)
+        precondition(CountdownPresentation.Step.keep.remembered(first, id: "countdown-a1", began: false) == first)
         // A change of a live one replaces it too, and without the app in front the old one stays.
         var longer = object(.meetFollow)
         longer.pause = nil
         let newer = AttentionObject(id: "a1", rev: 2, mode: .meetFollow, target: target + 300, nextStart: target, current: longer.current,
                                     next: longer.next, speaker: longer.speaker, told: true, muted: false, skip: false, can: ["ended"])
         precondition(step(newer, now, ended: 1) == .replace(until: at(7), orRemove: false))
+        let kept = CountdownPresentation.Step.replace(until: at(7), orRemove: false)
+        precondition(kept.remembered(first, id: "countdown-a1", began: true)?.dismissal == at(7)
+            && kept.remembered(first, id: "countdown-a1", began: false) == first)
         precondition(step(object(.meetNone), now, started: .init(id: "countdown-a1", dismissal: at(2))) == .keep, "dismissed by the person")
     }
 

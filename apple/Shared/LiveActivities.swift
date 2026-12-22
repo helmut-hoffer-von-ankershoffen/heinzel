@@ -305,6 +305,16 @@ struct CountdownPresentation: Equatable {
         /// It was ended with a date, which the system never changes again: a new one takes its place. Where the system
         /// allows none (the app is not in front) the old one stays, or goes at once when `orRemove`.
         case replace(until: Date, orRemove: Bool)
+
+        /// What to remember as started last once the step was made; `began`: the system took the new activity. An
+        /// answered card went by our own hand, not the person's: undone later, the countdown may show again.
+        func remembered(_ before: Started?, id: String, began: Bool) -> Started? {
+            switch self {
+            case .keep, .update: before
+            case .replace(_, orRemove: true): nil
+            case .start(let until), .replace(let until, orRemove: false): began ? Started(id: id, dismissal: until) : before
+            }
+        }
     }
 
     /// `ended` is the revision an ended activity still shows, nil when there is none.

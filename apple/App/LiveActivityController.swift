@@ -78,25 +78,23 @@ enum LiveActivityController {
         let update = ActivityContent(state: state, staleDate: CountdownPresentation.redraw(object))
         // Ended by an earlier call (see `change`): the system removes it at its date, no app needed, and ignores a new one.
         let ended = all.filter { $0.activityState == .ended }
+        let started = CountdownPresentation.Started(defaults.string(forKey: startedKey))
         let step = CountdownPresentation.step(
             object, id: id, running: running != nil,
             ended: ended.first.map { $0.attributes.open($0.content.state)?.attention?.rev ?? -1 },
-            started: CountdownPresentation.Started(defaults.string(forKey: startedKey)), now: .now, grace: graceOverride(defaults))
+            started: started, now: .now, grace: graceOverride(defaults))
+        var began = false
         switch step {
         case .keep: break
         case .update(let until): await change(id, to: update, until: until)
         case .start(let until):
-            if await start(attributes, update, dismissal: until) { remember(id, until, defaults) }
+            began = await start(attributes, update, dismissal: until)
         case .replace(let until, let orRemove):
             let old = Set(ended.map(\.id))
-            let replaced = await start(attributes, update, dismissal: until)
-            if replaced || orRemove { await endNow(old) }
-            if replaced && !orRemove { remember(id, until, defaults) }
+            began = await start(attributes, update, dismissal: until)
+            if began || orRemove { await endNow(old) }
         }
-    }
-
-    private static func remember(_ id: String, _ dismissal: Date, _ defaults: UserDefaults) {
-        defaults.set(CountdownPresentation.Started(id: id, dismissal: dismissal).stored, forKey: startedKey)
+        defaults.set(step.remembered(started, id: id, began: began)?.stored, forKey: startedKey)
     }
 
     private nonisolated static func endNow(_ ids: Set<String>) async {
