@@ -15304,6 +15304,12 @@ export interface components {
              */
             device: string;
             /**
+             * Linked
+             * @description Whether it belongs to a paired device, so that unpairing ends its pushes. False: remove it here if you no longer have it; it links itself when the app is next opened on it.
+             * @default true
+             */
+            linked: boolean;
+            /**
              * Name
              * @description What the app calls the device, such as `iPhone`.
              */

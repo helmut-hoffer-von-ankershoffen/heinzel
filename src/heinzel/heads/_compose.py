@@ -20,6 +20,7 @@ from heinzel.kernel import (
     ConfigEditor,
     CurrentUser,
     HeinzelError,
+    Notifications,
     PersistentWeb,
     Settings,
     parse_duration,
@@ -244,7 +245,7 @@ def ui_command(
             return
 
         if devices or revoke is not None:
-            _devices(web.devices_for_user(), revoke, err_console)
+            _devices(web.devices_for_user(), revoke, err_console, kernel)
             return
 
         announce = _ui_announcement(err_console, browser=browser)
@@ -367,7 +368,7 @@ def _open_persistent(kernel: "_kernel_view.KernelView", *, browser: bool) -> boo
     return True
 
 
-def _devices(paired: "Devices", revoke: str | None, err_console: Console) -> None:
+def _devices(paired: "Devices", revoke: str | None, err_console: Console, kernel: "_kernel_view.KernelView") -> None:
     """List the paired devices, or unpair one (or `all`).
 
     Raises:
@@ -380,6 +381,13 @@ def _devices(paired: "Devices", revoke: str | None, err_console: Console) -> Non
             raise typer.Exit(1)
         for device in gone:
             typer.echo(f"Unpaired {device.id} ({device.name}); it needs a new link from `hz ui open` to open the app.")
+        if kernel.provides(Notifications):  # its pushes end with it (ADR 0176)
+            unlinked = kernel.resolve(Notifications).device_unpaired(last=paired.nobody())
+            if unlinked:
+                typer.echo(
+                    f"Still getting push notices, not known to which paired device they belong: {', '.join(unlinked)}. "
+                    "If it was this one, remove it: `hz system notify push` lists the ids for `push-unregister`."
+                )
         return
     listed = paired.paired()
     if not listed:

@@ -8,9 +8,10 @@ import threading
 
 import pytest
 from starlette.testclient import TestClient
+from typer.testing import CliRunner
 
-from heinzel import HeinzelError, Module
-from heinzel.heads import web
+from heinzel import HeinzelError, Kernel, Module, Notifications
+from heinzel.heads import cli, web
 from heinzel.modules.system.client import Devices, McpTokens
 from heinzel.testing import scaled
 
@@ -126,6 +127,41 @@ def test_a_removed_devices_event_stream_ends_at_once(world, method, path):
             assert not ended["kept"].is_set()
         finally:
             finish()
+
+
+@pytest.fixture
+def ended(make_kernel, monkeypatch) -> tuple[Kernel, list[bool]]:
+    """A kernel, and what its notices were told about unpaired devices."""
+    kernel, told = make_kernel(builtins=True), []
+    service = kernel.resolve(Notifications)
+    monkeypatch.setattr(service, "device_unpaired", lambda *, last=False: told.append(last) or ["Old iPhone"])
+    return kernel, told
+
+
+def test_unpairing_in_the_app_ends_the_devices_pushes(ended, monkeypatch, tmp_path):
+    kernel, told = ended
+    monkeypatch.setattr(web._kit, "LOOPBACK", web._kit.LOOPBACK | {"testserver"})
+    devices = Devices(tmp_path / "web")
+    client = TestClient(web.build(kernel, port=None, token=TOKEN, static=None, devices=devices))
+    tokens = [devices.pair(name)[1] for name in ("Phone", "Tablet")]
+    for token in tokens:
+        answer = client.request("DELETE", "/api/_web/device", headers={"authorization": f"Bearer {token}"})
+        assert len(answer.json()["revoked"]) == 1
+    assert told == [False, True]  # the second was the last one
+
+
+def test_unpairing_on_the_command_line_ends_them_and_names_what_it_cant_link(ended, monkeypatch, tmp_path):
+    kernel, told = ended
+    devices = Devices(tmp_path / "web")
+    monkeypatch.setattr(web, "devices_for_user", lambda: devices)
+    phone, _ = devices.pair("Phone")
+    devices.pair("Tablet")
+    done = CliRunner().invoke(cli.build(kernel), ["ui", "serve", "--revoke", phone.id])
+    assert done.exit_code == 0, done.output
+    assert told == [False]
+    assert "Unpaired" in done.output
+    assert "Old iPhone" in done.output
+    assert "push-unregister" in done.output
 
 
 def test_an_ordinary_answer_is_sent_whole(world):

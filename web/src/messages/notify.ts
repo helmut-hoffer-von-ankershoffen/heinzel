@@ -173,6 +173,8 @@ export const notify = {
   "push.answerHelp":
     "Reply to a Heinzel from its notification, after unlocking the device. Drafts to approve open Heinzel for review.",
   "push.answers": "Can answer from notifications",
+  "push.unlinked":
+    "Not linked to a paired device yet: unpairing won't stop its notices. Open Heinzel on it once to link it, or remove it here if you no longer have it.",
   "push.share": "Send to Heinzel from this device",
   "push.shareHelp": "Share a link or text to a Heinzel from the share sheet. Files, PDFs and images can't be sent yet.",
   "push.devices": "Devices",

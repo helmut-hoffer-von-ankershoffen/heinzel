@@ -25,7 +25,7 @@ from fastapi.responses import JSONResponse, Response
 
 from heinzel.heads.web._pairing import add_pairing
 from heinzel.heads.web._widget_fence_routes import add_widget_fence, paired_token
-from heinzel.kernel import CallIdentity, CurrentUser, HeinzelError, OperationLet
+from heinzel.kernel import CallIdentity, CurrentUser, HeinzelError, Notifications, OperationLet
 
 if TYPE_CHECKING:
     from heinzel.kernel import _head_view
@@ -126,9 +126,15 @@ def _snapshot_response(
     return JSONResponse({**projection, "generated_at": datetime.now(UTC).isoformat()}, headers=headers)
 
 
+def _end_pushes(kernel: "_head_view.HeadKernel", *, last: bool) -> None:
+    """End the pushes of a device that was just unpaired (ADR 0176)."""
+    if kernel.provides(Notifications):
+        kernel.resolve(Notifications).device_unpaired(last=last)
+
+
 def add_widget(app: FastAPI, endpoints: FastAPI, devices: Devices, kernel: "_head_view.HeadKernel") -> None:
     """Install device-only issuance and a separately authenticated snapshot route."""
-    add_pairing(endpoints, devices)
+    add_pairing(endpoints, devices, lambda last: _end_pushes(kernel, last=last))
     user = kernel.resolve(CurrentUser)
     add_widget_fence(endpoints, devices, user)
 

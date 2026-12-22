@@ -38,14 +38,13 @@ from pydantic import AwareDatetime, BaseModel, ConfigDict, Field, TypeAdapter, V
 from heinzel.kernel import CurrentUser, HeinzelError, clean_text
 from heinzel.modules.system.client._state_directory import private_directory
 from heinzel.modules.system.client._widget_fence import FenceState, Receipt, Request, transition
+from heinzel.services.core._paired_devices import UNUSED_FOR, stands
 
 PREFIX = "hzd_"
 """Device tokens start with this, so they are told apart from session tokens at a glance (and in a secret scan)."""
 MAX_DEVICES = 100
 MAX_STORE_BYTES = 256 * 1024
 NAME_LIMIT = 60
-UNUSED_FOR = timedelta(days=30)
-"""A device token unused this long stops working, so a forgotten browser doesn't keep access."""
 TOUCH_EVERY = timedelta(hours=1)
 """`last_used` is written at most this often, so every request doesn't rewrite the file."""
 PRIVATE_DIR = 0o700
@@ -154,6 +153,14 @@ class Devices:
                 return self._read(folder)
         except (OSError, HeinzelError):
             return []
+
+    def nobody(self) -> bool:
+        """Whether nothing is paired; a store that can't be read is not nobody."""
+        try:
+            with self._folder() as folder:
+                return not self._read(folder)
+        except (OSError, HeinzelError):
+            return False
 
     def pair(self, name: str) -> tuple[Device, str]:
         """Make a device token for `name`; the record and the token, which is shown this once.
@@ -462,11 +469,7 @@ class Devices:
         """
         with self._folder() as folder:
             devices = self._read(folder)
-        now = self._clock()
-        return any(
-            d.id == device_id and (since is None or d.created <= since) and now - d.last_used <= UNUSED_FOR
-            for d in devices
-        )
+        return stands(devices, device_id, since, self._clock())
 
     def revoke(self, which: str) -> list[Device]:
         """Remove the device `which` (an id), or every one with `all`; the ones removed."""
