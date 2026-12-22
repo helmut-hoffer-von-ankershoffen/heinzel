@@ -523,6 +523,7 @@ SAVED = [
         ("schedule", _autonomous_schedule.AutonomousSchedules.approved),
         ("read", _connected_grants.ConnectedReadGrants.approved),
         ("set", _connected_sets.ConnectedReadSetApprovals.approved),
+        ("model", _model_grants.ModelGrants.approved),
     )
 ]
 
