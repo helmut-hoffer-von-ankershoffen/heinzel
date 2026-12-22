@@ -315,6 +315,8 @@ export function TopBar({
               aria-label={refreshName(t("top.refresh"), fetching, refreshFailed)}
               title={tooltip}
               aria-busy={fetching}
+              // On a phone the page's title needs the room; Refresh is in the title's menu too.
+              className="max-[479px]:hidden"
             >
               <RefreshCw aria-hidden className={refreshIcon(fetching, refreshFailed)} />
             </Button>
@@ -341,7 +343,9 @@ export function TopBar({
             )}
           />
         </Button>
-        {audioSlot && <div ref={audioSlot} className="relative size-11 shrink-0" />}
+        {audioSlot && (
+          <div ref={audioSlot} className={cn("relative size-11 shrink-0", !compact && "max-[479px]:-ml-1")} />
+        )}
         {compact && (
           <>
             <div ref={toolsRef}>

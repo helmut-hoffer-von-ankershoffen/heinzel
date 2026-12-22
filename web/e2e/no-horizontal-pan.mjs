@@ -156,7 +156,16 @@ try {
       await page.getByRole("button", { name: "Calendar" }).first().click();
       await page.waitForTimeout(400);
     });
-    await visit("heinzels", "/heinzel");
+    await visit("heinzels", "/heinzel", async () => {
+      // The longest core title is said to its end on phones from 360 pixels on.
+      const title = page.locator(".workspace-topbar .truncate").first();
+      const cut = await title.evaluate((element) => element.scrollWidth - element.clientWidth);
+      if (viewport.width >= 360) assert.ok(cut <= 0, `${viewport.name}: the page's title is cut by ${cut}px`);
+    });
+    await visit("workflow", "/contracts", async () => {
+      const graph = await page.getByRole("region", { name: "Workflow graph" }).boundingBox();
+      assert.ok(graph && graph.height > 300, `${viewport.name}: the workflow graph has no height`);
+    });
     await visit("settings", "/?settings=hz", () => page.getByRole("searchbox", { name: "Filter settings" }).waitFor());
     await visit("terminal", "/", async () => {
       await page.getByRole("button", { name: "Terminal" }).first().click();
