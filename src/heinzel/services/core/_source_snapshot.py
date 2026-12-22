@@ -17,6 +17,9 @@ _MAX_BYTES = 2_000_000
 _SETTLED_NS = 2_000_000_000
 """How old a file's last change must be before its identity alone shows that the bytes are unchanged."""
 
+_BLOCKS = frozenset({"body", "handlers", "orelse", "finalbody", "cases"})
+"""The fields of a syntax tree's nodes that hold statements, or the handlers and cases around them."""
+
 
 class UnreadableSourceError(HeinzelError):
     """A folder or file of a source package can't be read; the message names it."""
@@ -97,6 +100,22 @@ def _files(root: Path) -> Iterator[tuple[str, os.DirEntry[str]]]:
                 continue
             _validate_file(entry)
             yield prefix + entry.name, entry
+
+
+def _statements(tree: ast.Module) -> Iterator[ast.AST]:
+    """Every statement of `tree`, in the order of `ast.walk`, without its expressions, which can't hold an import.
+
+    Expressions are nine tenths of a tree, and every start walks every captured file.
+
+    Yields:
+        The module, each statement, and the `except` handlers and `case` blocks that hold statements.
+    """
+    found: list[ast.AST] = [tree]
+    for node in found:  # grows while it is read
+        yield node
+        for name in node._fields:
+            if name in _BLOCKS:
+                found += getattr(node, name)
 
 
 type _Identity = tuple[int, int, int, int, int]
@@ -199,7 +218,7 @@ class SourceSnapshot:
         for name, data in self.files:
             if not name.endswith(".py"):
                 continue
-            for node in ast.walk(ast.parse(data, filename=name)):
+            for node in _statements(ast.parse(data, filename=name)):
                 if isinstance(node, ast.Import):
                     found += [(alias.name, None) for alias in node.names]
                 elif isinstance(node, ast.ImportFrom) and node.level == 0 and node.module:
