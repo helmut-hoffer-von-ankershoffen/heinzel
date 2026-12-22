@@ -111,6 +111,35 @@ struct LiveActivityTests {
                 : mode == .going ? ["mute", "skip"] : ["gonext", "extend", "mute", "skip"]))
     }
 
+    /// Every countdown of a busy day fits into an activity, with room to spare (its limit is `LiveSeal.maxSealed`), and
+    /// says and offers there what it did before.
+    static func countdownFits(_ data: Data) throws {
+        let key = SymmetricKey(size: .bits256), served = try JSONDecoder().decode([String: AttentionObject].self, from: data)
+        let cases = served.merging(situations) { $1 }
+        var largest = (0, "")
+        for (name, object) in cases {
+            let identity = LiveIdentity(kind: .meeting, id: "countdown-" + object.id, scope: String(repeating: "e", count: 64))
+            let state = try LiveSeal.countdown(object, for: identity, key: key)
+            if state.e.utf8.count > largest.0 { largest = (state.e.utf8.count, name) }
+            precondition(state.e.utf8.count <= 2900, "\(name): \(state.e.utf8.count)")
+            let content = LiveSeal.open(MeetingContent.self, state, for: identity, key: key)!, back = content.attention!
+            precondition(content.joinURL == object.next?.joinURL && back.also?.joinURL == object.also?.joinURL, "\(name): the links")
+            precondition(back.row == object.row && back.next?.address == object.next?.address, "\(name): the buttons")
+            for minute in [-8, -1, 0, 1] {
+                let now = Date(timeIntervalSince1970: TimeInterval(object.target + minute * 60))
+                let (one, other) = (CountdownPresentation(back, now: now), CountdownPresentation(object, now: now))
+                precondition(one.buttons == other.buttons && one.headline == other.headline && one.detail == other.detail, "\(name): \(one)")
+            }
+        }
+        // A link longer than any known one costs the other meeting's link, never the activity.
+        var long = cases.values.first { $0.also?.joinURL != nil }!
+        long.also?.join = "https://meet.example.com/" + String(repeating: "x", count: 1900)
+        let identity = LiveIdentity(kind: .meeting, id: "countdown-a1", scope: String(repeating: "e", count: 64))
+        let cut = LiveSeal.open(MeetingContent.self, try LiveSeal.countdown(long, for: identity, key: key), for: identity, key: key)!
+        precondition(cut.joinURL == long.next?.joinURL && cut.attention?.also?.joinURL == nil)
+        print("largest activity state: \(largest.0) of \(LiveSeal.maxSealed) in \(served.count) countdowns, \(largest.1)")
+    }
+
     static func at(_ minute: Int) -> Date { Date(timeIntervalSince1970: TimeInterval(target + minute * 60)) }
 
     static func countdownViews() throws {
@@ -292,6 +321,7 @@ struct LiveActivityTests {
         await countdownRingsOnce()
         let alerts = URL(fileURLWithPath: path).deletingLastPathComponent().appendingPathComponent("attention-alerts.json")
         try countdownPushesMatch(Data(contentsOf: alerts))
+        if CommandLine.arguments.count > 2 { try countdownFits(Data(contentsOf: URL(fileURLWithPath: CommandLine.arguments[2]))) }
         print("live activity probe passed")
     }
 

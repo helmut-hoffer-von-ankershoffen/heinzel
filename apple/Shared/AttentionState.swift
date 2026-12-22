@@ -64,6 +64,17 @@ struct AttentionChoice: Codable, Equatable, Sendable, Identifiable {
         tells = try values.decodeIfPresent(Bool.self, forKey: .tells) ?? false
         accept = try values.decodeIfPresent(Bool.self, forKey: .accept) ?? false
     }
+
+    /// Only what differs from the default, which is how it is read: a Live Activity's state is small.
+    func encode(to encoder: any Encoder) throws {
+        var values = encoder.container(keyedBy: Keys.self)
+        try values.encode(act, forKey: .act)
+        try values.encode(word, forKey: .word)
+        for (value, key) in [(more, Keys.more), (primary, .primary), (tells, .tells), (accept, .accept)] where value {
+            try values.encode(true, forKey: key)
+        }
+        if !enabled { try values.encode(false, forKey: .enabled) }
+    }
 }
 
 /// The text of each word hz names; the web app has the same ones (`calendar.act.*`). The app's Localizable.strings holds

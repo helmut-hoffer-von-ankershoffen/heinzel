@@ -38,13 +38,9 @@ enum LiveActivityController {
         let all = Activity<MeetingActivity>.activities.filter { $0.attributes.id == id }
         let running = all.first { $0.activityState == .active || $0.activityState == .stale }
         let attributes = MeetingActivity(id: id, scope: running?.attributes.scope ?? entry.scope)
-        let content = MeetingContent(
-            title: String((object.next?.title ?? object.current?.title ?? "").prefix(120)),
-            start: Double(object.nextStart ?? object.target), place: object.next?.place,
-            join: object.next?.joinURL?.absoluteString, attention: object)
         let state: LiveSealedState
         do {
-            state = try LiveSeal.seal(content, for: attributes.identity, key: entry.key)
+            state = try LiveSeal.countdown(object, for: attributes.identity, key: entry.key)
         } catch {
             NSLog("Heinzel countdown: cannot seal: %@", String(describing: error))
             return

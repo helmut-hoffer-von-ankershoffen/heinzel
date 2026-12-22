@@ -33,7 +33,7 @@ struct MeetingContent: Codable, Equatable, Sendable {
 
     /// Only a plain https address is ever offered as a link to join.
     var joinURL: URL? {
-        guard let join, join.utf8.count <= 1000, let url = URL(string: join), url.scheme == "https",
+        guard let join = join ?? attention?.next?.join, join.utf8.count <= 1000, let url = URL(string: join), url.scheme == "https",
               url.host?.isEmpty == false, url.user == nil, url.password == nil else { return nil }
         return url
     }
@@ -304,6 +304,39 @@ struct CountdownPresentation: Equatable {
     static func redraw(_ object: AttentionObject) -> Date {
         let epoch = object.mode == .going ? (object.nextStart ?? object.target) - joinLead : object.target
         return Date(timeIntervalSince1970: TimeInterval(epoch))
+    }
+}
+
+extension AttentionObject {
+    /// What an activity shows and its buttons need, nothing twice: titles as long as a line shows them, one place, and
+    /// none of what only a window with room for it draws.
+    var packed: AttentionObject {
+        var packed = self
+        packed.current?.title = AttentionPresentation.short(current?.title ?? "")
+        packed.next?.title = AttentionPresentation.short(next?.title ?? "")
+        packed.also?.title = AttentionPresentation.short(also?.title ?? "")
+        if next?.placeLine != nil || next?.address != nil { packed.next?.place = nil }
+        packed.also?.placeLine = nil
+        (packed.prices, packed.after, packed.followed, packed.extended) = (nil, nil, nil, nil)
+        packed.either = either.map { _ in [] }  // only that nobody chose yet
+        return packed
+    }
+}
+
+extension LiveSeal {
+    /// The countdown's state. A link may be long: rather a countdown without the other meeting's link, then without
+    /// the way there, than none.
+    static func countdown(_ object: AttentionObject, for identity: LiveIdentity, key: SymmetricKey) throws -> LiveSealedState {
+        var packed = object.packed
+        let smaller: [(inout AttentionObject) -> Void] = [
+            { _ in }, { $0.also?.join = nil }, { $0.next?.place = nil; $0.next?.address = nil }, { $0.next?.join = nil },
+        ]
+        for (index, cut) in smaller.enumerated() {
+            cut(&packed)
+            let content = MeetingContent(title: "", start: Double(object.nextStart ?? object.target), attention: packed)
+            do { return try seal(content, for: identity, key: key) } catch where index < smaller.count - 1 {}
+        }
+        throw PushError.malformed
     }
 }
 
