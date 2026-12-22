@@ -37,7 +37,7 @@ from heinzel.modules.system.plugin._models import PluginSettings
 from heinzel.modules.system.plugin._service import PluginService, _PackageMutation
 from heinzel.modules.system.updater._adapter_state import FileInstallationState
 from heinzel.modules.system.updater._announced import Announcement, environment_versions
-from heinzel.modules.system.updater._download import DownloadFailedError
+from heinzel.modules.system.updater._download import DownloadFailedError, NotThereYetError
 from heinzel.modules.system.updater._plugin_releases import PyPIPluginReleases
 from heinzel.modules.system.updater._update import UpdateService
 from heinzel.services.install._own_wheel import OwnWheel
@@ -162,8 +162,10 @@ def uv_tool(tmp_path, monkeypatch, wheels, command):
         """Real uv, offline; the receipt then forgets the two offline flags (only those lines), as a PyPI install
         records neither. Anything else uv writes, an empty `[tool.options]` table included, stays for the test to see.
         """
-        result = _run([*command, *offline] if command[1:3] == ["tool", "install"] else command, environment)
-        if receipt.is_file():
+        result = _run(
+            [*command, *offline] if command[1:3] in (["tool", "install"], ["pip", "compile"]) else command, environment
+        )
+        if receipt.is_file() and command[1:3] == ["tool", "install"]:
             text = receipt.read_text()
             for line in ("no-index = true\n", f'find-links = ["{wheels.as_uri()}"]\n'):
                 text = text.replace(line, "")
@@ -256,6 +258,19 @@ def test_real_uv_puts_everything_back_when_the_trial_itself_fails(tool, tmp_path
     assert tool.startup_state_matches()
     assert not (tmp_path / "state" / "before-update").exists()  # nothing is left to recover
     assert apply(tool, tmp_path, starts=True).updated  # and the next update goes through
+
+
+def test_real_uv_changes_nothing_while_the_index_does_not_list_a_release_yet(tool, tmp_path):
+    [clock] = (tmp_path / "wheels").glob("heinzel_clock-2.0.0-*.whl")
+    aside = clock.rename(tmp_path / clock.name)  # announced, and not on the page uv reads
+    before = {path: path.lstat().st_ctime_ns for path in tool.prefix.rglob("*")}
+    with pytest.raises(NotThereYetError) as failed:
+        apply(tool, tmp_path, starts=lambda _version: pytest.fail("nothing was installed to try"))
+    assert failed.value.releases == ["heinzel-clock==2.0.0"]
+    assert {path: path.lstat().st_ctime_ns for path in tool.prefix.rglob("*")} == before  # not one file was touched
+    assert not (tmp_path / "state").exists()  # and no copy was taken
+    aside.rename(clock)
+    assert apply(tool, tmp_path, starts=True).updated
 
 
 # A release that needs a newer Python than the tool runs on ------------------------------------------------------------

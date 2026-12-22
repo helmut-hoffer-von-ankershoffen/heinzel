@@ -116,7 +116,9 @@ def stale(tmp_path, monkeypatch, original_python):  # noqa: F811 - the imported 
     receipt = root / "tools" / "heinzel" / "uv-receipt.toml"
 
     def runner(command, environment=None):
-        result = _run([*command, *offline] if command[1:3] == ["tool", "install"] else command, environment)
+        result = _run(
+            [*command, *offline] if command[1:3] in (["tool", "install"], ["pip", "compile"]) else command, environment
+        )
         if receipt.is_file():
             text = receipt.read_text()
             for line in ("no-index = true\n", f'find-links = ["{wheels.as_uri()}"]\n'):

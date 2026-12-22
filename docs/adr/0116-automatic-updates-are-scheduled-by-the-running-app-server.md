@@ -161,6 +161,10 @@ place (ADR 0047, 0083) and runs whether or not a window is open.
   put back, always. A trial whose updater is gone ends by itself and takes its folders along. A refusal by hz 0.9.99rc33 or
   older, which had 90 seconds and kept no reason, is forgotten once. Other failures try again no sooner than 6 hours later. An update that couldn't be downloaded (no server answered, and uv
   had not touched the tool folder) is tried again after 5 minutes, doubling with each one in a row up to 6 hours.
+  Before anything is changed, uv is asked past its cache whether it finds every announced release (`uv pip compile`,
+  which reads no environment). PyPI keeps the page uv reads for up to 10 minutes, so a release can be announced before
+  it can be installed: then nothing is changed, that is no failure, and it is tried after 5, 10 and 20 minutes, then
+  every hour (amended 22 Dec).
   Meeting another installation change (its gate, or the update lock
   held past its wait) is not a failure: nothing was changed, no message is shown, and the update tries again 5
   minutes later. Only a change that has held the tool for 2 hours is reported as a failure, so a stale gate is named. **A copy left on disk is the truth:** if the process died after

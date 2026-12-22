@@ -38,7 +38,12 @@ from heinzel.modules.system._handover import RestoredHandoverError
 from heinzel.modules.system._trial_start import TrialStart
 from heinzel.modules.system.updater._busy import gate_present
 from heinzel.modules.system.updater._schedule_busy import ScheduleBusy
-from heinzel.modules.system.updater._schedule_plan import Plan, download_failed, failed, failure_message
+from heinzel.modules.system.updater._schedule_plan import (
+    Plan,
+    download_failed,
+    failed,
+    failure_message,
+)
 from heinzel.modules.system.updater._schedule_release import plan_news
 from heinzel.modules.system.updater._schedule_slow import record_trial, slow_start
 from heinzel.modules.system.updater._schedule_state import unlock as _unlock

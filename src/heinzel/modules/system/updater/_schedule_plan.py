@@ -42,6 +42,8 @@ RETRY_AFTER_FAILURE = timedelta(hours=6)
 """The earliest next attempt after a failed one."""
 DOWNLOAD_RETRY = timedelta(minutes=5)
 """The next attempt after one that couldn't download the update; each in a row doubles it, up to six hours."""
+NOT_THERE_RETRY = (timedelta(minutes=5), timedelta(minutes=10), timedelta(minutes=20), timedelta(hours=1))
+"""The next attempts while the package index doesn't list an announced release yet; the last one repeats."""
 TIMEOUT = 10.0
 """Seconds a release source may take per network operation."""
 STEP_SECONDS = 1.0
@@ -125,6 +127,8 @@ class Plan:
     """ID of the mutation-bound handover after a verified plugin rollback, awaiting a fresh daemon observation."""
     failed_downloads: int = 0
     """Attempts in a row that couldn't download the update; any other outcome ends the row."""
+    not_there: int = 0
+    """Attempts in a row that found an announced release not in the package index yet; other news starts afresh."""
     slow_starts: int = 0
     """Trial starts in a row that didn't get there, though nothing proved them broken (`_schedule_slow`)."""
     calm_by: datetime | None = None
@@ -203,6 +207,7 @@ class Plan:
             "failed_handover": self.failed_handover,
             "failed_downloads": self.failed_downloads,
             "handover_retry_until": stamp(self.handover_retry_until),
+            "not_there": self.not_there,
             "slow_starts": self.slow_starts,
             "calm_by": stamp(self.calm_by),
             "trial": self.trial,
@@ -254,6 +259,7 @@ class Plan:
             else {}
         )
         count, downloads = values.get("postponements"), values.get("failed_downloads")
+        absent = values.get("not_there")
         slow, trial, why = values.get("slow_starts"), values.get("trial"), text("refused_reason")
         return cls(
             core=text("core"),
@@ -282,6 +288,7 @@ class Plan:
             failed_handover=text("failed_handover"),
             failed_downloads=downloads if type(downloads) is int and downloads >= 0 else 0,
             handover_retry_until=when("handover_retry_until"),
+            not_there=absent if type(absent) is int and absent >= 0 else 0,
             slow_starts=slow if type(slow) is int and slow >= 0 else 0,
             calm_by=when("calm_by"),
             trial=cast("dict[str, Any]", trial) if isinstance(trial, dict) else None,
@@ -327,6 +334,9 @@ def found(plan: Plan, core: str | None, plugins: dict[str, str], now: datetime) 
         plan.window_at = plan.apply_at = None
         plan.postponements = 0
         return
+    if plan.not_there:  # the wait was for another release
+        plan.not_there = 0
+        plan.window_at = min(plan.window_at or now, now + NOT_THERE_RETRY[0])
     if first_news:
         plan.window_at = max(now, plan.retry_at) if plan.retry_at else now
         plan.apply_at = None
@@ -395,7 +405,7 @@ def failed(plan: Plan, message: str, now: datetime, running: str | None = None, 
     plan.window_at = plan.retry_at
     plan.message = message
     plan.failed_gate, plan.failed_tool, plan.failed_handover = False, None, None
-    plan.failed_downloads = plan.slow_starts = 0
+    plan.failed_downloads = plan.slow_starts = plan.not_there = 0
     plan.calm_by = plan.trial = None
 
 
@@ -407,6 +417,20 @@ def download_failed(plan: Plan, reason: str, now: datetime, running: str) -> Non
     plan.retry_at = plan.window_at = now + wait
     plan.failed_downloads = downloads
     plan.slow_starts, plan.calm_by, plan.trial = slow, calm, trial  # nothing was tried, so that row goes on
+
+
+def not_there_yet(plan: Plan, releases: list[str], now: datetime) -> timedelta:
+    """An announced release isn't in the package index yet: no failure, nothing was changed. Returns the wait."""
+    wait = NOT_THERE_RETRY[min(plan.not_there, len(NOT_THERE_RETRY) - 1)]
+    plan.not_there += 1
+    plan.applying, plan.apply_at, plan.window_at = False, None, now + wait
+    names = ", ".join(release.replace("==", " ") for release in releases)
+    again = f"{round(wait.total_seconds() / 60)} minutes" if wait < NOT_THERE_RETRY[-1] else "an hour"
+    plan.message = (
+        f"Just published: the package index doesn't have {names} everywhere yet. Nothing was changed; it is tried "
+        f"again in {again}."
+    )
+    return wait
 
 
 _SUCCESS = "hz is up to date: {version}, updated automatically."

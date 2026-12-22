@@ -23,6 +23,7 @@ __lazy_modules__ = [
     "heinzel.modules.system.updater._download",
     "heinzel.modules.system.updater._plugin_releases",
     "heinzel.modules.system.updater._recovery_staging",
+    "heinzel.modules.system.updater._there",
     "heinzel.modules.system.updater._trial",
     "heinzel.modules.system.updater._unreadable",
     "heinzel.modules.system.updater._update_heads",
@@ -69,9 +70,10 @@ from heinzel.modules.system.updater._announced import (
     installed_identity,
     plugin_commit,
 )
-from heinzel.modules.system.updater._download import DownloadFailedError, server_away
+from heinzel.modules.system.updater._download import DownloadFailedError, not_downloaded
 from heinzel.modules.system.updater._plugin_releases import COMMIT, PinnedPlugins
 from heinzel.modules.system.updater._recovery_staging import supervised_recovery
+from heinzel.modules.system.updater._there import index_releases, require_there
 from heinzel.modules.system.updater._trial import Tried, put_back_message, tried_start
 from heinzel.modules.system.updater._unreadable import KEEP_COMMAND, refusal, transient, unreadable
 from heinzel.modules.system.updater._update_channels import UpdateChannels
@@ -111,7 +113,7 @@ def edge_requirement(pin: CorePin, version: str, digest: str) -> str:
 class UpdateService(UpdateChannels):
     """Updates the uv tool environment Heinzelmännchen runs in, keeping its plugins."""
 
-    _undownloaded: Exception | None = None
+    _undownloaded: DownloadFailedError | None = None
     """Why uv could not download the announced versions, when it had not touched the tool folder."""
 
     def apply_announced(
@@ -151,7 +153,7 @@ class UpdateService(UpdateChannels):
             if answer.updated:
                 self._follow_plugins()
         if self._undownloaded is not None:  # raised only here: inside, it would leave the mutation pending
-            raise DownloadFailedError from self._undownloaded
+            raise self._undownloaded
         return answer
 
     def _without_released(self, announced: Announcement, current: str) -> Announcement | AnnouncedUpdate:
@@ -266,7 +268,7 @@ class UpdateService(UpdateChannels):
                             expected=generation, original=original_receipt, names=selection.held_at_commit
                         )
                 except Exception as exc:  # noqa: BLE001 - whatever failed, what it left is never what runs next
-                    return self._put_back_failed(snapshot, (scope, plan), before, current, exc)
+                    return self._put_back(snapshot, (scope, plan), before, current, self._why(exc, before, announced))
                 if (tried := tried_start(trial, target)).trial.outcome != "started":
                     return self._put_back(snapshot, (scope, plan), before, current, None, tried=tried)
                 result = UpdateResult(
@@ -320,6 +322,8 @@ class UpdateService(UpdateChannels):
         if isinstance(rest, AnnouncedUpdate):
             return rest
         selection = self._announced_selection(rest.core or current, rest)
+        if not isinstance(selection, AnnouncedUpdate):
+            require_there(self._installation, rest, selection.core)
         return selection if isinstance(selection, AnnouncedUpdate) else (rest, selection)
 
     def _without_held(
@@ -467,18 +471,12 @@ class UpdateService(UpdateChannels):
             raise
         return expected, tuple(f"{name}=={version}" for name, version in held.items()), policy
 
-    def _put_back_failed(
-        self,
-        snapshot: ToolSnapshot,
-        lifecycle: tuple[DaemonMutationScope | None, DaemonHandoverPlan | None],
-        before: "Before",
-        current: str,
-        exc: Exception,
-    ) -> AnnouncedUpdate:
-        """`_put_back` after a failed install, noting one where uv reached no server and changed nothing."""
-        if server_away(exc) and self._is_still(before):  # compared first: the put-back renews the folder's identity
-            self._undownloaded = exc
-        return self._put_back(snapshot, lifecycle, before, current, f"{exc}")
+    def _why(self, exc: Exception, before: "Before", announced: Announcement) -> str:
+        """Why the install failed, noting one where uv couldn't download it and changed nothing."""
+        away = not_downloaded(exc, index_releases(announced))
+        if away is not None and self._is_still(before):  # compared now: the put-back renews the folder's identity
+            self._undownloaded = away
+        return f"{exc}"
 
     def _put_back(  # noqa: PLR0913 - the copy, the mutation, what it was and why
         self,

@@ -1,7 +1,7 @@
 """When automatic updates ask again: within minutes after a check failed, at once after a repair (f2h7w, 4d0pr)."""
 
 import subprocess
-from datetime import timedelta
+from datetime import UTC, datetime, timedelta
 from itertools import pairwise
 from pathlib import Path
 from types import SimpleNamespace
@@ -13,8 +13,8 @@ from heinzel.kernel import ReleaseSource
 from heinzel.modules.system.updater import _busy as busy_rules
 from heinzel.modules.system.updater import _schedule
 from heinzel.modules.system.updater import _schedule_retry as retry
-from heinzel.modules.system.updater._download import DownloadFailedError
-from heinzel.modules.system.updater._schedule_plan import STEP_SECONDS, Plan, failed
+from heinzel.modules.system.updater._download import DownloadFailedError, NotThereYetError
+from heinzel.modules.system.updater._schedule_plan import STEP_SECONDS, Plan, failed, found, not_there_yet
 from heinzel.modules.system.updater._schedule_retry import CHECK_RETRY
 from tests.unit.heads.web_auto_update_test import (
     Receipt,
@@ -404,3 +404,36 @@ def test_a_tag_that_cannot_be_asked_again_waits_by_why(make_kernel, tmp_path, er
     advance(made, clock, 30)
     assert calls["update"] == 0
     assert made.plan.retry_at == clock.now + wait
+
+
+def test_a_release_the_index_does_not_list_yet_is_no_failure_and_tried_again_in_minutes(make_kernel, tmp_path):
+    """Seen live at each plugin release on Dev: everything was put back, and the update waited six hours."""
+    made, clock, calls, _ = updater(make_kernel, tmp_path)
+    at = _outcomes(made, calls, clock, [NotThereYetError(["heinzel-example==2.0.0"]) for _ in range(6)])
+    _until(made, clock, 10 * 60, lambda: calls["update"] == 1)
+    status = made.status()
+    assert status.message == (
+        "Just published: the package index doesn't have heinzel-example 2.0.0 everywhere yet. Nothing was changed; it "
+        "is tried again in 5 minutes."
+    )
+    assert (status.phase, status.last_failure, made.plan.retry_at) == ("waiting", None, None)
+    assert status.next_window_at == clock.now + timedelta(minutes=5)
+    assert made._applying is None  # another server may apply meanwhile
+    _until(made, clock, 24 * 60 * 60, lambda: calls["update"] == 7)
+    waits = [round((later - earlier).total_seconds() / 60) for earlier, later in pairwise(at)]
+    for wait, planned in zip(waits, [5, 10, 20, 60, 60, 60], strict=True):
+        assert planned <= wait <= planned + 3  # the countdown and this test's one-minute steps
+    assert calls["restart"] == 1
+
+
+def test_other_news_does_not_wait_for_the_release_that_was_missing():
+    now = datetime(2026, 12, 22, 22, tzinfo=UTC)
+    plan = Plan(plugins={"heinzel-example": "2.0.0"}, window_at=now)
+    for _ in range(4):
+        not_there_yet(plan, ["heinzel-example==2.0.0"], now)
+    assert (plan.not_there, plan.window_at) == (4, now + timedelta(hours=1))
+    assert Plan.from_json(plan.to_json(), fresh=True).not_there == 4
+    found(plan, None, {"heinzel-example": "2.0.0"}, now)  # the same news keeps its time
+    assert plan.window_at == now + timedelta(hours=1)
+    found(plan, None, {"heinzel-example": "2.0.1"}, now)
+    assert (plan.not_there, plan.window_at) == (0, now + timedelta(minutes=5))
