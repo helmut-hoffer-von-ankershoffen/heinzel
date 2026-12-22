@@ -53,6 +53,7 @@ class GitHub:
 
     def __init__(self):
         self.now = NOW
+        self.wheel_size, self.pypi_used = 5_700_000, 2_469_000_000
         self.contents = {
             "acceptance.json": {
                 "schema": 1,
@@ -195,6 +196,7 @@ class GitHub:
             name: hashlib.sha256(json.dumps(data).encode()).hexdigest() for name, data in self.contents.items()
         }
         assets = [{"name": name, "state": "uploaded", "digest": f"sha256:{digest}"} for name, digest in found.items()]
+        next(asset for asset in assets if asset["name"] == WHEEL_NAME)["size"] = self.wheel_size
         return {
             "tag_name": TAG,
             "draft": False,
@@ -264,6 +266,7 @@ class GitHub:
             fetch=self.fetch,
             run=self.run,
             pypi=lambda _: self.pypi_wheel,
+            pypi_used=lambda: self.pypi_used,
             download=self.download,
             signed=lambda *_: (self.manifest, self.signed),
             read_app=self.read_app,
@@ -336,6 +339,31 @@ def test_a_dry_run_says_every_step_and_writes_nothing():
         f"dry  would upload the same wheel {WHEEL[:12]} to PyPI, unless it is done",
         f"dry  would make app-{TAG} the Latest standard app, unless it is done",
     ]
+
+
+@pytest.mark.parametrize(
+    ("used", "said"),
+    [
+        (7_999_999_999, "8000 of 10000 MB used"),
+        (8_000_000_000, "WARNING: 8000 of 10000 MB used; ask PyPI for more or delete old candidates (ADR 0114)"),
+        (9_994_300_000, "WARNING: 9994 of 10000 MB used; ask PyPI for more or delete old candidates (ADR 0114)"),
+    ],
+    ids=["below-80-percent", "at-80-percent", "the-last-that-fits"],
+)
+def test_a_promotion_warns_before_it_starts_when_pypi_gets_full(used, said):
+    github = GitHub()
+    github.pypi_used = used
+    done, lines = judged(github)
+    assert done is True
+    assert f"ok   PyPI space: {said}" in lines
+
+
+def test_a_wheel_that_pypi_has_already_needs_no_space():
+    github = GitHub()
+    github.pypi_wheel, github.pypi_used = WHEEL, 10_000_000_000
+    done, lines = judged(github)
+    assert done is True
+    assert "ok   PyPI space: PyPI has this version already" in lines
 
 
 @pytest.mark.parametrize("writes", [0, 1, 2, 3])
@@ -536,6 +564,13 @@ ACCEPTANCE, UPDATED = "acceptance.json", promotion.STABLE_UPDATE
         (lambda github: github.app.update(profile="f" * 64), "standard app", "not the app that was accepted"),
         (lambda github: github.app.update(draft=True), "standard app", "is not published"),
         (attribute(latest="0.9.102"), "order", "Latest is 0.9.102, not older"),
+        (
+            attribute(pypi_used=9_994_300_001),
+            "PyPI space",
+            "9994 of 10000 MB used; the wheel (5.7 MB) does not fit",
+        ),
+        (attribute(pypi_used=None), "PyPI space", "cannot be read (TypeError"),
+        (attribute(wheel_size=None), "PyPI space", f"the size of {WHEEL_NAME} is not known"),
     ],
 )
 def test_a_missing_proof_refuses_and_is_named(tmp_path, broken, missing, reason):

@@ -526,10 +526,15 @@ def pypi_index() -> dict[str, Any]:
     return found
 
 
+def pypi_used(index: Callable[[], dict[str, Any]] = pypi_index) -> int:
+    """The bytes PyPI holds of the project: every file of every release, also a yanked one."""
+    return sum(int(row["size"]) for files in index()["releases"].values() for row in files)
+
+
 def pypi_gap(index: Callable[[], dict[str, Any]] = pypi_index) -> list[str]:
     """Why PyPI's storage stops candidates; empty while the project's files are below 80% of the limit."""
     try:
-        used = sum(int(row["size"]) for files in index()["releases"].values() for row in files) // 1_000_000
+        used = pypi_used(index) // 1_000_000
     except (*UNREADABLE, AttributeError) as exc:
         return [f"PyPI's use of the project cannot be read ({type(exc).__name__})"]
     if used < PYPI_STOP_MB:

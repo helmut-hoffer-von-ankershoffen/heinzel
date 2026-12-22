@@ -340,7 +340,8 @@ installation ids and private addresses, lives in the maintainers' private config
 **PyPI budget.** A candidate costs 5.7 MB, and a stable release 23.5 MB. About 10 merges a day, as
 measured, plus one stable release use about 80 MB a day. That leaves about 105 days of the 8.4 GB still free under a 10
 GB limit. With no spacing rule there is no daily ceiling; 24 candidates a day, about 160 MB a day, would leave about 53
-days. Candidates stop, and stable continues, once the project passes 80% of its limit. Ways to extend the runway, in
+days. Candidates stop, and stable continues, once the project passes 80% of its limit. From
+then on a promotion warns before it starts, and it refuses a wheel that no longer fits under the limit. Ways to extend the runway, in
 order:
 
 1. Ask PyPI for a larger limit.

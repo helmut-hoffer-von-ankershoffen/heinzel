@@ -23,6 +23,7 @@ Only `promote.yml` applies: PyPI takes the wheel only with a record that one of 
   performance    the same run: start, quiet CPU and memory are not worse than Stable's, measured beside it
   open bugs      no open P0 or P1 against it, said at most BUGS_MINUTES ago
   order          it is newer than Latest
+  PyPI space     the wheel fits into PyPI's storage limit; above 80 % of it, where rc candidates stop, a warning
 
 Then, each step skipped when it is done already, so a stopped promotion is resumed by running it again:
 
@@ -114,6 +115,8 @@ class World:
     """The signed manifest, and the sha256 of each release file whose provenance was verified."""
     read_app: Callable[[str], dict[str, Any] | None]
     run_plugins: Callable[[list[str]], str]
+    pypi_used: Callable[[], int]
+    """The bytes PyPI holds of the project."""
     operators: str = ""
     """RELEASE_OPERATORS: who may have started the runs that count."""
     now: Callable[[], datetime] = lambda: datetime.now(UTC)
@@ -428,6 +431,20 @@ def prove_order(_: World, facts: Facts, request: Request) -> str:
     return f"Latest is {facts.latest}"
 
 
+def prove_space(world: World, facts: Facts, request: Request) -> str:
+    """The upload after the promotion will fit: a wheel PyPI refuses would leave a Stable that PyPI does not have."""
+    if world.pypi(request.version) is not None:
+        return "PyPI has this version already"
+    cut, name = script("release_cut"), f"heinzel-{request.version}-py3-none-any.whl"
+    size = next(asset.get("size") for asset in facts.release["assets"] if asset.get("name") == name)
+    need(type(size) is int and size > 0, f"the size of {name} is not known")
+    used = world.pypi_used()
+    room = f"{used / 1_000_000:.0f} of {cut.PYPI_LIMIT_MB} MB used"
+    need(used + size <= cut.PYPI_LIMIT_MB * 1_000_000, f"{room}; the wheel ({size / 1_000_000:.1f} MB) does not fit")
+    warned = used >= cut.PYPI_STOP_MB * 1_000_000
+    return f"WARNING: {room}; ask PyPI for more or delete old candidates (ADR 0114)" if warned else room
+
+
 PROOFS: tuple[tuple[str, Callable[[World, Facts, Request], str]], ...] = (
     ("files", prove_files),
     ("tests", prove_tests),
@@ -439,6 +456,7 @@ PROOFS: tuple[tuple[str, Callable[[World, Facts, Request], str]], ...] = (
     ("performance", prove_performance),
     ("open bugs", prove_bugs),
     ("order", prove_order),
+    ("PyPI space", prove_space),
 )
 
 
@@ -718,6 +736,7 @@ def main(argv: list[str] | None = None) -> int:
         download=chain.download_artifact,
         run=chain.run,
         pypi=chain.pypi_wheel_digest,
+        pypi_used=script("release_cut").pypi_used,
         signed=signed_files,
         read_app=chain.get_app,
         operators=env.get("RELEASE_OPERATORS", ""),
