@@ -164,9 +164,14 @@ class SignIns:
             return default or (link is not None and self._clock() - link.seen < TRUST_SECONDS)
 
     def handover(self) -> list[Handed]:
-        """The links for the process that takes over, newest last."""
+        """The links for the process that takes over, newest last: the first ones go when there is no room for all.
+
+        The current one comes last of all. Its token is handed on in any case, so who holds it must be too.
+        """
+        own = key_of(self._token)
         with self._lock:
-            return [(key, tuple(sorted(link.devices))) for key, link in self._links.items()]
+            keys = [*(key for key in self._links if key != own), *([own] if own in self._links else [])]
+            return [(key, tuple(sorted(self._links[key].devices))) for key in keys]
 
 
 __all__ = ["KEY_LENGTH", "MAX_LINKS", "Handed", "SignIns", "key_of"]

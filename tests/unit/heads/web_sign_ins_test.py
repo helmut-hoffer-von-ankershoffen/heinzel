@@ -161,6 +161,23 @@ def test_a_restart_hands_on_who_holds_which_link(links, store):
     assert after.accept(FIRST) is not None
 
 
+def test_a_full_handover_still_says_who_holds_the_servers_own_link(links, store):
+    key = links.accept(FIRST)
+    assert key is not None
+    links.holds(key, "mac")
+    for _ in range(MAX_LINKS - 1):
+        made = links.accept(links.new())
+        assert made is not None
+        links.holds(made, "phone")
+    handed: list[tuple[str, tuple[str, ...]]] = []
+    value, _ = _resume.offer(7, links.current(), "b" * 64, links.handover())
+    _resume.accept(value, None, handed)
+    assert len(handed) < MAX_LINKS  # there was no room for all
+    after = SignIns(FIRST, store, handed=handed)
+    store.devices.remove("mac")
+    assert after.accept(FIRST) is None
+
+
 def test_an_older_version_hands_on_no_list_so_any_removal_ends_its_link(store):
     after = SignIns(FIRST, store, handed=None)
     assert after.accept(FIRST) is not None
