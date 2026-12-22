@@ -123,3 +123,9 @@ it("marks none that is further away", () => {
   const { container } = show([invite("Supplier review")]);
   expect(container.querySelector(".text-warn")).toBeNull();
 });
+
+it("says focus time and time off, not free", () => {
+  show([invite("Supplier review", { day: { kind: "focus", title: "Mine", start: NOW + 7200, end: NOW + 9000 } })]);
+  expect(screen.getByText(/^In your focus time,/)).toBeInTheDocument();
+  expect(screen.queryByText("You are free then.")).not.toBeInTheDocument();
+});

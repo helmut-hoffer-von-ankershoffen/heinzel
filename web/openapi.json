@@ -7446,10 +7446,12 @@
             "title": "End"
           },
           "kind": {
-            "description": "Free, overlapping a meeting of yours, without a break after or before one, or outside your hours.",
+            "description": "Free, overlapping a meeting of yours, in your focus time or time off, without a break after or before a meeting, or outside your hours.",
             "enum": [
               "free",
               "overlaps",
+              "focus",
+              "away",
               "right_after",
               "right_before",
               "outside_hours"

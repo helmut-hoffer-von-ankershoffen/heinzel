@@ -213,3 +213,15 @@ def test_an_answer_ends_it() -> None:
         assert after[key(asked, "p")].standing == "done"
         assert shown([answered], held=after) is None
         assert listed(after, [answered], TEN, "p") == []
+
+
+@pytest.mark.parametrize(("kind", "line"), [("focus_time", "focus"), ("out_of_office", "away")])
+def test_the_day_line_never_calls_focus_time_or_time_off_free(kind: str, line: str) -> None:
+    asked = event("Supplier review", 240)
+    block = event("Mine", 220, 120, None, kind=kind, organized_by_user=True, attendees=[])
+    found = day_line(asked, [asked, block], HOURS)
+    assert (found.kind, found.start) == (line, int(block.start.timestamp()))
+    meeting = event("Roadmap sync", 235, 30, "accepted")
+    assert day_line(asked, [asked, block, meeting], HOURS).kind == "overlaps", "a meeting with others weighs more"
+    earlier = event("Mine", 100, 120, None, kind=kind, organized_by_user=True, attendees=[])
+    assert day_line(asked, [asked, earlier], HOURS).kind == "free"

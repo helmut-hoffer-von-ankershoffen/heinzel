@@ -325,6 +325,8 @@ export const calendar = {
   "calendar.invite.open": "Open in {calendar}",
   "calendar.invite.day.free": "You are free then.",
   "calendar.invite.day.overlaps": "Overlaps {title}, {start} to {end}.",
+  "calendar.invite.day.focus": "In your focus time, {start} to {end}.",
+  "calendar.invite.day.away": "You are out of office then.",
   "calendar.invite.day.right_after": "Right after {title}, no break.",
   "calendar.invite.day.right_before": "Right before {title}, no break.",
   "calendar.invite.day.outside_hours": "Outside your working hours.",
