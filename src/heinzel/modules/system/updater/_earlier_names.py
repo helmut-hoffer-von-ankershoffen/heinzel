@@ -5,6 +5,10 @@ copy that the next start finds puts the earlier hz back. That one reads `dev` as
 file must not have it yet. The same is true while another hz is installed and this one only runs beside it.
 """
 
+__lazy_modules__ = [
+    "heinzel.modules.system.updater._schedule_policy",
+]
+
 import logging
 import os
 from pathlib import Path
