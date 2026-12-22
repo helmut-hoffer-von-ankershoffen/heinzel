@@ -41,6 +41,9 @@ stuck.
 | Your goal | Start here |
 | --- | --- |
 | Explore the screens | [Product tour](tour.md). |
+| Reach meetings and end them on time | [Calendar and meetings](calendar-and-meetings.md). |
+| Use the phone | [iPhone and iPad](iphone-and-ipad.md). |
+| Fix a problem | [Troubleshooting](troubleshooting.md). |
 | Connect a tool | [Plugin catalog](../CATALOG.md): inspect the owning source and setup requirements. |
 | Coordinate a team | [Manager guide](manager.md) or [joining guide](joining.md). |
 | Model repeatable work | [Your Heinzelmännchen](../HEINZELMAENNCHEN.md) and [playbooks](../PLAYBOOKS.md). |
