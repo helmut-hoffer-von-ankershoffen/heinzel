@@ -1,0 +1,112 @@
+"""What a person reads about an invalid setting: which one, where it is set and what to do, never its value.
+
+It names no hz command: with an invalid `[hz]` setting none works (exit 78).
+"""
+
+import os
+from collections.abc import Iterable, Mapping, Sequence
+from typing import Protocol
+
+from pydantic import ValidationError
+
+from heinzel.services.core._config import Config, env_prefix
+from heinzel.services.core._settings import Settings
+from heinzel.spec._capability_bindings import CAPABILITIES_SECTION, CapabilitySettings
+from heinzel.spec._config import KERNEL_SECTION, ModuleSettings
+from heinzel.spec._errors import HeinzelError
+from heinzel.spec._lets import SettingsLet
+
+type Tables = Iterable[tuple[type[ModuleSettings], str]]
+"""Settings models with the table of a configuration file each is read from."""
+AT_START: Tables = ((Settings, KERNEL_SECTION), (CapabilitySettings, CAPABILITIES_SECTION))
+
+NO_START = "hz can't start until this is solved."
+
+
+class _Record(Protocol):
+    @property
+    def qualname(self) -> str: ...
+
+
+class HasSettings(Protocol):
+    """A kernel, as far as its modules' settings models go."""
+
+    def lets(self, kind: type[SettingsLet]) -> Sequence[tuple[_Record, SettingsLet]]:
+        """Each module with the settings it declares."""
+        ...
+
+
+def tables_of(kernel: HasSettings) -> list[tuple[type[ModuleSettings], str]]:
+    """Every settings model of a kernel with its table, without reading a value: one can be wrong."""
+    return [*AT_START, *((let.model, record.qualname) for record, let in kernel.lets(SettingsLet))]
+
+
+def at_start(problem: Exception, environment: Mapping[str, str] = os.environ) -> tuple[str, str]:
+    """What stops hz itself, and what to do. A file that can't be read or parsed says both in its own message."""
+    if not isinstance(problem, ValidationError):
+        return str(problem), NO_START
+    if (found := of_setting(problem, AT_START, environment)) is None:
+        return f"{problem.title}: {_what(problem)}", f"{_places(_config(), environment)} {NO_START}"
+    return found[0], f"{found[1]} {NO_START}"
+
+
+def of_setting(
+    problem: Exception, tables: Tables, environment: Mapping[str, str] = os.environ
+) -> tuple[str, str] | None:
+    """What is wrong with a setting of `tables`, and what to do; None when the problem is no setting's."""
+    if not isinstance(problem, ValidationError):
+        return None
+    names = dict.fromkeys(str(error["loc"][0]) for error in problem.errors() if error["loc"])
+    section = next(
+        (
+            section
+            for model, section in tables
+            if model.__name__ == problem.title and names and set(names) <= set(model.model_fields)
+        ),
+        None,
+    )
+    if section is None:
+        return None
+    config = _config()
+    return _what(problem, f"{section}."), " ".join(_step(config, section, name, environment) for name in names)
+
+
+def sentence(problem: Exception, kernel: HasSettings) -> str | None:
+    """`of_setting` for a kernel's settings, in one text."""
+    told = of_setting(problem, tables_of(kernel))
+    return None if told is None else f"{told[0]}. {told[1]}"
+
+
+def in_words(problem: ValidationError, kernel: HasSettings) -> str:
+    """`sentence`, or what is wrong when no setting of the kernel is."""
+    return sentence(problem, kernel) or f"{problem.title}: {_what(problem)}"
+
+
+def _what(problem: ValidationError, before: str = "") -> str:
+    return "; ".join(f"{before}{'.'.join(map(str, error['loc']))}: {error['msg']}" for error in problem.errors())
+
+
+def _config() -> Config:
+    try:
+        return Config.load()
+    except HeinzelError:
+        return Config.empty()
+
+
+def _step(config: Config, section: str, name: str, environment: Mapping[str, str]) -> str:
+    """Where a setting gets its value from: a variable wins over the files, the last file over the others."""
+    variable = f"{env_prefix(section)}{name}".upper()
+    if any(key.upper() == variable for key in environment):
+        return f"The environment variable {variable} sets it: correct it, or run `unset {variable}`."
+    for file, content in reversed(config.layers):
+        table = Config(files=(), data=content).section(section)
+        if key := next((key for key in table if key.replace("-", "_") == name), None):
+            return f"Correct or delete {key} under [{section}] in {file.path}."
+    return _places(config, environment)
+
+
+def _places(config: Config, environment: Mapping[str, str]) -> str:
+    """Every place a value can come from here."""
+    names = sorted(key for key in environment if key.upper().startswith("HZ_"))
+    places = [*(str(file.path) for file, _ in config.layers), *names]
+    return f"Look in: {', '.join(places)}." if places else ""

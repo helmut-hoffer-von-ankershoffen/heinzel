@@ -58,8 +58,11 @@ def main() -> None:
     try:
         kernel = _boot_run() if run_job else cli.boot()
     except (cli.HeinzelError, cli.ValidationError) as exc:
-        cli.err_console.print(cli.message("Configuration error:", str(exc)))
-        cli.err_console.print("Check the files `hz system config show` lists and your HZ_* environment variables.")
+        from heinzel.services.core._config_problem import at_start  # noqa: PLC0415 - only when hz can't start
+
+        wrong, then = at_start(exc)
+        cli.err_console.print(cli.message("Configuration error:", wrong), soft_wrap=True)
+        cli.err_console.print(then, soft_wrap=True, markup=False, highlight=False)
         sys.exit(cli.EX_CONFIG)
     bare = not sys.argv[1:]
     interactive = bare and sys.stdout.isatty() and sys.stdin.isatty()
