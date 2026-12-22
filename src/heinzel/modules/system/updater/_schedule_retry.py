@@ -18,7 +18,9 @@ __lazy_modules__ = [
     "heinzel.modules.system.updater._busy",
     "heinzel.modules.system.updater._schedule_plan",
     "heinzel.modules.system.updater._schedule_release",
+    "heinzel.modules.system.updater._schedule_slow",
     "heinzel.modules.system.updater._schedule_state",
+    "heinzel.modules.system.updater._trial",
 ]
 
 import logging
@@ -33,11 +35,14 @@ from heinzel._adapter_system import SYSTEM_RUNNER
 from heinzel.kernel import DaemonInstallationLifecycle, Installation
 from heinzel.kernel._logging import get_logger, log_event
 from heinzel.modules.system._handover import RestoredHandoverError
+from heinzel.modules.system._trial_start import TrialStart
 from heinzel.modules.system.updater._busy import gate_present
 from heinzel.modules.system.updater._schedule_busy import ScheduleBusy
 from heinzel.modules.system.updater._schedule_plan import Plan, download_failed, failed, failure_message
 from heinzel.modules.system.updater._schedule_release import plan_news
+from heinzel.modules.system.updater._schedule_slow import record_trial, slow_start
 from heinzel.modules.system.updater._schedule_state import unlock as _unlock
+from heinzel.modules.system.updater._trial import trial_reason
 
 log = logging.getLogger("heinzel.heads.web._auto_update")
 """The logger the web head's updater always had: log names stay as they were before the plan moved here."""
@@ -90,7 +95,7 @@ def _record_rollback(plan: Plan, error: RestoredHandoverError, attempted: dict[s
     """Preserve refusal of the attempted release, or bind evidence only to an unchanged plugin selection."""
     if error.refused:
         plan.refused = {"core": attempted["core"], "plugins": attempted["plugins"]}
-        plan.message = plan.failed_reason
+        plan.refused_reason = plan.message = plan.failed_reason
     elif (
         plan.core is None
         and plan.plugins
@@ -111,7 +116,7 @@ class ScheduleRetry(ScheduleBusy):
     _failed_checks: int = 0
     """Consecutive unanswered checks, capped once the retry reaches the usual cadence; this process only."""
 
-    def _fail(
+    def _fail(  # noqa: PLR0913 - the message, then what the failure was about, all by keyword
         self,
         message: str,
         *,
@@ -119,19 +124,46 @@ class ScheduleRetry(ScheduleBusy):
         gate: bool = False,
         rollback: tuple[RestoredHandoverError, dict[str, Any]] | None = None,
         download: bool = False,
+        tried: tuple[str, TrialStart] | None = None,
     ) -> None:
-        tool = self._tool()
+        tool, now = self._tool(), self._clock()
         with self._editing() as plan:
             if download:
-                download_failed(plan, message, self._clock(), self._version)
+                download_failed(plan, message, now, self._version)
+            elif tried is not None and not tried[1].broken:
+                slow_start(plan, tried, now, self._version)
             else:
-                failed(plan, message, self._clock(), self._version, reason)
+                failed(plan, message, now, self._version, reason)
+            if tried is not None:
+                record_trial(plan, tried, now)
             plan.failed_tool, plan.failed_gate = tool, gate
             if rollback is not None:
                 _record_rollback(plan, *rollback)
         log_event(events, "update.auto.failed", level=logging.WARNING, outcome="error", reason=self.plan.failed_reason)
         _unlock(self._applying)
         self._applying = None
+
+    def _not_installed(
+        self, result: object, news: dict[str, Any], message: str, tried: tuple[str, TrialStart] | None
+    ) -> None:
+        """Record an update that installed nothing or was put back; one that proved broken is refused, with why."""
+        put_back = tried if tried is not None and tried[1].outcome != "started" else None
+        why = trial_reason(*put_back) if put_back is not None and put_back[1].broken else None
+        if getattr(result, "refused", False):
+            with self._editing() as plan:
+                plan.refused = {"core": news["core"], "plugins": news["plugins"]}
+                plan.refused_reason = why or message
+        self._fail(message, reason=why, tried=put_back)
+
+    def _log_trial(self, tried: tuple[str, TrialStart] | None) -> None:
+        """Every trial start with what it took, also one that worked: how close to its end it came is worth knowing."""
+        if tried is not None:
+            version, trial = tried
+            level, outcome = (logging.INFO, "ok") if trial.outcome == "started" else (logging.WARNING, "error")
+            facts = trial.model_dump(exclude={"outcome"}, exclude_none=True)
+            log_event(
+                events, "update.auto.trial", level=level, outcome=outcome, trial=trial.outcome, hz=version, **facts
+            )
 
     def _with_reason(self, message: str | None) -> str | None:
         """The plan's failure message with why it failed, when this process saw the failure; the stored words stay."""

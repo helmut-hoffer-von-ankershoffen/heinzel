@@ -107,7 +107,9 @@ place (ADR 0047, 0083) and runs whether or not a window is open.
     git at the recorded commit.
   - It starts the newly installed hz as a trial: `hz ui --port 0` with its own token, on a throwaway copy of the
     configuration and empty state, data, cache and log folders, with update checks off, deleted afterwards, so the
-    live folders are never touched. It waits up to 90 seconds for `/api/lifecycle` to answer with the new version.
+    live folders are never touched. Where the configuration shares its folder with state and data (macOS by default),
+    only `*.toml`, `skills` and `workflows` are copied. It waits for `/api/lifecycle` to answer with the new version
+    while the trial makes progress (its processor time grows): at most 10 minutes, and 2 minutes without any.
   - Only then is the change recorded (continuity, ADR 0108), the daemon handed over, and the server restarts in
     place. If the restart itself fails, the new version stays installed, the old one keeps running, and every window
     says to restart hz ui to finish. Windows reconnect without signing in and reload once the version changed, but
@@ -146,8 +148,13 @@ place (ADR 0047, 0083) and runs whether or not a window is open.
   back into it, each an atomic rename. hz, every plugin and the receipt are byte for byte as they were, so the
   installation's continuity fingerprint (which binds the folder and the content in it) is the recorded one again,
   the standard app starts, and the daemon mutation completes with a handover to the same code, none left pending.
-  One plain message says what happened. An update whose trial failed is never tried again; a newer one is. Other
-  failures try again no sooner than 6 hours later. An update that couldn't be downloaded (no server answered, and uv
+  One plain message says what happened. An update whose trial proved it broken (it ended by itself, or answered as
+  another version) is never tried again; a newer one is. **Slow is not broken** (amended 22 Dec): one that still runs at
+  the end, makes no progress, was stopped by something else or found no room is tried again after an hour, from the
+  second time in a row on once the computer is less busy (at most 12 hours later), and from the third on once a day,
+  which the message says. How it ended, its seconds, processor time, the load and the last lines of its error output
+  (cut, without secrets and paths) are in the log, the state file and `hz system doctor`. A refusal by hz 0.9.99rc33 or
+  older, which had 90 seconds and kept no reason, is forgotten once. Other failures try again no sooner than 6 hours later. An update that couldn't be downloaded (no server answered, and uv
   had not touched the tool folder) is tried again after 5 minutes, doubling with each one in a row up to 6 hours.
   Meeting another installation change (its gate, or the update lock
   held past its wait) is not a failure: nothing was changed, no message is shown, and the update tries again 5
@@ -186,7 +193,8 @@ place (ADR 0047, 0083) and runs whether or not a window is open.
 ### Confirmation
 
 Unit tests of the scheduler fail when a countdown opens while busy, a postpone does not move the apply time by an
-hour, a failure other than a download retries sooner than 6 hours, a failed trial start restarts, a put-back replaces the tool folder or
+hour, a failure other than a download retries sooner than 6 hours, a failed trial start restarts, a slow one is
+refused, a put-back replaces the tool folder or
 leaves the continuity record unmatched or a handover pending, an interrupted put-back isn't finished, uv is asked for
 anything but exact versions for every installed distribution, `--refresh` or a missing `--exclude-newer` is passed,
 a plugin from git, a folder or a URL is refreshed, reinstalled or changed by an update or a put-back, or holds the

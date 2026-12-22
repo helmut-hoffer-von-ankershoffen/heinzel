@@ -14,6 +14,7 @@ __lazy_modules__ = [
     "heinzel.modules.system._handover",
     "heinzel.modules.system.updater._download",
     "heinzel.modules.system.updater._schedule_plan",
+    "heinzel.modules.system.updater._schedule_slow",
     "heinzel.modules.system.updater._schedule_state",
 ]
 
@@ -102,6 +103,7 @@ from heinzel.modules.system.updater._schedule_policy import (
 from heinzel.modules.system.updater._schedule_policy import core_candidates as _core_candidates
 from heinzel.modules.system.updater._schedule_policy import old_enough as _old_enough
 from heinzel.modules.system.updater._schedule_retry import ScheduleRetry
+from heinzel.modules.system.updater._schedule_slow import calmer_moment, tried_news
 from heinzel.modules.system.updater._schedule_state import StateFiles
 from heinzel.modules.system.updater._schedule_state import locked as _locked
 from heinzel.modules.system.updater._schedule_state import try_lock as _try_lock
@@ -336,7 +338,7 @@ class Schedule(SchedulePluginNews, ScheduleRetry):
             self._next_check = now + every + self._between(timedelta(0), jitter)
             checking = self.check(now)  # False once this process restarts into an hz installed under it
             self._after_check(now, every)
-        waiting = self.waiting_for()
+        waiting = [*self.waiting_for(), *calmer_moment(self.plan, now)]
         if waiting != self._waited:  # what holds the countdown off, in the log once per change
             self._waited = waiting
             log_event(log, "update.auto.waiting", waits_for=", ".join(waiting) or "nothing")
@@ -522,20 +524,21 @@ class Schedule(SchedulePluginNews, ScheduleRetry):
             log_event(log, "update.auto.apply_failed", level=logging.WARNING, outcome="error", error=str(exc))
             self._error = error_reason(exc)
             rollback = (exc, news) if isinstance(exc, RestoredHandoverError) else None
+            tried = exc.tried if isinstance(exc, RestoredHandoverError) else None
+            self._log_trial(tried)
             download = isinstance(exc, DownloadFailedError)  # nothing was installed: it tries again soon
             words = self._error if download else failure_message(self._version)
-            self._fail(words, reason=self._error, rollback=rollback, download=download)
+            self._fail(words, reason=self._error, rollback=rollback, download=download, tried=tried)
             return
         after = getattr(result, "after", None)
         message = getattr(result, "message", None) or failure_message(self._version)
         if getattr(result, "blocked", False):
             self._block(message)
             return
-        if getattr(result, "refused", False):
-            with self._editing() as plan:
-                plan.refused = {"core": news["core"], "plugins": news["plugins"]}
+        tried = tried_news(news, self._version, getattr(result, "trial", None))
+        self._log_trial(tried)
         if not getattr(result, "updated", False) or not isinstance(after, str) or self._restart is None:
-            self._fail(message)
+            self._not_installed(result, news, message, tried)
             return
         with self._editing() as plan:
             plan.restarting_to = after

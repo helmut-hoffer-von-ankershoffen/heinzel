@@ -7,6 +7,7 @@ from pydantic import BaseModel, Field
 
 from heinzel.kernel import HeadRefresh
 from heinzel.kernel._desktop_app import DesktopApp
+from heinzel.modules.system._trial_start import TrialStart
 
 
 class ModuleInfo(BaseModel):
@@ -307,6 +308,7 @@ class AnnouncedUpdate(BaseModel):
         "which and how); the news stays and applies once that changes.",
     )
     message: str = Field(description="What happened, in one plain message.")
+    trial: TrialStart | None = Field(default=None, description="How the new hz's trial start went, when there was one.")
     heads: list[HeadRefresh] = Field(
         default_factory=list[HeadRefresh],
         description="What each installed long-running head runs after the update, as its live process reported it.",

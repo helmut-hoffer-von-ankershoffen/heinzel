@@ -1,6 +1,7 @@
 """Errors for a verified installation whose daemon handover still needs a matching observation."""
 
 from heinzel import HeinzelError
+from heinzel.modules.system._trial_start import TrialStart
 
 
 class PendingHandoverError(HeinzelError):
@@ -15,8 +16,17 @@ class PendingHandoverError(HeinzelError):
 class RestoredHandoverError(HeinzelError):
     """A rollback restored and verified the tool, but handing that tool back to the daemon failed."""
 
-    def __init__(self, pending: PendingHandoverError, why: str | None, *, refused: bool) -> None:
+    def __init__(
+        self,
+        pending: PendingHandoverError,
+        why: str | None,
+        *,
+        refused: bool,
+        tried: tuple[str, TrialStart] | None = None,
+    ) -> None:
         reason = "The new installation did not start and will not be retried." if refused else why
         super().__init__(f"The previous installation was restored. {reason} {pending}")
         self.pending = pending
         self.refused = refused
+        self.tried = tried
+        """The version whose trial start failed, and how it went (`TrialStart`); None when that isn't why."""

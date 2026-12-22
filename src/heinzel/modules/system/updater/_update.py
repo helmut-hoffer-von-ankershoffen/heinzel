@@ -23,6 +23,7 @@ __lazy_modules__ = [
     "heinzel.modules.system.updater._download",
     "heinzel.modules.system.updater._plugin_releases",
     "heinzel.modules.system.updater._recovery_staging",
+    "heinzel.modules.system.updater._trial",
     "heinzel.modules.system.updater._unreadable",
     "heinzel.modules.system.updater._update_heads",
     "heinzel.modules.system.updater._update_rules",
@@ -33,7 +34,6 @@ __lazy_modules__ = [
 from collections.abc import Callable, Mapping, Sequence
 from dataclasses import replace
 from pathlib import Path
-from typing import Literal
 
 from packaging.requirements import Requirement
 from packaging.utils import canonicalize_name
@@ -59,6 +59,7 @@ from heinzel.modules.system._models import (
     UpdateResult,
 )
 from heinzel.modules.system._service import RELEASE_TIMEOUT, RELEASE_WHEELS
+from heinzel.modules.system._trial_start import TrialStart
 from heinzel.modules.system.updater._announced import (
     Announcement,
     ToolSnapshot,
@@ -71,6 +72,7 @@ from heinzel.modules.system.updater._announced import (
 from heinzel.modules.system.updater._download import DownloadFailedError, server_away
 from heinzel.modules.system.updater._plugin_releases import COMMIT, PinnedPlugins
 from heinzel.modules.system.updater._recovery_staging import supervised_recovery
+from heinzel.modules.system.updater._trial import put_back_message, tried_start
 from heinzel.modules.system.updater._unreadable import KEEP_COMMAND, refusal, transient, unreadable
 from heinzel.modules.system.updater._update_channels import UpdateChannels
 from heinzel.modules.system.updater._update_heads import recorded_flavor
@@ -118,7 +120,7 @@ class UpdateService(UpdateChannels):
         *,
         current: str = __version__,
         folder: Path | None = None,
-        trial: Callable[[str], bool],
+        trial: Callable[[str], TrialStart | bool],
     ) -> AnnouncedUpdate:
         """Install exactly the announced versions, prove the new hz starts, or put everything back (ADR 0116).
 
@@ -194,7 +196,7 @@ class UpdateService(UpdateChannels):
             scope.record_added(self._installation.added_constraint_entries(policy, transient), options)
 
     def _apply_announced(
-        self, announced: Announcement, *, current: str, folder: Path | None, trial: Callable[[str], bool]
+        self, announced: Announcement, *, current: str, folder: Path | None, trial: Callable[[str], TrialStart | bool]
     ) -> AnnouncedUpdate:
         """`apply_announced`, under the update lock.
 
@@ -265,8 +267,8 @@ class UpdateService(UpdateChannels):
                         )
                 except (HeinzelError, OSError) as exc:
                     return self._put_back_failed(snapshot, (scope, plan), before, current, exc)
-                if not trial(target):
-                    return self._put_back(snapshot, (scope, plan), before, current, None, refused=target)
+                if (tried := tried_start(trial(target))).outcome != "started":
+                    return self._put_back(snapshot, (scope, plan), before, current, None, tried=(target, tried))
                 result = UpdateResult(
                     before=current,
                     after=target,
@@ -288,6 +290,7 @@ class UpdateService(UpdateChannels):
             restored=False,
             refused=False,
             message=with_heads(f"Installed hz {target}.", heads),
+            trial=tried,
             heads=heads,
         )
 
@@ -475,7 +478,7 @@ class UpdateService(UpdateChannels):
         """`_put_back` after a failed install, noting one where uv reached no server and changed nothing."""
         if server_away(exc) and self._is_still(before):  # compared first: the put-back renews the folder's identity
             self._undownloaded = exc
-        return self._put_back(snapshot, lifecycle, before, current, f"{exc}", refused=False)
+        return self._put_back(snapshot, lifecycle, before, current, f"{exc}")
 
     def _put_back(  # noqa: PLR0913 - the copy, the mutation, what it was and why
         self,
@@ -485,7 +488,7 @@ class UpdateService(UpdateChannels):
         current: str,
         why: str | None,
         *,
-        refused: str | Literal[False],
+        tried: tuple[str, TrialStart] | None = None,
     ) -> AnnouncedUpdate:
         """Put the tool folder back from `snapshot`; its continuity matches again and the mutation completes.
 
@@ -494,6 +497,8 @@ class UpdateService(UpdateChannels):
             RestoredHandoverError: If the rollback succeeded but the daemon handover is uncertain.
         """
         scope, plan = lifecycle
+        trial = tried[1] if tried else None
+        refused = trial is not None and trial.broken
         generation = self._restore_copy(snapshot, before, current)
         if scope is not None and plan is not None:
             # The folder is as it was, byte for byte, but not inode for inode: the mutation completes with the
@@ -503,18 +508,11 @@ class UpdateService(UpdateChannels):
                 scope.request(plan)
             except PendingHandoverError as exc:
                 # The manager failure must not hide a failed startup trial or its refusal.
-                raise RestoredHandoverError(exc, why, refused=bool(refused)) from exc
-        if refused:
-            message = (
-                f"hz {refused} was installed but didn't start, so hz {current} and its plugins were put back as they "
-                "were and keep running. That update won't be tried again; a newer one will."
-            )
-        else:
-            message = (
-                f"The automatic update didn't install exactly the announced versions ({why}), so hz {current} and its "
-                "plugins were put back as they were and keep running. It will try again in 6 hours."
-            )
-        return AnnouncedUpdate(updated=False, after=current, restored=True, refused=bool(refused), message=message)
+                raise RestoredHandoverError(exc, why, refused=refused, tried=tried) from exc
+        message = put_back_message(current, why, tried)
+        return AnnouncedUpdate(
+            updated=False, after=current, restored=True, refused=refused, message=message, trial=trial
+        )
 
     def update(  # noqa: PLR0913 - what a person can ask for, each a keyword
         self,

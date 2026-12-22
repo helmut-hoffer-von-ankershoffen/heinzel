@@ -82,6 +82,9 @@ class Plan:
     """The commit the announced hz release's tag named when it was announced; checked once it is installed."""
     refused: dict[str, Any] | None = None
     """News that was installed but didn't start, and was put back: never applied again; newer news is."""
+    refused_reason: str | None = None
+    """Why, in one short line. A refusal without one is from hz 0.9.99rc33 or older, which took a slow start on a busy
+    computer for a broken one: it is forgotten once, so that news gets one more try under today's rule."""
     failed_on: str | None = None
     """The hz version that was running when `message` reported a failure; another version makes it history."""
     failed_target: str | None = None
@@ -122,6 +125,12 @@ class Plan:
     """ID of the mutation-bound handover after a verified plugin rollback, awaiting a fresh daemon observation."""
     failed_downloads: int = 0
     """Attempts in a row that couldn't download the update; any other outcome ends the row."""
+    slow_starts: int = 0
+    """Trial starts in a row that didn't get there, though nothing proved them broken (`_schedule_slow`)."""
+    calm_by: datetime | None = None
+    """After slow starts: until then the next try waits for a less busy computer."""
+    trial: dict[str, Any] | None = None
+    """How the trial start went that the last failure is about: `TrialStart` with its version and time."""
     handover_retry_until: datetime | None = None
     """A recovery already enabled one early retry in this failure window. Further failures wait as usual."""
 
@@ -167,6 +176,7 @@ class Plan:
             "message": self.message,
             "restarting_to": self.restarting_to,
             "refused": self.refused,
+            "refused_reason": self.refused_reason,
             "commit": self.commit,
             "failed_on": self.failed_on,
             "failed_target": self.failed_target,
@@ -187,6 +197,9 @@ class Plan:
             "failed_handover": self.failed_handover,
             "failed_downloads": self.failed_downloads,
             "handover_retry_until": stamp(self.handover_retry_until),
+            "slow_starts": self.slow_starts,
+            "calm_by": stamp(self.calm_by),
+            "trial": self.trial,
         }
 
     @classmethod
@@ -232,6 +245,7 @@ class Plan:
             else {}
         )
         count, downloads = values.get("postponements"), values.get("failed_downloads")
+        slow, trial, why = values.get("slow_starts"), values.get("trial"), text("refused_reason")
         return cls(
             core=text("core"),
             plugins=plugins,
@@ -242,7 +256,8 @@ class Plan:
             retry_at=when("retry_at"),
             message=text("message"),
             restarting_to=text("restarting_to"),
-            refused=_news(values.get("refused")),
+            refused=_news(values.get("refused")) if why else None,
+            refused_reason=why,
             commit=text("commit"),
             failed_on=text("failed_on"),
             failed_target=text("failed_target"),
@@ -258,6 +273,9 @@ class Plan:
             failed_handover=text("failed_handover"),
             failed_downloads=downloads if type(downloads) is int and downloads >= 0 else 0,
             handover_retry_until=when("handover_retry_until"),
+            slow_starts=slow if type(slow) is int and slow >= 0 else 0,
+            calm_by=when("calm_by"),
+            trial=cast("dict[str, Any]", trial) if isinstance(trial, dict) else None,
             core_held=text("core_held"),
             core_held_reason=text("core_held_reason"),
             digest=text("digest"),
@@ -365,7 +383,8 @@ def failed(plan: Plan, message: str, now: datetime, running: str | None = None, 
     plan.window_at = plan.retry_at
     plan.message = message
     plan.failed_gate, plan.failed_tool, plan.failed_handover = False, None, None
-    plan.failed_downloads = 0
+    plan.failed_downloads = plan.slow_starts = 0
+    plan.calm_by = plan.trial = None
 
 
 def download_failed(plan: Plan, reason: str, now: datetime, running: str) -> None:
@@ -409,6 +428,7 @@ def settle(plan: Plan, running: str, now: datetime) -> None:
     done_news = plan.core is not None and not_newer(plan.core, running)
     if done_news:
         plan.core, plan.commit, plan.digest = None, None, None
+        plan.slow_starts, plan.calm_by, plan.trial = 0, None, None
         if not plan.plugins:
             plan.window_at = plan.apply_at = None
             plan.postponements = 0
