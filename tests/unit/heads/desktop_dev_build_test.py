@@ -177,6 +177,7 @@ def test_the_web_servers_check_never_asks_github_for_a_builds_app(on, mac, monke
         _clock=lambda: datetime.now(UTC),
         _kernel=SimpleNamespace(resolve=lambda _: SimpleNamespace(tool_entrypoints=lambda: [entry])),
     )
+    server._app_refreshes = lambda: _auto_update.AutoUpdater._app_refreshes(server)  # type: ignore[arg-type]
     for _ in range(3):
         _auto_update.AutoUpdater._refresh_desktop(server)  # type: ignore[arg-type]
     assert len(fetched) == asked

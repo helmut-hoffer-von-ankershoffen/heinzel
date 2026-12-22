@@ -39,7 +39,7 @@ from heinzel.heads._desktop_seal import (
     foreign,
     inspect_bundle,
     mark_quarantined,
-    require_release,
+    require_download,
 )
 from heinzel.heads._desktop_stale import STAGE_PREFIX, clear_stale_staging
 from heinzel.heads._desktop_sync import sync_directory as _sync_directory
@@ -519,7 +519,7 @@ def _prepare_for_gatekeeper(bundle: Path, *, keep_quarantine: bool) -> None:
 
     macOS has not quarantined what Heinzel downloaded, so it would not ask Apple itself.
     """
-    require_release(bundle)
+    require_download(bundle)
     if keep_quarantine:
         mark_quarantined(bundle)
 
@@ -1056,7 +1056,7 @@ def _install_candidate(  # noqa: PLR0913, PLR0917 - staged transaction context
             return "deferred"
         if guard is not None:
             guard()
-        require_release(staging / BUNDLE_NAME)  # again: nothing may have changed it since it was checked
+        require_download(staging / BUNDLE_NAME)  # again: nothing may have changed it since it was checked
         _commit(
             bundle,
             config,

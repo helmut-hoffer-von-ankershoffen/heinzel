@@ -76,17 +76,18 @@ def test_a_later_edit_makes_the_manifest_stale_but_a_new_plain_product_test_does
             (tmp_path / path).symlink_to((ROOT / path).readlink())
         else:
             shutil.copyfile(ROOT / path, tmp_path / path)
-    assert release_policy.render(tmp_path, tracked) == release_policy.render()
+    committed = release_policy.render()  # this checkout's own, once: each one reads every workflow and lane again
+    assert release_policy.render(tmp_path, tracked) == committed
     workflow = tmp_path / release_policy.WORKFLOW
     original = workflow.read_text(encoding="utf-8")
     renamed = original.replace("name: Focused tests (", "name: Focused checks (")
     assert renamed != original
     workflow.write_text(renamed, encoding="utf-8")
-    assert release_policy.render(tmp_path, tracked) != release_policy.render()
+    assert release_policy.render(tmp_path, tracked) != committed
     workflow.write_text(original, encoding="utf-8")
     added = "tests/unit/kernel/zz_added_test.py"
     (tmp_path / added).write_text("def test_added():\n    pass\n", encoding="utf-8")
-    assert release_policy.render(tmp_path, [*tracked, added]) == release_policy.render()  # no manifest change
+    assert release_policy.render(tmp_path, [*tracked, added]) == committed  # no manifest change
     (tmp_path / added).write_text("pytest_plugins = ('x',)\n", encoding="utf-8")
     rendered = json.loads(release_policy.render(tmp_path, [*tracked, added]))
     assert added in rendered["not_ci"]["except"]  # a test that configures pytest is CI, and stales the manifest

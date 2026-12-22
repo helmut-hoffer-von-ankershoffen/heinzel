@@ -164,7 +164,9 @@ def environment(tmp_path):
         "HZ_SYSTEM_CREDENTIAL__BACKEND": "environment",
         "HZ_SYSTEM_PLUGIN__CATALOG_FEED": "",
         "HZ_PLUGINS_ENABLED": "true",
-        "PYTHONPATH": os.pathsep.join((str(metadata.parent), str(REPO / "tests/fixtures/sound"))),
+        "PYTHONPATH": os.pathsep.join(
+            (str(metadata.parent), str(REPO / "tests/fixtures/sound"), str(REPO / "tests/fixtures/github_offline"))
+        ),
         # Let the real server admit the stream origin before the offline iframe layer/playback probe runs.
         "HZ_SYSTEM_SOUND__NAME": "fixture-radio",
         "HZ_SYSTEM_SOUND__FOLLOW_THEME": "false",

@@ -3,12 +3,15 @@
 GitHub is a counting fake below the real release check; the installer runs for real on a throwaway home (`mac`).
 """
 
+import errno
 import hashlib
 import io
 import json
 import time
+from contextlib import suppress
 from datetime import UTC, datetime, timedelta
 from email.message import Message
+from pathlib import Path
 from types import SimpleNamespace
 from urllib.error import HTTPError, URLError
 
@@ -18,7 +21,7 @@ from typer.testing import CliRunner
 
 from heinzel import __version__
 from heinzel.heads import _desktop_installation as desktop
-from heinzel.heads import _desktop_kept, _install_channel
+from heinzel.heads import _desktop_kept, _desktop_seal, _install_channel
 from heinzel.heads import _desktop_release as release
 from heinzel.heads.cli import _app, _uninstall
 from heinzel.heads.web import _auto_update, _updates
@@ -58,6 +61,7 @@ class GitHub:
         }
         self.version, self.archive = version, name
         self.heads, self.public, self.gone = [], True, 404
+        self.missing = False
 
     def open(self, request, timeout=None):
         url = request if isinstance(request, str) else request.full_url
@@ -74,6 +78,8 @@ class GitHub:
             headers = Message()
             headers["X-RateLimit-Remaining"], headers["X-RateLimit-Reset"] = "0", str(self.reset)
             raise HTTPError(url, 403, "rate limit exceeded", headers, io.BytesIO())
+        if self.missing:
+            raise HTTPError(url, 404, "Not Found", Message(), io.BytesIO())
         self.left -= 1
         assets = [
             {"name": name, "id": number, "digest": "sha256:" + hashlib.sha256(data).hexdigest()}
@@ -109,6 +115,8 @@ def github(mac, monkeypatch):
 class Server:
     """What `_refresh_desktop` needs of the web server's updater, with a clock of its own."""
 
+    _app_refreshes = AutoUpdater._app_refreshes
+
     def __init__(self):
         self.now, self._version, self._app_ahead = START, __version__, AppAhead()
         entry = _app.desktop_executable(None)  # type: ignore[arg-type] - the fixture's
@@ -137,7 +145,7 @@ def test_two_hours_beside_an_open_app_cost_one_lookup_and_one_download(mac, gith
     assert code == 0, error.export_text()
     assert mac.happened == ["quit", f"open {__version__}"]
     assert (len(github.api), github.downloads.count(github.archive)) == (asked, 1)
-    assert not _desktop_kept.has(__version__, "electron")  # installed: nothing keeps 100 MB
+    assert not _desktop_kept.ready(__version__, "electron")  # installed: nothing keeps 100 MB
 
 
 def test_an_install_that_fails_after_the_download_does_not_download_again(mac, github, monkeypatch):
@@ -158,14 +166,14 @@ def test_a_release_withdrawn_since_is_never_installed_from_the_kept_download(mac
     assert github.heads == [
         f"https://github.com/{release.REPOSITORY}/releases/download/v{__version__}/{github.archive}"
     ]
-    assert not _desktop_kept.has(__version__, "electron")
+    assert not _desktop_kept.ready(__version__, "electron")
     assert "withdrawn" in desktop_update_failure(tmp_path, __version__).reason
 
 
 @pytest.mark.parametrize("command", ["app", "system"])
 def test_an_uninstall_removes_the_kept_download(mac, github, monkeypatch, command):
     Server().check(1)
-    assert _desktop_kept.has(__version__, "electron")
+    assert _desktop_kept.ready(__version__, "electron")
     if command == "app":
         mac.open = False
         group = _app.desktop_group(None, Console(), Console(stderr=True))  # type: ignore[arg-type]
@@ -270,4 +278,228 @@ def test_a_download_that_is_not_what_was_signed_is_refused_and_no_way_around_is_
     signed = Signed(github.archive, github.files[github.archive], **changes)
     monkeypatch.setattr(_install_channel, "release_source", lambda _settings: signed)
     assert update()[0] == 1
-    assert (github.api, mac.open, _desktop_kept.has(__version__, "electron")) == ([], True, False)
+    assert (github.api, mac.open, _desktop_kept.ready(__version__, "electron")) == ([], True, False)
+
+
+@pytest.fixture
+def changed(mac, monkeypatch, tmp_path):
+    """An installed app of this very version that somebody changed; it is closed, so the doctor may replace it."""
+    mac.open = False
+    assert update()[0] == 0
+    mark = mac.bundle / "Contents/changed"
+    mark.touch()
+    monkeypatch.setattr(desktop, "foreign", lambda b: "it was changed." if (b / "Contents/changed").exists() else None)
+    monkeypatch.setattr(desktop, "inspect_bundle", lambda b: _desktop_seal.SealReport(b, None, "none", ""))
+    monkeypatch.setattr(desktop, "clear_our_quarantine", lambda _bundle: False)
+    return lambda: desktop.doctor_desktop(fix=True, home=tmp_path)
+
+
+def _withdrawn(_monkeypatch, github):
+    github.missing = True
+
+
+def _offline(monkeypatch, _github):
+    def fail(*_args, **_kwargs):
+        raise URLError(OSError())
+
+    monkeypatch.setattr(release, "build_opener", lambda *_handlers: SimpleNamespace(open=fail))
+    monkeypatch.setattr(release, "RETRY_PAUSE", 0)
+
+
+def _never_notarized(monkeypatch, _github):
+    def refuse(_bundle):
+        reason = "Apple's notarization of it can't be confirmed."
+        raise _desktop_seal.ForeignAppError(reason)
+
+    monkeypatch.setattr(desktop, "require_download", refuse)
+
+
+def _limited(_monkeypatch, github):
+    github.left = 0
+
+
+@pytest.mark.parametrize(
+    ("trouble", "advice"),
+    [
+        (_withdrawn, "Run hz system update for a newer version of Heinzel, then run hz app install."),
+        (_never_notarized, "Run hz system update for a newer version of Heinzel, then run hz app install."),
+        (_offline, "Check the network, then run hz app doctor --fix again."),
+        (_limited, "When that is solved, run hz app doctor --fix again."),
+    ],
+)
+def test_the_doctors_advice_fits_the_reason(github, changed, monkeypatch, trouble, advice):
+    trouble(monkeypatch, github)
+    with pytest.raises(desktop.DesktopInstallationError, match="nothing was changed") as caught:
+        changed()
+    assert caught.value.problem.action == advice
+
+
+def test_a_repair_leaves_no_download_behind(github, changed):
+    _, repairs = changed()
+    assert "Installed the published app" in repairs[0]
+    assert not _desktop_kept._folder().exists()
+
+
+def test_no_countdown_starts_while_the_new_app_cannot_be_had(mac, github):
+    """The page counted 30 seconds down every 6 hours, for a release that has no app."""
+    github.missing = True
+    server = Server()
+    server.reason = lambda: None
+
+    def desktop():
+        found = _updates._desktop_status(lambda flavor: AutoUpdater.app_waits(server, flavor))
+        assert found is not None
+        return found
+
+    first = desktop()
+    assert (first.held, first.waits_for) == (True, "The new app is downloaded and checked first.")
+    for _hour in range(24):
+        server.check(60)
+        assert desktop().held
+        assert "No desktop app is published" in desktop().waits_for
+    assert not (Path(mac.bundle).parents[1] / ".config/heinzel/desktop-update-failed.json").exists()
+    github.missing = False
+    server.check(31)
+    assert (desktop().held, desktop().waits_for) == (False, None)
+
+
+def test_an_app_nobody_fetches_ahead_still_follows_after_a_while(mac, github):
+    server = Server()
+    server.reason = lambda: None
+    assert AutoUpdater.app_waits(server, "electron") is not None
+    server.now += timedelta(minutes=10)
+    assert AutoUpdater.app_waits(server, "electron") is None
+    other = Server()
+    other.reason = lambda: "Automatic updates are off."
+    assert AutoUpdater.app_waits(other, "electron") is None  # no countdown there, so nothing to explain
+
+
+def refuse(_bundle):
+    reason = "it is not signed by this project."
+    raise _desktop_seal.ForeignAppError(reason)
+
+
+@pytest.mark.parametrize("way", ["fetched ahead", "installed by hand"])
+def test_an_app_refused_for_its_signature_is_not_kept_and_never_counts_as_ready(mac, github, monkeypatch, way):
+    """The refused file stayed in the cache and passed for the new app: the countdown ran, failed and came back."""
+    monkeypatch.setattr(_desktop_seal, "require_release", refuse)
+    monkeypatch.setattr(desktop, "_prepare_for_gatekeeper", lambda b, **_: _desktop_seal.require_download(b))
+    server = Server()
+    server.reason = lambda: None
+    if way == "installed by hand":
+        assert update()[0] == 1
+        assert not _desktop_kept._folder().exists()
+    server.check(5 * 60)
+    assert not _desktop_kept._folder().exists()
+    waits = AutoUpdater.app_waits(server, "electron")
+    assert waits is not None
+    assert "not signed by this project" in waits[0]
+    loads = github.downloads.count(github.archive)
+    server.check(24 * 60)
+    assert github.downloads.count(github.archive) - loads == 4  # every 6 hours, not every 30 minutes
+    assert mac.open
+
+
+def test_a_download_the_installer_never_accepted_is_not_ready_but_is_not_loaded_again(mac, github):
+    """A person's install ended between the download and the checks."""
+    desktop.fetch_archive(__version__, _fresh(mac), desktop.SILENT)
+    assert not _desktop_kept.ready(__version__, "electron")
+    Server().check(1)
+    assert _desktop_kept.ready(__version__, "electron")
+    assert github.downloads.count(github.archive) == 1
+
+
+def _fresh(mac):
+    folder = mac.bundle.parents[1] / "fresh"
+    folder.mkdir()
+    return folder
+
+
+def _behind_a_link(monkeypatch, tmp_path):
+    (tmp_path / "real").mkdir()
+    folder = tmp_path / "link"
+    folder.symlink_to(tmp_path / "real")
+    monkeypatch.setattr(_desktop_kept, "_folder", lambda: folder)
+
+
+def _no_room_for_the_copy(monkeypatch, _tmp_path):
+    def full(*_args, **_kwargs):
+        raise OSError(errno.ENOSPC, "No space left on device")
+
+    monkeypatch.setattr(_desktop_kept.shutil, "copyfile", full)
+
+
+def _emptied_by_macos(monkeypatch, _tmp_path):
+    accept = _desktop_kept.accept
+
+    def then_gone(version, flavor):
+        accept(version, flavor)
+        _desktop_kept.forget()
+
+    monkeypatch.setattr(_desktop_kept, "accept", then_gone)
+
+
+def _not_writable(monkeypatch, _tmp_path):
+    def refuse(_folder):
+        raise PermissionError(errno.EACCES, "Permission denied")
+
+    monkeypatch.setattr(_desktop_kept, "private_directory", refuse)
+
+
+@pytest.mark.parametrize("trouble", [_behind_a_link, _no_room_for_the_copy, _emptied_by_macos, _not_writable])
+def test_an_app_that_cannot_be_kept_is_downloaded_once_and_still_follows(mac, github, monkeypatch, tmp_path, trouble):
+    """hz loaded up to 119 MB again at every check, 60 times an hour on Dev."""
+    trouble(monkeypatch, tmp_path)
+    server = Server()
+    server.reason = lambda: None
+    server.check(60)
+    assert github.downloads.count(github.archive) == 1
+    assert AutoUpdater.app_waits(server, "electron") is None  # the countdown may start: the installer loads it itself
+    server.check(23 * 60)
+    assert github.downloads.count(github.archive) == 4  # every 6 hours
+    code, error = update()
+    assert code == 0, error.export_text()
+    assert (mac.bundle / "release").read_text() == __version__
+
+
+@pytest.mark.parametrize(
+    ("raised", "reason"),
+    [
+        (OSError(errno.ENOSPC, "No space left on device"), "No space left"),  # while the download is written
+        (RuntimeError("a fault nobody expected"), "ended without a result"),
+    ],
+)
+def test_a_download_that_ends_in_any_way_is_noted_and_not_repeated(mac, github, monkeypatch, raised, reason):
+    loads = []
+
+    def load(*_args, **_kwargs):
+        loads.append(1)
+        raise raised
+
+    monkeypatch.setattr(desktop, "fetch_archive", load)
+    server = Server()
+    server.reason = lambda: None
+    for _ in range(60):
+        with suppress(RuntimeError):  # the scheduler logs it and goes on
+            server.check(1)
+        server.now += timedelta(minutes=1)
+    assert len(loads) == 1
+    assert reason in AutoUpdater.app_waits(server, "electron")[0]
+
+
+def test_a_disk_that_is_full_while_the_download_is_written_waits_six_hours(mac, github, monkeypatch):
+    """The installer words it as a failed download and tries three times; the cause says what it was."""
+    monkeypatch.setattr(release, "RETRY_PAUSE", 0)
+    written = []
+
+    def full(target, *_args, **_kwargs):
+        def write():
+            written.append(target.name)
+            raise OSError(errno.ENOSPC, "No space left on device")
+
+        release._retrying(write, f"Downloading {target.name}", release.SILENT)
+
+    monkeypatch.setattr(release, "_download", full)
+    server = Server()
+    server.check(5 * 60)
+    assert len(written) == release.ATTEMPTS

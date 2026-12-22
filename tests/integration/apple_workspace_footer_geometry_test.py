@@ -21,6 +21,7 @@ def test_native_footer_rejects_untrusted_or_stale_geometry(tmp_path: Path) -> No
         [
             "xcrun",
             "swiftc",
+            "-whole-module-optimization",  # one compiler process: less CPU time than one for each file
             "-parse-as-library",
             "-swift-version",
             "6",

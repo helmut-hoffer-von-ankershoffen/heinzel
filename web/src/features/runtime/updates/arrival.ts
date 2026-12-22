@@ -45,3 +45,47 @@ export function watchArrivals(): { look: (now: number) => Arrival; stop: () => v
     },
   };
 }
+
+const HIDDEN = "hz.update.hiddenSince";
+/** Where the time is kept if the page may not store it. */
+let hiddenHere: number | null = null;
+
+function keepHidden(since: number | null): void {
+  hiddenHere = since;
+  try {
+    if (since === null) sessionStorage.removeItem(HIDDEN);
+    else sessionStorage.setItem(HIDDEN, String(since)); // the page reloads after an update of hz, unseen as well
+  } catch {
+    // remembered until the reload only
+  }
+}
+
+function hiddenSince(): number | null {
+  try {
+    return Number(sessionStorage.getItem(HIDDEN)) || hiddenHere;
+  } catch {
+    return hiddenHere;
+  }
+}
+
+/** Remember from now on since when nobody can see this page; returns how to stop. */
+export function noticeHiding(): () => void {
+  const look = () => {
+    if (document.visibilityState === "visible") keepHidden(null);
+    else if (hiddenSince() === null) keepHidden(Date.now());
+  };
+  look();
+  document.addEventListener("visibilitychange", look);
+  return () => document.removeEventListener("visibilitychange", look);
+}
+
+/** Someone acted in the window although it says that it is hidden: the time starts again. */
+export function seenAgain(now: number): void {
+  if (hiddenSince() !== null) keepHidden(now);
+}
+
+/** Whether nobody could see this page for `ms` without a break. */
+export function unseenFor(ms: number, now: number): boolean {
+  const since = hiddenSince();
+  return document.visibilityState !== "visible" && since !== null && now - since >= ms;
+}

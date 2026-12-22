@@ -157,6 +157,47 @@ struct LiveActivityTests {
         precondition(AttentionNotifications.plan(object(.going), now: at(-4)).isEmpty, "a reaction on any device ends it")
     }
 
+    /// The system keeps an ended activity until its date, whatever it is told later: an answer needs a new one, for 30
+    /// seconds, or the old one goes at once.
+    static func answers() {
+        func step(_ object: AttentionObject, _ now: Date, running: Bool = false, ended: Int? = nil,
+                  started: CountdownPresentation.Started? = nil) -> CountdownPresentation.Step {
+            CountdownPresentation.step(object, id: "countdown-a1", running: running, ended: ended, started: started, now: now)
+        }
+        func answered(_ kind: AttentionObject.Done.Kind) -> AttentionObject {
+            let done = object(.meetNone)
+            return AttentionObject(id: done.id, rev: 2, mode: .meetNone, target: target, current: done.current, speaker: done.speaker,
+                                   told: false, muted: false, skip: false, done: .init(kind: kind, at: target - 180), can: [])
+        }
+        let now = at(-3), soon = now.addingTimeInterval(30)
+        precondition(step(object(.meetNone), now) == .start(until: at(2)))
+        for kind in [AttentionObject.Done.Kind.ended, .joined, .declined] {
+            precondition(step(answered(kind), now, ended: 1) == .replace(until: soon, orRemove: true), "not until two minutes after the target")
+            precondition(step(answered(kind), now, running: true) == .update(until: soon))
+            precondition(step(answered(kind), now, ended: 2) == .keep, "once")
+            precondition(step(answered(kind), now) == .keep, "nothing to say it on")
+        }
+        // Declined, and accepted again a minute later: the card was not swiped away, so it comes back.
+        let first = CountdownPresentation.Started(id: "countdown-a1", dismissal: at(2))
+        for began in [true, false] {
+            let after = step(answered(.declined), now, ended: 1).remembered(first, id: "countdown-a1", began: began)
+            precondition(step(object(.free), at(-2), started: after) == .start(until: at(2)), "undone")
+        }
+        precondition(step(object(.free), now).remembered(nil, id: "countdown-a1", began: true) == first)
+        precondition(step(object(.free), now).remembered(nil, id: "countdown-a1", began: false) == nil)
+        precondition(CountdownPresentation.Step.keep.remembered(first, id: "countdown-a1", began: false) == first)
+        // A change of a live one replaces it too, and without the app in front the old one stays.
+        var longer = object(.meetFollow)
+        longer.pause = nil
+        let newer = AttentionObject(id: "a1", rev: 2, mode: .meetFollow, target: target + 300, nextStart: target, current: longer.current,
+                                    next: longer.next, speaker: longer.speaker, told: true, muted: false, skip: false, can: ["ended"])
+        precondition(step(newer, now, ended: 1) == .replace(until: at(7), orRemove: false))
+        let kept = CountdownPresentation.Step.replace(until: at(7), orRemove: false)
+        precondition(kept.remembered(first, id: "countdown-a1", began: true)?.dismissal == at(7)
+            && kept.remembered(first, id: "countdown-a1", began: false) == first)
+        precondition(step(object(.meetNone), now, started: .init(id: "countdown-a1", dismissal: at(2))) == .keep, "dismissed by the person")
+    }
+
     /// What a tap does without hz, after a choice on another device, and while another meeting's message is shown.
     static func taps() throws {
         // (a) hz can't be reached: both links are on the phone, also in the copy kept for an app that was not running.
@@ -445,6 +486,7 @@ struct LiveActivityTests {
         try countdownViews()
         try whichOne()
         try taps()
+        answers()
         await countdownNotices()
         await countdownRingsOnce()
         let alerts = URL(fileURLWithPath: path).deletingLastPathComponent().appendingPathComponent("attention-alerts.json")

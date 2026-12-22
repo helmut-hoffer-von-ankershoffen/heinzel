@@ -38,7 +38,9 @@ safe: bool = is_https_url("https://meet.example.com/x")
 
 def test_a_strict_pyright_accepts_a_connector_building_events(tmp_path: Path) -> None:
     (tmp_path / "connector.py").write_text(SNIPPET, encoding="utf-8")
-    config = {"typeCheckingMode": "strict", "pythonVersion": "3.15", "pythonPath": sys.executable}
+    environment = Path(sys.prefix)  # named, so pyright starts no interpreter to ask where the packages are
+    config = {"typeCheckingMode": "strict", "pythonVersion": "3.15"}
+    config |= {"venvPath": str(environment.parent), "venv": environment.name}
     (tmp_path / "pyrightconfig.json").write_text(json.dumps(config), encoding="utf-8")
     pyright = Path(sys.executable).with_name("pyright")
     found = subprocess.run(

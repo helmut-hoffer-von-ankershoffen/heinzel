@@ -111,17 +111,23 @@ def test_the_fixture_is_unstamped_at_the_pin_on_a_stamped_tree():
     assert [found[1] for found in HEADING.finditer(unstamped(cut.CHANGELOG, log.encode()).decode())] == [PIN]
 
 
-@pytest.fixture
-def repo(tmp_path, monkeypatch):
-    """main with Core's real release files at 0.9.99rc16 and one reviewed change after the floor."""
+def git_in(root):
     git_path = shutil.which("git")
     assert git_path
 
     def git(*args):
         return subprocess.run(
-            [git_path, *args], cwd=tmp_path, check=True, capture_output=True, text=True, timeout=scaled(15)
+            [git_path, *args], cwd=root, check=True, capture_output=True, text=True, timeout=scaled(15)
         ).stdout.strip()
 
+    return git
+
+
+@pytest.fixture(scope="module")
+def main_at_pin(tmp_path_factory):
+    """main with Core's real release files at 0.9.99rc16 and one reviewed change after the floor; and that floor."""
+    root = tmp_path_factory.mktemp("main")
+    git = git_in(root)
     git("init", "--initial-branch=main")
     git("config", "user.name", "Fixture")
     git("config", "user.email", "fixture@example.invalid")
@@ -129,21 +135,29 @@ def repo(tmp_path, monkeypatch):
     git("config", "commit.gpgSign", "false")
     rule = cut.script("release_source")
     for name in RELEASE_FILES:
-        (tmp_path / name).parent.mkdir(parents=True, exist_ok=True)
-        (tmp_path / name).write_bytes(unstamped(name, (ROOT / name).read_bytes()))
-    assert rule.project_version((tmp_path / "pyproject.toml").read_bytes()) == PIN
+        (root / name).parent.mkdir(parents=True, exist_ok=True)
+        (root / name).write_bytes(unstamped(name, (ROOT / name).read_bytes()))
+    assert rule.project_version((root / "pyproject.toml").read_bytes()) == PIN
     git("add", ".")
     git("commit", "-m", "chore(release): v0.9.99rc16 (#1401)")
     git("tag", "-a", "v0.9.99rc16", "-m", "v0.9.99rc16")
     floor = git("rev-parse", "HEAD")
-    monkeypatch.setattr(cut.script("pypi_release"), "FLOOR", floor)
-    checker = tmp_path / "scripts/pypi_release.py"  # Publish's own copy at the tag names this main's floor too
+    checker = root / "scripts/pypi_release.py"  # Publish's own copy at the tag names this main's floor too
     checker.write_text(checker.read_text(encoding="utf-8").replace(FLOOR, floor))
-    (tmp_path / "feature.py").write_text("code = 1\n")
+    (root / "feature.py").write_text("code = 1\n")
     git("add", ".")
     git("commit", "-m", "feat(web): a reviewed change (#1402)")
     git("update-ref", "refs/remotes/origin/main", "HEAD")
-    return tmp_path, git
+    return root, floor
+
+
+@pytest.fixture
+def repo(main_at_pin, tmp_path, monkeypatch):
+    """A test's own copy of `main_at_pin`: making it with git each time was most of what these tests cost."""
+    source, floor = main_at_pin
+    shutil.copytree(source, tmp_path, dirs_exist_ok=True)
+    monkeypatch.setattr(cut.script("pypi_release"), "FLOOR", floor)
+    return tmp_path, git_in(tmp_path)
 
 
 def stamp_and_tag(root, git, version="0.9.99rc17", generated=None):

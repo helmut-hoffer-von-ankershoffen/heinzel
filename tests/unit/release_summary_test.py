@@ -407,7 +407,8 @@ def _with_row(harness: Path, version: str) -> str:
 
 @pytest.mark.parametrize(
     ("start", "steps"),
-    [("0.9.98", ("0.9.99rc1", "0.9.99rc2", "0.9.99")), ("0.9.99rc1", ("0.9.99rc2", "0.9.99"))],
+    # Together every kind of step: final to candidate, candidate to candidate, and either candidate to the final.
+    [("0.9.98", ("0.9.99rc1", "0.9.99")), ("0.9.99rc1", ("0.9.99rc2", "0.9.99"))],
     ids=["from-a-final", "from-a-candidate"],
 )
 def test_a_candidate_bump_keeps_copier_at_the_last_final_and_the_final_bumps_it(
