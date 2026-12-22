@@ -56,7 +56,7 @@ def _write(state: Path, notes: _Notes) -> None:
 
 def release_wheel(source: str) -> str | None:
     """The release wheel's address in a requirement or URL, without its digest; None for any other source."""
-    url = re.split(r"\s*@\s*(?=https://)", source, maxsplit=1)[-1].strip().partition("#")[0]
+    url = re.split(r"\s*@\s*(?=[a-z][a-z0-9+.-]*://)", source, maxsplit=1)[-1].strip().partition("#")[0]
     return url if url.startswith((_receipt_pins.EDGE_WHEEL_PREFIX, _receipt_pins.RELEASE_WHEEL_PREFIX)) else None
 
 
