@@ -326,6 +326,15 @@ NOT_MAKE = {  # workflow: {start of the step's command: why}
         "uv run --no-build --frozen --script scripts/source_review.py": "the guard and the tool-free review",
         ': "source-review final identity"': "rechecks the pull request and the protected ref on a fresh runner",
     },
+    "promote.yml": {
+        "python3 -I scripts/release_control.py gate verdict": "the release hold gate before Latest moves",
+        "uv run --no-project --frozen --no-build --python 3.15 python -I scripts/release_promote.py": (
+            "judges the proofs of one candidate, then makes the same files the Stable release"
+        ),
+        'commit="$(gh api "repos/$GITHUB_REPOSITORY/commits/v$VERSION"': (
+            "posts release/pypi and tells the plugins repository, as the tail does for a final"
+        ),
+    },
     "candidate.yml": {
         "python3 -I scripts/release_control.py gate tag": "the release hold gate before a cut or its push",
         "git fetch --quiet --force --tags origin": "chooses the tested base and numbers the candidate by the tags",

@@ -36,6 +36,7 @@ GATED = {
     ("release-tail.yml", "publish"): "tail",
     ("release-tail.yml", "gate-acceptance"): "acceptance",
     ("release-tail.yml", "verdict"): "verdict",
+    ("promote.yml", "promote"): "verdict",
     ("release-ios.yml", "testflight"): "ios",
     ("release-rerun.yml", "rerun"): "rerun",
 }

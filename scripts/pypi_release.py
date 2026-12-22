@@ -578,20 +578,22 @@ def verify_remote_tag(root: Path, tag: str, commit: str) -> None:
         raise ReleaseError(msg)
 
 
-def upload_names(tag: str) -> set[str]:
+def upload_names(tag: str, source_ref: str = "") -> set[str]:
     """The distributions PyPI gets: a candidate's wheel alone, a final's wheel and source distribution (ADR 0114).
 
-    Nothing installs a candidate from its sdist, which is three quarters of its size; the GitHub release keeps it.
+    A candidate is an rc by its name, or a plain number built at its own tag (`source_ref` of the signed manifest),
+    which only a promotion brings here. Nothing installs a candidate from its sdist, which is three quarters of its
+    size; the GitHub release keeps it.
     """
     version = version_for(tag)
     wheel = f"heinzel-{version}-py3-none-any.whl"
-    return {wheel} if is_candidate(tag) else {wheel, f"heinzel-{version}.tar.gz"}
+    return {wheel} if is_candidate(tag) or source_ref == f"refs/tags/{tag}" else {wheel, f"heinzel-{version}.tar.gz"}
 
 
-def keep_back(dist: Path, tag: str) -> None:
+def keep_back(dist: Path, tag: str, source_ref: str = "") -> None:
     """Move the verified distributions that PyPI does not get out of the upload directory `dist`."""
     for path in sorted(dist.iterdir()):
-        if path.name not in upload_names(tag):
+        if path.name not in upload_names(tag, source_ref):
             path.rename(dist.parent / path.name)
 
 
@@ -605,18 +607,14 @@ def _asset_identity(release: dict) -> dict:
     }
 
 
-def promote(directory: Path, tag: str, root: Path = ROOT) -> None:
-    """Reverify the genuine signed GitHub bytes without rebuilding, and stage only core distributions.
+def verify_signed(directory: Path, tag: str, published: dict, commit: str) -> dict:
+    """Verify the downloaded manifest, wheel and source distribution against GitHub, the producer and provenance.
 
-    Every signed distribution is verified; `dist` then holds what PyPI gets (`upload_names`).
+    Reads only: nothing is built, signed or moved. Returns the signed manifest.
 
     Raises:
-        ReleaseError: If any source, producer, provenance, asset or payload check fails.
+        ReleaseError: If any producer, provenance, asset or manifest check fails.
     """
-    version_for(tag)
-    published = _gh("api", f"repos/{REPOSITORY}/releases/tags/{tag}")
-    commit = verify_source(root, tag, published)
-    verify_remote_tag(root, tag, commit)
     manifest_path = directory / "artifact-manifest.json"
     if manifest_path.is_symlink() or not manifest_path.is_file() or manifest_path.stat().st_size > MAX_MANIFEST_BYTES:
         msg = "The signed release manifest is missing or unsafe."
@@ -672,6 +670,23 @@ def promote(directory: Path, tag: str, root: Path = ROOT) -> None:
             "json",
         )
         verify_provenance(proof, manifest, name, hashlib.sha256(path.read_bytes()).hexdigest())
+    return manifest
+
+
+def promote(directory: Path, tag: str, root: Path = ROOT) -> None:
+    """Reverify the genuine signed GitHub bytes without rebuilding, and stage only core distributions.
+
+    Every signed distribution is verified; `dist` then holds what PyPI gets (`upload_names`).
+
+    Raises:
+        ReleaseError: If any source, producer, provenance, asset or payload check fails.
+    """
+    version_for(tag)
+    published = _gh("api", f"repos/{REPOSITORY}/releases/tags/{tag}")
+    commit = verify_source(root, tag, published)
+    verify_remote_tag(root, tag, commit)
+    manifest = verify_signed(directory, tag, published, commit)
+    files, producer = manifest["files"], manifest["producer"]
     dist = directory / "dist"
     dist.mkdir()
     for name in files:
@@ -686,7 +701,7 @@ def promote(directory: Path, tag: str, root: Path = ROOT) -> None:
     if _asset_identity(refreshed) != _asset_identity(published):
         msg = "The published release changed during promotion."
         raise ReleaseError(msg)
-    keep_back(dist, tag)
+    keep_back(dist, tag, producer["source_ref"])
 
 
 def exact_tag(argument: str) -> str:

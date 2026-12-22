@@ -155,6 +155,7 @@ def test_the_scripts_a_runners_own_python_loads_keep_to_its_syntax():
 
 # The tests of a version's text for "rc" that stay, each with why the text is enough there.
 KEPT = {
+    ".github/workflows/pypi.yml": 1,  # an rc uploads as before; a plain number built at its own tag, its wheel alone
     ".github/workflows/publish.yml": 1,  # `*rc*` errs toward pre-release for the plugins, which have no admission
     ".github/workflows/release-tail.yml": 2,  # PyPI takes an rc; an rc never starts TestFlight from the tail
     "scripts/pypi_release.py": 2,  # is_candidate names the shape; exact_tag writes a tag again

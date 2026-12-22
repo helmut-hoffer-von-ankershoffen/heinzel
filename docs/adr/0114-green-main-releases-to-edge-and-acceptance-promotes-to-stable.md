@@ -538,3 +538,13 @@ release branch and the release's record, because the name no longer says it. The
 A plain tag used to be refused at signing in its own tag run. It is now admitted only with `beta` switched on, only as
 the stamp at the head of its release branch (never a commit of `main`), only before it is published, and then through
 the same source rule, base rule and protected-tag checks as a candidate `X.Y.ZrcN`.
+
+**Promotion** (`promote.yml`, `scripts/release_promote.py`): a release operator dispatches it, or `sm` does. It refuses
+and names whatever is missing of these, each about exactly this version: the signed original files, the one complete CI
+run on the candidate's commit, the accepted `acceptance.json`, 24 hours on Beta since then (an urgent fix may give a
+reason for less), `stable-update.json` (a copy of a Stable installation updated to it and back, by
+`.github/workflows/stable-update.yml` on `main`), no open P0 or P1 as the caller read it within the hour, and a number
+above Latest. Then it writes `promotion.json` on the release with the proofs and every file's digest, clears the
+pre-release flag and sets Latest in one call, and has `pypi.yml` upload the same wheel at the tag, without the source
+distribution. Nothing is rebuilt or signed. A stopped promotion goes on when it is started again; a file changed in
+between stops it.

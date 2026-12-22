@@ -160,10 +160,15 @@ Constraints per workflow:
   rules of every `v*` tag: such a candidate is published once as a pre-release, stays off PyPI, and its files become
   the release unchanged. Whether a version is a build, a candidate or a release is answered by
   `scripts/release_stage.py` alone (release branch and release record), never by "rc" in its name.
+- `promote.yml` (core only, by a release operator): makes a candidate on Beta the Stable release with the very same files
+  (`scripts/release_promote.py`): every proof about exactly this version, then the record `promotion.json`, the
+  pre-release flag and Latest, then `pypi.yml` at the tag with the same wheel. A missing proof refuses by name. A dry run
+  unless `apply` is set; dispatch it again to resume. It builds and signs nothing.
 - `edge.yml`: dark until `vars.RELEASE_CHANNELS` is set (ADR 0114); then publishes pre-releases `edge-v<version>`,
   never latest, never on PyPI.
 - `pypi.yml`: manual dispatch on a version tag; verifies and promotes the exact signed official GitHub release
-  wheel and sdist without rebuilding (a candidate `X.Y.ZrcN` uploads its wheel alone), uploads only core with isolated trusted publishing in environment `pypi`.
+  wheel and sdist without rebuilding (a candidate `X.Y.ZrcN` and a promoted candidate upload their wheel
+  alone), uploads only core with isolated trusted publishing in environment `pypi`.
 - `release.yml`: manual dispatch for one optional plugin; never builds or tests core.
 - `source-review.yml`: dispatch on the protected ref `trusted/source-review` only (`make review PR=<n>`); paid, tool-free
   review of one PR's source; fails closed unless live head, base and protected ref equal the dispatch; core only.

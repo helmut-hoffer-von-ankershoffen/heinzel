@@ -166,6 +166,8 @@ CORE_ONLY = {  # path: why plugins don't get it
     ".github/workflows/release-tail.yml": "the tail run of one Core release (release-chain.yml); plugins have none",
     ".github/workflows/release-freeze.yml": "freezes Core's main for its release candidate; plugins have no candidate",
     "scripts/release_base.py": "chooses the base of Core's release candidates (ADR 0114), which plugins don't cut",
+    "scripts/release_promote.py": "makes a Core candidate the Stable release (ADR 0114); plugins have no candidate",
+    ".github/workflows/promote.yml": "promotes one Core candidate to Stable (ADR 0114); plugins have no candidate",
     "scripts/release_stage.py": "tells Core's candidates from its releases (ADR 0114); a plugin's tag is a release",
     "scripts/release_cut.py": "cuts Core's release candidates on release branches (ADR 0114); plugins cut none",
     ".github/workflows/candidate.yml": "cuts one Core release candidate on its release branch (ADR 0114)",

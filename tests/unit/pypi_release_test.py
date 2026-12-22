@@ -1003,3 +1003,43 @@ def test_a_candidate_under_a_plain_number_reaches_pypi_only_by_its_promotion(mon
     else:
         with pytest.raises(release.ReleaseError, match=refusal):
             release.verify_source(ROOT, "v1.2.3", record)
+
+
+@pytest.mark.parametrize(
+    ("tag", "source_ref", "expected"),
+    [
+        ("v1.2.3", "refs/tags/v1.2.3", True),  # a promoted candidate
+        ("v1.2.3", "refs/heads/main", False),  # a final cut on main
+        ("v1.2.3rc1", "refs/tags/v1.2.3rc1", True),
+        ("v1.2.3rc1", "refs/heads/main", True),  # an rc is wheel-only wherever it was built
+    ],
+)
+def test_a_promoted_candidate_uploads_its_wheel_alone(tmp_path, monkeypatch, tag, source_ref, expected):
+    version = tag[1:]
+    names = {f"heinzel-{version}-py3-none-any.whl", *([] if expected else [f"heinzel-{version}.tar.gz"])}
+    assert release.upload_names(tag, source_ref) == names
+    files = {f"heinzel-{version}-py3-none-any.whl": b"wheel", f"heinzel-{version}.tar.gz": b"source"}
+    dist = tmp_path / "release-artifacts/dist"
+    dist.mkdir(parents=True)
+    manifest = {
+        "schema": 1,
+        "project": "heinzel",
+        "version": version,
+        "commit": COMMIT,
+        "files": {name: hashlib.sha256(data).hexdigest() for name, data in files.items()},
+        "producer": {"source_ref": source_ref},
+    }
+    (dist.parent / "artifact-manifest.json").write_text(json.dumps(manifest))
+    monkeypatch.setenv("RELEASE_TAG", tag)
+    monkeypatch.setenv("SOURCE_COMMIT", COMMIT)
+    monkeypatch.chdir(tmp_path)
+    steps = workflow()["jobs"]["publish"]["steps"]
+    script = next(step["run"] for step in steps if "run" in step).split("\n", 1)[1].removesuffix("PY\n")
+    program = compile(script, "<publish-manifest-verifier>", "exec")
+    wheel, sdist = files
+    (dist / wheel).write_bytes(files[wheel])
+    if expected:
+        exec(program, {})  # noqa: S102 - exercise the exact trusted workflow verifier
+        (dist / sdist).write_bytes(files[sdist])
+    with pytest.raises(SystemExit, match="Unexpected or missing"):
+        exec(program, {})  # noqa: S102 - exercise the exact trusted workflow verifier

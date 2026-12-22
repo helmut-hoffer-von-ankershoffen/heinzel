@@ -1,0 +1,111 @@
+name: Promote
+run-name: "Promote v${{ inputs.version }}${{ !inputs.apply && ' (dry run)' || '' }}"
+
+# Make a candidate on Beta the Stable release (ADR 0114, scripts/release_promote.py): judge every proof about exactly
+# this version, then clear the pre-release flag, set Latest and have pypi.yml upload the same wheel. No build, no
+# signature, no Apple secret. A missing proof refuses and is named. Without `apply` it only prints what it would do.
+# A stopped promotion is resumed by dispatching it again. Only an actor in vars.RELEASE_OPERATORS promotes.
+
+on:
+  workflow_dispatch:
+    inputs:
+      version:
+        description: "The candidate X.Y.Z on Beta"
+        type: string
+        required: true
+      apply:
+        description: "Promote it; off: a dry run that writes nothing"
+        type: boolean
+        default: false
+      open_bugs:
+        description: 'Open P0/P1 against it, read now: {"version": "X.Y.Z", "checked_at": "ISO time", "open": []}'
+        type: string
+        default: ""
+      urgent:
+        description: "Why an urgent fix takes less than 24 h on Beta (replaces no other proof)"
+        type: string
+        default: ""
+
+permissions: {}
+
+concurrency:
+  group: core-release-latest # the one queue of every write to Latest (release-tail.yml, verdict)
+  cancel-in-progress: false
+
+jobs:
+  check:
+    name: Judge the proofs of v${{ inputs.version }}
+    if: github.repository == 'helmut-hoffer-von-ankershoffen/heinzel' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    permissions:
+      contents: read
+      actions: read
+      attestations: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0 # the tag, its release branch and main, for the release source rule
+          persist-credentials: false
+      - uses: ./.github/actions/setup-uv
+        with:
+          enable-cache: false
+      - name: Judge every proof, write nothing
+        env:
+          GH_TOKEN: ${{ github.token }}
+          VERSION: ${{ inputs.version }}
+          OPEN_BUGS: ${{ inputs.open_bugs }}
+          URGENT: ${{ inputs.urgent }}
+        shell: bash # with pipefail: a refusal must not pass through tee
+        run: |
+          uv run --no-project --frozen --no-build --python 3.15 python -I scripts/release_promote.py "$VERSION" \
+            --open-bugs "$OPEN_BUGS" --urgent "$URGENT" | tee -a "$GITHUB_STEP_SUMMARY"
+
+  promote:
+    name: Make v${{ inputs.version }} Stable
+    needs: check
+    if: inputs.apply && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    permissions:
+      contents: write # the record, the flag and Latest
+      actions: write # dispatches pypi.yml at the tag
+      attestations: read
+      statuses: write # the release/<stage> ledger
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: ./.github/actions/setup-uv
+        with:
+          enable-cache: false
+      - name: Hold gate
+        env:
+          RELEASE_HOLD: ${{ vars.RELEASE_HOLD }}
+        run: python3 -I scripts/release_control.py gate verdict
+      - name: Judge again, then promote the same files
+        env:
+          GH_TOKEN: ${{ github.token }}
+          RELEASE_OPERATORS: ${{ vars.RELEASE_OPERATORS }}
+          VERSION: ${{ inputs.version }}
+          OPEN_BUGS: ${{ inputs.open_bugs }}
+          URGENT: ${{ inputs.urgent }}
+        shell: bash # with pipefail: a refusal must not pass through tee
+        run: |
+          uv run --no-project --frozen --no-build --python 3.15 python -I scripts/release_promote.py "$VERSION" --apply \
+            --open-bugs "$OPEN_BUGS" --urgent "$URGENT" | tee -a "$GITHUB_STEP_SUMMARY"
+      # As the tail does for a final: a missing token or a failed dispatch is logged, it never fails the release.
+      - name: Tell the plugins repository that this version is Stable (core-released)
+        continue-on-error: true
+        env:
+          GH_TOKEN: ${{ github.token }}
+          RELEASE_TOKEN: ${{ github.ref == 'refs/heads/main' && github.event_name == 'workflow_dispatch' && secrets.RELEASE_TOKEN || '' }}
+          VERSION: ${{ inputs.version }}
+        run: |
+          commit="$(gh api "repos/$GITHUB_REPOSITORY/commits/v$VERSION" --jq .sha)"
+          wheel="heinzel-$VERSION-py3-none-any.whl"
+          digest="$(gh release view "v$VERSION" -R "$GITHUB_REPOSITORY" --json assets --jq ".assets[] | select(.name == \"$wheel\") | .digest")"
+          python3 -I scripts/release_control.py status pypi success --commit "$commit" --description "PyPI serves the promoted wheel"
+          python3 -I scripts/release_control.py notify-plugins --version "$VERSION" --commit "$commit" \
+            --wheel-url "https://github.com/$GITHUB_REPOSITORY/releases/download/v$VERSION/$wheel" --wheel-sha256 "${digest#sha256:}"
