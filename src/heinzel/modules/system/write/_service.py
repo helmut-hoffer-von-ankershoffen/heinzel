@@ -14,7 +14,8 @@ import fcntl
 import json
 import os
 import secrets
-from collections.abc import Mapping
+from collections.abc import Generator, Mapping
+from contextlib import contextmanager
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from typing import Any, cast
@@ -95,6 +96,17 @@ class WriteLog(AgentWriteLog):
         finally:
             temporary.unlink(missing_ok=True)
 
+    @contextmanager
+    def _exclusive(self, name: str) -> Generator[None]:
+        """Hold `name.lock` of the record's folder, across processes: a file of its own, never the one replaced."""
+        descriptor = os.open(self._directory / f"{name}.lock", os.O_WRONLY | os.O_CREAT | os.O_APPEND, PRIVATE_FILE)
+        with os.fdopen(descriptor, "a") as handle:
+            fcntl.flock(handle, fcntl.LOCK_EX)
+            try:
+                yield
+            finally:
+                fcntl.flock(handle, fcntl.LOCK_UN)
+
     def salt(self) -> bytes:
         """This installation's key for argument digests: 16 random bytes, made once, readable by the owner alone."""
         if self._salt is None:
@@ -138,14 +150,14 @@ class WriteLog(AgentWriteLog):
         )
         line = entry.model_dump_json().encode() + b"\n"
         self._ready()
-        descriptor = os.open(self._journal, os.O_WRONLY | os.O_CREAT | os.O_APPEND, PRIVATE_FILE)
-        with os.fdopen(descriptor, "ab") as journal:
-            fcntl.flock(journal, fcntl.LOCK_EX)
-            journal.write(line)
-            journal.flush()
-            if journal.tell() > TRIM_BYTES:
-                kept = self._journal.read_bytes().splitlines(keepends=True)[-KEEP:]
-                self._replace(self._journal, b"".join(kept))
+        with self._exclusive("journal"):  # a lock file of its own: the cut replaces the journal itself
+            descriptor = os.open(self._journal, os.O_WRONLY | os.O_CREAT | os.O_APPEND, PRIVATE_FILE)
+            with os.fdopen(descriptor, "ab") as journal:
+                journal.write(line)
+                journal.flush()
+                if journal.tell() > TRIM_BYTES:
+                    kept = self._journal.read_bytes().splitlines(keepends=True)[-KEEP:]
+                    self._replace(self._journal, b"".join(kept))
 
     def _entries(self) -> list[AgentWrite]:
         try:
@@ -247,14 +259,15 @@ class WriteLog(AgentWriteLog):
         """
         name = canonicalize_name(plugin if plugin.startswith("heinzel-") else f"heinzel-{plugin}")
         asking = [_key(module, operation) for found, module, operation in self._asking() if found == name]
-        allowed = self._allowances(for_change=True)
-        if revoke:
-            allowed.pop(name, None)
-        elif not asking:
-            msg = f"No installed plugin named {name} asks to run a write directly; see `hz system write plugins`."
-            raise HeinzelError(msg)
-        else:
-            allowed[name] = sorted(asking)
         self._ready()
-        self._replace(self._allowed, json.dumps(allowed, indent=1, sort_keys=True).encode())
+        with self._exclusive("allowed"):  # read, change and write in one hold: two changes at once both stay
+            allowed = self._allowances(for_change=True)
+            if revoke:
+                allowed.pop(name, None)
+            elif not asking:
+                msg = f"No installed plugin named {name} asks to run a write directly; see `hz system write plugins`."
+                raise HeinzelError(msg)
+            else:
+                allowed[name] = sorted(asking)
+            self._replace(self._allowed, json.dumps(allowed, indent=1, sort_keys=True).encode())
         return self.plugin_writes()

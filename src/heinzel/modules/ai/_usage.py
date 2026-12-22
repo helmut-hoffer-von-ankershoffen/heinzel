@@ -9,11 +9,12 @@ __lazy_modules__ = [
 ]
 
 import contextlib
+import fcntl
 import logging
 import os
 import tempfile
 from collections import defaultdict
-from collections.abc import Iterable
+from collections.abc import Generator, Iterable
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from typing import ClassVar, Literal
@@ -120,15 +121,27 @@ class UsageLedger(UsageLog):
                 entry = entry.model_copy(update={"access": self._access()})
             self.path.parent.mkdir(parents=True, exist_ok=True, mode=0o700)
             line = entry.model_dump_json() + "\n"
-            descriptor = os.open(self.path, os.O_WRONLY | os.O_APPEND | os.O_CREAT, 0o600)
-            with os.fdopen(descriptor, "a", encoding="utf-8") as file:
-                file.write(line)  # one short line per write: appends don't interleave
-            if self.path.stat().st_size > LIMIT:
-                self._prune()
+            with self._exclusive():  # a lock file of its own: the cut replaces the file itself
+                descriptor = os.open(self.path, os.O_WRONLY | os.O_APPEND | os.O_CREAT, 0o600)
+                with os.fdopen(descriptor, "a", encoding="utf-8") as file:
+                    file.write(line)
+                if self.path.stat().st_size > LIMIT:
+                    self._prune()
         except StateUnreadableError as refused:  # the cut waits for the next record; said once
             refused_once(refused, self.path)
         except Exception as exc:  # noqa: BLE001 - recording never fails the run it records
             log_event(logger, "ai.usage.record_failed", level=logging.WARNING, error=type(exc).__name__)
+
+    @contextlib.contextmanager
+    def _exclusive(self) -> Generator[None]:
+        """Hold `usage.lock` beside the file, across processes, while a line is added and the file maybe cut back."""
+        descriptor = os.open(self.path.with_name("usage.lock"), os.O_WRONLY | os.O_CREAT | os.O_APPEND, 0o600)
+        with os.fdopen(descriptor, "a") as handle:
+            fcntl.flock(handle, fcntl.LOCK_EX)
+            try:
+                yield
+            finally:
+                fcntl.flock(handle, fcntl.LOCK_UN)
 
     def _prune(self) -> None:
         cutoff = datetime.now(UTC) - KEEP
