@@ -309,6 +309,32 @@ def published():
 WRAPPED = "`_fetch_published` is the only caller and makes a refusal of it (its own case is the first one here)"
 APP = [
     Gate(
+        function=_desktop_release._fetch_published,
+        ask=ask_published,
+        good=published,
+        parts=[
+            ("proofs",),
+            ("proofs", 0),
+            ("proofs", 0, "verificationResult", "signature"),
+            ("answers", RUN, "repository"),
+            ("answers", "releases/tags/v1.2.3", "assets"),
+            ("files", _desktop_release.MANIFEST_NAME),
+        ],
+        sources=[
+            ("answers", RUN),
+            ("answers", "branches/main"),
+            ("answers", "commits/v1.2.3"),
+            ("answers", COMPARE),
+            ("answers", "releases/tags/v1.2.3"),
+        ],
+        also={
+            "another archive": (("files", "heinzel-desktop-1.2.3-darwin-arm64.tar.gz"), b"xxx"),
+            "a cut manifest": (("files", _desktop_release.MANIFEST_NAME), b'{"schema": 1'),
+        },
+        runs=[("answers", RUN)],
+        refusal=HeinzelError,
+    ),
+    Gate(
         function=_desktop_release._check_producer,
         crash=WRAPPED,
         ask=lambda e, w: ask_api(e, w, lambda: _desktop_release._check_producer(CORE, "v1.2.3")) or "passed",
