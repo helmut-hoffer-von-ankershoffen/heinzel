@@ -10,7 +10,7 @@ from pathlib import Path
 import pytest
 from cryptography.hazmat.primitives.ciphers.aead import ChaCha20Poly1305
 
-from heinzel.testing import scaled
+from heinzel.testing import process_hang, scaled
 
 ROOT = Path(__file__).resolve().parents[2]
 pytestmark = [
@@ -66,6 +66,6 @@ def test_live_activity_state_opens_only_for_its_activity(tmp_path: Path) -> None
         check=True,
         capture_output=True,
         text=True,
-        timeout=scaled(10),
+        timeout=process_hang(),
     )
     assert "live activity probe passed" in done.stdout

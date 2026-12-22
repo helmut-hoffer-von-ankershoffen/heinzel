@@ -3,7 +3,7 @@
 import math
 import os
 
-__all__ = ["CATEGORIES", "TIMEOUTS", "TIMEOUT_SCALE_VARIABLE", "scaled", "timeout_scale"]
+__all__ = ["CATEGORIES", "TIMEOUTS", "TIMEOUT_SCALE_VARIABLE", "process_hang", "scaled", "timeout_scale"]
 
 CATEGORIES = ("unit", "integration", "e2e")  # also the order they run in: fastest first, so failures show early
 TIMEOUTS = {"unit": 5, "integration": 15, "e2e": 120}  # seconds per test unless a test sets @pytest.mark.timeout
@@ -22,3 +22,12 @@ def timeout_scale() -> float:
 def scaled(seconds: float) -> float:
     """A subprocess or readiness limit multiplied by `timeout_scale()`; use it instead of a bare number of seconds."""
     return seconds * timeout_scale()
+
+
+def process_hang() -> float:
+    """The limit for a process an integration test runs to its end: only a hang reaches it.
+
+    A slow process counts toward the CPU time of its test (`_limits`), so its own limit says nothing about speed and a
+    stalled machine never cuts it off. It is shorter than the test's own hang limit, so its output is still shown.
+    """
+    return scaled(50)

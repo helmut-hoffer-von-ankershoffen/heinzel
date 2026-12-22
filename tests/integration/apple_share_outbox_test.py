@@ -6,7 +6,7 @@ from pathlib import Path
 
 import pytest
 
-from heinzel.testing import scaled
+from heinzel.testing import process_hang, scaled
 
 ROOT = Path(__file__).resolve().parents[2]
 pytestmark = [
@@ -35,6 +35,6 @@ def test_the_share_extension_and_app_agree(tmp_path: Path) -> None:
         timeout=scaled(60),
     )
     done = subprocess.run(
-        [str(probe), str(tmp_path / "outbox")], check=True, capture_output=True, text=True, timeout=scaled(10)
+        [str(probe), str(tmp_path / "outbox")], check=True, capture_output=True, text=True, timeout=process_hang()
     )
     assert "share outbox probe passed" in done.stdout

@@ -5,7 +5,7 @@ import sys
 
 import pytest
 
-from heinzel.testing import scaled
+from heinzel.testing import process_hang
 
 pytestmark = pytest.mark.integration
 
@@ -65,6 +65,6 @@ assert 'No module advertises a job' in output.get()
 assert 'heinzel.modules.system.daemon._render' in sys.modules
 """
     result = subprocess.run(
-        [sys.executable, "-I", "-c", code], capture_output=True, text=True, check=False, timeout=scaled(10)
+        [sys.executable, "-I", "-c", code], capture_output=True, text=True, check=False, timeout=process_hang()
     )
     assert result.returncode == 0, result.stderr

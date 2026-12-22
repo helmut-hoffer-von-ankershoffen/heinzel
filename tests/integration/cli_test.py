@@ -22,6 +22,7 @@ from heinzel.kernel import ReleaseCache
 from heinzel.kernel._exposure import restricts
 from heinzel.modules.system import _github
 from heinzel.modules.system import _service as system_service
+from heinzel.testing import process_hang
 from tests._versions import stable_latest
 
 pytestmark = pytest.mark.integration
@@ -452,7 +453,11 @@ def test_disabled_modules_disappear(make_kernel):
 
 def test_python_module_entry_point():
     result = subprocess.run(
-        [sys.executable, "-m", "heinzel", "--version"], capture_output=True, text=True, check=True, timeout=10
+        [sys.executable, "-m", "heinzel", "--version"],
+        capture_output=True,
+        text=True,
+        check=True,
+        timeout=process_hang(),
     )
     assert result.stdout.splitlines()[0] == f"hz {__version__}"
 
@@ -464,7 +469,7 @@ def test_plugins_can_be_switched_off(monkeypatch):
         capture_output=True,
         text=True,
         check=True,
-        timeout=10,
+        timeout=process_hang(),
     )
     assert json.loads(result.stdout) == []
 
@@ -499,7 +504,7 @@ def test_config_layers_files_and_environment(tmp_path, monkeypatch):
     def show() -> dict[str, object]:
         result = subprocess.run(
             [sys.executable, "-m", "heinzel", "system", "config", "show", "--json"],
-            capture_output=True, text=True, check=True, timeout=10, cwd=project,
+            capture_output=True, text=True, check=True, timeout=process_hang(), cwd=project,
         )  # fmt: skip
         report = json.loads(result.stdout)
         assert [f["scope"] for f in report["files"] if f["exists"]] == ["user", "project"]
@@ -831,5 +836,7 @@ def test_the_cli_loads_no_serving_stack():
         "import sys\nimport heinzel.heads.cli as cli\nfrom heinzel.kernel import boot\ncli.build(boot())\n"
         "print(' '.join(sorted(m for m in ('fastapi', 'mcp', 'uvicorn') if m in sys.modules)))"
     )
-    result = subprocess.run([sys.executable, "-c", code], capture_output=True, text=True, check=True, timeout=30)
+    result = subprocess.run(
+        [sys.executable, "-c", code], capture_output=True, text=True, check=True, timeout=process_hang()
+    )
     assert result.stdout.strip() == ""

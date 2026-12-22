@@ -11,7 +11,7 @@ import psutil
 import pytest
 
 from heinzel.connectors.mcp import INLINE_UNTRUSTED, McpConnector, McpConnectorError, McpToolsMissingError
-from heinzel.testing import scaled
+from heinzel.testing import process_hang, scaled
 
 pytestmark = pytest.mark.integration
 
@@ -217,7 +217,7 @@ def test_the_kit_finishes_and_the_process_exits_after_a_call_that_never_returns(
     script = tmp_path / "hanging_kit.py"
     script.write_text(HANGING_KIT, encoding="utf-8")
     finished = subprocess.run(
-        [sys.executable, str(script)], capture_output=True, text=True, timeout=scaled(30), check=False
+        [sys.executable, str(script)], capture_output=True, text=True, timeout=process_hang(), check=False
     )
     assert finished.returncode == 0, finished.stderr
     assert "models() took longer than 0.2s" in finished.stdout

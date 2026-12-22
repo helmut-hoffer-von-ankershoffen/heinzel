@@ -8,7 +8,7 @@ from pathlib import Path
 
 import pytest
 
-from heinzel.testing import scaled
+from heinzel.testing import process_hang, scaled
 
 pytestmark = [
     pytest.mark.integration,
@@ -42,7 +42,7 @@ def test_mac_extra_large_roster_bounds_order_fallback_and_overflow(tmp_path: Pat
         check=True,
         timeout=scaled(55),
     )
-    subprocess.run([str(probe)], check=True, timeout=scaled(20))
+    subprocess.run([str(probe)], check=True, timeout=process_hang())
 
 
 def test_ipad_offers_a_large_and_extra_large_music_and_chat_widget() -> None:
@@ -88,7 +88,7 @@ def test_catalog_publishes_complete_scoped_generations_atomically(tmp_path: Path
         check=True,
         timeout=scaled(55),
     )
-    subprocess.run([str(probe), str(tmp_path / "catalog.sqlite")], check=True, timeout=scaled(20))
+    subprocess.run([str(probe), str(tmp_path / "catalog.sqlite")], check=True, timeout=process_hang())
 
 
 def test_refresh_keeps_old_requested_pin_in_bounded_artwork_and_all_eligible_choices() -> None:
@@ -124,7 +124,7 @@ assert.deepEqual(Object.keys(catalog[0]).sort(), ['activity', 'asks', 'id', 'las
 assert.deepEqual([catalog.at(-1).activity, catalog.at(-1).asks, catalog.at(-1).lastApproved], ['stuck', 3, 1767225600]);
 """
     )
-    subprocess.run([node, "-e", script], check=True, timeout=scaled(10))
+    subprocess.run([node, "-e", script], check=True, timeout=process_hang())
 
 
 def test_foreground_waiting_count_matches_pending_nonretired_sessions() -> None:
@@ -147,7 +147,7 @@ assert.equal(count(), 2);
 sessions = Array.from({length: 10001}, () => ({state:'awake', waiting_count:1}));
 assert.equal(count(), 9999);
 """.replace("EXPR", expression)
-    subprocess.run([node, "-e", script], check=True, timeout=scaled(10))
+    subprocess.run([node, "-e", script], check=True, timeout=process_hang())
 
 
 @pytest.mark.timeout(75)
@@ -178,7 +178,7 @@ def test_only_the_unscoped_clear_is_retried_silently(tmp_path: Path) -> None:
         timeout=scaled(55),
     )
     result = subprocess.run(
-        [str(probe), str(container)], capture_output=True, text=True, check=False, timeout=scaled(20)
+        [str(probe), str(container)], capture_output=True, text=True, check=False, timeout=process_hang()
     )
     assert result.returncode == 0, result.stderr
     assert (

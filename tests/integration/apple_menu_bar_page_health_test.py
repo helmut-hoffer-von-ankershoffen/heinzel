@@ -6,7 +6,7 @@ from pathlib import Path
 
 import pytest
 
-from heinzel.testing import scaled
+from heinzel.testing import process_hang, scaled
 
 pytestmark = [
     pytest.mark.integration,
@@ -34,4 +34,4 @@ def test_menu_bar_page_column_is_never_left_blank(tmp_path: Path) -> None:
         check=True,
         timeout=scaled(90),
     )
-    subprocess.run([str(binary)], check=True, timeout=scaled(15))
+    subprocess.run([str(binary)], check=True, timeout=process_hang())
