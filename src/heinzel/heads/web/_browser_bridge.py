@@ -129,7 +129,7 @@ class BridgeSlot:
     """
 
     def __init__(self, session_token: str, given: str | None) -> None:
-        """Start with the token handed over in the environment, if valid."""
+        """Start with the token handed over at the start, if valid."""
         self._session = session_token
         self._token = bridge_token(given, session_token)
         self._connected = 0

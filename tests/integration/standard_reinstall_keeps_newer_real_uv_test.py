@@ -327,3 +327,28 @@ def test_a_git_install_whose_commit_is_unknown_refuses_before_uv(mac, tmp_path):
     with pytest.raises(HeinzelError, match="can't keep heinzel as it is"):
         mac.install()
     assert _files(mac.target.prefix) == files
+
+
+def test_a_git_commit_gone_from_its_repository_changes_nothing_and_names_the_way_on(mac, tmp_path):
+    """Rewritten history: uv finds the installed commit neither in the repository nor in its cache."""
+    repository = tmp_path / "repository"
+    repository.mkdir()
+    _git(repository, "init", "-q", "-b", "main")
+    _source(repository, "3.0.0")
+    installed = mac.updated(f"heinzel @ git+{repository.as_uri()}@main", "heinzel-clock", "heinzel-dial")
+    commit = _git(repository, "rev-parse", "HEAD")
+    shutil.rmtree(repository)
+    repository.mkdir()
+    _git(repository, "init", "-q", "-b", "main")
+    _source(repository, "3.1.0")
+    shutil.rmtree(tmp_path / "cache")
+    before = installed.core_pin()
+    with pytest.raises(HeinzelError) as refused:
+        mac.install()
+    message = str(refused.value)
+    assert f"heinzel is installed from commit {commit[:12]}" in message
+    assert "run `hz system uninstall`" in message
+    assert "hz system update" not in message  # it can leave such a core as it is
+    assert _versions(installed) == PROFILE | {"heinzel": "3.0.0"}
+    assert installed.core_pin() == before
+    assert installed.startup_state_matches()

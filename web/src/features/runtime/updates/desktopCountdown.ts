@@ -1,10 +1,14 @@
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
+import { followDesktopUse, noticeTyping, pageInUse } from "./appUse";
 import type { UpdateStatus } from "./controller";
 import { reloadHeld, workOnScreen } from "./work";
 
 const KEY = "hz.update.desktopCountdown";
 const COUNTDOWN_MS = 30_000;
-type Decision = { target: string; deadline: number | null };
+/** A restart the server refused (a chat had just begun) is tried again after this; a cancelled one never is. */
+const RETRY_MS = 10 * 60_000;
+/** `deadline` null: no countdown any more, the button only; from `retry` on, a countdown may open again. */
+type Decision = { target: string; deadline: number | null; retry?: number };
 type DesktopClient = { clientFlavor?: string; clientOS?: string; remoteWorkspace?: boolean; lifecycle?: unknown };
 let inThisWindow: Decision | null = null;
 let localOnly = false;
@@ -32,6 +36,7 @@ export function desktopRestartTarget(status: UpdateStatus | undefined): string |
 function read(target: string): Decision | null {
   try {
     const saved = localOnly ? inThisWindow : (JSON.parse(localStorage.getItem(KEY) ?? "null") as Decision | null);
+    if (saved?.deadline === null && saved.retry && saved.retry <= Date.now()) return null;
     return saved?.target === target && (saved.deadline === null || Number.isFinite(saved.deadline)) ? saved : null;
   } catch {
     return inThisWindow?.target === target ? inThisWindow : null;
@@ -49,10 +54,32 @@ function store(decision: Decision | null): void {
   }
 }
 
+/** The server refused the automatic restart: nothing was changed, so offer it again later. */
+export function restartRefused(target: string): void {
+  if (read(target)?.deadline === null) store({ target, deadline: null, retry: Date.now() + RETRY_MS });
+}
+
+const held = (): boolean => reloadHeld() || workOnScreen() || pageInUse();
+
 /** One countdown per app/backend pair, shared by same-origin windows and preserved across frontend reloads. */
 export function useDesktopCountdown(target: string | null, enabled: boolean, idle: boolean, restart: () => void) {
   const [seconds, setSeconds] = useState<number | null>(null);
   const [manual, setManual] = useState(false);
+  const desktopInUse = useRef(true);
+  const askDesktop = useRef(false);
+  const onMac = localMacClient() !== null;
+  useEffect(() => (onMac ? noticeTyping() : undefined), [onMac]);
+  useEffect(() => {
+    if (!target) return;
+    desktopInUse.current = true;
+    askDesktop.current = false;
+    return followDesktopUse(
+      () => askDesktop.current,
+      (inUse) => {
+        desktopInUse.current = inUse;
+      },
+    );
+  }, [target]);
   useEffect(() => {
     setSeconds(null);
     setManual(false);
@@ -60,6 +87,7 @@ export function useDesktopCountdown(target: string | null, enabled: boolean, idl
     let active = true;
     const update = () => {
       const decision = read(target);
+      askDesktop.current = enabled && idle && decision?.deadline !== null && !held();
       setManual(decision?.deadline === null);
       if (!enabled || decision?.deadline === null) {
         if (decision && decision.deadline !== null) store(null);
@@ -67,7 +95,7 @@ export function useDesktopCountdown(target: string | null, enabled: boolean, idl
         return;
       }
       const now = Date.now();
-      if (!idle || reloadHeld() || workOnScreen()) {
+      if (!idle || desktopInUse.current || held()) {
         if (decision) store(null);
         setSeconds(null);
         return;
@@ -81,7 +109,7 @@ export function useDesktopCountdown(target: string | null, enabled: boolean, idl
       }
       const attempt = () => {
         if (!active || read(target)?.deadline !== deadline) return;
-        if (reloadHeld() || workOnScreen()) return;
+        if (desktopInUse.current || held()) return;
         store({ target, deadline: null });
         setSeconds(null);
         setManual(true);

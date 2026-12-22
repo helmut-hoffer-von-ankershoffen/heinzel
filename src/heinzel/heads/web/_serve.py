@@ -83,6 +83,10 @@ def session_url(port: int, token: str, base: str | None) -> str:
     return f"{base or f'http://{_head().HOST}:{port}'}/#token={token}"
 
 
+SUCCESSOR = Path(__file__).with_name("_resume.py")
+"""What reads the handover pipe in the hz now on disk; a version before 0.9.99, installed or put back, has none."""
+
+
 class _Handover:
     """What a restart gives the successor, and the one replacement of this process by it."""
 
@@ -119,6 +123,12 @@ class _Handover:
         web = _head()
         executable = web.sys.executable
         command = [executable, "-m", "heinzel", *web.sys.argv[1:]]
+        if not SUCCESSOR.is_file():
+            # An older version would take the pipe's number for a token, and its own port, still open, for busy. So the
+            # socket closes with this process, and that version starts a fresh session on the port at once.
+            web.os.set_inheritable(cast("int", self.fd), False)  # noqa: FBT003 - os API
+            self.execute(executable, command, {**web.os.environ})
+            return
         # The desktop app does not start the new process, so its bridge token travels with the socket and the token:
         # through a pipe, since any program of this user can read the environment a process started with.
         resume, reader = offer(cast("int", self.fd), self.token, self.bridge())
@@ -288,13 +298,15 @@ def session(
 ) -> tuple[socket.socket, str, bool]:
     """The listening socket and token: those a restarting `hz ui serve` handed over, else new ones; and whether resumed.
 
+    A socket handed over without a token (`_resume.accept`) is kept with a new token: a fresh session on its port.
+
     Raises:
         HeinzelError: If a fixed port stays busy after the bounded wait.
         OSError: If binding fails for another reason.
     """
     web = _head()
     fd, _, token = (handed_over or "").partition(":")
-    if fd.isdigit() and web.TOKEN_PATTERN.match(token):
+    if fd.isdigit() and (not token or web.TOKEN_PATTERN.match(token)):
         try:
             sock: socket.socket = web.socket.socket(fileno=int(fd))
         except OSError:
@@ -302,7 +314,7 @@ def session(
         else:
             if web._listening_on_loopback(sock):  # noqa: SLF001 - historical hook
                 web.os.set_inheritable(sock.fileno(), False)  # noqa: FBT003 - os API; a restart hands it on explicitly
-                return sock, token, True
+                return sock, token or web.secrets.token_urlsafe(32), bool(token)
             sock.detach()  # not ours to close: whatever handed it over keeps it
     fresh: socket.socket = web.wait_for_port(lambda: web.free_socket(web.HOST, port), port, waiting)
     return fresh, web.secrets.token_urlsafe(32), False

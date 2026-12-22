@@ -3,7 +3,9 @@
 The configuration is a real one in a temporary directory, so the switch is the setting the CLI and the page write.
 """
 
+import asyncio
 import json
+import threading
 from datetime import UTC, datetime, timedelta
 
 import pytest
@@ -14,6 +16,8 @@ from typer.testing import CliRunner
 from heinzel.heads import web
 from heinzel.heads._exposure import MCP_HTTP, exposed
 from heinzel.heads.cli import build
+from heinzel.heads.web._mcp import McpEndpoint
+from heinzel.heads.web._shutdown import Stopping
 from heinzel.kernel import Config
 from heinzel.modules.system.client._devices import Devices
 from heinzel.modules.system.client._mcp_tokens import McpTokens
@@ -95,6 +99,63 @@ def test_switched_on_it_needs_an_mcp_token_and_nothing_else_opens_it(client, tok
     assert initialize(client, SESSION).status_code == 401
     assert initialize(client, "hzmcp_not-a-token").status_code == 401
     assert initialize(client, token).status_code == 200
+
+
+def test_the_first_request_builds_the_head_beside_the_event_loop(client, tokens, monkeypatch):
+    """Importing the SDK and building every tool on the loop held up all other requests for a fifth of a second."""
+    built = []
+    build_head = McpEndpoint._build
+
+    def build_in(endpoint):
+        try:
+            asyncio.get_running_loop()
+        except RuntimeError:
+            built.append("thread")
+        else:
+            built.append("event loop")
+        return build_head(endpoint)
+
+    monkeypatch.setattr(McpEndpoint, "_build", build_in)
+    switch(client, on=True)
+    _, token = tokens.create("codex", "write")
+    assert initialize(client, token).status_code == 200
+    assert initialize(client, token).status_code == 200
+    assert built == ["thread"]
+
+
+def test_a_cancelled_first_request_leaves_one_build_for_the_next(kernel, tokens, monkeypatch):
+    building, go_on, builds = threading.Event(), threading.Event(), []
+    build_head = McpEndpoint._build
+
+    def slow(endpoint):
+        builds.append(endpoint)
+        building.set()
+        go_on.wait(scaled(30))
+        return build_head(endpoint)
+
+    monkeypatch.setattr(McpEndpoint, "_build", slow)
+
+    async def journey() -> None:
+        endpoint = McpEndpoint(kernel, tokens, Stopping(), enabled=lambda: True)
+        first = asyncio.create_task(endpoint._running())
+        try:
+            assert await asyncio.to_thread(building.wait, scaled(10))
+            first.cancel()
+            with pytest.raises(asyncio.CancelledError):
+                await first
+            second = asyncio.create_task(endpoint._running())
+            await asyncio.sleep(0.05)  # long enough for a second build to begin
+        finally:
+            go_on.set()
+        app = await second
+        assert len(builds) == 1
+        assert await endpoint._running() is app
+        await endpoint._close()
+        assert await endpoint._running() is not app  # switched on again: a fresh head, never the closed one
+        assert len(builds) == 2
+        await endpoint._close()
+
+    asyncio.run(journey())
 
 
 def test_an_mcp_token_does_not_open_the_api(client, tokens):

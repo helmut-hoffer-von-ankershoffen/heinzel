@@ -1,6 +1,8 @@
 """One calendar selection for every surface: all calendars by default, the ones switched off kept on the server."""
 
 import threading
+import time
+from concurrent.futures import ThreadPoolExecutor
 from contextvars import ContextVar
 from datetime import datetime, timedelta
 from types import SimpleNamespace
@@ -186,6 +188,7 @@ class ManyCalendars(TwoCalendars):
         self.lock = threading.Lock()
         self.read: list[tuple[str, str | None]] = []
         self.reading = self.most = 0
+        self.lasts = 0.0
         self.broken: set[str] = set()
 
     def events_for(self, calendar: str, window: Window) -> list[Event]:
@@ -194,6 +197,7 @@ class ManyCalendars(TwoCalendars):
             self.reading += 1
             self.most = max(self.most, self.reading)
         try:
+            time.sleep(self.lasts)
             self.together.wait(scaled(10))  # raises unless as many reads run at the same time
             if calendar in self.broken:
                 msg = f"no answer from {calendar}"
@@ -218,6 +222,56 @@ def test_the_calendars_of_one_answer_are_read_side_by_side_each_once():
     assert [event.title for event in week.events] == [f"Meeting {n}" for n in range(2 * READERS)]
     assert sorted(calendar.read) == [(str(n), "web") for n in range(2 * READERS)]
     assert calendar.most == READERS
+
+
+def test_rounds_side_by_side_share_one_limit_of_reads():
+    """The meetings answer runs three rounds at once: twelve reads together would start twelve tools."""
+    calendar = ManyCalendars(READERS, together=1)
+    calendar.lasts = 0.05  # long enough for every round to begin while the first reads run
+    with ThreadPoolExecutor(max_workers=3) as rounds:
+        weeks = [rounds.submit(read_week, calendar, Bindings(), NOW, 0) for _ in range(3)]
+    assert [week.result().warnings for week in weeks] == [[], [], []]
+    assert len(calendar.read) == 3 * READERS
+    assert calendar.most == READERS
+
+
+def test_hanging_calendars_never_stop_the_others(monkeypatch):
+    monkeypatch.setattr(_agenda, "READ_WAIT", 0.05)
+    go_on = threading.Event()
+    hanging = ManyCalendars(READERS, together=READERS + 1)  # the test is the last party: all hold their turn by then
+
+    def hang(calendar: str, window: Window) -> list[Event]:
+        hanging.together.wait(scaled(10))
+        go_on.wait(scaled(30))
+        return []
+
+    monkeypatch.setattr(hanging, "events_for", hang)
+    with ThreadPoolExecutor(max_workers=2) as rounds:
+        stuck = rounds.submit(read_week, hanging, Bindings(), NOW, 0)
+        try:
+            hanging.together.wait(scaled(10))
+            week = rounds.submit(read_week, ManyCalendars(1, together=1), Bindings(), NOW, 0).result(scaled(10))
+            assert [event.title for event in week.events] == ["Meeting 0"]
+            assert not stuck.done()
+        finally:
+            go_on.set()
+        assert stuck.result(scaled(10)).warnings == []
+    assert _agenda._READING._value == READERS  # every turn is given back, and only those taken
+
+
+def test_reads_that_read_another_calendar_finish(monkeypatch):
+    monkeypatch.setattr(_agenda, "READ_WAIT", 0.05)
+    outer = ManyCalendars(READERS, together=READERS)
+
+    def nested(calendar: str, window: Window) -> list[Event]:
+        outer.together.wait(scaled(10))  # all turns are taken before any of them asks for a second one
+        assert len(read_week(ManyCalendars(1, together=1), Bindings(), NOW, 0).events) == 1
+        return outer.by_id[calendar]
+
+    monkeypatch.setattr(outer, "events_for", nested)
+    week = read_week(outer, Bindings(), NOW, 0)
+    assert week.warnings == []
+    assert len(week.events) == READERS
 
 
 def test_failed_calendars_are_named_in_the_order_of_the_list():

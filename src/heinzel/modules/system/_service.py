@@ -4,6 +4,7 @@ __lazy_modules__ = [
     "heinzel.modules.system",
     "heinzel.modules.system._models",
     "heinzel.modules.system._pypi",
+    "heinzel.modules.system._release_pages",
 ]
 
 import contextlib
@@ -43,16 +44,19 @@ from heinzel.modules.system._models import (
     SystemInfo,
 )
 from heinzel.modules.system._pypi import PYPI, fetch
+from heinzel.modules.system._release_pages import ReleasePages
 
 DEFAULT_REPOSITORY = "helmut-hoffer-von-ankershoffen/heinzel"
 """Where releases come from when the installation doesn't say, e.g. in a development checkout."""
 RELEASE_TIMEOUT = 5
 """Seconds to wait for the package source, when someone asked, before giving up with a warning."""
 _SEGMENT = re.compile(r"[A-Za-z0-9_.-]+")
-PAGE_SIZE = 30
-"""Releases asked for per page by `hz system changelog --newer`."""
-MAX_PAGES = 4
+PAGE_SIZE = 16
+"""Releases asked for per page by `hz system changelog --newer`; a power of two (`ReleasePages.read`)."""
+MAX_PAGES = 8
 """Pages asked for at most: the newest `PAGE_SIZE * MAX_PAGES` releases, in a bounded number of requests."""
+NEWEST = 32
+"""Releases the channels choose among when only GitHub's REST API answers, in one request; a power of two."""
 MAX_NOTES = 20_000
 """Characters of one release's notes kept at most; longer notes end with a pointer to the release page."""
 CONTROLS = re.compile(r"[\x00-\x08\x0b-\x1f\x7f-\x9f\u2028\u2029]")
@@ -252,11 +256,11 @@ class GitHubReleases(ReleaseSource):
 
     @override
     def highest_version(self, timeout: float, *, prereleases: bool = False) -> str:
-        """The highest version among the newest `PAGE_SIZE` releases, in SemVer order rather than by date.
+        """The highest version among the newest `NEWEST` releases, in SemVer order rather than by date.
 
         GitHub's latest release is the one published last, so a fix for an older line published after a newer release
         would be "latest"; `hz system update` must never move back to it. One unauthenticated GET, like the release
-        check (ADR 0031).
+        check (ADR 0031), and more only when the answer is too large.
 
         Raises:
             OSError: If GitHub can't be reached or answers with an error, e.g. when rate-limited.
@@ -266,14 +270,9 @@ class GitHubReleases(ReleaseSource):
         if self._indexed():
             with contextlib.suppress(OSError, ValueError, TypeError):  # the REST API answers or says why not
                 return str(self._index.newest(timeout, prereleases=prereleases)[0].version)
-        answer: object = _github.get_json(self.releases_url(1), None, timeout)
-        if not isinstance(answer, list):
-            msg = "the answer is no list of releases"
-            raise TypeError(msg)
+        answer = ReleasePages(self.repository, timeout).read(1, NEWEST)
         versions = [
-            version
-            for item in cast("list[object]", answer)
-            if (version := _published_version(item, prereleases=prereleases)) is not None
+            version for item in answer if (version := _published_version(item, prereleases=prereleases)) is not None
         ]
         if not versions:
             msg = f"{self.repository} has no published release"
@@ -284,8 +283,9 @@ class GitHubReleases(ReleaseSource):
     def edge_release(self, timeout: float) -> EdgeRelease:
         """The edge channel's release: the highest published one, a release candidate or stable (ADR 0114).
 
-        One unauthenticated GET of the newest `PAGE_SIZE` releases, like `highest_version`. Edge never falls behind
-        stable: a stable release is newer than its own candidates, and the next candidates are newer than it.
+        One unauthenticated GET of the newest `NEWEST` releases (more if too large), like `highest_version`.
+        Edge never falls behind stable: a stable release is newer than its own candidates, and the next candidates are
+        newer than it.
 
         Raises:
             OSError: If GitHub can't be reached or answers with an error, e.g. when rate-limited.
@@ -297,11 +297,8 @@ class GitHubReleases(ReleaseSource):
                 return self._index.edge(*self._index.newest(timeout, prereleases=True))
             except (OSError, ValueError, TypeError):
                 pass  # the REST API answers or says why not
-        answer: object = _github.get_json(self.releases_url(1), None, timeout)
-        if not isinstance(answer, list):
-            msg = "the answer is no list of releases"
-            raise TypeError(msg)
-        release = _edge_release(cast("list[object]", answer))
+        answer = ReleasePages(self.repository, timeout).read(1, NEWEST)
+        release = _edge_release(answer)
         if release.published_at is not None:
             self._index.moments.remember(self.repository, release.version, release.published_at)
         return release
@@ -337,14 +334,11 @@ class GitHubReleases(ReleaseSource):
         """Whether PyPI's `heinzel` is this repository's: only the official repository publishes there."""
         return self.repository == DEFAULT_REPOSITORY
 
-    def releases_url(self, page: int) -> str:
-        """Where a page of releases, newest first, is asked for."""
-        return f"{_github.GITHUB_API}/repos/{self.repository}/releases?per_page={PAGE_SIZE}&page={page}"
-
     def newer_than(self, version: str, timeout: float, token: SecretStr | None = None) -> list[ReleaseNotes]:
         """The notes of every published release newer than `version`, newest first; drafts and pre-releases skipped.
 
-        At most `MAX_PAGES` requests, stopping at the first page that is short or reaches `version`. Notes are
+        At most `MAX_PAGES` pages, stopping at the first one that is short or reaches `version`; a page too large to
+        read is asked for in halves, in a bounded number of requests. Notes are
         third-party text: cleaned of control and bidirectional characters, and cut at `MAX_NOTES` characters. A
         `token` raises GitHub's rate limit; without one the requests are unauthenticated.
 
@@ -354,12 +348,9 @@ class GitHubReleases(ReleaseSource):
             TypeError: If an answer is no list.
         """
         installed, found = Version(version), dict[Version, ReleaseNotes]()
+        pages = ReleasePages(self.repository, timeout, token)
         for page in range(1, MAX_PAGES + 1):
-            answer: object = _github.get_json(self.releases_url(page), token, timeout)
-            if not isinstance(answer, list):
-                msg = "the answer is no list of releases"
-                raise TypeError(msg)
-            items = cast("list[object]", answer)
+            items = pages.read(page, PAGE_SIZE)
             reached = False
             for notes in filter(None, (_release_notes(item, self.repository) for item in items)):
                 if Version(notes.version) > installed:

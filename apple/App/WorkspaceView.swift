@@ -128,6 +128,7 @@ struct WorkspaceView: WebRepresentable {
             ? """
                 about: () => window.webkit.messageHandlers.heinzelWindow.postMessage('about'),
                 lifecycle: () => window.webkit.messageHandlers.heinzelWindow.postMessage('lifecycle'),
+                inUse: () => window.webkit.messageHandlers.heinzelWindow.postMessage('in-use'),
                 """
             : ""
         let chrome = """

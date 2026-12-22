@@ -99,6 +99,10 @@ struct LocalServiceProbe {
             try await exerciseRecovery(service)
             return
         }
+        if CommandLine.arguments.last == "renew" {
+            try await renewBehindLockedScreen(service)
+            return
+        }
         if CommandLine.arguments.last == "lost" {
             try await reattachAfterLoss(service)
             return
@@ -277,6 +281,51 @@ struct LocalServiceProbe {
         guard renewed.origin == endpoint.origin, renewed != endpoint, service.publishingSession == renewed
             else { throw ProbeFailure.unexpectedLifecycle }
         try await expectFixture(renewed)
+    }
+
+    /// 22 December, 02:53: launchd restarted the service without its session while the screen was locked. The open page
+    /// was refused from then on, so it never learned of the update. The app hands it the new session, unasked.
+    @MainActor static func renewBehindLockedScreen(_ service: LocalService) async throws {
+        let endpoint = try await service.start(monitoring: false)
+        var page = endpoint
+        var losses = 0
+        var recoveries = 0
+        service.verifyRecoveredPage = { _ in _ = try await page.readLifecycle() }
+        service.renewPageSession = { target, token in
+            guard target == endpoint else { throw ProbeFailure.unexpectedLifecycle }
+            page = Endpoint(target.origin.absoluteString + "/#token=" + token, loopback: true)!
+        }
+        service.onLost = { losses += 1 }
+        service.onRecovered = { _ in recoveries += 1 }
+        service.backgroundInterval = .milliseconds(50)
+        service.probeInterval = .milliseconds(50)
+        service.setForeground(false)
+        service.selectWorkspace(endpoint)
+        try await Task.sleep(for: .milliseconds(300))
+        guard page == endpoint, recoveries == 0 else { throw ProbeFailure.falseLoss }
+
+        try Data().write(to: URL(fileURLWithPath: "rotation"))
+        for _ in 0..<100 where recoveries == 0 { try await Task.sleep(for: .milliseconds(50)) }
+        guard recoveries == 1, losses == 0, service.recovery == nil, page != endpoint else {
+            throw ProbeFailure.lossUnnoticed
+        }
+        try await expectFixture(page)
+        // The person comes back: the same page goes on, without a sign-in.
+        service.setForeground(true)
+        try await Task.sleep(for: .milliseconds(300))
+        guard losses == 0, recoveries == 1, service.recovery == nil else { throw ProbeFailure.falseLoss }
+        // Behind the locked screen it is lost a second time: the page itself is the signed-in side by now.
+        service.setForeground(false)
+        page = Endpoint(endpoint.origin.absoluteString + "/#token=" + String(repeating: "z", count: 43), loopback: true)!
+        for _ in 0..<100 where recoveries == 1 { try await Task.sleep(for: .milliseconds(50)) }
+        try await expectFixture(page)
+        // And a third time in front.
+        service.setForeground(true)
+        page = endpoint
+        for _ in 0..<100 where recoveries == 2 { try await Task.sleep(for: .milliseconds(50)) }
+        try await expectFixture(page)
+        guard recoveries == 3, losses == 0, service.recovery == nil else { throw ProbeFailure.lossUnnoticed }
+        service.selectWorkspace(nil)
     }
 
     /// The service crashes (the probe kills the fixture's service); the app notices and attaches again.

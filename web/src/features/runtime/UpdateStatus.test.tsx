@@ -1102,6 +1102,23 @@ it.each(["native", "electron"])("suppresses the %s restart while the update outc
   }
 });
 
+it("counts down to the app's restart while a daemon job runs, which that restart leaves alone", async () => {
+  vi.stubGlobal("heinzelDesktop", { clientOS: "macOS", clientFlavor: "native" });
+  const desktop = { version: "0.0.9", variant: "native", behind: true };
+  mockApi({
+    ...shell,
+    "/api/auto-update": { enabled: true, phase: "idle", version: status.current },
+    "/api/update-status": { ...status, idle: false, app_idle: true, desktop },
+  });
+  try {
+    renderAt("/");
+    expect(await screen.findByRole("timer")).toHaveTextContent("30s");
+  } finally {
+    localStorage.removeItem("hz.update.desktopCountdown");
+    vi.unstubAllGlobals();
+  }
+});
+
 it.each(["native", "electron"])("offers a manual restart in the %s footer after cancel", async (clientFlavor) => {
   vi.stubGlobal("heinzelDesktop", { ...(clientFlavor === "native" ? { clientOS: "macOS" } : {}), clientFlavor });
   const platform = vi.spyOn(navigator, "platform", "get").mockReturnValue("MacIntel");

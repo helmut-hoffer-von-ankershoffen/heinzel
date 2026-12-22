@@ -63,6 +63,14 @@ class Kept:
         finally:
             Path(name).unlink()
 
+    def missing_commit(self, failure: str) -> str | None:
+        """Which kept package's installed commit uv could not fetch, from uv's own words; None for another failure."""
+        for name, requirement in sorted(self.requirements.items()):
+            commit = re.search(r"@([a-f0-9]{40,64})(?=#|$)", requirement)
+            if commit is not None and f"failed to fetch commit `{commit[1]}`" in " ".join(failure.split()):
+                return f"{name} is installed from commit {commit[1][:12]}, which uv could not fetch"
+        return None
+
     def verify(self, prefix: Path) -> None:
         """Require every kept package to be the one that was there before.
 

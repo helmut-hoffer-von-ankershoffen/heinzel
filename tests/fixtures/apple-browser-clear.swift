@@ -188,6 +188,45 @@ struct BrowserClearProbe {
         precondition(guest.configuration.websiteDataStore !== workspace.configuration.websiteDataStore)
         precondition(guest.configuration.preferences.isElementFullscreenEnabled)
 
+        // The app never restarts itself for an update over text a person left in a page (bead bc8p1).
+        func inUse() async -> Bool? { await IntegratedBrowser.inUse(for: endpoint, typing: 0) }
+        for _ in 0..<200 where guest.isLoading { try await Task.sleep(for: .milliseconds(25)) }
+        let untouched = await inUse()
+        precondition(untouched == false, "an open page nobody uses held the app's own restart")
+        var typed: Bool? = false
+        for _ in 0..<100 where typed != true {
+            // Again after a navigation that replaced the document meanwhile.
+            _ = try? await guest.evaluateJavaScript("""
+                if (!document.querySelector('textarea')) document.body.append(document.createElement('textarea'));
+                document.querySelector('textarea').value = 'half a sentence'; void 0;
+                """)
+            typed = await inUse()
+            if typed != true { try await Task.sleep(for: .milliseconds(25)) }
+        }
+        precondition(typed == true, "text left in a page did not hold the app's own restart")
+        // A remote workspace never learns any of it, neither from the question nor from the list of tabs.
+        for remote in ["https://workspace.example.com", "https://127.0.0.1"] {
+            let refused = await IntegratedBrowser.inUse(for: Endpoint(remote)!, typing: 0)
+            precondition(refused == nil, "a remote workspace was told whether this Mac is in use")
+        }
+        let listed = await browser.handle(["action": "tabs"], in: workspace, excluding: endpoint)
+        precondition(listed["inUse"] == nil && (listed["tabs"] as? [[String: Any]])?.count == 3)
+        // A page stuck in a script counts as in use within the limit, and leaves the list of tabs answering at once.
+        _ = try? await guest.evaluateJavaScript("document.querySelector('textarea')?.remove(); void 0;")
+        guest.evaluateJavaScript("const end = Date.now() + 3000; while (Date.now() < end); void 0;", completionHandler: nil)
+        let clock = ContinuousClock()
+        let asked = clock.now
+        let stuck = await IntegratedBrowser.inUse(for: endpoint, typing: 0, limit: .milliseconds(200))
+        let still = await IntegratedBrowser.inUse(for: endpoint, typing: 0, limit: .seconds(10))
+        _ = await browser.handle(["action": "tabs"], in: workspace, excluding: endpoint)
+        precondition(stuck == true && still == true && clock.now - asked < .seconds(2), "a stuck page blocked the answer")
+        var freed = await inUse()
+        for _ in 0..<200 where freed != false {
+            try await Task.sleep(for: .milliseconds(50))
+            freed = await inUse()
+        }
+        precondition(freed == false, "a page that answers again still counted as in use")
+
         // Real WebKit erasure (4izw): Clear removes the guest's records and keeps the workspace's session.
         let guestStore = guest.configuration.websiteDataStore
         let workspaceStore = workspace.configuration.websiteDataStore

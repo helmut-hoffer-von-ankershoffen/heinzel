@@ -24,6 +24,8 @@ if task.endswith("hang"):
         f.write(str(grandchild.pid))
     time.sleep(300)
 if task.endswith("resident"):
+    while time.process_time() < 0.1:  # the kernel counts in ticks of 10 ms: a fast start alone may read 0.0
+        pass
     with open(os.path.join(out, "resident"), "a") as f:
         f.write("started\\n")
     time.sleep(300)

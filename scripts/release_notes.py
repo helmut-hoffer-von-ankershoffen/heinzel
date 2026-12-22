@@ -12,6 +12,9 @@ release". The tag is the truth, not the release pull request's view.
 Notes that show a combine ("fix: 0.9.78 combine of 1125, ...") instead of one entry per change are refused (exit 1):
 `scripts/changelog_combines.py` lists the members, so such a line means it did not run or a combine merged late.
 
+A release candidate's section in CHANGELOG.md holds everything since the last final. Its notes list only the entries the
+candidate before it did not have, and link to that full list; a final's notes are complete.
+
 Usage: uv run --script scripts/release_notes.py v1.2.3 [CHANGELOG.md]
 """
 
@@ -85,6 +88,67 @@ def with_missing(notes: str, subjects: list[str]) -> str:
     return refuse_combines(notes + "\n### Also in this release\n\n" + "".join(f"- {subject}\n" for subject in extra))
 
 
+CANDIDATE = re.compile(r"v?(\d+\.\d+\.\d+)rc(\d+)")
+
+
+def previous_candidate(changelog: str, version: str) -> str | None:
+    """The nearest earlier candidate of the same final with a changelog section; None for a final or the first."""
+    match = CANDIDATE.fullmatch(version)
+    if match is None:
+        return None
+    numbers = re.findall(rf"^## \[{re.escape(match[1])}rc(\d+)\]", changelog, flags=re.MULTILINE)
+    earlier = [int(number) for number in numbers if int(number) < int(match[2])]
+    return f"{match[1]}rc{max(earlier)}" if earlier else None
+
+
+def entry_key(entry: str) -> str:
+    """What makes an entry the same in two sections: its own pull request, the last it names, or else its text.
+
+    A revert names the pull request it takes back first and its own last.
+    """
+    pulls: list[str] = re.findall(r"\(\[?#(\d+)\b", entry)
+    return f"#{pulls[-1]}" if pulls else entry.strip()
+
+
+def entries(notes: str) -> list[tuple[str, str]]:
+    """Each top-level list entry of the notes with its heading; indented lines below an entry belong to it."""
+    found: list[tuple[str, str]] = []
+    heading = ""
+    for line in notes.splitlines():
+        if line.startswith("### "):
+            heading = line
+        elif line.startswith("- "):
+            found.append((heading, line))
+        elif found and line.startswith("  "):
+            found[-1] = (found[-1][0], f"{found[-1][1]}\n{line}")
+    return found
+
+
+def since_previous_candidate(changelog: str, version: str, notes: str) -> str:
+    """A candidate's `notes` with only what the candidate before it did not list, and a link to the full list.
+
+    Unchanged for a final and for the first candidate. The link stands under a heading of its own: the text before the
+    first heading is the introduction, which a recut of the candidate takes over.
+    """
+    previous = previous_candidate(changelog, version)
+    if previous is None:
+        return notes
+    known = {entry_key(entry) for _, entry in entries(section(changelog, previous))}
+    groups: dict[str, list[str]] = {}
+    for heading, entry in entries(notes):
+        if entry_key(entry) not in known:
+            groups.setdefault(heading, []).append(entry)
+    parts = [intro] if (intro := re.split(r"^(?:### |- )", notes, maxsplit=1, flags=re.MULTILINE)[0].strip()) else []
+    for heading, new in groups.items():
+        parts += [heading, "\n".join(new)] if heading else ["\n".join(new)]
+    tag = f"v{version.removeprefix('v')}"
+    home = re.search(rf"^## \[{re.escape(tag[1:])}\]\((\S+)/releases/tag/", changelog, flags=re.MULTILINE)
+    full = f"[CHANGELOG.md]({home[1]}/blob/{tag}/CHANGELOG.md)" if home else "CHANGELOG.md"
+    what = "These notes list what is new" if groups else "Nothing else is new"
+    parts += ["### Full list", f"{what} since v{previous}. Everything since the last final release is in {full}."]
+    return "\n\n".join(parts) + "\n"
+
+
 COMBINE = re.compile(r"\bcombine of\b", re.IGNORECASE)
 
 
@@ -104,7 +168,9 @@ def main() -> int:
     """Print the section, or explain why it is missing."""
     version, path = sys.argv[1], Path(sys.argv[2] if len(sys.argv) > 2 else "CHANGELOG.md")  # noqa: PLR2004
     try:
-        print(with_missing(section(path.read_text(encoding="utf-8"), version), tag_subjects(version)), end="")
+        changelog = path.read_text(encoding="utf-8")
+        notes = with_missing(section(changelog, version), tag_subjects(version))
+        print(since_previous_candidate(changelog, version, notes), end="")
     except ValueError as exc:
         print(exc, file=sys.stderr)
         return 1

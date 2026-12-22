@@ -114,6 +114,19 @@ def test_authenticated_recovery_keeps_the_same_draft_route_and_does_not_repeat_w
     assert set(requests) == {"GET"}
 
 
+def test_a_new_session_reaches_the_open_page_without_a_reload(switch_probe: Path) -> None:
+    with LoopbackThreadingHTTPServer(("127.0.0.1", 0), _handler(200)) as server:
+        Thread(target=server.serve_forever, kwargs={"poll_interval": 0.02}, daemon=True).start()
+        try:
+            subprocess.run(
+                [str(switch_probe), "renew-session", f"http://127.0.0.1:{server.server_port}"],
+                check=True,
+                timeout=scaled(30),
+            )
+        finally:
+            server.shutdown()
+
+
 def test_remote_monitor_confirms_loss_suspends_and_discards_late_results(switch_probe: Path) -> None:
     subprocess.run([str(switch_probe), "remote-monitor"], check=True, timeout=scaled(15))
 

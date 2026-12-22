@@ -93,6 +93,20 @@ struct WorkspaceSwitchPages<PageContent: View>: View {
             """, arguments: ["origin": endpoint.origin.absoluteString], in: nil, in: .page, completionHandler: nil)
     }
 
+    /// Replace the session this tab holds, in place: a reload would drop what the person typed. The next request of the
+    /// page uses it, and the `storage` event makes the page read again what the old session was refused.
+    static func renew(in view: WKWebView, for endpoint: Endpoint, token: String) async throws {
+        guard view.url.map(endpoint.owns) == true else { throw ConnectionError.unverifiedWorkspace }
+        let renewed = try await view.callAsyncJavaScript("""
+            if (location.origin !== new URL(origin).origin) return false;
+            sessionStorage.setItem('hz.token', token);
+            window.dispatchEvent(new Event('storage'));
+            return sessionStorage.getItem('hz.token') === token;
+            """, arguments: ["origin": endpoint.origin.absoluteString, "token": token],
+            in: nil, contentWorld: .defaultClient) as? Bool
+        guard renewed == true else { throw ConnectionError.unverifiedWorkspace }
+    }
+
     /// A bounded, read-only check of the credentials and document in this particular tab. Nothing loaded (a failed
     /// load, no URL, an empty document) is unreachable and keeps retrying; only a host that answered with something
     /// that is not a workspace (a foreign document, 404 or 410) is a wrong address.

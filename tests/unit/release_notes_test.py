@@ -127,3 +127,92 @@ def test_a_heading_with_the_cut_time_still_yields_its_section():
     timed = CHANGELOG.replace("- 2026-11-01", "- 2026-11-01 07:41 UTC")
     assert release_notes.section(timed, "v0.2.0") == "### ✨ Features\n\n- New thing\n"
     assert release_notes.section(timed, "0.1.0") == "### 🐛 Bug fixes\n\n- Old fix\n"
+
+
+HOME = "https://github.com/org/app"
+CANDIDATES = f"""# Changelog
+
+## [0.3.0]({HOME}/releases/tag/v0.3.0) - 2026-11-05
+
+Final.
+
+### ✨ Features
+
+- One ([#1](u))
+- Two ([#2](u), via [#9](u))
+
+## [0.3.0rc10]({HOME}/releases/tag/v0.3.0rc10) - 2026-11-04
+
+Faster.
+
+### ✨ Features
+
+- One, renamed in review ([#1](u))
+- Two ([#2](u), via [#9](u))
+  with a second line
+
+### 🐛 Bug fixes
+
+- Old fix ([#3](u))
+
+## [0.3.0rc9]({HOME}/releases/tag/v0.3.0rc9) - 2026-11-03
+
+### ✨ Features
+
+- One ([#1](u))
+
+### 🐛 Bug fixes
+
+- Old fix ([#3](u))
+
+## [0.3.0rc2]({HOME}/releases/tag/v0.3.0rc2) - 2026-11-02
+
+### ✨ Features
+
+- One ([#1](u))
+
+## [0.2.0]({HOME}/releases/tag/v0.2.0) - 2026-11-01
+
+- Two ([#2](u))
+"""
+
+
+def candidate_notes(version, changelog=CANDIDATES):
+    return release_notes.since_previous_candidate(changelog, version, release_notes.section(changelog, version))
+
+
+def test_a_candidate_lists_only_what_the_candidate_before_it_did_not_and_links_to_the_full_list():
+    assert candidate_notes("v0.3.0rc10") == (
+        "Faster.\n\n### ✨ Features\n\n- Two ([#2](u), via [#9](u))\n  with a second line\n\n### Full list\n\n"
+        "These notes list what is new since v0.3.0rc9. Everything since the last final release is in "
+        f"[CHANGELOG.md]({HOME}/blob/v0.3.0rc10/CHANGELOG.md).\n"
+    )
+
+
+@pytest.mark.parametrize("version", ["v0.3.0", "0.3.0rc2", "v0.2.0"])
+def test_a_final_and_the_first_candidate_keep_the_complete_notes(version):
+    assert candidate_notes(version) == release_notes.section(CANDIDATES, version)
+
+
+def test_a_candidate_with_nothing_new_still_has_notes():
+    same = CANDIDATES.replace("- One ([#1](u))\n\n## [0.2.0]", "- One ([#1](u))\n- Old fix ([#3](u))\n\n## [0.2.0]")
+    notes = candidate_notes("v0.3.0rc9", same)
+    assert notes.startswith("### Full list\n\nNothing else is new since v0.3.0rc2.")
+
+
+def test_a_candidate_lists_the_revert_of_a_change_from_the_candidate_before_it():
+    reverted = CANDIDATES.replace("- Two ([#2](u), via [#9](u))", "- Take back one ([#1](u)) ([#11](u))")
+    notes = candidate_notes("v0.3.0rc10", reverted)
+    assert "- Take back one ([#1](u)) ([#11](u))" in notes
+    assert "renamed in review" not in notes
+
+
+def test_the_printed_candidate_notes_keep_a_commit_the_changelog_lacks(tmp_path, monkeypatch, capsys):
+    path = tmp_path / "CHANGELOG.md"
+    path.write_text(CANDIDATES, encoding="utf-8")
+    monkeypatch.setattr(release_notes, "tag_subjects", lambda _tag: ["fix: late (#7)", "feat: two (#2)"])
+    monkeypatch.setattr("sys.argv", ["release_notes.py", "v0.3.0rc10", str(path)])
+    assert release_notes.main() == 0
+    printed = capsys.readouterr().out
+    assert "### Also in this release\n\n- fix: late (#7)\n" in printed
+    assert "Old fix" not in printed

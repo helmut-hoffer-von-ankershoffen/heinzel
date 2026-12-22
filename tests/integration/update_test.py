@@ -164,7 +164,7 @@ def env(tmp_path, monkeypatch):
 
 def github_releases(monkeypatch, *tags):
     def get_json(url, token, timeout):
-        assert url == "https://api.github.com/repos/example-org/heinzel/releases?per_page=30&page=1"
+        assert url == "https://api.github.com/repos/example-org/heinzel/releases?per_page=32&page=1"
         assert token is None
         return [{"tag_name": tag, "draft": False, "prerelease": False} for tag in tags]
 

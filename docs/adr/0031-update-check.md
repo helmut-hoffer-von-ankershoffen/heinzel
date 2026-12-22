@@ -74,8 +74,9 @@ waits and nothing about the user is sent.
   installed version, newest first (`--json`: a list of `{version, date, notes, url}`), so people see what they get
   before they update; the notice, the changelog header, `hz system release` and `hz system update` point to it. It
   uses the network only when asked: GETs to the releases API of the same repository through
-  `heinzel.modules.system._github`, the `heinzel/<version>` User-Agent, answers of at most 1 MB, at most 4 pages of
-  30 releases, 5 seconds per network operation. Because someone asked, it sends their GitHub token if one is set
+  `heinzel.modules.system._github`, the `heinzel/<version>` User-Agent, answers of at most 1 MB, at most 8 pages of
+  16 releases, 5 seconds per network operation. A page over 1 MB is asked for again in halves, down to single
+  releases, in at most 30 requests altogether; a single release over 1 MB is left out and logged. Because someone asked, it sends their GitHub token if one is set
   (the setting `[system.changelog] github_token`, `HZ_SYSTEM_CHANGELOG__GITHUB_TOKEN`, `GH_TOKEN` or `GITHUB_TOKEN`),
   as `hz system plugin search` does, for GitHub's higher rate limit; only to api.github.com (`_github` refuses any
   other URL and any redirect off api.github.com, so the token never reaches another host or plain http). Without a

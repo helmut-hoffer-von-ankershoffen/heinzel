@@ -19,12 +19,16 @@ from heinzel import __version__
 
 GITHUB_API = "https://api.github.com"
 MAX_BYTES = 1_000_000
-"""Largest answer read from GitHub; a release or a page of search results is far smaller."""
+"""Largest answer read from GitHub; a page of releases can reach it (`_release_pages` then asks for less)."""
 
 
 _CONDITIONAL: dict[str, tuple[str, bytes]] = {}
 """The last ETag and body per request, so a repeat asks "changed?" and a 304 costs no rate limit."""
 _CONDITIONAL_LIMIT = 256
+
+
+class TooLargeError(ValueError):
+    """An answer is larger than `MAX_BYTES`; asking for less at once may help."""
 
 
 class RateLimitedError(OSError):
@@ -241,7 +245,8 @@ def get_json(url: str, token: SecretStr | None, timeout: float) -> Any:  # noqa:
 
     Raises:
         OSError: If GitHub cannot be reached or answers with an error, e.g. when rate-limited.
-        ValueError: If the URL is not on api.github.com, or the answer is too large or not JSON.
+        TooLargeError: If the answer is larger than `MAX_BYTES` (a `ValueError`).
+        ValueError: If the URL is not on api.github.com, or the answer is not JSON.
     """
     if not url.startswith(f"{GITHUB_API}/"):
         msg = f"not a GitHub API URL: {url}"
@@ -252,5 +257,5 @@ def get_json(url: str, token: SecretStr | None, timeout: float) -> Any:  # noqa:
     body = _open(urllib.request.Request(url, headers=headers), timeout)  # noqa: S310 - https, checked above
     if len(body) > MAX_BYTES:
         msg = f"the answer is larger than {MAX_BYTES} bytes"
-        raise ValueError(msg)
+        raise TooLargeError(msg)
     return json.loads(body)

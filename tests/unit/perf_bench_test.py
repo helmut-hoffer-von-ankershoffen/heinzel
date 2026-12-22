@@ -75,6 +75,10 @@ def test_the_wall_hides_other_tools_and_the_network_from_the_variant(bench, tmp_
         tool.chmod(0o755)
         assert subprocess.run([tool], check=False, timeout=scaled(10)).returncode == 0  # it runs without the wall
     monkeypatch.setattr(bench, "TOOL_FOLDERS", (str(tools),))
+    home = tmp_path.resolve() / "home"
+    mine = home / "variant"
+    mine.mkdir(parents=True)
+    monkeypatch.setenv("HOME", str(home))
     code = f"""
 import json, os, shutil, socket, subprocess, sys
 def runs(path):
@@ -82,6 +86,12 @@ def runs(path):
         return subprocess.run([path, "ok"], capture_output=True).returncode == 0
     except OSError:
         return False
+def writes(folder):
+    try:
+        open(os.path.join(folder, "written"), "w").close()
+    except OSError:
+        return False
+    return True
 def connects(address, family=socket.AF_INET):
     with socket.socket(family) as s:
         s.settimeout({scaled(5)})
@@ -94,11 +104,12 @@ port = int(sys.argv[1])
 print(json.dumps({{
     "found": shutil.which("gh", path={str(tools)!r}), "gh": runs({str(tools / "gh")!r}),
     "claude": runs({str(elsewhere / "claude")!r}), "osascript": runs("/usr/bin/osascript"),
-    "echo": runs("/bin/echo"),
+    "echo": runs("/bin/echo"), "home": writes({str(home)!r}), "own": writes({str(mine)!r}),
+    "elsewhere": writes({str(elsewhere)!r}),
     "loopback": connects(("127.0.0.1", port)), "outside": connects(("192.0.2.1", 80)),
 }}))
 """
-    own = (Path(sys.prefix).resolve(), Path(sys.base_prefix).resolve())
+    own = (Path(sys.prefix).resolve(), Path(sys.base_prefix).resolve(), mine)
     with socket.create_server(("127.0.0.1", 0)) as server:
         found = subprocess.run(
             ["/usr/bin/sandbox-exec", "-p", bench.wall(own), sys.executable, "-I", "-c", code,
@@ -112,6 +123,9 @@ print(json.dumps({{
         "claude": False,
         "osascript": False,
         "echo": True,
+        "home": False,
+        "own": True,
+        "elsewhere": True,
         "loopback": True,
         "outside": False,
     }

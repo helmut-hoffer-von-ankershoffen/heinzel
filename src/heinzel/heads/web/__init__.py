@@ -230,7 +230,9 @@ def _add_update_routes(
     restartable: bool,
 ) -> None:
     """Register update checks and automatic-update controls behind the API's authentication."""
-    add_updates(endpoints, kernel, static, restartable=restartable, busy=_update_busy(updater))
+    add_updates(
+        endpoints, kernel, static, restartable=restartable, busy=_update_busy(updater), app_busy=_app_busy(updater)
+    )
     add_auto_update(endpoints, updater)
 
 
@@ -293,6 +295,19 @@ def _update_busy(updater: AutoUpdater) -> Callable[[], bool]:
     def busy() -> bool:
         plan = updater.plan
         return plan.applying or plan.restarting_to is not None or updater.busy()
+
+    return busy
+
+
+def _app_busy(updater: AutoUpdater) -> Callable[[], bool]:
+    """Work a restart of the desktop app alone waits for: as `_update_busy`, without the daemon's jobs.
+
+    The app's restart touches neither the daemon nor this server, and a job every minute would hold it off for good.
+    """
+
+    def busy() -> bool:
+        plan = updater.plan
+        return plan.applying or plan.restarting_to is not None or updater.serving()
 
     return busy
 

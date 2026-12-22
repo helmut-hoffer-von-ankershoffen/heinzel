@@ -306,6 +306,21 @@ def test_the_server_running_the_update_is_never_restarted_from_inside(tmp_path):
     assert restarts == []
 
 
+def test_the_server_running_the_update_is_not_killed_when_its_own_answer_is_missing(tmp_path):
+    """22 Dec 02:53:06: launchd was asked to kill the updating server, and the open app's session died with it."""
+    silent = WebStatus(installed=True, loaded=True, ready=False, pid=os.getpid(), problem="no answer")
+    web, restarts, _ = service(tmp_path, [silent])
+    assert web.refresh("0.9.26").status == "self"
+    assert restarts == []
+
+
+def test_another_server_whose_answer_is_missing_is_still_restarted(tmp_path):
+    silent = WebStatus(installed=True, loaded=True, ready=False, pid=4242, problem="no answer")
+    web, restarts, _ = service(tmp_path, [silent, ready("b" * 32, "0.9.26")])
+    assert web.refresh("0.9.26").status == "verified"
+    assert restarts == [1]
+
+
 def test_nothing_installed_is_nothing_to_refresh(tmp_path):
     web, restarts, _ = service(tmp_path, [WebStatus(installed=False, loaded=False, ready=False)])
     assert web.refresh("0.9.26").status == "not-installed"
@@ -388,6 +403,31 @@ def _managed(tmp_path, platform, *, returncode=0, loaded=True):
 
     web.runner = runner  # type: ignore[assignment]
     return web, commands
+
+
+@pytest.mark.parametrize("platform", ["darwin", "linux"])
+def test_an_update_spares_its_own_server_when_the_first_manager_read_failed(tmp_path, platform):
+    """`status` then names no process, so only the read right before the restart shows whose job it is."""
+    web, commands = _managed(tmp_path, platform)
+    web._manager = lambda _record, **_status: (True, os.getpid())  # type: ignore[method-assign]
+    unknown = WebStatus(installed=True, loaded=False, ready=False, problem="Service ownership is unknown")
+    web.status = lambda: unknown  # type: ignore[method-assign]
+    assert web.refresh("0.9.26").status == "self"
+    assert commands == []
+
+
+def test_an_update_restarts_nothing_when_the_manager_stays_unreadable(tmp_path):
+    web, commands = _managed(tmp_path, "darwin")
+
+    def unreadable(_record, **_status):
+        msg = "The web service manager could not be inspected."
+        raise HeinzelError(msg)
+
+    web._manager = unreadable  # type: ignore[method-assign]
+    unknown = WebStatus(installed=True, loaded=False, ready=False, problem="Service ownership is unknown")
+    web.status = lambda: unknown  # type: ignore[method-assign]
+    assert web.refresh("0.9.26").status == "failed"
+    assert commands == []
 
 
 def test_restart_falls_back_to_the_launchd_job_when_the_control_folder_is_gone(tmp_path):

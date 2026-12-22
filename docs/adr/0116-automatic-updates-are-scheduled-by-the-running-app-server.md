@@ -113,6 +113,16 @@ place (ADR 0047, 0083) and runs whether or not a window is open.
     says to restart hz ui to finish. Windows reconnect without signing in and reload once the version changed, but
     not while a composer has unsent text or a turn runs: the window says "Reload to finish the update" and reloads
     by itself once they are idle.
+- The server that applies the update never asks the service manager to restart itself, also when its own control
+  channel does not answer: that would end its session, and every open window would be refused from then on. If a
+  session is lost some other way, the native Mac app attaches again and hands the open page the new one, also in the
+  background.
+- **The desktop app follows.** An open page of the local app counts 30 seconds down and then asks the server to run
+  `hz app install --restart`. It waits for `app_idle` (no chat answer, no install); a daemon job does not hold it off,
+  because the app's restart leaves the daemon and the server running. It never starts over typing, unsent or unsaved
+  text, an open dialog or terminal, sound, or a page in use in the built-in browser. Only this Mac's own workspace may
+  ask the app about that last one, only while nothing else holds the restart, and no answer counts as in use. A
+  refused restart is offered again after 10 minutes, a cancelled one not before the next version.
 - **Rollback.** If uv fails, the metadata or the commit differ, or the trial start fails, nothing restarts. The tool
   folder itself is never replaced: first everything the update left moves aside, then each entry of the copy moves
   back into it, each an atomic rename. hz, every plugin and the receipt are byte for byte as they were, so the

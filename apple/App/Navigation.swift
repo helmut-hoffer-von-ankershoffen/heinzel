@@ -871,6 +871,13 @@ final class Navigation: NSObject, WKNavigationDelegate, WKUIDelegate, WKScriptMe
             }
             return (["instance": state.instance, "version": state.version, "restartable": state.restartable == true], nil)
         }
+        if message.name == "heinzelWindow", message.body as? String == "in-use" {
+            // Asked before the app restarts itself for an update. The bridge offers it to the local workspace alone,
+            // but any page can post here, so the answer is refused here too.
+            guard isSelected(), revision == documentRevision, case .idle = provisionalLoad,
+                  let used = await IntegratedBrowser.inUse(for: endpoint) else { return (nil, "Not available") }
+            return (used, nil)
+        }
         if message.name == "heinzelAttention" {
             // A card's button in the app's calendar sidebar: the act is one the countdown offers, run by the Mac's model.
             let body = message.body

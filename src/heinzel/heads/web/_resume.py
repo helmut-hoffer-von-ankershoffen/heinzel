@@ -6,7 +6,8 @@ two inherited descriptors, `<socket fd>:pipe-<fd>`, and the pipe carries the ses
 token. Whoever reads the pipe empties it, and only the successor inherits it.
 
 The older form, `<socket fd>:<token>` with the bridge token in `HEINZEL_UI_BROWSER_BRIDGE`, is still read, so an update
-can restart a service whose running version still writes it. Its tokens stay visible until the next restart.
+can restart a service whose running version (before 0.9.99) still writes it. Its tokens stay visible until the next
+restart. Remove it, and `heinzel.heads.web.BROWSER_BRIDGE` with it, in the first version after 0.9.99.
 """
 
 import json
@@ -47,13 +48,14 @@ def offer(listener: int, token: str, bridge: str | None) -> tuple[str, int]:
 def accept(resume: str | None, bridge: str | None) -> tuple[str | None, str | None]:
     """The handed-over `<socket fd>:<token>` and bridge token, from the pipe or from an older version's variables.
 
-    A pipe that isn't one, or holds something else, hands nothing over: the server then starts a fresh session.
+    A pipe that isn't one, or holds something else, hands over no token, only `<socket fd>:`: the server then starts
+    a fresh session on that socket, which would otherwise keep its own port busy.
     """
     named = _PIPE.fullmatch(resume or "")
     if named is None:
         return resume, bridge
     token, handed = _drain(int(named[2]))
-    return (f"{named[1]}:{token}" if token else None), handed or bridge
+    return f"{named[1]}:{token or ''}", handed
 
 
 def _drain(reader: int) -> tuple[str | None, str | None]:

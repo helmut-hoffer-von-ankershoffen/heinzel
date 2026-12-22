@@ -458,6 +458,29 @@ def test_a_restarted_process_shows_no_token_to_other_programs_of_the_user():
     assert bridge not in done.stderr
 
 
+@pytest.mark.skipif(sys.platform == "win32", reason="the service restarts by exec on macOS and Linux")
+def test_a_restart_into_a_version_that_reads_no_pipe_frees_the_port_for_it(tmp_path):
+    """An update put back, or a downgrade: that version took its own port for busy and gave up after 30 s."""
+    older = (
+        "import os, socket, sys\nwith socket.socket() as s:"
+        "\n    print(s.connect_ex(('127.0.0.1', int(os.environ['PORT']))) != 0, 'HEINZEL_UI_RESUME' in os.environ)"
+    )
+    absent = f"import pathlib\n_serve.SUCCESSOR = pathlib.Path({str(tmp_path / '_resume.py')!r})\n"
+    done = subprocess.run(
+        [
+            sys.executable,
+            "-c",
+            PREDECESSOR.replace("become =", f"{absent}os.environ['PORT'] = str(sock.getsockname()[1])\nbecome ="),
+        ],
+        input=json.dumps([TOKEN, None, older]),
+        capture_output=True,
+        text=True,
+        timeout=scaled(30),
+        check=True,
+    )
+    assert done.stdout.splitlines()[1] == "True False"
+
+
 def test_the_cli_shows_what_it_would_install_and_how_to_confirm(kernel):
     from typer.testing import CliRunner
 

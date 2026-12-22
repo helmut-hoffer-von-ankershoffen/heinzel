@@ -15,6 +15,7 @@ from pydantic import JsonValue, TypeAdapter, ValidationError
 from heinzel import Config, HeinzelError, Progress, Prompter, Settings, __version__
 from heinzel.heads import _start_messages as words
 from heinzel.heads import install
+from heinzel.heads._install_channel import installer_settings
 from heinzel.heads._tool_install import inspection_guidance, resolve_target
 from heinzel.kernel import FILENAME, DaemonInstallationLifecycle, Installation, boot
 from heinzel.kernel._desktop_isolation import desktop_isolated
@@ -690,7 +691,7 @@ def _finish_orphaned_change() -> Path | None:
         uv = install.uv_executable()
         installation = Installation(Progress(), prefix=(prefix := resolve_target(uv).prefix), uv=uv)
         current = Version(installation.installed_core_version())
-        latest = install.latest_profile()
+        latest = install.channel_profile(installer_settings())
         retained = install.retained_plugin_conflicts(latest, installation, install.existing_requirements(prefix))
     except (OSError, ValueError) as exc:
         msg = "The interrupted installation could not be inspected; check your connection and retry."
