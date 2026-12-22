@@ -1,5 +1,6 @@
 """The test levels and their deadlines: no Heinzelmännchen import, so depending on them depends on nothing else."""
 
+import math
 import os
 
 __all__ = ["CATEGORIES", "TIMEOUTS", "TIMEOUT_SCALE_VARIABLE", "scaled", "timeout_scale"]
@@ -15,7 +16,7 @@ def timeout_scale() -> float:
         scale = float(os.environ.get(TIMEOUT_SCALE_VARIABLE, "1"))
     except ValueError:
         return 1.0
-    return scale if scale >= 1 and scale == scale and scale != float("inf") else 1.0  # noqa: PLR0124 - NaN check
+    return scale if math.isfinite(scale) and scale >= 1 else 1.0
 
 
 def scaled(seconds: float) -> float:

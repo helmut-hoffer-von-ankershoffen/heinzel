@@ -469,7 +469,7 @@ def expected_jobs(event: str) -> dict[str, str]:
         ],
     }
     (success if event == "pull_request" else skipped).update(
-        ("Conventional commits", "Dependency review", "Sonar ratings")
+        ("Conventional commits", "Dependency review", "Sonar ratings", "Sonar scan")
     )
     return dict.fromkeys(success, "success") | dict.fromkeys(skipped, "skipped")
 
@@ -483,7 +483,9 @@ def focused_jobs(event: str) -> dict[str, str]:
     """
     full = expected_jobs(event)
     success = FOCUSED_SUCCESS | {
-        name for name in ("Conventional commits", "Dependency review", "Sonar ratings") if full[name] == "success"
+        name
+        for name in ("Conventional commits", "Dependency review", "Sonar ratings", "Sonar scan")
+        if full[name] == "success"
     }
     require(success <= set(full), "a focused job is not in the full inventory")
     inventory = dict.fromkeys(success, "success")

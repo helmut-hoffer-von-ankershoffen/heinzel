@@ -973,6 +973,7 @@ def test_homepage_inventory_matches_only_the_structural_and_site_jobs(focused_ga
         "Secret scan",
         "Site tests",
         "Sonar ratings",
+        "Sonar scan",
         "CI OK",
     }
     assert all(
