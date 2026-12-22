@@ -20,7 +20,7 @@ import logging
 import math
 import signal
 from collections import deque
-from collections.abc import Callable, Iterator, Mapping, Sequence
+from collections.abc import Callable, Generator, Mapping, Sequence
 from dataclasses import dataclass, field
 from datetime import datetime, timedelta, tzinfo
 from pathlib import Path
@@ -679,7 +679,7 @@ class Scheduler:
     # Helpers ----------------------------------------------------------------------------------------------------------
 
     @contextlib.contextmanager
-    def _contained(self, task_id: str, now: datetime) -> Iterator[None]:
+    def _contained(self, task_id: str, now: datetime) -> Generator[None]:
         """Keep an error in one task's bookkeeping to that task: it waits BACKOFF_MAX, and the others go on."""
         try:
             yield
