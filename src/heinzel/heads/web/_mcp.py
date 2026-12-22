@@ -33,6 +33,8 @@ from heinzel.heads.web._shutdown import Stopping
 from heinzel.kernel import KERNEL_SECTION, ConfigEditor, HeinzelError, Settings
 
 if TYPE_CHECKING:
+    from mcp.server.streamable_http_manager import StreamableHTTPSessionManager
+
     from heinzel.kernel import _head_view
 
 from heinzel.modules.system.client import McpToken, McpTokens
@@ -79,6 +81,7 @@ class McpEndpoint:
         self._app: ASGIApp | None = None
         self._off: asyncio.Event | None = None
         self._holder: asyncio.Task[None] | None = None
+        self._starting: asyncio.Task[ASGIApp] | None = None
 
     def is_on(self) -> bool:
         """The switch, read again at most every `REREAD_SECONDS`."""
@@ -117,36 +120,51 @@ class McpEndpoint:
             with contextlib.suppress(Exception):
                 await holder
 
+    def _build(self) -> "tuple[ASGIApp, StreamableHTTPSessionManager]":
+        from mcp.server.transport_security import TransportSecuritySettings  # noqa: PLC0415 - as below
+
+        from heinzel.heads import mcp  # noqa: PLC0415 - heavy import, only once the switch is on
+
+        server = mcp.build(self._kernel, "streamable-http", tokens=self._tokens)
+        # The web head's guard has already applied its one Host and Origin policy (as for /api, with the
+        # allowed HTTPS origins): a second, narrower list in the SDK would only drift from it.
+        app = server.streamable_http_app(
+            transport_security=TransportSecuritySettings(enable_dns_rebinding_protection=False)
+        )
+        return app, server.session_manager
+
     async def _running(self) -> ASGIApp:
         async with self._lock:
             if self._app is not None:
                 return self._app
-            from mcp.server.transport_security import TransportSecuritySettings  # noqa: PLC0415 - as below
+            # One start of its own: a request that is cancelled leaves it running, and the next one waits for it.
+            self._starting = self._starting or asyncio.create_task(self._start())
+            return await asyncio.shield(self._starting)
 
-            from heinzel.heads import mcp  # noqa: PLC0415 - heavy import, only once the switch is on
+    async def _start(self) -> ASGIApp:
+        try:
+            return await self._open()
+        finally:
+            self._starting = None
 
-            server = mcp.build(self._kernel, "streamable-http", tokens=self._tokens)
-            # The web head's guard has already applied its one Host and Origin policy (as for /api, with the
-            # allowed HTTPS origins): a second, narrower list in the SDK would only drift from it.
-            app = server.streamable_http_app(
-                transport_security=TransportSecuritySettings(enable_dns_rebinding_protection=False)
-            )
-            manager = server.session_manager
-            ready, off = asyncio.Event(), asyncio.Event()
+    async def _open(self) -> ASGIApp:
+        # In a thread: importing the SDK and building the tools takes long enough to hold up every open page.
+        app, manager = await asyncio.to_thread(self._build)
+        ready, off = asyncio.Event(), asyncio.Event()
 
-            async def hold() -> None:
-                async with manager.run():
-                    ready.set()
-                    with self._stopping.watch() as stopped:
-                        waits = {asyncio.create_task(off.wait()), asyncio.create_task(stopped.wait())}
-                        await asyncio.wait(waits, return_when=asyncio.FIRST_COMPLETED)
-                        for wait in waits:
-                            wait.cancel()
+        async def hold() -> None:
+            async with manager.run():
+                ready.set()
+                with self._stopping.watch() as stopped:
+                    waits = {asyncio.create_task(off.wait()), asyncio.create_task(stopped.wait())}
+                    await asyncio.wait(waits, return_when=asyncio.FIRST_COMPLETED)
+                    for wait in waits:
+                        wait.cancel()
 
-            self._holder = asyncio.create_task(hold())
-            await ready.wait()
-            self._off, self._app = off, app
-            return app
+        holder = asyncio.create_task(hold())
+        await ready.wait()
+        self._holder, self._off, self._app = holder, off, app
+        return app
 
 
 def add_endpoint(app: FastAPI, endpoint: McpEndpoint) -> None:

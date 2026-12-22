@@ -69,8 +69,9 @@ def test_uv_without_a_network_is_a_failed_download_and_leaves_the_tool_as_it_was
     update, tool, lifecycle, _ = service(tmp_path, monkeypatch)
     before = contents(tool.prefix)
     _failing(tool, monkeypatch, words)
-    with pytest.raises(DownloadFailedError, match="couldn't be downloaded"):
+    with pytest.raises(DownloadFailedError, match="couldn't be downloaded") as failed:
         update.apply_announced(news(), current="1.0.0", folder=tmp_path / "state", trial=lambda _: True)
+    assert str(failed.value.__cause__) == words
     assert contents(tool.prefix) == before
     assert tool.startup_state_matches()
     assert not lifecycle.pending

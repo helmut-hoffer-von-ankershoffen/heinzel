@@ -240,7 +240,7 @@ def test_changelog_newer_shows_what_newer_releases_bring(app, monkeypatch):
     assert "\u202e" not in result.stdout
     assert "what you have" not in result.stdout
     assert NOTICE not in result.stderr
-    assert asked == [f"{_github.GITHUB_API}/repos/helmut-hoffer-von-ankershoffen/heinzel/releases?per_page=30&page=1"]
+    assert asked == [f"{_github.GITHUB_API}/repos/helmut-hoffer-von-ankershoffen/heinzel/releases?per_page=16&page=1"]
     as_json = json.loads(runner.invoke(app, ["system", "changelog", "--newer", "--json"]).stdout)
     assert as_json == [
         {

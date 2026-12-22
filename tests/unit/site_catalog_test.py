@@ -407,13 +407,14 @@ def test_install_cta_rejects_profiles_the_actual_installer_would_refuse(mutation
 
 
 def test_website_ready_profile_is_accepted_by_the_actual_installer(tmp_path):
+    from heinzel import Settings
     from heinzel.heads.install import _selected_profile
 
     profile, package = release_pair()
     assert catalog.complete_release(profile, package)
     path = tmp_path / "standard.json"
     path.write_text(json.dumps(profile))
-    parsed = _selected_profile(str(path))
+    parsed = _selected_profile(str(path), Settings())
     assert parsed.core_version == "0.9.2"
     assert len(parsed.artifacts) == 2
 

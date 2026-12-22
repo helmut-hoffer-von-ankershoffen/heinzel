@@ -271,6 +271,10 @@ class Schedule(SchedulePluginNews, ScheduleRetry):
         """Whether a chat answer, an install or a daemon job is running now."""
         return bool(self.waiting_for())
 
+    def serving(self) -> bool:
+        """Whether a chat answer or an install runs in this server now; a daemon job, which no window shows, not."""
+        return bool(self._activity.running() + self._busy_waits())
+
     def waiting_for(self) -> list[str]:
         """What holds off the countdown now, by name: requests that change state, or a daemon job."""
         running = self._activity.running() + self._busy_waits()

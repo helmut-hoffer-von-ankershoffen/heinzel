@@ -42,7 +42,10 @@ class CalendarSources(Protocol):
         ...
 
     def events_for(self, calendar: str, window: Window) -> list[Event]:
-        """Read occurrences from the exact calendar id returned by calendars. Mode: read."""
+        """Read occurrences from the exact calendar id returned by calendars. Mode: read.
+
+        hz calls it from several threads at once, one calendar each: guard a cache the calendars share.
+        """
         ...
 
 

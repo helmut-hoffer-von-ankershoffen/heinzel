@@ -34,3 +34,17 @@ export function reloadHeld(): boolean {
   for (const holding of holds) if (holding()) return true;
   return false;
 }
+
+// What else a restart of the whole desktop app would cut short, though a reload of the page would not wait for it:
+// sound that plays. Its owner registers it.
+const uses = new Set<() => boolean>();
+
+export function registerAppUse(using: () => boolean): () => void {
+  uses.add(using);
+  return () => uses.delete(using);
+}
+
+export function appInUse(): boolean {
+  for (const using of uses) if (using()) return true;
+  return false;
+}

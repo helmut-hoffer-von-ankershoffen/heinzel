@@ -13,7 +13,7 @@ from heinzel import HeinzelError, __version__
 from heinzel.kernel import Installation, Progress
 from heinzel.modules.system import ReleaseNotes, _github
 from heinzel.modules.system import changelog as changelog_module
-from heinzel.modules.system._service import DEFAULT_REPOSITORY, MAX_NOTES, PAGE_SIZE, GitHubReleases, clean
+from heinzel.modules.system._service import DEFAULT_REPOSITORY, MAX_NOTES, MAX_PAGES, PAGE_SIZE, GitHubReleases, clean
 from heinzel.modules.system.changelog import ChangelogSettings, as_markdown, changelog, render, render_released
 
 pytestmark = pytest.mark.unit
@@ -98,7 +98,7 @@ def test_newer_release_keeps_the_day_when_the_publish_instant_is_unknown(github,
     assert "hz 1.1.0 (2026-10-01)" in rendered([note])
 
 
-def test_pages_are_asked_until_one_reaches_the_installed_version_and_never_more_than_four(github):
+def test_pages_are_asked_until_one_reaches_the_installed_version_and_never_more_than_the_limit(github):
     full = [release(f"v9.{n}.0") for n in range(PAGE_SIZE)]
     github.pages = [full, [*full[:-1], release("v0.1.0")]]
     assert len(GitHubReleases("org/heinzel").newer_than("1.0.0", 5)) == PAGE_SIZE
@@ -106,7 +106,7 @@ def test_pages_are_asked_until_one_reaches_the_installed_version_and_never_more_
     github.requests.clear()
     github.pages = [full]
     GitHubReleases("org/heinzel").newer_than("1.0.0", 5)
-    assert len(github.requests) == 4
+    assert len(github.requests) == MAX_PAGES
 
 
 RLO, LRI, RLM, ZWSP, ZWJ, BOM, LINE_SEPARATOR = map(chr, (0x202E, 0x2066, 0x200F, 0x200B, 0x200D, 0xFEFF, 0x2028))

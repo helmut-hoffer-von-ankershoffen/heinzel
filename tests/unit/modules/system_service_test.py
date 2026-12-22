@@ -330,7 +330,7 @@ def test_the_highest_release_is_the_highest_version_not_the_newest(github, answe
     github.answer = answer
     assert GitHubReleases("someone/heinzel").highest_version(2, prereleases=prereleases) == expected
     [(url, headers, timeout)] = github.requests
-    assert (url, timeout) == ("https://api.github.com/repos/someone/heinzel/releases?per_page=30&page=1", 2)
+    assert (url, timeout) == ("https://api.github.com/repos/someone/heinzel/releases?per_page=32&page=1", 2)
     assert "Authorization" not in headers
 
 

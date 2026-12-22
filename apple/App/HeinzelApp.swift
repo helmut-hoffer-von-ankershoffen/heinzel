@@ -2028,6 +2028,7 @@ struct ConnectionView: View {
         .onAppear {
             service.onLost = { presentLocalLoss() }
             service.verifyRecoveredPage = { try await verifyLocalPage($0) }
+            service.renewPageSession = { try await renewLocalPage($0, token: $1) }
             service.onRecovered = { restoreLocalSession($0) }
             service.setForeground(NSApp.isActive)
             statusMenu.prepareQuickChat = { prepareQuickChat() }
@@ -2070,6 +2071,7 @@ struct ConnectionView: View {
             service.setForeground(false)
             service.onLost = nil
             service.verifyRecoveredPage = nil
+            service.renewPageSession = nil
             service.onRecovered = nil
             statusMenu.refreshWorkspaces = nil
         }
@@ -4032,6 +4034,13 @@ struct ConnectionView: View {
         case .denied: throw ConnectionError.accessDenied
         default: throw ConnectionError.unverifiedWorkspace
         }
+    }
+
+    private func renewLocalPage(_ target: Endpoint, token: String) async throws {
+        guard endpoint == target, let view = pageSessions.view(for: loadRevision) else {
+            throw ConnectionError.unverifiedWorkspace
+        }
+        try await WorkspaceWebSession.renew(in: view, for: target, token: token)
     }
 
     private func restoreLocalSession(_ target: Endpoint) {

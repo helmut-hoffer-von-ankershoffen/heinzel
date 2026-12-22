@@ -17,6 +17,21 @@ class Refreshable(Protocol):
     def restart_job(self) -> WebRestart: ...
 
 
+class OwnServerError(HeinzelError):
+    """The process that asks is the web server itself: its manager would end it, and its session with it."""
+
+
+def spare_own(pid: int | None) -> None:
+    """Refuse to have the service manager restart the job of process `pid` when that is this process.
+
+    Raises:
+        OwnServerError: If it is; nothing was asked of the manager.
+    """
+    if pid == os.getpid():
+        msg = "This process is the web service itself; it restarts in place."
+        raise OwnServerError(msg)
+
+
 RESTARTED_SECONDS = 45.0
 """How long `restart` waits for the successor: the old server's restart deadline (30 s) and the new one's boot."""
 
@@ -52,6 +67,29 @@ def confirm_restart(
         sleep(min(poll, remaining))
 
 
+def _restart_other(service: Refreshable, before: WebStatus) -> str | HeadRefresh:
+    """Restart the owned web server and name the retiring instance; or the outcome, when nothing was restarted.
+
+    The process running this update is spared also when its own answer is missing right after an install (a busy or
+    changed control channel) or the first look at the manager failed: the manager would end this update, and with it
+    the session every open window holds (bead bc8p1).
+    """
+    own = HeadRefresh(head="web", status="self", version=before.version, detail="This web server restarts itself next.")
+    if before.pid == os.getpid():
+        return own
+    try:
+        return service.restart_job().retiring_instance
+    except OwnServerError:
+        return own
+    except (OSError, ValueError, HeinzelError, subprocess.SubprocessError) as exc:
+        return HeadRefresh(
+            head="web",
+            status="failed",
+            version=before.version,
+            detail=f"The web server couldn't restart ({exc}). Finish it with `hz ui restart`, then `hz ui status`.",
+        )
+
+
 def refresh_after_update(
     service: Refreshable,
     target: str,
@@ -69,19 +107,9 @@ def refresh_after_update(
     before = service.status()
     if not before.installed:
         return HeadRefresh(head="web", status="not-installed")
-    if before.ready and before.pid == os.getpid():
-        return HeadRefresh(
-            head="web", status="self", version=before.version, detail="This web server restarts itself next."
-        )
-    try:
-        retiring = service.restart_job().retiring_instance
-    except (OSError, ValueError, HeinzelError, subprocess.SubprocessError) as exc:
-        return HeadRefresh(
-            head="web",
-            status="failed",
-            version=before.version,
-            detail=f"The web server couldn't restart ({exc}). Finish it with `hz ui restart`, then `hz ui status`.",
-        )
+    retiring = _restart_other(service, before)
+    if isinstance(retiring, HeadRefresh):
+        return retiring
     deadline = clock() + ready_seconds
     while True:
         now = service.status()

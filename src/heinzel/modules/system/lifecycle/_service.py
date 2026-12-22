@@ -76,7 +76,7 @@ from heinzel.modules.system.lifecycle._web_models import (
     schedule_of,
 )
 from heinzel.modules.system.lifecycle._web_port import wait_for_port
-from heinzel.modules.system.lifecycle._web_refresh import confirm_restart, refresh_after_update
+from heinzel.modules.system.lifecycle._web_refresh import confirm_restart, refresh_after_update, spare_own
 from heinzel.modules.system.lifecycle._web_registration import MAX_PORT, WEB_SERVICE_LABEL, WebRegistration
 from heinzel.modules.system.lifecycle._web_removal import remove_owned_integration
 from heinzel.ports import ServiceManager
@@ -827,7 +827,7 @@ class WebService(WebRegistration):
         except (OSError, ValueError):
             # The control channel is gone or silent (its /tmp folder was cleaned, or the server hangs): the service
             # manager still owns the job, so it restarts it (runtime lifecycle design, section 2).
-            return self.restart_job(record)
+            return self.restart_job(record, spare=False)
         wait = (READY_POLL_SECONDS, self._clock, self._sleep)
         return confirm_restart(self, pid, str(response["instance"]), wait=wait)
 
@@ -849,16 +849,15 @@ class WebService(WebRegistration):
             return LaunchdServiceManager(self.runner, uid=self.uid, base=base, subject="web service")
         return SystemdServiceManager(self.runner, base=base, subject="web service")
 
-    def restart_job(self, record: dict[str, JsonValue] | None = None) -> WebRestart:
-        """Restart the owned web job through its service manager, which needs no control channel.
-
-        macOS: launchd's `kickstart -k`; Linux: systemd's `restart` of the user unit.
+    def restart_job(self, record: dict[str, JsonValue] | None = None, *, spare: bool = True) -> WebRestart:
+        """Restart the owned web job through launchd's `kickstart -k` or systemd's `restart`; no control channel needed.
 
         Raises:
-            HeinzelError: If the job is not owned and loaded, or the manager refuses.
+            HeinzelError: If the job is not owned and loaded, the manager refuses, or (`spare`) it is this process.
         """
         record = record or self._record()
-        loaded, _pid = self._manager(record)
+        loaded, pid = self._manager(record)
+        spare_own(pid if spare else None)
         if record is None or not loaded:
             msg = "No owned web service is loaded, so there is nothing to restart. Inspect `hz ui status`."
             raise HeinzelError(msg)

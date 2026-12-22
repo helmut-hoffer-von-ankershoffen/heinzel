@@ -97,7 +97,9 @@ the row says so with a warning.
 
 `--yes` is still accepted and does nothing. With automatic updates enabled, the local Mac app offers a
 30-second countdown after the backend updates. The app then quits, updates and reopens. Cancel to keep it open,
-then choose **Restart to update** from the footer when you're ready.
+then choose **Restart to update** from the footer when you're ready. The countdown waits while you type, while text you
+haven't sent or saved is left in a field, while a dialog or terminal is open, while music plays and while a page in the
+built-in browser plays or holds text you typed. An open window that nobody uses and a locked screen don't hold it.
 
 ## A plugin whose repository can't be read
 
@@ -132,6 +134,12 @@ hz system channel --to stable --yes
 **Update channel** in Settings makes the same choice. It survives updates, and choosing a channel installs nothing
 until you update. Going back to stable never downgrades: edge stays installed until stable is as new, and then the next
 update moves you to stable. Your settings, plugins and data stay as they are.
+
+The channel also survives `hz system uninstall`, and `hz-install` follows it: on edge it installs the newest release
+candidate that passed its acceptance tests (or stable, once that is newer), on stable and on a new Mac the latest stable
+release. `hz system uninstall` ends with the command that brings back an app that fits what it kept. If a newer version
+wrote the kept data than the one `hz-install` would install, it changes nothing and prints the command that installs the
+fitting one; `--profile` names an app yourself. `hz-install --dry-run` says the same without installing.
 
 ## Tools the app uses
 

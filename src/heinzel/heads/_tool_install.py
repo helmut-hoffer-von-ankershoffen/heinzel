@@ -432,12 +432,7 @@ def run_tool(  # noqa: PLR0913, PLR0917 - explicit selected installation and ver
             recovery = installation.tool_install_command("heinzel", [])
             python = recovery[recovery.index("--python") + 1]
             with kept.command(command, wheels, {name: item[1] for name, item in expected.items()}) as selected:
-                installation.run(
-                    [*selected, "--python", python],
-                    "The app refresh failed.",
-                    "Installing Heinzelmännchen",
-                    target.environment,
-                )
+                _refresh([*selected, "--python", python], target, installation, kept, command[0])
         try:
             generation = installation.startup_fingerprint()
             generation = _verify_and_normalize(
@@ -470,6 +465,28 @@ def run_tool(  # noqa: PLR0913, PLR0917 - explicit selected installation and ver
         msg = _fresh_failure(target, command[0], environment)
         raise HeinzelError(msg) from exc
     return generation
+
+
+def _refresh(command: list[str], target: ToolTarget, installation: Installation, kept: Kept, uv: str) -> None:
+    """Run the refresh of an existing tool; a kept commit uv can't fetch any more names the way on.
+
+    Only the removal route is named, which never needs that commit: `hz system update` can leave a core that follows a
+    commit or a branch as it is, and asks uv for a plugin from git at the same lost commit.
+
+    Raises:
+        HeinzelError: If uv fails; the tool is as it was.
+    """
+    try:
+        installation.run(command, "The app refresh failed.", "Installing Heinzelmännchen", target.environment)
+    except HeinzelError as exc:
+        missing = kept.missing_commit(str(exc))
+        if missing is None:
+            raise
+        msg = (
+            f"{exc}\n{missing}. If its repository no longer has that commit, install the profile's versions instead: "
+            f"{_removal_route(target, uv, installation, sys.platform)}"
+        )
+        raise HeinzelError(msg) from exc
 
 
 def _verify_existing_versions(

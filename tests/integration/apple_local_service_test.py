@@ -41,7 +41,7 @@ if mode == "oversized":
     exit(0)
 
 token = "x" * 43
-if mode == "backoff" and os.path.exists("listener.port"):
+if mode in {"backoff", "renew"} and os.path.exists("listener.port"):
     # A later explicit attach supplies a new launch token for the existing listener.
     with open("listener.port") as listener:
         port = listener.read().strip()
@@ -53,7 +53,7 @@ if mode == "backoff" and os.path.exists("listener.port"):
 answered = []
 class Handler(BaseHTTPRequestHandler):
     def do_GET(self):
-        accepted = "y" * 43 if mode == "backoff" and os.path.exists("rotation") else token
+        accepted = "y" * 43 if mode in {"backoff", "renew"} and os.path.exists("rotation") else token
         if self.headers.get("Authorization") != "Bearer " + accepted:
             self.send_error(401)
             return
@@ -80,7 +80,7 @@ class Handler(BaseHTTPRequestHandler):
 
 # The owned service: not a child of the app. The attach command forks it off, prints its link and exits.
 server = LoopbackThreadingHTTPServer(("127.0.0.1", 0), Handler)
-if mode == "backoff":
+if mode in {"backoff", "renew"}:
     with open("listener.port", "w") as listener:
         listener.write(str(server.server_port))
 service = os.fork()
@@ -105,6 +105,7 @@ PROBES = {
     "lifecycle-errors",
     "continuity",
     "page-authorization",
+    "renew",
 }
 
 
@@ -153,6 +154,7 @@ def local_service_probe(tmp_path_factory: pytest.TempPathFactory) -> Path:
         "oversized",
         "lifecycle-errors",
         "page-authorization",
+        "renew",
     ],
 )
 def test_mac_app_attaches_to_the_owned_service_and_never_spawns_or_stops_one(
@@ -171,7 +173,7 @@ def test_mac_app_attaches_to_the_owned_service_and_never_spawns_or_stops_one(
             timeout=scaled(15),
         )
         # Loss and explicit reattachment after rotation need a second attach. Concurrent starts share one.
-        expected_attaches = 2 if mode in {"lost", "backoff"} else 1
+        expected_attaches = {"lost": 2, "backoff": 2, "renew": 4}.get(mode, 1)
         assert (tmp_path / "argv").read_text(encoding="utf-8") == "attach\n" * expected_attaches
     finally:
         record = tmp_path / "service.pid"

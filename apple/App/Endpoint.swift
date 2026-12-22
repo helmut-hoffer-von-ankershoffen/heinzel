@@ -109,6 +109,9 @@ struct Endpoint: Equatable {
         self.url = url
     }
 
+    /// The service this app attached to on this Mac: only `loopback` admits http, and only for 127.0.0.1.
+    var isThisMac: Bool { origin.scheme == "http" && origin.host == "127.0.0.1" }
+
     func displayAddress(observedIP: String? = nil) -> String {
         let host = observedIP ?? origin.host(percentEncoded: false) ?? origin.absoluteString
         let formatted = host.contains(":") && !host.hasPrefix("[") ? "[" + host + "]" : host

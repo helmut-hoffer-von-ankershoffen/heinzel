@@ -146,7 +146,6 @@ class UpdateService(UpdateChannels):
         It holds the installation's update lock (`_across_processes`), so it never runs beside a `hz system update`.
         """
         with self._across_processes("automatic"):
-            self._undownloaded = None
             answer = self._apply_announced(announced, current=current, folder=folder, trial=trial)
             if answer.updated:
                 self._follow_plugins()
@@ -204,7 +203,8 @@ class UpdateService(UpdateChannels):
             HeinzelError: As `apply_announced` says.
             OSError: If the copy can't be taken; nothing was installed.
         """
-        folder = folder or self._state_folder()
+        # Reset here, not in the caller: a checker would take the cause of its later `raise ... from` for None.
+        self._undownloaded, folder = None, folder or self._state_folder()
         ToolSnapshot.recover_interrupted(self._installation, folder)
         chosen = self._chosen(announced, current)
         if isinstance(chosen, AnnouncedUpdate):

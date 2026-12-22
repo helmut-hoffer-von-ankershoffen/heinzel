@@ -9,11 +9,12 @@
 Every variant gets its own empty HOME and HZ_* folders and its own port, without updates, native notifications, the
 keychain or the desktop app, and an environment without any token or socket of yours. On macOS each one also runs
 under `sandbox-exec`: it can start only its own Python and the system's basic tools, sees nothing below Homebrew,
-/usr/local, /Applications and ~/.local/bin, and reaches no network but itself. hz looks for tools in those folders on
-its own, so a short PATH alone would not keep them out. `--with-real-tools` drops that wall: plugins then run the real
-command line tools installed here, which may act as you. Compare only variants with the same plugins. A loaded machine
-makes wall times noisy: the runs interleave and the report gives medians, but judge a change by `*_instructions`
-(macOS counts them per process) and CPU time first.
+/usr/local, /Applications and ~/.local/bin, writes nothing to your home but its own installation, and reaches no other
+computer. It can still read your home and reach every server on this machine, a running hz too. hz looks for tools in
+those folders on its own, so a short PATH alone would not keep them out. `--with-real-tools` drops that wall: plugins
+then run the real command line tools installed here, which may act as you. Compare only variants with the same
+plugins. A loaded machine makes wall times noisy: the runs interleave and the report gives medians, but judge a change
+by `*_instructions` (macOS counts them per process) and CPU time first.
 """
 
 import argparse
@@ -132,7 +133,10 @@ def own_folders(hz: Path) -> tuple[Path, ...]:
 
 
 def wall(own: tuple[Path, ...]) -> str:
-    """The `sandbox-exec` profile of one variant: only its own programs and the system's, and only the loopback."""
+    """The `sandbox-exec` profile of one variant: only its own programs and the system's, and only the loopback.
+
+    It writes nothing below the real home but its own installation; its sandbox lies in the temporary folder.
+    """
 
     def below(folders: tuple[str, ...]) -> str:
         return " ".join(f"(subpath {json.dumps(folder)})" for folder in folders)
@@ -144,6 +148,8 @@ def wall(own: tuple[Path, ...]) -> str:
             "(allow default)",
             f"(deny file-read* {below(tuple(str(folder) for folder in hidden()))})",
             f"(allow file-read* {below(mine)})",
+            f"(deny file-write* {below((str(Path.home().resolve()),))})",
+            f"(allow file-write* {below(mine)})",
             "(deny process-exec*)",
             f"(allow process-exec* {below((*SYSTEM_FOLDERS, *mine))})",
             f"(deny process-exec* {' '.join(f'(literal {json.dumps(tool)})' for tool in ACTING)})",

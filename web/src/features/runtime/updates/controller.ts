@@ -32,6 +32,8 @@ export type UpdateStatus = {
   installed?: string | null;
   /** Whether no chat answer, install or daemon job runs on the server now; older servers omit it. */
   idle?: boolean;
+  /** As `idle`, but a daemon job doesn't count: the desktop app's own restart waits for this; older servers omit it. */
+  app_idle?: boolean;
   /** The desktop app on this Mac and whether it is older than this server; none without one or on older servers. */
   desktop?: DesktopAppStatus | null;
 };

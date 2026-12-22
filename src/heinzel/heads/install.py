@@ -10,6 +10,7 @@ import sys
 import tempfile
 from collections.abc import Generator, Mapping
 from contextlib import contextmanager
+from http import HTTPStatus
 from http.client import HTTPMessage
 from pathlib import Path
 from typing import IO, cast, override
@@ -22,7 +23,15 @@ from packaging.utils import InvalidWheelFilename, canonicalize_name, parse_wheel
 from packaging.version import InvalidVersion, Version
 from pydantic import BaseModel, ConfigDict, Field, ValidationError
 
-from heinzel import Config, HeinzelError, Progress, Settings
+from heinzel import HeinzelError, Progress, Settings
+from heinzel.heads._install_channel import (
+    PROFILE_ROOT,
+    accepted_candidates,
+    installer_settings,
+    kept_version,
+    refuse_older,
+    release_source,
+)
 from heinzel.heads._prerequisites import prepare as prepare_tools
 from heinzel.heads._tool_install import (
     resolve_target,
@@ -34,7 +43,6 @@ from heinzel.heads._tool_install import (
 from heinzel.kernel import DaemonInstallationLifecycle, Installation, boot, subprocess_environment
 from heinzel.kernel.install._uv_locate import find_uv
 
-PROFILE_ROOT = "https://github.com/helmut-hoffer-von-ankershoffen/heinzel-plugins/releases/download"
 PROFILE_LATEST = "https://github.com/helmut-hoffer-von-ankershoffen/heinzel-plugins/releases/latest"
 PROFILE_TAG = "https://github.com/helmut-hoffer-von-ankershoffen/heinzel-plugins/releases/tag/app-v"
 MAX_PROFILE = 1024 * 1024
@@ -172,17 +180,16 @@ def _http_problem(phase: str, error: HTTPError) -> str:
     )
 
 
-def latest_profile() -> AppProfile:
-    """Resolve the governed latest stable app without GitHub's anonymous REST API quota.
+@contextmanager
+def _discovery() -> Generator[None]:
+    """Say in plain words what stopped the discovery of a published app, without echoing any URL.
 
     Raises:
-        HeinzelError: If discovery, release authority or the immutable profile cannot be verified.
+        HeinzelError: If the release server refuses or the profile is not valid.
         ReleaseUnavailableError: If the release server could not be reached.
     """
     try:
-        with build_opener(_AppRedirects()).open(Request(PROFILE_LATEST, method="HEAD"), timeout=TIMEOUT) as response:
-            version = _app_release_version(response.url)
-        profile = read_profile(f"{PROFILE_ROOT}/app-v{version}/standard.json")
+        yield
     except HTTPError as error:
         msg = _http_problem("App profile discovery", error)
         raise HeinzelError(msg) from None
@@ -195,7 +202,16 @@ def latest_profile() -> AppProfile:
             "no installation was started."
         )
         raise HeinzelError(msg) from None
-    if profile.core_version != str(version):
+
+
+def _release_profile(version: str) -> AppProfile:
+    """Read the profile of the standard app release `version` and bind it and every package to that release.
+
+    Raises:
+        HeinzelError: If it names another version, an old format or a package outside the release.
+    """
+    profile = read_profile(f"{PROFILE_ROOT}/app-v{version}/standard.json")
+    if profile.core_version != version:
         msg = "App profile verification failed: its Core version does not match its immutable app release."
         raise HeinzelError(msg)
     if profile.format != PROFILE_FORMAT:
@@ -206,6 +222,57 @@ def latest_profile() -> AppProfile:
             msg = "App profile verification refused a package outside its immutable standard app release."
             raise HeinzelError(msg)
     return profile
+
+
+def latest_profile() -> AppProfile:
+    """Resolve the governed latest stable app without GitHub's anonymous REST API quota.
+
+    Raises:
+        HeinzelError: If discovery, release authority or the immutable profile cannot be verified.
+        ReleaseUnavailableError: If the release server could not be reached.
+    """
+    with _discovery():
+        with build_opener(_AppRedirects()).open(Request(PROFILE_LATEST, method="HEAD"), timeout=TIMEOUT) as response:
+            version = _app_release_version(response.url)
+        return _release_profile(str(version))
+
+
+def _candidate_profile(version: str) -> AppProfile | None:
+    """The app profile of release candidate `version`, or None when none is published.
+
+    Raises:
+        HTTPError: If the release server answers with any error but not found.
+    """
+    try:
+        return _release_profile(version)
+    except HTTPError as error:
+        if error.code != HTTPStatus.NOT_FOUND:
+            raise
+        error.close()
+        return None
+
+
+def channel_profile(settings: Settings) -> AppProfile:
+    """The newest standard app on the kept update channel: the latest stable, or on edge an accepted candidate.
+
+    `main` has no published app, so it takes edge's. Edge takes the latest stable once that is newer than every
+    accepted candidate.
+
+    Raises:
+        HeinzelError: If the channel's newest app cannot be found or verified; edge never falls back to stable then.
+    """
+    if settings.update_channel == "stable":
+        return latest_profile()
+    for candidate in accepted_candidates(release_source(settings)):
+        with _discovery():
+            profile = _candidate_profile(candidate.version)
+        if profile is None:
+            continue  # accepted, but its app is not published: the next older candidate
+        if next(item.sha256 for item in profile.artifacts if item.name == "heinzel") != candidate.sha256:
+            msg = "App profile verification failed: its Core is not the wheel that passed the acceptance tests."
+            raise HeinzelError(msg)
+        return profile
+    return latest_profile()
 
 
 def excluded_plugins(history: Path) -> set[str]:
@@ -537,15 +604,39 @@ def _write_standard_receipt(directory: Path, profile: AppProfile) -> None:
         partial.unlink(missing_ok=True)
 
 
-def _selected_profile(source: str | None) -> AppProfile:
-    """Resolve an explicit or latest composition that supports this installer's managed lifecycle.
+def _refuse_older_than_kept(profile: AppProfile, settings: Settings) -> None:
+    """Refuse an app older than the kept data, before anything changes; a newer installed app stays and counts.
+
+    Raises:
+        HeinzelError: If a newer Heinzel wrote the kept data than the one that would run after this install.
+    """
+    selected = Version(profile.core_version)
+    kept = kept_version(settings)
+    if kept is None or kept <= selected:
+        return
+    uv = find_uv()
+    try:
+        prefix = None if uv is None else resolve_target(uv, create=False).prefix
+    except (HeinzelError, OSError, subprocess.SubprocessError):
+        prefix = None  # uv's folders are gone or unusable, so no installed app can stay in place
+    if prefix is not None and os.path.lexists(prefix):
+        try:
+            installed = Installation(Progress(), prefix=prefix, uv=uv).installed_core_version()
+            selected = max(selected, Version(installed))
+        except (HeinzelError, OSError, ValueError):
+            return  # a tool that cannot be inspected: the installation refuses or repairs it, with its own way out
+    refuse_older(selected, kept)
+
+
+def _selected_profile(source: str | None, settings: Settings) -> AppProfile:
+    """Resolve an explicit composition, or the channel's newest, that supports this installer's managed lifecycle.
 
     Raises:
         HeinzelError: If an explicit profile uses the legacy lifecycle.
         ValueError: If the profile is invalid or no compatible release exists.
         OSError: If release metadata cannot be read.
     """
-    profile = read_profile(source) if source else latest_profile()
+    profile = read_profile(source) if source else channel_profile(settings)
     if profile.format != PROFILE_FORMAT:
         msg = "This app profile uses the legacy installation lifecycle. Choose a current compatible standard app."
         raise HeinzelError(msg)
@@ -566,9 +657,11 @@ def main(argv: list[str] | None = None, *, newer_profile: AppProfile | None = No
     parser.add_argument("--history", type=Path, help=argparse.SUPPRESS)
     args = parser.parse_args(argv)
     try:
-        profile = newer_profile if newer_profile is not None else _selected_profile(args.profile)
+        settings = installer_settings()
+        profile = newer_profile if newer_profile is not None else _selected_profile(args.profile, settings)
+        if newer_profile is None and not args.profile:  # a named profile is the person's own choice
+            _refuse_older_than_kept(profile, settings)
         # History is data only. Disabled modules remain disabled in the untouched configuration file.
-        settings = Config.load().settings(Settings, "hz")
         history = args.history or settings.data_dir / "plugins.jsonl"
         exclusions = excluded_plugins(history)
         selected = [item for item in profile.artifacts if item.name == "heinzel" or item.name not in exclusions]

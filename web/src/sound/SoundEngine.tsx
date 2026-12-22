@@ -15,6 +15,7 @@ import { AlbumVisual } from "./AlbumVisual";
 import { ALBUM_TITLE, nativeAlbum, restoreAlbumFromHost, useAlbum } from "./album";
 import { albumShareTarget } from "./album-links";
 import { setDocked, setMinimized } from "./dock";
+import { useSoundHoldsRestart } from "./inUse";
 import { rememberLastPick, restoreLastPick } from "./lastPick";
 import { type Inputs, rampSeconds, type Signals, targetGain, type Why, why } from "./machine";
 import { type EarconView, type LayerView, Mixer } from "./mixer";
@@ -61,6 +62,7 @@ function useLevel(inputs: Inputs, fadeSeconds: number): Level {
 }
 
 export function SoundEngine() {
+  useSoundHoldsRestart();
   const list = useSoundscapes();
   const sound = useSound();
   const album = useAlbum();

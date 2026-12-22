@@ -10,6 +10,7 @@ __lazy_modules__ = [
 ]
 
 import contextvars
+import threading
 from collections.abc import Callable
 from concurrent.futures import ThreadPoolExecutor
 from datetime import UTC, date, datetime, time, timedelta, tzinfo
@@ -52,7 +53,11 @@ CALENDAR_WRITE = Requirement.parse("calendar:write")
 SET_LOCATION = "set_working_location"
 LOOKAHEAD_DAYS = 2
 READERS = 4
-"""Calendars of one answer read at the same time; the meetings answer runs three such rounds side by side."""
+"""Calendars read at the same time in this process: the meetings answer runs three rounds of reads side by side, and
+each read may start a tool of its own."""
+READ_WAIT = 5.0
+"""Seconds a read waits for its turn, then it runs anyway: a calendar that hangs must never stop the others."""
+_READING = threading.BoundedSemaphore(READERS)
 MAX_CALENDARS = 100
 """The window ends at midnight this many days after today: the rest of today and all of tomorrow."""
 
@@ -169,6 +174,7 @@ def read_selected(
 def _read_calendar(reader: CalendarSources, source: CalendarSource, window: Window) -> tuple[list[Copy], str | None]:
     """The events of one calendar and why it could not be read; what a read gave before it failed still counts."""
     held: list[Copy] = []
+    turn = _READING.acquire(timeout=READ_WAIT)
     try:
         held.extend(
             (source.id, source.primary, _on_local_days(event, window.since.tzinfo))
@@ -178,6 +184,9 @@ def _read_calendar(reader: CalendarSources, source: CalendarSource, window: Wind
         return held, f"{clean_text(source.title)}: {exc}"
     except Exception as exc:  # noqa: BLE001 - keep other calendars visible when one adapter read fails
         return held, f"{clean_text(source.title)}: {type(exc).__name__}"
+    finally:
+        if turn:
+            _READING.release()
     return held, None
 
 

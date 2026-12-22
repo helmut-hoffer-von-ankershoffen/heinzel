@@ -407,6 +407,56 @@ final class IntegratedBrowser: NSObject, WKNavigationDelegate, WKUIDelegate {
         emptyStatus = "empty"
     }
 
+    #if os(macOS)
+    /// Pages asked whether they are in use that never answered: one stuck in a script is not asked again.
+    private static let unanswered = NSHashTable<WKWebView>.weakObjects()
+
+    /// Whether a restart of the app would cut something short that the workspace's page cannot see: someone typing in
+    /// the app, text left in one of its windows, or in any built-in browser a page that plays or holds edited fields.
+    /// Only this Mac's own workspace, which updates the app, may know; nil, with nothing looked at, for any other.
+    /// A page that does not answer within `limit` counts as in use.
+    static func inUse(for endpoint: Endpoint, typing window: TimeInterval = 120,
+                      limit: Duration = .seconds(2)) async -> Bool? {
+        guard endpoint.isThisMac else { return nil }
+        if NSApp?.isActive == true,
+           CGEventSource.secondsSinceLastEventType(.combinedSessionState, eventType: .keyDown) < window { return true }
+        let texts = (NSApp?.windows ?? []).compactMap { $0.isVisible ? $0.firstResponder as? NSTextView : nil }
+        if texts.contains(where: { $0.isEditable && !$0.string.isEmpty }) { return true }
+        for view in panes.allObjects.flatMap({ $0.tabs.compactMap(\.view) }) where await inUse(view, limit: limit) {
+            return true
+        }
+        return false
+    }
+
+    private static func inUse(_ view: WKWebView, limit: Duration) async -> Bool {
+        guard !unanswered.contains(view) else { return true }
+        return await withCheckedContinuation { continuation in
+            let reply = GuestLookupReply(continuation)
+            reply.timeout = Task {
+                do { try await Task.sleep(for: limit) } catch { return }
+                unanswered.add(view)
+                reply.finish(true)
+            }
+            Task {
+                let used = await holdsWork(view)
+                unanswered.remove(view)
+                reply.finish(used)
+            }
+        }
+    }
+
+    private static func holdsWork(_ view: WKWebView) async -> Bool {
+        if await view.requestMediaPlaybackState() == .playing { return true }
+        // A page that refuses the script (it is loading or gone) holds nothing a person typed.
+        let edited = try? await view.callAsyncJavaScript("""
+            const text = 'textarea, input:not([type]), input:is([type=text], [type=email], [type=url], [type=tel], [type=number], [type=password])';
+            return [...document.querySelectorAll(text)].some(field => !field.readOnly && field.value !== '' &&
+                field.value !== field.defaultValue && field.getClientRects().length > 0);
+            """, arguments: [:], in: nil, contentWorld: .defaultClient) as? Bool
+        return edited == true
+    }
+    #endif
+
     @discardableResult
     private func addTab() -> Tab {
         let tab = Tab()

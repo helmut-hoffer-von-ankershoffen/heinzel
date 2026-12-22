@@ -102,6 +102,11 @@ class UpdateStatus(BaseModel):
         description="Whether no chat answer, install or daemon job runs now, the same check automatic updates wait "
         "for; the app restarts on its own only while idle.",
     )
+    app_idle: bool = Field(
+        default=True,
+        description="Whether no chat answer or install runs now. The desktop app restarts on its own only then; a "
+        "daemon job does not hold it off, since the app's restart leaves the daemon and this server running.",
+    )
     desktop: DesktopAppStatus | None = Field(
         default=None, description="The desktop app on this Mac and whether it is out of date; none without one."
     )
@@ -249,19 +254,21 @@ def _start_desktop_update() -> "RunningProcess":
     )
 
 
-def add_updates(
+def add_updates(  # noqa: PLR0913 - the server's parts and its two busy checks, all by keyword
     app: FastAPI,
     kernel: "_head_view.HeadKernel",
     static: Path | None,
     *,
     restartable: bool,
     busy: Callable[[], bool] = lambda: False,
+    app_busy: Callable[[], bool] | None = None,
 ) -> None:
     """Expose only authenticated transport facts; never refresh releases or run the updater during a read."""
     frontend = _frontend(static)
     installation = kernel.resolve(Installation)
     installed_at = _installed_at(installation)
-    _add_desktop_update(app, kernel, restartable=restartable, busy=busy)
+    app_busy = app_busy or busy
+    _add_desktop_update(app, kernel, restartable=restartable, busy=app_busy)
 
     @app.get("/update-status", tags=["web"])
     def status(response: Response) -> UpdateStatus:
@@ -297,6 +304,7 @@ def add_updates(
             reason=reason,
             installed=_installed_core(installation) if restartable else None,
             idle=not busy(),
+            app_idle=not app_busy(),
             desktop=_desktop_status(),
         )
 

@@ -54,7 +54,12 @@ final class LocalService: NSObject, NSApplicationDelegate, ObservableObject {
     var onLost: (() -> Void)?
     var verifyRecoveredPage: ((Endpoint) async throws -> Void)?
     var onRecovered: ((Endpoint) -> Void)?
+    /// Give the retained page this Mac's new session, without a reload: the service that restarted knows no older one.
+    var renewPageSession: ((Endpoint, String) async throws -> Void)?
     var probeInterval: Duration = .seconds(5)
+    /// Behind other apps or a locked screen the service is only asked whether it still knows this session. The page's
+    /// own requests are what updates this app, so a session lost there may not wait for the person to come back.
+    var backgroundInterval: Duration = .seconds(60)
     var lostAfter = 3
     var probe: (Endpoint) async throws -> Endpoint.Lifecycle = { try await $0.readLifecycle() }
     var wait: (Duration) async throws -> Void = { try await Task.sleep(for: $0) }
@@ -250,15 +255,37 @@ final class LocalService: NSObject, NSApplicationDelegate, ObservableObject {
         }
     }
 
-    private func verifyPage(_ endpoint: Endpoint) async throws {
+    /// Whether the page needed a new session for it: what the old one was refused must then be read again.
+    @discardableResult
+    private func verifyPage(_ endpoint: Endpoint) async throws -> Bool {
         guard let verifyRecoveredPage else { throw ConnectionError.unverifiedWorkspace }
-        try await verifyRecoveredPage(endpoint)
+        do {
+            try await verifyRecoveredPage(endpoint)
+            return false
+        } catch ConnectionError.authentication {
+            try Task.checkCancellation()
+            guard try await renewSession(for: endpoint) else { throw ConnectionError.authentication }
+            try await verifyRecoveredPage(endpoint)
+            return true
+        }
     }
 
-    private func verifySelectedSession(_ endpoint: Endpoint) async throws -> (authority: SessionAuthority, version: String?) {
+    /// The service was restarted without its session (launchd, a crash, `hz system update` in a terminal). It has just
+    /// answered, so attaching again only reads its new link, as a click on "Sign in" does. A service that moved to
+    /// another address meanwhile is left to the person.
+    private func renewSession(for endpoint: Endpoint) async throws -> Bool {
+        guard let renewPageSession, pending == nil, let fresh = try? await attach() else { return false }
+        try Task.checkCancellation()
+        guard selected == endpoint, fresh.origin == endpoint.origin, fresh != endpoint, let token = fresh.token
+            else { return false }
+        try await renewPageSession(endpoint, token)
+        return true
+    }
+
+    private func verifySelectedSession(_ endpoint: Endpoint) async throws
+        -> (authority: SessionAuthority, version: String?, renewed: Bool) {
         if pageAuthenticatedSession == endpoint && recovery == nil {
-            try await verifyPage(endpoint)
-            return (.page, nil)
+            return (.page, nil, try await verifyPage(endpoint))
         }
         // During an outage the native request can distinguish a stopped loopback listener.
         // Its 401 only rejects the launch token. WebKit verifies its own credentials in place.
@@ -267,12 +294,11 @@ final class LocalService: NSObject, NSApplicationDelegate, ObservableObject {
             version = try await probe(endpoint).version
         } catch ConnectionError.authentication {
             try Task.checkCancellation()
-            try await verifyPage(endpoint)
-            return (.page, nil)
+            return (.page, nil, try await verifyPage(endpoint))
         }
         try Task.checkCancellation()
         if recovery != nil { try await verifyPage(endpoint) }
-        return (.launch, version)
+        return (.launch, version, false)
     }
 
     /// One task owns both observation and recovery. Each change of selection, user intent or
@@ -280,7 +306,11 @@ final class LocalService: NSObject, NSApplicationDelegate, ObservableObject {
     private func watch(checkNow: Bool = false) {
         monitor?.cancel()
         monitor = nil
-        guard let endpoint = selected, foreground, !sleeping, recovery == nil || recovery?.retries == true else { return }
+        guard let endpoint = selected, !sleeping, recovery == nil || recovery?.retries == true else { return }
+        guard foreground else {
+            if recovery == nil { monitor = Task { await keepSession(endpoint) } }
+            return
+        }
         monitor = Task {
             var misses = 0
             var retry = 0
@@ -294,14 +324,14 @@ final class LocalService: NSObject, NSApplicationDelegate, ObservableObject {
                 immediate = false
                 guard !Task.isCancelled else { return }
                 do {
-                    let (authority, version) = try await verifySelectedSession(endpoint)
+                    let (authority, version, renewed) = try await verifySelectedSession(endpoint)
                     guard !Task.isCancelled else { return }
                     if let version { ClientIdentity.backendVersion = version }
                     let adoptedPage = authority == .page && pageAuthenticatedSession != endpoint
                     if adoptedPage { pageAuthenticatedSession = endpoint }
                     if authority == .launch && pageAuthenticatedSession == endpoint { pageAuthenticatedSession = nil }
                     misses = 0
-                    if recovery != nil || adoptedPage {
+                    if recovery != nil || adoptedPage || renewed {
                         recovery = nil
                         onRecovered?(endpoint)
                     }
@@ -327,6 +357,22 @@ final class LocalService: NSObject, NSApplicationDelegate, ObservableObject {
                         return
                     }
                 }
+            }
+        }
+    }
+
+    /// In the background nothing is shown and no loss is reported: the foreground check, which starts at once when the
+    /// app is active again, decides that. Only a refused session is replaced.
+    private func keepSession(_ endpoint: Endpoint) async {
+        while !Task.isCancelled {
+            do { try await wait(backgroundInterval) } catch { return }
+            guard !Task.isCancelled else { return }
+            guard let (authority, version, renewed) = try? await verifySelectedSession(endpoint),
+                  !Task.isCancelled else { continue }
+            if let version { ClientIdentity.backendVersion = version }
+            if authority == .page, renewed || pageAuthenticatedSession != endpoint {
+                pageAuthenticatedSession = endpoint
+                onRecovered?(endpoint)
             }
         }
     }

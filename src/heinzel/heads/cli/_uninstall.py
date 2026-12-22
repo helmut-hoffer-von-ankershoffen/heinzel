@@ -12,6 +12,8 @@ import sys
 from dataclasses import dataclass
 from pathlib import Path
 
+from heinzel import __version__
+from heinzel.heads._install_channel import LATEST_COMMAND, reinstall_command
 from heinzel.kernel import Config, HeinzelError, OfflineUninstall, Settings, boot
 
 REMOVED = (
@@ -31,6 +33,8 @@ class Plan:
 
     kept: tuple[tuple[str, Path], ...]
     desktop: Path | None
+    reinstall: str = LATEST_COMMAND
+    """The command that brings back an app that fits what stays, for the kept update channel."""
 
     def as_json(self) -> str:
         """The preview for scripts: the scope and the retained paths, nothing removed."""
@@ -42,6 +46,7 @@ class Plan:
                 "kept": [{"what": what, "path": str(path)} for what, path in self.kept],
                 "kept_elsewhere": list(KEPT_ELSEWHERE),
                 "desktop_app": None if self.desktop is None else str(self.desktop),
+                "reinstall": self.reinstall,
             },
             ensure_ascii=False,
         )
@@ -74,7 +79,7 @@ def plan() -> Plan:
         ("cache", settings.cache_dir),
         *(("configuration", file.path) for file in config.files if file.exists),
     ]
-    return Plan(tuple(kept), _desktop())
+    return Plan(tuple(kept), _desktop(), reinstall_command(settings.update_channel, __version__))
 
 
 def _desktop_before(desktop: Path) -> str:
@@ -86,6 +91,12 @@ def _desktop_before(desktop: Path) -> str:
 
 def _desktop_after(desktop: Path) -> str:
     return f"The desktop app is still at {desktop} and no longer works. Move it to the Trash to remove it."
+
+
+def _again(found: Plan | None) -> str:
+    """How to come back; without a readable configuration the installer itself says which channel it needs."""
+    command = reinstall_command(None, __version__) if found is None else found.reinstall
+    return f"Install again any time with `{command}`."
 
 
 def _preview(found: Plan) -> str:
@@ -103,7 +114,7 @@ def _summary(message: str, found: Plan | None) -> str:
         lines += ["Kept:", *(f"  - {what}: {path}" for what, path in found.kept)]
         if found.desktop is not None:
             lines.append(_desktop_after(found.desktop))
-    lines.append("Install again any time with `uvx heinzel@latest`.")
+    lines.append(_again(found))
     return "\n".join(lines) + "\n"
 
 
@@ -156,7 +167,9 @@ def _dry_run(found: Plan | None, problem: str, *, as_json: bool) -> int:
     if found is None:
         sys.stderr.write(f"The preview could not read your configuration; nothing was changed. {problem}\n")
         return 1
-    sys.stdout.write(found.as_json() + "\n" if as_json else _preview(found) + "Nothing was changed.\n")
+    sys.stdout.write(
+        found.as_json() + "\n" if as_json else _preview(found) + _again(found) + "\nNothing was changed.\n"
+    )
     return 0
 
 

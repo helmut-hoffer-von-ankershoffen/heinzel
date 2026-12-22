@@ -157,8 +157,9 @@ import WebKit
             WorkspacePage(endpoint: Endpoint(address + "/#token=" + String(repeating: "x", count: 40), loopback: true)!, id: index)
         }
         let recover = CommandLine.arguments[1] == "recover-draft"
+        let renew = CommandLine.arguments[1] == "renew-session"
         let rotate = CommandLine.arguments[1] == "rotated-lifecycle"
-        precondition(pages.count == (recover || rotate ? 1 : 9))
+        precondition(pages.count == (recover || rotate || renew ? 1 : 9))
         let firstOpen = CommandLine.arguments[1] == "first-open"
         let fixture = SwitchFixture(firstOpen ? nil : pages[0])
         let host = NSHostingView(rootView: FixtureStack(fixture: fixture))
@@ -168,6 +169,27 @@ import WebKit
         if rotate {
             try await wait { fixture.loaded.contains(0) }
             try await verifySupersededLifecycle(in: fixture.tabs[0]!, for: pages[0].endpoint)
+            return
+        }
+        if renew {
+            try await wait { fixture.loaded.contains(0) }
+            let view = fixture.tabs[0]!
+            _ = try await view.evaluateJavaScript("""
+                sessionStorage.setItem('hz.token', 'the-session-before-the-restart');
+                history.pushState(null, '', '/draft');
+                document.querySelector('textarea').value = 'An unsent note';
+                window.toldToReadAgain = 0;
+                addEventListener('storage', () => { window.toldToReadAgain++; });
+                void 0;
+                """)
+            let refused = await WorkspaceWebSession.issue(in: view, for: pages[0].endpoint)
+            precondition(refused == .signIn)
+            try await WorkspaceWebSession.renew(in: view, for: pages[0].endpoint, token: "fixture-value")
+            let accepted = await WorkspaceWebSession.issue(in: view, for: pages[0].endpoint)
+            precondition(accepted == nil)
+            let kept = try await view.evaluateJavaScript(
+                "[location.pathname, document.querySelector('textarea').value, window.toldToReadAgain].join('|')") as? String
+            precondition(kept == "/draft|An unsent note|1", "The page was reloaded or not told: \(kept ?? "nil")")
             return
         }
         if recover {

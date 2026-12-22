@@ -515,3 +515,12 @@ next candidate is gone; a plan saved with one loads and ignores it). Every integ
 marker bound to the wheel's digest, the digest first seen, the digest asked again before installing, the trial
 start and the rollback. The release is found through PyPI and github.com's download redirect (`_release_index`), so a
 check each minute spends no GitHub REST budget. Stable is unchanged: every 30 minutes, 6 hours, accepted releases only.
+
+**Amendment, 22 Dec: the standard installer follows the kept channel.** `hz-install` reads `update_channel` from the
+settings an uninstall keeps, in the user's scope as the updater does: a project's `hz.toml` has no say. On edge (and on
+`main`, which has no published app) it installs the app profile of the newest release candidate that is published and
+has an acceptance marker bound to its wheel's digest, which must also be the profile's Core. The digest first seen and
+a minimum age set by hand hold back automatic updates only, not an installation a person starts. Without a candidate, or once stable is newer, it installs the latest
+stable. An unreadable setting or candidate list stops the installation; it never becomes stable silently. On either
+channel it refuses to install an app older than the version that last wrote the kept data, unless a person names a
+profile, and prints the command for the fitting one. Without settings the installer stays on stable (ADR 0110).

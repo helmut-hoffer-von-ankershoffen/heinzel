@@ -40,6 +40,18 @@ def test_webview_auth_context_is_immutable_and_main_frame_scoped() -> None:
     assert "navigationFailed(WorkspaceProblem(navigationError: error), in: view)" in failed
 
 
+def test_only_this_macs_own_workspace_can_ask_whether_the_app_is_in_use() -> None:
+    """The refusal itself runs in `apple_browser_clear_test`; here: the page's request goes nowhere else."""
+    navigation = (ROOT / "apple/App/Navigation.swift").read_text(encoding="utf-8")
+    assert navigation.count("IntegratedBrowser.inUse(") == 1
+    asked = navigation.split('message.body as? String == "in-use"', 1)[1].split("return (used, nil)", 1)[0]
+    assert "IntegratedBrowser.inUse(for: endpoint)" in asked
+    view = (ROOT / "apple/App/WorkspaceView.swift").read_text(encoding="utf-8")
+    local = view.split('let localCommands = endpoint.origin.scheme == "http"', 1)[1].split(': ""', 1)[0]
+    assert "inUse: () =>" in local
+    assert view.count("postMessage('in-use')") == 1
+
+
 def test_widget_rotation_recreates_only_the_current_workspace_view() -> None:
     app = (ROOT / "apple/App/HeinzelApp.swift").read_text(encoding="utf-8")
     handler = app.split(

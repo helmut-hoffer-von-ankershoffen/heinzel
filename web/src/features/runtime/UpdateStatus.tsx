@@ -23,7 +23,12 @@ import {
   type UpdateAnswers,
   updateDesktopApp,
 } from "@/features/runtime/updates/controller";
-import { desktopRestartTarget, localMacClient, useDesktopCountdown } from "@/features/runtime/updates/desktopCountdown";
+import {
+  desktopRestartTarget,
+  localMacClient,
+  restartRefused,
+  useDesktopCountdown,
+} from "@/features/runtime/updates/desktopCountdown";
 import { PaneChannel } from "@/features/runtime/updates/PaneChannel";
 import { PluginKeep } from "@/features/runtime/updates/PluginKeep";
 import { PluginRefresh } from "@/features/runtime/updates/PluginRefresh";
@@ -155,7 +160,16 @@ export function UpdateStatus() {
     onError: () => console.info(JSON.stringify({ event: "web.update.desktop", outcome: "failed" })),
   });
   const { mutate: runDesktopUpdate } = desktopUpdate;
-  const restartDesktop = useCallback(() => runDesktopUpdate(true), [runDesktopUpdate]);
+  const desktopTarget = desktopRestartTarget(query.data);
+  const restartDesktop = useCallback(
+    () =>
+      runDesktopUpdate(true, {
+        onError: () => {
+          if (desktopTarget) restartRefused(desktopTarget);
+        },
+      }),
+    [runDesktopUpdate, desktopTarget],
+  );
   // "Check for Updates…" in the desktop app menu opens this pane and does the same check.
   useEffect(
     () =>
@@ -172,7 +186,7 @@ export function UpdateStatus() {
     mutationFn: () => readUpdatePlan(AbortSignal.timeout(PLAN_TIMEOUT_MS)),
     onSuccess: setPreviewPlan,
   });
-  // hz on the edge or main channel is moved by a person, never by automatic updates.
+  // hz on the main channel is moved by a person, never by automatic updates; on edge they install candidates too.
   const config = useConfig();
   const settings = config.data?.settings;
   // Until the settings answered, the channel is unknown, and with it what a click installs: nothing is offered.
@@ -334,7 +348,6 @@ export function UpdateStatus() {
       active.current?.abort();
     };
   }, [run]);
-  const desktopTarget = desktopRestartTarget(status);
   const countdown = useDesktopCountdown(
     desktopTarget,
     !query.isError &&
@@ -348,7 +361,7 @@ export function UpdateStatus() {
       recovery === "none" &&
       !desktopUpdate.isPending &&
       !desktopUpdate.isSuccess,
-    status?.idle !== false,
+    (status?.app_idle ?? status?.idle) !== false,
     restartDesktop,
   );
   // A newer core is installed but this server still runs the old one (a restart was missed): load it on its own once

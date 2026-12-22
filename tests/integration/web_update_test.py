@@ -100,6 +100,7 @@ def test_update_facts_are_authenticated_cache_only_and_keep_source_intent(make_k
         "reason": None,
         "installed": None,
         "idle": True,
+        "app_idle": True,
         "desktop": None,
     }
 
@@ -370,6 +371,25 @@ def test_automatic_desktop_restart_follows_the_channels_automatic_updates_follow
     app = client(make_kernel, tmp_path, automatic=True, channel=channel)
     assert app.post("/api/update-status/desktop?automatic=true", headers=AUTH).status_code == status
     assert len(started) == (status == 202)
+
+
+def test_a_daemon_job_every_minute_never_holds_off_the_apps_own_restart(make_kernel, tmp_path, monkeypatch):
+    """22 Dec: a job ran in every minute. The app's restart leaves the daemon alone: only the server's work counts."""
+    _app_here(monkeypatch, "0.0.1", "native")
+    monkeypatch.setattr(_updates.platform, "system", lambda: "Darwin")
+    monkeypatch.setattr(Kernel, "fresh_settings", lambda self: self.settings)
+    monkeypatch.setattr(web.AutoUpdater, "waiting_for", lambda _self: ["a daemon job"])
+    started = []
+    monkeypatch.setattr(_updates.SYSTEM_RUNNER, "spawn", lambda command, **_kwargs: started.append(command))
+    app = client(make_kernel, tmp_path, automatic=True, channel="edge")
+    status = app.get("/api/update-status", headers=AUTH).json()
+    assert (status["idle"], status["app_idle"]) == (False, True)
+    monkeypatch.setattr(web.AutoUpdater, "serving", lambda _self: True)
+    assert app.get("/api/update-status", headers=AUTH).json()["app_idle"] is False
+    assert app.post("/api/update-status/desktop?automatic=true", headers=AUTH).status_code == 409
+    monkeypatch.setattr(web.AutoUpdater, "serving", lambda _self: False)
+    assert app.post("/api/update-status/desktop?automatic=true", headers=AUTH).status_code == 202
+    assert len(started) == 1
 
 
 @pytest.mark.parametrize("version", [__version__, None])
