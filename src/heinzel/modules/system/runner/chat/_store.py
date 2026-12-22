@@ -41,7 +41,7 @@ from heinzel.modules.system.runner.chat._models import (
     ChatSummary,
 )
 from heinzel.modules.system.runner.chat._policy import guarded_settings, refusal
-from heinzel.services.core._durable_state import read_text
+from heinzel.services.core._durable_state import StateUnreadableError, read_text
 
 PRIVATE_DIR = 0o700
 PRIVATE_FILE = 0o600
@@ -418,21 +418,54 @@ class ChatStore(McpChatSessions):
         chats = self._actions_chats(durable_session, self.personal_owner())
         return sorted(chats, key=lambda chat: chat.created)
 
-    def _actions_chats(self, durable_session: str, owner: str) -> list[ChatSession]:
-        found: list[ChatSession] = []
+    def _naming(self, session_id: str) -> tuple[list[tuple[Path, ChatSession]], list[tuple[str, str]]]:
+        """The chats whose file names `session_id`, and the ones that name it but can't be used.
+
+        A chat that does not name it is no concern of the search, whatever its file holds or whether it can be read.
+
+        Returns:
+            The chats found with their folders, and (folder name, why) for each that names the session but can't be
+            read now, or does not fit this version (a word of a newer hz).
+        """
+        found: list[tuple[Path, ChatSession]] = []
+        unread: list[tuple[str, str]] = []
         paths = sorted(self.root.glob(f"*/{SESSION}")) if self.root.is_dir() else []
         for path in paths:
             try:
-                raw = ChatSession.model_validate_json(read_text(path, "A chat") or "")
+                text = read_text(path, "A chat") or ""
+                if session_id not in text:
+                    continue
+                found.append((path, ChatSession.model_validate_json(text)))
+            except StateUnreadableError as refused:
+                unread.append((path.parent.name, str(refused)))
             except ValidationError:
-                continue  # content that was read and does not fit: not a chat
+                unread.append((path.parent.name, "it is damaged or from a newer hz"))
+        return found, unread
+
+    @staticmethod
+    def _unread_chat(unread: list[tuple[str, str]]) -> HeinzelError:
+        """The refusal that names the chat that can't be used, and what to do about it."""
+        name, why = unread[0]
+        msg = f"Chat {name} can't be used now ({why}). `hz chat remove {name}` if you can do without it."
+        return HeinzelError(msg)
+
+    def _actions_chats(self, durable_session: str, owner: str) -> list[ChatSession]:
+        """The Heinzel's actions chats; a chat that can't be read refuses only when it may be the one asked for.
+
+        Raises:
+            HeinzelError: If no chat was found and one that names the session can't be used.
+        """
+        found: list[ChatSession] = []
+        named, unread = self._naming(durable_session)
+        for path, raw in named:
             context = raw.context
             if context is None or context.kind != "heinzel" or context.ref != durable_session:
                 continue
             if raw.personal_session_id != durable_session or raw.personal_owner_id != owner:
                 continue
-            with contextlib.suppress(HeinzelError):
-                found.append(self.load(path.parent.name))
+            found.append(self.load(path.parent.name))  # a refusal here is about this chat alone
+        if not found and unread:
+            raise self._unread_chat(unread)
         return found
 
     def heinzel_of(self, session_id: str) -> str | None:
@@ -591,12 +624,8 @@ class ChatStore(McpChatSessions):
             HeinzelError: If multiple or unbound chats claim this personal session, or a chat can't be read now.
         """
         found: ChatSession | None = None
-        paths = sorted(self.root.glob(f"*/{SESSION}")) if self.root.is_dir() else []
-        for path in paths:
-            try:
-                raw = ChatSession.model_validate_json(read_text(path, "A chat") or "")
-            except ValidationError:
-                continue  # content that was read and does not fit: not a chat
+        named, unread = self._naming(session_id)
+        for path, raw in named:
             if (
                 raw.context is not None
                 and raw.context.kind == "check-in"
@@ -614,6 +643,8 @@ class ChatStore(McpChatSessions):
                 msg = "This personal session has multiple bound chats; inspect them before continuing"
                 raise HeinzelError(msg)
             found = chat
+        if found is None and unread:
+            raise self._unread_chat(unread)
         return found
 
     def find_context(self, kind: str, ref: str, request_id: str) -> ChatSession | None:
@@ -695,6 +726,8 @@ class ChatStore(McpChatSessions):
                 found.append((modified, path, kind))
             elif path.is_dir() and not path.name.startswith("."):
                 with contextlib.suppress(OSError):
+                    if any(child.name == SESSION for child in path.iterdir()):  # it has its file: it stays
+                        continue
                     if datetime.fromtimestamp(path.stat().st_mtime, UTC) < cutoff:
                         shutil.rmtree(path)  # a session that never got its file
         found.sort(reverse=True)
