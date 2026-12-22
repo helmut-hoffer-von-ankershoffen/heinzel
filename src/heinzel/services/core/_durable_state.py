@@ -34,10 +34,8 @@ from heinzel.spec._errors import HeinzelError
 
 _log = logging.getLogger("heinzel.state")
 _MAX_COPIES = 9
-_MAX_QUEUED = 50
 _refused: set[str] = set()
 _CLOSED = {errno.EACCES, errno.EPERM}
-_set_aside: list[tuple[str, Path, Path]] = []
 
 
 LOCK_SECONDS = 10.0
@@ -143,16 +141,34 @@ def keep_damaged(path: Path, what: str) -> Path | None:
 
 
 def _said(what: str, path: Path, copy: Path) -> None:
-    """Log that a damaged file was kept, and queue the one notice that tells the person where it lies."""
-    log_event(_log, "state.damaged.kept", level=logging.WARNING, path=str(path), copy=copy.name)
-    _set_aside.append((what, path, copy))
+    """Log that a damaged file was kept; the notice that tells the person comes from the copy lying there."""
+    log_event(_log, "state.damaged.kept", level=logging.WARNING, path=str(path), what=what, copy=copy.name)
 
 
-def take_set_aside(under: Path) -> list[tuple[str, Path, Path]]:
-    """The files below `under` set aside since the last call (what it was, where it was, where the old one lies)."""
-    taken = [entry for entry in _set_aside if entry[1].is_relative_to(under)]
-    _set_aside[:] = [entry for entry in _set_aside if entry not in taken][-_MAX_QUEUED:]
-    return taken
+def kept_copies(under: Path, *, days: int = 30, depth: int = 3) -> list[Path]:
+    """The `name.damaged-DATE` files below `under` made in the last `days` days: the memory of what was set aside.
+
+    Whichever process set a file aside, this finds it: nothing is held in memory.
+    """
+    found: list[Path] = []
+    limit = datetime.now(UTC).timestamp() - days * 86400
+    pending = [(under, 1)]
+    while pending:
+        folder, level = pending.pop()
+        try:
+            entries = list(os.scandir(folder))
+        except OSError:
+            continue
+        for entry in entries:
+            try:
+                if entry.is_dir(follow_symlinks=False):
+                    if level < depth:
+                        pending.append((Path(entry.path), level + 1))
+                elif ".damaged-" in entry.name and entry.stat(follow_symlinks=False).st_mtime >= limit:
+                    found.append(Path(entry.path))
+            except OSError:
+                continue
+    return sorted(found)
 
 
 def set_aside(path: Path, what: str) -> Path | None:

@@ -26,6 +26,7 @@ import secrets
 import shutil
 import sys
 import threading
+import time
 from collections.abc import Callable, Mapping, Sequence
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
@@ -75,7 +76,7 @@ from heinzel.modules.system.notify._store import Store
 from heinzel.modules.system.notify._upkeep import clean, install_app, look_after, open_command
 from heinzel.modules.system.notify._watch import calendar_keys as _calendar_keys
 from heinzel.modules.system.notify._watch import daemon_state, doctor_problems, watch
-from heinzel.services.core._durable_state import take_set_aside
+from heinzel.services.core._durable_state import kept_copies
 
 logger = logging.getLogger(__name__)
 _EVENTS = get_logger("system.notify")
@@ -91,6 +92,10 @@ SETTINGS_URL = "x-apple.systempreferences:com.apple.Notifications-Settings.exten
 STALE = timedelta(hours=12)
 """A notice that waited longer than this to be shown doesn't pop up any more; it stays in the list."""
 MAX_LOG_PROBLEM = 280
+
+
+COPIES_EVERY = 60.0
+"""Seconds between two looks for files hz set aside."""
 
 
 class NotifyService(DeviceActionPort):
@@ -118,6 +123,8 @@ class NotifyService(DeviceActionPort):
         """
         self.settings = notify
         self.store = Store(settings.state_dir / "notify")
+        self._looking = False
+        self._looked_for_copies = float("-inf")
         self._clock = clock or (lambda: datetime.now(UTC))
         self.hours = policy.working_hours(org, policy.local_zone())
         self._notifier = notifier
@@ -416,6 +423,7 @@ class NotifyService(DeviceActionPort):
 
     def recent(self, limit: int = 50) -> list[Notice]:
         """The latest notices that are still shown, newest first: resolved ones have disappeared."""
+        self._report_set_aside()
         return self._shown(list(reversed(self.store.read())))[:limit]
 
     def _shown(self, notices: list[Notice]) -> list[Notice]:
@@ -493,16 +501,26 @@ class NotifyService(DeviceActionPort):
         return resolved
 
     def _report_set_aside(self) -> None:
-        """One notice for each saved file hz set aside as damaged: what it was and where the old file lies."""
-        for what, _path, copy in take_set_aside(self.store.directory.parent):
-            self.emit(
-                NoticeKind.DOCTOR,
-                "A saved file was damaged",
-                f"{what} could not be read, so hz started it new. The old file lies in {copy}.",
-                route="/",
-                command="hz system doctor",
-                key=f"damaged:{copy.name}",
-            )
+        """One notice for each saved file hz set aside as damaged, wherever that happened: the copies are the memory.
+
+        Looks at most once a minute, so listing notices stays as fast as it was; each copy is told once (its key).
+        """
+        if self._looking or time.monotonic() - self._looked_for_copies < COPIES_EVERY:
+            return
+        self._looking, self._looked_for_copies = True, time.monotonic()
+        try:
+            for copy in kept_copies(self.store.directory.parent):
+                self.emit(
+                    NoticeKind.DOCTOR,
+                    "A saved file was damaged",
+                    f"{copy.name.split('.damaged-')[0]} could not be used, so hz started it new. The old file lies in "
+                    f"{copy}.",
+                    route="/",
+                    command="hz system doctor",
+                    key=f"damaged:{copy.parent.name}/{copy.name}",
+                )
+        finally:
+            self._looking = False
 
     def due(self, now: datetime | None = None) -> list[Notice]:
         """Notices to pop up now, oldest first: not shown, their time come, not stale, within the hour's rate limit.
@@ -928,6 +946,7 @@ class NotifyService(DeviceActionPort):
 
         Resolved notices have disappeared; `resolved` keeps them, for their history.
         """
+        self._report_set_aside()
         kept = list(reversed(self.store.read()))
         if not resolved:
             kept = self._shown(kept)

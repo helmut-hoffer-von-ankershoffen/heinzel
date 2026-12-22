@@ -7,7 +7,7 @@ from pathlib import Path
 
 import pytest
 
-from heinzel import Settings, Status
+from heinzel import Status
 from heinzel.modules.org import _attention_store as store
 from heinzel.modules.system.doctor._saved_state import saved_state_checks
 from heinzel.services.core import _durable_state as durable
@@ -66,21 +66,24 @@ def test_the_wrong_owner_gets_a_chown_of_the_whole_state_folder(tmp_path, monkey
     assert str(tmp_path) in check.fix
 
 
-def test_a_file_set_aside_is_told_once_to_the_person(settings):
+def test_a_file_set_aside_is_told_once_whichever_process_did_it(settings):
     from heinzel.modules.system.notify import NotifyService, NotifySettings
 
-    service = NotifyService(settings, NotifySettings(), {})
-    path = settings.state_dir / "notify" / "other.json"
+    path = settings.state_dir / "clients" / "push.json"  # a list of another module, put aside by some other process
     path.parent.mkdir(parents=True, exist_ok=True)
     path.write_text("x", encoding="utf-8")
-    copy = durable.set_aside(path, "The other list")
+    copy = durable.set_aside(path, "The push devices")
     assert copy is not None
-    service.due()
-    service.due()
+    service = NotifyService(settings, NotifySettings(), {})  # a process that never saw it happen
+    service.recent()
+    service._looked_for_copies = float("-inf")
+    service.recent()
     notices = [n for n in service.recent() if n.key.startswith("damaged:")]
-    assert len(notices) == 1
+    assert len(notices) == 1  # base: only the process that did it told, and only on its next pop-up
     assert copy.name in notices[0].body
-    assert isinstance(settings, Settings)
+    again = NotifyService(settings, NotifySettings(), {})
+    again.recent()
+    assert len([n for n in again.recent() if n.key.startswith("damaged:")]) == 1
 
 
 def _closed_check(roots, *, owner_is_other=False, monkeypatch=None):
