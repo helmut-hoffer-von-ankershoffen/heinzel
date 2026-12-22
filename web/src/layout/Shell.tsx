@@ -823,6 +823,7 @@ function Layout() {
                 "workspace-panel flex flex-col bg-background",
                 flowingWorkspace && panelViews.some((view) => view.id === selectedPanel) ? "min-h-full" : "min-h-0",
                 flowingWorkspace && selectedPanel === "browser" && "h-full",
+                flowingWorkspace && (selectedPanel === "chat" || selectedPanel === "terminal") && "max-h-full",
                 full
                   ? "absolute inset-0"
                   : beside
