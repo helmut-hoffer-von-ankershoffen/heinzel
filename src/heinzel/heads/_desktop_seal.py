@@ -17,6 +17,7 @@ from pathlib import Path
 from typing import Literal
 
 from heinzel import HeinzelError
+from heinzel.heads import _desktop_kept
 from heinzel.heads import _desktop_messages as say
 
 _CODESIGN = "/usr/bin/codesign"
@@ -96,6 +97,19 @@ def require_release(bundle: Path) -> None:
     if notarized.returncode:
         reason = f"Apple's notarization of it can't be confirmed ({_first_line(notarized, bundle)})."
         raise ForeignAppError(reason)
+
+
+def require_download(bundle: Path) -> None:
+    """`require_release` for a downloaded app; one that is refused is not kept for another try.
+
+    Raises:
+        ForeignAppError: If it is refused.
+    """
+    try:
+        require_release(bundle)
+    except ForeignAppError:
+        _desktop_kept.forget()
+        raise
 
 
 def foreign(bundle: Path) -> str | None:

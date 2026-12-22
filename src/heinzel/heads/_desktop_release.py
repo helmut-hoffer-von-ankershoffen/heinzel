@@ -130,6 +130,10 @@ class _NotFoundError(HeinzelError):
     """GitHub has no such resource."""
 
 
+class ReleaseGoneError(HeinzelError):
+    """This release has no app to download, or not any more: another version of hz is needed, not another try."""
+
+
 class GitHubLimitError(HeinzelError):
     """GitHub's limit for requests without a login is used up; `until` says when hz asks again (since 1970)."""
 
@@ -223,7 +227,7 @@ def _release_assets(tag: str, names: set[str], reporter: Reporter = SILENT) -> d
         release = _api(f"releases/tags/{tag}", reporter)
     except _NotFoundError as exc:
         msg = f"No desktop app is published for hz {tag.removeprefix('v')} yet: GitHub has no release {tag}. {LATER}"
-        raise HeinzelError(msg) from exc
+        raise ReleaseGoneError(msg) from exc
     # A release candidate (`vX.Y.ZrcN`) is published as a GitHub pre-release and carries its own desktop assets,
     # verified like stable's (ADR 0114). A build (`vX.Y.Z.devN`) has none, and nobody asks for one. A plain number
     # flagged pre-release is a candidate for Beta once its acceptance marker is there, and held until then.
@@ -417,7 +421,7 @@ def _download(
     except _NotFoundError as exc:
         version = asset.tag.removeprefix("v")
         msg = f"No desktop app is published for hz {version} yet: {target.name} is missing from its release. {LATER}"
-        raise HeinzelError(msg) from exc
+        raise ReleaseGoneError(msg) from exc
 
 
 def _verify(gh: str, asset: Path, proof: Path, core: _CoreManifest) -> None:
@@ -501,7 +505,7 @@ def _refuse_withdrawn(version: str, name: str) -> None:
     file: an update must also work without a network.
 
     Raises:
-        HeinzelError: If the release or its archive is gone.
+        ReleaseGoneError: If the release or its archive is gone.
     """
     url = f"https://github.com/{REPOSITORY}/releases/download/v{version}/{name}"
     try:
@@ -515,7 +519,7 @@ def _refuse_withdrawn(version: str, name: str) -> None:
         return
     _desktop_kept.forget()
     msg = f"The desktop app of hz {version} was withdrawn: its release is no longer public. {LATER}"
-    raise HeinzelError(msg)
+    raise ReleaseGoneError(msg)
 
 
 def _fetch_signed(version: str, directory: Path, reporter: Reporter, flavor: DesktopFlavor) -> Path | None:

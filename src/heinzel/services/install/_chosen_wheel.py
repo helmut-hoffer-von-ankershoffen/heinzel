@@ -2,13 +2,15 @@
 
 Beta and Dev install hz from the release's own wheel, and so may a person, with `hz system update --source`. uv's
 receipt looks the same for both, so hz notes each wheel it is told to install and each one it chooses itself. A chosen
-one is a pin. hz's own keeps updating itself, also after going back to Stable.
+one is a pin. hz's own keeps updating itself, also after going back to Stable. A choice is noted before it installs, and
+the earlier ones stay noted: when the new one fails, or the process ends, the wheel that is still installed is a pin.
 
 Earlier versions noted neither. Without a note a wheel counts as hz's own while Beta or Dev is followed, as
 before, and on Stable only when the updater's saved plan shows that this computer followed Dev; else it stays a pin.
 """
 
 import json
+import re
 from contextlib import suppress
 from dataclasses import dataclass
 from pathlib import Path
@@ -22,33 +24,39 @@ from heinzel.services.install._receipt_pins import CorePin
 NOTE = Path("auto-update/release-wheels.json")
 PLAN = Path("web/auto-update.json")
 """The updater's saved plan (`_schedule_plan.FILENAME`; a test checks)."""
-OWN_KEPT = 10
-"""Own wheels remembered: a rollback goes back to an earlier one, which is still hz's own."""
+KEPT = 10
+"""Wheels remembered of each kind: a rollback goes back to an earlier one, which is still hz's own, or a choice."""
 
 
 @dataclass(frozen=True, slots=True)
 class _Notes:
     chosen: str | None = None
     own: tuple[str, ...] = ()
+    before: tuple[str, ...] = ()
+    """What a person chose before `chosen`; versions from before this field read `chosen` alone."""
 
 
 def _read(state: Path) -> _Notes:
     try:
         data = cast("dict[str, object]", json.loads((state / NOTE).read_text(encoding="utf-8")))
-        chosen, own = data.get("chosen"), data.get("own")
+        chosen, own, before = data.get("chosen"), _texts(data.get("own")), _texts(data.get("before"))
     except (OSError, ValueError, AttributeError):  # no note, or one nobody can read
         return _Notes()
-    listed = cast("list[object]", own) if isinstance(own, list) else []
-    return _Notes(chosen if isinstance(chosen, str) else None, tuple(item for item in listed if isinstance(item, str)))
+    return _Notes(chosen if isinstance(chosen, str) else None, own, before)
+
+
+def _texts(value: object) -> tuple[str, ...]:
+    listed = cast("list[object]", value) if isinstance(value, list) else []
+    return tuple(item for item in listed if isinstance(item, str))
 
 
 def _write(state: Path, notes: _Notes) -> None:
-    private_write(state / NOTE, json.dumps({"chosen": notes.chosen, "own": notes.own}))
+    private_write(state / NOTE, json.dumps({"chosen": notes.chosen, "own": notes.own, "before": notes.before}))
 
 
 def release_wheel(source: str) -> str | None:
     """The release wheel's address in a requirement or URL, without its digest; None for any other source."""
-    url = source.rsplit(" @ ", 1)[-1].strip().partition("#")[0]
+    url = re.split(r"\s*@\s*(?=https://)", source, maxsplit=1)[-1].strip().partition("#")[0]
     return url if url.startswith((_receipt_pins.EDGE_WHEEL_PREFIX, _receipt_pins.RELEASE_WHEEL_PREFIX)) else None
 
 
@@ -60,7 +68,10 @@ def note_chosen(state: Path, source: str) -> None:
         OSError: If the note can't be written.
     """
     if (url := release_wheel(source)) is not None:
-        _write(state, _Notes(url, tuple(item for item in _read(state).own if item != url)))
+        notes = _read(state)
+        earlier = (*notes.before, *([] if notes.chosen is None else [notes.chosen]))
+        before = tuple(item for item in earlier if item != url)[-KEPT:]
+        _write(state, _Notes(url, tuple(item for item in notes.own if item != url), before))
 
 
 def note_own(state: Path, source: str) -> None:
@@ -72,8 +83,9 @@ def note_own(state: Path, source: str) -> None:
     """
     if (url := release_wheel(source)) is not None:
         notes = _read(state)
-        own = (*(item for item in notes.own if item != url), url)[-OWN_KEPT:]
-        _write(state, _Notes(None if notes.chosen == url else notes.chosen, own))
+        own = (*(item for item in notes.own if item != url), url)[-KEPT:]
+        before = tuple(item for item in notes.before if item != url)
+        _write(state, _Notes(None if notes.chosen == url else notes.chosen, own, before))
 
 
 def follows(state: Path | None, pin: CorePin | None, channel: str) -> bool:
@@ -82,7 +94,7 @@ def follows(state: Path | None, pin: CorePin | None, channel: str) -> bool:
     if url is None:
         return False
     notes = _Notes() if state is None else _read(state)
-    if url == notes.chosen:
+    if url == notes.chosen or url in notes.before:
         return False
     return url in notes.own or channel in CANDIDATE_CHANNELS or (state is not None and _followed_dev(state))
 
