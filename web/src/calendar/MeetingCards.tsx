@@ -1,17 +1,20 @@
 // One meeting card for every surface (design v3, 3.4 and 3.7): the menu bar window's middle column, the app's
 // calendar sidebar, the footer pane and the Today tile. The server decides which card is NOW, NEXT, ENDED or THEN, who is
 // late and what the countdown offers; this draws it. The variants differ in how much they show, never in what they say.
-import { ChevronDown, Clock, DoorOpen, ExternalLink, Lock, Video } from "lucide-react";
+import { DoorOpen, ExternalLink, Lock, Video } from "lucide-react";
 import { createContext, type ReactNode, useContext, useState } from "react";
 import { Button } from "@/components/ui/button";
-import { SegmentedControl } from "@/components/ui/segmented";
 import { t } from "@/i18n";
 import { clock, dateLabel, dayKey } from "@/layout/agendaModel";
 import { spanText } from "@/layout/calendarModel";
 import { SignInProblem } from "@/layout/SignInProblem";
 import { conferenceLink } from "@/lib/conferenceLink";
 import { cn } from "@/lib/utils";
+import { AnswerButtons, LOOK, type Look, lookOf } from "./answer";
+import { InvitationsCard } from "./InvitationsCard";
+import { MeetingActs, rowOf } from "./MeetingActs";
 import {
+  afterText,
   type CardEvent,
   type MeetingCards as Cards,
   cardLabel,
@@ -22,11 +25,15 @@ import {
   type Label,
   type MeetingCard,
   type MeetingState,
-  MINUTES,
+  noticeText,
   openUrl,
+  savedText,
   thenLabel,
+  unreadText,
   useMeetingState,
+  weekText,
 } from "./meetings";
+import { OverlapCard } from "./OverlapCard";
 
 export type Variant = "window" | "sidebar" | "compact" | "tile";
 
@@ -66,6 +73,7 @@ function Cards_({ variant, state }: { variant: Variant; state: MeetingState }) {
         {variant === "window" || variant === "compact" || variant === "tile" ? (
           <>
             <p className="break-words">{cards.problem}</p>
+            {unreadText(cards) && <p>{unreadText(cards)}</p>}
             <p className="text-muted-foreground">{t("calendar.card.problem")}</p>
           </>
         ) : (
@@ -74,29 +82,125 @@ function Cards_({ variant, state }: { variant: Variant; state: MeetingState }) {
       </section>
     );
   const chosen = cards.first;
+  const unread = unreadText(cards);
   const full = variant === "window" || variant === "sidebar";
+  // While hz asks which one, the question names them all: no card of one of them beside it.
+  const inQuestion = (card: MeetingCard | null) =>
+    card !== null &&
+    Boolean(cards.overlap?.ask) &&
+    (cards.overlap?.options ?? []).some(
+      (option) => option.title === card.event.title && option.start === Date.parse(card.event.start) / 1000,
+    );
   return (
     <div className="space-y-3" data-variant={variant} data-offline={offline || undefined}>
-      {chosen ? (
+      <Said cards={cards} />
+      {cards.overlap && <OverlapCard overlap={cards.overlap} state={state} small={!full} />}
+      {/* Before the next one, or after the meeting that runs: where it falls in the day. */}
+      {cards.asked && chosen?.kind !== "now" && (
+        <FirstCard card={cards.asked} cards={cards} now={now} variant={variant} state={state} />
+      )}
+      {chosen && chosen.kind === "next" && inQuestion(chosen) ? null : chosen ? (
         <FirstCard card={chosen} cards={cards} now={now} variant={variant} state={state} />
-      ) : (
+      ) : cards.asked ? null : (
         <Block label={{ text: t("calendar.card.nextBare"), tone: "ink" }}>
-          <p className="text-[17px] text-foreground">{t("calendar.card.nothing")}</p>
+          {unread ? (
+            <p className="text-muted-foreground">{unread}</p>
+          ) : (
+            <p className="text-[17px] text-foreground">{t("calendar.card.nothing")}</p>
+          )}
         </Block>
       )}
-      {cards.then && (
-        <ThenCard card={cards.then} first={cards.first} cards={cards} now={now} variant={variant} full={full} />
+      {cards.asked && chosen?.kind === "now" && (
+        <FirstCard card={cards.asked} cards={cards} now={now} variant={variant} state={state} />
       )}
+      {cards.then && !inQuestion(cards.then) && (
+        <ThenCard
+          card={cards.then}
+          first={cards.first}
+          cards={cards}
+          now={now}
+          variant={variant}
+          full={full}
+          state={state}
+        />
+      )}
+      {/* Under what is shown too: a meeting in the calendar that can't be read is not among these cards. */}
+      {unread && (chosen || cards.asked) && <p className="text-sm text-muted-foreground">{unread}</p>}
+      {full && <InvitationsCard cards={cards} />}
+      {full && cards.week && <p className="text-xs text-muted-foreground">{weekText(cards.week)}</p>}
     </div>
   );
 }
 
+/** What just happened, once: a meeting moved or was cancelled, minutes given back; in the morning a day without a break. */
+function Said({ cards }: { cards: Cards }) {
+  const zone = zoneOf(cards);
+  const run = cards.long_run;
+  const lines = [
+    cards.notice ? noticeText(cards.notice, zone) : null,
+    cards.saved ? savedText(cards.saved) : null,
+    cards.countdown?.followed ?? null,
+    run
+      ? t("calendar.card.longRun", {
+          start: clock(run.start * 1000, zone),
+          end: clock(run.end * 1000, zone),
+          title: run.title,
+        })
+      : null,
+  ].filter((line): line is string => line !== null);
+  if (lines.length === 0) return null;
+  return (
+    <div role="status" className="space-y-0.5 text-sm">
+      {lines.map((line) => (
+        <p key={line} className="whitespace-pre-line break-words">
+          {line}
+        </p>
+      ))}
+    </div>
+  );
+}
+
+/** Under the running meeting: when to leave it, or what comes when it ends; then how long it goes on without a break. */
+function Following({ cards }: { cards: Cards }) {
+  const zone = zoneOf(cards);
+  const { countdown } = cards;
+  if (!countdown) return null;
+  const leaves = countdown.runs_until && cards.countdown_target ? cards.countdown_target : null;
+  const chain = countdown.then;
+  return (
+    <>
+      {leaves && cards.then && (
+        <p className="text-sm text-warn">
+          {t("calendar.card.leaveAt", { time: clock(leaves * 1000, zone), title: cards.then.event.title })}
+        </p>
+      )}
+      {countdown.after && <p className="text-sm text-muted-foreground">{afterText(countdown.after, zone)}</p>}
+      {chain && (
+        <p className="text-sm text-muted-foreground">
+          {t(chain.more === 1 ? "calendar.card.chainOne" : "calendar.card.chain", {
+            count: chain.more,
+            time: clock(chain.until * 1000, zone),
+          })}
+        </p>
+      )}
+    </>
+  );
+}
+
 /** A label above its card; the label is the card's name for assistive technology. */
-function Block({ label, children }: { label: Label; children: ReactNode }) {
+function Block({ label, look = "settled", children }: { label: Label; look?: Look; children: ReactNode }) {
   return (
     <section aria-label={label.text} className="space-y-1.5">
       <p className={cn("text-[13px] font-medium tracking-wide uppercase", TONE[label.tone])}>{label.text}</p>
-      <div className="min-w-0 space-y-2 rounded-xl border border-border bg-card p-3 text-sm">{children}</div>
+      <div
+        data-look={look}
+        className={cn(
+          "min-w-0 space-y-2 rounded-xl p-3 text-sm",
+          look === "settled" ? "border border-border bg-card" : LOOK[look],
+        )}
+      >
+        {children}
+      </div>
     </section>
   );
 }
@@ -149,43 +253,28 @@ function FirstCard({
   const { event } = card;
   const label: Label = cardLabel(card, now, cards);
   const compact = variant === "compact" || variant === "tile";
-  const { acts, offline } = state;
+  const row = rowOf(card, state);
   const join = conferenceLink(event.conference_url);
+  // The countdown's row brings its own Join; without one (no countdown, or a running meeting) the link stands alone.
+  const plainJoin = join && card.kind !== "ended" && !row.some((choice) => choice.act === "join") ? join : null;
   const link = eventLink(card, cards);
   const title = event.title || t("calendar.noTitle");
   const running = card.kind === "now";
   const ended = card.kind === "ended";
-  const may = (act: "late" | "extend" | "ended" | "gonext" | "decline") =>
-    !compact && !offline && acts.canAct && card.can.includes(act);
   const back = cards.then?.relation === "back_to_back" && running;
   return (
-    <Block label={label}>
+    <Block label={label} look={lookOf(event)}>
       <div className="flex items-start gap-1.5">
         <h3 className={cn("min-w-0 flex-1 font-semibold break-words", running ? "text-[20px]" : "text-[17px]")}>
           {title}
         </h3>
         {event.private && <PrivateMark />}
-        {join && !running && !ended && !compact && <JoinLink url={join} className="shrink-0" />}
+        {plainJoin && !compact && <JoinLink url={plainJoin} className="shrink-0" />}
       </div>
-      {ended ? (
-        <EndedActions card={card} cards={cards} may={may} acts={acts} />
-      ) : (
+      {!ended && (
         <>
-          {running ? <NowBody event={event} /> : <PlaceRows event={event} compact={compact} />}
-          {join && (variant === "tile" || (running && !compact)) && (
-            <JoinLink url={join} block={running} className={cn(running && "w-full")} />
-          )}
-          {running && may("late") && card.late && (
-            <Button
-              type="button"
-              variant="outline"
-              className="w-full pointer-coarse:min-h-11"
-              disabled={acts.busy}
-              onClick={() => void acts.run("late")}
-            >
-              {t("calendar.card.tellLate")}
-            </Button>
-          )}
+          {running ? <NowBody card={card} /> : <PlaceRows card={card} compact={compact} />}
+          {plainJoin && variant === "tile" && <JoinLink url={plainJoin} />}
           <p className="text-sm text-muted-foreground">
             {running ? (
               <>
@@ -198,25 +287,22 @@ function FirstCard({
               whenLine(event, now, cards)
             )}
           </p>
+          {running && <Following cards={cards} />}
           {back && <p className="text-sm text-warn">{t("calendar.card.nextStartsAtEnd")}</p>}
         </>
       )}
-      <Draft state={state} title={title} />
-      <Status state={state} />
+      <MeetingActs
+        card={card}
+        state={state}
+        small={compact}
+        barred={variant === "sidebar" && barCard(state) === card}
+      />
+      {card.kind === "asked" && !row.length && cards.answerable && !state.offline && <AnswerButtons event={event} />}
       {!compact && <Guests card={card} running={running} />}
       {compact && <CompactGuests card={card} />}
       {!compact && !running && <NotesAndOrganizer event={event} />}
       {!compact && running && <NotesRow event={event} />}
-      {!compact && (
-        <Foot
-          link={link}
-          label={cards.web_label}
-          join={join}
-          canDecline={may("decline")}
-          onDecline={() => void acts.run("decline")}
-          variant={variant}
-        />
-      )}
+      {!compact && <Foot link={link} label={cards.web_label} join={join} variant={variant} />}
     </Block>
   );
 }
@@ -230,17 +316,18 @@ function PrivateMark() {
   );
 }
 
-function JoinLink({ url, block = false, className }: { url: string; block?: boolean; className?: string }) {
+export function JoinLink({ url, block = false, className }: { url: string; block?: boolean; className?: string }) {
   const https = httpsOnly(url) ?? url;
   return (
     <Button
       type="button"
       variant={block ? "solid" : "outline"}
       className={cn(block && "h-10", "pointer-coarse:min-h-11", className)}
+      title={joinText(url)}
       onClick={() => openUrl(https)}
     >
       <Video aria-hidden="true" />
-      {joinText(url)}
+      {t("calendar.act.join")}
     </Button>
   );
 }
@@ -260,8 +347,14 @@ function OpenIn({ url, label }: { url: string; label: string }) {
   );
 }
 
+/** The place as hz's one short line, the calendar's full text as its tooltip. */
+function PlaceLine({ card, full }: { card: MeetingCard; full: string }) {
+  return <span title={full}>{card.where ?? full}</span>;
+}
+
 /** The running meeting: room first and large, then the place. */
-function NowBody({ event }: { event: CardEvent }) {
+function NowBody({ card }: { card: MeetingCard }) {
+  const { event } = card;
   const where = room(event);
   const at = place(event);
   return (
@@ -276,131 +369,41 @@ function NowBody({ event }: { event: CardEvent }) {
       {at && (
         <p className={cn("break-words", where && "pl-[22px]")}>
           <span className="sr-only">{t("calendar.card.place")}: </span>
-          {at}
+          <PlaceLine card={card} full={at} />
         </p>
       )}
     </div>
   );
 }
 
-function Fact({ term, children }: { term: string; children: ReactNode }) {
+/** One column for every label of the card, as wide as the longest ("No answer yet (12)"). */
+function Fact({ term, short = false, children }: { term: string; short?: boolean; children: ReactNode }) {
   return (
     <div className="flex gap-2">
-      <dt className="w-20 shrink-0 text-muted-foreground">{term}</dt>
+      <dt className={cn("shrink-0 whitespace-nowrap text-muted-foreground", short ? "w-14" : "w-32")}>{term}</dt>
       <dd className="min-w-0 flex-1 break-words">{children}</dd>
     </div>
   );
 }
 
-function PlaceRows({ event, compact }: { event: CardEvent; compact: boolean }) {
+function PlaceRows({ card, compact }: { card: MeetingCard; compact: boolean }) {
+  const { event } = card;
   const where = room(event);
   const at = place(event);
   if (!where && !at) return null;
   return (
     <dl className={cn("space-y-0.5", compact && "text-[13px]")}>
-      {where && <Fact term={t("calendar.card.room")}>{where}</Fact>}
-      {at && <Fact term={t("calendar.card.place")}>{at}</Fact>}
-    </dl>
-  );
-}
-
-function EndedActions({
-  card,
-  cards,
-  may,
-  acts,
-}: {
-  card: MeetingCard;
-  cards: Cards;
-  may: (act: "late" | "extend" | "ended" | "gonext" | "decline") => boolean;
-  acts: MeetingState["acts"];
-}) {
-  const follow = cards.then !== null;
-  const buttons: { act: "extend" | "ended" | "gonext"; label: string }[] = [
-    { act: "extend", label: t(follow ? "calendar.card.stayLonger" : "calendar.card.extend") },
-    follow ? { act: "gonext", label: t("calendar.card.goNext") } : { act: "ended", label: t("calendar.card.done") },
-  ];
-  const offered = buttons.filter((button) => may(button.act) || (button.act === "ended" && may("ended")));
-  void card;
-  if (!offered.length) return null;
-  return (
-    <div className="flex flex-wrap gap-2">
-      {offered.map((button) => (
-        <Button
-          key={button.act}
-          type="button"
-          variant="outline"
-          className="pointer-coarse:min-h-11"
-          disabled={acts.busy}
-          onClick={() => void acts.run(button.act)}
-        >
-          {button.label}
-        </Button>
-      ))}
-    </div>
-  );
-}
-
-/** The message the countdown drafted, shown before anything is sent (a decline or a note to the organizer). */
-function Draft({ state, title }: { state: MeetingState; title: string }) {
-  const { acts } = state;
-  const pending = acts.pending;
-  if (!pending?.draft) return null;
-  const heading =
-    pending.act === "decline"
-      ? t("calendar.card.draftDecline", { title })
-      : t("calendar.card.draftLate", { to: pending.draft.to || "" });
-  return (
-    <fieldset aria-label={heading} className="min-w-0 space-y-2 rounded-lg border border-border p-2.5">
-      <p className="font-medium break-words">{heading}</p>
-      <p className="text-sm whitespace-pre-line break-words text-muted-foreground">{pending.draft.text}</p>
-      {pending.act !== "decline" && (
-        <SegmentedControl
-          legend={t("calendar.card.draftMinutes")}
-          value={String(pending.minutes)}
-          onSelect={(value) => void acts.rechoose(Number(value) as (typeof MINUTES)[number])}
-          segments={MINUTES.map((minutes) => ({ value: String(minutes), label: String(minutes), icon: Clock }))}
-        />
+      {where && (
+        <Fact short={compact} term={t("calendar.card.room")}>
+          {where}
+        </Fact>
       )}
-      <div className="flex flex-wrap gap-2">
-        <Button
-          type="button"
-          variant="solid"
-          className="pointer-coarse:min-h-11"
-          disabled={acts.busy}
-          onClick={() => void acts.approve()}
-        >
-          {t(pending.act === "decline" ? "calendar.card.draftDeclineSend" : "calendar.card.draftSend")}
-        </Button>
-        <Button
-          type="button"
-          variant="outline"
-          className="pointer-coarse:min-h-11"
-          disabled={acts.busy}
-          onClick={acts.dismiss}
-        >
-          {t("calendar.card.notNow")}
-        </Button>
-      </div>
-    </fieldset>
-  );
-}
-function Status({ state }: { state: MeetingState }) {
-  const { acts } = state;
-  const text = acts.busy
-    ? t("calendar.card.acting")
-    : acts.problem === "changed"
-      ? t("calendar.card.actChanged")
-      : acts.problem === "failed"
-        ? t("calendar.card.actFailed")
-        : acts.sent
-          ? t("calendar.card.actSent")
-          : null;
-  if (!text) return null;
-  return (
-    <p role="status" className={cn("text-sm", acts.problem ? "text-warn" : "text-muted-foreground")}>
-      {text}
-    </p>
+      {at && (
+        <Fact short={compact} term={t("calendar.card.place")}>
+          <PlaceLine card={card} full={at} />
+        </Fact>
+      )}
+    </dl>
   );
 }
 
@@ -415,7 +418,9 @@ function Guests({ card, running }: { card: MeetingCard; running: boolean }) {
   const [open, setOpen] = useState(!running);
   const g = card.guests;
   const all = g.accepted.length + g.tentative.length + g.pending.length + g.declined.length + g.unknown.length;
-  const answer = !running && card.event.response && card.event.response !== "accepted" ? card.event.response : null;
+  // The card of a meeting you have not settled says so in its label already.
+  const said = card.kind === "asked" || running;
+  const answer = !said && card.event.response && card.event.response !== "accepted" ? card.event.response : null;
   if (all === 0 && !answer) return null;
   const groups = (
     <dl className="space-y-0.5">
@@ -537,56 +542,27 @@ function Foot({
   link,
   label,
   join,
-  canDecline,
-  onDecline,
   variant,
 }: {
   link: string | null;
   label?: string | null;
   join: string | null;
-  canDecline: boolean;
-  onDecline: () => void;
   variant: Variant;
 }) {
-  const [more, setMore] = useState(false);
-  const extras = variant === "sidebar" && (canDecline || join);
+  if (!link && !(variant === "sidebar" && join)) return null;
   return (
-    <div className="space-y-1">
-      <div className="flex flex-wrap items-center justify-between gap-2">
-        {link && label ? <OpenIn url={link} label={label} /> : <span />}
-        {extras && (
-          <Button
-            type="button"
-            variant="ghost"
-            size="sm"
-            aria-expanded={more}
-            className="pointer-coarse:min-h-11"
-            onClick={() => setMore(!more)}
-          >
-            {t("calendar.card.more")}
-            <ChevronDown aria-hidden="true" />
-          </Button>
-        )}
-      </div>
-      {more && extras && (
-        <div className="flex flex-wrap gap-2">
-          {canDecline && (
-            <Button type="button" variant="outline" size="sm" className="pointer-coarse:min-h-11" onClick={onDecline}>
-              {t("calendar.card.decline")}
-            </Button>
-          )}
-          {join && (
-            <Button
-              type="button"
-              variant="outline"
-              size="sm"
-              className="pointer-coarse:min-h-11"
-              onClick={() => void navigator.clipboard?.writeText(join)}
-            >
-              {t("calendar.card.copyJoin")}
-            </Button>
-          )}
-        </div>
+    <div className="flex flex-wrap items-center justify-between gap-2">
+      {link && label ? <OpenIn url={link} label={label} /> : <span />}
+      {variant === "sidebar" && join && (
+        <Button
+          type="button"
+          variant="ghost"
+          size="sm"
+          className="pointer-coarse:min-h-11"
+          onClick={() => void navigator.clipboard?.writeText(join)}
+        >
+          {t("calendar.card.copyJoin")}
+        </Button>
       )}
     </div>
   );
@@ -600,7 +576,9 @@ function ThenCard({
   now,
   variant,
   full,
+  state,
 }: {
+  state: MeetingState;
   card: MeetingCard;
   first: MeetingCard | null;
   cards: Cards;
@@ -611,9 +589,12 @@ function ThenCard({
   const [open, setOpen] = useState(false);
   const { event } = card;
   const label = thenLabel(card, first, now, cards);
-  const join = conferenceLink(event.conference_url);
+  const row = rowOf(card, state);
+  const conference = conferenceLink(event.conference_url);
+  const join = row.length ? null : conference;
   const link = eventLink(card, cards);
-  const where = room(event) ?? place(event);
+  const at = place(event);
+  const where = room(event) ?? (at ? (card.where ?? at) : null);
   const title = event.title || t("calendar.noTitle");
   return (
     <section aria-label={label.text} className="space-y-1.5">
@@ -626,7 +607,7 @@ function ThenCard({
               variant="ghost"
               aria-expanded={open}
               aria-label={t(open ? "calendar.card.fold" : "calendar.card.unfold", { title })}
-              className="h-auto min-w-0 flex-1 justify-start px-1 py-1 text-left text-[15px] font-semibold whitespace-normal break-words pointer-coarse:min-h-11"
+              className="h-auto min-w-0 flex-1 justify-start px-0 py-1 text-left text-[15px] font-semibold whitespace-normal break-words pointer-coarse:min-h-11"
               onClick={() => setOpen(!open)}
             >
               {title}
@@ -638,7 +619,7 @@ function ThenCard({
         </div>
         {!open && (
           <div className="mt-1 flex items-center justify-between gap-2 text-muted-foreground">
-            <p className="min-w-0 break-words">
+            <p className="min-w-0 break-words" title={at ?? undefined}>
               {timeRange(event, cards)}
               {where ? ` · ${where}` : ""}
             </p>
@@ -657,21 +638,24 @@ function ThenCard({
             )}
           </div>
         )}
+        {row.length > 0 && (
+          <div className="mt-2 space-y-2">
+            <MeetingActs
+              card={card}
+              state={state}
+              small={variant === "compact" || variant === "tile"}
+              barred={variant === "sidebar" && barCard(state) === card}
+            />
+          </div>
+        )}
         {open && (
           <div className="mt-2 space-y-2">
             {join && <JoinLink url={join} />}
-            <PlaceRows event={event} compact={false} />
+            <PlaceRows card={card} compact={false} />
             <p className="text-muted-foreground">{whenLine(event, now, cards)}</p>
             <Guests card={card} running={false} />
             <NotesAndOrganizer event={event} />
-            <Foot
-              link={link}
-              label={cards.web_label}
-              join={join}
-              canDecline={false}
-              onDecline={() => undefined}
-              variant={variant}
-            />
+            <Foot link={link} label={cards.web_label} join={conference} variant={variant} />
             <Button
               type="button"
               variant="ghost"
@@ -688,47 +672,28 @@ function ThenCard({
   );
 }
 
-/** The phone's bar above the home indicator: Join, and the countdown's offers for the first card. */
+/** The card whose row the phone's bar shows: the one with the filled button. */
+const barCard = ({ cards, ...state }: MeetingState) =>
+  [cards?.asked, cards?.first, cards?.then].find(
+    (item) => item && rowOf(item, { ...state, cards }).some((choice) => choice.primary),
+  ) ?? null;
+
+/** The phone's bar above the home indicator: the row of the card that has the filled button, else the first's Join. */
 export function PhoneActionBar({ state }: { state: MeetingState }) {
-  const { cards, acts, offline } = state;
-  const card = cards?.first;
-  if (!cards || !card) return null;
-  const join = conferenceLink(card.event.conference_url);
-  const may = (act: "late" | "extend" | "ended" | "gonext") => !offline && acts.canAct && card.can.includes(act);
-  const follow = cards.then !== null;
-  const extras: { act: "late" | "extend" | "ended" | "gonext"; label: string }[] = [
-    ...(card.kind === "now" && card.late && may("late")
-      ? [{ act: "late" as const, label: t("calendar.card.tellLate") }]
-      : []),
-    ...(card.kind === "ended" && may("extend")
-      ? [{ act: "extend" as const, label: t(follow ? "calendar.card.stayLonger" : "calendar.card.extend") }]
-      : []),
-    ...(card.kind === "ended" && follow && may("gonext")
-      ? [{ act: "gonext" as const, label: t("calendar.card.goNext") }]
-      : []),
-    ...(card.kind === "ended" && !follow && may("ended")
-      ? [{ act: "ended" as const, label: t("calendar.card.done") }]
-      : []),
-  ];
-  if (!join && extras.length === 0) return null;
+  const { cards } = state;
+  const card = barCard(state);
+  const join = conferenceLink(cards?.first?.event.conference_url);
+  if (!card && !join) return null;
   return (
     <div
       data-phone-bar=""
       className="flex flex-wrap gap-2 rounded-t-xl border border-b-0 border-border bg-card p-3 pb-[max(0.75rem,env(safe-area-inset-bottom))] sm:hidden"
     >
-      {join && <JoinLink url={join} block className="min-w-0 flex-1" />}
-      {extras.map((extra) => (
-        <Button
-          key={extra.act}
-          type="button"
-          variant="outline"
-          className="h-10 pointer-coarse:min-h-11"
-          disabled={acts.busy}
-          onClick={() => void acts.run(extra.act)}
-        >
-          {extra.label}
-        </Button>
-      ))}
+      {card ? (
+        <MeetingActs card={card} state={state} bar />
+      ) : (
+        join && <JoinLink url={join} block className="min-w-0 flex-1" />
+      )}
     </div>
   );
 }

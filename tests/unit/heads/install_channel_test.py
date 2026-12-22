@@ -14,6 +14,7 @@ from heinzel.heads import bootstrap, install
 from heinzel.heads._tool_install import ToolTarget
 from heinzel.heads.cli import _uninstall
 from heinzel.kernel import EdgeRelease
+from heinzel.modules.system import _channel_file
 from heinzel.services.install import _reinstall_advice as advice
 
 pytestmark = pytest.mark.unit
@@ -55,6 +56,11 @@ class Releases:
     def edge_release(self, _timeout):
         self._check()
         return self.edge_wheel(str(max(map(Version, self.versions))), 1)
+
+    def beta_release(self, _timeout):
+        self._check()
+        plain = [item for item in map(Version, self.versions) if not item.is_prerelease]
+        return self.edge_wheel(str(max(plain)), 1)
 
     def edge_wheel(self, version, _timeout):
         if version not in self.versions:
@@ -193,6 +199,35 @@ def test_a_channel_only_a_newer_hz_knows_installs_stable_and_says_so(mac, capsys
     assert "nightly" not in err
 
 
+@pytest.mark.parametrize(
+    ("name", "expected"),
+    [("beta", "0.9.100"), ("edge", "0.9.101.dev3"), ("dev", "0.9.101.dev3"), ("stable", STABLE)],
+)
+def test_the_installer_follows_the_updaters_rule_on_every_channel(mac, capsys, name, expected):
+    choose(mac, name)
+    mac.releases = Releases(STABLE, "0.9.100", "0.9.101.dev3", accepted=("0.9.100", "0.9.101.dev3"))
+    mac.profiles |= {version: published(version) for version in ("0.9.100", "0.9.101.dev3")}
+    status, out, _err = dry_run(capsys)
+    assert status == 0
+    assert f"Heinzelmännchen {expected}: " in out
+
+
+def test_a_build_without_an_app_gives_way_to_the_one_before_it(mac, capsys):
+    choose(mac, "dev")
+    mac.releases = Releases(STABLE, "0.9.101.dev2", "0.9.101.dev3", accepted=("0.9.101.dev2", "0.9.101.dev3"))
+    mac.profiles["0.9.101.dev2"] = published("0.9.101.dev2")
+    assert "Heinzelmännchen 0.9.101.dev2: " in dry_run(capsys)[1]
+
+
+def test_the_way_back_to_a_candidate_names_its_wheel_because_it_is_not_on_pypi(mac, capsys):
+    wrote(mac, "0.9.100")
+    assert dry_run(capsys)[0] == 1
+    wrote(mac, "0.9.100")
+    message = dry_run(capsys)[2]
+    assert "uvx --from https://github.com/helmut-hoffer-von-ankershoffen/heinzel/releases/download/v0.9.100/" in message
+    assert "heinzel-0.9.100-py3-none-any.whl hz-install --profile" in message
+
+
 def test_a_uv_tool_does_not_vouch_for_an_app_in_another_python(mac, monkeypatch, capsys):
     wrote(mac, "0.9.99rc21")
     mac.target.prefix.mkdir(parents=True)
@@ -226,6 +261,40 @@ def test_a_named_profile_is_the_persons_choice(mac, capsys):
     status, out, _err = dry_run(capsys, "--profile", f"{install.PROFILE_ROOT}/app-v{STABLE}/standard.json")
     assert status == 0
     assert f"Heinzelmännchen {STABLE}: " in out
+
+
+@pytest.mark.parametrize(
+    "case",
+    [
+        (("0.9.100.dev40",), "0.9.100-dev.40, the newest build on Dev, run `uv tool install --managed-python"),
+        (("0.9.100.dev31",), "0.9.100-dev.31, the newest build on Dev, run `uv tool install --managed-python"),
+        (("0.9.100.dev30",), "no newer release is published yet, so wait for the next one"),
+        (("0.9.100",), "to install 0.9.100, the newest that fits it, run `uvx --from https://github.com/"),
+    ],
+)
+@pytest.mark.parametrize("name", ["dev", "stable"])
+def test_data_of_a_deleted_build_names_the_newest_one_never_the_old(mac, capsys, case, name):
+    """The advice named the build that wrote the data, which is deleted after a few days."""
+    published_now, names = case
+    choose(mac, name)
+    wrote(mac, "0.9.100.dev31")
+    mac.releases = Releases(STABLE, *published_now, accepted=published_now)
+    status, _out, err = dry_run(capsys)
+    assert status == 1
+    assert "written by 0.9.100-dev.31" in err
+    assert names in err
+    assert ("without its plugins. Then run `hz system plugin restore --confirm`" in err) is ("uv tool install" in names)
+    assert ("`hz system plugin add clock --confirm`" in err) is ("uv tool install" in names)
+    assert ("dev31-py3" in err) is (published_now == ("0.9.100.dev31",))
+
+
+@pytest.mark.parametrize(("version", "said"), [("0.9.100.dev31", True), ("0.9.99rc21", False), ("0.9.98", False)])
+def test_the_uninstall_says_when_the_plugins_do_not_come_back(mac, monkeypatch, capsys, version, said):
+    choose(mac, "dev")
+    monkeypatch.setattr(_uninstall, "__version__", version)
+    monkeypatch.setattr(_uninstall, "_desktop", lambda: None)
+    assert _uninstall.main(["--dry-run"]) == 0
+    assert ("hz system plugin restore --confirm" in capsys.readouterr().out) is said
 
 
 def test_an_unpublished_writer_has_no_command_to_offer(mac, capsys):
@@ -269,6 +338,18 @@ def test_an_unreadable_candidate_list_fails_closed_with_advice(mac, capsys, erro
     assert "release candidates could not be read; nothing was changed" in message
     assert "--profile" in message
     assert mac.read == []
+
+
+def test_a_channel_file_nested_too_deeply_stops_the_installer_with_one_sentence(mac, monkeypatch, capsys):
+    """It ended in a traceback: the reader let Python's RecursionError through."""
+    choose(mac, "beta")
+    monkeypatch.setattr(_channel_file._github, "read_asset", lambda _url, _timeout: b"[" * 200_000)
+    file = _channel_file.ChannelFile(_channel_file.REPOSITORY, None, {"0" * 16: "A" * 43 + "="})
+    monkeypatch.setattr(mac.releases, "beta_release", file.read)
+    status, _out, err = dry_run(capsys)
+    assert status == 1
+    assert "nothing was changed: the signed list of new releases can't be used: it is no signed file." in err
+    assert "Traceback" not in err
 
 
 @pytest.mark.parametrize("marker", [None, "", "c" * 64])
@@ -394,6 +475,7 @@ def test_the_bare_launchers_recovery_follows_the_channel_too(mac, monkeypatch, t
         (None, "0.9.99rc21", "uvx heinzel@0.9.99rc21"),
         ("stable", "0.9.99rc21", advice.exact_command(Version("0.9.99rc21"))),
         ("edge", "0.9.99.dev1", "uvx heinzel@latest"),
+        ("edge", "0.9.99.dev1+gabc", "uvx heinzel@latest"),
         ("edge", "unknown", "uvx heinzel@latest"),
     ],
 )

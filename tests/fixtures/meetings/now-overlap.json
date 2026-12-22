@@ -1,9 +1,12 @@
 {
   "expected": {
+    "answerable": false,
+    "asked": null,
     "countdown": null,
     "countdown_target": null,
     "first": {
       "can": [],
+      "choices": [],
       "event": {
         "all_day": false,
         "attendees": [
@@ -44,11 +47,15 @@
             "response": "declined"
           }
         ],
+        "color": null,
+        "color_label": null,
         "conference_id": null,
         "conference_url": "https://meet.example.com/abc",
         "description": "Bring the numbers.",
         "end": "2026-12-07T15:00:00Z",
+        "free": false,
         "id": "q1",
+        "kind": "default",
         "location": "Main street 1, Springfield",
         "organized_by_user": false,
         "organizer": {
@@ -62,15 +69,11 @@
         ],
         "start": "2026-12-07T14:00:00Z",
         "status": "confirmed",
+        "timezone": null,
         "title": "Quarterly planning",
         "url": "https://calendar.example.com/e/q1",
         "withheld": [],
-        "kind": "default",
-        "working_location": null,
-        "color": null,
-        "color_label": null,
-        "free": false,
-        "timezone": null
+        "working_location": null
       },
       "guests": {
         "accepted": [
@@ -92,13 +95,20 @@
       },
       "kind": "now",
       "late": false,
-      "relation": null
+      "relation": null,
+      "where": "Main street 1, Springfield"
     },
     "fix": null,
+    "invitations": [],
+    "long_run": null,
+    "notice": null,
     "now": "2026-12-07T14:30:00Z",
+    "overlap": null,
     "problem": null,
+    "saved": null,
     "then": {
       "can": [],
+      "choices": [],
       "event": {
         "all_day": false,
         "attendees": [
@@ -139,11 +149,15 @@
             "response": "declined"
           }
         ],
+        "color": null,
+        "color_label": null,
         "conference_id": null,
         "conference_url": "https://meet.example.com/abc",
         "description": "Bring the numbers.",
         "end": "2026-12-07T15:30:00Z",
+        "free": false,
         "id": "r4",
+        "kind": "default",
         "location": "Main street 1, Springfield",
         "organized_by_user": false,
         "organizer": {
@@ -157,15 +171,11 @@
         ],
         "start": "2026-12-07T14:45:00Z",
         "status": "confirmed",
+        "timezone": null,
         "title": "Design review",
         "url": "https://calendar.example.com/e/r4",
         "withheld": [],
-        "kind": "default",
-        "working_location": null,
-        "color": null,
-        "color_label": null,
-        "free": false,
-        "timezone": null
+        "working_location": null
       },
       "guests": {
         "accepted": [
@@ -187,12 +197,16 @@
       },
       "kind": "then",
       "late": false,
-      "relation": "overlap"
+      "relation": "overlap",
+      "where": "Main street 1, Springfield"
     },
     "timezone": "UTC",
+    "unanswered": 0,
+    "unread": null,
     "v": 1,
     "web_label": "Calendar",
-    "web_today": "https://calendar.example.com/day/2026/12/7"
+    "web_today": "https://calendar.example.com/day/2026/12/7",
+    "week": null
   },
   "inputs": {
     "agenda": {

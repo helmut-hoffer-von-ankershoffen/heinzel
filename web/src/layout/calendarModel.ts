@@ -11,6 +11,10 @@ export type AgendaData = {
   timezone?: string | null;
   current: AgendaMeeting | null;
   next: AgendaMeeting | null;
+  /** Not answered, or maybe, no later than `next`: named as such, never as the next one. */
+  asked?: (AgendaMeeting & { response?: string | null }) | null;
+  /** Invitations without an answer until the end of tomorrow. */
+  unanswered?: number;
   /** Where `current` and `next` are as one short line, as the Mac's countdown says it; absent before .79. */
   current_where?: string | null;
   next_where?: string | null;
@@ -113,6 +117,15 @@ const valid = (m: AgendaMeeting | null | undefined): m is AgendaMeeting => {
   const { start, end } = at(m);
   return Number.isFinite(start) && Number.isFinite(end) && end > start;
 };
+
+/** What the agenda leaves open, for the tooltip and a screen reader: "not answered: Review in 6 min". */
+export function openText(agenda: AgendaData | undefined, now: number): string | null {
+  const asked = agenda?.asked;
+  if (!asked || !valid(asked) || at(asked).end <= now) return null;
+  const word = asked.response === "tentative" ? "maybe" : "not answered";
+  const wait = minutesUntil(at(asked).start, now);
+  return `${word}: ${asked.title} ${wait > 0 ? `in ${spanText(wait)}` : "now"}`;
+}
 
 /** The state machine: unknown, idle, in a meeting (with its next-meeting marker) or in free time. */
 export function glyphModel({ agenda, failed, pending, now }: Input): GlyphModel {

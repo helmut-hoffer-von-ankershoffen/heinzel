@@ -162,7 +162,7 @@ struct WorkspaceVersionObservation: Codable, Equatable {
         switch installedSource {
         case "pypi": "PyPI"
         case "release": "GitHub release"
-        case "edge": "Edge build"
+        case "edge": "GitHub release"
         case "url": "Wheel URL"
         case "git": "Git"
         case "local": "Local checkout"
@@ -171,12 +171,7 @@ struct WorkspaceVersionObservation: Codable, Equatable {
     }
 
     var channelLabel: String? {
-        switch installedChannel {
-        case "stable": "Stable"
-        case "edge": "Edge"
-        case "main": "Main"
-        default: nil
-        }
+        WorkspaceReleaseText.channel(installedChannel)
     }
 
     /// One line for the background service, from the last report only; never "running" without that evidence.

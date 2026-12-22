@@ -1,9 +1,12 @@
 {
   "expected": {
+    "answerable": false,
+    "asked": null,
     "countdown": null,
     "countdown_target": null,
     "first": {
       "can": [],
+      "choices": [],
       "event": {
         "all_day": false,
         "attendees": [
@@ -20,11 +23,15 @@
             "response": null
           }
         ],
+        "color": null,
+        "color_label": null,
         "conference_id": null,
         "conference_url": "https://meet.example.com/standup",
         "description": null,
         "end": "2026-12-07T14:15:00Z",
+        "free": false,
         "id": "o1",
+        "kind": "default",
         "location": "Room 2",
         "organized_by_user": false,
         "organizer": {
@@ -36,15 +43,11 @@
         "rooms": [],
         "start": "2026-12-07T14:00:00Z",
         "status": "confirmed",
+        "timezone": null,
         "title": "Standup",
         "url": null,
         "withheld": [],
-        "kind": "default",
-        "working_location": null,
-        "color": null,
-        "color_label": null,
-        "free": false,
-        "timezone": null
+        "working_location": null
       },
       "guests": {
         "accepted": [],
@@ -59,16 +62,25 @@
       },
       "kind": "next",
       "late": false,
-      "relation": null
+      "relation": null,
+      "where": "Room 2"
     },
     "fix": null,
+    "invitations": [],
+    "long_run": null,
+    "notice": null,
     "now": "2026-12-07T13:20:00Z",
+    "overlap": null,
     "problem": null,
+    "saved": null,
     "then": null,
     "timezone": "UTC",
+    "unanswered": 0,
+    "unread": null,
     "v": 1,
     "web_label": "Calendar",
-    "web_today": "https://calendar.example.com/day/2026/12/7"
+    "web_today": "https://calendar.example.com/day/2026/12/7",
+    "week": null
   },
   "inputs": {
     "agenda": {

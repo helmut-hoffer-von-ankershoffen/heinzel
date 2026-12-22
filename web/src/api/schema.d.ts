@@ -1985,6 +1985,29 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/org/calendar-answer": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Answer one invitation; its organiser hears from the calendar.
+         * @description Answer one invitation; its organiser hears from the calendar.
+         *
+         *     Raises:
+         *         HeinzelError: If declining was not confirmed, another answer is on its way, or the calendar refused this one.
+         */
+        post: operations["org_calendar_answer"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/org/calendar-choose": {
         parameters: {
             query?: never;
@@ -2473,9 +2496,9 @@ export interface paths {
          * Show the update channel, or say what switching changes and, with `--yes`, switch.
          * @description Show the update channel, or say what switching changes and, with `--yes`, switch.
          *
-         *     Default is stable. Switching installs nothing until `hz system update`, and survives updates. Going from edge to
-         *     stable never downgrades: edge stays until stable is as new. The report also names the release edge takes today
-         *     (`edge`), and whether it is a release candidate, so the choice is clear before one exists.
+         *     The channels are stable (the default), beta (the next release, a day earlier) and dev (every new build; stored as
+         *     `edge`). Switching installs nothing until `hz system update`, and survives updates. Going back never downgrades:
+         *     what is installed stays until the chosen channel is as new. The report also names what Beta and Dev take today.
          */
         post: operations["system_channel"];
         delete?: never;
@@ -5018,8 +5041,8 @@ export interface paths {
          *     Why it is not always automatic: automatic updates (setting `auto_update`, `hz system config set auto_update true`)
          *     run in the web server. About every 30 minutes it looks for the newest published stable release (not a draft or
          *     prerelease) and installs it once it is `auto_update_min_age_hours` old (plugins:
-         *     `auto_update_plugin_min_age_hours`); this command installs that same release now, without the wait. On the edge
-         *     channel it looks every minute and a new release installs at once, unless a minimum age is set by hand. The output
+         *     `auto_update_plugin_min_age_hours`); this command installs that same release now, without the wait. On Dev
+         *     it looks every minute and a new release installs at once, unless a minimum age is set by hand. The output
          *     names the web server's next automatic check and each release it holds back, as the running server says them.
          *
          *     Each step shows as it runs, on stderr: the checklist on a terminal, a line per step otherwise. With `--json`
@@ -5892,10 +5915,46 @@ export interface components {
             module: string;
         };
         /**
+         * After
+         * @description What follows the running meeting.
+         */
+        After: {
+            /**
+             * End
+             * @description When it ends, in epoch seconds.
+             */
+            end?: number | null;
+            /**
+             * Join
+             * @description Of a meeting that is still on: its https video link.
+             */
+            join?: string | null;
+            /**
+             * Kind
+             * @description meeting (right after), focus, away (out of office), place (another working location), own (a block without guests), later (something later today), last (nothing more today), back (the longer meeting you stepped out of is still on) or still (the one you did not choose is still on).
+             * @enum {string}
+             */
+            kind: "meeting" | "focus" | "away" | "place" | "own" | "later" | "last" | "back" | "still";
+            /**
+             * Start
+             * @description When it starts, in epoch seconds; you are free until then.
+             */
+            start?: number | null;
+            /**
+             * Title
+             * @description Its title; null for the last one and for a private entry.
+             */
+            title?: string | null;
+            /** @description After the last one: tomorrow's first meeting. */
+            tomorrow?: components["schemas"]["Tomorrow"] | null;
+        };
+        /**
          * Agenda
          * @description The meeting you are in now and your next one, or why they can't be read.
          */
         Agenda: {
+            /** @description A meeting you have not answered or said maybe to (its `response`) that starts no later than `next`; none if there is none. */
+            asked?: components["schemas"]["Event"] | null;
             /**
              * Calendar
              * @description The adapter bound to `calendar`, e.g. google, also when that binding can't be used; none when no calendar is connected.
@@ -5913,7 +5972,7 @@ export interface components {
              * @description The command that connects a calendar when none is; none otherwise (`problem` says what to do).
              */
             fix?: string | null;
-            /** @description The first event starting after now, not all-day and not cancelled, until the end of tomorrow; none if there is none. */
+            /** @description The first meeting starting after now that you accepted or hold yourself, until the end of tomorrow; none if there is none. One you have not settled is `asked`. */
             next?: components["schemas"]["Event"] | null;
             /**
              * Next Where
@@ -5936,6 +5995,12 @@ export interface components {
              * @description Your IANA time zone when known.
              */
             timezone?: string | null;
+            /**
+             * Unanswered
+             * @description How many invitations until the end of tomorrow you have not answered.
+             * @default 0
+             */
+            unanswered: number;
             /**
              * Web Label
              * @description The calendar's name for "Open in ...", e.g. Google Calendar; none without one.
@@ -6487,6 +6552,28 @@ export interface components {
             restorable?: string[];
         };
         /**
+         * CalendarAnswered
+         * @description The answer an invitation has now.
+         */
+        CalendarAnswered: {
+            /**
+             * Event
+             * @description The invitation's id.
+             */
+            event: string;
+            /**
+             * Response
+             * @description Your answer.
+             * @enum {string}
+             */
+            response: "accepted" | "tentative" | "declined";
+            /**
+             * Written
+             * @description Whether the calendar was written; false when it had this answer already.
+             */
+            written: boolean;
+        };
+        /**
          * CalendarChosen
          * @description The calendars switched off for one adapter, as now kept.
          */
@@ -6596,6 +6683,12 @@ export interface components {
              */
             adapter?: string | null;
             /**
+             * Answerable
+             * @description Whether an invitation can be answered from here.
+             * @default false
+             */
+            answerable: boolean;
+            /**
              * Calendars
              * @description Readable calendars, or none for a single-calendar adapter.
              */
@@ -6677,6 +6770,11 @@ export interface components {
              * @description Source calendar id, when reading several calendars.
              */
             calendar_id?: string | null;
+            /**
+             * Choice
+             * @description `aside`: you do not go to it, because you chose another meeting at that time; `open`: another one you accepted starts with it and you have not chosen.
+             */
+            choice?: ("aside" | "open") | null;
             /**
              * Color
              * @description The color the user gave this entry, as sRGB hex `#rrggbb` in lower case; the connector resolves the vendor's color ids. None keeps the calendar's own look; anything that isn't such a color counts as none.
@@ -6782,6 +6880,11 @@ export interface components {
              * @description Where people open it; none if it has no web address.
              */
             url?: string | null;
+            /**
+             * Where
+             * @description Where it is as one short line, as the countdown shows it; `location` stays the full text.
+             */
+            where?: string | null;
             /**
              * Withheld
              * @description Fields the connector left out on purpose, so a window can say so (contract 2).
@@ -7126,6 +7229,54 @@ export interface components {
          */
         CatchUp: "latest" | "all" | "skip";
         /**
+         * Chain
+         * @description What follows the next meeting without a break.
+         */
+        Chain: {
+            /**
+             * More
+             * @description How many more meetings.
+             */
+            more: number;
+            /**
+             * Until
+             * @description When the last of them ends, in epoch seconds.
+             */
+            until: number;
+        };
+        /**
+         * Changed
+         * @description The meeting shown a moment ago changed: said once, quietly.
+         */
+        Changed: {
+            /**
+             * Instead
+             * @description The meeting that counts again, because you had chosen the other one.
+             */
+            instead?: string | null;
+            /**
+             * Kind
+             * @description What happened to it.
+             * @enum {string}
+             */
+            kind: "moved" | "cancelled";
+            /**
+             * Start
+             * @description When it starts now; null for a cancelled one.
+             */
+            start?: number | null;
+            /**
+             * Title
+             * @description Its title.
+             */
+            title: string;
+            /**
+             * Was
+             * @description When it was to start, in epoch seconds.
+             */
+            was: number;
+        };
+        /**
          * Channel
          * @description One way a notice can reach you, and whether it can now.
          */
@@ -7164,23 +7315,28 @@ export interface components {
          */
         ChannelReport: {
             /**
+             * Beta
+             * @description The release Beta takes today; none when it can't be asked now.
+             */
+            beta?: string | null;
+            /**
              * Changed
              * @description Whether this call switched the channel.
              */
             changed: boolean;
             /**
              * Channel
-             * @description The channel followed now: stable, edge or main.
+             * @description The channel followed now: stable, beta, edge (shown as Dev) or main.
              */
             channel: string;
             /**
              * Edge
-             * @description The release the edge channel takes today, as the updater asks for it; none when it can't be asked now.
+             * @description The release Dev takes today, as the updater asks for it; none when it can't be asked now.
              */
             edge?: string | null;
             /**
              * Edge Candidate
-             * @description Whether that release is a release candidate; false when edge is stable today.
+             * @description Whether Dev's release is a build or a release candidate by its number.
              * @default false
              */
             edge_candidate: boolean;
@@ -7190,6 +7346,12 @@ export interface components {
              * @default
              */
             installed: string;
+            /**
+             * Installed Ahead
+             * @description Whether that version is newer than the followed channel's newest release: it stays until the channel is as new, never downgraded.
+             * @default false
+             */
+            installed_ahead: boolean;
             /**
              * Installed Candidate
              * @description Whether that version is a release candidate: on stable it stays until stable is as new, never downgraded.
@@ -7849,6 +8011,53 @@ export interface components {
              * @enum {string}
              */
             state: "not-installed" | "not-connected" | "needs-attention" | "connected";
+        };
+        /**
+         * Choice
+         * @description One act of the row.
+         */
+        Choice: {
+            /**
+             * Accept
+             * @description Whether it also accepts the invitation; the request then says `accept`.
+             * @default false
+             */
+            accept: boolean;
+            /**
+             * Act
+             * @description What it does; `directions` is the client's own: it opens the way to the next meeting's address.
+             */
+            act: ("join" | "late" | "decline" | "ended" | "gonext" | "extend" | "mute" | "skip" | "onmyway" | "arrived" | "back" | "tell" | "accept" | "tentative" | "break" | "focus" | "travel" | "choose" | "stay" | "leave") | "directions";
+            /**
+             * Enabled
+             * @description False for a quiet note in the act's place (no video link).
+             * @default true
+             */
+            enabled: boolean;
+            /**
+             * More
+             * @description Whether it is behind the More button.
+             * @default false
+             */
+            more: boolean;
+            /**
+             * Primary
+             * @description Whether it is the one filled button.
+             * @default false
+             */
+            primary: boolean;
+            /**
+             * Tells
+             * @description Whether it first shows what someone would be told, and sends it after approval.
+             * @default false
+             */
+            tells: boolean;
+            /**
+             * Word
+             * @description The key of its text in the client's message file.
+             * @enum {string}
+             */
+            word: "join" | "no_link" | "onmyway" | "start" | "late" | "stay" | "extend" | "ended" | "decline" | "mute" | "hide" | "directions" | "arrived" | "tell" | "back" | "accept" | "maybe" | "decline_invitation" | "accept_join" | "accept_onmyway" | "break" | "break_late" | "focus" | "choose" | "choose_instead" | "stay_here" | "rejoin" | "join_still" | "join_late" | "leave";
         };
         /**
          * ChromeProfileInfo
@@ -8975,6 +9184,30 @@ export interface components {
          * @description The meeting countdown's object a web action names (`attention-web-act`): its id, revision and switches.
          */
         CountdownRef: {
+            /** @description What follows the running meeting. */
+            after?: components["schemas"]["After"] | null;
+            /**
+             * Extended
+             * @description How often the running meeting was made longer already.
+             * @default 0
+             */
+            extended: number;
+            /**
+             * Followed
+             * @description What a stay-longer without a preview tells others and moves, for a minute.
+             */
+            followed?: string | null;
+            /**
+             * Go At
+             * @description When to set out for the next meeting, in epoch seconds.
+             */
+            go_at?: number | null;
+            /**
+             * Going
+             * @description Whether you are on your way: nothing presses any more.
+             * @default false
+             */
+            going: boolean;
             /**
              * Id
              * @description The countdown object's id.
@@ -8986,15 +9219,33 @@ export interface components {
              */
             muted: boolean;
             /**
+             * Pause
+             * @description Whether you take a short break until `go_at`.
+             * @default false
+             */
+            pause: boolean;
+            /**
+             * Prices
+             * @description What each stay-longer costs.
+             */
+            prices?: components["schemas"]["Price"][];
+            /**
              * Rev
              * @description Its revision; an action names the one it saw.
              */
             rev: number;
             /**
+             * Runs Until
+             * @description The running meeting's own end, while the next one starts before it.
+             */
+            runs_until?: number | null;
+            /**
              * Skip
              * @description Whether it shows no window and makes no sound.
              */
             skip: boolean;
+            /** @description What follows the next meeting without a break. */
+            then?: components["schemas"]["Chain"] | null;
         };
         /**
          * CredentialDoc
@@ -9233,6 +9484,33 @@ export interface components {
              * @default false
              */
             version_mismatch: boolean;
+        };
+        /**
+         * DayLine
+         * @description One fact about your day at that time; the client words it.
+         */
+        DayLine: {
+            /**
+             * End
+             * @description That meeting's end, in epoch seconds.
+             */
+            end?: number | null;
+            /**
+             * Kind
+             * @description Free, overlapping a meeting of yours, without a break after or before one, or outside your hours.
+             * @enum {string}
+             */
+            kind: "free" | "overlaps" | "right_after" | "right_before" | "outside_hours";
+            /**
+             * Start
+             * @description That meeting's start, in epoch seconds.
+             */
+            start?: number | null;
+            /**
+             * Title
+             * @description The meeting it touches; null when that one is private.
+             */
+            title?: string | null;
         };
         /**
          * DefaultView
@@ -10478,6 +10756,11 @@ export interface components {
          */
         GraphicRow: {
             /**
+             * Clock Zone
+             * @description An IANA time zone, e.g. Europe/Berlin: the app shows the time now there in place of `value` and keeps it current. The weekday stands before it on another day than in the graphic's `clock_zone`.
+             */
+            clock_zone?: string | null;
+            /**
              * Detail
              * @description A short second figure, e.g. `0% rain`.
              */
@@ -10531,6 +10814,11 @@ export interface components {
              * @description A line under the value, e.g. `Light traffic`.
              */
             caption?: string | null;
+            /**
+             * Clock Zone
+             * @description An IANA time zone, e.g. Europe/Berlin: the app shows the time now there in place of `value` and keeps it current. The now mark of every row's `timeline` then moves with it too.
+             */
+            clock_zone?: string | null;
             /**
              * Detail
              * @description A longer second line under the caption, up to 160 characters, e.g. `Partly cloudy · feels like -7°C, wear a scarf`.
@@ -11928,6 +12216,27 @@ export interface components {
             site: string;
         };
         /**
+         * LongRun
+         * @description Two hours or more of today's meetings without a break, said once in the morning.
+         */
+        LongRun: {
+            /**
+             * End
+             * @description When the last of them ends, in epoch seconds.
+             */
+            end: number;
+            /**
+             * Start
+             * @description When the first of them starts, in epoch seconds.
+             */
+            start: number;
+            /**
+             * Title
+             * @description The meeting in the middle, which could end 5 minutes early.
+             */
+            title: string;
+        };
+        /**
          * ManualInstall
          * @description Owner-provided instructions and an optional HTTPS link; these are displayed, never executed.
          */
@@ -11983,19 +12292,24 @@ export interface components {
         MeetingCard: {
             /**
              * Can
-             * @description What the meeting countdown offers for this meeting now: join, late, decline, extend, ended, gonext. Empty when the countdown is off.
+             * @description The countdown's acts for this meeting now. Empty when the countdown is off.
              */
-            can?: ("join" | "late" | "decline" | "ended" | "gonext" | "extend" | "mute" | "skip")[];
+            can?: ("join" | "late" | "decline" | "ended" | "gonext" | "extend" | "mute" | "skip" | "onmyway" | "arrived" | "back" | "tell" | "accept" | "tentative" | "break" | "focus" | "travel" | "choose" | "stay" | "leave")[];
+            /**
+             * Choices
+             * @description The countdown's row for this meeting, in order, as the countdown window draws it: about the running meeting on its card, about the next one on that one's. Empty when the countdown is off.
+             */
+            choices?: components["schemas"]["Choice"][];
             /** @description The meeting, as the calendar connector gave it. */
             event: components["schemas"]["Event"];
             /** @description Its guests by answer. */
             guests: components["schemas"]["GuestGroups"];
             /**
              * Kind
-             * @description `now` while it runs, `ended` just after, `next` before it, `then` for the second.
+             * @description `now` while it runs, `ended` just after, `next` before it, `then` for the second, `asked` for one you have not answered or said maybe to.
              * @enum {string}
              */
-            kind: "now" | "next" | "ended" | "then";
+            kind: "now" | "next" | "ended" | "then" | "asked";
             /**
              * Late
              * @description `now` only: it started under 15 minutes ago and join is offered.
@@ -12007,12 +12321,25 @@ export interface components {
              * @description `then` only: `back_to_back` when it starts within a minute of the first card's end, `overlap` when it starts before that.
              */
             relation?: ("back_to_back" | "overlap") | null;
+            /**
+             * Where
+             * @description Where it is as one short line, as the countdown shows it; the event's `location` is the full text. None when the calendar names no place.
+             */
+            where?: string | null;
         };
         /**
          * MeetingCards
          * @description The cards of every surface, and what they need to say so in words.
          */
         MeetingCards: {
+            /**
+             * Answerable
+             * @description Whether an invitation can be answered from here.
+             * @default false
+             */
+            answerable: boolean;
+            /** @description A meeting you have not answered or said maybe to, before the next settled one: named as such, never as the next one. */
+            asked?: components["schemas"]["MeetingCard"] | null;
             /** @description The countdown object to act on; none when the countdown is off or finished. */
             countdown?: components["schemas"]["CountdownRef"] | null;
             /**
@@ -12028,16 +12355,29 @@ export interface components {
              */
             fix?: string | null;
             /**
+             * Invitations
+             * @description The invitations of the next days you have not answered.
+             */
+            invitations?: components["schemas"]["OpenInvitation"][];
+            /** @description Before the day's first meeting: two hours or more of meetings without a break. */
+            long_run?: components["schemas"]["LongRun"] | null;
+            /** @description That a meeting moved or was cancelled, for a minute. */
+            notice?: components["schemas"]["Changed"] | null;
+            /**
              * Now
              * Format: date-time
              * @description When it was read.
              */
             now: string;
+            /** @description Accepted meetings that overlap: which one do you go to, asked or answered. */
+            overlap?: components["schemas"]["Overlap"] | null;
             /**
              * Problem
              * @description Why there are no cards: no calendar, or it can't be read.
              */
             problem?: string | null;
+            /** @description That a meeting was ended early; for half a minute. */
+            saved?: components["schemas"]["Saved"] | null;
             /** @description THEN: the meeting after the first, until the end of tomorrow. */
             then: components["schemas"]["MeetingCard"] | null;
             /**
@@ -12045,6 +12385,14 @@ export interface components {
              * @description Your IANA time zone when known.
              */
             timezone?: string | null;
+            /**
+             * Unanswered
+             * @description How many invitations until the end of tomorrow are unanswered.
+             * @default 0
+             */
+            unanswered: number;
+            /** @description Since when a calendar can't be read, so that no empty screen looks like a free day. */
+            unread?: components["schemas"]["Unread"] | null;
             /**
              * V
              * @description The body's version.
@@ -12062,6 +12410,8 @@ export interface components {
              * @description The https address of today in the calendar's web app.
              */
             web_today?: string | null;
+            /** @description How this week's meetings ended, once there is something to say; for you alone. */
+            week?: components["schemas"]["WeekLine"] | null;
         };
         /**
          * MemberView
@@ -12809,6 +13159,71 @@ export interface components {
             seq: number;
         };
         /**
+         * OpenInvitation
+         * @description An invitation in the web app's list, with what its answer needs.
+         */
+        OpenInvitation: {
+            /** @description What your day looks like then. */
+            day: components["schemas"]["DayLine"];
+            /**
+             * End
+             * @description When it ends, in epoch seconds.
+             */
+            end: number;
+            /**
+             * Event
+             * @description The event's id, to answer it.
+             */
+            event: string;
+            /**
+             * Id
+             * @description A digest naming this occurrence, never the provider's event id.
+             */
+            id: string;
+            /**
+             * Kind
+             * @description New, changed (it moved after you accepted), or cancelled.
+             * @enum {string}
+             */
+            kind: "new" | "changed" | "cancelled";
+            /**
+             * Repeats
+             * @description Whether it is one date of a series; an answer is for this date.
+             * @default false
+             */
+            repeats: boolean;
+            /**
+             * Start
+             * @description When it starts, in epoch seconds.
+             */
+            start: number;
+            /**
+             * Title
+             * @description Its title; null for a private one.
+             */
+            title: string | null;
+            /**
+             * Url
+             * @description Where it opens in the calendar, the whole series too.
+             */
+            url?: string | null;
+            /**
+             * Was
+             * @description When it started before it moved.
+             */
+            was?: number | null;
+            /**
+             * Where
+             * @description Where it is as one short line.
+             */
+            where?: string | null;
+            /**
+             * Who
+             * @description Who asks, by display name; never an address.
+             */
+            who?: string | null;
+        };
+        /**
          * OpenUrl
          * @description Open an https link in a new tab.
          */
@@ -13038,6 +13453,140 @@ export interface components {
              * @description The web app's API endpoint, e.g. `GET /api/clock`; none if absent.
              */
             web_endpoint: string | null;
+        };
+        /**
+         * Option
+         * @description One of several meetings at the same time.
+         */
+        Option: {
+            /**
+             * Aside
+             * @description Whether you do not go to it, because you chose another one.
+             * @default false
+             */
+            aside: boolean;
+            /**
+             * Choices
+             * @description What you can do about it, in order.
+             */
+            choices?: components["schemas"]["Choice"][];
+            /**
+             * Chosen
+             * @description Whether you said that you go to this one.
+             * @default false
+             */
+            chosen: boolean;
+            /**
+             * End
+             * @description When it ends, in epoch seconds.
+             */
+            end: number;
+            /**
+             * Id
+             * @description What an act on this meeting names.
+             */
+            id: string;
+            /**
+             * Join
+             * @description Its https video link, if any.
+             */
+            join?: string | null;
+            /**
+             * Late
+             * @description On one set aside: how late you could still join it after the chosen one, in minutes.
+             */
+            late?: number | null;
+            /**
+             * Leave At
+             * @description When you leave it for the later one, in epoch seconds: what choosing that one means, or meant.
+             */
+            leave_at?: number | null;
+            /**
+             * Minutes
+             * @description How many minutes of it overlap with another one of these.
+             * @default 0
+             */
+            minutes: number;
+            /**
+             * People
+             * @description How many others take part, as far as the calendar says.
+             * @default 0
+             */
+            people: number;
+            /**
+             * Private
+             * @description Whether the calendar marks it private: a window shows no title of it.
+             * @default false
+             */
+            private: boolean;
+            /**
+             * Rev
+             * @description Its revision, which an act names too.
+             * @default 0
+             */
+            rev: number;
+            /**
+             * Role
+             * @description You organise it, are required or optional; null if unknown.
+             */
+            role?: ("organise" | "required" | "optional") | null;
+            /**
+             * Start
+             * @description When it starts, in epoch seconds.
+             */
+            start: number;
+            /**
+             * Title
+             * @description Its title.
+             */
+            title: string;
+            /**
+             * Where
+             * @description Where it is as one short line; null when unknown.
+             */
+            where?: string | null;
+            /**
+             * Why
+             * @description Why it stands first: a hint only. Null on the others, or when nothing speaks for it.
+             */
+            why?: ("organise" | "required" | "smaller") | null;
+        };
+        /**
+         * Overlap
+         * @description Accepted meetings that overlap, as one question.
+         */
+        Overlap: {
+            /**
+             * Ask
+             * @description now: the pop-up shows them all; quiet: only a card asks (in the morning and 30 minutes before, in no meeting); null: nothing asks, every view may show it.
+             */
+            ask?: ("now" | "quiet") | null;
+            /**
+             * Decided
+             * @description Whether you chose.
+             */
+            decided: boolean;
+            /**
+             * End
+             * @description When the last of them ends, in epoch seconds.
+             */
+            end: number;
+            /**
+             * Kind
+             * @description Two start together, one starts while another runs, or a short one lies inside a longer one.
+             * @enum {string}
+             */
+            kind: "same" | "partly" | "inside";
+            /**
+             * Options
+             * @description The meetings, the likeliest first.
+             */
+            options: components["schemas"]["Option"][];
+            /**
+             * Start
+             * @description When the question matters: the first start that needs an answer, in epoch seconds.
+             */
+            start: number;
         };
         /**
          * OwnerNoticeTarget
@@ -14425,6 +14974,52 @@ export interface components {
             ready: boolean;
         };
         /**
+         * Price
+         * @description What a stay-longer costs, shown before it is chosen.
+         */
+        Price: {
+            /**
+             * Costs
+             * @description Nothing, a meeting that waits, or minutes of focus time, your own block or your time off.
+             * @enum {string}
+             */
+            costs: "nothing" | "waits" | "focus" | "own" | "away";
+            /**
+             * Late
+             * @description How many meetings become late, the ones after the first included.
+             * @default 0
+             */
+            late: number;
+            /**
+             * Minutes
+             * @description How much longer.
+             */
+            minutes: number;
+            /**
+             * People
+             * @description How many people wait.
+             * @default 0
+             */
+            people: number;
+            /**
+             * Says
+             * @description What goes to whom and what moves at once with it, by your standing yes; empty when nobody is told or a preview comes first.
+             * @default
+             */
+            says: string;
+            /**
+             * Takes
+             * @description Minutes the others wait, or that are taken from it.
+             * @default 0
+             */
+            takes: number;
+            /**
+             * Title
+             * @description What it costs, by title.
+             */
+            title?: string | null;
+        };
+        /**
          * ProcessActivity
          * @description One long-lived hz process: its facts, its three windows and its sampler.
          */
@@ -14817,6 +15412,11 @@ export interface components {
              */
             lifted_by: string;
             /**
+             * Next Trial
+             * @description When it is tried next; None if it never is.
+             */
+            next_trial?: string | null;
+            /**
              * Reason
              * @description What went wrong in the run that stopped it.
              */
@@ -14826,6 +15426,12 @@ export interface components {
              * @description When the job was stopped; None if that wasn't recorded.
              */
             since: string | null;
+            /**
+             * Trying
+             * @description Whether a trial run goes now; it runs again if that works.
+             * @default false
+             */
+            trying: boolean;
         };
         /**
          * Question
@@ -15665,6 +16271,27 @@ export interface components {
              * @enum {string}
              */
             state: "running" | "slowed" | "paused" | "off";
+        };
+        /**
+         * Saved
+         * @description A meeting you ended early: said once, kindly.
+         */
+        Saved: {
+            /**
+             * At
+             * @description When, in epoch seconds.
+             */
+            at: number;
+            /**
+             * Minutes
+             * @description How many minutes you gave back.
+             */
+            minutes: number;
+            /**
+             * People
+             * @description To how many people, you included.
+             */
+            people: number;
         };
         /**
          * Scene
@@ -18001,7 +18628,7 @@ export interface components {
             last?: string | null;
             /**
              * Next
-             * @description When it is due next; None while it runs or is stopped.
+             * @description When it is due next, or tried next if it is quarantined; None while it runs.
              */
             next?: string | null;
             /**
@@ -18037,6 +18664,12 @@ export interface components {
              * @description When its oldest running run started.
              */
             since?: string | null;
+            /**
+             * Trial
+             * @description Whether a trial run of the quarantined job goes now.
+             * @default false
+             */
+            trial: boolean;
             /**
              * Trigger
              * @description cron, every or resident.
@@ -19119,6 +19752,19 @@ export interface components {
              */
             output_tokens?: number | null;
         };
+        /** Tomorrow */
+        Tomorrow: {
+            /**
+             * Start
+             * @description When it starts, in epoch seconds.
+             */
+            start: number;
+            /**
+             * Title
+             * @description Tomorrow's first meeting.
+             */
+            title: string;
+        };
         /**
          * Tool
          * @description A capability method the connector implements: what hz can do through it.
@@ -19272,6 +19918,23 @@ export interface components {
              * @description No such contract, or it has no such output.
              */
             why: string;
+        };
+        /**
+         * Unread
+         * @description That a calendar can't be read now: its meetings are shown as they were known, and new ones are not seen.
+         */
+        Unread: {
+            /**
+             * Every
+             * @description Whether no calendar can be read, or only one of several.
+             * @default true
+             */
+            every: boolean;
+            /**
+             * Since
+             * @description When it was last read, in epoch seconds; null when it never was.
+             */
+            since: number | null;
         };
         /**
          * UpdatePlan
@@ -19820,6 +20483,42 @@ export interface components {
             week: string;
         };
         /**
+         * WeekLine
+         * @description How this week's meetings with others ended, as far as hz knows. For you alone.
+         */
+        WeekLine: {
+            /**
+             * Given
+             * @description Minutes given back by ending early.
+             */
+            given: number;
+            /**
+             * In Time
+             * @description How many ended by their planned end.
+             */
+            in_time: number;
+            /**
+             * Joined
+             * @description How many you joined through hz.
+             */
+            joined: number;
+            /**
+             * Meetings
+             * @description How many ran and are over.
+             */
+            meetings: number;
+            /**
+             * On Time
+             * @description How many of those you joined by their start.
+             */
+            on_time: number;
+            /**
+             * Unknown
+             * @description How many ended without a click, so nobody knows when.
+             */
+            unknown: number;
+        };
+        /**
          * WidgetAction
          * @description A button of a widget.
          */
@@ -20014,7 +20713,7 @@ export interface components {
              * Channel
              * @description The update channel this installation follows; null if unknown.
              */
-            channel?: ("stable" | "edge" | "main") | null;
+            channel?: ("stable" | "beta" | "edge" | "main") | null;
             /**
              * Source
              * @description Where the uv tool receipt installs Core from, without its ref; null if unknown.
@@ -20982,6 +21681,26 @@ export interface components {
              */
             body: string;
         };
+        /** org_calendar_answer_Input */
+        org_calendar_answer_Input: {
+            /**
+             * Confirmed
+             * @description Needed to decline: the person saw what the organiser will get, and confirmed it.
+             * @default false
+             */
+            confirmed: boolean;
+            /**
+             * Event
+             * @description The invitation's id, one occurrence.
+             */
+            event: string;
+            /**
+             * Response
+             * @description Your answer.
+             * @enum {string}
+             */
+            response: "accepted" | "tentative" | "declined";
+        };
         /** org_calendar_choose_Input */
         org_calendar_choose_Input: {
             /**
@@ -21221,6 +21940,7 @@ export type SchemaActivityWindow = components['schemas']['ActivityWindow'];
 export type SchemaAdapterCandidate = components['schemas']['AdapterCandidate'];
 export type SchemaAdapterDoc = components['schemas']['AdapterDoc'];
 export type SchemaAdapterInfo = components['schemas']['AdapterInfo'];
+export type SchemaAfter = components['schemas']['After'];
 export type SchemaAgenda = components['schemas']['Agenda'];
 export type SchemaAgentResult = components['schemas']['AgentResult'];
 export type SchemaAgentWrite = components['schemas']['AgentWrite'];
@@ -21238,6 +21958,7 @@ export type SchemaBackgroundSettings = components['schemas']['BackgroundSettings
 export type SchemaBindingResult = components['schemas']['BindingResult'];
 export type SchemaBookmark = components['schemas']['Bookmark'];
 export type SchemaBookmarkList = components['schemas']['BookmarkList'];
+export type SchemaCalendarAnswered = components['schemas']['CalendarAnswered'];
 export type SchemaCalendarChosen = components['schemas']['CalendarChosen'];
 export type SchemaCalendarReminderStatus = components['schemas']['CalendarReminderStatus'];
 export type SchemaCalendarSource = components['schemas']['CalendarSource'];
@@ -21255,6 +21976,8 @@ export type SchemaCapabilityState = components['schemas']['CapabilityState'];
 export type SchemaCapabilityUse = components['schemas']['CapabilityUse'];
 export type SchemaCardWidget = components['schemas']['CardWidget'];
 export type SchemaCatchUp = components['schemas']['CatchUp'];
+export type SchemaChain = components['schemas']['Chain'];
+export type SchemaChanged = components['schemas']['Changed'];
 export type SchemaChannel = components['schemas']['Channel'];
 export type SchemaChannelReport = components['schemas']['ChannelReport'];
 export type SchemaChannelTarget = components['schemas']['ChannelTarget'];
@@ -21274,6 +21997,7 @@ export type SchemaCheckAction = components['schemas']['CheckAction'];
 export type SchemaCheckReport = components['schemas']['CheckReport'];
 export type SchemaChecklist = components['schemas']['Checklist'];
 export type SchemaChecklistRow = components['schemas']['ChecklistRow'];
+export type SchemaChoice = components['schemas']['Choice'];
 export type SchemaChromeProfileInfo = components['schemas']['ChromeProfileInfo'];
 export type SchemaChromeProfiles = components['schemas']['ChromeProfiles'];
 export type SchemaClaudeScan = components['schemas']['ClaudeScan'];
@@ -21312,6 +22036,7 @@ export type SchemaCredentialInfo = components['schemas']['CredentialInfo'];
 export type SchemaCrossHistoryPage = components['schemas']['CrossHistoryPage'];
 export type SchemaCrossHistoryRequest = components['schemas']['CrossHistoryRequest'];
 export type SchemaDaemonStatus = components['schemas']['DaemonStatus'];
+export type SchemaDayLine = components['schemas']['DayLine'];
 export type SchemaDefaultView = components['schemas']['DefaultView'];
 export type SchemaDelivered = components['schemas']['Delivered'];
 export type SchemaDelivery = components['schemas']['Delivery'];
@@ -21396,6 +22121,7 @@ export type SchemaLiveTime = components['schemas']['LiveTime'];
 export type SchemaLiveUntil = components['schemas']['LiveUntil'];
 export type SchemaLogLine = components['schemas']['LogLine'];
 export type SchemaLogin = components['schemas']['Login'];
+export type SchemaLongRun = components['schemas']['LongRun'];
 export type SchemaManualInstall = components['schemas']['ManualInstall'];
 export type SchemaMeasurements = components['schemas']['Measurements'];
 export type SchemaMeetingCard = components['schemas']['MeetingCard'];
@@ -21422,11 +22148,14 @@ export type SchemaNoticeList = components['schemas']['NoticeList'];
 export type SchemaNotificationProposal = components['schemas']['NotificationProposal'];
 export type SchemaNotificationProposalPage = components['schemas']['NotificationProposalPage'];
 export type SchemaNotificationProposalRef = components['schemas']['NotificationProposalRef'];
+export type SchemaOpenInvitation = components['schemas']['OpenInvitation'];
 export type SchemaOpenUrl = components['schemas']['OpenUrl'];
 export type SchemaOpened = components['schemas']['Opened'];
 export type SchemaOperationAudience = components['schemas']['OperationAudience'];
 export type SchemaOperationCall = components['schemas']['OperationCall'];
 export type SchemaOperationDoc = components['schemas']['OperationDoc'];
+export type SchemaOption = components['schemas']['Option'];
+export type SchemaOverlap = components['schemas']['Overlap'];
 export type SchemaOwnerNoticeTarget = components['schemas']['OwnerNoticeTarget'];
 export type SchemaParameterDoc = components['schemas']['ParameterDoc'];
 export type SchemaParticipant = components['schemas']['Participant'];
@@ -21462,6 +22191,7 @@ export type SchemaPrerequisiteCheck = components['schemas']['PrerequisiteCheck']
 export type SchemaPrerequisiteDefinition = components['schemas']['PrerequisiteDefinition'];
 export type SchemaPrerequisiteDoc = components['schemas']['PrerequisiteDoc'];
 export type SchemaPrerequisiteReport = components['schemas']['PrerequisiteReport'];
+export type SchemaPrice = components['schemas']['Price'];
 export type SchemaProcessActivity = components['schemas']['ProcessActivity'];
 export type SchemaProcessFacts = components['schemas']['ProcessFacts'];
 export type SchemaProfile = components['schemas']['Profile'];
@@ -21501,6 +22231,7 @@ export type SchemaRunCommand = components['schemas']['RunCommand'];
 export type SchemaRunMeasure = components['schemas']['RunMeasure'];
 export type SchemaRunOperation = components['schemas']['RunOperation'];
 export type SchemaSamplerState = components['schemas']['SamplerState'];
+export type SchemaSaved = components['schemas']['Saved'];
 export type SchemaScene = components['schemas']['Scene'];
 export type SchemaSceneStep = components['schemas']['SceneStep'];
 export type SchemaScheduleBinding = components['schemas']['ScheduleBinding'];
@@ -21591,12 +22322,14 @@ export type SchemaTimelineSegment = components['schemas']['TimelineSegment'];
 export type SchemaToggleControl = components['schemas']['ToggleControl'];
 export type SchemaToggled = components['schemas']['Toggled'];
 export type SchemaTokenUsage = components['schemas']['TokenUsage'];
+export type SchemaTomorrow = components['schemas']['Tomorrow'];
 export type SchemaTool = components['schemas']['Tool'];
 export type SchemaToolActivity = components['schemas']['ToolActivity'];
 export type SchemaToolReference = components['schemas']['ToolReference'];
 export type SchemaTurnLevel = components['schemas']['TurnLevel'];
 export type SchemaUninstalled = components['schemas']['Uninstalled'];
 export type SchemaUnmaintained = components['schemas']['Unmaintained'];
+export type SchemaUnread = components['schemas']['Unread'];
 export type SchemaUpdatePlan = components['schemas']['UpdatePlan'];
 export type SchemaUpdateResult = components['schemas']['UpdateResult'];
 export type SchemaUsageReport = components['schemas']['UsageReport'];
@@ -21611,6 +22344,7 @@ export type SchemaViewEntry = components['schemas']['ViewEntry'];
 export type SchemaWaiting = components['schemas']['Waiting'];
 export type SchemaWakeScheduleView = components['schemas']['WakeScheduleView'];
 export type SchemaWeek = components['schemas']['Week'];
+export type SchemaWeekLine = components['schemas']['WeekLine'];
 export type SchemaWidgetAction = components['schemas']['WidgetAction'];
 export type SchemaWidgetEntry = components['schemas']['WidgetEntry'];
 export type SchemaWidgetView = components['schemas']['WidgetView'];
@@ -21664,6 +22398,7 @@ export type SchemaHeinzelSearchConversationInput = components['schemas']['heinze
 export type SchemaHeinzelSetLevelInput = components['schemas']['heinzel_set_level_Input'];
 export type SchemaHeinzelShareDraftLinkInput = components['schemas']['heinzel_share_draft_link_Input'];
 export type SchemaOrgAttentionWebActInput = components['schemas']['org_attention_web_act_Input'];
+export type SchemaOrgCalendarAnswerInput = components['schemas']['org_calendar_answer_Input'];
 export type SchemaOrgCalendarChooseInput = components['schemas']['org_calendar_choose_Input'];
 export type SchemaOrgCalendarSelectionInput = components['schemas']['org_calendar_selection_Input'];
 export type SchemaOrgCalendarWorkingLocationInput = components['schemas']['org_calendar_working_location_Input'];
@@ -24818,6 +25553,39 @@ export interface operations {
             };
         };
     };
+    org_calendar_answer: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["org_calendar_answer_Input"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CalendarAnswered"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
     org_calendar_choose: {
         parameters: {
             query?: never;
@@ -25449,7 +26217,7 @@ export interface operations {
         parameters: {
             query?: {
                 /** @description The channel to move to; without it, shows the current one. */
-                to?: ("stable" | "edge" | "main") | null;
+                to?: ("stable" | "beta" | "dev" | "edge" | "main") | null;
                 /** @description Make the change that was described; without it, nothing changes. */
                 yes?: boolean;
             };
@@ -28937,8 +29705,8 @@ export interface operations {
             query?: {
                 /** @description Install from here instead, e.g. git+https://github.com/org/heinzel@v1.2.0 or a wheel. */
                 source?: string | null;
-                /** @description Follow `stable` (the default, setting `update_channel`; `release` is its earlier name): the newest published stable release, also from `main` or edge once it is as new; `edge`: the newest release candidate, or stable once it is newer; or `main`: its newest commit. */
-                channel?: ("stable" | "edge" | "main" | "release") | null;
+                /** @description Follow `stable` (the default, setting `update_channel`; `release` is its earlier name): the newest published stable release, also from the other channels once it is as new; `beta`: the newest accepted candidate, or stable once it is newer; `dev` (stored as `edge`, which works too): the newest build, candidate or stable release; or `main`: its newest commit. */
+                channel?: ("stable" | "beta" | "dev" | "edge" | "main" | "release") | null;
                 /** @description Accepted and ignored: the update never asks, so there is nothing to agree to. */
                 yes?: boolean;
                 /** @description The `token` of the plan that was shown (`--preview`). The update then installs exactly that plan; if a release appeared since, it changes nothing and answers with the new plan. */

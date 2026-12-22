@@ -25,6 +25,7 @@ extension PushCountdown {
             return
         }
         // The app writes the silent file that makes the phone only vibrate.
+        if urgent == true { content.interruptionLevel = .timeSensitive }
         content.sound = sound == .tap ? UNNotificationSound(named: UNNotificationSoundName("heinzel-tap.wav")) : .default
     }
 }

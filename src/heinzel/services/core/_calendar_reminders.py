@@ -23,6 +23,7 @@ class Agenda(Protocol):
 
     current: Event | None
     next: Event | None
+    asked: Event | None
     calendar: str | None
     problem: str | None
 
@@ -88,7 +89,10 @@ def agenda_plan(agenda: "Agenda", now: datetime) -> list[Reminder]:
     """Plan only a successfully read, bound calendar; an error never becomes a free calendar."""
     if agenda.problem is not None or agenda.calendar is None:
         return []
-    events = [event for event in (agenda.current, agenda.next) if event is not None]
+    asked = agenda.asked
+    if asked is not None and asked.response == "pending":
+        asked = asked.model_copy(update={"title": f"Not answered: {asked.title}"})
+    events = [event for event in (agenda.current, asked, agenda.next) if event is not None]
     return plan(events, now, provider=agenda.calendar)
 
 

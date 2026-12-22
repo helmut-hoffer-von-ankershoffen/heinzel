@@ -20,6 +20,8 @@ from fastapi import FastAPI, HTTPException, Response
 from fastapi.responses import PlainTextResponse
 
 from heinzel import HeinzelError
+from heinzel.heads import _desktop_kept
+from heinzel.heads._desktop_ahead import AppAhead
 from heinzel.heads._stream import WORK
 from heinzel.heads.web._updates import DESKTOP_UPDATE_PATH
 from heinzel.kernel import Installation
@@ -28,6 +30,7 @@ from heinzel.kernel._desktop_update_failure import desktop_update_succeeded
 from heinzel.kernel._logging import JsonFormatter, log_event
 from heinzel.modules.system.client import open_updater_file, private_directory
 from heinzel.modules.system.updater.api import Activity, AutoUpdateStatus, Schedule, StateFiles
+from heinzel.services.install._channels import without_app
 
 __all__ = [
     "AUTO_UPDATE_LOG",
@@ -135,16 +138,19 @@ class AutoUpdater(Schedule):
             log_event(log, "update.auto.log_file", level=logging.WARNING, outcome="error", error=str(exc))
         super().__init__(kernel, **kwargs)
         self.log_folder = folder
+        self._app_ahead = AppAhead()
 
     def _refresh_desktop(self) -> None:
-        """Bring an already installed desktop shell up to this running stable Core."""
-        if desktop_isolated() or platform.system() != "Darwin":
+        """Bring an already installed desktop app up to this running hz; a build of Dev has none, so nobody asks."""
+        if desktop_isolated() or platform.system() != "Darwin" or without_app(self._version):
             return
         receipt = Path.home() / ".config/heinzel/desktop-installation.json"
         if not os.path.lexists(receipt):
             return
         from heinzel.heads._desktop_installation import install_desktop  # noqa: PLC0415 - managed Mac app only
 
+        if self._app_ahead.waits(self._version, self._clock()):
+            return
         try:
             entries = self._kernel.resolve(Installation).tool_entrypoints()
             executable = next((entry for entry in entries if entry.name == "hz"), None)
@@ -152,9 +158,13 @@ class AutoUpdater(Schedule):
                 status = install_desktop(self._version, executable, update_only=True)
                 if status in {"updated", "current", "installed-pending"}:
                     desktop_update_succeeded(Path.home())
+                    _desktop_kept.forget()
                 if status in {"updated", "deferred", "installed-pending"}:
                     log_event(log, "update.auto.desktop", status=status)
+                if status == "deferred":  # open: have everything here, so the countdown's install needs no network
+                    self._app_ahead.fetch(self._version)
         except (HeinzelError, OSError, SubprocessError) as exc:
+            self._app_ahead.failed(self._version, self._clock(), exc)
             log_event(log, "update.auto.desktop", level=logging.WARNING, outcome="error", error=str(exc))
 
 

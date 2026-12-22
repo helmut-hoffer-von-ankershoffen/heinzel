@@ -67,7 +67,6 @@ from heinzel.modules.system.updater._announced import (
     installed_commit,
     installed_identity,
     plugin_commit,
-    sync_tree,
 )
 from heinzel.modules.system.updater._download import DownloadFailedError, server_away
 from heinzel.modules.system.updater._plugin_releases import COMMIT, PinnedPlugins
@@ -277,7 +276,7 @@ class UpdateService(UpdateChannels):
                     message="",
                     next=[],
                 )
-                sync_tree(prefix)
+                self._installed_for_good(prefix)
                 if scope is not None and plan is not None:
                     self._finish_mutation(scope, plan, generation, result, before_handover=snapshot.discard)
                 else:
@@ -343,28 +342,31 @@ class UpdateService(UpdateChannels):
     def _announced_selection(self, target: str, announced: Announcement) -> "Selection | AnnouncedUpdate":
         """What goes into uv, before anything changes: the exact core, and every plugin as it must stay or move.
 
-        Plugins from git, a folder or a URL are updated by hand: they go in exactly as installed (one from git at its
-        installed commit), are never refreshed or reinstalled, and must be unchanged afterwards. An answer instead
-        when hz from a release tag has no commit to install, or a plugin updated by hand doesn't allow the new hz.
+        Plugins from git, a folder or a URL are updated by hand: they go in as installed (one from git at its commit)
+        and must be unchanged afterwards. An answer instead: a release tag has no commit or such a plugin refuses.
 
         Raises:
-            HeinzelError: If the installation isn't a uv tool from a release tag or the package index, a plugin from
-                git has no commit to hold it to, or an announced plugin isn't an installed one from PyPI.
+            HeinzelError: If hz isn't a uv tool from a release or a person chose its wheel, a plugin from git has no
+                commit, or an announced plugin isn't one from PyPI.
         """
         pin = self._installation.core_pin()
         if pin is None or not self._installation.requirements():
             msg = "Heinzelmännchen wasn't installed with `uv tool install`; it can't update itself."
             raise HeinzelError(msg)
         prefix = self._installation.prefix.resolve(strict=True)
+        own_wheel = self._own_wheel(pin, "stable" if announced.digest is None else "edge")
         if announced.digest is not None:
-            if announced.core is None or not (pin.is_edge or pin.kind in ("release", "index", "default")):
+            if announced.core is None or not (own_wheel or pin.kind in ("release", "index", "default")):
                 return refused_by_hand(target, "This installation is pinned on purpose")
             core_requirement = edge_requirement(pin, announced.core, announced.digest)
+            self._note_own(core_requirement)  # only a wheel hz moves to: a plugin's update keeps the one there is
         elif pin.kind == "release" and pin.git:
             commit = announced.commit if announced.core is not None else installed_commit(prefix)
             if commit is None:
                 return refused_by_hand(target, f"The release tag of hz {target} names no commit to hold it to")
             core_requirement = pin.at(commit)
+        elif own_wheel and announced.core:  # back on Stable: to the package index
+            core_requirement = f"{pin.name}>={announced.core}"
         elif (pin.kind in ("index", "default") and pin.git is None) or (pin.is_edge and announced.core is None):
             core_requirement = pin.requirement  # plugins only: hz stays the edge release wheel it is
         else:
@@ -668,10 +670,10 @@ class UpdateService(UpdateChannels):
             current=current,
             latest=latest,
             target=latest if latest is not None and channel != "main" and is_newer(latest, current) else None,
-            core=core_line(current, latest, channel),
+            core=core_line(current, latest, channel, self._lookup_failure),
             plugins=plans,
-            desktop=self._desktop_installed(),
-            desktop_running=self._desktop_installed() and self._running(),
+            desktop=self._app_comes_along(latest or current),
+            desktop_running=self._app_comes_along(latest or current) and self._running(),
             desktop_variant=self._variant(self._found(), recorded_flavor(self._receipt())),
             daemon=self._daemon_version() is not None,
             token=plan_token(latest, plans),

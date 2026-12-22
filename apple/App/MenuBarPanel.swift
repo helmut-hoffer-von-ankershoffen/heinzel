@@ -373,13 +373,12 @@ enum MenuBarIconImage {
     }
 }
 
-/// The menu bar item: the icon with the time left in the running meeting, or the countdown, beside it.
+/// The menu bar item: the icon with the time left in the running meeting, or the countdown, beside it. It names no
+/// meeting, not to VoiceOver either: that is read aloud, whoever is in the room.
 struct MenuBarCountdownLabel: View {
     /// `CountdownModel.menuBarText`; nil shows the icon alone.
     let countdown: String?
     let status: String
-    /// What a running meeting says in words ("In Quarterly planning, 12 minutes left"), for VoiceOver.
-    var meeting: String?
 
     var body: some View {
         HStack(spacing: 4) {
@@ -388,8 +387,7 @@ struct MenuBarCountdownLabel: View {
             if let countdown { Text(countdown).monospacedDigit() }
         }
         .accessibilityElement(children: .ignore)
-        .accessibilityLabel("Heinzelmännchen, \(status)" + (countdown.map { ", countdown \($0)" } ?? "")
-                            + (meeting.map { ", \($0)" } ?? ""))
+        .accessibilityLabel("Heinzelmännchen, \(status)" + (countdown.map { ", countdown \($0)" } ?? ""))
         .accessibilityHint("Click for chat and your calendar. Right-click for workspaces and Settings.")
     }
 }
@@ -861,14 +859,13 @@ enum MenuBarPageMessage: Equatable {
     case sections([MenuBarPluginSection])
     case needs([MenuBarNeed])
     case needsResult(id: String, ok: Bool, message: String?)
-    case meetings(spoken: String?)
     case open(path: String)
     case openURL(URL)
     case attention(act: String)
     /// The page stopped with a script error (its root error boundary); the error's words.
     case failed(String)
 
-    static let acts: Set<String> = ["late", "extend", "ended", "gonext", "show"]
+    static let acts: Set<String> = ["late", "extend", "ended", "gonext", "show", "refresh"]
 
     static func parse(_ body: Any) -> MenuBarPageMessage? {
         guard let body = body as? [String: Any], let type = body["type"] as? String else { return nil }
@@ -885,8 +882,6 @@ enum MenuBarPageMessage: Equatable {
         case "needs-result":
             guard let id = body["id"] as? String, let ok = body["ok"] as? Bool else { return nil }
             return .needsResult(id: id, ok: ok, message: body["message"] as? String)
-        case "meetings":
-            return .meetings(spoken: (body["spoken"] as? String).map { String($0.prefix(200)) })
         case "open":
             guard let path = body["path"] as? String, path.hasPrefix("/"), !path.hasPrefix("//"), !path.contains("\\"),
                   path.count <= 512 else { return nil }
@@ -937,7 +932,6 @@ final class MenuBarSectionsPage: NSObject, WKNavigationDelegate, WKUIDelegate, W
     private(set) var needs: [MenuBarNeed] = []
     private(set) var results: [String: (ok: Bool, message: String?)] = [:]
     private(set) var resultsRevision = 0
-    private(set) var spoken: String?
 
     /// What the app does with the page's requests; set by the window.
     @ObservationIgnored var openCalendar: () -> Void = {}
@@ -1226,7 +1220,6 @@ final class MenuBarSectionsPage: NSObject, WKNavigationDelegate, WKUIDelegate, W
         case .needsResult(let id, let ok, let text):
             results[id] = (ok, text)
             resultsRevision += 1
-        case .meetings(let text): spoken = text
         case .open(let path): open(path)
         case .openURL(let url): NSWorkspace.shared.open(url)
         case .attention(let act): attention(act)

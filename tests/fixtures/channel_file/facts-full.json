@@ -1,0 +1,68 @@
+{
+  "about": "What full.json says; the key is the one of facts.json.",
+  "now": "2026-12-22T12:00:00Z",
+  "content": {
+    "channels": {
+      "stable": {
+        "version": "0.9.99",
+        "published_at": "2026-12-20T08:00:00Z",
+        "sha256": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+        "mac": {
+          "commit": "5555555555555555555555555555555555555555",
+          "source_ref": "refs/heads/main",
+          "run_id": 51055117259,
+          "attempt": 1,
+          "archives": {
+            "native": {
+              "name": "heinzel-desktop-swift-0.9.99-darwin-arm64.tar.gz",
+              "sha256": "1111111111111111111111111111111111111111111111111111111111111111",
+              "size": 5192598
+            },
+            "electron": {
+              "name": "heinzel-desktop-0.9.99-darwin-arm64.tar.gz",
+              "sha256": "2222222222222222222222222222222222222222222222222222222222222222",
+              "size": 118743913
+            }
+          }
+        },
+        "plugins": {
+          "heinzel-clock": {
+            "version": "0.9.18",
+            "sha256": "3333333333333333333333333333333333333333333333333333333333333333"
+          },
+          "heinzel-slack": {
+            "version": "0.4.2",
+            "sha256": "4444444444444444444444444444444444444444444444444444444444444444"
+          }
+        }
+      },
+      "beta": null,
+      "dev": {
+        "version": "0.9.101rc2",
+        "published_at": "2026-12-22T11:58:00Z",
+        "sha256": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+        "mac": {
+          "commit": "6666666666666666666666666666666666666666",
+          "source_ref": "refs/tags/v0.9.101rc2",
+          "run_id": 51055117259,
+          "attempt": 1,
+          "archives": {
+            "native": {
+              "name": "heinzel-desktop-swift-0.9.101rc2-darwin-arm64.tar.gz",
+              "sha256": "1111111111111111111111111111111111111111111111111111111111111111",
+              "size": 5192598
+            },
+            "electron": {
+              "name": "heinzel-desktop-0.9.101rc2-darwin-arm64.tar.gz",
+              "sha256": "2222222222222222222222222222222222222222222222222222222222222222",
+              "size": 118743913
+            }
+          }
+        }
+      }
+    },
+    "withdrawn": [
+      "0.9.101rc1"
+    ]
+  }
+}

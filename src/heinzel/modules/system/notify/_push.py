@@ -701,6 +701,14 @@ class Pusher:
         plaintext = countdown_payload(alert, now)
         return sum(self._push(relay, d, plaintext, collapse, "alert") is RelayAnswer.SENT for d in devices)
 
+    def wake_phones(self, now: datetime) -> int:
+        """A background push without content to every iPhone and iPad: the app reads the countdown again."""
+        devices = [device for device in self.pushable() if device.platform == "ios"]
+        if not devices or not self._can_seal():
+            return 0
+        relay, nothing = self.relay(), clear_payload([], now)
+        return sum(self._push(relay, d, nothing, None, "background") is RelayAnswer.SENT for d in devices)
+
     def clear_acted(self, notice_id: str, by: str, now: datetime) -> int:
         """Remove a notice a device acted on from the other devices it went to, once; how many clears were sent."""
         if not self.ledger.path.exists():

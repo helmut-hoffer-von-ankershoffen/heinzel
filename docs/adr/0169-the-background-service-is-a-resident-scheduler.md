@@ -53,6 +53,17 @@ isolates each run.
    within about 2 s. Looking for new descendants lists every process, so that happens 1 s after the start and then after
    twice as long each time, at most 15 s, and at once when the known ones grew by a quarter of the limit: a new
    descendant that grows alone is found after up to 15 s. The time limit stays exact.
+   Loading every plugin is half of what a run costs, so the supervisor, which has them all, tells the child of a slot
+   when the job's plugin may be loaded alone: neither the job nor its module requires a capability, and its
+   distribution neither needs another plugin's nor is needed by one, shares no service type and loaded without a
+   problem. Everything else starts in full. This is not a promise the child relies on: its kernel answers alone only
+   what Core or the job's plugin provides, and any other question loads every plugin first, through the same source
+   checks. A child that finds other plugins installed than the supervisor starts in full, and one that can't load the
+   plugin alone starts again in full before any job ran. While one thread loads the others, an import of one of them
+   on another thread fails with an `ImportError` instead of waiting or going around the source checks. A plugin that
+   relies on another one without declaring it can still behave wrongly, so `daemon.load_all_plugins` switches this off
+   for every job and `daemon.load_all_plugins_for` for the jobs of the modules it names. The heartbeat lists the jobs
+   that start this way, and the doctor names the setting when one of them fails.
 3. **Triggers.** A job has exactly one of `schedule` (cron, as before), `every` (an interval, slots on a fixed grid) or
    `resident=True` (started again whenever it exits). It has `max_parallel` (default 1) and `overlap` `skip` or
    `queue`. `daemon.max_children` (default 4) caps the children running at once. Slots, `catch_up`, idempotency and
@@ -60,6 +71,12 @@ isolates each run.
    ledger.
 4. **Crashes.** A failed or killed run backs off from 1 s, doubling, to at most 15 min. After 5 failures in a row the
    task is quarantined until another version of hz or of the job's plugin runs, or `hz system daemon resume-job ID`.
+   (Amended 22 December 2026: a task whose failures in that row were all timeouts is tried again, one run of its newest
+   slot, at most once an hour. A trial that finishes in time lifts the quarantine, one that times out leaves it for the
+   next trial, and one that crashes or takes too much memory ends the trials. A child ends itself when its job used up
+   its time and says so with exit code 124. Children run at background priority, so a busy machine stretches runs of ten
+   seconds to minutes; before, five of those stopped a job for days. An error in one task's bookkeeping never ends the
+   scheduler: that task waits a quarter of an hour.)
 5. **Loop.** The supervisor sleeps until the next due slot, look at a child or time limit, at most 30 s, and writes
    `heartbeat.json` every loop. The end of a child (SIGCHLD) or a stop signal ends the sleep at once,
    and so do pause, resume and `resume-job`, which send the supervisor a SIGCHLD.
@@ -73,7 +90,7 @@ isolates each run.
    killed then did.
 7. **Status.** `DaemonStatus` gains `mode`, `supervisor{pid,since,version}`, `tasks[{id,trigger,next,running,last,
    failing,rss_mb}]`, `keeping[{label,memory_mb,since}]` and `overdue`; the Background service pane shows why it keeps
-   running. A quarantined job has no next run anywhere: the doctor, the job list and `failing` name it with since when,
+   running. A quarantined job has no next run anywhere, only its next trial if it gets one: the doctor, the job list and `failing` name it with since when,
    why and what lifts it, read from the heartbeat, as a killed run leaves no receipt.
 8. **Default.** `install` writes the resident unit unless `--mode tick` is given; `daemon.mode = "tick"` keeps the
    tick. A changed unit is never replaced; status and doctor report it.

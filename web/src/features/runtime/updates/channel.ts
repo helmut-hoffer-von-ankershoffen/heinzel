@@ -1,5 +1,5 @@
 // The update channel (setting `hz.update_channel`) as Settings → Updates and the Updates pane show it: which values the
-// app may save, their plain names, and what the edge channel takes today, from the same release lookup the updater
+// app may save, their plain names, and what Beta and Dev (stored as `edge`) take today, from the same release lookup the updater
 // uses (`hz system channel`, which changes nothing without `to` and `yes`).
 import { useQuery } from "@tanstack/react-query";
 import { api, type SchemaChannelReport, unwrap } from "@/api/client";
@@ -7,14 +7,14 @@ import { keys } from "@/api/keys";
 import { t } from "@/i18n";
 
 export const CHANNEL_KEY = "hz.update_channel";
-const CHANNELS = ["stable", "edge", "main"] as const;
+const CHANNELS = ["stable", "beta", "edge", "main"] as const;
 export type Channel = (typeof CHANNELS)[number];
 
 export const isChannel = (value: unknown): value is Channel =>
   typeof value === "string" && (CHANNELS as readonly string[]).includes(value);
 
 /**
- * The channels offered as a choice: Stable and Edge, and Main only to someone already on it (it is chosen with
+ * The channels offered as a choice: Stable, Beta and Dev, and Main only to someone already on it (it is chosen with
  * `hz system channel --to main`). Only values the setting's own schema allows are ever offered.
  */
 export function offeredChannels(current: unknown, allowed?: readonly unknown[]): Channel[] {
@@ -24,11 +24,12 @@ export function offeredChannels(current: unknown, allowed?: readonly unknown[]):
 
 export function channelName(value: unknown): string {
   if (value === "edge") return t("channel.edge");
+  if (value === "beta") return t("channel.beta");
   if (value === "main") return t("channel.main");
   return t("channel.stable");
 }
 
-/** The channel report: the statement for the chosen channel and the release edge takes today. Read once a while. */
+/** The channel report: the statement for the chosen channel and the releases Beta and Dev take today. Read once a while. */
 export function useChannelReport(value: unknown, enabled = true) {
   return useQuery({
     enabled,
@@ -38,22 +39,24 @@ export function useChannelReport(value: unknown, enabled = true) {
   });
 }
 
-/** "Edge today: …" in plain words; null until the report answered. */
-export function edgeToday(report: Pick<SchemaChannelReport, "edge" | "edge_candidate"> | undefined): string | null {
-  if (!report) return null;
-  if (!report.edge) return t("channel.edgeUnknown");
-  return report.edge_candidate
-    ? t("channel.edgeRc", { version: report.edge })
-    : t("channel.edgeNone", { version: report.edge });
+/** "Beta today: …" and "Dev today: …" in plain words; none until the report answered. */
+export function channelsToday(report: Pick<SchemaChannelReport, "beta" | "edge"> | undefined): string[] {
+  if (!report) return [];
+  return (["beta", "edge"] as const).map((channel) => {
+    const version = report[channel];
+    return version
+      ? t("channel.today", { channel: channelName(channel), version })
+      : t("channel.todayUnknown", { channel: channelName(channel) });
+  });
 }
 
-/** On Stable with a release candidate installed: it stays, nothing is downgraded; null otherwise. */
+/** With a version newer than the channel's newest installed: it stays, nothing is downgraded; null otherwise. */
 export function staysLine(
   channel: unknown,
-  report: Pick<SchemaChannelReport, "installed" | "installed_candidate"> | undefined,
+  report: Pick<SchemaChannelReport, "installed" | "installed_ahead"> | undefined,
 ): string | null {
-  if (channel !== "stable" || !report?.installed_candidate || !report.installed) return null;
-  return t("channel.stays", { version: report.installed });
+  if (channel === "main" || !report?.installed_ahead || !report.installed) return null;
+  return t("channel.stays", { version: report.installed, channel: channelName(channel) });
 }
 
 /** A save's failure as one plain sentence that says nothing changed. */

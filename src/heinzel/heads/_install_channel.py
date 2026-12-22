@@ -5,7 +5,7 @@ the one that wrote them on top: an older app can refuse records it does not know
 """
 
 import sys
-from collections.abc import Iterator
+from collections.abc import Callable, Iterator
 from http import HTTPStatus
 from pathlib import Path
 from urllib.error import HTTPError
@@ -16,10 +16,19 @@ from pydantic import ValidationError
 from heinzel import Config, HeinzelError, Settings
 from heinzel.kernel import EdgeRelease, ReleaseSource, boot
 from heinzel.services.core._settings import unknown_update_channel
-from heinzel.services.install._reinstall_advice import exact_command, published_form
+from heinzel.services.install._channels import ChannelFileError, channel_release, label, shown_version
+from heinzel.services.install._reinstall_advice import (
+    after_command,
+    build_command,
+    exact_command,
+    is_build,
+    published_form,
+)
 
 RELEASE_TIMEOUT = 15
 """Seconds to wait for each answer about a release candidate."""
+EARLIER_BUILDS = 5
+"""Builds looked at, the newest included, before the installer takes stable: each costs a question to GitHub."""
 
 
 def installer_settings() -> Settings:
@@ -59,8 +68,11 @@ def release_source(settings: Settings) -> ReleaseSource:
     return boot(settings.model_copy(update={"plugins_enabled": False})).resolve(ReleaseSource)
 
 
-def accepted_candidates(source: ReleaseSource) -> Iterator[EdgeRelease]:
-    """The current release candidates that passed acceptance, newest first; none once a stable release is newer.
+def accepted_candidates(source: ReleaseSource, channel: str = "edge") -> Iterator[EdgeRelease]:
+    """What `channel` offers before it is stable and passed acceptance, newest first; none once stable is newer.
+
+    What a channel offers is the updater's own rule (`channel_release`): Dev takes builds and candidates, Beta takes
+    candidates with a plain number. `main` has no published app and follows Dev.
 
     Each is published, and its acceptance marker names exactly the digest of its published wheel. Two more checks of
     automatic updates do not apply to an installation a person starts: the digest this computer saw first, and a
@@ -73,23 +85,32 @@ def accepted_candidates(source: ReleaseSource) -> Iterator[EdgeRelease]:
         HeinzelError: If the candidates cannot be read; that is never taken for "there is none".
     """
     try:
-        newest = source.edge_release(RELEASE_TIMEOUT)
-        version = Version(newest.version)
-        if version.pre is None or version.pre[0] != "rc" or version.is_devrelease:
-            return
-        for number in range(version.pre[1], 0, -1):
-            release = newest if number == version.pre[1] else _candidate(source, f"{version.base_version}rc{number}")
+        newest = channel_release(source, "beta" if channel == "beta" else "edge", RELEASE_TIMEOUT)
+        for name in _with_earlier(Version(newest.version)):
+            release = newest if name == newest.version else _candidate(source, name)
             if release is None:
                 continue
             accepted = source.accepted_wheel(release.version, RELEASE_TIMEOUT)
             if accepted and accepted == release.sha256:
                 yield release
-    except (OSError, ValueError, TypeError):
+    except (OSError, ValueError, TypeError) as error:
+        why = f": {error}" if isinstance(error, ChannelFileError) else ""
         msg = (
-            "Your update channel is edge, but the release candidates could not be read; nothing was changed. "
+            f"Your update channel is {label(channel)}, but the release candidates could not be read; nothing was "
+            f"changed{why}. "
             "Check your connection and run the same command again, or name an app with --profile."
         )
         raise HeinzelError(msg) from None
+
+
+def _with_earlier(version: Version) -> list[str]:
+    """`version` and the earlier ones of its own series, newest first: when one has no app, the one before it counts."""
+    if version.dev is not None:
+        stem = str(version).removesuffix(f"dev{version.dev}")
+        return [f"{stem}dev{number}" for number in range(version.dev, max(version.dev - EARLIER_BUILDS, -1), -1)]
+    if version.pre is not None and version.pre[0] == "rc":
+        return [f"{version.base_version}rc{number}" for number in range(version.pre[1], 0, -1)]
+    return [str(version)]
 
 
 def _candidate(source: ReleaseSource, version: str) -> EdgeRelease | None:
@@ -110,21 +131,41 @@ def _candidate(source: ReleaseSource, version: str) -> EdgeRelease | None:
         return None
 
 
-def refuse_older(selected: Version, kept: Version | None) -> None:
+def refuse_older(selected: Version, kept: Version | None, source: Callable[[], ReleaseSource]) -> None:
     """Refuse to put an app on data a newer one wrote.
+
+    `source` is asked only when a build of Dev wrote it: that build may be deleted, so the newest one is named.
 
     Raises:
         HeinzelError: If `kept` is newer than `selected`; it names the command that installs the fitting app.
     """
     if kept is None or kept <= selected:
         return
-    way = (
-        f"to install the app that fits it, run `{exact_command(kept)}`, or name another app with --profile."
-        if published_form(kept)
-        else "no published app fits it, so name the one you want with --profile."
-    )
+    if is_build(kept):
+        way = _newest_build(kept, source())
+    elif published_form(kept):
+        way = f"to install the app that fits it, run `{exact_command(kept)}`, or name another app with --profile."
+    else:
+        way = "no published app fits it, so name the one you want with --profile."
     msg = (
-        f"The Heinzel data on this computer was written by {kept}, which is newer than {selected}, the app this "
-        f"command would install, so nothing was changed; {way}"
+        f"The Heinzel data on this computer was written by {shown_version(str(kept))}, which is newer than {selected}, "
+        f"the app this command would install, so nothing was changed; {way}"
     )
     raise HeinzelError(msg)
+
+
+def _newest_build(kept: Version, source: ReleaseSource) -> str:
+    """How to install the newest accepted release on Dev that fits data the build `kept` wrote.
+
+    Raises:
+        HeinzelError: If the releases can't be read.
+    """
+    newest = next((Version(item.version) for item in accepted_candidates(source)), None)
+    if newest is None or newest < kept:
+        return "no newer release is published yet, so wait for the next one and run this command again."
+    if not is_build(newest):
+        return f"to install {newest}, the newest that fits it, run `{exact_command(newest)}`."
+    return (
+        f"to install {shown_version(str(newest))}, the newest build on Dev, run `{build_command(newest)}`.\n"
+        f"{after_command(newest)}"
+    )

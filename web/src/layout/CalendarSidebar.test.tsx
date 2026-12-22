@@ -82,7 +82,7 @@ it("repeats Join and the offered actions in the phone's bottom bar", async () =>
   await screen.findByRole("region", { name: /you are late/ });
   const bar = container.querySelector("[data-phone-bar]") as HTMLElement;
   expect(within(bar).getByRole("button", { name: /^Join/ })).toBeInTheDocument();
-  expect(within(bar).getByRole("button", { name: "Tell them I\u2019m late" })).toBeInTheDocument();
+  expect(within(bar).getByRole("button", { name: "Running late\u2026" })).toBeInTheDocument();
 });
 
 it("has no bottom bar when there is nothing to join or do", async () => {
@@ -116,16 +116,14 @@ it("keeps the last cards offline, says since when, and turns the countdown butto
   const { client } = sidebar("now-late-then-back-to-back", {
     "/api/org/meetings": () => (down ? new Response("down", { status: 503 }) : cards),
   });
-  expect((await screen.findAllByRole("button", { name: "Tell them I\u2019m late" })).length).toBeGreaterThan(0);
+  expect((await screen.findAllByRole("button", { name: "Running late\u2026" })).length).toBeGreaterThan(0);
   down = true;
   await act(async () => {
     await client.refetchQueries({ queryKey: ["org", "meetings"] });
   });
   expect(await screen.findByText(/^Offline \u00b7 as of \d\d:\d\d$/)).toBeInTheDocument();
   expect(screen.getByRole("region", { name: /you are late/ })).toBeInTheDocument();
-  await waitFor(() =>
-    expect(screen.queryByRole("button", { name: "Tell them I\u2019m late" })).not.toBeInTheDocument(),
-  );
+  await waitFor(() => expect(screen.queryByRole("button", { name: "Running late\u2026" })).not.toBeInTheDocument());
   await userEvent.setup().click(screen.getByRole("button", { name: /calendars$/ }));
   for (const box of screen.getAllByRole("checkbox")) expect(box).toBeDisabled();
 });

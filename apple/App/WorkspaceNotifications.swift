@@ -169,7 +169,8 @@ final class WorkspaceNotifications: NSObject, UNUserNotificationCenterDelegate {
         #if os(iOS)
         if let object = response.notification.request.content.userInfo["attention"] as? String {
             _ = await AttentionPhone.shared?.respond(
-                identifier: response.notification.request.identifier, action: response.actionIdentifier, object: object)
+                identifier: response.notification.request.identifier, action: response.actionIdentifier, object: object,
+                meeting: response.notification.request.content.userInfo["meeting"] as? String)
             return
         }
         #endif

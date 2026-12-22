@@ -43,7 +43,7 @@ const config = () => ({
       channel,
       {
         type: "string",
-        enum: ["stable", "edge", "main"],
+        enum: ["stable", "beta", "edge", "main"],
         default: "stable",
         title: "Update channel",
         description:
@@ -61,14 +61,14 @@ const config = () => ({
   ],
 });
 const EDGE = {
-  rc: { edge: "0.9.95rc1", edge_candidate: true },
-  none: { edge: "0.9.94", edge_candidate: false },
-  unknown: { edge: null, edge_candidate: false },
+  rc: { edge: "0.9.95rc1", edge_candidate: true, beta: "0.9.94" },
+  none: { edge: "0.9.94", edge_candidate: false, beta: "0.9.94" },
+  unknown: { edge: null, edge_candidate: false, beta: null },
 }[edge];
 const INSTALLED =
   params.get("installed") === "rc"
-    ? { installed: "0.9.95rc1", installed_candidate: true }
-    : { installed: "0.9.92", installed_candidate: false };
+    ? { installed: "0.9.95rc1", installed_candidate: true, installed_ahead: true }
+    : { installed: "0.9.92", installed_candidate: false, installed_ahead: false };
 const themes = (window as unknown as { hzFixtureThemes?: object }).hzFixtureThemes;
 
 window.fetch = async (input: RequestInfo | URL, init?: RequestInit): Promise<Response> => {

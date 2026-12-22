@@ -9,6 +9,8 @@ from typing import Any, Literal, cast
 from packaging.version import InvalidVersion, Version
 from pydantic import BaseModel, Field, JsonValue
 
+from heinzel.services.install._channels import shown_version
+
 ACCEPTANCE_EVENT = "web.auto_update.acceptance"
 """Once per check of a newer hz old enough to install: whether its release was accepted (ADR 0138)."""
 
@@ -381,7 +383,7 @@ _SUCCEEDED = re.compile(re.escape(_SUCCESS).replace(re.escape("{version}"), "(.+
 
 def success_message(running: str) -> str:
     """The one plain message after an update that worked."""
-    return _SUCCESS.format(version=running)
+    return shown_version(_SUCCESS.format(version=running))
 
 
 def done(plan: Plan, message: str) -> None:
@@ -402,7 +404,7 @@ def settle(plan: Plan, running: str, now: datetime) -> None:
     if plan.applying or plan.restarting_to is not None:
         return
     succeeded = _SUCCEEDED.fullmatch(plan.message or "")
-    if succeeded and succeeded[1] != running:
+    if succeeded and succeeded[1] != shown_version(running):
         plan.message = None
     done_news = plan.core is not None and not_newer(plan.core, running)
     if done_news:
@@ -449,8 +451,8 @@ def failure_reason(words: str) -> str:
 def failure_message(running: str) -> str:
     """The one plain message after a failed attempt."""
     return (
-        f"The automatic update didn't work, so hz {running} keeps running as before. It will try again in 6 hours; "
-        "to update now, use Update in the footer."
+        f"The automatic update didn't work, so hz {shown_version(running)} keeps running as before. "
+        "It will try again in 6 hours; to update now, use Update in the footer."
     )
 
 
@@ -459,8 +461,8 @@ def download_message(running: str, wait: timedelta) -> str:
     minutes = round(wait.total_seconds() / 60)
     when = f"{minutes} minutes" if minutes < 2 * 60 else f"about {round(minutes / 60)} hours"
     return (
-        f"The update couldn't be downloaded, so hz {running} keeps running as before. It will try again in {when}; "
-        "to update now, use Update in the footer."
+        f"The update couldn't be downloaded, so hz {shown_version(running)} keeps running as before. "
+        f"It will try again in {when}; to update now, use Update in the footer."
     )
 
 
@@ -613,7 +615,7 @@ def check_answer(plan: Plan, reason: str | None, *, waiting: bool, at: datetime)
     """The next check, why there is none, and what is held, for `hz system update` (`Schedule.check_schedule`)."""
     holds: list[JsonValue] = [*plan.held_plugins]
     if plan.core_held is not None:
-        accepting = f"hz {plan.core_held} is not accepted yet: its release has not passed acceptance."
+        accepting = f"hz {shown_version(plan.core_held)} is not accepted yet: its release has not passed acceptance."
         holds.insert(0, plan.core_held_reason or accepting)
     if reason is None and waiting:
         reason = "The web server has not scheduled its next check yet."

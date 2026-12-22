@@ -1,6 +1,23 @@
 // Every time in the app is on the 24-hour clock ("08:44", "20:45"), whatever the locale or the place. This is the one
 // formatter; screens never call toLocaleTimeString or ask Intl for a 12-hour clock.
 
+const known = new Map<string, boolean>();
+/** Whether this browser knows the time zone: its list is its own, and a zone the server accepts may be missing. */
+export function knownZone(zone: string | undefined): boolean {
+  if (zone === undefined) return true;
+  let found = known.get(zone);
+  if (found === undefined) {
+    try {
+      new Intl.DateTimeFormat("en-GB", { timeZone: zone });
+      found = true;
+    } catch {
+      found = false;
+    }
+    known.set(zone, found);
+  }
+  return found;
+}
+
 const formatter = (zone: string | undefined, seconds: boolean) =>
   new Intl.DateTimeFormat("en-GB", {
     timeZone: zone,
@@ -10,13 +27,15 @@ const formatter = (zone: string | undefined, seconds: boolean) =>
     hourCycle: "h23",
   });
 
-/** `date`'s time of day as 17:04 in `zone` (this machine's by default). */
+/** `date`'s time of day as 17:04 in `zone` (this machine's by default); empty in a zone this browser doesn't know. */
 export function zoneTime(date: Date, zone?: string): string {
+  if (!knownZone(zone)) return "";
   return formatter(zone, false).format(date).replace(/^24/, "00");
 }
 
-/** `date`'s time of day as 17:04:09 in `zone` (this machine's by default). */
+/** `date`'s time of day as 17:04:09 in `zone` (this machine's by default); empty in a zone this browser doesn't know. */
 export function zoneClock(date: Date, zone?: string): string {
+  if (!knownZone(zone)) return "";
   return formatter(zone, true).format(date).replace(/^24/, "00");
 }
 
@@ -25,8 +44,9 @@ export function zoneHour(hour: number, _zone?: string): string {
   return `${String(hour).padStart(2, "0")}:00`;
 }
 
-/** `date` as day and time of day in `zone` (this machine's by default): "Nov 22, 2026, 05:31". */
+/** `date` as day and time of day in `zone` (this machine's by default): "Nov 22, 2026, 05:31"; empty as above. */
 export function zoneDateTime(date: Date, zone?: string): string {
+  if (!knownZone(zone)) return "";
   const day = date.toLocaleDateString(undefined, { year: "numeric", month: "short", day: "numeric", timeZone: zone });
   return `${day}, ${zoneTime(date, zone)}`;
 }

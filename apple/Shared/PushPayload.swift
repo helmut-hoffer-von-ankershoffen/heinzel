@@ -237,6 +237,8 @@ struct PushCountdown: Decodable, Equatable, Sendable {
     /// When the step alerts, in epoch seconds.
     let due: Int
     let sound: Sound
+    /// The last minute before a meeting nobody reacted to: it may break through a Focus.
+    var urgent: Bool? = nil
 
     /// A push this late no longer rings: its line is out of date.
     static let late: TimeInterval = 90
@@ -249,6 +251,8 @@ struct PushCountdown: Decodable, Equatable, Sendable {
     /// Whether this push may ring: it is on time and nothing else rings this step. Claims the step.
     func rings(_ claims: (any CountdownClaimStore)?, now: Date = Date()) -> Bool {
         guard now.timeIntervalSince1970 - TimeInterval(due) <= Self.late, let claims else { return false }
+        // The phone scheduled this step of the next start while the meeting before it still ran.
+        if CountdownClaims.holds(identifier + ".next", due: due, in: claims) { return false }
         return CountdownClaims.claim(identifier, due: due, by: .push, in: claims)
     }
 }
@@ -280,6 +284,11 @@ enum CountdownClaims {
         }
         // The app schedules its own step again on every refresh; a second push of one step never rings.
         return owner == .local && held.owner == .local
+    }
+
+    /// Whether a step is claimed for this time already.
+    static func holds(_ identifier: String, due: Int, in store: any CountdownClaimStore) -> Bool {
+        read(store.value(identifier)).map { abs($0.due - due) <= same } ?? false
     }
 
     /// Give up the app's claim on a notification removed before it rang.

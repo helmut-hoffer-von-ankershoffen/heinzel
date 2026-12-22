@@ -15,6 +15,7 @@ from heinzel.heads._desktop_release import DesktopFlavor
 from heinzel.heads._desktop_report import Reporter
 from heinzel.kernel._desktop_app import read_bundle
 from heinzel.kernel._desktop_update_failure import desktop_update_failed, may_replace_app
+from heinzel.services.core import _github_limit
 
 RESTART_DEFERRED = 75
 """The exit code when `--restart` found the app still open (EX_TEMPFAIL); `hz system update` reads it as deferred."""
@@ -95,7 +96,9 @@ class Closing:
         problem = why if isinstance(why, say.Problem) else getattr(why, "problem", None)
         reason = str(why) if problem is None else problem.happened
         if self.restart:
-            desktop_update_failed(Path.home(), __version__, reason, time.time(), touched=self.asked)
+            if (until := getattr(why, "until", None)) is not None:
+                reason = _github_limit.USED_UP  # when hz goes on is told beside it
+            desktop_update_failed(Path.home(), __version__, reason, time.time(), touched=self.asked, until=until)
 
     def close(self) -> None:
         """Remove the downloaded release."""

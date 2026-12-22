@@ -15,6 +15,7 @@ from typer.testing import CliRunner
 
 from heinzel import Status, __version__
 from heinzel.heads import _desktop_installation as desktop
+from heinzel.heads import _desktop_seal
 from heinzel.heads import _desktop_widget as widget
 from heinzel.heads.cli import _app, _app_closing
 from heinzel.kernel._desktop_app import read_bundle
@@ -31,6 +32,13 @@ class Mac:
 
     def __init__(self) -> None:
         self.open, self.ending, self.happened = True, 0, []
+        self.foreign = False
+
+    def signature(self, _bundle: Path) -> None:
+        """These bundles are no real apps; what real ones need is tested in `desktop_seal_test`."""
+        if self.foreign:
+            reason = "it is not signed by this project."
+            raise _desktop_seal.ForeignAppError(reason)
 
     def quit(self, _bundle: Path) -> bool:
         self.happened.append("quit")
@@ -67,6 +75,7 @@ def mac(local_installation, monkeypatch, tmp_path):
     monkeypatch.setattr(desktop, "quit_app", found.quit)
     monkeypatch.setattr(desktop, "VERSION", SimpleNamespace(fullmatch=lambda _version: True))
     monkeypatch.setattr(_app, "_launch", opened)
+    monkeypatch.setattr(_desktop_seal, "require_release", found.signature)
     monkeypatch.setattr(_app, "desktop_executable", lambda _kernel: executable)
     monkeypatch.setattr(_app.time, "sleep", lambda _seconds: None)
     found.bundle = bundle
@@ -91,6 +100,21 @@ def test_an_app_whose_update_cannot_be_downloaded_is_never_quit(mac, monkeypatch
     code, _ = update()
     assert (code, mac.happened, mac.open) == (1, [], True)
     assert json.loads((tmp_path / FAILED).read_text())["reason"] == "GitHub did not answer."
+
+
+@pytest.mark.parametrize("place", ["with a record", "without a record"])
+def test_an_app_that_is_not_ours_leaves_the_present_one_open_and_unchanged(mac, monkeypatch, tmp_path, place):
+    if place == "without a record":
+        (tmp_path / ".config/heinzel" / desktop._RECEIPT).unlink()
+        (tmp_path / ".config/heinzel" / desktop._BINDING).unlink()
+        monkeypatch.setattr(desktop, "not_genuine", lambda _bundle, _flavor: None)
+    mac.foreign = True
+    monkeypatch.setattr(desktop, "_prepare_for_gatekeeper", lambda bundle, **_: mac.signature(bundle))
+    code, error = update()
+    assert (code, mac.happened, mac.open) == (1, ["download"], True)
+    assert (mac.bundle / "release").read_text() == "0.0.1"
+    assert "was not installed: it is not signed by this project" in " ".join(error.export_text().split())
+    assert "not signed by this project" in json.loads((tmp_path / FAILED).read_text())["reason"]
 
 
 def test_processes_that_never_end_leave_the_old_app_open_and_the_reason_on_record(mac, monkeypatch, tmp_path):
@@ -240,3 +264,45 @@ def test_a_process_that_is_ending_still_counts_as_in_use():
                 seen = seen or not native.zombie(child.pid)
         child.communicate()
     assert seen
+
+
+@pytest.mark.parametrize("network", [True, False])
+def test_doctor_really_replaces_a_changed_app_of_the_same_version_or_leaves_it(mac, monkeypatch, tmp_path, network):
+    """The real installer: an install of the version that is there already did nothing."""
+    mac.open = False
+    changed = mac.bundle / "Contents/changed"
+    changed.touch()
+
+    def foreign(bundle):
+        return "it was changed." if (bundle / "Contents/changed").exists() else None
+
+    monkeypatch.setattr(desktop, "foreign", foreign)
+    monkeypatch.setattr(desktop, "inspect_bundle", lambda bundle: _desktop_seal.SealReport(bundle, None, "none", ""))
+    monkeypatch.setattr(desktop, "clear_our_quarantine", lambda _bundle: False)
+    if not network:
+        monkeypatch.setattr(desktop, "fetch_archive", offline)
+        with pytest.raises(desktop.DesktopInstallationError, match="nothing was changed"):
+            desktop.doctor_desktop(fix=True, home=tmp_path)
+        assert changed.exists()
+        return
+    _, repairs = desktop.doctor_desktop(fix=True, home=tmp_path)
+    assert (len(repairs), mac.happened) == (1, ["download"])
+    assert not changed.exists()
+    assert (mac.bundle / "release").read_text() == "0.0.1"
+    assert desktop.doctor_desktop(fix=True, home=tmp_path)[1] == []
+
+
+def test_an_app_changed_after_its_check_is_never_moved_into_place(mac, monkeypatch, tmp_path):
+    """The signature is asked once more, as the last thing before the move."""
+
+    def changed_since(bundle):
+        assert mac.happened == ["download", "quit"]  # nothing comes between this and the move
+        assert (bundle / "release").read_text() == __version__
+        reason = "it was changed since."
+        raise _desktop_seal.ForeignAppError(reason)
+
+    monkeypatch.setattr(desktop, "require_release", changed_since)
+    code, _ = update()
+    assert (code, mac.happened) == (1, ["download", "quit", "open 0.0.1"])
+    assert (mac.bundle / "release").read_text() == "0.0.1"
+    assert "changed since" in record(tmp_path)["reason"]

@@ -158,9 +158,11 @@ def test_held_quiet_and_old_notices_stay_out_of_chat(make, clock):
     service = make(inbox, chat_notifications=True, quiet=True)
     _emit(service, key="quiet")
     assert service.post_chat() == 0, "quiet mode: nothing pops up, nothing goes to chat"
+    _wait_idle(service)  # both services share the store: its late sender would find the next one's notice
     service = make(inbox, chat_notifications=True)
     service.settings = service.settings.model_copy(update={"chat_notifications": False})
     _emit(service, key="before")
+    _wait_idle(service)
     clock.now += WINDOW + timedelta(minutes=1)
     service.settings = service.settings.model_copy(update={"chat_notifications": True})
     assert service.post_chat() == 0, "switching on doesn't replay a backlog"

@@ -19,13 +19,21 @@ from rich.console import Console
 from heinzel.heads import _desktop_installation as installer
 from heinzel.heads import _desktop_messages as copy
 from heinzel.heads import _desktop_release as release
+from heinzel.heads import _install_channel
 from heinzel.heads.cli._progress import StepReporter
+from heinzel.kernel import ReleaseSource
 from heinzel.testing import scaled
 from tests.fixtures.local_http import LoopbackThreadingHTTPServer
 
 pytestmark = pytest.mark.unit
 
 TAG = "v1.2.3"
+
+
+@pytest.fixture(autouse=True)
+def no_channel_file(monkeypatch):
+    """The installer proves the release itself, as without a signed channel file (`desktop_requests_test` has one)."""
+    monkeypatch.setattr(_install_channel, "release_source", lambda _settings: ReleaseSource())
 
 
 class _Notes:
@@ -155,7 +163,7 @@ def _install_steps(reporter: StepReporter, clock: list[float] | None = None) -> 
 
 ROWS = [
     "  ok Verified   checksum and build provenance match the GitHub release",
-    "  ok Sealed     local code seal; no quarantine, so it opens with a double-click",
+    "  ok Signed     by this project, notarized by Apple; it opens with a double-click",
     "  ok Installed  /Applications/Heinzelmaennchen.app",
     "  ok Recorded   hz owns this copy; hz app doctor checks it, hz app uninstall removes it",
 ]

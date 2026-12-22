@@ -70,7 +70,7 @@ describe("EventDetail", () => {
     expect(dialog).toHaveTextContent("Berlin office");
     expect(dialog).toHaveTextContent("Room Ada, Projector");
     expect(dialog).toHaveTextContent("OrganizerAda Lovelace");
-    expect(dialog).toHaveTextContent("Your answerTentative");
+    expect(dialog).toHaveTextContent("Your answerMaybe");
     expect(within(dialog).getByRole("button", { name: "Join Google Meet" })).toBeVisible();
     expect(within(dialog).getByRole("button", { name: "Open in Google Calendar" })).toBeVisible();
     const guests = within(dialog).getByRole("region", { name: "Guests (4)" });

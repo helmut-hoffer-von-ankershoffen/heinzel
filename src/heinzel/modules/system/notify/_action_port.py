@@ -60,6 +60,16 @@ class DeviceActionPort(Notifications):
         self.pusher.sync()
         return self.pusher.send_countdown(alert, self._clock())
 
+    def refresh_countdown(self) -> int:
+        """Wake the iPhones silently, so an answer given anywhere ends the steps they scheduled themselves."""
+        if not self.countdown_push_ready():
+            return 0
+        try:
+            return self.pusher.wake_phones(self._clock())
+        except Exception as exc:  # noqa: BLE001 - isolation boundary: the answer stands, the phone reads it later
+            log_event(_EVENTS, "notify.push.unavailable", level=logging.WARNING, problem=type(exc).__name__)
+            return 0
+
     def start_actions(self, notices: Callable[[], list[Notice]], clock: Callable[[], datetime]) -> None:
         """Make the notice actions and the check in front of every action; nothing is bound to a caller yet."""
         self.notice_actions = NoticeActions(self.pusher.directory, notices, clock, self._acted)

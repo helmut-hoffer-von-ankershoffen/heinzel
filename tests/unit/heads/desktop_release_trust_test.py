@@ -8,10 +8,18 @@ import subprocess
 import pytest
 
 from heinzel.heads import _desktop_release as release
+from heinzel.heads import _install_channel
+from heinzel.kernel import ReleaseSource
 
 pytestmark = pytest.mark.unit
 TAG = "v1.2.3"
 COMMIT = "a" * 40
+
+
+@pytest.fixture(autouse=True)
+def no_channel_file(monkeypatch):
+    """The installer proves the release itself, as without a signed channel file (`desktop_requests_test` has one)."""
+    monkeypatch.setattr(_install_channel, "release_source", lambda _settings: ReleaseSource())
 
 
 def _asset(name="one", identifier=42, digest=None):
@@ -404,6 +412,7 @@ def test_swift_fetch_selects_and_verifies_only_swift_assets(fictional_archive, m
     assert ("verify", manifest) in calls
     assert ("verify", archive) in calls
 
+    release._desktop_kept.forget()  # a verified release is not asked for again
     payload["archive"]["name"] = old
     contents[manifest] = json.dumps(payload).encode()
     with pytest.raises(release.HeinzelError, match="different artifact"):
@@ -438,15 +447,39 @@ def test_fetch_archive_rejects_mismatched_artifact(fictional_archive, monkeypatc
 
 
 @pytest.mark.parametrize(
-    "version", ["0.9.99rc0", "0.9.99RC1", "0.9.99rc01", "0.9.99rc", "0.9.99.dev1", "v0.9.99", "0.9"]
+    "version", ["0.9.99rc0", "0.9.99RC1", "0.9.99rc01", "0.9.99rc", "0.9.99.dev01", "0.9.99-dev.1", "v0.9.99", "0.9"]
 )
-def test_desktop_release_versions_are_finals_and_candidates_only(version):
+def test_desktop_release_versions_are_finals_candidates_and_builds_only(version):
     assert release.VERSION.fullmatch("0.9.99")
     assert release.VERSION.fullmatch("0.9.99rc1")
+    assert release.VERSION.fullmatch("0.9.100.dev31")
     assert not release.VERSION.fullmatch(version)
 
 
 def test_a_candidate_sorts_between_the_previous_final_and_its_own_final():
-    ordered = ["0.9.98", "0.9.99rc1", "0.9.99rc2", "0.9.99rc10", "0.9.99", "0.9.100rc1", "0.10.0"]
+    ordered = ["0.9.98", "0.9.99.dev2", "0.9.99.dev31", "0.9.99rc1", "0.9.99rc2", "0.9.99rc10", "0.9.99", "0.10.0"]
     assert sorted(ordered, key=release.version_parts) == ordered
     assert len({release.version_parts(version) for version in ordered}) == len(ordered)
+
+
+@pytest.mark.parametrize(
+    ("marker", "published"),
+    [
+        ({"project": "heinzel", "version": "1.2.3", "accepted": True}, True),
+        ({"project": "heinzel", "version": "1.2.3", "accepted": False}, False),
+        ({"project": "heinzel", "version": "1.2.4", "accepted": True}, False),
+        ("not an object", False),
+        (None, False),
+    ],
+)
+def test_a_flagged_plain_number_has_an_app_only_once_it_is_accepted(monkeypatch, marker, published):
+    assets = [_asset()] if marker is None else [_asset(), {**_asset(), "name": release.ACCEPTANCE_NAME, "id": 9}]
+    payload = {"tag_name": TAG, "draft": False, "prerelease": True, "assets": assets}
+    monkeypatch.setattr(release, "_api", lambda *_: payload)
+    monkeypatch.setattr(release, "_retrying", lambda *_: json.dumps(marker).encode())
+    names = {_asset()["name"]}
+    if published:
+        assert release._release_assets(TAG, names).keys() == names
+    else:
+        with pytest.raises(release.HeinzelError, match="not published"):
+            release._release_assets(TAG, names)

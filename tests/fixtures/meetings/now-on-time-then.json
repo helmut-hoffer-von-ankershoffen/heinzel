@@ -1,16 +1,92 @@
 {
   "expected": {
+    "answerable": false,
+    "asked": null,
     "countdown": {
-      "id": "5a489dde1b6ff5ce",
+      "after": {
+        "end": 1796657100,
+        "join": null,
+        "kind": "focus",
+        "start": 1796655300,
+        "title": "Deep work",
+        "tomorrow": null
+      },
+      "extended": 0,
+      "followed": null,
+      "go_at": null,
+      "going": false,
+      "id": "6b5f0b8034f41679",
       "muted": false,
+      "pause": false,
+      "prices": [
+        {
+          "costs": "focus",
+          "late": 0,
+          "minutes": 5,
+          "people": 0,
+          "says": "",
+          "takes": 10,
+          "title": "Deep work"
+        },
+        {
+          "costs": "focus",
+          "late": 0,
+          "minutes": 10,
+          "people": 0,
+          "says": "",
+          "takes": 15,
+          "title": "Deep work"
+        },
+        {
+          "costs": "focus",
+          "late": 0,
+          "minutes": 15,
+          "people": 0,
+          "says": "",
+          "takes": 20,
+          "title": "Deep work"
+        }
+      ],
       "rev": 0,
-      "skip": false
+      "runs_until": null,
+      "skip": false,
+      "then": null
     },
     "countdown_target": 1796655600,
     "first": {
       "can": [
+        "focus",
         "ended",
         "extend"
+      ],
+      "choices": [
+        {
+          "accept": false,
+          "act": "focus",
+          "enabled": true,
+          "more": false,
+          "primary": true,
+          "tells": false,
+          "word": "focus"
+        },
+        {
+          "accept": false,
+          "act": "ended",
+          "enabled": true,
+          "more": false,
+          "primary": false,
+          "tells": false,
+          "word": "ended"
+        },
+        {
+          "accept": false,
+          "act": "extend",
+          "enabled": true,
+          "more": false,
+          "primary": false,
+          "tells": false,
+          "word": "extend"
+        }
       ],
       "event": {
         "all_day": false,
@@ -52,11 +128,15 @@
             "response": "declined"
           }
         ],
+        "color": null,
+        "color_label": null,
         "conference_id": null,
         "conference_url": "https://meet.example.com/abc",
         "description": "Bring the numbers.",
         "end": "2026-12-07T15:00:00Z",
+        "free": false,
         "id": "q1",
+        "kind": "default",
         "location": "Main street 1, Springfield",
         "organized_by_user": false,
         "organizer": {
@@ -70,15 +150,11 @@
         ],
         "start": "2026-12-07T14:00:00Z",
         "status": "confirmed",
+        "timezone": null,
         "title": "Quarterly planning",
         "url": "https://calendar.example.com/e/q1",
         "withheld": [],
-        "kind": "default",
-        "working_location": null,
-        "color": null,
-        "color_label": null,
-        "free": false,
-        "timezone": null
+        "working_location": null
       },
       "guests": {
         "accepted": [
@@ -100,13 +176,20 @@
       },
       "kind": "now",
       "late": false,
-      "relation": null
+      "relation": null,
+      "where": "Main street 1, Springfield"
     },
     "fix": null,
+    "invitations": [],
+    "long_run": null,
+    "notice": null,
     "now": "2026-12-07T14:52:00Z",
+    "overlap": null,
     "problem": null,
+    "saved": null,
     "then": {
       "can": [],
+      "choices": [],
       "event": {
         "all_day": false,
         "attendees": [
@@ -147,11 +230,15 @@
             "response": "declined"
           }
         ],
+        "color": null,
+        "color_label": null,
         "conference_id": null,
         "conference_url": "https://meet.example.com/abc",
         "description": null,
         "end": "2026-12-07T16:30:00Z",
+        "free": false,
         "id": "r1",
+        "kind": "default",
         "location": null,
         "organized_by_user": false,
         "organizer": {
@@ -165,15 +252,11 @@
         ],
         "start": "2026-12-07T16:00:00Z",
         "status": "confirmed",
+        "timezone": null,
         "title": "Design review",
         "url": "https://calendar.example.com/e/r1",
         "withheld": [],
-        "kind": "default",
-        "working_location": null,
-        "color": null,
-        "color_label": null,
-        "free": false,
-        "timezone": null
+        "working_location": null
       },
       "guests": {
         "accepted": [
@@ -195,12 +278,16 @@
       },
       "kind": "then",
       "late": false,
-      "relation": null
+      "relation": null,
+      "where": null
     },
     "timezone": "UTC",
+    "unanswered": 0,
+    "unread": null,
     "v": 1,
     "web_label": "Calendar",
-    "web_today": "https://calendar.example.com/day/2026/12/7"
+    "web_today": "https://calendar.example.com/day/2026/12/7",
+    "week": null
   },
   "inputs": {
     "agenda": {
@@ -338,23 +425,126 @@
       "writable": null
     },
     "attention": {
+      "after": {
+        "end": 1796657100,
+        "join": null,
+        "kind": "focus",
+        "start": 1796655300,
+        "title": "Deep work",
+        "tomorrow": null
+      },
+      "also": null,
+      "answer": null,
+      "away": false,
       "can": [
+        "focus",
         "ended",
         "extend",
         "mute",
         "skip"
       ],
+      "choices": [
+        {
+          "accept": false,
+          "act": "focus",
+          "enabled": true,
+          "more": false,
+          "primary": true,
+          "tells": false,
+          "word": "focus"
+        },
+        {
+          "accept": false,
+          "act": "ended",
+          "enabled": true,
+          "more": false,
+          "primary": false,
+          "tells": false,
+          "word": "ended"
+        },
+        {
+          "accept": false,
+          "act": "extend",
+          "enabled": true,
+          "more": false,
+          "primary": false,
+          "tells": false,
+          "word": "extend"
+        },
+        {
+          "accept": false,
+          "act": "mute",
+          "enabled": true,
+          "more": true,
+          "primary": false,
+          "tells": false,
+          "word": "mute"
+        },
+        {
+          "accept": false,
+          "act": "skip",
+          "enabled": true,
+          "more": true,
+          "primary": false,
+          "tells": false,
+          "word": "hide"
+        }
+      ],
       "current": {
+        "kind": "meeting",
+        "private": false,
         "title": "Quarterly planning"
       },
       "done": null,
-      "id": "5a489dde1b6ff5ce",
+      "either": null,
+      "ended_at": null,
+      "extended": 0,
+      "followed": null,
+      "follows": false,
+      "go_at": null,
+      "id": "6b5f0b8034f41679",
+      "level": "full",
+      "level_after": null,
       "mode": "meet-none",
       "muted": false,
       "next": null,
       "next_start": null,
+      "nudge": false,
+      "organizer": null,
+      "pause": false,
+      "prices": [
+        {
+          "costs": "focus",
+          "late": 0,
+          "minutes": 5,
+          "people": 0,
+          "says": "",
+          "takes": 10,
+          "title": "Deep work"
+        },
+        {
+          "costs": "focus",
+          "late": 0,
+          "minutes": 10,
+          "people": 0,
+          "says": "",
+          "takes": 15,
+          "title": "Deep work"
+        },
+        {
+          "costs": "focus",
+          "late": 0,
+          "minutes": 15,
+          "people": 0,
+          "says": "",
+          "takes": 20,
+          "title": "Deep work"
+        }
+      ],
       "quiet": false,
       "rev": 0,
+      "runs_until": null,
+      "saved": null,
       "skip": false,
       "speaker": {
         "hat": "#0f766e",
@@ -362,6 +552,7 @@
         "session": null
       },
       "target": 1796655600,
+      "then": null,
       "told": false
     },
     "now": "2026-12-07T14:52:00+00:00",
@@ -497,49 +688,49 @@
           "withheld": []
         },
         {
-          "id": "k-focus",
-          "title": "Deep work",
-          "start": "2026-12-07T14:55:00Z",
+          "all_day": false,
+          "conference_url": "https://meet.example/kind",
           "end": "2026-12-07T15:25:00Z",
-          "all_day": false,
+          "id": "k-focus",
           "kind": "focus_time",
-          "conference_url": "https://meet.example/kind"
+          "start": "2026-12-07T14:55:00Z",
+          "title": "Deep work"
         },
         {
-          "id": "k-ooo",
-          "title": "Out of office",
-          "start": "2026-12-07T15:00:00Z",
+          "all_day": false,
+          "conference_url": "https://meet.example/kind",
           "end": "2026-12-07T16:00:00Z",
-          "all_day": false,
+          "id": "k-ooo",
           "kind": "out_of_office",
-          "conference_url": "https://meet.example/kind"
+          "start": "2026-12-07T15:00:00Z",
+          "title": "Out of office"
         },
         {
+          "all_day": true,
+          "conference_url": "https://meet.example/kind",
+          "end": "2026-12-08T00:00:00Z",
           "id": "k-where",
-          "title": "Office · Berlin",
-          "start": "2026-12-07T00:00:00Z",
-          "end": "2026-12-08T00:00:00Z",
-          "all_day": true,
           "kind": "working_location",
-          "conference_url": "https://meet.example/kind"
-        },
-        {
-          "id": "k-task",
-          "title": "Send the report",
-          "start": "2026-12-07T14:58:00Z",
-          "end": "2026-12-07T15:00:00Z",
-          "all_day": false,
-          "kind": "task",
-          "conference_url": "https://meet.example/kind"
-        },
-        {
-          "id": "k-cake",
-          "title": "Ada Lovelace",
           "start": "2026-12-07T00:00:00Z",
-          "end": "2026-12-08T00:00:00Z",
+          "title": "Office · Berlin"
+        },
+        {
+          "all_day": false,
+          "conference_url": "https://meet.example/kind",
+          "end": "2026-12-07T15:00:00Z",
+          "id": "k-task",
+          "kind": "task",
+          "start": "2026-12-07T14:58:00Z",
+          "title": "Send the report"
+        },
+        {
           "all_day": true,
+          "conference_url": "https://meet.example/kind",
+          "end": "2026-12-08T00:00:00Z",
+          "id": "k-cake",
           "kind": "birthday",
-          "conference_url": "https://meet.example/kind"
+          "start": "2026-12-07T00:00:00Z",
+          "title": "Ada Lovelace"
         }
       ],
       "excluded": [],

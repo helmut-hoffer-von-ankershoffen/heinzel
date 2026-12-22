@@ -16,6 +16,36 @@ enum LiveActivityController {
             .flatMap { $0.attributes.open($0.content.state)?.joinURL }
     }
 
+    /// The countdown as last read, sealed like an activity's state: a tap may start the app while hz can't be reached.
+    private struct Kept: Codable {
+        let id: String
+        let scope: String
+        let state: LiveSealedState
+        /// The links of all that begin together.
+        var links: LiveSealedState? = nil
+        var identity: LiveIdentity { LiveIdentity(kind: .meeting, id: "kept-" + id, scope: scope) }
+    }
+    private static let keptKey = "attention.kept"
+
+    static func keep(_ object: AttentionObject?, _ overlap: AttentionOverlap?, workspace: String, defaults: UserDefaults = .standard) {
+        guard let object, let entry = LiveDisplayKeyStore.current?.loadOrCreate(workspace: workspace) else {
+            return defaults.removeObject(forKey: keptKey)
+        }
+        let identity = LiveIdentity(kind: .meeting, id: "kept-" + object.id, scope: entry.scope)
+        let state = try? LiveSeal.countdown(object, for: identity, key: entry.key)
+        let links = (overlap?.links).flatMap { try? LiveSeal.seal($0, for: identity, key: entry.key) }
+        let data = state.flatMap { try? JSONEncoder().encode(Kept(id: object.id, scope: entry.scope, state: $0, links: links)) }
+        defaults.set(data, forKey: keptKey)
+    }
+
+    static func kept(_ defaults: UserDefaults = .standard) -> (object: AttentionObject, links: [AttentionLinked])? {
+        guard let held = defaults.data(forKey: keptKey).flatMap({ try? JSONDecoder().decode(Kept.self, from: $0) }) else { return nil }
+        let key = LiveDisplayKeyStore.current?.load(scope: held.scope)?.key
+        guard let object = LiveSeal.open(MeetingContent.self, held.state, for: held.identity, key: key)?.attention else { return nil }
+        let links = held.links.flatMap { LiveSeal.open([AttentionLinked].self, $0, for: held.identity, key: key) }
+        return (object, links ?? object.links)
+    }
+
     private static let countdownPrefix = "countdown-"
     private static let startedKey = "attention.activity.started"
 
@@ -38,13 +68,9 @@ enum LiveActivityController {
         let all = Activity<MeetingActivity>.activities.filter { $0.attributes.id == id }
         let running = all.first { $0.activityState == .active || $0.activityState == .stale }
         let attributes = MeetingActivity(id: id, scope: running?.attributes.scope ?? entry.scope)
-        let content = MeetingContent(
-            title: String((object.next?.title ?? object.current?.title ?? "").prefix(120)),
-            start: Double(object.nextStart ?? object.target), place: object.next?.place,
-            join: object.next?.joinURL?.absoluteString, attention: object)
         let state: LiveSealedState
         do {
-            state = try LiveSeal.seal(content, for: attributes.identity, key: entry.key)
+            state = try LiveSeal.countdown(object, for: attributes.identity, key: entry.key)
         } catch {
             NSLog("Heinzel countdown: cannot seal: %@", String(describing: error))
             return
@@ -141,6 +167,10 @@ enum LiveActivityController {
             await countdownDemo(defaults)
             return
         }
+        if defaults.string(forKey: "HeinzelDemoActivity") == "choice" {
+            await choiceDemo(defaults)
+            return
+        }
         guard let kind = defaults.string(forKey: "HeinzelDemoActivity").flatMap(LiveKind.init(rawValue:)) else { return }
         let phase = defaults.string(forKey: "HeinzelDemoPhase") ?? ""
         let delay = defaults.double(forKey: "HeinzelDemoStartIn")
@@ -182,6 +212,38 @@ enum LiveActivityController {
         }
     }
 
+    /// `-HeinzelDemoActivity choice`, with `-HeinzelDemoPhase chosen|extend|offline`: the countdown while two meetings start at
+    /// one time, and the sheet its "Choose…" opens; or the stay-longer sheet with its price.
+    private static func choiceDemo(_ defaults: UserDefaults) async {
+        let phase = defaults.string(forKey: "HeinzelDemoPhase") ?? ""
+        let start = Int(Date.now.timeIntervalSince1970) + 240
+        func option(_ id: String, _ title: String, _ minutes: Int, _ role: String, _ people: Int) -> AttentionOverlap.Option {
+            let first = id == "a", asked = phase != "chosen"
+            return .init(id: id, title: title, start: start, end: start + minutes * 60, placeLine: "Video call",
+                         join: "https://meet.example.com/\(id)", role: role, people: people, minutes: 30,
+                         why: first ? "organise" : nil, chosen: !asked && first, aside: !asked && !first, late: 30,
+                         choices: asked ? [.init(.join, "join", primary: first), .init(.choose, "choose")]
+                             : first ? [.init(.join, "join", primary: true)]
+                             : [.init(.decline, "decline_invitation", tells: true), .init(.late, "join_late", tells: true),
+                                .init(.leave, "leave")])
+        }
+        let overlap = AttentionOverlap(
+            ask: phase == "chosen" || phase == "offline" ? nil : "now", decided: phase == "chosen", start: start,
+            options: [option("a", "Roadmap sync", 30, "organise", 1), option("b", "Budget round", 60, "required", 3)])
+        var object = AttentionObject(
+            id: "demo", rev: 1, mode: .meetFollow, target: start, nextStart: start, current: .init(title: "Design review"),
+            next: .init(title: "Roadmap sync", join: "https://meet.example.com/a"), speaker: .init(name: "Mina", hat: "#0f766e"),
+            told: false, muted: false, skip: false, can: ["ended", "extend", "mute", "skip"])
+        object.also = .init(title: "Budget round", start: start, join: "https://meet.example.com/b")
+        if phase.isEmpty { object.either = [.init(.ended, "ended"), .init(.extend, "stay", tells: true)] }
+        object.prices = [.init(minutes: 5, costs: "waits", title: "Roadmap sync", takes: 5, people: 4)]
+        object.choices = [.init(.ended, "ended"), .init(.extend, "stay", tells: true)]
+        await endAll()
+        defaults.removeObject(forKey: startedKey)
+        await show(object, workspace: demoWorkspace, defaults: defaults)
+        AttentionPhone.shared?.demo(object, overlap, phase == "extend" ? .extend : .choose)
+    }
+
     /// `-HeinzelDemoActivity countdown -HeinzelDemoSituation free|none|follow -HeinzelDemoMinutes <left>`, with
     /// `-HeinzelDemoPhase going|gonext|end`: an invented object, shown and scheduled as the real one would be.
     private static func countdownDemo(_ defaults: UserDefaults) async {
@@ -197,9 +259,9 @@ enum LiveActivityController {
                 next: mode == .meetNone ? nil
                     : .init(title: "Supplier review", place: "Room Linde", join: "https://meet.example.com/x"),
                 speaker: .init(name: "Mina", hat: "#0f766e"), told: false, muted: false, skip: false,
-                can: mode == .free ? ["late", "decline", "mute", "skip"]
+                can: mode == .free ? ["join", "onmyway", "late", "decline", "mute", "skip"]
                     : mode == .meetNone ? ["ended", "extend", "mute", "skip"]
-                    : mode == .going ? ["mute", "skip"] : ["gonext", "extend", "mute", "skip"])
+                    : mode == .going ? ["join", "mute", "skip"] : ["gonext", "extend", "mute", "skip"])
         }
         await endAll()
         defaults.removeObject(forKey: startedKey)
@@ -273,7 +335,17 @@ final class AttentionPhone: ObservableObject {
 
     /// Present `AttentionPreviewSheet` while this is set.
     @Published var preview: Preview?
-    private var object: AttentionObject?
+    @Published private var held = AttentionHeld()
+    private var object: AttentionObject? { held.object }
+    private var overlap: AttentionOverlap? { held.overlap }
+    /// Whether hz answered the last read.
+    var heard: Bool { held.heard }
+    /// What hz said last; nil before its first answer and once nothing is served.
+    var latest: AttentionObject? { held.object }
+    /// Which of several meetings, or what about the ones not chosen; nil when nothing is open.
+    var question: AttentionOverlap? { overlap?.question(object) }
+    /// The one the person said they go to.
+    var chosen: AttentionOverlap.Option? { overlap?.options.first(where: \.chosen) }
     private let link: () async -> AttentionLink?
     private let signer: () async -> DeviceActionSigner?
 
@@ -283,10 +355,19 @@ final class AttentionPhone: ObservableObject {
                         signer: @escaping () async -> DeviceActionSigner?) -> AttentionPhone {
         let phone = AttentionPhone(link: link, signer: signer)
         shared = phone
-        AttentionIntentRunner.run = { id, act, on in await phone.run(id, act, on: on) }
+        AttentionIntentRunner.run = { id, act, on, accept, meeting in
+            await phone.run(id, act, on: on, accept: accept, meeting: meeting)
+        }
         Task { await AttentionNotifications.register() }
         return phone
     }
+
+    #if DEBUG
+    func demo(_ object: AttentionObject, _ overlap: AttentionOverlap, _ act: AttentionAct) {
+        held = AttentionHeld(object: object, overlap: overlap, heard: overlap.ask != nil || overlap.decided)
+        preview = Preview(object: object, act: act)
+    }
+    #endif
 
     private init(link: @escaping () async -> AttentionLink?, signer: @escaping () async -> DeviceActionSigner?) {
         self.link = link
@@ -294,23 +375,27 @@ final class AttentionPhone: ObservableObject {
     }
 
     /// Reads and applies. Call on foreground, on background refresh and every `AttentionClient.pollInterval`.
+    /// `limit`: seconds a tap waits for hz.
     @discardableResult
-    func refresh() async -> AttentionObject? {
+    func refresh(limit: TimeInterval? = nil) async -> AttentionObject? {
         if let link = await link() {
-            switch await link.client.read(token: link.token, workspaceID: link.workspaceID) {
-            case .received(let response): await apply(response.object, link: link); return object
-            case .off: await apply(nil, link: link); return object
+            switch await link.client.read(token: link.token, workspaceID: link.workspaceID, limit: limit) {
+            case .received(let response): held.read(response); await show(link); return object
+            case .off: held.read(nil); await show(link); return object
             case .rejected, .unavailable: break
             }
         }
+        held.heard = false
         let now = Date.now
-        if let object, CountdownPresentation.expiredOffline(object, now: now) { self.object = nil }
+        if let object, CountdownPresentation.expiredOffline(object, now: now) { held.object = nil }
         await LiveActivityController.endExpired(now: now)
         return object
     }
 
-    private func apply(_ next: AttentionObject?, link: AttentionLink) async {
-        object = next
+    /// Brings the Lock Screen, the planned notifications and the kept copy in line with what is held.
+    private func show(_ link: AttentionLink) async {
+        let next = object
+        LiveActivityController.keep(next, overlap, workspace: link.scope)
         // Asked only once there is a countdown to sound, so nothing shows while the feature is off.
         if next != nil, UIApplication.shared.applicationState == .active {
             _ = try? await UNUserNotificationCenter.current().requestAuthorization(options: [.alert, .sound])
@@ -320,9 +405,14 @@ final class AttentionPhone: ObservableObject {
     }
 
     private func current(_ id: String) async -> AttentionObject? {
-        if let held = LiveActivityController.countdown(id) ?? object, held.id == id { return held }
+        if let known = known(id) { return known }
         let read = await refresh()
         return read?.id == id ? read : nil
+    }
+
+    /// The newest copy on this device: what hz said last, what was kept of it, or what the Lock Screen draws.
+    private func known(_ id: String) -> AttentionObject? {
+        AttentionHeld.newest([object, LiveActivityController.kept()?.object, LiveActivityController.countdown(id)], id: id)
     }
 
     /// One signed act; whatever hz answers is applied. A stale revision only updates what is shown.
@@ -330,26 +420,45 @@ final class AttentionPhone: ObservableObject {
         guard let link = await link(), let signer = await signer() else { return .refused(401) }
         let outcome = await link.client.act(action, signer: signer)
         switch outcome {
-        case .done(let response), .stale(let response), .notSent(let response):
-            await apply(response.object, link: link)
+        case .done(let response):
+            if held.answered(response, to: action.id) { await refresh() } else { await show(link) }
+        case .stale(let response), .notSent(let response):
+            if held.answered(response, to: action.id, refused: true) { await refresh() } else { await show(link) }
         case .unknown, .unconfirmed, .unreachable: await refresh()
         case .refused: break
         }
         return outcome
     }
 
-    /// The acts that run without the app on screen.
-    func run(_ id: String, _ act: AttentionAct, on: Bool? = nil) async -> Bool {
-        guard let object = await current(id) else { return false }
-        let action: AttentionAction
-        switch act {
-        case .mute: action = .mute(object, on: on ?? true)
-        case .gonext: action = .goNext(object)
-        case .ended: action = .ended(object)
-        case .join, .late, .decline, .extend, .skip, .onmyway, .approve: return false
+    /// The acts that run without the app on screen. A message an older hz wants approved first opens nowhere here: false.
+    func run(_ id: String, _ act: AttentionAct, on: Bool? = nil, accept: Bool = false, meeting: String? = nil) async -> Bool {
+        // A button of an old Lock Screen or notification never goes to the meeting that took its place.
+        guard let object = await current(id), object.means(act, mark: meeting) else { return false }
+        switch await run(object, act, on: on, accept: accept) {
+        case .done(let response): return response.draft == nil
+        case .stale(let response):
+            // It changed meanwhile, on another device or in the calendar. Said again when it still means the same.
+            guard let now = response.object, now.id == id, now.means(act, mark: object.mark), now.either == nil || act == .ended,
+                  case .done(let again) = await run(now, act, on: on, accept: accept) else { return false }
+            return again.draft == nil
+        default: return false
         }
-        if case .done = await send(action) { return true }
-        return false
+    }
+
+    private func run(_ object: AttentionObject, _ act: AttentionAct, on: Bool?, accept: Bool) async -> AttentionActOutcome? {
+        let action: AttentionAction?
+        if act == .mute {
+            action = .mute(object, on: on ?? true)
+        } else if CountdownPresentation.inPlace.contains(act) {
+            let offered = object.choice(act) ?? AttentionChoice(act, act.rawValue)
+            // Only what the button said: an act that also accepts by now is not the one that was shown.
+            guard offered.accept == accept || !accept else { return nil }
+            action = .choice(object, AttentionChoice(act, offered.word, accept: accept))
+        } else {
+            action = nil
+        }
+        guard let action else { return nil }
+        return await send(action)
     }
 
     /// A countdown button that opens the app. False for any other URL.
@@ -360,49 +469,225 @@ final class AttentionPhone: ObservableObject {
     }
 
     /// A tapped notification or one of its buttons. False for any other notification.
-    func respond(identifier: String, action: String, object: String?) async -> Bool {
+    func respond(identifier: String, action: String, object: String?, meeting: String? = nil) async -> Bool {
         guard let response = AttentionNotifications.response(identifier: identifier, action: action, object: object)
         else { return false }
         if let act = response.act {
-            if AttentionNotifications.inPlace.contains(act) { _ = await run(response.id, act) }
-            else { await show(response.id, act) }
+            if AttentionNotifications.inPlace.contains(act) {
+                if await !run(response.id, act, meeting: meeting) { await AttentionNotifications.failed(response.id) }
+            } else { await show(response.id, act, meeting: meeting) }
         } else {
             await refresh()
         }
         return true
     }
 
-    private func show(_ id: String, _ act: AttentionAct) async {
+    private func show(_ id: String, _ act: AttentionAct, meeting: String? = nil) async {
+        if act == .join || act == .choose { return await choose(id, act, meeting: meeting) }
+        await refresh(limit: 2)
         guard let object = await current(id), object.done == nil else { return }
-        guard act == .join else {
-            preview = Preview(object: object, act: act)
+        if act == .directions {
+            var parts = URLComponents(string: "https://maps.apple.com/")!
+            parts.queryItems = [URLQueryItem(name: "daddr", value: object.next?.address), URLQueryItem(name: "dirflg", value: "d")]
+            if object.next?.address != nil, let url = parts.url { _ = await UIApplication.shared.open(url) }
             return
         }
-        guard let url = object.next?.joinURL, await UIApplication.shared.open(url) else { return }
-        _ = await send(.join(object))
+        preview = Preview(object: object, act: act)
+    }
+
+    /// Join and "Choose…": hz is asked first, for two seconds, then what this phone knows counts. A Join opens only the
+    /// meeting its button was made for; for anything else the sheet names them, with their links also without hz.
+    private func choose(_ id: String, _ act: AttentionAct, meeting: String?) async {
+        let before = known(id), drawn = LiveActivityController.countdown(id)
+        await refresh(limit: 2)
+        let newest = heard ? object : before
+        let mark = meeting ?? (drawn ?? before)?.mark
+        if act == .join, case .open(let url) = AttentionObject.tapped(newest, mark: mark), let newest {
+            if await UIApplication.shared.open(url) {
+                _ = await send(newest.choice(.join).flatMap { .choice(newest, $0) } ?? .join(newest))
+            }
+            return
+        }
+        // Nothing known here at all: the sheet says so, a tap is never without an answer.
+        let nothing = AttentionObject(id: id, rev: 0, mode: .free, target: Int(Date.now.timeIntervalSince1970),
+                                      speaker: .init(name: "", hat: ""), told: false, muted: false, skip: false, can: [])
+        preview = Preview(object: newest ?? before ?? drawn ?? nothing, act: .choose)
+    }
+
+    /// The links this phone knows without hz: of all that begin together where it has them, else the countdown's own.
+    func links(of tapped: AttentionObject) -> [AttentionLinked] {
+        let known = overlap?.links ?? LiveActivityController.kept().flatMap { $0.object.id == tapped.id ? $0.links : nil } ?? []
+        return known.count > tapped.links.count ? known : tapped.links
+    }
+
+    /// Opens one meeting's link from what this phone knows; hz hears of it when it can.
+    func join(_ link: AttentionLinked, of object: AttentionObject) async {
+        guard await UIApplication.shared.open(link.url) else { return }
+        // A third one has no act of its own here: opening its link is all that is asked.
+        if link.url == object.next?.joinURL { _ = await send(.join(object)) }
+        else if link.url == object.also?.joinURL { _ = await send(.joinOther(object)) }
     }
 }
 
-/// The preview behind Running late, Stay longer, Extend and Can't attend. hz prepares a draft; only Send or Decline
+/// Which one do you go to, and then what about the others (ADR 0191): the same card as in the web app and on the Mac.
+struct AttentionChoiceSheet: View {
+    @ObservedObject var phone: AttentionPhone
+    /// What was tapped: its links are here also while hz can't be reached.
+    let tapped: AttentionObject
+    @Environment(\.dismiss) private var dismiss
+    @State private var busy = false
+    @State private var problem: String?
+    @State private var draft: (id: String, act: AttentionAct, draft: AttentionDraft)?
+
+    var body: some View {
+        ScrollView {
+            VStack(alignment: .leading, spacing: 12) {
+                if phone.heard, let question = phone.question {
+                    Text(question.decided ? "What about the rest?" : "Which one do you go to?").font(.headline)
+                    if question.decided { Text("Nothing is sent before you see it.").font(.subheadline).foregroundStyle(.secondary) }
+                    ForEach(question.decided ? question.options.filter(\.unsettled) : question.options) { card($0, question.start) }
+                } else {
+                    let object = phone.heard ? phone.latest : tapped
+                    let links = phone.heard ? object?.links ?? [] : phone.links(of: tapped)
+                    Text(phone.heard ? (links.isEmpty ? "Nothing to choose any more." : "Your next meeting") : "hz can’t be reached")
+                        .font(.headline)
+                    if !phone.heard {
+                        Text(links.isEmpty ? "This phone knows no video link." : "This phone knows these links.")
+                            .font(.subheadline).foregroundStyle(.secondary)
+                    }
+                    if let object { ForEach(links) { row($0, object, alone: links.count == 1) } }
+                }
+                if let problem { Text(problem).foregroundStyle(.red) }
+                Button(phone.question?.decided == false ? "Not now" : "Done", role: .cancel) { dismiss() }.frame(minHeight: 44)
+            }
+            .padding(20)
+            .frame(maxWidth: .infinity, alignment: .leading)
+        }
+        .presentationDetents([.medium, .large])
+        .onChange(of: phone.question?.options.map(\.id)) { (draft, problem) = (nil, nil) }
+    }
+
+    private func row(_ link: AttentionLinked, _ object: AttentionObject, alone: Bool) -> some View {
+        VStack(alignment: .leading, spacing: 6) {
+            Text(link.title).font(.headline).lineLimit(2)
+            Text(clock(link.start)).font(.subheadline).foregroundStyle(.secondary)
+            button("Join", filled: alone) { await phone.join(link, of: object) }
+                .accessibilityLabel("Join: \(link.title)")
+        }
+        .padding(14)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .background(.quaternary.opacity(0.5), in: RoundedRectangle(cornerRadius: 14))
+    }
+
+    private func card(_ option: AttentionOverlap.Option, _ about: Int?) -> some View {
+        VStack(alignment: .leading, spacing: 6) {
+            Text(option.title).font(.headline).lineLimit(2)
+            Text("\(clock(option.start)) – \(clock(option.end))" + (option.placeLine.map { " · \($0)" } ?? ""))
+                .font(.subheadline).foregroundStyle(.secondary)
+            if !option.facts.isEmpty { Text(option.facts).font(.subheadline).foregroundStyle(.secondary) }
+            if !option.aside, let why = option.why.flatMap(AttentionWords.why) { Text(why).font(.subheadline) }
+            if let draft, draft.id == option.id {
+                Text((draft.act == .decline ? "Your calendar answers \"declined\". " : "") + "To \(draft.draft.to)")
+                    .font(.caption).foregroundStyle(.secondary)
+                Text(draft.draft.text)
+                HStack {
+                    button(draft.act == .decline ? "Decline" : "Send", filled: true) { await approve(option) }
+                    button("Not now") { self.draft = nil }
+                }
+            } else {
+                let acts = option.row.filter { $0.enabled && !$0.more }
+                ForEach(Array(stride(from: 0, to: acts.count, by: 2)), id: \.self) { index in
+                    HStack {
+                        ForEach(acts[index..<min(index + 2, acts.count)]) { choice in
+                            let words = AttentionWords.text(choice.word) ?? ""
+                            button(words, filled: choice.primary) { await press(choice, option, about) }
+                                .accessibilityLabel("\(words): \(option.title)")
+                        }
+                    }
+                }
+            }
+        }
+        .padding(14)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .background(.quaternary.opacity(0.5), in: RoundedRectangle(cornerRadius: 14))
+    }
+
+    @ViewBuilder private func button(_ title: String, filled: Bool = false, action: @escaping () async -> Void) -> some View {
+        let label = Text(title).fontWeight(.semibold).frame(maxWidth: .infinity, minHeight: 32)
+        if filled {
+            Button { Task { await action() } } label: { label }.prominentButtonStyle().disabled(busy)
+        } else {
+            Button { Task { await action() } } label: { label }.buttonStyle(.bordered).disabled(busy)
+        }
+    }
+
+    private func clock(_ epoch: Int) -> String {
+        Date(timeIntervalSince1970: TimeInterval(epoch)).formatted(date: .omitted, time: .shortened)
+    }
+
+    private func press(_ choice: AttentionChoice, _ option: AttentionOverlap.Option, _ about: Int?) async {
+        guard let act = choice.known else { return }
+        if act == .join, let url = option.joinURL { _ = await UIApplication.shared.open(url) }
+        if let response = await send(.option(option, act, about: about)), let made = response.draft {
+            draft = (option.id, act, made)
+        }
+    }
+
+    private func approve(_ option: AttentionOverlap.Option) async {
+        guard let held = draft else { return }
+        guard let response = await send(.option(option, .approve, draft: held.draft)) else { return }
+        if response.confirms(held.draft) { draft = nil } else { problem = "Not confirmed. Check, then try again." }
+    }
+
+    private func send(_ action: AttentionAction) async -> AttentionResponse? {
+        busy = true
+        defer { busy = false }
+        problem = nil
+        switch await phone.send(action) {
+        case .done(let response): return response
+        case .stale: (draft, problem) = (nil, "It changed. Choose again.")
+        case .notSent(let response): problem = response.error ?? "Not sent."
+        case .unknown: (draft, problem) = (nil, "That meeting is over. Nothing was changed.")
+        case .unconfirmed, .unreachable: problem = "Not confirmed. Check, then try again."
+        case .refused(let status): problem = "hz refused that (\(status)). Open Heinzel to check."
+        }
+        return nil
+    }
+}
+
+/// The preview behind Running late, Stay longer, Extend, Decline and Tell them I'm coming. hz prepares a draft; only Send or Decline
 /// under its exact text approves it, and nothing is called sent unless hz's answer says so.
 struct AttentionPreviewSheet: View {
     let phone: AttentionPhone
     let preview: AttentionPhone.Preview
     @Environment(\.dismiss) private var dismiss
-    @State private var minutes = AttentionAction.minuteChoices[0]
+    @State private var minutes: Int
+    /// What went out at once by the person's standing yes (ADR 0185).
+    @State private var followed: String?
     /// The object the next act is for: the preview's, or hz's newer one after it changed.
     @State private var latest: AttentionObject?
     @State private var draft: AttentionDraft?
     @State private var problem: String?
     @State private var busy = false
 
+    init(phone: AttentionPhone, preview: AttentionPhone.Preview) {
+        (self.phone, self.preview) = (phone, preview)
+        _minutes = State(initialValue: Self.choices(preview)[0])
+    }
+
+    private static func choices(_ preview: AttentionPhone.Preview) -> [Int] {
+        preview.act == .extend ? preview.object.longer : AttentionAction.minuteChoices
+    }
+
     private var object: AttentionObject { latest ?? preview.object }
-    private var tellsNobody: Bool { preview.act == .extend && !object.allows(.gonext) }
+    private var tellsNobody: Bool { preview.act == .extend && object.choice(.extend)?.tells != true }
+    private var timed: Bool { preview.act == .late || preview.act == .extend }
 
     private var title: String {
         switch preview.act {
         case .late: "Running late by"
         case .decline: "Decline \(object.next?.title ?? "the meeting")?"
+        case .tell: "Tell them you're coming to \(object.next?.title ?? "the meeting")"
         default: object.mode == .meetFollow ? "Stay longer by" : "Extend by"
         }
     }
@@ -415,29 +700,38 @@ struct AttentionPreviewSheet: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 16) {
             Text(title).font(.headline)
-            if preview.act != .decline {
+            if timed {
                 Picker("Minutes", selection: $minutes) {
-                    ForEach(AttentionAction.minuteChoices, id: \.self) { Text("\($0) min").tag($0) }
+                    ForEach(Self.choices(preview), id: \.self) { Text("\($0) min").tag($0) }
                 }
                 .pickerStyle(.segmented)
                 .disabled(busy)
                 .onChange(of: minutes) { draft = nil }
             }
-            if let draft {
+            if preview.act == .extend, followed == nil, let price = object.prices?.first(where: { $0.minutes == minutes }) {
+                Text(price.line)
+            }
+            if let followed {
+                Text(followed)
+            } else if let draft {
                 Text("To \(draft.to)").font(.caption).foregroundStyle(.secondary)
                 if let subject = draft.subject, !subject.isEmpty { Text(subject).bold() }
                 Text(draft.text)
             } else if tellsNobody {
                 let end = Date(timeIntervalSince1970: max(Double(object.target), Date.now.timeIntervalSince1970))
                     .addingTimeInterval(Double(minutes) * 60)
-                Text("Nobody is told. New end \(end.formatted(date: .omitted, time: .shortened)).")
+                let told = object.aside(longer: minutes, end: end.formatted(date: .omitted, time: .shortened))
+                Text(told.heading).bold()
+                Text(told.line)
             }
             if let problem { Text(problem).foregroundStyle(.red) }
             HStack {
-                Button(confirm) { Task { await proceed() } }
-                    .prominentButtonStyle()
-                    .disabled(busy)
-                Button(preview.act == .decline ? "Keep" : "Cancel", role: .cancel) { dismiss() }
+                if followed == nil {
+                    Button(confirm) { Task { await proceed() } }
+                        .prominentButtonStyle()
+                        .disabled(busy)
+                }
+                Button(followed != nil ? "Done" : preview.act == .decline ? "Keep" : "Cancel", role: .cancel) { dismiss() }
             }
         }
         .padding(20)
@@ -456,6 +750,7 @@ struct AttentionPreviewSheet: View {
             switch preview.act {
             case .late: .late(object, minutes: minutes)
             case .decline: .decline(object)
+            case .tell: .choice(object, AttentionChoice(.tell, "tell", tells: true))!
             default: .extend(object, minutes: minutes)
             }
         }
@@ -466,6 +761,8 @@ struct AttentionPreviewSheet: View {
                 if response.confirms(shown) { dismiss() } else { fail("Not confirmed. Check, then try again.") }
             } else if let prepared = response.draft {
                 draft = prepared
+            } else if preview.act == .extend, let said = response.object?.followed {
+                followed = said
             } else if tellsNobody {
                 dismiss()
             } else {

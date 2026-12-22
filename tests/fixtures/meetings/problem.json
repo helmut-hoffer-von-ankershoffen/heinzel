@@ -1,16 +1,26 @@
 {
   "expected": {
+    "answerable": false,
+    "asked": null,
     "countdown": null,
     "countdown_target": null,
     "first": null,
     "fix": "hz google sign-in",
+    "invitations": [],
+    "long_run": null,
+    "notice": null,
     "now": "2026-12-07T13:20:00Z",
+    "overlap": null,
     "problem": "Calendar unavailable: sign-in expired.",
+    "saved": null,
     "then": null,
     "timezone": "UTC",
+    "unanswered": 0,
+    "unread": null,
     "v": 1,
     "web_label": null,
-    "web_today": null
+    "web_today": null,
+    "week": null
   },
   "inputs": {
     "agenda": {

@@ -5,7 +5,19 @@
 // The types below are the generated answer (`SchemaMeetingCards`) with its optional lists filled in by `normalise`.
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useCallback, useEffect, useState } from "react";
-import type { SchemaMeetingCard, SchemaMeetingCards } from "@/api/client";
+import type {
+  SchemaAfter,
+  SchemaChain,
+  SchemaChanged,
+  SchemaChoice,
+  SchemaLongRun,
+  SchemaMeetingCard,
+  SchemaMeetingCards,
+  SchemaOption,
+  SchemaOverlap,
+  SchemaPrice,
+  SchemaSaved,
+} from "@/api/client";
 import { keys } from "@/api/keys";
 import { token } from "@/api/token";
 import { t } from "@/i18n";
@@ -15,7 +27,9 @@ import { host as menuBarHost, postToHost } from "@/layout/menuBarHost";
 import { conferenceLink, conferenceProvider } from "@/lib/conferenceLink";
 import { openLink } from "@/lib/openLink";
 
-export type Act = "join" | "late" | "decline" | "ended" | "gonext" | "extend" | "mute" | "skip";
+/** One act of the row, as the server decided it: which, in which order, and which one is the filled button. */
+export type Choice = Required<SchemaChoice>;
+export type Act = Choice["act"];
 export type Answer = "accepted" | "declined" | "tentative" | "pending";
 export type Invitee = { name?: string | null; email?: string | null; response?: Answer | null; optional?: boolean };
 export type CardEvent = {
@@ -53,27 +67,83 @@ export type GuestGroups = {
   you?: number | null;
 };
 export type MeetingCard = {
-  kind: "now" | "next" | "ended" | "then";
+  kind: "now" | "next" | "ended" | "then" | "asked";
   event: CardEvent;
+  /** Where it is as one short line, from hz's one formatter; `event.location` is the full text. */
+  where?: string | null;
   late?: boolean;
   relation?: "back_to_back" | "overlap" | null;
   guests: GuestGroups;
-  can: Act[];
+  choices: Choice[];
 };
-export type Countdown = { id: string; rev: number; muted: boolean; skip: boolean };
+export type Price = SchemaPrice;
+export type Countdown = {
+  id: string;
+  rev: number;
+  muted: boolean;
+  skip: boolean;
+  going?: boolean;
+  pause?: boolean;
+  go_at?: number | null;
+  /** What follows the running meeting, by the calendar's own types. */
+  after?: SchemaAfter | null;
+  /** What 5, 10 and 15 more minutes cost; empty while nothing can be made longer. */
+  prices?: Price[];
+  extended?: number;
+  /** What follows the next meeting without a break. */
+  then?: SchemaChain | null;
+  /** The running meeting's own end while the next one starts before it: the target is then when to leave. */
+  runs_until?: number | null;
+  /** For a minute after a stay-longer that needed no preview: what goes to whom, and what moves. */
+  followed?: string | null;
+};
+export type OverlapOption = Omit<SchemaOption, "choices" | "rev"> & { choices: Choice[]; rev: number };
+/** Accepted meetings that overlap: which one do you go to, asked or answered. */
+export type Overlap = Omit<SchemaOverlap, "options" | "ask"> & {
+  ask: "now" | "quiet" | null;
+  options: OverlapOption[];
+};
 export type MeetingCards = {
   v: 1;
   now: string;
   timezone?: string | null;
   first: MeetingCard | null;
   then: MeetingCard | null;
+  /** Not answered, or maybe, before the next settled meeting: named as such, never as the next one. */
+  asked: MeetingCard | null;
+  /** Invitations without an answer until the end of tomorrow. */
+  unanswered: number;
+  answerable: boolean;
   web_label?: string | null;
   web_today?: string | null;
   countdown_target?: number | null;
   countdown?: Countdown | null;
+  saved?: SchemaSaved | null;
+  overlap?: Overlap | null;
+  long_run?: SchemaLongRun | null;
+  notice?: SchemaChanged | null;
+  /** The invitations of the next days without an answer. */
+  invitations?: SchemaMeetingCards["invitations"];
+  /** How this week's meetings ended, once there is something to say. */
+  week?: SchemaMeetingCards["week"];
   problem?: string | null;
   fix?: string | null;
+  /** Since when (epoch seconds) a calendar can't be read; `every` when none can. */
+  unread?: { since: number | null; every: boolean } | null;
 };
+
+/** The quiet line where the screen would look free: that a calendar can't be read, and since when. */
+export function unreadText(cards: MeetingCards): string | null {
+  if (!cards.unread) return null;
+  const { since, every } = cards.unread;
+  if (since === null) return t(every ? "calendar.unread.never" : "calendar.unread.oneNever");
+  const zone = cards.timezone ?? null;
+  const today = dayKey(new Date(cards.now), zone);
+  const at = new Date(since * 1000);
+  const day = dayKey(at, zone);
+  const time = day === today ? clock(at, zone) : `${dateLabel(day)} ${clock(at, zone)}`;
+  return t(every ? "calendar.unread.since" : "calendar.unread.oneSince", { time });
+}
 
 /** How long the meetings may take before the cards say so instead of "Loading" (owner report of 2026-12-08). */
 export const MEETINGS_TIMEOUT = 20_000;
@@ -104,25 +174,92 @@ async function readMeetings(signal: AbortSignal): Promise<MeetingCards> {
   return normalise((await response.json()) as SchemaMeetingCards);
 }
 
-const full = (card: SchemaMeetingCard | null): MeetingCard | null =>
-  card && {
-    ...card,
-    event: card.event as CardEvent,
-    can: card.can ?? [],
-    guests: {
-      accepted: card.guests.accepted ?? [],
-      tentative: card.guests.tentative ?? [],
-      pending: card.guests.pending ?? [],
-      declined: card.guests.declined ?? [],
-      unknown: card.guests.unknown ?? [],
-      you: card.guests.you ?? null,
-    },
-  };
+/** The text of each word the server names; the Mac and iPhone apps have the same ones (`AttentionWords`). */
+export const WORDS = {
+  join: "calendar.act.join",
+  no_link: "calendar.act.no_link",
+  onmyway: "calendar.act.onmyway",
+  start: "calendar.act.start",
+  late: "calendar.act.late",
+  stay: "calendar.act.stay",
+  extend: "calendar.act.extend",
+  ended: "calendar.act.ended",
+  decline: "calendar.act.decline",
+  mute: "calendar.act.mute",
+  hide: "calendar.act.hide",
+  directions: "calendar.act.directions",
+  arrived: "calendar.act.arrived",
+  tell: "calendar.act.tell",
+  back: "calendar.act.back",
+  accept: "calendar.act.accept",
+  maybe: "calendar.act.maybe",
+  decline_invitation: "calendar.act.decline_invitation",
+  break: "calendar.act.break",
+  break_late: "calendar.act.break_late",
+  focus: "calendar.act.focus",
+  accept_join: "calendar.act.accept_join",
+  accept_onmyway: "calendar.act.accept_onmyway",
+  choose: "calendar.act.choose",
+  choose_instead: "calendar.act.choose_instead",
+  stay_here: "calendar.act.stay_here",
+  rejoin: "calendar.act.rejoin",
+  join_still: "calendar.act.join_still",
+  join_late: "calendar.act.join_late",
+  leave: "calendar.act.leave",
+} as const satisfies Record<Choice["word"], string>;
+
+/** A row as the server decided it; a word this page has no text for belongs to a newer server and is left out. */
+const known = (choices: SchemaChoice[] | undefined): Choice[] =>
+  (choices ?? [])
+    .filter((choice) => choice.word in WORDS)
+    .map((choice) => ({
+      ...choice,
+      more: choice.more ?? false,
+      primary: choice.primary ?? false,
+      enabled: choice.enabled ?? true,
+      tells: choice.tells ?? false,
+      accept: choice.accept ?? false,
+    }));
+
+const full = (card: SchemaMeetingCard | null | undefined): MeetingCard | null =>
+  card
+    ? {
+        ...card,
+        event: card.event as CardEvent,
+        choices: known(card.choices),
+        guests: {
+          accepted: card.guests.accepted ?? [],
+          tentative: card.guests.tentative ?? [],
+          pending: card.guests.pending ?? [],
+          declined: card.guests.declined ?? [],
+          unknown: card.guests.unknown ?? [],
+          you: card.guests.you ?? null,
+        },
+      }
+    : null;
 
 /** The generated answer with its optional lists filled in, so the cards never test for them. */
 export function normalise(cards: SchemaMeetingCards): MeetingCards {
-  // biome-ignore lint/suspicious/noThenProperty: `then` is the answer's own field (the card after the first)
-  return { ...cards, first: full(cards.first), then: full(cards.then) }; // NOSONAR: the answer's own field
+  return {
+    ...cards,
+    first: full(cards.first),
+    // biome-ignore lint/suspicious/noThenProperty: `then` is the answer's own field (the card after the first)
+    then: full(cards.then), // NOSONAR: the answer's own field
+    asked: full(cards.asked),
+    overlap: cards.overlap
+      ? {
+          ...cards.overlap,
+          ask: cards.overlap.ask ?? null,
+          options: cards.overlap.options.map((option) => ({
+            ...option,
+            rev: option.rev ?? 0,
+            choices: known(option.choices),
+          })),
+        }
+      : null,
+    unanswered: cards.unanswered ?? 0,
+    answerable: cards.answerable ?? false,
+  }; // NOSONAR: the answer's own field
 }
 
 const FAR = 30_000;
@@ -131,7 +268,7 @@ const AROUND = 15 * 60_000;
 
 /** How soon to ask again: every 30 s, every 10 s in the 15 minutes around a start or an end. */
 export function meetingsInterval(cards: MeetingCards | undefined, now = Date.now()): number {
-  const edges = [cards?.first?.event, cards?.then?.event].flatMap((event) =>
+  const edges = [cards?.first?.event, cards?.then?.event, cards?.asked?.event].flatMap((event) =>
     event ? [Date.parse(event.start), Date.parse(event.end)] : [],
   );
   return edges.some((edge) => Math.abs(edge - now) <= AROUND) ? NEAR : FAR;
@@ -166,6 +303,15 @@ export const spanBetween = (from: number, to: number) => spanText(minutesBetween
 export type Label = { text: string; tone: "ink" | "warn" };
 
 /** The first card's label: "Now · 12 min left", "Ended · 2 min ago", "Next · in 40 min", "Next · tomorrow 09:30". */
+/** An invitation this close is marked: it pops up only once the meeting is over. */
+export const SOON_MS = 30 * 60_000;
+
+/** That it starts within half an hour, or has begun; null for one further away. */
+export function soonText(start: number, now: number): string | null {
+  if (start <= now) return t("calendar.invite.begun");
+  return start - now <= SOON_MS ? t("calendar.startsIn", { span: spanBetween(now, start) }) : null;
+}
+
 export function cardLabel(card: MeetingCard, now: number, cards: MeetingCards): Label {
   const start = Date.parse(card.event.start);
   const end = Date.parse(card.event.end);
@@ -179,6 +325,13 @@ export function cardLabel(card: MeetingCard, now: number, cards: MeetingCards): 
     return {
       text: t("calendar.card.now", { left: t("calendar.left", { span: spanText(left) }) }),
       tone: left < 5 ? "warn" : "ink",
+    };
+  }
+  if (card.kind === "asked") {
+    const when = start <= now ? t("calendar.card.now_") : whenText(start, now, zone);
+    return {
+      text: t(card.event.response === "tentative" ? "calendar.card.maybeAt" : "calendar.card.asked", { when }),
+      tone: card.event.response === "pending" && start - now <= SOON_MS ? "warn" : "ink",
     };
   }
   if (card.kind === "ended") return { text: t("calendar.card.ended", { span: spanBetween(end, now) }), tone: "ink" };
@@ -277,12 +430,16 @@ export function attentionHost(): AttentionHost | null {
   return handler && typeof handler.postMessage === "function" ? handler : null;
 }
 
-/** The action names the page posts to the app: `late`, `extend`, `ended`, `gonext`, and `show` (the countdown window). */
-export function runAttention(act: "late" | "extend" | "ended" | "gonext" | "show"): boolean {
+/** The acts the app's countdown window runs itself, in every version of the app: it shows the message to approve. */
+const HOSTED: readonly string[] = ["late", "extend", "ended"];
+
+/** What the page posts to the app: an act its window runs, `show` (the window), or `refresh` (an act was sent here). */
+export function runAttention(act: string): boolean {
   const host = attentionHost();
   if (!host) return false;
   try {
-    host.postMessage({ type: "attention", act });
+    // The app answers with a promise in some windows; an older app refuses an act it does not know.
+    void Promise.resolve(host.postMessage({ type: "attention", act })).catch(() => undefined);
   } catch {
     return false;
   }
@@ -290,8 +447,67 @@ export function runAttention(act: "late" | "extend" | "ended" | "gonext" | "show
 }
 
 export type Draft = { id: string; to?: string | null; subject?: string; text: string; effect?: string };
-export type Pending = { act: "late" | "extend" | "decline"; minutes: 1 | 2 | 5 | 10; draft: Draft | null; rev: number };
-export const MINUTES = [1, 2, 5, 10] as const;
+type Minutes = number;
+/** What an act names: the countdown's object, or one of several meetings at one time. */
+export type Target = { id: string; rev: number };
+/** A choice opened on the card `on`: its minutes, and the message the server prepared, when someone is told. */
+export type Pending = { choice: Choice; on: string; minutes: Minutes; draft: Draft | null; target: Target };
+/** The minutes to choose from: longer has its price for each. */
+export const MINUTES = { late: [1, 2, 5, 10], extend: [5, 10, 15] } as const;
+
+export const peopleText = (count: number) =>
+  count === 1 ? t("calendar.price.one") : t("calendar.price.many", { count: Math.max(count, 2) });
+
+/** What one stay-longer costs, in one line: "10 min longer: Supplier review waits 5 min, 4 people." */
+export function priceText(price: Price): string {
+  return t(`calendar.price.${price.costs}`, {
+    minutes: price.minutes,
+    takes: price.takes ?? 0,
+    title: price.title ?? t("calendar.after.private"),
+    people: peopleText(price.people ?? 0),
+  });
+}
+
+/** What comes after the running meeting, in one line. */
+export function afterText(after: SchemaAfter, zone: string | null): string {
+  const at = (epoch: number | null | undefined) => (epoch ? clock(epoch * 1000, zone) : "");
+  if (after.kind === "last")
+    return after.tomorrow
+      ? t("calendar.after.lastWith", { title: after.tomorrow.title, start: at(after.tomorrow.start) })
+      : t("calendar.after.last");
+  const title = after.title ?? t("calendar.after.private");
+  return t(`calendar.after.${after.kind}`, { title, start: at(after.start), end: at(after.end) });
+}
+
+/** What just happened to a meeting you were shown, and which one counts instead. */
+export function noticeText(notice: SchemaChanged, zone: string | null): string {
+  const said =
+    notice.kind === "cancelled"
+      ? t("calendar.notice.cancelled", { title: notice.title })
+      : t("calendar.notice.moved", {
+          title: notice.title,
+          was: clock(notice.was * 1000, zone),
+          start: clock((notice.start ?? notice.was) * 1000, zone),
+        });
+  return notice.instead ? `${said} ${t("calendar.notice.instead", { title: notice.instead })}` : said;
+}
+
+/** "This week: 14 of 17 meetings ended in time, 35 min given back, 2 unknown." No score, no blame. */
+export function weekText(week: NonNullable<SchemaMeetingCards["week"]>): string {
+  const ended = [
+    t("calendar.week.ended", { inTime: week.in_time, meetings: week.meetings }),
+    week.given > 0 ? t("calendar.week.given", { minutes: week.given }) : null,
+    week.unknown > 0 ? t("calendar.week.unknown", { count: week.unknown }) : null,
+  ].filter((part): part is string => part !== null);
+  const joined = week.joined > 0 ? ` ${t("calendar.week.joined", { onTime: week.on_time, joined: week.joined })}` : "";
+  return `${ended.join(", ")}.${joined}`;
+}
+
+/** "7 min back for 5 people.", said once after a meeting was ended early. */
+export const savedText = (saved: SchemaSaved) =>
+  saved.people > 1
+    ? t("calendar.saved", { minutes: saved.minutes, people: peopleText(saved.people) })
+    : t("calendar.saved.alone", { minutes: saved.minutes });
 type AttentionAnswer = { status: number; body: { error?: string; draft?: Draft; object?: { rev: number } | null } };
 
 async function webAct(request: Record<string, unknown>): Promise<AttentionAnswer> {
@@ -306,14 +522,18 @@ async function webAct(request: Record<string, unknown>): Promise<AttentionAnswer
   return (await response.json()) as AttentionAnswer;
 }
 
+const named = ({ id, rev }: Target): Target => ({ id, rev });
+const timed = (act: Act) => act === "late" || act === "extend";
+
 /**
- * What a card's buttons do. In the Heinzel app the host runs the countdown (`attention` message); in a browser the
- * signed-in session asks the server (`attention-web-act`), which settles it the way a paired device's signed
- * action does: a message or a decline is drafted first and sent only after `approve`.
+ * What a card's buttons do: exactly the act the server offered. In the Heinzel app its countdown window runs the acts
+ * it has a preview for; everything else goes through the signed-in session (`attention-web-act`), which settles it the
+ * way a paired device's signed action does: what tells someone is drafted first and sent only after `approve`.
  */
 export function useCountdownActs(cards: MeetingCards | undefined) {
   const queries = useQueryClient();
   const [pending, setPending] = useState<Pending | null>(null);
+  const [on, setOn] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   const [problem, setProblem] = useState<"failed" | "changed" | null>(null);
   const [sent, setSent] = useState(false);
@@ -335,43 +555,80 @@ export function useCountdownActs(cards: MeetingCards | undefined) {
     } finally {
       setBusy(false);
       void refresh();
+      runAttention("refresh");
     }
   };
 
-  /** Starts an act. In the app: posted to the host. In a browser: drafts a message for late, extend and decline. */
-  const run = async (act: "late" | "extend" | "decline" | "ended" | "gonext", minutes: 1 | 2 | 5 | 10 = 5) => {
+  const send = async (
+    choice: Choice,
+    where: string,
+    minutes: Minutes,
+    target: Target | null = countdown,
+    about?: number,
+  ) => {
+    if (!target) return;
+    const answer = await settle({
+      id: target.id,
+      rev: target.rev,
+      act: choice.act,
+      ...(timed(choice.act) ? { minutes } : {}),
+      ...(choice.accept ? { accept: true } : {}),
+      ...(choice.act === "choose" && about !== undefined ? { about } : {}),
+    });
+    if (!answer) return;
+    if (choice.tells && answer.body.draft)
+      setPending({
+        choice,
+        on: where,
+        minutes,
+        draft: answer.body.draft,
+        target,
+      });
+    else {
+      setPending(null);
+      setSent(true);
+    }
+  };
+
+  /** Runs a choice of the card `where`: drafts what tells someone, asks for the minutes of a silent extend. */
+  const run = async (choice: Choice, where: string, minutes: Minutes = 5) => {
     setSent(false);
-    if (host && act !== "decline") {
-      runAttention(act);
+    setProblem(null);
+    setPending(null);
+    setOn(where);
+    if (host && HOSTED.includes(choice.act)) {
+      runAttention(choice.act);
       window.setTimeout(() => void refresh(), 800);
       return;
     }
-    if (!countdown) return;
-    const drafting = act === "late" || act === "extend" || act === "decline";
-    const answer = await settle({
-      id: countdown.id,
-      rev: countdown.rev,
-      act,
-      ...(act === "late" || act === "extend" ? { minutes } : {}),
-    });
-    if (!answer) return;
-    if (drafting && answer.body.draft)
-      setPending({ act, minutes, draft: answer.body.draft, rev: answer.body.object?.rev ?? countdown.rev });
-    else setSent(true);
+    if (choice.act === "extend" && !choice.tells) {
+      if (countdown) setPending({ choice, on: where, minutes, draft: null, target: countdown });
+      return;
+    }
+    await send(choice, where, minutes);
+  };
+
+  /** Runs a choice of one of several meetings at one time, named by its own id; nothing here is the app window's. */
+  const runOn = async (choice: Choice, target: Target, about: number, minutes?: Minutes) => {
+    setSent(false);
+    setPending(null);
+    setOn(target.id);
+    await send(choice, target.id, minutes ?? 5, target, about);
   };
 
   const approve = async () => {
-    if (!pending?.draft || !countdown) return;
-    const answer = await settle({ id: countdown.id, rev: pending.rev, act: "approve", draft: pending.draft.id });
+    if (!pending) return;
+    if (!pending.draft) return send(pending.choice, pending.on, pending.minutes, pending.target);
+    const answer = await settle({ ...named(pending.target), act: "approve", draft: pending.draft.id });
     if (answer) {
       setPending(null);
       setSent(true);
     }
   };
 
-  const toggle = async (act: "mute" | "skip", on: boolean) => {
+  const toggle = async (act: "mute" | "skip", value: boolean) => {
     if (!countdown) return;
-    await settle({ id: countdown.id, rev: countdown.rev, act, on });
+    await settle({ id: countdown.id, rev: countdown.rev, act, on: value });
   };
 
   return {
@@ -379,15 +636,20 @@ export function useCountdownActs(cards: MeetingCards | undefined) {
     canAct: host || countdown !== null,
     host,
     pending,
+    /** The event whose card was acted on last: its message and what became of it stand there. */
+    on,
     busy,
     problem,
     sent,
     run,
+    runOn,
     approve,
     toggle,
     dismiss: () => setPending(null),
-    rechoose: (minutes: 1 | 2 | 5 | 10) =>
-      pending ? run(pending.act === "decline" ? "decline" : pending.act, minutes) : undefined,
+    rechoose: (minutes: Minutes) =>
+      pending?.draft
+        ? send(pending.choice, pending.on, minutes, pending.target)
+        : setPending((held) => (held ? { ...held, minutes } : held)),
   };
 }
 

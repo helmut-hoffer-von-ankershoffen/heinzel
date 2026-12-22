@@ -1,0 +1,255 @@
+"""Invitations beside the countdown: read ahead, what waits, what pops up, and the answer to one (ADR 0190).
+
+The calendar is read nine days ahead in the background, every two minutes at most, and only while a screen asks; the
+countdown never waits for it. What is remembered of an invitation is a digest, its times and whether it was shown, in
+the countdown's store. An answer goes the way every answer goes (`_attention_service.answer_invitation`).
+"""
+
+__lazy_modules__ = [
+    "heinzel.modules.org._agenda",
+    "heinzel.modules.org._attention_service",
+    "heinzel.modules.org._extend_settings",
+    "heinzel.modules.org._models",
+    "heinzel.modules.org._selection",
+]
+
+import contextlib
+import contextvars
+import threading
+from collections.abc import Callable, Hashable
+from dataclasses import dataclass
+from datetime import datetime, timedelta
+from http import HTTPStatus
+from typing import Literal
+
+from pydantic import BaseModel, ConfigDict, Field, JsonValue, ValidationError
+
+from heinzel import Event, HeinzelError, Kernel
+from heinzel.kernel import CapabilityView
+from heinzel.modules.org._agenda import CALENDAR, local_now
+from heinzel.modules.org._attention_service import answer_invitation, clock, countdown_enabled
+from heinzel.modules.org._attention_store import Store, forget, opened
+from heinzel.modules.org._extend_settings import meeting_settings
+from heinzel.modules.org._models import OrgSettings
+from heinzel.modules.org._selection import CalendarChoice
+from heinzel.services.core._attention import AttentionAnswer, CalendarEvents, anchor_of
+from heinzel.services.core._invitations import FAR, Card, Invitation, card, key, listed, remember
+
+AHEAD = FAR + timedelta(days=2)
+"""How far ahead invitations are read: what may pop up, and the day after for the morning's review."""
+FRESH = timedelta(minutes=2)
+"""How old a read may be before the next one starts."""
+GOOD_FOR = timedelta(minutes=30)
+"""A read older than this shows nothing: the calendar may say something else by now."""
+
+type Response = Literal["accepted", "tentative", "declined"]
+ANSWERS: dict[str, Response] = {
+    "accept": "accepted",
+    "tentative": "tentative",
+    "decline": "declined",
+}
+
+
+class OpenInvitation(Invitation):
+    """An invitation in the web app's list, with what its answer needs."""
+
+    event: str = Field(description="The event's id, to answer it.")
+    url: str | None = Field(default=None, description="Where it opens in the calendar, the whole series too.")
+
+
+class _Request(BaseModel):
+    """One click on the card: an answer to one invitation, or later for all it shows."""
+
+    model_config = ConfigDict(extra="forbid", strict=True, frozen=True)
+    id: str = Field(pattern=r"^[0-9a-f]{16}$")
+    rev: int = Field(ge=0)
+    act: Literal["accept", "tentative", "decline", "later"]
+    confirmed: Literal[True] | None = None
+    start: int | None = Field(default=None, ge=0)
+    end: int | None = Field(default=None, ge=0)
+    """The times the person saw: an invitation that moved since is not answered."""
+
+
+class InvitationReads:
+    """The last read nine days ahead, per process, replaced in the background."""
+
+    def __init__(self) -> None:
+        """Start empty."""
+        self._lock = threading.Lock()
+        self._key: Hashable = None
+        self._found: CalendarEvents | None = None
+        self._asked: datetime | None = None
+        self.thread: threading.Thread | None = None
+        """The read running now or last; tests join it."""
+
+    def events(self, name: Hashable, read: Callable[[], CalendarEvents], now: datetime) -> CalendarEvents | None:
+        """The kept read for `name`, or None; starts the next one when it is due."""
+        with self._lock:
+            if self._key != name:
+                self._key, self._found, self._asked = name, None, None
+            idle = self.thread is None or not self.thread.is_alive()
+            if idle and (self._asked is None or now - self._asked >= FRESH):
+                self._asked = now
+                context = contextvars.copy_context()
+                self.thread = threading.Thread(
+                    target=context.run, args=(self._read, name, read), name="hz-invitations", daemon=True
+                )
+                self.thread.start()
+            found = self._found
+        return None if found is None or found.at is None or now - found.at > GOOD_FOR else found
+
+    def _read(self, name: Hashable, read: Callable[[], CalendarEvents]) -> None:
+        with contextlib.suppress(Exception):  # the kept read stays; the next one tries again
+            found = read()
+            with self._lock:
+                if self._key == name:
+                    self._found = found
+
+
+@dataclass(frozen=True)
+class Around:
+    """What the planner needs beside the invitations."""
+
+    now: datetime
+    """In the person's own zone."""
+    hours: tuple[int, int] | None = None
+    counting: bool = False
+    """Whether a countdown or a question of it is shown: it always wins."""
+
+
+def invited(
+    kernel: Kernel, view: CapabilityView, read: Callable[[], CalendarEvents], *, counting: bool = False
+) -> tuple[CalendarEvents | None, Around]:
+    """The last read of `read` and what decides what shows; nothing is read or kept while they are switched off."""
+    settings = kernel.resolve(OrgSettings)
+    around = Around(local_now(settings.timezone), settings.working_hours, counting)
+    adapter = view.serves(CALENDAR)[0]
+    if adapter is None or not countdown_enabled() or meeting_settings()[0].invitations == "off":
+        forget(week=False)
+        return None, around
+    name = (adapter, tuple(kernel.resolve(CalendarChoice).excluded(adapter)))
+    return kernel.resolve(InvitationReads).events(name, read, around.now), around
+
+
+def _known(found: CalendarEvents, store: Store, around: Around) -> list[Event]:
+    """The events in the person's zone, with the answers given here that the calendar may not say yet."""
+    provider, zone = found.provider or "", around.now.tzinfo
+    events: list[Event] = []
+    for event in found.events:
+        sent = store.answers.get(anchor_of(event, provider))
+        held = None if sent is None else sent.counts
+        changes = {"start": event.start.astimezone(zone), "end": event.end.astimezone(zone)}
+        events.append(event.model_copy(update=changes if held is None else {**changes, "response": held.answer}))
+    return events
+
+
+def _plan(found: CalendarEvents, store: Store, around: Around) -> tuple[Card | None, list[Event]]:
+    """Remember what this read shows, and what pops up now."""
+    provider, events = found.provider or "", _known(found, store, around)
+    store.invitations = remember(store.invitations, events, around.now, provider)
+    shown = card(
+        store.invitations,
+        events,
+        around.now,
+        provider=provider,
+        hours=around.hours,
+        morning_done=store.reviewed == around.now.date().isoformat(),
+        counting=around.counting,
+    )
+    return shown, events
+
+
+def pops_up(found: CalendarEvents | None, around: Around) -> Card | None:
+    """The card to show now, if any."""
+    if found is None or found.provider is None:
+        return None
+    with opened(clock()) as store:
+        return _plan(found, store, around)[0]
+
+
+def waiting(found: CalendarEvents | None, around: Around) -> list[OpenInvitation]:
+    """Every invitation without an answer, for the calendar's own list; nothing is remembered of looking at it."""
+    if found is None or found.provider is None:
+        return []
+    provider = found.provider
+    with opened(clock(), keep=False) as store:
+        events = _known(found, store, around)
+        known = remember(store.invitations, events, around.now, provider)
+    named = {key(event, provider): event for event in events}
+    items = listed(known, events, around.now, provider, around.hours)
+    return [OpenInvitation(**item.model_dump(), event=named[item.id].id, url=named[item.id].url) for item in items]
+
+
+def answer(
+    found: CalendarEvents | None,
+    body: str,
+    around: Around,
+    source: Callable[[], CalendarEvents],
+    respond: Callable[[str, Response], str | None],
+) -> AttentionAnswer | None:
+    """Answer the invitation `body` names, or put the card away; None when it is about something else.
+
+    Declining needs `confirmed`: the person saw that the organiser gets it.
+
+    Raises:
+        HeinzelError: If the stored state can't be read or written.
+    """
+    try:
+        request = _Request.model_validate_json(body)
+    except ValidationError:
+        return None
+    return None if found is None or found.provider is None else _answer(found, request, around, source, respond)
+
+
+def _answer(
+    found: CalendarEvents,
+    request: _Request,
+    around: Around,
+    source: Callable[[], CalendarEvents],
+    respond: Callable[[str, Response], str | None],
+) -> AttentionAnswer | None:
+    provider = found.provider or ""
+    if request.act == "later":
+        return _later(found, request.id, around)
+    with opened(clock()) as store:
+        shown, events = _plan(found, store, around)
+    event = next((event for event in events if key(event, provider) == request.id), None)
+    if event is None:
+        return None
+    if request.act == "decline" and request.confirmed is not True:
+        return AttentionAnswer(status=HTTPStatus.BAD_REQUEST, body={"error": "Confirm first that you decline."})
+    seen, held = (request.start, request.end), (int(event.start.timestamp()), int(event.end.timestamp()))
+    if any(was is not None and was != at for was, at in zip(seen, held, strict=True)):
+        error = "It moved meanwhile. Nothing was answered."
+        return AttentionAnswer(status=HTTPStatus.CONFLICT, body={**_body(shown), "error": error})
+    response = ANSWERS[request.act]
+    try:
+        answer_invitation(source, provider, event.id, response, lambda: respond(event.id, response))
+    except HeinzelError as exc:
+        return AttentionAnswer(status=HTTPStatus.BAD_GATEWAY, body={**_body(shown), "error": f"Not done: {exc}"})
+    with opened(clock()) as store:
+        shown = _plan(found, store, around)[0]
+    return AttentionAnswer(status=HTTPStatus.OK, body={**_body(shown), "answered": True})
+
+
+def _later(found: CalendarEvents, name: str, around: Around) -> AttentionAnswer | None:
+    """Put away what the card `name` shows, or the one invitation `name`; it stays in the list."""
+    with opened(clock()) as store:
+        shown = _plan(found, store, around)[0]
+        known = dict(store.invitations or {})
+        whole = shown is not None and shown.id == name
+        named = [item.id for item in shown.invitations] if whole and shown is not None else [name]
+        if not all(one in known for one in named):
+            return None
+        for one in named:
+            if known[one].standing == "waiting":
+                known[one] = known[one].model_copy(update={"standing": "folded"})
+        store.invitations = known
+        if whole and shown is not None and shown.shows == "morning":
+            store.reviewed = around.now.date().isoformat()
+        after = _plan(found, store, around)[0]
+    return AttentionAnswer(status=HTTPStatus.OK, body=_body(after))
+
+
+def _body(shown: Card | None) -> dict[str, JsonValue]:
+    return {"v": 1, "invitation": None if shown is None else shown.model_dump(mode="json")}

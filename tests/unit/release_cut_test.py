@@ -610,6 +610,52 @@ def test_plan_exits_1_when_the_base_rule_refuses(monkeypatch, capsys):
     assert "refused: main is red" in capsys.readouterr().err
 
 
+@pytest.mark.parametrize(
+    ("retry", "said"),
+    [
+        ({"run_attempt": 2, "conclusion": "cancelled"}, "refused: main is red"),
+        ({"run_attempt": 2, "conclusion": "skipped"}, "refused: main is red"),
+        (None, "wait: the push run covering"),  # the red run is deleted: remembered over the whole wait
+    ],
+    ids=["cancelled", "skipped", "deleted"],
+)
+def test_the_cut_takes_no_base_whose_red_run_only_vanished(monkeypatch, capsys, retry, said):
+    """rc31's case for `plan --wait`: a base tested by its receipt, main's own push run red at its first attempt."""
+    rules = cut.script("release_base")
+    old, head = "1" * 40, "2" * 40
+    common = {"head_branch": "main", "path": rules.WORKFLOW, "head_repository": {"full_name": rules.REPOSITORY}}
+    common |= {"event": "push", "display_title": "CI", "status": "completed", "run_attempt": 1}
+    runs = {
+        old: [common | {"id": 1, "head_sha": old, "conclusion": "success"}],
+        head: [common | {"id": 2, "head_sha": head, "conclusion": "failure"}],
+    }
+
+    def read(path):
+        if path == "branches/main":
+            return {"commit": {"sha": head}}
+        if path.startswith("actions/workflows/ci.yml/runs?head_sha="):
+            rows = runs[path.partition("head_sha=")[2][:40]]
+            return {"total_count": len(rows), "workflow_runs": rows}
+        if "/attempts/" in path:
+            return {"total_count": 1, "jobs": [{"id": 1, "name": "CI OK", "conclusion": "success"}]}
+        sha = path.removeprefix("commits/")
+        return {"sha": sha, "commit": {"tree": {"sha": "3" * 40}}, "parents": [{"sha": old}] if sha == head else []}
+
+    now = [0.0]
+
+    def sleep(seconds):
+        now[0] += seconds
+        runs[head] = [runs[head][0] | retry] if retry else []
+
+    monkeypatch.setattr(rules, "blob_digests", lambda *_: {})
+    monkeypatch.setattr(rules, "has_receipt", lambda *_: True)
+    monkeypatch.setattr(cut, "github", lambda: (read, None))
+    monkeypatch.setattr(cut, "time", __import__("types").SimpleNamespace(monotonic=lambda: now[0], sleep=sleep))
+    assert cut.main(["plan", "--wait", "1200"]) == (1 if retry else cut.WAIT)
+    assert said in capsys.readouterr().err
+    assert now[0] == (cut.POLL if retry else 1200)
+
+
 def test_plan_fetches_main_and_the_release_branches_after_the_wait(repo, tmp_path, monkeypatch, capsys):
     """main moved during the wait and a branch was left without its tag: the plan sees both."""
     root, git = repo

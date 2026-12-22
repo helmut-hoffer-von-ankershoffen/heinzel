@@ -2,7 +2,7 @@ import Foundation
 import UserNotifications
 
 /// The iPhone's local countdown notifications: without a relay they are what alerts, one per alerting step, scheduled
-/// ahead with the prototype's lines. Nothing for a meeting with nothing after it, once you are going, or when skipped.
+/// ahead with the prototype's lines. Nothing once you are going, or when skipped.
 struct AttentionNotice: Equatable, Sendable {
     enum Sound: Equatable, Sendable {
         case none
@@ -18,6 +18,10 @@ struct AttentionNotice: Equatable, Sendable {
     let sound: Sound
     let category: String?
     let object: String
+    /// The last minute, and nobody reacted on any device: it may break through a Focus. A reaction removes it before.
+    var urgent = false
+    /// Which meeting its Join opens, see `AttentionObject.mark`.
+    var meeting: String? = nil
 }
 
 /// What scheduling needs of the notification centre.
@@ -29,18 +33,39 @@ protocol AttentionNoticeCenter {
 
 enum AttentionNotifications {
     static let prefix = "heinzel.attention."
-    static let freeCategory = "heinzel.attention.free"
-    static let joinCategory = "heinzel.attention.join"
-    static let followCategory = "heinzel.attention.follow"
+    /// The start's steps while the meeting before it still runs: the same offsets, for the next start.
+    static let nextSuffix = ".next"
     private static let actionPrefix = "heinzel.attention.act."
+    private static let rowPrefix = "heinzel.attention.row."
+
+    /// The rows a long press can show: iOS wants every category registered ahead, with at most four buttons. They are
+    /// the first clicks of hz's rows (the probe holds them against the served situations).
+    static let rows: [[AttentionAct]] = [
+        [.join, .onmyway, .late], [.onmyway, .late], [.join, .onmyway], [.onmyway],
+        [.join, .onmyway, .late, .extend], [.onmyway, .late, .extend], [.join, .onmyway, .extend], [.onmyway, .extend],
+        [.join, .onmyway, .accept, .decline], [.onmyway, .accept, .decline],
+        [.join, .late, .decline], [.late, .decline], [.gonext, .extend], [.ended, .extend],
+        [.join, .onmyway, .break, .extend], [.onmyway, .break, .extend], [.join, .onmyway, .stay], [.onmyway, .stay],
+        [.focus, .ended, .extend], [.join, .ended, .extend], [.ended, .join, .extend],
+        [.decline, .join, .onmyway, .late], [.decline, .onmyway, .late], [.decline, .join, .onmyway, .extend],
+        [.decline, .onmyway, .extend], [.decline, .join, .onmyway, .stay], [.decline, .onmyway, .stay],
+        [.choose], [.ended, .choose], [.ended, .choose, .extend],
+    ]
 
     /// The acts behind a long press, per category; those in `inPlace` run without opening the app.
-    static let categories: [String: [AttentionAct]] = [
-        freeCategory: [.late, .decline, .mute],
-        joinCategory: [.join, .late, .decline, .mute],
-        followCategory: [.gonext, .extend, .mute],
-    ]
-    static let inPlace: Set<AttentionAct> = [.mute, .gonext]
+    static let categories: [String: [AttentionAct]] = Dictionary(
+        uniqueKeysWithValues: rows.map { (identifier($0), $0.count < 4 ? $0 + [.mute] : $0) })
+    static let inPlace: Set<AttentionAct> = CountdownPresentation.inPlace.union([.mute])
+
+    private static func identifier(_ row: [AttentionAct]) -> String {
+        rowPrefix + row.map(\.rawValue).joined(separator: "-")
+    }
+
+    /// The category with hz's row, or nil when this app has none for it: the notification then has no buttons.
+    static func category(_ object: AttentionObject) -> String? {
+        let name = identifier(object.sight.prefix(4).compactMap(\.known))
+        return categories[name] == nil ? nil : name
+    }
 
     static func actionIdentifier(_ act: AttentionAct) -> String { actionPrefix + act.rawValue }
 
@@ -53,26 +78,54 @@ enum AttentionNotifications {
 
     static func plan(_ object: AttentionObject?, now: Date = .now,
                      time: (Date) -> String = { $0.formatted(date: .omitted, time: .shortened) }) -> [AttentionNotice] {
-        guard let object, object.done == nil, !object.skip, object.quiet != true,
-              object.mode != .going else { return [] }
-        return AttentionPresentation.alertOffsets.compactMap { offset in
+        // What its buttons are about, before a title is hidden: a meeting without a link is known by its title.
+        let mark = object?.mark
+        // A notification stands on a locked screen: a private meeting has no title there.
+        guard let object = object?.veiled(.alone, opened: false),
+              object.done == nil, !object.skip, object.mode != .going else { return [] }
+        let own = ownStart(object, now: now)
+        guard object.loudness != .silent else { return own }
+        var notices = steps(object, mark, now: now, time: time) + own
+        if object.gap > 0 {
+            // It ends before the next one starts: no late step at the end, and the start's own steps already now,
+            // since this app may not run again in between.
+            notices = notices.filter { $0.date <= Date(timeIntervalSince1970: TimeInterval(object.target)) }
+                + (object.between.loudness == .silent ? [] : steps(object.between, mark, now: now, suffix: nextSuffix, time: time))
+                    .filter { $0.date > Date(timeIntervalSince1970: TimeInterval(object.target)) }
+        }
+        return notices
+    }
+
+    /// One soft line when a block of my own begins while a meeting runs.
+    private static func ownStart(_ object: AttentionObject, now: Date) -> [AttentionNotice] {
+        let block = object.nudge == true ? object.next.map { ($0.title, object.target) }
+            : object.also?.own == true ? object.also.map { ($0.title, $0.start) } : nil
+        guard let (title, start) = block, !object.muted, Double(start) > now.timeIntervalSince1970 else { return [] }
+        return [AttentionNotice(
+            identifier: "\(prefix)\(object.id).0.own", date: Date(timeIntervalSince1970: TimeInterval(start)),
+            title: object.speaker.name, body: "\(AttentionPresentation.short(title)) starts now.", sound: .tap,
+            category: nil, object: object.id)]
+    }
+
+    private static func steps(_ object: AttentionObject, _ mark: String?, now: Date, suffix: String = "",
+                              time: (Date) -> String) -> [AttentionNotice] {
+        AttentionPresentation.alertOffsets.compactMap { offset in
             let date = Date(timeIntervalSince1970: TimeInterval(object.target + offset * 60))
-            guard date > now else { return nil }
+            guard date > now, !object.resting(at: date) else { return nil }
             let shown = AttentionPresentation(object, now: date, time: time)
-            // Nothing after the meeting: only the end itself is worth a notification.
-            if object.mode == .meetNone && shown.phoneSound != .sound { return nil }
+            // Nothing after the meeting: its end and, softly, 5 and 2 minutes before it; before a maybe, only its start.
+            if object.mode == .meetNone && shown.phoneSound != .sound && shown.phoneSound != .haptic { return nil }
+            if object.loudness == .soft && offset != 0 { return nil }
             let sound: AttentionNotice.Sound = switch shown.phoneSound {
             case .silent, .muted: .none
             case .haptic: .tap
             case .sound, .soundAndHaptic: .standard
             }
-            let category: String? = object.mode == .meetFollow
-                ? (object.allows(.gonext) ? followCategory : nil)
-                : !object.allows(.late) ? nil
-                : offset >= -1 && object.next?.joinURL != nil ? joinCategory : freeCategory
             return AttentionNotice(
-                identifier: "\(prefix)\(object.id).\(offset)", date: date, title: object.speaker.name,
-                body: shown.line, sound: sound, category: category, object: object.id)
+                identifier: "\(prefix)\(object.id).\(offset)\(suffix)", date: date, title: object.speaker.name,
+                body: shown.line, sound: sound, category: category(object), object: object.id,
+                urgent: offset == -1 && object.mode != .meetNone && object.gap == 0 && sound != .none,
+                meeting: mark)
         }
     }
 
@@ -85,7 +138,9 @@ enum AttentionNotifications {
         let pending = await center.pendingNotices().filter { $0.hasPrefix(prefix) }
         let over = object == nil || object?.done != nil || object?.mode == .going || object?.skip == true
         let all = object.map { item in
-            AttentionPresentation.alertOffsets.map { "\(prefix)\(item.id).\($0)" }
+            AttentionPresentation.alertOffsets.flatMap { offset in
+                ["", nextSuffix].map { "\(prefix)\(item.id).\(offset)\($0)" }
+            } + ["\(prefix)\(item.id).failed"]
         } ?? []
         let removed = pending.filter { !wanted.contains($0) } + (over ? all : [])
         center.removeNotices(removed, delivered: over)
@@ -119,8 +174,9 @@ extension UNUserNotificationCenter: AttentionNoticeCenter {
         let content = UNMutableNotificationContent()
         content.title = notice.title
         content.body = notice.body
-        content.userInfo = ["attention": notice.object]
+        content.userInfo = ["attention": notice.object].merging(notice.meeting.map { ["meeting": $0] } ?? [:]) { $1 }
         if let category = notice.category { content.categoryIdentifier = category }
+        if notice.urgent { content.interruptionLevel = .timeSensitive }
         switch notice.sound {
         case .none: content.sound = nil
         case .standard: content.sound = .default
@@ -133,17 +189,23 @@ extension UNUserNotificationCenter: AttentionNoticeCenter {
 }
 
 extension AttentionNotifications {
+    /// A button of a notification did nothing: said in one, since the app is not on screen.
+    static func failed(_ object: String, center: UNUserNotificationCenter = .current()) async {
+        let content = UNMutableNotificationContent()
+        content.title = "Not done"
+        content.body = "The meeting changed or hz can’t be reached. Open Heinzel to see it."
+        content.userInfo = ["attention": object]
+        try? await center.add(UNNotificationRequest(identifier: "\(prefix)\(object).failed", content: content, trigger: nil))
+    }
+
     /// Adds the countdown's categories beside whatever the app registered: setting replaces them all.
     static func register(_ center: UNUserNotificationCenter = .current()) async {
-        let titles: [AttentionAct: String] = [
-            .join: String(localized: "ATTENTION_JOIN"), .late: String(localized: "ATTENTION_LATE"),
-            .decline: String(localized: "ATTENTION_DECLINE"), .gonext: String(localized: "ATTENTION_GONEXT"),
-            .extend: String(localized: "ATTENTION_STAY"), .mute: String(localized: "ATTENTION_MUTE"),
-        ]
         let ours = categories.map { name, acts in
             UNNotificationCategory(identifier: name, actions: acts.map { act in
-                UNNotificationAction(identifier: actionIdentifier(act), title: titles[act] ?? act.rawValue,
-                                     options: inPlace.contains(act) ? [] : [.foreground])
+                let word = act == .extend && acts.contains(where: { [.onmyway, .gonext].contains($0) }) ? "stay"
+                    : act == .gonext ? "onmyway" : act == .stay ? "stay_here" : act == .choose ? "which" : act.rawValue
+                return UNNotificationAction(identifier: actionIdentifier(act), title: AttentionWords.text(word) ?? act.rawValue,
+                                            options: inPlace.contains(act) ? [] : [.foreground])
             }, intentIdentifiers: [])
         }
         let others = await center.notificationCategories().filter { categories[$0.identifier] == nil }

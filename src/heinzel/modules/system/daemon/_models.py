@@ -4,9 +4,10 @@ import sys
 from datetime import datetime
 from enum import StrEnum
 from pathlib import Path
-from typing import ClassVar, Literal
+from typing import Annotated, ClassVar, Literal
 
-from pydantic import BaseModel, Field, JsonValue
+from pydantic import BaseModel, Field, JsonValue, field_validator
+from pydantic_settings import NoDecode
 
 from heinzel import CatchUp, ModuleSettings
 
@@ -44,6 +45,31 @@ class DaemonSettings(ModuleSettings):
         description="How many tasks the resident background service runs at once, each in its own process.",
         json_schema_extra={"x-expert": True},
     )
+    load_all_plugins: bool = Field(
+        default=False,
+        title="Load every plugin for every task",
+        description="A scheduled task starts with only its own plugin and loads the others when it asks for them, "
+        "which halves its cost. Turn this on if a task fails that way.",
+        json_schema_extra={"x-expert": True},
+    )
+    load_all_plugins_for: Annotated[frozenset[str], NoDecode] = Field(
+        default=frozenset(),
+        title="Load every plugin for the tasks of",
+        description="Only the tasks of these modules start with every plugin loaded. In the environment, separate "
+        "them with commas.",
+        json_schema_extra={"x-expert": True, "x-options": {"source": "modules"}},
+    )
+
+    @field_validator("load_all_plugins_for", mode="before")
+    @classmethod
+    def _split_names(cls, value: object) -> object:
+        if isinstance(value, str):
+            return frozenset(name.strip() for name in value.split(",") if name.strip())
+        return value
+
+    def loads_all(self, job: str) -> bool:
+        """Whether the run of `job` starts with every plugin loaded, whatever its plugin declares."""
+        return self.load_all_plugins or job.partition(":")[0].partition(".")[0] in self.load_all_plugins_for
 
 
 class Wake(StrEnum):
@@ -86,6 +112,7 @@ class JobRun(BaseModel):
     disposition: Disposition | None = Field(description="How it ended; None in a dry run.")
     error: str | None = Field(default=None, description="What went wrong, or why it was skipped.")
     receipt: str | None = Field(default=None, description="Id of the receipt written; None in a dry run.")
+    timed_out: bool = Field(default=False, description="Whether it failed because it used up its time.")
 
 
 class TickReport(BaseModel):
@@ -104,12 +131,15 @@ class Quarantine(BaseModel):
     since: datetime | None = Field(description="When the job was stopped; None if that wasn't recorded.")
     reason: str = Field(description="What went wrong in the run that stopped it.")
     lifted_by: str = Field(description="What lets it run again, with the command that does it now.")
+    trying: bool = Field(default=False, description="Whether a trial run goes now; it runs again if that works.")
+    next_trial: datetime | None = Field(default=None, description="When it is tried next; None if it never is.")
 
     @property
     def text(self) -> str:
-        """Since when and why, in one line."""
+        """Since when and why, and when it is tried again, in one line."""
         since = f" since {self.since:%Y-%m-%d %H:%M}" if self.since else ""
-        return f"quarantined{since}: {self.reason}"
+        trial = f"; next trial {self.next_trial:%Y-%m-%d %H:%M}" if self.next_trial else ""
+        return f"quarantined{since}: {self.reason}{'; a trial runs now' if self.trying else trial}"
 
 
 class JobInfo(BaseModel):
@@ -179,7 +209,9 @@ class TaskInfo(BaseModel):
 
     id: str = Field(description="The job, as `<module>:<job>`.")
     trigger: str = Field(description="cron, every or resident.")
-    next: datetime | None = Field(default=None, description="When it is due next; None while it runs or is stopped.")
+    next: datetime | None = Field(
+        default=None, description="When it is due next, or tried next if it is quarantined; None while it runs."
+    )
     running: int = Field(default=0, description="How many of its runs are going.")
     last: datetime | None = Field(default=None, description="When its last run ended.")
     failing: bool = Field(default=False, description="Whether its last run failed or it is quarantined.")
@@ -189,6 +221,7 @@ class TaskInfo(BaseModel):
     error: str | None = Field(default=None, description="What went wrong in its last failed run.")
     since: datetime | None = Field(default=None, description="When its oldest running run started.")
     quarantined_since: datetime | None = Field(default=None, description="When it was quarantined, if it is.")
+    trial: bool = Field(default=False, description="Whether a trial run of the quarantined job goes now.")
 
 
 class Keeping(BaseModel):

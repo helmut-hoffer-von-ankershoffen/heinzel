@@ -1,17 +1,24 @@
 {
   "expected": {
+    "answerable": false,
+    "asked": null,
     "countdown": null,
     "countdown_target": null,
     "first": {
       "can": [],
+      "choices": [],
       "event": {
         "all_day": false,
         "attendees": [],
+        "color": null,
+        "color_label": null,
         "conference_id": null,
         "conference_url": "https://meet.example.com/abc",
         "description": null,
         "end": "2026-12-07T15:00:00Z",
+        "free": false,
         "id": "p1",
+        "kind": "default",
         "location": "Main street 1, Springfield",
         "organized_by_user": false,
         "organizer": {
@@ -25,17 +32,13 @@
         ],
         "start": "2026-12-07T14:00:00Z",
         "status": "confirmed",
+        "timezone": null,
         "title": "Private appointment",
         "url": "https://calendar.example.com/e/p1",
         "withheld": [
           "description"
         ],
-        "kind": "default",
-        "working_location": null,
-        "color": null,
-        "color_label": null,
-        "free": false,
-        "timezone": null
+        "working_location": null
       },
       "guests": {
         "accepted": [],
@@ -47,16 +50,25 @@
       },
       "kind": "next",
       "late": false,
-      "relation": null
+      "relation": null,
+      "where": "Main street 1, Springfield"
     },
     "fix": null,
+    "invitations": [],
+    "long_run": null,
+    "notice": null,
     "now": "2026-12-07T13:20:00Z",
+    "overlap": null,
     "problem": null,
+    "saved": null,
     "then": null,
     "timezone": "UTC",
+    "unanswered": 0,
+    "unread": null,
     "v": 1,
     "web_label": "Calendar",
-    "web_today": "https://calendar.example.com/day/2026/12/7"
+    "web_today": "https://calendar.example.com/day/2026/12/7",
+    "week": null
   },
   "inputs": {
     "agenda": {

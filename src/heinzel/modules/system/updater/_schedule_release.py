@@ -91,7 +91,7 @@ def core_wheel_changed(kernel: UpdateKernel, news: dict[str, Any], version: str,
     core, digest = news["core"], news["digest"]
     if not edge:
         return (
-            f"hz {core} was found on the edge channel, which this installation no longer follows, so nothing was "
+            f"hz {core} was found on Beta or Dev, which this installation no longer follows, so nothing was "
             f"installed and hz {version} keeps running."
         )
     try:

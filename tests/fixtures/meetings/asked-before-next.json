@@ -1,0 +1,826 @@
+{
+  "expected": {
+    "answerable": true,
+    "asked": {
+      "can": [
+        "accept",
+        "tentative",
+        "decline",
+        "join",
+        "onmyway"
+      ],
+      "choices": [
+        {
+          "accept": false,
+          "act": "accept",
+          "enabled": true,
+          "more": false,
+          "primary": true,
+          "tells": false,
+          "word": "accept"
+        },
+        {
+          "accept": false,
+          "act": "tentative",
+          "enabled": true,
+          "more": false,
+          "primary": false,
+          "tells": false,
+          "word": "maybe"
+        },
+        {
+          "accept": false,
+          "act": "decline",
+          "enabled": true,
+          "more": false,
+          "primary": false,
+          "tells": true,
+          "word": "decline_invitation"
+        },
+        {
+          "accept": true,
+          "act": "join",
+          "enabled": true,
+          "more": true,
+          "primary": false,
+          "tells": false,
+          "word": "accept_join"
+        },
+        {
+          "accept": true,
+          "act": "onmyway",
+          "enabled": true,
+          "more": true,
+          "primary": false,
+          "tells": false,
+          "word": "accept_onmyway"
+        }
+      ],
+      "event": {
+        "all_day": false,
+        "attendees": [
+          {
+            "email": "me@example.com",
+            "name": "Me",
+            "optional": false,
+            "response": "pending"
+          },
+          {
+            "email": "mira@example.com",
+            "name": "Mira Chen",
+            "optional": false,
+            "response": "accepted"
+          },
+          {
+            "email": "tom@example.com",
+            "name": "Tom Okafor",
+            "optional": false,
+            "response": "accepted"
+          },
+          {
+            "email": "lee@example.com",
+            "name": "Lee Wong",
+            "optional": false,
+            "response": "tentative"
+          },
+          {
+            "email": "sam@example.com",
+            "name": "Sam Patel",
+            "optional": false,
+            "response": "pending"
+          },
+          {
+            "email": "kim@example.com",
+            "name": "Kim Novak",
+            "optional": false,
+            "response": "declined"
+          }
+        ],
+        "color": null,
+        "color_label": null,
+        "conference_id": null,
+        "conference_url": "https://meet.example.com/abc",
+        "description": "Bring the numbers.",
+        "end": "2026-12-07T13:56:00Z",
+        "free": false,
+        "id": "s1",
+        "kind": "default",
+        "location": "Main street 1, Springfield",
+        "organized_by_user": false,
+        "organizer": {
+          "email": "mira@example.com",
+          "name": "Mira Chen"
+        },
+        "private": false,
+        "response": "pending",
+        "rooms": [
+          "Spree, 4th floor"
+        ],
+        "start": "2026-12-07T13:26:00Z",
+        "status": "confirmed",
+        "timezone": null,
+        "title": "Supplier review",
+        "url": "https://calendar.example.com/e/q1",
+        "withheld": [],
+        "working_location": null
+      },
+      "guests": {
+        "accepted": [
+          "Mira Chen",
+          "Tom Okafor"
+        ],
+        "declined": [
+          "Kim Novak"
+        ],
+        "pending": [
+          "You",
+          "Sam Patel"
+        ],
+        "tentative": [
+          "Lee Wong"
+        ],
+        "unknown": [],
+        "you": 0
+      },
+      "kind": "asked",
+      "late": false,
+      "relation": null,
+      "where": "Main street 1, Springfield"
+    },
+    "countdown": {
+      "after": null,
+      "extended": 0,
+      "followed": null,
+      "go_at": 1796649660,
+      "going": false,
+      "id": "6a31c47df58d7818",
+      "muted": false,
+      "pause": false,
+      "prices": [],
+      "rev": 0,
+      "runs_until": null,
+      "skip": false,
+      "then": null
+    },
+    "countdown_target": 1796649960,
+    "first": {
+      "can": [],
+      "choices": [],
+      "event": {
+        "all_day": false,
+        "attendees": [
+          {
+            "email": "me@example.com",
+            "name": "Me",
+            "optional": false,
+            "response": "accepted"
+          },
+          {
+            "email": "mira@example.com",
+            "name": "Mira Chen",
+            "optional": false,
+            "response": "accepted"
+          },
+          {
+            "email": "tom@example.com",
+            "name": "Tom Okafor",
+            "optional": false,
+            "response": "accepted"
+          },
+          {
+            "email": "lee@example.com",
+            "name": "Lee Wong",
+            "optional": false,
+            "response": "tentative"
+          },
+          {
+            "email": "sam@example.com",
+            "name": "Sam Patel",
+            "optional": false,
+            "response": "pending"
+          },
+          {
+            "email": "kim@example.com",
+            "name": "Kim Novak",
+            "optional": false,
+            "response": "declined"
+          }
+        ],
+        "color": null,
+        "color_label": null,
+        "conference_id": null,
+        "conference_url": "https://meet.example.com/abc",
+        "description": "Bring the numbers.",
+        "end": "2026-12-07T15:00:00Z",
+        "free": false,
+        "id": "q1",
+        "kind": "default",
+        "location": "Main street 1, Springfield",
+        "organized_by_user": false,
+        "organizer": {
+          "email": "mira@example.com",
+          "name": "Mira Chen"
+        },
+        "private": false,
+        "response": "accepted",
+        "rooms": [
+          "Spree, 4th floor"
+        ],
+        "start": "2026-12-07T14:00:00Z",
+        "status": "confirmed",
+        "timezone": null,
+        "title": "Quarterly planning",
+        "url": "https://calendar.example.com/e/q1",
+        "withheld": [],
+        "working_location": null
+      },
+      "guests": {
+        "accepted": [
+          "You",
+          "Mira Chen",
+          "Tom Okafor"
+        ],
+        "declined": [
+          "Kim Novak"
+        ],
+        "pending": [
+          "Sam Patel"
+        ],
+        "tentative": [
+          "Lee Wong"
+        ],
+        "unknown": [],
+        "you": 0
+      },
+      "kind": "next",
+      "late": false,
+      "relation": null,
+      "where": "Main street 1, Springfield"
+    },
+    "fix": null,
+    "invitations": [],
+    "long_run": null,
+    "notice": null,
+    "now": "2026-12-07T13:20:00Z",
+    "overlap": null,
+    "problem": null,
+    "saved": null,
+    "then": {
+      "can": [],
+      "choices": [],
+      "event": {
+        "all_day": false,
+        "attendees": [
+          {
+            "email": "me@example.com",
+            "name": "Me",
+            "optional": false,
+            "response": "accepted"
+          },
+          {
+            "email": "mira@example.com",
+            "name": "Mira Chen",
+            "optional": false,
+            "response": "accepted"
+          },
+          {
+            "email": "tom@example.com",
+            "name": "Tom Okafor",
+            "optional": false,
+            "response": "accepted"
+          },
+          {
+            "email": "lee@example.com",
+            "name": "Lee Wong",
+            "optional": false,
+            "response": "tentative"
+          },
+          {
+            "email": "sam@example.com",
+            "name": "Sam Patel",
+            "optional": false,
+            "response": "pending"
+          },
+          {
+            "email": "kim@example.com",
+            "name": "Kim Novak",
+            "optional": false,
+            "response": "declined"
+          }
+        ],
+        "color": null,
+        "color_label": null,
+        "conference_id": null,
+        "conference_url": "https://meet.example.com/abc",
+        "description": "Bring the numbers.",
+        "end": "2026-12-07T17:00:00Z",
+        "free": false,
+        "id": "r2",
+        "kind": "default",
+        "location": "Main street 1, Springfield",
+        "organized_by_user": false,
+        "organizer": {
+          "email": "mira@example.com",
+          "name": "Mira Chen"
+        },
+        "private": false,
+        "response": "accepted",
+        "rooms": [
+          "Havel"
+        ],
+        "start": "2026-12-07T16:30:00Z",
+        "status": "confirmed",
+        "timezone": null,
+        "title": "Design review",
+        "url": "https://calendar.example.com/e/r2",
+        "withheld": [],
+        "working_location": null
+      },
+      "guests": {
+        "accepted": [
+          "You",
+          "Mira Chen",
+          "Tom Okafor"
+        ],
+        "declined": [
+          "Kim Novak"
+        ],
+        "pending": [
+          "Sam Patel"
+        ],
+        "tentative": [
+          "Lee Wong"
+        ],
+        "unknown": [],
+        "you": 0
+      },
+      "kind": "then",
+      "late": false,
+      "relation": null,
+      "where": "Main street 1, Springfield"
+    },
+    "timezone": "UTC",
+    "unanswered": 1,
+    "unread": null,
+    "v": 1,
+    "web_label": "Calendar",
+    "web_today": "https://calendar.example.com/day/2026/12/7",
+    "week": null
+  },
+  "inputs": {
+    "agenda": {
+      "asked": {
+        "all_day": false,
+        "attendees": [
+          {
+            "email": "me@example.com",
+            "name": "Me",
+            "optional": false,
+            "response": "pending"
+          },
+          {
+            "email": "mira@example.com",
+            "name": "Mira Chen",
+            "optional": false,
+            "response": "accepted"
+          },
+          {
+            "email": "tom@example.com",
+            "name": "Tom Okafor",
+            "optional": false,
+            "response": "accepted"
+          },
+          {
+            "email": "lee@example.com",
+            "name": "Lee Wong",
+            "optional": false,
+            "response": "tentative"
+          },
+          {
+            "email": "sam@example.com",
+            "name": "Sam Patel",
+            "optional": false,
+            "response": "pending"
+          },
+          {
+            "email": "kim@example.com",
+            "name": "Kim Novak",
+            "optional": false,
+            "response": "declined"
+          }
+        ],
+        "conference_id": null,
+        "conference_url": "https://meet.example.com/abc",
+        "description": "Bring the numbers.",
+        "end": "2026-12-07T13:56:00Z",
+        "ical_uid": null,
+        "id": "s1",
+        "location": "Main street 1, Springfield",
+        "organized_by_user": false,
+        "organizer": {
+          "email": "mira@example.com",
+          "name": "Mira Chen"
+        },
+        "private": false,
+        "response": "pending",
+        "rooms": [
+          "Spree, 4th floor"
+        ],
+        "start": "2026-12-07T13:26:00Z",
+        "status": "confirmed",
+        "title": "Supplier review",
+        "url": "https://calendar.example.com/e/q1",
+        "withheld": []
+      },
+      "calendar": "fake",
+      "current": null,
+      "fix": null,
+      "next": {
+        "all_day": false,
+        "attendees": [
+          {
+            "email": "me@example.com",
+            "name": "Me",
+            "optional": false,
+            "response": "accepted"
+          },
+          {
+            "email": "mira@example.com",
+            "name": "Mira Chen",
+            "optional": false,
+            "response": "accepted"
+          },
+          {
+            "email": "tom@example.com",
+            "name": "Tom Okafor",
+            "optional": false,
+            "response": "accepted"
+          },
+          {
+            "email": "lee@example.com",
+            "name": "Lee Wong",
+            "optional": false,
+            "response": "tentative"
+          },
+          {
+            "email": "sam@example.com",
+            "name": "Sam Patel",
+            "optional": false,
+            "response": "pending"
+          },
+          {
+            "email": "kim@example.com",
+            "name": "Kim Novak",
+            "optional": false,
+            "response": "declined"
+          }
+        ],
+        "conference_id": null,
+        "conference_url": "https://meet.example.com/abc",
+        "description": "Bring the numbers.",
+        "end": "2026-12-07T15:00:00Z",
+        "id": "q1",
+        "location": "Main street 1, Springfield",
+        "organized_by_user": false,
+        "organizer": {
+          "email": "mira@example.com",
+          "name": "Mira Chen"
+        },
+        "private": false,
+        "response": "accepted",
+        "rooms": [
+          "Spree, 4th floor"
+        ],
+        "start": "2026-12-07T14:00:00Z",
+        "status": "confirmed",
+        "title": "Quarterly planning",
+        "url": "https://calendar.example.com/e/q1",
+        "withheld": []
+      },
+      "now": "2026-12-07T13:20:00Z",
+      "problem": null,
+      "timezone": "UTC",
+      "unanswered": 1,
+      "web_label": "Calendar",
+      "web_today": "https://calendar.example.com/day/2026/12/7",
+      "writable": true
+    },
+    "attention": {
+      "after": null,
+      "also": null,
+      "answer": "pending",
+      "away": false,
+      "can": [
+        "accept",
+        "tentative",
+        "decline",
+        "join",
+        "onmyway",
+        "mute",
+        "skip"
+      ],
+      "choices": [
+        {
+          "accept": false,
+          "act": "accept",
+          "enabled": true,
+          "more": false,
+          "primary": true,
+          "tells": false,
+          "word": "accept"
+        },
+        {
+          "accept": false,
+          "act": "tentative",
+          "enabled": true,
+          "more": false,
+          "primary": false,
+          "tells": false,
+          "word": "maybe"
+        },
+        {
+          "accept": false,
+          "act": "decline",
+          "enabled": true,
+          "more": false,
+          "primary": false,
+          "tells": true,
+          "word": "decline_invitation"
+        },
+        {
+          "accept": true,
+          "act": "join",
+          "enabled": true,
+          "more": true,
+          "primary": false,
+          "tells": false,
+          "word": "accept_join"
+        },
+        {
+          "accept": true,
+          "act": "onmyway",
+          "enabled": true,
+          "more": true,
+          "primary": false,
+          "tells": false,
+          "word": "accept_onmyway"
+        },
+        {
+          "accept": false,
+          "act": "skip",
+          "enabled": true,
+          "more": true,
+          "primary": false,
+          "tells": false,
+          "word": "hide"
+        }
+      ],
+      "current": null,
+      "done": null,
+      "either": null,
+      "ended_at": null,
+      "extended": 0,
+      "followed": null,
+      "follows": false,
+      "go_at": 1796649660,
+      "id": "6a31c47df58d7818",
+      "level": "silent",
+      "level_after": null,
+      "mode": "free",
+      "muted": false,
+      "next": {
+        "address": "Main street 1, Springfield",
+        "join": "https://meet.example.com/abc",
+        "people": 4,
+        "place": "Main street 1, Springfield",
+        "private": false,
+        "title": "Supplier review",
+        "where": "Main street 1, Springfield"
+      },
+      "next_start": 1796649960,
+      "nudge": false,
+      "organizer": "Mira Chen",
+      "pause": false,
+      "prices": [],
+      "quiet": true,
+      "rev": 0,
+      "runs_until": null,
+      "saved": null,
+      "skip": false,
+      "speaker": {
+        "hat": "#0f766e",
+        "name": "Heinzel",
+        "session": null
+      },
+      "target": 1796649960,
+      "then": null,
+      "told": false
+    },
+    "now": "2026-12-07T13:20:00+00:00",
+    "owner_email": "me@example.com",
+    "week": {
+      "adapter": null,
+      "calendars": null,
+      "events": [
+        {
+          "all_day": false,
+          "attendees": [
+            {
+              "email": "me@example.com",
+              "name": "Me",
+              "optional": false,
+              "response": "pending"
+            },
+            {
+              "email": "mira@example.com",
+              "name": "Mira Chen",
+              "optional": false,
+              "response": "accepted"
+            },
+            {
+              "email": "tom@example.com",
+              "name": "Tom Okafor",
+              "optional": false,
+              "response": "accepted"
+            },
+            {
+              "email": "lee@example.com",
+              "name": "Lee Wong",
+              "optional": false,
+              "response": "tentative"
+            },
+            {
+              "email": "sam@example.com",
+              "name": "Sam Patel",
+              "optional": false,
+              "response": "pending"
+            },
+            {
+              "email": "kim@example.com",
+              "name": "Kim Novak",
+              "optional": false,
+              "response": "declined"
+            }
+          ],
+          "calendar_id": null,
+          "conference_id": null,
+          "conference_url": "https://meet.example.com/abc",
+          "description": "Bring the numbers.",
+          "end": "2026-12-07T13:56:00Z",
+          "ical_uid": null,
+          "id": "s1",
+          "location": "Main street 1, Springfield",
+          "organized_by_user": false,
+          "organizer": {
+            "email": "mira@example.com",
+            "name": "Mira Chen"
+          },
+          "private": false,
+          "response": "pending",
+          "rooms": [
+            "Spree, 4th floor"
+          ],
+          "start": "2026-12-07T13:26:00Z",
+          "status": "confirmed",
+          "title": "Supplier review",
+          "url": "https://calendar.example.com/e/q1",
+          "withheld": []
+        },
+        {
+          "all_day": false,
+          "attendees": [
+            {
+              "email": "me@example.com",
+              "name": "Me",
+              "optional": false,
+              "response": "accepted"
+            },
+            {
+              "email": "mira@example.com",
+              "name": "Mira Chen",
+              "optional": false,
+              "response": "accepted"
+            },
+            {
+              "email": "tom@example.com",
+              "name": "Tom Okafor",
+              "optional": false,
+              "response": "accepted"
+            },
+            {
+              "email": "lee@example.com",
+              "name": "Lee Wong",
+              "optional": false,
+              "response": "tentative"
+            },
+            {
+              "email": "sam@example.com",
+              "name": "Sam Patel",
+              "optional": false,
+              "response": "pending"
+            },
+            {
+              "email": "kim@example.com",
+              "name": "Kim Novak",
+              "optional": false,
+              "response": "declined"
+            }
+          ],
+          "calendar_id": null,
+          "conference_id": null,
+          "conference_url": "https://meet.example.com/abc",
+          "description": "Bring the numbers.",
+          "end": "2026-12-07T15:00:00Z",
+          "id": "q1",
+          "location": "Main street 1, Springfield",
+          "organized_by_user": false,
+          "organizer": {
+            "email": "mira@example.com",
+            "name": "Mira Chen"
+          },
+          "private": false,
+          "response": "accepted",
+          "rooms": [
+            "Spree, 4th floor"
+          ],
+          "start": "2026-12-07T14:00:00Z",
+          "status": "confirmed",
+          "title": "Quarterly planning",
+          "url": "https://calendar.example.com/e/q1",
+          "withheld": []
+        },
+        {
+          "all_day": false,
+          "attendees": [
+            {
+              "email": "me@example.com",
+              "name": "Me",
+              "optional": false,
+              "response": "accepted"
+            },
+            {
+              "email": "mira@example.com",
+              "name": "Mira Chen",
+              "optional": false,
+              "response": "accepted"
+            },
+            {
+              "email": "tom@example.com",
+              "name": "Tom Okafor",
+              "optional": false,
+              "response": "accepted"
+            },
+            {
+              "email": "lee@example.com",
+              "name": "Lee Wong",
+              "optional": false,
+              "response": "tentative"
+            },
+            {
+              "email": "sam@example.com",
+              "name": "Sam Patel",
+              "optional": false,
+              "response": "pending"
+            },
+            {
+              "email": "kim@example.com",
+              "name": "Kim Novak",
+              "optional": false,
+              "response": "declined"
+            }
+          ],
+          "calendar_id": null,
+          "conference_id": null,
+          "conference_url": "https://meet.example.com/abc",
+          "description": "Bring the numbers.",
+          "end": "2026-12-07T17:00:00Z",
+          "id": "r2",
+          "location": "Main street 1, Springfield",
+          "organized_by_user": false,
+          "organizer": {
+            "email": "mira@example.com",
+            "name": "Mira Chen"
+          },
+          "private": false,
+          "response": "accepted",
+          "rooms": [
+            "Havel"
+          ],
+          "start": "2026-12-07T16:30:00Z",
+          "status": "confirmed",
+          "title": "Design review",
+          "url": "https://calendar.example.com/e/r2",
+          "withheld": []
+        }
+      ],
+      "excluded": [],
+      "fix": null,
+      "problem": null,
+      "since": "2026-12-07T00:00:00Z",
+      "timezone": "UTC",
+      "until": "2026-12-14T00:00:00Z",
+      "warnings": [],
+      "web": null
+    }
+  }
+}

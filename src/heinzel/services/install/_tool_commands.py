@@ -22,7 +22,7 @@ from packaging.requirements import InvalidRequirement, Requirement
 
 from heinzel.services.core._environment import subprocess_environment
 from heinzel.services.core._progress import Progress
-from heinzel.services.install import _installation_continuity, _receipt_pins, _tool_links, _tool_python
+from heinzel.services.install import _installation_continuity, _own_wheel, _receipt_pins, _tool_links, _tool_python
 from heinzel.services.install._uv_locate import missing_uv_message, with_search_path
 from heinzel.spec._errors import HeinzelError
 
@@ -119,6 +119,9 @@ def _constraint_arguments(path: Path, constraints: list[str]) -> list[str]:
 
 class ToolCommands:
     """The uv tool commands of an `Installation`, which supplies the state and checks declared here."""
+
+    own_wheel: "_own_wheel.OwnWheel | None" = None
+    """hz's copy of the release wheel it is installed from; set by whoever knows the cache folder."""
 
     prefix: Path
     _progress: Progress
@@ -485,7 +488,12 @@ class ToolCommands:
         kept = _installation_continuity.kept_records(self.prefix) if command[1:3] == ["tool", "install"] else {}
         with self._progress.task(activity):
             try:
-                result = self._runner(command, environment) if environment else self._runner(command)
+                result = _own_wheel.run(
+                    command,
+                    self.own_wheel,
+                    self.prefix,
+                    lambda given: self._runner(given, environment) if environment else self._runner(given),
+                )
             except BaseException as exc:
                 if lost := self._put_back(kept):
                     exc.add_note(lost)

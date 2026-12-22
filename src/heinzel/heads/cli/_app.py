@@ -14,6 +14,7 @@ import typer
 from rich.console import Console
 
 from heinzel import HeinzelError, Settings, __version__
+from heinzel.heads import _desktop_kept
 from heinzel.heads import _desktop_messages as say
 from heinzel.heads._desktop_log import step
 from heinzel.heads._desktop_release import DesktopFlavor, platform_flavor
@@ -21,10 +22,12 @@ from heinzel.heads.cli._app_closing import RESTART_DEFERRED, Closing
 from heinzel.heads.cli._progress import StepReporter
 from heinzel.heads.cli._render import message
 from heinzel.kernel import KERNEL_SECTION, Installation
-from heinzel.kernel._desktop_app import read_bundle
+from heinzel.kernel._desktop_app import desktop_app_here, read_bundle
 from heinzel.kernel._desktop_isolation import desktop_isolated
 from heinzel.kernel._desktop_update_failure import desktop_update_succeeded
 from heinzel.kernel._desktop_update_promise import update_on_quit_done, update_on_quit_promised
+from heinzel.services.install import _chosen_wheel
+from heinzel.services.install._channels import app_stays, without_app
 
 if TYPE_CHECKING:
     from heinzel.kernel import _head_view
@@ -66,13 +69,13 @@ def desktop_executable(kernel: "_head_view.HeadKernel") -> Path:
 
 
 def _eligible_for_refresh(kernel: "_head_view.HeadKernel") -> bool:
-    """Whether automatic updates move this hz, on stable or edge, so that its desktop app follows when it quits."""
+    """Whether automatic updates move this hz, on Stable, Beta or Dev, so that its desktop app follows when it quits."""
     settings = kernel.config.reread().settings(Settings, KERNEL_SECTION)
     if not settings.update_check or not settings.auto_update or settings.update_channel == "main":
         return False
     pin = kernel.resolve(Installation).core_pin()
     return pin is not None and (
-        (settings.update_channel == "edge" and pin.is_edge)
+        _chosen_wheel.follows(settings.state_dir, pin, settings.update_channel)
         or (pin.kind == "release" and pin.git is not None)
         or (pin.kind in {"index", "default"} and pin.git is None and not (pin.ref or "").startswith("=="))
     )
@@ -88,8 +91,8 @@ def _refresh_after_exit(kernel: "_head_view.HeadKernel", home: Path | None = Non
     It runs under automatic updates, or when an update promised the person that the app installs when quit
     (`UPDATE_ON_QUIT`); that promise is forgotten once the app is at this hz's release.
     """
-    if desktop_isolated() or platform.system() != "Darwin":
-        return
+    if desktop_isolated() or platform.system() != "Darwin" or without_app(__version__):
+        return  # a build has no app: a promise stays, for the next version that has one
     from heinzel.heads._desktop_installation import install_desktop  # noqa: PLC0415 - packaged app exit only
 
     home = home or Path.home()
@@ -99,6 +102,7 @@ def _refresh_after_exit(kernel: "_head_view.HeadKernel", home: Path | None = Non
         if state in {"updated", "current", "installed-pending", "absent"}:
             update_on_quit_done(home)
             desktop_update_succeeded(home)
+            _desktop_kept.forget()
         if state != "deferred" or time.monotonic() >= deadline:
             return
         time.sleep(0.25)
@@ -152,8 +156,9 @@ def _doctor(output: Console, error: Console, *, fix: bool, as_json: bool = False
         seal_lines = report.lines()[1:]  # its "App: ..." line gives way to the copy module's, which names the folder
         for line in [*repairs, say.doctor_app(report.bundle, SYSTEM_APPLICATIONS), *seal_lines]:
             output.print(line, markup=False)
-    if not report.opens:
+    if report.foreign is not None or not report.opens:
         error.print(say.DOCTOR_FIX)
+    if not report.opens:
         raise typer.Exit(1)
 
 
@@ -222,6 +227,22 @@ def _plan(error: Console, *, keep_quarantine: bool) -> tuple[StepReporter, Path]
     return steps, folder
 
 
+def _build_without_app(output: Console, error: Console) -> bool:
+    """Whether hz runs a build of Dev, which has no Mac app; then says that the installed one stays.
+
+    Raises:
+        typer.Exit: If there is no installed app either, so the person gets none now.
+    """
+    if not without_app(__version__):
+        return False
+    app = desktop_app_here()
+    if app is None:
+        error.print(say.NO_APP_FOR_BUILDS, markup=False, soft_wrap=True)
+        raise typer.Exit(1)
+    output.print(app_stays(app.version), markup=False, soft_wrap=True)
+    return True
+
+
 def _install_app(  # noqa: PLR0913 - the options of hz app install, shared with hz app open
     kernel: "_head_view.HeadKernel",
     output: Console,
@@ -245,6 +266,8 @@ def _install_app(  # noqa: PLR0913 - the options of hz app install, shared with 
     """
     if desktop_isolated():
         _say(error, say.isolated_session())
+    if _build_without_app(output, error):
+        return
     # Switching to the other flavor replaces the app the person has open, so it is quit and reopened unasked.
     closing = Closing(
         error,
@@ -328,6 +351,7 @@ def _install_closing(  # noqa: PLR0913 - as `_install_app`, with how the open ap
     _print_notes(steps, notes)
     if state != "deferred":
         desktop_update_succeeded(Path.home())
+        _desktop_kept.forget()
     else:
         closing.record(say.app_running(_where_installed()))
     _installed(state, output, error, folder, reopen=closing.quit)
@@ -468,6 +492,7 @@ def _uninstall(output: Console, error: Console, *, details: bool = False) -> Non
     except (HeinzelError, OSError, SubprocessError) as exc:
         _print_notes(steps, notes)
         _fail(error, exc, say.UNINSTALL_FAILED, details=details)
+    _desktop_kept.forget()
     _print_notes(steps, notes)
     if removed is None:
         output.print(say.NOT_INSTALLED, markup=False, soft_wrap=True)
@@ -583,8 +608,8 @@ def desktop_group(kernel: "_head_view.HeadKernel", output: Console, error: Conso
         Install or refresh the desktop app to match this hz version. Use `hz system update` to update Heinzel core
         and plugins. An installed app keeps its flavor unless you choose another.
 
-        The app is unsigned and not notarized by Apple. Heinzel checks the download's sha256 and build
-        provenance, makes sure its ad-hoc code seal is valid, and by default does not quarantine it.
+        Heinzel installs only an app that this project signed with its Apple Developer ID and that Apple
+        notarized. It checks the download's origin and sha256 too, and by default does not quarantine the app.
 
         \f
 
@@ -625,7 +650,7 @@ def desktop_group(kernel: "_head_view.HeadKernel", output: Console, error: Conso
     def doctor(
         fix: Annotated[
             bool,
-            typer.Option("--fix", help="Reseal a broken app ad hoc and remove the quarantine mark Heinzel added."),
+            typer.Option("--fix", help="Install a changed app again and remove the quarantine mark Heinzel added."),
         ] = False,
         as_json: Annotated[bool, typer.Option("--json", help="Print the state as JSON on stdout.")] = False,
     ) -> None:
@@ -697,6 +722,8 @@ def _register_update(app: typer.Typer, kernel: "_head_view.HeadKernel", output: 
         if replace:
             error.print("To replace or adopt an app, run hz app install --replace" + (" --yes" if yes else "") + ".")
             raise typer.Exit(2)
+        if _build_without_app(output, error):
+            return
         steps = StepReporter(error)
         try:
             state = update_desktop(

@@ -36,11 +36,18 @@ import {
 import { spanText } from "@/layout/calendarModel";
 import { conferenceLink, conferenceProvider } from "@/lib/conferenceLink";
 import { cn } from "@/lib/utils";
+import { AnswerMark, LOOK, lookOf, settled } from "./answer";
 import type { CardEvent } from "./meetings";
 import { httpsOnly, openUrl } from "./meetings";
 import { ColorDot, dayPlaces, PlaceEditor, PlaceMarkers } from "./WorkingLocation";
 
-export type Event = CardEvent & { calendar_id?: string | null };
+export type Event = CardEvent & {
+  calendar_id?: string | null;
+  /** hz's one short line for `location`, as the countdown shows it. */
+  where?: string | null;
+  /** `aside`: I go to another one at that time; `open`: another accepted one starts with it and I have not chosen. */
+  choice?: "aside" | "open" | null;
+};
 export type Week = {
   timezone: string | null;
   since: string;
@@ -59,6 +66,8 @@ export type Week = {
   web?: { label: string; week: string; days: Record<string, string> } | null;
   /** Whether the connector can set a day's working location; absent or false: the marker is read-only. */
   working_location_editable?: boolean;
+  /** Whether an invitation can be answered from here. */
+  answerable?: boolean;
 };
 
 export const eventKey = (event: Event) => JSON.stringify([event.calendar_id ?? null, event.id, event.start]);
@@ -97,6 +106,17 @@ export function useView(): [View, (view: View) => void] {
     localStorage.setItem(VIEW_KEY, view);
   }, [view]);
   return [view, setView];
+}
+
+const DECLINED_KEY = "hz.calendar.declined";
+
+/** Whether declined meetings are listed, kept in this browser's storage; off until switched on. */
+export function useDeclined(): [boolean, (shown: boolean) => void] {
+  const [shown, setShown] = useState(() => localStorage.getItem(DECLINED_KEY) === "shown");
+  useEffect(() => {
+    localStorage.setItem(DECLINED_KEY, shown ? "shown" : "hidden");
+  }, [shown]);
+  return [shown, setShown];
 }
 
 /** Brings Today to the top of the list; no smooth scrolling for people who asked for less motion. */
@@ -171,9 +191,11 @@ export function DayWeek({
   disabled?: boolean;
 }) {
   const data = week.data && !week.data.problem ? week.data : undefined;
+  const [declined, setDeclined] = useDeclined();
+  const refused = data?.events.filter((event) => lookOf(event) === "declined").length ?? 0;
   const days = data
     ? groupWeek({
-        events: data.events,
+        events: declined ? data.events : data.events.filter((event) => lookOf(event) !== "declined"),
         since: data.since,
         until: data.until,
         now,
@@ -244,6 +266,12 @@ export function DayWeek({
           </div>
         )}
       </div>
+      {refused > 0 && (
+        <label className="inline-flex min-h-8 items-center gap-2 text-sm text-muted-foreground pointer-coarse:min-h-11">
+          <input type="checkbox" checked={declined} onChange={(event) => setDeclined(event.target.checked)} />
+          {t("calendar.showDeclined", { count: refused })}
+        </label>
+      )}
       {week.isPending ? (
         <p className="pt-2">{t("calendar.loading")}</p>
       ) : week.isError && !week.data ? (
@@ -305,7 +333,7 @@ function DayGroup({
   const allDay = listed.filter((item) => rowTimes(item, tz).allDay);
   const timed = listed.filter((item) => !rowTimes(item, tz).allDay);
   const split = isToday ? nowIndex(timed, now) : -1;
-  const next = isToday ? nextEvent(listed, now) : undefined;
+  const next = isToday ? nextEvent(listed, now, settled) : undefined;
   const rows = (items: DayEvent<Event>[]): ReactNode =>
     items.length > 0 && (
       <ul className="space-y-1">
@@ -407,16 +435,18 @@ function EventRow({
   const { event } = item;
   const kind: Kind = event.kind ?? "default";
   const meeting = isMeeting(event);
+  const look = lookOf(event);
   const KindIcon = KIND_ICON[kind];
   const kindLabel = meeting ? null : t(`calendar.kind.${kind}` as "calendar.kind.task");
   const join = meeting ? conferenceLink(event.conference_url) : null;
   const times = rowTimes(item, tz);
   const state = rowState(event, now);
-  const running = meeting && state.state === "running";
+  // Only a plan of mine runs; one not answered or declined goes on without me.
+  const running = meeting && state.state === "running" && (look === "settled" || look === "maybe");
   const title = event.title || t("calendar.noTitle");
   const left = t("calendar.left", { span: spanText(state.minutesLeft) });
   const startsIn = t("calendar.startsIn", { span: spanText(state.startsIn) });
-  const where = [event.rooms?.[0] ?? event.location, conferenceProvider(event.conference_url)]
+  const where = [event.rooms?.[0] ?? event.where ?? event.location, conferenceProvider(event.conference_url)]
     .filter(Boolean)
     .join(" · ");
   return (
@@ -427,14 +457,21 @@ function EventRow({
         kind === "focus_time" &&
           "border-muted-foreground/40 bg-[repeating-linear-gradient(135deg,transparent_0_6px,var(--color-muted)_6px_8px)] text-muted-foreground",
         kind === "out_of_office" && "border-warn bg-warn/10",
-        chosen && "bg-accent/60",
-        dim && "text-muted-foreground",
+        (dim || event.choice === "aside") && "text-muted-foreground",
+        event.choice === "aside" && "pl-6",
       )}
     >
       <button
         type="button"
         aria-pressed={chosen}
-        className="flex min-h-11 min-w-0 flex-1 gap-3 rounded-md p-2 text-left hover:bg-accent"
+        data-look={meeting ? look : undefined}
+        className={cn(
+          "flex min-h-11 min-w-0 flex-1 gap-3 rounded-md p-2 text-left",
+          meeting
+            ? cn(event.choice === "aside" ? "border border-border" : LOOK[look], "hover:border-foreground")
+            : "hover:bg-accent",
+          chosen && "ring-2 ring-ring",
+        )}
         onClick={(click) => onOpen(event, click.currentTarget)}
       >
         <span className="w-12 shrink-0 text-sm text-muted-foreground tabular-nums">
@@ -459,8 +496,18 @@ function EventRow({
                 : kindLabel}
             </span>
           )}
-          <span className="block font-medium break-words">{title}</span>
-          {where && <span className="block text-sm break-words text-muted-foreground">{where}</span>}
+          <span className={cn("block font-medium break-words", look === "declined" && "line-through")}>{title}</span>
+          {meeting && <AnswerMark look={look} />}
+          {event.choice && (
+            <span data-choice={event.choice} className="block text-[11px] leading-4 font-medium">
+              {t(event.choice === "aside" ? "calendar.overlap.aside" : "calendar.overlap.openMark")}
+            </span>
+          )}
+          {where && (
+            <span className="block text-sm break-words text-muted-foreground" title={event.location ?? undefined}>
+              {where}
+            </span>
+          )}
           {running && (
             <>
               <span className="mt-0.5 flex items-center gap-2 text-sm">
@@ -483,7 +530,7 @@ function EventRow({
           {next && meeting && <span className="block text-sm text-muted-foreground">{startsIn}</span>}
         </span>
       </button>
-      {join && (
+      {join && look !== "declined" && (
         <PaneAction ghost icon={Video} href={join}>
           {joinLabel(event.conference_url)}
         </PaneAction>

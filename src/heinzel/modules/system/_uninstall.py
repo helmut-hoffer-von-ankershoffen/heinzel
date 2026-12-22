@@ -25,6 +25,7 @@ from heinzel.kernel.install._host_maintenance import HostIntegrationRemoval
 from heinzel.kernel.install._installation_mutations import installation_mutation_pending
 from heinzel.kernel.install._offline_uv import VerifiedUV, stage
 from heinzel.kernel.install._uninstall_journal import RemovalCapture, RemovalJournal
+from heinzel.services.install._own_wheel import OwnWheel
 
 if TYPE_CHECKING:
     from heinzel.modules.system.daemon._mutation_scope import DaemonRemoval
@@ -82,6 +83,7 @@ def uninstall_installation(
     executable = stage(installation.prefix, settings.state_dir / "uninstall" / secrets.token_hex(16))
     kernel = Kernel(settings, config=config)  # No records and no discovery: configuration and Progress only.
     kernel.bind(Installation, installation)
+    installation.own_wheel = OwnWheel(settings.cache_dir)
     daemon = daemon or DaemonService.for_user(kernel)
     web = web or WebService(
         settings.state_dir,
@@ -250,6 +252,8 @@ def _apply_removal(
         journal.require_gate()
         installation.uninstall_offline(expected=before, executable=executable)
         journal.phase("removed")
+        if installation.own_wheel is not None:
+            installation.own_wheel.forget()
         for integration in integrations:
             journal.require_gate()
             integration.finish()

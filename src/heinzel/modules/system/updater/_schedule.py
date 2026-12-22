@@ -50,7 +50,7 @@ from heinzel.kernel import (
 from heinzel.kernel._logging import get_logger, log_event
 from heinzel.kernel._logging import step as log_step
 from heinzel.modules.system._handover import RestoredHandoverError
-from heinzel.modules.system.updater import _schedule_edge, _schedule_kernel, _schedule_release
+from heinzel.modules.system.updater import _github_kept, _schedule_edge, _schedule_kernel, _schedule_release
 from heinzel.modules.system.updater._download import DownloadFailedError
 from heinzel.modules.system.updater._schedule_held import SchedulePluginNews
 from heinzel.modules.system.updater._schedule_plan import (
@@ -106,6 +106,8 @@ from heinzel.modules.system.updater._schedule_state import StateFiles
 from heinzel.modules.system.updater._schedule_state import locked as _locked
 from heinzel.modules.system.updater._schedule_state import try_lock as _try_lock
 from heinzel.modules.system.updater._schedule_state import unlock as _unlock
+from heinzel.services.install import _chosen_wheel
+from heinzel.services.install._channels import CANDIDATE_CHANNELS
 
 UpdateKernel = _schedule_kernel.UpdateKernel
 
@@ -248,14 +250,16 @@ class Schedule(SchedulePluginNews, ScheduleRetry):
                 "hz system config set hz.auto_update true."
             )
         if settings.update_channel == "main":
-            return "Automatic updates follow the stable and edge channels only; this installation follows main."
-        return self._installation_reason(edge=settings.update_channel == "edge")
+            return "Automatic updates follow Stable, Beta and Dev only; this installation follows main."
+        return self._installation_reason(settings.update_channel)
 
-    def _installation_reason(self, *, edge: bool = False) -> str | None:
-        """Why this installation can't update itself; None when it can; on edge from its release wheel too."""
+    def _installation_reason(self, channel: str) -> str | None:
+        """Why this installation can't update itself; None when it can, also from a release wheel hz itself chose."""
         if self._restart is None:
             return "This server can't restart itself, so it can't update itself."
-        if edge and (pin := self._kernel.resolve(Installation).core_pin()) is not None and pin.is_edge:
+        if _chosen_wheel.follows(
+            self._kernel.settings.state_dir, self._kernel.resolve(Installation).core_pin(), channel
+        ):
             return None
         return None if self._follows_releases() else PINNED
 
@@ -441,7 +445,7 @@ class Schedule(SchedulePluginNews, ScheduleRetry):
                 _schedule_release.record_plugins(plan, news)
             if (plan.core, plan.plugins) != before:
                 log_event(log, "update.auto.found", update=update_summary(plan) or "nothing newer")
-        if settings.update_channel == "edge" and news is not None and self.plan.failed_handover:
+        if settings.update_channel in CANDIDATE_CHANNELS and news is not None and self.plan.failed_handover:
             self._clear_repaired(now, fresh_plugins=True)
         self._recheck_blocked(now)
         return True
@@ -458,7 +462,7 @@ class Schedule(SchedulePluginNews, ScheduleRetry):
         While the newest release is too new or not accepted, the newest older one between the running hz and it that
         is both counts: releases a few hours apart would otherwise keep every installation on its version for good.
         """
-        if settings.update_channel == "edge":
+        if settings.update_channel in CANDIDATE_CHANNELS:
             return _schedule_edge.check_edge_core(self._kernel, settings, now, self._version, self.plan, events)
         source = self._kernel.resolve(ReleaseSource)
         latest = source.latest_version(TIMEOUT)
@@ -616,7 +620,7 @@ class Schedule(SchedulePluginNews, ScheduleRetry):
 
     def _tag_moved(self, news: dict[str, Any]) -> str | None:
         """Why hz's tag or edge wheel can't be trusted now: it changed since it was announced, or can't be asked."""
-        edge = self._read_settings().update_channel == "edge"
+        edge = self._read_settings().update_channel in CANDIDATE_CHANNELS
         return _schedule_release.core_tag_moved(self._kernel, news, self._version, self._from_tag, edge=edge)
 
     def _plugin_tag_moved(self, news: dict[str, Any]) -> dict[str, tuple[str, bool]]:
@@ -710,6 +714,7 @@ class Schedule(SchedulePluginNews, ScheduleRetry):
             now = self._clock()
             if self._looked is not None and now - self._looked[0] < RECHECK_GAP:
                 return self.status()
+            _github_kept.ask_again()
             if self.reason() is None:
                 self.check(now)
             elif self.development is None and self._read_settings().update_check:

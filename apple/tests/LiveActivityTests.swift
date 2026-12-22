@@ -36,6 +36,7 @@ struct LiveActivityTests {
             let title: String
             let body: String
             let sound: PushCountdown.Sound
+            var urgent: Bool? = nil
         }
         let object: AttentionObject
         let alerts: [Alert]
@@ -45,11 +46,14 @@ struct LiveActivityTests {
     static func countdownPushesMatch(_ data: Data) throws {
         for expected in try JSONDecoder().decode([Case].self, from: data) {
             let early = Date(timeIntervalSince1970: TimeInterval(expected.object.target - 600))
-            let plan = AttentionNotifications.plan(expected.object, now: early)
+            let plan = AttentionNotifications.plan(expected.object, now: early).filter {
+                !$0.identifier.hasSuffix(AttentionNotifications.nextSuffix)
+            }
             precondition(plan.count == expected.alerts.count)
             for (notice, alert) in zip(plan, expected.alerts) {
                 precondition(notice.identifier == alert.identifier && Int(notice.date.timeIntervalSince1970) == alert.due)
                 precondition(notice.title == alert.title && notice.body == alert.body, "\(notice.body) / \(alert.body)")
+                precondition(notice.urgent == (alert.urgent ?? false), notice.identifier)
                 precondition(notice.sound == (alert.sound == .tap ? .tap : .standard))
             }
         }
@@ -66,6 +70,13 @@ struct LiveActivityTests {
         precondition(push(-5).identifier == identifier && !push(-5).rings(scheduled, now: at(-5)), "scheduled here")
         precondition(!push(-5, due: target - 295).rings(scheduled, now: at(-5)), "the same alert, seconds apart")
         precondition(push(-5, due: target).rings(scheduled, now: at(0)), "a moved target is a new alert")
+
+        // The next start's step, scheduled while the meeting before it runs, is not rung again by hz's push of it.
+        var gap = object(.meetFollow)
+        gap.nextStart = target + 600
+        let ahead = Claims()
+        await AttentionNotifications.sync(gap, center: Center(), now: at(-10), claims: ahead)
+        precondition(!push(-5, due: target + 300).rings(ahead, now: at(5)), "rung by the phone already")
 
         let pushed = Claims()
         precondition(push(-5).rings(pushed, now: at(-5)) && !push(-5).rings(pushed, now: at(-5)), "once")
@@ -87,6 +98,8 @@ struct LiveActivityTests {
     }
 
     static let target = 1_796_637_600
+    static let situations = try! JSONDecoder().decode([String: AttentionObject].self, from: Data(contentsOf:
+        URL(fileURLWithPath: #filePath).deletingLastPathComponent().appendingPathComponent("fixtures/attention-situations.json")))
 
     static func object(_ mode: AttentionMode, muted: Bool = false, skip: Bool = false,
                        can: [String]? = nil, done: AttentionObject.Done? = nil) -> AttentionObject {
@@ -95,9 +108,162 @@ struct LiveActivityTests {
             current: mode == .free || mode == .going ? nil : .init(title: "Roadmap sync"),
             next: mode == .meetNone ? nil : .init(title: "Supplier review", join: "https://meet.example.com/x"),
             speaker: .init(name: "Mina", hat: "#0f766e"), told: false, muted: muted, skip: skip, done: done,
-            can: can ?? (mode == .free ? ["late", "decline", "mute", "skip"]
+            can: can ?? (mode == .free ? ["join", "late", "decline", "mute", "skip"]
                 : mode == .meetNone ? ["ended", "extend", "mute", "skip"]
                 : mode == .going ? ["mute", "skip"] : ["gonext", "extend", "mute", "skip"]))
+    }
+
+    static let overlaps = try! JSONDecoder().decode([String: AttentionResponse].self, from: Data(contentsOf:
+        URL(fileURLWithPath: #filePath).deletingLastPathComponent().appendingPathComponent("fixtures/attention-overlap.json")))
+
+    /// Several at one start: no Join for one of them on the Lock Screen, but ending first and "Choose…", which opens the
+    /// app. A private meeting has no title there, nor in a notification. The last minute is urgent, once.
+    static func whichOne() throws {
+        let free = CountdownPresentation(overlaps["asked"]!.object!, now: at(-4), time: { _ in "11:00" })
+        precondition(free.buttons.map(\.title) == ["Choose…"] && free.buttons[0].primary && !free.buttons[0].inPlace)
+        precondition(free.detail == "Roadmap sync or Budget round · 11:00", free.detail ?? "")
+        let inside = overlaps["asked-in-a-meeting"]!.object!
+        let running = CountdownPresentation(inside, now: at(-4))
+        precondition(running.buttons.map(\.act) == [.ended, .choose, .extend] && running.buttons.filter(\.primary).map(\.act) == [.choose])
+        precondition(CountdownPresentation(overlaps["chosen"]!.object!, now: at(-4)).buttons.first?.act == .join, "chosen: its own Join")
+        for (name, answer) in overlaps {
+            guard let object = answer.object, object.mode != .going, object.loudness != .silent else { continue }
+            precondition(AttentionNotifications.category(object) != nil, "\(name): no category for its row")
+        }
+        precondition(AttentionNotifications.categories["heinzel.attention.row.ended-choose-extend"] == [.ended, .choose, .extend, .mute])
+        precondition(!AttentionNotifications.inPlace.contains(.choose), "it needs the app")
+        // The running one over: which one is still open, ending it is not.
+        precondition(inside.between.either != nil && !inside.between.sight.contains { $0.known == .ended })
+        let ask = overlaps["asked"]!, chosen = overlaps["chosen"]!, said = overlaps["all-said"]!
+        precondition(ask.overlap!.question(ask.object)?.decided == false && chosen.overlap!.question(chosen.object)?.decided == true)
+        precondition(said.overlap?.question(said.object) == nil && ask.overlap!.question(nil) == nil)
+
+        var secret = object(.meetFollow)
+        secret.current?.private = true
+        secret.next?.private = true
+        for minute in [-10, -4, 0, 1] {
+            let shown = CountdownPresentation(secret, now: at(minute))
+            for text in [shown.headline, shown.detail ?? "", shown.spoken] {
+                precondition(!text.contains("Roadmap") && !text.contains("Supplier"), text)
+            }
+        }
+        precondition(AttentionNotifications.plan(secret, now: at(-10)).allSatisfy { !$0.body.contains("Roadmap") && !$0.body.contains("Supplier") })
+
+        for item in [object(.free), object(.meetFollow)] {
+            precondition(AttentionNotifications.plan(item, now: at(-10)).filter(\.urgent).map(\.date) == [at(-1)])
+        }
+        precondition(AttentionNotifications.plan(object(.free, muted: true), now: at(-10)).allSatisfy { !$0.urgent })
+        precondition(AttentionNotifications.plan(object(.meetNone), now: at(-10)).allSatisfy { !$0.urgent }, "nobody waits")
+        precondition(AttentionNotifications.plan(object(.going), now: at(-4)).isEmpty, "a reaction on any device ends it")
+    }
+
+    /// What a tap does without hz, after a choice on another device, and while another meeting's message is shown.
+    static func taps() throws {
+        // (a) hz can't be reached: both links are on the phone, also in the copy kept for an app that was not running.
+        let ask = overlaps["asked"]!
+        precondition(ask.object!.packed.links.map(\.title) == ["Roadmap sync", "Budget round"], "\(ask.object!.links)")
+        precondition(AttentionObject.tapped(ask.object, mark: ask.object!.mark) == .choose, "nobody chose: the sheet, never one of them")
+        precondition(AttentionObject.tapped(nil, mark: nil) == .choose)
+
+        // (b) Chosen elsewhere: the same countdown, a newer revision, another link.
+        var alpha = object(.meetFollow), beta = object(.meetFollow)
+        alpha.next?.join = "https://meet.example.com/alpha"
+        beta = AttentionObject(id: beta.id, rev: 2, mode: beta.mode, target: beta.target, nextStart: beta.nextStart, current: beta.current,
+                               next: .init(title: "Budget round", join: "https://meet.example.com/beta"), speaker: beta.speaker,
+                               told: false, muted: false, skip: false, can: beta.can)
+        precondition(AttentionHeld.newest([alpha, beta], id: "a1") == beta && AttentionHeld.newest([beta, nil, alpha], id: "a1") == beta)
+        precondition(AttentionHeld.newest([alpha, beta], id: "b2") == nil)
+        precondition(AttentionObject.tapped(beta, mark: alpha.mark) == .choose, "the button was made for the other one")
+        precondition(AttentionObject.tapped(beta, mark: beta.mark) == .open(beta.next!.joinURL!))
+        precondition(AttentionObject.tapped(beta, mark: nil) == .open(beta.next!.joinURL!))
+        let planned = AttentionNotifications.plan(alpha, now: at(-10))
+        precondition(planned.allSatisfy { $0.meeting == alpha.mark } && alpha.mark != nil && alpha.mark != beta.mark)
+        precondition(!alpha.mark!.contains("meet"), "no link in it")
+        // On my way from an old button: not to the meeting that took its place, with a link or in a room without one.
+        var (room, moved, hall) = (alpha, alpha, beta)
+        room.next?.join = nil
+        moved.next?.join = nil
+        hall.next?.join = nil
+        moved.nextStart = target + 900
+        for (old, new) in [(alpha, beta), (room, hall), (room, moved)] {
+            for act in [AttentionAct.onmyway, .gonext, .arrived, .accept, .tentative, .stay, .break] {
+                precondition(!new.means(act, mark: old.mark) && old.means(act, mark: old.mark), "\(act)")
+            }
+            precondition(new.means(.ended, mark: old.mark) && new.means(.mute, mark: old.mark), "about the running one")
+        }
+        // A private one in a room: its title is hidden in the notification, and its button still means it.
+        var secret = room
+        secret.next?.private = true
+        var apart = secret
+        apart.nextStart = target + 600
+        for item in [secret, apart] {
+            let planned = AttentionNotifications.plan(item, now: at(-10))
+            precondition(!planned.isEmpty && planned.allSatisfy { item.means(.onmyway, mark: $0.meeting) && !$0.body.contains("Supplier") })
+        }
+        precondition(room.packed.mark == room.mark && alpha.packed.mark == alpha.mark, "the Lock Screen's copy has the same mark")
+        // Three at one time: every link is known.
+        var three = ask.overlap!
+        var third = three.options[1]
+        third.join = "https://meet.example.com/third"
+        three.options.append(third)
+        precondition(three.links.count == 3 && Set(three.links.map(\.url)).count == 3)
+
+        // (c) A message about the other meeting, shown or refused, is not my countdown.
+        let mine = overlaps["chosen"]!
+        var held = AttentionHeld()
+        held.read(mine)
+        let other = AttentionResponse(v: 1, object: object(.free), draft: AttentionDraft(id: "d-1", to: "organiser", text: "x", effect: .decline))
+        precondition(held.answered(other, to: "other") && held.object == mine.object && held.overlap == mine.overlap)
+        precondition(held.answered(AttentionResponse(v: 1, object: object(.free)), to: "other", refused: true) && held.object == mine.object)
+        precondition(!held.answered(AttentionResponse(v: 1, object: mine.object), to: "other") && held.overlap == nil, "done: hz says what is true")
+        held.read(mine)
+        let own = AttentionResponse(v: 1, object: mine.object, draft: other.draft)
+        precondition(!held.answered(own, to: mine.object!.id) && held.overlap == mine.overlap, "a message of my own keeps the question")
+
+        // (d) A stay-longer that goes out at once says to whom; an hz that does not say is not quoted as "nobody".
+        var longer = object(.meetFollow)
+        func told(_ price: AttentionObject.Price?) -> String {
+            longer.prices = price.map { [$0] }
+            return longer.aside(longer: 5, end: "11:05").heading
+        }
+        precondition(told(.init(minutes: 5, costs: "waits", says: "Slack, to the organiser")) == "Goes out at once")
+        precondition(told(.init(minutes: 5, costs: "waits", says: "")) == "Nobody is told")
+        precondition(told(.init(minutes: 5, costs: "waits")) == "Stay longer" && told(nil) == "Stay longer")
+        precondition(object(.meetNone).aside(longer: 5, end: "11:05").heading == "Nobody is told" && longer.longer == [5, 10])
+
+        // One urgent notification for a meeting: with a gap the one before its start, not the one before the end.
+        var gap = object(.meetFollow)
+        gap.nextStart = target + 600
+        precondition(AttentionNotifications.plan(gap, now: at(-10)).filter(\.urgent).map(\.date) == [at(9)])
+    }
+
+    /// Every countdown of a busy day fits into an activity, with room to spare (its limit is `LiveSeal.maxSealed`), and
+    /// says and offers there what it did before.
+    static func countdownFits(_ data: Data) throws {
+        let key = SymmetricKey(size: .bits256), served = try JSONDecoder().decode([String: AttentionObject].self, from: data)
+        let cases = served.merging(situations) { $1 }
+        var largest = (0, "")
+        for (name, object) in cases {
+            let identity = LiveIdentity(kind: .meeting, id: "countdown-" + object.id, scope: String(repeating: "e", count: 64))
+            let state = try LiveSeal.countdown(object, for: identity, key: key)
+            if state.e.utf8.count > largest.0 { largest = (state.e.utf8.count, name) }
+            precondition(state.e.utf8.count <= 2900, "\(name): \(state.e.utf8.count)")
+            let content = LiveSeal.open(MeetingContent.self, state, for: identity, key: key)!, back = content.attention!
+            precondition(content.joinURL == object.next?.joinURL && back.also?.joinURL == object.also?.joinURL, "\(name): the links")
+            precondition(back.row == object.row && back.next?.address == object.next?.address, "\(name): the buttons")
+            for minute in [-8, -1, 0, 1] {
+                let now = Date(timeIntervalSince1970: TimeInterval(object.target + minute * 60))
+                let (one, other) = (CountdownPresentation(back, now: now), CountdownPresentation(object, now: now))
+                precondition(one.buttons == other.buttons && one.headline == other.headline && one.detail == other.detail, "\(name): \(one)")
+            }
+        }
+        // A link longer than any known one costs the other meeting's link, never the activity.
+        var long = cases.values.first { $0.also?.joinURL != nil }!
+        long.also?.join = "https://meet.example.com/" + String(repeating: "x", count: 1900)
+        let identity = LiveIdentity(kind: .meeting, id: "countdown-a1", scope: String(repeating: "e", count: 64))
+        let cut = LiveSeal.open(MeetingContent.self, try LiveSeal.countdown(long, for: identity, key: key), for: identity, key: key)!
+        precondition(cut.joinURL == long.next?.joinURL && cut.attention?.also?.joinURL == nil)
+        print("largest activity state: \(largest.0) of \(LiveSeal.maxSealed) in \(served.count) countdowns, \(largest.1)")
     }
 
     static func at(_ minute: Int) -> Date { Date(timeIntervalSince1970: TimeInterval(target + minute * 60)) }
@@ -108,7 +274,7 @@ struct LiveActivityTests {
         }
         func titles(_ countdown: CountdownPresentation) -> [String] { countdown.buttons.map(\.title) }
         let free = shown(object(.free), -10)
-        precondition(free.headline == "Mina · Start at 11:00." && titles(free) == ["Join", "Running late", "Can't attend"])
+        precondition(free.headline == "Mina · Start at 11:00." && titles(free) == ["Join", "Running late…"])
         // The system draws the activity once and never again (xg8hm): the line must stay true until it is removed.
         for (mode, line) in [(AttentionMode.free, "Start at 11:00."), (.meetNone, "Time is up at 11:00."), (.meetFollow, "Time is up at 11:00.")] {
             for minute in [-10, -5, -2, -1, 0, 1, 2] {
@@ -117,17 +283,29 @@ struct LiveActivityTests {
             }
         }
         precondition(free.clock == .down(at(0)) && free.buttons.allSatisfy { !$0.inPlace } && free.muted == false)
-        precondition(titles(shown(object(.free), -1)) == ["Join", "Running late", "Can't attend"])
+        // hz's row, in its order, with its filled button: what fits, the rest is in the app.
+        let served = situations["in-meeting-next-after"]!
+        let row = CountdownPresentation(served, now: at(-4))
+        precondition(titles(row) == ["Join", "On my way", "Stay longer…"] && row.buttons.map(\.primary) == [true, false, false])
+        precondition(row.buttons.map(\.inPlace) == [false, true, false], "On my way runs from the Lock Screen")
+        let asked = CountdownPresentation(situations["unanswered"]!, now: at(-4))
+        precondition(titles(asked) == ["Accept", "Maybe", "Decline…"] && asked.shown.colour == .none)
+        precondition(asked.headline.hasSuffix("Not answered yet."), "true as long as it is drawn")
+        for (name, item) in situations {
+            precondition(item.mode == .going || AttentionNotifications.category(item) != nil || item.loudness == .silent,
+                         "\(name): no category for its row")
+        }
         precondition(shown(object(.free), 1).clock == .up(at(0)) && shown(object(.free), 1).shown.colour == .red)
         let alone = shown(object(.meetNone), -2)
-        precondition(titles(alone) == ["Ended", "Extend"] && alone.buttons.map(\.inPlace) == [true, false])
+        precondition(titles(alone) == ["End meeting", "Extend…"] && alone.buttons.map(\.inPlace) == [true, false])
         precondition(alone.shown.colour == .amber && alone.heinzelSize == 36)
         let follow = shown(object(.meetFollow, muted: true), -5)
-        precondition(titles(follow) == ["Go to next", "Stay longer"] && follow.buttons[0].inPlace && follow.muted == true)
-        precondition(titles(shown(object(.meetFollow, can: ["ended", "extend"]), -5)) == ["Ended", "Stay longer"])
+        precondition(titles(follow) == ["On my way", "Stay longer…"] && follow.buttons[0].inPlace && follow.muted == true)
+        precondition(titles(shown(object(.meetFollow, can: ["ended", "extend"]), -5)) == ["End meeting", "Stay longer…"])
         let going = shown(object(.going), -11)
         precondition(going.buttons.isEmpty && going.waiting == "Join opens at 11:00" && going.clock == .at("11:00"))
-        precondition(titles(shown(object(.going), -5)) == ["Join"] && shown(object(.going), -5).waiting == nil)
+        precondition(titles(shown(object(.going, can: ["join"]), -5)) == ["Join"]
+            && shown(object(.going, can: ["join"]), -5).waiting == nil)
         precondition(CountdownPresentation.redraw(object(.going)) == at(-10))
         precondition(CountdownPresentation.redraw(object(.free)) == at(0))
         precondition(CountdownPresentation.dismissal(object(.free), now: at(0)) == at(2), "gone two minutes after the target")
@@ -177,12 +355,12 @@ struct LiveActivityTests {
         let state = try LiveSeal.seal(content, for: identity, key: key)
         precondition(LiveSeal.open(MeetingContent.self, state, for: identity, key: key) == content)
         precondition(!state.e.contains("Supplier"))
-        for act in [AttentionAct.join, .late, .extend, .decline] {
+        for act in [AttentionAct.join, .late, .extend, .decline, .tell, .directions, .choose] {
             let route = LiveRoute.attentionAct(LiveRoute.attention(id: "a1", act: act)!)
             precondition(route?.id == "a1" && route?.act == act)
         }
         // No link ever acts by itself.
-        for act in [AttentionAct.mute, .skip, .gonext, .ended] {
+        for act in [AttentionAct.mute, .skip, .gonext, .ended, .onmyway, .arrived, .back, .accept, .tentative] {
             precondition(LiveRoute.attention(id: "a1", act: act) == nil)
             precondition(LiveRoute.attentionAct(URL(string: "heinzel://app/attention/a1/\(act.rawValue)")!) == nil)
         }
@@ -194,12 +372,34 @@ struct LiveActivityTests {
         precondition(plan.map(\.body) == ["Supplier review in 5 minutes.", "2 minutes. Time to get up.",
                                          "One minute. They are waiting.", "Now.", "2 min late."])
         precondition(plan.map(\.sound) == [.standard, .standard, .standard, .tap, .standard])
-        precondition(plan.map(\.category) == ["free", "free", "join", "join", "join"].map { "heinzel.attention." + $0 })
+        precondition(plan.allSatisfy { $0.category == "heinzel.attention.row.join-late" || $0.category == nil })
         let follow = AttentionNotifications.plan(object(.meetFollow), now: at(-3), time: { _ in "11:00" })
-        precondition(follow.count == 4 && follow.allSatisfy { $0.category == AttentionNotifications.followCategory })
+        precondition(follow.count == 4 && follow.allSatisfy { $0.category == "heinzel.attention.row.gonext-extend" })
         precondition(follow.map(\.sound) == [.tap, .tap, .standard, .tap], "00:00 rings, the other steps tap")
+        // Ten minutes between the two: the end's steps, no late one, then the start's own steps under names of their own.
+        var gap = object(.meetFollow)
+        gap.nextStart = target + 600
+        let both = AttentionNotifications.plan(gap, now: at(-10), time: { _ in "11:10" })
+        precondition(both.map(\.date) == [-5, -2, -1, 0, 5, 8, 9, 10, 12].map(at), "\(both.map(\.body))")
+        precondition(both[3].body == "Time is up. Supplier review in 10 minutes." && both[4].body == "Supplier review in 5 minutes.")
+        // My own block after the gap is silent once the meeting is over: hz says so, and no step of it is scheduled.
+        var block = gap
+        block.levelAfter = "silent"
+        let alone = AttentionNotifications.plan(block, now: at(-10), time: { _ in "11:10" })
+        precondition(alone.map(\.date) == [-5, -2, -1, 0].map(at), "\(alone.map(\.body))")
+        precondition(situations["in-meeting-next-in-15-minutes"]!.mode == .meetFollow, "`follows` tells it from `meet-none`")
+        precondition(Set(both.map(\.identifier)).count == 9 && both.prefix(8).allSatisfy { !$0.body.contains("late") })
+        // A short break keeps the steps from the time to go on; a block of my own is one soft line.
+        var resting = object(.free)
+        (resting.pause, resting.goAt) = (true, target - 120)
+        precondition(AttentionNotifications.plan(resting, now: at(-10)).map(\.date) == [-2, -1, 0, 2].map(at))
+        var beside = object(.meetNone)
+        beside.also = .init(title: "Call the plumber", start: target - 240, own: true)
+        let soft = AttentionNotifications.plan(beside, now: at(-10)).filter { $0.body.contains("plumber") }
+        precondition(soft.map(\.date) == [at(-4)] && soft.map(\.sound) == [.tap] && soft[0].body == "Call the plumber starts now.")
         let ending = AttentionNotifications.plan(object(.meetNone), now: at(-10), time: { _ in "11:00" })
-        precondition(ending.map(\.date) == [at(0)] && ending.map(\.sound) == [.standard] && ending.map(\.body) == ["Time is up."])
+        precondition(ending.map(\.date) == [-5, -2, 0].map(at) && ending.map(\.sound) == [.tap, .tap, .standard]
+            && ending.map(\.body) == ["5 minutes left. Decide, and who does what.", "2 minutes. Wrap up.", "Time is up."])
         precondition(AttentionNotifications.plan(object(.meetNone, muted: true), now: at(-10)).allSatisfy { $0.sound == .none })
         precondition(AttentionNotifications.plan(object(.free, muted: true), now: at(-10)).allSatisfy { $0.sound == .none })
         for silent in [object(.going), object(.free, skip: true),
@@ -243,10 +443,13 @@ struct LiveActivityTests {
         workWords()
         tapRoutes(fixture)
         try countdownViews()
+        try whichOne()
+        try taps()
         await countdownNotices()
         await countdownRingsOnce()
         let alerts = URL(fileURLWithPath: path).deletingLastPathComponent().appendingPathComponent("attention-alerts.json")
         try countdownPushesMatch(Data(contentsOf: alerts))
+        if CommandLine.arguments.count > 2 { try countdownFits(Data(contentsOf: URL(fileURLWithPath: CommandLine.arguments[2]))) }
         print("live activity probe passed")
     }
 

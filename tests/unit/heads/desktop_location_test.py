@@ -74,6 +74,7 @@ def mac(monkeypatch, tmp_path):
     monkeypatch.setattr(desktop, "fetch_archive", _fetch)
     monkeypatch.setattr(desktop, "extract_bundle", _extract)
     monkeypatch.setattr(desktop, "_prepare_for_gatekeeper", lambda _bundle, **_options: None)
+    monkeypatch.setattr(desktop, "require_release", lambda _bundle: None)
     monkeypatch.setattr(desktop, "_in_use", lambda _bundle: False)
     # Location/transaction fixtures have no native processes or LaunchServices registration.
     # Keep production lifecycle decisions, but isolate both OS boundaries for every flavor.
@@ -366,7 +367,7 @@ def test_install_reports_one_row_per_step_group_when_not_a_terminal(mac):
     assert [line.split()[:2] for line in text.splitlines()] == [
         ["Installing"],
         ["ok", "Verified"],
-        ["ok", "Sealed"],
+        ["ok", "Signed"],
         ["ok", "Installed"],
         ["ok", "Recorded"],
     ]

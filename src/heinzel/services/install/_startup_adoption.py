@@ -101,6 +101,8 @@ class CoreRelease:
     ADR 0114): the receipt and the core's source record may name it. None for a wheel a verified profile names."""
     targets: Mapping[str, str] = field(default_factory=lambda: cast("dict[str, str]", {}))
     """Each script's entry point as the wheel's `entry_points.txt` writes it: `module:function`."""
+    data: bytes = field(default=b"", repr=False, compare=False)
+    """The wheel itself when it was just read from its release, so hz can keep it (`_own_wheel`)."""
 
 
 @dataclass(frozen=True, slots=True)

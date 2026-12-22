@@ -31,6 +31,7 @@ from heinzel.kernel.look._themes import (
     svg_problem,
     themes_in,
 )
+from heinzel.modules.system.theme._paper import PAPER_THEME
 
 pytestmark = pytest.mark.unit
 
@@ -1175,3 +1176,12 @@ def test_default_primary_buttons_have_readable_text_in_both_modes():
 def test_primary_button_contrast_is_checked_for_dark_variants():
     with pytest.raises(ValidationError, match=re.escape("variant.0.dark: primary_foreground on primary")):
         Theme.model_validate(theme(variant=[variant(dark={"primary_foreground": "#d97757"})]))
+
+
+@pytest.mark.parametrize("theme", [themes.DEFAULT_THEME, PAPER_THEME], ids=["default", "paper"])
+@pytest.mark.parametrize("mode", ["light", "dark"])
+def test_text_on_the_muted_block_of_a_settled_meeting_is_readable(theme, mode):
+    """The calendar draws an accepted meeting on `muted` (web/src/calendar/answer.tsx)."""
+    colours = getattr(theme, mode)
+    assert themes.contrast(colours.foreground, colours.muted) >= themes.MIN_CONTRAST
+    assert themes.contrast(colours.muted_foreground, colours.muted) >= themes.MIN_CONTRAST

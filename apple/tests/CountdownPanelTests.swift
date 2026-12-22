@@ -30,6 +30,16 @@ final class Host: @unchecked Sendable {
     var running: AttentionRunning?
     /// The meeting that starts next, as hz's read names it.
     var coming: AttentionRunning?
+    /// The one not settled before it.
+    var asked: AttentionRunning?
+    var overlap: AttentionOverlap?
+    var mirrored = false
+    var hideTitles: Bool?
+    var invitation: AttentionInvitations?
+    var refuses = false
+    var inCall = false
+    var callChecks = 0
+    var other: AttentionObject?
     /// hz is unreachable: every request fails in transport.
     var reachable = true
     /// Every signed act is answered with this status and nothing else.
@@ -48,7 +58,7 @@ final class Host: @unchecked Sendable {
     var openedURLs: [URL] = []
     func reset() {
         (needs, closed, reachable, failWith, opened, look, lookCalls) = (nil, false, true, nil, [], nil, 0)
-        (viaSession, pageGone) = (false, false)
+        (viaSession, pageGone, mirrored, hideTitles) = (false, false, false, nil)
         (tellsOnMyWay, travelMinutes, travelAsked, openedURLs) = (false, nil, [], [])
     }
 
@@ -91,13 +101,24 @@ final class Host: @unchecked Sendable {
                                              skip: mute ? object.skip : on, can: object.can)
             }
         }
+        if let body = request.httpBody, invitation != nil {
+            let act = try JSONSerialization.jsonObject(with: body) as! [String: Any]
+            let failed = refuses && act["act"] as? String != "later"
+            if !failed { invitation = nil }
+            let data = try JSONEncoder().encode(AttentionResponse(
+                v: 1, invitation: invitation, answered: failed || act["act"] as? String == "later" ? nil : true,
+                error: failed ? "Not done: the calendar refused." : nil))
+            return (data, HTTPURLResponse(url: request.url!, statusCode: failed ? 502 : 200, httpVersion: nil, headerFields: nil)!)
+        }
         let act = request.httpBody == nil ? "" : acts.last?["act"] as? String ?? ""
         let approving = act == "approve"
         let status = approving ? approval.status : actStatus
         let asks = ["late", "decline", "extend"].contains(act) || (act == "onmyway" && tellsOnMyWay)
             || (approving && status != 200)
+        // hz answers a message about one of several meetings with that meeting, not with the countdown.
+        let about = asks && acts.last?["id"] as? String != object?.id ? other ?? object : object
         let data = try JSONEncoder().encode(AttentionResponse(
-            v: 1, object: object, running: running, coming: coming, draft: asks ? draft : nil, sent: approving ? approval.sent : nil,
+            v: 1, object: about, running: running, coming: coming, asked: asked, overlap: overlap, hideTitles: hideTitles, invitation: request.httpBody == nil ? invitation : nil, draft: asks ? draft : nil, sent: approving ? approval.sent : nil,
             error: status == 502 ? "Not done: invented refusal." : nil))
         return (data, HTTPURLResponse(url: request.url!, statusCode: status, httpVersion: nil, headerFields: nil)!)
     }
@@ -155,6 +176,8 @@ struct CountdownPanelTests {
                 host.lookCalls += 1
                 return host.look
             },
+            mirrored: { host.mirrored },
+            inCall: { host.callChecks += 1; return host.inCall },
             travel: {
                 host.travelAsked.append($0)
                 return host.travelMinutes
@@ -180,7 +203,12 @@ struct CountdownPanelTests {
         await timeLeft()
         await firstClick()
         placeLine()
-        joinMarks()
+        await rows()
+        await whichOne()
+        await veils()
+        await invites()
+        answers()
+        gap()
         await onMyWay()
         let window = CountdownWindow()
         precondition(!window.canBecomeKey && !window.canBecomeMain && window.styleMask.contains(.nonactivatingPanel))
@@ -201,6 +229,7 @@ struct CountdownPanelTests {
         // An invitation not yet answered never grows by itself and never rings; opened, it offers its choices.
         var invited = Fixture.object(.free, can: ["decline", "mute", "skip"])
         invited.quiet = true
+        invited.answer = nil
         precondition(steps.dropLast().allSatisfy { model(invited, at: $0).form == .pill })
         precondition(steps.allSatisfy { model(invited, at: $0).presentation!.macSound == .silent })
         precondition(steps.allSatisfy { model(invited, at: $0).figure?.height == 22 }, "and its Heinzel stays small")
@@ -663,6 +692,14 @@ struct CountdownPanelTests {
         time.at(0); model.tick()
         await model.refresh()
         precondition(model.menuBarText == "4 min", "\(model.menuBarText ?? "nil")")
+        // One not answered before it is named as such, never as the next one.
+        host.asked = AttentionRunning(title: "Review", start: end + 2 * 60, end: end + 30 * 60, answer: "pending")
+        await model.refresh()
+        precondition(model.menuBarText == "Not answered · 2 min", "\(model.menuBarText ?? "nil")")
+        host.asked?.answer = "tentative"
+        await model.refresh()
+        precondition(model.menuBarText == "Maybe · 2 min")
+        host.asked = nil
         // A running meeting wins over the next one.
         host.running = AttentionRunning(title: "Standup", start: end - 600, end: end + 120)
         await model.refresh()
@@ -797,23 +834,440 @@ struct CountdownPanelTests {
         return (window, host)
     }
 
-    /// Where Join goes is a video icon, never words that widen the row: the button, when it opens, or no link.
-    static func joinMarks() {
-        let join = CountdownJoinMark(.join)!
-        precondition(join.symbol == "video.fill" && join.label == "Join video call" && join.text == nil && join.joins)
-        let opens = CountdownJoinMark(.opensAt(Fixture.target - 600), time: { _ in "10:50" })!
-        precondition(opens.symbol == "video" && opens.label == "Join opens at 10:50" && opens.text == "10:50" && !opens.joins)
-        let none = CountdownJoinMark(.noLink)!
-        precondition(none.symbol == "video.slash" && none.label == "No video link" && none.text == nil && !none.joins,
-                     "no link is a struck-through camera, not the words")
-        precondition(CountdownJoinMark(.none) == nil)
-        for symbol in [join.symbol, opens.symbol, none.symbol] {
-            precondition(NSImage(systemSymbolName: symbol, accessibilityDescription: nil) != nil, "\(symbol) is an SF Symbol")
+    /// The objects hz serves for the situations of its table (`attention_choices_test.py` pins the file).
+    static let situations = try! JSONDecoder().decode(
+        [String: AttentionObject].self, from: Data(contentsOf: fixtures.appendingPathComponent("attention-situations.json")))
+
+    /// The answers hz serves while two meetings begin together (`attention_overlap_test.py` pins the file).
+    static let overlaps = try! JSONDecoder().decode(
+        [String: AttentionResponse].self, from: Data(contentsOf: fixtures.appendingPathComponent("attention-overlap.json")))
+
+    @MainActor
+    static func asked(_ name: String) async -> CountdownModel {
+        let shown = model(overlaps[name]!.object, at: -4)
+        host.overlap = overlaps[name]!.overlap
+        host.look = CountdownLook(name: "Helmi", age: "grown", build: "regular", beard: nil, hat: "teal", shirt: "blue",
+                                  accessories: [])
+        await shown.refresh()
+        precondition(shown.look?.name == "Helmi" && shown.figure != nil, "\(name): the Heinzel is there")
+        return shown
+    }
+
+    /// Everything the window writes, tooltips and spoken names included.
+    @MainActor
+    static func written(_ model: CountdownModel) -> [String] {
+        let object = model.face!, shown = model.presentation!
+        let options = model.question?.options ?? []
+        return [shown.line, shown.headline, shown.detail, shown.place, shown.placeFull, shown.also, object.current?.title,
+                object.next?.title, object.next?.shownPlace, object.also?.title, object.followed, object.organizer].compactMap { $0 }
+            + (object.prices ?? []).map(\.line)
+            + options.flatMap { [$0.title, $0.facts, $0.placeLine ?? "", $0.why ?? ""] }
+            + options.flatMap { option in option.row.map { CountdownForm.name($0, option.title) } }
+            + (model.veilsMessage ? [] : [model.draft, model.optionDraft?.draft].compactMap { $0 }.flatMap { [$0.to, $0.text] })
+    }
+
+    /// Before an audience no title, place or people; a private meeting without a title until a click opened it.
+    @MainActor
+    static func veils() async {
+        let secrets = ["Roadmap", "Budget", "Supplier", "report", "Design", "Linde", "Example", "Video call", "people", "person", "organize"]
+        func leaks(_ model: CountdownModel) -> [String] { written(model).filter { text in secrets.contains { text.contains($0) } } }
+        for (name, object) in situations {
+            for minute in [-10.0, -4, -1, 0, 1] {
+                let shared = model(object, at: minute)
+                precondition(!leaks(shared).isEmpty || object.next == nil && object.current == nil, "\(name): the check sees titles")
+                host.mirrored = true
+                shared.tick()
+                precondition(leaks(shared).isEmpty, "\(name) \(minute): \(leaks(shared))")
+                shared.toggleOpen()
+                precondition(leaks(shared).isEmpty, "\(name): a click changes nothing before an audience")
+                precondition(shared.object?.row == object.at(time.now).row, "\(name): every button stays")
+            }
         }
+        for name in overlaps.keys {
+            let shared = await asked(name)
+            host.mirrored = true
+            shared.tick()
+            precondition(leaks(shared).isEmpty, "\(name): \(leaks(shared))")
+            // Nobody can tell them apart: no Join and no "I'll go", whatever is pressed, only "Show", for a minute.
+            guard shared.question != nil else { continue }
+            precondition(shared.unnamed && shared.parts.contains(.unnamed) && !shared.parts.contains(.question), name)
+            let (opened, acts) = (host.openedURLs.count, host.acts.count)
+            let first = shared.question!.options.first { !$0.row.isEmpty }!
+            await shared.press(first.row[0], on: first)
+            precondition(host.openedURLs.count == opened && host.acts.count == acts && shared.revealed, name)
+            precondition(!leaks(shared).isEmpty && !shared.unnamed && shared.parts.contains(.question), "\(name): shown")
+            time.at(-3.1)
+            shared.tick()
+            precondition(!leaks(shared).isEmpty)
+            time.at(-2.9)
+            shared.tick()
+            precondition(leaks(shared).isEmpty && shared.unnamed, "\(name): neutral after a minute")
+            shared.reveal()
+            time.at(-2)
+            shared.tick()
+            precondition(leaks(shared).isEmpty, "\(name): and at the next step")
+            time.at(-1.05)
+            shared.tick()
+            shared.reveal()
+            time.at(-0.85)
+            shared.tick()
+            precondition(!leaks(shared).isEmpty, "\(name): but not before there was time to read them")
+            time.at(-0.75)
+            shared.tick()
+            precondition(leaks(shared).isEmpty, "\(name): 15 seconds are enough")
+        }
+        // Chosen and the other one settled: one meeting is meant, and its Join is one click away.
+        let settled = await asked("all-said")
+        host.mirrored = true
+        settled.tick()
+        precondition(leaks(settled).isEmpty && !settled.unnamed && settled.parts == [.row])
+        precondition(settled.object!.also?.aside == true && settled.offered(settled.object!.row).contains { $0.known == .join })
+        let joined = host.openedURLs.count
+        await settled.press(settled.object!.choice(.join)!)
+        precondition(host.openedURLs.count == joined + 1)
+        // Two at the start without a question (an hz before it, or one not answered): the same.
+        var twins = situations["in-meeting-next-after"]!
+        twins.also = AttentionObject.Also(title: "Budget round", start: twins.nextStart!, join: "https://meet.example/other")
+        let pair = model(twins, at: -4)
+        precondition(!pair.unnamed && pair.parts == [.row], "both have a title")
+        host.mirrored = true
+        pair.tick()
+        precondition(pair.unnamed && pair.parts == [.unnamed, .row] && pair.unnamedLine.hasPrefix("2 meetings at"))
+        precondition(Set(pair.offered(pair.object!.row).map(\.known)).isDisjoint(with: [.join, .onmyway, .late, .decline, .gonext, .extend]))
+        precondition(pair.endedBelow != nil, "ending the running one is never in doubt")
+        await pair.joinOther()
+        precondition(pair.revealed && host.acts.isEmpty && !pair.unnamed)
+        host.mirrored = false
+        for index in 0..<2 {
+            // Alone: two private ones are alike, one private one beside a named one is not.
+            _ = await asked("asked")
+            for other in 0...index { host.overlap!.options[other].private = true }
+            let shown = model(host.object, at: -4)
+            await shown.refresh()
+            precondition(shown.unnamed == (index == 1), "\(index + 1) private")
+            shown.toggleOpen()
+            precondition(!shown.unnamed && shown.question!.options.map(\.title) == ["Roadmap sync", "Budget round"], "a click opens the titles")
+        }
+        host.overlap = nil
+        // A message before an audience is seen, and sent, only after "Show".
+        host.draft = AttentionDraft(id: "d-7", to: "Ada Example", text: "I'm running 5 min late for Supplier review.", effect: .message)
+        let late = model(situations["free-link"], at: -4)
+        host.mirrored = true
+        late.tick()
+        await late.preview(.late)
+        precondition(late.draft != nil && late.veilsMessage && leaks(late).isEmpty)
+        let before = host.acts.count
+        await late.send()
+        precondition(host.acts.count == before && late.revealed && !leaks(late).isEmpty, "the first click only shows it")
+        await late.send()
+        precondition(host.acts.last?["act"] as? String == "approve")
+        host.draft = nil
+        // Who asks for a private meeting is private too.
+        var asks = situations["unanswered"]!
+        asks.organizer = "Ada Example"
+        asks.next?.private = true
+        host.mirrored = false
+        precondition(!written(model(asks, at: -4)).contains { $0.contains("Example") })
+        let line = model(situations["free-link"], at: -4)
+        host.mirrored = true
+        line.tick()
+        precondition(line.presentation!.line == "Next meeting in 4 minutes." && line.object!.choice(.join) != nil)
+        // The setting does the same, and a click does not open it; the switch behind More is for this meeting only.
+        let set = model(situations["in-meeting-next-after"], at: -4)
+        host.hideTitles = true
+        await set.refresh()
+        precondition(leaks(set).isEmpty && set.titlesHidden)
+        set.toggleOpen()
+        precondition(leaks(set).isEmpty)
+        set.toggleTitles()
+        precondition(!leaks(set).isEmpty && !set.titlesHidden, "shown again for this meeting")
+        let once = model(situations["in-meeting-next-after"], at: -4)
+        host.running = AttentionRunning(title: "Roadmap sync", start: Fixture.target - 3600, end: Fixture.target)
+        host.hideTitles = false
+        await once.refresh()
+        precondition(!leaks(once).isEmpty && once.offersTitles)
+        once.toggleMore()
+        once.toggleTitles()
+        precondition(leaks(once).isEmpty && once.choice == nil && host.acts.isEmpty, "nothing is sent")
+        time.at(-0.1)
+        await once.refresh()
+        once.tick()
+        precondition(leaks(once).isEmpty, "to its end")
+        var longer = situations["in-meeting-next-after"]!
+        longer.extended = 1
+        host.object = AttentionObject(id: longer.id, rev: 9, mode: longer.mode, target: longer.target + 300, nextStart: longer.nextStart,
+                                      current: longer.current, next: longer.next, speaker: longer.speaker, told: false, muted: false,
+                                      skip: false, can: longer.can, level: longer.level, choices: longer.choices)
+        host.object!.extended = 1
+        await once.refresh()
+        time.at(4)
+        once.tick()
+        precondition(leaks(once).isEmpty, "a longer meeting hides them as long")
+        time.at(5)
+        once.tick()
+        precondition(!leaks(once).isEmpty, "and it ends by itself")
+        host.running = nil
+        host.hideTitles = nil
+        // Alone, only the private one is hidden, until a click opens it; closed again, it is hidden again.
+        var secret = situations["in-meeting-next-after"]!
+        secret.next?.private = true
+        let own = model(secret, at: -4)
+        precondition(written(own).allSatisfy { !$0.contains("Supplier") } && written(own).contains { $0.contains("Roadmap") })
+        precondition(own.presentation!.detail.hasPrefix("Next: Private meeting"))
+        own.toggleOpen()
+        precondition(written(own).contains { $0.contains("Supplier review") }, "opened with a click")
+        own.toggleOpen()
+        precondition(written(own).allSatisfy { !$0.contains("Supplier") })
+    }
+
+    static func invite(_ id: String = "e1", _ changes: (inout AttentionInvitation) -> Void = { _ in }) -> AttentionInvitation {
+        var item = AttentionInvitation(
+            id: id, kind: "new", title: "Supplier review", start: Fixture.target + 7200, end: Fixture.target + 9000,
+            who: "Ada Example", placeLine: "Room Linde",
+            day: .init(kind: "overlaps", title: "Roadmap sync", start: Fixture.target + 7200, end: Fixture.target + 9000))
+        changes(&item)
+        return item
+    }
+
+    @MainActor
+    static func invited(_ items: [AttentionInvitation], shows: String = "one") async -> CountdownModel {
+        let shown = model(nil, at: -4)
+        host.look = CountdownLook(name: "Helmi", age: "grown", build: "regular", beard: nil, hat: "teal", shirt: "blue", accessories: [])
+        host.invitation = AttentionInvitations(id: "c1", shows: shows, invitations: items, overlaps: 1)
+        await shown.refresh()
+        shown.tick()
+        return shown
+    }
+
+    /// Lets the tasks a tick or a click started run to their end.
+    @MainActor
+    static func settle() async { for _ in 0..<50 { await Task.yield() } }
+
+    /// Invitations: silent, one at a time, an Undo of five seconds, and never beside a countdown or before an audience.
+    @MainActor
+    static func invites() async {
+        let card = await invited([invite()])
+        precondition(card.windowShown && card.form == .grown && card.presentation == nil, "no sound and no colour: there is no countdown")
+        precondition(card.invited!.invitations[0].dayLine { _ in "13:00" } == "Overlaps Roadmap sync, 13:00 to 13:00.")
+        card.answer(.accept, card.invitation!)
+        time.at(-4 + 4.0 / 60)
+        card.tick()
+        await settle()
+        precondition(host.acts.isEmpty && card.pendingAnswer != nil, "not before five seconds")
+        card.undoAnswer()
+        time.at(-3.8)
+        card.tick()
+        await settle()
+        precondition(host.acts.isEmpty && card.pendingAnswer == nil, "undone")
+        card.answer(.tentative, card.invitation!)
+        time.at(-3.7)
+        card.tick()
+        await settle()
+        precondition(host.acts.count == 1 && host.acts[0]["act"] as? String == "tentative" && host.acts[0]["id"] as? String == "e1")
+        precondition(card.answered?.words == "Your calendar says maybe: Supplier review." && card.invited == nil, "\(card.answered?.words ?? "nothing")")
+
+        let refused = await invited([invite()])
+        host.refuses = true
+        refused.answer(.decline, refused.invitation!)
+        precondition(refused.declining != nil && host.acts.isEmpty, "first what it sends")
+        refused.answer(.decline, refused.invitation!)
+        await settle()
+        precondition(host.acts.last?["confirmed"] as? Bool == true && refused.answered?.words == "Not done: the calendar refused.")
+        precondition(refused.invited != nil, "still open")
+        host.refuses = false
+
+        // The preview stays with the invitation it was opened for, whatever hz puts first.
+        let several = [invite("e1"), invite("e2") { $0.title = "Budget round" }, invite("e3")]
+        let turned = await invited(several, shows: "several")
+        turned.answer(.decline, turned.invitation!)
+        host.invitation = AttentionInvitations(id: "c1", shows: "several", invitations: [several[1], several[0], several[2]], overlaps: 1)
+        await turned.refresh()
+        precondition(turned.invitation!.id == "e1" && turned.declining?.id == "e1" && host.acts.isEmpty, "still the one that was pressed")
+        turned.answer(.decline, turned.invitation!)
+        await settle()
+        precondition(host.acts.map { $0["id"] as? String } == ["e1"] && host.acts[0]["start"] as? Int == several[0].start)
+        // Gone, moved or cancelled meanwhile: nothing is sent, and the card says so, also when no other one is left.
+        for left in [[several[1]], [invite("e1") { $0.was = $0.start }], []] as [[AttentionInvitation]] {
+            let changed = await invited(several, shows: "several")
+            changed.answer(.decline, changed.invitation!)
+            var after = left
+            if after.first?.was != nil {
+                after = [AttentionInvitation(id: "e1", kind: "changed", title: "Supplier review", start: several[0].start + 900,
+                                             end: several[0].end + 900, day: several[0].day)]
+            }
+            host.invitation = after.isEmpty ? nil : AttentionInvitations(id: "c2", shows: "one", invitations: after)
+            await changed.refresh()
+            precondition(changed.declining == nil && changed.windowShown && changed.answered?.words == CountdownModel.changed)
+            if let next = changed.invitation { changed.answer(.decline, several[0]); precondition(changed.declining == nil, next.id) }
+            await settle()
+            precondition(host.acts.isEmpty, "nothing was sent")
+            time.at(-4 + 5.0 / 60)
+            changed.tick()
+            precondition(changed.windowShown != after.isEmpty, "said for a moment")
+        }
+
+        let alone = await invited([invite()])
+        time.at(-4 + 31.0 / 60)
+        alone.tick()
+        await settle()
+        precondition(host.acts.map { $0["act"] as? String } == ["later"] && alone.invited == nil, "folded after half a minute")
+
+        let busy = await invited([invite()])
+        host.mirrored = true
+        busy.tick()
+        precondition(busy.invited == nil && !busy.windowShown, "before an audience it waits")
+        host.mirrored = false
+        busy.tick()
+        // A call of any app, also one no calendar knows: asked before the card shows, and only while one waits.
+        host.inCall = true
+        busy.tick()
+        precondition(busy.invited == nil && !busy.windowShown, "in a call too")
+        let called = await invited([invite()])
+        precondition(called.invited == nil && !called.windowShown, "not even for a moment")
+        host.inCall = false
+        called.tick()
+        precondition(called.invited != nil, "after the call")
+        host.invitation = nil
+        await called.refresh()
+        let asked = host.callChecks
+        called.tick()
+        precondition(host.callChecks == asked, "nothing to show, nothing asked")
+        busy.tick()
+        host.object = Fixture.object(.free)
+        await busy.refresh()
+        precondition(busy.invited == nil && busy.windowShown, "the countdown wins")
+        host.object = nil
+        let morning = await invited([invite(), invite("e2"), invite("e3")], shows: "morning")
+        precondition(morning.invited!.heading == "Open for today and tomorrow: 3, 1 with an overlap")
+        host.invitation = nil
+    }
+
+    /// Two meetings at one time: both are named with their own acts, hz is told which one, and nothing goes out unseen.
+    @MainActor
+    static func whichOne() async {
+        for (name, answer) in overlaps {
+            for option in answer.overlap!.options { precondition(option.row == option.choices, "\(name): an unknown word or act") }
+        }
+        let which = await asked("asked")
+        let options = which.question!.options
+        precondition(options.map(\.title) == ["Roadmap sync", "Budget round"] && options[0].why == "organise")
+        precondition(options.flatMap(\.row).filter(\.primary).count == 1 && options.allSatisfy { $0.joinURL != nil })
+        host.coming = AttentionRunning(title: "Roadmap sync", start: options[0].start, end: options[0].end)
+        let early = await asked("asked")
+        early.close()
+        host.object = nil
+        await early.refresh()
+        precondition(early.menuBarText == "2 meetings · 4 min", early.menuBarText ?? "nothing")
+        host.coming = nil
+        await which.press(options[1].row.first { $0.known == .join }!, on: options[1])
+        precondition(host.openedURLs.last == options[1].joinURL && host.acts.last?["id"] as? String == options[1].id)
+        await which.press(options[0].row.first { $0.known == .choose }!, on: options[0])
+        precondition(host.acts.last?["act"] as? String == "choose" && host.acts.last?["about"] as? Int == options[0].start && host.acts.last?["id"] as? String == options[0].id)
+        let running = await asked("asked-in-a-meeting")
+        precondition(running.parts == [.question, .either] && running.object!.either!.first?.known == .ended)
+        let inside = await asked("chosen-in-a-meeting")
+        precondition(inside.parts == [.row, .question] && inside.endedBelow?.known == .ended)
+        for name in ["in-meeting-next-after", "in-meeting-next-in-15-minutes", "in-meeting-next-overlaps"] {
+            precondition(model(situations[name], at: -2).endedBelow != nil, "\(name): ending is in sight")
+        }
+        precondition(running.question != nil && running.object!.either!.contains { $0.known == .extend })
+        let chosen = await asked("chosen")
+        let aside = chosen.question!.options.first(where: \.unsettled)!
+        precondition(CountdownForm.name(options[0].row.first { $0.known == .join }!, options[0].title) == "Join Roadmap sync")
+        // What about the rest never takes the place of the way to the one I go to: the panel grows by the question.
+        for minute in [-4.0, -1, 0, 1] {
+            time.at(minute)
+            chosen.tick()
+            precondition(chosen.parts == [.row, .question], "\(minute): \(chosen.parts)")
+            let row = chosen.object!.row.filter { !$0.more }.compactMap(\.known)
+            precondition(row.contains(.join) && row.contains(.onmyway) && chosen.windowShown, "\(minute): \(row)")
+        }
+        time.at(-4)
+        host.draft = AttentionDraft(id: "d-9", to: "organiser", text: "I'm running 30 min late for Budget round.", effect: .message)
+        host.other = Fixture.object(.free, target: aside.start + 1800)
+        let mine = chosen.object!
+        await chosen.press(aside.row.first { $0.known == .late }!, on: aside)
+        precondition(chosen.object?.id == mine.id && chosen.object?.target == mine.target, "my countdown stays while I look at a message")
+        host.other = nil
+        precondition(chosen.optionDraft?.id == aside.id && host.approved.isEmpty, "shown, not sent")
+        precondition(host.acts.last?["minutes"] as? Int == aside.late)
+        await chosen.sendOption(aside)
+        precondition(host.approved == ["d-9"] && host.acts.last?["id"] as? String == aside.id && chosen.optionDraft == nil)
+        let said = await asked("all-said")
+        precondition(said.question == nil && said.object!.either == nil, "asked once")
+        host.overlap = nil
+    }
+
+    /// The panel draws hz's row and nothing else: its order, one filled button, never wider than the words need, and
+    /// each act sent is the one hz offered.
+    @MainActor
+    static func rows() async {
+        precondition(situations.count >= 20)
+        for (name, object) in situations {
+            let served = object.choices!
+            precondition(object.row == served, "\(name): a word or act this app does not know")
+            precondition(object.row.filter(\.primary).count == 1, name)
+            for choice in served where CountdownForm.symbol(choice.word) != nil {
+                let symbol = CountdownForm.symbol(choice.word)!
+                precondition(NSImage(systemSymbolName: symbol, accessibilityDescription: nil) != nil, "\(symbol) is an SF Symbol")
+            }
+            let width = CountdownForm.top.width(row: object.row)!
+            precondition(width >= 400 && width <= 470, "\(name): the row needs \(width) points")
+        }
+        let room = model(situations["in-meeting-next-overlaps"], at: -4)
+        await room.press(room.object!.choice(.onmyway)!)
+        precondition(host.acts.map { $0["act"] as? String } == ["onmyway"] && host.acts[0]["accept"] == nil, "one click")
+        precondition(room.choice == nil && room.draft == nil, "no question, no message")
+        let asked = model(situations["unanswered"], at: -4)
+        await asked.press(asked.object!.choice(.join)!)
+        precondition(host.acts.last?["act"] as? String == "join" && host.acts.last?["accept"] as? Bool == true)
+        precondition(host.openedURLs.count == 1, "the link opens at once")
+        let more = model(situations["free-link"], at: -4)
+        more.toggleMore()
+        precondition(more.choice == .more && host.acts.isEmpty)
+        await more.press(more.object!.choice(.skip)!)
+        precondition(more.choice == .hide && host.acts.isEmpty, "Hide asks for how long")
+        let note = model(situations["own-block"], at: -4)
+        await note.press(note.object!.choice(.join)!)
+        precondition(host.acts.isEmpty && host.openedURLs.isEmpty, "a note is no button")
+        // A newer hz: an act and a word this app has no text for are left out, the rest stays.
+        var newer = situations["free-link"]!
+        newer.choices!.insert(try! JSONDecoder().decode(AttentionChoice.self, from: Data(#"{"act":"beam","word":"beam"}"#.utf8)), at: 0)
+        precondition(newer.row == situations["free-link"]!.row)
+    }
+
+    /// How loud each answer is: accepted goes to the middle, maybe stays at the top, unanswered small and silent.
+    @MainActor
+    static func answers() {
+        let steps: [Double] = [-10, -5, -2, -1, 0, 1, 4]
+        func forms(_ name: String) -> [CountdownForm] { steps.map { model(situations[name], at: $0).form! } }
+        func sounds(_ name: String) -> [AttentionMacSound] { steps.map { model(situations[name], at: $0).presentation!.macSound } }
+        precondition(forms("free-link") == [.pill, .grown, .top, .centre, .centre, .centre, .centre])
+        precondition(forms("maybe") == [.pill, .grown, .top, .top, .top, .top, .top], "maybe: never the middle")
+        precondition(sounds("maybe") == [.silent, .silent, .silent, .silent, .chime, .silent, .silent], "one soft step")
+        precondition(steps.allSatisfy { model(situations["maybe"], at: $0).presentation!.colour != .red })
+        precondition(forms("unanswered") == Array(repeating: .grown, count: 7))
+        precondition(sounds("unanswered") == Array(repeating: .silent, count: 7))
+        precondition(steps.allSatisfy { model(situations["unanswered"], at: $0).figure!.height == 22 })
+        let asked = model(situations["unanswered"], at: -4).presentation!
+        precondition(asked.headline == "Not answered yet." && asked.detail.hasSuffix("Ada Example asks"), asked.detail)
+    }
+
+    /// A meeting that ends ten minutes before the next: at its end the clock runs to that start, nothing says late.
+    @MainActor
+    static func gap() {
+        let object = situations["in-meeting-next-in-15-minutes"]!
+        let gap = model(object, at: 2)
+        precondition(gap.object?.mode == .free && gap.presentation?.countdown == "13:00" && gap.form == .pill)
+        for minutes in stride(from: 0.1, to: 14.9, by: 0.5) {
+            let shown = model(object, at: minutes).presentation!
+            precondition(shown.stage < 5 && shown.colour != .red && !shown.line.contains("late"), "\(minutes): \(shown.line)")
+        }
+        precondition(model(object, at: 0).presentation?.line == "Time is up. Supplier review in 15 minutes.")
     }
 
     /// A meeting somewhere, with somebody waiting: "On my way" before it, in the row with Join, Running late and
-    /// Can't attend.
+    /// Decline.
     static func street(_ can: [String] = ["join", "onmyway", "late", "decline", "mute", "skip"]) -> AttentionObject {
         var object = Fixture.object(.free, can: can)
         object.next = .init(title: "Team sync", place: "1 Example Street, Exampleton", placeLine: "1 Example Street",
@@ -861,14 +1315,10 @@ struct CountdownPanelTests {
         precondition(told.object?.mode == .going && told.travelMinutes == 9)
         host.draft = nil
 
-        // The row fits: the Join icon (44), On my way, Running late and Can't attend each at full length, in a grown
-        // panel as wide as the top one; even with Join an icon it needs more than the grown panel's 310 inside.
-        let row = 44 + 6 + CountdownForm.rowWidth(["On my way", "Running late", "Can't attend"], symbols: 1)
-        let inner = CountdownForm.top.width! - 2 * CountdownForm.grown.inset()
-        precondition(row <= inner && row > CountdownForm.grown.width! - 2 * CountdownForm.grown.inset(), "\(row) of \(inner)")
-        precondition(CountdownForm.grown.width(for: street()) == 400 && CountdownForm.grown.width(for: Fixture.object(.free)) == 330)
-        precondition(CountdownForm.grown.width(for: Host.going(street())) == 330, "on the way: the row is Join alone")
-        precondition(CountdownForm.rowWidth(["Running late", "Can't attend"]) <= CountdownForm.grown.width! - 20)
+        // Never a cut button: the panel is as wide as its row.
+        let row = street().row
+        precondition(CountdownForm.grown.width(row: row)! > CountdownForm.grown.width!, "the row widens the grown panel")
+        precondition(CountdownForm.grown.width(row: Host.going(street()).row) == 330, "on the way: the row is Join alone")
 
         // Not offered (a video call only): no button, nothing to look up.
         let video = model(Fixture.object(.free), at: -2)
@@ -925,6 +1375,18 @@ struct CountdownPanelTests {
         window.close()
     }
 
+    static func object(_ name: String) -> AttentionObject { situations[name]! }
+
+    /// The real view's pixels at one animation instant.
+    @MainActor
+    static func pixels(_ model: CountdownModel, _ instant: TimeInterval) -> Data {
+        let (window, host) = window(CountdownView(model: model, still: instant, reducesMotion: false), appearance: .aqua)
+        defer { window.close() }
+        let rep = host.bitmapImageRepForCachingDisplay(in: host.bounds)!
+        host.cacheDisplay(in: host.bounds, to: rep)
+        return Data(bytes: rep.bitmapData!, count: rep.bytesPerRow * rep.pixelsHigh)
+    }
+
     @MainActor
     static func snapshots(_ output: URL) async throws {
         try FileManager.default.createDirectory(at: output, withIntermediateDirectories: true)
@@ -942,6 +1404,93 @@ struct CountdownPanelTests {
             print("SNAPSHOT \(name).png \(Int(size.width))x\(Int(size.height))")
             window.close()
             return size
+        }
+        for (name, object) in situations.sorted(by: { $0.key < $1.key }) {
+            let shown = model(object, at: name == "next-has-started" ? 3 : name == "between-two-meetings" ? 1 : -2)
+            shown.art = CountdownArt(script: artwork ?? "")
+            host.look = CountdownLook(name: "Helmi", age: "grown", build: "regular", beard: nil, hat: "teal", shirt: "blue",
+                                      accessories: [])
+            await shown.refresh()
+            if shown.form == .pill { shown.toggleOpen() }
+            try write("mac-" + name, shown)
+            try write("mac-\(name)-dark", shown, appearance: .darkAqua)
+            if ["free-room-and-link", "in-meeting-next-after", "unanswered", "on-my-way-address"].contains(name) {
+                shown.toggleMore()
+                try write("mac-\(name)-more", shown)
+            }
+        }
+        for name in overlaps.keys.sorted() {
+            let shown = await asked(name)
+            shown.art = CountdownArt(script: artwork ?? "")
+            try write("mac-overlap-" + name, shown)
+            try write("mac-overlap-\(name)-dark", shown, appearance: .darkAqua)
+            if name == "chosen" {
+                host.draft = AttentionDraft(id: "d-9", to: "organiser", text: "I'm running 30 min late for Budget round. Please start without me.", effect: .message)
+                let aside = shown.question!.options.first(where: \.unsettled)!
+                await shown.press(aside.row.first { $0.known == .late }!, on: aside)
+                try write("mac-overlap-late-preview", shown)
+            }
+        }
+        for (name, answer) in [("asked", true), ("chosen-in-a-meeting", true), ("asked", false)] {
+            let shown = await asked(name)
+            shown.art = CountdownArt(script: artwork ?? "")
+            if answer { host.mirrored = true; shown.tick() } else {
+                var object = overlaps[name]!.object!
+                object.next?.private = true
+                host.object = object
+                for index in host.overlap!.options.indices where index == 0 { host.overlap!.options[index].private = true }
+                await shown.refresh()
+            }
+            try write(answer ? "mac-shared-\(name)" : "mac-private-\(name)", shown)
+            if answer { shown.reveal(); try write("mac-shared-\(name)-shown", shown) }
+        }
+        host.mirrored = false
+        host.overlap = nil
+        host.draft = AttentionDraft(id: "d-8", to: "Ada Example (organiser)", text: "I'm running 5 min late for Supplier review.", effect: .message)
+        let veiled = model(situations["free-link"], at: -4)
+        veiled.art = CountdownArt(script: artwork ?? "")
+        await veiled.refresh()
+        host.mirrored = true
+        veiled.tick()
+        await veiled.preview(.late)
+        try write("mac-shared-late", veiled)
+        veiled.reveal()
+        try write("mac-shared-late-shown", veiled)
+        host.mirrored = false
+        host.draft = nil
+        for (name, items, act) in [("invite", [invite()], AttentionAct?.none), ("invite-undo", [invite()], .accept), ("invite-decline", [invite()], .decline),
+                                   ("invite-moved", [invite { $0.was = Fixture.target + 3600; $0.repeats = true }, invite("e2"), invite("e3")], nil)] {
+            let shown = await invited(items, shows: items.count > 1 ? "several" : "one")
+            shown.art = CountdownArt(script: artwork ?? "")
+            if let act { shown.answer(act, shown.invitation!) }
+            precondition(shown.look?.name == "Helmi" && (artwork == nil || shown.head != nil), "\(name): the Heinzel is there")
+            try write("mac-\(name)", shown)
+        }
+        try write("mac-invite-dark", await invited([invite()]), appearance: .darkAqua)
+        host.invitation = nil
+        let menu = model(situations["in-meeting-next-after"], at: -4)
+        menu.art = CountdownArt(script: artwork ?? "")
+        host.look = CountdownLook(name: "Helmi", age: "grown", build: "regular", beard: nil, hat: "teal", shirt: "blue",
+                                  accessories: [])
+        await menu.refresh()
+        menu.toggleMore()
+        try write("mac-hide-titles-menu", menu)
+        menu.toggleTitles()
+        try write("mac-hide-titles-on", menu)
+        for name in ["free-room-and-link", "in-meeting-next-after", "maybe", "unanswered"] {
+            let shown = model(situations[name], at: -1)
+            shown.art = CountdownArt(script: artwork ?? "")
+            host.look = CountdownLook(name: "Helmi", age: "grown", build: "regular", beard: nil, hat: "teal", shirt: "blue",
+                                      accessories: [])
+            await shown.refresh()
+            precondition(shown.look?.name == "Helmi" && shown.figure != nil, name)
+            try write("mac-\(name)-last-minute", shown)
+            // The owner's moment: in the middle, full figure, 180 points, and he moves between two instants.
+            let loud = object(name).loudness == .full
+            precondition((shown.form == .centre && shown.figure == CountdownFigure(view: .full, height: 180, pose: .waiting)) == loud, name)
+            if artwork != nil {
+                precondition((pixels(shown, 1.7) != pixels(shown, 1.95)) == loud, "\(name): moves only in the middle")
+            }
         }
         try write("1-pill", model(Fixture.object(.free), at: -10))
         try write("2-grown", model(Fixture.object(.free), at: -5))
@@ -979,10 +1528,7 @@ struct CountdownPanelTests {
         }
         try write("12-join-video", model(team(join: "https://meet.example.com/team", can: ["join", "late", "decline", "mute", "skip"]), at: -5))
         try write("12-no-video-link", model(team(join: nil, can: ["late", "decline", "mute", "skip"]), at: -5))
-        let early = model(team(join: "https://meet.example.com/team", can: ["late", "decline", "mute", "skip"]), at: -12)
-        early.toggleOpen()
-        try write("12-join-opens-at", early)
-        // On my way: before the click, in the row with Join, Running late and Can't attend; after it, on the way
+        // On my way: before the click, in the row with Join, Running late and Decline; after it, on the way
         // with the time by car beside the address.
         try write("21-on-my-way-before", model(street(), at: -5))
         var unlinked = street(["onmyway", "late", "decline", "mute", "skip"])

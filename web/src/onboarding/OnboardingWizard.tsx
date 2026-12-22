@@ -1,7 +1,7 @@
 // The first-run wizard. The same persisted profile used by Doctor unlocks optional steps and dismissal.
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { ArrowLeft, ArrowRight, Check, ChevronsRight, Play, X } from "lucide-react";
-import { type KeyboardEvent, type ReactNode, useEffect, useId, useRef, useState } from "react";
+import { type KeyboardEvent, type ReactNode, useEffect, useId, useLayoutEffect, useRef, useState } from "react";
 import { useSearchParams } from "react-router";
 import { api, type SchemaProfile, unwrap } from "@/api/client";
 import { useConfig, useHeinzelSessions, useProfile, useSetSetting, useSetting } from "@/api/queries";
@@ -159,8 +159,9 @@ function OnboardingWizard({ progress, profile, profileError, checking, ready, on
   const index = STEPS.indexOf(progress.step);
   const last = index === STEPS.length - 1;
   // Each step starts with its heading focused, so a screen reader reads where you are and Tab goes on from there.
+  // Before the step is on screen: later it took the focus from a field someone, or a password manager, filled at once.
   // biome-ignore lint/correctness/useExhaustiveDependencies: the step changing is what moves the focus
-  useEffect(() => heading.current?.focus(), [progress.step]);
+  useLayoutEffect(() => heading.current?.focus(), [progress.step]);
   // Closing gives the focus back to where it was before the wizard opened (the account menu, or the page).
   useEffect(() => {
     const before = document.activeElement;
@@ -423,11 +424,10 @@ function YouForm({ me }: { me: SchemaProfile }) {
           placeholder={t("onboarding.you.namePlaceholder")}
           autoComplete="name"
           onChange={(event) => setName(event.target.value)}
-          onBlur={() =>
-            name.trim() &&
-            name.trim() !== me.name &&
-            saveName.mutate({ key: "org.name", value: JSON.stringify(name.trim()) })
-          }
+          onBlur={(event) => {
+            const typed = event.currentTarget.value.trim(); // what stands there: `name` may be one event behind
+            if (typed && typed !== me.name) saveName.mutate({ key: "org.name", value: JSON.stringify(typed) });
+          }}
         />
         <ProfileSave save={saveName} />
       </div>
@@ -445,11 +445,10 @@ function YouForm({ me }: { me: SchemaProfile }) {
           autoCapitalize="none"
           spellCheck={false}
           onChange={(event) => setHandle(event.target.value)}
-          onBlur={() =>
-            handle.trim() &&
-            handle.trim() !== me.handle &&
-            saveHandle.mutate({ key: "org.handle", value: JSON.stringify(handle.trim()) })
-          }
+          onBlur={(event) => {
+            const typed = event.currentTarget.value.trim(); // as for the name
+            if (typed && typed !== me.handle) saveHandle.mutate({ key: "org.handle", value: JSON.stringify(typed) });
+          }}
           onKeyDown={(event) => event.key === "Enter" && event.currentTarget.blur()}
         />
         <p id={`${ids.handle}-hint`} className="text-xs text-muted-foreground">
@@ -615,7 +614,10 @@ function TeamForm() {
           placeholder="Payments"
           autoComplete="off"
           onChange={(event) => setName(event.target.value)}
-          onBlur={() => name.trim() !== savedName && set.mutate({ key: "team.name", value: name.trim() || null })}
+          onBlur={(event) => {
+            const typed = event.currentTarget.value.trim(); // as for the person's name
+            if (typed !== savedName) set.mutate({ key: "team.name", value: typed || null });
+          }}
           onKeyDown={(event) => event.key === "Enter" && event.currentTarget.blur()}
         />
         <p className="text-xs text-muted-foreground">{t("onboarding.team.nameHint")}</p>
@@ -685,8 +687,8 @@ function TeamShortNameField({ name }: { name: string }) {
   const save = useSetSetting();
   const id = useId();
   useEffect(() => setText(override), [override]);
-  const commit = () => {
-    const shortName = text.trim();
+  const commit = (typed: string) => {
+    const shortName = typed.trim();
     if (shortName === override) return;
     if (!shortName && source !== "user") {
       setText(override);
@@ -708,7 +710,7 @@ function TeamShortNameField({ name }: { name: string }) {
         autoComplete="off"
         disabled={source === "env" || save.isPending}
         onChange={(event) => setText(event.target.value)}
-        onBlur={commit}
+        onBlur={(event) => commit(event.currentTarget.value)}
         onKeyDown={(event) => event.key === "Enter" && event.currentTarget.blur()}
       />
       <p id={`${id}-hint`} className="text-xs text-muted-foreground">

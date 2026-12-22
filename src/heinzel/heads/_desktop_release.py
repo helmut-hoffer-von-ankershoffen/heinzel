@@ -19,11 +19,13 @@ from urllib.request import HTTPRedirectHandler, Request, build_opener
 from pydantic import BaseModel, ConfigDict, Field, TypeAdapter, ValidationError
 
 from heinzel import HeinzelError
+from heinzel.heads import _desktop_kept
 from heinzel.heads import _desktop_messages as copy
 from heinzel.heads._desktop_archive import MAX_ARCHIVE_BYTES
 from heinzel.heads._desktop_log import step
 from heinzel.heads._desktop_report import SILENT, Advance, Reporter
 from heinzel.heads._release_source import ReleaseSourceError, check_release_ref, check_stamp
+from heinzel.services.core import _github_limit
 
 
 class DesktopFlavor(StrEnum):
@@ -57,11 +59,16 @@ def platform_flavor(asked: DesktopFlavor | None, system: str | None = None) -> D
 
 
 REPOSITORY = "helmut-hoffer-von-ankershoffen/heinzel"
-# A published release: a final X.Y.Z or a release candidate X.Y.ZrcN (a GitHub pre-release with its own desktop assets).
-VERSION = re.compile(r"(?:0|[1-9][0-9]*)\.(?:0|[1-9][0-9]*)\.(?:0|[1-9][0-9]*)(?:rc[1-9][0-9]*)?")
+# A published release: a final X.Y.Z or a release candidate X.Y.ZrcN, each with its own desktop assets, or a build
+# X.Y.Z.devN, which has none. GitHub flags the last two, and a candidate that has a plain number, as pre-releases.
+VERSION = re.compile(
+    r"(?:0|[1-9][0-9]*)\.(?:0|[1-9][0-9]*)\.(?:0|[1-9][0-9]*)(?:rc[1-9][0-9]*|\.dev(?:0|[1-9][0-9]*))?"
+)
 MANIFEST_NAME = "desktop-artifact-manifest.json"
 CORE_MANIFEST_NAME = "artifact-manifest.json"
 PROOF_NAME = "provenance.sigstore.json"
+ACCEPTANCE_NAME = "acceptance.json"
+MAX_MARKER = 4096
 API_TIMEOUT = 20
 """Seconds GitHub's API may stay silent before the request counts as stalled."""
 DOWNLOAD_TIMEOUT = 30
@@ -114,12 +121,22 @@ class _CoreManifest(BaseModel):
 @dataclass(frozen=True)
 class _AssetIdentity:
     tag: str
-    identifier: int
+    identifier: int | None
+    """GitHub's number of the asset; None: its API is no other way to it."""
     sha256: str
 
 
 class _NotFoundError(HeinzelError):
     """GitHub has no such resource."""
+
+
+class GitHubLimitError(HeinzelError):
+    """GitHub's limit for requests without a login is used up; `until` says when hz asks again (since 1970)."""
+
+    def __init__(self, until: float) -> None:
+        """Say so in a sentence a person can act on."""
+        super().__init__(_github_limit.sentence(until))
+        self.until = until
 
 
 def _reason(exc: Exception) -> str:
@@ -181,9 +198,18 @@ def _api(resource: str, reporter: Reporter = SILENT) -> dict[str, Any]:
     url = f"https://api.github.com/repos/{REPOSITORY}/{resource}"
     request = Request(url, headers={"Accept": "application/vnd.github+json"})
 
+    if (until := _github_limit.waits_until()) is not None:
+        raise GitHubLimitError(until)
+
     def fetch() -> bytes:
-        with build_opener(_ReleaseRedirects()).open(request, timeout=API_TIMEOUT) as response:
-            return cast("bytes", response.read(4 * 1024 * 1024 + 1))
+        try:
+            with build_opener(_ReleaseRedirects()).open(request, timeout=API_TIMEOUT) as response:
+                return cast("bytes", response.read(4 * 1024 * 1024 + 1))
+        except HTTPError as exc:
+            if (until := _github_limit.refused(exc.code, dict(exc.headers.items()) if exc.headers else None)) is None:
+                raise
+            exc.close()
+            raise GitHubLimitError(until) from None
 
     data = _retrying(fetch, "Asking GitHub about the release", reporter)
     if len(data) > 4 * 1024 * 1024:
@@ -198,9 +224,10 @@ def _release_assets(tag: str, names: set[str], reporter: Reporter = SILENT) -> d
     except _NotFoundError as exc:
         msg = f"No desktop app is published for hz {tag.removeprefix('v')} yet: GitHub has no release {tag}. {LATER}"
         raise HeinzelError(msg) from exc
-    # A release candidate (`vX.Y.ZrcN`, the edge channel's) is published as a GitHub pre-release and carries its own
-    # desktop assets, verified like stable's (ADR 0114). A final version flagged pre-release is held for acceptance.
-    candidate = "rc" in tag
+    # A release candidate (`vX.Y.ZrcN`) is published as a GitHub pre-release and carries its own desktop assets,
+    # verified like stable's (ADR 0114). A build (`vX.Y.Z.devN`) has none, and nobody asks for one. A plain number
+    # flagged pre-release is a candidate for Beta once its acceptance marker is there, and held until then.
+    candidate = "rc" in tag or ".dev" in tag or _accepted(tag, release, reporter)
     flagged = release.get("prerelease")
     if (
         release.get("tag_name") != tag
@@ -235,6 +262,30 @@ def _release_assets(tag: str, names: set[str], reporter: Reporter = SILENT) -> d
         msg = "The official release does not provide the complete desktop artifact."
         raise HeinzelError(msg)
     return assets
+
+
+def _accepted(tag: str, release: dict[str, Any], reporter: Reporter) -> bool:
+    """Whether the flagged release `tag` carries an acceptance marker that accepts exactly this version."""
+    if release.get("prerelease") is not True or all(asset["name"] != ACCEPTANCE_NAME for asset in release["assets"]):
+        return False
+    request = Request(f"https://github.com/{REPOSITORY}/releases/download/{tag}/{ACCEPTANCE_NAME}")
+
+    def fetch() -> bytes:
+        with build_opener(_ReleaseRedirects()).open(request, timeout=API_TIMEOUT) as response:
+            return cast("bytes", response.read(MAX_MARKER + 1))
+
+    data = _retrying(fetch, "Asking GitHub whether the release is accepted", reporter)
+    if len(data) > MAX_MARKER:
+        return False
+    try:
+        marker = TypeAdapter(dict[str, Any]).validate_json(data, strict=True)
+    except ValidationError:
+        return False
+    return (
+        marker.get("project") == "heinzel"
+        and marker.get("version") == tag.removeprefix("v")
+        and marker.get("accepted") is True
+    )
 
 
 def _digest(path: Path) -> str:
@@ -306,6 +357,14 @@ class _ReleaseRedirects(HTTPRedirectHandler):
         return Request(newurl, method=req.get_method())  # noqa: S310 - official HTTPS host checked above
 
 
+class _Unfollowed(HTTPRedirectHandler):
+    @override
+    def redirect_request(
+        self, req: Request, fp: IO[bytes], code: int, msg: str, headers: HTTPMessage, newurl: str
+    ) -> None:
+        del req, fp, code, msg, headers, newurl
+
+
 def _ignore(amount: int) -> None:
     del amount
 
@@ -352,8 +411,9 @@ def _download(
         with step("install", "release_fallback", tag=asset.tag, asset=target.name):
             fetch(api_request)
 
+    other = None if asset.identifier is None else fetch_from_api
     try:
-        _retrying(lambda: fetch(url), f"Downloading {target.name}", reporter, gateway_fallback=fetch_from_api)
+        _retrying(lambda: fetch(url), f"Downloading {target.name}", reporter, gateway_fallback=other)
     except _NotFoundError as exc:
         version = asset.tag.removeprefix("v")
         msg = f"No desktop app is published for hz {version} yet: {target.name} is missing from its release. {LATER}"
@@ -418,6 +478,74 @@ def _run_gh(gh: str, asset: Path, proof: Path, core: _CoreManifest) -> subproces
 def fetch_archive(
     version: str, directory: Path, reporter: Reporter = SILENT, *, flavor: DesktopFlavor = DesktopFlavor.ELECTRON
 ) -> Path:
+    """The authenticated archive of the exact published version in `directory`, asked for and proven only once.
+
+    Raises:
+        HeinzelError: If the official release is unavailable or any identity check fails.
+    """
+    if (name := _desktop_kept.name(version, flavor)) is not None:
+        _refuse_withdrawn(version, name)
+        if (kept := _desktop_kept.take(version, flavor, directory)) is not None:
+            return kept  # proven before; the installer still checks the app in it
+    archive = _fetch_signed(version, directory, reporter, flavor) or _fetch_published(
+        version, directory, reporter, flavor
+    )
+    _desktop_kept.keep(version, flavor, archive)
+    return archive
+
+
+def _refuse_withdrawn(version: str, name: str) -> None:
+    """Drop the kept archive when its release is no longer public: github.com's download address says so.
+
+    One request that is not followed and costs none of the API's hourly limit. Any other answer, or none, keeps the
+    file: an update must also work without a network.
+
+    Raises:
+        HeinzelError: If the release or its archive is gone.
+    """
+    url = f"https://github.com/{REPOSITORY}/releases/download/v{version}/{name}"
+    try:
+        with build_opener(_Unfollowed()).open(Request(url, method="HEAD"), timeout=API_TIMEOUT):
+            return
+    except HTTPError as exc:
+        exc.close()
+        if exc.code not in {404, 410, 451}:  # a redirect to the storage means that it is there
+            return
+    except (OSError, HTTPException):
+        return
+    _desktop_kept.forget()
+    msg = f"The desktop app of hz {version} was withdrawn: its release is no longer public. {LATER}"
+    raise HeinzelError(msg)
+
+
+def _fetch_signed(version: str, directory: Path, reporter: Reporter, flavor: DesktopFlavor) -> Path | None:
+    """The archive the signed channel file names, from github.com; None when no usable file names it.
+
+    The release side proved these very bytes before it signed (docs/CHANNEL_FILE.md), so only the digest is left to
+    check: no request to GitHub's API and no GitHub CLI. The name is the one hz builds itself (`_channel_file`).
+
+    Raises:
+        HeinzelError: If the download fails or is not what was signed; it is never replaced by a way around the file.
+    """
+    from heinzel.heads._install_channel import release_source  # noqa: PLC0415 - only when an app is fetched
+    from heinzel.kernel import Settings  # noqa: PLC0415 - as above
+
+    kind = "native" if flavor == DesktopFlavor.NATIVE else "electron"
+    if (named := release_source(Settings()).signed_app(version, kind, API_TIMEOUT)) is None:
+        return None
+    name, sha256, size = named
+    archive = directory / name
+    with reporter.phase(copy.DOWNLOAD.format(megabytes=size / 1e6), size) as advance:
+        _download(archive, size, _AssetIdentity(f"v{version}", None, sha256), reporter, advance)
+    with reporter.phase(copy.VERIFY_CHECKSUM):
+        if archive.stat().st_size != size or _digest(archive) != sha256:
+            archive.unlink()
+            msg = "The downloaded desktop bundle differs from the one Heinzelmännchen signed."
+            raise HeinzelError(msg)
+    return archive
+
+
+def _fetch_published(version: str, directory: Path, reporter: Reporter, flavor: DesktopFlavor) -> Path:
     """Download the exact published version, stable or a release candidate, and authenticate both desktop artifacts.
 
     Raises:
@@ -486,6 +614,8 @@ def fetch_archive(
 
 
 def version_parts(version: str) -> tuple[int, ...]:
-    """The ordering of a release version: X.Y.ZrcN sorts after X.Y.Z(rc N-1) and before the final X.Y.Z."""
-    final, _, candidate = version.partition("rc")
-    return (*(int(part) for part in final.split(".")), 0 if candidate else 1, int(candidate or 0))
+    """The ordering of a release version: X.Y.Z.devN before X.Y.ZrcN before the final X.Y.Z, each by its number."""
+    final, build, number = version.partition(".dev")
+    if not build:
+        final, _, number = version.partition("rc")
+    return (*(int(part) for part in final.split(".")), 0 if build else 1 if number else 2, int(number or 0))

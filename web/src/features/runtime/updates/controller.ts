@@ -45,6 +45,9 @@ export type DesktopAppStatus = {
   held?: boolean;
   /** How many attempts to bring it to this release failed. */
   failures?: number;
+  /** Why its update waits now, and when hz tries again by itself; older servers omit both. */
+  waits_for?: string | null;
+  next_try_at?: string | null;
 };
 export type Frontend = { version: string; identity: string; entrypoints: string[]; files: Record<string, string> };
 type Receipt = {

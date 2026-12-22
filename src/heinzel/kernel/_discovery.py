@@ -8,7 +8,7 @@ group that points at its root package. In both cases the kernel walks the packag
 import importlib
 import logging
 import pkgutil
-from collections.abc import Iterator
+from collections.abc import Collection, Iterator
 from importlib.metadata import Distribution, PackageNotFoundError, distribution, entry_points
 from types import ModuleType
 from typing import TYPE_CHECKING
@@ -31,12 +31,13 @@ logger = logging.getLogger(__name__)
 
 
 def discover(
-    *, plugins: bool = True, source_discovery: "SourceDiscovery | None" = None
+    *, plugins: bool = True, source_discovery: "SourceDiscovery | None" = None, only: Collection[str] | None = None
 ) -> tuple[list[ModuleRecord], dict[str, str]]:
     """Find built-in modules and, unless disabled, plugin modules.
 
     A plugin that fails to import is reported in the returned errors and skipped, so one broken plugin never takes
-    the others down. A broken built-in module is a bug in Heinzelmännchen and raises.
+    the others down. A broken built-in module is a bug in Heinzelmännchen and raises. With `only`, the plugins of
+    other distributions are passed over (`_job_kernel`).
 
     Returns:
         The discovered modules, and the errors of plugins that failed to load, keyed by entry point name.
@@ -48,6 +49,8 @@ def discover(
         return records, errors
     for entry_point in sorted(entry_points(group=ENTRY_POINT_GROUP), key=lambda ep: ep.name):
         dist = entry_point.dist
+        if only is not None and (dist is None or dist.name not in only):
+            continue
         origin = Origin(
             distribution=dist.name if dist else entry_point.name,
             version=dist.version if dist else "unknown",

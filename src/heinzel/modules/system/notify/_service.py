@@ -178,7 +178,7 @@ class NotifyService(DeviceActionPort):
         service.daemon = lambda: daemon_state(kernel)
         service.capability = _resolve.kernel_probe(kernel)
         service.problems = lambda: doctor_problems(kernel)
-        service.self_chat = kernel.self_chat
+        service.self_chat = lambda: kernel.self_chat()  # noqa: PLW0108 - only a sent notice needs chat plugins loaded
         service.push_feature = _push_support.user_feature
         service.bind_actions(kernel)
         return service

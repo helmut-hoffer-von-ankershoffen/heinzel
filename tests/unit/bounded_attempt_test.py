@@ -168,7 +168,8 @@ def test_the_parent_of_a_dpkg_is_never_signalled(tmp_path, monkeypatch):
     with subprocess.Popen(["sh", "-c", f'"{tmp_path / name}" 30; :'], start_new_session=True) as parent:
         try:
             deadline = time.monotonic() + scaled(10)
-            while time.monotonic() < deadline and len(bounded._tree(parent.pid)) < 2:
+            # A new process still has the shell's name until it runs the program.
+            while time.monotonic() < deadline and name not in bounded._tree(parent.pid).values():
                 time.sleep(scaled(0.05))
             members = bounded._tree(parent.pid)
             assert name in members.values()

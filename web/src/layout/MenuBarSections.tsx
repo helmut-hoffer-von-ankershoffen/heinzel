@@ -214,6 +214,8 @@ function Page({ layout }: { layout: SectionsLayout }) {
             event={detail.event}
             zone={week.data?.timezone ?? null}
             webLabel={week.data?.web?.label ?? state?.cards?.web_label}
+            answerable={!!week.data?.answerable}
+            onAnswered={detail.replace}
             onClose={detail.close}
           />
         ) : (
@@ -227,7 +229,14 @@ function Page({ layout }: { layout: SectionsLayout }) {
           <MenuBarBoundary name={t("calendar.title")}>
             <section aria-label={t("calendar.title")} className="space-y-1">
               <div className="flex flex-wrap items-center justify-between gap-2">
-                <h2 className="text-[13px] font-medium tracking-wide uppercase">{t("calendar.title")}</h2>
+                <h2 className="text-[13px] font-medium tracking-wide uppercase">
+                  {t("calendar.title")}
+                  {!!cards?.unanswered && (
+                    <span className="ml-2 normal-case">
+                      {t("calendar.answer.waiting", { count: cards.unanswered })}
+                    </span>
+                  )}
+                </h2>
                 <CalendarLink
                   week={week.data}
                   view={view}

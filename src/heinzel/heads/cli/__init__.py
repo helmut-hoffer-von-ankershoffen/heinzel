@@ -52,6 +52,7 @@ from heinzel.kernel import Progress as Progress
 from heinzel.kernel import boot as boot
 from heinzel.kernel._desktop_app import desktop_app_here
 from heinzel.kernel._install_source import installed_from
+from heinzel.services.install._channels import shown_version
 
 if TYPE_CHECKING:
     from heinzel.heads.cli._mount import Mount as _Mount
@@ -231,7 +232,8 @@ def _print_version(kernel: HeadKernel, value: bool) -> None:
     _banner(kernel)
     origins = {(r.origin.distribution, r.origin.version, r.origin.url, r.origin.builtin) for r in kernel.modules}
     core = next((url for _, _, url, builtin in origins if builtin and url), None)
-    lines = [f"hz {__version__}"]
+    # A person reads `0.9.100-dev.31`; an installer reading a pipe compares the exact version.
+    lines = [f"hz {shown_version(__version__) if console.is_terminal else __version__}"]
     if core:
         lines.append(f"repository {core}")
     lines += [

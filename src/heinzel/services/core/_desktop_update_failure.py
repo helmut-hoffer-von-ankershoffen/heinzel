@@ -38,12 +38,17 @@ class DesktopUpdateFailure(BaseModel):
     running: bool = Field(description="Whether the last one was started automatically and has not said how it ended.")
     at: float = Field(description="When the last one started or failed, in seconds since 1970.")
     reason: str = Field(description="Why it failed, in one plain line.")
+    until: float | None = Field(
+        default=None, description="When GitHub answers again, if its limit was the reason; then the next may start."
+    )
 
     @property
     def next_try(self) -> float | None:
         """When the app may be restarted for this release on its own again; None when it stays with a person."""
         if self.restarts > len(RETRY_AFTER):
             return None
+        if self.until is not None and not self.touched:
+            return self.until
         return self.at + (RETRY_AFTER[self.restarts - 1] if self.touched and self.restarts else UNTOUCHED_RETRY)
 
     def holds(self, now: float) -> bool:
@@ -105,8 +110,10 @@ def desktop_update_started(home: Path, version: str, now: float) -> bool:
     )
 
 
-def desktop_update_failed(home: Path, version: str, reason: str, now: float, *, touched: bool) -> None:
-    """Say why the attempt under way failed, and whether it had asked the open app to quit."""
+def desktop_update_failed(  # noqa: PLR0913 - each fact of one attempt
+    home: Path, version: str, reason: str, now: float, *, touched: bool, until: float | None = None
+) -> None:
+    """Say why the attempt under way failed, whether it had asked the open app to quit, and until when GitHub waits."""
     before = desktop_update_failure(home, version)
     running = before is not None and before.running  # counted when it started; a person's own attempt was not
     tries, restarts = (0, 0) if before is None else (before.tries, before.restarts)
@@ -118,6 +125,7 @@ def desktop_update_failed(home: Path, version: str, reason: str, now: float, *, 
         running=False,
         at=now,
         reason=" ".join(reason.split())[:_REASON_LENGTH] or UNFINISHED,
+        until=until,
     )
     _write(home, failure)
 
