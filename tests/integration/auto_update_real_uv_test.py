@@ -102,8 +102,8 @@ def release(folder: Path, version: str) -> None:
     wheel(folder, "fakedep", version)
 
 
-def private_python(shared: Path) -> str:
-    """Reuse an accepted runner interpreter or provision one old Python for this isolated pytest run."""
+def private_python(shared: Path, minor: str = "3.13") -> str:
+    """Reuse an accepted runner interpreter or provision one Python `minor` for this isolated pytest run."""
     runner = Path(sys.executable).resolve()
     try:
         _installation_continuity.external_python(runner)
@@ -114,13 +114,14 @@ def private_python(shared: Path) -> str:
 
     # Hosted images can have a controller Python outside the ownership policy. The old interpreter is immutable
     # input to these tests; cache only that interpreter rather than spending each case's 15 seconds provisioning it.
-    folder = shared / "rollback-source-python"
-    with (shared / "rollback-source-python.lock").open("a") as lock:
+    name = "rollback-source-python" if minor == "3.13" else f"source-python-{minor}"
+    folder = shared / name
+    with (shared / f"{name}.lock").open("a") as lock:
         fcntl.flock(lock, fcntl.LOCK_EX)
         if not (folder / "complete").is_file():
             env = {**os.environ, "UV_NO_CONFIG": "1", "UV_CACHE_DIR": str(folder / "cache")}
             found = subprocess.run(
-                [shutil.which("uv") or "uv", "python", "install", "--no-bin", "3.13", "--install-dir", str(folder)],
+                [shutil.which("uv") or "uv", "python", "install", "--no-bin", minor, "--install-dir", str(folder)],
                 env=env,
                 capture_output=True,
                 text=True,
@@ -129,9 +130,9 @@ def private_python(shared: Path) -> str:
             )
             if found.returncode != 0:
                 unavailable(f"no private Python for a uv tool, and uv couldn't install one: {found.stderr}")
-        candidates = sorted(folder.glob("cpython-3.13.*/bin/python3.13"))
+        candidates = sorted(folder.glob(f"cpython-{minor}.*/bin/python{minor}"))
         if len(candidates) != 1:
-            unavailable("uv did not provide one unambiguous private Python 3.13")
+            unavailable(f"uv did not provide one unambiguous private Python {minor}")
         python = candidates[0].resolve(strict=True)
         if not python.is_relative_to(folder.resolve(strict=True)):
             pytest.fail("uv selected an interpreter outside the private rollback fixture")

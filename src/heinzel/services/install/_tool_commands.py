@@ -22,7 +22,14 @@ from packaging.requirements import InvalidRequirement, Requirement
 
 from heinzel.services.core._environment import subprocess_environment
 from heinzel.services.core._progress import Progress
-from heinzel.services.install import _installation_continuity, _own_wheel, _receipt_pins, _tool_links, _tool_python
+from heinzel.services.install import (
+    _installation_continuity,
+    _own_wheel,
+    _receipt_pins,
+    _replaced_files,
+    _tool_links,
+    _tool_python,
+)
 from heinzel.services.install._uv_locate import missing_uv_message, with_search_path
 from heinzel.spec._errors import HeinzelError
 
@@ -485,6 +492,8 @@ class ToolCommands:
             elif position >= len(command) or command[position] != python[0]:
                 msg = "The selected tool interpreter changed; reload before updating."
                 raise HeinzelError(msg)
+            if _replaced_files.runs_from(self.prefix):
+                _replaced_files.load_everything()  # uv replaces the files this very process loads from
         kept = _installation_continuity.kept_records(self.prefix) if command[1:3] == ["tool", "install"] else {}
         with self._progress.task(activity):
             try:

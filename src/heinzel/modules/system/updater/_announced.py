@@ -35,6 +35,7 @@ from heinzel._adapter_system import SYSTEM_RUNNER
 from heinzel.kernel import HeinzelError, Installation, private_directory, private_read, private_write, user_config_dir
 from heinzel.kernel._install_source import PLUGIN_CHANGE, source_record
 from heinzel.ports import ProcessRunner
+from heinzel.services.install import _replaced_files
 
 MOVED_ASIDE = ".everything-the-update-left-is-here"
 """Written once every entry the update left is aside: from then on, only the copy moves."""
@@ -251,6 +252,8 @@ class ToolSnapshot:
         if discard and os.path.lexists(self._proof):
             msg = "An unfinished automatic update needs verified recovery."
             raise HeinzelError(msg)
+        if _replaced_files.runs_from(self.prefix):
+            _replaced_files.load_everything()  # another hz comes back beneath this process
         self.aside.mkdir(mode=0o700, exist_ok=True)
         sync_directory(self.aside.parent)
         moved_in = self.aside / MOVED_ASIDE

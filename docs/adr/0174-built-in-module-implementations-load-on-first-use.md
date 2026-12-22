@@ -54,6 +54,8 @@ the names stay where they were, and Python resolves them on first use.
 5. The resident manifest (`tests/fixtures/published_resident/record.py`) records each binding still pending after
    boot as a `lazy` line: like an import inside a function, it loads a file of the new tree after an in-place update,
    and the cross-version test checks it from the next release on.
+6. The process that replaces hz's files loads every built-in module right before (`services.install._replaced_files`),
+   about a second of work: from then on it takes nothing from the disk, whatever the new version has or lacks.
 
 ### Consequences
 
