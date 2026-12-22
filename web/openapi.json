@@ -34417,8 +34417,22 @@
     },
     "/system/agent/install": {
       "post": {
-        "description": "Copy Heinzelmännchen's skills into each configured agent skill directory.",
+        "description": "Copy Heinzelmännchen's skills into each configured agent skill directory.\n\nA folder of the same name that hz did not make is refused unless `replace` is set.",
         "operationId": "system_agent_install",
+        "parameters": [
+          {
+            "description": "Replace a folder of the same name that hz did not make.",
+            "in": "query",
+            "name": "replace",
+            "required": false,
+            "schema": {
+              "default": false,
+              "description": "Replace a folder of the same name that hz did not make.",
+              "title": "Replace",
+              "type": "boolean"
+            }
+          }
+        ],
         "responses": {
           "200": {
             "content": {
@@ -34433,6 +34447,16 @@
               }
             },
             "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
           }
         },
         "summary": "Copy Heinzelmännchen's skills into each configured agent skill directory.",

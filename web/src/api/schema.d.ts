@@ -2186,6 +2186,8 @@ export interface paths {
         /**
          * Copy Heinzelmännchen's skills into each configured agent skill directory.
          * @description Copy Heinzelmännchen's skills into each configured agent skill directory.
+         *
+         *     A folder of the same name that hz did not make is refused unless `replace` is set.
          */
         post: operations["system_agent_install"];
         delete?: never;
@@ -25799,7 +25801,10 @@ export interface operations {
     };
     system_agent_install: {
         parameters: {
-            query?: never;
+            query?: {
+                /** @description Replace a folder of the same name that hz did not make. */
+                replace?: boolean;
+            };
             header?: never;
             path?: never;
             cookie?: never;
@@ -25813,6 +25818,15 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["InstalledSkill"][];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
                 };
             };
         };

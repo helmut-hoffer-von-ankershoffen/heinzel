@@ -2298,6 +2298,7 @@ $ hz system agent install [OPTIONS]
 
 **Options**:
 
+* `--replace / --no-replace`: Replace a folder of the same name that hz did not make.  [default: no-replace]
 * `--format <text|json>`: Output format; defaults to the output_format setting (HZ_OUTPUT_FORMAT), which is text.
 * `--json`: Shorthand for --format json, for scripts and agents.
 * `--help`: Show this message and exit.

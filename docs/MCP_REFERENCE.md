@@ -2442,7 +2442,14 @@ Module `system.agent`. Changes state. Result: `list[InstalledSkill] {name: strin
 
 ```json
 {
-  "properties": {},
+  "properties": {
+    "replace": {
+      "default": false,
+      "description": "Replace a folder of the same name that hz did not make.",
+      "title": "Replace",
+      "type": "boolean"
+    }
+  },
   "title": "system_agent_installArguments",
   "type": "object"
 }

@@ -38,17 +38,62 @@ def test_lists_skills(skills_dir):
     assert (skill.name, skill.path) == ("demo", skills_dir / "demo")
 
 
-def test_install_copies_skills_into_every_directory_and_replaces_old_copies(skills_dir, tmp_path):
+def test_install_copies_skills_into_every_directory_and_replaces_the_copies_hz_made(skills_dir, tmp_path):
     targets = [tmp_path / "claude", tmp_path / "other"]
+    service = AgentService(AgentSettings(skill_dirs=targets), Progress(), skills_dir=skills_dir)
+    service.install()
     stale = targets[0] / "demo" / "stale.md"
-    stale.parent.mkdir(parents=True)
     stale.write_text("old", encoding="utf-8")
 
-    installed = AgentService(AgentSettings(skill_dirs=targets), Progress(), skills_dir=skills_dir).install()
+    installed = service.install()
 
     assert [i.target for i in installed] == [targets[0] / "demo", targets[1] / "demo"]
     assert (targets[1] / "demo" / "references" / "notes.md").is_file()
     assert not stale.exists()
+
+
+def _own_folder(target):
+    own = target / "demo"
+    own.mkdir(parents=True)
+    (own / "SKILL.md").write_text("my own notes\n", encoding="utf-8")
+    (own / "work.md").write_text("an afternoon of work\n", encoding="utf-8")
+    return own
+
+
+def test_install_refuses_a_folder_hz_did_not_make_and_changes_nothing(skills_dir, tmp_path):
+    target = tmp_path / "claude"
+    own = _own_folder(target)
+    other = tmp_path / "other"
+    service = AgentService(AgentSettings(skill_dirs=[target, other]), Progress(), skills_dir=skills_dir)
+    with pytest.raises(HeinzelError, match=r"not made by hz; nothing was changed.*--replace"):
+        service.install()
+    assert (own / "work.md").read_text(encoding="utf-8") == "an afternoon of work\n"
+    assert not other.exists()
+
+
+def test_install_replaces_a_folder_hz_did_not_make_only_when_told_to(skills_dir, tmp_path):
+    target = tmp_path / "claude"
+    own = _own_folder(target)
+    AgentService(AgentSettings(skill_dirs=[target]), Progress(), skills_dir=skills_dir).install(replace=True)
+    assert not (own / "work.md").exists()
+    assert (own / "references" / "notes.md").is_file()
+
+
+def test_an_unchanged_copy_from_an_older_install_is_hzs_and_is_replaced(skills_dir, tmp_path):
+    import shutil
+
+    target = tmp_path / "claude"
+    shutil.copytree(skills_dir / "demo", target / "demo")  # what an install before the mark left
+    [done] = AgentService(AgentSettings(skill_dirs=[target]), Progress(), skills_dir=skills_dir).install()
+    assert (done.target / ".heinzel-skill").is_file()
+
+
+def test_uninstall_leaves_a_folder_hz_did_not_make(skills_dir, tmp_path):
+    target = tmp_path / "claude"
+    own = _own_folder(target)
+    service = AgentService(AgentSettings(skill_dirs=[target]), Progress(), skills_dir=skills_dir)
+    assert service.uninstall() == []
+    assert (own / "work.md").is_file()
 
 
 def test_default_skill_dir_is_claude_code():
