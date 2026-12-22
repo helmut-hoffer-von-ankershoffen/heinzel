@@ -13,6 +13,7 @@ import { cn } from "@/lib/utils";
 import { AnswerButtons, LOOK, type Look, lookOf } from "./answer";
 import { MeetingActs, rowOf } from "./MeetingActs";
 import {
+  afterText,
   type CardEvent,
   type MeetingCards as Cards,
   cardLabel,
@@ -23,11 +24,14 @@ import {
   type Label,
   type MeetingCard,
   type MeetingState,
+  noticeText,
   openUrl,
+  savedText,
   thenLabel,
   unreadText,
   useMeetingState,
 } from "./meetings";
+import { OverlapCard } from "./OverlapCard";
 
 export type Variant = "window" | "sidebar" | "compact" | "tile";
 
@@ -78,13 +82,22 @@ function Cards_({ variant, state }: { variant: Variant; state: MeetingState }) {
   const chosen = cards.first;
   const unread = unreadText(cards);
   const full = variant === "window" || variant === "sidebar";
+  // While hz asks which one, the question names them all: no card of one of them beside it.
+  const inQuestion = (card: MeetingCard | null) =>
+    card !== null &&
+    Boolean(cards.overlap?.ask) &&
+    (cards.overlap?.options ?? []).some(
+      (option) => option.title === card.event.title && option.start === Date.parse(card.event.start) / 1000,
+    );
   return (
     <div className="space-y-3" data-variant={variant} data-offline={offline || undefined}>
+      <Said cards={cards} />
+      {cards.overlap && <OverlapCard overlap={cards.overlap} state={state} small={!full} />}
       {/* Before the next one, or after the meeting that runs: where it falls in the day. */}
       {cards.asked && chosen?.kind !== "now" && (
         <FirstCard card={cards.asked} cards={cards} now={now} variant={variant} state={state} />
       )}
-      {chosen ? (
+      {chosen && chosen.kind === "next" && inQuestion(chosen) ? null : chosen ? (
         <FirstCard card={chosen} cards={cards} now={now} variant={variant} state={state} />
       ) : cards.asked ? null : (
         <Block label={{ text: t("calendar.card.nextBare"), tone: "ink" }}>
@@ -98,7 +111,7 @@ function Cards_({ variant, state }: { variant: Variant; state: MeetingState }) {
       {cards.asked && chosen?.kind === "now" && (
         <FirstCard card={cards.asked} cards={cards} now={now} variant={variant} state={state} />
       )}
-      {cards.then && (
+      {cards.then && !inQuestion(cards.then) && (
         <ThenCard
           card={cards.then}
           first={cards.first}
@@ -112,6 +125,61 @@ function Cards_({ variant, state }: { variant: Variant; state: MeetingState }) {
       {/* Under what is shown too: a meeting in the calendar that can't be read is not among these cards. */}
       {unread && (chosen || cards.asked) && <p className="text-sm text-muted-foreground">{unread}</p>}
     </div>
+  );
+}
+
+/** What just happened, once: a meeting moved or was cancelled, minutes given back; in the morning a day without a break. */
+function Said({ cards }: { cards: Cards }) {
+  const zone = zoneOf(cards);
+  const run = cards.long_run;
+  const lines = [
+    cards.notice ? noticeText(cards.notice, zone) : null,
+    cards.saved ? savedText(cards.saved) : null,
+    cards.countdown?.followed ?? null,
+    run
+      ? t("calendar.card.longRun", {
+          start: clock(run.start * 1000, zone),
+          end: clock(run.end * 1000, zone),
+          title: run.title,
+        })
+      : null,
+  ].filter((line): line is string => line !== null);
+  if (lines.length === 0) return null;
+  return (
+    <div role="status" className="space-y-0.5 text-sm">
+      {lines.map((line) => (
+        <p key={line} className="whitespace-pre-line break-words">
+          {line}
+        </p>
+      ))}
+    </div>
+  );
+}
+
+/** Under the running meeting: when to leave it, or what comes when it ends; then how long it goes on without a break. */
+function Following({ cards }: { cards: Cards }) {
+  const zone = zoneOf(cards);
+  const { countdown } = cards;
+  if (!countdown) return null;
+  const leaves = countdown.runs_until && cards.countdown_target ? cards.countdown_target : null;
+  const chain = countdown.then;
+  return (
+    <>
+      {leaves && cards.then && (
+        <p className="text-sm text-warn">
+          {t("calendar.card.leaveAt", { time: clock(leaves * 1000, zone), title: cards.then.event.title })}
+        </p>
+      )}
+      {countdown.after && <p className="text-sm text-muted-foreground">{afterText(countdown.after, zone)}</p>}
+      {chain && (
+        <p className="text-sm text-muted-foreground">
+          {t(chain.more === 1 ? "calendar.card.chainOne" : "calendar.card.chain", {
+            count: chain.more,
+            time: clock(chain.until * 1000, zone),
+          })}
+        </p>
+      )}
+    </>
   );
 }
 
@@ -215,6 +283,7 @@ function FirstCard({
               whenLine(event, now, cards)
             )}
           </p>
+          {running && <Following cards={cards} />}
           {back && <p className="text-sm text-warn">{t("calendar.card.nextStartsAtEnd")}</p>}
         </>
       )}

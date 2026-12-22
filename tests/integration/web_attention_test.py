@@ -686,7 +686,7 @@ def test_stay_longer_tells_the_next_organiser_after_approval(writable):
     item = writable.read()
     assert item["can"] == ["join", "onmyway", "extend", "late", "ended", "decline", "gonext", "mute", "skip"]
     draft = _drafted(writable, item, "extend", minutes=10)
-    assert draft["text"] == "current is running over. I'll join next about 10 min late."
+    assert draft["text"] == "I'll join next about 10 min late."
     body = writable.act(item, "approve", draft=draft["id"]).json()
     assert body["sent"] is True
     assert (body["object"]["target"] - item["target"], body["object"]["told"]) == (600, True)
@@ -713,9 +713,7 @@ def test_staying_into_a_gap_does_not_claim_a_delay(writable):
     assert (item["mode"], item["follows"], item["next_start"] - item["target"]) == ("meet-none", True, 300)
     draft = _drafted(writable, item, "extend", minutes=5)
     assert (draft["subject"], draft["text"]) == ("", "Nobody is told, and nothing moves."), "it ends before next begins"
-    assert _drafted(writable, item, "extend", minutes=10)["text"] == (
-        "current is running over. I'll join next about 5 min late."
-    )
+    assert _drafted(writable, item, "extend", minutes=10)["text"] == ("I'll join next about 5 min late.")
 
 
 def test_a_draft_goes_stale_with_the_calendar(writable):

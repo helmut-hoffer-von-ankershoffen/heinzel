@@ -7,9 +7,14 @@ import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useCallback, useEffect, useState } from "react";
 import type {
   SchemaAfter,
+  SchemaChain,
+  SchemaChanged,
   SchemaChoice,
+  SchemaLongRun,
   SchemaMeetingCard,
   SchemaMeetingCards,
+  SchemaOption,
+  SchemaOverlap,
   SchemaPrice,
   SchemaSaved,
 } from "@/api/client";
@@ -85,6 +90,18 @@ export type Countdown = {
   /** What 5, 10 and 15 more minutes cost; empty while nothing can be made longer. */
   prices?: Price[];
   extended?: number;
+  /** What follows the next meeting without a break. */
+  then?: SchemaChain | null;
+  /** The running meeting's own end while the next one starts before it: the target is then when to leave. */
+  runs_until?: number | null;
+  /** For a minute after a stay-longer that needed no preview: what goes to whom, and what moves. */
+  followed?: string | null;
+};
+export type OverlapOption = Omit<SchemaOption, "choices" | "rev"> & { choices: Choice[]; rev: number };
+/** Accepted meetings that overlap: which one do you go to, asked or answered. */
+export type Overlap = Omit<SchemaOverlap, "options" | "ask"> & {
+  ask: "now" | "quiet" | null;
+  options: OverlapOption[];
 };
 export type MeetingCards = {
   v: 1;
@@ -102,6 +119,9 @@ export type MeetingCards = {
   countdown_target?: number | null;
   countdown?: Countdown | null;
   saved?: SchemaSaved | null;
+  overlap?: Overlap | null;
+  long_run?: SchemaLongRun | null;
+  notice?: SchemaChanged | null;
   problem?: string | null;
   fix?: string | null;
   /** Since when (epoch seconds) a calendar can't be read; `every` when none can. */
@@ -184,22 +204,25 @@ export const WORDS = {
   leave: "calendar.act.leave",
 } as const satisfies Record<Choice["word"], string>;
 
+/** A row as the server decided it; a word this page has no text for belongs to a newer server and is left out. */
+const known = (choices: SchemaChoice[] | undefined): Choice[] =>
+  (choices ?? [])
+    .filter((choice) => choice.word in WORDS)
+    .map((choice) => ({
+      ...choice,
+      more: choice.more ?? false,
+      primary: choice.primary ?? false,
+      enabled: choice.enabled ?? true,
+      tells: choice.tells ?? false,
+      accept: choice.accept ?? false,
+    }));
+
 const full = (card: SchemaMeetingCard | null | undefined): MeetingCard | null =>
   card
     ? {
         ...card,
         event: card.event as CardEvent,
-        // A word this page has no text for belongs to a newer server: that act is left out.
-        choices: (card.choices ?? [])
-          .filter((choice) => choice.word in WORDS)
-          .map((choice) => ({
-            ...choice,
-            more: choice.more ?? false,
-            primary: choice.primary ?? false,
-            enabled: choice.enabled ?? true,
-            tells: choice.tells ?? false,
-            accept: choice.accept ?? false,
-          })),
+        choices: known(card.choices),
         guests: {
           accepted: card.guests.accepted ?? [],
           tentative: card.guests.tentative ?? [],
@@ -219,6 +242,17 @@ export function normalise(cards: SchemaMeetingCards): MeetingCards {
     // biome-ignore lint/suspicious/noThenProperty: `then` is the answer's own field (the card after the first)
     then: full(cards.then), // NOSONAR: the answer's own field
     asked: full(cards.asked),
+    overlap: cards.overlap
+      ? {
+          ...cards.overlap,
+          ask: cards.overlap.ask ?? null,
+          options: cards.overlap.options.map((option) => ({
+            ...option,
+            rev: option.rev ?? 0,
+            choices: known(option.choices),
+          })),
+        }
+      : null,
     unanswered: cards.unanswered ?? 0,
     answerable: cards.answerable ?? false,
   }; // NOSONAR: the answer's own field
@@ -400,12 +434,15 @@ export function runAttention(act: string): boolean {
 }
 
 export type Draft = { id: string; to?: string | null; subject?: string; text: string; effect?: string };
-type Minutes = 1 | 2 | 5 | 10 | 15;
+type Minutes = number;
+/** What an act names: the countdown's object, or one of several meetings at one time. */
+export type Target = { id: string; rev: number };
 /** A choice opened on the card `on`: its minutes, and the message the server prepared, when someone is told. */
-export type Pending = { choice: Choice; on: string; minutes: Minutes; draft: Draft | null; rev: number };
-export const MINUTES = [1, 2, 5, 10] as const;
+export type Pending = { choice: Choice; on: string; minutes: Minutes; draft: Draft | null; target: Target };
+/** The minutes to choose from: longer has its price for each. */
+export const MINUTES = { late: [1, 2, 5, 10], extend: [5, 10, 15] } as const;
 
-const peopleText = (count: number) =>
+export const peopleText = (count: number) =>
   count === 1 ? t("calendar.price.one") : t("calendar.price.many", { count: Math.max(count, 2) });
 
 /** What one stay-longer costs, in one line: "10 min longer: Supplier review waits 5 min, 4 people." */
@@ -429,6 +466,19 @@ export function afterText(after: SchemaAfter, zone: string | null): string {
   return t(`calendar.after.${after.kind}`, { title, start: at(after.start), end: at(after.end) });
 }
 
+/** What just happened to a meeting you were shown, and which one counts instead. */
+export function noticeText(notice: SchemaChanged, zone: string | null): string {
+  const said =
+    notice.kind === "cancelled"
+      ? t("calendar.notice.cancelled", { title: notice.title })
+      : t("calendar.notice.moved", {
+          title: notice.title,
+          was: clock(notice.was * 1000, zone),
+          start: clock((notice.start ?? notice.was) * 1000, zone),
+        });
+  return notice.instead ? `${said} ${t("calendar.notice.instead", { title: notice.instead })}` : said;
+}
+
 /** "7 min back for 5 people.", said once after a meeting was ended early. */
 export const savedText = (saved: SchemaSaved) =>
   saved.people > 1
@@ -448,6 +498,7 @@ async function webAct(request: Record<string, unknown>): Promise<AttentionAnswer
   return (await response.json()) as AttentionAnswer;
 }
 
+const named = ({ id, rev }: Target): Target => ({ id, rev });
 const timed = (act: Act) => act === "late" || act === "extend";
 
 /**
@@ -484,14 +535,21 @@ export function useCountdownActs(cards: MeetingCards | undefined) {
     }
   };
 
-  const send = async (choice: Choice, where: string, minutes: Minutes) => {
-    if (!countdown) return;
+  const send = async (
+    choice: Choice,
+    where: string,
+    minutes: Minutes,
+    target: Target | null = countdown,
+    about?: number,
+  ) => {
+    if (!target) return;
     const answer = await settle({
-      id: countdown.id,
-      rev: countdown.rev,
+      id: target.id,
+      rev: target.rev,
       act: choice.act,
       ...(timed(choice.act) ? { minutes } : {}),
       ...(choice.accept ? { accept: true } : {}),
+      ...(choice.act === "choose" && about !== undefined ? { about } : {}),
     });
     if (!answer) return;
     if (choice.tells && answer.body.draft)
@@ -500,7 +558,7 @@ export function useCountdownActs(cards: MeetingCards | undefined) {
         on: where,
         minutes,
         draft: answer.body.draft,
-        rev: answer.body.object?.rev ?? countdown.rev,
+        target,
       });
     else {
       setPending(null);
@@ -520,16 +578,24 @@ export function useCountdownActs(cards: MeetingCards | undefined) {
       return;
     }
     if (choice.act === "extend" && !choice.tells) {
-      if (countdown) setPending({ choice, on: where, minutes, draft: null, rev: countdown.rev });
+      if (countdown) setPending({ choice, on: where, minutes, draft: null, target: countdown });
       return;
     }
     await send(choice, where, minutes);
   };
 
+  /** Runs a choice of one of several meetings at one time, named by its own id; nothing here is the app window's. */
+  const runOn = async (choice: Choice, target: Target, about: number, minutes?: Minutes) => {
+    setSent(false);
+    setPending(null);
+    setOn(target.id);
+    await send(choice, target.id, minutes ?? 5, target, about);
+  };
+
   const approve = async () => {
-    if (!pending || !countdown) return;
-    if (!pending.draft) return send(pending.choice, pending.on, pending.minutes);
-    const answer = await settle({ id: countdown.id, rev: pending.rev, act: "approve", draft: pending.draft.id });
+    if (!pending) return;
+    if (!pending.draft) return send(pending.choice, pending.on, pending.minutes, pending.target);
+    const answer = await settle({ ...named(pending.target), act: "approve", draft: pending.draft.id });
     if (answer) {
       setPending(null);
       setSent(true);
@@ -552,12 +618,13 @@ export function useCountdownActs(cards: MeetingCards | undefined) {
     problem,
     sent,
     run,
+    runOn,
     approve,
     toggle,
     dismiss: () => setPending(null),
     rechoose: (minutes: Minutes) =>
       pending?.draft
-        ? send(pending.choice, pending.on, minutes)
+        ? send(pending.choice, pending.on, minutes, pending.target)
         : setPending((held) => (held ? { ...held, minutes } : held)),
   };
 }

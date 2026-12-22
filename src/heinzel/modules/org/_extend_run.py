@@ -2,7 +2,6 @@
 
 __lazy_modules__ = [
     "heinzel.modules.org._attention_service",
-    "heinzel.modules.org._extend_settings",
 ]
 
 import logging
@@ -22,7 +21,6 @@ from heinzel.modules.org._extend_followup import (
     sender,
     teller,
 )
-from heinzel.modules.org._extend_settings import meeting_settings
 from heinzel.services.core._logging import get_logger, log_event
 from heinzel.services.session._self_chat import bounded
 
@@ -38,16 +36,15 @@ class Ways:
 
 
 def follow(kernel: Kernel, extension: Extension, ways: Ways) -> None:
-    """Do what the switches say for `extension` and note which way its message went. Never raises."""
+    """Do what was decided for `extension` at the click, and note which way its message went. Never raises."""
     try:
-        settings, email = meeting_settings()
-        if not (settings.extend_notify_slack or settings.extend_updates_calendar):
+        if not (extension.notify or extension.move):
             return
         work = plan(
             extension,
-            notify=settings.extend_notify_slack,
-            move=settings.extend_updates_calendar,
-            me=selves(extension.events, email),
+            notify=extension.notify,
+            move=extension.move,
+            me=selves(extension.events, extension.me),
         )
         send = sender(kernel) if work.notice else None
         went(extension.item, carry_out(work, send, _in_time(ways.move), teller(kernel), ways.mail))

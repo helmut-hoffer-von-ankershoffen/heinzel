@@ -1,14 +1,36 @@
 // The row of a meeting: what may be done about it, exactly as the server decided it (`choices`): which acts, their
 // order, the one filled button and what stands behind More. No rule of its own; the Mac window and the iPhone draw
 // the same row.
-import { Check, Clock, Ellipsis, Footprints, type LucideIcon, MapPin, Play, Video, VideoOff } from "lucide-react";
+import {
+  Check,
+  Clock,
+  Coffee,
+  Ellipsis,
+  Footprints,
+  type LucideIcon,
+  MapPin,
+  Moon,
+  Play,
+  Video,
+  VideoOff,
+} from "lucide-react";
 import { useState } from "react";
 import { Button } from "@/components/ui/button";
 import { SegmentedControl } from "@/components/ui/segmented";
 import { t } from "@/i18n";
+import { clock } from "@/layout/agendaModel";
 import { conferenceLink } from "@/lib/conferenceLink";
 import { cn } from "@/lib/utils";
-import { type Choice, httpsOnly, type MeetingCard, type MeetingState, MINUTES, openUrl, WORDS } from "./meetings";
+import {
+  type Choice,
+  httpsOnly,
+  type MeetingCard,
+  type MeetingState,
+  MINUTES,
+  openUrl,
+  priceText,
+  WORDS,
+} from "./meetings";
 
 /** Only the acts that move you carry an icon, so five buttons stay calm. */
 const ICONS: Partial<Record<Choice["word"], LucideIcon>> = {
@@ -20,6 +42,10 @@ const ICONS: Partial<Record<Choice["word"], LucideIcon>> = {
   start: Play,
   directions: MapPin,
   accept: Check,
+  break: Coffee,
+  focus: Moon,
+  rejoin: Video,
+  join_still: Video,
 };
 
 /** The row to draw for `card` now; empty while offline or without a countdown to answer. */
@@ -51,7 +77,9 @@ export function MeetingActs({
   const mine = acts.on === card.event.id;
   const behind = row.filter((choice) => choice.more);
   const press = (choice: Choice) => {
-    const link = httpsOnly(conferenceLink(card.event.conference_url));
+    // At the end of a meeting Join is for the other one that is still on.
+    const still = card.kind === "now" || card.kind === "ended" ? state.cards?.countdown?.after?.join : null;
+    const link = httpsOnly(conferenceLink(still ?? card.event.conference_url));
     if (choice.act === "join" && link) openUrl(link);
     if (choice.act === "directions") {
       if (card.event.location) openUrl(directions(card.event.location));
@@ -68,6 +96,13 @@ export function MeetingActs({
     <>
       {state.cards?.countdown?.going && row.some((choice) => choice.act === "back") && !bar && (
         <p className="text-sm font-medium">{t("calendar.card.going")}</p>
+      )}
+      {state.cards?.countdown?.pause && row.some((choice) => choice.act === "onmyway") && !bar && (
+        <p className="text-sm font-medium">
+          {t("calendar.card.break", {
+            time: clock((state.cards.countdown.go_at ?? 0) * 1000, state.cards.timezone ?? null),
+          })}
+        </p>
       )}
       {row.length > 0 && !(mine && acts.pending && !bar) && (
         <div
@@ -103,12 +138,13 @@ export function MeetingActs({
   );
 }
 
-function Act({
+export function Act({
   choice,
   state,
   small,
   tight,
   press,
+  about,
 }: {
   choice: Choice;
   state: MeetingState;
@@ -116,6 +152,8 @@ function Act({
   /** Four buttons or more: on a phone they give up icons and padding, never a word, so More stays on their line. */
   tight: boolean;
   press: (choice: Choice) => void;
+  /** The meeting it is for, where several stand side by side: "Join Roadmap sync". */
+  about?: string;
 }) {
   const Icon = ICONS[choice.word];
   const text = t(WORDS[choice.word]);
@@ -137,6 +175,7 @@ function Act({
         "pointer-coarse:min-h-11",
       )}
       disabled={state.acts.busy}
+      aria-label={about ? (choice.act === "join" ? `${text} ${about}` : `${text}: ${about}`) : undefined}
       onClick={() => press(choice)}
     >
       {/* On a phone only the camera keeps its icon, so the row and More stay on one line. */}
@@ -147,16 +186,22 @@ function Act({
 }
 
 /** What the countdown drafted, shown before anything is sent; or the minutes of a longer meeting nobody is told of. */
-function Draft({ state, title }: { state: MeetingState; title: string }) {
+export function Draft({ state, title }: { state: MeetingState; title: string }) {
   const { acts } = state;
   const { pending } = acts;
   if (!pending) return null;
   const declines = pending.choice.act === "decline";
-  const heading = !pending.draft
-    ? t("calendar.card.extendBy")
-    : declines
-      ? t("calendar.card.draftDecline", { title })
-      : t("calendar.card.draftLate", { to: pending.draft.to || "" });
+  const longer = pending.choice.act === "extend";
+  // One of several meetings at one time has one honest delay: what is left after the chosen one.
+  const fixed = pending.choice.word === "join_late";
+  const minutes = longer ? MINUTES.extend : pending.choice.act === "late" && !fixed ? MINUTES.late : null;
+  const price = longer ? state.cards?.countdown?.prices?.find((one) => one.minutes === pending.minutes) : undefined;
+  const heading =
+    !pending.draft || pending.choice.act === "extend"
+      ? t(state.cards?.countdown?.extended ? "calendar.card.extendAgain" : "calendar.card.extendBy")
+      : declines
+        ? t("calendar.card.draftDecline", { title })
+        : t("calendar.card.draftLate", { to: pending.draft.to || "" });
   const commit = !pending.draft
     ? t("calendar.card.extendCommit")
     : t(declines ? "calendar.card.draftDeclineSend" : "calendar.card.draftSend");
@@ -166,14 +211,15 @@ function Draft({ state, title }: { state: MeetingState; title: string }) {
       {pending.draft && (
         <p className="text-sm whitespace-pre-line break-words text-muted-foreground">{pending.draft.text}</p>
       )}
-      {(pending.choice.act === "late" || pending.choice.act === "extend") && (
+      {minutes && (
         <SegmentedControl
           legend={t("calendar.card.draftMinutes")}
           value={String(pending.minutes)}
-          onSelect={(value) => void acts.rechoose(Number(value) as (typeof MINUTES)[number])}
-          segments={MINUTES.map((minutes) => ({ value: String(minutes), label: String(minutes), icon: Clock }))}
+          onSelect={(value) => void acts.rechoose(Number(value))}
+          segments={minutes.map((count) => ({ value: String(count), label: String(count), icon: Clock }))}
         />
       )}
+      {price && <p className="text-sm">{priceText(price)}</p>}
       <div className="flex flex-wrap gap-2">
         <Button
           type="button"
@@ -198,7 +244,8 @@ function Draft({ state, title }: { state: MeetingState; title: string }) {
   );
 }
 
-function Status({ state }: { state: MeetingState }) {
+/** What became of the act; with `quiet` nothing is said once it is done, where the card itself shows it. */
+export function Status({ state, quiet = false }: { state: MeetingState; quiet?: boolean }) {
   const { acts } = state;
   const text = acts.busy
     ? t("calendar.card.acting")
@@ -206,7 +253,7 @@ function Status({ state }: { state: MeetingState }) {
       ? t("calendar.card.actChanged")
       : acts.problem === "failed"
         ? t("calendar.card.actFailed")
-        : acts.sent
+        : acts.sent && !quiet
           ? t("calendar.card.actSent")
           : null;
   if (!text) return null;

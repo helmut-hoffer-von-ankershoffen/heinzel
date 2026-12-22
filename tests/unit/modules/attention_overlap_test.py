@@ -1,10 +1,13 @@
 """Several accepted meetings at once: each row of the design's Part D, and the choice hz remembers (ADR 0191)."""
 
+import json
+from pathlib import Path
 from typing import Any
 
 import pytest
 
 from heinzel.services.core._attention import (
+    AttentionRead,
     CountdownAlert,
     Known,
     Object,
@@ -35,7 +38,9 @@ pytestmark = pytest.mark.unit
 
 def on(name: str, start: float, end: float, answer: str | None = "accepted", **fields: Any) -> Event:
     """A meeting with a call of its own."""
-    made = meeting(name, start, end, answer, **{"conference_url": f"https://meet.example.com/{name}", **fields})
+    made = meeting(
+        name, start, end, answer, **{"conference_url": f"https://meet.example.com/{name.replace(' ', '-')}", **fields}
+    )
     return Event.model_validate(made.model_dump())
 
 
@@ -170,13 +175,40 @@ def test_partly_overlapping_the_end_that_counts_is_the_next_start() -> None:
     assert (late.decided, [option.late for option in late.options if option.aside]) == (True, [15])
 
 
-def test_partly_overlapping_nothing_is_asked_before_the_later_start() -> None:
-    events = [on("One", 0, 60), on("Two", 30, 90)]
-    for minute in (-100, -20, 0, 15):
-        found = asks(events, minute)
+def test_partly_overlapping_is_asked_quietly_before_the_first_one() -> None:
+    first, second = on("One", 0, 60), on("Two", 45, 75)
+    for minute, ask in ((-100, "quiet"), (-20, "quiet"), (0, None), (15, None), (40, None)):
+        found = asks([first, second], minute)
         assert found is not None
-        assert (found.kind, found.ask, found.decided) == ("partly", None, False)
-        assert [choice.act for option in found.options for choice in option.choices] == ["decline", "decline"]
+        assert (found.kind, found.ask, found.decided) == ("partly", ask, False), minute
+        assert found.start == int(at(45).timestamp()), "it is about the later start"
+    found = asks([first, second], -20)
+    assert found is not None
+    assert [option.minutes for option in found.options] == [15, 15]
+    assert [acts(found, name) for name in ("One", "Two")] == [["choose"], ["choose"]], "nothing speaks for one"
+    assert {option.title: option.leave_at for option in found.options} == {"One": int(at(45).timestamp()), "Two": None}
+
+
+def test_the_later_one_chosen_is_leaving_the_first_at_its_start() -> None:
+    events = [on("One", 0, 60), on("Two", 45, 75)]
+    picks = goes(events, "Two")
+    found = asks(events, -20, picks)
+    assert found is not None
+    assert (found.decided, found.ask) == (True, None)
+    assert [option.leave_at for option in found.options if option.title == "One"] == [int(at(45).timestamp())]
+    item = shows(events, 38, picks)
+    assert (item.target, item.next and item.next.title) == (int(at(45).timestamp()), "Two")
+
+
+def test_the_first_one_chosen_is_staying_and_asks_about_the_later_one() -> None:
+    events = [on("One", 0, 60), on("Two", 45, 75), on("Three", 58, 90)]
+    picks = stays(events, ("One", "Two"))
+    found = asks(events, -20, picks)
+    assert found is not None
+    assert (found.start, found.decided) == (int(at(58).timestamp()), False), "the next later start is a new question"
+    assert acts(found, "Two") == ["decline", "join_late", "leave"]
+    assert [option.late for option in found.options if option.title == "Two"] == [15]
+    assert acts(found, "One") == ["choose"], "chosen for the start before, asked about this one"
 
 
 def test_staying_counts_for_that_start_only_and_every_later_one_asks_again() -> None:
@@ -369,3 +401,30 @@ def test_what_was_said_about_an_earlier_time_is_asked_again() -> None:
     found = asks(later, 52, again)
     assert found is not None
     assert acts(found, "B") == ["decline", "join_late", "leave"], "moved by an hour: a new question"
+
+
+FIXTURE = Path(__file__).parents[3] / "apple/tests/fixtures/attention-overlap.json"
+
+
+def cards() -> dict[str, dict[str, object]]:
+    """What the apps get while two meetings begin together: asked, in a meeting, chosen, and all said."""
+    mine = on("Roadmap sync", 0, 30, organizer=ME, organized_by_user=True)
+    other = on("Budget round", 0, 60, attendees=[ME, *(Invitee(email=f"{n}@example.com") for n in "abc")])
+    both, chosen = [mine, other], goes([mine, other], "Roadmap sync")
+
+    def body(events: list[Event], picks: dict[str, Picked] | None = None) -> dict[str, object]:
+        day = Known(events, picks=picks or {})
+        read = AttentionRead(object=plan_day(day, at(-4)), overlap=questions(day, at(-4))[0])
+        return read.model_dump(mode="json")
+
+    return {
+        "asked": body(both),
+        "asked-in-a-meeting": body([NOW, *both]),
+        "chosen": body(both, chosen),
+        "chosen-in-a-meeting": body([NOW, *both], chosen),
+        "all-said": body(both, settle_aside(chosen, anchor_of(other))),
+    }
+
+
+def test_the_apps_draw_the_question() -> None:
+    assert json.loads(FIXTURE.read_text(encoding="utf-8")) == cards()

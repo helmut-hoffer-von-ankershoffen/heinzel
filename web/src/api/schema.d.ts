@@ -6771,6 +6771,11 @@ export interface components {
              */
             calendar_id?: string | null;
             /**
+             * Choice
+             * @description `aside`: you do not go to it, because you chose another meeting at that time; `open`: another one you accepted starts with it and you have not chosen.
+             */
+            choice?: ("aside" | "open") | null;
+            /**
              * Color
              * @description The color the user gave this entry, as sRGB hex `#rrggbb` in lower case; the connector resolves the vendor's color ids. None keeps the calendar's own look; anything that isn't such a color counts as none.
              */
@@ -7223,6 +7228,54 @@ export interface components {
          * @enum {string}
          */
         CatchUp: "latest" | "all" | "skip";
+        /**
+         * Chain
+         * @description What follows the next meeting without a break.
+         */
+        Chain: {
+            /**
+             * More
+             * @description How many more meetings.
+             */
+            more: number;
+            /**
+             * Until
+             * @description When the last of them ends, in epoch seconds.
+             */
+            until: number;
+        };
+        /**
+         * Changed
+         * @description The meeting shown a moment ago changed: said once, quietly.
+         */
+        Changed: {
+            /**
+             * Instead
+             * @description The meeting that counts again, because you had chosen the other one.
+             */
+            instead?: string | null;
+            /**
+             * Kind
+             * @description What happened to it.
+             * @enum {string}
+             */
+            kind: "moved" | "cancelled";
+            /**
+             * Start
+             * @description When it starts now; null for a cancelled one.
+             */
+            start?: number | null;
+            /**
+             * Title
+             * @description Its title.
+             */
+            title: string;
+            /**
+             * Was
+             * @description When it was to start, in epoch seconds.
+             */
+            was: number;
+        };
         /**
          * Channel
          * @description One way a notice can reach you, and whether it can now.
@@ -9140,6 +9193,11 @@ export interface components {
              */
             extended: number;
             /**
+             * Followed
+             * @description What a stay-longer without a preview tells others and moves, for a minute.
+             */
+            followed?: string | null;
+            /**
              * Go At
              * @description When to set out for the next meeting, in epoch seconds.
              */
@@ -9177,10 +9235,17 @@ export interface components {
              */
             rev: number;
             /**
+             * Runs Until
+             * @description The running meeting's own end, while the next one starts before it.
+             */
+            runs_until?: number | null;
+            /**
              * Skip
              * @description Whether it shows no window and makes no sound.
              */
             skip: boolean;
+            /** @description What follows the next meeting without a break. */
+            then?: components["schemas"]["Chain"] | null;
         };
         /**
          * CredentialDoc
@@ -12114,6 +12179,27 @@ export interface components {
             site: string;
         };
         /**
+         * LongRun
+         * @description Two hours or more of today's meetings without a break, said once in the morning.
+         */
+        LongRun: {
+            /**
+             * End
+             * @description When the last of them ends, in epoch seconds.
+             */
+            end: number;
+            /**
+             * Start
+             * @description When the first of them starts, in epoch seconds.
+             */
+            start: number;
+            /**
+             * Title
+             * @description The meeting in the middle, which could end 5 minutes early.
+             */
+            title: string;
+        };
+        /**
          * ManualInstall
          * @description Owner-provided instructions and an optional HTTPS link; these are displayed, never executed.
          */
@@ -12231,12 +12317,18 @@ export interface components {
              * @description The command that connects a calendar, when none is.
              */
             fix?: string | null;
+            /** @description Before the day's first meeting: two hours or more of meetings without a break. */
+            long_run?: components["schemas"]["LongRun"] | null;
+            /** @description That a meeting moved or was cancelled, for a minute. */
+            notice?: components["schemas"]["Changed"] | null;
             /**
              * Now
              * Format: date-time
              * @description When it was read.
              */
             now: string;
+            /** @description Accepted meetings that overlap: which one do you go to, asked or answered. */
+            overlap?: components["schemas"]["Overlap"] | null;
             /**
              * Problem
              * @description Why there are no cards: no calendar, or it can't be read.
@@ -13252,6 +13344,134 @@ export interface components {
              * @description The web app's API endpoint, e.g. `GET /api/clock`; none if absent.
              */
             web_endpoint: string | null;
+        };
+        /**
+         * Option
+         * @description One of several meetings at the same time.
+         */
+        Option: {
+            /**
+             * Aside
+             * @description Whether you do not go to it, because you chose another one.
+             * @default false
+             */
+            aside: boolean;
+            /**
+             * Choices
+             * @description What you can do about it, in order.
+             */
+            choices?: components["schemas"]["Choice"][];
+            /**
+             * Chosen
+             * @description Whether you said that you go to this one.
+             * @default false
+             */
+            chosen: boolean;
+            /**
+             * End
+             * @description When it ends, in epoch seconds.
+             */
+            end: number;
+            /**
+             * Id
+             * @description What an act on this meeting names.
+             */
+            id: string;
+            /**
+             * Join
+             * @description Its https video link, if any.
+             */
+            join?: string | null;
+            /**
+             * Late
+             * @description On one set aside: how late you could still join it after the chosen one, in minutes.
+             */
+            late?: number | null;
+            /**
+             * Leave At
+             * @description When you leave it for the later one, in epoch seconds: what choosing that one means, or meant.
+             */
+            leave_at?: number | null;
+            /**
+             * Minutes
+             * @description How many minutes of it overlap with another one of these.
+             * @default 0
+             */
+            minutes: number;
+            /**
+             * People
+             * @description How many others take part, as far as the calendar says.
+             * @default 0
+             */
+            people: number;
+            /**
+             * Rev
+             * @description Its revision, which an act names too.
+             * @default 0
+             */
+            rev: number;
+            /**
+             * Role
+             * @description You organise it, are required or optional; null if unknown.
+             */
+            role?: ("organise" | "required" | "optional") | null;
+            /**
+             * Start
+             * @description When it starts, in epoch seconds.
+             */
+            start: number;
+            /**
+             * Title
+             * @description Its title.
+             */
+            title: string;
+            /**
+             * Where
+             * @description Where it is as one short line; null when unknown.
+             */
+            where?: string | null;
+            /**
+             * Why
+             * @description Why it stands first: a hint only. Null on the others, or when nothing speaks for it.
+             */
+            why?: ("organise" | "required" | "smaller") | null;
+        };
+        /**
+         * Overlap
+         * @description Accepted meetings that overlap, as one question.
+         */
+        Overlap: {
+            /**
+             * Ask
+             * @description now: the pop-up shows them all; quiet: only a card asks (in the morning and 30 minutes before, in no meeting); null: nothing asks, every view may show it.
+             */
+            ask?: ("now" | "quiet") | null;
+            /**
+             * Decided
+             * @description Whether you chose.
+             */
+            decided: boolean;
+            /**
+             * End
+             * @description When the last of them ends, in epoch seconds.
+             */
+            end: number;
+            /**
+             * Kind
+             * @description Two start together, one starts while another runs, or a short one lies inside a longer one.
+             * @enum {string}
+             */
+            kind: "same" | "partly" | "inside";
+            /**
+             * Options
+             * @description The meetings, the likeliest first.
+             */
+            options: components["schemas"]["Option"][];
+            /**
+             * Start
+             * @description When the question matters: the first start that needs an answer, in epoch seconds.
+             */
+            start: number;
         };
         /**
          * OwnerNoticeTarget
@@ -21582,6 +21802,8 @@ export type SchemaCapabilityState = components['schemas']['CapabilityState'];
 export type SchemaCapabilityUse = components['schemas']['CapabilityUse'];
 export type SchemaCardWidget = components['schemas']['CardWidget'];
 export type SchemaCatchUp = components['schemas']['CatchUp'];
+export type SchemaChain = components['schemas']['Chain'];
+export type SchemaChanged = components['schemas']['Changed'];
 export type SchemaChannel = components['schemas']['Channel'];
 export type SchemaChannelReport = components['schemas']['ChannelReport'];
 export type SchemaChannelTarget = components['schemas']['ChannelTarget'];
@@ -21724,6 +21946,7 @@ export type SchemaLiveTime = components['schemas']['LiveTime'];
 export type SchemaLiveUntil = components['schemas']['LiveUntil'];
 export type SchemaLogLine = components['schemas']['LogLine'];
 export type SchemaLogin = components['schemas']['Login'];
+export type SchemaLongRun = components['schemas']['LongRun'];
 export type SchemaManualInstall = components['schemas']['ManualInstall'];
 export type SchemaMeasurements = components['schemas']['Measurements'];
 export type SchemaMeetingCard = components['schemas']['MeetingCard'];
@@ -21755,6 +21978,8 @@ export type SchemaOpened = components['schemas']['Opened'];
 export type SchemaOperationAudience = components['schemas']['OperationAudience'];
 export type SchemaOperationCall = components['schemas']['OperationCall'];
 export type SchemaOperationDoc = components['schemas']['OperationDoc'];
+export type SchemaOption = components['schemas']['Option'];
+export type SchemaOverlap = components['schemas']['Overlap'];
 export type SchemaOwnerNoticeTarget = components['schemas']['OwnerNoticeTarget'];
 export type SchemaParameterDoc = components['schemas']['ParameterDoc'];
 export type SchemaParticipant = components['schemas']['Participant'];

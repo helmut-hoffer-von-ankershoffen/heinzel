@@ -34,6 +34,9 @@ class Longer:
             until=datetime.fromtimestamp(seconds, UTC),
             events=list(self.day.events),
             item=self.item.id,
+            notify=self.writes.notify,
+            move=self.writes.move and self.writes.calendar,
+            me=self.day.me,
             following=following,
         )
 
@@ -43,13 +46,13 @@ class Longer:
         One message goes one way: Slack, or mail to someone Slack does not reach; `way` is the one it went.
         """
         extension = self.until(seconds, now)
-        if extension is None or not (self.writes.notify or self.writes.move):
+        if extension is None or not (extension.notify or extension.move):
             return ""
         work = plan(
             extension,
-            notify=self.writes.notify,
-            move=self.writes.move and self.writes.calendar,
-            me=selves(extension.events, self.day.me),
+            notify=extension.notify,
+            move=extension.move,
+            me=selves(extension.events, extension.me),
         )
         lines: list[str] = []
         if work.notice is not None and extension.following is not None and way != "none":

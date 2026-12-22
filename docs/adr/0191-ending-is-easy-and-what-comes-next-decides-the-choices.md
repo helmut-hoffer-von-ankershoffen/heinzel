@@ -50,7 +50,10 @@ Chosen option: **hz serves what follows, the acts, the price of each stay-longer
   fresh read. That goes out at once, and the display says for a minute what went to whom and which way (`followed`).
   Several that begin together, one the person organizes, or one from an old read is shown first there too.
 - **One person gets one message** of a stay-longer: Slack where that switch is on and Slack knows them, else a mail,
-  never both. After a Slack that failed there is no mail either, since it may have arrived; a notice says so.
+  never both. After a Slack that failed there is no mail either, since it may have arrived; a notice says so. Which way is
+  decided once, at the click; without a connected Slack it is the mail, with its preview.
+- **No message names the running meeting**, nor its guests or room, in Slack, mail or a preview: who gets it need not
+  know of it. Only the meeting it is about, and the delay.
 - **When to set out** (`go_at`): 2 minutes before a call, 5 before a room, the way there plus 5 before an address. hz
   cannot measure a way; a device that may use its location reports it (`travel`), else an address counts as 20 minutes
   and no travel time is claimed.
@@ -66,11 +69,15 @@ Chosen option: **hz serves what follows, the acts, the price of each stay-longer
   aside, "Stay here" sets aside those that begin then. A later start, also inside the chosen meeting, is announced in
   full and asks again. So the end that counts is the earlier of the running meeting's own end (`runs_until`) and the next
   start among those not set aside. Joining or setting out for one of two is the choice too.
-- **The order is a hint with its reason** (`why`): I organise it, I am required, the smaller group, the earlier start.
-  Without a reason no button is filled.
+- **The order is a hint with its reason** (`why`): I organise it, I am required, the smaller group; then the earlier
+  start, which is no reason. Without a reason no button is filled.
 - **When it asks** (`ask`): quietly before the day's first meeting and from 30 minutes before, in no meeting; from 10
-  minutes before until 10 after the start the pop-up shows them all, each with its Join (`either`). Partly overlapping
-  ones need no answer: without one the running meeting is left at the next start.
+  minutes before until 10 after the start the pop-up shows them all, each with its Join (`either`), and ending the
+  running meeting stays the first button.
+- **One that starts while another runs** is asked about the same way, before the earlier one begins. Choosing the later
+  one is leaving the earlier one at that start (`leave_at`); choosing the earlier one is staying to its end, and hz asks
+  about the later one: join late, decline, leave it. The answer names the start it is about (`about`), so it never sets
+  aside another one. Without an answer the running meeting is left at the next start.
 - **The choice is a view on the calendar**: the chosen meeting cancelled, declined or moved by more than 15 minutes, and
   the others count again at once, in full, with the reason (`notice.instead`). A read that misses a calendar proves
   nothing. The choice is kept in `attention-more.json`, so an older hz still reads its own file.

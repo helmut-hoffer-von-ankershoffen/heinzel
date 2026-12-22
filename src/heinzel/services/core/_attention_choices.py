@@ -155,7 +155,10 @@ def choices(mode: Mode, upcoming: Event | None, way: Way, can: Can | None = None
         return _unanswered(link=way.link, can=can)
     row = _coming(mode, upcoming, way, can)
     if way.either:
-        return [choice for choice in row if choice.act not in _ABOUT_ONE]
+        # Ending the running meeting stays the easiest click, also while hz asks which one comes next.
+        rest = [choice for choice in row if choice.act not in _ABOUT_ONE]
+        ending = [choice.model_copy(update={"more": False}) for choice in rest if choice.act == "ended"]
+        return [*ending, *(choice for choice in rest if choice.act != "ended")]
     return _declining_first(row) if way.away else row
 
 

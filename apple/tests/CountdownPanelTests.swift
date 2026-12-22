@@ -32,6 +32,7 @@ final class Host: @unchecked Sendable {
     var coming: AttentionRunning?
     /// The one not settled before it.
     var asked: AttentionRunning?
+    var overlap: AttentionOverlap?
     /// hz is unreachable: every request fails in transport.
     var reachable = true
     /// Every signed act is answered with this status and nothing else.
@@ -99,7 +100,7 @@ final class Host: @unchecked Sendable {
         let asks = ["late", "decline", "extend"].contains(act) || (act == "onmyway" && tellsOnMyWay)
             || (approving && status != 200)
         let data = try JSONEncoder().encode(AttentionResponse(
-            v: 1, object: object, running: running, coming: coming, asked: asked, draft: asks ? draft : nil, sent: approving ? approval.sent : nil,
+            v: 1, object: object, running: running, coming: coming, asked: asked, overlap: overlap, draft: asks ? draft : nil, sent: approving ? approval.sent : nil,
             error: status == 502 ? "Not done: invented refusal." : nil))
         return (data, HTTPURLResponse(url: request.url!, statusCode: status, httpVersion: nil, headerFields: nil)!)
     }
@@ -183,6 +184,7 @@ struct CountdownPanelTests {
         await firstClick()
         placeLine()
         await rows()
+        await whichOne()
         answers()
         gap()
         await onMyWay()
@@ -814,6 +816,73 @@ struct CountdownPanelTests {
     static let situations = try! JSONDecoder().decode(
         [String: AttentionObject].self, from: Data(contentsOf: fixtures.appendingPathComponent("attention-situations.json")))
 
+    /// The answers hz serves while two meetings begin together (`attention_overlap_test.py` pins the file).
+    static let overlaps = try! JSONDecoder().decode(
+        [String: AttentionResponse].self, from: Data(contentsOf: fixtures.appendingPathComponent("attention-overlap.json")))
+
+    @MainActor
+    static func asked(_ name: String) async -> CountdownModel {
+        let shown = model(overlaps[name]!.object, at: -4)
+        host.overlap = overlaps[name]!.overlap
+        host.look = CountdownLook(name: "Helmi", age: "grown", build: "regular", beard: nil, hat: "teal", shirt: "blue",
+                                  accessories: [])
+        await shown.refresh()
+        precondition(shown.look?.name == "Helmi" && shown.figure != nil, "\(name): the Heinzel is there")
+        return shown
+    }
+
+    /// Two meetings at one time: both are named with their own acts, hz is told which one, and nothing goes out unseen.
+    @MainActor
+    static func whichOne() async {
+        for (name, answer) in overlaps {
+            for option in answer.overlap!.options { precondition(option.row == option.choices, "\(name): an unknown word or act") }
+        }
+        let which = await asked("asked")
+        let options = which.question!.options
+        precondition(options.map(\.title) == ["Roadmap sync", "Budget round"] && options[0].why == "organise")
+        precondition(options.flatMap(\.row).filter(\.primary).count == 1 && options.allSatisfy { $0.joinURL != nil })
+        host.coming = AttentionRunning(title: "Roadmap sync", start: options[0].start, end: options[0].end)
+        let early = await asked("asked")
+        early.close()
+        host.object = nil
+        await early.refresh()
+        precondition(early.menuBarText == "2 meetings · 4 min", early.menuBarText ?? "nothing")
+        host.coming = nil
+        await which.press(options[1].row.first { $0.known == .join }!, on: options[1])
+        precondition(host.openedURLs.last == options[1].joinURL && host.acts.last?["id"] as? String == options[1].id)
+        await which.press(options[0].row.first { $0.known == .choose }!, on: options[0])
+        precondition(host.acts.last?["act"] as? String == "choose" && host.acts.last?["about"] as? Int == options[0].start && host.acts.last?["id"] as? String == options[0].id)
+        let running = await asked("asked-in-a-meeting")
+        precondition(running.parts == [.question, .either] && running.object!.either!.first?.known == .ended)
+        let inside = await asked("chosen-in-a-meeting")
+        precondition(inside.parts == [.row, .question] && inside.endedBelow?.known == .ended)
+        for name in ["in-meeting-next-after", "in-meeting-next-in-15-minutes", "in-meeting-next-overlaps"] {
+            precondition(model(situations[name], at: -2).endedBelow != nil, "\(name): ending is in sight")
+        }
+        precondition(running.question != nil && running.object!.either!.contains { $0.known == .extend })
+        let chosen = await asked("chosen")
+        let aside = chosen.question!.options.first(where: \.unsettled)!
+        precondition(CountdownForm.name(options[0].row.first { $0.known == .join }!, options[0].title) == "Join Roadmap sync")
+        // What about the rest never takes the place of the way to the one I go to: the panel grows by the question.
+        for minute in [-4.0, -1, 0, 1] {
+            time.at(minute)
+            chosen.tick()
+            precondition(chosen.parts == [.row, .question], "\(minute): \(chosen.parts)")
+            let row = chosen.object!.row.filter { !$0.more }.compactMap(\.known)
+            precondition(row.contains(.join) && row.contains(.onmyway) && chosen.windowShown, "\(minute): \(row)")
+        }
+        time.at(-4)
+        host.draft = AttentionDraft(id: "d-9", to: "organiser", text: "I'm running 30 min late for Budget round.", effect: .message)
+        await chosen.press(aside.row.first { $0.known == .late }!, on: aside)
+        precondition(chosen.optionDraft?.id == aside.id && host.approved.isEmpty, "shown, not sent")
+        precondition(host.acts.last?["minutes"] as? Int == aside.late)
+        await chosen.sendOption(aside)
+        precondition(host.approved == ["d-9"] && host.acts.last?["id"] as? String == aside.id && chosen.optionDraft == nil)
+        let said = await asked("all-said")
+        precondition(said.question == nil && said.object!.either == nil, "asked once")
+        host.overlap = nil
+    }
+
     /// The panel draws hz's row and nothing else: its order, one filled button, never wider than the words need, and
     /// each act sent is the one hz offered.
     @MainActor
@@ -1035,6 +1104,19 @@ struct CountdownPanelTests {
                 try write("mac-\(name)-more", shown)
             }
         }
+        for name in overlaps.keys.sorted() {
+            let shown = await asked(name)
+            shown.art = CountdownArt(script: artwork ?? "")
+            try write("mac-overlap-" + name, shown)
+            try write("mac-overlap-\(name)-dark", shown, appearance: .darkAqua)
+            if name == "chosen" {
+                host.draft = AttentionDraft(id: "d-9", to: "organiser", text: "I'm running 30 min late for Budget round. Please start without me.", effect: .message)
+                let aside = shown.question!.options.first(where: \.unsettled)!
+                await shown.press(aside.row.first { $0.known == .late }!, on: aside)
+                try write("mac-overlap-late-preview", shown)
+            }
+        }
+        host.overlap = nil
         for name in ["free-room-and-link", "in-meeting-next-after", "maybe", "unanswered"] {
             let shown = model(situations[name], at: -1)
             shown.art = CountdownArt(script: artwork ?? "")

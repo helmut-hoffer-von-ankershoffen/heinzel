@@ -245,12 +245,12 @@ def compose(act: str, minutes: int | None, item: Object, event: Event, now: date
             "text": f"I'm running {delay} min late for {title}. Please start without me.",
         }
     else:
-        running = item.current.title if item.current else "My meeting"
         joining = f"about {delay} min late" if delay else "at the last minute"
         terms = {
             "effect": "message",
             "subject": f"Joining {joining.removeprefix('about ')}: {title}",
-            "text": f"{running} is running over. I'll join {title} {joining}.",
+            # Never the running meeting's title: who gets this need not know of it.
+            "text": f"I'll join {title} {joining}.",
         }
     message = terms["effect"] == "message"
     return Draft.model_validate(

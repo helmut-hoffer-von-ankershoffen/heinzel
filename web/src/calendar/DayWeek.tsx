@@ -45,6 +45,8 @@ export type Event = CardEvent & {
   calendar_id?: string | null;
   /** hz's one short line for `location`, as the countdown shows it. */
   where?: string | null;
+  /** `aside`: I go to another one at that time; `open`: another accepted one starts with it and I have not chosen. */
+  choice?: "aside" | "open" | null;
 };
 export type Week = {
   timezone: string | null;
@@ -455,7 +457,8 @@ function EventRow({
         kind === "focus_time" &&
           "border-muted-foreground/40 bg-[repeating-linear-gradient(135deg,transparent_0_6px,var(--color-muted)_6px_8px)] text-muted-foreground",
         kind === "out_of_office" && "border-warn bg-warn/10",
-        dim && "text-muted-foreground",
+        (dim || event.choice === "aside") && "text-muted-foreground",
+        event.choice === "aside" && "pl-6",
       )}
     >
       <button
@@ -464,7 +467,9 @@ function EventRow({
         data-look={meeting ? look : undefined}
         className={cn(
           "flex min-h-11 min-w-0 flex-1 gap-3 rounded-md p-2 text-left",
-          meeting ? cn(LOOK[look], "hover:border-foreground") : "hover:bg-accent",
+          meeting
+            ? cn(event.choice === "aside" ? "border border-border" : LOOK[look], "hover:border-foreground")
+            : "hover:bg-accent",
           chosen && "ring-2 ring-ring",
         )}
         onClick={(click) => onOpen(event, click.currentTarget)}
@@ -493,6 +498,11 @@ function EventRow({
           )}
           <span className={cn("block font-medium break-words", look === "declined" && "line-through")}>{title}</span>
           {meeting && <AnswerMark look={look} />}
+          {event.choice && (
+            <span data-choice={event.choice} className="block text-[11px] leading-4 font-medium">
+              {t(event.choice === "aside" ? "calendar.overlap.aside" : "calendar.overlap.openMark")}
+            </span>
+          )}
           {where && (
             <span className="block text-sm break-words text-muted-foreground" title={event.location ?? undefined}>
               {where}

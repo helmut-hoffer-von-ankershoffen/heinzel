@@ -4,6 +4,8 @@ import Foundation
 struct AttentionAction: Encodable, Equatable, Sendable {
     /// The minutes `extend` and `late` accept.
     static let minuteChoices = [1, 2, 5, 10]
+    /// The minutes of a stay-longer, each with its price.
+    static let longerChoices = [5, 10, 15]
 
     let id: String
     let rev: Int
@@ -13,8 +15,14 @@ struct AttentionAction: Encodable, Equatable, Sendable {
     var draft: String? = nil
     /// Also accept the invitation; hz takes it only for a choice that says so.
     var accept: Bool? = nil
+    /// With choose: the start the person was asked about, so that no other meeting is set aside.
+    var about: Int? = nil
     /// Join the other meeting at the same time, the object's `also`.
     var other: Bool? = nil
+
+    private init(id: String, rev: Int, act: AttentionAct, minutes: Int?, draft: String?) {
+        (self.id, self.rev, self.act, self.minutes, self.draft) = (id, rev, act, minutes, draft)
+    }
 
     private init(_ object: AttentionObject, _ act: AttentionAct, on: Bool? = nil, minutes: Int? = nil,
                  draft: String? = nil, accept: Bool? = nil, other: Bool? = nil) {
@@ -38,8 +46,15 @@ struct AttentionAction: Encodable, Equatable, Sendable {
     /// The act of a choice, exactly as hz offered it, with the minutes of a late or extend.
     static func choice(_ object: AttentionObject, _ choice: AttentionChoice, minutes: Int? = nil) -> Self? {
         guard let act = choice.known, act != .directions, act != .approve else { return nil }
-        let timed = act == .late || act == .extend
-        return Self(object, act, minutes: timed ? minutes ?? minuteChoices[0] : nil, accept: choice.accept ? true : nil)
+        let first = act == .late ? minuteChoices[0] : act == .extend ? longerChoices[0] : nil
+        return Self(object, act, minutes: first.map { minutes ?? $0 }, accept: choice.accept ? true : nil)
+    }
+    /// An act on one of several meetings at one time, named by its own id.
+    static func option(_ option: AttentionOverlap.Option, _ act: AttentionAct, draft: AttentionDraft? = nil,
+                       about: Int? = nil) -> Self {
+        var action = Self(id: option.id, rev: option.rev, act: act, minutes: act == .late ? option.late : nil, draft: draft?.id)
+        if act == .choose { action.about = about }
+        return action
     }
     static func onMyWay(_ object: AttentionObject) -> Self { Self(object, .onmyway) }
     static func extend(_ object: AttentionObject, minutes: Int) -> Self { Self(object, .extend, minutes: minutes) }

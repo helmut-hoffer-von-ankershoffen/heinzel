@@ -23,6 +23,16 @@
 "ATTENTION_DECLINE_INVITATION" = "Decline…";
 "ATTENTION_ACCEPT_JOIN" = "Accept and join";
 "ATTENTION_ACCEPT_ONMYWAY" = "Accept, on my way";
+"ATTENTION_CHOOSE" = "I’ll go";
+"ATTENTION_CHOOSE_INSTEAD" = "I’ll go to this one instead";
+"ATTENTION_JOIN_LATE" = "Tell them I join late…";
+"ATTENTION_LEAVE" = "Leave as it is";
+"ATTENTION_ROLE_ORGANISE" = "You organize it";
+"ATTENTION_ROLE_REQUIRED" = "Required";
+"ATTENTION_ROLE_OPTIONAL" = "Optional";
+"ATTENTION_WHY_ORGANISE" = "First, because you organize it";
+"ATTENTION_WHY_REQUIRED" = "First, because you are required";
+"ATTENTION_WHY_SMALLER" = "First, because the group is smaller";
 "ATTENTION_BREAK" = "Short break";
 "ATTENTION_BREAK_LATE" = "Break, 5 min late…";
 "ATTENTION_FOCUS" = "Start focus";

@@ -33,6 +33,7 @@ from heinzel import (
     Window,
 )
 from heinzel.modules import org
+from heinzel.modules.org import _extend_run
 from heinzel.modules.org._attention_service import FEATURE
 from heinzel.testing import scaled
 from heinzel.testing.transports import WebHarness
@@ -58,10 +59,15 @@ class Diary:
     review_starts = 3
     review_is_mine = False
     review_has_a_twin = False
+    standup: ClassVar[dict[str, object]] = {}
+    answers: ClassVar[list[tuple[str, str]]] = []
 
     def events(self, window: Window) -> list[Event]:
         now = Diary.now
-        guests = [{"email": ME, "response": "accepted"}, {"email": "bo@example.com", "response": "accepted"}]
+        guests = [
+            {"email": ME, "response": "accepted"},
+            {"email": "bo@example.com", "name": "Bo Secret", "response": "accepted"},
+        ]
         found = [
             Event.model_validate(
                 {
@@ -74,6 +80,7 @@ class Diary:
                     "response": "accepted",
                     "attendees": guests,
                 }
+                | Diary.standup
             ),
             Event.model_validate(
                 {
@@ -107,7 +114,9 @@ class Diary:
         raise RefusedError
 
     def respond(self, event: str, response: str) -> Event:
-        raise RefusedError
+        Diary.answers.append((event, response))
+        found = self.events(Window(since=Diary.now, until=Diary.now))
+        return next(one for one in found if one.id == event).model_copy(update={"response": response})
 
 
 class Talk:
@@ -180,6 +189,7 @@ def started(monkeypatch: pytest.MonkeyPatch) -> list[threading.Thread]:
 def client(make_kernel, monkeypatch: pytest.MonkeyPatch, tmp_path: Path, started) -> TestClient:
     monkeypatch.setattr(Diary, "now", datetime.now(UTC).replace(microsecond=0))
     monkeypatch.setattr(Diary, "moved", [])
+    monkeypatch.setattr(Diary, "answers", [])
     monkeypatch.setattr(Talk, "sent", [])
     monkeypatch.setattr(Talk, "unknown", set())
     monkeypatch.setattr(Post, "sent", [])
@@ -201,8 +211,21 @@ def switch(monkeypatch: pytest.MonkeyPatch, *, slack: bool, calendar: bool) -> N
     monkeypatch.setenv("HZ_ORG_COUNTDOWN__EXTEND_UPDATES_CALENDAR", str(calendar).lower())
 
 
-def act(client: TestClient, started: list[threading.Thread], **fields: object) -> dict[str, object]:
-    countdown = client.get("/api/org/meetings", headers=AUTH).json()["countdown"]
+def without_slack(monkeypatch: pytest.MonkeyPatch) -> None:
+    """No chat connector is connected, whoever asks."""
+    for module in (org, _extend_run):
+        monkeypatch.setattr(module, "sender", lambda _: None)
+
+
+def act(
+    client: TestClient, started: list[threading.Thread], target: str | None = None, **fields: object
+) -> dict[str, object]:
+    """One act on the countdown, or on the one of several meetings with the title `target`."""
+    cards = client.get("/api/org/meetings", headers=AUTH).json()
+    options = [option for option in (cards["overlap"] or {"options": []})["options"] if option["title"] == target]
+    countdown = options[0] if target is not None else cards["countdown"]
+    if target is not None and fields.get("act") == "late":
+        fields["minutes"] = countdown["late"]
     request = {"id": countdown["id"], "rev": countdown["rev"], **fields}
     answer = client.post(ACT, headers=AUTH, json={"body": json.dumps(request)}).json()
     for thread in started:
@@ -228,7 +251,7 @@ def test_with_the_switches_on_the_plain_case_goes_out_at_once_and_the_display_sa
 
     assert answer["status"] == 200
     assert "shown" not in answer, "the switches are the standing yes"
-    text = "I'm stuck in Standup, will be 10 min late for Design review."
+    text = "I'm running 10 min late for Design review."
     body = answer["body"]
     assert isinstance(body, dict)
     lines = str(body["object"]["followed"]).splitlines()
@@ -274,7 +297,7 @@ def test_a_meeting_that_has_begun_hears_nothing_from_a_stay_longer(client, start
     assert Talk.sent == []
 
 
-LATE = "I'm stuck in Standup, will be 10 min late for Design review."
+LATE = "I'm running 10 min late for Design review."
 
 
 @pytest.mark.parametrize(
@@ -304,7 +327,7 @@ def test_with_the_switch_off_the_mail_is_shown_first(client, started, monkeypatc
 
     answer = extend(client, started)
 
-    assert answer["shown"] == "Standup is running over. I'll join Design review about 10 min late."
+    assert answer["shown"] == "I'll join Design review about 10 min late."
     assert (Talk.sent, len(Post.sent)) == ([], 1)
 
 
@@ -344,3 +367,63 @@ def test_a_chat_or_calendar_failure_doesnt_touch_the_extend(client, started, mon
     assert body["object"]["target"] == int((Diary.now + timedelta(minutes=13)).timestamp())
     assert Talk.sent == []
     assert Diary.moved == []
+
+
+SECRET = ("Layoff plan", "Bo Secret", "bo@example.com", "Room Birke")
+"""The running meeting's title, a guest of it and its room: nobody who gets a message may read them."""
+
+
+@pytest.mark.parametrize("slack", ["on", "on, unknown", "on, not connected", "off"])
+@pytest.mark.parametrize("step", ["extend", "late", "tell", "decline", "join late", "decline aside"])
+def test_no_message_names_the_running_meeting_its_guests_or_its_room(client, started, monkeypatch, slack, step):
+    monkeypatch.setattr(Diary, "standup", {"title": "Layoff plan", "private": True, "location": "Room Birke"})
+    monkeypatch.setattr(Diary, "review_starts", 2)
+    monkeypatch.setattr(Talk, "unknown", {"ada@example.com"} if slack == "on, unknown" else set())
+    if slack == "on, not connected":
+        without_slack(monkeypatch)
+    switch(monkeypatch, slack=slack != "off", calendar=True)
+    sent: list[str] = []
+
+    def do(**fields: object) -> None:
+        """One act and, where hz shows a text first, its approval; the text shown to others is searched too."""
+        body = act(client, started, **fields)["body"]
+        assert isinstance(body, dict)
+        if "draft" in body:
+            others = [
+                line for line in body["draft"]["text"].splitlines() if " in the calendar, for its guests." not in line
+            ]
+            sent.extend([body["draft"]["subject"], *others])
+            target = {"target": fields["target"]} if "target" in fields else {}
+            act(client, started, act="approve", draft=body["draft"]["id"], **target)
+
+    if step == "extend":
+        do(act="extend", minutes=10)
+    elif step in {"late", "decline"}:
+        do(act=step, **({"minutes": 5} if step == "late" else {}))
+    elif step == "tell":
+        do(act="onmyway")
+        do(act="tell")
+    else:
+        do(act="stay")
+        do(act="late" if step == "join late" else "decline", target="Design review")
+    sent += (
+        [text for _, text in Talk.sent] + [text for _, text in Post.sent] + [str(change) for _, change in Diary.moved]
+    )
+    assert sent or step.startswith("decline"), "the path was walked"
+    if step.startswith("decline"):
+        assert Diary.answers == [("review", "declined")]
+    assert not [(text, secret) for text in sent for secret in SECRET if secret in text]
+    assert len(Talk.sent) + len(Post.sent) <= 1, "one message for one click"
+
+
+@pytest.mark.parametrize("mine", [False, True])
+def test_the_switch_without_a_connected_slack_is_one_mail_with_its_preview(client, started, monkeypatch, mine):
+    switch(monkeypatch, slack=True, calendar=True)
+    without_slack(monkeypatch)
+    monkeypatch.setattr(Diary, "review_is_mine", mine)
+
+    answer = extend(client, started)
+
+    assert "shown" in answer
+    assert len(Post.sent) == (0 if mine else 1), "a guest is told by the calendar, nobody twice"
+    assert all(text in str(answer["shown"]) for _, text in Post.sent)

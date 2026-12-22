@@ -105,6 +105,9 @@ enum CountdownTravel {
     }
 }
 
+/// One part of the window under its head.
+enum CountdownPart: Hashable { case choice, setup, row, question, either }
+
 // MARK: - Form and place
 
 enum CountdownForm: String, CaseIterable {
@@ -163,6 +166,12 @@ enum CountdownForm: String, CaseIterable {
     static let iconWidth: CGFloat = 36
 
     /// Only the acts that move you carry an icon, so five buttons stay calm.
+    /// A button's spoken name where several say the same: "Join Roadmap sync", "I’ll go: Roadmap sync".
+    static func name(_ choice: AttentionChoice, _ title: String) -> String {
+        let text = AttentionWords.text(choice.word) ?? ""
+        return choice.known == .join ? "\(text) \(title)" : "\(text): \(title)"
+    }
+
     static func symbol(_ word: String) -> String? {
         switch word {
         case "join", "accept_join", "rejoin", "join_still": "video.fill"
@@ -355,6 +364,33 @@ final class CountdownModel {
     /// The meeting that starts next, as hz's last read named it.
     private(set) var coming: AttentionRunning?
 
+    /// Accepted meetings at one time, as hz's last answer named them.
+    private(set) var overlap: AttentionOverlap?
+    /// The message hz prepared about one of them; nothing is sent until `sendOption`.
+    private(set) var optionDraft: (id: String, act: AttentionAct, draft: AttentionDraft)?
+
+    /// End meeting, where hz's row has no room for it: it stands on a line of its own, never only behind More.
+    var endedBelow: AttentionChoice? {
+        guard let object, object.mode == .meetFollow, object.done == nil, object.current != nil else { return nil }
+        return object.choice(.ended).flatMap { $0.more ? $0 : nil }
+    }
+
+    /// What stands under the head, in order. The way to the meeting I go to, and out of the running one, comes before
+    /// the question about the others and never gives way to it; while hz asks which one, each has its own Join.
+    var parts: [CountdownPart] {
+        if choice != nil { return [.choice] }
+        if setup != nil { return [.setup] }
+        guard question != nil else { return [.row] }
+        return object?.either == nil ? [.row, .question] : [.question, .either]
+    }
+
+    /// The question: the question while hz asks, then what about the ones set aside.
+    var question: AttentionOverlap? {
+        guard let object, object.done == nil, let overlap, setup == nil else { return nil }
+        if object.either != nil, overlap.ask == "now" { return overlap }
+        return overlap.decided && overlap.options.contains(where: \.unsettled) ? overlap : nil
+    }
+
     /// What is not answered, or maybe, before it.
     private(set) var asked: AttentionRunning?
 
@@ -367,7 +403,12 @@ final class CountdownModel {
         if let asked, let wait = asked.timeUntil(at: now) {
             return (asked.answer == "tentative" ? "Maybe" : "Not answered") + " · \(wait)"
         }
-        return coming?.timeUntil(at: now)
+        guard let coming, let wait = coming.timeUntil(at: now) else { return nil }
+        // Nobody chose yet: not one of them is named as the next.
+        if let overlap, overlap.ask != nil, !overlap.decided, overlap.options.contains(where: { $0.start == coming.start }) {
+            return "\(overlap.options.filter { $0.start == coming.start }.count) meetings · \(wait)"
+        }
+        return wait
     }
 
     /// The large menu bar window's countdown row ("Planning starts in 12:34") while the window is put away.
@@ -531,6 +572,7 @@ final class CountdownModel {
         case .skip: dismiss(); self.choice = .hide
         case .directions: openDirections()
         case .arrived, .back, .accept, .tentative, .break, .focus, .stay: await send(choice)
+        case .choose, .leave: break  // only ever offered on one of several meetings, see `press(_:on:)`
         case .approve: break
         }
     }
@@ -545,6 +587,28 @@ final class CountdownModel {
     func toggleMore() {
         if choice == .more { dismiss() } else { dismiss(); choice = .more }
     }
+
+    /// An act on one of several meetings at one time. Join opens its link; what tells someone is shown first.
+    func press(_ choice: AttentionChoice, on option: AttentionOverlap.Option) async {
+        guard let known = choice.known, choice.enabled, !busy else { return }
+        optionDraft = nil
+        if known == .join, let url = option.joinURL { wiring.open(url) }
+        busy = true
+        defer { busy = false }
+        guard let response = await act(.option(option, known, about: overlap?.start)) else { return }
+        if let draft = response.draft { optionDraft = (option.id, known, draft) }
+    }
+
+    /// Sends exactly what was shown about one of them.
+    func sendOption(_ option: AttentionOverlap.Option) async {
+        guard let held = optionDraft, held.id == option.id, !busy else { return }
+        busy = true
+        defer { busy = false }
+        guard let response = await act(.option(option, .approve, draft: held.draft)) else { return }
+        if response.confirms(held.draft) { optionDraft = nil } else { say(Self.unconfirmed) }
+    }
+
+    func keepOption() { optionDraft = nil }
 
     /// Join the other meeting at the same time.
     func joinOther() async {
@@ -591,6 +655,7 @@ final class CountdownModel {
     func preview(_ next: CountdownChoice) async {
         dismiss()
         choice = next
+        minutes = next == .extend ? AttentionAction.longerChoices[0] : AttentionAction.minuteChoices[0]
         await fetchDraft()
     }
 
@@ -665,6 +730,7 @@ final class CountdownModel {
         }
         switch outcome {
         case .done(let response):
+            if response.draft == nil { overlap = response.overlap }
             apply(response.object)
             return response
         case .stale(let response):
@@ -717,6 +783,7 @@ final class CountdownModel {
             running = response.running
             coming = response.coming
             asked = response.asked
+            overlap = response.overlap
             apply(response.object)
             await refreshLook()
             await updateTravel()
@@ -724,6 +791,7 @@ final class CountdownModel {
             running = nil
             coming = nil
             asked = nil
+            overlap = nil
             apply(nil)
         case .unavailable: break
         }
@@ -1235,14 +1303,21 @@ struct CountdownView: View {
     /// The choices, the setup line or the one button row, and the small line under them.
     @ViewBuilder private func answers(_ object: AttentionObject, _ shown: AttentionPresentation) -> some View {
         VStack(alignment: .leading, spacing: 8) {
-            if let choice = model.choice {
-                choices(choice, object, shown)
-            } else if let setup = model.setup {
-                setupRow(setup)
-            } else {
-                row(object)
+            ForEach(model.parts, id: \.self) { part in
+                switch part {
+                case .choice: if let choice = model.choice { choices(choice, object, shown) }
+                case .setup: if let setup = model.setup { setupRow(setup) }
+                case .row:
+                    row(object)
+                    if let ended = model.endedBelow { endsRunning(object, ended) }
+                case .question: if let question = model.question { overlap(question) }
+                case .either: row((object.either ?? []).filter { !$0.more }, more: object.row.contains(where: \.more))
+                }
             }
-            if let also = shown.also { other(also, object) }
+            if model.question == nil, let also = shown.also { other(also, object) }
+            if let followed = object.followed {
+                Text(followed).font(.system(size: 12)).foregroundStyle(palette.sub).fixedSize(horizontal: false, vertical: true)
+            }
             if let problem = model.problem {
                 Text(problem).font(.system(size: 12)).foregroundStyle(palette.sub)
             }
@@ -1317,11 +1392,74 @@ struct CountdownView: View {
         }
     }
 
+    /// That going to the next one ends the running one too, and the button that only ends it.
+    private func endsRunning(_ object: AttentionObject, _ ended: AttentionChoice) -> some View {
+        HStack(spacing: 6) {
+            Text("Join or On my way ends \(AttentionPresentation.short(object.current?.title ?? ""))")
+                .font(.system(size: 12)).foregroundStyle(palette.sub).lineLimit(2)
+                .fixedSize(horizontal: false, vertical: true)
+            Spacer(minLength: 0)
+            button(AttentionWords.text(ended.word) ?? "") { await model.press(ended) }.fixedSize()
+        }
+    }
+
+    /// Which one do you go to? All of them, each with its own acts; once chosen, what about the others.
+    private func overlap(_ overlap: AttentionOverlap) -> some View {
+        VStack(alignment: .leading, spacing: 8) {
+            Text(overlap.decided ? "What about the rest? Nothing is sent before you see it." : "Which one do you go to?")
+                .font(.system(size: 13.5, weight: .semibold))
+            ForEach(overlap.decided ? overlap.options.filter(\.unsettled) : overlap.options) { option in
+                self.option(option)
+            }
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+    }
+
+    private func option(_ option: AttentionOverlap.Option) -> some View {
+        func clock(_ epoch: Int) -> String {
+            Date(timeIntervalSince1970: TimeInterval(epoch)).formatted(date: .omitted, time: .shortened)
+        }
+        return VStack(alignment: .leading, spacing: 5) {
+            Text(option.title).font(.system(size: 13.5, weight: .semibold)).lineLimit(2)
+            Text("\(clock(option.start)) – \(clock(option.end))" + (option.placeLine.map { " · \($0)" } ?? ""))
+                .font(.system(size: 12)).foregroundStyle(palette.sub).lineLimit(1)
+            if !option.facts.isEmpty { Text(option.facts).font(.system(size: 12)).foregroundStyle(palette.sub).lineLimit(1) }
+            if let why = option.why.flatMap(AttentionWords.why), !option.aside { Text(why).font(.system(size: 12)) }
+            if let held = model.optionDraft, held.id == option.id {
+                message(held.act == .decline ? "Your calendar answers \"declined\". To \(held.draft.to):" : Self.heading(held.draft),
+                        held.draft.text)
+                HStack(spacing: 6) {
+                    button(held.act == .decline ? "Decline" : "Send", held.act == .decline ? .warn : .go) { await model.sendOption(option) }
+                    button("Not now") { model.keepOption() }
+                }
+            } else {
+                let acts = option.row.filter { !$0.more }
+                ForEach(Array(stride(from: 0, to: acts.count, by: 2)), id: \.self) { index in
+                    HStack(spacing: 6) {
+                        ForEach(acts[index..<min(index + 2, acts.count)]) { choice in
+                            button(AttentionWords.text(choice.word) ?? "", choice.primary ? .go : .plain,
+                                   symbol: CountdownForm.symbol(choice.word)) { await model.press(choice, on: option) }
+                                .accessibilityLabel(CountdownForm.name(choice, option.title))
+                        }
+                    }
+                }
+            }
+        }
+        .padding(8)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .overlay(RoundedRectangle(cornerRadius: 8).stroke(palette.sub.opacity(0.35)))
+        .accessibilityElement(children: .contain)
+        .accessibilityLabel(option.title)
+    }
+
     /// The one button row, exactly hz's: its order, its one filled button, the rest behind More.
     private func row(_ object: AttentionObject) -> some View {
-        let row = object.row
-        return HStack(spacing: 6) {
-            ForEach(row.filter { !$0.more }) { choice in
+        row(object.row.filter { !$0.more }, more: object.row.contains(where: \.more))
+    }
+
+    private func row(_ choices: [AttentionChoice], more: Bool) -> some View {
+        HStack(spacing: 6) {
+            ForEach(choices) { choice in
                 if choice.enabled {
                     button(AttentionWords.text(choice.word) ?? "", choice.primary ? .go : .plain,
                            symbol: CountdownForm.symbol(choice.word)) { await model.press(choice) }
@@ -1329,7 +1467,7 @@ struct CountdownView: View {
                     note(AttentionWords.text(choice.word) ?? "")
                 }
             }
-            if row.contains(where: \.more) { more(open: false) }
+            if more { self.more(open: false) }
         }
     }
 
@@ -1403,7 +1541,7 @@ struct CountdownView: View {
                 Text(choice == .late ? "Running late by" : follow ? "Stay longer by" : "Extend by")
                     .font(.system(size: 13.5, weight: .semibold))
                 HStack(spacing: 6) {
-                    ForEach(AttentionAction.minuteChoices, id: \.self) { value in
+                    ForEach(choice == .late ? AttentionAction.minuteChoices : AttentionAction.longerChoices, id: \.self) { value in
                         Button("\(value)") { Task { await model.pick(value) } }
                             .buttonStyle(CountdownButtonStyle(fill: model.minutes == value ? palette.ink : palette.button,
                                                               text: model.minutes == value ? palette.glass : palette.ink))
@@ -1416,6 +1554,9 @@ struct CountdownView: View {
                 } else {
                     let end = max(Double(object.target), model.now.timeIntervalSince1970) + Double(model.minutes * 60)
                     message("Nobody is told", "New end \(Date(timeIntervalSince1970: end).formatted(date: .omitted, time: .shortened)). The countdown starts again.")
+                }
+                if choice == .extend, let price = object.prices?.first(where: { $0.minutes == model.minutes }) {
+                    Text(price.line).font(.system(size: 12.5))
                 }
                 HStack(spacing: 6) {
                     button(choice == .late ? "Send" : follow && model.tells ? "Send and extend" : "Extend", .go,

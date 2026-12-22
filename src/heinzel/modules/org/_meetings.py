@@ -7,6 +7,7 @@ decides "late" or "back to back" on its own. Texts ("12 min left") are made by t
 """
 
 from collections.abc import Iterable
+from dataclasses import dataclass
 from datetime import UTC, datetime, time, timedelta
 from typing import Literal
 
@@ -15,9 +16,10 @@ from pydantic import AwareDatetime, BaseModel, Field
 from heinzel import Event, Invitee
 from heinzel.kernel import clean_text
 from heinzel.modules.org._agenda import LOOKAHEAD_DAYS, Agenda, CalendarWeek
-from heinzel.services.core._attention import Object, Saved, Unread
+from heinzel.services.core._attention import Changed, Object, Saved, Unread
 from heinzel.services.core._attention_choices import Act, Choice, permitted
 from heinzel.services.core._attention_next import After, Price
+from heinzel.services.core._attention_overlap import Chain, LongRun, Overlap
 from heinzel.services.core._meeting_events import COUNTED_KINDS, is_meeting, titled
 from heinzel.services.core._meeting_place import meeting_place, near_places
 
@@ -29,8 +31,11 @@ BACK_TO_BACK = timedelta(seconds=60)
 """A meeting starting this soon after another ends, or sooner, follows it directly."""
 WINDOW_ONLY = frozenset({"mute", "skip"})
 """The countdown's switches: the line above the cards and the countdown window have them, a card does not."""
-RUNNING_ONLY = frozenset({"extend", "ended", "focus"})
+RUNNING_ONLY = frozenset({"extend", "ended", "focus", "stay"})
 """What concerns the running meeting; everything else of the row is about the next one."""
+_ORDER = {"ended": 1, "stay": 2, "extend": 3}
+STILL_ON = frozenset({"rejoin", "join_still"})
+"""Joining the other meeting that is still on when the running one ends: offered on the running one's card."""
 _ANSWERS = ("accepted", "tentative", "pending", "declined")
 _YOU = "You"
 
@@ -88,6 +93,14 @@ class MeetingCard(BaseModel):
     )
 
 
+@dataclass(frozen=True)
+class Now:
+    """The moment, in the person's zone, and their own address."""
+
+    at: datetime
+    me: str | None = None
+
+
 class CountdownRef(BaseModel):
     """The meeting countdown's object a web action names (`attention-web-act`): its id, revision and switches."""
 
@@ -101,6 +114,13 @@ class CountdownRef(BaseModel):
     after: After | None = Field(default=None, description="What follows the running meeting.")
     prices: list[Price] = Field(default_factory=list[Price], description="What each stay-longer costs.")
     extended: int = Field(default=0, description="How often the running meeting was made longer already.")
+    then: Chain | None = Field(default=None, description="What follows the next meeting without a break.")
+    followed: str | None = Field(
+        default=None, description="What a stay-longer without a preview tells others and moves, for a minute."
+    )
+    runs_until: int | None = Field(
+        default=None, description="The running meeting's own end, while the next one starts before it."
+    )
 
 
 class MeetingCards(BaseModel):
@@ -131,6 +151,13 @@ class MeetingCards(BaseModel):
     saved: Saved | None = Field(default=None, description="That a meeting was ended early; for half a minute.")
     problem: str | None = Field(default=None, description="Why there are no cards: no calendar, or it can't be read.")
     fix: str | None = Field(default=None, description="The command that connects a calendar, when none is.")
+    overlap: Overlap | None = Field(
+        default=None, description="Accepted meetings that overlap: which one do you go to, asked or answered."
+    )
+    long_run: LongRun | None = Field(
+        default=None, description="Before the day's first meeting: two hours or more of meetings without a break."
+    )
+    notice: Changed | None = Field(default=None, description="That a meeting moved or was cancelled, for a minute.")
     unread: Unread | None = Field(
         default=None, description="Since when a calendar can't be read, so that no empty screen looks like a free day."
     )
@@ -209,12 +236,18 @@ def _offer(item: Object | None, event: Event) -> list[Choice]:
     """The part of the countdown's row that is about `event`; empty when its object is about other meetings."""
     if item is None or item.done is not None:
         return []
-    if item.current is not None and item.current.title == _title(event):
+    # A meeting known only from an old read says so behind its title.
+    running = "" if item.current is None else item.current.title.partition(" \u00b7 as of ")[0]
+    if item.current is not None and running == _title(event):
         # Stay longer and Meeting ended stand on the running meeting's own card, both in sight.
-        return [choice.model_copy(update={"more": False}) for choice in item.choices if choice.act in RUNNING_ONLY]
+        mine = [choice for choice in item.choices if choice.act in RUNNING_ONLY or choice.word in STILL_ON]
+        # Ending is the easiest click, staying longer the last.
+        mine.sort(key=lambda choice: _ORDER.get(choice.act, 0))
+        return [choice.model_copy(update={"more": False}) for choice in mine]
     if item.next is None or item.next_start != int(event.start.timestamp()) or item.next.title != _title(event):
         return []
-    return [choice for choice in item.choices if choice.act not in RUNNING_ONLY | WINDOW_ONLY]
+    row = item.choices if item.either is None else item.either  # two start then: each has its own acts beside this
+    return [choice for choice in row if choice.act not in RUNNING_ONLY | WINDOW_ONLY]
 
 
 def _acts(row: list[Choice]) -> list[Act]:
@@ -261,12 +294,28 @@ def _relation(first: Event, second: Event) -> Relation | None:
     return "back_to_back" if gap < BACK_TO_BACK else None
 
 
-def read_meetings(
+def _going(
+    pool: list[Event], shown: tuple[Event | None, Event | None], aside: frozenset[str], now: datetime
+) -> tuple[list[Event], Event | None, Event | None]:
+    """The meetings, the running and the coming one without those set aside for another one."""
+    left = [event for event in pool if event.id not in aside]
+    mine = [event for event in left if titled(event) and event.end > now]
+    current, coming = shown
+    if current is not None and current.id in aside:
+        current = max((e for e in mine if e.start <= now), key=lambda e: (e.start, e.id), default=None)
+    if coming is not None and coming.id in aside:
+        coming = min((e for e in mine if e.start > now), key=lambda e: (e.start, e.id), default=None)
+    return left, current, coming
+
+
+def read_meetings(  # noqa: PLR0913 - the reads, the person and what they set aside
     agenda: Agenda,
     week: CalendarWeek | None,
     attention: Object | None,
     now: datetime,
     owner_email: str | None = None,
+    *,
+    aside: frozenset[str] = frozenset(),
 ) -> MeetingCards:
     """The two cards of `now`: what runs (or just ended, or comes next) and what follows.
 
@@ -274,7 +323,8 @@ def read_meetings(
     late and none offers an action. The rules, in order: a running meeting is NOW (late when it began under 15
     minutes ago and join is still offered); else a meeting that ended under 10 minutes ago and may still be extended or
     ended is ENDED; else the next one is NEXT. THEN is the meeting after it before the end of tomorrow, marked
-    `back_to_back` or `overlap` against the first card's end.
+    `back_to_back` or `overlap` against the first card's end. A meeting whose id is in `aside`, because the person goes
+    to another one at that time, is none of them.
     """
     empty = MeetingCards(
         now=now,
@@ -299,6 +349,9 @@ def read_meetings(
             after=attention.after,
             prices=attention.prices,
             extended=attention.extended,
+            then=attention.then,
+            runs_until=attention.runs_until,
+            followed=attention.followed,
         ),
         saved=None if attention is None else attention.saved,
         problem=agenda.problem,
@@ -310,6 +363,7 @@ def read_meetings(
     cutoff = datetime.combine(now.date() + timedelta(days=LOOKAHEAD_DAYS), time(), tzinfo=now.tzinfo).astimezone(UTC)
     first: MeetingCard | None
     current, coming = (e if e is not None and e.kind in COUNTED_KINDS else None for e in (agenda.current, agenda.next))
+    pool, current, coming = _going(pool, (current, coming), aside, now)
     if current is not None:
         card = _card("now", current, owner_email, attention)
         first = card.model_copy(update={"late": _is_late(current, now, attention, card.choices)})

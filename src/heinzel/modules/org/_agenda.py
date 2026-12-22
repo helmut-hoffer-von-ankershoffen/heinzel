@@ -14,7 +14,7 @@ import threading
 from collections.abc import Callable
 from concurrent.futures import ThreadPoolExecutor
 from datetime import UTC, date, datetime, time, timedelta, tzinfo
-from typing import Annotated, Protocol, cast
+from typing import Annotated, Literal, Protocol, cast
 from zoneinfo import ZoneInfo
 
 from pydantic import AwareDatetime, BaseModel, ConfigDict, Field, ValidationError
@@ -156,6 +156,11 @@ class CalendarWeekEvent(Event):
     where: str | None = Field(
         default=None,
         description="Where it is as one short line, as the countdown shows it; `location` stays the full text.",
+    )
+    choice: Literal["aside", "open"] | None = Field(
+        default=None,
+        description="`aside`: you do not go to it, because you chose another meeting at that time; `open`: another "
+        "one you accepted starts with it and you have not chosen.",
     )
 
 

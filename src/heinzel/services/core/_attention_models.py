@@ -40,7 +40,7 @@ class Running(_Record):
     address: str | None = Field(default=None, description="On `coming`: where to travel to, if it is an address.")
 
 
-class Notice(_Record):
+class Changed(_Record):
     """The meeting shown a moment ago changed: said once, quietly."""
 
     kind: Literal["moved", "cancelled"] = Field(description="What happened to it.")
@@ -304,7 +304,7 @@ class AttentionRead(BaseModel):
     long_run: LongRun | None = Field(
         default=None, description="Before the day's first meeting: two hours or more of meetings without a break."
     )
-    notice: Notice | None = Field(default=None, description="That the meeting shown moved or was cancelled.")
+    notice: Changed | None = Field(default=None, description="That the meeting shown moved or was cancelled.")
 
 
 class CountdownAlert(_Record):

@@ -51,9 +51,7 @@ def test_the_next_meetings_organizer_hears_how_late_you_will_be():
 
     work = plan(extended(review), notify=True, move=False, me=selves([], ME))
 
-    assert work.notice == LateNotice(
-        to="ada@example.com", text="I'm stuck in Standup, will be 10 min late for Design review."
-    )
+    assert work.notice == LateNotice(to="ada@example.com", text="I'm running 10 min late for Design review.")
 
 
 def test_a_next_meeting_you_organize_tells_its_first_accepted_guest_who_isnt_you():
@@ -71,9 +69,7 @@ def test_a_next_meeting_you_organize_tells_its_first_accepted_guest_who_isnt_you
 
     assert work.notice is not None
     assert work.notice.to == "fay@example.com"  # you are known as its organizer even without a profile email
-    assert (
-        work.notice.text == "I'm stuck in Standup, will be 1 min late for Design review."
-    )  # 9 min past 10:00, ends 10:09
+    assert work.notice.text == "I'm running 1 min late for Design review."  # 9 min past 10:00, ends 10:09
 
 
 @pytest.mark.parametrize(
@@ -143,7 +139,7 @@ def test_only_the_occurrence_of_a_recurring_meeting_moves():
 
 def test_a_failed_send_or_move_is_a_notice_and_never_raises():
     work = Plan(
-        notice=LateNotice(to="ada@example.com", text="I'm stuck in A, will be 3 min late for B."),
+        notice=LateNotice(to="ada@example.com", text="I'm running 3 min late for B."),
         moves=[Move(event="x1", change=EventChange(end=NOW), which="running")],
     )
     told: list[tuple[str, str]] = []

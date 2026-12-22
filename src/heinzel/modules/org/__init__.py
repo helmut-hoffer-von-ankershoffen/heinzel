@@ -10,6 +10,7 @@ __lazy_modules__ = [
     "heinzel.modules.org._extend_followup",
     "heinzel.modules.org._extend_run",
     "heinzel.modules.org._extend_settings",
+    "heinzel.modules.org._meeting_beside",
     "heinzel.modules.org._reminder_service",
     "heinzel.modules.org._reminder_worker",
 ]
@@ -77,7 +78,8 @@ from heinzel.modules.org._contract_check import (
 from heinzel.modules.org._extend_followup import Extension, LateNotice, in_background, sender
 from heinzel.modules.org._extend_run import Ways, follow
 from heinzel.modules.org._extend_settings import meeting_settings
-from heinzel.modules.org._meetings import MeetingCards, read_meetings
+from heinzel.modules.org._meeting_beside import cards, marked
+from heinzel.modules.org._meetings import MeetingCards, Now
 from heinzel.modules.org._meetings_cache import Loaders, MeetingsCache
 from heinzel.modules.org._models import ROLES, OrgSettings, Profile
 from heinzel.modules.org._profile import ProfileService, ask_profile
@@ -467,7 +469,8 @@ def calendar(  # noqa: PLR0913, PLR0917 - the injected lets and the two request 
     except ValidationError:
         msg = "The calendar selection is invalid."
         raise HeinzelError(msg) from None
-    return _editable(read_week(calendar, view, local_now(settings.timezone), offset, chosen, choice), view)
+    now = local_now(settings.timezone)
+    return _editable(marked(read_week(calendar, view, now, offset, chosen, choice), now), view)
 
 
 def _editable(week: CalendarWeek, view: CapabilityView) -> CalendarWeek:
@@ -507,17 +510,7 @@ def meetings(  # noqa: PLR0913, PLR0917 - the injected lets
         speaker=lambda: _speaker(kernel),
     )
     reads = cache.reads(key, loaders)
-    item = None
-    if counting and reads.events is not None:
-        events = reads.events
-        try:
-            item = serve_read(lambda: events, _writes(kernel, view), reads.speaker, keep=False).object
-        except HeinzelError:
-            item = None
-    found = reads.agenda
-    week = reads.week if found.problem is None and reads.week is not None and reads.week.problem is None else None
-    unread = None if reads.events is None else reads.events.unread
-    return read_meetings(found, week, item, now, settings.email).model_copy(update={"unread": unread})
+    return cards(reads, Now(now, settings.email), _writes(kernel, view))
 
 
 @module.operation(
@@ -571,7 +564,8 @@ def calendar_selection(
     selection: CalendarWeekSelection,
 ) -> CalendarWeek:
     """Read a calendar week; exclusions in the request win, else the selection kept on the server applies."""
-    return _editable(read_week(calendar, view, local_now(settings.timezone), selection.offset, selection, choice), view)
+    now = local_now(settings.timezone)
+    return _editable(marked(read_week(calendar, view, now, selection.offset, selection, choice), now), view)
 
 
 # The person picks the place in the calendar sidebar and saves it; that choice is the confirmation. Your colleagues

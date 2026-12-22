@@ -1,0 +1,1218 @@
+{
+  "asked": {
+    "v": 1,
+    "object": {
+      "id": "077d30aae9281a8e",
+      "rev": 0,
+      "mode": "free",
+      "target": 1796637600,
+      "next_start": 1796637600,
+      "current": null,
+      "next": {
+        "title": "Roadmap sync",
+        "place": null,
+        "where": "Video call",
+        "join": "https://meet.example.com/Roadmap-sync",
+        "address": null,
+        "people": 1
+      },
+      "speaker": {
+        "name": "Heinzel",
+        "hat": "#0f766e",
+        "session": null
+      },
+      "told": false,
+      "muted": false,
+      "skip": false,
+      "quiet": false,
+      "done": null,
+      "can": [
+        "join",
+        "onmyway",
+        "late",
+        "decline",
+        "mute",
+        "skip"
+      ],
+      "level": "full",
+      "answer": "accepted",
+      "organizer": null,
+      "choices": [
+        {
+          "act": "join",
+          "word": "join",
+          "more": false,
+          "primary": true,
+          "enabled": true,
+          "tells": false,
+          "accept": false
+        },
+        {
+          "act": "onmyway",
+          "word": "onmyway",
+          "more": false,
+          "primary": false,
+          "enabled": true,
+          "tells": false,
+          "accept": false
+        },
+        {
+          "act": "late",
+          "word": "late",
+          "more": false,
+          "primary": false,
+          "enabled": true,
+          "tells": true,
+          "accept": false
+        },
+        {
+          "act": "decline",
+          "word": "decline",
+          "more": true,
+          "primary": false,
+          "enabled": true,
+          "tells": true,
+          "accept": false
+        },
+        {
+          "act": "mute",
+          "word": "mute",
+          "more": true,
+          "primary": false,
+          "enabled": true,
+          "tells": false,
+          "accept": false
+        },
+        {
+          "act": "skip",
+          "word": "hide",
+          "more": true,
+          "primary": false,
+          "enabled": true,
+          "tells": false,
+          "accept": false
+        }
+      ],
+      "also": {
+        "title": "Budget round",
+        "start": 1796637600,
+        "where": "Video call",
+        "join": "https://meet.example.com/Budget-round",
+        "unanswered": false,
+        "maybe": false,
+        "aside": false,
+        "own": false
+      },
+      "follows": false,
+      "level_after": null,
+      "ended_at": null,
+      "after": null,
+      "prices": [],
+      "extended": 0,
+      "go_at": 1796637480,
+      "pause": false,
+      "followed": null,
+      "nudge": false,
+      "saved": null,
+      "either": [
+        {
+          "act": "mute",
+          "word": "mute",
+          "more": true,
+          "primary": false,
+          "enabled": true,
+          "tells": false,
+          "accept": false
+        },
+        {
+          "act": "skip",
+          "word": "hide",
+          "more": true,
+          "primary": false,
+          "enabled": true,
+          "tells": false,
+          "accept": false
+        }
+      ],
+      "runs_until": null,
+      "then": {
+        "more": 1,
+        "until": 1796641200
+      },
+      "away": false
+    },
+    "running": null,
+    "coming": null,
+    "asked": null,
+    "unread": null,
+    "overlap": {
+      "kind": "same",
+      "start": 1796637600,
+      "end": 1796641200,
+      "ask": "now",
+      "decided": false,
+      "options": [
+        {
+          "id": "077d30aae9281a8e",
+          "rev": 0,
+          "title": "Roadmap sync",
+          "start": 1796637600,
+          "end": 1796639400,
+          "where": "Video call",
+          "join": "https://meet.example.com/Roadmap-sync",
+          "role": "organise",
+          "people": 1,
+          "minutes": 30,
+          "why": "organise",
+          "chosen": false,
+          "aside": false,
+          "leave_at": null,
+          "late": null,
+          "choices": [
+            {
+              "act": "join",
+              "word": "join",
+              "more": false,
+              "primary": true,
+              "enabled": true,
+              "tells": false,
+              "accept": false
+            },
+            {
+              "act": "choose",
+              "word": "choose",
+              "more": false,
+              "primary": false,
+              "enabled": true,
+              "tells": false,
+              "accept": false
+            }
+          ]
+        },
+        {
+          "id": "073b0b4a3bb15cc5",
+          "rev": 0,
+          "title": "Budget round",
+          "start": 1796637600,
+          "end": 1796641200,
+          "where": "Video call",
+          "join": "https://meet.example.com/Budget-round",
+          "role": "required",
+          "people": 3,
+          "minutes": 30,
+          "why": null,
+          "chosen": false,
+          "aside": false,
+          "leave_at": null,
+          "late": null,
+          "choices": [
+            {
+              "act": "join",
+              "word": "join",
+              "more": false,
+              "primary": false,
+              "enabled": true,
+              "tells": false,
+              "accept": false
+            },
+            {
+              "act": "choose",
+              "word": "choose",
+              "more": false,
+              "primary": false,
+              "enabled": true,
+              "tells": false,
+              "accept": false
+            }
+          ]
+        }
+      ]
+    },
+    "long_run": null,
+    "notice": null
+  },
+  "asked-in-a-meeting": {
+    "v": 1,
+    "object": {
+      "id": "2aab9d7322951c46",
+      "rev": 0,
+      "mode": "meet-follow",
+      "target": 1796637600,
+      "next_start": 1796637600,
+      "current": {
+        "title": "Roadmap sync",
+        "kind": "meeting"
+      },
+      "next": {
+        "title": "Roadmap sync",
+        "place": null,
+        "where": "Video call",
+        "join": "https://meet.example.com/Roadmap-sync",
+        "address": null,
+        "people": 1
+      },
+      "speaker": {
+        "name": "Heinzel",
+        "hat": "#0f766e",
+        "session": null
+      },
+      "told": false,
+      "muted": false,
+      "skip": false,
+      "quiet": false,
+      "done": null,
+      "can": [
+        "join",
+        "onmyway",
+        "extend",
+        "late",
+        "ended",
+        "decline",
+        "gonext",
+        "mute",
+        "skip"
+      ],
+      "level": "full",
+      "answer": "accepted",
+      "organizer": null,
+      "choices": [
+        {
+          "act": "join",
+          "word": "join",
+          "more": false,
+          "primary": true,
+          "enabled": true,
+          "tells": false,
+          "accept": false
+        },
+        {
+          "act": "onmyway",
+          "word": "onmyway",
+          "more": false,
+          "primary": false,
+          "enabled": true,
+          "tells": false,
+          "accept": false
+        },
+        {
+          "act": "extend",
+          "word": "stay",
+          "more": false,
+          "primary": false,
+          "enabled": true,
+          "tells": true,
+          "accept": false
+        },
+        {
+          "act": "late",
+          "word": "late",
+          "more": true,
+          "primary": false,
+          "enabled": true,
+          "tells": true,
+          "accept": false
+        },
+        {
+          "act": "late",
+          "word": "break_late",
+          "more": true,
+          "primary": false,
+          "enabled": true,
+          "tells": true,
+          "accept": false
+        },
+        {
+          "act": "ended",
+          "word": "ended",
+          "more": true,
+          "primary": false,
+          "enabled": true,
+          "tells": false,
+          "accept": false
+        },
+        {
+          "act": "decline",
+          "word": "decline",
+          "more": true,
+          "primary": false,
+          "enabled": true,
+          "tells": true,
+          "accept": false
+        },
+        {
+          "act": "mute",
+          "word": "mute",
+          "more": true,
+          "primary": false,
+          "enabled": true,
+          "tells": false,
+          "accept": false
+        },
+        {
+          "act": "skip",
+          "word": "hide",
+          "more": true,
+          "primary": false,
+          "enabled": true,
+          "tells": false,
+          "accept": false
+        }
+      ],
+      "also": {
+        "title": "Budget round",
+        "start": 1796637600,
+        "where": "Video call",
+        "join": "https://meet.example.com/Budget-round",
+        "unanswered": false,
+        "maybe": false,
+        "aside": false,
+        "own": false
+      },
+      "follows": false,
+      "level_after": null,
+      "ended_at": null,
+      "after": null,
+      "prices": [
+        {
+          "minutes": 5,
+          "costs": "waits",
+          "title": "Roadmap sync",
+          "takes": 5,
+          "people": 1,
+          "late": 2
+        },
+        {
+          "minutes": 10,
+          "costs": "waits",
+          "title": "Roadmap sync",
+          "takes": 10,
+          "people": 1,
+          "late": 2
+        },
+        {
+          "minutes": 15,
+          "costs": "waits",
+          "title": "Roadmap sync",
+          "takes": 15,
+          "people": 1,
+          "late": 2
+        }
+      ],
+      "extended": 0,
+      "go_at": 1796637480,
+      "pause": false,
+      "followed": null,
+      "nudge": false,
+      "saved": null,
+      "either": [
+        {
+          "act": "ended",
+          "word": "ended",
+          "more": false,
+          "primary": false,
+          "enabled": true,
+          "tells": false,
+          "accept": false
+        },
+        {
+          "act": "extend",
+          "word": "stay",
+          "more": false,
+          "primary": false,
+          "enabled": true,
+          "tells": true,
+          "accept": false
+        },
+        {
+          "act": "mute",
+          "word": "mute",
+          "more": true,
+          "primary": false,
+          "enabled": true,
+          "tells": false,
+          "accept": false
+        },
+        {
+          "act": "skip",
+          "word": "hide",
+          "more": true,
+          "primary": false,
+          "enabled": true,
+          "tells": false,
+          "accept": false
+        }
+      ],
+      "runs_until": null,
+      "then": {
+        "more": 1,
+        "until": 1796641200
+      },
+      "away": false
+    },
+    "running": null,
+    "coming": null,
+    "asked": null,
+    "unread": null,
+    "overlap": {
+      "kind": "same",
+      "start": 1796637600,
+      "end": 1796641200,
+      "ask": "now",
+      "decided": false,
+      "options": [
+        {
+          "id": "077d30aae9281a8e",
+          "rev": 0,
+          "title": "Roadmap sync",
+          "start": 1796637600,
+          "end": 1796639400,
+          "where": "Video call",
+          "join": "https://meet.example.com/Roadmap-sync",
+          "role": "organise",
+          "people": 1,
+          "minutes": 30,
+          "why": "organise",
+          "chosen": false,
+          "aside": false,
+          "leave_at": null,
+          "late": null,
+          "choices": [
+            {
+              "act": "join",
+              "word": "join",
+              "more": false,
+              "primary": true,
+              "enabled": true,
+              "tells": false,
+              "accept": false
+            },
+            {
+              "act": "choose",
+              "word": "choose",
+              "more": false,
+              "primary": false,
+              "enabled": true,
+              "tells": false,
+              "accept": false
+            }
+          ]
+        },
+        {
+          "id": "073b0b4a3bb15cc5",
+          "rev": 0,
+          "title": "Budget round",
+          "start": 1796637600,
+          "end": 1796641200,
+          "where": "Video call",
+          "join": "https://meet.example.com/Budget-round",
+          "role": "required",
+          "people": 3,
+          "minutes": 30,
+          "why": null,
+          "chosen": false,
+          "aside": false,
+          "leave_at": null,
+          "late": null,
+          "choices": [
+            {
+              "act": "join",
+              "word": "join",
+              "more": false,
+              "primary": false,
+              "enabled": true,
+              "tells": false,
+              "accept": false
+            },
+            {
+              "act": "choose",
+              "word": "choose",
+              "more": false,
+              "primary": false,
+              "enabled": true,
+              "tells": false,
+              "accept": false
+            }
+          ]
+        }
+      ]
+    },
+    "long_run": null,
+    "notice": null
+  },
+  "chosen": {
+    "v": 1,
+    "object": {
+      "id": "077d30aae9281a8e",
+      "rev": 0,
+      "mode": "free",
+      "target": 1796637600,
+      "next_start": 1796637600,
+      "current": null,
+      "next": {
+        "title": "Roadmap sync",
+        "place": null,
+        "where": "Video call",
+        "join": "https://meet.example.com/Roadmap-sync",
+        "address": null,
+        "people": 1
+      },
+      "speaker": {
+        "name": "Heinzel",
+        "hat": "#0f766e",
+        "session": null
+      },
+      "told": false,
+      "muted": false,
+      "skip": false,
+      "quiet": false,
+      "done": null,
+      "can": [
+        "join",
+        "onmyway",
+        "late",
+        "decline",
+        "mute",
+        "skip"
+      ],
+      "level": "full",
+      "answer": "accepted",
+      "organizer": null,
+      "choices": [
+        {
+          "act": "join",
+          "word": "join",
+          "more": false,
+          "primary": true,
+          "enabled": true,
+          "tells": false,
+          "accept": false
+        },
+        {
+          "act": "onmyway",
+          "word": "onmyway",
+          "more": false,
+          "primary": false,
+          "enabled": true,
+          "tells": false,
+          "accept": false
+        },
+        {
+          "act": "late",
+          "word": "late",
+          "more": false,
+          "primary": false,
+          "enabled": true,
+          "tells": true,
+          "accept": false
+        },
+        {
+          "act": "decline",
+          "word": "decline",
+          "more": true,
+          "primary": false,
+          "enabled": true,
+          "tells": true,
+          "accept": false
+        },
+        {
+          "act": "mute",
+          "word": "mute",
+          "more": true,
+          "primary": false,
+          "enabled": true,
+          "tells": false,
+          "accept": false
+        },
+        {
+          "act": "skip",
+          "word": "hide",
+          "more": true,
+          "primary": false,
+          "enabled": true,
+          "tells": false,
+          "accept": false
+        }
+      ],
+      "also": {
+        "title": "Budget round",
+        "start": 1796637600,
+        "where": "Video call",
+        "join": "https://meet.example.com/Budget-round",
+        "unanswered": false,
+        "maybe": false,
+        "aside": true,
+        "own": false
+      },
+      "follows": false,
+      "level_after": null,
+      "ended_at": null,
+      "after": null,
+      "prices": [],
+      "extended": 0,
+      "go_at": 1796637480,
+      "pause": false,
+      "followed": null,
+      "nudge": false,
+      "saved": null,
+      "either": null,
+      "runs_until": null,
+      "then": null,
+      "away": false
+    },
+    "running": null,
+    "coming": null,
+    "asked": null,
+    "unread": null,
+    "overlap": {
+      "kind": "same",
+      "start": 1796637600,
+      "end": 1796641200,
+      "ask": null,
+      "decided": true,
+      "options": [
+        {
+          "id": "077d30aae9281a8e",
+          "rev": 0,
+          "title": "Roadmap sync",
+          "start": 1796637600,
+          "end": 1796639400,
+          "where": "Video call",
+          "join": "https://meet.example.com/Roadmap-sync",
+          "role": "organise",
+          "people": 1,
+          "minutes": 30,
+          "why": null,
+          "chosen": true,
+          "aside": false,
+          "leave_at": null,
+          "late": null,
+          "choices": []
+        },
+        {
+          "id": "073b0b4a3bb15cc5",
+          "rev": 0,
+          "title": "Budget round",
+          "start": 1796637600,
+          "end": 1796641200,
+          "where": "Video call",
+          "join": "https://meet.example.com/Budget-round",
+          "role": "required",
+          "people": 3,
+          "minutes": 30,
+          "why": null,
+          "chosen": false,
+          "aside": true,
+          "leave_at": null,
+          "late": 30,
+          "choices": [
+            {
+              "act": "decline",
+              "word": "decline",
+              "more": false,
+              "primary": false,
+              "enabled": true,
+              "tells": true,
+              "accept": false
+            },
+            {
+              "act": "late",
+              "word": "join_late",
+              "more": false,
+              "primary": false,
+              "enabled": true,
+              "tells": true,
+              "accept": false
+            },
+            {
+              "act": "leave",
+              "word": "leave",
+              "more": false,
+              "primary": false,
+              "enabled": true,
+              "tells": false,
+              "accept": false
+            },
+            {
+              "act": "choose",
+              "word": "choose_instead",
+              "more": true,
+              "primary": false,
+              "enabled": true,
+              "tells": false,
+              "accept": false
+            }
+          ]
+        }
+      ]
+    },
+    "long_run": null,
+    "notice": null
+  },
+  "chosen-in-a-meeting": {
+    "v": 1,
+    "object": {
+      "id": "2aab9d7322951c46",
+      "rev": 0,
+      "mode": "meet-follow",
+      "target": 1796637600,
+      "next_start": 1796637600,
+      "current": {
+        "title": "Roadmap sync",
+        "kind": "meeting"
+      },
+      "next": {
+        "title": "Roadmap sync",
+        "place": null,
+        "where": "Video call",
+        "join": "https://meet.example.com/Roadmap-sync",
+        "address": null,
+        "people": 1
+      },
+      "speaker": {
+        "name": "Heinzel",
+        "hat": "#0f766e",
+        "session": null
+      },
+      "told": false,
+      "muted": false,
+      "skip": false,
+      "quiet": false,
+      "done": null,
+      "can": [
+        "join",
+        "onmyway",
+        "extend",
+        "late",
+        "ended",
+        "decline",
+        "gonext",
+        "mute",
+        "skip"
+      ],
+      "level": "full",
+      "answer": "accepted",
+      "organizer": null,
+      "choices": [
+        {
+          "act": "join",
+          "word": "join",
+          "more": false,
+          "primary": true,
+          "enabled": true,
+          "tells": false,
+          "accept": false
+        },
+        {
+          "act": "onmyway",
+          "word": "onmyway",
+          "more": false,
+          "primary": false,
+          "enabled": true,
+          "tells": false,
+          "accept": false
+        },
+        {
+          "act": "extend",
+          "word": "stay",
+          "more": false,
+          "primary": false,
+          "enabled": true,
+          "tells": true,
+          "accept": false
+        },
+        {
+          "act": "late",
+          "word": "late",
+          "more": true,
+          "primary": false,
+          "enabled": true,
+          "tells": true,
+          "accept": false
+        },
+        {
+          "act": "late",
+          "word": "break_late",
+          "more": true,
+          "primary": false,
+          "enabled": true,
+          "tells": true,
+          "accept": false
+        },
+        {
+          "act": "ended",
+          "word": "ended",
+          "more": true,
+          "primary": false,
+          "enabled": true,
+          "tells": false,
+          "accept": false
+        },
+        {
+          "act": "decline",
+          "word": "decline",
+          "more": true,
+          "primary": false,
+          "enabled": true,
+          "tells": true,
+          "accept": false
+        },
+        {
+          "act": "mute",
+          "word": "mute",
+          "more": true,
+          "primary": false,
+          "enabled": true,
+          "tells": false,
+          "accept": false
+        },
+        {
+          "act": "skip",
+          "word": "hide",
+          "more": true,
+          "primary": false,
+          "enabled": true,
+          "tells": false,
+          "accept": false
+        }
+      ],
+      "also": {
+        "title": "Budget round",
+        "start": 1796637600,
+        "where": "Video call",
+        "join": "https://meet.example.com/Budget-round",
+        "unanswered": false,
+        "maybe": false,
+        "aside": true,
+        "own": false
+      },
+      "follows": false,
+      "level_after": null,
+      "ended_at": null,
+      "after": null,
+      "prices": [
+        {
+          "minutes": 5,
+          "costs": "waits",
+          "title": "Roadmap sync",
+          "takes": 5,
+          "people": 1,
+          "late": 1
+        },
+        {
+          "minutes": 10,
+          "costs": "waits",
+          "title": "Roadmap sync",
+          "takes": 10,
+          "people": 1,
+          "late": 1
+        },
+        {
+          "minutes": 15,
+          "costs": "waits",
+          "title": "Roadmap sync",
+          "takes": 15,
+          "people": 1,
+          "late": 1
+        }
+      ],
+      "extended": 0,
+      "go_at": 1796637480,
+      "pause": false,
+      "followed": null,
+      "nudge": false,
+      "saved": null,
+      "either": null,
+      "runs_until": null,
+      "then": null,
+      "away": false
+    },
+    "running": null,
+    "coming": null,
+    "asked": null,
+    "unread": null,
+    "overlap": {
+      "kind": "same",
+      "start": 1796637600,
+      "end": 1796641200,
+      "ask": null,
+      "decided": true,
+      "options": [
+        {
+          "id": "077d30aae9281a8e",
+          "rev": 0,
+          "title": "Roadmap sync",
+          "start": 1796637600,
+          "end": 1796639400,
+          "where": "Video call",
+          "join": "https://meet.example.com/Roadmap-sync",
+          "role": "organise",
+          "people": 1,
+          "minutes": 30,
+          "why": null,
+          "chosen": true,
+          "aside": false,
+          "leave_at": null,
+          "late": null,
+          "choices": []
+        },
+        {
+          "id": "073b0b4a3bb15cc5",
+          "rev": 0,
+          "title": "Budget round",
+          "start": 1796637600,
+          "end": 1796641200,
+          "where": "Video call",
+          "join": "https://meet.example.com/Budget-round",
+          "role": "required",
+          "people": 3,
+          "minutes": 30,
+          "why": null,
+          "chosen": false,
+          "aside": true,
+          "leave_at": null,
+          "late": 30,
+          "choices": [
+            {
+              "act": "decline",
+              "word": "decline",
+              "more": false,
+              "primary": false,
+              "enabled": true,
+              "tells": true,
+              "accept": false
+            },
+            {
+              "act": "late",
+              "word": "join_late",
+              "more": false,
+              "primary": false,
+              "enabled": true,
+              "tells": true,
+              "accept": false
+            },
+            {
+              "act": "leave",
+              "word": "leave",
+              "more": false,
+              "primary": false,
+              "enabled": true,
+              "tells": false,
+              "accept": false
+            },
+            {
+              "act": "choose",
+              "word": "choose_instead",
+              "more": true,
+              "primary": false,
+              "enabled": true,
+              "tells": false,
+              "accept": false
+            }
+          ]
+        }
+      ]
+    },
+    "long_run": null,
+    "notice": null
+  },
+  "all-said": {
+    "v": 1,
+    "object": {
+      "id": "077d30aae9281a8e",
+      "rev": 0,
+      "mode": "free",
+      "target": 1796637600,
+      "next_start": 1796637600,
+      "current": null,
+      "next": {
+        "title": "Roadmap sync",
+        "place": null,
+        "where": "Video call",
+        "join": "https://meet.example.com/Roadmap-sync",
+        "address": null,
+        "people": 1
+      },
+      "speaker": {
+        "name": "Heinzel",
+        "hat": "#0f766e",
+        "session": null
+      },
+      "told": false,
+      "muted": false,
+      "skip": false,
+      "quiet": false,
+      "done": null,
+      "can": [
+        "join",
+        "onmyway",
+        "late",
+        "decline",
+        "mute",
+        "skip"
+      ],
+      "level": "full",
+      "answer": "accepted",
+      "organizer": null,
+      "choices": [
+        {
+          "act": "join",
+          "word": "join",
+          "more": false,
+          "primary": true,
+          "enabled": true,
+          "tells": false,
+          "accept": false
+        },
+        {
+          "act": "onmyway",
+          "word": "onmyway",
+          "more": false,
+          "primary": false,
+          "enabled": true,
+          "tells": false,
+          "accept": false
+        },
+        {
+          "act": "late",
+          "word": "late",
+          "more": false,
+          "primary": false,
+          "enabled": true,
+          "tells": true,
+          "accept": false
+        },
+        {
+          "act": "decline",
+          "word": "decline",
+          "more": true,
+          "primary": false,
+          "enabled": true,
+          "tells": true,
+          "accept": false
+        },
+        {
+          "act": "mute",
+          "word": "mute",
+          "more": true,
+          "primary": false,
+          "enabled": true,
+          "tells": false,
+          "accept": false
+        },
+        {
+          "act": "skip",
+          "word": "hide",
+          "more": true,
+          "primary": false,
+          "enabled": true,
+          "tells": false,
+          "accept": false
+        }
+      ],
+      "also": {
+        "title": "Budget round",
+        "start": 1796637600,
+        "where": "Video call",
+        "join": "https://meet.example.com/Budget-round",
+        "unanswered": false,
+        "maybe": false,
+        "aside": true,
+        "own": false
+      },
+      "follows": false,
+      "level_after": null,
+      "ended_at": null,
+      "after": null,
+      "prices": [],
+      "extended": 0,
+      "go_at": 1796637480,
+      "pause": false,
+      "followed": null,
+      "nudge": false,
+      "saved": null,
+      "either": null,
+      "runs_until": null,
+      "then": null,
+      "away": false
+    },
+    "running": null,
+    "coming": null,
+    "asked": null,
+    "unread": null,
+    "overlap": {
+      "kind": "same",
+      "start": 1796637600,
+      "end": 1796641200,
+      "ask": null,
+      "decided": true,
+      "options": [
+        {
+          "id": "077d30aae9281a8e",
+          "rev": 0,
+          "title": "Roadmap sync",
+          "start": 1796637600,
+          "end": 1796639400,
+          "where": "Video call",
+          "join": "https://meet.example.com/Roadmap-sync",
+          "role": "organise",
+          "people": 1,
+          "minutes": 30,
+          "why": null,
+          "chosen": true,
+          "aside": false,
+          "leave_at": null,
+          "late": null,
+          "choices": []
+        },
+        {
+          "id": "073b0b4a3bb15cc5",
+          "rev": 0,
+          "title": "Budget round",
+          "start": 1796637600,
+          "end": 1796641200,
+          "where": "Video call",
+          "join": "https://meet.example.com/Budget-round",
+          "role": "required",
+          "people": 3,
+          "minutes": 30,
+          "why": null,
+          "chosen": false,
+          "aside": true,
+          "leave_at": null,
+          "late": 30,
+          "choices": [
+            {
+              "act": "decline",
+              "word": "decline",
+              "more": true,
+              "primary": false,
+              "enabled": true,
+              "tells": true,
+              "accept": false
+            },
+            {
+              "act": "late",
+              "word": "join_late",
+              "more": true,
+              "primary": false,
+              "enabled": true,
+              "tells": true,
+              "accept": false
+            },
+            {
+              "act": "choose",
+              "word": "choose_instead",
+              "more": false,
+              "primary": false,
+              "enabled": true,
+              "tells": false,
+              "accept": false
+            }
+          ]
+        }
+      ]
+    },
+    "long_run": null,
+    "notice": null
+  }
+}

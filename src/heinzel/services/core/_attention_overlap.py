@@ -33,7 +33,7 @@ WORTH_IT = timedelta(minutes=5)
 LONG_RUN = timedelta(hours=2)
 """Meetings without a break for this long are named in the morning."""
 
-Reason = Literal["organise", "required", "smaller", "earlier"]
+Reason = Literal["organise", "required", "smaller"]
 Asking = Literal["now", "quiet"]
 Role = Literal["organise", "required", "optional"]
 
@@ -69,6 +69,10 @@ class Option(_Record):
     )
     chosen: bool = Field(default=False, description="Whether you said that you go to this one.")
     aside: bool = Field(default=False, description="Whether you do not go to it, because you chose another one.")
+    leave_at: int | None = Field(
+        default=None,
+        description="When you leave it for the later one, in epoch seconds: what choosing that one means, or meant.",
+    )
     late: int | None = Field(
         default=None, description="On one set aside: how late you could still join it after the chosen one, in minutes."
     )
@@ -230,7 +234,7 @@ def rank(event: Event, me: str = "") -> tuple[bool, bool, int, datetime, str]:
 
 def _reason(first: Event, second: Event, me: str) -> Reason | None:
     one, other = rank(first, me), rank(second, me)
-    names: tuple[Reason, ...] = ("organise", "required", "smaller", "earlier")
+    names: tuple[Reason, ...] = ("organise", "required", "smaller")
     return next((name for name, mine, its in zip(names, one, other, strict=False) if mine != its), None)
 
 
@@ -248,13 +252,21 @@ def clusters(events: Sequence[Event]) -> list[list[Event]]:
     return [group for group in found if len(group) > 1]
 
 
-def _together(group: Sequence[Event], aside: frozenset[str], provider: str) -> list[Event]:
-    """The first meetings of the group that start at the same time, none of them set aside."""
+def _open(group: Sequence[Event], aside: frozenset[str], chosen: set[str], now: datetime, provider: str) -> list[Event]:
+    """The meetings of the first start nobody decided about: those that begin together, else the running and the next.
+
+    Leaving an earlier meeting for a later one is what happens without a word; it is asked about once all the same.
+    """
     left = [event for event in group if anchor_of(event, provider) not in aside]
     for event in left:
+        if event.start + ASK_NOW <= now:
+            continue
         same = [other for other in left if other.start == event.start]
         if len(same) > 1:
             return same
+        before = [other for other in left if other.start < event.start < other.end]
+        if before and anchor_of(event, provider) not in chosen:
+            return [max(before, key=lambda other: (other.start, other.id)), event]
     return []
 
 
@@ -303,21 +315,19 @@ def overlaps(
         if end <= now:
             continue
         names = {anchor_of(event, day.provider) for event in group}
-        picked = {
-            name
-            for name in names & day.picks.keys()
-            if name not in aside and _stands(day, events, name) and day.picks[name].over.keys() & aside
-        }
-        same = _together(group, aside, day.provider)
-        decided = not same and bool(picked)
-        start = (same or group[1:])[0].start
+        chosen = {name for name in names & day.picks.keys() if name not in aside and _stands(day, events, name)}
+        open_ = _open(group, aside, chosen, now, day.provider)
+        decided = not open_ and bool(chosen)
+        start = max(event.start for event in open_) if open_ else group[1].start
+        first = min((event.start for event in open_), default=start)
         ask: Asking | None = None
-        if same and start - ASK_NOW <= now < start + ASK_NOW:
+        if open_ and first == start and start - ASK_NOW <= now < start + ASK_NOW:
             ask = "now"
-        elif same and now < start and not busy and start.astimezone(zone).date() == today:
-            ask = "quiet" if not begun or now >= start - ASK_BEFORE else None
-        together = frozenset(anchor_of(event, day.provider) for event in same)
-        state = _State(aside=aside, picked=frozenset(picked), together=together, ask=ask, decided=decided)
+        elif open_ and now < first and not busy and first.astimezone(zone).date() == today:
+            # One that starts later, while another runs, is asked about before that one begins; then at its own start.
+            ask = "quiet" if not begun or now >= first - ASK_BEFORE else None
+        together = frozenset(anchor_of(event, day.provider) for event in open_)
+        state = _State(aside=aside, picked=frozenset(chosen), together=together, ask=ask, decided=decided)
         found.append(
             Overlap(
                 kind=_kind(group),
@@ -365,7 +375,7 @@ def _options(
     where: Callable[[Event], str | None],
     can: Callable[[Event], Can],
 ) -> list[Option]:
-    ordered = sorted(group, key=lambda event: rank(event, day.me))
+    ordered = sorted(group, key=lambda e: (anchor_of(e, day.provider) not in state.picked, *rank(e, day.me)))
     why = _reason(ordered[0], ordered[1], day.me)
     found: list[Option] = []
     for event in ordered:
@@ -389,12 +399,14 @@ def _options(
                 why=first,
                 chosen=name in state.picked,
                 aside=aside,
+                leave_at=None if aside else _left_at(day, group, state, event),
                 late=late,
                 choices=_acts(
                     event,
                     state,
                     aside=aside,
                     asked=name in state.together,
+                    chosen=name in state.picked,
                     settled=any(name in pick.settled for _, pick in over),
                     first=first is not None,
                     late=late,
@@ -405,12 +417,25 @@ def _options(
     return found
 
 
+def _left_at(day: Day, group: Sequence[Event], state: _State, event: Event) -> int | None:
+    """When `event` is left for a later one that is chosen, or asked about now."""
+    later = [
+        other.start
+        for other in group
+        if event.start < other.start < event.end
+        and anchor_of(other, day.provider) in state.picked | state.together
+        and anchor_of(other, day.provider) not in state.aside
+    ]
+    return int(min(later).timestamp()) if later else None
+
+
 def _acts(  # noqa: PLR0913 - what the person said and what can be carried out
     event: Event,
     state: _State,
     *,
     aside: bool,
     asked: bool,
+    chosen: bool,
     settled: bool,
     first: bool,
     late: int | None,
@@ -418,7 +443,7 @@ def _acts(  # noqa: PLR0913 - what the person said and what can be carried out
 ) -> list[Choice]:
     """Choose, or what to do about one set aside: decline, say how late, or leave it as it is.
 
-    One that starts at another time is asked about at its start; until then it can only be declined.
+    One that nothing asks about yet can only be declined.
     """
     if aside:
         asks = [
@@ -427,6 +452,8 @@ def _acts(  # noqa: PLR0913 - what the person said and what can be carried out
             *([] if settled else [Choice(act="leave", word="leave")]),
         ]
         return [*asks, Choice(act="choose", word="choose_instead", more=not settled)]
+    if chosen and not asked:
+        return []
     if not asked:
         return [Choice(act="decline", word="decline", tells=True, more=True)] if can.answer else []
     joins = state.ask == "now" and link_of(event) is not None

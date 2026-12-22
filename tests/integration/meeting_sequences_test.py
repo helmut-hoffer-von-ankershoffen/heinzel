@@ -20,7 +20,7 @@ from pydantic import BaseModel, ConfigDict, TypeAdapter
 from heinzel import Event, HeinzelError, Notifications
 from heinzel.kernel import CapabilityView
 from heinzel.modules import org
-from heinzel.modules.org import _steady
+from heinzel.modules.org import _agenda, _meetings_cache, _steady
 from heinzel.modules.org._attention_drafts import Writes
 from heinzel.modules.org._attention_service import FEATURE, push_due, serve_read
 from heinzel.modules.org._steady import LastGood
@@ -1299,3 +1299,83 @@ def test_my_own_appointment_during_a_meeting_is_announced(day: World) -> None:
     )
     day.events = [elsewhere("current", -60, 30), doctor]
     assert [line.split()[0] for line in runs(day, -9, 3)] == ["-5", "-2", "-1", "0", "2"]
+
+
+def test_the_cards_and_the_week_show_the_same_choice(day: World, monkeypatch: pytest.MonkeyPatch) -> None:
+    session = {"Authorization": f"Bearer {TOKEN}"}
+    monkeypatch.setattr(_agenda, "local_now", lambda _: day.now)
+    monkeypatch.setattr(org, "local_now", lambda _: day.now)
+    monkeypatch.setattr(_meetings_cache, "FRESH", 0.0)
+    monkeypatch.setattr(_meetings_cache, "STALE_LIMIT", 0.0)
+
+    def cards() -> dict:
+        return day.client.get("/api/org/meetings", headers=session).json()
+
+    def week() -> dict[str, str | None]:
+        found = day.client.get("/api/org/calendar", headers=session).json()["events"]
+        return {event["title"]: event["choice"] for event in found}
+
+    day.events = [*pair(), elsewhere("later", 90, 120)]
+    day.now = at(-8)
+    asked = cards()
+    assert (asked["overlap"]["ask"], asked["first"]["event"]["title"]) == ("now", "one")
+    assert "join" not in asked["first"]["can"], "each of the two has its own Join in the question"
+    assert week() == {"one": "open", "two": "open", "later": None}
+    goes_to(day, "two")()
+    shown = cards()
+    assert (shown["overlap"]["decided"], shown["first"]["event"]["title"]) == (True, "two")
+    assert "join" in shown["first"]["can"]
+    assert shown["then"]["event"]["title"] == "later", "the one set aside is no next meeting"
+    assert week() == {"one": "aside", "two": None, "later": None}
+    calendar(day, two="cancelled")()
+    day.now = at(-7)
+    back = cards()
+    assert (back["first"]["event"]["title"], back["notice"]["instead"]) == ("one", "one")
+
+
+def test_joining_the_other_one_from_inside_a_meeting_works_with_its_own_revision(day: World) -> None:
+    day.events = [_meeting("current", -60, 0), *pair()]
+    day.now = at(-5)
+    day.done(day.read(), "mute", on=True)  # the running meeting's object is a revision ahead
+    joined = day.act(option(day, "two"), "join")
+    assert joined.status_code == 200, joined.text
+    assert joined.json()["object"]["next"]["title"] == "two"
+    assert joined.json()["object"]["done"]["kind"] == "joined"
+
+
+def test_asked_early_about_a_later_start_the_answer_is_about_that_start_only(day: World) -> None:
+    day.events = [elsewhere("one", 0, 60), elsewhere("two", 45, 75), elsewhere("three", 55, 90)]
+    day.now = at(-20)
+    asked = body_of(day)["overlap"]
+    assert (asked["ask"], asked["start"]) == ("quiet", int(at(45).timestamp()))
+    assert day.act(option(day, "one"), "choose", about=asked["start"]).status_code == 200
+    assert body_of(day)["overlap"]["start"] == int(at(55).timestamp()), "the next one is asked about by itself"
+    found = runs(day, -12, 58)
+    assert not said(found, "two")
+    assert "0 three now. one is still on." in found
+    assert day.act(option(day, "two"), "leave", about=1).status_code == 400
+    assert (day.declined, day.mailed) == ([], [])
+
+
+def test_a_choice_that_names_no_start_silences_no_later_one(day: World) -> None:
+    day.events = [elsewhere("one", 0, 60), elsewhere("two", 45, 75)]
+    day.now = at(-20)
+    for about in ({}, {"about": int(at(44).timestamp())}):
+        assert day.act(option(day, "one"), "choose", **about).status_code == 200
+        assert not option(day, "two")["aside"]
+
+
+def test_ending_stands_first_on_the_card_of_the_running_meeting(day: World, monkeypatch: pytest.MonkeyPatch) -> None:
+    session = {"Authorization": f"Bearer {TOKEN}"}
+    monkeypatch.setattr(org, "local_now", lambda _: day.now)
+    monkeypatch.setattr(_meetings_cache, "FRESH", 0.0)
+    monkeypatch.setattr(_meetings_cache, "STALE_LIMIT", 0.0)
+    after = ([], [elsewhere("next", 0, 30)], [elsewhere("next", 12, 30)], pair())
+    for number, events in enumerate(after):
+        day.events = [elsewhere(f"current{number}", -60, 0), *events]
+        day.now = at(-4)
+        first = day.client.get("/api/org/meetings", headers=session).json()["first"]
+        assert first["choices"][0]["word"] == "ended", number
+        assert first["choices"][-1]["act"] == "extend", number
+    either = day.read()["either"]
+    assert [choice["word"] for choice in either if not choice["more"]] == ["ended", "stay"]

@@ -3,7 +3,7 @@
 When the person extends meeting X through the countdown (any head: web, app, notification action), and
 
 - `extend_notify_slack` is on, and the new end makes them late for their next meeting Y, hz sends one Slack direct
-  message, exactly "I'm stuck in X, will be N min late for Y.", to Y's organizer, or, when they organize Y, to Y's first
+  message, exactly "I'm running N min late for Y.", to Y's organizer, or, when they organize Y, to Y's first
   guest who accepted and isn't them. N is the minutes past Y's start, rounded up; nothing is sent when N <= 0.
 - `extend_updates_calendar` is on, hz moves X's end to the new end when they organize X, and Y's start to the new end
   when the extension runs into Y and they organize Y; Y's end stays, and Y is left alone when no time would be left.
@@ -45,6 +45,10 @@ class Extension:
     events: list[Event]
     item: str = ""
     """The countdown object it was made on, whose display says which way the message went."""
+    notify: bool = False
+    """Whether a message goes out, and whether own meetings move: decided once, when the person clicked."""
+    move: bool = False
+    me: str = ""
     following: Event | None = None
     """The one meeting it makes the person late for, as the countdown has it; none: nobody is told."""
 
@@ -134,7 +138,8 @@ def _notice(extension: Extension, upcoming: Event | None, me: frozenset[str]) ->
     to, why = recipient(upcoming, me)
     if to is None:
         return None, why
-    text = f"I'm stuck in {_title(extension.running)}, will be {late} min late for {_title(upcoming)}."
+    # Never the running meeting's title, guests or room: who gets this need not know of it.
+    text = f"I'm running {late} min late for {_title(upcoming)}."
     return LateNotice(to=to, text=text), None
 
 

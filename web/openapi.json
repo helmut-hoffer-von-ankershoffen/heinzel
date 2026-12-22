@@ -2673,6 +2673,22 @@
             "description": "Source calendar id, when reading several calendars.",
             "title": "Calendar Id"
           },
+          "choice": {
+            "anyOf": [
+              {
+                "enum": [
+                  "aside",
+                  "open"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "`aside`: you do not go to it, because you chose another meeting at that time; `open`: another one you accepted starts with it and you have not chosen.",
+            "title": "Choice"
+          },
           "color": {
             "anyOf": [
               {
@@ -3525,6 +3541,84 @@
         ],
         "title": "CatchUp",
         "type": "string"
+      },
+      "Chain": {
+        "additionalProperties": false,
+        "description": "What follows the next meeting without a break.",
+        "properties": {
+          "more": {
+            "description": "How many more meetings.",
+            "title": "More",
+            "type": "integer"
+          },
+          "until": {
+            "description": "When the last of them ends, in epoch seconds.",
+            "title": "Until",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "more",
+          "until"
+        ],
+        "title": "Chain",
+        "type": "object"
+      },
+      "Changed": {
+        "additionalProperties": false,
+        "description": "The meeting shown a moment ago changed: said once, quietly.",
+        "properties": {
+          "instead": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The meeting that counts again, because you had chosen the other one.",
+            "title": "Instead"
+          },
+          "kind": {
+            "description": "What happened to it.",
+            "enum": [
+              "moved",
+              "cancelled"
+            ],
+            "title": "Kind",
+            "type": "string"
+          },
+          "start": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "When it starts now; null for a cancelled one.",
+            "title": "Start"
+          },
+          "title": {
+            "description": "Its title.",
+            "title": "Title",
+            "type": "string"
+          },
+          "was": {
+            "description": "When it was to start, in epoch seconds.",
+            "title": "Was",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "kind",
+          "title",
+          "was"
+        ],
+        "title": "Changed",
+        "type": "object"
       },
       "Channel": {
         "description": "One way a notice can reach you, and whether it can now.",
@@ -6811,6 +6905,18 @@
             "title": "Extended",
             "type": "integer"
           },
+          "followed": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "What a stay-longer without a preview tells others and moves, for a minute.",
+            "title": "Followed"
+          },
           "go_at": {
             "anyOf": [
               {
@@ -6858,10 +6964,33 @@
             "title": "Rev",
             "type": "integer"
           },
+          "runs_until": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The running meeting's own end, while the next one starts before it.",
+            "title": "Runs Until"
+          },
           "skip": {
             "description": "Whether it shows no window and makes no sound.",
             "title": "Skip",
             "type": "boolean"
+          },
+          "then": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/Chain"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "What follows the next meeting without a break."
           }
         },
         "required": [
@@ -12151,6 +12280,34 @@
         "title": "Login",
         "type": "object"
       },
+      "LongRun": {
+        "additionalProperties": false,
+        "description": "Two hours or more of today's meetings without a break, said once in the morning.",
+        "properties": {
+          "end": {
+            "description": "When the last of them ends, in epoch seconds.",
+            "title": "End",
+            "type": "integer"
+          },
+          "start": {
+            "description": "When the first of them starts, in epoch seconds.",
+            "title": "Start",
+            "type": "integer"
+          },
+          "title": {
+            "description": "The meeting in the middle, which could end 5 minutes early.",
+            "title": "Title",
+            "type": "string"
+          }
+        },
+        "required": [
+          "start",
+          "end",
+          "title"
+        ],
+        "title": "LongRun",
+        "type": "object"
+      },
       "ManualInstall": {
         "additionalProperties": false,
         "description": "Owner-provided instructions and an optional HTTPS link; these are displayed, never executed.",
@@ -12410,11 +12567,44 @@
             "description": "The command that connects a calendar, when none is.",
             "title": "Fix"
           },
+          "long_run": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/LongRun"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Before the day's first meeting: two hours or more of meetings without a break."
+          },
+          "notice": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/Changed"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "That a meeting moved or was cancelled, for a minute."
+          },
           "now": {
             "description": "When it was read.",
             "format": "date-time",
             "title": "Now",
             "type": "string"
+          },
+          "overlap": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/Overlap"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Accepted meetings that overlap: which one do you go to, asked or answered."
           },
           "problem": {
             "anyOf": [
@@ -14287,6 +14477,224 @@
           "parameters"
         ],
         "title": "OperationDoc",
+        "type": "object"
+      },
+      "Option": {
+        "additionalProperties": false,
+        "description": "One of several meetings at the same time.",
+        "properties": {
+          "aside": {
+            "default": false,
+            "description": "Whether you do not go to it, because you chose another one.",
+            "title": "Aside",
+            "type": "boolean"
+          },
+          "choices": {
+            "description": "What you can do about it, in order.",
+            "items": {
+              "$ref": "#/components/schemas/Choice"
+            },
+            "title": "Choices",
+            "type": "array"
+          },
+          "chosen": {
+            "default": false,
+            "description": "Whether you said that you go to this one.",
+            "title": "Chosen",
+            "type": "boolean"
+          },
+          "end": {
+            "description": "When it ends, in epoch seconds.",
+            "title": "End",
+            "type": "integer"
+          },
+          "id": {
+            "description": "What an act on this meeting names.",
+            "title": "Id",
+            "type": "string"
+          },
+          "join": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Its https video link, if any.",
+            "title": "Join"
+          },
+          "late": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "On one set aside: how late you could still join it after the chosen one, in minutes.",
+            "title": "Late"
+          },
+          "leave_at": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "When you leave it for the later one, in epoch seconds: what choosing that one means, or meant.",
+            "title": "Leave At"
+          },
+          "minutes": {
+            "default": 0,
+            "description": "How many minutes of it overlap with another one of these.",
+            "title": "Minutes",
+            "type": "integer"
+          },
+          "people": {
+            "default": 0,
+            "description": "How many others take part, as far as the calendar says.",
+            "title": "People",
+            "type": "integer"
+          },
+          "rev": {
+            "default": 0,
+            "description": "Its revision, which an act names too.",
+            "title": "Rev",
+            "type": "integer"
+          },
+          "role": {
+            "anyOf": [
+              {
+                "enum": [
+                  "organise",
+                  "required",
+                  "optional"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "You organise it, are required or optional; null if unknown.",
+            "title": "Role"
+          },
+          "start": {
+            "description": "When it starts, in epoch seconds.",
+            "title": "Start",
+            "type": "integer"
+          },
+          "title": {
+            "description": "Its title.",
+            "title": "Title",
+            "type": "string"
+          },
+          "where": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Where it is as one short line; null when unknown.",
+            "title": "Where"
+          },
+          "why": {
+            "anyOf": [
+              {
+                "enum": [
+                  "organise",
+                  "required",
+                  "smaller"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Why it stands first: a hint only. Null on the others, or when nothing speaks for it.",
+            "title": "Why"
+          }
+        },
+        "required": [
+          "id",
+          "title",
+          "start",
+          "end"
+        ],
+        "title": "Option",
+        "type": "object"
+      },
+      "Overlap": {
+        "additionalProperties": false,
+        "description": "Accepted meetings that overlap, as one question.",
+        "properties": {
+          "ask": {
+            "anyOf": [
+              {
+                "enum": [
+                  "now",
+                  "quiet"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "now: the pop-up shows them all; quiet: only a card asks (in the morning and 30 minutes before, in no meeting); null: nothing asks, every view may show it.",
+            "title": "Ask"
+          },
+          "decided": {
+            "description": "Whether you chose.",
+            "title": "Decided",
+            "type": "boolean"
+          },
+          "end": {
+            "description": "When the last of them ends, in epoch seconds.",
+            "title": "End",
+            "type": "integer"
+          },
+          "kind": {
+            "description": "Two start together, one starts while another runs, or a short one lies inside a longer one.",
+            "enum": [
+              "same",
+              "partly",
+              "inside"
+            ],
+            "title": "Kind",
+            "type": "string"
+          },
+          "options": {
+            "description": "The meetings, the likeliest first.",
+            "items": {
+              "$ref": "#/components/schemas/Option"
+            },
+            "title": "Options",
+            "type": "array"
+          },
+          "start": {
+            "description": "When the question matters: the first start that needs an answer, in epoch seconds.",
+            "title": "Start",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "kind",
+          "start",
+          "end",
+          "decided",
+          "options"
+        ],
+        "title": "Overlap",
         "type": "object"
       },
       "OwnerNoticeTarget": {

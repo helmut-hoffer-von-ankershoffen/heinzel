@@ -42,6 +42,8 @@ class Request(Protocol):
     def rev(self) -> int: ...
     @property
     def act(self) -> str: ...
+    @property
+    def about(self) -> int | None: ...
 
 
 def acted_on(state: State) -> bool:
@@ -138,7 +140,15 @@ def said_which(day: Known, store: Store, item: Object | None, request: Request, 
     if event is None:
         return False
     if request.act == "choose":
-        go_to(day, store, event)
+        later = [
+            other
+            for other in counted(day)
+            if event.start < other.start < event.end and int(other.start.timestamp()) == request.about
+        ]
+        if later:  # asked about that later start: stay here to the end
+            store.picks = stay(store.picks, counted(day), event, later[0], day.provider)
+        else:
+            go_to(day, store, event)
     else:
         settled(day, store, event.id)
     return True

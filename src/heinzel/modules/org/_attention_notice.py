@@ -9,7 +9,7 @@ from datetime import datetime, timedelta
 from heinzel import Event
 from heinzel.modules.org._attention_choosing import day_of, instead_of
 from heinzel.modules.org._attention_store import Record, Store
-from heinzel.services.core._attention import MOVED_FAR, CalendarEvents, Notice, anchor_of
+from heinzel.services.core._attention import MOVED_FAR, CalendarEvents, Changed, anchor_of
 from heinzel.services.core._meeting_events import title_of
 
 SAID = timedelta(minutes=1)
@@ -23,7 +23,7 @@ def naming(record: Record, event: Event | None, provider: str) -> Record:
     return record.model_copy(update={"next_anchor": name, "next_start": int(event.start.timestamp())})
 
 
-def notice_of(found: CalendarEvents, store: Store, now: datetime) -> Notice | None:
+def notice_of(found: CalendarEvents, store: Store, now: datetime) -> Changed | None:
     """The meeting shown a moment ago that moved or was cancelled since, for `SAID`; said once.
 
     Only a complete read says so: one that misses a calendar proves nothing.
@@ -46,7 +46,7 @@ def notice_of(found: CalendarEvents, store: Store, now: datetime) -> Notice | No
             records[key] = record.model_copy(update=as_is)
             continue
         records[key] = record.model_copy(update={"said": since})
-        return Notice(
+        return Changed(
             kind="cancelled" if gone else "moved",
             title=title_of(event),
             start=None if gone else int(event.start.timestamp()),
@@ -56,7 +56,7 @@ def notice_of(found: CalendarEvents, store: Store, now: datetime) -> Notice | No
     return _unchosen(found, store, by_name, now)
 
 
-def _unchosen(found: CalendarEvents, store: Store, events: dict[str, Event], now: datetime) -> Notice | None:
+def _unchosen(found: CalendarEvents, store: Store, events: dict[str, Event], now: datetime) -> Changed | None:
     """The chosen meeting was cancelled or moved away, so another one counts again: said for `SAID`, then forgotten."""
     for name, held in list(store.picks.items()):
         event = events.get(name)
@@ -72,7 +72,7 @@ def _unchosen(found: CalendarEvents, store: Store, events: dict[str, Event], now
             del store.picks[name]
             continue
         store.picks[name] = held.model_copy(update={"said": since})
-        return Notice(
+        return Changed(
             kind="cancelled" if gone else "moved",
             title=title_of(event),
             start=None if gone else start,

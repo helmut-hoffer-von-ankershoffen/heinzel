@@ -66,7 +66,10 @@
       "where": "Room 2"
     },
     "fix": null,
+    "long_run": null,
+    "notice": null,
     "now": "2026-12-07T13:20:00Z",
+    "overlap": null,
     "problem": null,
     "saved": null,
     "then": null,

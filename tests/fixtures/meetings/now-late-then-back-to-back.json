@@ -5,6 +5,7 @@
     "countdown": {
       "after": null,
       "extended": 0,
+      "followed": null,
       "go_at": 1796651700,
       "going": false,
       "id": "b59bda6fee7e9682",
@@ -12,7 +13,12 @@
       "pause": false,
       "prices": [],
       "rev": 0,
-      "skip": false
+      "runs_until": null,
+      "skip": false,
+      "then": {
+        "more": 1,
+        "until": 1796657400
+      }
     },
     "countdown_target": 1796652000,
     "first": {
@@ -152,7 +158,10 @@
       "where": "Main street 1, Springfield"
     },
     "fix": null,
+    "long_run": null,
+    "notice": null,
     "now": "2026-12-07T14:03:00Z",
+    "overlap": null,
     "problem": null,
     "saved": null,
     "then": {

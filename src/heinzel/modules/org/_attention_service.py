@@ -182,6 +182,8 @@ class _Request(BaseModel):
     """Join or go and accept the invitation too, as the choice said."""
     other: Literal[True] | None = None
     """Join the other meeting at the same time, the object's `also`."""
+    about: int | None = Field(default=None, ge=0)
+    """With choose: the start the person was asked about (`overlap.start`), so that no other one is set aside."""
 
     @model_validator(mode="after")
     def _fields_fit_the_act(self) -> Self:
@@ -193,6 +195,9 @@ class _Request(BaseModel):
             raise ValueError(msg)
         if self.minutes is not None and self.act == "extend" and self.minutes not in MINUTES[self.act]:
             msg = f"`minutes` of {self.act} is one of {', '.join(map(str, MINUTES[self.act]))}"
+            raise ValueError(msg)
+        if self.about is not None and self.act != "choose":
+            msg = "`about` belongs to choose"
             raise ValueError(msg)
         if (self.draft is not None) != (self.act == "approve"):
             msg = "`draft` belongs to approve"
@@ -424,6 +429,8 @@ def _decide(  # noqa: PLR0913, PLR0917 - the request's parts and who speaks
         return AttentionAnswer(status=HTTPStatus.OK, body=_body(found, store, now, writes, speaker))
     if item is None or item.id != request.id:
         item, event = _one_of(found, store, request, now, writes, speaker)
+        if item is not None and request.act == "join":  # the choice made it the one counted down to: go on with that
+            request = request.model_copy(update={"id": item.id, "rev": item.rev})
     if item is None:
         return AttentionAnswer(status=HTTPStatus.NOT_FOUND, body={"error": "Not found"})
     if request.act == "late" and request.minutes not in {*USUAL, late_by(day_of(found, store), now, request.id)}:
@@ -616,7 +623,7 @@ def _carry(  # noqa: PLR0913, PLR0917 - the approved draft's parts and who speak
     body: dict[str, JsonValue] = AttentionRead().model_dump(mode="json")
     try:
         with opened(clock()) as store:
-            _settled(found, store, item, draft, done, via, made)
+            _settled(found, store, item, draft, done, via, made, writes or Writes())
             body = _body(found, store, clock(), writes, speaker)
     except HeinzelError:
         if not done:
@@ -639,6 +646,7 @@ def _settled(  # noqa: PLR0913, PLR0917 - the draft, what it was about and what 
     done: bool,
     via: Via,
     made: list[Extension] | None,
+    writes: Writes,
 ) -> None:
     """Record what became of a draft: its answer bridges until the calendar speaks, a failed one can go out again."""
     now, day = clock(), day_of(found, store)
@@ -662,7 +670,7 @@ def _settled(  # noqa: PLR0913, PLR0917 - the draft, what it was about and what 
         after = after.model_copy(update={"followed": int(now.timestamp()), "way": None})
     _change(store, item, after, via)
     if draft.act == "extend" and made is not None and after.target is not None:
-        extension = Longer(day, item, Writes()).until(after.target, now)
+        extension = Longer(day, item, writes, found.kept).until(after.target, now)
         if extension is not None:
             made.append(extension)
 

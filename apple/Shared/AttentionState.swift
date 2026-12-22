@@ -17,6 +17,8 @@ enum AttentionAct: String, Codable, Sendable, CaseIterable {
     case arrived, back, tell, accept, tentative
     /// The device's own act: opens the way to the next meeting's address. Never sent to hz.
     case directions
+    /// Of several meetings at one time: go to this one; leave one set aside as it is.
+    case choose, leave
     /// A short break until it is time to go; the focus time that follows; staying in the running meeting to its own end.
     case `break`, focus, stay
     /// Sends a draft the person was shown; never listed in `can`.
@@ -90,12 +92,34 @@ enum AttentionWords {
             String(localized: "ATTENTION_DECLINE_INVITATION", defaultValue: "Decline…")
         case "accept_join": String(localized: "ATTENTION_ACCEPT_JOIN", defaultValue: "Accept and join")
         case "accept_onmyway": String(localized: "ATTENTION_ACCEPT_ONMYWAY", defaultValue: "Accept, on my way")
+        case "choose": String(localized: "ATTENTION_CHOOSE", defaultValue: "I’ll go")
+        case "choose_instead": String(localized: "ATTENTION_CHOOSE_INSTEAD", defaultValue: "I’ll go to this one instead")
+        case "join_late": String(localized: "ATTENTION_JOIN_LATE", defaultValue: "Tell them I join late…")
+        case "leave": String(localized: "ATTENTION_LEAVE", defaultValue: "Leave as it is")
         case "break": String(localized: "ATTENTION_BREAK", defaultValue: "Short break")
         case "break_late": String(localized: "ATTENTION_BREAK_LATE", defaultValue: "Break, 5 min late…")
         case "focus": String(localized: "ATTENTION_FOCUS", defaultValue: "Start focus")
         case "stay_here": String(localized: "ATTENTION_STAY_HERE", defaultValue: "Stay here")
         case "rejoin": String(localized: "ATTENTION_REJOIN", defaultValue: "Join again")
         case "join_still": String(localized: "ATTENTION_JOIN_STILL", defaultValue: "Join late")
+        default: nil
+        }
+    }
+
+    static func role(_ role: String) -> String? {
+        switch role {
+        case "organise": String(localized: "ATTENTION_ROLE_ORGANISE", defaultValue: "You organize it")
+        case "required": String(localized: "ATTENTION_ROLE_REQUIRED", defaultValue: "Required")
+        case "optional": String(localized: "ATTENTION_ROLE_OPTIONAL", defaultValue: "Optional")
+        default: nil
+        }
+    }
+
+    static func why(_ reason: String) -> String? {
+        switch reason {
+        case "organise": String(localized: "ATTENTION_WHY_ORGANISE", defaultValue: "First, because you organize it")
+        case "required": String(localized: "ATTENTION_WHY_REQUIRED", defaultValue: "First, because you are required")
+        case "smaller": String(localized: "ATTENTION_WHY_SMALLER", defaultValue: "First, because the group is smaller")
         default: nil
         }
     }
@@ -187,6 +211,10 @@ struct AttentionObject: Codable, Equatable, Sendable {
     var goAt: Int? = nil
     /// A block of my own that begins while a meeting runs: one soft line at its start, though it is silent.
     var nudge: Bool? = nil
+    /// For a minute after a stay-longer that needed no preview: what goes to whom, and what moves.
+    var followed: String? = nil
+    /// What each stay-longer costs.
+    var prices: [Price]? = nil
     /// Set while two accepted meetings start then and the person has not chosen: neither is named alone.
     var either: [AttentionChoice]? = nil
 
@@ -199,6 +227,28 @@ struct AttentionObject: Codable, Equatable, Sendable {
         (self.skip, self.quiet, self.done, self.can, self.level) = (skip, quiet, done, can, level)
         (self.answer, self.organizer, self.choices, self.also) = (answer, organizer, choices, also)
         self.levelAfter = levelAfter
+    }
+
+    struct Price: Codable, Equatable, Sendable {
+        let minutes: Int
+        /// nothing, waits, focus, own or away.
+        let costs: String
+        var title: String? = nil
+        var takes: Int = 0
+        var people: Int = 0
+        var late: Int? = nil
+
+        var line: String {
+            let name = AttentionPresentation.short(title ?? "a private entry")
+            return switch costs {
+            case "waits": "\(name) waits \(takes) min\(people > 0 ? ", \(people) \(people == 1 ? "person" : "people")" : "")."
+                + ((late ?? 1) > 1 ? " It makes \(late!) meetings late." : "")
+            case "focus": "Takes \(takes) min of your focus time."
+            case "own": "Takes \(takes) min of \(name)."
+            case "away": "Takes \(takes) min of your time off."
+            default: "Costs nothing."
+            }
+        }
     }
 
     struct After: Codable, Equatable, Sendable {
@@ -229,7 +279,7 @@ struct AttentionObject: Codable, Equatable, Sendable {
 
     enum CodingKeys: String, CodingKey {
         case id, rev, served = "mode", follows, levelAfter = "level_after", target, nextStart = "next_start", current, next, speaker, told, muted, skip, quiet, done, can
-        case level, answer, organizer, choices, also, runsUntil = "runs_until", after, either, pause, goAt = "go_at", nudge
+        case level, answer, organizer, choices, also, runsUntil = "runs_until", after, followed, prices, either, pause, goAt = "go_at", nudge
     }
 
     /// The row to draw: hz's, without what this app does not know.
@@ -296,6 +346,56 @@ struct AttentionObject: Codable, Equatable, Sendable {
     func allows(_ act: AttentionAct) -> Bool { can.contains(act.rawValue) }
 }
 
+/// Accepted meetings at one time: which one does the person go to? hz decides whether it asks, the order and the acts.
+struct AttentionOverlap: Codable, Equatable, Sendable {
+    struct Option: Codable, Equatable, Sendable, Identifiable {
+        let id: String
+        var rev: Int = 0
+        let title: String
+        let start: Int
+        let end: Int
+        var placeLine: String? = nil
+        var join: String? = nil
+        /// organise, required or optional; nil when not known.
+        var role: String? = nil
+        var people: Int = 0
+        /// Minutes of it that overlap with another one.
+        var minutes: Int = 0
+        /// Why it stands first; nil when nothing speaks for it.
+        var why: String? = nil
+        var chosen: Bool = false
+        var aside: Bool = false
+        /// When it is left for the later one, in epoch seconds.
+        var leaveAt: Int? = nil
+        /// How late one could still join it after the chosen one, in minutes.
+        var late: Int? = nil
+        var choices: [AttentionChoice] = []
+
+        enum CodingKeys: String, CodingKey {
+            case id, rev, title, start, end, placeLine = "where", join, role, people, minutes, why, chosen, aside, leaveAt = "leave_at", late, choices
+        }
+
+        var joinURL: URL? { AttentionObject.Next(title: title, join: join).joinURL }
+        /// The acts this app has words for, the ones in sight first.
+        var row: [AttentionChoice] { choices.filter { $0.known != nil && AttentionWords.text($0.word) != nil } }
+        /// Set aside, and nothing said about it yet.
+        var unsettled: Bool { aside && choices.contains { $0.known == .leave } }
+
+        /// "You organize it · 4 people · overlaps 30 min"
+        var facts: String {
+            [role.flatMap(AttentionWords.role), people > 0 ? "\(people) \(people == 1 ? "person" : "people")" : nil,
+             minutes > 0 ? "overlaps \(minutes) min" : nil].compactMap { $0 }.joined(separator: " · ")
+        }
+    }
+
+    /// now: the window shows them all; quiet: only a card asks; nil: nothing asks.
+    var ask: String? = nil
+    var decided: Bool = false
+    /// The start it is about, in epoch seconds: a choice names it.
+    var start: Int? = nil
+    var options: [Option] = []
+}
+
 /// A message or calendar answer hz prepared; nothing is sent until it is approved.
 struct AttentionDraft: Codable, Equatable, Sendable {
     enum Effect: String, Codable, Sendable { case message, decline }
@@ -349,6 +449,8 @@ struct AttentionResponse: Codable, Equatable, Sendable {
     var coming: AttentionRunning? = nil
     /// A meeting not answered, or answered maybe, no later than `coming`: named as such, never as the next one.
     var asked: AttentionRunning? = nil
+    /// Accepted meetings at one time, to choose from or chosen; nil from an hz before the choice.
+    var overlap: AttentionOverlap? = nil
     var draft: AttentionDraft? = nil
     /// Answers to `approve`: true only once the adapter confirmed the message or the decline.
     var sent: Bool? = nil

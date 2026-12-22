@@ -34,8 +34,12 @@ export function CountdownStrip({ state }: { state: MeetingState }) {
   const left = target - Math.floor(now / 1000);
   const running = cards.first.kind === "now";
   let text: string;
-  if (left > 0) text = t(running ? "calendar.strip.endsIn" : "calendar.strip.startsIn", { time: mmss(left) });
-  else if (running) text = t("calendar.strip.startedAgo", { span: spanText(Math.round(-left / 60)) });
+  if (left > 0) {
+    const leaving = running && Boolean(cards.countdown?.runs_until);
+    text = t(leaving ? "calendar.strip.leaveIn" : running ? "calendar.strip.endsIn" : "calendar.strip.startsIn", {
+      time: mmss(left),
+    });
+  } else if (running) text = t("calendar.strip.startedAgo", { span: spanText(Math.round(-left / 60)) });
   else return null;
   const countdown = cards.countdown;
   return (
