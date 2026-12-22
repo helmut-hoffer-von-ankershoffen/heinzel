@@ -6,6 +6,8 @@ allowed. An action they have not allowed asks once first, so a plugin that updat
 on click unseen.
 """
 
+__lazy_modules__ = ["heinzel.modules.system.ui._choices_lock"]
+
 import inspect
 from collections.abc import Mapping
 from typing import Literal

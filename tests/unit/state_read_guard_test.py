@@ -39,7 +39,8 @@ ALLOWED: dict[tuple[str, str], str] = {
     ("modules/ai/access/_gateway.py", "_json"): NEVER_WRITTEN_BACK + " (a reply's text)",
     ("modules/ai/access/_service.py", "load"): CACHE + " (the last live check of each AI option)",
     ("modules/heinzel/_measure.py", "_json"): NEVER_WRITTEN_BACK + " (measuring a listing)",
-    ("modules/org/_attention_store.py", "_loaded"): "the F10 fix judges the file entry by entry (next commits)",
+    ("modules/org/_attention_store.py", "_facts_of"): "a copy of a file that does not fit is kept first"
+    " (`keep_damaged`); entries are judged one by one",
     ("modules/org/_extend_settings.py", "meeting_settings"): STRICT_SIDE + " (the meeting switches are off)",
     ("modules/org/_selection.py", "excluded"): PURE_READ,
     ("modules/system/_release_index.py", "_read"): CACHE,

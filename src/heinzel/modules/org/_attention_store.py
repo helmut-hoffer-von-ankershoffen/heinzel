@@ -20,6 +20,7 @@ from contextlib import contextmanager
 from dataclasses import dataclass, field
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
+from typing import Any, cast
 
 from pydantic import BaseModel, Field, JsonValue, TypeAdapter, ValidationError
 
@@ -29,6 +30,7 @@ from heinzel.modules.org._attention_drafts import Draft
 from heinzel.modules.org._reminder_service import Profile
 from heinzel.services.core._attention import Given, State
 from heinzel.services.core._attention_overlap import Picked
+from heinzel.services.core._durable_state import keep_damaged
 from heinzel.services.core._invitations import Known as Invited
 
 KEEP = timedelta(days=1)
@@ -112,12 +114,57 @@ class Store:
 _RECORDS = TypeAdapter(dict[str, Record])
 
 
+_SECTIONS: dict[str, TypeAdapter[Any]] = {
+    "records": TypeAdapter(_More),
+    "answers": TypeAdapter(Given),
+    "picks": TypeAdapter(Picked),
+    "week": TypeAdapter(Ran),
+    "invitations": TypeAdapter(Invited),
+}
+
+
+def _facts_of(more: Path) -> _Facts:
+    """The newer facts, each entry judged alone: one this build does not know drops that entry and no other.
+
+    A file that does not fit (an entry dropped, or no JSON at all) is kept beside it once, with its date, before the
+    next save makes the loss final.
+    """
+    if not more.exists():
+        return _Facts()
+    raw = more.read_bytes()
+    try:
+        return _Facts.model_validate_json(raw)
+    except ValidationError:
+        pass  # written by a newer hz, or half a file: judge each entry
+    keep_damaged(more, "The meeting countdown's newer facts")
+    try:
+        data: object = json.loads(raw)
+    except ValueError:
+        return _Facts()
+    if not isinstance(data, dict):
+        return _Facts()
+    table = cast("dict[str, object]", data)
+    found: dict[str, Any] = {}
+    for section, adapter in _SECTIONS.items():
+        entries = table.get(section)
+        if not isinstance(entries, dict):
+            continue
+        kept: dict[str, Any] = {}
+        for name, entry in cast("dict[str, object]", entries).items():
+            try:
+                kept[name] = adapter.validate_python(entry)
+            except ValidationError:
+                continue  # one answer, state or word this build does not know
+        found[section] = kept
+    reviewed = table.get("reviewed")
+    if isinstance(reviewed, str):
+        found["reviewed"] = reviewed
+    return _Facts(**found)
+
+
 def _loaded(path: Path, more: Path, now: datetime) -> Store:
     records = _RECORDS.validate_json(path.read_bytes()) if path.exists() else {}
-    try:
-        facts = _Facts.model_validate_json(more.read_bytes()) if more.exists() else _Facts()
-    except ValidationError:  # written by a newer hz: the countdown goes on without them
-        facts = _Facts()
+    facts = _facts_of(more)
     for name, record in records.items():
         held = facts.records.get(name)
         if held is not None and held.rev == record.state.rev:
