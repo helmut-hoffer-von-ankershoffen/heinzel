@@ -1026,6 +1026,17 @@ INSTALLED = [
         refusal=ValueError,
     ),
     Gate(
+        function=_kept_versions.Kept.verify,
+        ask=ask_kept_versions,
+        good=lambda: Case(there=True, version="1.0", known=True),
+        also={
+            "another version": (("version",), "2.0"),
+            "it is gone": (("there",), False),
+            "no record from before, and it is gone": ((), Case(there=False, version="1.0", known=False)),
+        },
+        refusal=HeinzelError,
+    ),
+    Gate(
         function=_update_rules.require_untouched,
         ask=ask_untouched,
         good=lambda: Case(record="x.py,sha256=1,1\n"),
