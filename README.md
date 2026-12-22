@@ -71,9 +71,9 @@ can see what feeds the Friday report. [Explore the ACME team stack →](https://
 
 **Meet the Heinzelmännchen.** In the web app each one shows what it is up to: **working** on a draft, **thinking** it
 over, **waiting for you** to approve, **asleep** when there is nothing to do, **blocked** until you fix something,
-**done** with a happy smile. In `hz` the three of them greet you, walks along during long work and marks a finished line.
-They are garnish, never a replacement for words: `hz system config set hz.playful false` (or Settings → General) turns
-them all off, and they stay away from JSON, pipes, CI and `NO_COLOR` anyway.
+**done** with a happy smile. In `hz` three of them greet you, a walking one keeps you company during long
+work and a small one marks a finished line. They are garnish, never a replacement for words: `hz system config set hz.playful false` (or search for
+`playful` in Settings) turns them all off, and they stay away from JSON, pipes, CI and `NO_COLOR` anyway.
 
 **What you can do today:**
 
@@ -347,10 +347,10 @@ A minimal core installation includes no plugins.
 
 Slack adapters are planned as first-party plugins too.
 
-### Community plugins
+### More first-party plugins
 
-Weather and the Example reference plugin live in heinzel-plugins too. Each is independently tested against a built
-core artifact:
+Weather and the Example reference plugin live in heinzel-plugins too, but the standard installation does not include
+them. Each is tested on its own against a built core artifact:
 
 | Plugin | What it does | Install |
 | --- | --- | --- |
@@ -391,7 +391,7 @@ greeting = "Moin"
 ```
 
 Joining a team is one line, the same for everyone, posted in its chat. It finds out who you are from your `gh` and
-`gws` logins, joins the team and sets up what is missing (`hz join` prints the line for the next person):
+`gws` logins, joins the team and sets up what is missing. At the end `hz join` prints the same line for the next person:
 
 ```bash
 uvx heinzel@latest join <team repository>

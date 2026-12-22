@@ -38,8 +38,11 @@ owned daemon is loaded or applying the standard profile would replace newer or e
 On Linux you need a systemd user manager in your session.
 Tailscale sharing is opt-in; installing its plugin does not make your workspace public.
 
-First interactive setup asks for missing name, team name and required profile details through normal configuration.
-Existing values are preserved. Setup is complete only when system health is green.
+First interactive setup asks for your name, your team name and any other required profile detail. Values that exist
+stay. It also asks **Set up AI later?** (default yes): answer yes to use Heinzel without an AI account. Chat then still
+needs AI access, and a scheduled Heinzel reports what it lacks. Setup is complete only when system health is green.
+Without a terminal, a first run that lacks required details returns an incomplete result: it asks nothing and does not
+open the app.
 
 The interactive launcher offers the scheduled daemon, web server after login and native notifier separately;
 each prompt defaults to **Yes**. Decline any choice with **No**. All selected installation runs in the verified
@@ -114,8 +117,8 @@ hz system keep NAME            # keep the installed version in every update, aut
 hz system keep NAME --undo     # take it from its repository again
 ```
 
-**Coming from [this release](https://github.com/helmut-hoffer-von-ankershoffen/heinzel/releases/tag/v0.9.64)
-or an earlier one**, which can't update past such a plugin: take it out once with
+**Coming from [0.9.64](https://github.com/helmut-hoffer-von-ankershoffen/heinzel/releases/tag/v0.9.64)
+or an earlier release**, which can't update past such a plugin: take it out once with
 `hz system plugin remove NAME`, run `hz system update`, and add the plugin again if you still can. This removes the
 installed plugin. With two or more such plugins, `uv tool install --reinstall --managed-python heinzel` installs hz
 from PyPI without plugins; then add back those you can read.
@@ -260,18 +263,6 @@ unchanged and ask for recovery help.
 A notice that no longer applies, such as *hz X is available* once X is installed, is a different matter:
 `hz system notify resolve` counts such notices, and with `--apply` marks them resolved.
 
-
-On first interactive setup, provide your real name, team and required profile details. Existing values are kept.
-Choose **Set up AI later** to use Heinzel without an AI account; this saves an explicit unconfigured choice for uses
-that run only when asked. Existing provider selections are kept.
-
-Asking or sending a chat still requires configured
-access, and an active scheduled Heinzel still reports missing capabilities. Setup finishes only after actual system
-health is up. A bare noninteractive first use with missing required profile details returns an incomplete result
-without prompting or opening the app.
-
-Scripts and applications start a foreground server with `hz ui serve`; bare `hz ui` shows the group's help and
-never starts a listener.
 
 ## Uninstall offline
 
