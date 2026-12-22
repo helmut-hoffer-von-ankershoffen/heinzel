@@ -121,6 +121,10 @@ export const settings = {
   "settings.otherName": "{what}: other",
   "settings.onlyInstalled": "not set: {adapter} serves it, the only one installed",
   "settings.linkOverlap": "Links refused: two connectors claim the same host",
+  "settings.projectFile.title": "A project's settings that don't count",
+  "settings.projectFile.body":
+    "{file} sets {names}. A project can't set that, so it doesn't count. Set what you want here; it then holds everywhere.",
+  "settings.projectFile.close": "Close this note",
   "settings.pending.changed": "{names} changed.",
   "settings.pending.plugins": "plugins",
   "settings.pending.restartToApply": "Restart to finish.",

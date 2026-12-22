@@ -20,7 +20,7 @@ from heinzel.modules.system.doctor import _activity, _compute
 from heinzel.modules.system.doctor import _repair_walk as fixing
 from heinzel.modules.system.doctor._self_heal import Healer, HealReport
 from heinzel.services.core import _github_limit
-from heinzel.services.core._project_settings import ignored_project_settings
+from heinzel.services.core._project_settings import environment_name, ignored_project_settings
 from heinzel.services.core._settings import unknown_update_channel
 from heinzel.services.install._channels import shown_version
 from heinzel.spec._activity import WINDOWS, ActivityReport
@@ -272,8 +272,9 @@ def core(kernel: Kernel) -> list[Check]:
         Check(
             name=f"project setting {key}",
             status=Status.DEGRADED,
-            detail=f"{project} sets it, which only the user, site or HZ_CONFIG file may; it is ignored",
-            fix=f"Remove it from {project}, or set it in your user configuration: hz system config set {key}",
+            detail=f"{project} sets it, which a project can't; it is ignored",
+            fix=f"Take it out of {project}. If you want it, set it for yourself: hz system config set {key} VALUE; for "
+            f"this project alone, set {environment_name(key)} in its environment",
         )
         for key in ignored_project_settings(kernel)
     )

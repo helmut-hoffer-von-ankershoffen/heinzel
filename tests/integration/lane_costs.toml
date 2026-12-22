@@ -219,6 +219,7 @@
 "integration/web_plugin_refresh_test.py" = 1.5
 "integration/web_plugin_unpin_test.py" = 1.2
 "integration/web_pwa_test.py" = 0.3
+"integration/web_removed_device_test.py" = 9.6
 "integration/web_security_test.py" = 5.3
 "integration/web_share_test.py" = 3.9
 "integration/web_state_directory_test.py" = 5.9
@@ -448,6 +449,7 @@
 "integration/web_plugin_refresh_test.py" = 1.5
 "integration/web_plugin_unpin_test.py" = 1.2
 "integration/web_pwa_test.py" = 0.3
+"integration/web_removed_device_test.py" = 9.6
 "integration/web_security_test.py" = 5.3
 "integration/web_share_test.py" = 3.9
 "integration/web_state_directory_test.py" = 5.9

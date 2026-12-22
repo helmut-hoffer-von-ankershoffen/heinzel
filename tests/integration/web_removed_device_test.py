@@ -5,15 +5,17 @@ import contextlib
 import json
 import os
 import threading
+from concurrent.futures import ThreadPoolExecutor
 
+import anyio
 import pytest
 from starlette.testclient import TestClient
-from typer.testing import CliRunner
 
 from heinzel import HeinzelError, Kernel, Module, Notifications
-from heinzel.heads import cli, web
+from heinzel.heads import web
 from heinzel.modules.system.client import Devices, McpTokens
 from heinzel.testing import scaled
+from heinzel.testing.transports import CliHarness, WebHarness
 
 pytestmark = pytest.mark.integration
 
@@ -41,17 +43,14 @@ def world(make_kernel, monkeypatch, tmp_path, released):
         released.wait(scaled(60))
         return "done"
 
-    stopping = web.Stopping()
-    devices = Devices(tmp_path / "web")
-    app = web.build(
-        make_kernel(builtins=True, slow=slow), port=None, token=TOKEN, static=None, devices=devices, stopping=stopping
-    )
+    harness = WebHarness(make_kernel(builtins=True, slow=slow), token=TOKEN)
+    elsewhere = Devices(harness.devices.directory)
 
     def finish() -> None:
         released.set()
-        stopping.stop()
+        elsewhere.revoke("all")  # ends what a test left open
 
-    yield app, devices, Devices(tmp_path / "web"), finish
+    yield harness.app, harness.devices, elsewhere, finish
     finish()
 
 
@@ -121,7 +120,7 @@ def test_a_removed_devices_event_stream_ends_at_once(world, method, path):
         for name, token in (("lost", lost_token), ("kept", kept_token)):
             threading.Thread(target=read, args=(client, name, token), daemon=True).start()
         try:
-            assert not ended["lost"].wait(1.5)  # it is open
+            assert not ended["lost"].wait(scaled(1.5))  # it is open
             elsewhere.revoke(lost.id)
             assert ended["lost"].wait(AT_ONCE)
             assert not ended["kept"].is_set()
@@ -138,11 +137,11 @@ def ended(make_kernel, monkeypatch) -> tuple[Kernel, list[bool]]:
     return kernel, told
 
 
-def test_unpairing_in_the_app_ends_the_devices_pushes(ended, monkeypatch, tmp_path):
+def test_unpairing_in_the_app_ends_the_devices_pushes(ended, monkeypatch):
     kernel, told = ended
     monkeypatch.setattr(web._kit, "LOOPBACK", web._kit.LOOPBACK | {"testserver"})
-    devices = Devices(tmp_path / "web")
-    client = TestClient(web.build(kernel, port=None, token=TOKEN, static=None, devices=devices))
+    harness = WebHarness(kernel, token=TOKEN)
+    client, devices = TestClient(harness.app), harness.devices
     tokens = [devices.pair(name)[1] for name in ("Phone", "Tablet")]
     for token in tokens:
         answer = client.request("DELETE", "/api/_web/device", headers={"authorization": f"Bearer {token}"})
@@ -156,7 +155,7 @@ def test_unpairing_on_the_command_line_ends_them_and_names_what_it_cant_link(end
     monkeypatch.setattr(web, "devices_for_user", lambda: devices)
     phone, _ = devices.pair("Phone")
     devices.pair("Tablet")
-    done = CliRunner().invoke(cli.build(kernel), ["ui", "serve", "--revoke", phone.id])
+    done = CliHarness(kernel).invoke(["ui", "serve", "--revoke", phone.id])
     assert done.exit_code == 0, done.output
     assert told == [False]
     assert "Unpaired" in done.output
@@ -204,6 +203,43 @@ def test_a_revoked_mcp_tokens_open_stream_ends_at_once(make_kernel, tmp_path):
 
     asyncio.run(scenario())
     assert sent[-1] == {"type": "http.response.body", "body": b"", "more_body": False}
+
+
+def test_a_failing_app_and_a_request_somebody_cancels_stay_what_they_are():
+    from heinzel.heads.web import _removed
+
+    async def failing(scope, receive, send):
+        del scope, receive, send
+        raise ZeroDivisionError
+
+    async def nothing(message) -> None:
+        del message
+
+    async def scenario() -> None:
+        with pytest.raises(ZeroDivisionError):  # not an exception group
+            await _removed.while_allowed(failing, {}, None, nothing, lambda: lambda: True)
+        for _ in range(20):
+            with anyio.move_on_after(0.02) as scope:  # the scope that cancels takes its own cancellation back
+                await _removed.while_allowed(_forever, {}, None, nothing, lambda: lambda: True)
+            assert scope.cancelled_caught
+
+    anyio.run(scenario)
+
+
+def test_busy_worker_threads_dont_delay_the_end():
+    from heinzel.heads.web import _removed
+
+    async def scenario() -> None:
+        loop, busy = asyncio.get_running_loop(), threading.Event()
+        loop.set_default_executor(ThreadPoolExecutor(max_workers=1))
+        held = loop.run_in_executor(None, busy.wait, scaled(30))
+        try:
+            await asyncio.wait_for(_removed.removed(lambda: False), AT_ONCE)
+        finally:
+            busy.set()
+            await held
+
+    asyncio.run(scenario())
 
 
 def test_a_store_that_cant_be_read_ends_it_within_half_a_minute(monkeypatch):

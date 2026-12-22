@@ -56,7 +56,8 @@ def _name_ignored_settings(kernel: "HeadKernel", arguments: list[str]) -> None:
         path = next(file.path for file in kernel.config.files if file.scope == "project")
         text = (
             f"{path} sets {', '.join(ignored)}: a project can't, so that is ignored. "
-            "If you want it, set it for yourself: hz system config set, or the environment."
+            "If you want it, set it for yourself with hz system config set, or for this project in its environment; "
+            "hz system doctor names each."
         )
         cli.err_console.print(cli.message("Ignored:", text), highlight=False, soft_wrap=True)
 

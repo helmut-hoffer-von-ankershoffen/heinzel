@@ -8525,6 +8525,11 @@ export interface components {
              */
             files: components["schemas"]["ConfigFileInfo"][];
             /**
+             * Ignored In Project
+             * @description What the project's `hz.toml` sets though a project can't, as section.key: it doesn't count.
+             */
+            ignored_in_project?: string[];
+            /**
              * Settings
              * @description Every setting in effect.
              */

@@ -50,6 +50,7 @@ from heinzel.modules.system.config._options import apply, lookup
 from heinzel.modules.system.config._reveal import Revealer
 from heinzel.modules.system.config._schema import reference_hints, setting_schemas
 from heinzel.services.core._chat_limits import check_setting_write
+from heinzel.services.core._project_settings import ignored_project_settings
 
 HEADER = """\
 # Heinzelmännchen configuration.
@@ -101,6 +102,7 @@ class ConfigService(ConfigEditor):
         environment = _variables()
         return ConfigReport(
             files=[self._file(file) for file in config.files],
+            ignored_in_project=ignored_project_settings(self._kernel, config),
             can_reveal=self.revealer.unsupported() is None,
             file_manager=self.revealer.file_manager,
             settings=[

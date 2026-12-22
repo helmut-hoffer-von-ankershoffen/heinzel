@@ -3,7 +3,7 @@
 from collections.abc import Iterable
 from typing import Any, Protocol
 
-from heinzel.services.core._config import Config
+from heinzel.services.core._config import Config, env_prefix
 from heinzel.services.core._settings import Settings
 from heinzel.spec._basic_lets import Let
 from heinzel.spec._capability_bindings import CAPABILITIES_SECTION, CapabilitySettings
@@ -20,9 +20,13 @@ class _Kernel(Protocol):
     def lets[L: Let](self, kind: type[L], /) -> Iterable[tuple[Any, L]]: ...
 
 
-def ignored_project_settings(kernel: _Kernel) -> list[str]:
-    """`section.key` of every setting the project's `hz.toml` sets though a project can't; none of them applies."""
-    if not any(file.scope == "project" for file, _ in kernel.config.layers):
+def ignored_project_settings(kernel: _Kernel, config: Config | None = None) -> list[str]:
+    """`section.key` of every setting the project's `hz.toml` sets though a project can't; none of them applies.
+
+    `config` is the configuration read again, for a head that keeps running; the kernel's own when not given.
+    """
+    config = config or kernel.config
+    if not any(file.scope == "project" for file, _ in config.layers):
         return []
     models: list[tuple[str, type[ModuleSettings]]] = [
         (KERNEL_SECTION, Settings),
@@ -35,8 +39,14 @@ def ignored_project_settings(kernel: _Kernel) -> list[str]:
     return [
         f"{section}.{key}"
         for section, model in models
-        for key in kernel.config.project_keys(section, model.user_only_fields())
+        for key in config.project_keys(section, model.user_only_fields())
     ]
 
 
-__all__ = ["ignored_project_settings"]
+def environment_name(key: str) -> str:
+    """The environment variable of the setting `key` (`section.name`), which one project can set for itself."""
+    section, _, name = key.rpartition(".")
+    return f"{env_prefix(section)}{name.upper().replace('-', '_')}"
+
+
+__all__ = ["environment_name", "ignored_project_settings"]

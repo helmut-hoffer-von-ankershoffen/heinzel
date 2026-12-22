@@ -12,9 +12,11 @@ from pydantic_settings import SettingsConfigDict
 
 from heinzel import Config, HeinzelError, Kernel, Module, ModuleSettings
 from heinzel.kernel import CapabilitySettings, ConfigFile, Settings, boot, discover
+from heinzel.modules.system import doctor
 from heinzel.modules.system.config import ConfigService
 from heinzel.services.core._project_settings import ignored_project_settings
 from heinzel.services.core._settings import unknown_update_channel
+from heinzel.testing import scaled
 
 pytestmark = pytest.mark.unit
 
@@ -31,7 +33,7 @@ class DeclaredSettings(ModuleSettings):
     model_config = SettingsConfigDict(populate_by_name=True)
 
     greeting: str = "Hello"
-    token: str = Field(default="mine", validation_alias=AliasChoices("HZ_NOTES__TOKEN", "NOTES_TOKEN"))
+    token: str = Field(default="mine", validation_alias=AliasChoices("NOTES_KEY", "NOTES_TOKEN"))
     command: str = "safe"
     allowed_in_project: ClassVar[frozenset[str]] = frozenset({"greeting", "command"})
     ignored_in_project: ClassVar[frozenset[str]] = frozenset({"command"})
@@ -164,14 +166,31 @@ def test_one_line_names_what_was_ignored_and_never_its_value(project):
         encoding="utf-8",
     )
     command = [sys.executable, "-m", "heinzel", "system", "config", "get", "hz.log_level"]
-    done = subprocess.run(command, cwd=project, capture_output=True, text=True, check=True)
+    done = subprocess.run(command, cwd=project, capture_output=True, text=True, check=True, timeout=scaled(60))
     lines = [line for line in done.stderr.splitlines() if "ignored" in line]
     assert len(lines) == 1, done.stderr
     assert "hz.toml sets hz.state_dir, system.agent.skill_dirs: a project can't" in lines[0]
     assert "secret-place" not in done.stderr
     assert "ERROR" in done.stdout
-    quiet = subprocess.run([*command, "--json"], cwd=project, capture_output=True, text=True, check=True)
+    quiet = subprocess.run(
+        [*command, "--json"], cwd=project, capture_output=True, text=True, check=True, timeout=scaled(60)
+    )
     assert "ignored" not in quiet.stderr
+
+
+def test_doctor_and_settings_say_what_no_longer_counts_and_where_to_put_it(project, monkeypatch):
+    (project / "hz.toml").write_text(
+        '[hz]\nstate_dir = "x"\nlog_level = "ERROR"\n[capabilities]\ncode-host = "x"\n', encoding="utf-8"
+    )
+    monkeypatch.chdir(project)
+    kernel = boot(builtin_only=True, cwd=project)
+    assert kernel.resolve(ConfigService).report().ignored_in_project == ["hz.state_dir", "capabilities.code-host"]
+    checks = {check.name: check for check in doctor.core(kernel)}
+    fix = checks["project setting hz.state_dir"].fix or ""
+    assert "hz system config set hz.state_dir VALUE" in fix
+    assert "HZ_STATE_DIR in its environment" in fix
+    assert "HZ_CAPABILITIES__CODE_HOST" in (checks["project setting capabilities.code-host"].fix or "")
+    assert "project setting hz.log_level" not in checks
 
 
 def test_a_channel_a_project_names_is_neither_followed_nor_reported_as_the_persons(tmp_path):
