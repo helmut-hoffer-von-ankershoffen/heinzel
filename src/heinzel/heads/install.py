@@ -8,7 +8,7 @@ import stat
 import subprocess
 import sys
 import tempfile
-from collections.abc import Generator, Mapping
+from collections.abc import Callable, Generator, Mapping
 from contextlib import contextmanager
 from http import HTTPStatus
 from http.client import HTTPMessage
@@ -274,42 +274,68 @@ def channel_profile(settings: Settings) -> AppProfile:
     return latest_profile()
 
 
-def excluded_plugins(history: Path) -> set[str]:
+def _doubtful(
+    standard: set[str], excluded: set[str], cut: list[str], installed: Callable[[], set[str]], *, unreadable: bool
+) -> set[str]:
+    """The standard plugins to leave out because a damaged line may have removed them.
+
+    What is installed now decides: one that is not installed stays out. On a machine with no installation, only a
+    plugin named in a damaged line stays out (a history that can't be read at all names none).
+    """
+    here = installed()
+    if here:
+        return {name for name in standard - excluded - {"heinzel"} if name not in here}
+    if unreadable:
+        return set()
+    return {name for name in standard - excluded - {"heinzel"} if any(name in line for line in cut)}
+
+
+def _apply(event: dict[str, object], excluded: set[str]) -> None:
+    """One event of the history: a removal excludes the plugin, an add clears it."""
+    distribution = event.get("distribution")
+    name = canonicalize_name(distribution) if isinstance(distribution, str) else ""
+    if name and event.get("action") == "remove":
+        excluded.add(name)
+    elif name and event.get("action") in {"add", "develop"}:
+        excluded.discard(name)
+
+
+def excluded_plugins(
+    history: Path, standard: set[str] | None = None, installed: Callable[[], set[str]] = set
+) -> set[str]:
     """Explicit removals win over default inclusion; a subsequent explicit add clears that exclusion.
 
-    Only a missing history means no removals. A history that can't be read, or a line that does not parse, stops the
-    installer: a plugin the person removed would be installed again.
-
-    Raises:
-        HeinzelError: If the history can't be read now or holds a line that does not parse.
+    Only a missing history means no removals. A line that does not parse, or a history that can't be read, never
+    stops the installer: what is installed now decides, a standard plugin that is not installed stays out, and one
+    line per plugin names `hz system plugin add NAME`.
     """
     excluded: set[str] = set()
+    cut: list[str] = []
+    unreadable = False
     try:
         text = history.read_text(encoding="utf-8")
     except FileNotFoundError:
         return excluded
-    except OSError as error:
-        why = error.strerror or type(error).__name__
-        msg = f"The plugin history {history} can't be read now ({why}); nothing was installed."
-        raise HeinzelError(msg) from error
-    for number, line in enumerate(text.splitlines(), start=1):
+    except OSError:
+        text, unreadable = "", True
+    for line in text.splitlines():
         if not line.strip():
             continue
         try:
             event = json.loads(line)
         except ValueError:
-            msg = f"Line {number} of the plugin history {history} can't be read; nothing was installed."
-            raise HeinzelError(msg) from None
+            cut.append(line)
+            continue
         if not isinstance(event, dict):
             continue  # valid JSON that is no event
-        distribution = event.get("distribution")
-        name = canonicalize_name(distribution) if isinstance(distribution, str) else ""
-        if not name:
-            continue
-        if event.get("action") == "remove":
-            excluded.add(name)
-        elif event.get("action") in {"add", "develop"}:
-            excluded.discard(name)
+        _apply(event, excluded)
+    if cut or unreadable:
+        doubtful = _doubtful(standard or set(), excluded, cut, installed, unreadable=unreadable)
+        excluded |= doubtful
+        for name in sorted(doubtful):
+            sys.stderr.write(
+                f"{name} was left out: the plugin history is damaged. Add it: hz system plugin add {name}\n"
+            )
     return excluded
 
 
@@ -683,7 +709,11 @@ def main(argv: list[str] | None = None, *, newer_profile: AppProfile | None = No
             _refuse_older_than_kept(profile, settings, tool=not args.python)
         # History is data only. Disabled modules remain disabled in the untouched configuration file.
         history = args.history or settings.data_dir / "plugins.jsonl"
-        exclusions = excluded_plugins(history)
+        exclusions = excluded_plugins(
+            history,
+            {item.name for item in profile.artifacts},
+            lambda: {canonicalize_name(Requirement(r).name) for r in existing_requirements()},
+        )
         selected = [item for item in profile.artifacts if item.name == "heinzel" or item.name not in exclusions]
         (sys.stdout if args.dry_run else sys.stderr).write(
             f"Heinzelmännchen {profile.core_version}: "

@@ -10,27 +10,24 @@ import pytest
 pytestmark = pytest.mark.unit
 
 
-def test_the_plugin_history_that_can_not_be_read_or_is_cut_stops_the_installer(tmp_path, failing):
-    from heinzel import HeinzelError
+def test_the_plugin_history_that_can_not_be_read_or_is_cut_stops_nothing(tmp_path, failing, capsys):
     from heinzel.heads.install import excluded_plugins
 
     history = tmp_path / "plugins.jsonl"
+    standard = {"heinzel", "heinzel-x", "heinzel-y"}
     assert excluded_plugins(history) == set()  # missing: no removals
     history.write_text(
-        json.dumps({"action": "add", "distribution": "heinzel-slack"})
-        + "\n"
-        + json.dumps({"action": "remove", "distribution": "heinzel-slack"})
-        + "\n",
+        json.dumps({"action": "add", "distribution": "heinzel-x"}) + '\n{"at":"2026","action":"remove","distribu',
         encoding="utf-8",
     )
-    assert excluded_plugins(history) == {"heinzel-slack"}
+    assert excluded_plugins(history, standard, lambda: {"heinzel-x"}) == {"heinzel-y"}  # base: the installer stopped
+    assert "hz system plugin add heinzel-y" in capsys.readouterr().err
+    assert excluded_plugins(history, standard, set) == set()  # a new machine: nothing to go by
+    history.write_text(json.dumps({"action": "remove", "distribution": "heinzel-y"}) + "\n", encoding="utf-8")
+    assert excluded_plugins(history, standard, lambda: {"heinzel-x"}) == {"heinzel-y"}  # a whole history: as before
     failing(history, "ETIMEDOUT", -1)
-    with pytest.raises(HeinzelError, match="can't be read"):  # base: nothing removed, the plugin came back
-        excluded_plugins(history)
-    failing.off()
-    history.write_text(history.read_text(encoding="utf-8")[:-20] + "\n", encoding="utf-8")
-    with pytest.raises(HeinzelError, match="Line 2"):
-        excluded_plugins(history)
+    assert excluded_plugins(history, standard, lambda: {"heinzel-x"}) == {"heinzel-y"}  # unreadable: as installed
+    assert excluded_plugins(history, standard, set) == set()
 
 
 def test_one_failed_open_of_the_startup_record_stops_before_the_reinstall(tmp_path, monkeypatch):
