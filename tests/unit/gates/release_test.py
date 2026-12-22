@@ -7,7 +7,19 @@ from dataclasses import replace
 
 import pytest
 
-from tests._fail_closed import GONE, ROOT, Case, Gate, assert_fails_closed, give, ids, reading, script
+from tests._fail_closed import (
+    ENDED,
+    GONE,
+    ROOT,
+    UNFINISHED,
+    Case,
+    Gate,
+    assert_fails_closed,
+    give,
+    ids,
+    reading,
+    script,
+)
 from tests.unit import (
     main_batch_test,
     merge_gate_test,
@@ -296,7 +308,92 @@ def main_evidence():
     return Case({**release_chain_test.routes(), f"commits/{TIP}/pulls": []})
 
 
+CANDIDATE_RUNS = f"actions/workflows/ci.yml/runs?head_sha={release_candidate_test.HEAD}&per_page=100"
+
+
+def release_pr_evidence():
+    """Everything GitHub says about a release PR whose CI passed, and its source artifact."""
+    test = release_candidate_test
+    found = served()
+    run = found["answers"][RUN]
+    listed = {"total_count": 1, "workflow_runs": [run]}
+    content = {
+        "total_commits": 1,
+        "commits": [{"sha": test.HEAD, "commit": {"message": "chore(release): v0.9.18"}}],
+        "files": [{"filename": name, "status": "modified"} for name in ("pyproject.toml", "uv.lock")],
+    }
+    head = f"commits/{test.HEAD}"
+    more = {
+        CANDIDATE_RUNS: listed,
+        f"{CANDIDATE_RUNS}&page=1": listed,
+        f"compare/{test.BASE}...{test.HEAD}": content,
+        head: {**found["answers"][head], "parents": [{"sha": test.BASE}]},
+    }
+    blobs = {
+        name.replace(test.MERGE, test.HEAD): blob for name, blob in found["answers"].items() if "contents/" in name
+    }
+    return Case(answers=Case({**found["answers"], **more, **blobs}), archive=found["archive"])
+
+
+def ask_release_pr(evidence, world):
+    world.patch.setattr(chain, "download_artifact", lambda *_: give(evidence["archive"]))
+    read = reading(evidence["answers"])
+    listing = evidence["answers"][CANDIDATE_RUNS]
+    same = {f"{CANDIDATE_RUNS}&page=1": listing}  # both readers of the list see the same answer
+    return chain.verify_candidate(
+        lambda path: give(same[path]) if path in same else read(path), release_candidate_test.PR, "0.9.18"
+    )
+
+
+def each_run_as(**change):
+    """The candidate's run with other facts, in the list as well as on its own."""
+    evidence = release_pr_evidence()
+    run = {**evidence["answers"][RUN], **change}
+    listed = {"total_count": 1, "workflow_runs": [run]}
+    return Case(answers=Case({**evidence["answers"], RUN: run, CANDIDATE_RUNS: listed}), archive=evidence["archive"])
+
+
+CANDIDATE_JOBS = f"{RUN}/attempts/1/jobs?per_page=100&page=1"
 CHAIN = [
+    Gate(
+        function=chain.verify_candidate,
+        ask=ask_release_pr,
+        good=release_pr_evidence,
+        parts=[
+            ("answers", CANDIDATE_JOBS, "jobs", 0, "conclusion"),
+            ("answers", CANDIDATE_JOBS, "jobs", 0, "head_sha"),
+            ("answers", f"pulls/{release_candidate_test.PR}", "state"),
+            ("answers", f"pulls/{release_candidate_test.PR}", "head"),
+            ("answers", f"pulls/{release_candidate_test.PR}", "title"),
+        ],
+        sources=[
+            ("answers", CANDIDATE_RUNS),
+            ("answers", RUN),
+            ("answers", CANDIDATE_JOBS),
+            ("answers", f"pulls/{release_candidate_test.PR}"),
+            ("answers", f"commits/{release_candidate_test.HEAD}"),
+            ("archive",),
+        ],
+        also={
+            **{f"the whole run ended {end}": ((), each_run_as(conclusion=end)) for end in ENDED},
+            **{f"the whole run is {state}": ((), each_run_as(status=state, conclusion=None)) for state in UNFINISHED},
+            "a fourth attempt": ((), each_run_as(run_attempt=4)),
+            "a run of another commit": ((), each_run_as(head_sha="9" * 40)),
+            "a second run of the same head": (
+                ("answers", CANDIDATE_RUNS),
+                {"total_count": 2, "workflow_runs": [release_candidate_test.evidence()["run"]] * 2},
+            ),
+            "a job that was cancelled": (("answers", CANDIDATE_JOBS, "jobs", 0, "conclusion"), "cancelled"),
+        },
+        refusal=(chain.ChainError, chain.Wait),
+    ),
+    Gate(  # the same gate: while CI runs the release waits, it does not stop
+        function=chain.verify_candidate,
+        ask=ask_release_pr,
+        good=release_pr_evidence,
+        also={f"the whole run is {state}": ((), each_run_as(status=state, conclusion=None)) for state in UNFINISHED},
+        refusal=chain.Wait,
+    ),
     Gate(
         function=chain.main_gate,
         ask=lambda answers, _: chain.main_gate(reading(answers), TIP),

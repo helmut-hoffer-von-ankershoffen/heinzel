@@ -10,7 +10,7 @@ import importlib
 import inspect
 from collections.abc import Callable
 from pathlib import Path
-from typing import Any
+from typing import Any, NamedTuple
 
 import pytest
 
@@ -24,7 +24,6 @@ from heinzel.heads import (
     _desktop_update,
     _tool_install,
     api,
-    bootstrap,
     install,
 )
 from heinzel.heads.cli import _playful, _setup, factory_playful_allowed
@@ -32,33 +31,31 @@ from heinzel.heads.web import _device_action, _resume
 from heinzel.kernel import Module
 from heinzel.kernel._source_loading import SealedRuntime
 from heinzel.modules import org, telemetry
-from heinzel.modules.ai.access import _chatgpt, _configured
+from heinzel.modules.ai.access import _configured
 from heinzel.modules.heinzel import (
     _claude_subscription_model,
     _connected_read_set_inputs,
     _contract_review,
-    _draft_workflow_effects,
     _draft_workflow_publication,
     _history_fts,
-    _host_tools,
-    _input_receipts,
     _item_evidence,
+    _model_policy_operations,
     _render,
     _session_crud,
-    _session_repository,
+    _session_operations,
     _user_chat,
 )
+from heinzel.modules.heinzel import _connected_read_operations as _read_operations
 from heinzel.modules.heinzel import _models as _playbook_models
 from heinzel.modules.heinzel import _service as _playbook_service
 from heinzel.modules.heinzel._autonomous_schedule import AutonomousSchedules
 from heinzel.modules.heinzel._connected_grants import ConnectedReadGrants
 from heinzel.modules.heinzel._connected_read_set_approvals import ConnectedReadSetApprovals
-from heinzel.modules.heinzel._model_grants import ModelGrants
 from heinzel.modules.org import _attention_effects, _attention_service, _reminder_maintenance
 from heinzel.modules.system import _service, _startup_adoption, daemon, plugin, write
 from heinzel.modules.system.bookmark import _service as _bookmarks
 from heinzel.modules.system.claude import _service as _claude
-from heinzel.modules.system.daemon import _handover_files, _mutation_scope, _scheduler
+from heinzel.modules.system.daemon import _handover_files, _mutation_scope, _resident, _scheduler
 from heinzel.modules.system.daemon import _service as _daemon
 from heinzel.modules.system.doctor import _activity
 from heinzel.modules.system.lifecycle import _launcher_transition, _store
@@ -70,40 +67,35 @@ from heinzel.modules.system.runner import chat
 from heinzel.modules.system.runner.chat._service import ChatService
 from heinzel.modules.system.skill import _service as _skills
 from heinzel.modules.system.ui._click import SaveOnClickChoices
-from heinzel.modules.system.updater import _schedule_policy, _schedule_retry, _unreadable
+from heinzel.modules.system.updater import _schedule_edge, _schedule_policy, _schedule_retry, _unreadable
 from heinzel.modules.system.updater._update_core import UpdateCore
 from heinzel.modules.system.write import _service as _writes
 from heinzel.modules.team import _service as _team
 from heinzel.services.core import _attention_choices, _claude_code
 from heinzel.services.core._config import Config
-from heinzel.services.core._host_runtime_origin import HostRuntimeOrigins
 from heinzel.services.core._notifications import Notifications
 from heinzel.services.core._prompter import Prompter
 from heinzel.services.core._source_snapshot import SourceSnapshot
 from heinzel.services.install import (
     _host_maintenance,
-    _installation_continuity,
-    _offline_remover,
     _removal_journal,
     _tool_python,
     _trusted_profile,
     _uninstall_recovery,
     _uv_locate,
 )
-from heinzel.services.install import _startup_adoption as _adoption
-from heinzel.services.install._installation import Installation
 from heinzel.services.install._release import ReleaseSource
 from heinzel.services.look import _themes
 from heinzel.services.session._session_store import SessionWriter
 from heinzel.spec import _json
 from heinzel.spec._lets import OperationLet
 from heinzel.spec._playbook_declarations import PlaybookLet
-from tests._fail_closed import ROOT, Gate, holes, script
-from tests.unit.gates import consent_test, install_test, release_test
+from tests._fail_closed import ROOT, Gate, holes, inner, script
+from tests.unit.gates import always_yes, consent_test, install_test, release_test, stores_test
 
 pytestmark = pytest.mark.unit
 
-TABLES = (release_test, install_test, consent_test)
+TABLES = (release_test, install_test, consent_test, stores_test)
 FIRST = frozenset(
     [
         "accept",
@@ -185,9 +177,15 @@ SAYS: dict[str, tuple[Callable[..., Any], ...]] = {
         ChatService.authorize_for_mcp,
         write.allow,
         cut.verify,
+        _removal_journal.RemovalJournal.require_gate,
         AutonomousSchedules._require_not_retired,
         install._refuse_older_than_kept,
         script("sonar_gate").verdict_of,
+        inner(_read_operations.register_connected_read_operations, "approve_connected_read"),
+        inner(_read_operations.register_connected_read_set_operations, "approve_connected_read_set"),
+        inner(_model_policy_operations.register_model_policy_operations, "approve_model_grant"),
+        inner(_session_operations._register_autonomous_schedule_operations, "approve_agent_schedule"),
+        inner(_schedule_edge.check_edge_core, "accepted"),
     ),
     "the base class of a release source, which always answers no": (
         ReleaseSource.accepted,
@@ -250,6 +248,7 @@ OTHER: dict[str, tuple[Callable[..., Any], ...]] = {
         _schedule_retry._network_ready,
         plugin._refuse_restart,
         daemon.allow_background,
+        inner(_resident.ResidentService._wait, "ready"),
         _claude.ClaudeService._require_store,
     ),
     "a lock or a state this process holds itself": (
@@ -260,106 +259,182 @@ OTHER: dict[str, tuple[Callable[..., Any], ...]] = {
     ),
 }
 
-WHOLE: dict[str, tuple[Callable[..., Any], ...]] = {
-    "unit/focused_gate_test.py": (
-        focused.verify,
+
+class Shown(NamedTuple):
+    """A gate over a whole store, repository or tool folder, and the very test that hands it a damaged one."""
+
+    function: Callable[..., Any]
+    test: str
+    yes: str = ""
+    """The body of a gate that always says yes; without one its refusals are taken out."""
+
+
+WHOLE = (
+    Shown(focused.verify, "unit/focused_gate_test.py::test_protected_reader_only_excludes_authentic_neutral_advisory"),
+    Shown(
         focused.verify_main,
+        "unit/focused_gate_test.py::test_protected_main_reader_uses_slots_without_weakening_evidence",
+    ),
+    Shown(
         focused._verify_workload,
-        focused._verify_config,
+        "unit/focused_gate_test.py::test_protected_reader_only_excludes_authentic_neutral_advisory",
     ),
-    "unit/focused_gate_capacity_test.py": (focused.verify_full_pr_capacity, focused._verified_archive),
-    "unit/focused_plan_test.py": (planned.require_pr_base_ancestor,),
-    "integration/pypi_release_test.py": (pypi.verify_source_rule,),
-    "unit/pypi_release_test.py": (pypi.verify_checkout, pypi.verify_artifacts),
-    "unit/release_testflight_test.py": (script("release_testflight").group_refusal,),
-    "unit/sonar_ratings_test.py": (script("sonar_ratings").verdict_of,),
-    "unit/release_chain_test.py": (chain.verify_scope, chain.verify_candidate),
-    "unit/heads/desktop_requests_test.py": (_desktop_closing.verified_archive, _desktop_release._refuse_withdrawn),
-    "unit/heads/desktop_installation_test.py": (_desktop_installation._verify_bundle,),
-    "unit/heads/desktop_widget_lifecycle_test.py": (_desktop_installation._native_cleanup_ready,),
-    "unit/heads/offline_python_preflight_test.py": (_tool_install.verify_offline_managed_python,),
-    "unit/heads/standard_install_lifecycle_test.py": (
+    Shown(
+        focused.verify_full_pr_capacity,
+        "unit/focused_gate_capacity_test.py::test_capacity_proof_refuses_unproven_recovery",
+    ),
+    Shown(
+        planned.require_pr_base_ancestor,
+        "unit/focused_plan_test.py::test_actions_checkout_supplies_exact_base_despite_cached_event_metadata",
+    ),
+    Shown(
+        pypi.verify_source_rule,
+        "integration/pypi_release_test.py::test_a_stamp_on_a_base_older_than_the_floor_is_refused",
+    ),
+    Shown(
+        pypi.verify_artifacts,
+        "unit/pypi_release_test.py::test_unpublished_plugin_or_extra_file_cannot_enter_the_upload",
+    ),
+    Shown(
+        script("release_testflight").group_refusal,
+        "unit/release_testflight_test.py::test_any_other_assignment_error_fails_at_once",
+        yes="return True",
+    ),
+    Shown(chain.verify_scope, "unit/release_chain_test.py::test_scope_refuses_anything_else"),
+    Shown(
+        _desktop_closing.verified_archive,
+        "unit/heads/desktop_requests_test.py::test_an_app_refused_for_its_signature_is_not_kept_and_never_counts_as_ready",
+    ),
+    Shown(
+        _desktop_release._refuse_withdrawn,
+        "unit/heads/desktop_requests_test.py::test_a_release_withdrawn_since_is_never_installed_from_the_kept_download",
+    ),
+    Shown(
+        _desktop_installation._native_cleanup_ready,
+        "unit/heads/desktop_widget_lifecycle_test.py::test_retired_inode_substitution_is_never_cleaned",
+    ),
+    Shown(
+        _tool_install.verify_offline_managed_python,
+        "unit/heads/offline_python_preflight_test.py::test_selected_wheel_bounds_and_nonexecuting_managed_inventory",
+    ),
+    Shown(
         _tool_install._verify_existing_versions,
+        "unit/heads/standard_install_lifecycle_test.py::test_changed_generation_during_version_observation_refuses_uv",
+    ),
+    Shown(
         _tool_install._verify_and_normalize,
-        install._verified_overrides,
+        "unit/heads/standard_install_lifecycle_test.py::test_metadata_and_startup_paths_precede_runtime_and_exact_override_removal",
     ),
-    "unit/heads/bootstrap_test.py": (bootstrap._require_profile, bootstrap._verify_setup),
-    "unit/source_loading_cost_test.py": (SealedRuntime.verify, SourceSnapshot.verify),
-    "unit/services/core/host_runtime_origin_test.py": (HostRuntimeOrigins.trusted,),
-    "unit/kernel/config_test.py": (Config._trusted,),
-    "unit/modules/configured_api_binding_test.py": (_configured._ConfiguredApiLease.build_approved,),
-    "unit/modules/autonomous_schedule_test.py": (AutonomousSchedules.approve,),
-    "unit/modules/connected_read_set_review_test.py": (ConnectedReadGrants.verify_proposed_terms,),
-    "unit/modules/connected_read_set_preview_test.py": (
-        ConnectedReadSetApprovals.approve,
+    Shown(
+        SealedRuntime.verify,
+        "unit/source_loading_cost_test.py::test_a_host_module_replaced_after_the_seal_is_refused_before_the_plugin_runs",
+    ),
+    Shown(
+        SourceSnapshot.verify,
+        "unit/source_loading_cost_test.py::test_every_change_of_a_settled_package_is_refused_on_every_check",
+        yes="return None",
+    ),
+    Shown(
+        Config._trusted,
+        "unit/kernel/config_test.py::test_a_project_file_cant_set_a_trusted_key_through_the_old_section",
+        yes="return self.section(section)",
+    ),
+    Shown(
+        _configured._ConfiguredApiLease.build_approved,
+        "unit/modules/configured_api_binding_test.py::test_lease_builds_once_with_exact_captured_credential_even_if_store_changes",
+    ),
+    Shown(
+        AutonomousSchedules.approve,
+        "unit/modules/autonomous_schedule_test.py::test_separate_consent_daemon_occurrence_dedup_and_pause",
+    ),
+    Shown(
+        ConnectedReadGrants.verify_proposed_terms,
+        "unit/modules/connected_read_set_review_test.py::test_account_switch_mid_review_rejects_entire_set",
+    ),
+    Shown(
         ConnectedReadSetApprovals.verify_approved,
-        _host_tools.HostToolCatalog.approved_preview,
+        "unit/modules/connected_read_set_preview_test.py::test_read_set_continuity_rechecks_each_source_without_reading_or_broadening",
     ),
-    "unit/modules/connected_read_set_input_test.py": (
-        _connected_read_set_inputs.verified_set_inputs,
+    Shown(
         _connected_read_set_inputs.verify_set_call,
-        _input_receipts.ApprovedInputSnapshots.verified_history,
+        "unit/modules/connected_read_set_input_test.py::test_approved_entry_returns_only_after_authenticated_current_turn_receipt",
     ),
-    "unit/modules/contract_review_test.py": (_contract_review.ContractReview.accept,),
-    "unit/modules/item_evidence_test.py": (_item_evidence.verify_item_event,),
-    "unit/modules/session_crud_test.py": (
-        _session_crud.SessionCrud.accept,
-        _session_crud.SessionCrud.accept_answer,
+    Shown(
+        _contract_review.ContractReview.accept,
+        "unit/modules/contract_review_test.py::test_acceptance_is_exact_idempotent_owner_scoped_and_never_activates",
+    ),
+    Shown(
+        _item_evidence.verify_item_event,
+        "unit/modules/item_evidence_test.py::test_item_event_rejects_tampered_metadata",
+    ),
+    Shown(
         _session_crud.SessionCrud._accept_locked,
+        "unit/modules/session_crud_test.py::test_interrupted_initial_prompt_blocks_other_messages_until_exact_recovery",
     ),
-    "unit/modules/user_chat_test.py": (_user_chat._ClaudeVerifier.verify,),
-    "unit/modules/agent_writes_log_test.py": (_writes.WriteLog.allow,),
-    "unit/modules/plugin_service_test.py": (_plugins.PluginService._verify_added,),
-    "integration/draft_workflow_test.py": (
-        _draft_workflow_effects.verified,
+    Shown(
+        _user_chat._ClaudeVerifier.verify,
+        "unit/modules/user_chat_test.py::test_the_turn_verifier_binds_the_observed_release",
+        yes="return True",
+    ),
+    Shown(_writes.WriteLog.allow, "unit/modules/agent_writes_log_test.py::test_allowing_names_a_plugin_that_asks"),
+    Shown(
+        _plugins.PluginService._verify_added,
+        "unit/modules/plugin_service_test.py::test_a_same_version_foreign_source_cannot_satisfy_a_pypi_add",
+        yes="return next(iter(self._host_list()), None)",
+    ),
+    Shown(
         _draft_workflow_publication.DraftWorkflowPublication.verify_ports,
+        "integration/draft_workflow_test.py::test_publication_denies_source_account_and_destination_drift_without_effects",
     ),
-    "integration/chat_history_fts_test.py": (_history_fts._verified,),
-    "integration/lifecycle_store_test.py": (
-        _store.LifecycleStore.verify,
-        _store._verified_cleanup_targets,
+    Shown(
+        _history_fts._verified,
+        "integration/chat_history_fts_test.py::test_missing_docs_and_postings_are_refused_then_rebuilt",
+    ),
+    Shown(
         _store._verified_environments,
+        "integration/lifecycle_store_test.py::test_cleanup_refuses_unowned_or_changed_inventory_before_erasing_any_tree",
+    ),
+    Shown(
         _store._verify_remaining_tree,
+        "integration/lifecycle_store_test.py::test_cleanup_refuses_unowned_or_changed_inventory_before_erasing_any_tree",
+        yes="return None",
     ),
-    "integration/ui_service_test.py": (
+    Shown(
         _launcher_transition.LauncherTransition.require_gates,
-        _web.WebService.recovery_ready,
+        "integration/ui_service_test.py::test_interrupted_historical_transition_refuses_changed_authority_before_new_effects",
+    ),
+    Shown(
         _web.WebService._verified_status,
+        "integration/ui_service_test.py::test_next_update_check_never_asks_an_unverified_manager",
+        yes="return self._control(self._record(), 1, 'status')",
+    ),
+    Shown(
         _web.WebService._verify_stopped,
-        _offline_remover.verified_installed_path,
+        "integration/ui_service_test.py::test_stop_wait_retains_integration_on_timeout_or_lost_ownership",
+        yes="return None",
     ),
-    "unit/runtime/updater/system_update_test.py": (Installation.verify_installed_requirements,),
-    "unit/modules/daemon_service_test.py": (_mutation_scope.MutationScope.verified_complete,),
-    "unit/services/install/host_maintenance_identity_test.py": (
-        _host_maintenance.HostIntegrationRemoval._verify_files,
+    Shown(
+        _mutation_scope.MutationScope.verified_complete,
+        "unit/modules/daemon_service_test.py::test_mutation_scope_refuses_checkpoint_creation_for_plain_sdk",
     ),
-    "unit/offline_uninstall_recovery_test.py": (
-        _removal_journal.RemovalJournal.require_gate,
+    Shown(
         _uninstall_recovery.require_gates,
-        _uninstall_recovery.verify_discovery_scopes,
-        _uninstall_recovery._verify_definition_scope,
-        _uninstall_recovery._verify_owned,
+        "unit/offline_uninstall_recovery_test.py::test_copied_recovery_rejects_lost_gate_authority_before_any_effect",
     ),
-}
-"""Gates over a whole store, repository or tool folder: the test file that hands them damaged ones."""
+    Shown(
+        _uninstall_recovery._verify_owned,
+        "unit/offline_uninstall_recovery_test.py::test_recovery_refuses_changed_target_or_authority_before_execution",
+    ),
+)
+"""That the test fails once the gate always says yes is tried by always_yes.py, which keeps what it saw."""
 
 OPEN: tuple[Callable[..., Any], ...] = (
-    _chatgpt._verify_web_identity,
     _claude_subscription_model._admit,
-    ConnectedReadGrants.approve,
-    ConnectedReadGrants._verify_after_read,
-    ModelGrants.approve,
-    _session_repository._verified,
-    _session_repository.PersonalSessionRepository.verify_reserved_session_stores,
-    _session_repository.PersonalSessionRepository._verify_reserved_namespace,
     _attention_service._approved,
     _attention_service._allowed,
-    script("review_history")._verify_attempt,
     _startup_adoption.trust,
     _handover_files.verified_handover_file,
     _resume.accept,
-    _installation_continuity._verify_marker,
-    _adoption._Walk.allowed_link,
 )
 """Gates without a case that names them. This list only gets shorter: a new gate needs its case."""
 
@@ -381,21 +456,33 @@ def looks_like_a_gate(function: ast.FunctionDef | ast.AsyncFunctionDef) -> bool:
     return words[0] in FIRST or words[-1] in LAST or (words[0] == "require" and len(words) > 1)
 
 
+def names_in(source: str) -> set[str]:
+    """The names of a file's gates as Python writes them: inside classes, other functions and any block."""
+    found: set[str] = set()
+
+    def walk(node: ast.AST, inside: str) -> None:
+        for one in ast.iter_child_nodes(node):
+            if isinstance(one, ast.ClassDef):
+                walk(one, f"{inside}{one.name}.")
+            elif isinstance(one, (ast.FunctionDef, ast.AsyncFunctionDef)):
+                if looks_like_a_gate(one):
+                    found.add(inside + one.name)
+                walk(one, f"{inside}{one.name}.<locals>.")
+            else:
+                walk(one, inside)
+
+    walk(ast.parse(source), "")
+    return found
+
+
 def gates_by_name() -> set[tuple[str, str]]:
     """Every such function of hz and its release scripts, by file and name."""
     found: set[tuple[str, str]] = set()
 
-    def walk(node: ast.AST, inside: str, file: str) -> None:
-        for one in ast.iter_child_nodes(node):
-            if isinstance(one, ast.ClassDef):
-                walk(one, f"{inside}{one.name}.", file)
-            elif isinstance(one, (ast.FunctionDef, ast.AsyncFunctionDef)) and looks_like_a_gate(one):
-                found.add((file, inside + one.name))
-
     for path in sorted([*(ROOT / "scripts").rglob("*.py"), *(ROOT / "src/heinzel").rglob("*.py")]):
         file = str(path.relative_to(ROOT))
         if not file.startswith(NOT_HZ):
-            walk(ast.parse(path.read_text(encoding="utf-8")), "", file)
+            found |= {(file, name) for name in names_in(path.read_text(encoding="utf-8"))}
     return found
 
 
@@ -404,7 +491,7 @@ def in_tables() -> set[tuple[str, str]]:
 
 
 def outside() -> list[tuple[str, str]]:
-    groups = (*SAYS.values(), *OTHER.values(), *WHOLE.values(), OPEN)
+    groups = (*SAYS.values(), *OTHER.values(), [one.function for one in WHOLE], OPEN)
     return [where(function) for group in groups for function in group]
 
 
@@ -416,6 +503,34 @@ def test_every_function_that_looks_like_a_gate_has_a_case_or_a_reason():
     )
 
 
+def test_the_rule_looks_into_classes_functions_and_blocks():
+    source = """
+def outer():
+    def verify_inside():
+        return 1
+    async def later():
+        with x:
+            def ready():
+                return 1
+if x:
+    def verify_conditional():
+        return 1
+else:
+    class Store:
+        try:
+            def accepted(self):
+                return 1
+        finally:
+            pass
+"""
+    assert names_in(source) == {
+        "outer.<locals>.verify_inside",
+        "outer.<locals>.later.<locals>.ready",
+        "verify_conditional",
+        "Store.accepted",
+    }
+
+
 def test_no_reason_is_stale_or_beside_a_case():
     listed = outside()
     assert len(listed) == len(set(listed)), "a function is listed twice"
@@ -423,9 +538,56 @@ def test_no_reason_is_stale_or_beside_a_case():
     assert not set(listed) - gates_by_name(), "its name no longer looks like a gate, or it has no body: take it out"
 
 
-@pytest.mark.parametrize("name", sorted(WHOLE))
-def test_the_file_that_covers_a_whole_gate_is_there(name):
-    assert (ROOT / "tests" / name).is_file()
+def without_proof(entries, results):
+    """The entries whose test was not seen to fail once the gate always said yes."""
+    proven = {gate: result["test"] for gate, result in results.items() if result["fails"]}
+    return [one for one in entries if proven.get(":".join(where(one.function))) != one.test]
+
+
+def test_each_named_test_was_seen_to_fail_once_its_gate_always_says_yes():
+    results = always_yes.results()
+    missing = [":".join(where(one.function)) for one in without_proof(WHOLE, results)]
+    assert not missing, f"run `uv run python tests/unit/gates/always_yes.py` and commit what it keeps: {missing}"
+    assert set(results) == {":".join(where(one.function)) for one in WHOLE}, "always_yes.py drops what left the table"
+
+
+def test_an_entry_without_a_result_or_with_another_test_has_no_proof():
+    gate, test = ":".join(where(chain.verify_scope)), "unit/x_test.py::test_x"
+    entry = Shown(chain.verify_scope, test)
+    seen = {gate: {"test": test, "fails": "Failed: DID NOT RAISE"}}
+    assert without_proof([entry], seen) == []
+    for results in ({}, {gate: seen[gate] | {"test": "unit/x_test.py::test_y"}}, {gate: seen[gate] | {"fails": ""}}):
+        assert without_proof([entry], results) == [entry]
+
+
+@pytest.mark.parametrize("name", sorted({one.test for one in WHOLE}))
+def test_the_test_that_covers_a_whole_gate_is_there(name):
+    file, function = name.split("::")
+    assert f"\ndef {function}(" in (ROOT / "tests" / file).read_text(encoding="utf-8")
+
+
+def test_a_gate_can_be_made_to_say_yes():
+    source = '''
+class Store:
+    def verify(self, one):
+        """Whether it is ours."""
+        if one != 1:
+            raise ValueError(one)
+        self._check_owner()
+        return one
+def other():
+    raise KeyError
+'''
+    changed = always_yes.changed(source, "Store.verify", "")
+    space: dict[str, Any] = {}
+    exec(changed, space)  # noqa: S102 - the three lines above
+    assert space["Store"]().verify(2) == 2
+    with pytest.raises(KeyError):
+        space["other"]()
+    exec(always_yes.changed(source, "other", "return True"), space)  # noqa: S102
+    assert space["other"]() is True
+    with pytest.raises(LookupError):
+        always_yes.changed("def quiet():\n    return 1\n", "quiet", "")
 
 
 # ------------------------------------------------------------------------------------------------ the helper itself
