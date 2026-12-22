@@ -1,13 +1,20 @@
 """What a chat may never do is judged by what is written or installed, not by the operation's name (ADR 0045)."""
 
+import inspect
+import re
+import shlex
+
 import pytest
 
 from heinzel import ConfigEditor, HeinzelError, Module, ProposedCall
-from heinzel.kernel import Installation, exposed, user_config_dir
+from heinzel.kernel import ChatToolError, CurrentUser, Installation, exposed, user_config_dir
+from heinzel.kernel.session._chat_tools import chat_tools
 from heinzel.modules.system.runner._models import RunnerSettings
 from heinzel.modules.system.runner.chat import ChatService, ChatSettings, ChatStore
 from heinzel.modules.system.runner.chat._policy import NOT_FROM_A_CHAT, refusal
 from heinzel.modules.system.runner.chat._store import StoreGate
+from heinzel.services.session._tool_presentation import runnable_command
+from heinzel.testing.transports import CliHarness
 
 pytestmark = pytest.mark.unit
 
@@ -216,3 +223,67 @@ def test_the_refusal_names_the_setting_and_never_its_value():
     assert reason is not None
     assert "hz.features" in reason
     assert "private-value" not in reason
+
+
+COMMANDS = [
+    (
+        "system_plugin_enable",
+        {"distribution": "heinzel-weather"},
+        "hz system plugin enable heinzel-weather",
+    ),
+    (
+        "system_plugin_disable",
+        {"distribution": "heinzel-weather"},
+        "hz system plugin disable heinzel-weather",
+    ),
+    ("system_plugin_restore", {"confirm": True}, "hz system plugin restore --confirm"),
+    ("system_channel", {"to": "beta", "yes": True}, "hz system channel --to beta --yes"),
+    (
+        "system_config_set",
+        {"key": "hz.features", "value": '["a b"]'},
+        "hz system config set hz.features '[\"a b\"]'",
+    ),
+    (
+        "system_config_set_many",
+        {"assign": ["hz.expert=true", "hz.log_level=INFO"], "unset": ["hz.playful"], "scope": "user"},
+        "hz system config set-many --assign hz.expert=true --assign hz.log_level=INFO --unset hz.playful",
+    ),
+    ("system_config_unset", {"key": "hz.features", "scope": "project"}, None),
+    ("team_join", {"url": "https://git.example/team.git"}, None),
+]
+
+
+@pytest.mark.parametrize(("tool", "arguments", "line"), COMMANDS, ids=[tool for tool, _, _ in COMMANDS])
+def test_a_refused_call_hands_the_person_one_finished_command_the_cli_takes(service, kernel, tool, arguments, line):
+    with kernel.resolve(CurrentUser).local("cli"):
+        chat = service.open(None)
+    tools = {item.name: item for item in chat_tools(kernel, chat.id, "all")}
+    with pytest.raises(ChatToolError, match="Not run") as refused:
+        tools[tool].call(arguments)
+    text = str(refused.value)
+    [command] = re.findall(r"^```sh\n(.+)\n```$", text, re.MULTILINE)
+    assert line is None or command == line, command
+    words = shlex.split(command)
+    assert words[0] == "hz"
+    taken = CliHarness(kernel).invoke([*words[1:], "--help"])  # an option the CLI doesn't have fails
+    assert taken.exit_code == 0, taken.output
+
+
+def test_the_handed_command_does_what_was_asked(service, kernel):
+    with kernel.resolve(CurrentUser).local("cli"):
+        chat = service.open(None)
+    [tool] = [item for item in chat_tools(kernel, chat.id, "all") if item.name == "system_config_set_many"]
+    with pytest.raises(ChatToolError) as refused:
+        tool.call({"assign": ["hz.expert=true", 'hz.log_level="INFO"']})
+    [command] = re.findall(r"^```sh\n(.+)\n```$", str(refused.value), re.MULTILINE)
+    done = CliHarness(kernel).invoke(shlex.split(command)[1:])
+    assert done.exit_code == 0, done.output
+    written = (user_config_dir() / "config.toml").read_text(encoding="utf-8")
+    assert "expert = true" in written
+    assert 'log_level = "INFO"' in written
+
+
+def test_a_value_that_looks_like_an_option_stays_a_value():
+    parameters = [inspect.Parameter("key", inspect.Parameter.KEYWORD_ONLY)]
+    line = runnable_command(("system", "config", "get"), parameters, {"key": "--all $(x)"})
+    assert line == "hz system config get -- '--all $(x)'"

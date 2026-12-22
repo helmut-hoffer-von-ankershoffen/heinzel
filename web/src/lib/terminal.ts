@@ -3,6 +3,7 @@
 
 import { appCallFor } from "./operationCalls";
 import { requestOperation } from "./operationRun";
+import { READ_ONLY, READ_ONLY_ABOVE } from "./readOnlyCommands";
 
 type Sender = (text: string) => void;
 let sender: Sender | null = null;
@@ -16,6 +17,22 @@ export const OPEN_TERMINAL = "hz:open-terminal";
 export function runsAsIs(command: string): boolean {
   // biome-ignore lint/suspicious/noControlCharactersInRegex: control characters are what it refuses
   return /^hz( +([\w./:=@,+-]+|'([^'\u0000-\u001f\u007f-\u009f]|'\\'')*'))*$/.test(command);
+}
+
+/**
+ * Whether `command` is one of hz's own that only read, with nothing chained to it: the one kind a button under text
+ * somebody else wrote (a model, an invitation) may run at once. A plugin's command, an unknown one and anything a
+ * shell would expand are not.
+ */
+export function onlyReads(command: string): boolean {
+  if (!runsAsIs(command)) return false;
+  const words = command.split(/ +/);
+  for (let count = words.length; count > 1; count -= 1) {
+    const path = words.slice(0, count).join(" ");
+    if (READ_ONLY.has(path)) return true;
+    if (READ_ONLY_ABOVE.has(path)) return words.slice(count).every((word) => word.startsWith("-"));
+  }
+  return false;
 }
 
 /** `text` with control characters as spaces: a terminal acts on them (Ctrl-C, Enter, escapes) wherever they are. */

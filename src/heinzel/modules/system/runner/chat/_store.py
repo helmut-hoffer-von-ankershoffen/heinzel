@@ -41,6 +41,7 @@ from heinzel.modules.system.runner.chat._models import (
     ChatSummary,
 )
 from heinzel.modules.system.runner.chat._policy import guarded_settings, refusal
+from heinzel.spec._errors import PersonOnlyError
 
 PRIVATE_DIR = 0o700
 PRIVATE_FILE = 0o600
@@ -707,7 +708,8 @@ class StoreGate(ActionGate):
         """Record `call` as pending in its session and return its id.
 
         Raises:
-            HeinzelError: If a chat may never run it, there is no such session, or it has too many proposals.
+            PersonOnlyError: If a chat may never run it.
+            HeinzelError: If there is no such session, or it has too many proposals.
         """
         chat = self._store.load(call.session)
         if call.module == BROWSER_MODULE and (
@@ -759,7 +761,7 @@ class StoreGate(ActionGate):
                 command=describe(call.module, call.operation, arguments),
             )
         if reason := refusal(call.module, call.operation, call.arguments, guarded_settings(self._kernel)):
-            raise HeinzelError(reason)
+            raise PersonOnlyError(reason)
         return self._store.propose(call)
 
 

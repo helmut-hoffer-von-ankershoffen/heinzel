@@ -1,7 +1,10 @@
 """Tool presentation from plain data and caller-owned formatting policy (ADR 0045)."""
 
+import inspect
+import json
+import shlex
 from collections.abc import Callable, Mapping, Sequence
-from typing import Any
+from typing import Any, cast
 
 
 def command_words(
@@ -19,6 +22,32 @@ def command_words(
         text = value if isinstance(value, str) else dumps(value, ensure_ascii=False)
         words += [f"--{name.replace('_', '-')}", quote(text)]
     return " ".join(words)
+
+
+def runnable_command(path: Sequence[str], parameters: Sequence[inspect.Parameter], arguments: Mapping[str, Any]) -> str:
+    """The call as one line the CLI takes, for a person to run; `command_words` only describes a call.
+
+    A required parameter is the CLI's argument, any other an option: a switch without a value, a list once per item,
+    and nothing at all where the value is the default.
+    """
+    given = [(p, arguments.get(p.name)) for p in parameters]
+    options: list[str] = []
+    for parameter, value in given:
+        if parameter.default is inspect.Parameter.empty or value is None or value == parameter.default:
+            continue
+        name = parameter.name.replace("_", "-")
+        if isinstance(value, bool):
+            options.append(f"--{name}" if value else f"--no-{name}")
+        else:
+            for item in cast("list[object]", value) if isinstance(value, list) else [value]:
+                options += [f"--{name}", shlex.quote(_word(item))]
+    words = [_word(value) for p, value in given if p.default is inspect.Parameter.empty and value is not None]
+    end = ["--"] if any(word.startswith("-") for word in words) else []
+    return " ".join(["hz", *path, *options, *end, *map(shlex.quote, words)])
+
+
+def _word(value: object) -> str:
+    return value if isinstance(value, str) else json.dumps(value, ensure_ascii=False)
 
 
 def result_text(

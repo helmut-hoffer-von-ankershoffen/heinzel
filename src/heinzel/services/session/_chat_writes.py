@@ -121,7 +121,8 @@ def agent_write(kernel: KernelView, item: Exposed, arguments: Mapping[str, Any],
         if policy == "never":
             msg = f"`{item.name}` is the person's own to do; no agent may call it"
             raise HeinzelError(msg)
-        command = command_line(item, to_jsonable_python(dict(arguments), fallback=str))
+        jsonable = to_jsonable_python(dict(arguments), fallback=str)
+        command = _tool_presentation.runnable_command(item.path, item.parameters, jsonable)
         msg = (
             f"Not run: `{item.name}` needs the person's approval. Ask them to run it themselves if they want it: "
             f"{command}"

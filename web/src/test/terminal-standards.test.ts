@@ -38,6 +38,7 @@ const ALLOWED: Record<string, string> = {
   "run.dialogTitle": "the terminal panel's own controls",
   "run.review": "the terminal panel's own controls",
   "run.aria": "the terminal panel's own controls",
+  "run.putAria": "the terminal panel's own controls",
   "device.paired": "names the server whose link paired this browser",
   "device.forgetHint": "names the server whose link pairs this browser again",
 };

@@ -67,7 +67,7 @@ from heinzel.spec._chat_tool_contracts import (
     ChatToolError,
     Kind,
 )
-from heinzel.spec._errors import HeinzelError
+from heinzel.spec._errors import HeinzelError, PersonOnlyError
 from heinzel.spec._kernel_view import KernelView
 from heinzel.spec._session_contracts import ActionGate, ProposedCall
 from heinzel.spec._text import clean_text, redact_emails
@@ -332,8 +332,17 @@ class ChatTool:
             command=command or command_line(self.item, jsonable),
         )
         # The local read identity, as for a read: a Heinzel's actions chat is the owner's, and checks who asks.
-        with self.kernel.resolve(CurrentUser).local_read(AUTHENTICATION):
-            action = self.kernel.resolve(ActionGate).propose(call)
+        try:
+            with self.kernel.resolve(CurrentUser).local_read(AUTHENTICATION):
+                action = self.kernel.resolve(ActionGate).propose(call)
+        except PersonOnlyError as refused:
+            item = self.item
+            line = _tool_presentation.runnable_command(item.path, item.parameters, jsonable)
+            msg = (
+                f"Not run: {refused} Tell them what it does, and give them exactly this to run themselves, on its own "
+                f"in one block:\n```sh\n{line}\n```"
+            )
+            raise ChatToolError(redact_emails(msg)) from refused
         return redact_emails(
             f"Not run: `{call.command}` changes things, so it waits for the person's confirmation in the chat "
             f"(action {action}). Tell them briefly what it will do and why, then stop; don't call it again."

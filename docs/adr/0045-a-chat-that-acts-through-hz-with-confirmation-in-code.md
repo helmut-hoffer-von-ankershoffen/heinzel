@@ -91,8 +91,13 @@ hide outside expert mode (`audience="expert"`, ADR 0041) is still a tool. In cha
   when proposed and again at confirm; the person runs them in a terminal. The list goes by name; what holds goes by the
   act: while a confirmed action runs, the configuration writer refuses a guarded setting and the installer refuses to
   run (`heinzel.services.core._chat_limits`), so an operation nobody listed, a plugin's too, can't do it either. A test
-  fails on a write an agent head offers that is neither refused nor reviewed. Daemon install and uninstall may also be
+  fails on a write an agent head offers that is neither refused nor reviewed. The refusal hands over
+  one finished command, as the CLI takes it, for the person to run themselves. Daemon install and uninstall may also be
   initiated from the daemon Settings page, which has its own explicit confirmation and is not a chat action (ADR 0039).
+- A command under a model's text, or anybody else's (an invitation's notes), has a button. It runs at once only what is
+  on the generated list of core's commands that only read (`web/src/lib/readOnlyCommands.ts`), alone and without
+  anything a shell expands. Any other, a plugin's too, is put into the terminal; the person reads it and presses Enter.
+  hz's own suggestions (doctor, updates) keep their button.
 
 The kernel gains `ActionGate` and `ProposedCall` (`heinzel.kernel.session._chat`; not `ChatGate`, since `Chat` is the
 messaging capability), `McpServer`, `ToolProfile.mcp_servers` and `ToolProfile.read_files` in the agent runner
