@@ -150,6 +150,9 @@ it.each([
   expect(browser).toHaveBeenCalledWith({ action: "tabs" });
 });
 
+/** What macOS tells the page: hidden behind a locked screen and in a covered or closed window. */
+const inView = (visible: boolean) =>
+  vi.spyOn(document, "visibilityState", "get").mockReturnValue(visible ? "visible" : "hidden");
 /** The page sleeps: the clock goes on, its timers don't. */
 const sleep = (ms: number) => vi.setSystemTime(Date.now() + ms);
 /** 22 December, 05:00 to 06:30: a hidden page ran for about 5 seconds in every 5 minutes. */
@@ -161,6 +164,7 @@ const wakes = async (times: number) => {
 };
 
 it("follows a page that is awake for 5 seconds in every 5 minutes", async () => {
+  inView(false);
   const { restart } = follow();
   await wait(5_000);
   await wakes(2);
@@ -170,6 +174,7 @@ it("follows a page that is awake for 5 seconds in every 5 minutes", async () => 
 });
 
 it("never restarts on what the desktop said before the page slept", async () => {
+  inView(false);
   const { restart } = follow();
   await wait(5_000);
   // While the page slept someone came back: the answer takes a second and says so.
@@ -182,6 +187,7 @@ it("never restarts on what the desktop said before the page slept", async () => 
 });
 
 it("does not count an answer that was on its way when the page fell asleep", async () => {
+  inView(false);
   const { restart } = follow();
   await wait(4_500);
   let late: (used: boolean) => void = () => {};
@@ -192,6 +198,98 @@ it("does not count an answer that was on its way when the page fell asleep", asy
   late(false);
   await wait(3_500);
   expect(restart).not.toHaveBeenCalled();
+});
+
+it("shows the full countdown again, with its cancel, when the window is in view as the page wakes", async () => {
+  inView(false);
+  const { restart, result } = follow();
+  await wait(5_000);
+  sleep(295_000);
+  inView(true);
+  await wait(500);
+  expect(result.current.seconds).toBe(30);
+  await wait(28_000);
+  expect(restart).not.toHaveBeenCalled();
+  act(() => result.current.cancel());
+  await wait(3_600_000);
+  expect(restart).not.toHaveBeenCalled();
+});
+
+it.each(["pointermove", "keydown", "focus"])("starts over for someone whose %s follows the wake", async (name) => {
+  inView(false);
+  const { restart, result } = follow();
+  await wait(5_000);
+  sleep(295_000);
+  // The desktop's answer takes a moment; the person is quicker.
+  inUse.mockImplementation(() => new Promise((resolve) => setTimeout(() => resolve(false), 1_000)));
+  window.dispatchEvent(new Event(name));
+  await wait(2_500);
+  expect(result.current.seconds).toBeGreaterThan(25);
+  await wait(20_000);
+  expect(restart).not.toHaveBeenCalled();
+  await wait(12_000);
+  expect(restart).toHaveBeenCalledTimes(1);
+});
+
+it("starts over when the window comes into view just before the end, and goes on once it is hidden", async () => {
+  inView(false);
+  const { restart, result } = follow();
+  await wait(29_000);
+  inView(true);
+  document.dispatchEvent(new Event("visibilitychange"));
+  await wait(500);
+  expect(result.current.seconds).toBe(30);
+  inView(false);
+  await wait(28_000);
+  expect(restart).not.toHaveBeenCalled();
+  await wait(3_000);
+  expect(restart).toHaveBeenCalledTimes(1);
+});
+
+it("shows a countdown that ran out before the page reloaded in full", async () => {
+  localStorage.setItem("hz.update.desktopCountdown", JSON.stringify({ target: TARGET, deadline: Date.now() - 1 }));
+  inView(true);
+  const { restart, result } = follow();
+  await wait(2_000);
+  expect(result.current.seconds).toBeGreaterThan(25);
+  expect(restart).not.toHaveBeenCalled();
+});
+
+it("shows the full countdown at every return of someone who looks briefly and moves the pointer", async () => {
+  inView(false);
+  const { restart, result } = follow();
+  await wait(5_000);
+  for (let look = 0; look < 6; look++) {
+    sleep(295_000);
+    inView(true);
+    await wait(500); // the page notices the window first
+    window.dispatchEvent(new Event("pointermove"));
+    await wait(1_000);
+    expect(result.current.seconds).toBeGreaterThan(28);
+    await wait(3_500);
+    expect(restart).not.toHaveBeenCalled();
+    inView(false);
+  }
+  await wait(40_000);
+  expect(restart).toHaveBeenCalledTimes(1);
+});
+
+it("does not go on for as long as the pointer moves", async () => {
+  inView(true);
+  const { restart } = follow();
+  for (let second = 0; second < 70; second++) {
+    window.dispatchEvent(new Event("pointermove"));
+    await wait(1_000);
+  }
+  expect(restart).toHaveBeenCalledTimes(1);
+});
+
+it("follows in the end even when a page that keeps sleeping says it is in view", async () => {
+  inView(true);
+  const { restart } = follow();
+  await wait(5_000);
+  await wakes(5);
+  expect(restart).toHaveBeenCalledTimes(1);
 });
 
 it("tries again later when the server refused, but not after a cancel", async () => {

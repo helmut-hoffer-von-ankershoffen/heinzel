@@ -123,7 +123,9 @@ place (ADR 0047, 0083) and runs whether or not a window is open.
   text, an open dialog or terminal, sound, or a page in use in the built-in browser. Only this Mac's own workspace may
   ask the app about that last one, only while nothing else holds the restart, and no answer counts as in use. macOS
   lets a hidden page run for a few seconds every few minutes: a countdown under way survives that sleep, but it ends in
-  a restart only on an answer asked for after the page woke. A refused restart is offered again after 10
+  a restart only on an answer asked for after the page woke.
+  When the window is in view as the page wakes, or someone moves the pointer, presses a key or focuses it, the full 30
+  seconds with Cancel show again; behind a locked screen or in a hidden window it goes on. A refused restart is offered again after 10
   minutes, a cancelled one not before the next version.
 - **Rollback.** If uv fails, the metadata or the commit differ, or the trial start fails, nothing restarts. The tool
   folder itself is never replaced: first everything the update left moves aside, then each entry of the copy moves
