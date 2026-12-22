@@ -7,14 +7,22 @@ import shutil
 import sys
 from importlib.metadata import EntryPoint
 from pathlib import Path
+from types import ModuleType
 
 import pytest
 
 from heinzel.kernel import Config, ConnectedReadService, Kernel, Origin, Settings, Status, _discovery
 from heinzel.kernel._errors import HeinzelError
-from heinzel.kernel._source_loading import CaptureCatalog, ReviewedSource, SourceBinding, SourceDiscovery
+from heinzel.kernel._source_loading import (
+    CaptureCatalog,
+    ReviewedSource,
+    SealedRuntime,
+    SourceBinding,
+    SourceDiscovery,
+)
 from heinzel.modules.system import doctor
 from heinzel.services.core import _source_snapshot as snapshots
+from heinzel.services.core._host_runtime_origin import HostRuntimeOrigins
 from heinzel.services.core._source_snapshot import SourceSnapshot
 from tests._source_distribution_fixture import installed_entry
 
@@ -156,10 +164,57 @@ def test_loading_a_captured_plugin_reads_and_parses_each_file_once(tmp_path, mon
         captured.finder.snapshot.verify()
         assert len(reads) == MODULES + 1
     finally:
-        for name in [name for name in sys.modules if name.partition(".")[0] == root.name]:
-            loader = sys.modules.pop(name).__spec__.loader
-            if loader in sys.meta_path:
-                sys.meta_path.remove(loader)
+        _unload(root.name)
+
+
+def test_the_host_runtime_is_sealed_once_per_start_and_each_module_once(tmp_path, monkeypatch, settled):
+    root = _package(tmp_path, "sealed_once_fixture")
+    entry = installed_entry(root, "cost", root.name)
+    monkeypatch.syspath_prepend(str(tmp_path))
+    checked = []
+    trusted = HostRuntimeOrigins.trusted
+
+    def counted(self, spec, file):
+        checked.append(spec.name)
+        return trusted(self, spec, file)
+
+    monkeypatch.setattr(HostRuntimeOrigins, "trusted", counted)
+    sources = SourceDiscovery({entry.name: ReviewedSource(root.name, root, frozenset({"heinzel"}))})
+    origin = Origin(distribution=entry.dist.name, version=entry.dist.version, builtin=False)
+    try:
+        assert sources.try_capture(entry, origin) is not None
+        assert sorted(checked) == ["heinzel", "heinzel.kernel", "json"]
+    finally:
+        _unload(root.name)
+
+
+@pytest.mark.parametrize("other", ["root", "package", "approved"])
+def test_a_seal_made_for_something_else_is_never_used(tmp_path, other):
+    root = _package(tmp_path, "other_seal_fixture")
+    sealed = SealedRuntime(SourceSnapshot.capture(root), root.name, frozenset({"heinzel"}))
+    asked = {"root": root, "package": root.name, "approved": frozenset({"heinzel"})}
+    assert sealed.seals(**asked)
+    asked[other] = {"root": tmp_path, "package": "another", "approved": frozenset({"heinzel", "pydantic"})}[other]
+    assert not sealed.seals(**asked)
+
+
+def test_a_host_module_replaced_after_the_seal_is_refused_before_the_plugin_runs(tmp_path, monkeypatch):
+    root = _package(tmp_path, "replaced_seal_fixture")
+    monkeypatch.syspath_prepend(str(tmp_path))
+    sealed = SealedRuntime(SourceSnapshot.capture(root), root.name, frozenset({"heinzel"}))
+    monkeypatch.setitem(sys.modules, "json", ModuleType("json"))
+    entry = EntryPoint(name="cost", value=root.name, group="heinzel.modules")
+    origin = Origin(distribution="fixture", version="1", builtin=False)
+    with pytest.raises(HeinzelError, match="module changed"):
+        CaptureCatalog().capture(entry, root, origin, frozenset({"heinzel"}), sealed)
+    assert root.name not in sys.modules
+
+
+def _unload(package):
+    for name in [name for name in sys.modules if name.partition(".")[0] == package]:
+        loader = sys.modules.pop(name).__spec__.loader
+        if loader in sys.meta_path:
+            sys.meta_path.remove(loader)
 
 
 def _refused(snapshot, times=3):

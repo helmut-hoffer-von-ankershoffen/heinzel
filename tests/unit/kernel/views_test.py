@@ -7,6 +7,8 @@ import pytest
 
 from heinzel import Module, ViewLet
 from heinzel.kernel import read_view_asset
+from heinzel.services.look import _views
+from heinzel.services.look._view_let import bundles_unread
 
 pytestmark = pytest.mark.unit
 
@@ -199,3 +201,16 @@ def test_the_fingerprint_names_exactly_one_set_of_names_and_contents(tmp_path):
     second = ViewLet(name="v", directory=two, source="read", title="V", fallback="Use the CLI.")
     assert first.fingerprint
     assert first.fingerprint != second.fingerprint
+
+
+def test_a_view_declared_unread_reads_its_bundle_when_asked(view, monkeypatch):
+    read = []
+    real = _views._read
+    monkeypatch.setattr(_views, "_read", lambda root, name: read.append(name) or real(root, name))
+    with bundles_unread():
+        declared = replace(view)
+    assert (read, declared.files, declared.diagnostic) == ([], (), None)
+    prepared = declared.prepared()
+    assert (prepared.files, prepared.fingerprint) == (view.files, view.fingerprint)
+    assert read
+    assert replace(view).files == view.files  # only while it is asked for

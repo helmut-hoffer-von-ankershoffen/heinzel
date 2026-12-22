@@ -211,3 +211,28 @@ def test_wide_banner_puts_text_right_of_the_art_and_keeps_a_blank_line_below():
 def test_narrow_banner_stacks_the_text_below_the_art():
     rows = _banner_text(40)
     assert rows[-5:-1] == ["", "Heinzelmännchen", "tagline,", "like the little elves from Cologne"]
+
+
+@pytest.mark.parametrize(
+    ("argv", "read"),
+    [(["system", "daemon", "run-job", "example:job"], False), (["system", "daemon", "jobs"], True), ([], True)],
+)
+def test_only_the_run_of_a_job_leaves_view_bundles_unread(monkeypatch: pytest.MonkeyPatch, tmp_path, argv, read):
+    from heinzel import ViewLet
+    from heinzel.heads import cli
+    from heinzel.kernel import HeinzelError
+
+    (tmp_path / "index.js").write_text("export default sdk => () => null;")
+    seen = []
+
+    def boot():
+        view = ViewLet(name="example", directory=tmp_path, source="read", title="Example", fallback="Use the CLI.")
+        seen.append(bool(view.files))
+        raise HeinzelError("stop here")  # noqa: EM101, TRY003 - ends the run after the boot
+
+    monkeypatch.setattr(cli, "boot", boot)
+    monkeypatch.setattr(cli, "err_console", Mock())
+    monkeypatch.setattr(cli.sys, "argv", ["hz", *argv])
+    with pytest.raises(SystemExit):
+        cli.main()
+    assert seen == [read]

@@ -39,7 +39,7 @@ Captured plugin code may to import only already-loaded host runtime modules and 
 after builtin discovery. It checks standard-library origins and loaders, the installed Pydantic manifest, and the
 trusted running core's source root. A scoped import function returns the exact sealed objects or loads the plugin's
 captured package; missing runtime dependencies are never loaded on the plugin's behalf. Sealed objects and specs are
-rechecked before use. A recheck reads a file again only when its device, inode, size, modification time or change time
+rechecked before use; the seal of the eligibility check is the one the plugin then runs with. A recheck reads a file again only when its device, inode, size, modification time or change time
 differs from when its bytes were last read, or when it had changed less than two seconds before that read; the set of
 files is listed every time. The kernel sets the change time, so a same-size replacement with a restored modification
 time is still seen. Two limits remain: a write through a shared memory map may not be seen, even after a sync, and a file
