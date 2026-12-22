@@ -49,6 +49,18 @@ function useScreen(): { title: string; command: string } {
   return { title: page?.title ?? "", command: "hz --help" };
 }
 
+/** "Heinzel Media: Drafts": where the bar is too narrow for both, the plugin's name gives way, not the page's. */
+function TitleWords({ title }: { title: string }) {
+  const split = title.indexOf(": ") + 1;
+  if (split < 2) return <span className="truncate">{title}</span>;
+  return (
+    <span className="flex min-w-0 whitespace-pre">
+      <span className="min-w-0 shrink-[999] truncate">{title.slice(0, split)}</span>
+      <span className="min-w-0 truncate">{title.slice(split)}</span>
+    </span>
+  );
+}
+
 type Props = {
   chatOpen: boolean;
   onToggleChat: () => void;
@@ -227,6 +239,7 @@ export function TopBar({
         <button
           type="button"
           onClick={() => setMenu((open) => (open === "screen" ? null : "screen"))}
+          aria-label={screenTitle || undefined}
           aria-haspopup="menu"
           aria-expanded={menu === "screen"}
           className={cn(
@@ -234,7 +247,7 @@ export function TopBar({
             compact && "min-h-11 gap-1 font-semibold",
           )}
         >
-          <span className="truncate">{screenTitle}</span>
+          <TitleWords title={screenTitle} />
           <ChevronDown aria-hidden className={cn("size-4 shrink-0 text-icon", compact ? "size-3" : "max-sm:hidden")} />
         </button>
         {menu === "screen" && (
