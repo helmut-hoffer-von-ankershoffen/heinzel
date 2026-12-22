@@ -14,6 +14,8 @@ from collections.abc import Callable
 from pathlib import Path
 from typing import Protocol
 
+from heinzel import HeinzelError
+from heinzel.heads import _desktop_kept
 from heinzel.heads import _desktop_messages as say
 from heinzel.heads import _desktop_seal as seal
 from heinzel.heads import _desktop_widget as widget
@@ -100,11 +102,16 @@ def verified_archive(version: str, directory: Path, reporter: Reporter, flavor: 
     archive: Path = fetch(version, directory, reporter, **({"flavor": flavor} if native else {}))
     expanded = directory / "expanded"
     expanded.mkdir(mode=0o700)
-    with reporter.phase(say.EXTRACT):
-        candidate = extract(archive, expanded)
-    with reporter.phase(say.CHECK_BUNDLE):
-        installer.verify_installed_bundle(candidate, version, flavor)
-    with reporter.phase(say.CHECK_SEAL):
-        seal.require_release(candidate)
+    try:
+        with reporter.phase(say.EXTRACT):
+            candidate = extract(archive, expanded)
+        with reporter.phase(say.CHECK_BUNDLE):
+            installer.verify_installed_bundle(candidate, version, flavor)
+        with reporter.phase(say.CHECK_SEAL):
+            seal.require_download(candidate)
+    except HeinzelError:
+        _desktop_kept.forget()  # refused: the same file would be refused again, and it must not count as ready
+        raise
+    _desktop_kept.accept(version, flavor)
     shutil.rmtree(expanded)
     return archive

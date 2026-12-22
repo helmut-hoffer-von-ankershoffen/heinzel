@@ -81,6 +81,7 @@ from heinzel.heads.web._lifecycle import add_lifecycle as add_lifecycle
 from heinzel.heads.web._mcp import McpEndpoint as McpEndpoint
 from heinzel.heads.web._mcp import add_endpoint as add_endpoint
 from heinzel.heads.web._mcp import add_routes as add_routes
+from heinzel.heads.web._meeting_hold import meeting_hold
 from heinzel.heads.web._ports import wait_for_port as wait_for_port
 from heinzel.heads.web._recent_clients import add_recent_clients as add_recent_clients
 from heinzel.heads.web._share import add_share as add_share
@@ -231,7 +232,14 @@ def _add_update_routes(
 ) -> None:
     """Register update checks and automatic-update controls behind the API's authentication."""
     add_updates(
-        endpoints, kernel, static, restartable=restartable, busy=_update_busy(updater), app_busy=_app_busy(updater)
+        endpoints,
+        kernel,
+        static,
+        restartable=restartable,
+        busy=_update_busy(updater),
+        app_busy=_app_busy(updater),
+        meeting=meeting_hold(kernel),
+        app_waits=updater.app_waits,
     )
     add_auto_update(endpoints, updater)
 

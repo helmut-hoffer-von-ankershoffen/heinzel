@@ -275,11 +275,11 @@ class GitHubReleases(SignedSource):
 
     @override
     def highest_version(self, timeout: float, *, prereleases: bool = False) -> str:
-        """The highest version among the newest `NEWEST` releases, in SemVer order rather than by date.
+        """The highest version among the newest releases, down to the newest Stable, in SemVer order and not by date.
 
         GitHub's latest release is the one published last, so a fix for an older line published after a newer release
-        would be "latest"; `hz system update` must never move back to it. One unauthenticated GET, like the release
-        check (ADR 0031), and more only when the answer is too large.
+        would be "latest"; `hz system update` must never move back to it. Without PyPI one unauthenticated GET, and more
+        only when an answer is too large or a page holds nothing but builds. Asked anew each time, for a person.
 
         Raises:
             OSError: If GitHub can't be reached or answers with an error, e.g. when rate-limited.
@@ -289,7 +289,7 @@ class GitHubReleases(SignedSource):
         if self._indexed():
             with contextlib.suppress(OSError, ValueError, TypeError):  # the REST API answers or says why not
                 return str(self._index.newest(timeout, prereleases=prereleases)[0].version)
-        answer = ReleasePages(self.repository, timeout).read(1, NEWEST)
+        answer = self._listing.read(NEWEST, timeout, asked_now=True)
         versions = [
             version for item in answer if (version := _published_version(item, prereleases=prereleases)) is not None
         ]
@@ -316,7 +316,7 @@ class GitHubReleases(SignedSource):
             return named
         indexed = self._newest_indexed(timeout, prereleases=True)
         if indexed is None:
-            return self._listed("edge", timeout, asked_now=True)
+            return self._listed("edge", timeout)  # kept as well: Dev asks every minute, PyPI may be away for hours
         with contextlib.suppress(OSError, ValueError, TypeError):  # PyPI answered; the list is asked again later
             return max(indexed, self._listed("edge", timeout), key=lambda release: Version(release.version))
         return indexed
@@ -350,9 +350,9 @@ class GitHubReleases(SignedSource):
                 return self._index.edge(*self._index.newest(timeout, prereleases=prereleases))
         return None
 
-    def _listed(self, channel: str, timeout: float, *, asked_now: bool = False) -> EdgeRelease:
+    def _listed(self, channel: str, timeout: float) -> EdgeRelease:
         """The newest release of `channel` in GitHub's list; its publication moment is kept."""
-        answer = self._listing.read(NEWEST, timeout, asked_now=asked_now)
+        answer = self._listing.read(NEWEST, timeout)
         release = _edge_release(answer, channel, lambda version: self.accepted_wheel(version, timeout))
         if release.published_at is not None:
             self._index.moments.remember(self.repository, release.version, release.published_at)
