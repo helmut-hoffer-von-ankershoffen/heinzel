@@ -325,8 +325,9 @@ class PluginService(_refresh_service.RefreshesPlugins, _restore.RecordedSet):
         milliseconds. Only when the difference is new does one fresh interpreter ask which themes it brings.
         """
         loaded = self._loaded_versions()
-        installed = {name: dist.version for name, dist in self._plugin_distributions().items()}
-        names = {name: dist.name for name, dist in self._plugin_distributions().items()}
+        distributions = self._plugin_distributions()
+        installed = {name: dist.version for name, dist in distributions.items()}
+        names = {name: dist.name for name, dist in distributions.items()}
         found: list[tuple[str, str, str | None]] = []
         for name, version in sorted(installed.items()):
             if name not in loaded:
@@ -2046,6 +2047,8 @@ class PluginService(_refresh_service.RefreshesPlugins, _restore.RecordedSet):
 
     def _errors_by_distribution(self) -> dict[str, str]:
         """Load errors of plugins (the kernel keys them by entry point name) by distribution."""
+        if not self._kernel.errors:
+            return {}  # without listing the entry points of every installed distribution
         errors: dict[str, str] = {}
         by_entry_point = {
             ep.name: canonicalize_name(ep.dist.name) for ep in entry_points(group=ENTRY_POINT_GROUP) if ep.dist
