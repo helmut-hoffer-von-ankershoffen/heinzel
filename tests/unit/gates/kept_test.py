@@ -300,6 +300,14 @@ KEPT = [
         failures=lambda: {"no network": HeinzelError("no network"), "a time limit": TimeoutError("slow")},
         later=after(_desktop_ahead.AGAIN.total_seconds()),
     ),
+    Kept(
+        function=_plugin_service.PluginService._repair,
+        ask=ask_needs,
+        good=(),
+        wanted=lambda found: found == [],
+        failures=lambda: {"it can't be read": None},
+        later=pass_clock(_needs.READ_AGAIN),
+    ),
 ]
 
 

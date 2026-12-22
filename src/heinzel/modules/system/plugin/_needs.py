@@ -19,6 +19,7 @@ from packaging.utils import canonicalize_name
 from packaging.version import InvalidVersion, Version
 
 from heinzel import HeinzelError
+from heinzel._adapter_system import SYSTEM_CLOCK
 from heinzel._phases import Phases
 from heinzel.modules.system.plugin._models import PluginBinding, PluginCandidate, PluginNeed
 
@@ -26,6 +27,8 @@ MAX_NEED_DEPTH = 8
 """How deep plugins may require plugins that require plugins: a bound, not a design target."""
 NEEDS_FILE = "plugin-needs.json"
 """In the state folder: what each installed plugin version requires, and which the automatic repair already tried."""
+READ_AGAIN = 3600.0
+"""Seconds until what an installed plugin requires is asked for again when it couldn't be read."""
 
 
 @contextlib.contextmanager
@@ -149,6 +152,23 @@ class NeedsMemory:
                 json.dumps({"requires": self._requires, "tried": sorted(self._tried)}, indent=2), encoding="utf-8"
             )
             temporary.replace(self._path)
+
+
+class Unread:
+    """What couldn't be read just now, each for `READ_AGAIN` seconds."""
+
+    def __init__(self) -> None:
+        """Nothing failed yet."""
+        self._failed: dict[str, float] = {}
+
+    def note(self, key: str) -> None:
+        """Reading `key` failed now."""
+        self._failed[key] = SYSTEM_CLOCK.monotonic()
+
+    def stands(self, key: str) -> bool:
+        """Whether that is too short ago to ask again."""
+        failed = self._failed.get(key)
+        return failed is not None and SYSTEM_CLOCK.monotonic() - failed < READ_AGAIN
 
 
 def names(items: Sequence[str]) -> str:
