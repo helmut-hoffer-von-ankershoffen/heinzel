@@ -366,11 +366,11 @@ def test_a_job_that_a_busy_machine_stopped_runs_again_once_a_trial_finishes_in_t
     assert len(game.runs.started) > 7 + 10  # back on its schedule of every five minutes
 
 
-def test_ten_days_of_hanging_trials_never_end_the_scheduler(play):
+def test_three_days_of_hanging_trials_never_end_the_scheduler(play):
     game = play(HANGS)
-    status = game.hours(240)
+    status = game.hours(72)  # without its cap the backoff overflowed after 45
     assert status.quarantined
-    assert 200 < len(game.runs.started) <= 245  # one an hour
+    assert 60 < len(game.runs.started) <= 77  # one an hour
     assert game.state.failures == QUARANTINE_AFTER
     game.state.lift()  # and a job that fails for ever outside a quarantine has a backoff that stays finite
     game.state.failures = 5000
