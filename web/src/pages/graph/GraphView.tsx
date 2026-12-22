@@ -119,7 +119,7 @@ function Canvas({ graph }: { graph: TeamGraph }) {
   return (
     <section
       aria-label={t("teamGraph.graph")}
-      className="h-[34rem] min-w-0 overflow-hidden rounded-xl border border-border bg-background"
+      className="h-[min(34rem,75dvh)] min-w-0 overflow-hidden rounded-xl border border-border bg-background"
     >
       {placed ? (
         <GraphCanvas

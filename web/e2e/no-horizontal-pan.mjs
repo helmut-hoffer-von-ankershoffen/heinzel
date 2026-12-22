@@ -173,6 +173,60 @@ try {
     });
     await context.close();
   }
+  // A phone in landscape: the workflow graph fills most of the view, and a swipe over it still scrolls the page to what
+  // stands below. Real touches through the browser's own protocol, since a scripted scroll would prove nothing.
+  {
+    const context = await browser.newContext({
+      viewport: { width: 844, height: 390 },
+      isMobile: true,
+      hasTouch: true,
+      serviceWorkers: "block",
+    });
+    const page = await context.newPage();
+    const target = new URL(url);
+    target.pathname = "/contracts";
+    await page.goto(target.href);
+    await ready(page);
+    const graph = page.getByRole("region", { name: "Workflow graph" });
+    await graph.locator(".react-flow__node").first().waitFor();
+    const touch = await context.newCDPSession(page);
+    const swipe = async (from, to) => {
+      const at = (share) => [{ x: from.x + (to.x - from.x) * share, y: from.y + (to.y - from.y) * share }];
+      await touch.send("Input.dispatchTouchEvent", { type: "touchStart", touchPoints: at(0) });
+      for (let step = 1; step <= 10; step++) {
+        await touch.send("Input.dispatchTouchEvent", { type: "touchMove", touchPoints: at(step / 10) });
+        await page.waitForTimeout(16);
+      }
+      await touch.send("Input.dispatchTouchEvent", { type: "touchEnd", touchPoints: [] });
+      await page.waitForTimeout(500);
+    };
+    const scrolled = () =>
+      page.evaluate(() => {
+        const box = [...document.querySelectorAll(".workspace-scroll, main")].find(
+          (element) => element.scrollHeight > element.clientHeight + 40,
+        );
+        return box ? { top: box.scrollTop, end: box.scrollHeight - box.clientHeight } : null;
+      });
+    const before = await scrolled();
+    assert.ok(before, "the page is taller than a phone in landscape");
+    await graph.evaluate((element) => element.scrollIntoView({ block: "center" }));
+    const start = await scrolled();
+    const box = await graph.boundingBox();
+    const middle = { x: box.x + box.width / 2, y: Math.min(330, box.y + box.height * 0.7) };
+    for (let time = 0; time < 6; time++) await swipe(middle, { x: middle.x + 4, y: middle.y - 200 });
+    const after = await scrolled();
+    assert.ok(after.top > start.top, `a swipe over the graph scrolls the page: ${JSON.stringify({ start, after })}`);
+    assert.ok(after.end - after.top <= 1, `the page's end is reachable by swipes: ${JSON.stringify(after)}`);
+    await graph.evaluate((element) => element.scrollIntoView({ block: "center" }));
+    const transform = () => page.locator(".react-flow__viewport").evaluate((element) => element.style.transform);
+    const still = await transform();
+    const again = await graph.boundingBox();
+    const centre = { x: again.x + again.width / 2, y: again.y + again.height / 2 };
+    await swipe(centre, { x: centre.x - 160, y: centre.y + 6 });
+    assert.notEqual(await transform(), still, "a swipe sideways moves the graph");
+    await page.screenshot({ path: join(shots, "workflow-landscape.png") });
+    await context.close();
+  }
 } finally {
   await browser.close();
 }
