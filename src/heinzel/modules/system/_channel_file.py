@@ -160,8 +160,8 @@ def _agreed(release: EdgeRelease, accepted: Accepted) -> EdgeRelease:
     return release
 
 
-def verified(content: bytes, keys: dict[str, str]) -> tuple[bytes, list[str]]:
-    """The payload's exact bytes, and the names of the keys in `keys` that signed them: at least one.
+def verified(content: bytes, keys: dict[str, str]) -> bytes:
+    """The payload's exact bytes, once any key in `keys` signed them: the one in use or the spare.
 
     Raises:
         ChannelFileError: If the envelope can't be read or no known key signed the payload.
@@ -176,21 +176,18 @@ def verified(content: bytes, keys: dict[str, str]) -> tuple[bytes, list[str]]:
             (str(item["key"]), base64.b64decode(cast("str", item["signature"]), validate=True))
             for item in cast("list[dict[str, object]]", envelope["signatures"])
         ]
-    except (ValueError, KeyError, TypeError) as exc:
+    except (ValueError, KeyError, TypeError, RecursionError) as exc:  # RecursionError: brackets nested too deeply
         msg = "it is no signed file"
         raise ChannelFileError(msg) from exc
-    signers: list[str] = []
     for name, signature in signatures:
         if name not in keys:
             continue
         key = ed25519.Ed25519PublicKey.from_public_bytes(base64.b64decode(keys[name]))
         with suppress(InvalidSignature):
             key.verify(signature, CONTEXT + payload)
-            signers.append(name)
-    if not signers:
-        msg = "no key this version knows signed it"
-        raise ChannelFileError(msg)
-    return payload, signers
+            return payload
+    msg = "no key this version knows signed it"
+    raise ChannelFileError(msg)
 
 
 class ChannelFile:
@@ -229,7 +226,7 @@ class ChannelFile:
         if len(content) > MAX_BYTES:
             msg = "it is too large"
             raise ChannelFileError(msg)
-        payload, signers = verified(content, self._keys)
+        payload = verified(content, self._keys)
         try:
             found = Channels.model_validate_json(payload)
         except ValidationError as exc:
@@ -242,40 +239,34 @@ class ChannelFile:
         if found.issued_at > latest or found.serial > latest.timestamp():  # serial numbers are Unix seconds
             msg = "it was issued in the future"
             raise ChannelFileError(msg)
-        self._never_back(signers, found.serial, hashlib.sha256(payload).hexdigest())
+        self._never_back(found.serial, hashlib.sha256(payload).hexdigest())
         return found
 
-    def _never_back(self, signers: list[str], serial: int, digest: str) -> None:
+    def _never_back(self, serial: int, digest: str) -> None:
         """Refuse a serial number below the highest seen, or the same one with other content; remember a higher one.
 
-        Each key has its own count, so a file signed with a spare key alone is not held up by one a lost key signed.
+        One number for all keys: anyone can cut a signature out of an older file, so a count of its own for each key
+        would let that file pass as the other key's.
 
         Raises:
             ChannelFileError: If the file is older than one this computer used, or a second one with its number.
         """
         if self._seen is None:
             return
-        seen = self._counts()
-        for highest, known in (seen[name] for name in signers if name in seen):
-            if serial < highest:
-                msg = f"its serial number {serial} is lower than {highest}, seen before"
-                raise ChannelFileError(msg)
-            if serial == highest and digest != known:
+        highest, known = 0, None
+        with suppress(OSError, ValueError, TypeError, KeyError, RecursionError):  # missing or corrupt: nothing seen
+            kept = json.loads(self._seen.read_text(encoding="utf-8"))
+            highest, known = int(kept["serial"]), kept["sha256"]
+        if serial < highest:
+            msg = f"its serial number {serial} is lower than {highest}, seen before"
+            raise ChannelFileError(msg)
+        if serial == highest:
+            if digest != known:
                 msg = f"its serial number {serial} was seen with other content"
                 raise ChannelFileError(msg)
-        counts = {**seen, **dict.fromkeys(signers, (serial, digest))}
-        if counts == seen:
             return
         partial = self._seen.with_name(f".{SEEN}.{os.getpid()}")
         with suppress(OSError):
             self._seen.parent.mkdir(parents=True, exist_ok=True)
-            partial.write_text(json.dumps(counts), encoding="utf-8")
+            partial.write_text(json.dumps({"serial": serial, "sha256": digest}), encoding="utf-8")
             partial.replace(self._seen)
-
-    def _counts(self) -> dict[str, tuple[int, str]]:
-        """The highest serial number seen by key, with its content's digest; nothing when missing or corrupt."""
-        try:
-            kept = cast("dict[str, list[object]]", json.loads(cast("Path", self._seen).read_text(encoding="utf-8")))
-            return {name: (int(cast("int", serial)), str(digest)) for name, (serial, digest) in kept.items()}
-        except (OSError, ValueError, TypeError, AttributeError):
-            return {}

@@ -79,13 +79,26 @@ tag `v<version>`. hz ignores fields it does not know, so later files can say mor
 5. Upload it as `channels.json`, replacing the old asset, then download it again and verify it.
 
 The private key is a PKCS #8 PEM file (`openssl genpkey -algorithm ed25519`). It lives only in the secret
-`HEINZEL_CHANNEL_KEY` of the environment `release-channel`, which admits the branch `main` alone. Its public key (32 raw
-bytes in base64) goes into `src/heinzel/modules/system/_channel_keys.py` under its 16 digits. To replace a key, ship the
-new public key beside the old one and sign with both.
+`HEINZEL_CHANNEL_KEY` of the environment `release-channel`, which admits the branch `main` alone.
 
-**Order matters.** Until hz ships a key it never asks for the file. From then on, Beta and Dev depend on it: a valid file
-must be online before that release, and a daily run that fails needs an alarm, because an expired file stops their
-updates.
+### Two keys
+
+hz ships two public keys from the start, and a signature by either counts: the one in use, and a spare whose private half
+is kept offline. Each public key (32 raw bytes in base64) goes into `src/heinzel/modules/system/_channel_keys.py` under
+its 16 digits. Two secrets, two places: losing one never stops updates and never needs a hurried release.
+
+Start in this order:
+
+1. Make both keys, and store the first as the secret above and the second offline.
+2. Put a valid file online, signed with the first key, and let the daily run renew it.
+3. Ship the release that contains both public keys.
+
+Until step 3 hz never asks for the file. From then on Beta and Dev depend on it, so a daily run that fails needs an
+alarm: an expired file stops their updates.
+
+When the key in use is lost or stolen: make the spare the secret, remove the old `channels.json` (the signer stops at a
+file it can't verify), sign the next one with the spare alone, and ship a release without the old key and with a new spare. Until that release is installed, the stolen key still counts there. It can
+name only genuine, accepted releases, and hold back new files with a serial number of at most 10 minutes ahead.
 
 ## What hz refuses
 
@@ -102,9 +115,8 @@ hz then stays on its version and says why. It never falls back to a way that che
 newer of what the file names and Stable, which GitHub's Latest and PyPI vouch for. Someone can always go to Stable, which
 does not read the file.
 
-The highest serial number is kept for each key in the cache folder. Whoever empties it can be shown an older file again,
-but only until that one expires. Every known key that signed a file must allow its number, so after a key is lost, sign
-with the spare key alone: its count is its own.
+The highest serial number is kept in the cache folder, one for all keys: a file with one signature cut out is still the
+same old file. Whoever empties the folder can be shown an older file again, but only until that one expires.
 
 **What this does not stop:** a leaked key alone cannot bring in another wheel, and neither can write access to the
 releases alone. Someone who has both can. hz does not check the wheel's build attestation.

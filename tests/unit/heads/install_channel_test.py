@@ -14,6 +14,7 @@ from heinzel.heads import bootstrap, install
 from heinzel.heads._tool_install import ToolTarget
 from heinzel.heads.cli import _uninstall
 from heinzel.kernel import EdgeRelease
+from heinzel.modules.system import _channel_file
 from heinzel.services.install import _reinstall_advice as advice
 
 pytestmark = pytest.mark.unit
@@ -324,6 +325,18 @@ def test_an_unreadable_candidate_list_fails_closed_with_advice(mac, capsys, erro
     assert "release candidates could not be read; nothing was changed" in message
     assert "--profile" in message
     assert mac.read == []
+
+
+def test_a_channel_file_nested_too_deeply_stops_the_installer_with_one_sentence(mac, monkeypatch, capsys):
+    """It ended in a traceback: the reader let Python's RecursionError through."""
+    choose(mac, "beta")
+    monkeypatch.setattr(_channel_file._github, "read_asset", lambda _url, _timeout: b"[" * 200_000)
+    file = _channel_file.ChannelFile(_channel_file.REPOSITORY, None, {"0" * 16: "A" * 43 + "="})
+    monkeypatch.setattr(mac.releases, "beta_release", file.read)
+    status, _out, err = dry_run(capsys)
+    assert status == 1
+    assert "nothing was changed: the signed list of new releases can't be used: it is no signed file." in err
+    assert "Traceback" not in err
 
 
 @pytest.mark.parametrize("marker", [None, "", "c" * 64])

@@ -59,7 +59,10 @@ def content(*, serial=5, beta="0.9.100", dev="0.9.101.dev3", age=timedelta(0), v
 
 
 def signed(payload, *, key=TEST_KEY, name=None, context=CONTEXT):
-    data = json.dumps(payload).encode()
+    return signed_bytes(json.dumps(payload).encode(), key=key, name=name, context=context)
+
+
+def signed_bytes(data, *, key=TEST_KEY, name=None, context=CONTEXT):
     signature = base64.b64encode(key.sign(context + data)).decode()
     signatures = [{"key": name or name_of(key), "signature": signature}]
     return json.dumps({"payload": base64.b64encode(data).decode(), "signatures": signatures}).encode()
@@ -129,6 +132,9 @@ def with_beta(**changes):
         pytest.param(
             lambda: b'{"payload": "e30=", "signatures": [{"key": [], "signature": ""}]}', id="an odd key name"
         ),
+        pytest.param(lambda: b"[" * 200_000, id="nested too deeply"),
+        pytest.param(lambda: b'{"payload": ' + b"[" * 200_000, id="nested too deeply inside"),
+        pytest.param(lambda: signed_bytes(b"[" * 100_000), id="a signed payload nested too deeply"),
         pytest.param(tampered, id="changed content"),
         pytest.param(
             lambda: signed(content(), key=OTHER_KEY, name=name_of(TEST_KEY)), id="another key under a known name"
@@ -185,15 +191,28 @@ def test_a_key_can_be_replaced_while_both_sign(served, tmp_path):
     assert reader(tmp_path, following).read(1) is not None
 
 
-def test_a_huge_serial_of_a_lost_key_never_holds_up_the_spare_key(served, tmp_path):
-    spare = {name_of(OTHER_KEY): base64.b64encode(OTHER_KEY.public_key().public_bytes_raw()).decode()}
-    served["body"] = signed(content(serial=int(time.time()) + 300))  # the thief's, just inside the limit
-    assert reader(tmp_path, KEYS | spare).read(1) is not None
+SPARE = {name_of(OTHER_KEY): base64.b64encode(OTHER_KEY.public_key().public_bytes_raw()).decode()}
+
+
+@pytest.mark.parametrize("key", [TEST_KEY, OTHER_KEY])
+def test_either_of_the_two_shipped_keys_counts_alone(served, tmp_path, key):
+    served["body"] = signed(content(), key=key)
+    assert reader(tmp_path, KEYS | SPARE).read(1) is not None
+
+
+def test_an_older_file_with_one_signature_cut_out_is_refused_after_a_change_of_keys(served, tmp_path):
+    """Signed by both keys and still valid: without the old key's signature it passed as the spare key's first file."""
+    old = json.loads(signed(content(serial=5)))
+    old["signatures"] += json.loads(signed(json.loads(base64.b64decode(old["payload"])), key=OTHER_KEY))["signatures"]
+    served["body"] = signed(content(serial=6))
+    assert reader(tmp_path).read(1) is not None
+    for signatures in (old["signatures"], old["signatures"][1:]):
+        served["body"] = json.dumps({**old, "signatures": signatures}).encode()
+        for keys in (KEYS | SPARE, SPARE):
+            with pytest.raises(ChannelFileError, match="serial number 5 is lower than 6"):
+                reader(tmp_path, keys).read(1)
     served["body"] = signed(content(serial=7), key=OTHER_KEY)
-    assert reader(tmp_path, KEYS | spare).read(1).serial == 7
-    served["body"] = signed(content(serial=6), key=OTHER_KEY)
-    with pytest.raises(ChannelFileError, match="lower than 7"):
-        reader(tmp_path, KEYS | spare).read(1)
+    assert reader(tmp_path, SPARE).read(1) is not None
 
 
 @pytest.mark.parametrize("marker", [None, "", "b" * 64])
