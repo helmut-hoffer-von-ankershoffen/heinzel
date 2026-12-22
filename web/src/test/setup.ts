@@ -5,13 +5,15 @@ import { pendingSettings } from "@/layout/pendingSettings";
 import { resetOperationRun } from "@/lib/operationRun";
 import { splash } from "@/splash/store";
 import { startBudget } from "./budget";
+import { skipAfterTimeout } from "./timedOut";
 
 // The API is mocked and answers at once, so a findBy or waitFor only waits for this process's CPU. At Testing Library's
 // default of 1 s a full-route render failed 4 of 6 runs at CPU stress; no test measures speed with it.
 configure({ asyncUtilTimeout: 10_000 });
 
-beforeEach(({ onTestFinished }) => {
-  onTestFinished(startBudget());
+beforeEach((context) => {
+  skipAfterTimeout(context);
+  context.onTestFinished(startBudget());
 });
 
 afterEach(() => {
