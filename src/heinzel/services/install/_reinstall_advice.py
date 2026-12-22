@@ -86,11 +86,22 @@ def published_form(version: Version) -> bool:
     return not (version.is_devrelease or version.local or version.is_postrelease)
 
 
+def is_build(version: Version) -> bool:
+    """Whether `version` is a build of Dev `X.Y.Z.devN`: published on GitHub, but with no app of its own."""
+    return version.is_devrelease and version.pre is None and version.local is None and not version.is_postrelease
+
+
 def exact_command(version: Version) -> str:
-    """The command that installs exactly the standard app `version`, whatever the channel says."""
+    """The command that installs exactly the standard app `version`, whatever the channel says.
+
+    A build has no app profile: it comes back alone, from its own wheel, and its plugins are added again.
+    """
+    wheel = f"{RELEASE_WHEELS}{version}/heinzel-{version}-py3-none-any.whl"
+    if is_build(version):
+        return f'uv tool install --managed-python "heinzel @ {wheel}"'
     # Only release candidates and stable are on PyPI. A candidate for Beta has a stable number, so its number can't
     # tell; its wheel is on GitHub either way.
-    core = f"heinzel=={version}" if version.pre else f"{RELEASE_WHEELS}{version}/heinzel-{version}-py3-none-any.whl"
+    core = f"heinzel=={version}" if version.pre else wheel
     return f"uvx --from {core} hz-install --profile {PROFILE_ROOT}/app-v{version}/standard.json"
 
 
@@ -103,6 +114,8 @@ def _parsed(version: str | None) -> Version | None:
 
 def _fitting(channel: str | None, version: Version | None, *, launcher: bool) -> str:
     """The command for an app no older than `version` on `channel` (None: unknown)."""
+    if version is not None and is_build(version):
+        return exact_command(version)
     if version is None or not version.is_prerelease or not published_form(version):
         return LATEST_COMMAND if launcher else LATEST_INSTALLER
     # Name the exact app: on stable the installer would choose an older one, and the installers of 0.9.99rc1 to rc22

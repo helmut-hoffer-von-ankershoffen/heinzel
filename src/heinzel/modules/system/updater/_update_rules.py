@@ -286,7 +286,8 @@ def stays_line(current: str, latest: str, channel: str) -> str:
         return f"hz {current} stays: it is the newest release on {on}."
     if channel == "edge":
         return f"hz {current} stays: it is newer than the newest release on {on}, {latest}."
-    return f"hz {current} is newer than {on} {latest}, so it stays until {on} catches up. It is never downgraded."
+    name = "Stable" if on == "stable" else on
+    return f"You stay on hz {current} until {name} is newer; it has {latest} now. Nothing is downgraded."
 
 
 def core_line(current: str, latest: str | None, channel: str) -> str:

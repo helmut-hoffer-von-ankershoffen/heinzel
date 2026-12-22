@@ -25,7 +25,7 @@ from heinzel.kernel._desktop_app import read_bundle
 from heinzel.kernel._desktop_isolation import desktop_isolated
 from heinzel.kernel._desktop_update_failure import desktop_update_succeeded
 from heinzel.kernel._desktop_update_promise import update_on_quit_done, update_on_quit_promised
-from heinzel.services.install._channels import CANDIDATE_CHANNELS
+from heinzel.services.install import _chosen_wheel
 
 if TYPE_CHECKING:
     from heinzel.kernel import _head_view
@@ -73,7 +73,7 @@ def _eligible_for_refresh(kernel: "_head_view.HeadKernel") -> bool:
         return False
     pin = kernel.resolve(Installation).core_pin()
     return pin is not None and (
-        (settings.update_channel in CANDIDATE_CHANNELS and pin.is_edge)
+        _chosen_wheel.follows(settings.state_dir, pin)
         or (pin.kind == "release" and pin.git is not None)
         or (pin.kind in {"index", "default"} and pin.git is None and not (pin.ref or "").startswith("=="))
     )

@@ -552,3 +552,14 @@ at all still stop the installation. A channel is only offered once the release b
   allows 60 anonymous requests an hour per address. PyPI still finds `rcN` within a minute on Dev. Beta is looked at
   every 30 minutes, like Stable, and installs at once.
 - The desktop app of a flagged `X.Y.Z` installs only when the release's acceptance marker accepts that version.
+
+**Amendment, 22 Dec: going back to Stable keeps automatic updates.** Beta and Dev install the release's own wheel, and
+on Stable such an installation used to count as pinned, so it never updated itself again. It does now: it stays until
+Stable is newer, and then automatic updates move it to the package index. Only a release wheel a person named with
+`hz system update --source` is a pin (`services/install/_chosen_wheel.py` notes it, because uv's receipt looks the
+same). A release wheel without that note is hz's own, which also frees the installations already stuck, once they run a
+version with this rule. A wheel named straight to `uv tool install` can't be told apart and is followed too.
+
+GitHub's list is read on, at most 6 pages, until it names a stable release, so many builds never hide Beta's candidate;
+an answer that took more pages is kept longer. A build has no app profile: the command that brings it back installs its
+wheel alone with `uv tool install`, and plugins are added again.

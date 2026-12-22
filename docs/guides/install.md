@@ -139,8 +139,8 @@ hz system channel --to stable --yes
 ```
 
 **Update channel** in Settings makes the same choice. It survives updates, and choosing a channel installs nothing
-until you update. Going back never downgrades: what is installed stays until the channel you chose is as new, and then
-the next update moves you to it. Your settings, plugins and data stay as they are. Settings files store Dev under its
+until you update. Going back never downgrades: you stay on your version until the channel you chose is newer, and then
+it updates by itself again. Your settings, plugins and data stay as they are. Settings files store Dev under its
 earlier name, `edge`, which every command still takes.
 
 The channel also survives `hz system uninstall`, and `hz-install` follows it: on Beta and Dev it installs the newest

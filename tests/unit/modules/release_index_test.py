@@ -332,3 +332,28 @@ def test_beta_takes_stable_when_no_candidate_is_newer(github, pypi, web, tmp_pat
     releases = GitHubReleases(DEFAULT_REPOSITORY, "beta", tmp_path)
     releases._index.moments.remember(DEFAULT_REPOSITORY, "0.9.98", datetime(2026, 12, 16, tzinfo=UTC))  # confirmed
     assert releases.beta_release(5).version == "0.9.98"
+
+
+def test_many_newer_builds_never_hide_betas_candidate_and_the_pages_are_bounded(
+    github, pypi, web, tmp_path, monkeypatch
+):
+    found, _ = github
+    pages: list[int] = []
+
+    def read(_self, page, size):
+        pages.append(page)
+        return found[(page - 1) * size : page * size]
+
+    monkeypatch.setattr("heinzel.modules.system._channel_list.ReleasePages.read", read)
+    builds = [listed(f"0.9.101.dev{number}") for number in range(400, 0, -1)]
+    found[:] = [*builds[:70], listed("0.9.100"), listed("0.9.98", flagged=False), *builds[70:]]
+    assert GitHubReleases(DEFAULT_REPOSITORY, "beta", tmp_path).beta_release(5).version == "0.9.100"
+    assert pages == [1, 2, 3]  # down to the newest Stable, no further
+    assert GitHubReleases(DEFAULT_REPOSITORY, "beta", tmp_path).edge_release(5).version == "0.9.101.dev400"
+    assert pages == [1, 2, 3]  # kept
+    pages.clear()
+    found[:] = builds
+    releases = GitHubReleases(DEFAULT_REPOSITORY, "beta", tmp_path / "other")
+    releases._index.moments.remember(DEFAULT_REPOSITORY, "0.9.98", datetime(2026, 12, 16, tzinfo=UTC))
+    assert releases.beta_release(5).version == "0.9.98"
+    assert pages == [1, 2, 3, 4, 5, 6]
