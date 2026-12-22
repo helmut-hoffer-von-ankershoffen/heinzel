@@ -1,4 +1,4 @@
-"""The update service's channels: stable, edge and main, and the hint that names the next release."""
+"""The update service's channels, Stable, Beta, Dev (stored as `edge`) and main, and the next release's hint."""
 
 __lazy_modules__ = [
     "heinzel.modules.system._github",
@@ -30,9 +30,10 @@ from heinzel.modules.system.updater._update_rules import (
     rate_limited_lookup,
     stays_line,
 )
+from heinzel.services.install._channels import CANDIDATE_CHANNELS, channel_release, label, shown_version
 
 EDGE_TODAY_SECONDS = 300
-"""How long the answer of `edge_today` is kept for one repository: a Settings page and an open Updates pane ask it
+"""How long the answer of `channel_today` is kept for one repository: a Settings page and an open Updates pane ask it
 again and again, and each ask is an unauthenticated GitHub request shared with the updater's own budget."""
 _edge_today: dict[str, tuple[float, str, bool]] = {}
 
@@ -58,18 +59,25 @@ class UpdateChannels(UpdateInstall):
             return None
 
     def _newest(self, channel: str, current: str) -> str:
-        """The newest release on edge, else on stable, asked now; the plan and `hz system channel` both ask here.
+        """The newest release on Beta or Dev, else on stable, asked now; the plan and `hz system channel` ask here.
 
-        Edge's answer is kept for `edge_today`, so what the plan just learned is what the channel says next.
+        Beta's and Dev's answer is kept for `channel_today`, so the channel says next what the plan just learned.
         Whatever the release source raises passes through.
         """
-        if channel != "edge":
+        if channel not in CANDIDATE_CHANNELS:
             return self._latest(current)
-        version = self._releases.edge_release(RELEASE_TIMEOUT).version
+        version = channel_release(self._releases, channel, RELEASE_TIMEOUT).version
         candidate = Version(version).is_prerelease
-        if isinstance(repository := getattr(self._releases, "repository", None), str):
-            _edge_today[repository] = (self._clock(), version, candidate)
+        if (key := self._today_key(channel)) is not None:
+            _edge_today[key] = (self._clock(), version, candidate)
         return version
+
+    def _today_key(self, channel: str) -> str | None:
+        """Where `channel_today` keeps an answer; None when the release source names no repository."""
+        repository = getattr(self._releases, "repository", None)
+        if not isinstance(repository, str):
+            return None
+        return repository if channel == "edge" else f"{repository}#{channel}"
 
     def _update(self, source: str | None, current: str, channel: UpdateChannel) -> UpdateResult:
         pin, requirements = self._installation.core_pin(), self._installation.requirements()
@@ -92,8 +100,8 @@ class UpdateChannels(UpdateInstall):
                 generation=generation,
             )
             return self._with_release_hint(pin, result)
-        if channel == "edge":
-            return self._to_edge(pin, plugins, current, generation)
+        if channel in CANDIDATE_CHANNELS:
+            return self._to_edge(pin, plugins, current, generation, channel)
         return self._to_stable(pin, plugins, current, generation)
 
     def _to_stable(self, pin: CorePin, plugins: list[CorePin], current: str, generation: str | None) -> UpdateResult:
@@ -137,8 +145,15 @@ class UpdateChannels(UpdateInstall):
             return pin.at(ref)
         return f"{pin.name} @ git+https://github.com/{DEFAULT_REPOSITORY}@{ref}"
 
-    def _to_edge(self, pin: CorePin, plugins: list[CorePin], current: str, generation: str | None) -> UpdateResult:
-        """Install edge's release (the newest candidate, or stable once newer).
+    def _to_edge(
+        self,
+        pin: CorePin,
+        plugins: list[CorePin],
+        current: str,
+        generation: str | None,
+        channel: UpdateChannel,
+    ) -> UpdateResult:
+        """Install the newest release of Dev or Beta (a build, a candidate, or stable once newer) from its own wheel.
 
         Nothing happens when that would move back or the installation is pinned on purpose.
 
@@ -148,13 +163,16 @@ class UpdateChannels(UpdateInstall):
         if pin.kind in ("commit", "local", "url") and not pin.is_edge:
             return self._with_plugins(self._pinned(pin, current), pin, plugins, generation)
         try:
-            edge = self._releases.edge_release(RELEASE_TIMEOUT)
+            edge = channel_release(self._releases, channel, RELEASE_TIMEOUT)
         # Isolation boundary: whatever the package source raises, the user gets one error with what to do.
         except Exception as exc:
-            msg = f"Could not ask for the newest release on edge ({exc}); hz {current} stays as it is."
+            msg = (
+                f"Could not ask for the newest release on {label(channel)} ({exc}); "
+                f"hz {shown_version(current)} stays as it is."
+            )
             raise HeinzelError(msg) from exc
         if Version(edge.version) <= parse_version(current):
-            message = f"hz {current} is up to date (edge; the newest release is {edge.version})."
+            message = stays_line(current, edge.version, channel)
             same = UpdateResult(
                 before=current,
                 after=current,
@@ -171,13 +189,13 @@ class UpdateChannels(UpdateInstall):
             plugins,
             current=current,
             latest=edge.version,
-            target=f"edge {edge.version}",
-            channel="edge",
+            target=f"{label(channel)} {shown_version(edge.version)}",
+            channel=channel,
             generation=generation,
         )
 
     def _from_edge(self, pin: CorePin, plugins: list[CorePin], current: str, generation: str | None) -> UpdateResult:
-        """Move to stable once it is at least as new; until then edge stays, because nothing ever downgrades.
+        """Move from Beta or Dev to stable once it is as new; until then hz stays, because nothing ever downgrades.
 
         Raises:
             HeinzelError: If the highest stable release can't be asked for.
@@ -186,12 +204,13 @@ class UpdateChannels(UpdateInstall):
             stable = self._releases.highest_version(RELEASE_TIMEOUT, prereleases=False)
         # Isolation boundary: whatever the package source raises, the user gets one error with what to do.
         except Exception as exc:
-            msg = f"Could not ask for the newest stable release ({exc}); hz {current} stays as it is."
+            msg = f"Could not ask for the newest stable release ({exc}); hz {shown_version(current)} stays as it is."
             raise HeinzelError(msg) from exc
         if Version(stable) < parse_version(current):
             message = (
-                f"hz {current} (edge) is newer than stable {stable}, so it stays until stable catches up. Nothing is "
-                "downgraded and your data is unchanged.\nTo follow edge again: hz system channel --to edge --yes"
+                f"hz {shown_version(current)} is newer than stable {stable}, so it stays until stable catches up. "
+                "Nothing is downgraded and your data is unchanged.\n"
+                "To follow Beta or Dev again: hz system channel --to beta --yes, or --to dev --yes"
             )
             ahead = UpdateResult(
                 before=current, after=current, latest=stable, pinned_to=pin.ref, updated=False, message=message, next=[]
@@ -211,9 +230,8 @@ class UpdateChannels(UpdateInstall):
     def channel_summary(self, selected: UpdateChannel, current: str = __version__) -> str:
         """Where the next update goes on the chosen channel; asks the network and changes nothing."""
         chosen = "stable" if selected == "release" else selected
-        return (
-            f"You are on {chosen}. {self._channel_effect(chosen, current).replace('That update', 'The next update', 1)}"
-        )
+        effect = self._channel_effect(chosen, current).replace("That update", "The next update", 1)
+        return f"You are on {label(chosen)}. {effect}"
 
     @staticmethod
     def is_candidate(version: str) -> bool:
@@ -224,54 +242,70 @@ class UpdateChannels(UpdateInstall):
             return False
 
     def edge_today(self) -> tuple[str | None, bool]:
-        """The release edge takes today and whether it is a release candidate; (None, False) when it can't be asked.
+        """What Dev takes today (`channel_today`)."""
+        return self.channel_today("edge")
 
-        The same question the edge channel's update asks (`edge_release`); it changes nothing. A known answer is kept
-        `EDGE_TODAY_SECONDS` per repository; not knowing is never kept, so the next read asks again.
+    def channel_today(self, channel: str) -> tuple[str | None, bool]:
+        """The release Beta or Dev takes today and whether its number names a build or a release candidate.
+
+        (None, False) when it can't be asked. The same question the channel's update asks; it changes nothing. A known
+        answer is kept `EDGE_TODAY_SECONDS` per repository; not knowing is never kept, so the next read asks again.
         """
-        repository = getattr(self._releases, "repository", None)
         now = self._clock()  # the service's monotonic clock
-        if isinstance(repository, str) and (kept := _edge_today.get(repository)) and now - kept[0] < EDGE_TODAY_SECONDS:
+        key = self._today_key(channel)
+        if key is not None and (kept := _edge_today.get(key)) and now - kept[0] < EDGE_TODAY_SECONDS:
             return kept[1], kept[2]
         try:
-            version = self._newest("edge", __version__)
-        # Isolation boundary: not knowing edge's release must not stop showing the channel; the caller says so.
+            version = self._newest(channel, __version__)
+        # Isolation boundary: not knowing the channel's release must not stop showing it; the caller says so.
         except Exception:  # noqa: BLE001
             return None, False
         return version, self.is_candidate(version)
+
+    def waits(self, channel: str, current: str = __version__) -> bool:
+        """Whether hz `current` is newer than all `channel` offers, so it stays; False when that can't be asked."""
+        if channel == "main":
+            return False
+        early = channel in CANDIDATE_CHANNELS
+        newest = self.channel_today(channel)[0] if early else self._asked_latest(current)
+        return newest is not None and is_newer(current, newest)
 
     def channel_statement(self, selected: UpdateChannel, target: UpdateChannel, current: str = __version__) -> str:
         """What choosing `target` changes, said before it happens; asks the network and changes nothing."""
         chosen = "stable" if target == "release" else target
         if chosen == ("stable" if selected == "release" else selected):
-            return f"You are already on {chosen}, with hz {current}. Nothing changes."
-        lines = [f"Moves from {selected} to {chosen}. Nothing is installed until you run hz system update."]
+            return f"You are already on {label(chosen)}, with hz {shown_version(current)}. Nothing changes."
+        lines = [
+            f"Moves from {label(selected)} to {label(chosen)}. Nothing is installed until you run hz system update."
+        ]
         lines.append(self._channel_effect(chosen, current))
         lines.append("Your settings, plugins and data stay. Switch again at any time; the choice survives updates.")
         return "\n".join(lines)
 
     def _channel_effect(self, chosen: str, current: str) -> str:
         try:
-            if chosen == "edge":
-                newest, _candidate = self.edge_today()  # kept a while: Settings and the pane ask it often
+            if chosen in CANDIDATE_CHANNELS:
+                newest, _candidate = self.channel_today(chosen)  # kept a while: Settings and the pane ask it often
                 if newest is None:
                     msg = "the releases could not be read"
                     raise LookupError(msg)  # noqa: TRY301 - said below like any other failure to ask
                 if not is_newer(newest, current):
-                    return stays_line(current, newest, "edge")
+                    return stays_line(current, newest, chosen)
+                what = "the newest build, sooner and less tested"
+                if chosen == "beta":
+                    what = "the next release, still being tried out"
                 return (
-                    f"That update moves hz {current} to edge {newest}: the newest release candidate, sooner and "
-                    "less tested."
+                    f"That update moves hz {shown_version(current)} to {label(chosen)} {shown_version(newest)}: {what}."
                 )
             if chosen == "main":
-                return f"That update moves hz {current} to the newest commit of main."
+                return f"That update moves hz {shown_version(current)} to the newest commit of main."
             stable = self._newest("stable", current)
         # Isolation boundary: not knowing the versions must not stop the choice; the statement says so.
         except Exception as exc:  # noqa: BLE001
-            return f"The newest {chosen} version could not be asked for now ({exc})."
+            return f"The newest {label(chosen)} version could not be asked for now ({exc})."
         if not is_newer(stable, current):
             return stays_line(current, stable, "stable")
-        return f"That update moves hz {current} to stable {stable}, which has passed acceptance."
+        return f"That update moves hz {shown_version(current)} to stable {stable}, which has passed acceptance."
 
     def _switch_to_releases(
         self, pin: CorePin, plugins: list[CorePin], current: str, generation: str | None

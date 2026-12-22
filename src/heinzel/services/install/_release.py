@@ -15,6 +15,8 @@ from typing import Any
 
 from packaging.version import InvalidVersion, Version
 
+from heinzel.services.install._channels import takes
+
 CACHE_FILENAME = "release.json"
 _PUBLISHED_MODULE = "heinzel.kernel.install._release"
 
@@ -87,6 +89,14 @@ class ReleaseSource:
 
     def edge_release(self, timeout: float) -> EdgeRelease:
         """The newest edge release; asked only after someone chose the edge channel.
+
+        Raises:
+            NotImplementedError: Always; subclasses ask their package source.
+        """
+        raise NotImplementedError
+
+    def beta_release(self, timeout: float) -> EdgeRelease:
+        """The newest release on Beta: an accepted candidate, or Stable; asked only after someone chose Beta.
 
         Raises:
             NotImplementedError: Always; subclasses ask their package source.
@@ -283,21 +293,23 @@ class ReleaseCache:
     def newer_than(self, current: str, channel: str = "stable") -> str | None:
         """The latest release last seen if it is newer than `current`, else None.
 
-        A pre-release, a release candidate included, is only ever news on the edge channel: right after someone goes
-        back to stable, the cache can still hold one (ADR 0114).
+        Only what `channel` takes is news: right after someone goes back to Stable, the cache can still hold a build
+        or a candidate (ADR 0114). A candidate's number looks final, so it counts as flagged unless Stable named it.
         """
         latest = self.latest
         try:
-            if latest is None or (Version(latest).is_prerelease and channel != "edge"):
+            flagged = self._read().get("channel") not in {None, "stable"}
+            if latest is None or not takes(channel, Version(latest), flagged=flagged):
                 return None
             return latest if Version(latest) > Version(current) else None
         except InvalidVersion:
             return None
 
-    def remember(self, latest: str, checked_at: datetime | None = None) -> None:
-        """Cache the latest release; an unwritable cache directory only costs the hint."""
+    def remember(self, latest: str, checked_at: datetime | None = None, channel: str = "stable") -> None:
+        """Cache the latest release on `channel`; an unwritable cache directory only costs the hint."""
         stamp = (checked_at or datetime.now(UTC)).isoformat()
-        self._write({"latest": latest, "checked_at": stamp, "ok_at": stamp})
+        named = {} if channel == "stable" else {"channel": channel}
+        self._write({"latest": latest, "checked_at": stamp, "ok_at": stamp, **named})
 
     def stamp(self, error: str | None = None, checked_at: datetime | None = None) -> None:
         """Record that the package source was asked, keeping the latest release last seen.
@@ -308,6 +320,8 @@ class ReleaseCache:
         data: dict[str, Any] = {"checked_at": (checked_at or datetime.now(UTC)).isoformat()}
         if (latest := self.latest) is not None:
             data["latest"] = latest
+            if (channel := self._read().get("channel")) is not None:
+                data["channel"] = channel
         if error is not None:
             data["error"] = error
         if (ok_at := self.ok_at) is not None:
@@ -324,7 +338,7 @@ class ReleaseCache:
         except Exception as exc:  # noqa: BLE001 - isolation boundary: a failed check only costs the hint
             self.stamp(error=f"{type(exc).__name__}: {exc}")
             return
-        self.remember(latest)
+        self.remember(latest, channel=str(getattr(source, "channel", "stable")))
 
     def _write(self, data: dict[str, Any]) -> None:
         """Replace the cache file at once, so that a process ending mid-write never leaves half a file."""

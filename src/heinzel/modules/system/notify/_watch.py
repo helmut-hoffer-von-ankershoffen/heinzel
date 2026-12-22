@@ -18,6 +18,7 @@ from heinzel.kernel._calendar_reminders import agenda_plan
 from heinzel.kernel._logging import get_logger, log_event
 from heinzel.modules.system.notify._channels import DaemonState
 from heinzel.modules.system.notify._resolve import DOCTOR_KEY, RELEASE_KEY, installed_version
+from heinzel.services.install._channels import shown_version
 
 logger = get_logger("system.notify")
 SHOWN_PROBLEMS = 3
@@ -34,7 +35,7 @@ def watch(kernel: Kernel, notifications: Notifications, wants: "set[NoticeKind]"
     if NoticeKind.RELEASE in wants and latest is not None:
         notice = notifications.emit(
             NoticeKind.RELEASE,
-            f"hz {latest} is available",
+            shown_version(f"hz {latest} is available"),
             f"You have {installed}; `hz system changelog --newer` says what it brings.",
             route="/doctor",
             command="hz system update",

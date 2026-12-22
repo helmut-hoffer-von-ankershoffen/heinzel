@@ -25,6 +25,7 @@ from heinzel.kernel._desktop_app import read_bundle
 from heinzel.kernel._desktop_isolation import desktop_isolated
 from heinzel.kernel._desktop_update_failure import desktop_update_succeeded
 from heinzel.kernel._desktop_update_promise import update_on_quit_done, update_on_quit_promised
+from heinzel.services.install._channels import CANDIDATE_CHANNELS
 
 if TYPE_CHECKING:
     from heinzel.kernel import _head_view
@@ -66,13 +67,13 @@ def desktop_executable(kernel: "_head_view.HeadKernel") -> Path:
 
 
 def _eligible_for_refresh(kernel: "_head_view.HeadKernel") -> bool:
-    """Whether automatic updates move this hz, on stable or edge, so that its desktop app follows when it quits."""
+    """Whether automatic updates move this hz, on Stable, Beta or Dev, so that its desktop app follows when it quits."""
     settings = kernel.config.reread().settings(Settings, KERNEL_SECTION)
     if not settings.update_check or not settings.auto_update or settings.update_channel == "main":
         return False
     pin = kernel.resolve(Installation).core_pin()
     return pin is not None and (
-        (settings.update_channel == "edge" and pin.is_edge)
+        (settings.update_channel in CANDIDATE_CHANNELS and pin.is_edge)
         or (pin.kind == "release" and pin.git is not None)
         or (pin.kind in {"index", "default"} and pin.git is None and not (pin.ref or "").startswith("=="))
     )

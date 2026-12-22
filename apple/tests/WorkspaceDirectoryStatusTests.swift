@@ -412,7 +412,7 @@ private final class TestClock: @unchecked Sendable {
                     session: { _ in nil }).first?.versionText
             }
         }
-        precondition(shownAtRecord == "v0.9.99rc7 · Edge", shownAtRecord ?? "-")
+        precondition(shownAtRecord == "v0.9.99rc7 · Dev", shownAtRecord ?? "-")
         precondition(reads.now == Date.distantPast + 1, "only the online row is read")
         precondition(records[pro.absoluteString]?.release == rc7, "the sighting keeps the channel and installed release")
         // The probe keeps succeeding but the release read fails. Do not refresh its timestamp.
@@ -428,7 +428,7 @@ private final class TestClock: @unchecked Sendable {
             [RecentWorkspace(address: pro.absoluteString, hostName: "Pro", lastUsed: expires, source: .iCloud)],
             ledger: ledger, network: true, recorded: records, now: expires, needsSignIn: { _, _ in false },
             session: { _ in nil }).first!
-        precondition(stale.versionText.hasPrefix("v0.9.99rc7 · Edge · last seen "), stale.versionText)
+        precondition(stale.versionText.hasPrefix("v0.9.99rc7 · Dev · last seen "), stale.versionText)
         let next = WorkspacePublicVersion(version: "0.9.99rc7", installed: "0.9.99rc8", channel: "edge")
         ledger.recordVersion(next, for: pro, at: expires)
         precondition(ledger.liveRelease(pro, now: expires) == next)
@@ -440,7 +440,7 @@ private final class TestClock: @unchecked Sendable {
             [RecentWorkspace(address: pro.absoluteString, hostName: "Pro", lastUsed: later, source: .iCloud)],
             ledger: ledger, network: true, recorded: records, now: later, needsSignIn: { _, _ in false },
             session: { _ in nil }).first!
-        precondition(entry.versionText.hasPrefix("v0.9.99rc7 · Edge · last seen "), entry.versionText)
+        precondition(entry.versionText.hasPrefix("v0.9.99rc7 · Dev · last seen "), entry.versionText)
         // A row that need not be read again this pass is not read.
         let again = TestClock(.distantPast)
         await WorkspaceReachabilityLedger.checkAll([pro], now: { clock.now }, needsRead: [],

@@ -1,6 +1,7 @@
-"""hz itself on the edge channel: which release automatic updates take, which they hold, and why (ADR 0114 step 8).
+"""hz itself on Dev (stored as `edge`) and Beta: which release automatic updates take or hold, and why (ADR 0114).
 
-Edge follows the newest published release, a release candidate or stable (`ReleaseSource.edge_release`). Automatic
+Dev follows the newest published release, a build, a candidate or stable, and Beta the newest accepted candidate or
+stable (`services.install._channels`). Below, edge means either. Automatic
 updates install it at the first check after it is published (18 Dec: no wait on edge) when it is newer than the running
 hz, accepted (its acceptance marker says so, for exactly the wheel's digest GitHub names), and its wheel is the one
 first seen for that version: a wheel replaced under the same tag holds that version for good. Only a minimum age set
@@ -23,6 +24,7 @@ from heinzel.kernel._logging import step as log_step
 from heinzel.modules.system.updater._schedule_kernel import UpdateKernel
 from heinzel.modules.system.updater._schedule_plan import ACCEPTANCE_EVENT, TIMEOUT, Plan, found, success_message
 from heinzel.modules.system.updater._schedule_plan import done as _done
+from heinzel.services.install._channels import CANDIDATE_CHANNELS, channel_release, shown_version
 
 _SHA256_LENGTH = 64
 
@@ -110,13 +112,14 @@ def core_min_age_hours(settings: Settings) -> int:
     Stable always waits `auto_update_min_age_hours` (default 6). Edge installs a release at the first check after it is
     published (owner, 18 Dec); a value set by hand still holds it, so a person can choose a wait on edge too.
     """
-    if settings.update_channel == "edge" and "auto_update_min_age_hours" not in settings.model_fields_set:
+    if settings.update_channel in CANDIDATE_CHANNELS and "auto_update_min_age_hours" not in settings.model_fields_set:
         return 0
     return settings.auto_update_min_age_hours
 
 
 def _what(version: str) -> str:
-    return "Release candidate" if Version(version).is_prerelease else "Release"
+    parsed = Version(version)
+    return "Build" if parsed.is_devrelease else "Release candidate" if parsed.is_prerelease else "Release"
 
 
 def _at(moment: datetime) -> str:
@@ -140,11 +143,13 @@ def edge_core(  # noqa: PLR0913 - each fact the decision rests on, by keyword
     """
     version = release.version
     first = seen[1] if seen[0] == version and seen[1] is not None else release.sha256
-    if Version(version) <= Version(running) or Version(version).is_devrelease:
+    if Version(version) <= Version(running):
         return CoreCheck(seen=(version, first))
     why = _replaced(release, first) or _too_soon(release, hours, now) or _untrusted(release, accepted)
     if why is not None:
-        return CoreCheck(held=version, reason=f"{_what(version)} {version} waits: {why}", seen=(version, first))
+        return CoreCheck(
+            held=version, reason=f"{_what(version)} {shown_version(version)} waits: {why}", seen=(version, first)
+        )
     return CoreCheck(core=version, digest=release.sha256, seen=(version, first))
 
 
@@ -187,8 +192,8 @@ def check_edge_core(  # noqa: PLR0913, PLR0917 - the kernel, the plan and the fa
     acceptance marker) fails the look: nothing new is announced.
     """
     source = kernel.resolve(ReleaseSource)
-    release = source.edge_release(TIMEOUT)
-    ReleaseCache(kernel.settings.cache_dir).remember(release.version, now)
+    release = channel_release(source, settings.update_channel, TIMEOUT)
+    ReleaseCache(kernel.settings.cache_dir).remember(release.version, now, settings.update_channel)
 
     def accepted(version: str) -> str | None:
         with log_step(events, ACCEPTANCE_EVENT, operation="auto_update", step="acceptance", version=version) as s:

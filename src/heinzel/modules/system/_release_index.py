@@ -236,6 +236,10 @@ class IndexUnavailableError(OSError):
     """PyPI could not be asked or gave no usable answer: the REST API is asked instead."""
 
 
+class NotListedError(ValueError):
+    """PyPI never had this version: a build or a candidate that is only on GitHub, which is asked instead."""
+
+
 class Lookup:
     """hz's newest release of `repository` from PyPI and github.com, confirmed the way the REST API's list decides.
 
@@ -289,6 +293,7 @@ class Lookup:
 
         Raises:
             IndexUnavailableError: If PyPI can't be asked.
+            NotListedError: If PyPI never had it and it is no release candidate, which always is there.
             OSError: If github.com can't be reached.
             ValueError: If PyPI has no unyanked wheel of it (withdrawn), GitHub doesn't show it, or it is a final
                 version whose pre-release flag can't be read.
@@ -298,6 +303,10 @@ class Lookup:
         except (OSError, ValueError, TypeError) as exc:
             raise IndexUnavailableError(exc) from exc
         wanted = Version(version)
+        listed = document.get("releases")
+        if wanted.pre is None and not (isinstance(listed, dict) and version in listed):
+            msg = f"release {version} is not on PyPI"
+            raise NotListedError(msg)
         match = next((r for r in releases(document) if r.version == wanted), None)
         if match is None or not public(self.wheel_url(wanted), timeout):
             msg = f"release {version} is not published: withdrawn, or not public on GitHub"

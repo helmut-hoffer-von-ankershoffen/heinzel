@@ -69,6 +69,7 @@ from heinzel.modules.system.updater._plugin_releases import PyPIPluginReleases, 
 from heinzel.modules.system.updater._schedule_edge import core_min_age_hours
 from heinzel.modules.system.updater._schedule_plugins import ScheduledPlugins
 from heinzel.modules.system.updater._update import UpdateService
+from heinzel.services.install._channels import CANDIDATE_CHANNELS
 
 
 def render_channel(report: ChannelReport) -> RenderableType:
@@ -241,11 +242,12 @@ def update(  # noqa: PLR0913 - the service, where to install from, and each answ
         Field(description="Install from here instead, e.g. git+https://github.com/org/heinzel@v1.2.0 or a wheel."),
     ] = None,
     channel: Annotated[
-        Literal["stable", "edge", "main", "release"] | None,
+        Literal["stable", "beta", "dev", "edge", "main", "release"] | None,
         Field(
             description="Follow `stable` (the default, setting `update_channel`; `release` is its earlier name): the "
-            "newest published stable release, also from `main` or edge once it is as new; `edge`: the newest release "
-            "candidate, or stable once it is newer; or `main`: its newest commit."
+            "newest published stable release, also from the other channels once it is as new; `beta`: the newest "
+            "accepted candidate, or stable once it is newer; `dev` (stored as `edge`, which works too): the newest "
+            "build, candidate or stable release; or `main`: its newest commit."
         ),
     ] = None,
     *,
@@ -345,8 +347,8 @@ def update(  # noqa: PLR0913 - the service, where to install from, and each answ
     Why it is not always automatic: automatic updates (setting `auto_update`, `hz system config set auto_update true`)
     run in the web server. About every 30 minutes it looks for the newest published stable release (not a draft or
     prerelease) and installs it once it is `auto_update_min_age_hours` old (plugins:
-    `auto_update_plugin_min_age_hours`); this command installs that same release now, without the wait. On the edge
-    channel it looks every minute and a new release installs at once, unless a minimum age is set by hand. The output
+    `auto_update_plugin_min_age_hours`); this command installs that same release now, without the wait. On Dev
+    it looks every minute and a new release installs at once, unless a minimum age is set by hand. The output
     names the web server's next automatic check and each release it holds back, as the running server says them.
 
     Each step shows as it runs, on stderr: the checklist on a terminal, a line per step otherwise. With `--json`
@@ -358,14 +360,14 @@ def update(  # noqa: PLR0913 - the service, where to install from, and each answ
     """
     del yes  # accepted for scripts that still pass it; nothing is asked
     settings = kernel.settings
-    edge = settings.update_channel == "edge"
+    edge = settings.update_channel == "edge"  # Beta gets a release about once a day: every 30 minutes is enough
     automatic = AutomaticUpdates(
         enabled=settings.auto_update,
         check_every_minutes=EDGE_CHECK_MINUTES if edge else AUTOMATIC_CHECK_MINUTES,
         core_min_age_hours=core_min_age_hours(settings),
         plugin_min_age_hours=settings.auto_update_plugin_min_age_hours,
     )
-    chosen = channel or settings.update_channel
+    chosen = "edge" if channel == "dev" else channel or settings.update_channel
     shown = service.plan(channel=chosen, skip=skip) if source is None else None
     if preview:
         return _previewed(shown, "This was a preview; nothing was changed.", source)
@@ -534,9 +536,11 @@ def apply_announced(  # noqa: PLR0913, PLR0917 - the services and each part of t
     now = datetime.now(UTC)
     settings = kernel.config.reread().settings(Settings, KERNEL_SECTION)
     if digest is not None and (
-        settings.update_channel != "edge" or not _exact_version(core) or not re.fullmatch(r"[0-9a-f]{64}", digest)
+        settings.update_channel not in CANDIDATE_CHANNELS
+        or not _exact_version(core)
+        or not re.fullmatch(r"[0-9a-f]{64}", digest)
     ):
-        msg = "An edge release installs itself only on the edge channel, by its version and its wheel's digest."
+        msg = "A build or candidate installs itself only on Dev or Beta, by its version and its wheel's digest."
         raise HeinzelError(msg)
     announcement = Announcement(
         core=core,
@@ -569,7 +573,7 @@ def channel(
     config: ConfigService,
     kernel: Kernel,
     to: Annotated[
-        Literal["stable", "edge", "main"] | None,
+        Literal["stable", "beta", "dev", "edge", "main"] | None,
         Field(description="The channel to move to; without it, shows the current one."),
     ] = None,
     *,
@@ -577,12 +581,14 @@ def channel(
 ) -> ChannelReport:
     """Show the update channel, or say what switching changes and, with `--yes`, switch.
 
-    Default is stable. Switching installs nothing until `hz system update`, and survives updates. Going from edge to
-    stable never downgrades: edge stays until stable is as new. The report also names the release edge takes today
-    (`edge`), and whether it is a release candidate, so the choice is clear before one exists.
+    The channels are stable (the default), beta (the next release, a day earlier) and dev (every new build; stored as
+    `edge`). Switching installs nothing until `hz system update`, and survives updates. Going back never downgrades:
+    what is installed stays until the chosen channel is as new. The report also names what Beta and Dev take today.
     """
     selected = kernel.settings.update_channel
+    target = "edge" if to == "dev" else to
     edge, candidate = service.edge_today()
+    beta, _ = service.channel_today("beta")
 
     def report(channel: str, changed: bool, statement: str) -> ChannelReport:
         return ChannelReport(
@@ -590,18 +596,20 @@ def channel(
             changed=changed,
             statement=statement,
             edge=edge,
+            beta=beta,
+            installed_ahead=service.waits(channel),
             edge_candidate=candidate,
             installed=__version__,
             installed_candidate=service.is_candidate(__version__),
         )
 
-    if to is None:
+    if target is None:
         return report(selected, False, service.channel_summary(selected))  # noqa: FBT003
-    statement = service.channel_statement(selected, to)
-    if to == selected or not yes:
+    statement = service.channel_statement(selected, target)
+    if target == selected or not yes:
         return report(selected, False, statement)  # noqa: FBT003
-    config.set("hz.update_channel", to)
-    return report(to, True, statement)  # noqa: FBT003
+    config.set("hz.update_channel", target)
+    return report(target, True, statement)  # noqa: FBT003
 
 
 __all__ = [

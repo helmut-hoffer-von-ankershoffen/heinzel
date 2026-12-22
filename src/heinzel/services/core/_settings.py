@@ -8,6 +8,7 @@ someone else controls can't redirect them (`Config.settings`).
 
 import os
 import sys
+from collections.abc import Mapping
 from pathlib import Path
 from typing import Annotated, ClassVar, Literal, cast
 
@@ -34,8 +35,18 @@ def _user_path(kind: str) -> Path:
     return cast("Path", getattr(_dirs(), f"user_{kind}_path")(APP_NAME))
 
 
-CHANNEL_NAMES = {"stable": "stable", "edge": "edge", "main": "main", "release": "stable"}
-"""Each update channel a configuration may name, with the one it means: `release` is the earlier name of stable."""
+CHANNEL_NAMES = {
+    "stable": "stable",
+    "beta": "beta",
+    "edge": "edge",
+    "dev": "edge",
+    "main": "main",
+    "release": "stable",
+}
+"""Each update channel a configuration may name, with the one it means and is stored as.
+
+`edge` is what people read as Dev: an hz an update rolls back to knows only that word. `release` is Stable's earlier
+name."""
 
 
 def _update_channel(value: object) -> str:
@@ -163,7 +174,7 @@ class Settings(ModuleSettings):
         le=24 * 30,
         title="Wait before installing a new hz",
         description="How old a release of hz must be before automatic updates install it, so a broken release can "
-        "be withdrawn first. On the edge channel it is 0 unless you set it: a new release installs at once.",
+        "be withdrawn first. On Dev and Beta it is 0 unless you set it: a new release installs at once.",
         json_schema_extra={"x-unit": "hours", "x-expert": True, "x-live": True},
     )
     auto_update_plugin_min_age_hours: int = Field(
@@ -172,22 +183,22 @@ class Settings(ModuleSettings):
         le=24 * 30,
         title="Wait before installing a new plugin",
         description="How old a plugin's release must be before automatic updates install it, so a broken or "
-        "hijacked release can be withdrawn first. On the edge channel a plugin from Heinzel's own "
+        "hijacked release can be withdrawn first. On Dev a plugin from Heinzel's own "
         "repositories installs at once.",
         json_schema_extra={"x-unit": "hours", "x-expert": True, "x-live": True},
     )
-    update_channel: Annotated[Literal["stable", "edge", "main"], BeforeValidator(_update_channel)] = Field(
+    update_channel: Annotated[Literal["stable", "beta", "edge", "main"], BeforeValidator(_update_channel)] = Field(
         default="stable",
         title="Update channel",
-        description="What updating moves to. Stable has passed the full tests. Edge is the newest release candidate, "
-        "sooner and less tested, or stable when that is newer. Choosing a channel installs nothing until you update. "
-        "Going back to stable never downgrades: edge stays installed until stable is as new, and your data stays as "
-        "it is.",
+        description="What updating moves to. Stable has passed every test. Beta gets the next release about a day "
+        "earlier, Dev every new build with fewer tests; both take Stable when that is newer. Choosing installs nothing "
+        "until you update. Going back never downgrades: what is installed stays until the channel is as new.",
         json_schema_extra={
             "x-live": True,  # the web app's server reads it again with every update status and release list
             "x-labels": {
                 "stable": "Stable (recommended)",
-                "edge": "Edge (newest release candidate)",
+                "beta": "Beta (the next release, a day earlier)",
+                "edge": "Dev (every new build)",
                 "main": "The main branch (newest commit)",
             },
         },
@@ -251,7 +262,7 @@ class Settings(ModuleSettings):
         json_schema_extra={"x-expert": True},
     )
 
-    known_on_write: ClassVar[dict[str, frozenset[str]]] = {"update_channel": frozenset(CHANNEL_NAMES)}
+    known_on_write: ClassVar[dict[str, Mapping[str, str]]] = {"update_channel": CHANNEL_NAMES}
 
     ignored_in_project: ClassVar[frozenset[str]] = frozenset(
         {

@@ -19,6 +19,7 @@ from packaging.version import Version
 
 from heinzel.kernel import CorePin, PluginRelease, PluginReleases, Settings
 from heinzel.modules.system.updater._schedule_plan import TIMEOUT, Plan, PluginHold
+from heinzel.services.install._channels import shown_version
 
 SOURCE_CHECKOUT = "Updates are managed by your source checkout."
 """What both switches say when hz runs from a source checkout or an editable install."""
@@ -100,7 +101,7 @@ def development_reason(
 
 def update_summary(plan: Plan) -> str:
     """What a plan installs, in plain words, for the log."""
-    parts = [f"hz {plan.core}"] if plan.core else []
+    parts = [shown_version(f"hz {plan.core}")] if plan.core else []
     return ", ".join([*parts, *(f"{name} {version}" for name, version in plan.plugins.items())])
 
 

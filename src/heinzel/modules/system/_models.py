@@ -209,18 +209,23 @@ class KeptReport(BaseModel):
 class ChannelReport(BaseModel):
     """The update channel, and what a switch changes."""
 
-    channel: str = Field(description="The channel followed now: stable, edge or main.")
+    channel: str = Field(description="The channel followed now: stable, beta, edge (shown as Dev) or main.")
     changed: bool = Field(description="Whether this call switched the channel.")
     statement: str = Field(description="What the switch changes; said before anything happens.")
     edge: str | None = Field(
         default=None,
-        description="The release the edge channel takes today, as the updater asks for it; none when it can't be "
-        "asked now.",
+        description="The release Dev takes today, as the updater asks for it; none when it can't be asked now.",
     )
+    beta: str | None = Field(default=None, description="The release Beta takes today; none when it can't be asked now.")
     edge_candidate: bool = Field(
-        default=False, description="Whether that release is a release candidate; false when edge is stable today."
+        default=False, description="Whether Dev's release is a build or a release candidate by its number."
     )
     installed: str = Field(default="", description="The hz version running here.")
+    installed_ahead: bool = Field(
+        default=False,
+        description="Whether that version is newer than the followed channel's newest release: it stays until the "
+        "channel is as new, never downgraded.",
+    )
     installed_candidate: bool = Field(
         default=False,
         description="Whether that version is a release candidate: on stable it stays until stable is as new, never "

@@ -121,10 +121,16 @@ enum WorkspaceRowPalette {
 /// The release beside a workspace name: the exact version (`v0.9.99rc7`, never a cut `v0.9.99`), its update channel,
 /// the installed release when it differs from the running one, and for a recorded version when it was seen.
 enum WorkspaceReleaseText {
+    /// A build as people read it: `0.9.100-dev.31`, not the file form `0.9.100.dev31`. Every other version stays.
+    static func readable(_ version: String) -> String {
+        version.replacing(/^([0-9]+\.[0-9]+\.[0-9]+(?:rc[0-9]+)?)\.dev([0-9]+)$/) { "\($0.1)-dev.\($0.2)" }
+    }
+
     static func channel(_ channel: String?) -> String? {
         switch channel {
         case "stable": "Stable"
-        case "edge": "Edge"
+        case "beta": "Beta"
+        case "edge": "Dev"  // the stored word is `edge`; people read Dev
         case "main": "Main"
         default: nil
         }
@@ -136,18 +142,18 @@ enum WorkspaceReleaseText {
         return installed
     }
 
-    /// "v0.9.99rc7 · Edge"; "v0.9.98 · Edge · v0.9.99rc7 installed"; "v0.9.98 · Edge · last seen 1 hour ago".
+    /// "v0.9.100-dev.31 · Dev"; "v0.9.98 · Dev · v0.9.99rc7 installed"; "v0.9.98 · Dev · last seen 1 hour ago".
     static func label(version: String?, channel: String? = nil, installed: String? = nil, note: String? = nil) -> String {
         guard let version else { return "Version unknown" }
-        return (["v" + version, self.channel(channel), pending(version: version, installed: installed).map { "v" + $0 + " installed" },
+        return (["v" + readable(version), self.channel(channel), pending(version: version, installed: installed).map { "v" + readable($0) + " installed" },
                  note].compactMap { $0 }).joined(separator: " · ")
     }
 
     static func accessibility(version: String?, channel: String? = nil, installed: String? = nil,
                               note: String? = nil) -> String {
         guard let version else { return "Server version unknown" }
-        return (["Server version " + version, self.channel(channel).map { $0 + " channel" },
-                 pending(version: version, installed: installed).map { "version " + $0 + " installed" }, note]
+        return (["Server version " + readable(version), self.channel(channel).map { $0 + " channel" },
+                 pending(version: version, installed: installed).map { "version " + readable($0) + " installed" }, note]
             .compactMap { $0 }).joined(separator: ", ")
     }
 }
@@ -160,7 +166,7 @@ struct WorkspaceDirectoryRow: View {
     let version: String?
     /// Set when the version is a recorded one ("last seen 12 Nov"); nil for a live read.
     var versionNote: String? = nil
-    /// The update channel the workspace follows (`stable`, `edge`, `main`), shown after the version.
+    /// The update channel the workspace follows (`stable`, `beta`, `edge`, `main`), shown after the version.
     var channel: String? = nil
     /// The installed release; shown only when it differs from the running `version`.
     var installed: String? = nil

@@ -934,11 +934,13 @@ it.each(["edge", "main"])(
       channel === "edge" ? "You have 0.1.0 · 0.2.0 is waiting" : "A newer build is available · install it here";
     await user.click(await screen.findByRole("button", { name: new RegExp(`^${headline}, `) }));
     const pane = await screen.findByRole("region", { name: headline });
-    const button = await within(pane).findByRole("button", { name: `Get the newest ${channel} build` });
+    const button = await within(pane).findByRole("button", {
+      name: `Get the newest ${channel === "edge" ? "Dev" : channel} build`,
+    });
     // The click does not install the stable release the plan's `latest` names: no line of the pane says it would.
     expect(
       within(pane).getByText(
-        `${channel === "edge" ? "Skips its tests: installs" : "Installs"} the newest ${channel} build of Heinzelmännchen and heinzel-weather 0.5.4, then restarts.`,
+        `${channel === "edge" ? "Skips its tests: installs" : "Installs"} the newest ${channel === "edge" ? "Dev" : channel} build of Heinzelmännchen and heinzel-weather 0.5.4, then restarts.`,
       ),
     ).toBeVisible();
     expect(pane).not.toHaveTextContent(/(Heinzelmännchen|→|to|Install) 0\.2\.0/);
@@ -969,7 +971,7 @@ it("offers no install before the settings say which channel hz follows", async (
   expect(screen.queryByRole("button", { name: /0\.2\.0$/ })).not.toBeInTheDocument();
   expect(screen.queryByText(/^Installs /)).not.toBeInTheDocument();
   await act(async () => answer({ ...config, settings: [autoUpdate, followed] }));
-  expect(await screen.findByRole("button", { name: "Get the newest edge build" })).toBeEnabled();
+  expect(await screen.findByRole("button", { name: "Get the newest Dev build" })).toBeEnabled();
   expect(screen.queryByRole("button", { name: /Update to 0\.2\.0/ })).not.toBeInTheDocument();
   expect(startUpdate).not.toHaveBeenCalled();
 });

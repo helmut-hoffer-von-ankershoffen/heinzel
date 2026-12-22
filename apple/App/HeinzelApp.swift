@@ -21,7 +21,7 @@ private let heinzelTagline = """
 
 private var heinzelAppVersion: String {
     let bundle = Bundle.main
-    let version = ReleaseVersion.of(bundle) ?? "Unknown"  // a release candidate shows X.Y.ZrcN, not TestFlight's X.Y.Z
+    let version = ReleaseVersion.of(bundle).map(WorkspaceReleaseText.readable) ?? "Unknown"  // a release candidate shows X.Y.ZrcN, not TestFlight's X.Y.Z
     let build = bundle.object(forInfoDictionaryKey: "CFBundleVersion") as? String ?? "unknown"
     return "Heinzel app \(version) · Build \(build)"
 }
@@ -2697,7 +2697,7 @@ struct ConnectionView: View {
     }
 
     private func connectionSheet(for endpoint: Endpoint) -> some View {
-        WorkspaceInformationSurface(version: heinzelAppBuild?.version, background: ConnectionPalette.appSurface) { information in
+        WorkspaceInformationSurface(version: heinzelAppBuild?.version.map(WorkspaceReleaseText.readable), background: ConnectionPalette.appSurface) { information in
             connectedDirectory(for: endpoint, information: information)
         } details: { workspaceInformation }
         #if os(macOS)
@@ -2999,7 +2999,7 @@ struct ConnectionView: View {
     }
 
     private var setup: some View {
-        WorkspaceInformationSurface(version: heinzelAppBuild?.version, background: ConnectionPalette.appSurface) { information in
+        WorkspaceInformationSurface(version: heinzelAppBuild?.version.map(WorkspaceReleaseText.readable), background: ConnectionPalette.appSurface) { information in
             startDirectory(information)
         } details: { workspaceInformation }
         .environment(\.colorScheme, .light)

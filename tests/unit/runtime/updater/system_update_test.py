@@ -288,7 +288,7 @@ def test_a_main_install_is_updated_in_place_keeping_plugins(tmp_path):
     result = service.update(current="0.5.0.dev3", channel="main")
     assert uv.commands == [install_command(f"heinzel @ git+{REPO}@main", PLUGIN)]
     assert (result.message.splitlines()[0], result.updated, result.after, result.next) == (
-        "Updated hz 0.5.0.dev3 → 0.5.0.dev7",
+        "Updated hz 0.5.0-dev.3 → 0.5.0-dev.7",
         True,
         "0.5.0.dev7",
         [],
@@ -299,7 +299,7 @@ def test_a_main_install_on_the_newest_commit_is_up_to_date_without_a_release_hin
     uv = FakeUv("0.5.0.dev3")
     service = UpdateService(installation(tmp_path, f'git = "{REPO}?rev=main"', uv), FakeReleases("0.4.0"))
     result = service.update(current="0.5.0.dev3", channel="main")
-    assert (result.message, result.updated, result.next) == ("hz 0.5.0.dev3 is up to date (main).", False, [])
+    assert (result.message, result.updated, result.next) == ("hz 0.5.0-dev.3 is up to date (main).", False, [])
 
 
 def test_a_main_install_hints_at_a_release_newer_than_the_installed_version(tmp_path):
@@ -308,7 +308,7 @@ def test_a_main_install_hints_at_a_release_newer_than_the_installed_version(tmp_
     result = service.update(current="0.4.0.dev3", channel="main")
     command = f"hz system update --source git+{REPO}@v0.4.0"
     assert (
-        result.message == "hz 0.4.0.dev3 is up to date (main).\nA release newer than this build exists: "
+        result.message == "hz 0.4.0-dev.3 is up to date (main).\nA release newer than this build exists: "
         f"run {command} to switch to releases."
     )
     assert (result.next, result.updated) == ([command], False)
@@ -318,7 +318,7 @@ def test_a_main_install_with_an_unreachable_release_source_still_updates(tmp_pat
     uv = FakeUv("0.5.0.dev3")
     service = UpdateService(installation(tmp_path, f'git = "{REPO}?rev=main"', uv), FakeReleases(OSError("offline")))
     result = service.update(current="0.5.0.dev3", channel="main")
-    assert (result.message, result.latest, result.next) == ("hz 0.5.0.dev3 is up to date (main).", None, [])
+    assert (result.message, result.latest, result.next) == ("hz 0.5.0-dev.3 is up to date (main).", None, [])
 
 
 @pytest.mark.parametrize(
@@ -703,7 +703,7 @@ def test_channel_release_moves_a_main_install_to_the_newest_release_and_stays_th
     service = UpdateService(installation(tmp_path, f'git = "{REPO}?rev=main"', uv), FakeReleases("0.4.0"))
     result = service.update(current="0.3.0.dev1")
     assert uv.commands == [install_command(f"heinzel @ git+{REPO}@v0.4.0", PLUGIN)]
-    assert result.message.splitlines()[0] == "Updated hz 0.3.0.dev1 → 0.4.0"
+    assert result.message.splitlines()[0] == "Updated hz 0.3.0-dev.1 → 0.4.0"
 
 
 def test_a_main_install_ahead_of_the_latest_release_stays_and_says_when_it_moves(tmp_path):
@@ -1759,6 +1759,8 @@ class FakeChannels(FakeReleases):
         self.edge_asked += 1
         return EdgeRelease(self.edge, EDGE_WHEEL, "a" * 64)
 
+    beta_release = edge_release
+
 
 def _edge_pin():
     return CorePin("url", f"heinzel @ {EDGE_WHEEL}", EDGE_WHEEL)
@@ -1855,7 +1857,7 @@ def test_someone_elses_wheel_stays_pinned_on_edge():
 @pytest.mark.parametrize(
     ("selected", "target", "current", "says"),
     [
-        ("stable", "edge", "0.4.0", "moves hz 0.4.0 to edge 0.5.0rc1"),
+        ("stable", "edge", "0.4.0", "moves hz 0.4.0 to Dev 0.5.0rc1"),
         ("edge", "stable", "0.5.0rc1", "stays until stable catches up"),
         ("edge", "stable", "0.4.0", "hz 0.4.0 stays: it is the newest release on stable."),
         ("stable", "stable", "0.4.0", "Nothing changes"),
@@ -1872,9 +1874,7 @@ def test_the_statement_says_what_switching_changes_first(selected, target, curre
 
 def test_the_summary_says_where_the_next_update_goes():
     service = _channels(CorePin("index", "heinzel"), FakeChannels())
-    assert service.channel_summary("edge", "0.4.0").startswith(
-        "You are on edge. The next update moves hz 0.4.0 to edge"
-    )
+    assert service.channel_summary("edge", "0.4.0").startswith("You are on Dev. The next update moves hz 0.4.0 to Dev")
     assert service.channel_summary("release", "0.3.0").startswith(
         "You are on stable. The next update moves hz 0.3.0 to"
     )
@@ -2661,3 +2661,36 @@ def test_stable_to_edge_reads_the_release_wheel_before_uv_runs_and_a_wrong_one_i
     with pytest.raises(HeinzelError, match="not the file its digest names"):
         service.update(current="0.4.0", channel="edge")
     assert uv.commands == []
+
+
+@pytest.mark.parametrize(
+    ("channel", "installed", "newest", "installs"),
+    [
+        ("beta", "0.9.99", "0.9.100", "Beta 0.9.100"),
+        ("beta", "0.9.98", "0.9.99", "Beta 0.9.99"),  # Stable is newer than every candidate
+        ("beta", "0.9.100.dev31", "0.9.100", "Beta 0.9.100"),  # Dev to Beta, once Beta is newer
+        ("edge", "0.9.100", "0.9.101.dev3", "Dev 0.9.101-dev.3"),
+        ("edge", "0.9.99rc27", "0.9.99rc28", "Dev 0.9.99rc28"),
+        ("beta", "0.9.101.dev3", "0.9.100", "hz 0.9.101-dev.3 is newer than Beta 0.9.100, so it stays until Beta"),
+        ("edge", "0.9.101.dev3", "0.9.101.dev2", "hz 0.9.101-dev.3 stays: it is newer than the newest release on Dev"),
+        ("beta", "0.9.100", "0.9.100", "hz 0.9.100 stays: it is the newest release on Beta."),
+    ],
+)
+def test_beta_and_dev_install_only_a_newer_release_and_say_why_they_wait(channel, installed, newest, installs):
+    service = _channels(_edge_pin(), FakeChannels(edge=newest))
+    result = service.update(current=installed, channel=channel)
+    if installs.startswith("hz "):
+        assert service.installs == []
+        assert installs in result.message
+        assert service.waits(channel, installed) is (newest != installed)
+    else:
+        assert service.installs == [(f"heinzel @ {EDGE_WHEEL}#sha256={'a' * 64}", channel)]
+        assert installs in service.channel_summary(channel, installed)
+
+
+def test_leaving_dev_for_stable_waits_and_says_so():
+    service = _channels(_edge_pin(), FakeChannels(highest="0.9.99"))
+    result = service.update(current="0.9.100.dev31", channel="stable")
+    assert service.installs == []
+    assert "hz 0.9.100-dev.31 is newer than stable 0.9.99, so it stays until stable catches up." in result.message
+    assert "Nothing is downgraded" in result.message

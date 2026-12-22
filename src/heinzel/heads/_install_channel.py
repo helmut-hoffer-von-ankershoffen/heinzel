@@ -16,10 +16,13 @@ from pydantic import ValidationError
 from heinzel import Config, HeinzelError, Settings
 from heinzel.kernel import EdgeRelease, ReleaseSource, boot
 from heinzel.services.core._settings import unknown_update_channel
+from heinzel.services.install._channels import channel_release, label
 from heinzel.services.install._reinstall_advice import exact_command, published_form
 
 RELEASE_TIMEOUT = 15
 """Seconds to wait for each answer about a release candidate."""
+EARLIER_BUILDS = 5
+"""Builds looked at, the newest included, before the installer takes stable: each costs a question to GitHub."""
 
 
 def installer_settings() -> Settings:
@@ -59,8 +62,11 @@ def release_source(settings: Settings) -> ReleaseSource:
     return boot(settings.model_copy(update={"plugins_enabled": False})).resolve(ReleaseSource)
 
 
-def accepted_candidates(source: ReleaseSource) -> Iterator[EdgeRelease]:
-    """The current release candidates that passed acceptance, newest first; none once a stable release is newer.
+def accepted_candidates(source: ReleaseSource, channel: str = "edge") -> Iterator[EdgeRelease]:
+    """What `channel` offers before it is stable and passed acceptance, newest first; none once stable is newer.
+
+    What a channel offers is the updater's own rule (`channel_release`): Dev takes builds and candidates, Beta takes
+    candidates with a plain number. `main` has no published app and follows Dev.
 
     Each is published, and its acceptance marker names exactly the digest of its published wheel. Two more checks of
     automatic updates do not apply to an installation a person starts: the digest this computer saw first, and a
@@ -73,12 +79,9 @@ def accepted_candidates(source: ReleaseSource) -> Iterator[EdgeRelease]:
         HeinzelError: If the candidates cannot be read; that is never taken for "there is none".
     """
     try:
-        newest = source.edge_release(RELEASE_TIMEOUT)
-        version = Version(newest.version)
-        if version.pre is None or version.pre[0] != "rc" or version.is_devrelease:
-            return
-        for number in range(version.pre[1], 0, -1):
-            release = newest if number == version.pre[1] else _candidate(source, f"{version.base_version}rc{number}")
+        newest = channel_release(source, "beta" if channel == "beta" else "edge", RELEASE_TIMEOUT)
+        for name in _with_earlier(Version(newest.version)):
+            release = newest if name == newest.version else _candidate(source, name)
             if release is None:
                 continue
             accepted = source.accepted_wheel(release.version, RELEASE_TIMEOUT)
@@ -86,10 +89,21 @@ def accepted_candidates(source: ReleaseSource) -> Iterator[EdgeRelease]:
                 yield release
     except (OSError, ValueError, TypeError):
         msg = (
-            "Your update channel is edge, but the release candidates could not be read; nothing was changed. "
+            f"Your update channel is {label(channel)}, but the release candidates could not be read; nothing was "
+            "changed. "
             "Check your connection and run the same command again, or name an app with --profile."
         )
         raise HeinzelError(msg) from None
+
+
+def _with_earlier(version: Version) -> list[str]:
+    """`version` and the earlier ones of its own series, newest first: when one has no app, the one before it counts."""
+    if version.dev is not None:
+        stem = str(version).removesuffix(f"dev{version.dev}")
+        return [f"{stem}dev{number}" for number in range(version.dev, max(version.dev - EARLIER_BUILDS, -1), -1)]
+    if version.pre is not None and version.pre[0] == "rc":
+        return [f"{version.base_version}rc{number}" for number in range(version.pre[1], 0, -1)]
+    return [str(version)]
 
 
 def _candidate(source: ReleaseSource, version: str) -> EdgeRelease | None:

@@ -210,7 +210,8 @@ export function describe(input: Inputs): View {
   // version number names. On edge automatic updates move hz too, by the release candidate's version.
   const byChannel = input.channel === "main";
   // Where the server itself asks for hz: on edge and main its own look is the one that counts.
-  const serverAsks = byChannel || input.channel === "edge";
+  const early = input.channel === "edge" || input.channel === "beta";
+  const serverAsks = byChannel || early;
   // Whether this installation can be updated from this pane at all.
   const canHere = status?.supported === true;
   // The newest published release, when it is newer than this one. It may not be cleared to install by itself yet.
@@ -399,7 +400,7 @@ export function describe(input: Inputs): View {
     else if (!looked || (lookedAt && lastOk && lookedAt.getTime() < lastOk.getTime()))
       waitingWhy = `${t("updates.why.unlooked")} ${t("updates.why.nothing")}`;
     // On edge the server names every release it holds; without its words, no reason is guessed.
-    else if (input.channel === "edge") waitingWhy = `${t("updates.why.unsaid")} ${t("updates.why.nothing")}`;
+    else if (early) waitingWhy = `${t("updates.why.unsaid")} ${t("updates.why.nothing")}`;
     else
       waitingWhy = `${hours ? t("updates.why.young", { hours }) : t("updates.why.youngUnknown")} ${t("updates.why.nothing")}`;
     if (kind !== "updating" && kind !== "restart")

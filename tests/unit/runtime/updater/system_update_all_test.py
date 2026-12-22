@@ -1020,7 +1020,7 @@ def test_the_plan_says_when_hz_is_the_newest_release_or_follows_a_channel(tmp_pa
     target = tool(tmp_path, AT_VERSION, uv)
     service = UpdateService(target, FakeChannels(edge="0.4.0"))
     assert service.plan(current="0.4.0").core == "hz 0.4.0 stays: it is the newest release on stable."
-    assert service.plan(current="0.4.0", channel="edge").core == "hz 0.4.0 stays: it is the newest release on edge."
+    assert service.plan(current="0.4.0", channel="edge").core == "hz 0.4.0 stays: it is the newest release on Dev."
     main = service.plan(current="0.4.0", channel="main")
     assert (main.core, main.target) == ("hz 0.4.0 moves to the newest commit of main.", None)
 
@@ -1029,8 +1029,8 @@ def test_the_plan_says_when_hz_is_the_newest_release_or_follows_a_channel(tmp_pa
     ("current", "channel", "target", "says"),
     [
         ("0.9.98", "edge", "0.9.99rc18", "0.9.99rc18"),
-        ("0.9.99rc18", "edge", None, "hz 0.9.99rc18 stays: it is the newest release on edge."),
-        ("0.9.99rc19", "edge", None, "hz 0.9.99rc19 stays: it is newer than the newest release on edge, 0.9.99rc18."),
+        ("0.9.99rc18", "edge", None, "hz 0.9.99rc18 stays: it is the newest release on Dev."),
+        ("0.9.99rc19", "edge", None, "hz 0.9.99rc19 stays: it is newer than the newest release on Dev, 0.9.99rc18."),
         ("0.9.97", "stable", "0.9.98", "0.9.98"),
         ("0.9.98", "stable", None, "hz 0.9.98 stays: it is the newest release on stable."),
         (
@@ -1048,10 +1048,10 @@ def test_the_plan_and_the_channel_say_the_same_about_the_newest_release(tmp_path
     summary = service.channel_summary(channel, current)
     if target is None:
         assert plan.core == says
-        assert summary == f"You are on {channel}. {says}"
+        assert summary == f"You are on {'Dev' if channel == 'edge' else channel}. {says}"
     else:
         assert plan.core == f"hz {current} → {says}"
-        assert f"The next update moves hz {current} to {channel} {says}" in summary
+        assert f"The next update moves hz {current} to {'Dev' if channel == 'edge' else channel} {says}" in summary
     assert plan.target == target
 
 
@@ -1063,7 +1063,7 @@ def test_the_channel_says_what_the_plan_just_learned_although_its_own_answer_is_
     assert service.edge_today() == ("0.9.99rc17", True)
     releases.edge = "0.9.99rc18"
     assert service.plan(current="0.9.98", channel="edge").target == "0.9.99rc18"
-    assert "edge 0.9.99rc18" in service.channel_summary("edge", "0.9.98")
+    assert "Dev 0.9.99rc18" in service.channel_summary("edge", "0.9.98")
 
 
 def test_edge_preview_follows_the_release_wheel_and_changes_token_for_a_new_candidate(tmp_path):
@@ -1140,6 +1140,13 @@ class Channels:
     def edge_today(self) -> tuple[str | None, bool]:
         return "0.9.98rc1", True
 
+    def channel_today(self, channel: str) -> tuple[str | None, bool]:
+        assert channel == "beta"
+        return "0.9.97", False
+
+    def waits(self, channel: str) -> bool:
+        return channel == "beta"
+
     def is_candidate(self, version: str) -> bool:
         return version.endswith("rc1")
 
@@ -1157,8 +1164,13 @@ def test_the_channel_is_shown_described_and_switched_only_with_yes():
     assert (described.changed, described.statement, channels.saved) == (False, "From stable to edge.", [])
     switched = system.channel(channels, channels, KERNEL, "edge", yes=True)  # type: ignore[arg-type]
     assert (switched.channel, switched.changed, channels.saved) == ("edge", True, [("hz.update_channel", "edge")])
-    assert system.render_channel(switched).plain == "From stable to edge.\nSwitched to edge."
+    assert system.render_channel(switched).plain == "From stable to edge.\nSwitched to Dev."
     assert system.render_channel(described).plain == "From stable to edge."
+    assert (shown.beta, shown.installed_ahead) == ("0.9.97", False)
+    dev = system.channel(channels, channels, KERNEL, "dev", yes=True)  # type: ignore[arg-type]
+    assert (dev.channel, channels.saved[-1]) == ("edge", ("hz.update_channel", "edge"))  # the word old versions know
+    beta = system.channel(channels, channels, KERNEL, "beta", yes=True)  # type: ignore[arg-type]
+    assert (beta.channel, beta.installed_ahead, channels.saved[-1]) == ("beta", True, ("hz.update_channel", "beta"))
 
 
 def test_nothing_is_recovered_where_no_automatic_update_stopped_half_way(tmp_path):

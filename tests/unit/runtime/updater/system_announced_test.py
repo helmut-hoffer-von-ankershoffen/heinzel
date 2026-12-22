@@ -969,7 +969,7 @@ def test_the_operation_installs_an_edge_wheel_only_on_edge_by_version_and_a_real
 
     settings = Settings(update_channel=channel)
     kernel = SimpleNamespace(config=SimpleNamespace(reread=lambda: SimpleNamespace(settings=lambda *_: settings)))
-    with pytest.raises(HeinzelError, match="only on the edge channel"):
+    with pytest.raises(HeinzelError, match="only on Dev or Beta"):
         apply_announced(SimpleNamespace(), kernel, core=core, digest=digest)
 
 
