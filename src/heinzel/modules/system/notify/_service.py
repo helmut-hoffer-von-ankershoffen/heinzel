@@ -75,6 +75,7 @@ from heinzel.modules.system.notify._store import Store
 from heinzel.modules.system.notify._upkeep import clean, install_app, look_after, open_command
 from heinzel.modules.system.notify._watch import calendar_keys as _calendar_keys
 from heinzel.modules.system.notify._watch import daemon_state, doctor_problems, watch
+from heinzel.services.core._durable_state import take_set_aside
 
 logger = logging.getLogger(__name__)
 _EVENTS = get_logger("system.notify")
@@ -491,12 +492,25 @@ class NotifyService(DeviceActionPort):
             )
         return resolved
 
+    def _report_set_aside(self) -> None:
+        """One notice for each saved file hz set aside as damaged: what it was and where the old file lies."""
+        for what, _path, copy in take_set_aside(self.store.directory.parent):
+            self.emit(
+                NoticeKind.DOCTOR,
+                "A saved file was damaged",
+                f"{what} could not be read, so hz started it new. The old file lies in {copy}.",
+                route="/",
+                command="hz system doctor",
+                key=f"damaged:{copy.name}",
+            )
+
     def due(self, now: datetime | None = None) -> list[Notice]:
         """Notices to pop up now, oldest first: not shown, their time come, not stale, within the hour's rate limit.
 
         The limit counts what was shown in the last hour too, so notices held overnight don't all pop up at nine.
         """
         now = now or self._clock()
+        self._report_set_aside()
         notices = self.store.read()
         visible = {notice.id for notice in self._shown(notices)}
         shown = sum(

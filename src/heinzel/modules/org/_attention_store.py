@@ -30,7 +30,7 @@ from heinzel.modules.org._attention_drafts import Draft
 from heinzel.modules.org._reminder_service import Profile
 from heinzel.services.core._attention import Given, State
 from heinzel.services.core._attention_overlap import Picked
-from heinzel.services.core._durable_state import keep_damaged
+from heinzel.services.core._durable_state import keep_damaged, load, read_text
 from heinzel.services.core._invitations import Known as Invited
 
 KEEP = timedelta(days=1)
@@ -129,9 +129,9 @@ def _facts_of(more: Path) -> _Facts:
     A file that does not fit (an entry dropped, or no JSON at all) is kept beside it once, with its date, before the
     next save makes the loss final.
     """
-    if not more.exists():
+    raw = read_text(more, "The meeting countdown's newer facts")
+    if raw is None:
         return _Facts()
-    raw = more.read_bytes()
     try:
         return _Facts.model_validate_json(raw)
     except ValidationError:
@@ -163,7 +163,9 @@ def _facts_of(more: Path) -> _Facts:
 
 
 def _loaded(path: Path, more: Path, now: datetime) -> Store:
-    records = _RECORDS.validate_json(path.read_bytes()) if path.exists() else {}
+    records: dict[str, Record] = load(  # damaged: kept beside, and the countdown starts new
+        path, "The meeting countdown's state", _RECORDS.validate_json, dict
+    )
     facts = _facts_of(more)
     for name, record in records.items():
         held = facts.records.get(name)

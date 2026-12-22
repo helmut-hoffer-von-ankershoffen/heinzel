@@ -5,6 +5,7 @@ too), so every change holds an exclusive lock and replaces the file at once; a c
 Notices name contracts and what failed, so the directory is 0700 and the files 0600.
 """
 
+import errno
 import fcntl
 import hashlib
 import json
@@ -22,7 +23,7 @@ from pydantic import AwareDatetime, BaseModel, ConfigDict, Field, TypeAdapter, V
 
 from heinzel import CapabilityState, HeinzelError, Notice, ResolveWhen
 from heinzel.kernel._logging import get_logger, log_event
-from heinzel.services.core._durable_state import keep_damaged
+from heinzel.services.core._durable_state import keep_damaged, set_aside
 
 _EVENTS = get_logger("system.notify")
 MAX_NOTICES = 200
@@ -239,11 +240,25 @@ class Store:
             return self._damaged_state(strict, exc, for_change=for_change)
 
     def _damaged_state(self, strict: bool, exc: Exception, *, for_change: bool = False) -> _State:
-        if for_change and not strict and not isinstance(exc, FileNotFoundError):
-            if isinstance(exc, OSError):  # not readable now: a change would save the few notices left over the rest
-                msg = "The notice list can't be read now; nothing was changed. Try again."
-                raise OSError(msg) from exc
-            keep_damaged(self.path, "The notice list")  # half a file: kept beside the new one
+        """What a store that can't be decoded counts as; a change never stops for damage, a read of a durable one does.
+
+        A file that is read but does not fit (half a file, no replay keys) is set aside whole as
+        `notices.json.damaged-DATE` and a change starts a new one: notices go on, and only the replay keys of the
+        lost file are gone, so a durable notice may be told once more. A file that can't be read now refuses the change.
+
+        Raises:
+            OSError: If the file is unreadable now or closed to you (a change), or a durable store is damaged (a read).
+        """
+        if for_change and not isinstance(exc, FileNotFoundError):
+            if isinstance(exc, OSError):
+                _unreadable_now(exc, "The notice list")
+            elif set_aside(self.path, "The notice list") is None:
+                keep_damaged(self.path, "The notice list")
+        if for_change and (not strict or isinstance(exc, ValueError | FileNotFoundError)):
+            recovered = _State()
+            if self._expiring.exists():
+                recovered.expiring_watermark = datetime.now(UTC)
+            return recovered
         if strict:
             msg = (
                 "The durable notification store is unavailable or lost replay keys; restore it before recording notices"
@@ -394,7 +409,7 @@ class Store:
                     msg = "The durable notification receipt marker has no notification state"
                     raise OSError(msg)
                 return False
-            state = self._read_state(strict=True)
+            state = self._read_state(strict=True, for_change=False)
             return (
                 digest in state.durable_keys
                 or digest in state.expiring_keys
@@ -477,6 +492,19 @@ class Store:
                 yield
             finally:
                 fcntl.flock(handle, fcntl.LOCK_UN)
+
+
+def _unreadable_now(exc: OSError, what: str) -> NoReturn:
+    """Refuse a change to a list that can't be read: for now (try again), or closed to you (the doctor names the way).
+
+    Raises:
+        OSError: Always, with a plain message.
+    """
+    if exc.errno in {errno.EACCES, errno.EPERM}:
+        msg = f"{what} belongs to another user or is closed to you; nothing was changed. Run `hz system doctor`."
+    else:
+        msg = f"{what} can't be read now; nothing was changed. Try again."
+    raise OSError(msg) from exc
 
 
 def _private_dir(path: Path) -> None:
