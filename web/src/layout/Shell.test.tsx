@@ -228,7 +228,7 @@ describe("Shell", () => {
     await user.keyboard("{Meta>}k{/Meta}");
     const search = await screen.findByRole("combobox", { name: /Search/ });
     await user.type(search, "log_level");
-    expect(screen.getByRole("option", { name: /hz\.log_level/ })).toBeInTheDocument();
+    expect(screen.getByRole("option", { name: /Log level/ })).toBeInTheDocument();
     await user.keyboard("{Enter}");
     expect(await screen.findByRole("dialog", { name: "Settings" })).toBeInTheDocument();
   });
@@ -244,7 +244,7 @@ describe("Shell", () => {
     const firstResult = results.getAllByRole("option")[0]?.textContent ?? "";
     expect(screen.queryByRole("button", { name: "Clear search" })).not.toBeInTheDocument();
     await user.type(search, "log_level");
-    expect(screen.getByRole("option", { name: /hz\.log_level/ })).toBeInTheDocument();
+    expect(screen.getByRole("option", { name: /Log level/ })).toBeInTheDocument();
     await user.tab();
     const clear = screen.getByRole("button", { name: "Clear search" });
     expect(clear).toHaveFocus();
