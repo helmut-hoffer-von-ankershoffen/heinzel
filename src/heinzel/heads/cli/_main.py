@@ -6,9 +6,42 @@ Every collaborator resolves through the `heinzel.heads.cli` facade at call time,
 """
 
 import contextlib
+import logging
+import os
+import sys as host
+from typing import TYPE_CHECKING
+
+from heinzel.kernel._logging import log_event
+
+if TYPE_CHECKING:
+    from heinzel.kernel import Kernel
+
+logger = logging.getLogger(__name__)
 
 RUN_JOB = ["system", "daemon", "run-job"]
 """What the background service starts for every run of a job: it serves no views, so their bundles stay unread."""
+
+
+def _boot_run() -> "Kernel":
+    """The kernel for one run of a job, with only the job's own plugin if the background service says that is enough.
+
+    If that plugin can't be loaded alone, this process starts again, once and in full; no job ran yet.
+    """
+    from heinzel.heads import cli  # noqa: PLC0415 - as in `main`
+    from heinzel.services.core._job_start import JobStart, NeedsFullStartError  # noqa: PLC0415 - only a run of a job needs it
+    from heinzel.services.look._view_let import bundles_unread  # noqa: PLC0415 - as above
+
+    start = JobStart.taken()
+    with bundles_unread():
+        if start is None:
+            return cli.boot()
+        from heinzel.kernel._boot import boot_job  # noqa: PLC0415 - as above
+
+        try:
+            return boot_job(start)
+        except NeedsFullStartError as exc:
+            log_event(logger, "kernel.job.restarted", level=logging.WARNING, problem=str(exc))
+            os.execv(host.executable, [host.executable, *host.orig_argv[1:]])  # noqa: S606 - this same command again
 
 
 def main() -> None:
@@ -21,11 +54,9 @@ def main() -> None:
         from heinzel.heads.cli._uninstall import main as uninstall_main  # noqa: PLC0415 - parse maintenance before discovery
 
         sys.exit(uninstall_main(sys.argv[3:]))
-    from heinzel.services.look._view_let import bundles_unread  # noqa: PLC0415 - as above
-
+    run_job = sys.argv[1:4] == RUN_JOB
     try:
-        with bundles_unread() if sys.argv[1:4] == RUN_JOB else contextlib.nullcontext():
-            kernel = cli.boot()
+        kernel = _boot_run() if run_job else cli.boot()
     except (cli.HeinzelError, cli.ValidationError) as exc:
         cli.err_console.print(cli.message("Configuration error:", str(exc)))
         cli.err_console.print("Check the files `hz system config show` lists and your HZ_* environment variables.")
@@ -51,10 +82,11 @@ def main() -> None:
         )
         if ui_only:
             app = cli.build(kernel, ui_only=True)
-        elif (only := command_at(kernel, sys.argv[1:])) is not None:
-            app = cli.build(kernel, only=only)
         else:
-            app = cli.build(kernel)
+            # `run-job` is Core's own command: other plugins change nothing about it, so finding it loads none.
+            with getattr(kernel, "loaded_only", contextlib.nullcontext)() if run_job else contextlib.nullcontext():
+                only = command_at(kernel, sys.argv[1:])
+                app = cli.build(kernel) if only is None else cli.build(kernel, only=only)
         app()
     finally:
         if check is not None:

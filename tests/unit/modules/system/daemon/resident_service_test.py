@@ -406,3 +406,13 @@ def test_the_running_service_notices_what_is_asked_at_once(service, clock, monke
     assert noticed[0] - asked[0] < scaled(5)
     assert report.loops >= 2
     assert not (service.state_dir / "resume-requests.json").exists()
+
+
+def test_unreadable_plugin_metadata_costs_the_saving_not_the_service(service, monkeypatch, caplog):
+    def unreadable(kernel):
+        msg = "METADATA"
+        raise OSError(msg)
+
+    monkeypatch.setattr("heinzel.modules.system.daemon._resident.job_starts", unreadable)
+    assert service._spawner().starts == {}
+    assert "daemon.starts.unknown" in caplog.text

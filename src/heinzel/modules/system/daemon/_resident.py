@@ -32,7 +32,7 @@ from typing import TYPE_CHECKING, cast
 
 from pydantic import TypeAdapter
 
-from heinzel import HeinzelError, JobInactive, __version__
+from heinzel import HeinzelError, JobInactive, JobLet, __version__
 from heinzel.kernel._logging import log_event
 from heinzel.modules.system.daemon._children import ProcessSpawner
 from heinzel.modules.system.daemon._jobs import Due, Job
@@ -60,6 +60,7 @@ from heinzel.modules.system.daemon._scheduler import (
 from heinzel.modules.system.daemon._wakeups import Wakeups
 from heinzel.services.core import _activity_recorder as activity
 from heinzel.services.core._activity import sampling
+from heinzel.services.core._job_start import job_starts, loaded_lets
 
 if TYPE_CHECKING:
     from datetime import tzinfo
@@ -121,9 +122,11 @@ class ResidentService:
         Raises:
             HeinzelError: If `job` names no registered job, or a resident job is given a slot.
         """
-        jobs = self._jobs()
-        job = self._current_id(job, jobs)
-        found = next((item for item in jobs if item.id == job), None)
+        found = self._declared(job)
+        if found is None:
+            jobs = self._jobs()
+            job = self._current_id(job, jobs)
+            found = next((item for item in jobs if item.id == job), None)
         if found is None:
             msg = f"No job {job!r}; `hz system daemon jobs` lists them."
             raise HeinzelError(msg)
@@ -146,6 +149,12 @@ class ResidentService:
             if handle is not None:
                 release(handle)
             log.close()
+
+    def _declared(self, job: str) -> Job | None:
+        """The job a loaded module declares under exactly this id, which no other plugin can change; None to ask all."""
+        lets = loaded_lets(self._kernel, JobLet)
+        let = next((let for record, let in lets if f"{record.qualname}:{let.name}" == job), None)
+        return Job(id=job, let=let) if let is not None and self._kernel.available(let.func) else None
 
     def _run_resident(self, job: Job, now: datetime) -> JobRun:
         try:
@@ -407,8 +416,15 @@ class ResidentService:
 
     def _spawner(self) -> Spawner:
         """Children run this interpreter's hz, the same code as the supervisor, with its environment."""
+        try:
+            starts = job_starts(self._kernel)
+        except Exception as exc:  # noqa: BLE001 - only a saving: unreadable plugin metadata means full starts
+            log_event(logger, "daemon.starts.unknown", level=logging.WARNING, problem=describe(exc))
+            starts = {}
         return ProcessSpawner(
-            command=(sys.executable, "-m", "heinzel"), stderr=self.log_path.parent / "children.err.log"
+            command=(sys.executable, "-m", "heinzel"),
+            stderr=self.log_path.parent / "children.err.log",
+            starts=starts,
         )
 
     def _attest_start(self) -> bool:
