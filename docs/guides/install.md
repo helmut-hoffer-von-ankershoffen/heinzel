@@ -5,8 +5,8 @@ description: Install the standard Heinzel app, start the web workspace, and veri
 
 # Install Heinzel.
 
-One command installs Heinzel on your Mac or Linux computer and opens it. You need no Python. It brings the default
-Clock, Resource, Tailscale and theme plugins. Windows may work, but is not supported.
+One command installs Heinzel on **macOS and Linux** and opens it. You need no Python. It brings the default Clock,
+Resource, Tailscale and theme plugins. Windows may work, but is not supported.
 
 ## Install the standard app
 
