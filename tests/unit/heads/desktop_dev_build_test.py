@@ -50,6 +50,7 @@ def on(mac, monkeypatch):
         return fetch(version, *args, **kwargs)
 
     monkeypatch.setattr(desktop, "fetch_archive", fetched)
+    monkeypatch.setattr(_app, "desktop_app_here", lambda: read_bundle(mac.bundle))  # it looks on a Mac only
     return running
 
 
