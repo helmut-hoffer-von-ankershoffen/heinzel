@@ -11,7 +11,7 @@ import AppKit
 import CryptoKit
 import SwiftUI
 
-/// Answers as hz would, from memory.
+/// Answers as hz would, from memory. Used on the main actor only, the requests of `AttentionClient` included.
 final class Host: @unchecked Sendable {
     var object: AttentionObject?
     var acts: [[String: Any]] = []
@@ -39,6 +39,9 @@ final class Host: @unchecked Sendable {
     var refuses = false
     var inCall = false
     var callChecks = 0
+    /// How often a model began to talk to hz, and how many reads it got.
+    var connections = 0
+    var reads = 0
     var other: AttentionObject?
     /// hz is unreachable: every request fails in transport.
     var reachable = true
@@ -82,6 +85,7 @@ final class Host: @unchecked Sendable {
 
     func answer(_ request: URLRequest) throws -> (Data, URLResponse) {
         if !reachable { throw URLError(.notConnectedToInternet) }
+        if request.httpBody == nil { reads += 1 }
         if let body = request.httpBody {
             let act = try JSONSerialization.jsonObject(with: body) as! [String: Any]
             let signed = request.value(forHTTPHeaderField: "Heinzel-Signature") != nil
@@ -162,9 +166,12 @@ struct CountdownPanelTests {
         host.approval = (200, true)
         host.reset()
         time.at(minutes)
-        let client = AttentionClient(origin: URL(string: "https://hz.example.com")!) { try host.answer($0) }!
+        let client = AttentionClient(origin: URL(string: "https://hz.example.com")!) { request in try await MainActor.run { try host.answer(request) } }!
         let wiring = CountdownWiring(
-            connection: { host.closed ? nil : CountdownConnection(client: client, token: "fixture", workspaceID: "fixture") },
+            connection: {
+                host.connections += 1
+                return host.closed ? nil : CountdownConnection(client: client, token: "fixture", workspaceID: "fixture")
+            },
             signer: {
                 if let needs = host.needs { return .needs(needs) }
                 return host.viaSession ? .session : .ready(DeviceActionSigner(device: "fixture", signing: .init()))
@@ -1039,9 +1046,30 @@ struct CountdownPanelTests {
         return shown
     }
 
-    /// Lets the tasks a tick or a click started run to their end.
+    /// Waits for what a task that a tick or a click started does in the end. It leaves the main actor on its way, so how
+    /// long that takes is up to the machine: never a number of turns, and no limit of its own. The test that runs this
+    /// probe has one, and shows what was waited for.
     @MainActor
-    static func settle() async { for _ in 0..<50 { await Task.yield() } }
+    static func until(_ what: String, line: UInt = #line, _ done: () -> Bool) async {
+        let began = ContinuousClock.now
+        var said = false
+        while !done() {
+            if !said, ContinuousClock.now - began > .seconds(5) {
+                said = true
+                FileHandle.standardError.write(Data("line \(line) waits: \(what)\n".utf8))
+            }
+            try? await Task.sleep(for: .milliseconds(2))
+        }
+    }
+
+    /// No task was started: one begins on the main actor, in its turn, and asks for the connection before it leaves it.
+    @MainActor
+    static func nothingStarted(_ what: String, line: UInt = #line, _ click: () -> Void) async {
+        let before = host.connections
+        click()
+        for _ in 0..<5 { await Task.yield() }
+        precondition(host.connections == before && host.acts.isEmpty, what, line: line)
+    }
 
     /// Invitations: silent, one at a time, an Undo of five seconds, and never beside a countdown or before an audience.
     @MainActor
@@ -1051,18 +1079,18 @@ struct CountdownPanelTests {
         precondition(card.invited!.invitations[0].dayLine { _ in "13:00" } == "Overlaps Roadmap sync, 13:00 to 13:00.")
         card.answer(.accept, card.invitation!)
         time.at(-4 + 4.0 / 60)
-        card.tick()
-        await settle()
-        precondition(host.acts.isEmpty && card.pendingAnswer != nil, "not before five seconds")
+        await nothingStarted("not before five seconds") { card.tick() }
+        precondition(card.pendingAnswer != nil)
         card.undoAnswer()
         time.at(-3.8)
-        card.tick()
-        await settle()
-        precondition(host.acts.isEmpty && card.pendingAnswer == nil, "undone")
+        await nothingStarted("undone") { card.tick() }
+        precondition(card.pendingAnswer == nil)
         card.answer(.tentative, card.invitation!)
         time.at(-3.7)
+        var reads = host.reads
         card.tick()
-        await settle()
+        // An answer that leaves no card reads once more: that belongs to this model, not to the next one's checks.
+        await until("maybe is answered, and hz read again") { card.answered != nil && host.reads == reads + 1 }
         precondition(host.acts.count == 1 && host.acts[0]["act"] as? String == "tentative" && host.acts[0]["id"] as? String == "e1")
         precondition(card.answered?.words == "Your calendar says maybe: Supplier review." && card.invited == nil, "\(card.answered?.words ?? "nothing")")
 
@@ -1071,7 +1099,7 @@ struct CountdownPanelTests {
         refused.answer(.decline, refused.invitation!)
         precondition(refused.declining != nil && host.acts.isEmpty, "first what it sends")
         refused.answer(.decline, refused.invitation!)
-        await settle()
+        await until("the refusal is said") { refused.answered != nil }
         precondition(host.acts.last?["confirmed"] as? Bool == true && refused.answered?.words == "Not done: the calendar refused.")
         precondition(refused.invited != nil, "still open")
         host.refuses = false
@@ -1083,8 +1111,9 @@ struct CountdownPanelTests {
         host.invitation = AttentionInvitations(id: "c1", shows: "several", invitations: [several[1], several[0], several[2]], overlaps: 1)
         await turned.refresh()
         precondition(turned.invitation!.id == "e1" && turned.declining?.id == "e1" && host.acts.isEmpty, "still the one that was pressed")
+        reads = host.reads
         turned.answer(.decline, turned.invitation!)
-        await settle()
+        await until("the decline is answered, and hz read again") { turned.answered != nil && host.reads == reads + 1 }
         precondition(host.acts.map { $0["id"] as? String } == ["e1"] && host.acts[0]["start"] as? Int == several[0].start)
         // Gone, moved or cancelled meanwhile: nothing is sent, and the card says so, also when no other one is left.
         for left in [[several[1]], [invite("e1") { $0.was = $0.start }], []] as [[AttentionInvitation]] {
@@ -1098,9 +1127,9 @@ struct CountdownPanelTests {
             host.invitation = after.isEmpty ? nil : AttentionInvitations(id: "c2", shows: "one", invitations: after)
             await changed.refresh()
             precondition(changed.declining == nil && changed.windowShown && changed.answered?.words == CountdownModel.changed)
-            if let next = changed.invitation { changed.answer(.decline, several[0]); precondition(changed.declining == nil, next.id) }
-            await settle()
-            precondition(host.acts.isEmpty, "nothing was sent")
+            await nothingStarted("nothing was sent") {
+                if let next = changed.invitation { changed.answer(.decline, several[0]); precondition(changed.declining == nil, next.id) }
+            }
             time.at(-4 + 5.0 / 60)
             changed.tick()
             precondition(changed.windowShown != after.isEmpty, "said for a moment")
@@ -1108,8 +1137,9 @@ struct CountdownPanelTests {
 
         let alone = await invited([invite()])
         time.at(-4 + 31.0 / 60)
+        reads = host.reads
         alone.tick()
-        await settle()
+        await until("put away, and hz read again") { host.acts.count == 1 && host.reads == reads + 1 }
         precondition(host.acts.map { $0["act"] as? String } == ["later"] && alone.invited == nil, "folded after half a minute")
 
         let busy = await invited([invite()])
