@@ -28,6 +28,7 @@ from heinzel.modules.system.notify._action_port import DeviceActionPort
 from heinzel.services.core._attention import CalendarEvents, CountdownAlert
 from heinzel.spec._calendar import Invitee
 from heinzel.spec._contacts import Participant
+from heinzel.testing import scaled
 from tests.integration.web_attention_test import BOUNDARY, TOKEN, World, _drafted, _meeting
 
 pytestmark = pytest.mark.integration
@@ -194,7 +195,7 @@ def test_two_devices_answer_one_invitation_once(day: World, monkeypatch: pytest.
     def slow(source, body, writes, deliver, *rest):
         def waits(draft):
             entered.set()
-            assert leave.wait(10)
+            assert leave.wait(scaled(10))
             return deliver(draft)
 
         return kernel_call(source, body, writes, waits if '"accept"' in body else deliver, *rest)
@@ -203,10 +204,10 @@ def test_two_devices_answer_one_invitation_once(day: World, monkeypatch: pytest.
     answers: list[int] = []
     first = threading.Thread(target=lambda: answers.append(day.act(item, "accept").status_code))
     first.start()
-    assert entered.wait(10)
+    assert entered.wait(scaled(10))
     second = day.act(day.read() if refreshed else item, "tentative")
     leave.set()
-    first.join(10)
+    first.join(scaled(10))
     assert (answers, second.status_code, day.declined) == ([200], 409, ["next"]), "one write to the calendar"
 
 
@@ -451,7 +452,7 @@ def test_every_way_to_answer_goes_through_the_same_claim(
     answers: list[int] = []
     first = threading.Thread(target=lambda: answers.append(answer_in_details(day, "next", "accepted").status_code))
     first.start()
-    assert entered.wait(10)
+    assert entered.wait(scaled(10))
     day.slow = None
     if second == "tentative":
         status = day.act(day.read(), "tentative").status_code
@@ -460,7 +461,7 @@ def test_every_way_to_answer_goes_through_the_same_claim(
     else:
         status = answer_in_details(day, "next", "tentative").status_code
     leave.set()
-    first.join(10)
+    first.join(scaled(10))
     assert answers == [200]
     assert status >= 400
     assert day.declined == ["next"], "one write to the calendar"

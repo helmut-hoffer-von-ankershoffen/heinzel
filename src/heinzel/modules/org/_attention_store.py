@@ -6,6 +6,10 @@ show no countdown at all, so going back to such a version must find only what it
 The two belong together by the object's revision; where an older hz went on alone, the newer facts are dropped.
 """
 
+__lazy_modules__ = [
+    "heinzel.modules.org._reminder_service",
+]
+
 import json
 import os
 import secrets

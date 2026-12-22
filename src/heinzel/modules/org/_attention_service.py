@@ -12,7 +12,6 @@ as pushes (ADR 0176).
 
 __lazy_modules__ = [
     "heinzel.modules.org._agenda",
-    "heinzel.modules.org._reminder_service",
 ]
 
 import contextlib

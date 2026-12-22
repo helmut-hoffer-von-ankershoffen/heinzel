@@ -39,6 +39,7 @@ from heinzel.modules.system.notify._device_action import signed_headers
 from heinzel.modules.system.notify._push import RelayAnswer, b64
 from heinzel.services.core._attention import Object
 from heinzel.services.core._attention_alerts import alerts
+from heinzel.testing import scaled
 from heinzel.testing.transports import WebHarness
 
 pytestmark = pytest.mark.integration
@@ -119,7 +120,7 @@ class World:
                 if world.slow is not None:
                     entered, leave = world.slow
                     entered.set()
-                    assert leave.wait(10)
+                    assert leave.wait(scaled(10))
                 found = next(e for e in world.events if e.id == event)
                 return found.model_copy(update={"response": world.answered or response})
 

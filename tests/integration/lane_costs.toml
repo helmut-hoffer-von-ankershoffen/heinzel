@@ -128,6 +128,7 @@
 "integration/mcp_http_check_test.py" = 7.7
 "integration/mcp_parent_exit_test.py" = 3.1
 "integration/mcp_reader_scope_test.py" = 0.5
+"integration/meeting_sequences_test.py" = 82.8
 "integration/mobile_timeout_privacy_test.py" = 1.1
 "integration/model_runtime_startup_test.py" = 2.6
 "integration/notify_stream_test.py" = 2.0
@@ -203,7 +204,7 @@
 "integration/update_test.py" = 10.7
 "integration/update_uv_minimal_path_test.py" = 0.2
 "integration/user_chat_test.py" = 7.5
-"integration/web_attention_test.py" = 19.5
+"integration/web_attention_test.py" = 27.1
 "integration/web_auto_update_stream_test.py" = 1.0
 "integration/web_chatgpt_signin_test.py" = 5.5
 "integration/web_device_action_test.py" = 0.5
@@ -353,6 +354,7 @@
 "integration/mcp_http_check_test.py" = 7.7
 "integration/mcp_parent_exit_test.py" = 3.1
 "integration/mcp_reader_scope_test.py" = 0.5
+"integration/meeting_sequences_test.py" = 82.8
 "integration/mobile_timeout_privacy_test.py" = 1.1
 "integration/model_runtime_startup_test.py" = 2.6
 "integration/notify_stream_test.py" = 2.0
@@ -428,7 +430,7 @@
 "integration/update_test.py" = 10.7
 "integration/update_uv_minimal_path_test.py" = 0.2
 "integration/user_chat_test.py" = 7.5
-"integration/web_attention_test.py" = 19.5
+"integration/web_attention_test.py" = 27.1
 "integration/web_auto_update_stream_test.py" = 1.0
 "integration/web_chatgpt_signin_test.py" = 5.5
 "integration/web_device_action_test.py" = 0.5

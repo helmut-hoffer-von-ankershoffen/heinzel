@@ -5,6 +5,10 @@ fails is judged from it, however long it fails, for a day at most: its meetings 
 were known, and the answer says since when it can't be read.
 """
 
+__lazy_modules__ = [
+    "heinzel.modules.org._reminder_service",
+]
+
 import contextlib
 import hashlib
 import json

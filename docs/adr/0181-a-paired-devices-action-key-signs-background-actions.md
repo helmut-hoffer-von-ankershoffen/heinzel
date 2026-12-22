@@ -153,7 +153,7 @@ specified in 0176's Actions section, which this record amends.
   with that meeting: another one is counted down to as always. After an act hz wakes the iPhones
   with an empty background push, so steps they scheduled themselves stop.
 
-### What a click is worth against the calendar
+**What a click is worth against the calendar**
 
 A click makes hz announce (Accept, Maybe, and Join or On my way with the invitation accepted) or makes it quiet
 (Decline, and the silence of On my way and Join for exactly that meeting). Both hold until a **fresh** read contradicts
@@ -165,9 +165,13 @@ it failed) waits only for one that is not answered yet: any other word in a fres
 Each calendar's last good read of the next 24 hours is kept beside the countdown's state (`attention-calendars.json`,
 readable by the owner only) and replaced by each good read. It holds titles, times, places, video links and the
 person's own answer; of the others only how many they are and, while an invitation is unanswered, the name of who asks,
-which the countdown shows. No address, notes or guest names. It is deleted after 24 hours, and at once when no calendar
+which the countdown shows. No address, notes or guest names.
+
+It is deleted after 24 hours, and at once when no calendar
 is connected, its connector is signed out, a calendar is switched off, or the countdown is off; a damaged entry counts
-as nothing kept. A failing calendar is judged from it, however long it fails and across a restart, so its meetings are
+as nothing kept.
+
+A failing calendar is judged from it, however long it fails and across a restart, so its meetings are
 still said at their start and end, with "as of 09:40" in the line and in the push. What was kept is never evidence, and
 an answer a healthy calendar gives now is never overruled by a copy a failing one held. While a calendar can't be read,
 the answer says since when (`unread`), and a screen with nothing to show says so instead of looking free. Only when no
