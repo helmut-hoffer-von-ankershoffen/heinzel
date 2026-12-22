@@ -5,7 +5,7 @@ commands to retain the CLI's existing monkeypatch boundaries.
 """
 
 import inspect
-from collections.abc import Callable
+from collections.abc import Callable, Sequence
 from dataclasses import dataclass, field
 from functools import partial
 from typing import TYPE_CHECKING, Any
@@ -54,6 +54,8 @@ class _Mount:
     expert: bool = False
     groups: dict[str, typer.Typer] = field(default_factory=dict[str, typer.Typer])
     counts: dict[str, Count] = field(default_factory=dict[str, Count])
+    only: frozenset[str] | None = None
+    """The qualified names of the one command to mount and of the groups above it (`command_at`); None for all."""
 
     def __call__(self, parent: typer.Typer, qualname: str | None) -> Count:
         """Mount the operations and submodules of `qualname` (the top level for None) on `parent`; count them."""
@@ -64,6 +66,9 @@ class _Mount:
             # The operation named like its module is the group's own command, not one of its subcommands.
             entries += [(op.name, op) for op in _operations(kernel, record) if not owns_path(kernel, record, op)]
         entries += [(record.module.name, record) for record in kernel.children(qualname)]
+        if self.only is not None:
+            above = f"{qualname}." if qualname is not None else ""
+            entries = [entry for entry in entries if above + entry[0] in self.only]
         count = Count()
         for _, entry in sorted(entries, key=lambda pair: pair[0]):
             match entry:
@@ -229,6 +234,40 @@ class _Mount:
             epilogue=epilogue,
             module=key[0] or "",
         )
+
+
+OF_THE_HEAD = frozenset({"app", "chat", "join", "setup", "ui"})
+"""Top-level commands the head itself adds; a path that starts with one is looked up in the whole tree."""
+MOVED = "system.runner.chat"
+"""The one module whose group the head moves elsewhere (`hz chat`), so its own path runs nothing."""
+
+
+def command_at(kernel: "_head_view.HeadKernel", arguments: Sequence[str]) -> frozenset[str] | None:
+    """The one command that `arguments` run and the groups above it, by qualified name; None to need the whole tree.
+
+    Only a path of plain words from the first argument down to an operation counts, and no request for help: a typo,
+    a group, an old name and the commands the head adds itself keep the whole tree with its suggestions and aliases.
+    `hz --version` alone runs no command, so it needs none.
+    """
+    if list(arguments) in (["--version"], ["-V"]):
+        return frozenset()
+    if not arguments or arguments[0] in OF_THE_HEAD or not {"--help", "-h"}.isdisjoint(arguments):
+        return None
+    above: ModuleRecord | None = None
+    taken: list[str] = []
+    for word in arguments:
+        named = above is not None and any(operation.name == word for operation in _operations(kernel, above))
+        record = next((r for r in kernel.children(above.qualname if above else None) if r.module.name == word), None)
+        if named and record is None and above is not None:
+            own = next(operation for operation in _operations(kernel, above) if operation.name == word)
+            return None if owns_path(kernel, above, own) else frozenset({*taken, f"{above.qualname}.{word}"})
+        if named or record is None or record.qualname == MOVED:
+            return None
+        taken.append(record.qualname)
+        if collapses(kernel, record):
+            return frozenset(taken) if _operations(kernel, record) else None
+        above = record
+    return None
 
 
 def _count(operation: OperationLet) -> Count:

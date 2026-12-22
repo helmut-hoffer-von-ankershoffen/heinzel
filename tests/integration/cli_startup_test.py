@@ -9,6 +9,7 @@ import typer
 from typer.testing import CliRunner
 
 from heinzel.heads import cli
+from heinzel.kernel import OperationLet
 
 pytestmark = pytest.mark.integration
 
@@ -57,17 +58,28 @@ def test_direct_ui_does_not_construct_unrelated_operation_schemas(monkeypatch, m
 @pytest.mark.parametrize(
     ("arguments", "expected"),
     [
-        (["ui", "serve", "--port", "0", "--no-browser"], True),
-        (["ui", "status"], True),
-        (["ui", "--help"], False),
-        (["ui", "serve", "--help"], False),
-        (["--help", "ui"], False),
-        (["--command-tree"], False),
-        (["--version"], False),
-        (["system", "doctor"], False),
+        (["ui", "serve", "--port", "0", "--no-browser"], {"ui_only": True}),
+        (["ui", "status"], {"ui_only": True}),
+        (["ui", "--help"], {}),
+        (["ui", "serve", "--help"], {}),
+        (["--help", "ui"], {}),
+        (["--command-tree"], {}),
+        (["--version"], {"only": frozenset()}),
+        (["--version", "system"], {}),
+        (["system", "doctor"], {}),
+        (["system"], {}),
+        (["system", "docto"], {}),
+        (["system", "bookmark", "list"], {"only": frozenset({"system", "system.bookmark", "system.bookmark.list"})}),
+        (
+            ["system", "bookmark", "list", "--json", "x"],
+            {"only": frozenset({"system", "system.bookmark", "system.bookmark.list"})},
+        ),
+        (["system", "bookmark", "list", "--help"], {}),
+        (["system", "runner", "chat", "send"], {}),
+        (["chat", "send"], {}),
     ],
 )
-def test_entrypoint_selects_only_direct_ui(arguments, expected, monkeypatch, make_kernel):
+def test_entrypoint_builds_only_the_ui_or_the_command_written_out(arguments, expected, monkeypatch, make_kernel):
     kernel = make_kernel(builtins=True)
     seen = []
     monkeypatch.setattr(cli, "boot", lambda: kernel)
@@ -80,7 +92,109 @@ def test_entrypoint_selects_only_direct_ui(arguments, expected, monkeypatch, mak
 
     monkeypatch.setattr(cli, "build", build)
     cli.main()
-    assert seen == [{"ui_only": True} if expected else {}]
+    assert seen == [expected]
+
+
+def _leaves(command, path=()):
+    """Every command that runs something, with its path: a group's own operation counts as one."""
+    for name, child in getattr(command, "commands", {}).items():
+        yield from _leaves(child, (*path, name))
+    if path and (not getattr(command, "commands", None) or command.invoke_without_command):
+        yield path, command
+
+
+def _shape(command):
+    """All that parsing and running a command reads; whether it is hidden matters only to lists, from the whole tree."""
+    parameters = [
+        {key: repr(value) for key, value in sorted(vars(parameter).items()) if " at 0x" not in repr(value)}
+        for parameter in command.params
+    ]
+    group = [getattr(command, key, None) for key in ("invoke_without_command", "no_args_is_help", "chain")]
+    return type(command), command.name, command.help, command.context_settings, group, parameters
+
+
+@pytest.mark.parametrize("expert", [False, True])
+def test_every_command_written_out_is_the_same_alone_as_in_the_whole_tree(expert, make_kernel):
+    from heinzel import Module, Settings
+    from heinzel.heads.cli._mount import command_at
+
+    single, group, inner = Module("single", "Single."), Module("group", "Group."), Module("inner", "Inner.")
+
+    @single.operation(name="single")
+    def one(value: int, flag: bool = False) -> int:
+        """Run the module's only operation."""
+        return value
+
+    @group.operation(name="group")
+    def itself(count: int = 1) -> int:
+        """Run what the group does by itself."""
+        return count
+
+    @inner.operation(audience="expert", aliases=["group old"])
+    def deep(text: str) -> str:
+        """Run an operation below a group with its own."""
+        return text
+
+    kernel = make_kernel(
+        builtins=True, settings_=Settings(expert=expert), single=single, group=group, group__inner=inner
+    )
+    whole = typer.main.get_command(cli.build(kernel))
+    leaves = dict(_leaves(whole))
+    alone = set()
+    for path in leaves:
+        only = command_at(kernel, path)
+        if only is None:
+            continue
+        narrow = typer.main.get_command(cli.build(kernel, only=only))
+        in_narrow, in_whole = narrow, whole
+        for word in path:
+            assert list(in_narrow.commands) == [word]
+            in_narrow, in_whole = in_narrow.commands[word], in_whole.commands[word]
+            assert _shape(in_narrow) == _shape(in_whole), path
+        alone.add(path)
+    assert {("single",), ("group", "inner", "deep"), ("system", "daemon", "run-job")} <= alone
+    aliases = {tuple(alias.split()) for _, let in kernel.lets(OperationLet) for alias in let.aliases}
+    whole_tree = {
+        path
+        for path, command in leaves.items()
+        if path[0] in {"app", "chat", "join", "setup", "ui"}
+        or path[:2] == ("system", "serve")
+        or path in aliases
+        or getattr(command, "commands", None)  # a group doing something by itself
+    }
+    assert leaves.keys() - alone == whole_tree
+
+
+@pytest.mark.parametrize(
+    "arguments",
+    [
+        ["system", "config", "get"],
+        ["system", "config", "get", "--nope"],
+        ["system", "bookmark", "list", "extra"],
+        ["system", "bookmark", "list", "--json"],
+        ["--nope", "system"],
+        ["--version"],
+    ],
+)
+def test_a_command_alone_answers_and_refuses_as_in_the_whole_tree(arguments, make_kernel):
+    from heinzel.heads.cli._mount import command_at
+
+    kernel = make_kernel(builtins=True)
+    runner = CliRunner()
+    whole = runner.invoke(cli.build(kernel), arguments)
+    alone = runner.invoke(cli.build(kernel, only=command_at(kernel, arguments)), arguments)
+    assert (alone.exit_code, alone.output) == (whole.exit_code, whole.output)
+
+
+def test_a_command_alone_builds_no_other_operation(monkeypatch, make_kernel):
+    kernel = make_kernel(builtins=True)
+    original = cli.command
+    seen = []
+    monkeypatch.setattr(cli, "command", lambda *args, **kwargs: seen.append(args[1].name) or original(*args, **kwargs))
+    only = frozenset({"system", "system.bookmark", "system.bookmark.list"})
+    typer.main.get_command(cli.build(kernel, only=only))
+    typer.main.get_command(cli.build(kernel, only=frozenset()))
+    assert seen == ["list"]
 
 
 def test_disabled_ui_keeps_plugin_aliases_on_complete_tree(monkeypatch, make_kernel):

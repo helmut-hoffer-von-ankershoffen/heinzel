@@ -100,7 +100,9 @@ class SortedGroup(TyperGroup):
 brand_footer = _brand_footer
 
 
-def build(kernel: HeadKernel, *, plain: bool = False, ui_only: bool = False) -> typer.Typer:
+def build(
+    kernel: HeadKernel, *, plain: bool = False, ui_only: bool = False, only: frozenset[str] | None = None
+) -> typer.Typer:
     """Build the `hz` command tree from the modules registered with the kernel.
 
     Args:
@@ -108,10 +110,11 @@ def build(kernel: HeadKernel, *, plain: bool = False, ui_only: bool = False) -> 
         plain: Help without Rich markup and footer, for the generated reference docs: every command listed, the ones
             for experts marked.
         ui_only: Build only the UI subtree for direct UI invocations; root discovery uses the complete tree.
+        only: Build only this command and the groups above it, as `command_at` names them.
     """
     from heinzel.heads.cli import _factory  # noqa: PLC0415 - construction implementation
 
-    return _factory.build(kernel, plain=plain, ui_only=ui_only)
+    return _factory.build(kernel, plain=plain, ui_only=ui_only, only=only)
 
 
 def _root(kernel: HeadKernel, *, plain: bool) -> tuple[typer.Typer, "_Mount"]:

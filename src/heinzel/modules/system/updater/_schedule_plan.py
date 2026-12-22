@@ -38,6 +38,8 @@ POSTPONE = timedelta(hours=1)
 """How far one click on Postpone moves the apply time."""
 RETRY_AFTER_FAILURE = timedelta(hours=6)
 """The earliest next attempt after a failed one."""
+DOWNLOAD_RETRY = timedelta(minutes=5)
+"""The next attempt after one that couldn't download the update; each in a row doubles it, up to six hours."""
 TIMEOUT = 10.0
 """Seconds a release source may take per network operation."""
 STEP_SECONDS = 1.0
@@ -116,6 +118,8 @@ class Plan:
 
     failed_handover: str | None = None
     """ID of the mutation-bound handover after a verified plugin rollback, awaiting a fresh daemon observation."""
+    failed_downloads: int = 0
+    """Attempts in a row that couldn't download the update; any other outcome ends the row."""
     handover_retry_until: datetime | None = None
     """A recovery already enabled one early retry in this failure window. Further failures wait as usual."""
 
@@ -179,6 +183,7 @@ class Plan:
             "failed_gate": self.failed_gate,
             "failed_tool": self.failed_tool,
             "failed_handover": self.failed_handover,
+            "failed_downloads": self.failed_downloads,
             "handover_retry_until": stamp(self.handover_retry_until),
         }
 
@@ -224,7 +229,7 @@ class Plan:
             if isinstance(found_cutoffs, dict)
             else {}
         )
-        count = values.get("postponements")
+        count, downloads = values.get("postponements"), values.get("failed_downloads")
         return cls(
             core=text("core"),
             plugins=plugins,
@@ -249,6 +254,7 @@ class Plan:
             failed_gate=values.get("failed_gate") is True,
             failed_tool=text("failed_tool"),
             failed_handover=text("failed_handover"),
+            failed_downloads=downloads if type(downloads) is int and downloads >= 0 else 0,
             handover_retry_until=when("handover_retry_until"),
             core_held=text("core_held"),
             core_held_reason=text("core_held_reason"),
@@ -357,6 +363,16 @@ def failed(plan: Plan, message: str, now: datetime, running: str | None = None, 
     plan.window_at = plan.retry_at
     plan.message = message
     plan.failed_gate, plan.failed_tool, plan.failed_handover = False, None, None
+    plan.failed_downloads = 0
+
+
+def download_failed(plan: Plan, reason: str, now: datetime, running: str) -> None:
+    """As `failed`, for an update that couldn't be downloaded: nothing was installed, so it is tried again soon."""
+    downloads = plan.failed_downloads + 1
+    wait = min(DOWNLOAD_RETRY * 2 ** min(downloads - 1, 16), RETRY_AFTER_FAILURE)
+    failed(plan, download_message(running, wait), now, running, reason)
+    plan.retry_at = plan.window_at = now + wait
+    plan.failed_downloads = downloads
 
 
 _SUCCESS = "hz is up to date: {version}, updated automatically."
@@ -434,6 +450,16 @@ def failure_message(running: str) -> str:
     """The one plain message after a failed attempt."""
     return (
         f"The automatic update didn't work, so hz {running} keeps running as before. It will try again in 6 hours; "
+        "to update now, use Update in the footer."
+    )
+
+
+def download_message(running: str, wait: timedelta) -> str:
+    """The one plain message after an attempt that couldn't download the update."""
+    minutes = round(wait.total_seconds() / 60)
+    when = f"{minutes} minutes" if minutes < 2 * 60 else f"about {round(minutes / 60)} hours"
+    return (
+        f"The update couldn't be downloaded, so hz {running} keeps running as before. It will try again in {when}; "
         "to update now, use Update in the footer."
     )
 

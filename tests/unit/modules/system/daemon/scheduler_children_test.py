@@ -96,6 +96,7 @@ def test_drain_asks_a_resident_child_to_stop_and_reaps_it(scheduler):
     assert scheduler.drain(sleep=time.sleep, seconds=scaled(10)) == []
     assert child.poll() is not None
     assert child.rss_mb() is None
+    assert scheduler.states["org:resident"].failures == 0  # SIGTERM ended it because the supervisor asked
 
 
 def test_the_spawner_runs_run_job_with_the_slot(tmp_path):

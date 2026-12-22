@@ -57,5 +57,9 @@ def test_web_unpin_is_confirmed_and_persists_on_reopen(pinned, make_kernel, monk
     del expected["tool"]["requirements"][1]["specifier"]
     assert tomllib.loads(receipt.read_text()) == expected
     assert payload.read_bytes() == code
-    assert [(event.action, event.distribution) for event in service.history()] == [("unpin", NAME)]
+    history = service.history()
+    asked = [(event.action, event.distribution) for event in history if event.recorded_by is None]
+    assert asked == [("unpin", NAME)]  # what the start found installed is marked as the updater's, no one's action
+    assert history[-1].action == "unpin"  # nothing moved since, so the second start wrote nothing
+    assert {event.distribution for event in history[:-1]} == {NAME, OTHER, "heinzel-sample"}
     assert installation.startup_state_matches()

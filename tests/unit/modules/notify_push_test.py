@@ -4,6 +4,9 @@ import base64
 import hashlib
 import json
 import stat
+import sys
+from collections.abc import Iterator
+from contextlib import contextmanager
 from datetime import datetime
 from pathlib import Path
 from typing import Self
@@ -14,7 +17,7 @@ from cryptography.hazmat.primitives.asymmetric import ed25519, x25519
 from cryptography.hazmat.primitives.serialization import Encoding, PublicFormat
 
 from heinzel import Config, Delivery, HeinzelError, NoticeKind, Settings
-from heinzel.modules.system.notify import NotifyService, NotifySettings
+from heinzel.modules.system.notify import NotifyService, NotifySettings, _push_seal
 from heinzel.modules.system.notify._device_action import PREFIX
 from heinzel.modules.system.notify._device_action import signed_headers as action_headers
 from heinzel.modules.system.notify._native import Native
@@ -263,6 +266,71 @@ def test_shown_in_the_web_app_clears_it_on_every_device(make, relay):
     assert phone.open(str(clears[0]["ciphertext"]))["ids"] == [notice.id]
     service.post_push()
     assert len([push for push in relay.pushes if push["kind"] == "background"]) == 2, "cleared once"
+
+
+@contextmanager
+def files_being_replaced() -> Iterator[None]:
+    """A process that has not pushed yet, while an update swaps the cipher's files: importing it fails."""
+    name = "cryptography.hazmat.primitives.hpke"
+    _push_seal._suite.cache_clear()
+    with pytest.MonkeyPatch.context() as patch:
+        patch.delattr(name)
+        patch.setitem(sys.modules, name, None)
+        with pytest.raises(ImportError):
+            _push_seal.load_cipher()
+        yield
+    _push_seal._suite.cache_clear()
+
+
+def test_a_notice_due_while_an_update_replaces_the_cipher_is_pushed_afterwards(make, relay):
+    service, phone = make(), Device()
+    _register(service, phone)
+    notice = _emit(service)
+    assert notice is not None
+    with files_being_replaced():
+        assert service.post_push() == 0
+        assert relay.pushes == []
+    assert service.post_push() == 1
+    assert phone.open(str(relay.pushes[0]["ciphertext"]))["id"] == notice.id
+    assert service.post_push() == 0, "pushed once"
+
+
+@pytest.mark.parametrize("how", ["shown in the web app", "acted on a device"])
+def test_a_clear_due_while_an_update_replaces_the_cipher_is_sent_afterwards(make, relay, clock, how):
+    service, phone = make(), Device()
+    _register(service, phone)
+    notice = _emit(service)
+    assert notice is not None
+    assert service.post_push() == 1
+    if how == "shown in the web app":
+        service.deliver([notice.id], Delivery.WEB)
+        clear = service.post_push
+    else:
+
+        def clear() -> int:
+            return service.pusher.clear_acted(notice.id, MAC, clock())
+
+    with files_being_replaced():
+        clear()
+        assert len(relay.pushes) == 1
+    clear()
+    clear()
+    assert [phone.open(str(push["ciphertext"]))["type"] for push in relay.pushes] == ["notice", "clear"]
+
+
+def test_a_countdown_step_an_update_held_up_is_not_counted_as_sent(make, relay):
+    service = make()
+    _register(service, Device())
+    with files_being_replaced():
+        assert service.push_countdown(countdown_alert()) == 0
+    assert service.push_countdown(countdown_alert()) == 1
+
+
+def test_making_the_install_key_loads_all_a_push_needs(tmp_path):
+    with files_being_replaced(), pytest.raises(ImportError):
+        Pusher(tmp_path).install_key()
+    Pusher(tmp_path).install_key()
+    assert _push_seal._suite.cache_info().currsize == 1
 
 
 def test_a_mac_gets_a_background_push_and_the_daemon_does_not_pop_it_up_again(make, relay):

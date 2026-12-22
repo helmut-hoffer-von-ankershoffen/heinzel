@@ -13475,6 +13475,11 @@ export interface components {
              */
             publisher: string | null;
             /**
+             * Recorded By
+             * @description `updater` when hz noted what it found installed, at an update or a start; null for a change a person or agent asked for.
+             */
+            recorded_by?: "updater" | null;
+            /**
              * Requirement
              * @description The selected requirement after `add`, `develop`, or `unpin`.
              */
