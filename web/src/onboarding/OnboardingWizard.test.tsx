@@ -1,6 +1,7 @@
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
-import { act, render, screen, waitFor, within } from "@testing-library/react";
+import { act, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
+import { createRoot } from "react-dom/client";
 import { MemoryRouter } from "react-router";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { connectTerminal, runInTerminal } from "@/lib/terminal";
@@ -319,6 +320,61 @@ describe("runInTerminal", () => {
 });
 
 describe("Onboarding focus and answers", { timeout: 20_000 }, () => {
+  it("saves a handle filled in the moment the form appears, and leaves the focus in its field", async () => {
+    // A password manager or a fast hand: the form is on screen, React's effects have not run yet. That gap exists only
+    // when React draws in its own time, as it does in a browser, so this renders without the test library's `act`.
+    const setValue = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")?.set;
+    const early = new MutationObserver(() => {
+      const handle = document.querySelector<HTMLInputElement>('input[autocomplete="username"]');
+      if (!handle) return;
+      early.disconnect();
+      handle.focus();
+      setValue?.call(handle, "mira");
+      handle.dispatchEvent(new InputEvent("input", { bubbles: true }));
+    });
+    early.observe(document.body, { childList: true, subtree: true });
+    const { calls } = mockProfile();
+    const client = new QueryClient({ defaultOptions: { queries: { retry: false, staleTime: 60_000 } } });
+    client.setQueryData(["org", "show"], newcomer);
+    const root = createRoot(document.body.appendChild(document.createElement("div")));
+    const environment = globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean };
+    const before = environment.IS_REACT_ACT_ENVIRONMENT;
+    environment.IS_REACT_ACT_ENVIRONMENT = false;
+    try {
+      root.render(
+        <MemoryRouter>
+          <QueryClientProvider client={client}>
+            <Onboarding />
+          </QueryClientProvider>
+        </MemoryRouter>,
+      );
+      const handle = await screen.findByLabelText("Handle");
+      await waitFor(() => expect(handle).toHaveValue("mira"));
+      await new Promise((resolve) => setTimeout(resolve, 50)); // the effects have run
+      expect(handle).toHaveFocus();
+      handle.blur();
+      await waitFor(() =>
+        expect(calls.some((call) => new URL(call.url).searchParams.get("key") === "org.handle")).toBe(true),
+      );
+    } finally {
+      root.unmount();
+      environment.IS_REACT_ACT_ENVIRONMENT = before;
+    }
+  });
+
+  it.each([
+    ["Name", "org.name", "Mira of Woodtown"],
+    ["Handle", "org.handle", "mira"],
+  ])("saves the %s that stands in the field when it is left, not the one last drawn", async (label, key, text) => {
+    const { calls } = mockProfile();
+    renderAt("/doctor");
+    const input = await screen.findByLabelText<HTMLInputElement>(label);
+    // The text is in the field, but the page has not drawn it yet: its event is still on its way.
+    Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")?.set?.call(input, text);
+    fireEvent.blur(input);
+    await waitFor(() => expect(calls.some((call) => new URL(call.url).searchParams.get("key") === key)).toBe(true));
+  });
+
   it("stays open once the first answers complete setup, and keeps Tab inside", async () => {
     mockProfile();
     const user = userEvent.setup();
