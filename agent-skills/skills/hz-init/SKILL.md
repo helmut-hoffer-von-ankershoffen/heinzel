@@ -7,6 +7,17 @@ description: Install or update Heinzelmännchen, an open-source crew of Heinzels
 
 Set up Heinzelmännchen end to end and verify it. Ask before anything that changes the machine beyond these steps.
 
+## 0. Already installed?
+
+If `hz --version` answers, don't run the installer over it: it refuses while hz's services run.
+
+- Update: `hz system update --preview`, show the plan, then `hz system update` with the user's go-ahead.
+- Repair: `hz system doctor`, then `hz system doctor fix --dry-run`. Show the user what it would do. After their yes run
+  `hz system doctor fix`: without a terminal it makes the safe repairs without asking and names the rest.
+- More plugins: `hz system plugin add <name>` shows the source, `--confirm` installs it.
+
+Go on with step 3.
+
 ## 1. Prerequisites
 
 - `uv --version`. Missing → ask the user to install it (`brew install uv` on macOS, or
@@ -16,14 +27,14 @@ Set up Heinzelmännchen end to end and verify it. Ask before anything that chang
 ## 2. Install
 
 Ask which plugins the user wants (their team usually documents the specs) and whether to pin a Heinzelmännchen release. Then run
-the script that ships with this skill; it installs or updates the CLI with uv, adds the plugins, writes a starter
+the script that ships with this skill; it installs the CLI with uv, adds the plugins, writes a starter
 user configuration if there is none and installs Heinzelmännchen's agent skills:
 
 ```bash
 bash "<this skill's directory>/scripts/install.sh" [--version vX.Y.Z] [--plugin <name> | --plugin git+https://github.com/<owner>/heinzel-<name>@<version>]...
 ```
 
-Plugins survive `uv tool upgrade heinzel`. If the script reports that uv's tool directory is not on `PATH`, run
+Later changes go through `hz system update`, never `uv tool`: hz stops trusting a tool changed outside it. If the script reports that uv's tool directory is not on `PATH`, run
 `uv tool update-shell` with the user's go-ahead.
 
 ## 3. Verify and report
