@@ -15,7 +15,7 @@ Notes that show a combine ("fix: 0.9.78 combine of 1125, ...") instead of one en
 A release candidate's section in CHANGELOG.md holds everything since the last final. Its notes list only the entries the
 candidate before it did not have, and link to that full list; a final's notes are complete.
 
-Usage: uv run --script scripts/release_notes.py v1.2.3 [CHANGELOG.md]
+Usage: uv run --script scripts/release_notes.py v1.2.3
 """
 
 import re
@@ -166,9 +166,9 @@ def refuse_combines(notes: str) -> str:
 
 def main() -> int:
     """Print the section, or explain why it is missing."""
-    version, path = sys.argv[1], Path(sys.argv[2] if len(sys.argv) > 2 else "CHANGELOG.md")  # noqa: PLR2004
+    version = sys.argv[1]
     try:
-        changelog = path.read_text(encoding="utf-8")
+        changelog = Path("CHANGELOG.md").read_text(encoding="utf-8")
         notes = with_missing(section(changelog, version), tag_subjects(version))
         print(since_previous_candidate(changelog, version, notes), end="")
     except ValueError as exc:
