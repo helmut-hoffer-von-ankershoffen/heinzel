@@ -296,6 +296,38 @@ struct CountdownPresentation: Equatable {
         }
     }
 
+    /// What to do with the activity for a newer object.
+    enum Step: Equatable {
+        case keep
+        /// It still runs: give it this content and let the system remove it then.
+        case update(until: Date)
+        case start(until: Date)
+        /// It was ended with a date, which the system never changes again: a new one takes its place. Where the system
+        /// allows none (the app is not in front) the old one stays, or goes at once when `orRemove`.
+        case replace(until: Date, orRemove: Bool)
+
+        /// What to remember as started last once the step was made; `began`: the system took the new activity. An
+        /// answered card went by our own hand, not the person's: undone later, the countdown may show again.
+        func remembered(_ before: Started?, id: String, began: Bool) -> Started? {
+            switch self {
+            case .keep, .update: before
+            case .replace(_, orRemove: true): nil
+            case .start(let until), .replace(let until, orRemove: false): began ? Started(id: id, dismissal: until) : before
+            }
+        }
+    }
+
+    /// `ended` is the revision an ended activity still shows, nil when there is none.
+    static func step(_ object: AttentionObject, id: String, running: Bool, ended: Int?, started: Started?, now: Date,
+                     grace: TimeInterval? = nil) -> Step {
+        let dismissal = dismissal(object, now: now, grace: grace)
+        let live = AttentionPresentation(object, now: now).live && dismissal > now
+        let until = live ? dismissal : now.addingTimeInterval(answerGrace)
+        if running { return .update(until: until) }
+        if let ended { return ended == object.rev ? .keep : .replace(until: until, orRemove: !live) }
+        return live && started?.allows(id, until: dismissal, now: now) ?? true ? .start(until: dismissal) : .keep
+    }
+
     /// The instant to draw for: a stale activity was last drawn before its target, so it is drawn as of the redraw
     /// time at the earliest and never reads as before it.
     static func drawn(_ object: AttentionObject, now: Date = .now, stale: Bool) -> Date {

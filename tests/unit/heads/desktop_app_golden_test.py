@@ -111,7 +111,7 @@ def mac(monkeypatch, tmp_path):
     monkeypatch.setattr(desktop, "fetch_archive", _fetcher(clock))
     monkeypatch.setattr(desktop, "extract_bundle", _extract)
     monkeypatch.setattr(desktop, "_prepare_for_gatekeeper", lambda _bundle, **_options: None)
-    monkeypatch.setattr(desktop, "require_release", lambda _bundle: None)
+    monkeypatch.setattr(desktop, "require_download", lambda _bundle: None)
     monkeypatch.setattr(desktop, "_in_use", lambda _bundle: False)
     if (
         sys.platform != "darwin"

@@ -54,9 +54,23 @@ def name(version: str, flavor: str) -> str | None:
     return None if found is None else found[0].name
 
 
-def has(version: str, flavor: str) -> bool:
-    """Whether the release is here already; its bytes are checked when it is taken."""
-    return _found(version, flavor) is not None
+def ready(version: str, flavor: str) -> bool:
+    """Whether the release is here and the app in it was accepted (`accept`); its bytes are checked when it is taken."""
+    if _found(version, flavor) is None:
+        return False
+    try:
+        return json.loads((_folder() / RECORD).read_text(encoding="utf-8")).get("accepted") is True
+    except (OSError, ValueError, AttributeError):
+        return False
+
+
+def accept(version: str, flavor: str) -> None:
+    """Note that the app in the kept archive passed the installer's own checks: its identity and its signature."""
+    if _found(version, flavor) is None:
+        return
+    with suppress(OSError, ValueError, HeinzelError):
+        record = json.loads((_folder() / RECORD).read_text(encoding="utf-8"))
+        private_write(_folder() / RECORD, json.dumps(record | {"accepted": True}))
 
 
 def take(version: str, flavor: str, directory: Path) -> Path | None:

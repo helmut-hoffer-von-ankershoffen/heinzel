@@ -177,7 +177,7 @@ def _transaction(tmp_path, monkeypatch):
     for name in (desktop._BINDING, desktop._RECEIPT):
         (config / name).write_text("old")
     monkeypatch.setattr(desktop, "_owned_installation", lambda *_: "owned")
-    monkeypatch.setattr(desktop, "require_release", lambda _bundle: None)
+    monkeypatch.setattr(desktop, "require_download", lambda _bundle: None)
 
     def rename(source, target, *, swap=False):
         if swap:

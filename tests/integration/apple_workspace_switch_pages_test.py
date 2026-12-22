@@ -63,6 +63,7 @@ def switch_probe(tmp_path_factory: pytest.TempPathFactory) -> Path:
         [
             "xcrun",
             "swiftc",
+            "-whole-module-optimization",  # one compiler process: less CPU time than one for each file
             "-swift-version",
             "6",
             "-parse-as-library",

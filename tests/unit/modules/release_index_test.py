@@ -4,7 +4,7 @@ import email.message
 import io
 import json
 import urllib.error
-from datetime import UTC, datetime
+from datetime import UTC, datetime, timedelta
 
 import pytest
 
@@ -357,3 +357,42 @@ def test_many_newer_builds_never_hide_betas_candidate_and_the_pages_are_bounded(
     releases._index.moments.remember(DEFAULT_REPOSITORY, "0.9.98", datetime(2026, 12, 16, tzinfo=UTC))
     assert releases.beta_release(5).version == "0.9.98"
     assert pages == [1, 2, 3, 4, 5, 6]
+
+
+@pytest.fixture
+def without_pypi(github, web, monkeypatch):
+    """PyPI is down, and 100 builds lie above Stable in GitHub's list; the pages read."""
+    pages: list[int] = []
+
+    def read(_self, page, size):
+        pages.append(page)
+        return found[(page - 1) * size : page * size]
+
+    def down(*_args, **_kwargs):
+        raise OSError("PyPI is down")  # noqa: EM101, TRY003 - as the system words it
+
+    found = [*(listed(f"0.9.101.dev{number}") for number in range(100, 0, -1)), listed("0.9.98", flagged=False)]
+    monkeypatch.setattr("heinzel.modules.system._channel_list.ReleasePages.read", read)
+    monkeypatch.setattr(_release_index.Lookup, "newest", down)
+    return pages
+
+
+def test_an_hour_of_checks_on_dev_without_pypi_stays_far_below_githubs_limit(without_pypi, tmp_path, monkeypatch):
+    """Each check read the whole list anew: ten checks used up the 60 requests an hour of the whole network."""
+    now = [datetime(2026, 12, 22, 12, tzinfo=UTC)]
+    monkeypatch.setattr(
+        "heinzel.modules.system._channel_list.datetime",
+        type("Clock", (datetime,), {"now": classmethod(lambda _cls, _zone=None: now[0])}),
+    )
+    for _minute in range(60):
+        assert GitHubReleases(DEFAULT_REPOSITORY, "edge", tmp_path).edge_release(5).version == "0.9.101.dev100"
+        now[0] += timedelta(minutes=1)
+    assert len(without_pypi) == 8  # 4 pages, kept for 40 minutes
+
+
+def test_stable_is_found_without_pypi_below_any_number_of_builds(without_pypi, tmp_path):
+    releases = GitHubReleases(DEFAULT_REPOSITORY, cache_dir=tmp_path)
+    assert releases.highest_version(5) == "0.9.98"
+    assert without_pypi == [1, 2, 3, 4]
+    assert releases.highest_version(5) == "0.9.98"
+    assert len(without_pypi) == 8  # a person who asks again gets a fresh answer

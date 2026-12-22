@@ -586,7 +586,7 @@ struct AttentionHeld: Equatable, Sendable {
 /// One invitation without an answer, or a meeting that moved or was cancelled, as hz plans it (ADR 0190).
 struct AttentionInvitation: Codable, Equatable, Sendable, Identifiable {
     struct Day: Codable, Equatable, Sendable {
-        /// free, overlaps, right_after, right_before or outside_hours.
+        /// free, overlaps, focus, away, right_after, right_before or outside_hours.
         let kind: String
         var title: String? = nil
         var start: Int? = nil
@@ -621,6 +621,8 @@ struct AttentionInvitation: Codable, Equatable, Sendable, Identifiable {
         let other = day.title.map(AttentionPresentation.short) ?? "a private entry"
         return switch day.kind {
         case "overlaps": "Overlaps \(other), \(at(day.start)) to \(at(day.end))."
+        case "focus": "In your focus time, \(at(day.start)) to \(at(day.end))."
+        case "away": "You are out of office then."
         case "right_after": "Right after \(other), no break."
         case "right_before": "Right before \(other), no break."
         case "outside_hours": "Outside your working hours."

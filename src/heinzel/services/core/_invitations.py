@@ -54,8 +54,9 @@ class Known(_Record):
 class DayLine(_Record):
     """One fact about your day at that time; the client words it."""
 
-    kind: Literal["free", "overlaps", "right_after", "right_before", "outside_hours"] = Field(
-        description="Free, overlapping a meeting of yours, without a break after or before one, or outside your hours."
+    kind: Literal["free", "overlaps", "focus", "away", "right_after", "right_before", "outside_hours"] = Field(
+        description="Free, overlapping a meeting of yours, in your focus time or time off, without a break after or "
+        "before a meeting, or outside your hours."
     )
     title: str | None = Field(default=None, description="The meeting it touches; null when that one is private.")
     start: int | None = Field(default=None, description="That meeting's start, in epoch seconds.")
@@ -144,11 +145,18 @@ def remember(known: dict[str, Known] | None, events: Iterable[Event], now: datet
 
 
 def day_line(event: Event, events: list[Event], hours: tuple[int, int] | None = None) -> DayLine:
-    """What your day looks like at `event`: the first overlap, else a missing break, else your hours, else free."""
+    """What your day looks like at `event`, the first that holds of these.
+
+    An overlap with a meeting, your time off or focus time, a missing break, your hours, else free.
+    """
     mine = [other for other in meetings(events) if titled(other) and other.id != event.id]
     for other in mine:
         if other.start < event.end and event.start < other.end:
             return _touching("overlaps", other)
+    blocks = [other for other in events if _away(other) and other.start < event.end and event.start < other.end]
+    if blocks:
+        block = min(blocks, key=lambda other: (other.kind != "out_of_office", other.start))
+        return _touching("away" if block.kind == "out_of_office" else "focus", block)
     for other in mine:
         if timedelta(0) <= event.start - other.end < BREAK:
             return _touching("right_after", other)
@@ -159,7 +167,7 @@ def day_line(event: Event, events: list[Event], hours: tuple[int, int] | None = 
     return DayLine(kind="free")
 
 
-def _touching(kind: Literal["overlaps", "right_after", "right_before"], other: Event) -> DayLine:
+def _touching(kind: Literal["overlaps", "focus", "away", "right_after", "right_before"], other: Event) -> DayLine:
     return DayLine(kind=kind, title=_title(other), start=_epoch(other.start), end=_epoch(other.end))
 
 
