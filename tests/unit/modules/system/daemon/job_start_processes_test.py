@@ -40,6 +40,62 @@ def imports() -> str:
     '''Another plugin's package, which it declares nowhere.'''
     return type(importlib.import_module("heinzel_other").__spec__.loader).__name__
 """
+THREADS = """
+import sys, threading, time
+
+def _loader() -> str:
+    try:
+        return type(importlib.import_module("heinzel_other").__spec__.loader).__name__
+    except ImportError as exc:
+        return f"ImportError: {exc}"
+
+def _both(asks, imports) -> list[str]:
+    seen = {}
+    threads = [
+        threading.Thread(target=lambda: seen.update(modules=len(asks()) > 0), daemon=True),
+        threading.Thread(target=lambda: seen.update(first=imports()), daemon=True),
+    ]
+    for thread in threads:
+        thread.start()
+    for thread in threads:
+        thread.join(PATIENCE)
+    if len(seen) < 2:
+        return ["hangs"]
+    return [seen["first"], _loader()]
+
+def _slow_is_loading() -> None:
+    while not Path(MARKS, "slow").exists():
+        time.sleep(0.01)
+
+@module.job(schedule="@daily", name="during")
+def during(kernel: Kernel) -> list[str]:
+    '''Import a plugin while another thread loads them all.'''
+    def imports() -> str:
+        _slow_is_loading()
+        return _loader()
+    return _both(lambda: kernel.modules, imports)
+
+@module.job(schedule="@daily", name="crossing")
+def crossing(kernel: Kernel) -> list[str]:
+    '''Be inside the import of a plugin, with its import lock held, as another thread starts to load them all.'''
+    guard = next(finder for finder in sys.meta_path if type(finder).__name__ == "OtherPlugins")
+    load, inside = guard.load, threading.Event()
+    def late(name: str) -> object:
+        inside.set()
+        _slow_is_loading()
+        return load(name)
+    guard.load = late
+    def asks() -> object:
+        inside.wait()
+        return kernel.modules
+    return _both(asks, _loader)
+
+@module.job(schedule="@daily", name="locates")
+def locates() -> list[str]:
+    '''Where a plugin is, without importing it.'''
+    spec = importlib.util.find_spec("heinzel_other")
+    return [str(spec.origin), *spec.submodule_search_locations]
+"""
 STARTS = """
 import json
 from heinzel.kernel import boot
@@ -95,6 +151,14 @@ class Site:
         assert done.returncode == 0, done.stderr
         return json.loads(done.stdout)
 
+    def run_failing(self, job, start):
+        """Run `job` once, which must fail; what it printed."""
+        slot = "2026-12-22T10:00:00+00:00"
+        arguments = ("system", "daemon", "run-job", job, "--slot", slot, "--json")
+        done = self._run("-m", "heinzel", *arguments, HEINZEL_JOB_START=start)
+        assert done.returncode == 1, done.stdout + done.stderr
+        return done.stdout
+
     def run(self, job, start):
         """Run `job` once; its result, the plugins that were loaded, and what it wrote to stderr."""
         environment = {"HEINZEL_JOB_START": start} if start is not None else {}
@@ -145,3 +209,33 @@ def test_a_plugin_that_imports_another_as_it_loads_starts_again_in_full(site):
     result, loaded, errors = site.run("own:alone", start)
     assert (result, loaded) == ("own", ["other", "own"])
     assert errors.count("kernel.job.restarted") == 1
+
+
+@pytest.fixture
+def threaded(site):
+    jobs = f"import importlib.util\nMARKS, PATIENCE = {str(site.marks)!r}, {scaled(5)!r}\n" + THREADS
+    site.install("own", jobs=jobs)
+    # Loaded before `other`, it keeps the loading thread busy once its mark is there.
+    site.install("slow", jobs="import time\ntime.sleep(0.5)")
+    (site.site / "heinzel_slow-1.0.dist-info" / "entry_points.txt").write_text(
+        "[heinzel.modules]\naslow = heinzel_slow\n"
+    )
+    return site
+
+
+@pytest.mark.parametrize("job", ["own:during", "own:crossing"])
+def test_an_import_while_another_thread_loads_the_plugins_neither_waits_nor_skips_the_checks(threaded, job):
+    (first, then), _, _ = threaded.run(job, threaded.starts()[job])
+    assert first.startswith("ImportError: heinzel_other can't be imported now")
+    assert then == "SourceOnlyFinder"
+
+
+def test_asking_where_a_plugin_is_answers_as_in_a_full_start_and_loads_nothing(threaded):
+    full, _, _ = threaded.run("own:locates", None)
+    assert threaded.run("own:locates", threaded.starts()["own:locates"])[:2] == (full, ["own"])
+
+
+def test_a_broken_plugin_says_why_its_import_fails(site):
+    site.install("other", before="raise RuntimeError('no licence')\n")
+    said = " ".join(site.run_failing("own:imports", site.starts()["own:imports"]).split())
+    assert "heinzel_other could not be loaded: RuntimeError: no licence" in said

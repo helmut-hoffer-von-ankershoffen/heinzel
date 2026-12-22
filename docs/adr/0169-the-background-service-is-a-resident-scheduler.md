@@ -59,7 +59,11 @@ isolates each run.
    problem. Everything else starts in full. This is not a promise the child relies on: its kernel answers alone only
    what Core or the job's plugin provides, and any other question loads every plugin first, through the same source
    checks. A child that finds other plugins installed than the supervisor starts in full, and one that can't load the
-   plugin alone starts again in full before any job ran.
+   plugin alone starts again in full before any job ran. While one thread loads the others, an import of one of them
+   on another thread fails with an `ImportError` instead of waiting or going around the source checks. A plugin that
+   relies on another one without declaring it can still behave wrongly, so `daemon.load_all_plugins` switches this off
+   for every job and `daemon.load_all_plugins_for` for the jobs of the modules it names. The heartbeat lists the jobs
+   that start this way, and the doctor names the setting when one of them fails.
 3. **Triggers.** A job has exactly one of `schedule` (cron, as before), `every` (an interval, slots on a fixed grid) or
    `resident=True` (started again whenever it exits). It has `max_parallel` (default 1) and `overlap` `skip` or
    `queue`. `daemon.max_children` (default 4) caps the children running at once. Slots, `catch_up`, idempotency and

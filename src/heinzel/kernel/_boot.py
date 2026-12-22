@@ -28,6 +28,7 @@ from heinzel.kernel._kernel import Kernel, ModuleRecord
 from heinzel.kernel._logging import log_event
 from heinzel.kernel._settings import Settings
 from heinzel.kernel._source_loading import SourceDiscovery
+from heinzel.services.core._config import config_file_stamp
 from heinzel.services.core._job_start import JobStart, NeedsFullStartError, OtherPlugins, installed_plugins, plain
 from heinzel.services.core._live_settings import LiveSettings
 
@@ -71,7 +72,12 @@ def boot(
 type Found = tuple[Iterable[ModuleRecord], Mapping[str, str]]
 """What discovery returns: the modules, and the plugins that failed to load."""
 
-_OWN = frozenset({"complete", "loaded_only", "_answers_alone", "_find_all", "_full", "_loading", "_scope"})
+_OWN = frozenset(
+    {
+        *("complete", "complete_now", "loaded_only"),
+        *("_answers_alone", "_complete", "_find_all", "_full", "_loader", "_scope", "_turn"),
+    }
+)
 """What `JobKernel` adds; it stays its own once the kernel is complete."""
 
 ANSWERED_ALONE = _OWN | {
@@ -99,7 +105,8 @@ class JobKernel(Kernel):
     ) -> None:
         """Register `found`; `find_all` discovers every plugin, at most once."""
         self._full: Kernel | None = None
-        self._loading = False
+        self._loader: int | None = None
+        self._turn = threading.Lock()
         self._scope = threading.local()
         self._find_all = find_all
         with self.loaded_only():
@@ -143,25 +150,48 @@ class JobKernel(Kernel):
             return self.complete(kind.__name__).resolve(kind)
         return super().resolve(kind)
 
+    def refresh_live_bindings(self) -> bool:
+        """As `Kernel.refresh_live_bindings`; changed files are taken up by the complete kernel."""
+        if config_file_stamp(self.config) == self._live.stamp:
+            return False
+        return self.complete("changed settings").refresh_live_bindings()
+
     def complete(self, asked: str) -> Kernel:
         """Load every other plugin, once, and return the complete kernel; `asked` is what needed them, for the log.
+
+        A thread that asks while another one loads them waits for it. An import never comes here: it holds Python's
+        lock of the package, which the loading thread may need (`OtherPlugins`, `complete_now`).
 
         Raises:
             HeinzelError: If loading them asks for them again.
         """
-        with self._live.lock:
-            if self._full is not None:
-                return self._full
-            if self._loading:
-                msg = f"Loading every plugin for this job asked for {asked}, which needs every plugin."
-                raise HeinzelError(msg)
-            self._loading = True
+        if self._loader == threading.get_ident():
+            msg = f"Loading every plugin for this job asked for {asked}, which needs every plugin."
+            raise HeinzelError(msg)
+        with self._turn:
+            return self._complete(asked)
+
+    def complete_now(self, asked: str) -> Kernel | None:
+        """As `complete`, but None instead of waiting while another thread loads the plugins."""
+        if not self._turn.acquire(blocking=False):
+            return None
+        try:
+            return self._complete(asked)
+        finally:
+            self._turn.release()
+
+    def _complete(self, asked: str) -> Kernel:
+        """Load the other plugins, if nobody did; this thread has the turn. No lock of the settings is held for it."""
+        if self._full is None:
+            self._loader = threading.get_ident()
             try:
                 log_event(logger, "kernel.job.completed", asked=asked)
-                self._full = _CompleteKernel(self, self._find_all())
+                found = self._find_all()
+                with self._live.lock:
+                    self._full = _CompleteKernel(self, found)
             finally:
-                self._loading = False
-            return self._full
+                self._loader = None
+        return self._full
 
 
 class _CompleteKernel(Kernel):
@@ -198,9 +228,11 @@ def boot_job(start: JobStart, *, cwd: Path | None = None) -> Kernel:
         return boot(settings, cwd=cwd)
     sources = _installed_sources
     others = OtherPlugins(
-        entry.module
-        for entry in entry_points(group=ENTRY_POINT_GROUP)
-        if entry.dist is None or entry.dist.name != start.distribution
+        {
+            entry.module: entry.name
+            for entry in entry_points(group=ENTRY_POINT_GROUP)
+            if entry.dist is None or entry.dist.name != start.distribution
+        }
     )
     sys.meta_path.insert(0, others)
     records, errors = discover(source_discovery=sources, only={start.distribution})
@@ -211,9 +243,9 @@ def boot_job(start: JobStart, *, cwd: Path | None = None) -> Kernel:
     context = contextvars.copy_context()  # what this start skips, such as view bundles, a later load skips too
 
     def find_all() -> Found:
-        others.packages = frozenset()
-        return context.run(discover, source_discovery=sources)
+        with others.loading():
+            return context.run(discover, source_discovery=sources)
 
     kernel = JobKernel(settings, (records, errors), config, find_all=find_all, source_discovery=sources)
-    others.load = kernel.complete
+    others.load = kernel.complete_now
     return kernel

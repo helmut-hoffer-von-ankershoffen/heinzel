@@ -14,6 +14,7 @@ from rich.console import Console
 
 from heinzel import HeinzelError, JobInactive, JobLet, Module, Status
 from heinzel.modules.system.daemon import DaemonService, DaemonSettings
+from heinzel.modules.system.daemon._alarming import job_checks
 from heinzel.modules.system.daemon._ledger import Ledger
 from heinzel.modules.system.daemon._models import Disposition, Wake
 from heinzel.modules.system.daemon._render import render_jobs
@@ -22,6 +23,7 @@ from heinzel.modules.system.daemon._runtime import lock
 from heinzel.modules.system.daemon._scheduler import EXIT_INACTIVE
 from heinzel.modules.system.daemon._status_item import status_item
 from heinzel.modules.system.daemon._units import plist_path
+from heinzel.services.core._job_start import VARIABLE, JobStart
 from heinzel.testing import scaled
 
 pytestmark = pytest.mark.unit
@@ -416,3 +418,44 @@ def test_unreadable_plugin_metadata_costs_the_saving_not_the_service(service, mo
     monkeypatch.setattr("heinzel.modules.system.daemon._resident.job_starts", unreadable)
     assert service._spawner().starts == {}
     assert "daemon.starts.unknown" in caplog.text
+
+
+@pytest.mark.parametrize(
+    ("chosen", "alone"),
+    [
+        ({}, ["example:often", "other:run"]),
+        ({"load_all_plugins": True}, []),
+        ({"load_all_plugins_for": "example, more"}, ["other:run"]),
+    ],
+)
+def test_the_settings_switch_starting_alone_off(service, monkeypatch, chosen, alone):
+    starts = dict.fromkeys(("example:often", "other:run"), JobStart("heinzel-example", "digest"))
+    monkeypatch.setattr("heinzel.modules.system.daemon._resident.job_starts", lambda kernel: starts)
+    service._daemon = DaemonSettings(**chosen)
+    spawner = service._spawner()
+    assert sorted(spawner.starts) == alone
+    assert (VARIABLE in (spawner._environment("example:often") or {})) == ("example:often" in alone)
+
+
+def test_the_doctor_names_the_setting_for_a_failing_job_that_started_alone(service):
+    now = service._clock()
+    jobs = [
+        job.model_copy(update={"last_disposition": Disposition.FAILED, "last_as_of": now}) for job in service.jobs()
+    ]
+    names = [job.job for job in jobs]
+    told = {
+        alone: job_checks(jobs, Ledger(service.receipts_dir), now, service._zone, alone)[-1].fix
+        for alone in ((), (names[0],))
+    }
+    assert "load_all_plugins" not in told[()]
+    assert f"{names[0]} started with only its own plugin loaded" in told[names[0],]
+    assert "hz system config set system.daemon.load_all_plugins true" in told[names[0],]
+
+
+def test_the_heartbeat_says_which_jobs_start_alone(service, monkeypatch):
+    starts = {"example:often": JobStart("heinzel-example", "digest")}
+    monkeypatch.setattr("heinzel.modules.system.daemon._resident.job_starts", lambda kernel: starts)
+    assert service.alone == []
+    service._spawner()
+    service.serve(foreground=True, spawner=lambda task, slot: Child(1), loops=1, sleep=lambda _s: None)
+    assert service.alone == ["example:often"]
