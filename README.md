@@ -304,17 +304,19 @@ A minimal core installation includes no plugins.
 | [heinzel-google](https://github.com/helmut-hoffer-von-ankershoffen/heinzel-plugins/tree/main/plugins/heinzel-google) | Google Docs, Sheets, Drive, Calendar and Gmail through the Google Workspace CLI: the `documents`, `calendar` and `mail` capabilities | `hz system plugin add google --confirm` |
 | [heinzel-zoom](https://github.com/helmut-hoffer-von-ankershoffen/heinzel-plugins/tree/main/plugins/heinzel-zoom) | Meetings from Zoom's meeting-summary emails, read through the bound `mail` adapter: the `meetings` capability | `hz system plugin add zoom --confirm` |
 
-Slack adapters are planned as first-party plugins too.
-
 ### More first-party plugins
 
-Weather and the Example reference plugin live in heinzel-plugins too, but the standard installation does not include
-them. Each is tested on its own against a built core artifact:
+These live in heinzel-plugins too, but the standard installation does not include them. Weather and Example are for
+everyone and for plugin authors. Slack, Issues and Sm are for the groups named in the table. Each has its own tests and
+releases:
 
 | Plugin | What it does | Install |
 | --- | --- | --- |
 | [heinzel-weather](https://github.com/helmut-hoffer-von-ankershoffen/heinzel-plugins/tree/main/plugins/heinzel-weather) | Weather from Open-Meteo, with no key: footer item, page, Today widget, notices and a dressed-for-the-weather avatar | `hz system plugin add weather --confirm` |
 | [heinzel-example](https://github.com/helmut-hoffer-von-ankershoffen/heinzel-plugins/tree/main/plugins/heinzel-example) | How a plugin is built: the template's example | `hz system plugin add example --confirm` |
+| [heinzel-slack](https://github.com/helmut-hoffer-von-ankershoffen/heinzel-plugins/tree/main/plugins/heinzel-slack) | For teams that use Slack: an extra place for notices, and for a draft with Approve and Decline. Still in development | `hz system plugin add slack --confirm` |
+| [heinzel-issues](https://github.com/helmut-hoffer-von-ankershoffen/heinzel-plugins/tree/main/plugins/heinzel-issues) | For the maintainers of Heinzel itself: report a problem and see where it stands. Needs a Beads tracker you can write to | `hz system plugin add issues --confirm` |
+| [heinzel-sm](https://github.com/helmut-hoffer-von-ankershoffen/heinzel-plugins/tree/main/plugins/heinzel-sm) | For developers who ship Heinzel with steuermaschine: releases, merge queue and CI runners on Today | `hz system plugin add sm --confirm` |
 
 Company plugins live in their own `heinzel-*` repositories, scaffolded with `hz system plugin new`.
 
