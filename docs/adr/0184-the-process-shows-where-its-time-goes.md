@@ -82,3 +82,6 @@ switch; a `perf` test keeps the sampler's own cost under the guard's limit.
 Built so far: the shared report model, the recorder interface, the kill switch setting, the sampler with its per-thread
 clocks, ring, overhead guard and snapshots, and the label sites. Not built: the child crediting, the operation, the
 Doctor check and page, and the Today widget.
+
+Amendment, 2026-12-22: the Today widget shows only while hz is at work (10 percent of one core or more over the
+window, once a minute of it is covered) or its sampler had to stop itself; quiet is no news. Doctor always shows it.
