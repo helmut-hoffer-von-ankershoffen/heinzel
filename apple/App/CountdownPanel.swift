@@ -404,7 +404,8 @@ final class CountdownModel {
     }
 
     private var hiddenUntilNextStep: Bool {
-        guard let hiddenAt, object != nil else { return false }
+        // Put away at a time still to come: the clock was ahead then, and is right again. The steps come back.
+        guard let hiddenAt, object != nil, hiddenAt.timeIntervalSince(now) < 30 else { return false }
         return !stepped(since: hiddenAt)
     }
 

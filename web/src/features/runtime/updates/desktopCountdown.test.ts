@@ -1,7 +1,7 @@
 import { act, renderHook } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { UpdateStatus } from "./controller";
-import { desktopRestartTarget, localMacClient, useDesktopCountdown } from "./desktopCountdown";
+import { desktopRestartTarget, localMacClient, restartRefused, useDesktopCountdown } from "./desktopCountdown";
 import { registerAppUse } from "./work";
 
 beforeEach(() => {
@@ -100,6 +100,26 @@ it("counts down once per attempt the server allows, and not while it holds the n
   expect(target(true, 1)).toBeNull();
   expect(target(false, 1)).toBe("native:0.9.59:0.9.60:1");
   expect(target(false, 2)).toBe("native:0.9.59:0.9.60:2");
+});
+
+it("counts 30 seconds anew after a clock that was ahead, and tries a refused restart again", () => {
+  const restart = vi.fn();
+  const right = Date.now();
+  vi.setSystemTime(right + 365 * 86_400_000);
+  const ahead = renderHook(() => useDesktopCountdown("native:ahead", true, true, restart));
+  act(() => vi.advanceTimersByTime(5_000));
+  ahead.unmount();
+  vi.setSystemTime(right);
+  const page = renderHook(() => useDesktopCountdown("native:ahead", true, true, restart));
+  expect(page.result.current.seconds).toBe(30);
+  act(() => vi.advanceTimersByTime(30_000));
+  expect(restart).toHaveBeenCalledTimes(1);
+  vi.setSystemTime(right + 365 * 86_400_000);
+  restartRefused("native:ahead");
+  page.unmount();
+  vi.setSystemTime(right + 60_000);
+  const again = renderHook(() => useDesktopCountdown("native:ahead", true, true, restart));
+  expect(again.result.current.seconds).toBe(30);
 });
 
 function view(state: "visible" | "hidden"): void {
