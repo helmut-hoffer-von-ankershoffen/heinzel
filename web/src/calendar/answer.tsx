@@ -110,7 +110,9 @@ export function AnswerButtons({ event, onAnswered }: { event: CardEvent; onAnswe
             <Button
               key={response}
               type="button"
-              variant={given || (response === "accepted" && event.response === "pending" && !declining) ? "solid" : "outline"}
+              variant={
+                given || (response === "accepted" && event.response === "pending" && !declining) ? "solid" : "outline"
+              }
               size="sm"
               aria-current={given || undefined}
               disabled={busy !== null || given}
