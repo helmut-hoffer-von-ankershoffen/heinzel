@@ -13,6 +13,7 @@ import subprocess
 import sys
 import zipfile
 from pathlib import Path
+from types import SimpleNamespace
 
 import pytest
 import yaml
@@ -1489,3 +1490,43 @@ def test_the_merged_command_writes_the_verdict_and_one_line_with_the_reason(monk
     assert output.read_text() == "tested=true\n"
     tested = f"release candidate run {RUN} tested the tree of {SQUASH[:9]}, only the version changed"
     assert capsys.readouterr().out == f"macOS lane: not run again, {tested}\n"
+
+
+@pytest.mark.parametrize(
+    ("ref", "github", "expected"),
+    [
+        ("release/v0.9.100", ("diverged", HEAD), True),
+        ("release/v0.9.100", ("ahead", HEAD), False),  # a commit of main
+        ("release/v0.9.100", ("diverged", "9" * 40), False),  # the tag names another commit
+        ("release/v0.9.99rc27", ("diverged", HEAD), False),  # an rc keeps its release PR here
+    ],
+)
+def test_a_dispatch_tests_a_plain_candidate_without_a_release_pr(monkeypatch, tmp_path, ref, github, expected):
+    """A candidate cut on its release branch has no pull request; its own tag names it instead."""
+    tag = ref.removeprefix("release/")
+    status, head = github
+    data = {
+        f"commits/{tag}": {"sha": head},
+        f"compare/{head}...main": {"status": status},
+        f"branches/{ref}": {"name": ref, "commit": {"sha": head}},
+    }
+    real, chain = candidate.sibling, SimpleNamespace(get=data.get)
+    monkeypatch.setattr(candidate, "sibling", lambda name: chain if name == "release_chain" else real(name))
+    assert candidate.plain_candidate(ref, HEAD) is expected
+    event = tmp_path / "event.json"
+    event.write_text("{}")
+    for key, value in {
+        "GITHUB_EVENT_NAME": "workflow_dispatch",
+        "GITHUB_REPOSITORY": candidate.REPOSITORY,
+        "GITHUB_REF_NAME": ref,
+        "GITHUB_EVENT_PATH": str(event),
+        "GITHUB_SHA": HEAD,
+    }.items():
+        monkeypatch.setenv(key, value)
+    monkeypatch.setattr(candidate, "command", lambda _: b"[]")  # no pull request holds the commit
+    if expected:
+        assert candidate.select_release() is True
+        assert candidate.focused_release(candidate.context()) is False  # always the whole inventory
+    else:
+        with pytest.raises(candidate.CandidateError, match="no unique canonical open release PR"):
+            candidate.select_release()

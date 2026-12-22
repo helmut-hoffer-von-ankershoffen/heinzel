@@ -971,3 +971,35 @@ def test_matching_predicate_cannot_substitute_a_different_verified_certificate(p
     monkeypatch.setattr(release, "_gh", substituted)
     with pytest.raises(release.ReleaseError, match="provenance"):
         release.promote(directory, "v1.2.3")
+
+
+def plain_record(*names, prerelease):
+    return {
+        "tag_name": "v1.2.3",
+        "draft": False,
+        "prerelease": prerelease,
+        "published_at": "2026-12-22T00:00:00Z",
+        "html_url": f"https://github.com/{release.REPOSITORY}/releases/tag/v1.2.3",
+        "assets": [{"name": name} for name in names],
+    }
+
+
+@pytest.mark.parametrize(
+    ("parent", "record", "refusal"),
+    [
+        ("", plain_record(prerelease=False), None),  # a final cut on main, as before
+        ("", plain_record(prerelease=True), "flagged as a pre-release"),
+        (COMMIT, plain_record("promotion.json", prerelease=False), None),
+        (COMMIT, plain_record(prerelease=True), "still a candidate"),
+        (COMMIT, plain_record("promotion.json", prerelease=True), "still a candidate"),
+        (COMMIT, plain_record(prerelease=False), "without a promotion"),
+    ],
+)
+def test_a_candidate_under_a_plain_number_reaches_pypi_only_by_its_promotion(monkeypatch, parent, record, refusal):
+    monkeypatch.setattr(release, "verify_checkout", lambda *_: COMMIT)
+    monkeypatch.setattr(release, "verify_source_rule", lambda *_: parent)
+    if refusal is None:
+        assert release.verify_source(ROOT, "v1.2.3", record) == COMMIT
+    else:
+        with pytest.raises(release.ReleaseError, match=refusal):
+            release.verify_source(ROOT, "v1.2.3", record)

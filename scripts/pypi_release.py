@@ -94,8 +94,23 @@ def version_for(tag: str) -> str:
     return tag[1:]
 
 
+def _stages() -> ModuleType:
+    """`scripts/release_stage.py`, the one answer to "candidate or release?".
+
+    Raises:
+        ReleaseError: It cannot be loaded.
+    """
+    spec = importlib.util.spec_from_file_location("_heinzel_release_stage", ROOT / "scripts/release_stage.py")
+    if spec is None or spec.loader is None:  # pragma: no cover - a file path always has a source loader
+        msg = "The release stage cannot be loaded."
+        raise ReleaseError(msg)
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    return module
+
+
 def is_candidate(tag: str) -> bool:
-    """Whether the exact release tag is a release candidate (vX.Y.ZrcN): GitHub must show it as a pre-release.
+    """Whether the tag names itself a release candidate (vX.Y.ZrcN); a plain number's stage is `release_stage`'s.
 
     Raises:
         ReleaseError: If the tag is not an exact release tag.
@@ -248,6 +263,12 @@ def verify_checkout(root: Path, tag: str) -> str:
     return commit
 
 
+NOT_GENUINE = (
+    "Publish and verify the genuine GitHub release before authorizing its PyPI upload; a final release "
+    "must not be a pre-release, and a release candidate must be one."
+)
+
+
 def verify_source(root: Path, tag: str, release: dict[str, object]) -> str:
     """Bind the reviewed checkout to the genuine published GitHub release.
 
@@ -255,18 +276,24 @@ def verify_source(root: Path, tag: str, release: dict[str, object]) -> str:
         ReleaseError: If the source or published release identity disagrees.
     """
     commit = verify_checkout(root, tag)
+    stages = _stages()
+    try:
+        origin = stages.BRANCH if verify_source_rule(root, tag, commit) else stages.MAIN
+        candidate = stages.stage(tag, origin, release) == stages.CANDIDATE
+    except stages.StageError as error:
+        msg = f"{NOT_GENUINE} ({error})"
+        raise ReleaseError(msg) from error
+    if candidate and not is_candidate(tag):
+        msg = f"{tag} is still a candidate: a plain number reaches PyPI only by its promotion to Stable."
+        raise ReleaseError(msg)
     if (
         release.get("tag_name") != tag
         or release.get("draft") is not False
-        or release.get("prerelease") is not is_candidate(tag)
+        or release.get("prerelease") is not candidate
         or not isinstance(release.get("published_at"), str)
         or release.get("html_url") != f"https://github.com/{REPOSITORY}/releases/tag/{tag}"
     ):
-        msg = (
-            "Publish and verify the genuine GitHub release before authorizing its PyPI upload; a final release "
-            "must not be a pre-release, and a release candidate must be one."
-        )
-        raise ReleaseError(msg)
+        raise ReleaseError(NOT_GENUINE)
     return commit
 
 

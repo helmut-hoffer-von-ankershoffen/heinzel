@@ -168,6 +168,9 @@ def _restamp(root, git, branch, content, message="chore(release): v1.2.4"):
 
 def test_a_stamp_on_its_release_branch_passes_the_release_source_rule(stamped):
     root, git, published = stamped
+    with pytest.raises(release.ReleaseError, match="without a promotion"):  # a stamp's flag cleared by hand
+        release.verify_source(root, "v1.2.4", published)
+    published["assets"] = [{"name": "promotion.json"}]
     assert release.verify_source(root, "v1.2.4", published) == git("rev-parse", "HEAD")
 
 

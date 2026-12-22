@@ -210,7 +210,9 @@ NOT_MAKE = {  # workflow: {start of the step's command: why}
             "one tail step of the release chain, reading GitHub first"
         ),
         "python3 -I scripts/release_control.py": "the release hold gate, before the stage writes anything (ADR 0172)",
-        "gh workflow run release-ios.yml": "starts the iOS TestFlight run on the published release, apart from Latest",
+        'stage="$(python3 -I scripts/release_stage.py github': (
+            "asks the one stage function: what the tail does with a candidate, and iOS TestFlight for a release only"
+        ),
         "uv run --no-project --frozen --no-build --python 3.15 python -I scripts/release_status.py": (
             "writes the audit record release-record.json and attaches it to the release"
         ),
@@ -250,7 +252,9 @@ NOT_MAKE = {  # workflow: {start of the step's command: why}
             "promotes the release candidate's macOS apps by sha256 and tree instead of building them again"
         ),
         'test "v$(uv version --short)" = "$TAG"': "refuses a tag that doesn't match the project version",
-        "shopt -s extglob": "refuses a candidate tail job on a tag that is no vX.Y.ZrcN, before the hold gate",
+        '[[ "$GITHUB_REF" == "refs/tags/$TAG" && "$STAGE" == candidate ]]': (
+            "refuses the candidate tail job on any run but a candidate's own tag run, before the hold gate"
+        ),
         'test "$(git rev-parse HEAD)" = "$GITHUB_SHA"': (
             "binds the checkout to the run's commit, then the one release source check before tooling (ADR 0114)"
         ),
@@ -330,9 +334,10 @@ NOT_MAKE = {  # workflow: {start of the step's command: why}
             "uv run --no-project --frozen --no-build --python 3.15 "
             'python -I scripts/release_cut.py --root "$RUNNER_TEMP/stamp"'
         ): ("reads back the owner settings that switch the push on"),
-        '[[ "$TAG" =~ ^v(0|[1-9][0-9]*)': (
-            "checks the stamp and the settings again, then pushes the branch and the tag atomically with the key"
+        "uv run --no-project --frozen --no-build --python 3.15 python -I scripts/release_cut.py shape": (
+            "checks the tag, the stamp and the settings again, without the key"
         ),
+        'test -n "$TAG"\ntest "$TAG" = "$CHECKED"': "pushes the checked branch and tag atomically with the key",
     },
     "release-tag.yml": {
         'tag="v$(uv version --short)"': "tags a merged release commit",

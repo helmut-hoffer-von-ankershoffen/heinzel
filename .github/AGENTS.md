@@ -154,7 +154,12 @@ Constraints per workflow:
   only). A dry run until `release_cut.py ready` reads back `RELEASE_CHANNELS=edge`, rulesets B1/B2 on the exact
   `release/` branch, B3' and B4b on `refs/tags/v*rc*`, B4a on `refs/tags/v*`, environment `release` on `main` only,
   tag `v*rc*` on `macos-developer-id` (every tag pattern it admits key-created) and a stamped tree whose signing policy
-  signs the candidate's tag, and PyPI holds less than 80% of its storage limit; the push job reads them back again. Finals keep the release pull request.
+  signs the candidate's tag, and for an rc PyPI holds less than 80% of its storage limit; the push job reads them back
+  again. Finals keep the release pull request.
+  While `RELEASE_CHANNELS` names `beta`, it cuts `vX.Y.Z` instead, the next number nobody used, and asks the `v*rc*`
+  rules of every `v*` tag: such a candidate is published once as a pre-release, stays off PyPI, and its files become
+  the release unchanged. Whether a version is a build, a candidate or a release is answered by
+  `scripts/release_stage.py` alone (release branch and release record), never by "rc" in its name.
 - `edge.yml`: dark until `vars.RELEASE_CHANNELS` is set (ADR 0114); then publishes pre-releases `edge-v<version>`,
   never latest, never on PyPI.
 - `pypi.yml`: manual dispatch on a version tag; verifies and promotes the exact signed official GitHub release

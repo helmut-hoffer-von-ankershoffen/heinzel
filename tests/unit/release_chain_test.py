@@ -2414,6 +2414,63 @@ def test_the_snapshot_step_names_the_app_profile_an_rc_candidate_run_binds(monke
     assert f"wheel_sha256={WHEEL}" in lines
 
 
+PLAIN = "0.9.100"
+PLAIN_SNAP = {"version": PLAIN, "wheel_sha256": WHEEL, "profile_sha256": PROFILE}
+
+
+def plain_reader(*, prerelease=True, main="diverged", marker=False, **more):
+    """GitHub with v0.9.100 as the stamp of its release branch, public as a pre-release."""
+    return reader(
+        {
+            f"releases/tags/v{PLAIN}": release(PLAIN, marker=marker, prerelease=prerelease),
+            f"commits/v{PLAIN}": {"sha": TIP},
+            f"compare/{TIP}...main": {"status": main},
+            f"branches/release/v{PLAIN}": {"name": f"release/v{PLAIN}", "commit": {"sha": TIP}},
+            **more,
+        }
+    )
+
+
+def test_a_plain_number_is_a_candidate_by_its_branch_and_record_not_by_its_name():
+    assert chain.is_candidate(plain_reader(), PLAIN) is True
+    assert chain.is_candidate(plain_reader(prerelease=False), PLAIN) is False
+    assert chain.is_candidate(reader({}), PLAIN) is False  # not public: nothing to treat as a candidate yet
+    assert chain.is_candidate(reader({}), RC) is True
+    with pytest.raises(chain.ChainError, match="flagged as a pre-release"):
+        chain.is_candidate(plain_reader(main="ahead"), PLAIN)
+    with pytest.raises(chain.ChainError, match=r"X\.Y\.ZrcN"):
+        chain.is_candidate(reader({}), "0.9.99rc0")
+
+
+def test_a_plain_candidate_is_bound_to_github_alone_and_must_not_be_on_pypi(monkeypatch):
+    content = profile(PLAIN)
+    app = {**app_release(PLAIN, content), "prerelease": True}
+    monkeypatch.setattr(chain, "pypi_wheel_digest", lambda _: None)
+    snap = chain.snapshot(plain_reader(), lambda _: app, PLAIN, lambda _: content)
+    assert snap["wheel_sha256"] == WHEEL
+    with pytest.raises(chain.ChainError, match="published without the pre-release flag"):
+        chain.snapshot(plain_reader(), lambda _: {**app, "prerelease": False}, PLAIN, lambda _: content)
+    monkeypatch.setattr(chain, "pypi_wheel_digest", lambda _: WHEEL)
+    with pytest.raises(chain.ChainError, match="goes there by its promotion"):
+        chain.published_core_wheel(plain_reader(), PLAIN)
+    assert chain.published_core_wheel(plain_reader(prerelease=False), PLAIN) == WHEEL  # promoted: PyPI must have it
+
+
+def test_a_plain_candidate_is_never_latest_and_its_receipt_is_a_candidates(monkeypatch):
+    monkeypatch.setattr(chain, "run", lambda *_a, **_kw: pytest.fail("a candidate must never be marked Latest"))
+    with pytest.raises(chain.ChainError, match="never Latest"):
+        chain.promote(plain_reader(marker=True), PLAIN, PLAIN_SNAP)
+    given = rc_receipt("Linux", version=PLAIN)
+    assert chain.receipt_ok(given, PLAIN_SNAP, "5", "1", "Linux", candidate=True) is None
+    assert "public path" in chain.receipt_ok(given, PLAIN_SNAP, "5", "1", "Linux")
+    final = plain_reader(**{"releases/latest": {"tag_name": "v0.9.99"}})
+    app = reader({"releases/latest": {"tag_name": "app-v0.9.99"}})
+    chain.latest_stays_final(PLAIN, final, app)
+    wrong = plain_reader(**{"releases/latest": {"tag_name": f"v{PLAIN}"}})
+    with pytest.raises(chain.ChainError, match="Core Latest"):  # a plain name does not hide a candidate at Latest
+        chain.latest_stays_final(PLAIN, wrong, app)
+
+
 def compose_reader(status, conclusion=None, jobs=()):
     return reader(
         {"actions/runs/77": {"status": status, "conclusion": conclusion}, "actions/runs/77/jobs": {"jobs": list(jobs)}}

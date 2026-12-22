@@ -525,3 +525,16 @@ a minimum age set by hand hold back automatic updates only, not an installation 
 stable. An unreadable setting or candidate list stops the installation; it never becomes stable silently. On either
 channel it refuses to install an app older than the version that last wrote the kept data, unless a person names a
 profile, and prints the command for the fitting one. Without settings the installer stays on stable (ADR 0110).
+
+Amendment (22 December 2026), a candidate carries the plain number and its files become the release:
+
+After 0.9.99 a candidate is built once as `X.Y.Z` (first 0.9.100), goes to the channel Beta as a GitHub pre-release and
+is not on PyPI. The one that passes becomes the Stable release with the same files; a fix takes the next number, so a
+failed candidate leaves a gap (`scripts/release_version.py`). Builds are `X.Y.Z.devN`. Stable is then no longer cut and
+rebuilt from a candidate's base. "Build, candidate or release?" is answered by `scripts/release_stage.py` from the
+release branch and the release's record, because the name no longer says it. The repository variable
+`RELEASE_CHANNELS` switches this on with `beta`; until then candidates stay `X.Y.ZrcN` as described above.
+
+A plain tag used to be refused at signing in its own tag run. It is now admitted only with `beta` switched on, only as
+the stamp at the head of its release branch (never a commit of `main`), only before it is published, and then through
+the same source rule, base rule and protected-tag checks as a candidate `X.Y.ZrcN`.

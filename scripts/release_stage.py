@@ -1,0 +1,198 @@
+# /// script
+# requires-python = ">=3.15"
+# dependencies = []
+# ///
+"""The one answer to "build, candidate or release?" for a Core version (ADR 0114).
+
+A plain number X.Y.Z says nothing about its stage: a candidate is built once under its plain number, and the very same
+files become the release. So the stage is read from where the tag was cut and from the GitHub release's record, never
+from the text of the version:
+
+  X.Y.Z.devN                                                    build
+  X.Y.ZrcN                                                      candidate, for good
+  X.Y.Z on `main` (the release pull request)                    release
+  X.Y.Z as the stamp on `release/vX.Y.Z`, not public yet, or
+        public as a pre-release                                 candidate
+  X.Y.Z as that stamp, public without the pre-release flag,
+        with the promotion record `promotion.json`              release
+
+Everything else is a contradiction and refused: an rc that is no pre-release, a stamp whose flag somebody cleared by
+hand, a release of `main` flagged as pre-release, a plain tag that is neither on `main` nor its release branch's stamp.
+
+  github TAG   print the stage, read from GitHub only (`gh`); for jobs that run on `main`
+  signs TAG    may this tag's own Publish run sign? run in the tag's checkout; prints `candidate`, else refuses
+
+Exit 0 answered, 1 refused. Loads on Python 3.9, as `scripts/pypi_release.py`.
+"""
+
+from __future__ import annotations
+
+import importlib.util
+import os
+import re
+import sys
+from pathlib import Path
+from typing import TYPE_CHECKING, Any
+
+if TYPE_CHECKING:
+    from collections.abc import Callable, Mapping
+    from types import ModuleType
+
+BUILD, CANDIDATE, RELEASE = "build", "candidate", "release"
+MAIN, BRANCH, ELSEWHERE = "main", "release branch", "elsewhere"
+"""Where a tag's commit is: on `main`, the stamp at the head of `release/TAG`, or neither."""
+_PLAIN = r"v(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)"
+PLAIN = re.compile(_PLAIN)
+RC = re.compile(_PLAIN + r"rc[1-9][0-9]*")
+DEV = re.compile(r"(?:edge-)?" + _PLAIN + r"\.dev[1-9][0-9]*")
+PROMOTION = "promotion.json"
+"""The record a promotion writes on the GitHub release before it clears the pre-release flag."""
+PLAIN_CHANNEL = "beta"
+"""The value in the repository variable RELEASE_CHANNELS that switches candidates to plain numbers."""
+SHA = re.compile(r"[0-9a-f]{40}")
+
+
+class StageError(ValueError):
+    """The facts contradict each other or cannot be read: there is no stage to act on."""
+
+
+def plain_numbers(channels: str) -> bool:
+    """Whether RELEASE_CHANNELS names `beta`: candidates then carry a plain number X.Y.Z, no longer X.Y.ZrcN."""
+    return PLAIN_CHANNEL in re.split(r"[,\s]+", channels.strip())
+
+
+def stage(tag: str, origin: str, release: Mapping[str, Any] | None = None) -> str:
+    """The stage of `tag`, from where its commit is (`origin`) and its GitHub release (None: there is none).
+
+    Raises:
+        StageError: The tag is no version tag, or the facts contradict each other.
+    """
+    if DEV.fullmatch(tag):
+        return BUILD
+    if not (PLAIN.fullmatch(tag) or RC.fullmatch(tag)):
+        msg = f"{tag!r} is no version tag vX.Y.Z or vX.Y.ZrcN"
+        raise StageError(msg)
+    flag = None
+    if release is not None and release.get("draft") is not True:
+        flag = release.get("prerelease")
+        if release.get("tag_name") != tag or release.get("draft") is not False or type(flag) is not bool:
+            msg = f"the GitHub release of {tag} cannot be read"
+            raise StageError(msg)
+    if RC.fullmatch(tag):
+        found, wrong = CANDIDATE, "is a release candidate published without the pre-release flag" * (flag is False)
+    elif origin == MAIN:
+        found, wrong = RELEASE, "was released from main but is flagged as a pre-release" * (flag is True)
+    elif origin == BRANCH:
+        assets = (release or {}).get("assets") or []
+        recorded = any(isinstance(asset, dict) and asset.get("name") == PROMOTION for asset in assets)
+        found = RELEASE if flag is False else CANDIDATE
+        wrong = f"lost its pre-release flag without a promotion ({PROMOTION} is missing)" * (
+            flag is False and not recorded
+        )
+    else:
+        found, wrong = "", f"is neither on main nor the stamp at the head of release/{tag}"
+    if wrong:
+        msg = f"{tag} {wrong}"
+        raise StageError(msg)
+    return found
+
+
+def origin_on_github(read: Callable[[str], Any], tag: str) -> str:
+    """Where the tag's commit is, read from GitHub.
+
+    Raises:
+        StageError: The tag's commit cannot be read.
+    """
+    sha = (read(f"commits/{tag}") or {}).get("sha")
+    if not isinstance(sha, str) or not SHA.fullmatch(sha):
+        msg = f"the commit of {tag} cannot be read"
+        raise StageError(msg)
+    if (read(f"compare/{sha}...main") or {}).get("status") in ("ahead", "identical"):
+        return MAIN
+    branch = read(f"branches/release/{tag}") or {}
+    if branch.get("name") == f"release/{tag}" and (branch.get("commit") or {}).get("sha") == sha:
+        return BRANCH
+    return ELSEWHERE
+
+
+def from_github(read: Callable[[str], Any], tag: str) -> str:
+    """The stage of `tag`; `read` returns one REST resource of the Core repository, None when there is none."""
+    if not PLAIN.fullmatch(tag):  # the shape already says it; the record may still contradict it
+        return stage(tag, ELSEWHERE, read(f"releases/tags/{tag}") if RC.fullmatch(tag) else None)
+    return stage(tag, origin_on_github(read, tag), read(f"releases/tags/{tag}"))
+
+
+def signs(tag: str, channels: str, origin: Callable[[], str], release: Callable[[], Mapping[str, Any] | None]) -> str:
+    """The tag's own Publish run may sign it: it is a candidate, and a plain one is switched on and not public yet.
+
+    An rc needs nothing more than its shape here, as before; the caller then runs the source rule and the signing
+    policy for both. `origin` and `release` are read only for a plain number.
+
+    Raises:
+        StageError: It may not; a release is never signed at its own tag.
+    """
+    if RC.fullmatch(tag):
+        return CANDIDATE
+    if not PLAIN.fullmatch(tag) or not plain_numbers(channels):
+        msg = f"{tag}: a final is signed from main, never at its own tag"
+        raise StageError(msg)
+    record = release()
+    if stage(tag, origin(), record) != CANDIDATE:
+        msg = f"{tag}: a final is signed from main, never at its own tag"
+        raise StageError(msg)
+    if record is not None and record.get("draft") is False:
+        msg = f"{tag} is published already; its files are built and signed once"
+        raise StageError(msg)
+    return CANDIDATE
+
+
+def sibling(name: str) -> ModuleType:
+    """A reviewed sibling script of this checkout as a module, loaded by path once.
+
+    Raises:
+        StageError: It cannot be loaded.
+    """
+    key = f"_release_stage_{name}"
+    if key not in sys.modules:
+        spec = importlib.util.spec_from_file_location(key, Path(__file__).with_name(f"{name}.py"))
+        if spec is None or spec.loader is None:  # pragma: no cover - a file path always has a source loader
+            msg = f"scripts/{name}.py cannot be loaded"
+            raise StageError(msg)
+        module = importlib.util.module_from_spec(spec)
+        sys.modules[key] = module
+        spec.loader.exec_module(module)
+    return sys.modules[key]
+
+
+def origin_in_checkout(root: Path, tag: str) -> str:
+    """Where the checked-out tag is, by the release source rule (`scripts/pypi_release.py`); it refuses all else."""
+    rule = sibling("pypi_release")
+    return BRANCH if rule.verify_source_rule(root, tag, rule.verify_checkout(root, tag)) else MAIN
+
+
+def main(arguments: list[str]) -> int:
+    """The command line."""
+    if len(arguments) != 2 or arguments[0] not in ("github", "signs"):  # noqa: PLR2004 - the command and the tag
+        print("Usage: release_stage.py {github,signs} TAG", file=sys.stderr)
+        return 2
+    command, tag = arguments
+    try:
+        if command == "github":
+            print(from_github(sibling("release_chain").get, tag))
+        else:
+            print(
+                signs(
+                    tag,
+                    os.environ.get("RELEASE_CHANNELS", ""),
+                    lambda: origin_in_checkout(Path.cwd(), tag),
+                    lambda: sibling("release_chain").get(f"releases/tags/{tag}"),
+                )
+            )
+    except (ValueError, RuntimeError) as error:
+        print(f"error: {error}", file=sys.stderr)
+        return 1
+    return 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main(sys.argv[1:]))
