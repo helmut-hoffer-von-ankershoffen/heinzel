@@ -51,7 +51,7 @@ from heinzel.modules.heinzel import _service as _playbook_service
 from heinzel.modules.heinzel._autonomous_schedule import AutonomousSchedules
 from heinzel.modules.heinzel._connected_grants import ConnectedReadGrants
 from heinzel.modules.heinzel._connected_read_set_approvals import ConnectedReadSetApprovals
-from heinzel.modules.org import _attention_effects, _attention_service, _reminder_maintenance
+from heinzel.modules.org import _attention_effects, _reminder_maintenance
 from heinzel.modules.system import _service, _startup_adoption, daemon, plugin, write
 from heinzel.modules.system.bookmark import _service as _bookmarks
 from heinzel.modules.system.claude import _service as _claude
@@ -428,14 +428,14 @@ WHOLE = (
 )
 """That the test fails once the gate always says yes is tried by always_yes.py, which keeps what it saw."""
 
-OPEN: tuple[Callable[..., Any], ...] = (
-    _claude_subscription_model._admit,
-    _attention_service._approved,
-    _attention_service._allowed,
-    _startup_adoption.trust,
-    _handover_files.verified_handover_file,
-    _resume.accept,
-)
+OPEN: dict[str, tuple[Callable[..., Any], ...]] = {
+    "refuses nothing itself: it passes on what a pipe holds": (_resume.accept,),
+    "the tests of its own area were seen to fail with the decision taken out; none of them is named here yet": (
+        _claude_subscription_model._admit,
+        _startup_adoption.trust,
+        _handover_files.verified_handover_file,
+    ),
+}
 """Gates without a case that names them. This list only gets shorter: a new gate needs its case."""
 
 
@@ -491,7 +491,7 @@ def in_tables() -> set[tuple[str, str]]:
 
 
 def outside() -> list[tuple[str, str]]:
-    groups = (*SAYS.values(), *OTHER.values(), [one.function for one in WHOLE], OPEN)
+    groups = (*SAYS.values(), *OTHER.values(), [one.function for one in WHOLE], *OPEN.values())
     return [where(function) for group in groups for function in group]
 
 

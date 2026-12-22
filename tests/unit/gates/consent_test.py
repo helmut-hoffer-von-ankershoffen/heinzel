@@ -18,6 +18,7 @@ from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
 from fastapi import HTTPException
 from starlette.datastructures import Headers
 
+from heinzel import Event
 from heinzel.heads import _kit
 from heinzel.heads import mcp as mcp_head
 from heinzel.heads.api import _auth, _serve
@@ -38,7 +39,8 @@ from heinzel.modules.heinzel import (
 from heinzel.modules.heinzel import _connected_read_set_approvals as _connected_sets
 from heinzel.modules.heinzel import _draft_workflow_operations as _draft_operations
 from heinzel.modules.heinzel import _service as _playbook_service
-from heinzel.modules.org import _reminder_service
+from heinzel.modules.org import _attention_service, _attention_store, _reminder_service
+from heinzel.modules.org._attention_drafts import Writes
 from heinzel.modules.system.claude import _scan
 from heinzel.modules.system.client import _mcp_tokens
 from heinzel.modules.system.config import _service as _config_service
@@ -48,9 +50,10 @@ from heinzel.modules.system.runner.chat import _service as _chat_service
 from heinzel.modules.system.ui import _click
 from heinzel.modules.system.ui._models import SaveOnClick
 from heinzel.services.core import _approval, _claude_code
+from heinzel.services.core._attention_models import CalendarEvents
 from heinzel.services.core._identity import CurrentUser, Principal
 from heinzel.services.core._local_web import LocalWebRuntime
-from tests._fail_closed import GONE, Case, Gate, assert_fails_closed, give, ids, inner
+from tests._fail_closed import GONE, Case, Gate, assert_fails_closed, give, holes, ids, inner
 
 pytestmark = pytest.mark.unit
 
@@ -1205,9 +1208,113 @@ INSIDE = [
     ),
 ]
 
-GATES = [*INSIDE, *APPROVALS, *SAVED, *READS, *ACCESS, *QUESTIONS]
+# ------------------------------------------------------------------------------------------------ staying longer
+
+AT = datetime(2026, 12, 8, 10, tzinfo=UTC)
+MOVES = Writes(calendar=True, move=True, notify=True)
+
+
+def meeting(name, start, end, *, mine=True):
+    """A meeting with one guest, from and to so many minutes after AT."""
+    about = {
+        "id": name,
+        "title": name,
+        "start": AT + timedelta(minutes=start),
+        "end": AT + timedelta(minutes=end),
+        "organizer": {"email": "me@example.com" if mine else "ada@example.com"},
+        "organized_by_user": mine,
+        "response": "accepted",
+        "attendees": [{"email": f"{one}@example.com", "response": "accepted"} for one in ("me", "bo")],
+    }
+    return Event.model_validate(about)
+
+
+def calendar_of(*events):
+    return CalendarEvents(provider="demo", me="me@example.com", events=list(events), at=AT)
+
+
+RUNNING, REVIEW = meeting("Standup", -27, 3), meeting("Review", 5, 35)
+
+
+def ask_longer(evidence, world):
+    """A stay-longer: hz shows what it does for others, and the person approves it; what it then made longer.
+
+    The calendar is read again for the approval, and `evidence` is what it says by then.
+    """
+    now = [AT]
+    world.patch.setattr(_attention_service, "clock", lambda: now[0])
+    world.patch.setattr(_attention_service, "countdown_enabled", lambda: True)
+    profile = SimpleNamespace(environment={"HZ_STATE_DIR": str(world.tmp)})
+    world.patch.setattr(_attention_store, "Profile", SimpleNamespace(selected=lambda: profile))
+    shown = lambda: calendar_of(RUNNING, REVIEW)  # noqa: E731 - the calendar of the question
+    item = _attention_service.serve_read(shown, MOVES).object
+    extend = {"id": item.id, "rev": item.rev, "act": "extend", "minutes": 10}
+    asked = _attention_service.serve_act(shown, json.dumps(extend), MOVES).body
+    now[0] += timedelta(minutes=evidence["later"])
+    approve = {"id": item.id, "rev": asked["object"]["rev"], "act": "approve", "draft": asked["draft"]["id"]}
+    sent, longer = [], []
+    for _ in range(evidence["times"]):
+        sent.clear()
+        _attention_service.serve_act(
+            lambda: give(evidence["calendar"]),
+            json.dumps(approve | evidence["request"]),
+            MOVES,
+            lambda draft: sent.append(draft) or True,
+            extended=longer.append,
+        )
+    return bool(sent) and longer
+
+
+def approval():
+    return Case(calendar=calendar_of(RUNNING, REVIEW), later=0, request={}, times=1)
+
+
+NO_TIME_LEFT = "the next meeting would have no time left"
+NOT_MINE = "the running meeting is somebody else's now"
+LONGER = [
+    Gate(
+        function=_attention_service._approved,
+        ask=ask_longer,
+        good=approval,
+        also={
+            NO_TIME_LEFT: (("calendar",), calendar_of(RUNNING, meeting("Review", 5, 12))),
+            NOT_MINE: (("calendar",), calendar_of(meeting("Standup", -27, 3, mine=False), REVIEW)),
+            "a new meeting comes first": (("calendar",), calendar_of(RUNNING, meeting("New", 4, 9), REVIEW)),
+            "another one begins with it": (("calendar",), calendar_of(RUNNING, REVIEW, meeting("Zeta", 5, 20))),
+            "the next meeting is earlier": (("calendar",), calendar_of(RUNNING, meeting("Review", 4, 35))),
+            "the next meeting is gone": (("calendar",), calendar_of(RUNNING)),
+            "the calendar can't be read": (("calendar",), HeinzelError("Reading your demo calendar failed")),
+            "no calendar is connected": (("calendar",), CalendarEvents()),
+            "the running meeting is over": (("later",), 4),
+            "the new end is over": (("later",), 14),
+        },
+        refused=lambda longer: not longer,
+    ),
+    Gate(
+        function=_attention_service._allowed,
+        ask=ask_longer,
+        good=approval,
+        also={
+            "another revision": (("request",), {"rev": 9}),
+            "another draft": (("request",), {"draft": "d-" + "0" * 12}),
+            "no draft": (("request",), {"draft": None}),
+            "approved twice": (("times",), 2),
+        },
+        refused=lambda longer: not longer,
+    ),
+]
+
+GATES = [*INSIDE, *LONGER, *APPROVALS, *SAVED, *READS, *ACCESS, *QUESTIONS]
 
 
 @pytest.mark.parametrize("gate", GATES, ids=ids(GATES))
 def test_a_gate_of_consent_refuses_what_it_cannot_read(gate):
     assert_fails_closed(gate)
+
+
+def test_the_case_of_a_stay_longer_notices_a_gate_that_always_says_yes(monkeypatch):
+    """Two of the changes nothing else stops: hz would move and tell what the person was not shown."""
+    kept = lambda store, item, *_: store.records[item.id].draft  # noqa: E731 - the gate without its question
+    monkeypatch.setattr(_attention_service, "_approved", kept)
+    noticed = [line.split(": ")[1] for line in holes(LONGER[0])]
+    assert noticed == [NO_TIME_LEFT, NOT_MINE]
