@@ -9,6 +9,7 @@ release downloads; nothing reaches the network.
 import base64
 import hashlib
 import json
+import random
 import threading
 import tomllib
 from collections.abc import Iterator
@@ -19,13 +20,17 @@ from pathlib import Path
 
 import pytest
 
-from heinzel import HeinzelError
+from heinzel import HeinzelError, Settings
+from heinzel.heads.web._auto_update import AutoUpdater
+from heinzel.kernel import Installation, PluginRelease, PluginReleases, ReleaseSource
 from heinzel.modules.system import _startup_adoption
 from heinzel.modules.system.updater import _update
+from heinzel.modules.system.updater._adapter_state import FileInstallationState
 from heinzel.modules.system.updater._announced import Announcement, environment_versions
+from heinzel.modules.system.updater._schedule_state import unlock
 from heinzel.modules.system.updater._update import UpdateService
+from heinzel.services.install import _chosen_wheel, _receipt_pins, _trusted_profile
 from heinzel.services.install import _startup_adoption as proof
-from heinzel.services.install import _trusted_profile
 from tests.fixtures.local_http import LoopbackThreadingHTTPServer
 from tests.integration.auto_update_real_uv_test import needs_uv, original_python, tool, wheel  # noqa: F401 - fixtures
 
@@ -55,6 +60,7 @@ def releases(installed, tmp_path, monkeypatch) -> Iterator[Path]:
     prefix = f"http://127.0.0.1:{server.server_address[1]}/v"
     monkeypatch.setattr(_update, "RELEASE_WHEELS", prefix)
     monkeypatch.setattr(_trusted_profile, "RELEASE_WHEEL_PREFIX", prefix)
+    monkeypatch.setattr(_receipt_pins, "RELEASE_WHEEL_PREFIX", prefix)
     try:
         yield root / "v2.0.0" / "heinzel-2.0.0-py3-none-any.whl"
     finally:
@@ -210,3 +216,116 @@ def test_a_receipt_that_names_another_url_for_an_edge_core_is_not_proven(install
     release = _trusted_profile.release_wheel("2.0.0", digest)
     with pytest.raises(proof.AdoptionRefusedError, match="the receipt names a source of its own for heinzel"):
         proof.prove(installed.prefix, receipt, proof.StartupTrust(core=release))
+
+
+class Published(ReleaseSource, PluginReleases):
+    """Stable as it is now, old enough and accepted."""
+
+    def __init__(self, stable: str) -> None:
+        self.stable = stable
+
+    def latest_version(self, timeout):
+        return self.stable
+
+    def highest_version(self, timeout, *, prereleases=False):
+        return self.stable
+
+    def accepted(self, version, timeout):
+        return True
+
+    def release(self, name, version, timeout):
+        return PluginRelease(version, datetime.now(UTC) - timedelta(days=2)) if name == "heinzel" else None
+
+
+class Web:
+    """The web server's updater on Stable, beside a real tool folder: it looks, counts down and installs."""
+
+    def __init__(self, make_kernel, installed, tmp_path, running: str) -> None:
+        self.settings = Settings(
+            state_dir=tmp_path / "person",
+            cache_dir=tmp_path / "hz-cache",
+            update_channel="stable",
+            update_check=True,
+            auto_update=True,
+        )
+        self.published = Published("1.9.0")
+        kernel = make_kernel(builtins=True, settings_=self.settings)
+        for service, provider in ((Installation, installed), (ReleaseSource, self.published)):
+            kernel.bind(service, provider)
+        kernel.bind(PluginReleases, self.published)
+        self.now, self.running, self.installs = datetime.now(UTC), running, list[str]()
+        self.service = UpdateService(
+            installed,
+            self.published,  # type: ignore[arg-type] - the stand-in answers what these updates ask
+            home=tmp_path / "home",
+            state=FileInstallationState(self.settings.state_dir),
+        )
+        self.updater = AutoUpdater(
+            kernel,
+            restart=lambda: None,
+            clock=lambda: self.now,
+            rng=random.Random(1),  # noqa: S311 - jitter in a test, not a secret
+            version=running,
+            settings=lambda: self.settings,
+            update=self.install,
+            development=None,
+        )
+
+    def install(self, news):
+        self.installs.append(news["core"])
+        cutoff = datetime.now(UTC) + timedelta(days=1)  # local wheels have no upload time
+        announced = Announcement(news["core"], news["plugins"], exclude_newer=cutoff, exclude_newer_core=cutoff)
+        return self.service.apply_announced(announced, current=self.running, trial=lambda _version: True)
+
+    def replaced(self) -> None:
+        """The restart into the new version ends this process, and with it the apply lock it holds until then."""
+        assert self.updater._applying is not None
+        unlock(self.updater._applying)
+
+    def pass_time(self) -> None:
+        """An hour of the server's life: at least one look, a countdown and, when there is news, the install."""
+        for _ in range(60):
+            self.now += timedelta(minutes=1)
+            self.updater.tick()
+
+
+def test_from_beta_back_to_stable_waits_and_then_the_newer_stable_installs_by_itself(
+    installed, tmp_path, releases, make_kernel
+):
+    """The whole way with real uv: Beta's wheel, the choice of Stable, an older Stable, a newer one, and the next."""
+    digest = hashlib.sha256(releases.read_bytes()).hexdigest()
+    assert announce(installed, tmp_path, digest).updated  # Beta installed 2.0.0 from its release's wheel
+    assert installed.core_pin().is_edge
+    web = Web(make_kernel, installed, tmp_path, running="2.0.0")
+    assert web.updater.reason() is None  # it said "pinned", for good
+    web.pass_time()
+    assert web.installs == []
+    said = web.service.channel_statement("beta", "stable", "2.0.0")
+    assert "You stay on hz 2.0.0 until Stable is newer; it has 1.9.0 now." in said
+    assert environment_versions(installed.prefix)["heinzel"] == "2.0.0"
+
+    wheel(tmp_path / "wheels", "heinzel", "2.1.0", requires=("fakedep>=1",), script="hz")
+    web.published.stable = "2.1.0"
+    web.pass_time()
+    assert web.installs == ["2.1.0"], web.updater.status()
+    assert environment_versions(installed.prefix)["heinzel"] == "2.1.0"
+    pin = installed.core_pin()
+    assert (pin.kind, pin.requirement) == ("index", "heinzel>=2.1.0")  # it follows Stable as any installation does
+
+    wheel(tmp_path / "wheels", "heinzel", "2.2.0", requires=("fakedep>=1",), script="hz")
+    web.replaced()
+    after = Web(make_kernel, installed, tmp_path, running="2.1.0")
+    after.published.stable = "2.2.0"
+    after.pass_time()
+    assert environment_versions(installed.prefix)["heinzel"] == "2.2.0"
+
+
+def test_a_wheel_a_person_named_stays_until_the_person_updates(installed, tmp_path, releases, make_kernel):
+    digest = hashlib.sha256(releases.read_bytes()).hexdigest()
+    assert announce(installed, tmp_path, digest).updated
+    web = Web(make_kernel, installed, tmp_path, running="2.0.0")
+    _chosen_wheel.remember(web.settings.state_dir, installed.core_pin())  # what `hz system update --source` notes
+    web.published.stable = "2.1.0"
+    web.pass_time()
+    assert "pinned" in (web.updater.reason() or "")
+    assert web.installs == []

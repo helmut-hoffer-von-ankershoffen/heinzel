@@ -264,7 +264,7 @@ export const runtime = {
   "channel.beta": "Beta",
   "channel.main": "Main branch",
   "channel.stableWhat":
-    "Stable: releases that passed every test. Going back to Stable never downgrades: what is installed stays until Stable is as new.",
+    "Stable: releases that passed every test. Going back to Stable never downgrades: you stay on your version until Stable is newer.",
   "channel.betaWhat": "Beta: the next release about a day earlier, while it is still being tried out.",
   "channel.edgeWhat": "Dev: every new build at once, with fewer tests. You can switch back any time.",
   "channel.today": "{channel} today: {version}.",
@@ -274,8 +274,7 @@ export const runtime = {
   "channel.betaUpdates": "On Beta, Heinzelmännchen installs each accepted candidate by itself, about one a day.",
   "channel.edgeUpdates":
     "On Dev, Heinzelmännchen installs each new build by itself once its checks passed, often several a day.",
-  "channel.stays":
-    "You have {version}, which is newer than {channel}. It stays until {channel} is as new; nothing is downgraded.",
+  "channel.stays": "You stay on {version} until {channel} is newer. Then it updates by itself; nothing is downgraded.",
   "channel.confirm": "Switch to {channel}",
   "channel.cancel": "Cancel",
   "channel.saved": "Saved. The next update check uses {channel}.",

@@ -27,7 +27,7 @@ const themes = themeFile
 
 const EDGE_SAYS = "Dev: every new build at once, with fewer tests. You can switch back any time.";
 const NONE = "Dev today: 0.9.94.";
-const STAYS = "You have 0.9.95rc1, which is newer than Stable. It stays until Stable is as new; nothing is downgraded.";
+const STAYS = "You stay on 0.9.95rc1 until Stable is newer. Then it updates by itself; nothing is downgraded.";
 const EDGE_ASK =
   "On Dev, Heinzelmännchen installs each new build by itself once its checks passed, often several a day.";
 const VIEWPORTS = [

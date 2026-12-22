@@ -13,9 +13,11 @@ import pytest
 
 from heinzel import Settings
 from heinzel.heads.web._auto_update import AutoUpdater
-from heinzel.kernel import EdgeRelease, ReleaseSource
-from heinzel.modules.system.updater import _schedule_edge
+from heinzel.kernel import CorePin, EdgeRelease, Installation, ReleaseSource
+from heinzel.modules.system.updater import _schedule_edge, _schedule_plan
 from heinzel.modules.system.updater._schedule_plan import Plan
+from heinzel.services.install import _chosen_wheel
+from heinzel.services.install._receipt_pins import RELEASE_WHEEL_PREFIX
 from tests.unit.heads.web_auto_update_test import (
     START,
     Receipt,
@@ -341,3 +343,38 @@ def test_a_repair_and_newer_accepted_edge_wheel_respect_a_postponement(make_kern
     assert made.plan.core == "9.9.10rc2"
     assert made.plan.window_at == retry + timedelta(hours=1)
     assert made.plan.apply_at is None
+
+
+WHEEL = f"{RELEASE_WHEEL_PREFIX}1.0.0/heinzel-1.0.0-py3-none-any.whl"
+
+
+@pytest.mark.parametrize(
+    ("channel", "by_hand", "updates"),
+    [
+        ("stable", False, True),
+        ("beta", False, True),
+        ("edge", False, True),
+        ("stable", True, False),
+        ("main", False, False),
+    ],
+)
+def test_a_release_wheel_is_pinned_only_when_a_person_chose_it(make_kernel, tmp_path, channel, by_hand, updates):
+    """An installation that went back from Beta to Stable said "pinned" and never updated itself again."""
+    made, _, _, kernel = updater(make_kernel, tmp_path, channel=channel)
+    pin = CorePin("url", f"heinzel @ {WHEEL}", ref=WHEEL)
+    kernel.resolve(Installation).pin = pin
+    if by_hand:
+        _chosen_wheel.remember(kernel.settings.state_dir, pin)
+    assert (made.reason() is None) is updates
+    if by_hand:  # anything hz installs since is hz's own again: the note names one wheel
+        newer = WHEEL.replace("1.0.0", "1.0.1")
+        kernel.resolve(Installation).pin = CorePin("url", f"heinzel @ {newer}", ref=newer)
+        assert made.reason() is None
+
+
+def test_the_message_after_an_update_to_a_build_stays():
+    plan = Plan(message=_schedule_plan.success_message("0.9.100.dev31"))
+    _schedule_plan.settle(plan, "0.9.100.dev31", START)
+    assert "0.9.100-dev.31" in (plan.message or "")
+    _schedule_plan.settle(plan, "0.9.100.dev32", START)
+    assert plan.message is None

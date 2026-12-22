@@ -93,6 +93,7 @@ from heinzel.modules.system.updater._update_rules import (
 )
 from heinzel.modules.system.updater._update_skip import SKIP
 from heinzel.modules.system.updater._update_steps import Steps, own_rows
+from heinzel.services.install import _chosen_wheel
 from heinzel.services.install._stale_pins import replacing_pins
 from heinzel.services.install._startup_adoption import AdoptionDeferredError, CoreRelease
 from heinzel.services.install._trusted_profile import bound_release
@@ -343,21 +344,21 @@ class UpdateService(UpdateChannels):
     def _announced_selection(self, target: str, announced: Announcement) -> "Selection | AnnouncedUpdate":
         """What goes into uv, before anything changes: the exact core, and every plugin as it must stay or move.
 
-        Plugins from git, a folder or a URL are updated by hand: they go in exactly as installed (one from git at its
-        installed commit), are never refreshed or reinstalled, and must be unchanged afterwards. An answer instead
-        when hz from a release tag has no commit to install, or a plugin updated by hand doesn't allow the new hz.
+        Plugins from git, a folder or a URL are updated by hand: they go in as installed (one from git at its commit)
+        and must be unchanged afterwards. An answer instead when a release tag has no commit or such a plugin refuses.
 
         Raises:
-            HeinzelError: If the installation isn't a uv tool from a release tag or the package index, a plugin from
-                git has no commit to hold it to, or an announced plugin isn't an installed one from PyPI.
+            HeinzelError: If hz isn't a uv tool from a release or a person chose its wheel, a plugin from git has no
+                commit, or an announced plugin isn't one from PyPI.
         """
         pin = self._installation.core_pin()
         if pin is None or not self._installation.requirements():
             msg = "Heinzelmännchen wasn't installed with `uv tool install`; it can't update itself."
             raise HeinzelError(msg)
         prefix = self._installation.prefix.resolve(strict=True)
+        own_wheel = _chosen_wheel.follows(None if self._state is None else self._state.folder, pin)
         if announced.digest is not None:
-            if announced.core is None or not (pin.is_edge or pin.kind in ("release", "index", "default")):
+            if announced.core is None or not (own_wheel or pin.kind in ("release", "index", "default")):
                 return refused_by_hand(target, "This installation is pinned on purpose")
             core_requirement = edge_requirement(pin, announced.core, announced.digest)
         elif pin.kind == "release" and pin.git:
@@ -365,6 +366,8 @@ class UpdateService(UpdateChannels):
             if commit is None:
                 return refused_by_hand(target, f"The release tag of hz {target} names no commit to hold it to")
             core_requirement = pin.at(commit)
+        elif own_wheel and announced.core:  # back on Stable: to the package index
+            core_requirement = f"{pin.name}>={announced.core}"
         elif (pin.kind in ("index", "default") and pin.git is None) or (pin.is_edge and announced.core is None):
             core_requirement = pin.requirement  # plugins only: hz stays the edge release wheel it is
         else:

@@ -404,7 +404,7 @@ def settle(plan: Plan, running: str, now: datetime) -> None:
     if plan.applying or plan.restarting_to is not None:
         return
     succeeded = _SUCCEEDED.fullmatch(plan.message or "")
-    if succeeded and succeeded[1] != running:
+    if succeeded and succeeded[1] != shown_version(running):
         plan.message = None
     done_news = plan.core is not None and not_newer(plan.core, running)
     if done_news:

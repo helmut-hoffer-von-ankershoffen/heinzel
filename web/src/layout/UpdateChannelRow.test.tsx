@@ -105,10 +105,10 @@ describe("channel words", () => {
   it("says that a version newer than the channel stays and nothing is downgraded", () => {
     const ahead = { installed: "0.9.101.dev3", installed_ahead: true };
     expect(staysLine("stable", ahead)).toBe(
-      "You have 0.9.101-dev.3, which is newer than Stable. It stays until Stable is as new; nothing is downgraded.",
+      "You stay on 0.9.101-dev.3 until Stable is newer. Then it updates by itself; nothing is downgraded.",
     );
     expect(staysLine("beta", ahead)).toBe(
-      "You have 0.9.101-dev.3, which is newer than Beta. It stays until Beta is as new; nothing is downgraded.",
+      "You stay on 0.9.101-dev.3 until Beta is newer. Then it updates by itself; nothing is downgraded.",
     );
     expect(staysLine("main", ahead)).toBeNull();
     expect(staysLine("stable", { installed: "0.9.94", installed_ahead: false })).toBeNull();
@@ -145,7 +145,7 @@ describe("UpdateChannelRow", () => {
     show(channelSetting("stable"), undefined, report("stable", "0.9.95rc1", true, "0.9.95rc1"));
     expect(
       await screen.findByText(
-        "You have 0.9.95rc1, which is newer than Stable. It stays until Stable is as new; nothing is downgraded.",
+        "You stay on 0.9.95rc1 until Stable is newer. Then it updates by itself; nothing is downgraded.",
       ),
     ).toBeVisible();
   });
@@ -248,7 +248,7 @@ describe("PaneChannel", () => {
     expect(screen.getByText("Channel: Stable")).toBeVisible();
     expect(
       await screen.findByText(
-        "You have 0.9.95rc1, which is newer than Stable. It stays until Stable is as new; nothing is downgraded.",
+        "You stay on 0.9.95rc1 until Stable is newer. Then it updates by itself; nothing is downgraded.",
       ),
     ).toBeVisible();
   });

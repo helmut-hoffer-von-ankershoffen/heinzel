@@ -106,6 +106,7 @@ from heinzel.modules.system.updater._schedule_state import StateFiles
 from heinzel.modules.system.updater._schedule_state import locked as _locked
 from heinzel.modules.system.updater._schedule_state import try_lock as _try_lock
 from heinzel.modules.system.updater._schedule_state import unlock as _unlock
+from heinzel.services.install import _chosen_wheel
 from heinzel.services.install._channels import CANDIDATE_CHANNELS
 
 UpdateKernel = _schedule_kernel.UpdateKernel
@@ -250,13 +251,13 @@ class Schedule(SchedulePluginNews, ScheduleRetry):
             )
         if settings.update_channel == "main":
             return "Automatic updates follow Stable, Beta and Dev only; this installation follows main."
-        return self._installation_reason(edge=settings.update_channel in CANDIDATE_CHANNELS)
+        return self._installation_reason()
 
-    def _installation_reason(self, *, edge: bool = False) -> str | None:
-        """Why this installation can't update itself; None when it can; on edge from its release wheel too."""
+    def _installation_reason(self) -> str | None:
+        """Why this installation can't update itself; None when it can, also from a release wheel hz itself chose."""
         if self._restart is None:
             return "This server can't restart itself, so it can't update itself."
-        if edge and (pin := self._kernel.resolve(Installation).core_pin()) is not None and pin.is_edge:
+        if _chosen_wheel.follows(self._kernel.settings.state_dir, self._kernel.resolve(Installation).core_pin()):
             return None
         return None if self._follows_releases() else PINNED
 

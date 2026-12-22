@@ -17,7 +17,7 @@ from heinzel import Config, HeinzelError, Settings
 from heinzel.kernel import EdgeRelease, ReleaseSource, boot
 from heinzel.services.core._settings import unknown_update_channel
 from heinzel.services.install._channels import channel_release, label
-from heinzel.services.install._reinstall_advice import exact_command, published_form
+from heinzel.services.install._reinstall_advice import exact_command, is_build, published_form
 
 RELEASE_TIMEOUT = 15
 """Seconds to wait for each answer about a release candidate."""
@@ -134,7 +134,7 @@ def refuse_older(selected: Version, kept: Version | None) -> None:
         return
     way = (
         f"to install the app that fits it, run `{exact_command(kept)}`, or name another app with --profile."
-        if published_form(kept)
+        if published_form(kept) or is_build(kept)
         else "no published app fits it, so name the one you want with --profile."
     )
     msg = (

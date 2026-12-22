@@ -1037,7 +1037,7 @@ def test_the_plan_says_when_hz_is_the_newest_release_or_follows_a_channel(tmp_pa
             "0.9.99rc18",
             "stable",
             None,
-            "hz 0.9.99rc18 is newer than stable 0.9.98, so it stays until stable catches up. It is never downgraded.",
+            "You stay on hz 0.9.99rc18 until Stable is newer; it has 0.9.98 now. Nothing is downgraded.",
         ),
     ],
 )

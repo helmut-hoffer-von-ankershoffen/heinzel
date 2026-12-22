@@ -19,8 +19,10 @@ from heinzel.modules.system._github import RateLimitedError, asset_host
 from heinzel.modules.system._models import UpdateResult
 from heinzel.modules.system._service import DEFAULT_REPOSITORY, GitHubReleases, _edge_release, _published_version
 from heinzel.modules.system.updater import _update_install
+from heinzel.modules.system.updater._adapter_state import FileInstallationState
 from heinzel.modules.system.updater._update import UpdateService
 from heinzel.modules.system.updater._update_rules import blocking_plugins
+from heinzel.services.install import _chosen_wheel
 
 pytestmark = pytest.mark.unit
 
@@ -214,7 +216,7 @@ def test_never_moves_back_to_a_lower_release(tmp_path):
     uv = FakeUv("0.5.0")
     service = UpdateService(installation(tmp_path, f'git = "{REPO}?rev=v0.5.0"', uv), FakeReleases("0.4.0"))
     assert service.update(current="0.5.0").message == (
-        "hz 0.5.0 is newer than stable 0.4.0, so it stays until stable catches up. It is never downgraded."
+        "You stay on hz 0.5.0 until Stable is newer; it has 0.4.0 now. Nothing is downgraded."
     )
     assert uv.commands == []
 
@@ -1824,7 +1826,7 @@ def test_edge_to_stable_stays_until_stable_catches_up():
     result = service.update(current="0.5.0rc1", channel="stable")
     assert service.installs == []
     assert result.after == "0.5.0rc1"
-    assert "stays until stable catches up" in result.message
+    assert "until Stable is newer" in result.message
     assert "Nothing is downgraded" in result.message
     assert releases.asked == [False]
 
@@ -1858,7 +1860,7 @@ def test_someone_elses_wheel_stays_pinned_on_edge():
     ("selected", "target", "current", "says"),
     [
         ("stable", "edge", "0.4.0", "moves hz 0.4.0 to Dev 0.5.0rc1"),
-        ("edge", "stable", "0.5.0rc1", "stays until stable catches up"),
+        ("edge", "stable", "0.5.0rc1", "until Stable is newer"),
         ("edge", "stable", "0.4.0", "hz 0.4.0 stays: it is the newest release on stable."),
         ("stable", "stable", "0.4.0", "Nothing changes"),
         ("release", "stable", "0.4.0", "Nothing changes"),
@@ -2671,7 +2673,7 @@ def test_stable_to_edge_reads_the_release_wheel_before_uv_runs_and_a_wrong_one_i
         ("beta", "0.9.100.dev31", "0.9.100", "Beta 0.9.100"),  # Dev to Beta, once Beta is newer
         ("edge", "0.9.100", "0.9.101.dev3", "Dev 0.9.101-dev.3"),
         ("edge", "0.9.99rc27", "0.9.99rc28", "Dev 0.9.99rc28"),
-        ("beta", "0.9.101.dev3", "0.9.100", "hz 0.9.101-dev.3 is newer than Beta 0.9.100, so it stays until Beta"),
+        ("beta", "0.9.101.dev3", "0.9.100", "You stay on hz 0.9.101-dev.3 until Beta is newer; it has 0.9.100 now."),
         ("edge", "0.9.101.dev3", "0.9.101.dev2", "hz 0.9.101-dev.3 stays: it is newer than the newest release on Dev"),
         ("beta", "0.9.100", "0.9.100", "hz 0.9.100 stays: it is the newest release on Beta."),
     ],
@@ -2679,7 +2681,7 @@ def test_stable_to_edge_reads_the_release_wheel_before_uv_runs_and_a_wrong_one_i
 def test_beta_and_dev_install_only_a_newer_release_and_say_why_they_wait(channel, installed, newest, installs):
     service = _channels(_edge_pin(), FakeChannels(edge=newest))
     result = service.update(current=installed, channel=channel)
-    if installs.startswith("hz "):
+    if installs.startswith(("hz ", "You stay")):
         assert service.installs == []
         assert installs in result.message
         assert service.waits(channel, installed) is (newest != installed)
@@ -2692,5 +2694,16 @@ def test_leaving_dev_for_stable_waits_and_says_so():
     service = _channels(_edge_pin(), FakeChannels(highest="0.9.99"))
     result = service.update(current="0.9.100.dev31", channel="stable")
     assert service.installs == []
-    assert "hz 0.9.100-dev.31 is newer than stable 0.9.99, so it stays until stable catches up." in result.message
+    assert "You stay on hz 0.9.100-dev.31 until Stable is newer; it has 0.9.99 now." in result.message
     assert "Nothing is downgraded" in result.message
+
+
+@pytest.mark.parametrize(("wheel", "noted"), [(EDGE_WHEEL, True), ("https://example.invalid/heinzel-1.0.0.whl", False)])
+def test_a_release_wheel_named_with_source_is_noted_as_the_persons_choice(tmp_path, wheel, noted):
+    pin = CorePin("url", f"heinzel @ {wheel}", wheel)
+    service = _channels(pin, FakeChannels())
+    service._state = FileInstallationState(tmp_path)
+    assert _chosen_wheel.follows(tmp_path, pin) is noted  # an unnoted release wheel is hz's own; another URL never is
+    service.update(wheel, current="0.4.0")
+    assert not _chosen_wheel.follows(tmp_path, pin)
+    assert (tmp_path / "auto-update/chosen-wheel").exists() is noted

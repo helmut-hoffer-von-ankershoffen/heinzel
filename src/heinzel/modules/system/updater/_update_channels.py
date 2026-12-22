@@ -30,6 +30,7 @@ from heinzel.modules.system.updater._update_rules import (
     rate_limited_lookup,
     stays_line,
 )
+from heinzel.services.install import _chosen_wheel
 from heinzel.services.install._channels import CANDIDATE_CHANNELS, channel_release, label, shown_version
 
 EDGE_TODAY_SECONDS = 300
@@ -86,7 +87,10 @@ class UpdateChannels(UpdateInstall):
             raise HeinzelError(msg)
         plugins = self._installation.plugin_pins()
         if source is not None:
-            return self._install(source, pin, plugins, current=current, latest=None, target=source, automatic=False)
+            result = self._install(source, pin, plugins, current=current, latest=None, target=source, automatic=False)
+            if self._state is not None:
+                _chosen_wheel.remember(self._state.folder, self._installation.core_pin())
+            return result
         generation = self._automatic_generation(current)
         if channel == "main":
             result = self._install(
@@ -208,8 +212,7 @@ class UpdateChannels(UpdateInstall):
             raise HeinzelError(msg) from exc
         if Version(stable) < parse_version(current):
             message = (
-                f"hz {shown_version(current)} is newer than stable {stable}, so it stays until stable catches up. "
-                "Nothing is downgraded and your data is unchanged.\n"
+                f"{stays_line(current, stable, 'stable')} Your data is unchanged.\n"
                 "To follow Beta or Dev again: hz system channel --to beta --yes, or --to dev --yes"
             )
             ahead = UpdateResult(

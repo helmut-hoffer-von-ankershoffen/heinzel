@@ -262,6 +262,16 @@ def test_a_named_profile_is_the_persons_choice(mac, capsys):
     assert f"Heinzelmännchen {STABLE}: " in out
 
 
+def test_data_of_a_build_names_the_command_that_brings_the_build_back(mac, capsys):
+    """A build has no app of its own, so its wheel comes back alone; `uvx heinzel@latest` refused in a circle."""
+    choose(mac, "dev")
+    wrote(mac, "0.9.100.dev31")
+    status, _out, err = dry_run(capsys)
+    assert status == 1
+    assert 'run `uv tool install --managed-python "heinzel @ https://github.com/' in err
+    assert "/v0.9.100.dev31/heinzel-0.9.100.dev31-py3-none-any.whl" in err
+
+
 def test_an_unpublished_writer_has_no_command_to_offer(mac, capsys):
     wrote(mac, "0.9.99.dev4+gabc")
     status, _out, err = dry_run(capsys)
@@ -427,7 +437,8 @@ def test_the_bare_launchers_recovery_follows_the_channel_too(mac, monkeypatch, t
         ("edge", "0.9.99rc21", "uvx heinzel@0.9.99rc21"),
         (None, "0.9.99rc21", "uvx heinzel@0.9.99rc21"),
         ("stable", "0.9.99rc21", advice.exact_command(Version("0.9.99rc21"))),
-        ("edge", "0.9.99.dev1", "uvx heinzel@latest"),
+        ("edge", "0.9.99.dev1", advice.exact_command(Version("0.9.99.dev1"))),
+        ("edge", "0.9.99.dev1+gabc", "uvx heinzel@latest"),
         ("edge", "unknown", "uvx heinzel@latest"),
     ],
 )
