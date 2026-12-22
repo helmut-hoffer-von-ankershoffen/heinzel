@@ -1,71 +1,100 @@
 ---
 title: iPhone and iPad
-description: Get the Heinzel app on your iPhone or iPad, connect it to your Mac, and know what works when the Mac sleeps.
+description: Heinzel on your iPhone or iPad, and what works when the Mac sleeps.
 ---
 
 # iPhone and iPad
 
-The iPhone and iPad app shows the workspace that runs on your Mac. Heinzel itself stays on the Mac. The app
-connects to it.
+Heinzelmännchen runs on your Mac. The app shows it on your iPhone or iPad. You get:
+
+- your chats, calendar and settings
+- widgets for the Home Screen and the Lock Screen
+- a meeting countdown (preview)
+- notices when the app is closed (preview)
 
 ## Get the app
 
-The app is on TestFlight, for an internal group only. Ask the owner of your team's Apple developer account to add
-your Apple Account to that group, then install **TestFlight** and open the invitation. It needs iOS or iPadOS 18.
+The app is on TestFlight, for invited testers. Ask the maintainers for an invitation. You need iOS or iPadOS 18 or
+newer.
 
 ## Connect it to your Mac
 
-The phone reaches your Mac over a private Tailscale network. Nothing is public.
+The two talk over Tailscale, a private network. Nothing is public.
 
-1. On the Mac, make sure the Tailscale plugin is installed. The standard app has it.
-2. Open **Settings** and turn on **Share over Tailscale**. Sharing is off until you do this.
-3. Choose **Copy sign-in link** in the sharing pane.
-4. On the phone, open the app, choose **Add Workspace** and paste the link.
+1. Install Tailscale on both. Sign in with the same account.
+2. On the Mac, open **Settings → Tailscale** and turn on **Share over Tailscale**.
+3. When the address shows, choose **Copy link** or **Share**. **Copy app link** does not sign you in.
+4. Send the link to your phone and copy it there.
+5. In the app, tap **+** (Add Workspace), then **Paste**, then the arrow.
 
-The link is a secret for that device. Each new device signs in with its own link. See
-[private web sharing](../PRIVATE_WEB_SHARING.md) for what the link can and cannot do.
+The link works like a password. The phone needs it once and is then paired. After 30 unused days it needs a new one.
 
-Each workspace row shows one status in words: **Connected**, **Online · Sign in**, **Not reachable**, **Access
-denied**, **Check address** and so on. Choose **Check address** to paste a new link. On the iPhone, open the
-navigation drawer and choose **Workspaces**.
+Your Mac may already be in the list, through iCloud. That opens Heinzel, but widgets and the countdown need the
+link once.
 
-## Notices
+## Add widgets
 
-Notices pop up in the app while it is open. To get them when it is closed, hz can push them through a Heinzel
-relay. They are end-to-end encrypted: the relay and Apple see no title or text. This is off by default and
-needs the preview feature `push_notices` in `hz.features` and `system.notify.push` on.
+- **Heinzels:** **Active Heinzels**, **Heinzel Status**, **Heinzel Picker**, **Heinzel Roster**
+- **Quick start:** **Workspace**, **Write a Prompt**
+- **Music:** **Soundscape**, **Music and Chat**
+- **Lock Screen:** **Workspace**, **Connection Help**
 
-Run
-`hz system notify push` to see its state, the kinds and your devices. Each kind has its own switch, for example
-`system.notify.push_calendar`. Approve, reject and reply go back to your Mac through the app, never through the
-relay.
+Open the app once a day. Widgets and the countdown lose their access after 24 hours.
 
-## Meetings on the Lock Screen
+## Turn on the previews
 
-The countdown for the next meeting can ring on the phone. The last minute is time-sensitive. While more than one
-meeting could be meant, a notification offers no **Join**. It opens the choice in the app. A private meeting has
-no title on the Lock Screen.
+Previews may still change.
 
-## Live Activity
+1. On the Mac, open **Settings → Configuration files**.
+2. Under **Preview features**, turn on **Attention countdown**, **Push notices** or both.
+3. Choose **Restart now**.
 
-A Live Activity shows the next meeting or a Heinzel at work on the Lock Screen. It is switched off behind the
-feature `live_activities`. No release build starts one today. Debug builds can.
+## The meeting countdown
 
-## Widgets
+It needs a [connected calendar](calendar-and-meetings.md).
 
-Add **Workspace**, **Active Heinzels**, **Heinzel Status**, **Heinzel Picker** or **Heinzel Roster** from the
-widget gallery. On the Lock Screen, add **Workspace** or **Connection Help**. In Shortcuts, **Ask Heinzel** opens a
-prompt for a Heinzel of your choice. A widget always shows the age of its snapshot.
+1. Open the app in the last 10 minutes before a meeting starts or ends. The countdown cannot start without it.
+2. Allow notifications when iOS asks.
+3. Lock the phone. The countdown is there, but not in the Dynamic Island.
+
+**On my way** and **End meeting** work right there. **Join** and **Running late…** open the app. If several meetings
+start together, you see **Choose…** instead of **Join**. A private meeting shows no title.
+
+The phone also reminds you, for example 5, 2 and 1 minutes before. A Focus can silence that. The countdown goes
+away 2 minutes after its time.
+
+## Notices when the app is closed
+
+1. On the phone, open **Settings → Notifications**.
+2. Turn on **Push to your devices** and pick the kinds.
+3. Tap **Push to this device** and allow notifications.
+
+Our relay, `push.heinzel.team`, and Apple carry them. Both see only encrypted text. Nothing is pushed while a
+Heinzel window that shows notifications is open.
 
 ## When the Mac sleeps
 
-The workspace is served by the Mac. A sleeping Mac serves nothing, and the app shows **Not reachable**.
+The list of workspaces says **Asleep or offline** or **Reconnecting…**.
 
-- Widgets keep their last snapshot and say how old it is. Expired statuses are marked as last known.
-- Meeting steps the phone already planned still ring. The phone does not know whether anyone sits at the Mac,
-  so you may hear one reminder too many.
-- Pushed notices wait until the Mac is awake, because hz pushes them.
-- Answers and approvals need the Mac.
+- Widgets keep the last status and say how old it is.
+- A countdown on the Lock Screen runs on, and its reminders still come.
+- **Join** still opens the meeting. **On my way** and **End meeting** need the Mac.
+- No notices arrive. After waking, the Mac pushes those from the last hour.
 
-Keep the Mac awake and on the network while you rely on the phone. If something fails, see
-[Troubleshooting](troubleshooting.md).
+## If it does not connect
+
+Tap your name in the menu, then **Workspaces…**.
+
+- **Waiting for Tailscale**: open Tailscale on the phone.
+- **Heinzel not running**: start Heinzel on the Mac.
+- **Online · Sign in** or **Check address**: paste a new link.
+
+See [Troubleshooting](troubleshooting.md).
+
+## Lost phone
+
+Do both steps on the Mac. Unpairing alone does not stop notices yet.
+
+1. In **Settings → Notifications**, under **Devices**, choose **Remove** beside the phone.
+2. In Terminal, run `hz ui serve --devices`. The phone is called "A browser on macOS", so compare the dates. Then run
+   `hz ui serve --revoke ID`.
