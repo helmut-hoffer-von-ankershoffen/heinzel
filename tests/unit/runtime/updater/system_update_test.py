@@ -394,6 +394,8 @@ def test_a_used_up_github_api_limit_still_finds_and_installs_the_newest_release_
         }
     }
     monkeypatch.setattr(_github.urllib.request, "build_opener", rate_limited)
+    # `urlopen` keeps the opener it builds for the whole process: start without one, and drop this fake afterwards.
+    monkeypatch.setattr(_github.urllib.request, "_opener", None)
     monkeypatch.setattr(_release_index, "_get", lambda url, etag, timeout: (200, None, json.dumps(index).encode()))
     tag_page = f"https://github.com/{DEFAULT_REPOSITORY}/releases/tag/v0.4.0"  # Latest: never held for acceptance
     monkeypatch.setattr(
