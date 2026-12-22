@@ -35,7 +35,7 @@ def test_publication_failure_keeps_shutdown_and_sanitizes_error(caplog, monkeypa
         12345,
         "b" * 32,
         "0.9.14",
-        "#token=secret",
+        lambda: "#token=secret",
         lambda: None,
         lambda: stopped.append(True),
     )

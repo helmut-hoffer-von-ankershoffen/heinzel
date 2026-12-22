@@ -200,11 +200,21 @@ def test_a_device_paired_again_registers_again_and_gets_its_pushes_back(world):
 def test_pushes_that_end_without_the_person_are_said(world):
     phone, _ = world.paired.pair("Phone")
     world.register(sender=phone.id)
-    world.clock.now += timedelta(days=31)  # the pairing went unused and ended
+    world.paired.path.write_text("[]", encoding="utf-8")  # an older hz let the pairing go without a word
     assert world.push() == 0
     [said] = [n for n in world.service.recent(20) if n.key == f"push-ended:{PHONE}"]
     assert "iPhone gets no more push notices" in said.title
     assert "pair it again" in said.body
+
+
+def test_pushes_of_a_pairing_that_went_unused_end_and_the_web_head_says_it_once_with_all_the_rest(world):
+    phone, _ = world.paired.pair("Phone")
+    world.register(sender=phone.id)
+    world.clock.now += timedelta(days=31)
+    assert world.push(world.process()) == 0  # the daemon, and it adds no notice of its own
+    assert world.service.pusher.devices() == []
+    assert not [n for n in world.service.recent(20) if n.key.startswith("push-ended:")]
+    assert [device.id for device in world.paired.revoke_unused()] == [phone.id]
 
 
 def test_a_pusher_finds_the_paired_devices_beside_it(tmp_path):

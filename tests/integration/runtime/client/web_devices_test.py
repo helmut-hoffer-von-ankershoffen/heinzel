@@ -314,12 +314,15 @@ def test_assembled_app_uses_live_origin_and_device_hooks(make_kernel, monkeypatc
     assert lookups == ([paired] if lookup == "historical" else [])
     with TestClient(app, base_url=BASE) as client:
         headers = {"Authorization": "Bearer session-token"}
+        other = client.post("/api/_web/link", headers=headers).json()["token"]  # a link nobody has opened yet
         result = client.post("/api/_web/device", json={"name": "Fixture phone"}, headers=headers)
         assert result.status_code == 200
         device_headers = {"Authorization": f"Bearer {result.json()['token']}"}
         assert client.get("/api/lifecycle", headers=device_headers).status_code == 200
         assert paired.revoke("all")
         assert client.get("/api/lifecycle", headers=device_headers).status_code == 401
+        assert client.get("/api/lifecycle", headers=headers).status_code == 401  # the session it paired with goes too
+        headers = {"Authorization": f"Bearer {other}"}
         assert client.get("/api/lifecycle", headers=headers).status_code == 200
         assert client.get("/api/lifecycle").status_code == 401
         assert client.get("/api/lifecycle", headers={**headers, "Origin": "https://example.invalid"}).status_code == 403
