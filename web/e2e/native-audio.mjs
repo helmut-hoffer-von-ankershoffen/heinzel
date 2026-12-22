@@ -104,6 +104,7 @@ export async function exerciseNativeAudio({ browser, url, shots, cases, assertCo
     await playing(page);
     await page.keyboard.press("Escape");
     await dialog.waitFor({ state: "hidden" });
+    await openNavigation(page); // a phone's drawer may have closed with the picker; the player is docked in it
 
     const player = page.getByRole("region", { name: "Fixture album player" });
     await player.waitFor();

@@ -13,7 +13,7 @@ import { contributePanel } from "./contributed-panel.mjs";
 import { fetchOnce, ONE_CONNECTION } from "./fetch-once.mjs";
 import { reportMediaFailure, watchMedia } from "./media-diagnostics.mjs";
 import { exerciseNativeAudio } from "./native-audio.mjs";
-import { closeNavigation, hasDrawer, openNavigation, openTerminal } from "./open-navigation.mjs";
+import { closeNavigation, hasDrawer, openNavigation, openTerminal, pressHeaderAction } from "./open-navigation.mjs";
 import { contributeGallery, exercisePluginGallery } from "./plugin-gallery.mjs";
 import { scrollSettled } from "./settle.mjs";
 
@@ -667,7 +667,9 @@ try {
       await trigger.waitFor();
       await page.waitForFunction(() => {
         const main = document.querySelector("main");
-        return main && main.getBoundingClientRect().width >= innerWidth - 2;
+        // The bottom bar stands exactly under 480 px; until it has come or gone the top bar still changes.
+        const bar = document.querySelector("[data-phone-navigation]") !== null;
+        return main && main.getBoundingClientRect().width >= innerWidth - 2 && bar === innerWidth < 480;
       });
       await viewportFacts(page, name);
       for (const action of await page.locator(".workspace-topbar button:visible").all())
@@ -1051,8 +1053,12 @@ try {
       element.scrollTop = 0;
     });
 
-    // Main navigation remains touch reachable in the collapsed rail.
+    // The whole navigation is touch reachable: in the drawer on a phone, else in the collapsed rail.
+    if (await hasDrawer(page)) await openNavigation(page);
     const navigation = page.getByRole("navigation", { name: "Main" });
+    const destinations = await navigation
+      .getByRole("link")
+      .evaluateAll((links) => links.map((link) => link.getAttribute("href")));
     const navLink = navigation.getByRole("link", { name: "Heinzelmännchen" });
     const navTarget = await assertTouchTarget(navLink, "navigation link", spec.name);
     await navLink.click();
@@ -1060,9 +1066,6 @@ try {
     await page.screenshot({ path: join(shots, `mobile-${spec.name}-navigation.png`) });
 
     // Exercise every everyday navigation screen at this phone size, beyond just the Home shell.
-    const destinations = await navigation
-      .getByRole("link")
-      .evaluateAll((links) => links.map((link) => link.getAttribute("href")));
     const visitedRoutes = new Set([...destinations, ...routePaths]);
     stage(`viewport-${spec.name}-routes`);
     for (const destination of visitedRoutes) {
@@ -1090,6 +1093,7 @@ try {
       }
     }
     // The account menu is a portal/popover anchored at the bottom edge on phones; keep its full box visible.
+    if (await hasDrawer(page)) await openNavigation(page);
     const accountButton = page.getByRole("button", { name: /Mira/ });
     await assertTouchTarget(accountButton, "account menu button", spec.name);
     await accountButton.click();
@@ -1627,14 +1631,14 @@ try {
       );
     };
     const lastScroll = async () => scrollPage.evaluate(() => window.workspaceScrollCalls.at(-1));
-    await scrollPage.getByRole("button", { name: "Specimen", exact: true }).tap();
+    await pressHeaderAction(scrollPage, "Specimen");
     await scrollPage.getByRole("heading", { name: "Specimen", exact: true }).waitFor();
     await atPanel("specimen:inspector");
     assert.equal((await lastScroll()).behavior, "smooth", "contributed header scrolls smoothly");
     await workspaceScroll.evaluate((element) => {
       element.scrollTop = 0;
     });
-    await scrollPage.getByRole("button", { name: "Specimen", exact: true }).tap();
+    await pressHeaderAction(scrollPage, "Specimen");
     await atPanel("specimen:inspector");
     assert.equal((await lastScroll()).behavior, "smooth", "repeated panel selection scrolls again");
     const startTop = await workspaceScroll.evaluate((element) => element.scrollTop);
@@ -1721,7 +1725,7 @@ try {
     await workspaceScroll.evaluate((element) => {
       element.scrollTop = 0;
     });
-    await scrollPage.getByRole("button", { name: "Show terminal" }).tap();
+    await pressHeaderAction(scrollPage, "Show terminal");
     await atPanel("terminal");
     // A later selection cancels the pending Page transition, even after its fallback timer.
     await scrollPage.evaluate(() => {
@@ -1761,7 +1765,7 @@ try {
     );
     const routeTimers = await scrollPage.evaluate(() => window.workspaceTimers);
     assert.ok(routeTimers.cleared.includes(routeTimers.started.at(-1)), "route changes cancel the Page timer");
-    await scrollPage.getByRole("button", { name: "Specimen", exact: true }).tap();
+    await pressHeaderAction(scrollPage, "Specimen");
     await atPanel("specimen:inspector");
     await scrollPage.evaluate(() => {
       window.workspaceTimers = { started: [], cleared: [] };
@@ -1829,7 +1833,7 @@ try {
       },
     );
     await scrollPage.setViewportSize({ width: 844, height: 320 });
-    await scrollPage.getByRole("button", { name: "Show terminal" }).tap();
+    await pressHeaderAction(scrollPage, "Show terminal");
     await atPanel("terminal");
     // Bead f87: on hosted macOS this row stayed invisible for the whole wait, once in 13 main runs. The same wait now
     // says why: what hides the row (display, an inactive or hidden tab, a zero box) and which media rules apply.
@@ -1875,7 +1879,7 @@ try {
     await scrollPage.goto(`${new URL("/doctor?view=probe", url).href}${new URL(url).hash}`);
     await scrollPage.locator("main table").waitFor();
     const scrollsBefore = await scrollPage.evaluate(() => window.workspaceScrollCalls.length);
-    await scrollPage.getByRole("button", { name: "Specimen", exact: true }).tap();
+    await pressHeaderAction(scrollPage, "Specimen");
     await scrollPage.waitForFunction((count) => window.workspaceScrollCalls.length > count, scrollsBefore);
     releaseActivity();
     // Its window switch shows only once the report arrived.
@@ -1973,6 +1977,7 @@ try {
       .getByRole("button", { name: "Play Mobile dock probe", exact: true })
       .click();
     await soundPage.keyboard.press("Escape");
+    await openNavigation(soundPage); // Escape may have closed the drawer with the picker; the player is docked in it
     const player = soundPage.getByRole("region", { name: "Mobile dock probe player" });
     await player.waitFor();
     const privateFrame = await (await player.locator("iframe").elementHandle()).contentFrame();

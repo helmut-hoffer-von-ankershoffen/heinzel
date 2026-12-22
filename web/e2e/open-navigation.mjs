@@ -10,6 +10,8 @@ export async function hasDrawer(page) {
     .or(page.getByRole("button", { name: /^(Expand|Collapse) navigation$/ }))
     .first()
     .waitFor();
+  // After a rotation the shell still has its former shape for a moment.
+  await page.waitForFunction(() => (document.querySelector("[data-phone-navigation]") !== null) === innerWidth < 480);
   return (await page.locator(DRAWER).isVisible()) || (await opener.count()) > 0;
 }
 
@@ -40,13 +42,15 @@ export async function closeNavigation(page) {
   }
 }
 
-/** Opens the terminal: from the top bar, or on a phone from its "More workspace actions". */
-export async function openTerminal(page) {
+/** Presses one of the top bar's actions by its name; on a phone the bar keeps them under "More workspace actions". */
+export async function pressHeaderAction(page, name) {
   if (await hasDrawer(page)) {
     await page.getByRole("button", { name: "More workspace actions" }).click();
     await page
       .getByRole("region", { name: "More workspace actions" })
-      .getByRole("button", { name: "Open a terminal", exact: true })
+      .getByRole("button", { name, exact: true })
       .click();
-  } else await page.getByRole("button", { name: "Open a terminal", exact: true }).click();
+  } else await page.getByRole("button", { name, exact: true }).click();
 }
+
+export const openTerminal = (page) => pressHeaderAction(page, "Open a terminal");
