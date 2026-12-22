@@ -211,9 +211,11 @@ def test_lane_b_starts_from_pypi_latest_and_binds_the_candidate(tmp_path, monkey
         scenario.bind_candidate_releases(args, tmp_path)
 
 
-@pytest.mark.parametrize(("version", "known"), [("0.9.101.dev31", True), ("0.9.999", False), ("0.9.999rc1", False)])
-def test_a_build_starts_as_the_newest_known_version_and_nothing_else_does(tmp_path, monkeypatch, version, known):
-    """The foreground table is stamped with each release; only a build X.Y.Z.devN may have no row there."""
+@pytest.mark.parametrize(("version", "added"), [("0.9.101.dev31", True), ("0.9.999", False), ("0.9.999rc1", False)])
+def test_a_build_starts_as_the_newest_known_version_and_nothing_else_gets_a_row_here(
+    tmp_path, monkeypatch, version, added
+):
+    """The foreground table is stamped with each release; what a candidate without a row gets is the harness's rule."""
     harness = scenario.HARNESS
     monkeypatch.setattr(harness, "FOREGROUND_UI", dict(harness.FOREGROUND_UI))
     monkeypatch.setattr(harness, "bind_old_app", lambda version, _: {"version": version, "profile_sha256": "p" * 64})
@@ -221,11 +223,9 @@ def test_a_build_starts_as_the_newest_known_version_and_nothing_else_does(tmp_pa
     monkeypatch.setattr(harness, "bind_candidate", lambda *_: candidate)
     args = SimpleNamespace(from_version="0.9.98", candidate_wheel=tmp_path / "w.whl", expect_wheel_sha256="c" * 64)
     scenario.bind_candidate_releases(args, tmp_path)
-    if known:
+    assert (version in harness.FOREGROUND_UI) is added
+    if added:
         assert harness.foreground_ui_command(version) == ("ui", "serve")
-    else:
-        with pytest.raises(harness.StepFailed, match="no recognized foreground UI command"):
-            harness.foreground_ui_command(version)
 
 
 def test_a_build_is_accepted_for_dev_only_after_both_systems_updated_to_its_published_wheel():
