@@ -16,9 +16,11 @@ Only `promote.yml` applies: PyPI takes the wheel only with a record that one of 
   files          every file on the release is the signed original of the tag's own build, the Mac apps like the wheel
   tests          the one CI run on the candidate's commit ran the complete inventory, every job green
   acceptance     the release's accepted `acceptance.json`, bound to the wheel, from a trusted tail run
+  fresh install  that tail run installed the app on clean Macs and Linux machines (case 2 of its receipts)
   standard app   app-vX.Y.Z is the pre-release that was accepted, by its profile's digest
   time on Beta   BETA_HOURS since the candidate was accepted and public
   stable update  `stable-update.json`: a copy of a Stable installation went from today's Latest to it, and back
+  performance    `performance.json`: start, answers, memory and idle work at most TOLERANCE above Stable's, side by side
   open bugs      no open P0 or P1 against it, said at most BUGS_MINUTES ago
   order          it is newer than Latest
 
@@ -59,9 +61,25 @@ URGENT_MINUTES = 60
 BUGS_MINUTES = 60
 STABLE_UPDATE = "stable-update.json"
 VERDICT_JOB = "Verdict, marker, Latest"
+PERFORMANCE = "performance.json"
 STABLE_UPDATE_WORKFLOW = ".github/workflows/stable-update.yml"
-"""The workflow whose run proves the update from Stable and back; its run-name is `Stable update vX.Y.Z`."""
-CHANGING = frozenset({"promotion.json", "release-record.json", STABLE_UPDATE})
+"""The workflow whose runs write both files, each as an artifact of its own name; its title is `Stable update vX.Y.Z`.
+
+`performance.json` is the report of scripts/perf_bench.py for the variants `stable` and `candidate` on one clean Mac,
+with the fields `prove_performance` checks. No job writes it yet: it belongs there, as job `measure` beside `prove`."""
+FRESH_INSTALL_CASE = "2"
+"""`uvx heinzel` on a machine without hz, in scripts/acceptance/run_acceptance.py."""
+TOLERANCE = 1.10
+METRICS = (
+    "cli_start_ms",
+    "api_p50_ms",
+    "web_footprint_mb",
+    "daemon_footprint_mb",
+    "web_idle_instructions_per_s",
+    "daemon_idle_instructions_per_s",
+)
+"""What a person would notice, by the names of scripts/perf_bench.py; idle CPU as instructions, which barely vary."""
+CHANGING = frozenset({"promotion.json", "release-record.json", STABLE_UPDATE, PERFORMANCE})
 """Records that a later run may write again: the promotion's own, the tail's stage table and a repeated proof."""
 UNSIGNED = CHANGING | {"acceptance.json", "provenance.intoto.jsonl", "provenance.sigstore.json"}
 """What Publish's provenance can not cover: later records and the provenance itself. Nobody installs any of them."""
@@ -331,20 +349,40 @@ def prove_beta(world: World, facts: Facts, request: Request) -> str:
     return f"{hours:.1f} h"
 
 
-def prove_stable_update(world: World, facts: Facts, request: Request) -> str:
-    """A copy of a real Stable installation went from today's Latest to these files and back, in the official run."""
-    found = document(world, facts, STABLE_UPDATE)
+def prove_fresh(world: World, facts: Facts, request: Request) -> str:
+    """The accepted run installed these files on a clean machine of each system."""
+    need(facts.marker, "it is not accepted, so no fresh install was proven")
+    run = facts.marker["acceptance_run"]
+    for system, artifact in script("release_chain").RECEIPTS.items():
+        raw = script("release_stage").run_file(world.read, world.download, run, artifact, "result.json")
+        need(raw, f"{system}: tail run {run} has no receipt any more")
+        receipt = json.loads(raw or b"{}")
+        identity = receipt.get("candidate_release") or {}
+        need(
+            (identity.get("expect_version"), identity.get("core_wheel_sha256")) == (request.version, facts.wheel),
+            f"{system}: the receipt is about other files",
+        )
+        status = ((receipt.get("cases") or {}).get(FRESH_INSTALL_CASE) or {}).get("status")
+        need(status == "PASS", f"{system}: the fresh install is {status or 'missing'}")
+    return f"on {' and '.join(script('release_chain').RECEIPTS)} in run {run}"
+
+
+def made_by_run(world: World, facts: Facts, request: Request, name: str) -> dict[str, Any]:
+    """The file `name` of the release, written about exactly these files by a successful run of STABLE_UPDATE_WORKFLOW.
+
+    Raises:
+        PromotionError: It is missing, about others, from another Stable, or no such run wrote exactly these bytes.
+    """
+    found = document(world, facts, name)
     need(
         found.get("schema") == 1
         and found.get("project") == "heinzel"
         and found.get("version") == request.version
         and found.get("commit") == facts.commit
         and found.get("wheel_sha256") == facts.wheel,
-        f"{STABLE_UPDATE} is about other files",
+        f"{name} is about other files",
     )
     need(found.get("from") == facts.latest, f"it started from {found.get('from')}, but Stable is {facts.latest}")
-    need(found.get("updated") is True, "the update from Stable failed")
-    need(found.get("returned") is True, "the way back to Stable failed")
     number, chain = found.get("run_id"), script("release_chain")
     run = (world.read(f"actions/runs/{number}") if type(number) is int else None) or {}
     need(
@@ -356,13 +394,39 @@ def prove_stable_update(world: World, facts: Facts, request: Request) -> str:
         and run.get("status") == "completed"
         and run.get("conclusion") == "success"
         and all((run.get(key) or {}).get("full_name") == chain.REPOSITORY for key in ("repository", "head_repository")),
-        f"{STABLE_UPDATE} names no successful run of {STABLE_UPDATE_WORKFLOW} on main",
+        f"{name} names no successful run of {STABLE_UPDATE_WORKFLOW} on main",
     )
-    made = script("release_stage").run_file(
-        world.read, world.download, number, STABLE_UPDATE.removesuffix(".json"), STABLE_UPDATE
-    )
-    need(made == raw_document(world, facts, STABLE_UPDATE), f"run {number} wrote another {STABLE_UPDATE}")
-    return f"{found['from']} to {request.version} and back in run {number}"
+    made = script("release_stage").run_file(world.read, world.download, number, name.removesuffix(".json"), name)
+    need(made == raw_document(world, facts, name), f"run {number} wrote another {name}")
+    return found
+
+
+def prove_stable_update(world: World, facts: Facts, request: Request) -> str:
+    """A copy of a real Stable installation went from today's Latest to these files and back, in the official run."""
+    found = made_by_run(world, facts, request, STABLE_UPDATE)
+    need(found.get("updated") is True, "the update from Stable failed")
+    need(found.get("returned") is True, "the way back to Stable failed")
+    return f"{found['from']} to {request.version} and back in run {found['run_id']}"
+
+
+def prove_performance(world: World, facts: Facts, request: Request) -> str:
+    """The candidate is not slower, larger or busier than Stable was beside it on the same Mac."""
+    found = made_by_run(world, facts, request, PERFORMANCE)
+    stable, candidate = ((found.get("variants") or {}).get(name) or {} for name in ("stable", "candidate"))
+    missing = [
+        name
+        for name in METRICS
+        if not all(type(side.get(name)) in {int, float} and side[name] > 0 for side in (stable, candidate))
+    ]
+    need(not missing, f"not measured: {', '.join(missing)}")
+    worse = [
+        f"{name} {stable[name]:g} to {candidate[name]:g}"
+        for name in METRICS
+        if candidate[name] > stable[name] * TOLERANCE
+    ]
+    need(not worse, f"more than {TOLERANCE - 1:.0%} worse than {found['from']}: {'; '.join(worse)}")
+    largest = max(candidate[name] / stable[name] - 1 for name in METRICS)
+    return f"at most {largest:+.0%} against {found['from']} in run {found['run_id']}"
 
 
 def prove_bugs(world: World, _: Facts, request: Request) -> str:
@@ -390,9 +454,11 @@ PROOFS: tuple[tuple[str, Callable[[World, Facts, Request], str]], ...] = (
     ("files", prove_files),
     ("tests", prove_tests),
     ("acceptance", prove_acceptance),
+    ("fresh install", prove_fresh),
     ("standard app", prove_app),
     ("time on Beta", prove_beta),  # after acceptance: it reads the marker that one checked
     ("stable update", prove_stable_update),
+    ("performance", prove_performance),
     ("open bugs", prove_bugs),
     ("order", prove_order),
 )

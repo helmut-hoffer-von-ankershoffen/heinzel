@@ -544,7 +544,9 @@ and names whatever is missing of these, each about exactly this version: Publish
 apps like the wheel; the one complete CI run on the candidate's commit; the accepted `acceptance.json`; the standard app
 that was accepted with it; 24 hours on Beta since then (an urgent fix with a recorded reason: at least 60 minutes);
 `stable-update.json` (a copy of a Stable installation updated to it and back, by `.github/workflows/stable-update.yml`
-on `main`); no open P0 or P1 as the caller read it within the hour; and a number above Latest. Then it writes
+on `main`); the fresh installs of that acceptance run; `performance.json`, which shows start, answers, memory and idle
+work at most 10% above Stable's on the same Mac (its job `measure` in `stable-update.yml` is not built yet, so every
+promotion refuses until it is); no open P0 or P1 as the caller read it within the hour; and a number above Latest. Then it writes
 `promotion.json` with the proofs, who promoted it and every file's digest, clears the pre-release flag and sets Latest
 in one call, but never while Latest is newer. After that `pypi.yml` uploads the same wheel at the tag, without the
 source distribution, and the plugins repository makes the same `app-vX.Y.Z` its Latest. Nothing is rebuilt or signed. A

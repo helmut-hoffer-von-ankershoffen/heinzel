@@ -33,8 +33,9 @@ STABLE, NEW, COMMIT = "0.9.99", "0.9.101", "a" * 40
 def wheel(version):
     packed = io.BytesIO()
     with zipfile.ZipFile(packed, "w") as archive:
-        archive.writestr("heinzel/__init__.py", f"version = {version!r}")
-        archive.writestr(f"heinzel-{version}.dist-info/RECORD", "rewritten by the installer")
+        # ZipInfo's own fixed date: the same bytes, and so the same digest, at any time.
+        archive.writestr(zipfile.ZipInfo("heinzel/__init__.py"), f"version = {version!r}")
+        archive.writestr(zipfile.ZipInfo(f"heinzel-{version}.dist-info/RECORD"), "rewritten by the installer")
     return packed.getvalue()
 
 

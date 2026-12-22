@@ -71,6 +71,19 @@ class GitHub:
                 "run_id": UPDATE,
             },
         }
+        self.contents[promotion.PERFORMANCE] = self.contents[promotion.STABLE_UPDATE] | {
+            "variants": {
+                "stable": dict.fromkeys(promotion.METRICS, 100.0),
+                "candidate": dict.fromkeys(promotion.METRICS, 105.0),
+            }
+        }
+        self.receipts = {
+            system: {
+                "candidate_release": {"expect_version": VERSION, "core_wheel_sha256": WHEEL},
+                "cases": {"2": {"status": "PASS"}, "1": {"status": "SKIPPED"}},
+            }
+            for system in chain.RECEIPTS
+        }
         self.digests = {
             WHEEL_NAME: WHEEL,
             f"heinzel-{VERSION}.tar.gz": "d" * 64,
@@ -113,25 +126,26 @@ class GitHub:
             f"actions/runs/{TAIL}/jobs?filter=latest&per_page=100": {
                 "jobs": [{"name": promotion.VERDICT_JOB, "conclusion": "success"}]
             },
-            f"actions/runs/{UPDATE}/artifacts?name=stable-update&per_page=100": {
-                "artifacts": [{"id": UPDATE, "name": "stable-update", "expired": False, "workflow_run": {"id": UPDATE}}]
-            },
             f"actions/runs/{UPDATE}": official(
                 UPDATE, promotion.STABLE_UPDATE_WORKFLOW, display_title=f"Stable update {TAG}"
             ),
         }
 
-        self.update_artifact = None
+        self.artifacts = {  # what each run kept: the artifact, its one file and where a test finds the content
+            101: (UPDATE, "stable-update", promotion.STABLE_UPDATE, lambda: self.contents[promotion.STABLE_UPDATE]),
+            102: (UPDATE, "performance", promotion.PERFORMANCE, lambda: self.contents[promotion.PERFORMANCE]),
+            103: (TAIL, "acceptance-result-Linux", "result.json", lambda: self.receipts["Linux"]),
+            104: (TAIL, "acceptance-result-macOS", "result.json", lambda: self.receipts["macOS"]),
+        }
 
     def fetch(self, url):
         return json.dumps(self.contents[url.rpartition("/")[2]]).encode()
 
     def download(self, artifact):
-        assert artifact == UPDATE
+        _, _, name, content = self.artifacts[artifact]
         packed = io.BytesIO()
         with zipfile.ZipFile(packed, "w") as archive:
-            data = self.update_artifact or self.contents[promotion.STABLE_UPDATE]
-            archive.writestr(promotion.STABLE_UPDATE, json.dumps(data))
+            archive.writestr(name, json.dumps(content()))
         return packed.getvalue()
 
     def read_app(self, version):
@@ -180,6 +194,13 @@ class GitHub:
             return {"workflow_runs": self.pypi_runs[:1]}
         if path.startswith(f"actions/runs/{CI}/attempts/1/jobs"):
             return {"total_count": len(self.jobs), "jobs": self.jobs}
+        if "/artifacts?name=" in path:
+            rows = [
+                {"id": number, "name": name, "expired": False, "workflow_run": {"id": run}}
+                for number, (run, name, _, _) in self.artifacts.items()
+                if path.startswith(f"actions/runs/{run}/artifacts?name={name}&")
+            ]
+            return {"artifacts": rows}
         return copy.deepcopy(self.routes.get(path))
 
     def run(self, argv):
@@ -265,7 +286,8 @@ def test_a_proven_candidate_becomes_stable_with_the_same_files_and_the_same_app(
         "owner",
     )
     assert set(record["proofs"]) == {name for name, _ in promotion.PROOFS}
-    before.pop(promotion.STABLE_UPDATE)  # a proof that may be repeated is no file anybody installs
+    for repeatable in (promotion.STABLE_UPDATE, promotion.PERFORMANCE):  # proofs, no files anybody installs
+        before.pop(repeatable)
     assert record["files"] == {name: digest.removeprefix("sha256:") for name, digest in before.items()}
     assert lines[-1] == f"ok   v{VERSION} is Stable: the files of its Beta"
 
@@ -308,7 +330,8 @@ def test_a_promotion_stopped_after_its_record_goes_on_after_stable_moved(tmp_pat
         promote(github, tmp_path)
     github.fail_after, github.latest = None, "0.9.100"
     assert judged(github)[0] is False  # its update proof started from the old Stable
-    github.contents[promotion.STABLE_UPDATE]["from"] = "0.9.100"
+    for name in (promotion.STABLE_UPDATE, promotion.PERFORMANCE):
+        github.contents[name]["from"] = "0.9.100"
     assert promote(github, tmp_path)[0] is True
     assert github.contents["promotion.json"]["from"] == "0.9.100"
 
@@ -363,6 +386,10 @@ def attribute(**fields):
     return act
 
 
+def measured(variant, **metrics):
+    return lambda github: github.contents[promotion.PERFORMANCE]["variants"][variant].update(metrics)
+
+
 ACCEPTANCE, UPDATED = "acceptance.json", promotion.STABLE_UPDATE
 
 
@@ -400,7 +427,26 @@ ACCEPTANCE, UPDATED = "acceptance.json", promotion.STABLE_UPDATE
             "acceptance",
             "did not accept it",
         ),
-        (attribute(update_artifact={"updated": True}), "stable update", "run 33 wrote another"),
+        (
+            lambda github: github.artifacts.update({101: (*github.artifacts[101][:3], dict)}),
+            "stable update",
+            "run 33 wrote another",
+        ),
+        (lambda github: github.artifacts.pop(104), "fresh install", "macOS: tail run 22 has no receipt any more"),
+        (
+            lambda github: github.receipts["Linux"]["cases"]["2"].update(status="FAIL"),
+            "fresh install",
+            "Linux: the fresh install is FAIL",
+        ),
+        (
+            lambda github: github.receipts["macOS"]["candidate_release"].update(core_wheel_sha256="f" * 64),
+            "fresh install",
+            "macOS: the receipt is about other files",
+        ),
+        (drop(promotion.PERFORMANCE), "performance", "has no performance.json"),
+        (measured("candidate", web_footprint_mb=111), "performance", "worse than 0.9.99: web_footprint_mb 100 to 111"),
+        (measured("candidate", cli_start_ms=None), "performance", "not measured: cli_start_ms"),
+        (measured("stable", api_p50_ms=0), "performance", "not measured: api_p50_ms"),
         (attribute(app=None), "standard app", "is not published in the plugins repository"),
         (lambda github: github.app.update(profile="f" * 64), "standard app", "not the app that was accepted"),
         (lambda github: github.app.update(prerelease=False), "standard app", "no pre-release any more"),

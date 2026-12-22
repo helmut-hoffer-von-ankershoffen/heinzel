@@ -63,7 +63,7 @@ PROMOTE_WORKFLOW = ".github/workflows/promote.yml"
 PROMOTE_JOBS = ("Judge the proofs of v{}", "Make v{} Stable")
 """The jobs of a promotion that judge and write; a third one uploads to PyPI, so the run itself is still going then."""
 RECORD_ARTIFACT = "promotion-record"
-MAX_RECORD, MAX_RUNS = 64 * 1024, 10
+MAX_RECORD, MAX_FILE, MAX_RUNS = 64 * 1024, 8 * 1024 * 1024, 10
 
 
 class StageError(ValueError):
@@ -212,7 +212,7 @@ def run_file(
     if len(rows) != 1 or rows[0].get("expired") is not False or (rows[0].get("workflow_run") or {}).get("id") != run:
         return None
     with zipfile.ZipFile(io.BytesIO(download(rows[0]["id"]))) as archive:
-        if archive.namelist() != [name] or archive.getinfo(name).file_size > MAX_RECORD:
+        if archive.namelist() != [name] or archive.getinfo(name).file_size > MAX_FILE:
             return None
         return archive.read(name)
 
