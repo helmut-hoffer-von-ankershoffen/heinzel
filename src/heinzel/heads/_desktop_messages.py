@@ -401,6 +401,7 @@ def doctor_app(bundle: Path, system: Path) -> str:
     return f"App: {bundle} ({place(bundle.parent, system)}; installed by hz)"
 
 
+NO_APP_FOR_BUILDS = "Dev builds have no Mac app, and none is installed here. The next candidate or release brings one."
 NOT_INSTALLED = "The Heinzelmännchen desktop app is not installed."
 NOT_INSTALLED_FOR_DOCTOR = "The Heinzel desktop app is not installed. Run hz app install."
 LOST = "The desktop app was installed but cannot be found. Run hz app doctor."

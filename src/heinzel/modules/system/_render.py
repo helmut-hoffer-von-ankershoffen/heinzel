@@ -201,6 +201,8 @@ def _app_row(head: "HeadRefresh", after: str) -> tuple[str, str, str]:
     name, hint = label(head.variant), app_hint(head)
     if head.status == "failed":
         return CROSS, name, detail
+    if head.status == "verified" and detail == _channels.app_stays(head.version).removesuffix("."):
+        return CHECK, name, detail  # hz is a build, which has no app
     if head.status != "verified":
         return WARN, name + (f" {before}" if before else ""), detail
     if not detail.startswith("Updated") and (before is None or before == after):

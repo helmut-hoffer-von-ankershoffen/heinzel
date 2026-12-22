@@ -9,6 +9,7 @@ from heinzel import Check, Status
 from heinzel.kernel._desktop_app import DesktopApp
 from heinzel.kernel._desktop_update_failure import desktop_update_failure, may_replace_app
 from heinzel.modules.system.lifecycle._web_models import WebStatus
+from heinzel.services.install._channels import without_app
 
 
 def runtime_checks(status: Callable[[], WebStatus], installed: str) -> list[Check]:
@@ -17,8 +18,8 @@ def runtime_checks(status: Callable[[], WebStatus], installed: str) -> list[Chec
 
 
 def desktop_app_checks(installed: str, app: DesktopApp | None, home: Path) -> list[Check]:
-    """The finding when the desktop app stayed behind because its update failed; none while it is current or waits."""
-    if app is None or app.version in {None, installed}:
+    """The finding when the app stayed behind because its update failed; none if current, waiting or beside a build."""
+    if app is None or app.version in {None, installed} or without_app(installed):
         return []
     if not may_replace_app(Path(app.path)):
         return [

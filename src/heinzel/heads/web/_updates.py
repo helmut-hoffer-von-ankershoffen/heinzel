@@ -30,6 +30,7 @@ if TYPE_CHECKING:
 
 from heinzel.kernel._desktop_update_failure import desktop_update_failure, desktop_update_started, may_replace_app
 from heinzel.kernel._logging import log_event
+from heinzel.services.install._channels import app_stays, without_app
 
 if TYPE_CHECKING:
     from heinzel.ports import RunningProcess
@@ -236,12 +237,13 @@ def _installed_core(installation: Installation) -> str | None:
 
 
 def _desktop_status() -> DesktopAppStatus | None:
-    """The desktop app here and whether it is older than this server; a version that can't be read is not behind."""
+    """The desktop app here and whether it is behind this server; one of unknown version, or beside a build, is not."""
     found = desktop_app_here()
     if found is None or found.variant is None:
         return None
     try:
-        behind = found.version is not None and Version(found.version) < Version(__version__)
+        older = found.version is not None and Version(found.version) < Version(__version__)
+        behind = older and not without_app(__version__)
     except InvalidVersion:
         behind = False
     failure = desktop_update_failure(Path.home(), __version__) if behind else None
@@ -389,6 +391,8 @@ def _add_desktop_update(
             desktop = _desktop_status()
             if platform.system() != "Darwin" or desktop is None:
                 raise HTTPException(status_code=409, detail="There is no desktop app here to update.")
+            if not desktop.behind and without_app(__version__):
+                raise HTTPException(status_code=409, detail=app_stays(desktop.version))
             if not desktop.behind:
                 raise HTTPException(status_code=409, detail=f"The desktop app is already at {desktop.version}.")
             if automatic:

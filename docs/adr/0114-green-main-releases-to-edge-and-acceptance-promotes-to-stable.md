@@ -552,6 +552,9 @@ at all still stop the installation. A channel is only offered once the release b
   allows 60 anonymous requests an hour per address. PyPI still finds `rcN` within a minute on Dev. Beta is looked at
   every 30 minutes, like Stable, and installs at once.
 - The desktop app of a flagged `X.Y.Z` installs only when the release's acceptance marker accepts that version.
+- A build `X.Y.Z.devN` has no Mac app (decided 22 Dec): signing and notarizing each one would hand the Developer ID key
+  to code that only focused tests have seen. hz keeps the installed app, says so in one line and never calls it behind.
+  The app follows the next candidate or release. For those a missing app stays an error.
 
 **Amendment, 22 Dec: going back to Stable keeps automatic updates.** Beta and Dev install the release's own wheel, and
 on Stable such an installation used to count as pinned, so it never updated itself again. It does now: it stays until

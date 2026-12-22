@@ -20,6 +20,7 @@ from packaging.version import Version
 CANDIDATE_CHANNELS = frozenset({"beta", "edge"})
 """The channels that install a release's own wheel from GitHub, bound by its digest, before it is Stable."""
 _LABELS = {"edge": "Dev", "beta": "Beta", "release": "stable"}
+_BUILT = re.compile(r"\d+\.\d+\.\d+\.dev\d+")
 _BUILD = re.compile(r"(?<![\w/=@.-])(v?\d+\.\d+\.\d+(?:rc\d+)?)\.dev(\d+)(?![\w-])")
 
 
@@ -34,6 +35,20 @@ def shown_version(text: str) -> str:
     A version inside a requirement, a URL or a file name stays as it is: tools read those.
     """
     return _BUILD.sub(r"\1-dev.\2", text)
+
+
+def without_app(version: str) -> bool:
+    """Whether `version` is a build of Dev, `X.Y.Z.devN`: its release has the wheel alone, never a Mac app.
+
+    An app comes only from the workflows that sign and notarize candidates and releases (ADR 0114).
+    """
+    return _BUILT.fullmatch(version) is not None
+
+
+def app_stays(app: str | None) -> str:
+    """What happens to the Mac app at version `app` when hz runs a build: one line, and no fault."""
+    at = "as it is" if app is None else f"at {shown_version(app)}"
+    return f"The Mac app stays {at}; Dev builds have none."
 
 
 def takes(channel: str, version: Version, *, flagged: bool) -> bool:
@@ -104,9 +119,11 @@ __all__ = [
     "ChannelFileError",
     "NothingOfferedError",
     "Offer",
+    "app_stays",
     "channel_release",
     "label",
     "offered",
     "shown_version",
     "takes",
+    "without_app",
 ]

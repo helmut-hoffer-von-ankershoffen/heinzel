@@ -57,8 +57,8 @@ def platform_flavor(asked: DesktopFlavor | None, system: str | None = None) -> D
 
 
 REPOSITORY = "helmut-hoffer-von-ankershoffen/heinzel"
-# A published release: a final X.Y.Z, a release candidate X.Y.ZrcN or a build X.Y.Z.devN, each with its own desktop
-# assets; GitHub flags the last two, and a candidate that has a plain number, as pre-releases.
+# A published release: a final X.Y.Z or a release candidate X.Y.ZrcN, each with its own desktop assets, or a build
+# X.Y.Z.devN, which has none. GitHub flags the last two, and a candidate that has a plain number, as pre-releases.
 VERSION = re.compile(
     r"(?:0|[1-9][0-9]*)\.(?:0|[1-9][0-9]*)\.(?:0|[1-9][0-9]*)(?:rc[1-9][0-9]*|\.dev(?:0|[1-9][0-9]*))?"
 )
@@ -203,9 +203,9 @@ def _release_assets(tag: str, names: set[str], reporter: Reporter = SILENT) -> d
     except _NotFoundError as exc:
         msg = f"No desktop app is published for hz {tag.removeprefix('v')} yet: GitHub has no release {tag}. {LATER}"
         raise HeinzelError(msg) from exc
-    # A build or a release candidate (`vX.Y.Z.devN`, `vX.Y.ZrcN`) is published as a GitHub pre-release and carries its
-    # own desktop assets, verified like stable's (ADR 0114). A plain number flagged pre-release is a candidate for Beta
-    # once its acceptance marker is there, and held until then.
+    # A release candidate (`vX.Y.ZrcN`) is published as a GitHub pre-release and carries its own desktop assets,
+    # verified like stable's (ADR 0114). A build (`vX.Y.Z.devN`) has none, and nobody asks for one. A plain number
+    # flagged pre-release is a candidate for Beta once its acceptance marker is there, and held until then.
     candidate = "rc" in tag or ".dev" in tag or _accepted(tag, release, reporter)
     flagged = release.get("prerelease")
     if (

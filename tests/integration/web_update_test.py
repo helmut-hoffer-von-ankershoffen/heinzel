@@ -319,6 +319,18 @@ def _app_here(monkeypatch, version, variant="electron"):
     monkeypatch.setattr(_updates, "desktop_app_here", lambda: found)
 
 
+def test_beside_a_build_of_dev_the_page_starts_no_app_update(make_kernel, tmp_path, monkeypatch):
+    _app_here(monkeypatch, "0.0.1", "native")
+    monkeypatch.setattr(_updates.platform, "system", lambda: "Darwin")
+    monkeypatch.setattr(_updates, "__version__", "0.9.100.dev31")
+    monkeypatch.setattr(_updates, "_start_desktop_update", lambda: pytest.fail("a build has no app"))
+    app = client(make_kernel, tmp_path)
+    assert app.get("/api/update-status", headers=AUTH).json()["desktop"]["behind"] is False
+    response = app.post("/api/update-status/desktop?automatic=true", headers=AUTH)
+    assert response.status_code == 409
+    assert "The Mac app stays at 0.0.1; Dev builds have none." in response.text
+
+
 @pytest.mark.parametrize(
     ("version", "behind"), [("0.0.1", True), (__version__, False), ("999.0.0", False), ("not-a-version", False)]
 )

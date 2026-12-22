@@ -21,11 +21,12 @@ from heinzel.heads.cli._app_closing import RESTART_DEFERRED, Closing
 from heinzel.heads.cli._progress import StepReporter
 from heinzel.heads.cli._render import message
 from heinzel.kernel import KERNEL_SECTION, Installation
-from heinzel.kernel._desktop_app import read_bundle
+from heinzel.kernel._desktop_app import desktop_app_here, read_bundle
 from heinzel.kernel._desktop_isolation import desktop_isolated
 from heinzel.kernel._desktop_update_failure import desktop_update_succeeded
 from heinzel.kernel._desktop_update_promise import update_on_quit_done, update_on_quit_promised
 from heinzel.services.install import _chosen_wheel
+from heinzel.services.install._channels import app_stays, without_app
 
 if TYPE_CHECKING:
     from heinzel.kernel import _head_view
@@ -89,8 +90,8 @@ def _refresh_after_exit(kernel: "_head_view.HeadKernel", home: Path | None = Non
     It runs under automatic updates, or when an update promised the person that the app installs when quit
     (`UPDATE_ON_QUIT`); that promise is forgotten once the app is at this hz's release.
     """
-    if desktop_isolated() or platform.system() != "Darwin":
-        return
+    if desktop_isolated() or platform.system() != "Darwin" or without_app(__version__):
+        return  # a build has no app: a promise stays, for the next version that has one
     from heinzel.heads._desktop_installation import install_desktop  # noqa: PLC0415 - packaged app exit only
 
     home = home or Path.home()
@@ -223,6 +224,22 @@ def _plan(error: Console, *, keep_quarantine: bool) -> tuple[StepReporter, Path]
     return steps, folder
 
 
+def _build_without_app(output: Console, error: Console) -> bool:
+    """Whether hz runs a build of Dev, which has no Mac app; then says that the installed one stays.
+
+    Raises:
+        typer.Exit: If there is no installed app either, so the person gets none now.
+    """
+    if not without_app(__version__):
+        return False
+    app = desktop_app_here()
+    if app is None:
+        error.print(say.NO_APP_FOR_BUILDS, markup=False, soft_wrap=True)
+        raise typer.Exit(1)
+    output.print(app_stays(app.version), markup=False, soft_wrap=True)
+    return True
+
+
 def _install_app(  # noqa: PLR0913 - the options of hz app install, shared with hz app open
     kernel: "_head_view.HeadKernel",
     output: Console,
@@ -246,6 +263,8 @@ def _install_app(  # noqa: PLR0913 - the options of hz app install, shared with 
     """
     if desktop_isolated():
         _say(error, say.isolated_session())
+    if _build_without_app(output, error):
+        return
     # Switching to the other flavor replaces the app the person has open, so it is quit and reopened unasked.
     closing = Closing(
         error,
@@ -698,6 +717,8 @@ def _register_update(app: typer.Typer, kernel: "_head_view.HeadKernel", output: 
         if replace:
             error.print("To replace or adopt an app, run hz app install --replace" + (" --yes" if yes else "") + ".")
             raise typer.Exit(2)
+        if _build_without_app(output, error):
+            return
         steps = StepReporter(error)
         try:
             state = update_desktop(
