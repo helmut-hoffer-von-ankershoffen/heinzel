@@ -1071,6 +1071,31 @@ def test_the_desktop_installation_cases_never_run_on_a_local_mac(monkeypatch, pl
     assert [mark.args[0] for mark in found if mark.name == "skipif"] == [skipped]
 
 
+def test_sm_check_runs_every_test_that_only_reads_the_repository():
+    """No import leads to such a test, so no selection names it: a change that broke one failed only in CI."""
+    listed = (REPO / "scripts/preflight_standards.txt").read_text(encoding="utf-8").splitlines()
+    covered = {path for line in listed if line and not line.startswith("#") for path in REPO.glob(line)}
+    reads = re.compile(r"parents\[\d\]|\bROOT\b|\bREPO\b")
+    product = re.compile(r"^\s*(?:from|import) heinzel\b", re.MULTILINE)
+    costly = {  # left to CI: together a third of the seconds of all the others
+        "tests/integration/e2e_diagnostics_test.py": "starts test sessions of its own",
+        "tests/unit/sonar_gate_test.py": "waits for real seconds",
+    }
+    assert not {REPO / path for path in costly} & covered
+    missing = []
+    for level in ("unit", "integration"):
+        for path in sorted((REPO / "tests" / level).rglob("*_test.py")):
+            text = path.read_text(encoding="utf-8")
+            if (
+                path not in covered
+                and path.relative_to(REPO).as_posix() not in costly
+                and reads.search(text)
+                and not product.search(text)
+            ):
+                missing.append(path.relative_to(REPO).as_posix())
+    assert not missing, f"add to scripts/preflight_standards.txt, `sm check` runs those before a push: {missing}"
+
+
 def _names(node, name):
     return any(isinstance(target, ast.Name) and target.id == name for target in node.targets)
 
