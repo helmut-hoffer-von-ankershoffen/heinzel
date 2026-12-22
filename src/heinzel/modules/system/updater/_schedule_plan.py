@@ -42,6 +42,8 @@ RETRY_AFTER_FAILURE = timedelta(hours=6)
 """The earliest next attempt after a failed one."""
 DOWNLOAD_RETRY = timedelta(minutes=5)
 """The next attempt after one that couldn't download the update; each in a row doubles it, up to six hours."""
+REST = timedelta(hours=12)
+"""On Stable: at least this long passes between an automatic update and the next one (`_schedule_calm`)."""
 NOT_THERE_RETRY = (timedelta(minutes=5), timedelta(minutes=10), timedelta(minutes=20), timedelta(hours=1))
 """The next attempts while the package index doesn't list an announced release yet; the last one repeats."""
 TIMEOUT = 10.0

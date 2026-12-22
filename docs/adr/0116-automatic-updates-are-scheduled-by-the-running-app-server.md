@@ -161,6 +161,8 @@ place (ADR 0047, 0083) and runs whether or not a window is open.
   put back, always. A trial whose updater is gone ends by itself and takes its folders along. A refusal by hz 0.9.99rc33 or
   older, which had 90 seconds and kept no reason, is forgotten once. Other failures try again no sooner than 6 hours later. An update that couldn't be downloaded (no server answered, and uv
   had not touched the tool folder) is tried again after 5 minutes, doubling with each one in a row up to 6 hours.
+  A remembered time that lies further ahead than it can counts as never (the last update, the next try, the last look,
+  the app's daily try): the clock that wrote it was ahead, and nothing may wait for that (amended 22 Dec).
   Before anything is changed, uv is asked past its cache whether it finds every announced release (`uv pip compile`,
   which reads no environment). PyPI keeps the page uv reads for up to 10 minutes, so a release can be announced before
   it can be installed: then nothing is changed, that is no failure, and it is tried after 5, 10 and 20 minutes, then

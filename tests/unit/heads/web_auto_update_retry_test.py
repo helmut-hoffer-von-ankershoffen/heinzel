@@ -319,7 +319,7 @@ def test_wake_probe_is_specific_to_overdue_enabled_checks_after_a_long_mac_sleep
     made, clock, _, kernel = updater(make_kernel, tmp_path, checks=checks)
     source = Flaky(0)
     kernel.bind(ReleaseSource, source)
-    made._next_check = clock.now if due else clock.now + timedelta(days=1)
+    made._next_check = clock.now if due else clock.now + timedelta(minutes=80)  # 20 are left below
     made._stop = WakeStop(clock, timedelta(seconds=seconds))
     monkeypatch.setattr(retry, "sys", SimpleNamespace(platform=platform))
     monkeypatch.setattr(retry, "_network_ready", lambda: pytest.fail("unexpected network probe"))

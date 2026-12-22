@@ -16,6 +16,7 @@ A part of `_schedule.Schedule`, which it extends.
 __lazy_modules__ = [
     "heinzel.modules.system._handover",
     "heinzel.modules.system.updater._busy",
+    "heinzel.modules.system.updater._schedule_clock",
     "heinzel.modules.system.updater._schedule_plan",
     "heinzel.modules.system.updater._schedule_release",
     "heinzel.modules.system.updater._schedule_slow",
@@ -38,7 +39,10 @@ from heinzel.modules.system._handover import RestoredHandoverError
 from heinzel.modules.system._trial_start import TrialStart
 from heinzel.modules.system.updater._busy import gate_present
 from heinzel.modules.system.updater._schedule_busy import ScheduleBusy
+from heinzel.modules.system.updater._schedule_clock import forget_times_ahead, times_ahead
 from heinzel.modules.system.updater._schedule_plan import (
+    CHECK_EVERY,
+    JITTER,
     Plan,
     download_failed,
     failed,
@@ -48,6 +52,7 @@ from heinzel.modules.system.updater._schedule_release import plan_news
 from heinzel.modules.system.updater._schedule_slow import record_trial, slow_start
 from heinzel.modules.system.updater._schedule_state import unlock as _unlock
 from heinzel.modules.system.updater._trial import trial_reason
+from heinzel.services.core._remembered import remembered
 
 log = logging.getLogger("heinzel.heads.web._auto_update")
 """The logger the web head's updater always had: log names stay as they were before the plan moved here."""
@@ -179,6 +184,17 @@ class ScheduleRetry(ScheduleBusy):
         if message is not None and self._error and message == failure_message(self._version):
             return f"{message} Reason: {self._error}"
         return message
+
+    def _right_clock(self, now: datetime) -> None:
+        """Forget every time that lies further ahead than it can: the clock that wrote it was (`remembered`)."""
+        self._next_check = remembered(self._next_check, now, CHECK_EVERY + JITTER) or now
+        self._gate_since, self._busy_since = remembered(self._gate_since, now), remembered(self._busy_since, now)
+        if self._looked is not None and remembered(self._looked[0], now) is None:
+            self._looked = None
+        if ahead := times_ahead(self.plan, now):
+            log_event(events, "update.auto.clock", level=logging.WARNING, forgotten=", ".join(ahead))
+            with self._editing() as plan:
+                forget_times_ahead(plan, now)
 
     def _stopped_during_wake(self, before_wait: datetime, reason: Callable[[], str | None]) -> bool:
         """A due automatic check after macOS sleep waits briefly for a route; ordinary ticks run immediately."""

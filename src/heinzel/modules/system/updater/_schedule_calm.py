@@ -22,14 +22,13 @@ from pydantic import JsonValue
 
 from heinzel.kernel import PluginNews, Settings
 from heinzel.kernel._logging import log_event
-from heinzel.modules.system.updater._schedule_plan import Activity, Plan, check_answer
+from heinzel.modules.system.updater._schedule_plan import REST, Activity, Plan, check_answer
 from heinzel.modules.system.updater._schedule_slow import calmer_moment
+from heinzel.services.core._remembered import remembered
 
 log = logging.getLogger("heinzel.heads.web._auto_update")
 """The logger the web head's updater always had: log names stay as they were before the plan moved here."""
 
-REST = timedelta(hours=12)
-"""At least this long passes between an automatic update and the next one that brings plugins alone."""
 PATIENCE = timedelta(hours=12)
 """How much longer they wait, at most, for a good moment."""
 AWAY = timedelta(minutes=15)
@@ -60,15 +59,15 @@ def settle_calm(plan: Plan, now: datetime, *, stable: bool, withdrawn: bool, cor
     if not stable or withdrawn or not plan.plugins:
         plan.calm_from = plan.calm_core = None
         return
-    start = plan.calm_from or now
-    if plan.updated_at is not None:  # a time in the future is a clock that was wrong
-        start = max(start, min(plan.updated_at, now) + REST)
+    start = remembered(plan.calm_from, now, REST) or now
+    if (updated := remembered(plan.updated_at, now)) is not None:
+        start = max(start, updated + REST)
     plan.calm_from, plan.calm_core = start, core_due
 
 
 def calm_hold(plan: Plan, now: datetime, used_at: datetime | None) -> Hold | None:
     """Why the plugins in `plan` wait at `now`; None when they may install. `used_at`: when hz was last used."""
-    start = plan.calm_from
+    start, used_at = remembered(plan.calm_from, now, REST), remembered(used_at, now)
     if start is None or plan.core is not None or not plan.plugins or plan.blocked is not None:
         return None
     latest = start + PATIENCE

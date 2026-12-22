@@ -319,7 +319,7 @@ class Schedule(ScheduleCalm, SchedulePluginNews, ScheduleRetry):
 
     def tick(self) -> None:
         """One look at the plan: check when due, open or cancel the countdown, apply when it ends."""
-        now = self._clock()
+        self._right_clock(now := self._clock())
         reason = self.reason()
         self._skip("off", reason and f"automatic update skipped: {reason}", "automatic updates run again")
         if reason is not None:
@@ -709,7 +709,7 @@ class Schedule(ScheduleCalm, SchedulePluginNews, ScheduleRetry):
         Presses at the same moment share one look: the later ones wait for it and then find it too recent.
         """
         with self._recheck_lock:
-            now = self._clock()
+            self._right_clock(now := self._clock())
             if self._looked is not None and now - self._looked[0] < RECHECK_GAP:
                 return self.status()
             _github_kept.ask_again()

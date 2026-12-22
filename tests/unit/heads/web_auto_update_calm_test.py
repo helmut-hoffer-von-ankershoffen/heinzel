@@ -15,6 +15,7 @@ from heinzel.modules.system._models import AnnouncedUpdate
 from heinzel.modules.system._trial_start import TrialStart
 from heinzel.modules.system.updater import _schedule_edge, _schedule_slow
 from heinzel.modules.system.updater._schedule_calm import calm_hold, settle_calm
+from heinzel.modules.system.updater._schedule_clock import times_ahead
 from heinzel.modules.system.updater._schedule_plan import Plan, settle
 from heinzel.modules.system.updater._trial import put_back_message
 from tests.unit.heads.web_auto_update_test import Result, updater
@@ -313,3 +314,59 @@ def test_a_slow_start_is_tried_again_and_starts_no_pause(make_kernel, tmp_path, 
     assert [version for _, _, version in mac.restarts] == ["0.3.63"]
     assert HOUR <= tries[1] - tries[0] <= HOUR + timedelta(minutes=20)
     assert mac.made.plan.updated_at is not None
+
+
+AHEAD = timedelta(days=400)
+
+
+@pytest.mark.parametrize(
+    "written",
+    [
+        ("updated_at",),
+        ("calm_from",),
+        ("retry_at",),
+        ("window_at",),
+        ("retry_at", "window_at"),
+        ("calm_by",),
+        ("apply_at",),
+        ("failed_at", "updated_at", "calm_from", "retry_at", "window_at", "calm_by", "handover_retry_until"),
+    ],
+)
+def test_a_clock_that_was_ahead_costs_nothing_once_it_is_right(make_kernel, tmp_path, monkeypatch, written):
+    """With `updated_at` 400 days ahead plugins got no update for 400 days, with the others not even hz."""
+    monkeypatch.setattr(_schedule_slow, "busy_computer", lambda: True)
+    mac = Mac(make_kernel, tmp_path)
+    mac.run(datetime(2026, 12, 22, 16, tzinfo=UTC))
+    with mac.made._editing() as plan:
+        plan.plugins, plan.window_at, plan.message = {NAME: "0.3.63"}, mac.world.now, "kept"
+        for name in written:
+            setattr(plan, name, mac.world.now + AHEAD)
+    mac.made._next_check = mac.world.now  # the wait is worked out by a check
+    mac.run(datetime(2026, 12, 23, 6, tzinfo=UTC))
+    assert mac.restarts
+    assert mac.restarts[0][0] <= datetime(2026, 12, 22, 17, tzinfo=UTC)
+    # And from there the pause of twelve hours counts as always.
+    times = [at for at, _, _ in mac.restarts]
+    assert all(later - earlier >= 12 * HOUR for earlier, later in pairwise(times))
+
+
+def test_a_clock_put_right_while_the_server_runs_costs_nothing_either(make_kernel, tmp_path):
+    """What the server only holds in memory: the next check, the last look, a use of hz, another change's gate."""
+    mac = Mac(make_kernel, tmp_path)
+    ahead = mac.world.now + AHEAD
+    mac.made._next_check = mac.made._gate_since = mac.made._busy_since = mac.made._used_at = ahead
+    mac.made._looked = (ahead, True, True)
+    mac.run(datetime(2026, 12, 22, 17, tzinfo=UTC))
+    assert [version for _, _, version in mac.restarts] == ["0.3.63"]
+    assert mac.made._gate_since is mac.made._busy_since is None
+
+
+def test_a_clock_moved_by_seconds_changes_no_wait():
+    now = datetime(2026, 12, 22, 17, tzinfo=UTC)
+    plan = Plan(plugins={NAME: "0.3.63"}, updated_at=now + timedelta(seconds=40), window_at=now)
+    settle_calm(plan, now, stable=True, withdrawn=False, core_due=None)
+    assert times_ahead(plan, now) == []
+    assert calm_hold(plan, now, None).until == now + 12 * HOUR + timedelta(seconds=40)
+    for clicks in range(30):  # Postpone, thirty times: the longest a window can move by hand
+        plan.window_at, plan.postponements = now + (clicks + 1) * HOUR, clicks + 1
+        assert times_ahead(plan, now) == []

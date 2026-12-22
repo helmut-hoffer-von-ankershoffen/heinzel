@@ -16,6 +16,7 @@ from pathlib import Path
 from pydantic import BaseModel, Field, ValidationError
 
 from heinzel.services import _resident
+from heinzel.services.core._remembered import remembered
 
 UPDATE_FAILED = Path(".config/heinzel/desktop-update-failed.json")
 """Under the home folder."""
@@ -55,8 +56,8 @@ class DesktopUpdateFailure(BaseModel):
         return self.at + RETRY_AFTER[min(self.restarts, len(RETRY_AFTER)) - 1]
 
     def holds(self, now: float) -> bool:
-        """Whether no automatic attempt may start at `now`; a clock set back does not hold it for longer."""
-        return 0 <= now - self.at < self.next_try - self.at
+        """Whether no automatic attempt may start at `now`; one a clock that was ahead wrote down holds nothing."""
+        return remembered(self.at, now) is not None and now < self.next_try
 
 
 def may_replace_app(app: Path) -> bool:
