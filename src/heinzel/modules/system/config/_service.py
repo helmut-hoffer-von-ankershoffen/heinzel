@@ -29,6 +29,7 @@ from tomlkit.exceptions import ParseError
 from heinzel import Config, ConfigEditor, ConfigListChange, CurrentUser, HeinzelError, Kernel, ModuleSettings
 from heinzel.kernel import (
     FILENAME,
+    KERNEL_SECTION,
     PROJECT_FILENAME,
     ConfigFile,
     env_prefix,
@@ -48,6 +49,7 @@ from heinzel.modules.system.config._models import (
 from heinzel.modules.system.config._options import apply, lookup
 from heinzel.modules.system.config._reveal import Revealer
 from heinzel.modules.system.config._schema import reference_hints, setting_schemas
+from heinzel.services.core._chat_limits import check_setting_write
 
 HEADER = """\
 # Heinzelmännchen configuration.
@@ -188,6 +190,7 @@ class ConfigService(ConfigEditor):
         Raises:
             HeinzelError: If the file exists and `force` is not set.
         """
+        check_setting_write(f"{KERNEL_SECTION}.*")  # a new file replaces every setting
         target = path or user_config_dir() / FILENAME
         if target.exists() and not force:
             msg = f"{target} already exists; pass --force to overwrite it."
@@ -252,7 +255,7 @@ class ConfigService(ConfigEditor):
             writes: list[tuple[str, str, object | None]] = []
             for key, value in changes:
                 section, name, model = self._locate(key, old=value is None)
-                self._require(model.model_fields[name], write=True)
+                self._writable(section, name, model)
                 parsed = None if value is None else self._checked_value(key, section, name, model, value)
                 _, table = tables.setdefault(section, (model, dict(config.section(section))))
                 if parsed is None:
@@ -305,7 +308,7 @@ class ConfigService(ConfigEditor):
         """
         with _serialized(self._scope_file(scope)):
             section, name, model = self._locate(key)
-            self._require(model.model_fields[name], write=True)
+            self._writable(section, name, model)
             config = self._kernel.config.reread()
             source = self._source(config, section, name, model.ignored_in_project, _variables())
             if source in {"env", "explicit"} or (scope == "user" and source == "project"):
@@ -340,7 +343,7 @@ class ConfigService(ConfigEditor):
             HeinzelError: If the key is unknown or the value is invalid for it.
         """
         section, name, model = self._locate(key)
-        self._require(model.model_fields[name], write=True)
+        self._writable(section, name, model)
         parsed = self._checked_value(key, section, name, model, value)
         table = {**self._kernel.config.reread().section(section), name: parsed}
         try:
@@ -392,7 +395,7 @@ class ConfigService(ConfigEditor):
             HeinzelError: If the key is unknown or not set in that file.
         """
         section, name, model = self._locate(key, old=True)
-        self._require(model.model_fields[name], write=True)
+        self._writable(section, name, model)
         path = self._scope_file(scope)
         document = _load(path)
         table = _table(document, section)
@@ -417,6 +420,14 @@ class ConfigService(ConfigEditor):
         if not self._permitted(field, write=write):
             msg = "This setting requires an authenticated private API, local CLI or stdio MCP connection"
             raise HeinzelError(msg)
+
+    def _writable(self, section: str, name: str, model: type[ModuleSettings]) -> None:
+        """Refuse a write this caller may not make: a private setting, or a guarded one asked for by a chat's action.
+
+        Every write and removal of a setting passes here, whichever operation it comes from.
+        """
+        self._require(model.model_fields[name], write=True)
+        check_setting_write(f"{section}.{name}")
 
     def _locate(self, key: str, *, old: bool = False) -> tuple[str, str, type[ModuleSettings]]:
         """The section, field and model of `key`; with `old`, also a key under a renamed module's old table.

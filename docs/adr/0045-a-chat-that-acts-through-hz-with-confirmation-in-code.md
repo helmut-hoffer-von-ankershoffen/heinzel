@@ -81,13 +81,17 @@ hide outside expert mode (`audience="expert"`, ADR 0041) is still a tool. In cha
   from text the proposal carried. `decline` records the no. The CLI asks `Run it? [y/N]` (anything but y declines;
   Ctrl-D leaves and keeps it pending); the web app shows a card with Confirm and Decline.
 - Some operations never run from a chat, confirmed or not, because one click on a plausible proposal would install
-  code or widen what agents may do: `system plugin add/remove/new`, `system update`, `system agent install/uninstall`,
-  `system config init`, `system credential set/remove`, `system daemon install/uninstall/resume`, and `system config
-  set/unset` of `hz.*`, `capabilities.*`, `system.runner.*`, `system.credential.*`, `system.daemon.*`,
-  `system.agent.*`, `system.changelog.*`, `system.plugin.*`, `workflow.*` and `team.*`, and of every setting a project
+  code or widen what agents may do: `system plugin add/add-extra/remove/new/refresh/repair/restore/enable/disable/bind/
+  unbind`, `system update/keep/channel`, `system agent install/uninstall`, `system config init`, `system credential
+  set/remove`, `system daemon install/uninstall/resume`, `team new/join/adopt`, `org sync --accept`, and `system config
+  set/set-many/unset`, in either file, of `hz.*`, `capabilities.*`, `system.runner.*`, `system.credential.*`,
+  `system.daemon.*`, `system.agent.*`, `system.changelog.*`, `system.plugin.*`, `workflow.*` and `team.*`, and of every setting a project
   `hz.toml` may not set (`ignored_in_project`, in any module, plugins' too: what a repository someone else controls may
   not decide, an agent may not either; your profile is among them) (`system.runner.chat._policy`). They are refused
-  when proposed and again at confirm; the person runs them in a terminal. Daemon install and uninstall may also be
+  when proposed and again at confirm; the person runs them in a terminal. The list goes by name; what holds goes by the
+  act: while a confirmed action runs, the configuration writer refuses a guarded setting and the installer refuses to
+  run (`heinzel.services.core._chat_limits`), so an operation nobody listed, a plugin's too, can't do it either. A test
+  fails on a write an agent head offers that is neither refused nor reviewed. Daemon install and uninstall may also be
   initiated from the daemon Settings page, which has its own explicit confirmation and is not a chat action (ADR 0039).
 
 The kernel gains `ActionGate` and `ProposedCall` (`heinzel.kernel.session._chat`; not `ChatGate`, since `Chat` is the
