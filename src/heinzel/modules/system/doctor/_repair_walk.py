@@ -3,8 +3,9 @@
 In a terminal it is a guided repair: for each finding it says in plain words what is wrong and what the fix does,
 asks before the change (Enter is yes), runs it and looks again before the next check. Where only the person can act
 (a switch in System Settings, a policy of their organization) it says where to click, opens the pane when it can,
-waits for Enter and looks again. Without a terminal, or with `--yes`, it applies only the automatic fixes (those that
-remove doubt, never change software) and reports the rest; `--dry-run` only says what it would do.
+waits for Enter and looks again. With `--yes` it applies only the automatic fixes (those that remove doubt, never
+change software) and reports the rest. Without a terminal and without `--yes` nobody said yes, so it changes nothing
+and says how to; `--dry-run` only says what it would do.
 """
 
 import platform
@@ -26,6 +27,8 @@ Outcome = Literal["healthy", "fixed", "planned", "declined", "needs-you", "faile
 UNFINISHED = frozenset({"declined", "needs-you", "failed", "blocked-by"})
 DONE = frozenset({"healthy", "fixed"})
 FIX_COMMAND = "hz system doctor fix"
+UNCONFIRMED = f"confirm it at a terminal: run `{FIX_COMMAND}`"
+UNASKED = f"nobody could be asked, so nothing was changed: run `{FIX_COMMAND}` in a terminal, or `{FIX_COMMAND} --yes`"
 
 
 class FixStep(BaseModel):
@@ -55,10 +58,14 @@ class Walk:
         *,
         dry_run: bool,
         guided: bool,
+        automatic: bool = False,
         open_pane: Callable[[str], None] | None = None,
     ) -> None:
-        """`guided`: a person answers at a terminal; `open_pane` opens a System Settings pane for them."""
-        self.prompter, self.dry_run, self.guided = prompter, dry_run, guided
+        """`guided`: a person answers at a terminal; `automatic`: the automatic fixes may run without a question.
+
+        `open_pane` opens a System Settings pane for the person.
+        """
+        self.prompter, self.dry_run, self.guided, self.automatic = prompter, dry_run, guided, automatic
         self.open_pane = open_pane or _open_pane
         self.waited = False
         """Whether the person acted since the last look: the same finding then gets its fix once more."""
@@ -119,8 +126,8 @@ class Walk:
             )
         if finding.apply is None:
             return self._step(finding, "needs-you", "")
-        if not self.guided and not finding.automatic:
-            return self._step(finding, "needs-you", f"confirm it at a terminal: run `{FIX_COMMAND}`")
+        if not self.guided and not (finding.automatic and self.automatic):
+            return self._step(finding, "needs-you", UNASKED if finding.automatic else UNCONFIRMED)
         if self.guided and not self.prompter.confirm(f"Fix: {finding.action}?", default=True):
             return self._step(finding, "declined", "you said no; nothing was changed")
         return self._apply(finding, done)

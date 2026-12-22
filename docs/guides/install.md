@@ -215,8 +215,9 @@ run `hz system doctor fix` in a terminal. It walks four checks in order, because
    stopped halfway.
 
 For each problem it says what is wrong and what the fix does, asks (Enter is yes), runs it and looks again. A check
-whose prerequisite is not fixed is reported as blocked. `--dry-run` shows the plan without changing anything. Without a
-terminal, or with `--yes`, it applies only the automatic fixes and reports the rest. When something stays broken, it
+whose prerequisite is not fixed is reported as blocked. `--dry-run` shows the plan without changing anything. With
+`--yes` it applies only the automatic fixes and reports the rest; without a terminal and without `--yes` it changes
+nothing and reports what it found. When something stays broken, it
 prints a short summary (versions, the failing check and the service manager's words and exit code) to paste to support.
 
 ### Install or remove the desktop app
@@ -278,8 +279,8 @@ never starts a listener.
 For a verified standard installation, run `hz system uninstall`. At a terminal it first lists what it removes and
 what stays, with the folders of your data, state, logs, cache and configuration, and asks before it stops anything;
 `--yes` skips the question. `hz system uninstall --dry-run` shows the same list and changes nothing. Scripts, agents and
-`--json` or `--format json` calls are never asked and print only the observed result on stdout. Add `--yes` to
-scripts now: without it they get a notice on stderr, and from 0.10 they are refused.
+`--json` or `--format json` calls can't be asked: with `--yes` they print only the observed result on stdout, without it
+nothing is removed.
 
 The desktop app is not removed and stops working without the tool: run `hz app uninstall` first. Agent skills go with
 `hz system agent uninstall`, also before the tool. Afterwards the summary names each folder that was kept.

@@ -1,7 +1,7 @@
 """Offline maintenance parsing before any built-in or external discovery: preview, confirmation, removal, summary.
 
 A person at a terminal sees what goes and what stays and confirms before anything is stopped. Scripts, agents and
-`--json` callers are never asked, as before; without `--yes` they get a notice that a later release requires it.
+`--json` callers can't be asked: without `--yes` nothing is removed.
 The preview is the scope of the removal and where the retained things are on this computer; the checks that guard the
 removal run only when it does.
 """
@@ -25,7 +25,7 @@ REMOVED = (
 KEPT_ELSEWHERE = ("agent skills", "the notifier app", "saved credentials in your keychain")
 """What stays and has no single folder to show."""
 YES = frozenset({"y", "yes"})
-YES_NOTICE = "From Heinzel 0.10, uninstalling without a terminal needs --yes; add it to your script now.\n"
+NEEDS_YES = "Nothing was removed: nobody could be asked. Without a terminal, run `hz system uninstall --yes`.\n"
 
 
 @dataclass(frozen=True)
@@ -188,8 +188,9 @@ def main(arguments: list[str]) -> int:
         if not _confirmed():
             sys.stderr.write("Nothing was removed.\n")
             return 1
-    elif not args.yes and (as_json or not _interactive()):
-        sys.stderr.write(YES_NOTICE)
+    elif not args.yes:
+        sys.stderr.write(NEEDS_YES)
+        return 1
     from heinzel.heads import _desktop_kept  # noqa: PLC0415 - now: the removal takes hz's own files away
 
     try:
