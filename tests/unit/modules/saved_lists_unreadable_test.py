@@ -108,9 +108,17 @@ def _notices(tmp_path: Path) -> Case:
 
     def note(i: int) -> Notice:
         return Notice(
-            id=f"id{i}", key=f"k{i}", kind=NoticeKind.HEINZEL, title=f"t{i}", body="", route="/", command="hz",
-            at=NOW, due=NOW, popup=True,
-        )  # fmt: skip
+            id=f"id{i}",
+            key=f"k{i}",
+            kind=NoticeKind.HEINZEL,
+            title=f"t{i}",
+            body="",
+            route="/",
+            command="hz",
+            at=NOW,
+            due=NOW,
+            popup=True,
+        )
 
     store.change(NOW, lambda notices: notices.extend(note(i) for i in range(30)))
     return Case(store.path, lambda: len(_json(store.path)), lambda: store.change(NOW, lambda ns: ns.append(note(99))))

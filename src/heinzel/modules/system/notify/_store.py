@@ -90,9 +90,20 @@ class _State(BaseModel):
     expiring_watermark: AwareDatetime | None = None
 
 
+CLOCK_SKEW = timedelta(minutes=15)
+"""How far ahead of the clock the mark of expired notices may be: a correction of the clock by a few minutes must
+not replay a reminder (a test pins six), a clock that was an hour or a day ahead must not silence them."""
+
+
 def _advance_expiry(state: _State, now: datetime) -> datetime:
     instant = now.astimezone(UTC)
-    watermark = max(instant, state.expiring_watermark or instant)
+    mark = state.expiring_watermark
+    if mark is not None and mark - instant > CLOCK_SKEW:
+        # The clock was ahead once (set by hand, or before the network time came): every reminder up to that time
+        # would count as expired. Back to now; the keys still prevent a second reminder.
+        log_event(_EVENTS, "notify.store.clock_back", level=logging.WARNING, ahead=str(mark - instant))
+        mark = instant
+    watermark = max(instant, mark or instant)
     state.expiring_watermark = watermark
     state.expiring_keys = {key: expiry for key, expiry in state.expiring_keys.items() if expiry > watermark}
     for index, notice in enumerate(state.notices):
