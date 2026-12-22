@@ -179,7 +179,8 @@ calendar was ever read is there no answer (503).
 
 Each cell says what happens 1 minute after the click, 5 minutes after it, at the start and at the end of the meeting.
 The click comes 9 minutes before a meeting of 20 minutes. A click that answers nothing (Join and On my way to an accepted
-meeting, a refused Decline) leaves the answer to whatever read there is.
+meeting, a refused Decline) leaves the answer to whatever read there is. A Decline by a read older than 2 minutes is
+such a refused one: the person is asked to try again (ADR 0191).
 `tests/integration/meeting_sequences_test.py` runs every cell of this table.
 
 | Click | Calendar says it | Calendar still says the old | Calendar says something else | Calendar fails | Calendar fails for over 1 h | Calendar fails, hz restarted | Calendar fails for over 1 h, hz restarted | Calendar says it, another one fails | Calendar says it, another one fails for over 1 h, hz restarted | Calendar moved the meeting 20 min | Calendar read before the click |
@@ -190,5 +191,5 @@ meeting, a refused Decline) leaves the answer to whatever read there is.
 | On my way and accept | quiet quiet quiet loud | quiet quiet quiet loud | quiet quiet quiet quiet | quiet quiet quiet loud | quiet quiet quiet loud | quiet quiet quiet loud | quiet quiet quiet loud | quiet quiet quiet loud | quiet quiet quiet loud | quiet quiet loud loud | quiet quiet quiet loud |
 | Join | quiet quiet quiet loud | quiet quiet quiet loud | quiet quiet quiet quiet | quiet quiet quiet loud | quiet quiet quiet loud | quiet quiet quiet loud | quiet quiet quiet loud | quiet quiet quiet loud | quiet quiet quiet loud | quiet quiet loud loud | quiet quiet quiet quiet |
 | On my way | quiet quiet quiet loud | quiet quiet quiet loud | quiet quiet quiet quiet | quiet quiet quiet loud | quiet quiet quiet loud | quiet quiet quiet loud | quiet quiet quiet loud | quiet quiet quiet loud | quiet quiet quiet loud | quiet quiet loud loud | quiet quiet quiet quiet |
-| Decline | quiet quiet quiet quiet | quiet loud loud loud | soft soft soft quiet | quiet quiet quiet quiet | quiet quiet quiet quiet | quiet quiet quiet quiet | quiet quiet quiet quiet | quiet quiet quiet quiet | quiet quiet quiet quiet | quiet quiet loud loud | quiet quiet quiet quiet |
+| Decline | quiet quiet quiet quiet | quiet loud loud loud | soft soft soft quiet | quiet quiet quiet quiet | loud loud loud loud | quiet quiet quiet quiet | loud loud loud loud | quiet quiet quiet quiet | quiet quiet quiet quiet | quiet quiet loud loud | quiet quiet quiet quiet |
 | Decline, refused by the calendar | loud loud loud loud | loud loud loud loud | soft soft soft quiet | loud loud loud loud | loud loud loud loud | loud loud loud loud | loud loud loud loud | loud loud loud loud | loud loud loud loud | quiet quiet loud loud | soft soft soft quiet |

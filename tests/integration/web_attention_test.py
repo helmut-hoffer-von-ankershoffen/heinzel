@@ -723,7 +723,9 @@ def test_a_draft_goes_stale_with_the_calendar(writable):
     writable.events = [_meeting("next", 3, 30).model_copy(update={"location": "Room Linde"})]
     moved = writable.read()
     assert (moved["id"], moved["rev"]) == (item["id"], item["rev"] + 1)
-    assert writable.act(moved, "approve", draft=draft["id"]).status_code == 409
+    again = writable.act(moved, "approve", draft=draft["id"])
+    assert again.status_code == 502, "shown as it would go out now, not sent"
+    assert again.json()["draft"]["id"] != draft["id"]
     assert writable.mailed == []
 
 

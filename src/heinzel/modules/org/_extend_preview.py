@@ -5,8 +5,8 @@ from datetime import UTC, datetime
 from zoneinfo import ZoneInfo
 
 from heinzel import Event
-from heinzel.modules.org._attention_drafts import LONGEST, Draft, Writes
-from heinzel.modules.org._extend_followup import Extension, Way, plan, selves
+from heinzel.modules.org._attention_drafts import LONGEST, Writes
+from heinzel.modules.org._extend_followup import Extension, Plan, Way, plan, selves
 from heinzel.services.core._attention import Known, Object, ending, told_late
 from heinzel.services.core._attention_next import Price
 from heinzel.services.core._meeting_events import title_of
@@ -46,15 +46,9 @@ class Longer:
 
         One message goes one way: Slack, or mail to someone Slack does not reach; `way` is the one it went.
         """
-        extension = self.until(seconds, now)
-        if extension is None or not (extension.notify or extension.move):
+        extension, work = self.until(seconds, now), self._work(seconds, now)
+        if extension is None or work is None:
             return ""
-        work = plan(
-            extension,
-            notify=extension.notify,
-            move=extension.move,
-            me=selves(extension.events, extension.me),
-        )
         lines: list[str] = []
         if work.notice is not None and extension.following is not None and way != "none":
             by = {"slack": "Slack", "mail": "Mail"}.get(way or "", "Slack, else mail" if self.writes.mail else "Slack")
@@ -75,6 +69,25 @@ class Longer:
         start = max(self.item.target, int(now.timestamp()))
         return [p.model_copy(update={"says": self.says(start + p.minutes * 60, now)}) for p in self.item.prices]
 
+    def _work(self, seconds: int, now: datetime) -> Plan | None:
+        """What the switches do for others at that end; None when they are off or nothing runs."""
+        extension = self.until(seconds, now)
+        if extension is None or not (extension.notify or extension.move):
+            return None
+        me = selves(extension.events, extension.me)
+        return plan(extension, notify=extension.notify, move=extension.move, me=me)
+
+    def binds(self, seconds: int, now: datetime) -> list[str]:
+        """The same as `says`, for comparing and never for showing: addresses, the text, and each change by its id."""
+        work = self._work(seconds, now)
+        if work is None:
+            return []
+        told = [] if work.notice is None else [work.notice.to.casefold(), work.notice.text, f"mail {self.writes.mail}"]
+        for move in work.moves:
+            times = (None if at is None else int(at.timestamp()) for at in (move.change.start, move.change.end))
+            told.append(" ".join([move.which, move.event, *map(str, times)]))
+        return told
+
     def _latest(self, now: datetime) -> int:
         return max(self.item.target, int(now.timestamp())) + LONGEST
 
@@ -94,10 +107,6 @@ class Longer:
         following = told_late(self.day, now, running)
         alone = len(following) == 1 and not following[0].organized_by_user and following[0].id not in self.kept
         return alone or not following
-
-    def still(self, draft: Draft, now: datetime) -> bool:
-        """Whether the approved stay-longer would do exactly what the person was shown."""
-        return draft.until > now.timestamp() and self.says(draft.until, now) == draft.also
 
 
 def _whom(event: Event, address: str) -> str:

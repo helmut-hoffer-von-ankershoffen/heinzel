@@ -370,7 +370,11 @@ def test_what_was_shown_is_what_goes_out_or_it_is_shown_again(client, started, m
     assert isinstance(body, dict)
     monkeypatch.setattr(Diary, "review_starts", 6)  # moved since the preview: another delay, and another text
     again = act(client, started, act="approve", draft=body["draft"]["id"])
-    assert again["status"] == 409
+    assert again["status"] == 502
+    body = again["body"]
+    assert isinstance(body, dict)
+    assert "sent" in body
+    assert body["draft"]["text"] != "", "the message as it would go out now"
     assert Talk.sent == []
 
 

@@ -49,6 +49,12 @@ Chosen option: **hz serves what follows, the acts, the price of each stay-longer
   switches of ADR 0185 are the owner's standing yes to the plain case: the one next meeting, someone else's, from a
   fresh read. That goes out at once, and the display says for a minute what went to whom and which way (`followed`).
   Several that begin together, one the person organizes, or one from an old read is shown first there too.
+- **An approval does what was shown, or it is asked again.** The calendar is read again for it. While it can't be read,
+  its last good read counts for 2 minutes; after that nothing goes out, the card says so in plain words and keeps the
+  message for another try. A stay-longer needs every selected calendar, since any of them may have taken that time;
+  a message or a Decline needs the one its meeting is in. Whom it goes to, its text, its times and what moves are bound
+  by a digest, never by the words of the preview: "a guest" may be somebody else by now. If one of them differs, the
+  card shows the new preview instead of sending. The time a message names is the time the countdown then runs to.
 - **One person gets one message** of a stay-longer: Slack where that switch is on and Slack knows them, else a mail,
   never both. After a Slack that failed there is no mail either, since it may have arrived; a notice says so. Which way is
   decided once, at the click; without a connected Slack it is the mail, with its preview.

@@ -254,11 +254,13 @@ export function Status({ state, quiet = false }: { state: MeetingState; quiet?: 
     ? t("calendar.card.acting")
     : acts.problem === "changed"
       ? t("calendar.card.actChanged")
-      : acts.problem === "failed"
-        ? t("calendar.card.actFailed")
-        : acts.sent && !quiet
-          ? t("calendar.card.actSent")
-          : null;
+      : typeof acts.problem === "object" && acts.problem
+        ? acts.problem.said
+        : acts.problem === "failed"
+          ? t("calendar.card.actFailed")
+          : acts.sent && !quiet
+            ? t("calendar.card.actSent")
+            : null;
   if (!text) return null;
   return (
     <p role="status" className={cn("text-sm", acts.problem ? "text-warn" : "text-muted-foreground")}>

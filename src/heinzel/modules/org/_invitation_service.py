@@ -7,6 +7,7 @@ the countdown's store. An answer goes the way every answer goes (`_attention_ser
 
 __lazy_modules__ = [
     "heinzel.modules.org._agenda",
+    "heinzel.modules.org._attention_consent",
     "heinzel.modules.org._attention_service",
     "heinzel.modules.org._extend_settings",
     "heinzel.modules.org._models",
@@ -27,12 +28,14 @@ from pydantic import BaseModel, ConfigDict, Field, JsonValue, ValidationError
 from heinzel import Event, HeinzelError, Kernel
 from heinzel.kernel import CapabilityView
 from heinzel.modules.org._agenda import CALENDAR, local_now
+from heinzel.modules.org._attention_consent import FRESH as ANSWERABLE
+from heinzel.modules.org._attention_consent import MOVED, UNREAD, unanswerable
 from heinzel.modules.org._attention_service import answer_invitation, clock, countdown_enabled
 from heinzel.modules.org._attention_store import Store, forget, opened
 from heinzel.modules.org._extend_settings import meeting_settings
 from heinzel.modules.org._models import OrgSettings
 from heinzel.modules.org._selection import CalendarChoice
-from heinzel.services.core._attention import AttentionAnswer, CalendarEvents, anchor_of
+from heinzel.services.core._attention import AttentionAnswer, CalendarEvents, Unread, anchor_of
 from heinzel.services.core._invitations import FAR, Card, Invitation, card, key, listed, remember
 
 AHEAD = FAR + timedelta(days=2)
@@ -41,6 +44,9 @@ FRESH = timedelta(minutes=2)
 """How old a read may be before the next one starts."""
 GOOD_FOR = timedelta(minutes=30)
 """A read older than this shows nothing: the calendar may say something else by now."""
+
+CONFIRM = "Confirm first that you decline."
+GONE = "That invitation is gone. Nothing was answered."
 
 type Response = Literal["accepted", "tentative", "declined"]
 ANSWERS: dict[str, Response] = {
@@ -213,23 +219,58 @@ def _answer(
         return _later(found, request.id, around)
     with opened(clock()) as store:
         shown, events = _plan(found, store, around)
+        known = request.id in (store.invitations or {})
     event = next((event for event in events if key(event, provider) == request.id), None)
-    if event is None:
+    if event is None and not known:
         return None
-    if request.act == "decline" and request.confirmed is not True:
-        return AttentionAnswer(status=HTTPStatus.BAD_REQUEST, body={"error": "Confirm first that you decline."})
-    seen, held = (request.start, request.end), (int(event.start.timestamp()), int(event.end.timestamp()))
-    if any(was is not None and was != at for was, at in zip(seen, held, strict=True)):
-        error = "It moved meanwhile. Nothing was answered."
-        return AttentionAnswer(status=HTTPStatus.CONFLICT, body={**_body(shown), "error": error})
+    read = _again(found, source, None if event is None else event.id, around.now)
+    if event is None and read is not None:  # not in the read before, and there again
+        event = next((one for one in read.events if key(one, provider) == request.id), None)
+    if read is None or event is None or not _holds(read, event.id):
+        gone = read is not None and read.unread is None
+        return _not_answered(shown, GONE if gone else UNREAD)
     response = ANSWERS[request.act]
+    seen = None if request.start is None or request.end is None else (request.start, request.end)
+    why = unanswerable(read, event.id, response, seen, around.now)
+    if request.act == "decline" and request.confirmed is not True:
+        why = CONFIRM
+    if why is not None:
+        return _not_answered(shown, why)
     try:
-        answer_invitation(source, provider, event.id, response, lambda: respond(event.id, response))
+        answer_invitation(lambda: read, provider, event.id, response, lambda: respond(event.id, response), seen)
     except HeinzelError as exc:
-        return AttentionAnswer(status=HTTPStatus.BAD_GATEWAY, body={**_body(shown), "error": f"Not done: {exc}"})
+        return _not_answered(shown, f"Not done: {exc}")
     with opened(clock()) as store:
         shown = _plan(found, store, around)[0]
     return AttentionAnswer(status=HTTPStatus.OK, body={**_body(shown), "answered": True})
+
+
+def _not_answered(shown: Card | None, why: str) -> AttentionAnswer:
+    """Nothing went to the calendar: `why` in words, and the card as it is, to try again where that can help."""
+    status = {MOVED: HTTPStatus.CONFLICT, GONE: HTTPStatus.NOT_FOUND, CONFIRM: HTTPStatus.BAD_REQUEST}.get(
+        why, HTTPStatus.BAD_GATEWAY
+    )
+    return AttentionAnswer(status=status, body={**_body(shown), "error": why})
+
+
+def _holds(read: CalendarEvents, event_id: str | None) -> bool:
+    return any(event.id == event_id for event in read.events)
+
+
+def _again(
+    found: CalendarEvents, source: Callable[[], CalendarEvents], event_id: str | None, now: datetime
+) -> CalendarEvents | None:
+    """The calendar read again for the click; while it can't be, the last read counts for two minutes, else nothing."""
+    try:
+        read = source()
+    except HeinzelError:
+        read = None
+    if read is not None and read.provider is not None and (read.unread is None or _holds(read, event_id)):
+        return read
+    if found.at is None or now - found.at > ANSWERABLE:
+        return read
+    ids = frozenset(event.id for event in found.events)
+    return found.model_copy(update={"kept": ids, "unread": Unread(since=int(found.at.timestamp()))})
 
 
 def _later(found: CalendarEvents, name: str, around: Around) -> AttentionAnswer | None:

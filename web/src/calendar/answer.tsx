@@ -74,6 +74,12 @@ const ANSWERS = [
   { response: "declined", icon: X },
 ] as const;
 
+type Times = { start?: number; end?: number };
+const epoch = (time: string) => Math.floor(Date.parse(time) / 1000);
+/** The invitation's times as shown: the server answers none that moved since. A day's entry has no hours to compare. */
+const timesOf = (event: CardEvent): Times =>
+  event.all_day ? {} : { start: epoch(event.start), end: epoch(event.end) };
+
 /** How long an Accept or Maybe waits for an Undo. */
 export const UNDO_MS = 5_000;
 
@@ -89,7 +95,7 @@ export function AnswerButtons({ event, onAnswered, undo = false }: Answered) {
   const [failed, setFailed] = useState<string | null>(null);
   // Declining tells the organiser: what goes out is shown first, as everywhere (ADR 0181).
   const [declining, setDeclining] = useState(false);
-  const answer = async (response: (typeof ANSWERS)[number]["response"]) => {
+  const answer = async (response: (typeof ANSWERS)[number]["response"], seen = timesOf(event)) => {
     setBusy(response);
     setFailed(null);
     try {
@@ -97,18 +103,20 @@ export function AnswerButtons({ event, onAnswered, undo = false }: Answered) {
         event: event.id,
         response,
         confirmed: response === "declined",
+        ...seen,
       });
+      setDeclining(false);
       onAnswered?.({ ...event, response });
       runAttention("refresh");
     } catch (error) {
       setFailed(error instanceof Error ? error.message : String(error));
     } finally {
       setBusy(null);
-      setDeclining(false);
       await queries.invalidateQueries({ queryKey: keys.org.all });
     }
   };
-  const [waiting, setWaiting] = useState<"accepted" | "tentative" | null>(null);
+  // An answer is for the time that stood on the card at the click, also when the card changes before it goes out.
+  const [waiting, setWaiting] = useState<{ response: "accepted" | "tentative"; seen: Times } | null>(null);
   const send = useRef(answer);
   const undone = useRef(() => {});
   send.current = answer;
@@ -119,7 +127,7 @@ export function AnswerButtons({ event, onAnswered, undo = false }: Answered) {
       if (!open) return;
       open = false;
       setWaiting(null);
-      void send.current(waiting);
+      void send.current(waiting.response, waiting.seen);
     };
     const timer = window.setTimeout(go, UNDO_MS);
     undone.current = () => {
@@ -135,7 +143,7 @@ export function AnswerButtons({ event, onAnswered, undo = false }: Answered) {
     if (response === "declined") return setDeclining(!declining);
     if (undo) {
       setDeclining(false);
-      return setWaiting(response);
+      return setWaiting({ response, seen: timesOf(event) });
     }
     void answer(response);
   };

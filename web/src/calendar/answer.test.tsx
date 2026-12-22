@@ -20,6 +20,8 @@ const event = (title: string, hour: number, response: CardEvent["response"]): Ca
   all_day: false,
   response,
 });
+/** What stood on the card at the click: an invitation that moved since is not answered. */
+const SEEN = { start: Date.parse("2026-12-07T11:00:00Z") / 1000, end: Date.parse("2026-12-07T11:15:00Z") / 1000 };
 const WEEK = {
   timezone: "UTC",
   since: "2026-12-07T00:00:00Z",
@@ -136,7 +138,7 @@ describe("answering", () => {
     );
     await userEvent.setup().click(screen.getByRole("button", { name: "Maybe" }));
     await waitFor(() => expect(onAnswered).toHaveBeenCalledWith(expect.objectContaining({ response: "tentative" })));
-    expect(sent).toEqual([{ event: "Open question", response: "tentative", confirmed: false }]);
+    expect(sent).toEqual([{ event: "Open question", response: "tentative", confirmed: false, ...SEEN }]);
   });
 
   it("shows what the organizer gets before it declines, and declines only on the second click", async () => {
@@ -157,7 +159,9 @@ describe("answering", () => {
     expect(sent).toEqual([]);
     await user.click(screen.getByRole("button", { name: "Decline…" }));
     await user.click(screen.getByRole("button", { name: "Decline" }));
-    await waitFor(() => expect(sent).toEqual([{ event: "Open question", response: "declined", confirmed: true }]));
+    await waitFor(() =>
+      expect(sent).toEqual([{ event: "Open question", response: "declined", confirmed: true, ...SEEN }]),
+    );
   });
 
   it("offers no answer where the calendar takes none, and says when one failed", async () => {

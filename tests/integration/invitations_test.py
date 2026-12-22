@@ -192,3 +192,30 @@ def test_an_invitation_that_moved_since_it_was_seen_is_not_answered(fresh):
     assert fresh.declined == []
     now = look(fresh, 9)["invitations"][0]
     assert fresh.act(now | {"rev": 0}, "accept", start=now["start"], end=now["end"]).status_code == 200
+
+
+def test_the_calendar_is_read_again_for_an_answer(fresh):
+    fresh.events = [invited("supplier", 120, 150)]
+    item = look(fresh, 3)["invitations"][0]
+    seen = {"start": item["start"], "end": item["end"]}
+    fresh.events = [invited("supplier", 180, 210)]  # moved, and no screen asked since
+    refused = fresh.act({"id": item["id"], "rev": 0}, "accept", **seen)
+    assert (refused.status_code, refused.json()["error"]) == (409, "It moved meanwhile. Nothing was answered.")
+    fresh.events = []
+    gone = fresh.act({"id": item["id"], "rev": 0}, "decline", confirmed=True, **seen)
+    assert (gone.status_code, gone.json()["error"]) == (404, "That invitation is gone. Nothing was answered.")
+    assert fresh.declined == []
+
+
+@pytest.mark.parametrize(("minutes", "status", "answered"), [(1.5, 200, ["supplier"]), (2.5, 502, [])])
+def test_while_the_calendar_cannot_be_read_an_answer_waits(fresh, minutes, status, answered):
+    fresh.events = [invited("supplier", 120, 150)]
+    shown = look(fresh, 3)
+    item = shown["invitations"][0]
+    fresh.unreadable = True
+    fresh.now += timedelta(minutes=minutes)
+    answer = fresh.act({"id": item["id"], "rev": 0}, "decline", confirmed=True, start=item["start"], end=item["end"])
+    assert (answer.status_code, fresh.declined) == (status, answered)
+    if status != 200:
+        assert "can't be read right now" in answer.json()["error"]
+        assert answer.json()["invitation"]["id"] == shown["id"], "still on the card, to try again"

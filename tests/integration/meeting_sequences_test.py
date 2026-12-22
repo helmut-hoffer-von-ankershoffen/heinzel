@@ -573,9 +573,10 @@ WORTH = _worth()
 CLICKED = -9
 
 
-def _click(world: World, name: str) -> None:
-    refused = name.startswith("Decline, ")
-    world.refuse = "the calendar said no" if refused else None
+def _click(world: World, name: str, *, unread: bool = False) -> None:
+    """`unread`: the meeting's calendar can't be read at the click, and no Decline goes out by what it said before."""
+    world.refuse = "the calendar said no" if name.startswith("Decline, ") else None
+    refused = world.refuse is not None or unread
     if name.startswith("Decline"):
         item = world.read()
         draft = _drafted(world, item, "decline")
@@ -659,7 +660,7 @@ def test_what_a_click_is_worth_against_the_calendar(
         world.read()
         world.failing = _failing(reads)
     world.now = at(CLICKED)
-    _click(world, click)
+    _click(world, click, unread="team" in world.failing)
     source, writes = _calendar_after(world, click, reads), Writes(mail=True, calendar=True)
     start = 20 if reads.startswith("moved") else 0
     found = []
@@ -994,11 +995,15 @@ def test_guest_addresses_are_never_written_down_and_a_changed_list_is_not_writte
     whole = list(day.events)
     more = [*whole[0].attendees, Invitee(email="new@example.com")]
     day.events = [whole[0].model_copy(update={"attendees": more})]
-    assert day.act(day.read(), "approve", draft=draft["id"]).status_code == 409
-    assert day.mailed == []
+    again = day.act(day.read(), "approve", draft=draft["id"]).json()
+    assert (again["sent"], again["draft"]["to"], day.mailed) == (False, "2 guests", [])
     day.events = whole
-    assert day.act(day.read(), "approve", draft=draft["id"]).json()["sent"] is True
+    again = day.act(day.read(), "approve", draft=again["draft"]["id"]).json()
+    assert (again["sent"], again["draft"]["to"], day.mailed) == (False, "1 guest", [])
+    assert day.act(day.read(), "approve", draft=again["draft"]["id"]).json()["sent"] is True
     assert day.mailed[0][0] == ["other@example.com"]
+    for path in folder.iterdir():
+        assert b"other@example.com" not in path.read_bytes(), path.name
 
 
 def test_a_file_nobody_can_read_goes_with_the_next_read(two: World, settings) -> None:

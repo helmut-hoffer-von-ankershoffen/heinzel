@@ -28970,6 +28970,18 @@
             "title": "Confirmed",
             "type": "boolean"
           },
+          "end": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Its end as you saw it: one that moved is not answered.",
+            "title": "End"
+          },
           "event": {
             "description": "The invitation's id, one occurrence.",
             "maxLength": 1024,
@@ -28986,6 +28998,18 @@
             ],
             "title": "Response",
             "type": "string"
+          },
+          "start": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Its start as you saw it, in epoch seconds.",
+            "title": "Start"
           }
         },
         "required": [

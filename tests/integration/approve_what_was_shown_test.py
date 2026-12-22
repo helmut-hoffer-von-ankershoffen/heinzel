@@ -1,0 +1,317 @@
+"""An approval does exactly what the preview showed, by a calendar read just now; else it is asked again (ADR 0191)."""
+
+import json
+import logging
+from datetime import timedelta
+
+import pytest
+
+from heinzel import Event, Participant
+from heinzel.modules import org
+from heinzel.modules.org import _attention_consent, _extend_run
+from heinzel.modules.org._attention_consent import CHANGED, MOVED, ONE_UNREAD, UNREAD
+from heinzel.modules.org._attention_service import FEATURE
+from heinzel.modules.org._steady import LastGood
+from heinzel.spec._calendar import Invitee
+from heinzel.testing import scaled
+from tests.integration.web_attention_test import BOUNDARY, TOKEN, World, _meeting
+
+pytestmark = pytest.mark.integration
+SESSION = {"Authorization": f"Bearer {TOKEN}"}
+
+
+@pytest.fixture
+def world(make_kernel, monkeypatch) -> World:
+    """The running meeting in the person's own calendar `work`, the next one in a shared one, `team`."""
+    monkeypatch.setenv("HZ_FEATURES", FEATURE)
+    found = World(make_kernel, monkeypatch, writes=True, calendars=("work", "team"))
+    found.register()
+    found.events = [_meeting("current", -30, 0), _meeting("next", 0, 30)]
+    found.held = {"next": "team"}
+    return found
+
+
+def later(world: World, minutes: float) -> None:
+    world.now += timedelta(minutes=minutes)
+
+
+def ask(world: World, act: str) -> tuple[dict, dict]:
+    """The object and the preview of `act` on it."""
+    if act == "tell":
+        world.done(world.read(), "onmyway")
+    item = world.read()
+    fields = {"minutes": 5} if act in {"late", "extend"} else {}
+    answer = world.act(item, act, **fields)
+    assert answer.status_code == 200, answer.text
+    return answer.json()["object"], answer.json()["draft"]
+
+
+def approve(world: World, item: dict, draft: dict):
+    return world.act(item, "approve", draft=draft["id"])
+
+
+def went(world: World) -> int:
+    return len(world.mailed) + len(world.declined)
+
+
+ACTS = ["late", "tell", "decline", "extend"]
+
+
+@pytest.mark.parametrize("act", ACTS)
+def test_while_the_calendar_cannot_be_read_only_a_read_of_two_minutes_counts(world, act):
+    item, draft = ask(world, act)
+    world.failing = {"team"}
+    later(world, 2.5)
+
+    refused = approve(world, item, draft)
+
+    body = refused.json()
+    assert refused.status_code == 502, "an app keeps the message on screen for this one"
+    assert body["error"] == (ONE_UNREAD if act == "extend" else UNREAD)
+    assert body["draft"] == draft, "the same message, to try again"
+    assert (body["object"]["id"], body["object"]["rev"]) == (item["id"], item["rev"])
+    assert went(world) == 0
+    world.failing = set()
+    assert approve(world, item, draft).status_code == 200, "the choice was not lost"
+    assert went(world) == 1
+
+
+@pytest.mark.parametrize("act", ACTS)
+def test_a_read_of_a_moment_ago_is_good_enough(world, act):
+    item, draft = ask(world, act)
+    world.failing = {"team"}
+    later(world, 1.5)
+    assert approve(world, item, draft).status_code == 200
+    assert went(world) == 1
+
+
+def test_another_calendar_that_fails_holds_back_only_the_longer_meeting(world):
+    """It may hold a new meeting in the time a stay-longer takes; a message about the next one needs only its own."""
+    item, draft = ask(world, "late")
+    world.failing = {"work"}
+    world.events[0] = _meeting("current", -30, 0)
+    later(world, 3)
+    assert approve(world, item, draft).status_code == 200
+
+
+def test_with_no_calendar_at_all_the_app_hears_why_and_keeps_the_message(world):
+    item, draft = ask(world, "late")
+    world.unreadable = True
+    world.kernel.resolve(LastGood)._held = {}  # nothing kept either
+    refused = approve(world, item, draft)
+    assert (refused.status_code, refused.json()) == (503, {"v": 1, "error": UNREAD})
+    world.unreadable = False
+    assert approve(world, item, draft).json()["sent"] is True
+
+
+def by(name: str | None, address: str) -> Participant:
+    return Participant(email=address, name=name)
+
+
+@pytest.mark.parametrize("act", ["late", "tell", "decline"])
+@pytest.mark.parametrize("name", [None, "Jonas Example"])
+def test_another_organiser_behind_the_same_words_is_asked_again(world, act, name):
+    first, second = by(name, "one@example.com"), by(name, "two@example.com")
+    world.events[1] = world.events[1].model_copy(update={"organizer": first})
+    item, draft = ask(world, act)
+    world.events[1] = world.events[1].model_copy(update={"organizer": second})
+
+    again = approve(world, item, draft)
+
+    body = again.json()
+    assert (again.status_code, body["error"]) == (502, CHANGED)
+    assert went(world) == 0
+    assert body["draft"]["id"] != draft["id"]
+    assert (body["draft"]["to"], body["draft"]["text"]) == (draft["to"], draft["text"]), "the words are the same"
+    assert approve(world, item, draft).status_code == 409, "the first one is void"
+    assert approve(world, body["object"], body["draft"]).status_code == 200
+    assert [to for to, _, _ in world.mailed] in ([], [["two@example.com"]])
+
+
+@pytest.mark.parametrize("act", ["late", "tell", "decline"])
+def test_a_meeting_that_ends_at_another_time_now_is_asked_again(world, act):
+    """The countdown says nothing of its end, so its revision stays the same; the card shows it all the same."""
+    item, draft = ask(world, act)
+    world.events[1] = _meeting("next", 0, 120)
+    again = approve(world, item, draft)
+    assert (again.status_code, again.json()["error"], went(world)) == (502, CHANGED, 0)
+    assert approve(world, again.json()["object"], again.json()["draft"]).status_code == 200
+
+
+def test_a_new_name_for_the_same_person_asks_nobody_twice(world):
+    item, draft = ask(world, "late")
+    world.events[1] = world.events[1].model_copy(update={"organizer": by("Jonas Example", "other@example.com")})
+    assert approve(world, item, draft).json()["sent"] is True
+
+
+def test_another_guest_of_my_own_meeting_is_asked_again(world):
+    world.events[1] = _meeting("next", 0, 30, mine=True)
+    item, draft = ask(world, "late")
+    guests = [Invitee(email="new@example.com") if g.email == "other@example.com" else g for g in _guests(world)]
+    world.events[1] = world.events[1].model_copy(update={"attendees": guests})
+    again = approve(world, item, draft).json()
+    assert (again["error"], again["draft"]["to"], world.mailed) == (CHANGED, draft["to"], [])
+    assert approve(world, again["object"], again["draft"]).status_code == 200
+    assert world.mailed[0][0] == ["new@example.com"]
+
+
+def _guests(world: World) -> list[Invitee]:
+    return list(world.events[1].attendees)
+
+
+@pytest.mark.parametrize("polled", [False, True], ids=["at-once", "after-a-read"])
+def test_a_meeting_that_moved_shows_the_message_as_it_is_now(world, polled):
+    world.events, world.now = [_meeting("next", 3, 30)], BOUNDARY + timedelta(minutes=5)
+    item, draft = ask(world, "late")
+    assert draft["subject"] == "Running 7 min late: next"
+    world.events = [_meeting("next", 4, 30)]
+    if polled:
+        world.read()
+    again = approve(world, item, draft)
+    body = again.json()
+    assert (again.status_code, body["error"], world.mailed) == (502, CHANGED, [])
+    assert body["draft"]["subject"] == "Running 6 min late: next"
+    assert body["object"]["id"] != item["id"]
+    sent = approve(world, body["object"], body["draft"]).json()
+    assert (sent["sent"], world.mailed[0][1]) == (True, "Running 6 min late: next")
+
+
+def test_the_time_a_message_names_is_the_time_that_counts_down(world):
+    world.events, world.now = [_meeting("next", 0, 30)], BOUNDARY + timedelta(minutes=3)
+    item, draft = ask(world, "late")
+    assert draft["subject"] == "Running 8 min late: next"
+    later(world, 1.5)
+    told = approve(world, item, draft).json()["object"]
+    assert (told["target"] - told["next_start"], world.mailed[0][1]) == (480, draft["subject"])
+
+
+def test_a_promise_whose_time_is_over_is_made_again(world):
+    world.events, world.now = [_meeting("next", 0, 30)], BOUNDARY + timedelta(minutes=3)
+    item = world.read()
+    draft = world.act(item, "late", minutes=1).json()["draft"]
+    later(world, 1.2)
+    again = approve(world, item, draft).json()
+    assert (again["error"], again["draft"]["subject"], world.mailed) == (CHANGED, "Running 6 min late: next", [])
+
+
+def test_nothing_of_it_reaches_the_log(world, caplog):
+    caplog.set_level(logging.DEBUG)
+    world.events[1] = world.events[1].model_copy(
+        update={"title": "Salary round", "private": True, "organizer": by("Jonas Example", "one@example.com")}
+    )
+    item, draft = ask(world, "late")
+    world.events[1] = world.events[1].model_copy(update={"organizer": by("Jonas Example", "two@example.com")})
+    again = approve(world, item, draft).json()
+    world.failing = {"team"}
+    later(world, 3)
+    assert approve(world, again["object"], again["draft"]).status_code == 502
+    said = caplog.text + "".join(str(record.__dict__) for record in caplog.records)
+    for secret in ("Salary", "Jonas", "one@example.com", "two@example.com"):
+        assert secret not in said
+
+
+# ------------------------------------------------------------------------------- what a stay-longer does beside a mail
+
+
+@pytest.fixture
+def longer(world, monkeypatch):
+    """Both switches of a stay-longer on, a chat that takes every message, and what went out."""
+    monkeypatch.setenv("HZ_ORG_COUNTDOWN__EXTEND_NOTIFY_SLACK", "true")
+    monkeypatch.setenv("HZ_ORG_COUNTDOWN__EXTEND_UPDATES_CALENDAR", "true")
+    told: list[tuple[str, str]] = []
+    moved: list[tuple[str, object]] = []
+    threads = []
+    for module in (org, _extend_run):
+        monkeypatch.setattr(module, "sender", lambda _: lambda to, text: told.append((to, text)) or True)
+    real = org.in_background
+    monkeypatch.setattr(org, "in_background", lambda work: threads.append(real(work)) or threads[-1])
+    monkeypatch.setattr(_extend_run, "_in_time", lambda _: lambda event, change: moved.append((event, change)))
+    world.events = [_meeting("current", -30, 0, mine=True), _meeting("next", 0, 30, mine=True)]
+
+    def settle() -> tuple[list[tuple[str, str]], list[str]]:
+        for thread in threads:
+            thread.join(timeout=scaled(10))
+        return told, [event for event, _ in moved]
+
+    return settle
+
+
+def swapped(event: Event, address: str) -> Event:
+    guests = [
+        Invitee(email=address, response="accepted") if g.email != "me@example.com" else g for g in event.attendees
+    ]
+    return event.model_copy(update={"attendees": guests})
+
+
+def test_a_guest_without_a_name_who_is_somebody_else_now_gets_nothing_unseen(world, longer):
+    world.events[1] = swapped(world.events[1], "bo@example.com")
+    item, draft = ask(world, "extend")
+    assert "to a guest:" in draft["text"], "the preview has no name to show"
+    world.events[1] = swapped(world.events[1], "cy@example.com")
+
+    again = approve(world, item, draft)
+
+    body = again.json()
+    assert (again.status_code, body["error"], longer()) == (502, CHANGED, ([], []))
+    assert body["draft"]["text"] == draft["text"], "the words cannot tell them apart"
+    assert "@" not in json.dumps(body["draft"])
+    assert approve(world, body["object"], body["draft"]).status_code == 200
+    told, moved = longer()
+    assert [to for to, _ in told] == ["cy@example.com"]
+    assert moved == ["current", "next"]
+
+
+@pytest.mark.parametrize("failing", [{"work"}, {"team"}, {"work", "team"}])
+def test_a_meeting_is_not_made_longer_by_an_old_read(world, longer, failing):
+    world.events[1] = swapped(world.events[1], "bo@example.com")
+    item, draft = ask(world, "extend")
+    world.failing = failing
+    later(world, 3)
+    refused = approve(world, item, draft)
+    assert refused.json()["error"] == (UNREAD if len(failing) == 2 else ONE_UNREAD)
+    assert refused.json()["object"]["target"] == item["target"]
+    assert longer() == ([], [])
+    world.failing = set()
+    assert approve(world, item, draft).status_code == 200
+    assert len(longer()[0]) == 1
+
+
+# ------------------------------------------------------------------------------------- an answer to an invitation
+
+
+def epochs(event: Event) -> dict[str, int]:
+    return {"start": int(event.start.timestamp()), "end": int(event.end.timestamp())}
+
+
+def answer(world: World, response: str, **seen: int):
+    body = {"event": "next", "response": response, "confirmed": True, **seen}
+    return world.client.post("/api/org/calendar-answer", headers=SESSION, json=body)
+
+
+@pytest.mark.parametrize("response", ["accepted", "tentative", "declined"])
+def test_an_invitation_on_a_card_is_not_answered_for_another_time(world, response):
+    world.events[1] = world.events[1].model_copy(update={"response": "pending"})
+    seen = epochs(world.events[1])
+    world.events[1] = _meeting("next", 60, 90).model_copy(update={"response": "pending"})
+    refused = answer(world, response, **seen)
+    assert refused.status_code >= 400
+    assert MOVED in refused.text
+    assert world.declined == []
+    assert answer(world, response, **epochs(world.events[1])).status_code == 200
+
+
+def test_a_decline_on_a_card_needs_a_calendar_read_just_now(world):
+    world.read()
+    world.failing = {"team"}
+    later(world, 3)
+    refused = answer(world, "declined")
+    assert UNREAD in refused.text
+    assert world.declined == []
+    assert answer(world, "accepted").status_code == 200, "the calendar takes it or refuses it itself (ADR 0181)"
+
+
+def test_the_sentences_are_plain() -> None:
+    for words in (UNREAD, ONE_UNREAD, CHANGED, MOVED):
+        assert words.endswith(".")
+        assert "Nothing was" in words
+    assert timedelta(minutes=2) == _attention_consent.FRESH

@@ -21690,6 +21690,11 @@ export interface components {
              */
             confirmed: boolean;
             /**
+             * End
+             * @description Its end as you saw it: one that moved is not answered.
+             */
+            end?: number | null;
+            /**
              * Event
              * @description The invitation's id, one occurrence.
              */
@@ -21700,6 +21705,11 @@ export interface components {
              * @enum {string}
              */
             response: "accepted" | "tentative" | "declined";
+            /**
+             * Start
+             * @description Its start as you saw it, in epoch seconds.
+             */
+            start?: number | null;
         };
         /** org_calendar_choose_Input */
         org_calendar_choose_Input: {

@@ -90,8 +90,11 @@ enum AttentionActOutcome: Equatable, Sendable {
     case done(AttentionResponse)
     /// The revision was old: the body is the current object, nothing happened.
     case stale(AttentionResponse)
-    /// An approved draft was not carried out: the body says why and keeps the draft.
+    /// An approved draft was not carried out: the body says why and holds the draft to approve now, the same one or,
+    /// when it would say or do something else than was shown, a new one.
     case notSent(AttentionResponse)
+    /// No calendar can be read at all: nothing was sent, in hz's words, and what is on screen stays to try again.
+    case unread(String)
     /// No such object, or device actions are off.
     case unknown
     case refused(Int)
@@ -193,6 +196,8 @@ struct AttentionClient: Sendable {
         case 502:
             return AttentionResponse.decode(data).map(AttentionActOutcome.notSent) ?? .unconfirmed
         case 404: return .unknown
+        case 503:
+            return AttentionResponse.decode(data)?.error.map(AttentionActOutcome.unread) ?? .refused(status)
         default: return .refused(status)
         }
     }

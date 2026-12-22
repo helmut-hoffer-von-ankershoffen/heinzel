@@ -42,8 +42,9 @@ Chosen option: **hz plans one silent card and a list; the clients draw**.
   off, no break before or after, or outside the working hours. A private one has no title.
 - **The answer**: Accept and Maybe go out after five seconds, with Undo until then. Decline first shows what the
   organizer gets. What the display says afterwards is what the calendar confirmed. An answer belongs to the invitation
-  and the time it was given for: if that one moved or is gone, nothing is sent, and the card says so. In a series the
-  answer is for that date, and says so; the whole series is one link away in the calendar.
+  and the time it was given for: the calendar is read again for it, or was read in the last 2 minutes; if that one
+  moved or is gone, nothing is sent, and the card says so. In a series the answer is for that date, and says so; the
+  whole series is one link away in the calendar.
 - **Changed and cancelled**: an accepted meeting that moved and asks again names the old time. A cancelled one is one
   quiet line, where the connector reports cancelled entries.
 - **What is kept**: a digest of each occurrence, its times, the answer and whether it was shown, in the countdown's own

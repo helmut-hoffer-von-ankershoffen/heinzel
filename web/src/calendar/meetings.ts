@@ -508,7 +508,12 @@ export const savedText = (saved: SchemaSaved) =>
   saved.people > 1
     ? t("calendar.saved", { minutes: saved.minutes, people: peopleText(saved.people) })
     : t("calendar.saved.alone", { minutes: saved.minutes });
-type AttentionAnswer = { status: number; body: { error?: string; draft?: Draft; object?: { rev: number } | null } };
+type AttentionAnswer = {
+  status: number;
+  body: { error?: string; draft?: Draft; object?: { id: string; rev: number } | null };
+};
+/** What went wrong with an act: a word of ours, or why nothing was sent, in the server's own words. */
+export type Problem = "failed" | "changed" | { said: string };
 
 async function webAct(request: Record<string, unknown>): Promise<AttentionAnswer> {
   const response = await fetch(
@@ -535,7 +540,7 @@ export function useCountdownActs(cards: MeetingCards | undefined) {
   const [pending, setPending] = useState<Pending | null>(null);
   const [on, setOn] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
-  const [problem, setProblem] = useState<"failed" | "changed" | null>(null);
+  const [problem, setProblem] = useState<Problem | null>(null);
   const [sent, setSent] = useState(false);
   const host = attentionHost() !== null;
   const countdown = cards?.countdown ?? null;
@@ -547,8 +552,9 @@ export function useCountdownActs(cards: MeetingCards | undefined) {
     try {
       const answer = await webAct(request);
       if (answer.status === 409) setProblem("changed");
-      else if (answer.status !== 200) setProblem("failed");
-      return answer.status === 200 ? answer : null;
+      else if (answer.status !== 200)
+        setProblem([502, 503].includes(answer.status) && answer.body.error ? { said: answer.body.error } : "failed");
+      return answer;
     } catch {
       setProblem("failed");
       return null;
@@ -575,7 +581,7 @@ export function useCountdownActs(cards: MeetingCards | undefined) {
       ...(choice.accept ? { accept: true } : {}),
       ...(choice.act === "choose" && about !== undefined ? { about } : {}),
     });
-    if (!answer) return;
+    if (answer?.status !== 200) return;
     if (choice.tells && answer.body.draft)
       setPending({
         choice,
@@ -620,10 +626,17 @@ export function useCountdownActs(cards: MeetingCards | undefined) {
     if (!pending) return;
     if (!pending.draft) return send(pending.choice, pending.on, pending.minutes, pending.target);
     const answer = await settle({ ...named(pending.target), act: "approve", draft: pending.draft.id });
-    if (answer) {
+    if (answer?.status === 200) {
       setPending(null);
       setSent(true);
+      return;
     }
+    // Not sent, and here is what to approve now: the same message to try again, or what it would say and do instead.
+    const { draft, object } = answer?.body ?? {};
+    if (!draft || !object) return;
+    const on = pending.on === pending.target.id ? object.id : pending.on;
+    setOn(on);
+    setPending({ ...pending, on, draft, target: { id: object.id, rev: object.rev } });
   };
 
   const toggle = async (act: "mute" | "skip", value: boolean) => {

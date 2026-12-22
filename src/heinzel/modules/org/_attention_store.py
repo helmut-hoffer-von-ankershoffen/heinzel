@@ -156,7 +156,7 @@ def _split(store: Store) -> tuple[bytes, bytes]:
         newer = {key: value for key, value in state.items() if key not in OLD_STATE}
         draft = record.draft
         known = draft is None or (
-            draft.act in OLD_ACTS and draft.effect != "answer" and not draft.who and not draft.until
+            draft.act in OLD_ACTS and draft.effect != "answer" and not (draft.who or draft.until or draft.key)
         )
         shown["state"] = {key: value for key, value in state.items() if key in OLD_STATE}
         if draft is not None and known:

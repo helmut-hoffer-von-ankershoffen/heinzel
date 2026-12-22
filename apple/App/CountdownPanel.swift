@@ -517,7 +517,9 @@ final class CountdownModel {
         case .stale(let response):
             invitations = response.invitation
             words = response.error ?? Self.changed
-        case .notSent(let response): words = response.error ?? "Not answered. It stays in your calendar."
+        case .notSent(let response):
+            words = response.error ?? "Not answered. It stays in your calendar."
+            if act == .decline { declining = invitation }  // its preview stays open, to try again
         case .unknown: words = "That invitation is gone. Nothing was answered."
         default: words = "Not confirmed. Look in your calendar."
         }
@@ -991,9 +993,16 @@ final class CountdownModel {
             dismiss()
             say("It changed. Choose again.")
         case .notSent(let response):
+            let open = (choice, minutes)
             await take(response, to: action.id, refused: true)
-            // hz keeps the draft: it stays on screen, to be sent again or cancelled.
-            if optionDraft == nil { draft = response.draft ?? draft }
+            // The draft to approve now stays on screen, to be sent or cancelled: hz's old one or, when it would do
+            // something else than was shown, a new one, also for a meeting that moved and is another object now.
+            if let held = optionDraft {
+                optionDraft = (response.object?.id ?? held.id, held.act, response.draft ?? held.draft)
+            } else {
+                draft = response.draft ?? draft
+                if choice == nil, response.draft != nil { (choice, minutes) = open }
+            }
             say(veilsMessage ? "Not sent." : response.error ?? "Not sent.")
         case .unknown:
             // hz answers 404 when this meeting is no longer the current one, e.g. after Ended.
@@ -1011,6 +1020,7 @@ final class CountdownModel {
             default: say("That didn't work (hz answered \(status)).")
             }
             await refresh()
+        case .unread(let words): say(words)
         case .unreachable:
             // Approving may have reached hz: only there it is not known.
             say(action.act == .approve ? Self.unconfirmed : "Can't reach hz right now. Nothing was sent.")

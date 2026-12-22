@@ -9,8 +9,10 @@ and the answer says so. The answer says `sent` or `declined` only when the adapt
 """
 
 import hashlib
+import json
 import math
 import secrets
+from collections.abc import Sequence
 from datetime import UTC, datetime
 from typing import Literal, Protocol
 
@@ -61,7 +63,16 @@ class Draft(BaseModel):
     text: str
     mail: bool = Field(default=True, description="Whether `text` is sent as a message; else `also` is all it does.")
     also: str = Field(default="", description="What else a stay-longer does for others, in words, shown with it.")
-    until: int = Field(default=0, description="A stay-longer's new end, in epoch seconds, as it was shown.")
+    until: int = Field(
+        default=0,
+        description="The time it promises, in epoch seconds, as it was shown: a stay-longer's new end, or when a late "
+        "person joins.",
+    )
+    key: str = Field(
+        default="",
+        description="A digest of all it does: to whom, the text, the times and what moves. Never served; an approval "
+        "holds only for the same one.",
+    )
 
     @property
     def addresses(self) -> list[str]:
@@ -105,6 +116,17 @@ def addressed(draft: Draft, event: Event | None) -> Draft | None:
         return draft
     guests = [] if event is None or event.id != draft.event else _guests(event)
     return draft.model_copy(update={"guests": guests}) if _digest(guests) == draft.who else None
+
+
+def _bound(draft: Draft, event: Event | None, does: Sequence[str] = ()) -> Draft:
+    """`draft` with the digest of what it does. Its `to` and `also` are words for people and are not in it."""
+    about: list[str | int] = []
+    if event is not None and draft.mail:  # which meeting, when it is, and who organises it
+        times = [int(at.timestamp()) for at in (event.start, event.end)]
+        about = [event.id, *times, (_organiser(event) or "").casefold()]
+    parts = [draft.act, draft.effect, draft.mail, draft.until, draft.who, draft.subject, draft.text]
+    whole = json.dumps([*parts, about, *does], ensure_ascii=False)
+    return draft.model_copy(update={"key": hashlib.sha256(whole.encode()).hexdigest()[:32]})
 
 
 def _addressee(event: Event) -> str:
@@ -166,9 +188,9 @@ def arrival(act: str, minutes: int | None, item: Object, now: datetime) -> int:
     return max(since, int(now.timestamp())) + (minutes or 0) * 60
 
 
-def _delay(act: str, minutes: int | None, item: Object, event: Event, now: datetime) -> int:
-    """Whole minutes after `event` starts at which the person joins once `minutes` are added; never negative."""
-    return max(0, math.ceil((arrival(act, minutes, item, now) - event.start.timestamp()) / 60))
+def _delay(until: int, event: Event) -> int:
+    """Whole minutes after `event` starts at which the person joins when they do so at `until`; never negative."""
+    return max(0, math.ceil((until - event.start.timestamp()) / 60))
 
 
 def answering(act: Literal["accept", "tentative"], item: Object, event: Event) -> Draft:
@@ -188,15 +210,21 @@ class Does(Protocol):
     @property
     def writes(self) -> Writes: ...
     def says(self, seconds: int, now: datetime) -> str: ...
+    def binds(self, seconds: int, now: datetime) -> list[str]: ...
 
 
 def _at(seconds: int) -> datetime:
     return datetime.fromtimestamp(seconds, UTC)
 
 
-def longer(minutes: int, item: Object, event: Event | None, now: datetime, does: Does) -> Draft:
-    """The draft of a stay-longer: the mail to the next meeting, if it makes one late, and what else it does."""
-    until = arrival("extend", minutes, item, now)
+def longer(  # noqa: PLR0913, PLR0917 - how long, what it is about and what it does
+    minutes: int, item: Object, event: Event | None, now: datetime, does: Does, until: int = 0
+) -> Draft:
+    """The draft of a stay-longer: the mail to the next meeting, if it makes one late, and what else it does.
+
+    `until` is the new end an earlier draft named; without it, `minutes` from now on.
+    """
+    until = until or arrival("extend", minutes, item, now)
     also = does.says(until, now)
     base = {"act": "extend", "minutes": minutes, "rev": item.rev, "until": until, "also": also}
     if (
@@ -206,8 +234,9 @@ def longer(minutes: int, item: Object, event: Event | None, now: datetime, does:
         and _organiser(event) is not None
         and now < event.start < _at(until)
     ):
-        return compose("extend", minutes, item, event, now).model_copy(update=base)
-    return Draft.model_validate(
+        mail = compose("extend", minutes, item, event, now, until).model_copy(update=base)
+        return _bound(mail, event, does.binds(until, now))
+    draft = Draft.model_validate(
         {
             **base,
             "id": f"d-{secrets.token_hex(6)}",
@@ -219,16 +248,21 @@ def longer(minutes: int, item: Object, event: Event | None, now: datetime, does:
             "also": also or "Nobody is told, and nothing moves.",
         }
     )
+    return _bound(draft, event, does.binds(until, now))
 
 
-def compose(act: str, minutes: int | None, item: Object, event: Event, now: datetime) -> Draft:
+def compose(  # noqa: PLR0913, PLR0917 - the act, what it is about and the time it promised
+    act: str, minutes: int | None, item: Object, event: Event, now: datetime, until: int = 0
+) -> Draft:
     """The draft for `act` concerning `event`, the meeting after `item`'s boundary, as it reads at `now`.
 
     A message names the whole delay after the meeting's start, not the minutes just added: time already gone and a
-    delay told before count too.
+    delay told before count too. `until` is when an earlier draft said the person joins: reading a preview for a minute
+    changes nothing it says.
     """
     title = item.next.title if item.next else event.title
-    delay = _delay(act, minutes, item, event, now)
+    until = until or arrival(act, minutes, item, now)
+    delay = _delay(until, event)
     terms: dict[str, object]
     if act == "decline":
         # Read after "To organiser": what they get, and that it is the calendar's answer only.
@@ -253,9 +287,10 @@ def compose(act: str, minutes: int | None, item: Object, event: Event, now: date
             "text": f"I'll join {title} {joining}.",
         }
     message = terms["effect"] == "message"
-    return Draft.model_validate(
+    draft = Draft.model_validate(
         {
             **terms,
+            "until": until if act == "late" else 0,
             "id": f"d-{secrets.token_hex(6)}",
             "act": act,
             "minutes": minutes,
@@ -266,3 +301,4 @@ def compose(act: str, minutes: int | None, item: Object, event: Event, now: date
             "who": _digest(_guests(event)) if message else "",
         }
     )
+    return _bound(draft, event)
