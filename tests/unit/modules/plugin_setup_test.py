@@ -359,3 +359,33 @@ def test_a_checklist_for_an_unknown_module_is_refused(make_kernel):
     service, _, _ = world(make_kernel)
     with pytest.raises(HeinzelError, match="No installed module"):
         service.checklist("nobody")
+
+
+def test_a_read_that_fails_never_forgets_what_the_person_undid(make_kernel, monkeypatch):
+    import errno
+
+    acme = company(defaults={"capabilities.tracker": "jira", "capabilities.documents": "drive"}, layer=True)
+    service, _, _ = world(make_kernel, acme=acme)
+    service.bind(plugins=["heinzel-test"], automatic=True, once=True)
+    later, _, _ = world(make_kernel, bindings={"tracker": "jira", "documents": "drive"}, acme=acme)
+    later.unbind("acme")
+    kept = later._path.read_bytes()
+    updated, updated_editor, _ = world(make_kernel, acme=acme, version="10.0.0")
+    real = {name: getattr(Path, name) for name in ("read_text", "read_bytes")}
+
+    def failing(name):
+        def read(self, *args, **kwargs):
+            if self == updated._path:
+                raise OSError(errno.EMFILE, "Too many open files")
+            return real[name](self, *args, **kwargs)
+
+        return read
+
+    with monkeypatch.context() as broken:
+        for name in real:
+            broken.setattr(Path, name, failing(name))
+        with pytest.raises(HeinzelError, match="can't be read now"):
+            updated.bind(automatic=True, once=True)  # the repair after an update: it asks, and is refused
+    assert updated_editor.written == {}
+    assert updated._path.read_bytes() == kept
+    assert states(updated.bind(automatic=True, once=True))["tracker"][0] == "skipped"  # still undone at the next run
