@@ -132,6 +132,7 @@ class RunnerSettings(ModuleSettings):
         json_schema_extra={"x-unit": "usd"},
     )
 
+    allowed_in_project: ClassVar[frozenset[str]] = frozenset({"model", "codex_model", "codex_effort"})
     ignored_in_project: ClassVar[frozenset[str]] = frozenset(
         {
             "ask_max_usd",

@@ -134,14 +134,15 @@ class Config:
     def settings[S: ModuleSettings](self, model: type[S], section: str, *, renamed_from: str | None = None) -> S:
         """Build `model` from this configuration's `section` and the section's environment variables.
 
-        Fields in `model.ignored_in_project` ignore what a project file sets and keep the other files' values. With
+        A project file sets only the fields in `model.allowed_in_project`; the others keep the other files' values. With
         `renamed_from`, the section's old name, the old table and its `HZ_<OLD>__*` variables fill in every key the
         new ones don't set, for the one release a renamed module reads both (ADR 0051).
         """
-        table = self._trusted(model, section)
+        table = self.trusted_section(model, section)
         if renamed_from is not None:
             legacy = (
-                self._trusted(model, renamed_from) | EnvSettingsSource(model, env_prefix=env_prefix(renamed_from))()
+                self.trusted_section(model, renamed_from)
+                | EnvSettingsSource(model, env_prefix=env_prefix(renamed_from))()
             )
             # Keyed by field, so `retention-days` in the new table overrides `retention_days` from the old one.
             table = {field_name(k): v for k, v in legacy.items()} | {field_name(k): v for k, v in table.items()}
@@ -158,17 +159,21 @@ class Config:
         names = {f"{prefix}{name}".upper() for name in model.model_fields}
         return sorted(keys) + sorted(name for name in os.environ if name.upper() in names)
 
-    def _trusted(self, model: type[ModuleSettings], section: str) -> dict[str, Any]:
-        """`section`'s table, with the keys of `model.ignored_in_project` taken from every file but the project's."""
+    def trusted_section(self, model: type[ModuleSettings], section: str) -> dict[str, Any]:
+        """`section`'s table, where the project's file decides only what `model` allows a project to set.
+
+        Whatever else that file holds is left out, not only the names of fields: a field may have other names.
+        """
         table = self.section(section)
-        if model.ignored_in_project and self.project_keys(section, model.ignored_in_project):
+        if any(file.scope == "project" for file, _ in self.layers):
+            allowed = frozenset(model.model_fields) - model.user_only_fields()
             trusted: dict[str, Any] = {}
             for file, content in self.layers:
                 if file.scope != "project":
                     merge_tables(trusted, content)
             others = Config(files=(), data=trusted).section(section)
-            table = {k: v for k, v in table.items() if field_name(k) not in model.ignored_in_project}
-            table |= {k: v for k, v in others.items() if field_name(k) in model.ignored_in_project}
+            table = {k: v for k, v in table.items() if field_name(k) in allowed}
+            table |= {k: v for k, v in others.items() if field_name(k) not in allowed}
         return table
 
 

@@ -244,7 +244,7 @@ def test_project_state_override_cannot_select_owner_or_default_api_credentials(t
     config = Config.load(project)
     kernel = make_kernel(config=config, settings_=config.settings(Settings, "hz"))
     user = kernel.resolve(CurrentUser)
-    assert kernel.settings.state_dir == attacker
+    assert kernel.settings.state_dir == trusted
     assert user.directory == trusted / "identity"
     assert user.owner() != Principal("u-" + "e" * 32)
     monkeypatch.setattr(api, "boot", lambda: kernel)

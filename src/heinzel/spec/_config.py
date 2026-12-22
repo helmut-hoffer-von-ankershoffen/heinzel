@@ -69,10 +69,20 @@ class ModuleSettings(BaseSettings):
     """The only values per field that `hz system config set` takes, each with what it stores, for a field that loads
     any other stored value as its default, e.g. an update channel only a newer hz knows."""
 
+    allowed_in_project: ClassVar[frozenset[str]] = frozenset()
+    """The only fields a project `hz.toml` may set. A repository someone else controls must not decide what runs, where
+    data goes, what it costs or what hz keeps, so name a field here only when none of that hangs on it. Every other
+    field comes from the site, user and `HZ_CONFIG` files and the environment; hz names the keys a project file sets
+    anyway."""
+
     ignored_in_project: ClassVar[frozenset[str]] = frozenset()
-    """Fields a project `hz.toml` may not set, because a repository someone else controls must not decide what runs
-    or where data goes: they come from the site, user and `HZ_CONFIG` files and the environment only, and doctor
-    names the keys a project file sets anyway."""
+    """Fields that are the person's own decision: a project `hz.toml` never sets them, even if `allowed_in_project`
+    names them too, and neither does a chat (ADR 0045). Core names every field of its own settings in one of the two."""
+
+    @classmethod
+    def user_only_fields(cls) -> frozenset[str]:
+        """The fields a project `hz.toml` can't set: all that are not named as allowed."""
+        return frozenset(cls.model_fields) - (cls.allowed_in_project - cls.ignored_in_project)
 
     @classmethod
     def settings_customise_sources(

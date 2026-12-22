@@ -44,6 +44,23 @@ def _boot_run() -> "HeadKernel":
             os.execv(host.executable, [host.executable, *host.orig_argv[1:]])  # noqa: S606 - this same command again
 
 
+def _name_ignored_settings(kernel: "HeadKernel", arguments: list[str]) -> None:
+    """One line on stderr that names the settings the project's file sets though a project can't; none under JSON."""
+    from heinzel.heads import cli  # noqa: PLC0415 - as in `main`
+    from heinzel.services.core._project_settings import ignored_project_settings  # noqa: PLC0415 - only with such a file
+
+    asks_json = {"--json", "json"} & set(arguments) or kernel.settings.output_format == "json"
+    if asks_json or "_HZ_COMPLETE" in os.environ:  # a shell completing a word shows no line
+        return
+    if ignored := ignored_project_settings(kernel):
+        path = next(file.path for file in kernel.config.files if file.scope == "project")
+        text = (
+            f"{path} sets {', '.join(ignored)}: a project can't, so that is ignored. "
+            "If you want it, set it for yourself: hz system config set, or the environment."
+        )
+        cli.err_console.print(cli.message("Ignored:", text), highlight=False, soft_wrap=True)
+
+
 def main() -> None:
     """Entry point of the `hz` executable."""
     from heinzel.heads import cli  # noqa: PLC0415 - historical facade hooks, resolved per call
@@ -61,6 +78,8 @@ def main() -> None:
         cli.err_console.print(cli.message("Configuration error:", str(exc)))
         cli.err_console.print("Check the files `hz system config show` lists and your HZ_* environment variables.")
         sys.exit(cli.EX_CONFIG)
+    if not run_job and any(file.scope == "project" and file.exists for file in kernel.config.files):
+        _name_ignored_settings(kernel, sys.argv[1:])
     bare = not sys.argv[1:]
     interactive = bare and sys.stdout.isatty() and sys.stdin.isatty()
     # Interactive status and discovery stay offline.

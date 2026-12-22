@@ -24,6 +24,7 @@ class GraphSettings(ModuleSettings):
     """The team graph: the `[graph]` table or `HZ_GRAPH__*` variables."""
 
     section_title: ClassVar[str | None] = "Team graph"  # the heading in Settings
+    allowed_in_project: ClassVar[frozenset[str]] = frozenset({"offline_after", "time_zone", "weeks"})
 
     time_zone: str | None = Field(
         default=None,

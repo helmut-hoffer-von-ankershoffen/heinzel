@@ -16,6 +16,7 @@ pytestmark = pytest.mark.unit
 class ExampleSettings(ModuleSettings):
     """Settings of the example module."""
 
+    allowed_in_project: ClassVar[frozenset[str]] = frozenset({"greeting", "loud", "retries"})
     greeting: str = "Hello"
     nickname: str | None = None
     zones: list[str] = Field(default_factory=lambda: ["Europe/Berlin", "Asia/Tokyo"])

@@ -1583,7 +1583,7 @@ class PluginService(_refresh_service.RefreshesPlugins, _restore.RecordedSet):
             current = set(self._user_disabled())
             if on and (elsewhere := set(tops) & (set(self._kernel.settings.disabled_modules) - current)):
                 msg = (
-                    f"{', '.join(sorted(elsewhere))} stay disabled by a project hz.toml, the site file or "
+                    f"{', '.join(sorted(elsewhere))} stay disabled by the site file, HZ_CONFIG or "
                     "HZ_DISABLED_MODULES, which `hz system config show` names; your user file doesn't disable them."
                 )
                 raise HeinzelError(msg)

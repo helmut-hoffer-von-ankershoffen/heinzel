@@ -1,5 +1,7 @@
 """Models returned by the plugin's operations."""
 
+from typing import ClassVar
+
 from heinzel import ModuleSettings
 from pydantic import BaseModel, Field
 
@@ -21,5 +23,8 @@ class [[ class_prefix ]]Greeting(BaseModel):
 
 class [[ class_prefix ]]Settings(ModuleSettings):
     """Settings of the plugin: its table in the `hz` config files, or `HZ_<PLUGIN>__<FIELD>` variables."""
+
+    # A project's hz.toml, which someone else may control, sets only what is named here.
+    allowed_in_project: ClassVar[frozenset[str]] = frozenset({"greeting"})
 
     greeting: str = Field(default="Hello", description="How `hello` greets.")

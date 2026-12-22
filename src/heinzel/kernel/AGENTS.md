@@ -18,7 +18,8 @@ purpose and ADR; read it before editing.
   `_soundscapes.py` before they become CSS or audio; stream hosts come only from `STREAM_PROVIDERS`, track hosts from
   `MEDIA_ORIGINS` (ADR 0044, 0058, 0166).
 - `ORG_SITE_PRECEDENCE` in `_layers.py` is the one private seam for the open org-site question (ADR 0040).
-- Fields a project `hz.toml` can't set are listed in `ignored_in_project` (`_settings.py`).
+- A project `hz.toml` sets only the fields in `allowed_in_project` (`_settings.py`); name every new field there or in
+  `ignored_in_project`, or `project_settings_test.py` fails.
 - Chat agents only propose calls (`ActionGate`, `ProposedCall`); the person's confirmation runs them (ADR 0045).
 - A module owns its session event vocabulary and projection; the kernel stores envelopes (`_session*.py`, ADR 0049).
 - Declare `requires=` on modules, operations and jobs; mark a read-only operation `optional=True` if it degrades

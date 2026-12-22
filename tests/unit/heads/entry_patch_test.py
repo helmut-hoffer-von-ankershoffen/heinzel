@@ -12,6 +12,7 @@ import pytest
 from heinzel.heads import api, cli
 from heinzel.heads.api import _serve as api_serve
 from heinzel.heads.cli import _main as cli_main
+from heinzel.kernel import Config
 
 pytestmark = pytest.mark.unit
 
@@ -20,6 +21,7 @@ class _Kernel:
     """Just enough of a booted kernel for the serve paths: settings and a recording resolver."""
 
     def __init__(self, directory: Path) -> None:
+        self.config = Config.empty()
         self.settings = SimpleNamespace(
             api_allowed_hosts=("fixture.host",), state_dir=directory / "state", activity_sampling=False
         )

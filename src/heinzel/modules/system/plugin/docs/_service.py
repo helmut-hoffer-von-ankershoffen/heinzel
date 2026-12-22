@@ -470,7 +470,7 @@ def _settings(section: str, let: SettingsLet) -> list[SettingDoc]:
                 default=default,
                 description=field.description or "",
                 environment=f"{env_prefix(section)}{key.upper()}",
-                ignored_in_project=key in let.model.ignored_in_project,
+                ignored_in_project=key in let.model.user_only_fields(),
             )
         )
     return found
