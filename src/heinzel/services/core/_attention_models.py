@@ -100,12 +100,22 @@ class Done(_Record):
 
 
 class Given(_Record):
-    """An answer given here, which counts while the calendar still says what it said then."""
+    """An answer given here, which counts until a fresh read of its meeting's calendar speaks for itself."""
 
     answer: Literal["accepted", "tentative", "declined"]
-    was: str | None = None
+    was: str | None = None  # what the calendar said before it; `UNKNOWN` when no fresh read told
     at: float = 0.0  # when, in epoch seconds
     sending: bool = False  # on its way to the calendar: it does not count yet, and holds back another
+    before: "Given | None" = None  # while on its way: the one that counts until then, and again if it fails
+    start: int = 0  # when the meeting was to start then, in epoch seconds; 0 when nobody knew
+
+    @property
+    def counts(self) -> "Given | None":
+        """The answer that counts now."""
+        return self.before if self.sending else self
+
+
+UNKNOWN = "unknown"
 
 
 class State(_Record):
@@ -230,6 +240,9 @@ class CalendarEvents(BaseModel):
     complete: bool = Field(
         default=True,
         description="Whether every selected calendar is in it: read now, or its last good read where it failed.",
+    )
+    kept: frozenset[str] = Field(
+        default=frozenset(), description="Ids of the events a failing calendar held before: shown, never evidence."
     )
     home: str | None = Field(
         default=None,

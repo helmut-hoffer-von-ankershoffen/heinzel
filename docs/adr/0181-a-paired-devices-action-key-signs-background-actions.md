@@ -146,9 +146,35 @@ specified in 0176's Actions section, which this record amends.
   row offered them so. `can` stays for apps from before the row. The web head's private `calendar-answer` answers one
   invitation from a card or an event's details in the same way, a decline only once the person confirmed what the
   organiser gets; no agent reaches it. New facts are kept beside `attention.json`, in a file of their own, so going
-  back to an older hz leaves it a file it can read. The calendar is the truth: an answer given here is only
-  a bridge until a complete read made after it says the same or something else, for two minutes at most, and a read
-  that is older, kept or incomplete changes nothing. Whatever way it is given, one answer is on its way at a time, the
-  same one again writes nothing, and once the calendar took it nothing after it is reported as a failure. What was promised to a next meeting (On my way, joined) ends
+  back to an older hz leaves it a file it can read. The calendar is the truth, by the table below.
+  Whatever way it is given, one answer is on its way at a time, the same one again writes nothing only when a fresh
+  read says it, one that failed can be sent again at once, and once the calendar took it nothing after it is reported
+  as a failure. What was promised to a next meeting (On my way, joined) ends
   with that meeting: another one is counted down to as always. After an act hz wakes the iPhones
   with an empty background push, so steps they scheduled themselves stop.
+
+### What a click is worth against the calendar
+
+A click makes hz announce (Accept, Maybe, and Join or On my way with the invitation accepted) or makes it quiet
+(Decline, and the silence of On my way and Join for exactly that meeting). Both hold until a **fresh** read contradicts
+them: one of that meeting's own calendar, begun after the click, not kept and not partial. What a failing calendar held
+before is shown until 15 minutes after each meeting's end and is never evidence. A doubt ends only the quiet kind, and
+on the loud side: the calendar did not confirm the write, it still says the old after 2 minutes, or the meeting moved by
+more than 15 minutes. When hz can't see a meeting it has shown, it says so (503) instead of "nothing", so that an app
+keeps its own steps.
+
+Each cell says what happens 1 minute after the click, 5 minutes after it, at the start and at the end of the meeting;
+`own` is the app's own steps, `-` nothing to show yet. A click that answers nothing (Join and On my way
+to an accepted meeting, a refused Decline) leaves the answer to whatever read there is. The click comes 9 minutes before a meeting of 20 minutes.
+`tests/integration/meeting_sequences_test.py` runs every cell of this table.
+
+| Click | Calendar says it | Calendar still says the old | Calendar says something else | Calendar fails | Calendar fails, hz restarted | Calendar says it, another one fails | Calendar moved the meeting 20 min | Calendar read before the click |
+| --- | --- | --- | --- | --- | --- | --- | --- | --- |
+| Accept | loud loud loud loud | loud loud loud loud | quiet quiet quiet quiet | loud loud loud loud | own own own own | loud loud loud loud | - - loud loud | loud loud loud loud |
+| Maybe | soft soft soft quiet | soft soft soft quiet | quiet quiet quiet quiet | soft soft soft quiet | own own own own | soft soft soft quiet | - - soft quiet | soft soft soft quiet |
+| Join and accept | quiet quiet quiet loud | quiet quiet quiet loud | quiet quiet quiet quiet | quiet quiet quiet loud | own own own own | quiet quiet quiet loud | - - loud loud | quiet quiet quiet loud |
+| On my way and accept | quiet quiet quiet loud | quiet quiet quiet loud | quiet quiet quiet quiet | quiet quiet quiet loud | own own own own | quiet quiet quiet loud | - - loud loud | quiet quiet quiet loud |
+| Join | quiet quiet quiet loud | quiet quiet quiet loud | quiet quiet quiet quiet | quiet quiet quiet loud | own own own own | quiet quiet quiet loud | - - loud loud | quiet quiet quiet quiet |
+| On my way | quiet quiet quiet loud | quiet quiet quiet loud | quiet quiet quiet quiet | quiet quiet quiet loud | own own own own | quiet quiet quiet loud | - - loud loud | quiet quiet quiet quiet |
+| Decline | quiet quiet quiet quiet | quiet loud loud loud | soft soft soft quiet | quiet quiet quiet quiet | quiet quiet quiet quiet | quiet quiet quiet quiet | - - loud loud | quiet quiet quiet quiet |
+| Decline, refused by the calendar | loud loud loud loud | loud loud loud loud | soft soft soft quiet | loud loud loud loud | own own own own | loud loud loud loud | - - loud loud | soft soft soft quiet |

@@ -8,15 +8,17 @@ between two.
 import threading
 from collections.abc import Callable
 from datetime import datetime, timedelta
+from pathlib import Path
 from typing import Literal
 
 import pytest
 from pydantic import BaseModel, ConfigDict, TypeAdapter
 
-from heinzel import Notifications
+from heinzel import HeinzelError, Notifications
 from heinzel.modules import org
 from heinzel.modules.org._attention_drafts import Writes
-from heinzel.modules.org._attention_service import FEATURE, push_due
+from heinzel.modules.org._attention_service import FEATURE, push_due, serve_read
+from heinzel.modules.org._steady import LastGood
 from heinzel.modules.system.notify._action_port import DeviceActionPort
 from heinzel.services.core._attention import CalendarEvents, CountdownAlert
 from tests.integration.web_attention_test import BOUNDARY, TOKEN, World, _drafted, _meeting
@@ -131,6 +133,7 @@ def test_a_later_answer_in_the_calendar_beats_the_one_given_here(day: World, lat
     assert day.read()["level"] == "full", "at once, though the calendar still says nothing"
     calendar(day, next="accepted")()
     assert day.read()["level"] == "full"
+    day.now = at(-8.9)
     calendar(day, next=later)()
     after = day.read()
     assert (None if after is None else after["level"]) == (None if later == "declined" else "soft")
@@ -415,15 +418,18 @@ def test_an_answer_that_went_out_is_a_success_whatever_happens_after(
     woken: list[int] = []
     monkeypatch.setattr(DeviceActionPort, "refresh_countdown", lambda self: woken.append(1))
     monkeypatch.setattr(org, "in_background", lambda work: work())
-    day.events = [_meeting("next", 60, 90).model_copy(update={"response": "pending"})]
+    day.events = [_meeting("next", 30, 60).model_copy(update={"response": "pending"})]
     day.unreadable = True
     assert answer_in_details(day, "next", "accepted").status_code == 200
     assert (day.declined, woken) == (["next"], [1])
     assert answer_in_details(day, "next", "accepted").status_code == 200
-    assert day.declined == ["next"], "the same answer again writes nothing"
+    assert day.declined == ["next", "next"], "written again while nobody can read whether it stands"
     day.unreadable = False
+    calendar(day, next="accepted")()
+    assert answer_in_details(day, "next", "accepted").status_code == 200
+    assert day.declined == ["next", "next"], "the same answer again writes nothing once the calendar says it"
     assert answer_in_details(day, "next", "tentative").status_code == 200
-    assert day.declined == ["next", "next"], "another answer does"
+    assert day.declined == ["next", "next", "next"], "another answer does"
 
 
 @pytest.mark.parametrize("second", ["tentative", "decline", "details"])
@@ -541,3 +547,173 @@ def test_facts_of_a_newer_hz_never_stop_the_countdown(day: World, settings) -> N
     more = settings.state_dir / "calendar-reminders/attention-more.json"
     more.write_text('{"records": 7, "answers": "?"}', encoding="utf-8")
     assert day.read()["muted"] is True
+
+
+ADR = Path(__file__).parents[2] / "docs/adr/0181-a-paired-devices-action-key-signs-background-actions.md"
+
+
+def _worth() -> dict[tuple[str, str], list[str]]:
+    """The table of the ADR: by click and by what the calendar does after it."""
+    lines = [line for line in ADR.read_text(encoding="utf-8").splitlines() if line.startswith("|")]
+    begin = next(number for number, line in enumerate(lines) if line.startswith("| Click |"))
+    rows = [[cell.strip() for cell in line.strip("|").split("|")] for line in lines[begin:]]
+    heads = [head.removeprefix("Calendar ") for head in rows[0][1:]]
+    return {(row[0], head): cell.split() for row in rows[2:] for head, cell in zip(heads, row[1:], strict=True)}
+
+
+WORTH = _worth()
+CLICKED = -9
+
+
+def _click(world: World, name: str) -> None:
+    refused = name.startswith("Decline, ")
+    world.refuse = "the calendar said no" if refused else None
+    if name.startswith("Decline"):
+        item = world.read()
+        draft = _drafted(world, item, "decline")
+        assert world.act(item, "approve", draft=draft["id"]).status_code == (502 if refused else 200)
+        world.refuse = None
+        return
+    act_name = {"Accept": "accept", "Maybe": "tentative"}.get(name.split(" and ", maxsplit=1)[0])
+    act_name = act_name or ("join" if name.startswith("Join") else "onmyway")
+    accepting = {"accept": True} if name.endswith("and accept") else {}
+    assert world.act(world.read(), act_name, **accepting).status_code == 200
+
+
+def _calendar_after(world: World, name: str, reads: str) -> Callable[[], CalendarEvents]:
+    """How the calendar is read after the click `name`."""
+    answer = {"Maybe": "tentative", "Decline": "declined"}.get(name, "accepted")
+    other = "tentative" if name.startswith("Decline") else "declined"
+    if reads.startswith("says it"):
+        calendar(world, next=answer)()
+    elif reads in {"says something else", "read before the click"}:
+        calendar(world, next=other)()
+    elif reads.startswith("moved"):
+        moves(world, "next", 20)()
+    world.failing = {"work"} if reads.endswith("another one fails") else {"team"} if "fails" in reads else set()
+    if reads.endswith("restarted"):
+        world.kernel.resolve(LastGood)._held.clear()
+    early = reads == "read before the click"
+
+    def read() -> CalendarEvents:
+        found = world.kernel.call(org.attention_events)
+        return found.model_copy(update={"at": at(CLICKED - 0.1)}) if early else found
+
+    return read
+
+
+def _shown_now(source: Callable[[], CalendarEvents], writes: Writes) -> str:
+    try:
+        item = serve_read(source, writes).object
+    except HeinzelError:
+        return "own"
+    if item is None or item.done is not None or item.mode != "free" or item.level == "silent":
+        return "quiet"
+    return "loud" if item.level == "full" else "soft"
+
+
+def _rung(source: Callable[[], CalendarEvents], world: World, writes: Writes, start: float, end: float) -> str:
+    phone, unsure = Phone(), False
+    for second in range(int(start * 60), int(end * 60) + 1, 20):
+        world.now = BOUNDARY + timedelta(seconds=second)
+        try:
+            push_due(source, phone, writes)
+        except HeinzelError:
+            unsure = True
+    said = [line for line in phone.rung.values() if line.startswith("0 ")]
+    if unsure:
+        return "own"
+    return "soft" if any("maybe" in line for line in said) else "loud" if said else "quiet"
+
+
+@pytest.mark.parametrize(("click", "reads"), WORTH, ids=lambda text: text.replace(" ", "-"))
+def test_what_a_click_is_worth_against_the_calendar(
+    make_kernel, monkeypatch: pytest.MonkeyPatch, click: str, reads: str
+) -> None:
+    monkeypatch.setenv("HZ_FEATURES", FEATURE)
+    world = World(make_kernel, monkeypatch, writes=True, calendars=("work", "team"))
+    world.register()
+    before = "pending" if click in {"Accept", "Maybe"} or click.endswith("and accept") else "accepted"
+    world.events = [_meeting("earlier", -50, -30), _meeting("next", 0, 20).model_copy(update={"response": before})]
+    world.held = {"next": "team"}
+    world.now = at(CLICKED)
+    _click(world, click)
+    source, writes = _calendar_after(world, click, reads), Writes(mail=True, calendar=True)
+    start = 20 if reads.startswith("moved") else 0
+    found = []
+    for minute in (-8, -4):
+        world.now = at(minute)
+        now = _shown_now(source, writes)
+        found.append("-" if start else now)
+    found += [
+        _rung(source, world, writes, start - 3, start + 1),
+        _rung(source, world, writes, start + 14, start + 21),
+    ]
+    assert found == WORTH[click, reads]
+
+
+def test_the_table_of_clicks_is_whole() -> None:
+    assert len(WORTH) == 64
+    assert {len(cell) for cell in WORTH.values()} == {4}
+
+
+def decline_twice(day: World) -> list[int]:
+    day.refuse = "the calendar said no"
+    item = day.read()
+    draft = _drafted(day, item, "decline")
+    first = day.act(item, "approve", draft=draft["id"])
+    again = first.json()
+    day.refuse = None
+    second = day.act(again["object"], "approve", draft=again["draft"]["id"])
+    return [first.status_code, second.status_code]
+
+
+def test_a_decline_the_calendar_refused_can_be_sent_again_at_once(day: World) -> None:
+    day.events = [_meeting("next", 0, 60)]
+    day.now = at(-9)
+    assert decline_twice(day) == [502, 200]
+    assert day.declined == ["next"]
+
+
+def test_a_refused_answer_leaves_the_one_before_it(day: World) -> None:
+    day.events = [_meeting("next", 0, 60).model_copy(update={"response": "pending"})]
+    day.now = at(-9)
+    assert day.act(day.read(), "accept").json()["answered"] is True
+    day.refuse = "the calendar said no"
+    assert answer_in_details(day, "next", "declined").status_code >= 400
+    assert day.read()["level"] == "full"
+
+
+def test_accepted_again_after_a_decline_in_the_calendar_is_written(day: World) -> None:
+    day.events = [_meeting("next", 0, 60).model_copy(update={"response": "pending"})]
+    day.now = at(-9)
+    assert answer_in_details(day, "next", "accepted").status_code == 200
+    calendar(day, next="declined")()
+    day.now = at(-8.8)
+    assert answer_in_details(day, "next", "accepted").status_code == 200
+    assert day.declined == ["next", "next"]
+
+
+@pytest.mark.parametrize("raw", [False, True], ids=["refuses", "breaks"])
+def test_the_end_and_the_next_start_are_pushed_while_the_calendar_fails(
+    make_kernel, monkeypatch: pytest.MonkeyPatch, raw: bool
+) -> None:
+    monkeypatch.setenv("HZ_FEATURES", FEATURE)
+    world = World(make_kernel, monkeypatch, writes=True, calendars=("work", "team"))
+    world.register()
+    world.events = [_meeting("current", -60, 0), _meeting("next", 10, 60)]
+    world.held = {"next": "team"}
+    world.now = at(-40)
+    world.read()
+    world.failing, world.unreadable = {"work", "team"}, raw
+    phone = Phone()
+
+    def source() -> CalendarEvents:
+        return world.kernel.call(org.attention_events)
+
+    for second in range(-40 * 60, 13 * 60, 20):
+        world.now = BOUNDARY + timedelta(seconds=second)
+        push_due(source, phone, Writes(mail=True, calendar=True))
+    rung = list(phone.rung.values())
+    assert said(rung, "Time is up") == ["0 Time is up. next in 10 minutes."]
+    assert said(rung, "Now.") == ["0 Now."]

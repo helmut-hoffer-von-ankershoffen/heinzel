@@ -313,17 +313,17 @@ def test_an_answer_given_here_counts_before_the_calendar_says_so() -> None:
     assert first is not None
     about = anchor_of(event, "example")
 
-    def answered(answer: Any, was: str = "pending") -> Object | None:
-        held = {about: Given(answer=answer, was=was)}
+    def answered(answer: Any, **sent: Any) -> Object | None:
+        held = {about: Given(answer=answer, was="pending", **sent)}
         return plan([event], at(-4), provider="example", answers=held)
 
     accepted = answered("accepted")
     assert accepted is not None
     assert (accepted.id, accepted.level, accepted.answer) == (first.id, "full", "accepted")
     assert answered("declined") is None
-    since = answered("accepted", was="tentative")
-    assert since is not None
-    assert since.answer == "pending", "the calendar no longer says what it said at the click: it is right"
+    waiting = answered("declined", sending=True, before=Given(answer="accepted", was="pending"))
+    assert waiting is not None
+    assert waiting.answer == "accepted", "one on its way does not count yet; the one before it still does"
 
 
 @pytest.mark.parametrize(

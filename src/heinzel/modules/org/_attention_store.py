@@ -46,6 +46,10 @@ class Record(BaseModel):
     anchor: str = ""
     """A digest of the meeting without its start time, and that start: what finds the record of a moved meeting."""
     start: int = 0
+    until: int = 0
+    """How long an app may still have steps of it, in epoch seconds."""
+    about: frozenset[str] = frozenset()
+    """The names of the meetings it was last shown with."""
 
 
 class _More(BaseModel):
@@ -82,7 +86,10 @@ def _loaded(path: Path, more: Path, now: datetime) -> Store:
     for name, record in records.items():
         held = facts.records.get(name)
         if held is not None and held.rev == record.state.rev:
-            state = State.model_validate(record.state.model_dump() | held.state)
+            try:
+                state = State.model_validate(record.state.model_dump() | held.state)
+            except ValidationError:
+                continue
             records[name] = record.model_copy(update={"state": state, "draft": held.draft or record.draft})
     fresh = {name: record for name, record in records.items() if now - record.touched <= KEEP}
     return Store(records=fresh, folder=path.parent, answers=facts.answers)

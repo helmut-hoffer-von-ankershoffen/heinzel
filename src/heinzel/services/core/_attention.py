@@ -13,6 +13,7 @@ from datetime import UTC, datetime, timedelta
 from heinzel.services.core._attention_choices import Can, Choice, Mode, choices, level, permitted
 from heinzel.services.core._attention_models import (
     HATS,
+    UNKNOWN,
     Also,
     Asked,
     AttentionAnswer,
@@ -314,15 +315,15 @@ def stage(item: Object, now: datetime) -> int:
 
 
 def _known_answers(events: list[Event], answers: Mapping[str, Given], provider: str) -> list[Event]:
-    """The meetings, with the answers given here that the calendar may not say yet; one declined here is gone.
+    """The meetings, with the answers given here that still count; one declined here is gone.
 
-    An answer holds only while the calendar still says what it said at the click: a later answer there wins.
+    Which ones still count is decided where the calendar's reads are known (`_attention_answers.believe`).
     """
-    given = {name: held for name, held in answers.items() if not held.sending}
+    given = {name: held for name, sent in answers.items() if (held := sent.counts) is not None}
     if not given:
         return meetings(events)
     known = [
-        event if held is None or held.was != event.response else event.model_copy(update={"response": held.answer})
+        event if held is None else event.model_copy(update={"response": held.answer})
         for event in events
         for held in (given.get(anchor_of(event, provider)),)
     ]
@@ -587,6 +588,8 @@ def _select(objects: list[Object], now: datetime) -> Object | None:
 
 __all__ = [
     "HATS",
+    "MOVED_FAR",
+    "UNKNOWN",
     "Also",
     "Asked",
     "AttentionAnswer",

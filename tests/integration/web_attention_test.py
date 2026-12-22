@@ -171,6 +171,7 @@ class World:
             fixturemail=mail,
             config=Config(files=(), data={"capabilities": capabilities}),
         )
+        self.kernel = kernel
         self.client = WebHarness(kernel, token=TOKEN, port=8000).client()
         session = {"Authorization": f"Bearer {TOKEN}"}
         paired = self.client.post("/api/_web/device", headers=session, json={"name": "phone"}).json()
