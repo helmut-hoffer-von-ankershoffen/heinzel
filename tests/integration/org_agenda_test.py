@@ -96,6 +96,8 @@ def test_without_a_calendar_the_agenda_says_what_to_run(make_kernel):
         "timezone": agenda.json()["timezone"],
         "current": None,
         "next": None,
+        "asked": None,
+        "unanswered": 0,
         "current_where": None,
         "next_where": None,
         "calendar": None,

@@ -641,11 +641,11 @@ def _sibling_project(get: JsonGetter, base: str, revision: str, name: str) -> tu
     return None
 
 
-def github_getter(token: SecretStr | None) -> JsonGetter:
+def github_getter(token: SecretStr | None, read: Callable[..., Any] | None = None) -> JsonGetter:
     """Reads the GitHub API through the gh CLI when it is installed, so private repositories work with your login.
 
     Without gh, it falls back to an https GET with `token` (public repositories only, ADR 0033). Either way a missing
-    repository, ref or file raises `LookupError`.
+    repository, ref or file raises `LookupError`. `read` replaces that GET (`_github_kept`).
     """
     gh = shutil.which("gh")
 
@@ -674,7 +674,7 @@ def github_getter(token: SecretStr | None) -> JsonGetter:
 
     def through_https(path: str, hint: str = gh_errors.GH_MISSING_HINT) -> Any:  # noqa: ANN401 - free-form JSON
         try:
-            return get_json(f"{GITHUB_API}/{path}", token, TIMEOUT)
+            return (read or get_json)(f"{GITHUB_API}/{path}", token, TIMEOUT)
         except urllib.error.HTTPError as exc:
             if exc.code == 404:  # noqa: PLR2004 - not found
                 exc.close()

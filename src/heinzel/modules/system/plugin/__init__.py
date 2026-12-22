@@ -36,6 +36,7 @@ from heinzel.modules.system.plugin._refresh_models import PluginRefresh
 from heinzel.modules.system.plugin._service import TEMPLATE, PluginService
 from heinzel.modules.system.plugin._setup import SetupService
 from heinzel.modules.system.plugin._setup_models import Checklist, SetupBind, SetupResult
+from heinzel.services.install._own_wheel import OwnWheel
 
 
 def render_change(change: PluginChange) -> RenderableType:
@@ -87,6 +88,7 @@ module.settings(PluginSettings)
 def _plugin_service(kernel: Kernel, installation: Installation, settings: PluginSettings) -> PluginService:
     lifecycle = kernel.resolve(DaemonInstallationLifecycle) if kernel.provides(DaemonInstallationLifecycle) else None
     web = kernel.resolve(WebHeadRefresh) if kernel.provides(WebHeadRefresh) else None
+    installation.own_wheel = OwnWheel(kernel.settings.cache_dir)
     return PluginService(kernel, installation, settings, lifecycle=lifecycle, web=web)
 
 

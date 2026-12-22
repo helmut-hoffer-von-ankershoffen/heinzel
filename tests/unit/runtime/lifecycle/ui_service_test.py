@@ -467,6 +467,7 @@ def test_a_graphic_widget_keeps_its_old_shape_and_adds_a_detail_and_compact_rows
         "icon_label": "Snow",
         "detail": "0% rain",
         "hint": None,
+        "clock_zone": None,
         "tone": "neutral",
         "timeline": None,
         "spark": None,
@@ -525,6 +526,20 @@ def test_a_row_carries_a_generic_24_hour_timeline_with_words_and_bounds():
     ):
         with pytest.raises(ValidationError):
             Timeline.model_validate(strip(**fields))
+
+
+def test_a_graphic_and_its_rows_name_the_zone_whose_time_the_app_shows():
+    from pydantic import ValidationError
+
+    from heinzel import GraphicRow, GraphicWidget
+
+    row = GraphicRow(label="Berlin", value="12:00", clock_zone="Europe/Berlin")
+    widget = GraphicWidget(label="Timezones", value="12:00", clock_zone="Europe/Berlin", rows=[row])
+    assert (widget.clock_zone, widget.rows[0].clock_zone) == ("Europe/Berlin", "Europe/Berlin")
+    assert GraphicWidget(label="Commute", value="12 min").clock_zone is None
+    for shape in (GraphicWidget, GraphicRow):
+        with pytest.raises(ValidationError, match="IANA time zone"):
+            shape(label="Berlin", value="12:00", clock_zone="Berlin")
 
 
 def test_a_widget_declares_the_names_it_replaces_and_refuses_ones_that_cannot_work():

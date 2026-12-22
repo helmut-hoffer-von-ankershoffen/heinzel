@@ -25,14 +25,14 @@ import signal
 import sys
 import threading
 import time
-from collections.abc import Callable, Mapping
+from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass, field
 from datetime import datetime, timedelta
 from typing import TYPE_CHECKING, cast
 
 from pydantic import TypeAdapter
 
-from heinzel import HeinzelError, JobInactive, __version__
+from heinzel import HeinzelError, JobInactive, JobLet, __version__
 from heinzel.kernel._logging import log_event
 from heinzel.modules.system.daemon._children import ProcessSpawner
 from heinzel.modules.system.daemon._jobs import Due, Job
@@ -52,14 +52,16 @@ from heinzel.modules.system.daemon._runtime import TickLog, acquire, describe, l
 from heinzel.modules.system.daemon._scheduler import (
     DRAIN_SECONDS,
     EXIT_INACTIVE,
+    EXIT_TIMED_OUT,
     OVERDUE,
     Scheduler,
     Spawner,
-    Task,
 )
+from heinzel.modules.system.daemon._task_state import Task
 from heinzel.modules.system.daemon._wakeups import Wakeups
 from heinzel.services.core import _activity_recorder as activity
 from heinzel.services.core._activity import sampling
+from heinzel.services.core._job_start import JobStart, job_starts, loaded_lets
 
 if TYPE_CHECKING:
     from datetime import tzinfo
@@ -77,8 +79,15 @@ KEEPING_LABELS = {"org:calendar-reminders": "Calendar reminders"}
 """Plain words for why the service keeps running, by resident task (e9g0); others show their id."""
 
 
+TRIED = "It is tried at its next time, at most once an hour, and runs again when that finishes in time"
+NEEDS_ANOTHER_VERSION = "It runs again with another version of hz or of its plugin"
+"""What lifts a quarantine for running too long (another version does too), and any other."""
+
+
 class ResidentService:
     """`serve`, `run-job` and `resume-job` of DaemonService; their state lives on the service."""
+
+    _starting_alone: Sequence[str] = ()
 
     if TYPE_CHECKING:
         _clock: Callable[[], datetime]
@@ -121,9 +130,11 @@ class ResidentService:
         Raises:
             HeinzelError: If `job` names no registered job, or a resident job is given a slot.
         """
-        jobs = self._jobs()
-        job = self._current_id(job, jobs)
-        found = next((item for item in jobs if item.id == job), None)
+        found = self._declared(job)
+        if found is None:
+            jobs = self._jobs()
+            job = self._current_id(job, jobs)
+            found = next((item for item in jobs if item.id == job), None)
         if found is None:
             msg = f"No job {job!r}; `hz system daemon jobs` lists them."
             raise HeinzelError(msg)
@@ -146,6 +157,12 @@ class ResidentService:
             if handle is not None:
                 release(handle)
             log.close()
+
+    def _declared(self, job: str) -> Job | None:
+        """The job a loaded module declares under exactly this id, which no other plugin can change; None to ask all."""
+        lets = loaded_lets(self._kernel, JobLet)
+        let = next((let for record, let in lets if f"{record.qualname}:{let.name}" == job), None)
+        return Job(id=job, let=let) if let is not None and self._kernel.available(let.func) else None
 
     def _run_resident(self, job: Job, now: datetime) -> JobRun:
         try:
@@ -212,8 +229,10 @@ class ResidentService:
             task.id: Quarantine(
                 since=since.astimezone(self._zone) if (since := task.quarantined_since or task.last) else None,
                 reason=task.error or "it failed repeatedly",
-                lifted_by="It runs again with another version of hz or of its plugin, or now with "
-                f"`hz system daemon resume-job {task.id}`",
+                lifted_by=f"{f'{TRIED}. {NEEDS_ANOTHER_VERSION}' if task.trial or task.next else NEEDS_ANOTHER_VERSION}"
+                f", or now with `hz system daemon resume-job {task.id}`",
+                trying=task.trial,
+                next_trial=task.next.astimezone(self._zone) if task.next else None,
             )
             for task in stopped
         }
@@ -397,6 +416,12 @@ class ResidentService:
             release=free,
         )
 
+    @property
+    def alone(self) -> list[str]:
+        """The jobs the resident service starts with only their own plugin loaded, from its heartbeat."""
+        jobs = cast("dict[str, object]", self._read_state("heartbeat.json")).get("alone")
+        return [job for job in cast("list[object]", jobs) if isinstance(job, str)] if isinstance(jobs, list) else []
+
     def _loop_once(self, scheduler: Scheduler, started: datetime, *, manager_bound: bool) -> float:
         scheduler.paused = self.paused
         self._consume_resume_requests(scheduler)
@@ -407,8 +432,17 @@ class ResidentService:
 
     def _spawner(self) -> Spawner:
         """Children run this interpreter's hz, the same code as the supervisor, with its environment."""
+        starts: Mapping[str, JobStart] = {}
+        try:
+            starts = {} if self._daemon.load_all_plugins else job_starts(self._kernel)
+        except Exception as exc:  # noqa: BLE001 - only a saving: unreadable plugin metadata means full starts
+            log_event(logger, "daemon.starts.unknown", level=logging.WARNING, problem=describe(exc))
+        starts = {job: start for job, start in starts.items() if not self._daemon.loads_all(job)}
+        self._starting_alone = sorted(starts)
         return ProcessSpawner(
-            command=(sys.executable, "-m", "heinzel"), stderr=self.log_path.parent / "children.err.log"
+            command=(sys.executable, "-m", "heinzel"),
+            stderr=self.log_path.parent / "children.err.log",
+            starts=starts,
         )
 
     def _attest_start(self) -> bool:
@@ -437,6 +471,7 @@ class ResidentService:
             "supervisor": {"pid": os.getpid(), "since": started.isoformat(), "version": __version__, "rss_mb": _rss()},
             "tasks": tasks,
             "wakes": scheduler.wakes,
+            "alone": self._starting_alone,
         }
         if stopped:
             heartbeat["stopped_at"] = now.isoformat()
@@ -492,7 +527,7 @@ def _rss() -> float | None:
 
 
 def exit_code(run: JobRun) -> int:
-    """A child's exit code: 1 failed, EXIT_INACTIVE for a resident job with nothing to do, else 0."""
+    """A child's exit code: 1 failed or EXIT_TIMED_OUT, EXIT_INACTIVE for a resident job with nothing to do, else 0."""
     if run.disposition is Disposition.FAILED:
-        return 1
+        return EXIT_TIMED_OUT if run.timed_out else 1
     return EXIT_INACTIVE if run.wake is Wake.RESIDENT and run.disposition is Disposition.SKIPPED else 0

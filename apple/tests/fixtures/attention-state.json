@@ -6,14 +6,170 @@
     "mode": "meet-follow",
     "target": 1796637600,
     "next_start": 1796637600,
-    "current": {"title": "Roadmap sync"},
-    "next": {"title": "Supplier review", "place": "Room Linde", "where": "Room Linde", "join": "https://meet.example.com/x", "address": "Room Linde"},
-    "speaker": {"name": "Mina", "hat": "#0f766e", "session": "hz-01ARZ3NDEKTSV4RRFFQ69G5FAV"},
+    "current": {
+      "title": "Roadmap sync",
+      "private": false,
+      "kind": "meeting"
+    },
+    "next": {
+      "title": "Supplier review",
+      "private": false,
+      "place": "Room Linde",
+      "where": "Room Linde",
+      "join": "https://meet.example.com/x",
+      "address": "Room Linde",
+      "people": 1
+    },
+    "speaker": {
+      "name": "Mina",
+      "hat": "#0f766e",
+      "session": "hz-01ARZ3NDEKTSV4RRFFQ69G5FAV"
+    },
     "told": false,
     "muted": false,
     "skip": false,
     "quiet": false,
     "done": null,
-    "can": ["gonext", "extend", "mute", "skip"]
+    "can": [
+      "join",
+      "onmyway",
+      "extend",
+      "late",
+      "ended",
+      "decline",
+      "gonext",
+      "mute",
+      "skip"
+    ],
+    "level": "full",
+    "answer": "accepted",
+    "organizer": null,
+    "choices": [
+      {
+        "act": "join",
+        "word": "join",
+        "more": false,
+        "primary": false,
+        "enabled": true,
+        "tells": false,
+        "accept": false
+      },
+      {
+        "act": "onmyway",
+        "word": "onmyway",
+        "more": false,
+        "primary": true,
+        "enabled": true,
+        "tells": false,
+        "accept": false
+      },
+      {
+        "act": "extend",
+        "word": "stay",
+        "more": false,
+        "primary": false,
+        "enabled": true,
+        "tells": true,
+        "accept": false
+      },
+      {
+        "act": "late",
+        "word": "late",
+        "more": true,
+        "primary": false,
+        "enabled": true,
+        "tells": true,
+        "accept": false
+      },
+      {
+        "act": "late",
+        "word": "break_late",
+        "more": true,
+        "primary": false,
+        "enabled": true,
+        "tells": true,
+        "accept": false
+      },
+      {
+        "act": "ended",
+        "word": "ended",
+        "more": true,
+        "primary": false,
+        "enabled": true,
+        "tells": false,
+        "accept": false
+      },
+      {
+        "act": "decline",
+        "word": "decline",
+        "more": true,
+        "primary": false,
+        "enabled": true,
+        "tells": true,
+        "accept": false
+      },
+      {
+        "act": "mute",
+        "word": "mute",
+        "more": true,
+        "primary": false,
+        "enabled": true,
+        "tells": false,
+        "accept": false
+      },
+      {
+        "act": "skip",
+        "word": "hide",
+        "more": true,
+        "primary": false,
+        "enabled": true,
+        "tells": false,
+        "accept": false
+      }
+    ],
+    "also": null,
+    "follows": false,
+    "level_after": null,
+    "ended_at": null,
+    "after": null,
+    "prices": [
+      {
+        "minutes": 5,
+        "costs": "waits",
+        "title": "Supplier review",
+        "takes": 5,
+        "people": 1,
+        "late": 1,
+        "says": ""
+      },
+      {
+        "minutes": 10,
+        "costs": "waits",
+        "title": "Supplier review",
+        "takes": 10,
+        "people": 1,
+        "late": 1,
+        "says": ""
+      },
+      {
+        "minutes": 15,
+        "costs": "waits",
+        "title": "Supplier review",
+        "takes": 15,
+        "people": 1,
+        "late": 1,
+        "says": ""
+      }
+    ],
+    "extended": 0,
+    "go_at": 1796637300,
+    "pause": false,
+    "followed": null,
+    "nudge": false,
+    "saved": null,
+    "either": null,
+    "runs_until": null,
+    "then": null,
+    "away": false
   }
 }

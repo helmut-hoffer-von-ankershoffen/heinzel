@@ -225,3 +225,8 @@ data.
   under a sandboxing policy that loads and runs nothing; the app draws it as an image, never as markup. Refused: inline
   SVG (markup from a plugin in the page), recolouring through a CSS mask (it would lose the colours asked for), and a
   union in `icon` (every reader of `icon` would have to handle a new shape).
+
+- Amendment, 2026-12-22: a `GraphicWidget` and a `GraphicRow` may name a time zone as `clock_zone`. The app then shows
+  the time there from its own clock, with one timer for the page that rests while it is hidden; the time of the last
+  reading was up to five minutes old. `value` stays required: the CLI, MCP, an older app and a browser that doesn't
+  know the zone show it. An optional field, so existing plugins are unaffected.

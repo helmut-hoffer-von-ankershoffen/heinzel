@@ -50,7 +50,7 @@ class WorkspaceInstalledVersion(BaseModel):
     source: Literal["pypi", "release", "edge", "url", "git", "local"] | None = Field(
         default=None, description="Where the uv tool receipt installs Core from, without its ref; null if unknown."
     )
-    channel: Literal["stable", "edge", "main"] | None = Field(
+    channel: Literal["stable", "beta", "edge", "main"] | None = Field(
         default=None, description="The update channel this installation follows; null if unknown."
     )
 
@@ -190,10 +190,15 @@ def _source(installation: Installation) -> Literal["pypi", "release", "edge", "u
     return "edge" if pin.is_edge else _SOURCES.get(pin.kind)
 
 
-_CHANNELS: dict[str, Literal["stable", "edge", "main"]] = {"stable": "stable", "edge": "edge", "main": "main"}
+_CHANNELS: dict[str, Literal["stable", "beta", "edge", "main"]] = {
+    "stable": "stable",
+    "beta": "beta",
+    "edge": "edge",
+    "main": "main",
+}
 
 
-def _channel(kernel: object) -> Literal["stable", "edge", "main"] | None:
+def _channel(kernel: object) -> Literal["stable", "beta", "edge", "main"] | None:
     try:
         channel: object = getattr(
             getattr(kernel, "settings", None), "update_channel", None

@@ -800,6 +800,73 @@ try {
     }
     result.share = { cancellation: true, failure: true, copy: true, unsupported: true, wraps: true };
   }
+  if (cases.some((spec) => spec.name === "short-landscape")) {
+    stage("short-landscape-calendar");
+    // The iPhone app has the whole screen: up to 440 px high in landscape, with the notch and the home indicator.
+    for (const [width, height, notched] of [
+      [844, 320, false],
+      [874, 402, true],
+      [912, 420, true],
+      [932, 430, true],
+      [956, 440, true],
+    ]) {
+      const name = `short-landscape calendar ${width} x ${height}`;
+      const page = await browser.newPage({
+        viewport: { width, height },
+        isMobile: true,
+        hasTouch: true,
+        serviceWorkers: "block",
+      });
+      await page.addInitScript(() =>
+        localStorage.setItem("hz.onboarding", JSON.stringify({ step: "you", visited: [], closed: true })),
+      );
+      await page.route("**/api/org/calendar-reminders-status", (route) =>
+        route.fulfill({ json: { enabled: false, service: "not installed", unit: null, owner: null } }),
+      );
+      const now = Date.now();
+      const day = 86_400_000;
+      await page.route(/\/api\/org\/calendar(\?|$)/, (route) =>
+        route.fulfill({
+          json: {
+            timezone: "UTC",
+            since: new Date(now - 3 * day).toISOString(),
+            until: new Date(now + 4 * day).toISOString(),
+            events: [],
+            problem: null,
+            fix: null,
+            warnings: ["The team calendar could not be read."],
+          },
+        }),
+      );
+      await page.goto(url);
+      await page.locator("#splash").waitFor({ state: "hidden", timeout: 15_000 });
+      if (notched)
+        await page.evaluate(() => {
+          const { style } = document.documentElement;
+          style.setProperty("--hz-safe-area-left", "59px");
+          style.setProperty("--hz-safe-area-right", "59px");
+          style.setProperty("--hz-safe-area-bottom", "21px");
+        });
+      await page.getByRole("button", { name: "Open calendar", exact: true }).first().click();
+      const calendar = page.getByRole("tabpanel", { name: "Calendar" });
+      await calendar.getByText("The team calendar could not be read.").waitFor();
+      await assertShownAtRest(page, calendar, name);
+      const area = calendar.locator("[data-calendar-scroll]");
+      const room = await area.boundingBox();
+      assert.ok(room && room.height >= 100, `${name}: too little room for the events ${JSON.stringify(room)}`);
+      // The last action is reached by scrolling the panel itself, and is then whole and above the footer.
+      await area.evaluate((element) => element.scrollTo({ top: element.scrollHeight }));
+      const button = await calendar.getByRole("link", { name: "Notification settings" }).boundingBox();
+      assert.ok(
+        button && button.y >= room.y - 1 && button.y + button.height <= room.y + room.height + 1,
+        `${name}: the last action is cut off ${JSON.stringify({ button, room })}`,
+      );
+      await assertContained(page, calendar.getByRole("button", { name: "Close calendar" }), `${name}: close`);
+      await page.screenshot({ path: join(shots, `mobile-calendar-${width}x${height}.png`) });
+      await page.close();
+    }
+  }
+
   for (const spec of cases) {
     stage(`viewport-${spec.name}-start`);
     const context = await browser.newContext({

@@ -374,15 +374,19 @@ def test_a_release_candidate_sorts_below_its_final_and_above_the_previous_one():
     assert key("0.9.2") < key("0.9.66")
 
 
-def test_a_release_candidate_needs_its_own_foreground_row():
-    """No inheritance: release preparation adds each rc's own row (scripts/prepare_release_ui.py)."""
-    final = max(harness.FOREGROUND_UI, key=harness.release_key)
-    with pytest.raises(harness.StepFailed):
-        harness.foreground_ui_command(f"{final}rc1")
+def test_an_unlisted_candidate_above_every_row_takes_the_newest_command(monkeypatch):
+    """Its own row is on its release branch only; a final, or a version below the newest row, stays unknown."""
+    rows = {"0.9.66": ("ui", "old"), "0.9.99rc10": ("ui", "ten"), "0.9.99rc2": ("ui", "two")}
+    monkeypatch.setattr(harness, "FOREGROUND_UI", rows)
+    for version, name in {"0.9.99rc2": "two", "0.9.99rc11": "ten", "0.9.100rc1": "ten"}.items():
+        assert harness.foreground_ui_command(version) == ("ui", name)
+    for version in ("0.9.99rc9", "0.9.67rc1", "0.9.99", "0.9.100", "0.9.100rc0", "0.9.100.dev1", ""):
+        with pytest.raises(harness.StepFailed, match="no recognized foreground UI command"):
+            harness.foreground_ui_command(version)
 
 
-def test_a_release_candidate_run_binds_the_rc_tag_assets_and_accepts_only_that_core(monkeypatch, tmp_path):
-    version = "1.2.4rc1"
+def bind_candidate_release(monkeypatch, tmp_path, version):
+    """`bind_release_candidate` for a published release of `version` whose downloads are answered here."""
     base = "https://github.com/helmut-hoffer-von-ankershoffen"
     wheel_url = f"{base}/heinzel/releases/download/v{version}/heinzel-{version}-py3-none-any.whl"
     profile_url = f"{base}/heinzel-plugins/releases/download/app-v{version}/standard.json"
@@ -415,10 +419,122 @@ def test_a_release_candidate_run_binds_the_rc_tag_assets_and_accepts_only_that_c
         accept_profile_sha256=None,
     )
     report, _, candidate = harness.bind_release_candidate(args, tmp_path)
-    assert asked[0] == wheel_url  # the rc's own release tag, never an edge-v tag
+    assert asked[0] == wheel_url  # its own release tag, never an edge-v tag
     assert (report["core_wheel_sha256"], candidate["version"]) == (digest, version)
-    assert harness.is_accepted_core(version)
+
+
+def test_a_release_candidate_run_binds_the_rc_tag_assets_and_accepts_only_that_core(monkeypatch, tmp_path):
+    bind_candidate_release(monkeypatch, tmp_path, "1.2.4rc1")
+    assert harness.is_accepted_core("1.2.4rc1")
     assert not harness.is_accepted_core("1.2.4rc2")
+
+
+TABLE = '"""harness"""\nFOREGROUND_UI = {\n    "0.9.99": ("ui", "serve"),\n}\n'
+PROJECT = '[project]\nname = "heinzel"\nversion = "0.9.99"\n'
+
+
+class Stamps:
+    """A Core repository whose release branches carry stamps; the harness clones it like GitHub's."""
+
+    def __init__(self, folder, monkeypatch):
+        self.root = folder / "origin"
+        self.root.mkdir()
+        self.git("init", "--quiet", "--initial-branch=main")
+        self.base = self.commit(
+            {"pyproject.toml": PROJECT, "scripts/acceptance/run_acceptance.py": TABLE, "code.py": ""}
+        )
+        monkeypatch.setenv("GIT_CONFIG_COUNT", "1")  # git alone finds the repository here instead of on GitHub
+        monkeypatch.setenv("GIT_CONFIG_KEY_0", f"url.{self.root.as_uri()}.insteadOf")
+        monkeypatch.setenv("GIT_CONFIG_VALUE_0", harness.CORE_REPOSITORY)
+        load_rule = importlib.util.spec_from_file_location
+
+        def with_this_floor(name, path):
+            spec = load_rule(name, path)
+            if name == "_acceptance_source_rule":
+                run = spec.loader.exec_module
+
+                def exec_module(module):
+                    run(module)
+                    module.FLOOR = self.base
+
+                monkeypatch.setattr(spec.loader, "exec_module", exec_module)
+            return spec
+
+        monkeypatch.setattr(importlib.util, "spec_from_file_location", with_this_floor)
+
+    def git(self, *arguments):
+        names = ("-c", "user.name=F", "-c", "user.email=f@example.invalid", "-c", "commit.gpgSign=false")
+        command = ["git", *names, "-c", "tag.gpgSign=false", *arguments]
+        done = subprocess.run(command, cwd=self.root, capture_output=True, text=True, check=True, timeout=scaled(20))
+        return done.stdout.strip()
+
+    def commit(self, files):
+        for name, text in files.items():
+            (self.root / name).parent.mkdir(parents=True, exist_ok=True)
+            (self.root / name).write_text(text)
+        self.git("add", "--all")
+        self.git("commit", "--quiet", "--message", "change")
+        return self.git("rev-parse", "HEAD")
+
+    def stamp(self, version, *, row=True, more=None, annotated=True):
+        """Cut `version` on its release branch and tag it, as candidate.yml does; `more` is what a stamp may not do."""
+        self.git("checkout", "--quiet", "-b", f"release/v{version}", "main")
+        files = {"pyproject.toml": PROJECT.replace("0.9.99", version)}
+        if row:
+            line = f'    "{version}": ("ui", "serve"),\n'
+            files["scripts/acceptance/run_acceptance.py"] = TABLE.replace("}\n", line + "}\n")
+        self.commit(files | (more or {}))
+        self.git("tag", *(["--annotate", "--message", version] if annotated else []), f"v{version}")
+        self.git("checkout", "--quiet", "main")
+
+
+def test_a_plain_candidate_starts_with_the_command_that_its_stamp_lists(monkeypatch, tmp_path):
+    """0.9.100 is a candidate by its stamp on release/v0.9.100; main's own table does not know it."""
+    monkeypatch.setattr(harness, "FOREGROUND_UI", {"0.9.99": ("ui", "serve")})
+    stamps = Stamps(tmp_path, monkeypatch)
+    stamps.stamp("0.9.100")
+    bind_candidate_release(monkeypatch, tmp_path, "0.9.100")
+    assert harness.foreground_ui_command("0.9.100") == ("ui", "serve")
+    assert harness.is_accepted_core("0.9.100")
+
+
+@pytest.mark.parametrize(
+    ("cut", "refusal"),
+    [
+        (lambda _: None, "git could not read the stamp"),  # no tag: never stamped
+        (lambda stamps: stamps.git("tag", "--annotate", "--message", "x", "v0.9.100"), "a commit of main"),
+        (lambda stamps: stamps.stamp("0.9.100", more={"code.py": "changed"}), "no genuine stamp"),
+        (lambda stamps: stamps.stamp("0.9.100", more={"pyproject.toml": PROJECT}), "no genuine stamp"),
+        (lambda stamps: stamps.stamp("0.9.100", more={"pyproject.toml": PROJECT + "#"}), "no genuine stamp"),
+        (lambda stamps: stamps.stamp("0.9.100", annotated=False), "no genuine stamp"),
+        (lambda stamps: stamps.stamp("0.9.100", row=False), "lists no foreground UI command"),
+        (  # the branch moved on after the tag
+            lambda stamps: (stamps.stamp("0.9.100"), stamps.git("branch", "--force", "release/v0.9.100", "main")),
+            "no genuine stamp",
+        ),
+        (  # another version's stamp under this tag
+            lambda stamps: (
+                stamps.stamp("0.9.101"),
+                stamps.git("branch", "release/v0.9.100", "release/v0.9.101"),
+                stamps.git("tag", "--annotate", "--message", "x", "v0.9.100", "release/v0.9.101"),
+            ),
+            "no genuine stamp",
+        ),
+    ],
+    ids=["untagged", "on-main", "code", "no-version", "more", "lightweight", "no-row", "branch-moved", "other-version"],
+)
+def test_a_plain_number_without_its_own_genuine_stamp_is_refused(monkeypatch, tmp_path, cut, refusal):
+    monkeypatch.setattr(harness, "FOREGROUND_UI", {"0.9.99": ("ui", "serve")})
+    cut(Stamps(tmp_path, monkeypatch))
+    with pytest.raises(harness.StepFailed, match=refusal):
+        bind_candidate_release(monkeypatch, tmp_path, "0.9.100")
+    assert "0.9.100" not in harness.FOREGROUND_UI
+
+
+def test_a_candidate_that_main_lists_needs_no_stamp(monkeypatch, tmp_path):
+    monkeypatch.setattr(harness, "FOREGROUND_UI", {"0.9.99": ("ui", "serve")})
+    monkeypatch.setattr(harness, "stamped_command", lambda _: pytest.fail("the reviewed row is on main"))
+    bind_candidate_release(monkeypatch, tmp_path, "0.9.99")
 
 
 def test_release_candidate_inputs_go_together_and_exclude_other_candidates(capsys):

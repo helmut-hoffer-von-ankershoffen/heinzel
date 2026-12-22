@@ -1,16 +1,26 @@
 {
   "expected": {
+    "answerable": false,
+    "asked": null,
     "countdown": null,
     "countdown_target": null,
     "first": null,
     "fix": null,
+    "invitations": [],
+    "long_run": null,
+    "notice": null,
     "now": "2026-12-07T13:20:00Z",
+    "overlap": null,
     "problem": null,
+    "saved": null,
     "then": null,
     "timezone": "UTC",
+    "unanswered": 0,
+    "unread": null,
     "v": 1,
     "web_label": "Calendar",
-    "web_today": "https://calendar.example.com/day/2026/12/7"
+    "web_today": "https://calendar.example.com/day/2026/12/7",
+    "week": null
   },
   "inputs": {
     "agenda": {

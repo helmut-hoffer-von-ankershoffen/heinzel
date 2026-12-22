@@ -188,9 +188,15 @@ export function rowState(event: AgendaEvent, now: number): RowState {
   return { ...base, state: "upcoming", startsIn: minutesUntil(start, now) };
 }
 
-/** The first timed event still to start: the one that gets "in 1 h 42 min". */
-export function nextEvent<E extends AgendaEvent>(events: DayEvent<E>[], now: number): DayEvent<E> | undefined {
-  return events.find((e) => !e.event.all_day && e.edge !== "middle" && e.edge !== "end" && startOf(e.event) > now);
+/** The first timed event still to start, of those `counts` takes: the one that gets "in 1 h 42 min". */
+export function nextEvent<E extends AgendaEvent>(
+  events: DayEvent<E>[],
+  now: number,
+  counts: (event: E) => boolean = () => true,
+): DayEvent<E> | undefined {
+  return events.find(
+    (e) => counts(e.event) && !e.event.all_day && e.edge !== "middle" && e.edge !== "end" && startOf(e.event) > now,
+  );
 }
 
 /** How many rows precede the now line: whole-day rows and everything that started already. */

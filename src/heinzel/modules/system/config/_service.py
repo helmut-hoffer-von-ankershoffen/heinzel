@@ -374,7 +374,7 @@ class ConfigService(ConfigEditor):
             offered = f"; one of: {', '.join(choices)}" if choices else ""
             msg = f"Invalid value for {key}: {parsed!r} is {'unknown' if unknown else 'no longer offered'}{offered}.\n"
             raise HeinzelError(msg + self._example(key, section, name, model))
-        return parsed
+        return parsed if known is None else known[str(parsed)]
 
     def unset(self, key: str, scope: Scope = "user") -> Path:
         """Remove one setting under the shared configuration lock.

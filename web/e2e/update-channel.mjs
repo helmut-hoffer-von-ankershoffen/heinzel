@@ -1,5 +1,5 @@
 // The update channel (bead 51mra) in fresh Chromium at phone and desktop width, on fixed facts: Settings → Updates
-// offers Stable (default) and Edge as one choice, says what Edge takes today, asks before switching to Edge, saves
+// offers Stable (default), Beta and Dev as one choice, says what Beta and Dev take today, asks before switching, saves
 // only an allowed value through `hz system config set`, says a failed save plainly; the Updates pane names the
 // channel with a way to change it. Nothing is installed; the fixtures answer every call.
 // Arguments: [directory for screenshots] [file prefix, default "new"] [--shots-only: no assertions, for another tree]
@@ -25,12 +25,11 @@ const themes = themeFile
     })()
   : null;
 
-const EDGE_SAYS =
-  "Edge also takes release candidates and edge plugins before the full tests; you can switch back any time.";
-const NONE = "Edge today: the newest release, 0.9.94; no newer release candidate.";
-const STAYS = "You have release candidate 0.9.95rc1. It stays until Stable is as new; nothing is downgraded.";
+const EDGE_SAYS = "Dev: every new build at once, with fewer tests. You can switch back any time.";
+const NONE = "Dev today: 0.9.94.";
+const STAYS = "You stay on 0.9.95rc1 until Stable is newer. Then it updates by itself; nothing is downgraded.";
 const EDGE_ASK =
-  "On Edge, Heinzelmännchen installs new release candidates by itself once they have passed their acceptance tests and are old enough, at most one an hour. The desktop app does not update by itself on Edge: you update it in the Updates pane.";
+  "On Dev, Heinzelmännchen installs each new build by itself once its checks passed, often several a day.";
 const VIEWPORTS = [
   ["phone", { width: 375, height: 812 }, true],
   ["desktop", { width: 1280, height: 800 }, false],
@@ -104,7 +103,7 @@ try {
             "true",
             `${tag} Stable is the default`,
           );
-          assert.equal(await radio(page, "Edge").getAttribute("aria-checked"), "false", `${tag} Edge not chosen`);
+          assert.equal(await radio(page, "Dev").getAttribute("aria-checked"), "false", `${tag} Edge not chosen`);
           // Main is set by a command, never offered to someone who is not on it.
           assert.equal(await page.getByRole("radio", { name: "Main branch" }).count(), 0, `${tag} no Main`);
           await page.getByText(EDGE_SAYS).waitFor();
@@ -117,8 +116,8 @@ try {
         await shot(page, `settings-${tag}`);
         if (!shotsOnly) {
           // Edge asks first; Cancel changes nothing.
-          await radio(page, "Edge").click();
-          const ask = page.getByRole("alertdialog", { name: "Switch to Edge?" });
+          await radio(page, "Dev").click();
+          const ask = page.getByRole("alertdialog", { name: "Switch to Dev?" });
           await ask.waitFor();
           await ask.getByText("Nothing installs now.").waitFor();
           await ask.getByText(EDGE_ASK).waitFor();
@@ -132,11 +131,11 @@ try {
           await ask.getByRole("button", { name: "Cancel" }).click();
           assert.deepEqual(await writes(page), [], `${tag} Cancel saves nothing`);
           assert.equal(await radio(page, "Stable").getAttribute("aria-checked"), "true", `${tag} still Stable`);
-          await radio(page, "Edge").click();
-          await page.getByRole("alertdialog").getByRole("button", { name: "Switch to Edge" }).click();
-          await page.getByText("Saved. The next update check uses Edge.").waitFor();
+          await radio(page, "Dev").click();
+          await page.getByRole("alertdialog").getByRole("button", { name: "Switch to Dev" }).click();
+          await page.getByText("Saved. The next update check uses Dev.").waitFor();
           assert.deepEqual(await writes(page), [["hz.update_channel", "edge"]], `${tag} one save, of edge`);
-          await radio(page, "Edge").and(page.locator('[aria-checked="true"]')).waitFor();
+          await radio(page, "Dev").and(page.locator('[aria-checked="true"]')).waitFor();
           // On Edge the row keeps saying it, outside the question.
           assert.equal(await page.getByRole("alertdialog").count(), 0, `${tag} the question closed`);
           await page.getByText(EDGE_ASK).waitFor();
@@ -156,9 +155,9 @@ try {
       if (!shotsOnly) {
         // A failed save says so in plain words and leaves the channel as it was.
         const { page } = await open("channel", "fail=1&edge=rc", viewport, mobile, mode);
-        await page.getByText("Edge today: release candidate 0.9.95rc1.").waitFor();
-        await radio(page, "Edge").click();
-        await page.getByRole("alertdialog").getByRole("button", { name: "Switch to Edge" }).click();
+        await page.getByText("Dev today: 0.9.95rc1.").waitFor();
+        await radio(page, "Dev").click();
+        await page.getByRole("alertdialog").getByRole("button", { name: "Switch to Dev" }).click();
         const alert = page.getByRole("alert").filter({ hasText: "Couldn't save the update channel:" });
         await alert.waitFor();
         assert.match(await alert.textContent(), /could not be written\. Nothing changed\.$/);
@@ -173,7 +172,7 @@ try {
         // Set in the environment: shown, not changeable here.
         const fixed = await open("channel", "env=1", viewport, mobile, mode);
         await fixed.page.getByText("Set by HZ_UPDATE_CHANNEL on this computer; change it there.").waitFor();
-        assert.equal(await radio(fixed.page, "Edge").isDisabled(), true, `${tag} env-set channel is not clickable`);
+        assert.equal(await radio(fixed.page, "Dev").isDisabled(), true, `${tag} env-set channel is not clickable`);
         await fixed.page.close();
         // Back on Stable with a release candidate installed: it stays, nothing is downgraded.
         const back = await open("channel", "installed=rc", viewport, mobile, mode);
@@ -187,7 +186,7 @@ try {
       for (const [name, query, channel] of [
         ["pane", "state=A", "Stable"],
         ["pane-details", "state=C&details=1", "Stable"],
-        ["pane-edge", "state=edge&edge=rc", "Edge"],
+        ["pane-edge", "state=edge&edge=rc", "Dev"],
       ]) {
         const { page, errors } = await open("panel", `${query}&open=1`, viewport, mobile, mode);
         const pane = page.locator("[data-footer-pane]");
@@ -197,7 +196,7 @@ try {
           const change = pane.getByRole("button", { name: "Change update channel" });
           assert.equal((await change.textContent())?.trim(), "Change", `${tag} ${name} the way to Settings has words`);
           await pane
-            .getByText(channel === "Edge" ? "Edge today: release candidate 0.9.95rc1." : NONE)
+            .getByText(channel === "Dev" ? "Dev today: 0.9.95rc1." : NONE)
             .first()
             .waitFor();
           const box = await pane.boundingBox();

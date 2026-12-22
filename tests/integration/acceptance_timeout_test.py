@@ -8,7 +8,7 @@ from pathlib import Path
 
 import pytest
 
-from heinzel.testing import scaled
+from heinzel.testing import process_hang
 
 pytestmark = pytest.mark.integration
 
@@ -44,7 +44,7 @@ raise SystemExit(pytest.main(
         cwd=Path(__file__).resolve().parents[2],
         capture_output=True,
         text=True,
-        timeout=scaled(12),
+        timeout=process_hang(),
         check=False,
         env={**os.environ, "HZ_TEST_TIMEOUT_SCALE": "1"},  # the probe checks the unscaled five-second contract
     )

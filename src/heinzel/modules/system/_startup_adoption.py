@@ -85,7 +85,7 @@ def edge_core(version: str) -> CoreRelease | None:
     from heinzel.modules.system._service import DEFAULT_REPOSITORY, GitHubReleases  # noqa: PLC0415 - only on edge
 
     try:
-        found = GitHubReleases(DEFAULT_REPOSITORY).edge_wheel(version, EDGE_TIMEOUT)
+        found = GitHubReleases(DEFAULT_REPOSITORY, signed=False).edge_wheel(version, EDGE_TIMEOUT)
     except OSError as exc:
         msg = f"GitHub could not be asked for the release of hz {version} ({exc})"
         raise AdoptionDeferredError(msg) from exc

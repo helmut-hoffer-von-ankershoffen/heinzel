@@ -189,9 +189,7 @@ private struct CountdownButtons: View {
     var body: some View {
         if !countdown.buttons.isEmpty || countdown.waiting != nil || countdown.muted != nil {
             HStack(spacing: 6) {
-                ForEach(Array(countdown.buttons.enumerated()), id: \.element.id) { index, button in
-                    control(button, primary: index == 0 && button.act != .late)
-                }
+                ForEach(countdown.buttons) { button in control(button, primary: button.primary) }
                 if let waiting = countdown.waiting {
                     Text(waiting).font(.caption).opacity(0.75)
                 }
@@ -213,15 +211,12 @@ private struct CountdownButtons: View {
     private func control(_ button: CountdownPresentation.Button, primary: Bool) -> some View {
         let label = Text(button.title)
             .font(.footnote.weight(.semibold)).lineLimit(1).minimumScaleFactor(0.8)
-            .padding(.horizontal, 12).frame(height: 30)
+            .padding(.horizontal, 10).frame(height: 30)
             .foregroundStyle(primary ? Color.black : Color.white)
             .background(primary ? Color.white : Color.white.opacity(0.18), in: Capsule())
         if button.inPlace {
-            if button.act == .gonext {
-                Button(intent: AttentionGoNextIntent(id: object.id)) { label }.buttonStyle(.plain)
-            } else {
-                Button(intent: AttentionEndedIntent(id: object.id)) { label }.buttonStyle(.plain)
-            }
+            Button(intent: AttentionActIntent(id: object.id, act: button.act, accept: button.accept, meeting: object.mark)) { label }
+                .buttonStyle(.plain)
         } else if let url = LiveRoute.attention(id: object.id, act: button.act) {
             Link(destination: url) { label }
         }

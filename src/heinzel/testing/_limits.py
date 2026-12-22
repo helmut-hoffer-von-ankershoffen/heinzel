@@ -1,4 +1,4 @@
-"""How a unit test's time is judged: by the CPU time it used, not by the clock on the wall.
+"""How a unit or integration test's time is judged: by the CPU time it used, not by the clock on the wall.
 
 A stalled machine adds wall time to whichever test runs at that moment, so a wall-clock limit of 5 s turned tests of
 0.06 s red. Each unit test has a budget (`TIMEOUTS["unit"]`, or its own `@pytest.mark.timeout`), and three rules:
@@ -8,6 +8,10 @@ A stalled machine adds wall time to whichever test runs at that moment, so a wal
   set up anew: over the budget again and it fails. Otherwise it passes, and the summary names it. The same holds for
   CPU time that a thread or child from before the test may have used.
 - pytest-timeout ends a hang, with the stacks, at the budget or `UNIT_HANG` seconds, whichever is longer.
+
+An integration test has the same rules with one difference (`PARALLEL`): it may start processes that work side by side,
+so CPU time over its budget counts only when its wall time is over it as well. A limit on such a process is there for
+a hang alone (`_timing.process_hang`).
 
 Like `_timing`, this module imports nothing of Heinzelmännchen.
 """
@@ -29,6 +33,7 @@ if TYPE_CHECKING:
 
 __all__ = [
     "BUDGET",
+    "PARALLEL",
     "UNIT_HANG",
     "pytest_runtest_makereport",
     "pytest_runtest_protocol",
@@ -37,10 +42,13 @@ __all__ = [
 ]
 
 UNIT_HANG = 60
-"""Seconds of wall time after which a unit test counts as hanging (before `scaled`)."""
+"""Seconds of wall time after which a unit or integration test counts as hanging (before `scaled`)."""
 
 BUDGET = pytest.StashKey[float]()
 """The seconds of CPU time a test may use, already scaled; a test without it is not judged here."""
+
+PARALLEL = pytest.StashKey[bool]()
+"""Whether the test may use more CPU time than wall time: then only wall time puts it over its budget."""
 
 WAITED = "waited"
 """The report property (also in the JUnit file) of a test that was over its budget once and passed."""
@@ -136,14 +144,25 @@ def pytest_runtest_makereport(item: pytest.Item) -> Generator[None, pytest.TestR
     if report.when == "setup":
         return report
     budget = item.stash[BUDGET]
-    if run.clock.certain_cpu(threads=run.threads, children=run.children) > budget:
+    used = run.clock.certain_cpu(threads=run.threads, children=run.children)
+    if _counted(item, run.clock.wall, used) > budget:
         run.judged = True
         _fail(report, f"Too slow: {run.clock}; the limit is {budget:g} s of CPU time")
     elif report.when == "teardown":
         run.judged = True  # before the repeat, whose reports come through here too
-        if max(run.clock.wall, run.clock.cpu) > budget:
+        if _over(item, run.clock.wall, run.clock.cpu) > budget:
             _repeat(item, run, report)
     return report
+
+
+def _counted(item: pytest.Item, wall: float, cpu: float) -> float:
+    """The CPU time that proves a test too slow; with processes side by side never more than it took."""
+    return min(wall, cpu) if item.stash.get(PARALLEL, False) else cpu
+
+
+def _over(item: pytest.Item, wall: float, cpu: float) -> float:
+    """What may be over the budget without a fault of the test, so that a repeat has to tell."""
+    return wall if item.stash.get(PARALLEL, False) else max(wall, cpu)
 
 
 def _repeat(item: pytest.Item, run: _Run, report: pytest.TestReport) -> None:
@@ -167,7 +186,7 @@ def _repeat(item: pytest.Item, run: _Run, report: pytest.TestReport) -> None:
     clock = _Clock()
     again = runtestprotocol(item, log=False, nextitem=run.nextitem)
     second, wall, cpu = str(clock), clock.wall, clock.cpu
-    if max(wall, cpu) > budget:
+    if _over(item, wall, cpu) > budget:
         kind = "Too slow" if cpu > budget else "Waits too long"
         _fail(report, f"{kind}: {first}, and {second} when repeated; the limit is {budget:g} s")
         return

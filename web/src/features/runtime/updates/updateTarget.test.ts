@@ -74,8 +74,9 @@ it.each(["edge", "main"])("names the %s build, never the stable version the clic
   const aim = target(plan("0.9.94", [sm]), { auto, channel });
   expect(aim.core).toBeNull();
   expect(aim.build).toBe(channel);
-  expect(aim.label).toBe(`Get the newest ${channel} build`);
-  expect(aim.line).toBe(`Installs the newest ${channel} build of Heinzelmännchen and heinzel-sm 0.4.5, then restarts`);
+  const name = channel === "edge" ? "Dev" : channel;
+  expect(aim.label).toBe(`Get the newest ${name} build`);
+  expect(aim.line).toBe(`Installs the newest ${name} build of Heinzelmännchen and heinzel-sm 0.4.5, then restarts`);
   expect(`${aim.label} ${aim.line}`).not.toContain("0.9.94");
   expect(aim.unchecked).toBeNull();
   expect(aim.changes).toBe(true);

@@ -14,11 +14,12 @@ from pathlib import Path
 
 from heinzel import __version__
 from heinzel.kernel import Config, HeinzelError, OfflineUninstall, Settings, boot
-from heinzel.services.install._reinstall_advice import LATEST_COMMAND, reinstall_command
+from heinzel.services.install._reinstall_advice import LATEST_COMMAND, reinstall_advice, reinstall_command
 
 REMOVED = (
     "the Heinzel tool with its plugins and the `hz` command",
     "the background services it owns: web server at login, daemon and calendar reminders",
+    "its own copy of the release it came from, if it keeps one",
 )
 """What `hz system uninstall` removes (ADR 0131); the removal itself verifies each before it touches it."""
 KEPT_ELSEWHERE = ("agent skills", "the notifier app", "saved credentials in your keychain")
@@ -96,7 +97,8 @@ def _desktop_after(desktop: Path) -> str:
 def _again(found: Plan | None) -> str:
     """How to come back; without a readable configuration the installer itself says which channel it needs."""
     command = reinstall_command(None, __version__) if found is None else found.reinstall
-    return f"Install again any time with `{command}`."
+    more = reinstall_advice(__version__)
+    return f"Install again any time with `{command}`." + (f"\n{more}" if more else "")
 
 
 def _preview(found: Plan) -> str:
@@ -188,6 +190,8 @@ def main(arguments: list[str]) -> int:
             return 1
     elif not args.yes and (as_json or not _interactive()):
         sys.stderr.write(YES_NOTICE)
+    from heinzel.heads import _desktop_kept  # noqa: PLC0415 - now: the removal takes hz's own files away
+
     try:
         kernel = boot(builtin_only=True, cwd=Path.home(), maintenance=True)
         service = kernel.resolve_builtin_service(OfflineUninstall, "system")
@@ -195,5 +199,6 @@ def main(arguments: list[str]) -> int:
     except (HeinzelError, OSError, ValueError) as error:
         sys.stderr.write(f"Heinzel was not fully uninstalled. {error}\n")
         return 1
+    _desktop_kept.forget()  # a download, up to 256 MB, nobody needs any more
     sys.stdout.write(result.model_dump_json() + "\n" if as_json else _summary(result.message, found))
     return 0

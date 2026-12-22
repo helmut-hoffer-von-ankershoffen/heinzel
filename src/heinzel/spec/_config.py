@@ -65,9 +65,9 @@ class ModuleSettings(BaseSettings):
     """Values per field that an old configuration may still hold and loads without failing, but that `hz system config
     set` refuses to write, e.g. a role that is no longer offered."""
 
-    known_on_write: ClassVar[dict[str, frozenset[str]]] = {}
-    """The only values per field that `hz system config set` writes, for a field that loads any other stored value as
-    its default, e.g. an update channel only a newer hz knows."""
+    known_on_write: ClassVar[dict[str, Mapping[str, str]]] = {}
+    """The only values per field that `hz system config set` takes, each with what it stores, for a field that loads
+    any other stored value as its default, e.g. an update channel only a newer hz knows."""
 
     ignored_in_project: ClassVar[frozenset[str]] = frozenset()
     """Fields a project `hz.toml` may not set, because a repository someone else controls must not decide what runs

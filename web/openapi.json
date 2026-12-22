@@ -1190,9 +1190,105 @@
         "title": "AdapterInfo",
         "type": "object"
       },
+      "After": {
+        "description": "What follows the running meeting.",
+        "properties": {
+          "end": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "When it ends, in epoch seconds.",
+            "title": "End"
+          },
+          "join": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Of a meeting that is still on: its https video link.",
+            "title": "Join"
+          },
+          "kind": {
+            "description": "meeting (right after), focus, away (out of office), place (another working location), own (a block without guests), later (something later today), last (nothing more today), back (the longer meeting you stepped out of is still on) or still (the one you did not choose is still on).",
+            "enum": [
+              "meeting",
+              "focus",
+              "away",
+              "place",
+              "own",
+              "later",
+              "last",
+              "back",
+              "still"
+            ],
+            "title": "Kind",
+            "type": "string"
+          },
+          "start": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "When it starts, in epoch seconds; you are free until then.",
+            "title": "Start"
+          },
+          "title": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Its title; null for the last one and for a private entry.",
+            "title": "Title"
+          },
+          "tomorrow": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/Tomorrow"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "After the last one: tomorrow's first meeting."
+          }
+        },
+        "required": [
+          "kind"
+        ],
+        "title": "After",
+        "type": "object"
+      },
       "Agenda": {
         "description": "The meeting you are in now and your next one, or why they can't be read.",
         "properties": {
+          "asked": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/Event"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "A meeting you have not answered or said maybe to (its `response`) that starts no later than `next`; none if there is none."
+          },
           "calendar": {
             "anyOf": [
               {
@@ -1249,7 +1345,7 @@
                 "type": "null"
               }
             ],
-            "description": "The first event starting after now, not all-day and not cancelled, until the end of tomorrow; none if there is none."
+            "description": "The first meeting starting after now that you accepted or hold yourself, until the end of tomorrow; none if there is none. One you have not settled is `asked`."
           },
           "next_where": {
             "anyOf": [
@@ -1292,6 +1388,12 @@
             ],
             "description": "Your IANA time zone when known.",
             "title": "Timezone"
+          },
+          "unanswered": {
+            "default": 0,
+            "description": "How many invitations until the end of tomorrow you have not answered.",
+            "title": "Unanswered",
+            "type": "integer"
           },
           "web_label": {
             "anyOf": [
@@ -2202,6 +2304,38 @@
         "title": "BookmarkList",
         "type": "object"
       },
+      "CalendarAnswered": {
+        "description": "The answer an invitation has now.",
+        "properties": {
+          "event": {
+            "description": "The invitation's id.",
+            "title": "Event",
+            "type": "string"
+          },
+          "response": {
+            "description": "Your answer.",
+            "enum": [
+              "accepted",
+              "tentative",
+              "declined"
+            ],
+            "title": "Response",
+            "type": "string"
+          },
+          "written": {
+            "description": "Whether the calendar was written; false when it had this answer already.",
+            "title": "Written",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "event",
+          "response",
+          "written"
+        ],
+        "title": "CalendarAnswered",
+        "type": "object"
+      },
       "CalendarChosen": {
         "description": "The calendars switched off for one adapter, as now kept.",
         "properties": {
@@ -2380,6 +2514,12 @@
             "description": "The bound adapter whose calendar ids these are.",
             "title": "Adapter"
           },
+          "answerable": {
+            "default": false,
+            "description": "Whether an invitation can be answered from here.",
+            "title": "Answerable",
+            "type": "boolean"
+          },
           "calendars": {
             "anyOf": [
               {
@@ -2532,6 +2672,22 @@
             ],
             "description": "Source calendar id, when reading several calendars.",
             "title": "Calendar Id"
+          },
+          "choice": {
+            "anyOf": [
+              {
+                "enum": [
+                  "aside",
+                  "open"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "`aside`: you do not go to it, because you chose another meeting at that time; `open`: another one you accepted starts with it and you have not chosen.",
+            "title": "Choice"
           },
           "color": {
             "anyOf": [
@@ -2728,6 +2884,18 @@
             ],
             "description": "Where people open it; none if it has no web address.",
             "title": "Url"
+          },
+          "where": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Where it is as one short line, as the countdown shows it; `location` stays the full text.",
+            "title": "Where"
           },
           "withheld": {
             "description": "Fields the connector left out on purpose, so a window can say so (contract 2).",
@@ -3374,6 +3542,84 @@
         "title": "CatchUp",
         "type": "string"
       },
+      "Chain": {
+        "additionalProperties": false,
+        "description": "What follows the next meeting without a break.",
+        "properties": {
+          "more": {
+            "description": "How many more meetings.",
+            "title": "More",
+            "type": "integer"
+          },
+          "until": {
+            "description": "When the last of them ends, in epoch seconds.",
+            "title": "Until",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "more",
+          "until"
+        ],
+        "title": "Chain",
+        "type": "object"
+      },
+      "Changed": {
+        "additionalProperties": false,
+        "description": "The meeting shown a moment ago changed: said once, quietly.",
+        "properties": {
+          "instead": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The meeting that counts again, because you had chosen the other one.",
+            "title": "Instead"
+          },
+          "kind": {
+            "description": "What happened to it.",
+            "enum": [
+              "moved",
+              "cancelled"
+            ],
+            "title": "Kind",
+            "type": "string"
+          },
+          "start": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "When it starts now; null for a cancelled one.",
+            "title": "Start"
+          },
+          "title": {
+            "description": "Its title.",
+            "title": "Title",
+            "type": "string"
+          },
+          "was": {
+            "description": "When it was to start, in epoch seconds.",
+            "title": "Was",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "kind",
+          "title",
+          "was"
+        ],
+        "title": "Changed",
+        "type": "object"
+      },
       "Channel": {
         "description": "One way a notice can reach you, and whether it can now.",
         "properties": {
@@ -3448,13 +3694,25 @@
       "ChannelReport": {
         "description": "The update channel, and what a switch changes.",
         "properties": {
+          "beta": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The release Beta takes today; none when it can't be asked now.",
+            "title": "Beta"
+          },
           "changed": {
             "description": "Whether this call switched the channel.",
             "title": "Changed",
             "type": "boolean"
           },
           "channel": {
-            "description": "The channel followed now: stable, edge or main.",
+            "description": "The channel followed now: stable, beta, edge (shown as Dev) or main.",
             "title": "Channel",
             "type": "string"
           },
@@ -3467,12 +3725,12 @@
                 "type": "null"
               }
             ],
-            "description": "The release the edge channel takes today, as the updater asks for it; none when it can't be asked now.",
+            "description": "The release Dev takes today, as the updater asks for it; none when it can't be asked now.",
             "title": "Edge"
           },
           "edge_candidate": {
             "default": false,
-            "description": "Whether that release is a release candidate; false when edge is stable today.",
+            "description": "Whether Dev's release is a build or a release candidate by its number.",
             "title": "Edge Candidate",
             "type": "boolean"
           },
@@ -3481,6 +3739,12 @@
             "description": "The hz version running here.",
             "title": "Installed",
             "type": "string"
+          },
+          "installed_ahead": {
+            "default": false,
+            "description": "Whether that version is newer than the followed channel's newest release: it stays until the channel is as new, never downgraded.",
+            "title": "Installed Ahead",
+            "type": "boolean"
           },
           "installed_candidate": {
             "default": false,
@@ -4680,6 +4944,120 @@
           "owner_only"
         ],
         "title": "ChecklistRow",
+        "type": "object"
+      },
+      "Choice": {
+        "additionalProperties": false,
+        "description": "One act of the row.",
+        "properties": {
+          "accept": {
+            "default": false,
+            "description": "Whether it also accepts the invitation; the request then says `accept`.",
+            "title": "Accept",
+            "type": "boolean"
+          },
+          "act": {
+            "anyOf": [
+              {
+                "enum": [
+                  "join",
+                  "late",
+                  "decline",
+                  "ended",
+                  "gonext",
+                  "extend",
+                  "mute",
+                  "skip",
+                  "onmyway",
+                  "arrived",
+                  "back",
+                  "tell",
+                  "accept",
+                  "tentative",
+                  "break",
+                  "focus",
+                  "travel",
+                  "choose",
+                  "stay",
+                  "leave"
+                ],
+                "type": "string"
+              },
+              {
+                "const": "directions",
+                "type": "string"
+              }
+            ],
+            "description": "What it does; `directions` is the client's own: it opens the way to the next meeting's address.",
+            "title": "Act"
+          },
+          "enabled": {
+            "default": true,
+            "description": "False for a quiet note in the act's place (no video link).",
+            "title": "Enabled",
+            "type": "boolean"
+          },
+          "more": {
+            "default": false,
+            "description": "Whether it is behind the More button.",
+            "title": "More",
+            "type": "boolean"
+          },
+          "primary": {
+            "default": false,
+            "description": "Whether it is the one filled button.",
+            "title": "Primary",
+            "type": "boolean"
+          },
+          "tells": {
+            "default": false,
+            "description": "Whether it first shows what someone would be told, and sends it after approval.",
+            "title": "Tells",
+            "type": "boolean"
+          },
+          "word": {
+            "description": "The key of its text in the client's message file.",
+            "enum": [
+              "join",
+              "no_link",
+              "onmyway",
+              "start",
+              "late",
+              "stay",
+              "extend",
+              "ended",
+              "decline",
+              "mute",
+              "hide",
+              "directions",
+              "arrived",
+              "tell",
+              "back",
+              "accept",
+              "maybe",
+              "decline_invitation",
+              "accept_join",
+              "accept_onmyway",
+              "break",
+              "break_late",
+              "focus",
+              "choose",
+              "choose_instead",
+              "stay_here",
+              "rejoin",
+              "join_still",
+              "join_late",
+              "leave"
+            ],
+            "title": "Word",
+            "type": "string"
+          }
+        },
+        "required": [
+          "act",
+          "word"
+        ],
+        "title": "Choice",
         "type": "object"
       },
       "ChromeProfileInfo": {
@@ -6510,6 +6888,53 @@
       "CountdownRef": {
         "description": "The meeting countdown's object a web action names (`attention-web-act`): its id, revision and switches.",
         "properties": {
+          "after": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/After"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "What follows the running meeting."
+          },
+          "extended": {
+            "default": 0,
+            "description": "How often the running meeting was made longer already.",
+            "title": "Extended",
+            "type": "integer"
+          },
+          "followed": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "What a stay-longer without a preview tells others and moves, for a minute.",
+            "title": "Followed"
+          },
+          "go_at": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "When to set out for the next meeting, in epoch seconds.",
+            "title": "Go At"
+          },
+          "going": {
+            "default": false,
+            "description": "Whether you are on your way: nothing presses any more.",
+            "title": "Going",
+            "type": "boolean"
+          },
           "id": {
             "description": "The countdown object's id.",
             "title": "Id",
@@ -6520,15 +6945,52 @@
             "title": "Muted",
             "type": "boolean"
           },
+          "pause": {
+            "default": false,
+            "description": "Whether you take a short break until `go_at`.",
+            "title": "Pause",
+            "type": "boolean"
+          },
+          "prices": {
+            "description": "What each stay-longer costs.",
+            "items": {
+              "$ref": "#/components/schemas/Price"
+            },
+            "title": "Prices",
+            "type": "array"
+          },
           "rev": {
             "description": "Its revision; an action names the one it saw.",
             "title": "Rev",
             "type": "integer"
           },
+          "runs_until": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The running meeting's own end, while the next one starts before it.",
+            "title": "Runs Until"
+          },
           "skip": {
             "description": "Whether it shows no window and makes no sound.",
             "title": "Skip",
             "type": "boolean"
+          },
+          "then": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/Chain"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "What follows the next meeting without a break."
           }
         },
         "required": [
@@ -6966,6 +7428,66 @@
           "failing"
         ],
         "title": "DaemonStatus",
+        "type": "object"
+      },
+      "DayLine": {
+        "description": "One fact about your day at that time; the client words it.",
+        "properties": {
+          "end": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "That meeting's end, in epoch seconds.",
+            "title": "End"
+          },
+          "kind": {
+            "description": "Free, overlapping a meeting of yours, in your focus time or time off, without a break after or before a meeting, or outside your hours.",
+            "enum": [
+              "free",
+              "overlaps",
+              "focus",
+              "away",
+              "right_after",
+              "right_before",
+              "outside_hours"
+            ],
+            "title": "Kind",
+            "type": "string"
+          },
+          "start": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "That meeting's start, in epoch seconds.",
+            "title": "Start"
+          },
+          "title": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The meeting it touches; null when that one is private.",
+            "title": "Title"
+          }
+        },
+        "required": [
+          "kind"
+        ],
+        "title": "DayLine",
         "type": "object"
       },
       "DefaultView": {
@@ -9126,6 +9648,18 @@
         "additionalProperties": false,
         "description": "One compact entry under a graphic, e.g. a day of a forecast: `Sun`, an icon, `-4 to 0°C`, `0% rain`.",
         "properties": {
+          "clock_zone": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "An IANA time zone, e.g. Europe/Berlin: the app shows the time now there in place of `value` and keeps it current. The weekday stands before it on another day than in the graphic's `clock_zone`.",
+            "title": "Clock Zone"
+          },
           "detail": {
             "anyOf": [
               {
@@ -9308,6 +9842,18 @@
             ],
             "description": "A line under the value, e.g. `Light traffic`.",
             "title": "Caption"
+          },
+          "clock_zone": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "An IANA time zone, e.g. Europe/Berlin: the app shows the time now there in place of `value` and keeps it current. The now mark of every row's `timeline` then moves with it too.",
+            "title": "Clock Zone"
           },
           "detail": {
             "anyOf": [
@@ -11818,6 +12364,34 @@
         "title": "Login",
         "type": "object"
       },
+      "LongRun": {
+        "additionalProperties": false,
+        "description": "Two hours or more of today's meetings without a break, said once in the morning.",
+        "properties": {
+          "end": {
+            "description": "When the last of them ends, in epoch seconds.",
+            "title": "End",
+            "type": "integer"
+          },
+          "start": {
+            "description": "When the first of them starts, in epoch seconds.",
+            "title": "Start",
+            "type": "integer"
+          },
+          "title": {
+            "description": "The meeting in the middle, which could end 5 minutes early.",
+            "title": "Title",
+            "type": "string"
+          }
+        },
+        "required": [
+          "start",
+          "end",
+          "title"
+        ],
+        "title": "LongRun",
+        "type": "object"
+      },
       "ManualInstall": {
         "additionalProperties": false,
         "description": "Owner-provided instructions and an optional HTTPS link; these are displayed, never executed.",
@@ -11911,7 +12485,7 @@
         "description": "One card: a meeting, how it stands now and what may be done about it.",
         "properties": {
           "can": {
-            "description": "What the meeting countdown offers for this meeting now: join, late, decline, extend, ended, gonext. Empty when the countdown is off.",
+            "description": "The countdown's acts for this meeting now. Empty when the countdown is off.",
             "items": {
               "enum": [
                 "join",
@@ -11921,11 +12495,31 @@
                 "gonext",
                 "extend",
                 "mute",
-                "skip"
+                "skip",
+                "onmyway",
+                "arrived",
+                "back",
+                "tell",
+                "accept",
+                "tentative",
+                "break",
+                "focus",
+                "travel",
+                "choose",
+                "stay",
+                "leave"
               ],
               "type": "string"
             },
             "title": "Can",
+            "type": "array"
+          },
+          "choices": {
+            "description": "The countdown's row for this meeting, in order, as the countdown window draws it: about the running meeting on its card, about the next one on that one's. Empty when the countdown is off.",
+            "items": {
+              "$ref": "#/components/schemas/Choice"
+            },
+            "title": "Choices",
             "type": "array"
           },
           "event": {
@@ -11937,12 +12531,13 @@
             "description": "Its guests by answer."
           },
           "kind": {
-            "description": "`now` while it runs, `ended` just after, `next` before it, `then` for the second.",
+            "description": "`now` while it runs, `ended` just after, `next` before it, `then` for the second, `asked` for one you have not answered or said maybe to.",
             "enum": [
               "now",
               "next",
               "ended",
-              "then"
+              "then",
+              "asked"
             ],
             "title": "Kind",
             "type": "string"
@@ -11968,6 +12563,18 @@
             ],
             "description": "`then` only: `back_to_back` when it starts within a minute of the first card's end, `overlap` when it starts before that.",
             "title": "Relation"
+          },
+          "where": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Where it is as one short line, as the countdown shows it; the event's `location` is the full text. None when the calendar names no place.",
+            "title": "Where"
           }
         },
         "required": [
@@ -11981,6 +12588,23 @@
       "MeetingCards": {
         "description": "The cards of every surface, and what they need to say so in words.",
         "properties": {
+          "answerable": {
+            "default": false,
+            "description": "Whether an invitation can be answered from here.",
+            "title": "Answerable",
+            "type": "boolean"
+          },
+          "asked": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/MeetingCard"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "A meeting you have not answered or said maybe to, before the next settled one: named as such, never as the next one."
+          },
           "countdown": {
             "anyOf": [
               {
@@ -12027,11 +12651,52 @@
             "description": "The command that connects a calendar, when none is.",
             "title": "Fix"
           },
+          "invitations": {
+            "description": "The invitations of the next days you have not answered.",
+            "items": {
+              "$ref": "#/components/schemas/OpenInvitation"
+            },
+            "title": "Invitations",
+            "type": "array"
+          },
+          "long_run": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/LongRun"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Before the day's first meeting: two hours or more of meetings without a break."
+          },
+          "notice": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/Changed"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "That a meeting moved or was cancelled, for a minute."
+          },
           "now": {
             "description": "When it was read.",
             "format": "date-time",
             "title": "Now",
             "type": "string"
+          },
+          "overlap": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/Overlap"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Accepted meetings that overlap: which one do you go to, asked or answered."
           },
           "problem": {
             "anyOf": [
@@ -12044,6 +12709,17 @@
             ],
             "description": "Why there are no cards: no calendar, or it can't be read.",
             "title": "Problem"
+          },
+          "saved": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/Saved"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "That a meeting was ended early; for half a minute."
           },
           "then": {
             "anyOf": [
@@ -12067,6 +12743,23 @@
             ],
             "description": "Your IANA time zone when known.",
             "title": "Timezone"
+          },
+          "unanswered": {
+            "default": 0,
+            "description": "How many invitations until the end of tomorrow are unanswered.",
+            "title": "Unanswered",
+            "type": "integer"
+          },
+          "unread": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/Unread"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Since when a calendar can't be read, so that no empty screen looks like a free day."
           },
           "v": {
             "const": 1,
@@ -12098,6 +12791,17 @@
             ],
             "description": "The https address of today in the calendar's web app.",
             "title": "Web Today"
+          },
+          "week": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/WeekLine"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "How this week's meetings ended, once there is something to say; for you alone."
           }
         },
         "required": [
@@ -13484,6 +14188,122 @@
         "title": "NotificationProposalRef",
         "type": "object"
       },
+      "OpenInvitation": {
+        "description": "An invitation in the web app's list, with what its answer needs.",
+        "properties": {
+          "day": {
+            "$ref": "#/components/schemas/DayLine",
+            "description": "What your day looks like then."
+          },
+          "end": {
+            "description": "When it ends, in epoch seconds.",
+            "title": "End",
+            "type": "integer"
+          },
+          "event": {
+            "description": "The event's id, to answer it.",
+            "title": "Event",
+            "type": "string"
+          },
+          "id": {
+            "description": "A digest naming this occurrence, never the provider's event id.",
+            "title": "Id",
+            "type": "string"
+          },
+          "kind": {
+            "description": "New, changed (it moved after you accepted), or cancelled.",
+            "enum": [
+              "new",
+              "changed",
+              "cancelled"
+            ],
+            "title": "Kind",
+            "type": "string"
+          },
+          "repeats": {
+            "default": false,
+            "description": "Whether it is one date of a series; an answer is for this date.",
+            "title": "Repeats",
+            "type": "boolean"
+          },
+          "start": {
+            "description": "When it starts, in epoch seconds.",
+            "title": "Start",
+            "type": "integer"
+          },
+          "title": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Its title; null for a private one.",
+            "title": "Title"
+          },
+          "url": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Where it opens in the calendar, the whole series too.",
+            "title": "Url"
+          },
+          "was": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "When it started before it moved.",
+            "title": "Was"
+          },
+          "where": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Where it is as one short line.",
+            "title": "Where"
+          },
+          "who": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Who asks, by display name; never an address.",
+            "title": "Who"
+          }
+        },
+        "required": [
+          "id",
+          "kind",
+          "title",
+          "start",
+          "end",
+          "day",
+          "event"
+        ],
+        "title": "OpenInvitation",
+        "type": "object"
+      },
       "OpenUrl": {
         "additionalProperties": false,
         "description": "Open an https link in a new tab.",
@@ -13876,6 +14696,230 @@
           "parameters"
         ],
         "title": "OperationDoc",
+        "type": "object"
+      },
+      "Option": {
+        "additionalProperties": false,
+        "description": "One of several meetings at the same time.",
+        "properties": {
+          "aside": {
+            "default": false,
+            "description": "Whether you do not go to it, because you chose another one.",
+            "title": "Aside",
+            "type": "boolean"
+          },
+          "choices": {
+            "description": "What you can do about it, in order.",
+            "items": {
+              "$ref": "#/components/schemas/Choice"
+            },
+            "title": "Choices",
+            "type": "array"
+          },
+          "chosen": {
+            "default": false,
+            "description": "Whether you said that you go to this one.",
+            "title": "Chosen",
+            "type": "boolean"
+          },
+          "end": {
+            "description": "When it ends, in epoch seconds.",
+            "title": "End",
+            "type": "integer"
+          },
+          "id": {
+            "description": "What an act on this meeting names.",
+            "title": "Id",
+            "type": "string"
+          },
+          "join": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Its https video link, if any.",
+            "title": "Join"
+          },
+          "late": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "On one set aside: how late you could still join it after the chosen one, in minutes.",
+            "title": "Late"
+          },
+          "leave_at": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "When you leave it for the later one, in epoch seconds: what choosing that one means, or meant.",
+            "title": "Leave At"
+          },
+          "minutes": {
+            "default": 0,
+            "description": "How many minutes of it overlap with another one of these.",
+            "title": "Minutes",
+            "type": "integer"
+          },
+          "people": {
+            "default": 0,
+            "description": "How many others take part, as far as the calendar says.",
+            "title": "People",
+            "type": "integer"
+          },
+          "private": {
+            "default": false,
+            "description": "Whether the calendar marks it private: a window shows no title of it.",
+            "title": "Private",
+            "type": "boolean"
+          },
+          "rev": {
+            "default": 0,
+            "description": "Its revision, which an act names too.",
+            "title": "Rev",
+            "type": "integer"
+          },
+          "role": {
+            "anyOf": [
+              {
+                "enum": [
+                  "organise",
+                  "required",
+                  "optional"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "You organise it, are required or optional; null if unknown.",
+            "title": "Role"
+          },
+          "start": {
+            "description": "When it starts, in epoch seconds.",
+            "title": "Start",
+            "type": "integer"
+          },
+          "title": {
+            "description": "Its title.",
+            "title": "Title",
+            "type": "string"
+          },
+          "where": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Where it is as one short line; null when unknown.",
+            "title": "Where"
+          },
+          "why": {
+            "anyOf": [
+              {
+                "enum": [
+                  "organise",
+                  "required",
+                  "smaller"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Why it stands first: a hint only. Null on the others, or when nothing speaks for it.",
+            "title": "Why"
+          }
+        },
+        "required": [
+          "id",
+          "title",
+          "start",
+          "end"
+        ],
+        "title": "Option",
+        "type": "object"
+      },
+      "Overlap": {
+        "additionalProperties": false,
+        "description": "Accepted meetings that overlap, as one question.",
+        "properties": {
+          "ask": {
+            "anyOf": [
+              {
+                "enum": [
+                  "now",
+                  "quiet"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "now: the pop-up shows them all; quiet: only a card asks (in the morning and 30 minutes before, in no meeting); null: nothing asks, every view may show it.",
+            "title": "Ask"
+          },
+          "decided": {
+            "description": "Whether you chose.",
+            "title": "Decided",
+            "type": "boolean"
+          },
+          "end": {
+            "description": "When the last of them ends, in epoch seconds.",
+            "title": "End",
+            "type": "integer"
+          },
+          "kind": {
+            "description": "Two start together, one starts while another runs, or a short one lies inside a longer one.",
+            "enum": [
+              "same",
+              "partly",
+              "inside"
+            ],
+            "title": "Kind",
+            "type": "string"
+          },
+          "options": {
+            "description": "The meetings, the likeliest first.",
+            "items": {
+              "$ref": "#/components/schemas/Option"
+            },
+            "title": "Options",
+            "type": "array"
+          },
+          "start": {
+            "description": "When the question matters: the first start that needs an answer, in epoch seconds.",
+            "title": "Start",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "kind",
+          "start",
+          "end",
+          "decided",
+          "options"
+        ],
+        "title": "Overlap",
         "type": "object"
       },
       "OwnerNoticeTarget": {
@@ -16229,6 +17273,70 @@
         "title": "PrerequisiteReport",
         "type": "object"
       },
+      "Price": {
+        "description": "What a stay-longer costs, shown before it is chosen.",
+        "properties": {
+          "costs": {
+            "description": "Nothing, a meeting that waits, or minutes of focus time, your own block or your time off.",
+            "enum": [
+              "nothing",
+              "waits",
+              "focus",
+              "own",
+              "away"
+            ],
+            "title": "Costs",
+            "type": "string"
+          },
+          "late": {
+            "default": 0,
+            "description": "How many meetings become late, the ones after the first included.",
+            "title": "Late",
+            "type": "integer"
+          },
+          "minutes": {
+            "description": "How much longer.",
+            "title": "Minutes",
+            "type": "integer"
+          },
+          "people": {
+            "default": 0,
+            "description": "How many people wait.",
+            "title": "People",
+            "type": "integer"
+          },
+          "says": {
+            "default": "",
+            "description": "What goes to whom and what moves at once with it, by your standing yes; empty when nobody is told or a preview comes first.",
+            "title": "Says",
+            "type": "string"
+          },
+          "takes": {
+            "default": 0,
+            "description": "Minutes the others wait, or that are taken from it.",
+            "title": "Takes",
+            "type": "integer"
+          },
+          "title": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "What it costs, by title.",
+            "title": "Title"
+          }
+        },
+        "required": [
+          "minutes",
+          "costs"
+        ],
+        "title": "Price",
+        "type": "object"
+      },
       "ProcessActivity": {
         "additionalProperties": false,
         "description": "One long-lived hz process: its facts, its three windows and its sampler.",
@@ -16877,6 +17985,19 @@
             "title": "Lifted By",
             "type": "string"
           },
+          "next_trial": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "When it is tried next; None if it never is.",
+            "title": "Next Trial"
+          },
           "reason": {
             "description": "What went wrong in the run that stopped it.",
             "title": "Reason",
@@ -16894,6 +18015,12 @@
             ],
             "description": "When the job was stopped; None if that wasn't recorded.",
             "title": "Since"
+          },
+          "trying": {
+            "default": false,
+            "description": "Whether a trial run goes now; it runs again if that works.",
+            "title": "Trying",
+            "type": "boolean"
           }
         },
         "required": [
@@ -18307,6 +19434,34 @@
           "precision"
         ],
         "title": "SamplerState",
+        "type": "object"
+      },
+      "Saved": {
+        "additionalProperties": false,
+        "description": "A meeting you ended early: said once, kindly.",
+        "properties": {
+          "at": {
+            "description": "When, in epoch seconds.",
+            "title": "At",
+            "type": "integer"
+          },
+          "minutes": {
+            "description": "How many minutes you gave back.",
+            "title": "Minutes",
+            "type": "integer"
+          },
+          "people": {
+            "description": "To how many people, you included.",
+            "title": "People",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "minutes",
+          "people",
+          "at"
+        ],
+        "title": "Saved",
         "type": "object"
       },
       "Scene": {
@@ -22156,7 +23311,7 @@
                 "type": "null"
               }
             ],
-            "description": "When it is due next; None while it runs or is stopped.",
+            "description": "When it is due next, or tried next if it is quarantined; None while it runs.",
             "title": "Next"
           },
           "overdue": {
@@ -22214,6 +23369,12 @@
             ],
             "description": "When its oldest running run started.",
             "title": "Since"
+          },
+          "trial": {
+            "default": false,
+            "description": "Whether a trial run of the quarantined job goes now.",
+            "title": "Trial",
+            "type": "boolean"
           },
           "trigger": {
             "description": "cron, every or resident.",
@@ -24194,6 +25355,26 @@
         "title": "TokenUsage",
         "type": "object"
       },
+      "Tomorrow": {
+        "properties": {
+          "start": {
+            "description": "When it starts, in epoch seconds.",
+            "title": "Start",
+            "type": "integer"
+          },
+          "title": {
+            "description": "Tomorrow's first meeting.",
+            "title": "Title",
+            "type": "string"
+          }
+        },
+        "required": [
+          "title",
+          "start"
+        ],
+        "title": "Tomorrow",
+        "type": "object"
+      },
       "Tool": {
         "description": "A capability method the connector implements: what hz can do through it.",
         "properties": {
@@ -24427,6 +25608,35 @@
           "why"
         ],
         "title": "Unmaintained",
+        "type": "object"
+      },
+      "Unread": {
+        "additionalProperties": false,
+        "description": "That a calendar can't be read now: its meetings are shown as they were known, and new ones are not seen.",
+        "properties": {
+          "every": {
+            "default": true,
+            "description": "Whether no calendar can be read, or only one of several.",
+            "title": "Every",
+            "type": "boolean"
+          },
+          "since": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "When it was last read, in epoch seconds; null when it never was.",
+            "title": "Since"
+          }
+        },
+        "required": [
+          "since"
+        ],
+        "title": "Unread",
         "type": "object"
       },
       "UpdatePlan": {
@@ -25369,6 +26579,51 @@
         "title": "Week",
         "type": "object"
       },
+      "WeekLine": {
+        "description": "How this week's meetings with others ended, as far as hz knows. For you alone.",
+        "properties": {
+          "given": {
+            "description": "Minutes given back by ending early.",
+            "title": "Given",
+            "type": "integer"
+          },
+          "in_time": {
+            "description": "How many ended by their planned end.",
+            "title": "In Time",
+            "type": "integer"
+          },
+          "joined": {
+            "description": "How many you joined through hz.",
+            "title": "Joined",
+            "type": "integer"
+          },
+          "meetings": {
+            "description": "How many ran and are over.",
+            "title": "Meetings",
+            "type": "integer"
+          },
+          "on_time": {
+            "description": "How many of those you joined by their start.",
+            "title": "On Time",
+            "type": "integer"
+          },
+          "unknown": {
+            "description": "How many ended without a click, so nobody knows when.",
+            "title": "Unknown",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "meetings",
+          "in_time",
+          "unknown",
+          "given",
+          "joined",
+          "on_time"
+        ],
+        "title": "WeekLine",
+        "type": "object"
+      },
       "WidgetAction": {
         "additionalProperties": false,
         "description": "A button of a widget.",
@@ -25881,6 +27136,7 @@
               {
                 "enum": [
                   "stable",
+                  "beta",
                   "edge",
                   "main"
                 ],
@@ -27703,6 +28959,40 @@
           "body"
         ],
         "title": "org_attention_web_act_Input",
+        "type": "object"
+      },
+      "org_calendar_answer_Input": {
+        "additionalProperties": false,
+        "properties": {
+          "confirmed": {
+            "default": false,
+            "description": "Needed to decline: the person saw what the organiser will get, and confirmed it.",
+            "title": "Confirmed",
+            "type": "boolean"
+          },
+          "event": {
+            "description": "The invitation's id, one occurrence.",
+            "maxLength": 1024,
+            "minLength": 1,
+            "title": "Event",
+            "type": "string"
+          },
+          "response": {
+            "description": "Your answer.",
+            "enum": [
+              "accepted",
+              "tentative",
+              "declined"
+            ],
+            "title": "Response",
+            "type": "string"
+          }
+        },
+        "required": [
+          "event",
+          "response"
+        ],
+        "title": "org_calendar_answer_Input",
         "type": "object"
       },
       "org_calendar_choose_Input": {
@@ -32824,6 +34114,48 @@
         ]
       }
     },
+    "/org/calendar-answer": {
+      "post": {
+        "description": "Answer one invitation; its organiser hears from the calendar.\n\nRaises:\n    HeinzelError: If declining was not confirmed, another answer is on its way, or the calendar refused this one.",
+        "operationId": "org_calendar_answer",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/org_calendar_answer_Input"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CalendarAnswered"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Answer one invitation; its organiser hears from the calendar.",
+        "tags": [
+          "org"
+        ]
+      }
+    },
     "/org/calendar-choose": {
       "post": {
         "description": "Choose which calendars every surface reads; calendars not listed, also later ones, are read.",
@@ -33805,7 +35137,7 @@
     },
     "/system/channel": {
       "post": {
-        "description": "Show the update channel, or say what switching changes and, with `--yes`, switch.\n\nDefault is stable. Switching installs nothing until `hz system update`, and survives updates. Going from edge to\nstable never downgrades: edge stays until stable is as new. The report also names the release edge takes today\n(`edge`), and whether it is a release candidate, so the choice is clear before one exists.",
+        "description": "Show the update channel, or say what switching changes and, with `--yes`, switch.\n\nThe channels are stable (the default), beta (the next release, a day earlier) and dev (every new build; stored as\n`edge`). Switching installs nothing until `hz system update`, and survives updates. Going back never downgrades:\nwhat is installed stays until the chosen channel is as new. The report also names what Beta and Dev take today.",
         "operationId": "system_channel",
         "parameters": [
           {
@@ -33818,6 +35150,8 @@
                 {
                   "enum": [
                     "stable",
+                    "beta",
+                    "dev",
                     "edge",
                     "main"
                   ],
@@ -39381,7 +40715,7 @@
     },
     "/system/update": {
       "post": {
-        "description": "Update Heinzelmännchen, every plugin and the desktop app in one pass, without asking anything.\n\nSee what the releases bring with `hz system changelog --newer`. The output is one checklist: hz, each plugin that\nchanged (the ones that did not are one row), the daemon and web server, and the desktop app. `--preview` shows\nthe plan and installs nothing. Pins move by default: a plugin that `hz system plugin add` pinned to the exact\nversion or GitHub commit it installed moves to the newest release on the package index, which it follows from\nthen on, or to the commit of its newest release tag (`<distribution>/vX.Y.Z`). A plugin from a branch, a folder,\na URL, or a commit of a repository that tags no releases stays as it is, as does every pin with `--keep-pins`.\nThe terminal, `--json`, the REST API and MCP all run these defaults and never ask; `--yes` is accepted and does\nnothing.\n\nInstalled from a release tag (`@vX.Y.Z`), it moves to the tag of the highest release in SemVer order (pre-releases\nonly if a pre-release is installed): one unauthenticated GET to the GitHub releases API, as `hz system release`\nmakes. With `--channel main` (or the setting\n`update_channel`) it updates to the newest commit of `main`. Pinned to another branch, a commit or a local source,\nit changes nothing and says which `--source` moves it. It never moves or suggests a release older than the\ninstalled version.\n\nPlugins are updated in the same run, each from the install spec it was added with (a git spec pinned to `@main`\ngets its newest commit). A plugin that doesn't allow the new hz is kept at its version if that still works, else\ntaken out with the command that brings it back; a skipped or kept one is never taken out (below). The result\nreports each plugin.\nFollowing a repository's default branch or the package index, uv upgrades it. If a plugin doesn't allow the new\nversion, the error names it and the previous version stays installed.\n\nThe daemon and the web server restart onto the new version when hz or a plugin changed, or when the daemon runs\nolder code than is installed (`--no-daemon` leaves them). The desktop app is replaced with `hz app install`; an open\napp is quit and reopened (`--no-desktop-app-restart`: it installs when you quit it, `--no-desktop-app`: left alone).\n\nA plugin whose GitHub repository can't be read (private, deleted, no access, no network) stops the update before\nanything changes and is named with why. `--skip NAME` updates everything else and keeps that plugin as installed;\n`hz system keep NAME` does so in every update, automatic ones too. A skipped or kept plugin is never taken out: when\nit doesn't allow the new hz, the update is refused, naming it and the two ways out (let it update again, or remove\nit yourself).\n\nWhy it is not always automatic: automatic updates (setting `auto_update`, `hz system config set auto_update true`)\nrun in the web server. About every 30 minutes it looks for the newest published stable release (not a draft or\nprerelease) and installs it once it is `auto_update_min_age_hours` old (plugins:\n`auto_update_plugin_min_age_hours`); this command installs that same release now, without the wait. On the edge\nchannel it looks every minute and a new release installs at once, unless a minimum age is set by hand. The output\nnames the web server's next automatic check and each release it holds back, as the running server says them.\n\nEach step shows as it runs, on stderr: the checklist on a terminal, a line per step otherwise. With `--json`\nstdout holds only the result and each step goes to stderr as one JSON object per line; with `2>&1` the steps are\nleft out so the output still parses.\n\nRaises:\n    HeinzelError: If Heinzelmännchen wasn't installed with `uv tool install`, or the update fails.",
+        "description": "Update Heinzelmännchen, every plugin and the desktop app in one pass, without asking anything.\n\nSee what the releases bring with `hz system changelog --newer`. The output is one checklist: hz, each plugin that\nchanged (the ones that did not are one row), the daemon and web server, and the desktop app. `--preview` shows\nthe plan and installs nothing. Pins move by default: a plugin that `hz system plugin add` pinned to the exact\nversion or GitHub commit it installed moves to the newest release on the package index, which it follows from\nthen on, or to the commit of its newest release tag (`<distribution>/vX.Y.Z`). A plugin from a branch, a folder,\na URL, or a commit of a repository that tags no releases stays as it is, as does every pin with `--keep-pins`.\nThe terminal, `--json`, the REST API and MCP all run these defaults and never ask; `--yes` is accepted and does\nnothing.\n\nInstalled from a release tag (`@vX.Y.Z`), it moves to the tag of the highest release in SemVer order (pre-releases\nonly if a pre-release is installed): one unauthenticated GET to the GitHub releases API, as `hz system release`\nmakes. With `--channel main` (or the setting\n`update_channel`) it updates to the newest commit of `main`. Pinned to another branch, a commit or a local source,\nit changes nothing and says which `--source` moves it. It never moves or suggests a release older than the\ninstalled version.\n\nPlugins are updated in the same run, each from the install spec it was added with (a git spec pinned to `@main`\ngets its newest commit). A plugin that doesn't allow the new hz is kept at its version if that still works, else\ntaken out with the command that brings it back; a skipped or kept one is never taken out (below). The result\nreports each plugin.\nFollowing a repository's default branch or the package index, uv upgrades it. If a plugin doesn't allow the new\nversion, the error names it and the previous version stays installed.\n\nThe daemon and the web server restart onto the new version when hz or a plugin changed, or when the daemon runs\nolder code than is installed (`--no-daemon` leaves them). The desktop app is replaced with `hz app install`; an open\napp is quit and reopened (`--no-desktop-app-restart`: it installs when you quit it, `--no-desktop-app`: left alone).\n\nA plugin whose GitHub repository can't be read (private, deleted, no access, no network) stops the update before\nanything changes and is named with why. `--skip NAME` updates everything else and keeps that plugin as installed;\n`hz system keep NAME` does so in every update, automatic ones too. A skipped or kept plugin is never taken out: when\nit doesn't allow the new hz, the update is refused, naming it and the two ways out (let it update again, or remove\nit yourself).\n\nWhy it is not always automatic: automatic updates (setting `auto_update`, `hz system config set auto_update true`)\nrun in the web server. About every 30 minutes it looks for the newest published stable release (not a draft or\nprerelease) and installs it once it is `auto_update_min_age_hours` old (plugins:\n`auto_update_plugin_min_age_hours`); this command installs that same release now, without the wait. On Dev\nit looks every minute and a new release installs at once, unless a minimum age is set by hand. The output\nnames the web server's next automatic check and each release it holds back, as the running server says them.\n\nEach step shows as it runs, on stderr: the checklist on a terminal, a line per step otherwise. With `--json`\nstdout holds only the result and each step goes to stderr as one JSON object per line; with `2>&1` the steps are\nleft out so the output still parses.\n\nRaises:\n    HeinzelError: If Heinzelmännchen wasn't installed with `uv tool install`, or the update fails.",
         "operationId": "system_update",
         "parameters": [
           {
@@ -39403,7 +40737,7 @@
             }
           },
           {
-            "description": "Follow `stable` (the default, setting `update_channel`; `release` is its earlier name): the newest published stable release, also from `main` or edge once it is as new; `edge`: the newest release candidate, or stable once it is newer; or `main`: its newest commit.",
+            "description": "Follow `stable` (the default, setting `update_channel`; `release` is its earlier name): the newest published stable release, also from the other channels once it is as new; `beta`: the newest accepted candidate, or stable once it is newer; `dev` (stored as `edge`, which works too): the newest build, candidate or stable release; or `main`: its newest commit.",
             "in": "query",
             "name": "channel",
             "required": false,
@@ -39412,6 +40746,8 @@
                 {
                   "enum": [
                     "stable",
+                    "beta",
+                    "dev",
                     "edge",
                     "main",
                     "release"
@@ -39422,7 +40758,7 @@
                   "type": "null"
                 }
               ],
-              "description": "Follow `stable` (the default, setting `update_channel`; `release` is its earlier name): the newest published stable release, also from `main` or edge once it is as new; `edge`: the newest release candidate, or stable once it is newer; or `main`: its newest commit.",
+              "description": "Follow `stable` (the default, setting `update_channel`; `release` is its earlier name): the newest published stable release, also from the other channels once it is as new; `beta`: the newest accepted candidate, or stable once it is newer; `dev` (stored as `edge`, which works too): the newest build, candidate or stable release; or `main`: its newest commit.",
               "title": "Channel"
             }
           },

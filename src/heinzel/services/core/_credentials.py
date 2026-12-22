@@ -116,15 +116,22 @@ class Credentials:
             declared: Every declared credential with the qualified name of its module, as `Kernel.lets` returns them.
         """
         self.backend = backend
-        self.declared = [
+        self._loaded = [
             DeclaredCredential(
                 service=let.service or module, name=let.name, purpose=let.purpose, module=module, let=let
             )
             for module, let in declared
         ]
 
+    @property
+    def declared(self) -> list[DeclaredCredential]:
+        """Every declared credential."""
+        return self._loaded
+
     def _declared(self, credential: CredentialLet) -> DeclaredCredential:
-        found = next((d for d in self.declared if d.let is credential), None)
+        found = next((d for d in self._loaded if d.let is credential), None) or next(
+            (d for d in self.declared if d.let is credential), None
+        )
         if found is None:
             msg = (
                 f"The credential {credential.name} is not declared by a registered module; declare it with "

@@ -318,6 +318,10 @@ class Notifications:
         del alert
         return 0
 
+    def refresh_countdown(self) -> int:
+        """Ask every iPhone to read the meeting countdown again, silently; how many were asked. Never raises."""
+        return 0
+
     def trust_paired(self, paired: Callable[[str, datetime], bool]) -> None:
         """Learn from the web head whether a paired device still stands (ADR 0181).
 

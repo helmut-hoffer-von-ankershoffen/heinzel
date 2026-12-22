@@ -6,7 +6,7 @@ from pathlib import Path
 
 import pytest
 
-from heinzel.testing import scaled
+from heinzel.testing import process_hang, scaled
 
 pytestmark = [
     pytest.mark.integration,
@@ -44,7 +44,7 @@ def test_every_shared_fixture_decodes_and_speaks(tmp_path: Path) -> None:
     )
     fixtures = ROOT / "tests/fixtures/meetings"
     result = subprocess.run(
-        [str(binary), str(fixtures)], capture_output=True, text=True, check=True, timeout=scaled(30)
+        [str(binary), str(fixtures)], capture_output=True, text=True, check=True, timeout=process_hang()
     )
     for line in PASSES:
         assert line in result.stdout, result.stdout

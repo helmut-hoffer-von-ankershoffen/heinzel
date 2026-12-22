@@ -13,6 +13,7 @@ from heinzel.heads import _desktop_installation as installer
 from heinzel.heads import _desktop_release, _desktop_update
 from heinzel.heads.cli import _app
 from heinzel.kernel import CorePin
+from heinzel.services.install import _chosen_wheel
 
 pytestmark = pytest.mark.unit
 RELEASES = "https://github.com/helmut-hoffer-von-ankershoffen/heinzel/releases/download"
@@ -31,7 +32,7 @@ FOREIGN_WHEEL = CorePin("url", "heinzel", ref="https://example.test/heinzel-0.9.
         (Settings(auto_update=True, update_check=True, update_channel="edge"), EDGE_WHEEL, True),
         (Settings(auto_update=False, update_check=True, update_channel="edge"), EDGE_WHEEL, False),
         (Settings(auto_update=True, update_check=False, update_channel="edge"), EDGE_WHEEL, False),
-        (Settings(auto_update=True, update_check=True), EDGE_WHEEL, False),
+        (Settings(auto_update=True, update_check=True), EDGE_WHEEL, True),  # went back to Stable: hz's own wheel
         (Settings(auto_update=True, update_check=True, update_channel="edge"), FOREIGN_WHEEL, False),
         (Settings(auto_update=True, update_check=True, update_channel="main"), CorePin("index", "heinzel"), False),
         (Settings(auto_update=True, update_check=True), CorePin("index", "heinzel==0.9.21", ref="==0.9.21"), False),
@@ -39,7 +40,11 @@ FOREIGN_WHEEL = CorePin("url", "heinzel", ref="https://example.test/heinzel-0.9.
 )
 def test_exit_refresh_respects_current_settings_and_core_source(monkeypatch, tmp_path, settings, pin, allowed):
     executable = tmp_path / "hz"
-    config = SimpleNamespace(reread=lambda: SimpleNamespace(settings=lambda *_args: settings))
+    config = SimpleNamespace(
+        reread=lambda: SimpleNamespace(settings=lambda *_args: settings.model_copy(update={"state_dir": tmp_path}))
+    )
+    if pin == EDGE_WHEEL and settings.update_channel == "stable":
+        _chosen_wheel.note_own(tmp_path, EDGE_WHEEL.ref)
     installation = SimpleNamespace(core_pin=lambda: pin, tool_entrypoints=lambda: (executable,))
     kernel = SimpleNamespace(config=config, resolve=lambda _service: installation)
     install = Mock(side_effect=["deferred", "updated"])

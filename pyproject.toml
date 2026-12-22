@@ -191,13 +191,13 @@ norecursedirs = ["tests/fixtures", ".hypothesis"]
 addopts = ["-ra", "--import-mode=importlib"]
 filterwarnings = ["error"]
 log_level = "INFO"
-timeout = "15" # Fallback; heinzel.testing gives each test its level's timeout (unit 5 s of CPU time, integration 15 s, e2e 120 s).
+timeout = "15" # Fallback; heinzel.testing gives each test its level's timeout (unit 5 s of CPU time, integration 15 s of CPU time, e2e 120 s).
 session_timeout = "900" # Nothing waits longer than this for a hung suite; make test caps unit + integration lower.
 markers = [
     # Test categories, following a public SDK's taxonomy (Martin Fowler's solitary vs. sociable distinction).
     # Every test carries exactly one of them; heinzel.testing (pytest11) enforces this.
     "unit: Solitary unit tests - test one layer of a module in isolation with all collaborators mocked, except shared utils. Must pass offline. Timeout 5 s of CPU time; a hang ends after 60 s.",
-    "integration: Sociable integration tests - test interactions across layers (CLI -> service -> utils) or between modules with real collaborators, real file I/O and real subprocesses. Must pass offline; external services are mocked. Timeout 15 s.",
+    "integration: Sociable integration tests - test interactions across layers (CLI -> service -> utils) or between modules with real collaborators, real file I/O and real subprocesses. Must pass offline; external services are mocked. Timeout 15 s of CPU time; a hang ends after 60 s.",
     "e2e: End-to-end tests - complete workflows against real external services (PyPI, GitHub, a real `uv tool` install). Need network. Timeout 120 s; mark as long_running if a test needs >= 5 min.",
     "long_running: Tests with a timeout >= 5 min.",
     "e2e_early: Hint to start a long E2E case in an early xdist worker batch; no deadline or selection change.",

@@ -252,17 +252,17 @@ def _candidate_profile(version: str) -> AppProfile | None:
 
 
 def channel_profile(settings: Settings) -> AppProfile:
-    """The newest standard app on the kept update channel: the latest stable, or on edge an accepted candidate.
+    """The newest standard app on the kept update channel: the latest stable, or on Beta and Dev an accepted candidate.
 
-    `main` has no published app, so it takes edge's. Edge takes the latest stable once that is newer than every
+    `main` has no published app, so it takes Dev's. Beta and Dev take the latest stable once that is newer than every
     accepted candidate.
 
     Raises:
-        HeinzelError: If the channel's newest app cannot be found or verified; edge never falls back to stable then.
+        HeinzelError: If the channel's newest app cannot be found or verified; it never becomes stable then.
     """
     if settings.update_channel == "stable":
         return latest_profile()
-    for candidate in accepted_candidates(release_source(settings)):
+    for candidate in accepted_candidates(release_source(settings), settings.update_channel):
         with _discovery():
             profile = _candidate_profile(candidate.version)
         if profile is None:
@@ -626,7 +626,7 @@ def _refuse_older_than_kept(profile: AppProfile, settings: Settings, *, tool: bo
             selected = max(selected, Version(installed))
         except (HeinzelError, OSError, ValueError):
             return  # a tool that cannot be inspected: the installation refuses or repairs it, with its own way out
-    refuse_older(selected, kept)
+    refuse_older(selected, kept, lambda: release_source(settings))
 
 
 def _selected_profile(source: str | None, settings: Settings) -> AppProfile:

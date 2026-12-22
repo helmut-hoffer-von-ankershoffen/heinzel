@@ -440,7 +440,8 @@ def test_the_trust_of_an_edge_core_is_its_release_wheel_and_no_profile_is_asked(
 class Releases:
     answer: object = None
 
-    def __init__(self, repository: str) -> None:
+    def __init__(self, repository: str, *, signed: bool = True) -> None:
+        assert not signed  # an installed version is proven without the channel file, which names only the newest
         self.repository = repository
 
     def edge_wheel(self, version: str, timeout: float) -> object:

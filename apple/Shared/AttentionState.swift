@@ -13,15 +13,144 @@ enum AttentionAct: String, Codable, Sendable, CaseIterable {
     case join, late, decline, ended, gonext, extend, mute, skip
     /// On the way to a meeting somewhere: going, no longer counted down; its organiser is told after a draft.
     case onmyway
+    /// I'm there; not going yet after all; tell them I'm coming (a draft first); accept or maybe an invitation.
+    case arrived, back, tell, accept, tentative
+    /// The device's own act: opens the way to the next meeting's address. Never sent to hz.
+    case directions
+    /// Of several meetings at one time: go to this one; leave one set aside as it is.
+    case choose, leave
+    /// A short break until it is time to go; the focus time that follows; staying in the running meeting to its own end.
+    case `break`, focus, stay
+    /// Puts invitations away; they stay in the calendar's list.
+    case later
     /// Sends a draft the person was shown; never listed in `can`.
     case approve
 }
 
+/// How loud the display is, as hz decided it: everything as for an accepted meeting; softly at the top for a maybe;
+/// small and silent for an invitation not answered and for a block of one's own.
+enum AttentionLevel: String, Sendable { case full, soft, silent }
+
+/// One act of the row, as hz decided it: which acts, their order, the one filled button and what is behind More.
+struct AttentionChoice: Codable, Equatable, Sendable, Identifiable {
+    /// The act and the word as hz names them; one this app does not know is left out of the row.
+    let act: String
+    let word: String
+    var more = false
+    var primary = false
+    /// False for a quiet note in the act's place: there is no video link.
+    var enabled = true
+    /// Whether it first shows what someone would be told, and sends it only after approval.
+    var tells = false
+    /// Whether it also accepts the invitation.
+    var accept = false
+
+    var id: String { word }
+    var known: AttentionAct? { AttentionAct(rawValue: act) }
+
+    init(_ act: AttentionAct, _ word: String, more: Bool = false, primary: Bool = false, enabled: Bool = true,
+         tells: Bool = false, accept: Bool = false) {
+        (self.act, self.word, self.more, self.primary) = (act.rawValue, word, more, primary)
+        (self.enabled, self.tells, self.accept) = (enabled, tells, accept)
+    }
+
+    private enum Keys: String, CodingKey { case act, word, more, primary, enabled, tells, accept }
+
+    init(from decoder: any Decoder) throws {
+        let values = try decoder.container(keyedBy: Keys.self)
+        act = try values.decode(String.self, forKey: .act)
+        word = try values.decode(String.self, forKey: .word)
+        more = try values.decodeIfPresent(Bool.self, forKey: .more) ?? false
+        primary = try values.decodeIfPresent(Bool.self, forKey: .primary) ?? false
+        enabled = try values.decodeIfPresent(Bool.self, forKey: .enabled) ?? true
+        tells = try values.decodeIfPresent(Bool.self, forKey: .tells) ?? false
+        accept = try values.decodeIfPresent(Bool.self, forKey: .accept) ?? false
+    }
+
+    /// Only what differs from the default, which is how it is read: a Live Activity's state is small.
+    func encode(to encoder: any Encoder) throws {
+        var values = encoder.container(keyedBy: Keys.self)
+        try values.encode(act, forKey: .act)
+        try values.encode(word, forKey: .word)
+        for (value, key) in [(more, Keys.more), (primary, .primary), (tells, .tells), (accept, .accept)] where value {
+            try values.encode(true, forKey: key)
+        }
+        if !enabled { try values.encode(false, forKey: .enabled) }
+    }
+}
+
+/// The text of each word hz names; the web app has the same ones (`calendar.act.*`). The app's Localizable.strings holds
+/// them; the English text here serves the widget extension and the probes.
+enum AttentionWords {
+    static func text(_ word: String) -> String? {
+        switch word {
+        case "join": String(localized: "ATTENTION_JOIN", defaultValue: "Join")
+        case "no_link": String(localized: "ATTENTION_NO_LINK", defaultValue: "No video link")
+        case "onmyway": String(localized: "ATTENTION_ONMYWAY", defaultValue: "On my way")
+        case "start": String(localized: "ATTENTION_START", defaultValue: "Start")
+        case "late": String(localized: "ATTENTION_LATE", defaultValue: "Running late…")
+        case "stay": String(localized: "ATTENTION_STAY", defaultValue: "Stay longer…")
+        case "extend": String(localized: "ATTENTION_EXTEND", defaultValue: "Extend…")
+        case "ended": String(localized: "ATTENTION_ENDED", defaultValue: "End meeting")
+        case "decline": String(localized: "ATTENTION_DECLINE", defaultValue: "Decline…")
+        case "mute": String(localized: "ATTENTION_MUTE", defaultValue: "Mute")
+        case "hide": String(localized: "ATTENTION_HIDE", defaultValue: "Hide")
+        case "directions": String(localized: "ATTENTION_DIRECTIONS", defaultValue: "Directions")
+        case "arrived": String(localized: "ATTENTION_ARRIVED", defaultValue: "I’m there")
+        case "tell": String(localized: "ATTENTION_TELL", defaultValue: "Tell them I’m coming…")
+        case "back": String(localized: "ATTENTION_BACK", defaultValue: "Not going yet")
+        case "accept": String(localized: "ATTENTION_ACCEPT", defaultValue: "Accept")
+        case "maybe": String(localized: "ATTENTION_MAYBE", defaultValue: "Maybe")
+        case "decline_invitation":
+            String(localized: "ATTENTION_DECLINE_INVITATION", defaultValue: "Decline…")
+        case "accept_join": String(localized: "ATTENTION_ACCEPT_JOIN", defaultValue: "Accept and join")
+        case "accept_onmyway": String(localized: "ATTENTION_ACCEPT_ONMYWAY", defaultValue: "Accept, on my way")
+        case "choose": String(localized: "ATTENTION_CHOOSE", defaultValue: "I’ll go")
+        case "which": String(localized: "ATTENTION_WHICH", defaultValue: "Choose…")
+        case "choose_instead": String(localized: "ATTENTION_CHOOSE_INSTEAD", defaultValue: "I’ll go to this one instead")
+        case "join_late": String(localized: "ATTENTION_JOIN_LATE", defaultValue: "Tell them I join late…")
+        case "leave": String(localized: "ATTENTION_LEAVE", defaultValue: "Leave as it is")
+        case "break": String(localized: "ATTENTION_BREAK", defaultValue: "Short break")
+        case "break_late": String(localized: "ATTENTION_BREAK_LATE", defaultValue: "Break, 5 min late…")
+        case "focus": String(localized: "ATTENTION_FOCUS", defaultValue: "Start focus")
+        case "stay_here": String(localized: "ATTENTION_STAY_HERE", defaultValue: "Stay here")
+        case "rejoin": String(localized: "ATTENTION_REJOIN", defaultValue: "Join again")
+        case "join_still": String(localized: "ATTENTION_JOIN_STILL", defaultValue: "Join late")
+        default: nil
+        }
+    }
+
+    static func role(_ role: String) -> String? {
+        switch role {
+        case "organise": String(localized: "ATTENTION_ROLE_ORGANISE", defaultValue: "You organize it")
+        case "required": String(localized: "ATTENTION_ROLE_REQUIRED", defaultValue: "Required")
+        case "optional": String(localized: "ATTENTION_ROLE_OPTIONAL", defaultValue: "Optional")
+        default: nil
+        }
+    }
+
+    static func why(_ reason: String) -> String? {
+        switch reason {
+        case "organise": String(localized: "ATTENTION_WHY_ORGANISE", defaultValue: "First, because you organize it")
+        case "required": String(localized: "ATTENTION_WHY_REQUIRED", defaultValue: "First, because you are required")
+        case "smaller": String(localized: "ATTENTION_WHY_SMALLER", defaultValue: "First, because the group is smaller")
+        default: nil
+        }
+    }
+}
+
 struct AttentionObject: Codable, Equatable, Sendable {
-    struct Current: Codable, Equatable, Sendable { let title: String }
+    struct Current: Codable, Equatable, Sendable {
+        var title: String
+        /// The calendar marks it private; see `veiled`.
+        var `private`: Bool? = nil
+        /// meeting, own (a block of one's own) or focus (focus time started here); nil from an older hz.
+        var kind: String? = nil
+    }
 
     struct Next: Codable, Equatable, Sendable {
-        let title: String
+        var title: String
+        var `private`: Bool? = nil
         /// The location in full, as the calendar has it: the tooltip and the accessibility label.
         var place: String? = nil
         /// Where it is as one short line, from hz's one formatter (`where`); nil from an hz before .79.
@@ -30,10 +159,13 @@ struct AttentionObject: Codable, Equatable, Sendable {
         /// `place` when it is somewhere to travel to (directions, "On my way"); nil from an hz before "On my way".
         var address: String? = nil
 
-        enum CodingKeys: String, CodingKey { case title, place, placeLine = "where", join, address }
+        enum CodingKeys: String, CodingKey { case title, `private`, place, placeLine = "where", join, address }
 
         /// The line under the title: hz's short line; from an older hz its full place, or "Video call" for a link.
-        var shownPlace: String? { placeLine ?? place ?? (joinURL != nil ? "Video call" : nil) }
+        var shownPlace: String? {
+            let line = placeLine ?? place ?? (joinURL != nil ? "Video call" : nil)
+            return line?.isEmpty == true ? nil : line  // veiled
+        }
 
         /// Only a plain https address is ever offered as a link to join.
         var joinURL: URL? {
@@ -58,7 +190,12 @@ struct AttentionObject: Codable, Equatable, Sendable {
 
     let id: String
     let rev: Int
-    let mode: AttentionMode
+    /// As hz names it for every app; see `mode`.
+    private let served: AttentionMode
+    /// A meeting comes after this one with a gap before it: hz then serves `meet-none`, which an app from before the gap
+    /// shows without calling anybody late.
+    var follows: Bool? = nil
+    var mode: AttentionMode { follows == true ? .meetFollow : served }
     /// Epoch seconds the clock counts to.
     let target: Int
     var nextStart: Int? = nil
@@ -73,32 +210,304 @@ struct AttentionObject: Codable, Equatable, Sendable {
     var done: Done? = nil
     /// The acts hz offers now, as it names them; see `allows`.
     let can: [String]
+    /// `AttentionLevel` as hz names it; nil from an older hz.
+    var level: String? = nil
+    /// The person's answer to the next meeting: accepted, tentative or pending; nil for one's own and from an older hz.
+    var answer: String? = nil
+    /// Who asks, while the invitation is unanswered.
+    var organizer: String? = nil
+    /// The row hz decided; nil from an hz before it (see `row`).
+    var choices: [AttentionChoice]? = nil
+    /// Another meeting at the same time, or an unanswered invitation after the running one.
+    var also: Also? = nil
+    /// `level` once the running meeting is over; nil when it stays the same.
+    var levelAfter: String? = nil
+    /// The running meeting's own end while the next one starts before it: `target` is then when to leave.
+    var runsUntil: Int? = nil
+    /// What follows the running meeting when no meeting starts right after it.
+    var after: After? = nil
+    /// A short break: silent until `goAt`; `level` is the one from then on, so the steps after it are planned.
+    var pause: Bool? = nil
+    var goAt: Int? = nil
+    /// A block of my own that begins while a meeting runs: one soft line at its start, though it is silent.
+    var nudge: Bool? = nil
+    /// For a minute after a stay-longer that needed no preview: what goes to whom, and what moves.
+    var followed: String? = nil
+    /// How often the running meeting was made longer.
+    var extended: Int? = nil
+    /// What each stay-longer costs.
+    var prices: [Price]? = nil
+    /// Set while two accepted meetings start then and the person has not chosen: neither is named alone.
+    var either: [AttentionChoice]? = nil
+
+    init(id: String, rev: Int, mode: AttentionMode, target: Int, nextStart: Int? = nil, current: Current? = nil,
+         next: Next? = nil, speaker: Speaker, told: Bool, muted: Bool, skip: Bool, quiet: Bool? = nil, done: Done? = nil,
+         can: [String], level: String? = nil, answer: String? = nil, organizer: String? = nil,
+         choices: [AttentionChoice]? = nil, also: Also? = nil, levelAfter: String? = nil) {
+        (self.id, self.rev, served, self.target, self.nextStart) = (id, rev, mode, target, nextStart)
+        (self.current, self.next, self.speaker, self.told, self.muted) = (current, next, speaker, told, muted)
+        (self.skip, self.quiet, self.done, self.can, self.level) = (skip, quiet, done, can, level)
+        (self.answer, self.organizer, self.choices, self.also) = (answer, organizer, choices, also)
+        self.levelAfter = levelAfter
+    }
+
+    struct Price: Codable, Equatable, Sendable {
+        let minutes: Int
+        /// nothing, waits, focus, own or away.
+        let costs: String
+        var title: String? = nil
+        var takes: Int = 0
+        var people: Int = 0
+        var late: Int? = nil
+        /// What goes to whom at once, by the person's standing yes; empty: nobody is told. Nil from an hz before it.
+        var says: String? = nil
+
+        var line: String {
+            let name = AttentionPresentation.short(title ?? "a private entry")
+            return switch costs {
+            case "waits": "\(name) waits \(takes) min\(people > 0 ? ", \(people) \(people == 1 ? "person" : "people")" : "")."
+                + ((late ?? 1) > 1 ? " It makes \(late!) meetings late." : "")
+            case "focus": "Takes \(takes) min of your focus time."
+            case "own": "Takes \(takes) min of \(name)."
+            case "away": "Takes \(takes) min of your time off."
+            default: "Costs nothing."
+            }
+        }
+    }
+
+    struct After: Codable, Equatable, Sendable {
+        /// `back` and `still`: another meeting is still on, with its link; the rest as hz names them.
+        let kind: String
+        var title: String? = nil
+        var start: Int? = nil
+        var end: Int? = nil
+        var join: String? = nil
+
+        var joinURL: URL? { Next(title: "", join: join).joinURL }
+    }
+
+    struct Also: Codable, Equatable, Sendable {
+        var title: String
+        var `private`: Bool? = nil
+        let start: Int
+        var placeLine: String? = nil
+        var join: String? = nil
+        var unanswered: Bool? = nil
+        var maybe: Bool? = nil
+        /// A block of my own that begins during the meeting.
+        var own: Bool? = nil
+        /// The person goes to another one: this one is not meant by a button that names no meeting.
+        var aside: Bool? = nil
+
+        enum CodingKeys: String, CodingKey { case title, `private`, start, placeLine = "where", join, unanswered, maybe, own, aside }
+
+        var joinURL: URL? { Next(title: title, join: join).joinURL }
+    }
 
     enum CodingKeys: String, CodingKey {
-        case id, rev, mode, target, nextStart = "next_start", current, next, speaker, told, muted, skip, quiet, done, can
+        case id, rev, served = "mode", follows, levelAfter = "level_after", target, nextStart = "next_start", current, next, speaker, told, muted, skip, quiet, done, can
+        case level, answer, organizer, choices, also, runsUntil = "runs_until", after, followed, extended, prices, either, pause, goAt = "go_at", nudge
+    }
+
+    /// The minutes a stay-longer may take: the ones hz names a price for.
+    var longer: [Int] {
+        let priced = prices?.map(\.minutes) ?? []
+        return priced.isEmpty ? [5, 10] : priced
+    }
+
+    /// What a stay-longer without a preview does for others: a heading and a line. Never "nobody" when hz does not say.
+    func aside(longer minutes: Int, end: String) -> (heading: String, line: String) {
+        let price = prices?.first { $0.minutes == minutes }
+        if let says = price?.says, !says.isEmpty { return ("Goes out at once", "\(says)\nNew end \(end).") }
+        let known = price.map { $0.says != nil || $0.costs != "waits" } ?? (mode == .meetNone)
+        return (known ? "Nobody is told" : "Stay longer", "New end \(end). The countdown starts again.")
+    }
+
+    /// The row to draw: hz's, without what this app does not know.
+    var row: [AttentionChoice] {
+        (choices ?? olderRow).filter { $0.known != nil && AttentionWords.text($0.word) != nil }
+    }
+
+    func choice(_ act: AttentionAct) -> AttentionChoice? { row.first { $0.known == act } }
+
+    var loudness: AttentionLevel { level.flatMap(AttentionLevel.init) ?? (quiet == true ? .silent : .full) }
+    var unanswered: Bool { answer == "pending" }
+
+    /// The row for an hz that serves none, from its `can`: what that hz offered, in the order of the row.
+    private var olderRow: [AttentionChoice] {
+        var row: [AttentionChoice] = []
+        func offer(_ act: AttentionAct, _ word: String, more: Bool = false, primary: Bool = false, tells: Bool = false) {
+            if allows(act) { row.append(AttentionChoice(act, word, more: more, primary: primary, tells: tells)) }
+        }
+        switch mode {
+        case .free, .going:
+            if next?.joinURL == nil { row.append(AttentionChoice(.join, "no_link", enabled: false)) }
+            offer(.join, "join", primary: true)
+            offer(.onmyway, "onmyway", primary: !allows(.join))
+            offer(.late, "late", tells: true)
+            offer(.decline, "decline", more: true, tells: true)
+        case .meetNone, .meetFollow:
+            offer(.gonext, "onmyway", primary: true)
+            offer(.ended, "ended", primary: !allows(.gonext))
+            offer(.extend, mode == .meetFollow ? "stay" : "extend", tells: allows(.gonext))
+        }
+        offer(.skip, "hide", more: true)
+        return row
+    }
+
+    /// The object at `now` between two reads: the running meeting is over and the next one has not begun, so the clock
+    /// runs to that start and nobody is late. hz says the same with its next answer.
+    func at(_ now: Date) -> AttentionObject {
+        if resting(at: now) {
+            var quiet = self
+            quiet.level = AttentionLevel.silent.rawValue
+            return quiet
+        }
+        guard done == nil, mode == .meetFollow, let nextStart, nextStart > target,
+              now.timeIntervalSince1970 > Double(target) else { return self }
+        return between
+    }
+
+    /// On a short break that is not over yet.
+    func resting(at now: Date) -> Bool { pause == true && now.timeIntervalSince1970 < Double(goAt ?? 0) }
+
+    /// Before the next meeting, the running one over.
+    var between: AttentionObject {
+        var next = AttentionObject(
+            id: id, rev: rev, mode: .free, target: nextStart ?? target, nextStart: nextStart, next: next,
+            speaker: speaker, told: told, muted: muted, skip: skip, quiet: levelAfter.map { $0 == "silent" } ?? quiet,
+            done: done, can: can, level: levelAfter ?? level, answer: answer, organizer: organizer, choices: choices, also: also)
+        // Which of several is still open; what was about the running one is not.
+        next.either = either?.filter { ![.ended, .extend].contains($0.known) }
+        return next
+    }
+
+    /// Whole minutes between the running meeting's end and the next start; 0 when they touch.
+    var gap: Int {
+        guard mode == .meetFollow, let nextStart, nextStart > target else { return 0 }
+        return (nextStart - target + 59) / 60
     }
 
     func allows(_ act: AttentionAct) -> Bool { can.contains(act.rawValue) }
+}
 
-    /// Seconds before the start from which hz offers Join: its `JOIN_OPENS`, the whole time the countdown is shown.
-    static let joinLead = 600
+/// Who may be looking at a window: only the person, or an audience too.
+enum AttentionAudience: Sendable {
+    case alone, shared
 
-    /// What stands where Join goes before a meeting: Join itself, when it opens, or that there is no link.
-    enum JoinOffer: Equatable, Sendable {
-        case join
-        case opensAt(Int)
-        case noLink
-        case none
+    /// Whether a meeting has no title there: before an audience none has, alone a private one until a click opened it.
+    func hides(_ isPrivate: Bool?, opened: Bool) -> Bool { self == .shared || (isPrivate == true && !opened) }
+}
+
+/// What a window that opens by itself may say while others could see it. A private meeting has no title in it until the
+/// person opened it with a click; before an audience nothing has a title, a place or people, and a click changes nothing.
+extension AttentionObject {
+    static let nextMeeting = String(localized: "ATTENTION_VEIL_NEXT", defaultValue: "Next meeting")
+    static let thisMeeting = String(localized: "ATTENTION_VEIL_THIS", defaultValue: "This meeting")
+    static let otherMeeting = String(localized: "ATTENTION_VEIL_OTHER", defaultValue: "Another meeting")
+    static let privateMeeting = String(localized: "ATTENTION_VEIL_PRIVATE", defaultValue: "Private meeting")
+
+    func veiled(_ audience: AttentionAudience, opened: Bool) -> AttentionObject {
+        func hides(_ isPrivate: Bool?) -> Bool { audience.hides(isPrivate, opened: opened) }
+        func name(_ neutral: String) -> String { audience == .shared ? neutral : Self.privateMeeting }
+        var veiled = self
+        if hides(current?.private) { veiled.current?.title = name(Self.thisMeeting) }
+        if hides(next?.private) {
+            veiled.next?.title = name(Self.nextMeeting)
+            veiled.next?.place = nil
+            veiled.next?.placeLine = ""
+            veiled.organizer = nil
+        }
+        if hides(also?.private) {
+            veiled.also?.title = name(Self.otherMeeting)
+            veiled.also?.placeLine = nil
+        }
+        if audience == .shared {
+            veiled.after?.title = nil
+        }
+        if veiled != self {
+            // What went to others and what longer costs name meetings too.
+            veiled.followed = followed.map { _ in "The next meeting was told." }
+            veiled.prices = prices?.map { price in
+                var price = price
+                price.title = price.title.map { _ in name(Self.nextMeeting) }
+                price.people = 0
+                price.says = price.says.map { $0.isEmpty ? "" : "The next meeting is told." }
+                return price
+            }
+        }
+        return veiled
+    }
+}
+
+extension AttentionOverlap {
+    func veiled(_ audience: AttentionAudience, opened: Bool) -> AttentionOverlap {
+        var veiled = self
+        for index in options.indices where audience.hides(options[index].private, opened: opened) {
+            veiled.options[index].title = audience == .shared ? AttentionObject.otherMeeting : AttentionObject.privateMeeting
+            veiled.options[index].placeLine = nil
+            (veiled.options[index].people, veiled.options[index].role, veiled.options[index].why) = (0, nil, nil)
+        }
+        return veiled
+    }
+}
+
+/// Accepted meetings at one time: which one does the person go to? hz decides whether it asks, the order and the acts.
+struct AttentionOverlap: Codable, Equatable, Sendable {
+    struct Option: Codable, Equatable, Sendable, Identifiable {
+        let id: String
+        var rev: Int = 0
+        var title: String
+        var `private`: Bool? = nil
+        let start: Int
+        let end: Int
+        var placeLine: String? = nil
+        var join: String? = nil
+        /// organise, required or optional; nil when not known.
+        var role: String? = nil
+        var people: Int = 0
+        /// Minutes of it that overlap with another one.
+        var minutes: Int = 0
+        /// Why it stands first; nil when nothing speaks for it.
+        var why: String? = nil
+        var chosen: Bool = false
+        var aside: Bool = false
+        /// When it is left for the later one, in epoch seconds.
+        var leaveAt: Int? = nil
+        /// How late one could still join it after the chosen one, in minutes.
+        var late: Int? = nil
+        var choices: [AttentionChoice] = []
+
+        enum CodingKeys: String, CodingKey {
+            case id, rev, title, `private`, start, end, placeLine = "where", join, role, people, minutes, why, chosen, aside, leaveAt = "leave_at", late, choices
+        }
+
+        var joinURL: URL? { AttentionObject.Next(title: title, join: join).joinURL }
+        /// The acts this app has words for, the ones in sight first.
+        var row: [AttentionChoice] { choices.filter { $0.known != nil && AttentionWords.text($0.word) != nil } }
+        /// Set aside, and nothing said about it yet.
+        var unsettled: Bool { aside && choices.contains { $0.known == .leave } }
+
+        /// "You organize it · 4 people · overlaps 30 min"
+        var facts: String {
+            [role.flatMap(AttentionWords.role), people > 0 ? "\(people) \(people == 1 ? "person" : "people")" : nil,
+             minutes > 0 ? "overlaps \(minutes) min" : nil].compactMap { $0 }.joined(separator: " · ")
+        }
     }
 
-    /// Before a meeting (free or on the way) there is always Join or a reason for its absence; otherwise nothing.
-    func joinOffer(now: Date) -> JoinOffer {
-        guard done == nil, mode == .free || mode == .going else { return .none }
-        if allows(.join) { return .join }
-        guard next?.joinURL != nil else { return .noLink }
-        let opens = (nextStart ?? target) - Self.joinLead
-        return now.timeIntervalSince1970 < Double(opens) ? .opensAt(opens) : .none
+    /// What to ask beside `object`: which one while hz asks, then what about the ones set aside; nil when nothing is open.
+    func question(_ object: AttentionObject?) -> AttentionOverlap? {
+        guard let object, object.done == nil else { return nil }
+        if object.either != nil, ask == "now" { return self }
+        return decided && options.contains(where: \.unsettled) ? self : nil
     }
+
+    /// now: the window shows them all; quiet: only a card asks; nil: nothing asks.
+    var ask: String? = nil
+    var decided: Bool = false
+    /// The start it is about, in epoch seconds: a choice names it.
+    var start: Int? = nil
+    var options: [Option] = []
 }
 
 /// A message or calendar answer hz prepared; nothing is sent until it is approved.
@@ -120,7 +529,10 @@ struct AttentionRunning: Codable, Equatable, Sendable {
     /// Where it is as one short line, from hz's one formatter; nil when unknown and from an hz before .79.
     var placeLine: String? = nil
 
-    enum CodingKeys: String, CodingKey { case title, start, end, placeLine = "where" }
+    /// On `asked` only: `pending` (not answered) or `tentative` (maybe).
+    var answer: String? = nil
+
+    enum CodingKeys: String, CodingKey { case title, start, end, placeLine = "where", answer }
 
     /// "1 h 12" or "38 min" (minutes round up), then "9:59" in the last ten minutes; nil once it has ended.
     func timeLeft(at now: Date) -> String? {
@@ -142,6 +554,98 @@ struct AttentionRunning: Codable, Equatable, Sendable {
     }
 }
 
+/// What a device holds of the countdown, and what an answer of hz makes of it. No screen and no network: the rules the
+/// iPhone and the Mac share are here, where the probes run them.
+struct AttentionHeld: Equatable, Sendable {
+    var object: AttentionObject?
+    var overlap: AttentionOverlap?
+    /// Whether hz's last answer to a read arrived.
+    var heard = false
+
+    /// hz answered a read; nil: the countdown is off there.
+    mutating func read(_ response: AttentionResponse?) {
+        (object, overlap, heard) = (response?.object, response?.overlap, true)
+    }
+
+    /// hz answered an act on `id`: true when hz should be read again. An answer about another meeting that only shows
+    /// a message, or refuses, carries that meeting: it never becomes the countdown.
+    mutating func answered(_ response: AttentionResponse, to id: String, refused: Bool = false) -> Bool {
+        if id != object?.id, response.draft != nil || refused { return true }
+        object = response.object
+        if response.draft == nil, !refused { overlap = response.overlap }
+        return false
+    }
+
+    /// The copy to act on: the one hz made last, so a Lock Screen drawn before a change never wins.
+    static func newest(_ copies: [AttentionObject?], id: String) -> AttentionObject? {
+        copies.compactMap { $0 }.filter { $0.id == id }.enumerated()
+            .max { ($0.element.rev, -$0.offset) < ($1.element.rev, -$1.offset) }?.element
+    }
+}
+
+/// One invitation without an answer, or a meeting that moved or was cancelled, as hz plans it (ADR 0190).
+struct AttentionInvitation: Codable, Equatable, Sendable, Identifiable {
+    struct Day: Codable, Equatable, Sendable {
+        /// free, overlaps, focus, away, right_after, right_before or outside_hours.
+        let kind: String
+        var title: String? = nil
+        var start: Int? = nil
+        var end: Int? = nil
+    }
+
+    let id: String
+    /// new, changed or cancelled.
+    let kind: String
+    /// Nil for a private one.
+    var title: String? = nil
+    let start: Int
+    let end: Int
+    var was: Int? = nil
+    var who: String? = nil
+    var placeLine: String? = nil
+    var `repeats`: Bool? = nil
+    let day: Day
+
+    enum CodingKeys: String, CodingKey { case id, kind, title, start, end, was, who, placeLine = "where", `repeats`, day }
+
+    var cancelled: Bool { kind == "cancelled" }
+    /// Whether `other` is this one, as the person saw it: the same occurrence at the same time.
+    func same(_ other: AttentionInvitation) -> Bool {
+        id == other.id && start == other.start && end == other.end && kind == other.kind
+    }
+    var name: String { title.map(AttentionPresentation.short) ?? "Private invitation" }
+
+    /// What the day looks like then, in one line.
+    func dayLine(_ time: (Date) -> String) -> String {
+        func at(_ epoch: Int?) -> String { epoch.map { time(Date(timeIntervalSince1970: TimeInterval($0))) } ?? "" }
+        let other = day.title.map(AttentionPresentation.short) ?? "a private entry"
+        return switch day.kind {
+        case "overlaps": "Overlaps \(other), \(at(day.start)) to \(at(day.end))."
+        case "focus": "In your focus time, \(at(day.start)) to \(at(day.end))."
+        case "away": "You are out of office then."
+        case "right_after": "Right after \(other), no break."
+        case "right_before": "Right before \(other), no break."
+        case "outside_hours": "Outside your working hours."
+        default: "You are free then."
+        }
+    }
+}
+
+/// What pops up now: one invitation, several at once, or the morning's review.
+struct AttentionInvitations: Codable, Equatable, Sendable {
+    let id: String
+    let shows: String
+    var invitations: [AttentionInvitation] = []
+    var overlaps: Int = 0
+
+    /// Over more than one: "3 invitations, 1 with an overlap", in the morning "Open for today and tomorrow: 3".
+    var heading: String? {
+        guard invitations.count > 1 else { return nil }
+        let count = shows == "morning" ? "Open for today and tomorrow: \(invitations.count)" : "\(invitations.count) invitations"
+        return overlaps == 0 ? count : "\(count), \(overlaps) with an overlap"
+    }
+}
+
 struct AttentionResponse: Codable, Equatable, Sendable {
     let v: Int
     var object: AttentionObject? = nil
@@ -149,12 +653,26 @@ struct AttentionResponse: Codable, Equatable, Sendable {
     var running: AttentionRunning? = nil
     /// The meeting that starts next within hz's read window; nil if none does and from an hz that doesn't send it.
     var coming: AttentionRunning? = nil
+    /// A meeting not answered, or answered maybe, no later than `coming`: named as such, never as the next one.
+    var asked: AttentionRunning? = nil
+    /// Accepted meetings at one time, to choose from or chosen; nil from an hz before the choice.
+    var overlap: AttentionOverlap? = nil
+    /// The person's setting "Hide titles in the pop-up"; nil in the answer to an act and from an older hz.
+    var hideTitles: Bool? = nil
+    /// Invitations to show while nothing is counted down; nil in the answer to an act on a countdown.
+    var invitation: AttentionInvitations? = nil
+    /// Answers to an act on an invitation: true only once the calendar confirmed it.
+    var answered: Bool? = nil
     var draft: AttentionDraft? = nil
     /// Answers to `approve`: true only once the adapter confirmed the message or the decline.
     var sent: Bool? = nil
     var declined: Bool? = nil
     /// Why an approved draft was not carried out.
     var error: String? = nil
+
+    enum CodingKeys: String, CodingKey {
+        case v, object, running, coming, asked, overlap, hideTitles = "hide_titles", invitation, answered, draft, sent, declined, error
+    }
 
     /// Whether this answer says `draft` was carried out. Nothing else may be shown as sent.
     func confirms(_ draft: AttentionDraft) -> Bool {
@@ -209,6 +727,8 @@ struct AttentionPresentation: Equatable, Sendable {
     let colour: AttentionColour
     let macSound: AttentionMacSound
     let phoneSound: AttentionPhoneSound
+    /// Another meeting at the same time, or an unanswered invitation after this one: one quiet line; else nil.
+    let also: String?
     /// Play a sound when this changes, not on every tick.
     let cue: String
 
@@ -216,25 +736,33 @@ struct AttentionPresentation: Equatable, Sendable {
         minutes < 0 ? 5 : [5, 2, 1, 0].filter { minutes <= $0 }.count
     }
 
-    init(_ object: AttentionObject, now: Date = .now, macLocked: Bool = false,
+    init(_ served: AttentionObject, now: Date = .now, macLocked: Bool = false,
          time: (Date) -> String = { $0.formatted(date: .omitted, time: .shortened) }) {
+        let object = served.at(now)
         let instant = now.timeIntervalSince1970
         let seconds = Int((Double(object.target) - instant).rounded(.up))
         let minutes = Int(((Double(object.target) - instant) / 60).rounded(.up))
         let stage = Self.stage(minutes: minutes)
         let before = object.mode == .free
-        let missed = before && object.done == nil && minutes <= -5
-        let live = object.done == nil && !missed
+        let level = object.loudness
+        let asked = object.unanswered
+        // Nobody misses what they never settled: hz takes it away without a word.
+        let over = before && object.done == nil && minutes <= -5
+        let missed = over && !asked && level != .soft
+        let live = object.done == nil && !over
         let counting = live && object.mode != .going
         let current = Self.short(object.current?.title ?? "(no title)")
-        let next = Self.short(object.next?.title ?? "(no title)")
+        let first = Self.short(object.next?.title ?? "(no title)")
+        let next = object.either == nil || first == AttentionObject.nextMeeting ? first : object.also.map { "\(first) or \(Self.short($0.title))" } ?? first
+        let leaving = object.mode == .meetFollow && object.runsUntil != nil && !object.told
         func clock(_ epoch: Int) -> String { time(Date(timeIntervalSince1970: TimeInterval(epoch))) }
         let start = object.nextStart ?? object.target
 
         self.minutes = minutes
         self.stage = stage
         self.live = live
-        colour = !counting || object.quiet == true ? .none : stage >= 4 ? .red : stage >= 2 ? .amber : .none
+        colour = !counting || level == .silent || asked ? .none
+            : stage >= 4 ? (level == .soft ? .none : .red) : stage >= 2 ? .amber : .none
 
         if let done = object.done, done.kind != .missed {
             switch done.kind {
@@ -243,9 +771,15 @@ struct AttentionPresentation: Equatable, Sendable {
             case .ended, .missed: line = "\(current) ended \(clock(done.at))."
             }
         } else if !live {
-            line = "Missed: \(next). Recorded."
+            line = missed || object.done != nil ? "Missed: \(next). Recorded." : "\(next) has started."
         } else if object.mode == .going {
             line = instant >= Double(start) ? "\(next) has started." : "You are on your way to \(next)."
+        } else if asked {
+            line = "Not answered yet: \(next)."
+        } else if level == .soft && before && stage >= 4 {
+            line = stage == 4 ? "\(next) starts now. You said maybe." : "\(next) has started."
+        } else if level == .soft && object.mode == .meetFollow && stage == 4 {
+            line = "Time is up. \(next) is next, you said maybe."
         } else if object.mode == .free {
             if object.told && stage == 0 {
                 line = "They know: you join at \(clock(object.target))."
@@ -258,23 +792,34 @@ struct AttentionPresentation: Equatable, Sendable {
                         "\(-minutes) min late."][stage]
             }
         } else if object.mode == .meetNone {
-            line = ["\(current) ends at \(clock(object.target)).", "\(Self.plural(minutes)) left here.",
-                    "\(Self.plural(minutes)) left.", "One minute left.", "Time is up.",
+            line = ["\(current) ends at \(clock(object.target)).", "\(Self.plural(minutes)) left. Decide, and who does what.",
+                    "\(Self.plural(minutes)). Wrap up.", "One minute left.",
+                    object.current?.kind == "focus" ? "Focus time is over." : "Time is up.",
                     "\(-minutes) min over time."][stage]
+        } else if leaving {
+            line = ["Leave at \(clock(object.target)) for \(next).", "Leave in \(Self.plural(minutes)) for \(next).",
+                    "\(Self.plural(minutes)). Say goodbye, then \(next).", "One minute, then \(next).",
+                    "\(next) now. \(current) is still on.", "\(-minutes) min late for \(next)."][stage]
         } else {
             line = ["Ends at \(clock(object.target)), then \(next).",
-                    "\(Self.plural(minutes)) left here. \(next) is next.", "\(Self.plural(minutes)), then \(next).",
+                    "\(Self.plural(minutes)) left. Decide, and who does what. \(next) is next.",
+                    "\(Self.plural(minutes)). Wrap up, then \(next).",
                     "One minute, then \(next).",
-                    object.told ? "Time is up. They expect you now." : "\(next) now. \(current) is over time.",
+                    object.gap > 0 ? "Time is up. \(next) in \(Self.plural(object.gap))."
+                        : object.told ? "Time is up. They expect you now." : "\(next) now. \(current) is over time.",
                     "\(-minutes) min late for \(next)."][stage]
         }
 
         let told = object.told
-        let quiet = object.quiet == true
+        let quiet = level != .full
         if !live || object.done != nil {
             headline = line
         } else if object.mode == .going {
             headline = instant >= Double(start) ? "It has started." : "You are on your way."
+        } else if asked {
+            headline = "Not answered yet."
+        } else if level == .soft && before && stage >= 4 {
+            headline = stage == 4 ? "Starts now. You said maybe." : "It has started."
         } else if object.mode == .free {
             if told && stage == 0 {
                 headline = "They know: you join at \(clock(object.target))."
@@ -285,22 +830,28 @@ struct AttentionPresentation: Equatable, Sendable {
                             "One minute. They are waiting.", "Now.", "\(-minutes) min late."][stage]
             }
         } else {
-            headline = ["Ends at \(clock(object.target)).", "\(Self.plural(minutes)) left here.",
-                        "\(Self.plural(minutes)) left.", "One minute left.",
-                        object.mode == .meetFollow && told ? "Time is up. They expect you now." : "Time is up.",
+            headline = [leaving ? "Leave at \(clock(object.target))." : "Ends at \(clock(object.target)).",
+                        leaving ? "Leave in \(Self.plural(minutes))." : "\(Self.plural(minutes)) left. Decide, and who does what.",
+                        "\(Self.plural(minutes)). \(leaving ? "Say goodbye." : "Wrap up.")", "One minute left.",
+                        leaving ? "Time to leave." : object.mode == .meetFollow && told && object.gap == 0
+                            ? "Time is up. They expect you now." : "Time is up.",
                         object.mode == .meetFollow ? "\(-minutes) min late." : "\(-minutes) min over time."][stage]
         }
 
         switch object.mode {
-        case .meetNone: detail = "\(current) · nothing after"
+        case .meetNone: detail = object.also == nil ? "\(current) · nothing after" : current
         case .meetFollow:
-            detail = "Next: \(next) · \(clock(start))"
+            detail = (next == AttentionObject.nextMeeting ? "" : "Next: ") + "\(next) · \(clock(start))"
                 + (told ? " · told: you join \(clock(object.target))" : "")
         case .free:
             detail = "\(next) · \(clock(start))" + (told ? " · told" : "")
+                + (asked ? object.organizer.map { " · \($0) asks" } ?? "" : level == .soft ? " · maybe" : "")
         case .going:
             // The big clock already shows the start.
-            detail = next
+            detail = next + (told ? " · told" : "")
+        }
+        also = !live ? nil : object.also.map {
+            ($0.unanswered == true ? "Not answered: " : $0.maybe == true ? "Maybe: " : "Also: ") + "\(Self.short($0.title)) · \(clock($0.start))"
         }
         // Wherever the detail names the next meeting, its place is the line under it.
         let shownPlace = object.mode == .meetNone ? nil : object.next?.shownPlace
@@ -308,7 +859,7 @@ struct AttentionPresentation: Equatable, Sendable {
         placeFull = shownPlace == nil ? nil : object.next?.place ?? shownPlace
 
         if object.mode == .going {
-            countdown = clock(start)
+            countdown = clock(told ? object.target : start)
         } else if minutes > 0 {
             countdown = Self.digits(seconds)
         } else if minutes == 0 && before {
@@ -320,7 +871,10 @@ struct AttentionPresentation: Equatable, Sendable {
 
         var mac = AttentionMacSound.silent
         var phone = AttentionPhoneSound.silent
-        if counting {
+        if counting && level == .soft {
+            // One soft step, when it begins (or when the meeting before it is over).
+            if stage == 4 { (mac, phone) = (object.mode == .free ? .chime : .silent, .haptic) }
+        } else if counting {
             switch object.mode {
             case .meetFollow:
                 if (1...3).contains(stage) || minutes == -2 { phone = .haptic }
@@ -330,7 +884,7 @@ struct AttentionPresentation: Equatable, Sendable {
                 if minutes == -1 { mac = .ringOnce }
             case .meetNone:
                 if stage == 4 { phone = .sound }
-                else if macLocked && (stage == 1 || stage == 2) { phone = .haptic }
+                else if stage == 1 || stage == 2 { phone = .haptic }
             case .free:
                 if stage == 1 { (mac, phone) = (.chime, .sound) }
                 else if stage == 2 { (mac, phone) = (.chime, .soundAndHaptic) }
@@ -341,7 +895,7 @@ struct AttentionPresentation: Equatable, Sendable {
             }
         }
         if macLocked { mac = .nothing }
-        if (object.skip && object.done == nil) || object.quiet == true {
+        if (object.skip && object.done == nil) || level == .silent {
             if mac != .nothing { mac = .silent }
             phone = .silent
         }

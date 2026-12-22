@@ -177,6 +177,57 @@ def test_a_stamp_on_the_base_passes_the_publish_release_source_check(repo):
     assert done.stdout.strip() == f"commit={git('rev-parse', 'HEAD')}"
 
 
+def test_the_tail_and_the_next_cut_read_a_tagged_candidate_from_main_without_its_stamp(repo):
+    """The stamp stays on its release branch: what reads the candidate later has main's tree, which never names it."""
+    root, git = repo
+    first = (
+        SECTION.format(v="0.9.99rc17").rstrip()
+        + "\n- *(web)* A reviewed change ([#1402](https://example.invalid/1402))\n"
+    )
+    stamp_and_tag(root, git, "0.9.99rc17", first)
+    harness = root / "scripts/acceptance/run_acceptance.py"
+
+    def isolated(code):
+        return subprocess.run(
+            [sys.executable, "-I", "-c", code, str(harness)],
+            capture_output=True,
+            text=True,
+            timeout=scaled(30),
+            check=False,
+        )
+
+    judge = "import runpy, sys; print(runpy.run_path(sys.argv[1])['foreground_ui_command']('0.9.99rc17'))"
+    listed = "import runpy, sys; print(runpy.run_path(sys.argv[1])['check_release_ui'](['0.9.99rc17']))"
+    assert isolated(listed).returncode == 0  # the tag's own tree lists it: publication requires that
+    git("checkout", "--quiet", "--detach", "refs/remotes/origin/main")
+    for name in (*cut.STAMPED, cut.CHANGELOG):
+        assert "0.9.99rc17" not in (root / name).read_text(encoding="utf-8")
+    judged = isolated(judge)
+    assert judged.stdout.strip() == "('ui', 'serve')", judged.stderr  # acceptance, on main
+    assert isolated(listed).returncode == 1  # main's tree still cannot publish it
+
+    (root / "feature.py").write_text("code = 2\n")
+    git("commit", "--all", "-m", "fix(web): the next change (#1403)")
+    git("update-ref", "refs/remotes/origin/main", "HEAD")
+    planned = cut.plan(root, git("rev-parse", "HEAD"), git("tag", "--list").split())
+    assert planned is not None
+    assert (planned["version"], planned["current"]) == ("0.9.99rc18", PIN)
+    both = first.replace("rc17", "rc18") + "- *(web)* The next change ([#1403](https://example.invalid/1403))\n"
+    stamp_and_tag(root, git, "0.9.99rc18", both)
+    notes = subprocess.run(
+        [sys.executable, "-I", str(ROOT / "scripts/release_notes.py"), "v0.9.99rc18"],
+        cwd=root,
+        capture_output=True,
+        text=True,
+        timeout=scaled(30),
+        check=False,
+    )
+    assert notes.returncode == 0, notes.stderr
+    assert "new since v0.9.99rc17" in notes.stdout  # read from the tag, not the older section main has
+    assert "#1403" in notes.stdout
+    assert "#1402" not in notes.stdout
+
+
 def test_a_stamp_that_changes_code_is_refused(repo):
     root, git = repo
     base = git("rev-parse", "HEAD")
@@ -627,6 +678,52 @@ def test_plan_exits_1_when_the_base_rule_refuses(monkeypatch, capsys):
     plan_with(monkeypatch, lambda sha: (_ for _ in ()).throw(rules.BaseError("main is red")))
     assert cut.main(["plan"]) == 1
     assert "refused: main is red" in capsys.readouterr().err
+
+
+@pytest.mark.parametrize(
+    ("retry", "said"),
+    [
+        ({"run_attempt": 2, "conclusion": "cancelled"}, "refused: main is red"),
+        ({"run_attempt": 2, "conclusion": "skipped"}, "refused: main is red"),
+        (None, "wait: the push run covering"),  # the red run is deleted: remembered over the whole wait
+    ],
+    ids=["cancelled", "skipped", "deleted"],
+)
+def test_the_cut_takes_no_base_whose_red_run_only_vanished(monkeypatch, capsys, retry, said):
+    """rc31's case for `plan --wait`: a base tested by its receipt, main's own push run red at its first attempt."""
+    rules = cut.script("release_base")
+    old, head = "1" * 40, "2" * 40
+    common = {"head_branch": "main", "path": rules.WORKFLOW, "head_repository": {"full_name": rules.REPOSITORY}}
+    common |= {"event": "push", "display_title": "CI", "status": "completed", "run_attempt": 1}
+    runs = {
+        old: [common | {"id": 1, "head_sha": old, "conclusion": "success"}],
+        head: [common | {"id": 2, "head_sha": head, "conclusion": "failure"}],
+    }
+
+    def read(path):
+        if path == "branches/main":
+            return {"commit": {"sha": head}}
+        if path.startswith("actions/workflows/ci.yml/runs?head_sha="):
+            rows = runs[path.partition("head_sha=")[2][:40]]
+            return {"total_count": len(rows), "workflow_runs": rows}
+        if "/attempts/" in path:
+            return {"total_count": 1, "jobs": [{"id": 1, "name": "CI OK", "conclusion": "success"}]}
+        sha = path.removeprefix("commits/")
+        return {"sha": sha, "commit": {"tree": {"sha": "3" * 40}}, "parents": [{"sha": old}] if sha == head else []}
+
+    now = [0.0]
+
+    def sleep(seconds):
+        now[0] += seconds
+        runs[head] = [runs[head][0] | retry] if retry else []
+
+    monkeypatch.setattr(rules, "blob_digests", lambda *_: {})
+    monkeypatch.setattr(rules, "has_receipt", lambda *_: True)
+    monkeypatch.setattr(cut, "github", lambda: (read, None))
+    monkeypatch.setattr(cut, "time", __import__("types").SimpleNamespace(monotonic=lambda: now[0], sleep=sleep))
+    assert cut.main(["plan", "--wait", "1200"]) == (1 if retry else cut.WAIT)
+    assert said in capsys.readouterr().err
+    assert now[0] == (cut.POLL if retry else 1200)
 
 
 def test_plan_fetches_main_and_the_release_branches_after_the_wait(repo, tmp_path, monkeypatch, capsys):

@@ -15,6 +15,7 @@ import pytest
 from cryptography.hazmat.primitives.asymmetric import ed25519, x25519
 
 from heinzel import (
+    CalendarSource,
     Config,
     DraftedMail,
     Event,
@@ -26,14 +27,19 @@ from heinzel import (
     Participant,
     SentMail,
 )
-from heinzel.modules.org import _attention_service
+from heinzel.modules import org
+from heinzel.modules.org import _attention_service, _attention_store
 from heinzel.modules.org._attention_service import FEATURE
 from heinzel.modules.org._reminder_worker import WorkerReads
 from heinzel.modules.org._reminder_worker import run as run_reminders
 from heinzel.modules.system.capability._service import CapabilityService
 from heinzel.modules.system.notify import _push
+from heinzel.modules.system.notify._action_port import DeviceActionPort
 from heinzel.modules.system.notify._device_action import signed_headers
 from heinzel.modules.system.notify._push import RelayAnswer, b64
+from heinzel.services.core._attention import Object
+from heinzel.services.core._attention_alerts import alerts
+from heinzel.testing import scaled
 from heinzel.testing.transports import WebHarness
 
 pytestmark = pytest.mark.integration
@@ -74,7 +80,9 @@ def _meeting(name: str, start: int, end: int, *, others: bool = True, mine: bool
 class World:
     """A web head with a fake calendar, a settable clock and one paired device holding both credentials."""
 
-    def __init__(self, make_kernel, monkeypatch, *, scopes=("attention",), writes=False) -> None:
+    def __init__(  # noqa: C901 - one fake per provider
+        self, make_kernel, monkeypatch, *, scopes=("attention",), writes=False, calendars=()
+    ) -> None:
         self.events: list[Event] = []
         self.declined: list[str] = []
         self.mailed: list[tuple[list[str], str, str]] = []
@@ -82,12 +90,19 @@ class World:
         self.drafted = None
         self.answered: str | None = None
         self.now = BOUNDARY - timedelta(minutes=4)
+        self.held: dict[str, str] = {}  # which of `calendars` holds an event, the first unless named
+        self.failing: set[str] = set()
+        self.unreadable = False
+        self.slow: tuple[threading.Event, threading.Event] | None = None
         monkeypatch.setattr(_push, "HttpRelay", Relay)
         monkeypatch.setattr(_attention_service, "clock", lambda: self.now)
         world = self
 
         class Calendar:
             def events(self, window):
+                if world.unreadable:
+                    msg = "the calendar does not answer"
+                    raise HeinzelError(msg)
                 return [e for e in world.events if e.start < window.until and e.end > window.since]
 
             def free_busy(self, people, window):
@@ -102,8 +117,22 @@ class World:
                 if world.refuse:
                     raise HeinzelError(world.refuse)
                 world.declined.append(event)
+                if world.slow is not None:
+                    entered, leave = world.slow
+                    entered.set()
+                    assert leave.wait(scaled(10))
                 found = next(e for e in world.events if e.id == event)
                 return found.model_copy(update={"response": world.answered or response})
+
+        class Calendars(Calendar):
+            def calendars(self):
+                return [CalendarSource(id=name, title=name, primary=name == calendars[0]) for name in calendars]
+
+            def events_for(self, calendar, window):
+                if calendar in world.failing:
+                    msg = "this calendar does not answer"
+                    raise HeinzelError(msg)
+                return [e for e in self.events(window) if world.held.get(e.id, calendars[0]) == calendar]
 
         class Mail:
             def messages(self, query, window):
@@ -133,7 +162,7 @@ class World:
 
         modes = {"read", "write"} if writes else {"read"}
         module = Module("fixturecalendar", "Test calendar")
-        module.provides("calendar", modes=modes)(Calendar)
+        module.provides("calendar", modes=modes)(Calendars if calendars else Calendar)
         mail = Module("fixturemail", "Test mail")
         mail.provides("mail", modes=modes)(Mail)
         capabilities = {"calendar": "fixturecalendar", "mail": "fixturemail"}
@@ -143,6 +172,7 @@ class World:
             fixturemail=mail,
             config=Config(files=(), data={"capabilities": capabilities}),
         )
+        self.kernel = kernel
         self.client = WebHarness(kernel, token=TOKEN, port=8000).client()
         session = {"Authorization": f"Bearer {TOKEN}"}
         paired = self.client.post("/api/_web/device", headers=session, json={"name": "phone"}).json()
@@ -204,7 +234,14 @@ def test_the_read_names_the_meeting_running_now_for_its_whole_length(world):
     body = world.client.get(READ, headers=world.widget).json()
     assert body["object"] is None
     start, end = (int((BOUNDARY + timedelta(minutes=m)).timestamp()) for m in (-30, 52))
-    assert body["running"] == {"title": "Planning", "start": start, "end": end, "where": "Video call"}
+    assert body["running"] == {
+        "title": "Planning",
+        "start": start,
+        "end": end,
+        "where": "Video call",
+        "id": None,
+        "address": None,
+    }
     world.now = BOUNDARY + timedelta(minutes=53)
     assert world.client.get(READ, headers=world.widget).json()["running"] is None
 
@@ -246,7 +283,7 @@ def test_the_title_counts_to_the_next_real_meeting_past_a_colleagues_day_off(wor
     start, end = (
         int(datetime(2026, 12, 9, h, m, tzinfo=ZoneInfo("Europe/Berlin")).timestamp()) for h, m in ((9, 0), (11, 50))
     )
-    assert body["coming"] == {"title": "PRs", "start": start, "end": end, "where": None}
+    assert body["coming"] == {"title": "PRs", "start": start, "end": end, "where": None, "id": None, "address": None}
     assert start - int(world.now.timestamp()) == 4 * 60  # the Mac shows "4 min" (CountdownPanelTests.timeLeft)
 
 
@@ -334,7 +371,7 @@ def test_mute_skip_stale_unknown_and_malformed(world):
     world.events = [_meeting("current", -30, 0), _meeting("next", 0, 30)]
     first = world.read()
     assert (first["mode"], first["rev"]) == ("meet-follow", 0)
-    assert first["can"] == ["ended", "extend", "mute", "skip"], "mail can't be written: staying longer tells nobody"
+    assert first["can"] == ["join", "onmyway", "extend", "ended", "mute", "skip"], "mail can't be written: no late"
     muted = world.done(first, "mute", on=True)
     assert (muted["muted"], muted["rev"]) == (True, 1)
     stale = world.act(first, "skip", on=True)
@@ -368,7 +405,7 @@ def test_a_second_device_waits_for_the_store_instead_of_failing(world, settings,
         assert world.done(item, "mute", on=True)["muted"] is True
         release.join()
         fcntl.flock(descriptor, fcntl.LOCK_EX)
-        monkeypatch.setattr(_attention_service, "LOCK_WAIT", 0.05)
+        monkeypatch.setattr(_attention_store, "LOCK_WAIT", 0.05)
         assert world.client.get(READ, headers=world.widget).status_code == 503, "a store held for good still refuses"
     finally:
         os.close(descriptor)
@@ -423,7 +460,8 @@ def test_without_a_way_to_tell_the_next_meeting_staying_longer_tells_nobody(requ
     found = request.getfixturevalue(fixture)  # mail can't be written, or the next meeting is your own
     found.events = [_meeting("current", -30, 0), _meeting("next", 0, 30, mine=mine)]
     item = found.read()
-    assert item["can"] == ["ended", "extend", "mute", "skip"]
+    assert "gonext" not in item["can"]
+    assert not next(choice for choice in item["choices"] if choice["act"] == "extend")["tells"]
     longer = found.done(item, "extend", minutes=5)
     assert (longer["target"] - item["target"], longer["told"], longer["mode"]) == (300, False, "meet-follow")
     ended = found.done(longer, "ended")
@@ -437,7 +475,7 @@ def test_a_stay_longer_draft_is_void_once_mail_can_not_tell(writable):
     draft = _drafted(writable, item, "extend", minutes=5)
     writable.events = [_meeting("current", -30, 0), _meeting("next", 0, 30, mine=True)]
     mine = writable.read()
-    assert mine["can"] == ["ended", "extend", "mute", "skip"]
+    assert "gonext" not in mine["can"]
     assert writable.act(mine, "approve", draft=draft["id"]).status_code == 409
     assert writable.mailed == []
 
@@ -445,7 +483,7 @@ def test_a_stay_longer_draft_is_void_once_mail_can_not_tell(writable):
 def test_a_block_of_ones_own_is_quiet(world):
     world.events = [_meeting("focus", 0, 60, others=False)]
     block = world.read()
-    assert (block["mode"], block["quiet"], block["can"]) == ("free", True, ["join", "mute", "skip"])
+    assert (block["mode"], block["quiet"], block["can"]) == ("free", True, ["join", "onmyway", "mute", "skip"])
     world.now = BOUNDARY + timedelta(minutes=55)
     ending = world.read()
     assert (ending["mode"], ending["quiet"]) == ("meet-none", False)
@@ -458,7 +496,7 @@ def test_gonext_then_join(writable):
     assert (going["mode"], going["current"], going["told"]) == ("going", None, False)
     world.now = BOUNDARY - timedelta(seconds=30)
     going = world.read()
-    assert going["can"] == ["join", "mute", "skip"]
+    assert going["can"] == ["join", "late", "arrived", "tell", "back", "mute", "skip"]
     joined = world.done(going, "join")
     assert (joined["done"]["kind"], joined["can"]) == ("joined", [])
     assert world.read() == joined
@@ -468,7 +506,7 @@ def test_gonext_then_join(writable):
 
 def test_ended_before_a_next_meeting_counts_to_its_start(world):
     world.events = [_meeting("current", -30, 0), _meeting("next", 4, 30)]
-    assert world.read()["can"] == ["ended", "extend", "mute", "skip"], "mail can't be written: nobody is told"
+    assert world.read()["can"] == ["join", "onmyway", "extend", "ended", "mute", "skip"], "mail can't be written"
     world.events = [_meeting("current", -30, 0, others=False), _meeting("next", 4, 30, others=False)]
     ended = world.done(world.read(), "ended")
     assert (ended["mode"], ended["target"]) == ("free", ended["next_start"])
@@ -479,7 +517,7 @@ def test_ended_after_the_next_start_is_on_the_way_not_missed(world):
     longer = world.done(world.read(), "extend", minutes=10)
     world.now = BOUNDARY + timedelta(minutes=6)
     going = world.done(world.read(), "ended")
-    assert (going["mode"], going["done"], going["can"]) == ("going", None, ["join", "mute", "skip"])
+    assert (going["mode"], going["done"], going["can"]) == ("going", None, ["join", "arrived", "back", "mute", "skip"])
     assert (going["target"], longer["target"] - going["target"]) == (going["next_start"], 600)
     world.now += timedelta(minutes=2)
     assert world.read() == going, "ended six minutes after its start: still to join, never missed"
@@ -572,7 +610,7 @@ def _drafted_again(world: World, item: dict, act: str, **fields: object) -> dict
 def test_running_late_sends_only_the_approved_message(writable):
     writable.events = [_meeting("next", 3, 30)]
     item = writable.read()
-    assert item["can"] == ["join", "late", "decline", "mute", "skip"]
+    assert item["can"] == ["join", "onmyway", "late", "decline", "mute", "skip"]
     draft = _drafted(writable, item, "late", minutes=5)
     assert (draft["to"], draft["effect"]) == ("organiser", "message")
     assert draft["text"] == "I'm running 5 min late for next. Please start without me."
@@ -646,9 +684,9 @@ def test_cant_attend_declines_only_after_approval(writable, settings):
 def test_stay_longer_tells_the_next_organiser_after_approval(writable):
     writable.events = [_meeting("current", -30, 0), _meeting("next", 0, 30)]
     item = writable.read()
-    assert item["can"] == ["gonext", "extend", "mute", "skip"]
+    assert item["can"] == ["join", "onmyway", "extend", "late", "ended", "decline", "gonext", "mute", "skip"]
     draft = _drafted(writable, item, "extend", minutes=10)
-    assert draft["text"] == "current is running over. I'll join next about 10 min late."
+    assert draft["text"] == "I'll join next about 10 min late."
     body = writable.act(item, "approve", draft=draft["id"]).json()
     assert body["sent"] is True
     assert (body["object"]["target"] - item["target"], body["object"]["told"]) == (600, True)
@@ -672,15 +710,10 @@ def test_staying_into_a_gap_does_not_claim_a_delay(writable):
     writable.events = [_meeting("current", -30, -5), _meeting("next", 0, 30)]
     writable.now = BOUNDARY - timedelta(minutes=8)
     item = writable.read()
-    assert (item["mode"], item["next_start"] - item["target"]) == ("meet-follow", 300)
+    assert (item["mode"], item["follows"], item["next_start"] - item["target"]) == ("meet-none", True, 300)
     draft = _drafted(writable, item, "extend", minutes=5)
-    assert (draft["subject"], draft["text"]) == (
-        "Joining at the last minute: next",
-        "current is running over. I'll join next at the last minute.",
-    )
-    assert _drafted(writable, item, "extend", minutes=10)["text"] == (
-        "current is running over. I'll join next about 5 min late."
-    )
+    assert (draft["subject"], draft["text"]) == ("", "Nobody is told, and nothing moves."), "it ends before next begins"
+    assert _drafted(writable, item, "extend", minutes=10)["text"] == ("I'll join next about 5 min late.")
 
 
 def test_a_draft_goes_stale_with_the_calendar(writable):
@@ -704,10 +737,13 @@ def test_an_unanswered_invitation_mails_nobody_until_it_is_accepted(writable):
     assert (longer["target"] - item["target"], longer["told"], writable.mailed) == (300, False, [])
     writable.events = [_meeting("current", -30, 0), _meeting("next", 0, 30)]
     accepted = writable.read()
-    assert accepted["can"] == ["gonext", "extend", "mute", "skip"]
+    assert accepted["can"] == ["join", "onmyway", "extend", "late", "ended", "decline", "gonext", "mute", "skip"]
     writable.events = [invited]
     alone = writable.read()
-    assert (alone["quiet"], alone["can"]) == (True, ["join", "decline", "mute", "skip"])
+    assert (alone["quiet"], alone["can"]) == (
+        True,
+        ["accept", "tentative", "decline", "join", "onmyway", "mute", "skip"],
+    )
     writable.events = [_meeting("next", 0, 30)]
     assert (writable.read()["quiet"], writable.read()["rev"]) == (False, alone["rev"] + 1)
 
@@ -718,14 +754,14 @@ def test_a_draft_is_void_once_its_act_would_tell_nobody(writable):
     draft = _drafted(writable, item, "extend", minutes=5)
     writable.events = [_meeting("current", -30, 0), _meeting("next", 0, 30).model_copy(update={"response": "pending"})]
     unanswered = writable.read()
-    assert (unanswered["rev"], "gonext" in unanswered["can"]) == (item["rev"], False)
+    assert (unanswered["rev"], "gonext" in unanswered["can"]) == (item["rev"] + 1, False)
     assert writable.act(unanswered, "approve", draft=draft["id"]).status_code == 409
     assert writable.mailed == [], "the sender of an unanswered invitation is not mailed"
 
 
-def test_nobody_to_tell_offers_no_drafting_act(writable):
+def test_your_own_meeting_can_be_late_but_not_declined(writable):
     writable.events = [_meeting("next", 3, 30, mine=True)]
-    assert writable.read()["can"] == ["join", "mute", "skip"], "you organise it: nobody to tell, but its link opens"
+    assert writable.read()["can"] == ["join", "onmyway", "late", "mute", "skip"], "its guests are told"
 
 
 def test_an_unconfirmed_decline_is_not_claimed(writable):
@@ -773,8 +809,8 @@ def test_with_the_feature_on_a_missing_write_never_degrades(make_kernel, monkeyp
     health = _attention_health(make_kernel, **(_read_only_adapters() if connected else {}))
     assert sorted(health) == [
         "calendar:read for org attention-events",
-        "calendar:write for org attention-decline",
         "calendar:write for org attention-move",
+        "calendar:write for org attention-respond",
         "mail:write for org attention-send",
     ]
     assert {status for status, _ in health.values()} == {"up"}
@@ -786,55 +822,156 @@ def _street(name: str, start: int, end: int, **fields: object) -> Event:
     return _meeting(name, start, end, **fields).model_copy(update={"location": "1 Example Street, Exampleton"})  # type: ignore[arg-type]
 
 
-def test_on_my_way_tells_the_organiser_after_approval_and_stops_the_countdown(writable):
-    writable.events = [_street("next", 3, 30)]
-    item = writable.read()
-    assert item["can"] == ["join", "onmyway", "late", "decline", "mute", "skip"]
-    assert item["next"]["address"] == "1 Example Street, Exampleton"
-    draft = _drafted(writable, item, "onmyway")
-    assert (draft["to"], draft["effect"], draft["subject"]) == ("organiser", "message", "On my way: next")
-    assert draft["text"] == "I'm on my way to next."
-    answer = writable.act(item, "approve", draft=draft["id"])
-    assert answer.status_code == 200, answer.text
-    body = answer.json()
-    assert body["sent"] is True
-    going = body["object"]
-    assert (going["mode"], going["can"], going["told"], going["target"]) == (
-        "going",
-        ["join", "mute", "skip"],
-        False,
-        item["target"],
-    ), "on the way: Join stays, nothing rings"
-    assert writable.mailed == [(["other@example.com"], "On my way: next", draft["text"])]
-    assert writable.read() == going
-
-
 @pytest.mark.parametrize(
-    ("fixture", "fields"),
-    [("writable", {"mine": True}), ("writable", {"others": False}), ("world", {})],
-    ids=["own-meeting", "own-block", "no-mail-write"],
+    "place", [None, "Room Linde (7) [Video Room]", "https://meet.example.com/x", "1 Example Street"]
 )
-def test_on_my_way_with_nobody_to_tell_goes_at_once(request, fixture, fields):
-    world = request.getfixturevalue(fixture)
-    world.events = [_street("next", 3, 30, **fields)]
-    item = world.read()
-    assert "onmyway" in item["can"]
-    going = world.done(item, "onmyway")
-    assert (going["mode"], "onmyway" in going["can"]) == ("going", False)
-    assert world.mailed == []
-
-
-def test_on_my_way_to_an_unanswered_invitation_mails_nobody(writable):
-    writable.events = [_street("next", 3, 30).model_copy(update={"response": "pending"})]
+def test_on_my_way_goes_with_one_click_wherever_it_is_and_tells_nobody(writable, place):
+    writable.events = [_meeting("current", -30, 0), _meeting("next", 0, 30).model_copy(update={"location": place})]
     item = writable.read()
-    assert item["can"] == ["join", "onmyway", "decline", "mute", "skip"]
     going = writable.done(item, "onmyway")
-    assert going["mode"] == "going"
+    assert (going["mode"], going["current"], going["target"]) == ("going", None, going["next_start"])
+    assert (writable.mailed, writable.declined) == ([], [])
+    back = writable.done(going, "back")
+    assert {**back, "rev": 0} == {**item, "rev": 0}, "the countdown as it was"
+
+
+def test_tell_them_im_coming_is_sent_after_approval_and_offered_once(writable):
+    writable.events = [_street("next", 3, 30)]
+    going = writable.done(writable.read(), "onmyway")
+    draft = _drafted(writable, going, "tell")
+    assert (draft["to"], draft["subject"], draft["text"]) == (
+        "organiser",
+        "On my way: next",
+        "I'm on my way to next.",
+    )
+    body = writable.act(going, "approve", draft=draft["id"]).json()
+    assert (body["sent"], body["object"]["mode"], "tell" in body["object"]["can"]) == (True, "going", False)
+    assert writable.mailed == [(["other@example.com"], "On my way: next", draft["text"])]
+
+
+def test_running_late_before_the_running_meeting_ends_counts_from_the_next_start(writable):
+    writable.events = [_meeting("current", -30, -2), _meeting("next", 8, 30)]
+    item = writable.read()
+    draft = _drafted(writable, item, "late", minutes=5)
+    assert draft["subject"] == "Running 5 min late: next"
+    told = writable.act(item, "approve", draft=draft["id"]).json()["object"]
+    assert (told["told"], told["target"] - told["next_start"]) == (True, 300)
+
+
+def test_running_late_for_a_meeting_you_organise_tells_its_guests(writable):
+    mine = _meeting("next", 3, 30, mine=True)
+    guests = [Participant(email=f"{name}@example.com") for name in ("me", "one", "two")]
+    writable.events = [mine.model_copy(update={"attendees": guests})]
+    item = writable.read()
+    draft = _drafted(writable, item, "late", minutes=5)
+    assert draft["to"] == "2 guests"
+    assert "@" not in json.dumps(draft)
+    assert writable.act(item, "approve", draft=draft["id"]).json()["sent"] is True
+    assert [to for to, _, _ in writable.mailed] == [["one@example.com", "two@example.com"]]
+
+
+def _invited(name: str, start: int, end: int) -> Event:
+    return _street(name, start, end).model_copy(update={"response": "pending"})
+
+
+@pytest.mark.parametrize(("act", "level"), [("accept", "full"), ("tentative", "soft")])
+def test_an_answer_turns_the_quiet_line_into_the_countdown_before_the_calendar_says_so(writable, act, level):
+    writable.events = [_invited("next", 3, 30)]
+    item = writable.read()
+    assert (item["level"], item["answer"]) == ("silent", "pending")
+    answered = writable.act(item, act)
+    assert answered.status_code == 200, answered.text
+    body = answered.json()
+    assert (body["answered"], body["object"]["level"], writable.declined) == (True, level, ["next"])
+    assert writable.read() == body["object"], "the calendar still says pending; the click holds"
     assert writable.mailed == []
 
 
-def test_on_my_way_is_not_offered_for_a_video_only_meeting(writable):
+def test_a_refused_answer_claims_nothing(writable):
+    writable.events = [_invited("next", 3, 30)]
+    item = writable.read()
+    writable.refuse = "the sign-in lacks the write scope"
+    answer = writable.act(item, "accept")
+    assert (answer.status_code, answer.json()["answered"]) == (502, False)
+    assert {**answer.json()["object"], "rev": 0} == {**item, "rev": 0}, "and it can be answered again"
+    writable.refuse = None
+    assert writable.act(answer.json()["object"], "accept").json()["answered"] is True
+
+
+def test_accept_and_go_does_both_and_an_older_app_only_goes(writable):
+    writable.events = [_meeting("current", -30, 0), _invited("next", 3, 30)]
+    writable.done(writable.read(), "ended")
+    writable.now += timedelta(seconds=31)
+    item = writable.read()
+    assert next(choice for choice in item["choices"] if choice["act"] == "onmyway")["accept"]
+    body = writable.act(item, "onmyway", accept=True).json()
+    assert (body["answered"], body["object"]["mode"], body["object"]["answer"]) == (True, "going", "accepted")
+    assert writable.read()["mode"] == "going", "accepted, it follows the running meeting; nothing starts again"
+    writable.events = [_invited("other", 3, 30)]
+    writable.declined.clear()
+    assert writable.done(writable.read(), "onmyway")["mode"] == "going"
+    assert writable.declined == [], "a client that says nothing of accepting answers nothing"
+
+
+def test_declining_the_next_meeting_from_inside_one_keeps_the_running_ones_end(writable):
+    writable.events = [_meeting("current", -30, 0), _meeting("next", 0, 30)]
+    item = writable.read()
+    draft = _drafted(writable, item, "decline")
+    body = writable.act(item, "approve", draft=draft["id"]).json()
+    assert (body["declined"], body["object"]["mode"], body["object"]["next"]) == (True, "meet-none", None)
+
+
+def test_the_other_meeting_at_the_same_time_can_be_joined(writable):
+    maybe = _meeting("other", 3, 30).model_copy(
+        update={"response": "tentative", "conference_url": "https://meet.example.com/y"}
+    )
+    writable.events = [maybe, _meeting("next", 3, 30)]
+    item = writable.read()
+    assert (item["next"]["title"], item["also"]["title"]) == ("next", "other")
+    joined = writable.done(item, "join", other=True)
+    assert (joined["done"]["kind"], joined["next"]["title"]) == ("joined", "other")
+    assert writable.act(writable.read(), "join", accept=True).status_code == 409
+
+
+@pytest.mark.parametrize("act", ["onmyway", "join"])
+def test_after_the_click_no_alert_of_any_kind_follows(writable, act):
+    """On my way (or Join) ends every step: nothing to push, for the running meeting, its overlap or the next one."""
+    writable.events = [
+        _meeting("current", -30, 0),
+        _meeting("overlap", -30, 2),
+        _meeting("next", 0, 60),
+        _meeting("twin", 0, 60),
+    ]
+    writable.now = BOUNDARY - timedelta(minutes=9)
+    writable.done(writable.read(), act)
+    for seconds in range(-540, 45 * 60, 20):
+        writable.now = BOUNDARY + timedelta(seconds=seconds)
+        found = writable.read()
+        assert found is None or alerts(Object.model_validate(found)) == [], seconds
+
+
+def test_an_answer_wakes_the_phones_and_a_draft_does_not(writable, monkeypatch):
+    woken = []
+    monkeypatch.setattr(DeviceActionPort, "refresh_countdown", lambda self: woken.append(1))
+    monkeypatch.setattr(org, "in_background", lambda work: work())
     writable.events = [_meeting("next", 3, 30)]
     item = writable.read()
-    assert "onmyway" not in item["can"]
-    assert writable.act(item, "onmyway").status_code == 409
+    _drafted(writable, item, "late", minutes=5)
+    assert woken == []
+    writable.done(item, "onmyway")
+    assert woken == [1]
+
+
+def test_an_invitation_is_answered_from_the_web_session_only_when_the_calendar_confirms(writable):
+    session = {"Authorization": f"Bearer {TOKEN}"}
+    writable.events = [_invited("next", 60, 90)]
+    body = {"event": "next", "response": "accepted"}
+    assert writable.client.post("/api/org/calendar-answer", json=body).status_code == 401
+    answer = writable.client.post("/api/org/calendar-answer", headers=session, json=body)
+    assert answer.status_code == 200, answer.text
+    assert (answer.json()["response"], writable.declined) == ("accepted", ["next"])
+    writable.answered = "pending"
+    body["response"] = "tentative"
+    assert writable.client.post("/api/org/calendar-answer", headers=session, json=body).status_code >= 400
+    body["response"] = "pending"
+    assert writable.client.post("/api/org/calendar-answer", headers=session, json=body).status_code == 422

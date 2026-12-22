@@ -13,9 +13,11 @@ import pytest
 
 from heinzel import Settings
 from heinzel.heads.web._auto_update import AutoUpdater
-from heinzel.kernel import EdgeRelease, ReleaseSource
-from heinzel.modules.system.updater import _schedule_edge
+from heinzel.kernel import CorePin, EdgeRelease, Installation, ReleaseSource
+from heinzel.modules.system.updater import _schedule_edge, _schedule_plan
 from heinzel.modules.system.updater._schedule_plan import Plan
+from heinzel.services.install import _chosen_wheel
+from heinzel.services.install._receipt_pins import RELEASE_WHEEL_PREFIX
 from tests.unit.heads.web_auto_update_test import (
     START,
     Receipt,
@@ -341,3 +343,59 @@ def test_a_repair_and_newer_accepted_edge_wheel_respect_a_postponement(make_kern
     assert made.plan.core == "9.9.10rc2"
     assert made.plan.window_at == retry + timedelta(hours=1)
     assert made.plan.apply_at is None
+
+
+WHEEL = f"{RELEASE_WHEEL_PREFIX}1.0.0/heinzel-1.0.0-py3-none-any.whl"
+
+
+@pytest.mark.parametrize(
+    ("channel", "sign", "updates"),
+    [
+        ("stable", "own", True),
+        ("stable", "seen", True),  # an installation stuck since before the note, which followed Dev
+        ("stable", None, False),  # chosen with an earlier hz, which wrote no note: it stays a pin
+        ("stable", "chosen", False),
+        ("stable", "chosen and seen", False),
+        ("beta", None, True),  # as before: Beta and Dev move a release wheel on
+        ("edge", None, True),
+        ("edge", "chosen", False),
+        ("main", "own", False),
+    ],
+)
+def test_a_release_wheel_updates_itself_only_when_hz_chose_it(make_kernel, tmp_path, channel, sign, updates):
+    """An installation that went back from Beta to Stable said "pinned" and never updated itself again."""
+    made, _, _, kernel = updater(make_kernel, tmp_path, channel=channel)
+    kernel.resolve(Installation).pin = CorePin("url", f"heinzel @ {WHEEL}", ref=WHEEL)
+    state = kernel.settings.state_dir
+    if sign == "own":
+        _chosen_wheel.note_own(state, f"heinzel @ {WHEEL}#sha256={'a' * 64}")
+    if sign and "chosen" in sign:
+        _chosen_wheel.note_chosen(state, WHEEL)
+    if sign and "seen" in sign:
+        with made._editing() as plan:
+            plan.edge_seen, plan.edge_seen_digest = "1.0.0", "a" * 64
+        assert made._path == state / _chosen_wheel.PLAN  # where the note's reader looks
+    assert (made.reason() is None) is updates
+
+
+def test_a_rollback_to_an_earlier_own_wheel_is_still_hzs_own_and_a_chosen_one_ends_with_the_next(tmp_path):
+    def pin(version):
+        wheel = WHEEL.replace("1.0.0", version)
+        return CorePin("url", f"heinzel @ {wheel}", ref=wheel)
+
+    for number in range(3):
+        _chosen_wheel.note_own(tmp_path, pin(f"1.0.{number}").requirement)
+    assert all(_chosen_wheel.follows(tmp_path, pin(f"1.0.{number}"), "stable") for number in range(3))
+    _chosen_wheel.note_chosen(tmp_path, pin("1.0.1").requirement)  # a person goes back to one of them on purpose
+    assert not _chosen_wheel.follows(tmp_path, pin("1.0.1"), "stable")
+    assert _chosen_wheel.follows(tmp_path, pin("1.0.2"), "stable")
+    (tmp_path / _chosen_wheel.NOTE).write_text("damaged")
+    assert not _chosen_wheel.follows(tmp_path, pin("1.0.2"), "stable")  # nobody knows: never undone
+
+
+def test_the_message_after_an_update_to_a_build_stays():
+    plan = Plan(message=_schedule_plan.success_message("0.9.100.dev31"))
+    _schedule_plan.settle(plan, "0.9.100.dev31", START)
+    assert "0.9.100-dev.31" in (plan.message or "")
+    _schedule_plan.settle(plan, "0.9.100.dev32", START)
+    assert plan.message is None

@@ -6,11 +6,11 @@ import Foundation
 /// process, where the app has set `AttentionIntentRunner.run`. The widget extension only draws them.
 @MainActor
 enum AttentionIntentRunner {
-    /// Object id, act, and `on` for mute. True once hz answered that it is done.
-    static var run: ((String, AttentionAct, Bool?) async -> Bool)?
+    /// Object id, act, `on` for mute, whether it also accepts, and the mark of the meeting it was made for. True once hz answered that it is done.
+    static var run: ((String, AttentionAct, Bool?, Bool, String?) async -> Bool)?
 
-    static func perform(_ id: String, _ act: AttentionAct, on: Bool? = nil) async throws {
-        guard let run, await run(id, act, on) else { throw AttentionIntentError.notDone }
+    static func perform(_ id: String, _ act: AttentionAct, on: Bool? = nil, accept: Bool = false, meeting: String? = nil) async throws {
+        guard let run, await run(id, act, on, accept, meeting) else { throw AttentionIntentError.notDone }
     }
 }
 
@@ -39,32 +39,28 @@ struct AttentionMuteIntent: LiveActivityIntent {
     }
 }
 
-struct AttentionGoNextIntent: LiveActivityIntent {
-    static let title: LocalizedStringResource = "Go to next"
+/// One act of hz's row that needs nothing more than the click: on my way, meeting ended, I'm there, accept, maybe.
+struct AttentionActIntent: LiveActivityIntent {
+    static let title: LocalizedStringResource = "Answer the countdown"
     static let isDiscoverable = false
     static let authenticationPolicy: IntentAuthenticationPolicy = .alwaysAllowed
     @Parameter(title: "Countdown") var id: String
+    @Parameter(title: "Answer") var act: String
+    @Parameter(title: "Accept too") var accept: Bool
+    @Parameter(title: "Meeting") var meeting: String?
 
     init() {}
-    init(id: String) { self.id = id }
-
-    func perform() async throws -> some IntentResult {
-        try await AttentionIntentRunner.perform(id, .gonext)
-        return .result()
+    init(id: String, act: AttentionAct, accept: Bool, meeting: String?) {
+        self.meeting = meeting
+        self.id = id
+        self.act = act.rawValue
+        self.accept = accept
     }
-}
-
-struct AttentionEndedIntent: LiveActivityIntent {
-    static let title: LocalizedStringResource = "Meeting ended"
-    static let isDiscoverable = false
-    static let authenticationPolicy: IntentAuthenticationPolicy = .alwaysAllowed
-    @Parameter(title: "Countdown") var id: String
-
-    init() {}
-    init(id: String) { self.id = id }
 
     func perform() async throws -> some IntentResult {
-        try await AttentionIntentRunner.perform(id, .ended)
+        guard let known = AttentionAct(rawValue: act), CountdownPresentation.inPlace.contains(known)
+        else { throw AttentionIntentError.notDone }
+        try await AttentionIntentRunner.perform(id, known, accept: accept, meeting: meeting)
         return .result()
     }
 }

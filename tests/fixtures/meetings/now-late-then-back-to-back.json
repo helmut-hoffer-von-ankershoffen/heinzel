@@ -1,17 +1,70 @@
 {
   "expected": {
+    "answerable": false,
+    "asked": null,
     "countdown": {
-      "id": "6e7d323809a9ceba",
+      "after": null,
+      "extended": 0,
+      "followed": null,
+      "go_at": 1796651700,
+      "going": false,
+      "id": "b59bda6fee7e9682",
       "muted": false,
+      "pause": false,
+      "prices": [],
       "rev": 0,
-      "skip": false
+      "runs_until": null,
+      "skip": false,
+      "then": {
+        "more": 1,
+        "until": 1796657400
+      }
     },
     "countdown_target": 1796652000,
     "first": {
       "can": [
         "join",
+        "onmyway",
         "late",
         "decline"
+      ],
+      "choices": [
+        {
+          "accept": false,
+          "act": "join",
+          "enabled": true,
+          "more": false,
+          "primary": false,
+          "tells": false,
+          "word": "join"
+        },
+        {
+          "accept": false,
+          "act": "onmyway",
+          "enabled": true,
+          "more": false,
+          "primary": true,
+          "tells": false,
+          "word": "onmyway"
+        },
+        {
+          "accept": false,
+          "act": "late",
+          "enabled": true,
+          "more": false,
+          "primary": false,
+          "tells": true,
+          "word": "late"
+        },
+        {
+          "accept": false,
+          "act": "decline",
+          "enabled": true,
+          "more": true,
+          "primary": false,
+          "tells": true,
+          "word": "decline"
+        }
       ],
       "event": {
         "all_day": false,
@@ -53,11 +106,15 @@
             "response": "declined"
           }
         ],
+        "color": null,
+        "color_label": null,
         "conference_id": null,
         "conference_url": "https://meet.example.com/abc",
         "description": "Bring the numbers.",
         "end": "2026-12-07T15:00:00Z",
+        "free": false,
         "id": "q1",
+        "kind": "default",
         "location": "Main street 1, Springfield",
         "organized_by_user": false,
         "organizer": {
@@ -71,15 +128,11 @@
         ],
         "start": "2026-12-07T14:00:00Z",
         "status": "confirmed",
+        "timezone": null,
         "title": "Quarterly planning",
         "url": "https://calendar.example.com/e/q1",
         "withheld": [],
-        "kind": "default",
-        "working_location": null,
-        "color": null,
-        "color_label": null,
-        "free": false,
-        "timezone": null
+        "working_location": null
       },
       "guests": {
         "accepted": [
@@ -101,13 +154,20 @@
       },
       "kind": "now",
       "late": true,
-      "relation": null
+      "relation": null,
+      "where": "Main street 1, Springfield"
     },
     "fix": null,
+    "invitations": [],
+    "long_run": null,
+    "notice": null,
     "now": "2026-12-07T14:03:00Z",
+    "overlap": null,
     "problem": null,
+    "saved": null,
     "then": {
       "can": [],
+      "choices": [],
       "event": {
         "all_day": false,
         "attendees": [
@@ -148,11 +208,15 @@
             "response": "declined"
           }
         ],
+        "color": null,
+        "color_label": null,
         "conference_id": null,
         "conference_url": "https://meet.example.com/abc",
         "description": "Bring the numbers.",
         "end": "2026-12-07T15:30:00Z",
+        "free": false,
         "id": "r3",
+        "kind": "default",
         "location": "Main street 1, Springfield",
         "organized_by_user": false,
         "organizer": {
@@ -166,15 +230,11 @@
         ],
         "start": "2026-12-07T15:00:00Z",
         "status": "confirmed",
+        "timezone": null,
         "title": "Design review",
         "url": "https://calendar.example.com/e/r3",
         "withheld": [],
-        "kind": "default",
-        "working_location": null,
-        "color": null,
-        "color_label": null,
-        "free": false,
-        "timezone": null
+        "working_location": null
       },
       "guests": {
         "accepted": [
@@ -196,12 +256,16 @@
       },
       "kind": "then",
       "late": false,
-      "relation": "back_to_back"
+      "relation": "back_to_back",
+      "where": "Main street 1, Springfield"
     },
     "timezone": "UTC",
+    "unanswered": 0,
+    "unread": null,
     "v": 1,
     "web_label": "Calendar",
-    "web_today": "https://calendar.example.com/day/2026/12/7"
+    "web_today": "https://calendar.example.com/day/2026/12/7",
+    "week": null
   },
   "inputs": {
     "agenda": {
@@ -339,26 +403,105 @@
       "writable": null
     },
     "attention": {
+      "after": null,
+      "also": null,
+      "answer": "accepted",
+      "away": false,
       "can": [
         "join",
+        "onmyway",
         "late",
         "decline",
         "mute",
         "skip"
       ],
+      "choices": [
+        {
+          "accept": false,
+          "act": "join",
+          "enabled": true,
+          "more": false,
+          "primary": false,
+          "tells": false,
+          "word": "join"
+        },
+        {
+          "accept": false,
+          "act": "onmyway",
+          "enabled": true,
+          "more": false,
+          "primary": true,
+          "tells": false,
+          "word": "onmyway"
+        },
+        {
+          "accept": false,
+          "act": "late",
+          "enabled": true,
+          "more": false,
+          "primary": false,
+          "tells": true,
+          "word": "late"
+        },
+        {
+          "accept": false,
+          "act": "decline",
+          "enabled": true,
+          "more": true,
+          "primary": false,
+          "tells": true,
+          "word": "decline"
+        },
+        {
+          "accept": false,
+          "act": "mute",
+          "enabled": true,
+          "more": true,
+          "primary": false,
+          "tells": false,
+          "word": "mute"
+        },
+        {
+          "accept": false,
+          "act": "skip",
+          "enabled": true,
+          "more": true,
+          "primary": false,
+          "tells": false,
+          "word": "hide"
+        }
+      ],
       "current": null,
       "done": null,
-      "id": "6e7d323809a9ceba",
+      "either": null,
+      "ended_at": null,
+      "extended": 0,
+      "followed": null,
+      "follows": false,
+      "go_at": 1796651700,
+      "id": "b59bda6fee7e9682",
+      "level": "full",
+      "level_after": null,
       "mode": "free",
       "muted": false,
       "next": {
+        "address": "Main street 1, Springfield",
         "join": "https://meet.example.com/abc",
+        "people": 4,
         "place": "Main street 1, Springfield",
-        "title": "Quarterly planning"
+        "private": false,
+        "title": "Quarterly planning",
+        "where": "Main street 1, Springfield"
       },
       "next_start": 1796652000,
+      "nudge": false,
+      "organizer": null,
+      "pause": false,
+      "prices": [],
       "quiet": false,
       "rev": 0,
+      "runs_until": null,
+      "saved": null,
       "skip": false,
       "speaker": {
         "hat": "#0f766e",
@@ -366,6 +509,10 @@
         "session": null
       },
       "target": 1796652000,
+      "then": {
+        "more": 1,
+        "until": 1796657400
+      },
       "told": false
     },
     "now": "2026-12-07T14:03:00+00:00",

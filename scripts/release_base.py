@@ -16,12 +16,14 @@ earlier attempt ran again and passed.
 `record` runs inside every pull request CI run and writes the tested-tree receipt: `HEAD^{tree}` of the run's own
 checkout (the merge commit it tested, never the API's `head_sha`) and that merge's first parent `HEAD^1` as its base
 (never the payload's `base.sha`, stale once `main` moved); a checkout that is not a two-parent merge onto the pull
-request's head records nothing and fails the run. `base` reads the receipts and `main`'s runs and
-prints the base, or waits (exit 75), or refuses (exit 1) while `main` is known red at the base: the newest completed
-push run or macOS main lane that covers the base (on it, or on the first descendant that kind ran on), or one on an
-ancestor after the last commit that kind passed on, failed its one retry. A failed first attempt waits for its retry,
-and so does a failure with a newer run of the same kind still going; a cancelled run never clears one. A caller sets
-its own ceiling on waiting. Evidence it cannot read is a tool error (exit 70), never a base.
+request's head records nothing and fails the run. `base` reads the receipts and `main`'s runs and prints the base, or
+waits (exit 75), or refuses (exit 1) while `main` is known red at the base: the newest completed push run or macOS main
+lane that covers the base (on it, or on the first descendant that kind ran on), or one on an ancestor after the last
+commit that kind passed on, failed its one retry. A failed first attempt waits for its retry, and so does a failure with
+a newer run of the same kind still going; a cancelled run never clears one, and a retry that ended cancelled or skipped
+is a failed one: GitHub lists a run by its latest attempt only, so the first attempt's failure is no longer in the
+listing. A caller sets its own ceiling on waiting and reads through one `remembering`, so a red run that somebody
+deletes meanwhile still counts. Evidence it cannot read is a tool error (exit 70), never a base.
 
 Nothing here signs, tags or publishes; the candidate workflow (ADR 0114 build step 14) calls `base`.
 """
@@ -237,12 +239,19 @@ class Commit:
     receipt: bool = False
 
 
+def undecided(run: Run) -> bool:
+    """A completed first attempt that was cancelled or skipped: it says nothing, unlike a retry that ended so."""
+    return run.conclusion in SILENT and run.attempt < MAIN_RETRIES
+
+
 def verdict(runs: Iterable[Run]) -> str | None:
     """One kind's verdict on one commit: pass, fail, retry, running or None (nothing decided).
 
-    The newest completed run that is not cancelled decides; a cancelled one never clears an older failure. A run whose
-    latest attempt passed without `CI OK` (a delegated batch commit) decides nothing either. A failure waits (retry)
-    while its retry, or any newer run of the kind, is still going; only runs still going is `running`, never a pass.
+    The newest completed run that is not cancelled decides; a cancelled one never clears an older failure. A retry that
+    ended cancelled, skipped or stale is itself a failure: only a first attempt that was not good is ever retried. A run
+    whose latest attempt passed without `CI OK` (a delegated batch commit) decides nothing either. A failure waits
+    (retry) while its retry, or any newer run of the kind, is still going; only runs still going is `running`, never a
+    pass.
     """
     going = False
     for run in sorted(runs, key=lambda run: run.id, reverse=True):
@@ -250,7 +259,7 @@ def verdict(runs: Iterable[Run]) -> str | None:
             if run.attempt > 1:
                 return "retry"
             going = True
-        elif run.conclusion in SILENT or (run.conclusion == "success" and not run.gate):
+        elif undecided(run) or (run.conclusion == "success" and not run.gate):
             continue
         elif run.conclusion == "success":
             return "pass"
@@ -391,6 +400,35 @@ def kind_of(row: dict[str, Any], sha: str) -> str | None:
     return None
 
 
+def remembering(read: Callable[[str], Any]) -> Callable[[str], Any]:
+    """`read` for a caller that asks again and again: a red run of `main` that vanished is listed as it was last seen.
+
+    A run counts as red from its first failed attempt until the listing shows it passed: a deleted run then stays a
+    failure that waits for its retry, and only a pass on that commit, by the same rule as ever, clears it.
+    """
+    red: dict[str, dict[int, dict[str, Any]]] = {}
+
+    def not_good(row: dict[str, Any]) -> bool:
+        first = row.get("run_attempt") == 1
+        if row.get("status") != "completed":
+            return not first
+        return row.get("conclusion") != "success" and not (first and row.get("conclusion") in SILENT)
+
+    def again(path: str) -> Any:  # noqa: ANN401 - GitHub JSON, validated by each reader
+        data = read(path)
+        if not path.startswith("actions/workflows/ci.yml/runs?head_sha="):
+            return data
+        rows = listing(data, "workflow_runs")
+        known = red.setdefault(path, {})
+        for row in rows:
+            known.pop(row.get("id", 0), None)
+        rows += [dict(row) for row in known.values()]
+        known.update({row["id"]: dict(row) for row in rows if type(row.get("id")) is int and not_good(row)})
+        return {"total_count": len(rows), "workflow_runs": rows}
+
+    return again
+
+
 def main_runs(read: Callable[[str], Any], sha: str) -> tuple[list[Run], list[Run]]:
     """The push runs and macOS main lanes of one `main` commit.
 
@@ -421,9 +459,10 @@ def main_runs(read: Callable[[str], Any], sha: str) -> tuple[list[Run], list[Run
             gate = gate_passed(read, row, attempt) is not None
             if gate:
                 decided.add(kind)
-        elif status == "completed" and conclusion not in SILENT:
+        run = Run(row["id"], attempt, status, conclusion, gate)
+        if status == "completed" and conclusion != "success" and not undecided(run):
             decided.add(kind)
-        kinds[kind].append(Run(row["id"], attempt, status, conclusion, gate))
+        kinds[kind].append(run)
     return kinds["push"], kinds["macos"]
 
 

@@ -1,4 +1,7 @@
-"""The limits of a unit test (`heinzel.testing._limits`), in a real pytest run with an xdist worker and short limits."""
+"""The limits of a unit and an integration test (`heinzel.testing._limits`), in a real pytest run.
+
+It has xdist workers and short limits.
+"""
 
 import os
 import subprocess
@@ -16,7 +19,7 @@ import heinzel.testing
 import network
 import pytest
 
-heinzel.testing.TIMEOUTS["unit"] = 1
+heinzel.testing.TIMEOUTS["unit"] = heinzel.testing.TIMEOUTS["integration"] = 1
 heinzel.testing.UNIT_HANG = 5
 
 
@@ -142,6 +145,40 @@ def test_slow_and_wrong():
     time.sleep(1.4)
     assert first_run("wrong") is None
 """,
+    "processes_test.py": """
+import os
+import signal
+import subprocess
+import sys
+import time
+
+import pytest
+from common import first_run
+
+pytestmark = pytest.mark.integration
+WORK = "import time; end = time.process_time() + {}; [None for _ in iter(lambda: time.process_time() < end, False)]"
+
+
+def child(seconds):
+    return subprocess.Popen([sys.executable, "-c", WORK.format(seconds)])
+
+
+def test_a_slow_process():
+    assert child(1.5).wait() == 0
+
+
+def test_a_process_on_a_stalled_machine():
+    process = child(0.2)
+    if first_run("process stall"):
+        os.kill(process.pid, signal.SIGSTOP)
+        time.sleep(1.2)
+        os.kill(process.pid, signal.SIGCONT)
+    assert process.wait() == 0
+
+
+def test_a_process_that_sleeps():
+    subprocess.run(["sleep", "1.4"], check=True)
+""",
     "hangs_test.py": """
 import time
 
@@ -184,12 +221,14 @@ def test_a_unit_test_is_judged_by_cpu_time_and_a_wait_by_its_repeat(tmp_path):
         for name, case in cases.items()
     }
     once = {"test_machine_stalls", "test_repeat_fails", "test_guarded_when_repeated", "test_innocent_of_the_child"}
+    once |= {"test_a_process_on_a_stalled_machine"}
     passed = {"test_quick", "test_burns_within_its_own_limit", "test_leaves_a_child"} | once
     assert {name for name, problem in problems.items() if not problem} == passed, problems
     assert "Too slow: " in problems["test_burns"]
     assert "Too slow: " in problems["test_burns_in_a_child"]
     assert "Too slow: " in problems["test_burns_beside_a_leftover_child"]
-    for name in ("sleeps", "sleeps_with_a_fixture", "repeat_hangs"):
+    assert "Too slow: " in problems["test_a_slow_process"]
+    for name in ("sleeps", "sleeps_with_a_fixture", "repeat_hangs", "a_process_that_sleeps"):
         assert "Waits too long: " in problems[f"test_{name}"], name
     assert ", and 5." in problems["test_repeat_hangs"]  # its own full limit, not the rest of the first run's
     assert "assert" in problems["test_slow_and_wrong"]

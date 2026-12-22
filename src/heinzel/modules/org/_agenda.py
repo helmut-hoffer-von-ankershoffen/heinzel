@@ -14,7 +14,7 @@ import threading
 from collections.abc import Callable
 from concurrent.futures import ThreadPoolExecutor
 from datetime import UTC, date, datetime, time, timedelta, tzinfo
-from typing import Annotated, Protocol, cast
+from typing import Annotated, Literal, Protocol, cast
 from zoneinfo import ZoneInfo
 
 from pydantic import AwareDatetime, BaseModel, ConfigDict, Field, ValidationError
@@ -45,7 +45,8 @@ from heinzel.kernel import (
 )
 from heinzel.modules.org._calendar_merge import Copy, merge_copies
 from heinzel.modules.org._discovery import local_timezone
-from heinzel.services.core._attention import is_meeting
+from heinzel.services.core._attention import unsettled
+from heinzel.services.core._meeting_events import is_meeting, titled
 from heinzel.services.core._meeting_place import meeting_place, near_places
 
 CALENDAR = Requirement.parse("calendar:read")
@@ -102,8 +103,16 @@ class Agenda(BaseModel):
     )
     next: Event | None = Field(
         default=None,
-        description="The first event starting after now, not all-day and not cancelled, until the end of tomorrow; "
-        "none if there is none.",
+        description="The first meeting starting after now that you accepted or hold yourself, until the end of "
+        "tomorrow; none if there is none. One you have not settled is `asked`.",
+    )
+    asked: Event | None = Field(
+        default=None,
+        description="A meeting you have not answered or said maybe to (its `response`) that starts no later than "
+        "`next`; none if there is none.",
+    )
+    unanswered: int = Field(
+        default=0, description="How many invitations until the end of tomorrow you have not answered."
     )
     current_where: str | None = Field(
         default=None,
@@ -144,6 +153,15 @@ class CalendarWeekEvent(Event):
     """An occurrence in the weekly view, labeled with its source when available."""
 
     calendar_id: str | None = Field(default=None, description="Source calendar id, when reading several calendars.")
+    where: str | None = Field(
+        default=None,
+        description="Where it is as one short line, as the countdown shows it; `location` stays the full text.",
+    )
+    choice: Literal["aside", "open"] | None = Field(
+        default=None,
+        description="`aside`: you do not go to it, because you chose another meeting at that time; `open`: another "
+        "one you accepted starts with it and you have not chosen.",
+    )
 
 
 class CalendarSelection(BaseModel):
@@ -165,7 +183,7 @@ def read_selected(
     calendar: Calendar, window: Window, adapter: str, selection: CalendarSelection
 ) -> tuple[list[Event], list[str], bool]:
     """Plain events of every selected calendar, the warnings of those that failed, and whether any was selected."""
-    events, sources, warnings = _week_sources(calendar, window, adapter, selection)
+    events, sources, warnings = week_sources(calendar, window, adapter, selection)
     ignored: set[str] = set(selection.excluded) if adapter == selection.adapter else set()
     chosen = sources is None or any(source.id not in ignored for source in sources)
     return [Event.model_validate(e.model_dump(exclude={"calendar_id"})) for e in events], warnings, chosen
@@ -203,8 +221,20 @@ def _side_by_side[T](read: Callable[[CalendarSource], T], sources: list[Calendar
         return [one.result() for one in started]
 
 
-def _week_sources(
-    calendar: Calendar, window: Window, adapter: str, selection: CalendarSelection
+type SourceRead = tuple[CalendarSource, list[Copy], str | None]
+"""One calendar, what it gave, and why it could not be read."""
+
+
+def _all_read(read: list[SourceRead]) -> list[Copy]:
+    return [copy for _, held, _ in read for copy in held]
+
+
+def week_sources(
+    calendar: Calendar,
+    window: Window,
+    adapter: str,
+    selection: CalendarSelection,
+    steady: Callable[[list[SourceRead]], list[Copy]] = _all_read,
 ) -> tuple[list[CalendarWeekEvent], list[CalendarSource] | None, list[str]]:
     source_reader = cast("CalendarSources", calendar)
     try:
@@ -220,15 +250,10 @@ def _week_sources(
         msg = "The calendar connector returned too many or duplicate calendars."
         raise HeinzelError(msg)
     ignored: set[str] = set(selection.excluded) if adapter == selection.adapter else set()
-    copies: list[Copy] = []
-    warnings: list[str] = []
-    for held, warning in _side_by_side(
-        lambda source: _read_calendar(source_reader, source, window),
-        [source for source in sources if source.id not in ignored],
-    ):
-        copies += held
-        if warning is not None:
-            warnings.append(warning)
+    selected = [source for source in sources if source.id not in ignored]
+    read = _side_by_side(lambda source: _read_calendar(source_reader, source, window), selected)
+    copies = steady([(source, held, warning) for source, (held, warning) in zip(selected, read, strict=True)])
+    warnings = [warning for _, warning in read if warning is not None]
     # The one merge point of every surface: an entry several calendars hold is shown once (`_calendar_merge`).
     own = any(source.primary for source in sources)
     return _labeled(merge_copies(copies, own=own)), sources, warnings
@@ -267,7 +292,11 @@ def _on_local_days(event: Event, zone: tzinfo | None) -> Event:
 
 def _labeled(merged: list[tuple[str | None, Event]]) -> list[CalendarWeekEvent]:
     return [
-        CalendarWeekEvent.model_validate(event.model_dump() | ({} if source is None else {"calendar_id": source}))
+        CalendarWeekEvent.model_validate(
+            event.model_dump()
+            | {"ical_uid": event.ical_uid, "original_start": event.original_start}  # never dumped, so never served
+            | ({} if source is None else {"calendar_id": source})
+        )
         for source, event in merged
     ]
 
@@ -306,6 +335,7 @@ class CalendarWeek(BaseModel):
         description="Whether the working location of a day can be set here: the bound adapter defines "
         "`set_working_location` and may write the calendar. Says nothing about the granted sign-in scope.",
     )
+    answerable: bool = Field(default=False, description="Whether an invitation can be answered from here.")
 
 
 def location_editable(view: CapabilityView, adapter: str | None) -> bool:
@@ -387,13 +417,20 @@ def read_week(  # noqa: PLR0913, PLR0917 - the week, and where the selection com
     try:
         window = Window(since=since, until=until)
         used = effective_selection(adapter, selection, choice)
-        events, sources, warnings = _week_sources(calendar, window, adapter, used)
+        events, sources, warnings = week_sources(calendar, window, adapter, used)
     except HeinzelError as exc:
         return CalendarWeek(timezone=zone, since=since, until=until, problem=str(exc))
     except Exception as exc:  # noqa: BLE001 - isolate a broken calendar adapter from the web view
         return CalendarWeek(
             timezone=zone, since=since, until=until, problem=f"Reading your calendar failed: {type(exc).__name__}"
         )
+    plain: list[Event] = list(events)
+    placed = [
+        event.model_copy(update={"where": meeting_place(event, near_places(plain, event.start, zone))})
+        if event.location
+        else event
+        for event in events
+    ]
     return CalendarWeek(
         timezone=zone,
         since=since,
@@ -407,7 +444,7 @@ def read_week(  # noqa: PLR0913, PLR0917 - the week, and where the selection com
         events=sorted(
             (
                 event
-                for event in events
+                for event in placed
                 if event.status != "cancelled"
                 and event.start.astimezone(UTC) < until.astimezone(UTC)
                 and event.end.astimezone(UTC) > since.astimezone(UTC)
@@ -480,9 +517,11 @@ def read_agenda(calendar: Calendar, bindings: Bindings, now: datetime, choice: C
     instant = now.astimezone(UTC)
     meetings = [e for e in events if is_meeting(e)]
     running = [e for e in meetings if e.start.astimezone(UTC) <= instant < e.end.astimezone(UTC)]
-    upcoming = [e for e in meetings if e.start.astimezone(UTC) > instant]
+    upcoming = [e for e in meetings if e.start.astimezone(UTC) > instant and titled(e)]
     web = read_web(calendar, [now.date()])
-    current = max(running, key=lambda e: (e.start.astimezone(UTC), e.id), default=None)
+    # You are in a meeting you accepted before one you said maybe to, and never in one you did not answer.
+    joined = [e for e in running if titled(e)] or [e for e in running if e.response == "tentative"]
+    current = max(joined, key=lambda e: (e.start.astimezone(UTC), e.id), default=None)
     following = min(upcoming, key=lambda e: (e.start.astimezone(UTC), e.id), default=None)
     zone = getattr(now.tzinfo, "key", None)
 
@@ -495,6 +534,8 @@ def read_agenda(calendar: Calendar, bindings: Bindings, now: datetime, choice: C
         web_today=None if web is None else web.days.get(now.date()),
         current=current,
         next=following,
+        asked=unsettled([e for e in meetings if e is not current], now, None if following is None else following.start),
+        unanswered=sum(e.response == "pending" and e.end.astimezone(UTC) > instant for e in meetings),
         current_where=where(current),
         next_where=where(following),
         timezone=zone,
@@ -524,6 +565,11 @@ def status_item(agenda: Agenda) -> StatusItem | None:
             live=LiveTime(at=agenda.current.end),
             detail=[DetailLine(text="Click to join")] if join else [],
             effect=join,
+        )
+    if agenda.asked is not None:
+        word = "Not answered" if agenda.asked.response == "pending" else "Maybe"
+        return StatusItem(
+            text=f"{word}: {_title(agenda.asked)}", icon="calendar-clock", live=LiveUntil(at=agenda.asked.start)
         )
     if agenda.next is not None:
         return StatusItem(

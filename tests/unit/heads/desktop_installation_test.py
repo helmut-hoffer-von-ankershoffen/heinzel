@@ -89,6 +89,7 @@ def local_installation(monkeypatch, tmp_path):
     monkeypatch.setattr(desktop, "fetch_archive", fetch)
     monkeypatch.setattr(desktop, "extract_bundle", extract)
     monkeypatch.setattr(desktop, "_prepare_for_gatekeeper", prepare)
+    monkeypatch.setattr(desktop, "require_download", lambda _bundle: None)
     monkeypatch.setattr(desktop, "_in_use", lambda _: False)
 
     return executable, tmp_path / "Applications" / desktop.BUNDLE_NAME, tmp_path / ".config" / "heinzel"
@@ -239,6 +240,7 @@ desktop.fetch_archive = fetch
 desktop.NEW_INSTALL_FLAVOR = desktop.DesktopFlavor.ELECTRON
 desktop.extract_bundle = extract
 desktop._prepare_for_gatekeeper = lambda _bundle, **_options: None
+desktop.require_download = lambda _bundle: None
 desktop.SYSTEM_APPLICATIONS = Path(home) / "no-system-Applications"
 desktop._in_use = lambda _: False
 rename = desktop._rename

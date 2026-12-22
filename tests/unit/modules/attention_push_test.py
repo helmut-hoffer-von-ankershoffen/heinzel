@@ -17,8 +17,8 @@ from heinzel.services.core._attention import (
     Next,
     Object,
     Speaker,
-    alerts,
 )
+from heinzel.services.core._attention_alerts import alerts
 
 pytestmark = pytest.mark.unit
 
@@ -57,7 +57,7 @@ def test_the_alerts_are_the_ones_the_apple_probe_expects() -> None:
         assert [
             {
                 "identifier": f"heinzel.attention.{a.object}.{a.offset}",
-                **a.model_dump(include={"due", "title", "body", "sound"}),
+                **a.model_dump(include={"due", "title", "body", "sound", "urgent"}),
             }
             for a in found
         ] == case["alerts"]
@@ -75,7 +75,11 @@ def test_free_steps_ring_as_the_phone_does() -> None:
 
 
 def test_the_end_of_a_meeting_rings_at_zero() -> None:
-    assert [(a.offset, a.sound, a.body) for a in alerts(item("meet-none"))] == [(0, "standard", "Time is up.")]
+    assert [(a.offset, a.sound, a.body) for a in alerts(item("meet-none"))] == [
+        (-5, "tap", "5 minutes left. Decide, and who does what."),
+        (-2, "tap", "2 minutes. Wrap up."),
+        (0, "standard", "Time is up."),
+    ]
     follow = alerts(item("meet-follow"))
     assert [(a.offset, a.sound) for a in follow] == [
         (-5, "tap"),
@@ -160,3 +164,18 @@ def test_the_reminder_task_asks_again_at_the_next_step_and_survives_a_failure(mo
     reads = _reminder_worker.WorkerReads(lambda: pytest.fail("not read"), nullcontext, countdown=push)
     _reminder_worker.run(reads, Off(), monotonic=lambda: now[0], sleep=sleep)
     assert slept == [30.0 if broken else 7.0]
+
+
+@pytest.mark.parametrize("mode", ["free", "meet-follow", "meet-none"])
+def test_a_notification_names_no_private_meeting(mode: str) -> None:
+    """It stands on a locked screen; one the calendar does not mark private keeps its title."""
+    private = item(
+        mode, current=Current(title="Layoff plan", private=True), next=Next(title="Salary round", private=True)
+    )
+    said = " ".join(a.body for a in alerts(private))
+    assert "Layoff" not in said
+    assert "Salary" not in said
+    assert ("Private meeting" in said) is (mode != "meet-none")
+    if mode != "meet-none":
+        named = item(mode, current=Current(title="Layoff plan", private=True))
+        assert "Supplier review" in " ".join(a.body for a in alerts(named))

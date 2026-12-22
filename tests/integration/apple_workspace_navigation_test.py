@@ -12,7 +12,7 @@ from threading import Thread
 
 import pytest
 
-from heinzel.testing import scaled
+from heinzel.testing import process_hang, scaled
 from tests.fixtures import apple_debug_build
 from tests.fixtures.apple_debug_build import PRODUCTS, YIELD_CPU, app_build_command, debug_build
 from tests.fixtures.local_http import LoopbackThreadingHTTPServer
@@ -92,8 +92,8 @@ def fake_checkout(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> tuple[Path
     (root / "web/src/components").mkdir(parents=True)
     (root / "apple/App.swift").write_text("struct App {}\n")
     (root / "web/src/components/heinzel.ts").write_text("export const artwork = 1;\n")
-    subprocess.run(["git", "init", "-q"], cwd=root, check=True, timeout=scaled(30))
-    subprocess.run(["git", "add", "-A"], cwd=root, check=True, timeout=scaled(30))
+    subprocess.run(["git", "init", "-q"], cwd=root, check=True, timeout=process_hang())
+    subprocess.run(["git", "add", "-A"], cwd=root, check=True, timeout=process_hang())
     builds: list[Path] = []
 
     def fake_build(derived: Path) -> Path:
@@ -214,7 +214,7 @@ def test_established_workspace_keeps_draft_and_opens_mac_profile_chooser(
                 ],
                 capture_output=True,
                 check=True,
-                timeout=scaled(20),
+                timeout=process_hang(),
             )
             pin.write_bytes(ssl.PEM_cert_to_DER_cert(cert.read_text()))
             context = ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER)

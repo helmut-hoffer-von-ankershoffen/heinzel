@@ -1,16 +1,82 @@
 {
   "expected": {
+    "answerable": false,
+    "asked": null,
     "countdown": {
-      "id": "5a489dde1b6ff5ce",
+      "after": {
+        "end": null,
+        "join": null,
+        "kind": "last",
+        "start": null,
+        "title": null,
+        "tomorrow": null
+      },
+      "extended": 0,
+      "followed": null,
+      "go_at": null,
+      "going": false,
+      "id": "6b5f0b8034f41679",
       "muted": false,
+      "pause": false,
+      "prices": [
+        {
+          "costs": "nothing",
+          "late": 0,
+          "minutes": 5,
+          "people": 0,
+          "says": "",
+          "takes": 0,
+          "title": null
+        },
+        {
+          "costs": "nothing",
+          "late": 0,
+          "minutes": 10,
+          "people": 0,
+          "says": "",
+          "takes": 0,
+          "title": null
+        },
+        {
+          "costs": "nothing",
+          "late": 0,
+          "minutes": 15,
+          "people": 0,
+          "says": "",
+          "takes": 0,
+          "title": null
+        }
+      ],
       "rev": 0,
-      "skip": false
+      "runs_until": null,
+      "skip": false,
+      "then": null
     },
     "countdown_target": 1796655600,
     "first": {
       "can": [
         "ended",
         "extend"
+      ],
+      "choices": [
+        {
+          "accept": false,
+          "act": "ended",
+          "enabled": true,
+          "more": false,
+          "primary": true,
+          "tells": false,
+          "word": "ended"
+        },
+        {
+          "accept": false,
+          "act": "extend",
+          "enabled": true,
+          "more": false,
+          "primary": false,
+          "tells": false,
+          "word": "extend"
+        }
       ],
       "event": {
         "all_day": false,
@@ -52,11 +118,15 @@
             "response": "declined"
           }
         ],
+        "color": null,
+        "color_label": null,
         "conference_id": null,
         "conference_url": "https://meet.example.com/abc",
         "description": "Bring the numbers.",
         "end": "2026-12-07T15:00:00Z",
+        "free": false,
         "id": "q1",
+        "kind": "default",
         "location": "Main street 1, Springfield",
         "organized_by_user": false,
         "organizer": {
@@ -70,15 +140,11 @@
         ],
         "start": "2026-12-07T14:00:00Z",
         "status": "confirmed",
+        "timezone": null,
         "title": "Quarterly planning",
         "url": "https://calendar.example.com/e/q1",
         "withheld": [],
-        "kind": "default",
-        "working_location": null,
-        "color": null,
-        "color_label": null,
-        "free": false,
-        "timezone": null
+        "working_location": null
       },
       "guests": {
         "accepted": [
@@ -100,16 +166,25 @@
       },
       "kind": "ended",
       "late": false,
-      "relation": null
+      "relation": null,
+      "where": "Main street 1, Springfield"
     },
     "fix": null,
+    "invitations": [],
+    "long_run": null,
+    "notice": null,
     "now": "2026-12-07T15:02:00Z",
+    "overlap": null,
     "problem": null,
+    "saved": null,
     "then": null,
     "timezone": "UTC",
+    "unanswered": 0,
+    "unread": null,
     "v": 1,
     "web_label": "Calendar",
-    "web_today": "https://calendar.example.com/day/2026/12/7"
+    "web_today": "https://calendar.example.com/day/2026/12/7",
+    "week": null
   },
   "inputs": {
     "agenda": {
@@ -125,23 +200,116 @@
       "writable": null
     },
     "attention": {
+      "after": {
+        "end": null,
+        "join": null,
+        "kind": "last",
+        "start": null,
+        "title": null,
+        "tomorrow": null
+      },
+      "also": null,
+      "answer": null,
+      "away": false,
       "can": [
         "ended",
         "extend",
         "mute",
         "skip"
       ],
+      "choices": [
+        {
+          "accept": false,
+          "act": "ended",
+          "enabled": true,
+          "more": false,
+          "primary": true,
+          "tells": false,
+          "word": "ended"
+        },
+        {
+          "accept": false,
+          "act": "extend",
+          "enabled": true,
+          "more": false,
+          "primary": false,
+          "tells": false,
+          "word": "extend"
+        },
+        {
+          "accept": false,
+          "act": "mute",
+          "enabled": true,
+          "more": true,
+          "primary": false,
+          "tells": false,
+          "word": "mute"
+        },
+        {
+          "accept": false,
+          "act": "skip",
+          "enabled": true,
+          "more": true,
+          "primary": false,
+          "tells": false,
+          "word": "hide"
+        }
+      ],
       "current": {
+        "kind": "meeting",
+        "private": false,
         "title": "Quarterly planning"
       },
       "done": null,
-      "id": "5a489dde1b6ff5ce",
+      "either": null,
+      "ended_at": null,
+      "extended": 0,
+      "followed": null,
+      "follows": false,
+      "go_at": null,
+      "id": "6b5f0b8034f41679",
+      "level": "full",
+      "level_after": null,
       "mode": "meet-none",
       "muted": false,
       "next": null,
       "next_start": null,
+      "nudge": false,
+      "organizer": null,
+      "pause": false,
+      "prices": [
+        {
+          "costs": "nothing",
+          "late": 0,
+          "minutes": 5,
+          "people": 0,
+          "says": "",
+          "takes": 0,
+          "title": null
+        },
+        {
+          "costs": "nothing",
+          "late": 0,
+          "minutes": 10,
+          "people": 0,
+          "says": "",
+          "takes": 0,
+          "title": null
+        },
+        {
+          "costs": "nothing",
+          "late": 0,
+          "minutes": 15,
+          "people": 0,
+          "says": "",
+          "takes": 0,
+          "title": null
+        }
+      ],
       "quiet": false,
       "rev": 0,
+      "runs_until": null,
+      "saved": null,
       "skip": false,
       "speaker": {
         "hat": "#0f766e",
@@ -149,6 +317,7 @@
         "session": null
       },
       "target": 1796655600,
+      "then": null,
       "told": false
     },
     "now": "2026-12-07T15:02:00+00:00",

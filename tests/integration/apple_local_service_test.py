@@ -9,7 +9,7 @@ from pathlib import Path
 
 import pytest
 
-from heinzel.testing import scaled
+from heinzel.testing import process_hang, scaled
 
 pytestmark = [
     pytest.mark.integration,
@@ -170,7 +170,7 @@ def test_mac_app_attaches_to_the_owned_service_and_never_spawns_or_stops_one(
             [str(local_service_probe), {"attach": "open"}.get(mode, mode if mode in PROBES else "refuse")],
             cwd=tmp_path,
             check=True,
-            timeout=scaled(15),
+            timeout=process_hang(),
         )
         # Loss and explicit reattachment after rotation need a second attach. Concurrent starts share one.
         expected_attaches = {"lost": 2, "backoff": 2, "renew": 4}.get(mode, 1)

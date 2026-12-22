@@ -9,6 +9,8 @@ import { registerAppUse } from "./work";
 
 const album = { playing: false };
 
+const realTurn = globalThis.setImmediate.bind(globalThis); // before the fake timers take its place
+
 const TARGET = "native:0.9.99rc16:0.9.99rc21";
 let inUse: ReturnType<typeof vi.fn<() => Promise<boolean>>>;
 
@@ -27,7 +29,27 @@ afterEach(() => {
   vi.unstubAllGlobals();
 });
 
-const wait = (ms: number) => act(() => vi.advanceTimersByTimeAsync(ms));
+/**
+ * Time passes from one moment with timers to the next, and what was promised settles after each. Timers due at the same
+ * moment run together, so an answer counts from the look after it. `advanceTimersByTimeAsync` takes a real turn of the
+ * event loop for every timer instead: 18,000 for an hour, which a busy Mac made 49 s of waiting out of 0.8 s of work
+ * (bead heinzel-management-9ixs0).
+ */
+const settle = async () => {
+  for (let promise = 0; promise < 10; promise++) await Promise.resolve();
+};
+const wait = (ms: number) =>
+  act(async () => {
+    await settle();
+    let passed = false;
+    window.setTimeout(() => (passed = true), ms);
+    while (!passed) {
+      vi.advanceTimersToNextTimer();
+      await settle();
+    }
+  });
+/** Asking the desktop, up to a second, the 30 seconds of the countdown, and the look that ends it. */
+const COUNTED_DOWN = 32_000;
 const follow = (restart = vi.fn()) => {
   const page = renderHook(({ idle }) => useDesktopCountdown(TARGET, true, idle, restart), {
     initialProps: { idle: true },
@@ -56,7 +78,7 @@ it("never restarts under someone who types, and does so once they stopped", asyn
   }
   expect(result.current.seconds).toBeNull();
   expect(restart).not.toHaveBeenCalled();
-  await wait(TYPING_MS + 31_000);
+  await wait(TYPING_MS + COUNTED_DOWN);
   expect(restart).toHaveBeenCalledTimes(1);
 });
 
@@ -66,6 +88,20 @@ it("remembers typing across the page's own reload after the update", async () =>
   const { restart } = follow();
   await wait(60_000);
   expect(restart).not.toHaveBeenCalled();
+});
+
+it("takes no turn of the real event loop for each timer of an hour", async () => {
+  let turns = 0;
+  let counting = true;
+  const count = () => {
+    turns++;
+    if (counting) realTurn(count);
+  };
+  follow();
+  realTurn(count);
+  await wait(3_600_000);
+  counting = false;
+  expect(turns).toBeLessThan(100);
 });
 
 it("keeps text left in a field, until it is submitted or cleared", async () => {
@@ -78,7 +114,7 @@ it("keeps text left in a field, until it is submitted or cleared", async () => {
   await wait(3_600_000);
   expect(restart).not.toHaveBeenCalled();
   field.value = "";
-  await wait(31_000);
+  await wait(COUNTED_DOWN);
   expect(restart).toHaveBeenCalledTimes(1);
 });
 
@@ -89,7 +125,7 @@ it("waits while music plays", async () => {
   await wait(3_600_000);
   expect(restart).not.toHaveBeenCalled();
   album.playing = false;
-  await wait(31_000);
+  await wait(COUNTED_DOWN);
   expect(restart).toHaveBeenCalledTimes(1);
   quiet();
 });
@@ -295,7 +331,7 @@ it("follows in the end even when a page that keeps sleeping says it is in view",
 it("tries again later when the server refused, but not after a cancel", async () => {
   const restart = vi.fn(() => restartRefused(TARGET));
   const { result } = follow(restart);
-  await wait(31_000);
+  await wait(COUNTED_DOWN);
   expect(restart).toHaveBeenCalledTimes(1);
   await wait(9 * 60_000);
   expect(restart).toHaveBeenCalledTimes(1);

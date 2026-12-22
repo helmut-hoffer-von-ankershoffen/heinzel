@@ -303,3 +303,46 @@ def test_agenda_selects_the_correct_occurrence_during_the_repeated_dst_hour():
     result = read_agenda(FakeCalendar(earlier, later), FakeBindings(), now)
     assert result.current == earlier
     assert result.next == later
+
+
+def answered(title: str, start: str, answer: str | None, minutes: int = 30) -> Event:
+    mine = {"organized_by_user": True} if answer is None else {"organizer": {"name": "Ada", "email": "ada@example.com"}}
+    return event(title, start, minutes, response=answer, **mine)
+
+
+def test_next_is_the_settled_one_and_what_is_open_before_it_is_named_as_such() -> None:
+    found = [
+        answered("Refused", "2026-10-26T10:20", "declined"),
+        answered("Asked", "2026-10-26T10:30", "pending"),
+        answered("Perhaps", "2026-10-26T10:40", "tentative"),
+        answered("Agreed", "2026-10-26T11:00", "accepted"),
+        answered("Asked later", "2026-10-26T15:00", "pending"),
+    ]
+    agenda = read_agenda(FakeCalendar(*found), FakeBindings(), NOW)
+    assert agenda.next is not None
+    assert agenda.asked is not None
+    assert (agenda.next.title, agenda.asked.title, agenda.unanswered) == ("Agreed", "Asked", 2)
+    shown = status_item(agenda)
+    assert shown is not None
+    assert shown.text == "Not answered: Asked"
+    without = read_agenda(FakeCalendar(*found[2:]), FakeBindings(), NOW)
+    assert without.asked is not None
+    assert without.asked.title == "Perhaps"
+    maybe = status_item(without)
+    assert maybe is not None
+    assert maybe.text == "Maybe: Perhaps"
+    settled = read_agenda(FakeCalendar(*found[3:]), FakeBindings(), NOW)
+    assert settled.asked is None, "one after the next settled meeting waits"
+    assert settled.unanswered == 1
+
+
+def test_you_are_never_in_a_meeting_you_did_not_answer() -> None:
+    running = [answered("Asked", "2026-10-26T10:00", "pending"), answered("Perhaps", "2026-10-26T10:00", "tentative")]
+    agenda = read_agenda(FakeCalendar(*running), FakeBindings(), NOW)
+    assert agenda.current is not None
+    assert agenda.current.title == "Perhaps"
+    both = read_agenda(
+        FakeCalendar(*running, answered("Agreed", "2026-10-26T09:45", "accepted", 60)), FakeBindings(), NOW
+    )
+    assert both.current is not None
+    assert both.current.title == "Agreed", "the accepted one, though the other began later"

@@ -12,7 +12,7 @@ from pathlib import Path
 
 import pytest
 
-from heinzel.testing import scaled
+from heinzel.testing import process_hang, scaled
 from tests.fixtures.local_http import LoopbackThreadingHTTPServer
 
 ROOT = Path(__file__).resolve().parents[2]
@@ -62,16 +62,16 @@ def guest_env(browser_probe: Path) -> Iterator[dict[str, str]]:
     """A guest website store of this test's own, so no run touches the app's sign-ins or another run's."""
     env = {**os.environ, "GUEST_STORE": str(uuid.uuid4())}
     yield env
-    subprocess.run([str(browser_probe), "remove"], check=True, timeout=scaled(10), env=env)
+    subprocess.run([str(browser_probe), "remove"], check=True, timeout=process_hang(), env=env)
 
 
 def test_guest_sign_in_survives_a_restart_until_cleared(browser_probe, guest_env):
     for step in ("sign-in", "clear-after-restart", "signed-out"):
-        subprocess.run([str(browser_probe), step], check=True, timeout=scaled(15), env=guest_env)
+        subprocess.run([str(browser_probe), step], check=True, timeout=process_hang(), env=guest_env)
 
 
 def test_guest_clear_serializes_detach_failure_and_retry(browser_probe, guest_env):
-    subprocess.run([str(browser_probe)], check=True, timeout=scaled(10), env=guest_env)
+    subprocess.run([str(browser_probe)], check=True, timeout=process_hang(), env=guest_env)
 
 
 def test_guest_open_requires_workspace_authentication_without_preview_flag(browser_probe, guest_env):
@@ -111,7 +111,7 @@ def test_guest_open_requires_workspace_authentication_without_preview_flag(brows
                     "https://127.0.0.1/",
                 ],
                 check=True,
-                timeout=scaled(20),
+                timeout=process_hang(),
                 env=guest_env,
             )
         finally:

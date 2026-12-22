@@ -4,7 +4,7 @@ import { MemoryRouter, useLocation } from "react-router";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import type { SchemaSettingInfo } from "@/api/client";
 import { Providers, queryClient } from "@/app/providers";
-import { edgeToday, offeredChannels, saveFailed, staysLine } from "@/features/runtime/updates/channel";
+import { channelsToday, offeredChannels, saveFailed, staysLine } from "@/features/runtime/updates/channel";
 import { PaneChannel } from "@/features/runtime/updates/PaneChannel";
 import { expectAccessible, mockApi } from "@/test/render";
 import { Row } from "./SettingControls";
@@ -13,7 +13,8 @@ import { PAGES, settingPage } from "./settingsSections";
 afterEach(() => vi.unstubAllGlobals());
 
 const EDGE_UPDATES =
-  "On Edge, Heinzelmännchen installs new release candidates by itself once they have passed their acceptance tests and are old enough, at most one an hour. The desktop app does not update by itself on Edge: you update it in the Updates pane.";
+  "On Dev, Heinzelmännchen installs each new build by itself once its checks passed, often several a day.";
+const BETA_UPDATES = "On Beta, Heinzelmännchen installs each accepted candidate by itself, about one a day.";
 
 function Where() {
   const location = useLocation();
@@ -31,7 +32,7 @@ const channelSetting = (value: string | null, source = "default"): SchemaSetting
     description: "What updating moves to.",
     json_schema: {
       type: "string",
-      enum: ["stable", "edge", "main"],
+      enum: ["stable", "beta", "edge", "main"],
       title: "Update channel",
       "x-live": true,
     },
@@ -43,8 +44,10 @@ const report = (channel: string, edge: string | null, candidate: boolean, instal
   statement: "",
   edge,
   edge_candidate: candidate,
+  beta: "0.9.94",
   installed,
   installed_candidate: installed.includes("rc"),
+  installed_ahead: installed.includes("rc"),
 });
 
 function show(
@@ -75,20 +78,23 @@ function show(
 }
 
 describe("channel words", () => {
-  it("offers Stable and Edge, Main only to someone already on it, and only what the schema allows", () => {
-    expect(offeredChannels("stable", ["stable", "edge", "main"])).toEqual(["stable", "edge"]);
-    expect(offeredChannels("main", ["stable", "edge", "main"])).toEqual(["stable", "edge", "main"]);
+  it("offers Stable, Beta and Dev, Main only to someone already on it, and only what the schema allows", () => {
+    expect(offeredChannels("stable", ["stable", "beta", "edge", "main"])).toEqual(["stable", "beta", "edge"]);
+    expect(offeredChannels("main", ["stable", "beta", "edge", "main"])).toEqual(["stable", "beta", "edge", "main"]);
     expect(offeredChannels("stable", ["stable"])).toEqual(["stable"]);
-    expect(offeredChannels("bogus")).toEqual(["stable", "edge"]);
+    expect(offeredChannels("bogus")).toEqual(["stable", "beta", "edge"]);
   });
 
-  it("says what Edge takes today, also before any release candidate exists", () => {
-    expect(edgeToday(undefined)).toBeNull();
-    expect(edgeToday({ edge: "0.9.95rc1", edge_candidate: true })).toBe("Edge today: release candidate 0.9.95rc1.");
-    expect(edgeToday({ edge: "0.9.94", edge_candidate: false })).toBe(
-      "Edge today: the newest release, 0.9.94; no newer release candidate.",
-    );
-    expect(edgeToday({ edge: null, edge_candidate: false })).toBe("Edge today: couldn't check right now.");
+  it("says what Beta and Dev take today, a build as people read it", () => {
+    expect(channelsToday(undefined)).toEqual([]);
+    expect(channelsToday({ beta: "0.9.100", edge: "0.9.101.dev3" })).toEqual([
+      "Beta today: 0.9.100.",
+      "Dev today: 0.9.101-dev.3.",
+    ]);
+    expect(channelsToday({ beta: null, edge: "0.9.99rc27" })).toEqual([
+      "Beta today: couldn't check right now.",
+      "Dev today: 0.9.99rc27.",
+    ]);
   });
 
   it("says a failed save in one plain sentence that nothing changed", () => {
@@ -96,11 +102,16 @@ describe("channel words", () => {
     expect(saveFailed(new Error("Disk full."))).toBe("Couldn't save the update channel: Disk full. Nothing changed.");
   });
 
-  it("says on Stable that an installed release candidate stays and nothing is downgraded", () => {
-    const stays = "You have release candidate 0.9.95rc1. It stays until Stable is as new; nothing is downgraded.";
-    expect(staysLine("stable", { installed: "0.9.95rc1", installed_candidate: true })).toBe(stays);
-    expect(staysLine("edge", { installed: "0.9.95rc1", installed_candidate: true })).toBeNull();
-    expect(staysLine("stable", { installed: "0.9.94", installed_candidate: false })).toBeNull();
+  it("says that a version newer than the channel stays and nothing is downgraded", () => {
+    const ahead = { installed: "0.9.101.dev3", installed_ahead: true };
+    expect(staysLine("stable", ahead)).toBe(
+      "You stay on 0.9.101-dev.3 until Stable is newer. Then it updates by itself; nothing is downgraded.",
+    );
+    expect(staysLine("beta", ahead)).toBe(
+      "You stay on 0.9.101-dev.3 until Beta is newer. Then it updates by itself; nothing is downgraded.",
+    );
+    expect(staysLine("main", ahead)).toBeNull();
+    expect(staysLine("stable", { installed: "0.9.94", installed_ahead: false })).toBeNull();
   });
 
   it("lives on the Updates page of Settings", () => {
@@ -113,16 +124,12 @@ describe("UpdateChannelRow", () => {
     const { container, saves } = show(channelSetting("stable"));
     const group = screen.getByRole("radiogroup", { name: "Update channel" });
     expect(within(group).getByRole("radio", { name: "Stable" })).toHaveAttribute("aria-checked", "true");
-    expect(within(group).getByRole("radio", { name: "Edge" })).toHaveAttribute("aria-checked", "false");
+    expect(within(group).getByRole("radio", { name: "Dev" })).toHaveAttribute("aria-checked", "false");
     expect(within(group).queryByRole("radio", { name: "Main branch" })).not.toBeInTheDocument();
     expect(
-      screen.getByText(
-        "Edge also takes release candidates and edge plugins before the full tests; you can switch back any time.",
-      ),
+      screen.getByText("Dev: every new build at once, with fewer tests. You can switch back any time."),
     ).toBeVisible();
-    expect(
-      await screen.findByText("Edge today: the newest release, 0.9.94; no newer release candidate."),
-    ).toBeVisible();
+    expect(await screen.findByText("Dev today: 0.9.94.")).toBeVisible();
     expect(screen.getByText(/Going back to Stable never downgrades/)).toBeVisible();
     expect(saves()).toEqual([]);
     await expectAccessible(container);
@@ -131,47 +138,54 @@ describe("UpdateChannelRow", () => {
   it.each([["bogus"], [null]])("shows Stable for a saved value it does not know (%s)", (value) => {
     show(channelSetting(value));
     expect(screen.getByRole("radio", { name: "Stable" })).toHaveAttribute("aria-checked", "true");
-    expect(screen.getByRole("radio", { name: "Edge" })).toHaveAttribute("aria-checked", "false");
+    expect(screen.getByRole("radio", { name: "Dev" })).toHaveAttribute("aria-checked", "false");
   });
 
   it("on Stable with a release candidate installed, says it stays", async () => {
     show(channelSetting("stable"), undefined, report("stable", "0.9.95rc1", true, "0.9.95rc1"));
     expect(
       await screen.findByText(
-        "You have release candidate 0.9.95rc1. It stays until Stable is as new; nothing is downgraded.",
+        "You stay on 0.9.95rc1 until Stable is newer. Then it updates by itself; nothing is downgraded.",
       ),
     ).toBeVisible();
   });
 
-  it("asks before Edge: Cancel saves nothing, the confirmation saves edge and says when it counts", async () => {
+  it("asks before Dev: Cancel saves nothing, the confirmation saves edge and says when it counts", async () => {
     const user = userEvent.setup();
     const { saves } = show(channelSetting("stable"));
-    await user.click(screen.getByRole("radio", { name: "Edge" }));
-    const ask = screen.getByRole("alertdialog", { name: "Switch to Edge?" });
-    expect(
-      within(ask).getByText(
-        "On Edge, Heinzelmännchen installs new release candidates by itself once they have passed their acceptance tests and are old enough, at most one an hour. The desktop app does not update by itself on Edge: you update it in the Updates pane.",
-      ),
-    ).toBeVisible();
+    await user.click(screen.getByRole("radio", { name: "Dev" }));
+    const ask = screen.getByRole("alertdialog", { name: "Switch to Dev?" });
+    expect(within(ask).getByText(EDGE_UPDATES)).toBeVisible();
     expect(within(ask).getByText("Nothing installs now.")).toBeVisible();
-    // On Stable the row itself does not carry the Edge warning; the question does.
+    // On Stable the row itself does not carry the Dev warning; the question does.
     expect(screen.getAllByText(EDGE_UPDATES)).toHaveLength(1);
     // The lines just above the question are not said again inside it.
-    expect(within(ask).queryByText(/Edge also takes/)).not.toBeInTheDocument();
-    expect(within(ask).queryByText(/^Edge today/)).not.toBeInTheDocument();
+    expect(within(ask).queryByText(/^Dev: every/)).not.toBeInTheDocument();
+    expect(within(ask).queryByText(/^Dev today/)).not.toBeInTheDocument();
     await user.click(within(ask).getByRole("button", { name: "Cancel" }));
     expect(screen.queryByRole("alertdialog")).not.toBeInTheDocument();
     expect(saves()).toEqual([]);
-    await user.click(screen.getByRole("radio", { name: "Edge" }));
-    await user.click(screen.getByRole("button", { name: "Switch to Edge" }));
-    expect(await screen.findByText("Saved. The next update check uses Edge.")).toBeVisible();
+    await user.click(screen.getByRole("radio", { name: "Dev" }));
+    await user.click(screen.getByRole("button", { name: "Switch to Dev" }));
+    expect(await screen.findByText("Saved. The next update check uses Dev.")).toBeVisible();
     expect(saves()).toEqual([{ key: "hz.update_channel", value: "edge", scope: "user" }]);
+  });
+
+  it("asks before Beta too, with Beta's own words", async () => {
+    const user = userEvent.setup();
+    const { saves } = show(channelSetting("stable"));
+    await user.click(screen.getByRole("radio", { name: "Beta" }));
+    const ask = screen.getByRole("alertdialog", { name: "Switch to Beta?" });
+    expect(within(ask).getByText(BETA_UPDATES)).toBeVisible();
+    await user.click(within(ask).getByRole("button", { name: "Switch to Beta" }));
+    expect(await screen.findByText("Saved. The next update check uses Beta.")).toBeVisible();
+    expect(saves()).toEqual([{ key: "hz.update_channel", value: "beta", scope: "user" }]);
   });
 
   it("goes back to Stable without a question", async () => {
     const user = userEvent.setup();
     const { saves } = show(channelSetting("edge", "user"));
-    // Someone already on Edge sees, in plain words, what updates by itself there and what does not.
+    // Someone already on Dev sees, in plain words, what updates by itself there and what does not.
     expect(screen.getByText(EDGE_UPDATES)).toBeVisible();
     await user.click(screen.getByRole("radio", { name: "Stable" }));
     expect(screen.queryByRole("alertdialog")).not.toBeInTheDocument();
@@ -181,8 +195,8 @@ describe("UpdateChannelRow", () => {
   it("says a failed save plainly and keeps the channel", async () => {
     const user = userEvent.setup();
     show(channelSetting("stable"), () => ({ status: 500, body: { error: "The file could not be written." } }));
-    await user.click(screen.getByRole("radio", { name: "Edge" }));
-    await user.click(screen.getByRole("button", { name: "Switch to Edge" }));
+    await user.click(screen.getByRole("radio", { name: "Dev" }));
+    await user.click(screen.getByRole("button", { name: "Switch to Dev" }));
     expect(await screen.findByRole("alert")).toHaveTextContent(
       "Couldn't save the update channel: The file could not be written. Nothing changed.",
     );
@@ -194,15 +208,15 @@ describe("UpdateChannelRow", () => {
     const user = userEvent.setup();
     const { saves } = show(channelSetting("stable", "env"));
     expect(screen.getByText("Set by HZ_UPDATE_CHANNEL on this computer; change it there.")).toBeVisible();
-    expect(screen.getByRole("radio", { name: "Edge" })).toBeDisabled();
-    await user.click(screen.getByRole("radio", { name: "Edge" }));
+    expect(screen.getByRole("radio", { name: "Dev" })).toBeDisabled();
+    await user.click(screen.getByRole("radio", { name: "Dev" }));
     expect(screen.queryByRole("alertdialog")).not.toBeInTheDocument();
     expect(saves()).toEqual([]);
   });
 });
 
 describe("PaneChannel", () => {
-  it("names the channel in plain words, what Edge takes, and links to the choice in Settings", async () => {
+  it("names the channel in plain words, what Dev takes, and links to the choice in Settings", async () => {
     sessionStorage.setItem("hz.token", "test-token");
     mockApi({ "/api/system/channel": report("edge", "0.9.95rc1", true) });
     render(
@@ -213,8 +227,8 @@ describe("PaneChannel", () => {
         </MemoryRouter>
       </Providers>,
     );
-    expect(screen.getByText("Channel: Edge")).toBeVisible();
-    expect(await screen.findByText("Edge today: release candidate 0.9.95rc1.")).toBeVisible();
+    expect(screen.getByText("Channel: Dev")).toBeVisible();
+    expect(await screen.findByText("Dev today: 0.9.95rc1.")).toBeVisible();
     const change = screen.getByRole("button", { name: "Change update channel" });
     expect(change).toHaveTextContent("Change");
     await userEvent.setup().click(change);
@@ -234,7 +248,7 @@ describe("PaneChannel", () => {
     expect(screen.getByText("Channel: Stable")).toBeVisible();
     expect(
       await screen.findByText(
-        "You have release candidate 0.9.95rc1. It stays until Stable is as new; nothing is downgraded.",
+        "You stay on 0.9.95rc1 until Stable is newer. Then it updates by itself; nothing is downgraded.",
       ),
     ).toBeVisible();
   });

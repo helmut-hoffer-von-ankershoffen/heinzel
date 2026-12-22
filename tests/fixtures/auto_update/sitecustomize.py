@@ -7,8 +7,13 @@ module. They are active only when HZ_E2E_FAKE_RELEASE names a folder.
 
 import importlib.abc
 import os
+import runpy
 import sys
+from pathlib import Path
 from typing import Any
+
+# Python imports only the first `sitecustomize` on its path, so the one that keeps GitHub's API away runs from here.
+runpy.run_path(str(Path(__file__).resolve().parents[1] / "github_offline" / "sitecustomize.py"))
 
 
 class _AfterStartup(importlib.abc.MetaPathFinder):

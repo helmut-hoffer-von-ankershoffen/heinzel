@@ -120,26 +120,32 @@ or an earlier one**, which can't update past such a plugin: take it out once wit
 installed plugin. With two or more such plugins, `uv tool install --reinstall --managed-python heinzel` installs hz
 from PyPI without plugins; then add back those you can read.
 
-## Stable by default, edge if you ask
+## Stable by default, Beta or Dev if you ask
 
-Every command above, the app's update prompt and `hz system update` follow **stable**: releases that passed acceptance
+Every command above, the app's update prompt and `hz system update` follow **Stable**: releases that passed every test
 on macOS and Linux. Nothing moves you off it by accident.
 
-**Edge** is every green change, sooner and less tested. To choose it, or to go back:
+- **Beta** gets the next release about a day earlier, while it is still being tried out. If it holds, the very same
+  files become Stable.
+- **Dev** gets every new build at once, with fewer tests. A build is numbered `X.Y.Z-dev.N`.
+
+To choose one, or to go back:
 
 ```sh
-hz system channel --to edge        # says what would change; changes nothing
-hz system channel --to edge --yes  # chooses edge; the next hz system update installs it
+hz system channel --to beta        # says what would change; changes nothing
+hz system channel --to beta --yes  # chooses Beta; the next hz system update installs it
+hz system channel --to dev --yes
 hz system channel --to stable --yes
 ```
 
 **Update channel** in Settings makes the same choice. It survives updates, and choosing a channel installs nothing
-until you update. Going back to stable never downgrades: edge stays installed until stable is as new, and then the next
-update moves you to stable. Your settings, plugins and data stay as they are.
+until you update. Going back never downgrades: you stay on your version until the channel you chose is newer, and then
+it updates by itself again. Your settings, plugins and data stay as they are. Settings files store Dev under its
+earlier name, `edge`, which every command still takes.
 
-The channel also survives `hz system uninstall`, and `hz-install` follows it: on edge it installs the newest release
-candidate that passed its acceptance tests (or stable, once that is newer), on stable and on a new Mac the latest stable
-release. `hz system uninstall` ends with the command that brings back an app that fits what it kept. If a newer version
+The channel also survives `hz system uninstall`, and `hz-install` follows it: on Beta and Dev it installs the newest
+release of that channel that passed its acceptance tests (or Stable, once that is newer), on Stable and on a new Mac the
+latest stable release. `hz system uninstall` ends with the command that brings back an app that fits what it kept. If a newer version
 wrote the kept data than the one `hz-install` would install, it changes nothing and prints the command that installs the
 fitting one; `--profile` names an app yourself. `hz-install --dry-run` says the same without installing.
 

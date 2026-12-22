@@ -13,6 +13,7 @@ from typing import NoReturn, Protocol, cast
 from heinzel import Check, CredentialLet, Credentials, HeinzelError, Kernel, Status
 from heinzel.kernel import CredentialBackend, DeclaredCredential, EnvironmentBackend, environment_variable
 from heinzel.modules.system.credential._models import Backend, CredentialInfo, CredentialSettings, RemovedCredential
+from heinzel.services.core._job_start import loaded_lets, loads_later
 
 KEYCHAIN_PREFIX = "heinzel/"  # keychain entries are `heinzel/<service>`, so nothing collides with other applications
 
@@ -139,7 +140,23 @@ def select_backend(choice: Backend, keychain: Callable[[], Keychain] = _default_
 
 def make_credentials(kernel: Kernel, settings: CredentialSettings) -> Credentials:
     """The `Credentials` every module gets: the configured backend and every declared credential."""
-    return Credentials(select_backend(settings.backend), [(r.qualname, let) for r, let in kernel.lets(CredentialLet)])
+    backend = select_backend(settings.backend)
+    if loads_later(kernel):
+        return _JobCredentials(backend, kernel)
+    return Credentials(backend, [(r.qualname, let) for r, let in kernel.lets(CredentialLet)])
+
+
+class _JobCredentials(Credentials):
+    """The credentials of one run of a job: a plugin reading its own needs no other plugin loaded (ADR 0169)."""
+
+    def __init__(self, backend: CredentialBackend, kernel: Kernel) -> None:
+        super().__init__(backend, [(r.qualname, let) for r, let in loaded_lets(kernel, CredentialLet)])
+        self._kernel = kernel
+
+    @property
+    def declared(self) -> list[DeclaredCredential]:
+        """Every declared credential, for which every plugin is loaded."""
+        return Credentials(self.backend, [(r.qualname, let) for r, let in self._kernel.lets(CredentialLet)]).declared
 
 
 def read_secret(prompt: str) -> str:

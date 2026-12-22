@@ -16,7 +16,7 @@ from fastapi.testclient import TestClient
 
 from heinzel.heads import web
 from heinzel.modules.system.client._devices import Devices
-from heinzel.testing import scaled
+from heinzel.testing import process_hang, scaled
 
 pytestmark = pytest.mark.integration
 
@@ -42,7 +42,7 @@ def assert_webkit_exchange(harness, fixture_input, runtime, state):
     port, paired, client, devices = runtime
     bad_pin = {**fixture_input, "certificateSHA256": "0" * 64}
     rejected = subprocess.run(
-        [harness], check=False, input=json.dumps(bad_pin), text=True, capture_output=True, timeout=scaled(45)
+        [harness], check=False, input=json.dumps(bad_pin), text=True, capture_output=True, timeout=process_hang()
     )
     assert rejected.returncode != 0
     assert "certificate-pin=false" in rejected.stderr
@@ -50,14 +50,14 @@ def assert_webkit_exchange(harness, fixture_input, runtime, state):
     assert state["operations"] == []
     bad_host = {**fixture_input, "origin": f"https://localhost:{port}"}
     rejected_host = subprocess.run(
-        [harness], check=False, input=json.dumps(bad_host), text=True, capture_output=True, timeout=scaled(45)
+        [harness], check=False, input=json.dumps(bad_host), text=True, capture_output=True, timeout=process_hang()
     )
     assert rejected_host.returncode != 0
     assert "fixture failed: origin" in rejected_host.stderr
     assert state["bootstrap_requests"] == 0
     assert state["operations"] == []
     completed = subprocess.run(
-        [harness], check=False, input=json.dumps(fixture_input), text=True, capture_output=True, timeout=scaled(45)
+        [harness], check=False, input=json.dumps(fixture_input), text=True, capture_output=True, timeout=process_hang()
     )
     assert completed.returncode == 0, (
         f"{completed.stderr}; bootstrap={state['bootstrap_requests']}; operations={state['operations']}"
@@ -156,7 +156,7 @@ def run_webkit_fixture(make_kernel, tmp_path, harness):
         ],
         check=True,
         capture_output=True,
-        timeout=scaled(20),
+        timeout=process_hang(),
     )
     Path(key).chmod(0o600)
     fingerprint = hashlib.sha256(ssl.PEM_cert_to_DER_cert(cert.read_text())).hexdigest()

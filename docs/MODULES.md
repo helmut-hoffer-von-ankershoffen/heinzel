@@ -218,6 +218,7 @@ Your profile, and the team, org and company you work with.
 | Show the meeting cards: what runs now or comes next, what follows, and what may be done. | — | — | — | `GET /api/org/meetings` |  | expert |
 | Read a calendar week; exclusions in the request win, else the selection kept on the server applies. | — | — | — | `POST /api/org/calendar-selection` |  | expert |
 | Set where you work on one day: at home, in an office or at a place you name. | — | — | — | `POST /api/org/calendar-working-location` | yes | expert |
+| Answer one invitation; its organiser hears from the calendar. | — | — | — | `POST /api/org/calendar-answer` | yes | expert |
 | Choose which calendars every surface reads; calendars not listed, also later ones, are read. | — | — | — | `POST /api/org/calendar-choose` | yes | expert |
 
 Settings: [`[org]`](CONFIGURATION.md#org).

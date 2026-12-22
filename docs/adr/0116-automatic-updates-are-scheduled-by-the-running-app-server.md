@@ -124,10 +124,16 @@ place (ADR 0047, 0083) and runs whether or not a window is open.
   ask the app about that last one, only while nothing else holds the restart, and no answer counts as in use. macOS
   lets a hidden page run for a few seconds every few minutes: a countdown under way survives that sleep, but it ends in
   a restart only on an answer asked for after the page woke.
+  A page nobody could see for 30 seconds counts none down: that time was the countdown, and each wake is about 5 minutes
+  apart. It restarts the app at once when nothing held it all that time; after work ends, 30 seconds count from there.
+  From 10 minutes before a meeting starts or ends until its countdown is over or answered the restart waits, for the
+  countdown and its Join button belong to the app. "On my way" is no such answer: that countdown goes on. hz decides
+  this from the countdown it serves, not the page, and never later than 15 minutes after the start or end.
   When the window is in view as the page wakes, or someone moves the pointer, presses a key or focuses it, the full 30
   seconds with Cancel show again; behind a locked screen or in a hidden window it goes on. A refused restart is offered again after 10
   minutes, a cancelled one not before the next version.
-- **The app is quit last.** The new app is downloaded and verified first, wherever the open one is. Then it is asked
+- **The app is quit last.** The new app is downloaded and verified first, wherever the open one is. No countdown
+  starts before it is here, or while it can't be had; the page says why. Then it is asked
   to quit, its processes must really have ended (for a moment they are closed by name but still in use), the bundle is
   swapped and the new app opens. Only an app hz has no record of and one with an interrupted install are quit before the
   installer runs, after the same download. An app this account may not replace is never quit, and `hz system doctor`

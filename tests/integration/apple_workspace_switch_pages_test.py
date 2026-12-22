@@ -9,7 +9,7 @@ from threading import Thread
 
 import pytest
 
-from heinzel.testing import scaled
+from heinzel.testing import process_hang, scaled
 from tests.fixtures.local_http import LoopbackThreadingHTTPServer
 
 pytestmark = [
@@ -88,7 +88,7 @@ def test_late_lifecycle_results_follow_the_current_document_authority(switch_pro
             subprocess.run(
                 [str(switch_probe), "rotated-lifecycle", f"http://127.0.0.1:{server.server_port}"],
                 check=True,
-                timeout=scaled(30),
+                timeout=process_hang(),
             )
         finally:
             server.shutdown()
@@ -106,7 +106,7 @@ def test_authenticated_recovery_keeps_the_same_draft_route_and_does_not_repeat_w
             subprocess.run(
                 [str(switch_probe), "recover-draft", f"http://127.0.0.1:{server.server_port}"],
                 check=True,
-                timeout=scaled(30),
+                timeout=process_hang(),
             )
         finally:
             server.shutdown()
@@ -126,7 +126,7 @@ def test_a_new_session_reaches_the_open_page_without_a_reload(switch_probe: Path
                 capture_output=True,
                 text=True,
                 check=False,
-                timeout=scaled(45),
+                timeout=process_hang(),
             )
         finally:
             server.shutdown()
@@ -137,7 +137,7 @@ def test_a_new_session_reaches_the_open_page_without_a_reload(switch_probe: Path
 
 
 def test_remote_monitor_confirms_loss_suspends_and_discards_late_results(switch_probe: Path) -> None:
-    subprocess.run([str(switch_probe), "remote-monitor"], check=True, timeout=scaled(15))
+    subprocess.run([str(switch_probe), "remote-monitor"], check=True, timeout=process_hang())
 
 
 @pytest.mark.parametrize("scenario", ["switch", "empty-shell", "first-open"])
@@ -192,7 +192,7 @@ def test_promoted_mac_tab_resends_unchanged_titlebar_geometry() -> None:
         draw();
         assert.equal(deliveries, 2);
     """
-    subprocess.run(["node", "-e", harness + drag + probe], check=True, timeout=scaled(10))
+    subprocess.run(["node", "-e", harness + drag + probe], check=True, timeout=process_hang())
 
 
 def test_a_staged_page_keeps_its_background_for_when_it_becomes_current() -> None:

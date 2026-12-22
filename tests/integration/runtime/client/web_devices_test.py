@@ -27,7 +27,7 @@ from heinzel.modules.system.client._devices import (
     WidgetReceipt,
     digest,
 )
-from heinzel.testing import scaled
+from heinzel.testing import process_hang
 
 pytestmark = pytest.mark.integration
 
@@ -281,7 +281,7 @@ def test_assembled_app_uses_live_origin_and_device_hooks(make_kernel, monkeypatc
             env=env,
             capture_output=True,
             text=True,
-            timeout=scaled(40),
+            timeout=process_hang(),
             check=False,
         )
         assert result.returncode == 0, result.stdout + result.stderr

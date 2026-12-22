@@ -18,7 +18,7 @@ import pytest
 from heinzel.kernel import boot, user_config_dir
 from heinzel.modules.heinzel import HeinzelService
 from heinzel.modules.team import TeamService
-from heinzel.testing import scaled
+from heinzel.testing import process_hang
 from heinzel.testing.heads import operate
 
 pytestmark = pytest.mark.integration
@@ -119,7 +119,7 @@ def bare(github: Path) -> Path:
 
 
 def git(*args: str) -> str:
-    return subprocess.run(["git", *args], check=True, capture_output=True, text=True, timeout=scaled(30)).stdout
+    return subprocess.run(["git", *args], check=True, capture_output=True, text=True, timeout=process_hang()).stdout
 
 
 def bare_file(github: Path, path: str, ref: str = "main") -> str:

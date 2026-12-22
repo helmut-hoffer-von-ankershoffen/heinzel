@@ -11,10 +11,11 @@ from fastapi.testclient import TestClient
 
 from heinzel import HeinzelError, Settings, __version__
 from heinzel.heads import web
-from heinzel.heads.web import _updates
+from heinzel.heads.web import _attention, _meeting_hold, _updates
 from heinzel.kernel import CorePin, Installation, Kernel, ReleaseCache
 from heinzel.kernel._desktop_app import DesktopApp
 from heinzel.kernel._desktop_update_failure import desktop_update_failed
+from heinzel.services.core._attention_models import AttentionRead
 from heinzel.testing import scaled
 
 pytestmark = [pytest.mark.integration, pytest.mark.real_system]
@@ -319,6 +320,18 @@ def _app_here(monkeypatch, version, variant="electron"):
     monkeypatch.setattr(_updates, "desktop_app_here", lambda: found)
 
 
+def test_beside_a_build_of_dev_the_page_starts_no_app_update(make_kernel, tmp_path, monkeypatch):
+    _app_here(monkeypatch, "0.0.1", "native")
+    monkeypatch.setattr(_updates.platform, "system", lambda: "Darwin")
+    monkeypatch.setattr(_updates, "__version__", "0.9.100.dev31")
+    monkeypatch.setattr(_updates, "_start_desktop_update", lambda: pytest.fail("a build has no app"))
+    app = client(make_kernel, tmp_path)
+    assert app.get("/api/update-status", headers=AUTH).json()["desktop"]["behind"] is False
+    response = app.post("/api/update-status/desktop?automatic=true", headers=AUTH)
+    assert response.status_code == 409
+    assert "The Mac app stays at 0.0.1; Dev builds have none." in response.text
+
+
 @pytest.mark.parametrize(
     ("version", "behind"), [("0.0.1", True), (__version__, False), ("999.0.0", False), ("not-a-version", False)]
 )
@@ -327,7 +340,7 @@ def test_the_status_says_when_the_desktop_app_is_older_than_this_server(
 ):
     _app_here(monkeypatch, version)
     desktop = client(make_kernel, tmp_path).get("/api/update-status", headers=AUTH).json()["desktop"]
-    unfailed = {"held": False, "failures": 0}
+    unfailed = {"held": False, "failures": 0, "waits_for": None, "next_try_at": None}
     assert desktop == {"version": version, "variant": "electron", "behind": behind} | unfailed
 
 
@@ -385,6 +398,46 @@ def test_automatic_desktop_restart_follows_the_channels_automatic_updates_follow
     app = client(make_kernel, tmp_path, automatic=True, channel=channel)
     assert app.post("/api/update-status/desktop?automatic=true", headers=AUTH).status_code == status
     assert len(started) == (status == 202)
+
+
+def test_a_meeting_countdown_holds_the_apps_restart_until_it_is_answered(make_kernel, tmp_path, monkeypatch):
+    """The countdown, its pop-up and its Join button belong to the app that would quit."""
+    _app_here(monkeypatch, "0.0.1", "native")
+    monkeypatch.setattr(_updates.platform, "system", lambda: "Darwin")
+    monkeypatch.setattr(Kernel, "fresh_settings", lambda self: self.settings)
+    started, on_screen = [], [True]
+    monkeypatch.setattr(web, "meeting_hold", lambda _kernel: lambda _wait: on_screen[0])
+    monkeypatch.setattr(_updates.SYSTEM_RUNNER, "spawn", lambda command, **_kwargs: started.append(command))
+    app = client(make_kernel, tmp_path, automatic=True, channel="edge")
+    route = "/api/update-status/desktop"
+
+    status = app.get("/api/update-status", headers=AUTH).json()
+    assert (status["idle"], status["app_idle"]) == (True, False)
+    refused = app.post(f"{route}?automatic=true", headers=AUTH)
+    assert refused.status_code == 409
+    assert "meeting" in refused.text
+    assert not started
+
+    on_screen[0] = False
+    assert app.get("/api/update-status", headers=AUTH).json()["app_idle"] is True
+    assert app.post(f"{route}?automatic=true", headers=AUTH).status_code == 202
+    on_screen[0] = True
+    assert app.post(route, headers=AUTH).status_code == 202  # a person who asks for it always gets it
+
+
+def test_the_countdown_the_app_shows_is_the_one_that_holds_it(make_kernel, monkeypatch):
+    """Read through the kernel's own operation, and never while the countdown is switched off."""
+    kernel = make_kernel(builtins=True)
+    asked = []
+    operation = _attention._operation(kernel, "attention")
+    assert operation is not None
+    monkeypatch.setattr(type(kernel), "invoke", lambda _self, op, **_: asked.append(op.name) or AttentionRead())
+    monkeypatch.setattr(_attention, "_enabled", lambda: False)
+    assert not _meeting_hold.meeting_hold(kernel)(scaled(5))
+    assert asked == []
+    monkeypatch.setattr(_attention, "_enabled", lambda: True)
+    assert not _meeting_hold.meeting_hold(kernel)(scaled(5))
+    assert asked == ["attention"]
 
 
 def test_a_daemon_job_every_minute_never_holds_off_the_apps_own_restart(make_kernel, tmp_path, monkeypatch):

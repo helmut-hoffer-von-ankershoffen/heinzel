@@ -107,7 +107,13 @@ def countdown_payload(alert: "CountdownAlert", now: datetime) -> bytes:
         "body": alert.body[:200],
         "route": "/",
         "actions": [],
-        "countdown": {"object": alert.object, "offset": alert.offset, "due": alert.due, "sound": alert.sound},
+        "countdown": {
+            "object": alert.object,
+            "offset": alert.offset,
+            "due": alert.due,
+            "sound": alert.sound,
+            **({"urgent": True} if alert.urgent else {}),
+        },
     }
     return json.dumps(value, ensure_ascii=False, separators=(",", ":")).encode()
 

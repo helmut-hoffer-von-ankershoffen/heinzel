@@ -23,6 +23,10 @@ if TYPE_CHECKING:
     from heinzel.services.install._installation import Installation
 
 PROFILE_ROOT = "https://github.com/helmut-hoffer-von-ankershoffen/heinzel-plugins/releases/download"
+RELEASE_WHEELS = "https://github.com/helmut-hoffer-von-ankershoffen/heinzel/releases/download/v"
+"""Where each release's wheel lives. Its own copy: an older hz that finishes its update imports this file only."""
+BUNDLED_PLUGINS = ("clock", "resource", "tailscale", "theme")
+"""The plugins of the standard app, which no record of added plugins names."""
 LATEST_COMMAND = "uvx heinzel@latest"
 LATEST_INSTALLER = "uvx --from heinzel@latest hz-install"
 MAX_RECORD = 1024 * 1024
@@ -84,9 +88,37 @@ def published_form(version: Version) -> bool:
     return not (version.is_devrelease or version.local or version.is_postrelease)
 
 
+def is_build(version: Version) -> bool:
+    """Whether `version` is a build of Dev `X.Y.Z.devN`: published on GitHub, but with no app of its own."""
+    return version.is_devrelease and version.pre is None and version.local is None and not version.is_postrelease
+
+
 def exact_command(version: Version) -> str:
     """The command that installs exactly the standard app `version`, whatever the channel says."""
-    return f"uvx --from heinzel=={version} hz-install --profile {PROFILE_ROOT}/app-v{version}/standard.json"
+    wheel = f"{RELEASE_WHEELS}{version}/heinzel-{version}-py3-none-any.whl"
+    # Only release candidates and stable are on PyPI. A candidate for Beta has a stable number, so its number can't
+    # tell; its wheel is on GitHub either way.
+    core = f"heinzel=={version}" if version.pre else wheel
+    return f"uvx --from {core} hz-install --profile {PROFILE_ROOT}/app-v{version}/standard.json"
+
+
+def build_command(version: Version) -> str:
+    """The command that installs the build `version` of Dev alone, from its own wheel: a build has no app profile.
+
+    A build is deleted after a few days, so only one that was just asked for may be named here.
+    """
+    return f'uv tool install --managed-python "heinzel @ {RELEASE_WHEELS}{version}/heinzel-{version}-py3-none-any.whl"'
+
+
+def after_command(version: Version | None) -> str:
+    """What to do after `build_command` for `version`: a build comes back without plugins; empty for any other."""
+    if version is None or not is_build(version):
+        return ""
+    bundled = ", ".join(f"`hz system plugin add {name} --confirm`" for name in BUNDLED_PLUGINS)
+    return (
+        "This brings back hz without its plugins. Then run `hz system plugin restore --confirm` for the plugins you "
+        f"added, and for the bundled ones {bundled}."
+    )
 
 
 def _parsed(version: str | None) -> Version | None:
@@ -98,11 +130,20 @@ def _parsed(version: str | None) -> Version | None:
 
 def _fitting(channel: str | None, version: Version | None, *, launcher: bool) -> str:
     """The command for an app no older than `version` on `channel` (None: unknown)."""
+    # A build is not named: it may be deleted by now. The installer asks for the newest one and names its command.
     if version is None or not version.is_prerelease or not published_form(version):
         return LATEST_COMMAND if launcher else LATEST_INSTALLER
     # Name the exact app: on stable the installer would choose an older one, and the installers of 0.9.99rc1 to rc22
     # do so on every channel. Only the launcher of the running code or a newer one follows the channel.
     return f"uvx heinzel@{version}" if launcher and channel != "stable" else exact_command(version)
+
+
+def reinstall_advice(running: str) -> str:
+    """What to expect of `reinstall_command` for the hz `running`; empty when it brings everything back."""
+    version = _parsed(running)
+    if version is None or not is_build(version):
+        return ""
+    return f"It names the command for the newest build on Dev. {after_command(version)}"
 
 
 def reinstall_command(channel: str | None, running: str) -> str:

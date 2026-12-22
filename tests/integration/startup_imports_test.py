@@ -5,7 +5,7 @@ import sys
 
 import pytest
 
-from heinzel.testing import scaled
+from heinzel.testing import process_hang
 
 pytestmark = pytest.mark.integration
 
@@ -62,7 +62,7 @@ assert claude_title(-1) is None
 assert {"psutil", "croniter", "rich.markdown", "rich.syntax"} <= sys.modules.keys()
 """
     result = subprocess.run(
-        [sys.executable, "-I", "-c", code], capture_output=True, text=True, check=False, timeout=scaled(10)
+        [sys.executable, "-I", "-c", code], capture_output=True, text=True, check=False, timeout=process_hang()
     )
     assert result.returncode == 0, result.stderr
 
@@ -104,6 +104,6 @@ assert {'setup', 'join', 'chat', 'ui'} <= full.commands.keys()
 assert {'heinzel.heads.cli._setup', 'heinzel.heads.cli._join', 'heinzel.heads.cli._chat'} <= sys.modules.keys()
 """
     result = subprocess.run(
-        [sys.executable, "-I", "-c", code], capture_output=True, text=True, check=False, timeout=scaled(10)
+        [sys.executable, "-I", "-c", code], capture_output=True, text=True, check=False, timeout=process_hang()
     )
     assert result.returncode == 0, result.stderr

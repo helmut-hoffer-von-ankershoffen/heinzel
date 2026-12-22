@@ -10,6 +10,7 @@ import { Button } from "@/components/ui/button";
 import { t } from "@/i18n";
 import { conferenceLink } from "@/lib/conferenceLink";
 import { cn } from "@/lib/utils";
+import { AnswerButtons, AnswerMark, lookOf } from "./answer";
 import {
   type Field,
   type GuestGroup,
@@ -38,7 +39,12 @@ export function useEventDetail<E extends CardEvent>() {
     // After the sheet is gone; a row that left the list (another week) has nothing to take it.
     if (back) requestAnimationFrame(() => back.isConnected && back.focus());
   }, []);
-  return { event, open, close };
+  /** The same event with what just changed, while it is open. */
+  const replace = useCallback(
+    (next: CardEvent) => setEvent((held) => (held && held.id === next.id ? { ...held, ...next } : held)),
+    [],
+  );
+  return { event, open, close, replace };
 }
 
 const FOCUSABLE = 'a[href], button:not([disabled]), [tabindex]:not([tabindex="-1"])';
@@ -49,7 +55,12 @@ export function EventDetail({
   webLabel,
   onClose,
   inline = false,
+  answerable = false,
+  onAnswered,
 }: Readonly<{
+  /** Whether an invitation can be answered here (the calendar takes writes). */
+  answerable?: boolean;
+  onAnswered?: (event: CardEvent) => void;
   event: CardEvent;
   /** The calendar's time zone; the browser's when the read names none. */
   zone: string | null;
@@ -99,6 +110,7 @@ export function EventDetail({
   const groups = hidden("attendees") ? [] : guestGroups(event);
   const kind = event.kind && event.kind !== "default" ? kindLabel(event.kind) : null;
   const span = timeSpan(event, zone);
+  const answering = answerable && Boolean(event.response) && !event.organized_by_user;
   return (
     <div
       ref={sheet}
@@ -117,8 +129,9 @@ export function EventDetail({
           <h2 id={titleId} className="text-[17px] font-semibold break-words">
             {title}
           </h2>
-          {(kind || event.private) && (
-            <p className="mt-1 flex flex-wrap gap-1.5">
+          {(kind || event.private || lookOf(event) !== "settled") && (
+            <p className="mt-1 flex flex-wrap items-center gap-1.5">
+              <AnswerMark look={lookOf(event)} />
               {kind && <Mark>{kind}</Mark>}
               {event.private && (
                 <Mark>
@@ -144,7 +157,9 @@ export function EventDetail({
           {location && <Row term={t("calendar.detail.location")}>{location}</Row>}
           {rooms.length > 0 && <Row term={t("calendar.detail.rooms")}>{rooms.join(", ")}</Row>}
           {organizer && <Row term={t("calendar.detail.organizer")}>{organizer}</Row>}
-          {event.response && <Row term={t("calendar.detail.yourAnswer")}>{t(`calendar.reply.${event.response}`)}</Row>}
+          {event.response && !answering && (
+            <Row term={t("calendar.detail.yourAnswer")}>{t(`calendar.reply.${event.response}`)}</Row>
+          )}
           {kind && <Row term={t("calendar.detail.kind")}>{kind}</Row>}
           {withheld.map((field) => (
             <Row key={field} term={t(`calendar.detail.field.${field}`)}>
@@ -154,10 +169,11 @@ export function EventDetail({
             </Row>
           ))}
         </dl>
+        {answering && <AnswerButtons event={event} onAnswered={onAnswered} />}
         {join && (
           <Button
             type="button"
-            variant="solid"
+            variant={event.response === "pending" ? "outline" : "solid"}
             className="w-full pointer-coarse:min-h-11"
             onClick={() => openUrl(join)}
           >

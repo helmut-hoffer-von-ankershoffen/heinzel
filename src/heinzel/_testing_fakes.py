@@ -286,6 +286,10 @@ class FakeReleaseSource:
             raise OSError(msg)
         return self._edge
 
+    def beta_release(self, timeout: float) -> EdgeRelease:
+        """The same release: a test that sets one means the channel under test."""
+        return self.edge_release(timeout)
+
     def set_edge(self, version: str, *, sha256: str = "0" * 64, published: datetime | None = None) -> None:
         """Publish an edge release."""
         self._edge = EdgeRelease(version, f"https://example.invalid/heinzel-{version}.whl", sha256, published)

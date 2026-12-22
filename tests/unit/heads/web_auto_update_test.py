@@ -388,7 +388,7 @@ def test_a_postpone_from_any_window_holds_for_every_window_and_a_reload(make_ker
 def test_nothing_happens_while_off_or_on_another_channel_or_pinned(make_kernel, tmp_path):
     for options, words in [
         ({"on": False}, "off"),
-        ({"channel": "main"}, "stable and edge channels only"),
+        ({"channel": "main"}, "follow Stable, Beta and Dev only"),
         ({"restart": False}, "can't restart"),
         ({"pin": "commit"}, "pinned"),
     ]:
@@ -1111,7 +1111,7 @@ def _skips(caplog):
     [
         ({"on": False}, "Automatic updates are off."),
         ({"checks": False}, "check"),
-        ({"channel": "main"}, "stable and edge channels only"),
+        ({"channel": "main"}, "follow Stable, Beta and Dev only"),
         ({"restart": False}, "can't restart"),
         ({"pin": "commit"}, "pinned"),
     ],
@@ -1565,6 +1565,51 @@ def test_desktop_refresh_only_updates_an_existing_installation(make_kernel, tmp_
     monkeypatch.setattr(receipt, "tool_entrypoints", lambda: [SimpleNamespace(name="other")], raising=False)
     made._refresh_desktop()
     assert len(calls) == 1
+
+
+def test_an_update_that_stays_pending_never_keeps_the_app_from_following(make_kernel, tmp_path, monkeypatch):
+    """After one failed try the app was fetched again only while nothing else waited: for days, or for good."""
+    from heinzel import HeinzelError
+    from heinzel.heads import _desktop_ahead, _desktop_installation
+
+    class Nothing(Plugins):
+        def newer_releases(self, timeout):
+            return {}
+
+    made, clock, calls, kernel = updater(make_kernel, tmp_path, outcome=HeinzelError("it does not install"))
+    monkeypatch.setattr(kernel.resolve(Installation), "tool_entrypoints", lambda: [Path("/isolated/hz")], raising=False)
+    monkeypatch.setattr(routes.platform, "system", lambda: "Darwin")
+    monkeypatch.setattr(routes, "desktop_isolated", lambda: False)
+    monkeypatch.setattr(routes.os.path, "lexists", lambda _: True)
+    monkeypatch.setattr(routes, "desktop_app_here", lambda: SimpleNamespace(version="0.9.0", variant="native"))
+    monkeypatch.setattr(_desktop_installation, "install_desktop", lambda *_a, **_kw: "deferred")
+    network, here, tries = [False], [False], []
+
+    def fetch(_self, _version, _now):
+        tries.append(clock.now)
+        if not network[0]:
+            raise HeinzelError("no network")  # noqa: EM101, TRY003 - a stand-in
+        here[0] = True
+
+    monkeypatch.setattr(_desktop_ahead.AppAhead, "fetch", fetch)
+    monkeypatch.setattr(_desktop_ahead._desktop_kept, "ready", lambda *_: here[0])
+    kernel.bind(ReleaseSource, Releases("1.0.0"))
+    kernel.bind(PluginReleases, Nothing())
+    made._next_check = clock.now
+    made.tick()
+    assert len(tries) == 1
+    kernel.bind(PluginReleases, Plugins())
+    for _ in range(2 * 24 * 3):  # three days of half hours
+        advance(made, clock, 30 * 60)
+    assert calls["update"] >= 1
+    assert made.plan.plugins  # it is still pending
+    assert made.app_waits("native")[0] == "no network"
+    assert 24 <= len(tries) <= 1 + 2 * 24 * 3  # it goes on, at most every half hour
+    network[0] = True
+    for _ in range(12):
+        advance(made, clock, 30 * 60)
+    assert here[0]
+    assert made.app_waits("native") is None
 
 
 def test_disposable_web_refresh_skips_the_desktop_receipt(make_kernel, tmp_path, monkeypatch):

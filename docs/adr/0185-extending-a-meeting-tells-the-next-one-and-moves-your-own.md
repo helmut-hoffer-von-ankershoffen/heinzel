@@ -4,6 +4,7 @@ date: 2026-12-08
 implementation: built
 decision-makers: owner (behaviour and switches), architect (shape)
 amends: 0160
+amended-by: 0191
 amends-0160: besides the owner's own direct messages, hz may send one line it composed itself to one other person
 related: 0028, 0038, 0159, 0181
 ---
@@ -46,7 +47,7 @@ Chosen: option 1.
   `extend_updates_calendar`.
 - After an extend (direct, or an approved stay-longer draft), from any head, hz finds the next meeting Y: the first
   meeting that starts after the running meeting X started. With `extend_notify_slack` it sends
-  "I'm stuck in X, will be N min late for Y." to Y's organizer, or, when the person organizes Y, to Y's first guest
+  "I'm running N min late for Y." to Y's organizer, or, when the person organizes Y, to Y's first guest
   who accepted and isn't the person. N is the minutes past Y's start, rounded up; nothing is sent when N <= 0, when
   there is no Y, nobody qualifies or the person isn't in Slack. With `extend_updates_calendar` hz moves X's end to the
   new end when the person organizes X, and Y's start to the new end when the extension runs into Y and the person
@@ -58,7 +59,7 @@ Chosen: option 1.
 
 ### Consequences
 
-- Good: the next meeting hears from the person in their own words of choice, without a draft to approve.
+- Good: the next meeting hears from the person in their own words of choice; since 0191 only in the plain case, else they see it first.
 - Good: an adapter without the method, or an older Core, changes nothing.
 - Bad: the Slack message comes from the person's Heinzel app (a bot), not from the person's own account.
 - Bad: existing Slack installs need a reinstall for the new scope before messages go out.

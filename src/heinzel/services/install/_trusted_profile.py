@@ -327,7 +327,7 @@ def release_wheel(version: str, digest: str, seconds: float = DEADLINE) -> CoreR
     if release is None:
         msg = f"The release wheel of hz {version} is no wheel hz can check; nothing was installed."
         raise HeinzelError(msg)
-    return dataclasses.replace(release, url=url)
+    return dataclasses.replace(release, url=url, data=wheel)
 
 
 @contextmanager

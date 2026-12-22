@@ -1,236 +1,1055 @@
 [
- {
-  "object": {
-   "id": "a1b2c3d4e5f60718",
-   "rev": 1,
-   "mode": "free",
-   "target": 1796637600,
-   "next_start": 1796637600,
-   "current": null,
-   "next": {
-    "title": "Quarterly supplier review with the whole procurement team",
-    "place": null,
-    "join": null
-   },
-   "speaker": {
-    "name": "Mina",
-    "hat": "#0f766e"
-   },
-   "told": false,
-   "muted": false,
-   "skip": false,
-   "quiet": false,
-   "done": null,
-   "can": [
-    "mute",
-    "skip"
-   ]
+  {
+    "object": {
+      "id": "a1b2c3d4e5f60718",
+      "rev": 1,
+      "mode": "free",
+      "target": 1796637600,
+      "next_start": 1796637600,
+      "current": null,
+      "next": {
+        "title": "Quarterly supplier review with the whole procurement team",
+        "place": null,
+        "join": null
+      },
+      "speaker": {
+        "name": "Mina",
+        "hat": "#0f766e"
+      },
+      "told": false,
+      "muted": false,
+      "skip": false,
+      "quiet": false,
+      "done": null,
+      "can": [
+        "mute",
+        "skip"
+      ]
+    },
+    "alerts": [
+      {
+        "identifier": "heinzel.attention.a1b2c3d4e5f60718.-5",
+        "due": 1796637300,
+        "title": "Mina",
+        "body": "Quarterly supplier review with the whol… in 5 minutes.",
+        "sound": "standard",
+        "urgent": false
+      },
+      {
+        "identifier": "heinzel.attention.a1b2c3d4e5f60718.-2",
+        "due": 1796637480,
+        "title": "Mina",
+        "body": "2 minutes. Time to get up.",
+        "sound": "standard",
+        "urgent": false
+      },
+      {
+        "identifier": "heinzel.attention.a1b2c3d4e5f60718.-1",
+        "due": 1796637540,
+        "title": "Mina",
+        "body": "One minute. They are waiting.",
+        "sound": "standard",
+        "urgent": true
+      },
+      {
+        "identifier": "heinzel.attention.a1b2c3d4e5f60718.0",
+        "due": 1796637600,
+        "title": "Mina",
+        "body": "Now.",
+        "sound": "tap",
+        "urgent": false
+      },
+      {
+        "identifier": "heinzel.attention.a1b2c3d4e5f60718.2",
+        "due": 1796637720,
+        "title": "Mina",
+        "body": "2 min late.",
+        "sound": "standard",
+        "urgent": false
+      }
+    ]
   },
-  "alerts": [
-   {
-    "identifier": "heinzel.attention.a1b2c3d4e5f60718.-5",
-    "due": 1796637300,
-    "title": "Mina",
-    "body": "Quarterly supplier review with the whol… in 5 minutes.",
-    "sound": "standard"
-   },
-   {
-    "identifier": "heinzel.attention.a1b2c3d4e5f60718.-2",
-    "due": 1796637480,
-    "title": "Mina",
-    "body": "2 minutes. Time to get up.",
-    "sound": "standard"
-   },
-   {
-    "identifier": "heinzel.attention.a1b2c3d4e5f60718.-1",
-    "due": 1796637540,
-    "title": "Mina",
-    "body": "One minute. They are waiting.",
-    "sound": "standard"
-   },
-   {
-    "identifier": "heinzel.attention.a1b2c3d4e5f60718.0",
-    "due": 1796637600,
-    "title": "Mina",
-    "body": "Now.",
-    "sound": "tap"
-   },
-   {
-    "identifier": "heinzel.attention.a1b2c3d4e5f60718.2",
-    "due": 1796637720,
-    "title": "Mina",
-    "body": "2 min late.",
-    "sound": "standard"
-   }
-  ]
- },
- {
-  "object": {
-   "id": "a1b2c3d4e5f60718",
-   "rev": 1,
-   "mode": "meet-follow",
-   "target": 1796637600,
-   "next_start": 1796637600,
-   "current": {
-    "title": "Roadmap sync"
-   },
-   "next": {
-    "title": "Quarterly supplier review with the whole procurement team",
-    "place": null,
-    "join": null
-   },
-   "speaker": {
-    "name": "Mina",
-    "hat": "#0f766e"
-   },
-   "told": false,
-   "muted": false,
-   "skip": false,
-   "quiet": false,
-   "done": null,
-   "can": [
-    "mute",
-    "skip"
-   ]
+  {
+    "object": {
+      "id": "a1b2c3d4e5f60718",
+      "rev": 1,
+      "mode": "meet-follow",
+      "target": 1796637600,
+      "next_start": 1796637600,
+      "current": {
+        "title": "Roadmap sync"
+      },
+      "next": {
+        "title": "Quarterly supplier review with the whole procurement team",
+        "place": null,
+        "join": null
+      },
+      "speaker": {
+        "name": "Mina",
+        "hat": "#0f766e"
+      },
+      "told": false,
+      "muted": false,
+      "skip": false,
+      "quiet": false,
+      "done": null,
+      "can": [
+        "mute",
+        "skip"
+      ]
+    },
+    "alerts": [
+      {
+        "identifier": "heinzel.attention.a1b2c3d4e5f60718.-5",
+        "due": 1796637300,
+        "title": "Mina",
+        "body": "5 minutes left. Decide, and who does what. Quarterly supplier review with the whol… is next.",
+        "sound": "tap",
+        "urgent": false
+      },
+      {
+        "identifier": "heinzel.attention.a1b2c3d4e5f60718.-2",
+        "due": 1796637480,
+        "title": "Mina",
+        "body": "2 minutes. Wrap up, then Quarterly supplier review with the whol….",
+        "sound": "tap",
+        "urgent": false
+      },
+      {
+        "identifier": "heinzel.attention.a1b2c3d4e5f60718.-1",
+        "due": 1796637540,
+        "title": "Mina",
+        "body": "One minute, then Quarterly supplier review with the whol….",
+        "sound": "tap",
+        "urgent": true
+      },
+      {
+        "identifier": "heinzel.attention.a1b2c3d4e5f60718.0",
+        "due": 1796637600,
+        "title": "Mina",
+        "body": "Quarterly supplier review with the whol… now. Roadmap sync is over time.",
+        "sound": "standard",
+        "urgent": false
+      },
+      {
+        "identifier": "heinzel.attention.a1b2c3d4e5f60718.2",
+        "due": 1796637720,
+        "title": "Mina",
+        "body": "2 min late for Quarterly supplier review with the whol….",
+        "sound": "tap",
+        "urgent": false
+      }
+    ]
   },
-  "alerts": [
-   {
-    "identifier": "heinzel.attention.a1b2c3d4e5f60718.-5",
-    "due": 1796637300,
-    "title": "Mina",
-    "body": "5 minutes left here. Quarterly supplier review with the whol… is next.",
-    "sound": "tap"
-   },
-   {
-    "identifier": "heinzel.attention.a1b2c3d4e5f60718.-2",
-    "due": 1796637480,
-    "title": "Mina",
-    "body": "2 minutes, then Quarterly supplier review with the whol….",
-    "sound": "tap"
-   },
-   {
-    "identifier": "heinzel.attention.a1b2c3d4e5f60718.-1",
-    "due": 1796637540,
-    "title": "Mina",
-    "body": "One minute, then Quarterly supplier review with the whol….",
-    "sound": "tap"
-   },
-   {
-    "identifier": "heinzel.attention.a1b2c3d4e5f60718.0",
-    "due": 1796637600,
-    "title": "Mina",
-    "body": "Quarterly supplier review with the whol… now. Roadmap sync is over time.",
-    "sound": "standard"
-   },
-   {
-    "identifier": "heinzel.attention.a1b2c3d4e5f60718.2",
-    "due": 1796637720,
-    "title": "Mina",
-    "body": "2 min late for Quarterly supplier review with the whol….",
-    "sound": "tap"
-   }
-  ]
- },
- {
-  "object": {
-   "id": "a1b2c3d4e5f60718",
-   "rev": 1,
-   "mode": "meet-follow",
-   "target": 1796637600,
-   "next_start": 1796637600,
-   "current": {
-    "title": "Roadmap sync"
-   },
-   "next": {
-    "title": "Quarterly supplier review with the whole procurement team",
-    "place": null,
-    "join": null
-   },
-   "speaker": {
-    "name": "Mina",
-    "hat": "#0f766e"
-   },
-   "told": true,
-   "muted": false,
-   "skip": false,
-   "quiet": false,
-   "done": null,
-   "can": [
-    "mute",
-    "skip"
-   ]
+  {
+    "object": {
+      "id": "a1b2c3d4e5f60718",
+      "rev": 1,
+      "mode": "meet-follow",
+      "target": 1796637600,
+      "next_start": 1796637600,
+      "current": {
+        "title": "Roadmap sync"
+      },
+      "next": {
+        "title": "Quarterly supplier review with the whole procurement team",
+        "place": null,
+        "join": null
+      },
+      "speaker": {
+        "name": "Mina",
+        "hat": "#0f766e"
+      },
+      "told": true,
+      "muted": false,
+      "skip": false,
+      "quiet": false,
+      "done": null,
+      "can": [
+        "mute",
+        "skip"
+      ]
+    },
+    "alerts": [
+      {
+        "identifier": "heinzel.attention.a1b2c3d4e5f60718.-5",
+        "due": 1796637300,
+        "title": "Mina",
+        "body": "5 minutes left. Decide, and who does what. Quarterly supplier review with the whol… is next.",
+        "sound": "tap",
+        "urgent": false
+      },
+      {
+        "identifier": "heinzel.attention.a1b2c3d4e5f60718.-2",
+        "due": 1796637480,
+        "title": "Mina",
+        "body": "2 minutes. Wrap up, then Quarterly supplier review with the whol….",
+        "sound": "tap",
+        "urgent": false
+      },
+      {
+        "identifier": "heinzel.attention.a1b2c3d4e5f60718.-1",
+        "due": 1796637540,
+        "title": "Mina",
+        "body": "One minute, then Quarterly supplier review with the whol….",
+        "sound": "tap",
+        "urgent": true
+      },
+      {
+        "identifier": "heinzel.attention.a1b2c3d4e5f60718.0",
+        "due": 1796637600,
+        "title": "Mina",
+        "body": "Time is up. They expect you now.",
+        "sound": "standard",
+        "urgent": false
+      },
+      {
+        "identifier": "heinzel.attention.a1b2c3d4e5f60718.2",
+        "due": 1796637720,
+        "title": "Mina",
+        "body": "2 min late for Quarterly supplier review with the whol….",
+        "sound": "tap",
+        "urgent": false
+      }
+    ]
   },
-  "alerts": [
-   {
-    "identifier": "heinzel.attention.a1b2c3d4e5f60718.-5",
-    "due": 1796637300,
-    "title": "Mina",
-    "body": "5 minutes left here. Quarterly supplier review with the whol… is next.",
-    "sound": "tap"
-   },
-   {
-    "identifier": "heinzel.attention.a1b2c3d4e5f60718.-2",
-    "due": 1796637480,
-    "title": "Mina",
-    "body": "2 minutes, then Quarterly supplier review with the whol….",
-    "sound": "tap"
-   },
-   {
-    "identifier": "heinzel.attention.a1b2c3d4e5f60718.-1",
-    "due": 1796637540,
-    "title": "Mina",
-    "body": "One minute, then Quarterly supplier review with the whol….",
-    "sound": "tap"
-   },
-   {
-    "identifier": "heinzel.attention.a1b2c3d4e5f60718.0",
-    "due": 1796637600,
-    "title": "Mina",
-    "body": "Time is up. They expect you now.",
-    "sound": "standard"
-   },
-   {
-    "identifier": "heinzel.attention.a1b2c3d4e5f60718.2",
-    "due": 1796637720,
-    "title": "Mina",
-    "body": "2 min late for Quarterly supplier review with the whol….",
-    "sound": "tap"
-   }
-  ]
- },
- {
-  "object": {
-   "id": "a1b2c3d4e5f60718",
-   "rev": 1,
-   "mode": "meet-none",
-   "target": 1796637600,
-   "next_start": null,
-   "current": {
-    "title": "Roadmap sync"
-   },
-   "next": null,
-   "speaker": {
-    "name": "Mina",
-    "hat": "#0f766e"
-   },
-   "told": false,
-   "muted": false,
-   "skip": false,
-   "quiet": false,
-   "done": null,
-   "can": [
-    "mute",
-    "skip"
-   ]
+  {
+    "object": {
+      "id": "a1b2c3d4e5f60718",
+      "rev": 1,
+      "mode": "meet-none",
+      "target": 1796637600,
+      "next_start": null,
+      "current": {
+        "title": "Roadmap sync"
+      },
+      "next": null,
+      "speaker": {
+        "name": "Mina",
+        "hat": "#0f766e"
+      },
+      "told": false,
+      "muted": false,
+      "skip": false,
+      "quiet": false,
+      "done": null,
+      "can": [
+        "mute",
+        "skip"
+      ]
+    },
+    "alerts": [
+      {
+        "identifier": "heinzel.attention.a1b2c3d4e5f60718.-5",
+        "due": 1796637300,
+        "title": "Mina",
+        "body": "5 minutes left. Decide, and who does what.",
+        "sound": "tap",
+        "urgent": false
+      },
+      {
+        "identifier": "heinzel.attention.a1b2c3d4e5f60718.-2",
+        "due": 1796637480,
+        "title": "Mina",
+        "body": "2 minutes. Wrap up.",
+        "sound": "tap",
+        "urgent": false
+      },
+      {
+        "identifier": "heinzel.attention.a1b2c3d4e5f60718.0",
+        "due": 1796637600,
+        "title": "Mina",
+        "body": "Time is up.",
+        "sound": "standard",
+        "urgent": false
+      }
+    ]
   },
-  "alerts": [
-   {
-    "identifier": "heinzel.attention.a1b2c3d4e5f60718.0",
-    "due": 1796637600,
-    "title": "Mina",
-    "body": "Time is up.",
-    "sound": "standard"
-   }
-  ]
- }
+  {
+    "object": {
+      "id": "2aab9d7322951c46",
+      "rev": 0,
+      "mode": "meet-none",
+      "target": 1796637600,
+      "next_start": 1796638500,
+      "current": {
+        "title": "Roadmap sync",
+        "private": false,
+        "kind": "meeting"
+      },
+      "next": {
+        "title": "Supplier review",
+        "private": false,
+        "place": "Room Linde (7) [Video Room]",
+        "where": "Room Linde",
+        "join": "https://meet.example.com/x",
+        "address": null,
+        "people": 1
+      },
+      "speaker": {
+        "name": "Heinzel",
+        "hat": "#0f766e",
+        "session": null
+      },
+      "told": false,
+      "muted": false,
+      "skip": false,
+      "quiet": false,
+      "done": null,
+      "can": [
+        "join",
+        "onmyway",
+        "break",
+        "extend",
+        "late",
+        "ended",
+        "decline",
+        "gonext",
+        "mute",
+        "skip"
+      ],
+      "level": "full",
+      "answer": "accepted",
+      "organizer": null,
+      "choices": [
+        {
+          "act": "join",
+          "word": "join",
+          "more": false,
+          "primary": false,
+          "enabled": true,
+          "tells": false,
+          "accept": false
+        },
+        {
+          "act": "onmyway",
+          "word": "onmyway",
+          "more": false,
+          "primary": true,
+          "enabled": true,
+          "tells": false,
+          "accept": false
+        },
+        {
+          "act": "break",
+          "word": "break",
+          "more": false,
+          "primary": false,
+          "enabled": true,
+          "tells": false,
+          "accept": false
+        },
+        {
+          "act": "extend",
+          "word": "stay",
+          "more": false,
+          "primary": false,
+          "enabled": true,
+          "tells": true,
+          "accept": false
+        },
+        {
+          "act": "late",
+          "word": "late",
+          "more": true,
+          "primary": false,
+          "enabled": true,
+          "tells": true,
+          "accept": false
+        },
+        {
+          "act": "ended",
+          "word": "ended",
+          "more": true,
+          "primary": false,
+          "enabled": true,
+          "tells": false,
+          "accept": false
+        },
+        {
+          "act": "decline",
+          "word": "decline",
+          "more": true,
+          "primary": false,
+          "enabled": true,
+          "tells": true,
+          "accept": false
+        },
+        {
+          "act": "mute",
+          "word": "mute",
+          "more": true,
+          "primary": false,
+          "enabled": true,
+          "tells": false,
+          "accept": false
+        },
+        {
+          "act": "skip",
+          "word": "hide",
+          "more": true,
+          "primary": false,
+          "enabled": true,
+          "tells": false,
+          "accept": false
+        }
+      ],
+      "also": null,
+      "follows": true,
+      "level_after": null,
+      "ended_at": null,
+      "after": null,
+      "prices": [
+        {
+          "minutes": 5,
+          "costs": "nothing",
+          "title": null,
+          "takes": 0,
+          "people": 0,
+          "late": 0
+        },
+        {
+          "minutes": 10,
+          "costs": "nothing",
+          "title": null,
+          "takes": 0,
+          "people": 0,
+          "late": 0
+        },
+        {
+          "minutes": 15,
+          "costs": "nothing",
+          "title": null,
+          "takes": 0,
+          "people": 0,
+          "late": 0
+        }
+      ],
+      "extended": 0,
+      "go_at": 1796638200,
+      "pause": false,
+      "followed": null,
+      "nudge": false,
+      "saved": null,
+      "either": null,
+      "runs_until": null,
+      "then": null,
+      "away": false
+    },
+    "alerts": [
+      {
+        "identifier": "heinzel.attention.2aab9d7322951c46.-5",
+        "due": 1796637300,
+        "title": "Heinzel",
+        "body": "5 minutes left. Decide, and who does what. Supplier review is next.",
+        "sound": "tap",
+        "urgent": false
+      },
+      {
+        "identifier": "heinzel.attention.2aab9d7322951c46.-2",
+        "due": 1796637480,
+        "title": "Heinzel",
+        "body": "2 minutes. Wrap up, then Supplier review.",
+        "sound": "tap",
+        "urgent": false
+      },
+      {
+        "identifier": "heinzel.attention.2aab9d7322951c46.-1",
+        "due": 1796637540,
+        "title": "Heinzel",
+        "body": "One minute, then Supplier review.",
+        "sound": "tap",
+        "urgent": false
+      },
+      {
+        "identifier": "heinzel.attention.2aab9d7322951c46.0",
+        "due": 1796637600,
+        "title": "Heinzel",
+        "body": "Time is up. Supplier review in 15 minutes.",
+        "sound": "standard",
+        "urgent": false
+      }
+    ]
+  },
+  {
+    "object": {
+      "id": "f507185d58e88666",
+      "rev": 0,
+      "mode": "free",
+      "target": 1796637600,
+      "next_start": 1796637600,
+      "current": null,
+      "next": {
+        "title": "Supplier review",
+        "private": false,
+        "place": null,
+        "where": "Video call",
+        "join": "https://meet.example.com/x",
+        "address": null,
+        "people": 1
+      },
+      "speaker": {
+        "name": "Heinzel",
+        "hat": "#0f766e",
+        "session": null
+      },
+      "told": false,
+      "muted": false,
+      "skip": false,
+      "quiet": false,
+      "done": null,
+      "can": [
+        "join",
+        "onmyway",
+        "accept",
+        "decline",
+        "late",
+        "mute",
+        "skip"
+      ],
+      "level": "soft",
+      "answer": "tentative",
+      "organizer": null,
+      "choices": [
+        {
+          "act": "join",
+          "word": "join",
+          "more": false,
+          "primary": true,
+          "enabled": true,
+          "tells": false,
+          "accept": false
+        },
+        {
+          "act": "onmyway",
+          "word": "onmyway",
+          "more": false,
+          "primary": false,
+          "enabled": true,
+          "tells": false,
+          "accept": false
+        },
+        {
+          "act": "accept",
+          "word": "accept",
+          "more": false,
+          "primary": false,
+          "enabled": true,
+          "tells": false,
+          "accept": false
+        },
+        {
+          "act": "decline",
+          "word": "decline_invitation",
+          "more": false,
+          "primary": false,
+          "enabled": true,
+          "tells": true,
+          "accept": false
+        },
+        {
+          "act": "late",
+          "word": "late",
+          "more": true,
+          "primary": false,
+          "enabled": true,
+          "tells": true,
+          "accept": false
+        },
+        {
+          "act": "skip",
+          "word": "hide",
+          "more": true,
+          "primary": false,
+          "enabled": true,
+          "tells": false,
+          "accept": false
+        }
+      ],
+      "also": null,
+      "follows": false,
+      "level_after": null,
+      "ended_at": null,
+      "after": null,
+      "prices": [],
+      "extended": 0,
+      "go_at": 1796637480,
+      "pause": false,
+      "followed": null,
+      "nudge": false,
+      "saved": null,
+      "either": null,
+      "runs_until": null,
+      "then": null,
+      "away": false
+    },
+    "alerts": [
+      {
+        "identifier": "heinzel.attention.f507185d58e88666.0",
+        "due": 1796637600,
+        "title": "Heinzel",
+        "body": "Supplier review starts now. You said maybe.",
+        "sound": "tap",
+        "urgent": false
+      }
+    ]
+  },
+  {
+    "object": {
+      "id": "f507185d58e88666",
+      "rev": 0,
+      "mode": "free",
+      "target": 1796637600,
+      "next_start": 1796637600,
+      "current": null,
+      "next": {
+        "title": "Supplier review",
+        "private": false,
+        "place": null,
+        "where": "Video call",
+        "join": "https://meet.example.com/x",
+        "address": null,
+        "people": 1
+      },
+      "speaker": {
+        "name": "Heinzel",
+        "hat": "#0f766e",
+        "session": null
+      },
+      "told": false,
+      "muted": false,
+      "skip": false,
+      "quiet": true,
+      "done": null,
+      "can": [
+        "accept",
+        "tentative",
+        "decline",
+        "join",
+        "onmyway",
+        "mute",
+        "skip"
+      ],
+      "level": "silent",
+      "answer": "pending",
+      "organizer": "Ada Example",
+      "choices": [
+        {
+          "act": "accept",
+          "word": "accept",
+          "more": false,
+          "primary": true,
+          "enabled": true,
+          "tells": false,
+          "accept": false
+        },
+        {
+          "act": "tentative",
+          "word": "maybe",
+          "more": false,
+          "primary": false,
+          "enabled": true,
+          "tells": false,
+          "accept": false
+        },
+        {
+          "act": "decline",
+          "word": "decline_invitation",
+          "more": false,
+          "primary": false,
+          "enabled": true,
+          "tells": true,
+          "accept": false
+        },
+        {
+          "act": "join",
+          "word": "accept_join",
+          "more": true,
+          "primary": false,
+          "enabled": true,
+          "tells": false,
+          "accept": true
+        },
+        {
+          "act": "onmyway",
+          "word": "accept_onmyway",
+          "more": true,
+          "primary": false,
+          "enabled": true,
+          "tells": false,
+          "accept": true
+        },
+        {
+          "act": "skip",
+          "word": "hide",
+          "more": true,
+          "primary": false,
+          "enabled": true,
+          "tells": false,
+          "accept": false
+        }
+      ],
+      "also": null,
+      "follows": false,
+      "level_after": null,
+      "ended_at": null,
+      "after": null,
+      "prices": [],
+      "extended": 0,
+      "go_at": 1796637480,
+      "pause": false,
+      "followed": null,
+      "nudge": false,
+      "saved": null,
+      "either": null,
+      "runs_until": null,
+      "then": null,
+      "away": false
+    },
+    "alerts": []
+  },
+  {
+    "object": {
+      "id": "f507185d58e88666",
+      "rev": 0,
+      "mode": "going",
+      "target": 1796637600,
+      "next_start": 1796637600,
+      "current": null,
+      "next": {
+        "title": "Supplier review",
+        "private": false,
+        "place": "Room Linde (7) [Video Room]",
+        "where": "Room Linde",
+        "join": "https://meet.example.com/x",
+        "address": null,
+        "people": 1
+      },
+      "speaker": {
+        "name": "Heinzel",
+        "hat": "#0f766e",
+        "session": null
+      },
+      "told": false,
+      "muted": false,
+      "skip": false,
+      "quiet": false,
+      "done": null,
+      "can": [
+        "join",
+        "late",
+        "arrived",
+        "tell",
+        "back",
+        "mute",
+        "skip"
+      ],
+      "level": "full",
+      "answer": "accepted",
+      "organizer": null,
+      "choices": [
+        {
+          "act": "join",
+          "word": "join",
+          "more": false,
+          "primary": false,
+          "enabled": true,
+          "tells": false,
+          "accept": false
+        },
+        {
+          "act": "late",
+          "word": "late",
+          "more": false,
+          "primary": false,
+          "enabled": true,
+          "tells": true,
+          "accept": false
+        },
+        {
+          "act": "arrived",
+          "word": "arrived",
+          "more": false,
+          "primary": true,
+          "enabled": true,
+          "tells": false,
+          "accept": false
+        },
+        {
+          "act": "tell",
+          "word": "tell",
+          "more": true,
+          "primary": false,
+          "enabled": true,
+          "tells": true,
+          "accept": false
+        },
+        {
+          "act": "back",
+          "word": "back",
+          "more": true,
+          "primary": false,
+          "enabled": true,
+          "tells": false,
+          "accept": false
+        },
+        {
+          "act": "skip",
+          "word": "hide",
+          "more": true,
+          "primary": false,
+          "enabled": true,
+          "tells": false,
+          "accept": false
+        }
+      ],
+      "also": null,
+      "follows": false,
+      "level_after": null,
+      "ended_at": null,
+      "after": null,
+      "prices": [],
+      "extended": 0,
+      "go_at": 1796637300,
+      "pause": false,
+      "followed": null,
+      "nudge": false,
+      "saved": null,
+      "either": null,
+      "runs_until": null,
+      "then": null,
+      "away": false
+    },
+    "alerts": []
+  },
+  {
+    "object": {
+      "id": "2aab9d7322951c46",
+      "rev": 0,
+      "mode": "meet-none",
+      "target": 1796637600,
+      "next_start": null,
+      "current": {
+        "title": "Roadmap sync",
+        "private": false,
+        "kind": "meeting"
+      },
+      "next": null,
+      "speaker": {
+        "name": "Heinzel",
+        "hat": "#0f766e",
+        "session": null
+      },
+      "told": false,
+      "muted": false,
+      "skip": false,
+      "quiet": false,
+      "done": null,
+      "can": [
+        "ended",
+        "extend",
+        "mute",
+        "skip"
+      ],
+      "level": "full",
+      "answer": null,
+      "organizer": null,
+      "choices": [
+        {
+          "act": "ended",
+          "word": "ended",
+          "more": false,
+          "primary": true,
+          "enabled": true,
+          "tells": false,
+          "accept": false
+        },
+        {
+          "act": "extend",
+          "word": "extend",
+          "more": false,
+          "primary": false,
+          "enabled": true,
+          "tells": false,
+          "accept": false
+        },
+        {
+          "act": "mute",
+          "word": "mute",
+          "more": true,
+          "primary": false,
+          "enabled": true,
+          "tells": false,
+          "accept": false
+        },
+        {
+          "act": "skip",
+          "word": "hide",
+          "more": true,
+          "primary": false,
+          "enabled": true,
+          "tells": false,
+          "accept": false
+        }
+      ],
+      "also": {
+        "title": "Supplier review",
+        "private": false,
+        "start": 1796637600,
+        "where": null,
+        "join": null,
+        "unanswered": false,
+        "maybe": true,
+        "aside": false,
+        "own": false
+      },
+      "follows": false,
+      "level_after": null,
+      "ended_at": null,
+      "after": {
+        "kind": "last",
+        "title": null,
+        "start": null,
+        "end": null,
+        "join": null,
+        "tomorrow": null
+      },
+      "prices": [
+        {
+          "minutes": 5,
+          "costs": "nothing",
+          "title": null,
+          "takes": 0,
+          "people": 0,
+          "late": 0
+        },
+        {
+          "minutes": 10,
+          "costs": "nothing",
+          "title": null,
+          "takes": 0,
+          "people": 0,
+          "late": 0
+        },
+        {
+          "minutes": 15,
+          "costs": "nothing",
+          "title": null,
+          "takes": 0,
+          "people": 0,
+          "late": 0
+        }
+      ],
+      "extended": 0,
+      "go_at": null,
+      "pause": false,
+      "followed": null,
+      "nudge": false,
+      "saved": null,
+      "either": null,
+      "runs_until": null,
+      "then": null,
+      "away": false
+    },
+    "alerts": [
+      {
+        "identifier": "heinzel.attention.2aab9d7322951c46.-5",
+        "due": 1796637300,
+        "title": "Heinzel",
+        "body": "5 minutes left. Decide, and who does what.",
+        "sound": "tap",
+        "urgent": false
+      },
+      {
+        "identifier": "heinzel.attention.2aab9d7322951c46.-2",
+        "due": 1796637480,
+        "title": "Heinzel",
+        "body": "2 minutes. Wrap up.",
+        "sound": "tap",
+        "urgent": false
+      },
+      {
+        "identifier": "heinzel.attention.2aab9d7322951c46.0",
+        "due": 1796637600,
+        "title": "Heinzel",
+        "body": "Time is up.",
+        "sound": "standard",
+        "urgent": false
+      }
+    ]
+  },
+  {
+    "object": {
+      "id": "a1b2c3d4e5f60718",
+      "rev": 1,
+      "mode": "meet-follow",
+      "target": 1796637600,
+      "next_start": 1796637600,
+      "current": {
+        "title": "Roadmap sync",
+        "private": true
+      },
+      "next": {
+        "title": "Quarterly supplier review with the whole procurement team",
+        "place": null,
+        "join": null,
+        "private": true
+      },
+      "speaker": {
+        "name": "Mina",
+        "hat": "#0f766e"
+      },
+      "told": false,
+      "muted": false,
+      "skip": false,
+      "quiet": false,
+      "done": null,
+      "can": [
+        "mute",
+        "skip"
+      ]
+    },
+    "alerts": [
+      {
+        "identifier": "heinzel.attention.a1b2c3d4e5f60718.-5",
+        "due": 1796637300,
+        "title": "Mina",
+        "body": "5 minutes left. Decide, and who does what. Private meeting is next.",
+        "sound": "tap",
+        "urgent": false
+      },
+      {
+        "identifier": "heinzel.attention.a1b2c3d4e5f60718.-2",
+        "due": 1796637480,
+        "title": "Mina",
+        "body": "2 minutes. Wrap up, then Private meeting.",
+        "sound": "tap",
+        "urgent": false
+      },
+      {
+        "identifier": "heinzel.attention.a1b2c3d4e5f60718.-1",
+        "due": 1796637540,
+        "title": "Mina",
+        "body": "One minute, then Private meeting.",
+        "sound": "tap",
+        "urgent": true
+      },
+      {
+        "identifier": "heinzel.attention.a1b2c3d4e5f60718.0",
+        "due": 1796637600,
+        "title": "Mina",
+        "body": "Private meeting now. Private meeting is over time.",
+        "sound": "standard",
+        "urgent": false
+      },
+      {
+        "identifier": "heinzel.attention.a1b2c3d4e5f60718.2",
+        "due": 1796637720,
+        "title": "Mina",
+        "body": "2 min late for Private meeting.",
+        "sound": "tap",
+        "urgent": false
+      }
+    ]
+  }
 ]

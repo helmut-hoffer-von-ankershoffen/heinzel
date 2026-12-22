@@ -26,6 +26,7 @@ from heinzel.modules.system._models import (
     UpdateResult,
 )
 from heinzel.modules.system.updater._plugin_standing import standing
+from heinzel.services.install import _channels
 
 if TYPE_CHECKING:  # read only through attributes: an hz updated in place renders with the old models (see below)
     from heinzel.kernel import HeadRefresh
@@ -82,16 +83,17 @@ def render_release(check: ReleaseCheck) -> RenderableType:
         return Text("\n".join(f"Warning: {warning}" for warning in check.warnings), style="yellow")
     if check.update_available:
         notes = f"\n{check.url}" if check.url else ""
+        latest, current = _channels.shown_version(check.latest or ""), _channels.shown_version(check.current)
         return Text(
-            f"hz {check.latest} is available (installed {check.current}): hz system update\n"
+            f"hz {latest} is available (installed {current}): hz system update\n"
             f"What's new: hz system changelog --newer{notes}"
         )
-    return Text(f"hz {check.current} is up to date; the latest release is {check.latest}.")
+    return Text(f"hz {_channels.shown_version(check.current)} is up to date; the latest release is {check.latest}.")
 
 
 def render_channel(report: ChannelReport) -> RenderableType:
     """The channel and what a switch changes, with how to confirm one that hasn't happened."""
-    done = f"Switched to {report.channel}." if report.changed else ""
+    done = f"Switched to {_channels.label(report.channel)}." if report.changed else ""
     return Text("\n".join(filter(None, [report.statement, done])))
 
 
@@ -131,13 +133,13 @@ def update_rows(result: UpdateResult) -> list[tuple[str, str, str]]:
     rows: list[tuple[str, str, str]] = []
     heads = result.heads
     if not result.updated and result.next:  # left pinned: the message says how to move it
-        rows.append((WARN, f"hz {result.after}", result.message.splitlines()[0]))
+        rows.append((WARN, f"hz {_channels.shown_version(result.after)}", result.message.splitlines()[0]))
     elif moved:
         rows.append((CHECK, "hz", f"{result.before} → {result.after}"))
     elif result.updated and result.message.startswith("Reinstalled"):
-        rows.append((CHECK, f"hz {result.after}", "reinstalled"))
+        rows.append((CHECK, f"hz {_channels.shown_version(result.after)}", "reinstalled"))
     else:
-        rows.append((CHECK, f"hz {result.after}", _standing_word(result)))
+        rows.append((CHECK, f"hz {_channels.shown_version(result.after)}", _standing_word(result)))
     quiet = 0
     for update in result.plugins:
         if update.status == "upgraded":
@@ -199,6 +201,8 @@ def _app_row(head: "HeadRefresh", after: str) -> tuple[str, str, str]:
     name, hint = label(head.variant), app_hint(head)
     if head.status == "failed":
         return CROSS, name, detail
+    if head.status == "verified" and detail == _channels.app_stays(head.version).removesuffix("."):
+        return CHECK, name, detail  # hz is a build, which has no app
     if head.status != "verified":
         return WARN, name + (f" {before}" if before else ""), detail
     if not detail.startswith("Updated") and (before is None or before == after):
@@ -217,7 +221,7 @@ def _summary(result: UpdateResult, *, warned: bool) -> str:
         return "Everything is up to date."
     seconds = result.seconds
     took = f" in {seconds:.0f} s" if seconds is not None else ""
-    return f"Updated to hz {result.after}{took}. What's new: hz system changelog --newer"
+    return f"Updated to hz {_channels.shown_version(result.after)}{took}. What's new: hz system changelog --newer"
 
 
 def plan_text(plan: "UpdatePlan") -> str:

@@ -12,22 +12,28 @@ import platform
 import threading
 import weakref
 from collections.abc import AsyncGenerator, AsyncIterable, Awaitable, Callable
+from datetime import datetime
 from pathlib import Path
 from subprocess import SubprocessError
 from typing import Any, ClassVar, cast, override
 
 from fastapi import FastAPI, HTTPException, Response
 from fastapi.responses import PlainTextResponse
+from packaging.version import InvalidVersion, Version
 
 from heinzel import HeinzelError
+from heinzel.heads import _desktop_kept
+from heinzel.heads._desktop_ahead import AppAhead
 from heinzel.heads._stream import WORK
 from heinzel.heads.web._updates import DESKTOP_UPDATE_PATH
 from heinzel.kernel import Installation
+from heinzel.kernel._desktop_app import desktop_app_here
 from heinzel.kernel._desktop_isolation import desktop_isolated
 from heinzel.kernel._desktop_update_failure import desktop_update_succeeded
 from heinzel.kernel._logging import JsonFormatter, log_event
 from heinzel.modules.system.client import open_updater_file, private_directory
 from heinzel.modules.system.updater.api import Activity, AutoUpdateStatus, Schedule, StateFiles
+from heinzel.services.install._channels import without_app
 
 __all__ = [
     "AUTO_UPDATE_LOG",
@@ -135,25 +141,55 @@ class AutoUpdater(Schedule):
             log_event(log, "update.auto.log_file", level=logging.WARNING, outcome="error", error=str(exc))
         super().__init__(kernel, **kwargs)
         self.log_folder = folder
+        self._app_ahead = AppAhead()
+
+    def app_waits(self, flavor: str) -> tuple[str, datetime | None] | None:
+        """Why the open Mac app's countdown may not start yet, and when that is tried again; None when it may."""
+        if self.reason() is not None:  # no automatic updates here: nothing is fetched, and no countdown starts
+            return None
+        return self._app_ahead.holds(self._version, flavor, self._clock())
+
+    def _app_refreshes(self) -> bool:
+        """Whether hz keeps a Mac app here at its version, and the last try to fetch it does not wait."""
+        if desktop_isolated() or platform.system() != "Darwin" or without_app(self._version):
+            return False
+        receipt = Path.home() / ".config/heinzel/desktop-installation.json"
+        return os.path.lexists(receipt) and not self._app_ahead.waits(self._version, self._clock())
+
+    def _fetch_desktop(self) -> None:
+        """Download the app of this hz while an update of hz or a plugin is pending; it is not installed now."""
+        if not self._app_refreshes():
+            return
+        now = self._clock()
+        try:
+            found = desktop_app_here()
+            if found is not None and found.version and Version(found.version) < Version(self._version):
+                with self._app_ahead.trying(self._version, now):
+                    self._app_ahead.fetch(self._version, now)
+        except (HeinzelError, OSError, SubprocessError, InvalidVersion) as exc:
+            log_event(log, "update.auto.desktop", level=logging.WARNING, outcome="error", error=str(exc))
 
     def _refresh_desktop(self) -> None:
-        """Bring an already installed desktop shell up to this running stable Core."""
-        if desktop_isolated() or platform.system() != "Darwin":
-            return
-        receipt = Path.home() / ".config/heinzel/desktop-installation.json"
-        if not os.path.lexists(receipt):
+        """Bring an already installed desktop app up to this running hz; a build of Dev has none, so nobody asks."""
+        if not self._app_refreshes():
             return
         from heinzel.heads._desktop_installation import install_desktop  # noqa: PLC0415 - managed Mac app only
 
+        now = self._clock()
         try:
             entries = self._kernel.resolve(Installation).tool_entrypoints()
             executable = next((entry for entry in entries if entry.name == "hz"), None)
-            if executable is not None:
+            if executable is None:
+                return
+            with self._app_ahead.trying(self._version, now):
                 status = install_desktop(self._version, executable, update_only=True)
                 if status in {"updated", "current", "installed-pending"}:
                     desktop_update_succeeded(Path.home())
+                    _desktop_kept.forget()
                 if status in {"updated", "deferred", "installed-pending"}:
                     log_event(log, "update.auto.desktop", status=status)
+                if status == "deferred":  # open: have everything here, so the countdown's install needs no network
+                    self._app_ahead.fetch(self._version, now)
         except (HeinzelError, OSError, SubprocessError) as exc:
             log_event(log, "update.auto.desktop", level=logging.WARNING, outcome="error", error=str(exc))
 

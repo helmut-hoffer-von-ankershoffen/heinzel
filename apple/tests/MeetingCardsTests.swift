@@ -64,6 +64,7 @@ struct MeetingCardsTests {
         expect(ended.spoken(now: now) == "Quarterly planning ended 2 minutes ago", "spoken ended: \(ended.spoken(now: now) ?? "nil")")
         expect(old.spoken(now: now) == "Next: Standup in 48 minutes", "spoken next: \(old.spoken(now: now) ?? "nil")")
         expect(bare.spoken(now: now) == nil, "spoken nothing")
+        expect(hidden.spoken(now: now)?.contains("Review") == false, "a private meeting is not named aloud")
         print("PASS spoken")
 
         if let folder = CommandLine.arguments.dropFirst().first, FileManager.default.fileExists(atPath: folder) {

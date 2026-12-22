@@ -205,6 +205,40 @@ def bad_archive() -> Problem:
     )
 
 
+def not_our_app(reason: str) -> Problem:
+    """The downloaded app is not signed by this project or not notarized; `reason` says which."""
+    return Problem(
+        f"The downloaded desktop app was not installed: {reason} Your present app is unchanged.",
+        "Try again later. If it is refused again, report what this prints: hz app install --details.",
+    )
+
+
+def not_repaired(reason: str, why: Exception) -> str:
+    """Why a changed app stayed as it is."""
+    return f"The installed app is not the published one: {reason} It was not repaired, nothing was changed: {why}"
+
+
+def kept_damaged(reason: str, why: Exception) -> Problem:
+    """The published app could not be had for a reason of its own, told beside this, so the changed one stays."""
+    return Problem(not_repaired(reason, why), "When that is solved, run hz app doctor --fix again.")
+
+
+def damaged_without_network(reason: str, why: Exception) -> Problem:
+    """GitHub could not be reached, so the changed app stays."""
+    return Problem(not_repaired(reason, why), "Check the network, then run hz app doctor --fix again.")
+
+
+def damaged_without_release(reason: str, why: Exception) -> Problem:
+    """That release's app is gone, or not one that may be installed: trying again never helps."""
+    advice = "Run hz system update for a newer version of Heinzel, then run hz app install."
+    return Problem(not_repaired(reason, why), advice)
+
+
+def installed_again(version: str, reason: str) -> str:
+    """Doctor's line for the one repair of the app itself."""
+    return f"The installed app was not the published one: {reason} Installed the published app {version} again."
+
+
 def isolated_session() -> Problem:
     """The person explicitly opted out of the desktop app for this session."""
     return Problem(
@@ -279,7 +313,7 @@ CONFIRM_ASSETS = "Confirming the release assets did not change"
 CHECK_RUNNING = "Checking whether the app is running"
 EXTRACT = "Extracting the app"
 CHECK_BUNDLE = "Checking the app bundle (identifier, version, Apple silicon)"
-CHECK_SEAL = "Checking the app's code seal"
+CHECK_SEAL = "Checking the app's signature and Apple's notarization"
 WRITE_RECEIPT = "Writing the install receipt"
 VERIFY_INSTALLED = "Verifying the installed app"
 WAIT_FOR_LOCK = "Waiting for another Heinzelmännchen install, update or removal to finish..."
@@ -299,8 +333,8 @@ def remove(bundle: Path) -> str:
 # Rows: a 10-character past-tense label, one fact each.
 DOWNLOADING = "Downloading"
 VERIFIED = "checksum and build provenance match the GitHub release"
-SEALED = "local code seal; no quarantine, so it opens with a double-click"
-SEALED_KEEP_QUARANTINE = "local code seal; marked as downloaded, so macOS asks once (Privacy & Security, Open Anyway)"
+SEALED = "by this project, notarized by Apple; it opens with a double-click"
+SEALED_KEEP_QUARANTINE = "by this project, notarized by Apple; marked as downloaded, so macOS asks once"
 RECORDED = "hz owns this copy; hz app doctor checks it, hz app uninstall removes it"
 
 
@@ -323,7 +357,7 @@ def install_rows(*, keep_quarantine: bool) -> Callable[[str], Row | None]:
     verified = Row("Verified", VERIFIED)
     rows = {
         **dict.fromkeys(_VERIFY_STEPS, verified),
-        CHECK_SEAL: Row("Sealed", SEALED_KEEP_QUARANTINE if keep_quarantine else SEALED),
+        CHECK_SEAL: Row("Signed", SEALED_KEEP_QUARANTINE if keep_quarantine else SEALED),
         WRITE_RECEIPT: Row("Installed"),
         VERIFY_INSTALLED: Row("Recorded", RECORDED),
     }
@@ -401,6 +435,7 @@ def doctor_app(bundle: Path, system: Path) -> str:
     return f"App: {bundle} ({place(bundle.parent, system)}; installed by hz)"
 
 
+NO_APP_FOR_BUILDS = "Dev builds have no Mac app, and none is installed here. The next candidate or release brings one."
 NOT_INSTALLED = "The Heinzelmännchen desktop app is not installed."
 NOT_INSTALLED_FOR_DOCTOR = "The Heinzel desktop app is not installed. Run hz app install."
 LOST = "The desktop app was installed but cannot be found. Run hz app doctor."

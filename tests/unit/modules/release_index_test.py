@@ -4,7 +4,7 @@ import email.message
 import io
 import json
 import urllib.error
-from datetime import UTC, datetime
+from datetime import UTC, datetime, timedelta
 
 import pytest
 
@@ -147,7 +147,8 @@ def test_the_publication_moment_is_asked_once_and_kept_on_disk(monkeypatch, pypi
     first = GitHubReleases(DEFAULT_REPOSITORY, "edge", tmp_path).edge_release(5)
     second = GitHubReleases(DEFAULT_REPOSITORY, "edge", tmp_path).edge_release(5)
     assert first.published_at == second.published_at == datetime(2026, 12, 18, 10, 14, 48, tzinfo=UTC)
-    assert len(asked) == 1
+    assert len([url for url in asked if "/releases/tags/" in url]) == 1
+    assert len([url for url in asked if "/releases?" in url]) == 1  # the list for builds and candidates, kept too
     assert pypi.requests[1][1] is not None  # the second PyPI request named the ETag of the first answer
 
 
@@ -245,3 +246,153 @@ def test_a_final_release_the_api_flags_as_held_is_passed_over(monkeypatch, pypi,
 
     monkeypatch.setattr(_github, "get_json", get_json)
     assert GitHubReleases(DEFAULT_REPOSITORY, cache_dir=tmp_path).highest_version(5) == "0.9.98"
+
+
+def listed(version: str, *, flagged: bool = True, draft: bool = False) -> dict[str, object]:
+    name = f"heinzel-{version}-py3-none-any.whl"
+    asset = {
+        "name": name,
+        "digest": f"sha256:{digest(version)}",
+        "browser_download_url": f"{RELEASE_WHEELS}{version}/{name}",
+    }
+    return {
+        "tag_name": f"v{version}",
+        "prerelease": flagged,
+        "draft": draft,
+        "published_at": "2026-12-22T10:00:00Z",
+        "assets": [asset],
+    }
+
+
+@pytest.fixture
+def github(monkeypatch: pytest.MonkeyPatch):
+    """GitHub with a candidate on Beta, one not accepted yet and a build; none of them is on PyPI."""
+    found = [listed("0.9.100"), listed("0.9.101"), listed("0.9.101.dev3"), listed("0.9.98", flagged=False)]
+    asked: list[str] = []
+
+    def get_json(url, token, timeout):
+        asked.append(url)
+        if "/releases/tags/" not in url:
+            return found
+        tag = url.rsplit("/", 1)[1]
+        for item in found:
+            if item["tag_name"] == tag:
+                return item
+        raise urllib.error.HTTPError(url, 404, "Not Found", email.message.Message(), io.BytesIO())
+
+    def read_asset(url, timeout):
+        version = url.split("/download/v")[1].split("/")[0]
+        if version == "0.9.101":
+            raise urllib.error.HTTPError(url, 404, "Not Found", email.message.Message(), io.BytesIO())
+        marker = {"schema": 1, "project": "heinzel", "version": version, "accepted": True}
+        return json.dumps({**marker, "wheel_sha256": digest(version)}).encode()
+
+    monkeypatch.setattr(_github, "get_json", get_json)
+    monkeypatch.setattr(_github, "read_asset", read_asset)
+    return found, asked
+
+
+def test_beta_and_dev_find_what_only_github_lists_and_ask_it_seldom(github, pypi, web, tmp_path):
+    _, asked = github
+    for _ in range(3):
+        releases = GitHubReleases(DEFAULT_REPOSITORY, "beta", tmp_path)
+        beta = releases.beta_release(5)
+        assert (beta.version, beta.sha256) == ("0.9.100", digest("0.9.100"))
+        assert releases.latest(5) == ("0.9.100", None)
+        assert releases.edge_release(5).version == "0.9.101.dev3"
+    assert len([url for url in asked if "/releases?" in url]) == 1
+    assert GitHubReleases(DEFAULT_REPOSITORY, cache_dir=tmp_path).highest_version(5) == "0.9.98"
+
+
+def test_a_candidate_and_a_build_are_asked_again_by_their_tag(github, pypi, web, tmp_path):
+    found, _ = github
+    releases = GitHubReleases(DEFAULT_REPOSITORY, "beta", tmp_path)
+    assert releases.edge_wheel("0.9.100", 5).sha256 == digest("0.9.100")
+    assert releases.edge_wheel("0.9.101.dev3", 5).sha256 == digest("0.9.101.dev3")
+    with pytest.raises(ValueError, match="no published release"):
+        releases.edge_wheel("0.9.101", 5)  # not accepted
+    found[0]["draft"] = True
+    with pytest.raises(ValueError, match="no published release"):
+        releases.edge_wheel("0.9.100", 5)  # withdrawn
+
+
+def test_beta_never_passes_stable_off_as_its_newest_and_dev_keeps_what_pypi_knows(api, pypi, web, tmp_path):
+    releases = GitHubReleases(DEFAULT_REPOSITORY, "beta", tmp_path)
+    with pytest.raises(_github.RateLimitedError):
+        releases.beta_release(5)
+    before = len(api.urls)
+    with pytest.raises(OSError, match="asked again soon"):
+        releases.beta_release(5)  # a failure is kept too, so a rate limit is not hammered
+    assert releases.edge_release(5).version == "0.9.99rc7"
+    assert not [url for url in api.urls[before:] if "/releases?" in url]
+
+
+def test_beta_takes_stable_when_no_candidate_is_newer(github, pypi, web, tmp_path):
+    github[0][:] = [listed("0.9.99.dev1")]
+    releases = GitHubReleases(DEFAULT_REPOSITORY, "beta", tmp_path)
+    releases._index.moments.remember(DEFAULT_REPOSITORY, "0.9.98", datetime(2026, 12, 16, tzinfo=UTC))  # confirmed
+    assert releases.beta_release(5).version == "0.9.98"
+
+
+def test_many_newer_builds_never_hide_betas_candidate_and_the_pages_are_bounded(
+    github, pypi, web, tmp_path, monkeypatch
+):
+    found, _ = github
+    pages: list[int] = []
+
+    def read(_self, page, size):
+        pages.append(page)
+        return found[(page - 1) * size : page * size]
+
+    monkeypatch.setattr("heinzel.modules.system._channel_list.ReleasePages.read", read)
+    builds = [listed(f"0.9.101.dev{number}") for number in range(400, 0, -1)]
+    found[:] = [*builds[:70], listed("0.9.100"), listed("0.9.98", flagged=False), *builds[70:]]
+    assert GitHubReleases(DEFAULT_REPOSITORY, "beta", tmp_path).beta_release(5).version == "0.9.100"
+    assert pages == [1, 2, 3]  # down to the newest Stable, no further
+    assert GitHubReleases(DEFAULT_REPOSITORY, "beta", tmp_path).edge_release(5).version == "0.9.101.dev400"
+    assert pages == [1, 2, 3]  # kept
+    pages.clear()
+    found[:] = builds
+    releases = GitHubReleases(DEFAULT_REPOSITORY, "beta", tmp_path / "other")
+    releases._index.moments.remember(DEFAULT_REPOSITORY, "0.9.98", datetime(2026, 12, 16, tzinfo=UTC))
+    assert releases.beta_release(5).version == "0.9.98"
+    assert pages == [1, 2, 3, 4, 5, 6]
+
+
+@pytest.fixture
+def without_pypi(github, web, monkeypatch):
+    """PyPI is down, and 100 builds lie above Stable in GitHub's list; the pages read."""
+    pages: list[int] = []
+
+    def read(_self, page, size):
+        pages.append(page)
+        return found[(page - 1) * size : page * size]
+
+    def down(*_args, **_kwargs):
+        raise OSError("PyPI is down")  # noqa: EM101, TRY003 - as the system words it
+
+    found = [*(listed(f"0.9.101.dev{number}") for number in range(100, 0, -1)), listed("0.9.98", flagged=False)]
+    monkeypatch.setattr("heinzel.modules.system._channel_list.ReleasePages.read", read)
+    monkeypatch.setattr(_release_index.Lookup, "newest", down)
+    return pages
+
+
+def test_an_hour_of_checks_on_dev_without_pypi_stays_far_below_githubs_limit(without_pypi, tmp_path, monkeypatch):
+    """Each check read the whole list anew: ten checks used up the 60 requests an hour of the whole network."""
+    now = [datetime(2026, 12, 22, 12, tzinfo=UTC)]
+    monkeypatch.setattr(
+        "heinzel.modules.system._channel_list.datetime",
+        type("Clock", (datetime,), {"now": classmethod(lambda _cls, _zone=None: now[0])}),
+    )
+    for _minute in range(60):
+        assert GitHubReleases(DEFAULT_REPOSITORY, "edge", tmp_path).edge_release(5).version == "0.9.101.dev100"
+        now[0] += timedelta(minutes=1)
+    assert len(without_pypi) == 8  # 4 pages, kept for 40 minutes
+
+
+def test_stable_is_found_without_pypi_below_any_number_of_builds(without_pypi, tmp_path):
+    releases = GitHubReleases(DEFAULT_REPOSITORY, cache_dir=tmp_path)
+    assert releases.highest_version(5) == "0.9.98"
+    assert without_pypi == [1, 2, 3, 4]
+    assert releases.highest_version(5) == "0.9.98"
+    assert len(without_pypi) == 8  # a person who asks again gets a fresh answer

@@ -32,6 +32,7 @@ from heinzel.modules.system.updater import _announced as announced
 from heinzel.modules.system.updater._adapter_state import FileInstallationState
 from heinzel.modules.system.updater._announced import Announcement, ToolSnapshot, environment_versions
 from heinzel.modules.system.updater._update import UpdateService
+from heinzel.services.install import _chosen_wheel
 from heinzel.services.install._receipt_pins import RELEASE_WHEEL_PREFIX
 
 pytestmark = pytest.mark.unit
@@ -598,13 +599,36 @@ def test_on_edge_only_the_plugins_move_hz_stays_its_release_wheel_and_a_fresh_pl
     }
 
 
-def test_an_edge_wheel_never_moves_hz_itself_by_an_automatic_update(tmp_path, monkeypatch):
+@pytest.mark.parametrize("by_hand", [False, True])
+def test_back_on_stable_hzs_own_wheel_moves_to_the_index_and_one_chosen_by_hand_stays(tmp_path, monkeypatch, by_hand):
     update, tool, _, runs = service(tmp_path, monkeypatch)
-    wheel = f"{RELEASE_WHEEL_PREFIX}0.9.90rc1/heinzel-0.9.90rc1-py3-none-any.whl"
-    monkeypatch.setattr(tool, "core_pin", lambda: CorePin("url", f"heinzel @ {wheel}", ref=wheel))
-    with pytest.raises(HeinzelError, match="release tags or the package index"):
-        update.apply_announced(news(), current="1.0.0", folder=tmp_path / "state", trial=lambda v: True)
-    assert runs == []
+    wheel = f"{RELEASE_WHEEL_PREFIX}0.9.90/heinzel-0.9.90-py3-none-any.whl"
+    pin = CorePin("url", f"heinzel @ {wheel}", ref=wheel)
+    monkeypatch.setattr(tool, "core_pin", lambda: pin)
+    monkeypatch.setattr(update, "_state", FileInstallationState(tmp_path / "person"))
+    (_chosen_wheel.note_chosen if by_hand else _chosen_wheel.note_own)(tmp_path / "person", wheel)
+    if by_hand:
+        with pytest.raises(HeinzelError, match="release tags or the package index"):
+            update.apply_announced(news(), current="1.0.0", folder=tmp_path / "state", trial=lambda v: True)
+        assert runs == []
+        return
+    result = update.apply_announced(news(), current="1.0.0", folder=tmp_path / "state", trial=lambda v: True)
+    assert (result.updated, result.after) == (True, "9.9.9")
+    command, constraints = runs[0]
+    assert command[3] == "heinzel>=9.9.9"
+    assert "heinzel==9.9.9" in constraints  # exactly the announced one
+
+
+def test_a_plugins_update_never_makes_a_chosen_wheel_hzs_own(tmp_path, monkeypatch):
+    update, tool, _, _ = service(tmp_path, monkeypatch)
+    wheel = f"{RELEASE_WHEEL_PREFIX}0.9.90/heinzel-0.9.90-py3-none-any.whl"
+    pin = CorePin("url", f"heinzel @ {wheel}", ref=wheel)
+    monkeypatch.setattr(tool, "core_pin", lambda: pin)
+    monkeypatch.setattr(update, "_state", FileInstallationState(tmp_path / "person"))
+    _chosen_wheel.note_chosen(tmp_path / "person", wheel)
+    plugins = Announcement(None, {"heinzel-clock": "2.0.0"}, exclude_newer=CUTOFF, exclude_newer_core=CORE_CUTOFF)
+    assert update.apply_announced(plugins, current="1.0.0", folder=tmp_path / "state", trial=lambda v: True).updated
+    assert not _chosen_wheel.follows(tmp_path / "person", pin, "stable")
 
 
 @pytest.mark.parametrize("from_tag", [False, True])
@@ -969,7 +993,7 @@ def test_the_operation_installs_an_edge_wheel_only_on_edge_by_version_and_a_real
 
     settings = Settings(update_channel=channel)
     kernel = SimpleNamespace(config=SimpleNamespace(reread=lambda: SimpleNamespace(settings=lambda *_: settings)))
-    with pytest.raises(HeinzelError, match="only on the edge channel"):
+    with pytest.raises(HeinzelError, match="only on Dev or Beta"):
         apply_announced(SimpleNamespace(), kernel, core=core, digest=digest)
 
 

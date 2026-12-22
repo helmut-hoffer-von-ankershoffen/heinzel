@@ -38,6 +38,7 @@ from heinzel.modules.system.updater._update_rules import (
     REASON_LENGTH,
     log,
 )
+from heinzel.services.install._channels import app_stays, without_app
 
 
 @dataclass(frozen=True, slots=True)
@@ -109,6 +110,8 @@ class UpdateHeads(UpdateCore):
         release, running = app.release, app.running
         target = result.after
         known = (release, running)
+        if without_app(target):
+            return self._app_stays(app)
         if app.self_updating:
             return HeadRefresh(
                 head="desktop",
@@ -142,6 +145,22 @@ class UpdateHeads(UpdateCore):
             detail = f"{why}.{self._app_failure(target)}"
             return HeadRefresh(head="desktop", status="pending", detail=detail, before=release, was_running=running)
         return self._desktop_install(target, restart=running and restart, known=known)
+
+    @staticmethod
+    def _app_stays(app: "App") -> HeadRefresh:
+        """A build of Dev has no Mac app: the installed one stays, and nothing is left to do."""
+        return HeadRefresh(
+            head="desktop",
+            status="verified",
+            version=app.release,
+            detail=app_stays(app.release),
+            before=app.release,
+            was_running=app.running,
+        )
+
+    def _app_comes_along(self, version: str) -> bool:
+        """Whether an update to hz `version` brings the installed desktop app along."""
+        return self._desktop_installed() and not without_app(version)
 
     def _app_failure(self, target: str) -> str:
         """Why the app's own update to `target` failed, as a sentence to append; nothing without a failure."""
@@ -204,7 +223,9 @@ class UpdateHeads(UpdateCore):
                         "`hz ui status`.",
                     )
                 )
-        if self._desktop_installed():
+        if without_app(target) and (app := self._desktop_state()) is not None:
+            heads.append(self._app_stays(app).model_copy(update={"variant": app.variant}))
+        elif self._desktop_installed():
             heads.append(
                 HeadRefresh(
                     head="desktop",

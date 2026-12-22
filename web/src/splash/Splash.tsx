@@ -11,7 +11,7 @@ import { token } from "@/api/token";
 import { HeinzelAvatar } from "@/components/HeinzelAvatar";
 import { Button } from "@/components/ui/button";
 import { CodeInput } from "@/components/ui/code-input";
-import { type MessageKey, t } from "@/i18n";
+import { type MessageKey, shownVersion, t } from "@/i18n";
 import { Branding } from "@/layout/Branding";
 import { useDark, useSelectedTheme } from "@/layout/ThemeTokens";
 import { nativeWorkspaces } from "@/layout/titlebar";
@@ -476,7 +476,7 @@ export function Splash({
         if (typeof version === "string") {
           remember({ version });
           const element = byId("splash-version");
-          if (element) element.textContent = `v${version}`;
+          if (element) element.textContent = `v${shownVersion(version)}`;
         }
         store.send({ type: "answered" });
         if (back) void client.invalidateQueries();

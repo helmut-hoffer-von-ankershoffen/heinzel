@@ -39,7 +39,8 @@ from heinzel.modules.system.updater._announced import Announcement, environment_
 from heinzel.modules.system.updater._download import DownloadFailedError
 from heinzel.modules.system.updater._plugin_releases import PyPIPluginReleases
 from heinzel.modules.system.updater._update import UpdateService
-from heinzel.testing import TIMEOUTS, scaled
+from heinzel.services.install._own_wheel import OwnWheel
+from heinzel.testing import TIMEOUTS, process_hang, scaled
 from tests.fixtures.installed_profile import automatic_update, mac, recover, uninstall  # noqa: F401
 
 pytestmark = [pytest.mark.integration, pytest.mark.real_system]
@@ -258,7 +259,7 @@ def python_downloads(tmp_path_factory) -> Path:
     temporary folder. A failed download here is left to `managed_python_or_skip`, which says why.
     """
     uv = shutil.which("uv") or "uv"
-    found = subprocess.run([uv, "cache", "dir"], capture_output=True, text=True, check=False, timeout=scaled(30))
+    found = subprocess.run([uv, "cache", "dir"], capture_output=True, text=True, check=False, timeout=process_hang())
     if found.returncode != 0 or not found.stdout.strip():
         unavailable(f"uv names no cache folder: {found.stderr}")
     folder = Path(found.stdout.strip()) / "python-downloads"
@@ -809,8 +810,11 @@ def test_a_fresh_install_works_after_an_update_and_an_uninstall(mac, monkeypatch
     request = automatic_update(mac)
     state = mac.settings.state_dir / "daemon"
 
+    copy = OwnWheel(mac.settings.cache_dir)
+    copy.keep("https://example.invalid/heinzel-1.0.0-py3-none-any.whl", hashlib.sha256(b"wheel").hexdigest(), b"wheel")
     if ending == "one run":
         assert uninstall(mac).daemon_removed
+        assert not copy.folder.exists()  # hz's own copy of its release goes with it
     else:
 
         def interrupted(*_args, **_kwargs):

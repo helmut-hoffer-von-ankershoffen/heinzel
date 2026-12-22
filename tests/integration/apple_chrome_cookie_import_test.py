@@ -12,7 +12,7 @@ from pathlib import Path
 import pytest
 
 from heinzel.modules.ui.browser.cookie._app_import import app_import
-from heinzel.testing import scaled
+from heinzel.testing import process_hang, scaled
 from tests._fake_chrome import EXPIRES, NOW, PASSWORD, make_chrome
 
 ROOT = Path(__file__).resolve().parents[2]
@@ -47,7 +47,7 @@ def test_the_app_decrypts_chrome_cookies_and_answers_core_names_only(tmp_path: P
         check=True,
         capture_output=True,
         text=True,
-        timeout=scaled(15),
+        timeout=process_hang(),
     )
     result = json.loads(done.stdout)
     written = {cookie["name"]: cookie for cookies in result["written"].values() for cookie in cookies}

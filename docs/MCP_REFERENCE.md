@@ -1553,7 +1553,7 @@ Module `org`. Read-only. Result: `Profile {handle: string \| null, role: string 
 
 Show the meeting you are in now and your next one, from your selected calendars (all by default).
 
-Module `org`. Read-only. Result: `Agenda {now: string, timezone: string \| null, current: Event \| null, next: Event \| null, current_where: string \| null, next_where: string \| null, calendar: string \| null, problem: string \| null, fix: string \| null, writable: boolean \| null, web_label: string \| null, web_today: string \| null}`.
+Module `org`. Read-only. Result: `Agenda {now: string, timezone: string \| null, current: Event \| null, next: Event \| null, asked: Event \| null, unanswered: integer, current_where: string \| null, next_where: string \| null, calendar: string \| null, problem: string \| null, fix: string \| null, writable: boolean \| null, web_label: string \| null, web_today: string \| null}`.
 
 ```json
 {
@@ -1567,7 +1567,7 @@ Module `org`. Read-only. Result: `Agenda {now: string, timezone: string \| null,
 
 Show a week from your selected calendars (all by default; `selection` overrides for this read).
 
-Module `org`. Read-only. Result: `CalendarWeek {timezone: string \| null, since: string, until: string, events: list[CalendarWeekEvent], calendars: list[CalendarSource] \| null, adapter: string \| null, excluded: list[string], warnings: list[string], sources_note: string \| null, problem: string \| null, fix: string \| null, web: CalendarWeb \| null, working_location_editable: boolean}`.
+Module `org`. Read-only. Result: `CalendarWeek {timezone: string \| null, since: string, until: string, events: list[CalendarWeekEvent], calendars: list[CalendarSource] \| null, adapter: string \| null, excluded: list[string], warnings: list[string], sources_note: string \| null, problem: string \| null, fix: string \| null, web: CalendarWeb \| null, working_location_editable: boolean, answerable: boolean}`.
 
 ```json
 {
@@ -2250,6 +2250,8 @@ Module `system`. Changes state. Result: `UpdateResult {before: string, after: st
         {
           "enum": [
             "stable",
+            "beta",
+            "dev",
             "edge",
             "main",
             "release"
@@ -2261,7 +2263,7 @@ Module `system`. Changes state. Result: `UpdateResult {before: string, after: st
         }
       ],
       "default": null,
-      "description": "Follow `stable` (the default, setting `update_channel`; `release` is its earlier name): the newest published stable release, also from `main` or edge once it is as new; `edge`: the newest release candidate, or stable once it is newer; or `main`: its newest commit.",
+      "description": "Follow `stable` (the default, setting `update_channel`; `release` is its earlier name): the newest published stable release, also from the other channels once it is as new; `beta`: the newest accepted candidate, or stable once it is newer; `dev` (stored as `edge`, which works too): the newest build, candidate or stable release; or `main`: its newest commit.",
       "title": "Channel"
     },
     "yes": {
@@ -2381,7 +2383,7 @@ Module `system`. Changes state. Result: `KeptReport {kept: list[KeptPlugin], mes
 
 Show the update channel, or say what switching changes and, with `--yes`, switch.
 
-Module `system`. Changes state. Result: `ChannelReport {channel: string, changed: boolean, statement: string, edge: string \| null, edge_candidate: boolean, installed: string, installed_candidate: boolean}`.
+Module `system`. Changes state. Result: `ChannelReport {channel: string, changed: boolean, statement: string, edge: string \| null, beta: string \| null, edge_candidate: boolean, installed: string, installed_ahead: boolean, installed_candidate: boolean}`.
 
 ```json
 {
@@ -2391,6 +2393,8 @@ Module `system`. Changes state. Result: `ChannelReport {channel: string, changed
         {
           "enum": [
             "stable",
+            "beta",
+            "dev",
             "edge",
             "main"
           ],

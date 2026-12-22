@@ -1,0 +1,3191 @@
+{
+  "meeting-back-to-back": {
+    "id": "2aab9d7322951c46",
+    "rev": 0,
+    "mode": "meet-follow",
+    "target": 1796637600,
+    "next_start": 1796637600,
+    "current": {
+      "title": "Roadmap sync",
+      "private": false,
+      "kind": "meeting"
+    },
+    "next": {
+      "title": "Supplier review",
+      "private": false,
+      "place": null,
+      "where": "Video call",
+      "join": "https://meet.example.com/x",
+      "address": null,
+      "people": 1
+    },
+    "speaker": {
+      "name": "Heinzel",
+      "hat": "#0f766e",
+      "session": null
+    },
+    "told": false,
+    "muted": false,
+    "skip": false,
+    "quiet": false,
+    "done": null,
+    "can": [
+      "join",
+      "onmyway",
+      "extend",
+      "late",
+      "ended",
+      "decline",
+      "gonext",
+      "mute",
+      "skip"
+    ],
+    "level": "full",
+    "answer": "accepted",
+    "organizer": null,
+    "choices": [
+      {
+        "act": "join",
+        "word": "join",
+        "more": false,
+        "primary": true,
+        "enabled": true,
+        "tells": false,
+        "accept": false
+      },
+      {
+        "act": "onmyway",
+        "word": "onmyway",
+        "more": false,
+        "primary": false,
+        "enabled": true,
+        "tells": false,
+        "accept": false
+      },
+      {
+        "act": "extend",
+        "word": "stay",
+        "more": false,
+        "primary": false,
+        "enabled": true,
+        "tells": true,
+        "accept": false
+      },
+      {
+        "act": "late",
+        "word": "late",
+        "more": true,
+        "primary": false,
+        "enabled": true,
+        "tells": true,
+        "accept": false
+      },
+      {
+        "act": "late",
+        "word": "break_late",
+        "more": true,
+        "primary": false,
+        "enabled": true,
+        "tells": true,
+        "accept": false
+      },
+      {
+        "act": "ended",
+        "word": "ended",
+        "more": true,
+        "primary": false,
+        "enabled": true,
+        "tells": false,
+        "accept": false
+      },
+      {
+        "act": "decline",
+        "word": "decline",
+        "more": true,
+        "primary": false,
+        "enabled": true,
+        "tells": true,
+        "accept": false
+      },
+      {
+        "act": "mute",
+        "word": "mute",
+        "more": true,
+        "primary": false,
+        "enabled": true,
+        "tells": false,
+        "accept": false
+      },
+      {
+        "act": "skip",
+        "word": "hide",
+        "more": true,
+        "primary": false,
+        "enabled": true,
+        "tells": false,
+        "accept": false
+      }
+    ],
+    "also": null,
+    "follows": false,
+    "level_after": null,
+    "ended_at": null,
+    "after": null,
+    "prices": [
+      {
+        "minutes": 5,
+        "costs": "waits",
+        "title": "Supplier review",
+        "takes": 5,
+        "people": 1,
+        "late": 1,
+        "says": ""
+      },
+      {
+        "minutes": 10,
+        "costs": "waits",
+        "title": "Supplier review",
+        "takes": 10,
+        "people": 1,
+        "late": 1,
+        "says": ""
+      },
+      {
+        "minutes": 15,
+        "costs": "waits",
+        "title": "Supplier review",
+        "takes": 15,
+        "people": 1,
+        "late": 1,
+        "says": ""
+      }
+    ],
+    "extended": 0,
+    "go_at": 1796637480,
+    "pause": false,
+    "followed": null,
+    "nudge": false,
+    "saved": null,
+    "either": null,
+    "runs_until": null,
+    "then": null,
+    "away": false
+  },
+  "meeting-in-ten-minutes": {
+    "id": "2aab9d7322951c46",
+    "rev": 0,
+    "mode": "meet-none",
+    "target": 1796637600,
+    "next_start": 1796638200,
+    "current": {
+      "title": "Roadmap sync",
+      "private": false,
+      "kind": "meeting"
+    },
+    "next": {
+      "title": "Supplier review",
+      "private": false,
+      "place": "Room Linde (7) [Video Room]",
+      "where": "Room Linde",
+      "join": "https://meet.example.com/x",
+      "address": null,
+      "people": 1
+    },
+    "speaker": {
+      "name": "Heinzel",
+      "hat": "#0f766e",
+      "session": null
+    },
+    "told": false,
+    "muted": false,
+    "skip": false,
+    "quiet": false,
+    "done": null,
+    "can": [
+      "join",
+      "onmyway",
+      "break",
+      "extend",
+      "late",
+      "ended",
+      "decline",
+      "gonext",
+      "mute",
+      "skip"
+    ],
+    "level": "full",
+    "answer": "accepted",
+    "organizer": null,
+    "choices": [
+      {
+        "act": "join",
+        "word": "join",
+        "more": false,
+        "primary": false,
+        "enabled": true,
+        "tells": false,
+        "accept": false
+      },
+      {
+        "act": "onmyway",
+        "word": "onmyway",
+        "more": false,
+        "primary": true,
+        "enabled": true,
+        "tells": false,
+        "accept": false
+      },
+      {
+        "act": "break",
+        "word": "break",
+        "more": false,
+        "primary": false,
+        "enabled": true,
+        "tells": false,
+        "accept": false
+      },
+      {
+        "act": "extend",
+        "word": "stay",
+        "more": false,
+        "primary": false,
+        "enabled": true,
+        "tells": true,
+        "accept": false
+      },
+      {
+        "act": "late",
+        "word": "late",
+        "more": true,
+        "primary": false,
+        "enabled": true,
+        "tells": true,
+        "accept": false
+      },
+      {
+        "act": "ended",
+        "word": "ended",
+        "more": true,
+        "primary": false,
+        "enabled": true,
+        "tells": false,
+        "accept": false
+      },
+      {
+        "act": "decline",
+        "word": "decline",
+        "more": true,
+        "primary": false,
+        "enabled": true,
+        "tells": true,
+        "accept": false
+      },
+      {
+        "act": "mute",
+        "word": "mute",
+        "more": true,
+        "primary": false,
+        "enabled": true,
+        "tells": false,
+        "accept": false
+      },
+      {
+        "act": "skip",
+        "word": "hide",
+        "more": true,
+        "primary": false,
+        "enabled": true,
+        "tells": false,
+        "accept": false
+      }
+    ],
+    "also": null,
+    "follows": true,
+    "level_after": null,
+    "ended_at": null,
+    "after": null,
+    "prices": [
+      {
+        "minutes": 5,
+        "costs": "nothing",
+        "title": null,
+        "takes": 0,
+        "people": 0,
+        "late": 0,
+        "says": ""
+      },
+      {
+        "minutes": 10,
+        "costs": "nothing",
+        "title": null,
+        "takes": 0,
+        "people": 0,
+        "late": 0,
+        "says": ""
+      },
+      {
+        "minutes": 15,
+        "costs": "waits",
+        "title": "Supplier review",
+        "takes": 5,
+        "people": 1,
+        "late": 1,
+        "says": ""
+      }
+    ],
+    "extended": 0,
+    "go_at": 1796637900,
+    "pause": false,
+    "followed": null,
+    "nudge": false,
+    "saved": null,
+    "either": null,
+    "runs_until": null,
+    "then": null,
+    "away": false
+  },
+  "meeting-overlaps": {
+    "id": "2aab9d7322951c46",
+    "rev": 0,
+    "mode": "meet-follow",
+    "target": 1796637480,
+    "next_start": 1796637480,
+    "current": {
+      "title": "Roadmap sync",
+      "private": false,
+      "kind": "meeting"
+    },
+    "next": {
+      "title": "Supplier review",
+      "private": false,
+      "place": null,
+      "where": "Video call",
+      "join": "https://meet.example.com/x",
+      "address": null,
+      "people": 1
+    },
+    "speaker": {
+      "name": "Heinzel",
+      "hat": "#0f766e",
+      "session": null
+    },
+    "told": false,
+    "muted": false,
+    "skip": false,
+    "quiet": false,
+    "done": null,
+    "can": [
+      "join",
+      "onmyway",
+      "stay",
+      "extend",
+      "late",
+      "ended",
+      "decline",
+      "gonext",
+      "mute",
+      "skip"
+    ],
+    "level": "full",
+    "answer": "accepted",
+    "organizer": null,
+    "choices": [
+      {
+        "act": "join",
+        "word": "join",
+        "more": false,
+        "primary": true,
+        "enabled": true,
+        "tells": false,
+        "accept": false
+      },
+      {
+        "act": "onmyway",
+        "word": "onmyway",
+        "more": false,
+        "primary": false,
+        "enabled": true,
+        "tells": false,
+        "accept": false
+      },
+      {
+        "act": "stay",
+        "word": "stay_here",
+        "more": false,
+        "primary": false,
+        "enabled": true,
+        "tells": false,
+        "accept": false
+      },
+      {
+        "act": "extend",
+        "word": "stay",
+        "more": true,
+        "primary": false,
+        "enabled": true,
+        "tells": true,
+        "accept": false
+      },
+      {
+        "act": "late",
+        "word": "late",
+        "more": true,
+        "primary": false,
+        "enabled": true,
+        "tells": true,
+        "accept": false
+      },
+      {
+        "act": "late",
+        "word": "break_late",
+        "more": true,
+        "primary": false,
+        "enabled": true,
+        "tells": true,
+        "accept": false
+      },
+      {
+        "act": "ended",
+        "word": "ended",
+        "more": true,
+        "primary": false,
+        "enabled": true,
+        "tells": false,
+        "accept": false
+      },
+      {
+        "act": "decline",
+        "word": "decline",
+        "more": true,
+        "primary": false,
+        "enabled": true,
+        "tells": true,
+        "accept": false
+      },
+      {
+        "act": "mute",
+        "word": "mute",
+        "more": true,
+        "primary": false,
+        "enabled": true,
+        "tells": false,
+        "accept": false
+      },
+      {
+        "act": "skip",
+        "word": "hide",
+        "more": true,
+        "primary": false,
+        "enabled": true,
+        "tells": false,
+        "accept": false
+      }
+    ],
+    "also": null,
+    "follows": false,
+    "level_after": null,
+    "ended_at": null,
+    "after": null,
+    "prices": [
+      {
+        "minutes": 5,
+        "costs": "waits",
+        "title": "Supplier review",
+        "takes": 5,
+        "people": 1,
+        "late": 1,
+        "says": ""
+      },
+      {
+        "minutes": 10,
+        "costs": "waits",
+        "title": "Supplier review",
+        "takes": 10,
+        "people": 1,
+        "late": 1,
+        "says": ""
+      },
+      {
+        "minutes": 15,
+        "costs": "waits",
+        "title": "Supplier review",
+        "takes": 15,
+        "people": 1,
+        "late": 1,
+        "says": ""
+      }
+    ],
+    "extended": 0,
+    "go_at": 1796637360,
+    "pause": false,
+    "followed": null,
+    "nudge": false,
+    "saved": null,
+    "either": null,
+    "runs_until": 1796637600,
+    "then": null,
+    "away": false
+  },
+  "meeting-later-today": {
+    "id": "2aab9d7322951c46",
+    "rev": 0,
+    "mode": "meet-none",
+    "target": 1796637600,
+    "next_start": null,
+    "current": {
+      "title": "Roadmap sync",
+      "private": false,
+      "kind": "meeting"
+    },
+    "next": null,
+    "speaker": {
+      "name": "Heinzel",
+      "hat": "#0f766e",
+      "session": null
+    },
+    "told": false,
+    "muted": false,
+    "skip": false,
+    "quiet": false,
+    "done": null,
+    "can": [
+      "ended",
+      "extend",
+      "mute",
+      "skip"
+    ],
+    "level": "full",
+    "answer": null,
+    "organizer": null,
+    "choices": [
+      {
+        "act": "ended",
+        "word": "ended",
+        "more": false,
+        "primary": true,
+        "enabled": true,
+        "tells": false,
+        "accept": false
+      },
+      {
+        "act": "extend",
+        "word": "extend",
+        "more": false,
+        "primary": false,
+        "enabled": true,
+        "tells": false,
+        "accept": false
+      },
+      {
+        "act": "mute",
+        "word": "mute",
+        "more": true,
+        "primary": false,
+        "enabled": true,
+        "tells": false,
+        "accept": false
+      },
+      {
+        "act": "skip",
+        "word": "hide",
+        "more": true,
+        "primary": false,
+        "enabled": true,
+        "tells": false,
+        "accept": false
+      }
+    ],
+    "also": null,
+    "follows": false,
+    "level_after": null,
+    "ended_at": null,
+    "after": {
+      "kind": "later",
+      "title": "Supplier review",
+      "start": 1796639700,
+      "end": 1796641200,
+      "join": null,
+      "tomorrow": null
+    },
+    "prices": [
+      {
+        "minutes": 5,
+        "costs": "nothing",
+        "title": null,
+        "takes": 0,
+        "people": 0,
+        "late": 0,
+        "says": ""
+      },
+      {
+        "minutes": 10,
+        "costs": "nothing",
+        "title": null,
+        "takes": 0,
+        "people": 0,
+        "late": 0,
+        "says": ""
+      },
+      {
+        "minutes": 15,
+        "costs": "nothing",
+        "title": null,
+        "takes": 0,
+        "people": 0,
+        "late": 0,
+        "says": ""
+      }
+    ],
+    "extended": 0,
+    "go_at": null,
+    "pause": false,
+    "followed": null,
+    "nudge": false,
+    "saved": null,
+    "either": null,
+    "runs_until": null,
+    "then": null,
+    "away": false
+  },
+  "focus-time": {
+    "id": "2aab9d7322951c46",
+    "rev": 0,
+    "mode": "meet-none",
+    "target": 1796637600,
+    "next_start": null,
+    "current": {
+      "title": "Roadmap sync",
+      "private": false,
+      "kind": "meeting"
+    },
+    "next": null,
+    "speaker": {
+      "name": "Heinzel",
+      "hat": "#0f766e",
+      "session": null
+    },
+    "told": false,
+    "muted": false,
+    "skip": false,
+    "quiet": false,
+    "done": null,
+    "can": [
+      "focus",
+      "ended",
+      "extend",
+      "mute",
+      "skip"
+    ],
+    "level": "full",
+    "answer": null,
+    "organizer": null,
+    "choices": [
+      {
+        "act": "focus",
+        "word": "focus",
+        "more": false,
+        "primary": true,
+        "enabled": true,
+        "tells": false,
+        "accept": false
+      },
+      {
+        "act": "ended",
+        "word": "ended",
+        "more": false,
+        "primary": false,
+        "enabled": true,
+        "tells": false,
+        "accept": false
+      },
+      {
+        "act": "extend",
+        "word": "extend",
+        "more": false,
+        "primary": false,
+        "enabled": true,
+        "tells": false,
+        "accept": false
+      },
+      {
+        "act": "mute",
+        "word": "mute",
+        "more": true,
+        "primary": false,
+        "enabled": true,
+        "tells": false,
+        "accept": false
+      },
+      {
+        "act": "skip",
+        "word": "hide",
+        "more": true,
+        "primary": false,
+        "enabled": true,
+        "tells": false,
+        "accept": false
+      }
+    ],
+    "also": null,
+    "follows": false,
+    "level_after": null,
+    "ended_at": null,
+    "after": {
+      "kind": "focus",
+      "title": "Deep work",
+      "start": 1796637600,
+      "end": 1796643000,
+      "join": null,
+      "tomorrow": null
+    },
+    "prices": [
+      {
+        "minutes": 5,
+        "costs": "focus",
+        "title": "Deep work",
+        "takes": 5,
+        "people": 0,
+        "late": 0,
+        "says": ""
+      },
+      {
+        "minutes": 10,
+        "costs": "focus",
+        "title": "Deep work",
+        "takes": 10,
+        "people": 0,
+        "late": 0,
+        "says": ""
+      },
+      {
+        "minutes": 15,
+        "costs": "focus",
+        "title": "Deep work",
+        "takes": 15,
+        "people": 0,
+        "late": 0,
+        "says": ""
+      }
+    ],
+    "extended": 0,
+    "go_at": null,
+    "pause": false,
+    "followed": null,
+    "nudge": false,
+    "saved": null,
+    "either": null,
+    "runs_until": null,
+    "then": null,
+    "away": false
+  },
+  "focus-time-later": {
+    "id": "2aab9d7322951c46",
+    "rev": 0,
+    "mode": "meet-none",
+    "target": 1796637600,
+    "next_start": null,
+    "current": {
+      "title": "Roadmap sync",
+      "private": false,
+      "kind": "meeting"
+    },
+    "next": null,
+    "speaker": {
+      "name": "Heinzel",
+      "hat": "#0f766e",
+      "session": null
+    },
+    "told": false,
+    "muted": false,
+    "skip": false,
+    "quiet": false,
+    "done": null,
+    "can": [
+      "ended",
+      "extend",
+      "mute",
+      "skip"
+    ],
+    "level": "full",
+    "answer": null,
+    "organizer": null,
+    "choices": [
+      {
+        "act": "ended",
+        "word": "ended",
+        "more": false,
+        "primary": true,
+        "enabled": true,
+        "tells": false,
+        "accept": false
+      },
+      {
+        "act": "extend",
+        "word": "extend",
+        "more": false,
+        "primary": false,
+        "enabled": true,
+        "tells": false,
+        "accept": false
+      },
+      {
+        "act": "mute",
+        "word": "mute",
+        "more": true,
+        "primary": false,
+        "enabled": true,
+        "tells": false,
+        "accept": false
+      },
+      {
+        "act": "skip",
+        "word": "hide",
+        "more": true,
+        "primary": false,
+        "enabled": true,
+        "tells": false,
+        "accept": false
+      }
+    ],
+    "also": null,
+    "follows": false,
+    "level_after": null,
+    "ended_at": null,
+    "after": {
+      "kind": "later",
+      "title": "Deep work",
+      "start": 1796640000,
+      "end": 1796643000,
+      "join": null,
+      "tomorrow": null
+    },
+    "prices": [
+      {
+        "minutes": 5,
+        "costs": "nothing",
+        "title": null,
+        "takes": 0,
+        "people": 0,
+        "late": 0,
+        "says": ""
+      },
+      {
+        "minutes": 10,
+        "costs": "nothing",
+        "title": null,
+        "takes": 0,
+        "people": 0,
+        "late": 0,
+        "says": ""
+      },
+      {
+        "minutes": 15,
+        "costs": "nothing",
+        "title": null,
+        "takes": 0,
+        "people": 0,
+        "late": 0,
+        "says": ""
+      }
+    ],
+    "extended": 0,
+    "go_at": null,
+    "pause": false,
+    "followed": null,
+    "nudge": false,
+    "saved": null,
+    "either": null,
+    "runs_until": null,
+    "then": null,
+    "away": false
+  },
+  "out-of-office": {
+    "id": "2aab9d7322951c46",
+    "rev": 0,
+    "mode": "meet-none",
+    "target": 1796637600,
+    "next_start": null,
+    "current": {
+      "title": "Roadmap sync",
+      "private": false,
+      "kind": "meeting"
+    },
+    "next": null,
+    "speaker": {
+      "name": "Heinzel",
+      "hat": "#0f766e",
+      "session": null
+    },
+    "told": false,
+    "muted": false,
+    "skip": false,
+    "quiet": false,
+    "done": null,
+    "can": [
+      "ended",
+      "extend",
+      "mute",
+      "skip"
+    ],
+    "level": "full",
+    "answer": null,
+    "organizer": null,
+    "choices": [
+      {
+        "act": "ended",
+        "word": "ended",
+        "more": false,
+        "primary": true,
+        "enabled": true,
+        "tells": false,
+        "accept": false
+      },
+      {
+        "act": "extend",
+        "word": "extend",
+        "more": false,
+        "primary": false,
+        "enabled": true,
+        "tells": false,
+        "accept": false
+      },
+      {
+        "act": "mute",
+        "word": "mute",
+        "more": true,
+        "primary": false,
+        "enabled": true,
+        "tells": false,
+        "accept": false
+      },
+      {
+        "act": "skip",
+        "word": "hide",
+        "more": true,
+        "primary": false,
+        "enabled": true,
+        "tells": false,
+        "accept": false
+      }
+    ],
+    "also": null,
+    "follows": false,
+    "level_after": null,
+    "ended_at": null,
+    "after": {
+      "kind": "away",
+      "title": "Away",
+      "start": 1796637900,
+      "end": 1796652000,
+      "join": null,
+      "tomorrow": null
+    },
+    "prices": [
+      {
+        "minutes": 5,
+        "costs": "nothing",
+        "title": null,
+        "takes": 0,
+        "people": 0,
+        "late": 0,
+        "says": ""
+      },
+      {
+        "minutes": 10,
+        "costs": "away",
+        "title": "Away",
+        "takes": 5,
+        "people": 0,
+        "late": 0,
+        "says": ""
+      },
+      {
+        "minutes": 15,
+        "costs": "away",
+        "title": "Away",
+        "takes": 10,
+        "people": 0,
+        "late": 0,
+        "says": ""
+      }
+    ],
+    "extended": 0,
+    "go_at": null,
+    "pause": false,
+    "followed": null,
+    "nudge": false,
+    "saved": null,
+    "either": null,
+    "runs_until": null,
+    "then": null,
+    "away": false
+  },
+  "another-place": {
+    "id": "2aab9d7322951c46",
+    "rev": 0,
+    "mode": "meet-none",
+    "target": 1796637600,
+    "next_start": null,
+    "current": {
+      "title": "Roadmap sync",
+      "private": false,
+      "kind": "meeting"
+    },
+    "next": null,
+    "speaker": {
+      "name": "Heinzel",
+      "hat": "#0f766e",
+      "session": null
+    },
+    "told": false,
+    "muted": false,
+    "skip": false,
+    "quiet": false,
+    "done": null,
+    "can": [
+      "ended",
+      "extend",
+      "mute",
+      "skip"
+    ],
+    "level": "full",
+    "answer": null,
+    "organizer": null,
+    "choices": [
+      {
+        "act": "ended",
+        "word": "ended",
+        "more": false,
+        "primary": true,
+        "enabled": true,
+        "tells": false,
+        "accept": false
+      },
+      {
+        "act": "extend",
+        "word": "extend",
+        "more": false,
+        "primary": false,
+        "enabled": true,
+        "tells": false,
+        "accept": false
+      },
+      {
+        "act": "mute",
+        "word": "mute",
+        "more": true,
+        "primary": false,
+        "enabled": true,
+        "tells": false,
+        "accept": false
+      },
+      {
+        "act": "skip",
+        "word": "hide",
+        "more": true,
+        "primary": false,
+        "enabled": true,
+        "tells": false,
+        "accept": false
+      }
+    ],
+    "also": null,
+    "follows": false,
+    "level_after": null,
+    "ended_at": null,
+    "after": {
+      "kind": "place",
+      "title": "Home office",
+      "start": 1796638800,
+      "end": 1796661600,
+      "join": null,
+      "tomorrow": null
+    },
+    "prices": [
+      {
+        "minutes": 5,
+        "costs": "nothing",
+        "title": null,
+        "takes": 0,
+        "people": 0,
+        "late": 0,
+        "says": ""
+      },
+      {
+        "minutes": 10,
+        "costs": "nothing",
+        "title": null,
+        "takes": 0,
+        "people": 0,
+        "late": 0,
+        "says": ""
+      },
+      {
+        "minutes": 15,
+        "costs": "nothing",
+        "title": null,
+        "takes": 0,
+        "people": 0,
+        "late": 0,
+        "says": ""
+      }
+    ],
+    "extended": 0,
+    "go_at": null,
+    "pause": false,
+    "followed": null,
+    "nudge": false,
+    "saved": null,
+    "either": null,
+    "runs_until": null,
+    "then": null,
+    "away": false
+  },
+  "the-same-place": {
+    "id": "2aab9d7322951c46",
+    "rev": 0,
+    "mode": "meet-none",
+    "target": 1796637600,
+    "next_start": null,
+    "current": {
+      "title": "Roadmap sync",
+      "private": false,
+      "kind": "meeting"
+    },
+    "next": null,
+    "speaker": {
+      "name": "Heinzel",
+      "hat": "#0f766e",
+      "session": null
+    },
+    "told": false,
+    "muted": false,
+    "skip": false,
+    "quiet": false,
+    "done": null,
+    "can": [
+      "ended",
+      "extend",
+      "mute",
+      "skip"
+    ],
+    "level": "full",
+    "answer": null,
+    "organizer": null,
+    "choices": [
+      {
+        "act": "ended",
+        "word": "ended",
+        "more": false,
+        "primary": true,
+        "enabled": true,
+        "tells": false,
+        "accept": false
+      },
+      {
+        "act": "extend",
+        "word": "extend",
+        "more": false,
+        "primary": false,
+        "enabled": true,
+        "tells": false,
+        "accept": false
+      },
+      {
+        "act": "mute",
+        "word": "mute",
+        "more": true,
+        "primary": false,
+        "enabled": true,
+        "tells": false,
+        "accept": false
+      },
+      {
+        "act": "skip",
+        "word": "hide",
+        "more": true,
+        "primary": false,
+        "enabled": true,
+        "tells": false,
+        "accept": false
+      }
+    ],
+    "also": null,
+    "follows": false,
+    "level_after": null,
+    "ended_at": null,
+    "after": {
+      "kind": "last",
+      "title": null,
+      "start": null,
+      "end": null,
+      "join": null,
+      "tomorrow": null
+    },
+    "prices": [
+      {
+        "minutes": 5,
+        "costs": "nothing",
+        "title": null,
+        "takes": 0,
+        "people": 0,
+        "late": 0,
+        "says": ""
+      },
+      {
+        "minutes": 10,
+        "costs": "nothing",
+        "title": null,
+        "takes": 0,
+        "people": 0,
+        "late": 0,
+        "says": ""
+      },
+      {
+        "minutes": 15,
+        "costs": "nothing",
+        "title": null,
+        "takes": 0,
+        "people": 0,
+        "late": 0,
+        "says": ""
+      }
+    ],
+    "extended": 0,
+    "go_at": null,
+    "pause": false,
+    "followed": null,
+    "nudge": false,
+    "saved": null,
+    "either": null,
+    "runs_until": null,
+    "then": null,
+    "away": false
+  },
+  "own-block": {
+    "id": "2aab9d7322951c46",
+    "rev": 0,
+    "mode": "meet-none",
+    "target": 1796637600,
+    "next_start": null,
+    "current": {
+      "title": "Roadmap sync",
+      "private": false,
+      "kind": "meeting"
+    },
+    "next": null,
+    "speaker": {
+      "name": "Heinzel",
+      "hat": "#0f766e",
+      "session": null
+    },
+    "told": false,
+    "muted": false,
+    "skip": false,
+    "quiet": false,
+    "done": null,
+    "can": [
+      "ended",
+      "extend",
+      "mute",
+      "skip"
+    ],
+    "level": "full",
+    "answer": null,
+    "organizer": null,
+    "choices": [
+      {
+        "act": "ended",
+        "word": "ended",
+        "more": false,
+        "primary": true,
+        "enabled": true,
+        "tells": false,
+        "accept": false
+      },
+      {
+        "act": "extend",
+        "word": "extend",
+        "more": false,
+        "primary": false,
+        "enabled": true,
+        "tells": false,
+        "accept": false
+      },
+      {
+        "act": "mute",
+        "word": "mute",
+        "more": true,
+        "primary": false,
+        "enabled": true,
+        "tells": false,
+        "accept": false
+      },
+      {
+        "act": "skip",
+        "word": "hide",
+        "more": true,
+        "primary": false,
+        "enabled": true,
+        "tells": false,
+        "accept": false
+      }
+    ],
+    "also": null,
+    "follows": false,
+    "level_after": null,
+    "ended_at": null,
+    "after": {
+      "kind": "own",
+      "title": "Lunch",
+      "start": 1796637600,
+      "end": 1796640300,
+      "join": null,
+      "tomorrow": null
+    },
+    "prices": [
+      {
+        "minutes": 5,
+        "costs": "own",
+        "title": "Lunch",
+        "takes": 5,
+        "people": 0,
+        "late": 0,
+        "says": ""
+      },
+      {
+        "minutes": 10,
+        "costs": "own",
+        "title": "Lunch",
+        "takes": 10,
+        "people": 0,
+        "late": 0,
+        "says": ""
+      },
+      {
+        "minutes": 15,
+        "costs": "own",
+        "title": "Lunch",
+        "takes": 15,
+        "people": 0,
+        "late": 0,
+        "says": ""
+      }
+    ],
+    "extended": 0,
+    "go_at": null,
+    "pause": false,
+    "followed": null,
+    "nudge": false,
+    "saved": null,
+    "either": null,
+    "runs_until": null,
+    "then": null,
+    "away": false
+  },
+  "own-block-before-a-meeting": {
+    "id": "2aab9d7322951c46",
+    "rev": 0,
+    "mode": "meet-none",
+    "target": 1796637600,
+    "next_start": 1796638200,
+    "current": {
+      "title": "Roadmap sync",
+      "private": false,
+      "kind": "meeting"
+    },
+    "next": {
+      "title": "Supplier review",
+      "private": false,
+      "place": "Room Linde (7) [Video Room]",
+      "where": "Room Linde",
+      "join": "https://meet.example.com/x",
+      "address": null,
+      "people": 1
+    },
+    "speaker": {
+      "name": "Heinzel",
+      "hat": "#0f766e",
+      "session": null
+    },
+    "told": false,
+    "muted": false,
+    "skip": false,
+    "quiet": false,
+    "done": null,
+    "can": [
+      "join",
+      "onmyway",
+      "break",
+      "extend",
+      "late",
+      "ended",
+      "decline",
+      "gonext",
+      "mute",
+      "skip"
+    ],
+    "level": "full",
+    "answer": "accepted",
+    "organizer": null,
+    "choices": [
+      {
+        "act": "join",
+        "word": "join",
+        "more": false,
+        "primary": false,
+        "enabled": true,
+        "tells": false,
+        "accept": false
+      },
+      {
+        "act": "onmyway",
+        "word": "onmyway",
+        "more": false,
+        "primary": true,
+        "enabled": true,
+        "tells": false,
+        "accept": false
+      },
+      {
+        "act": "break",
+        "word": "break",
+        "more": false,
+        "primary": false,
+        "enabled": true,
+        "tells": false,
+        "accept": false
+      },
+      {
+        "act": "extend",
+        "word": "stay",
+        "more": false,
+        "primary": false,
+        "enabled": true,
+        "tells": true,
+        "accept": false
+      },
+      {
+        "act": "late",
+        "word": "late",
+        "more": true,
+        "primary": false,
+        "enabled": true,
+        "tells": true,
+        "accept": false
+      },
+      {
+        "act": "ended",
+        "word": "ended",
+        "more": true,
+        "primary": false,
+        "enabled": true,
+        "tells": false,
+        "accept": false
+      },
+      {
+        "act": "decline",
+        "word": "decline",
+        "more": true,
+        "primary": false,
+        "enabled": true,
+        "tells": true,
+        "accept": false
+      },
+      {
+        "act": "mute",
+        "word": "mute",
+        "more": true,
+        "primary": false,
+        "enabled": true,
+        "tells": false,
+        "accept": false
+      },
+      {
+        "act": "skip",
+        "word": "hide",
+        "more": true,
+        "primary": false,
+        "enabled": true,
+        "tells": false,
+        "accept": false
+      }
+    ],
+    "also": null,
+    "follows": true,
+    "level_after": null,
+    "ended_at": null,
+    "after": null,
+    "prices": [
+      {
+        "minutes": 5,
+        "costs": "own",
+        "title": "Commute",
+        "takes": 5,
+        "people": 0,
+        "late": 0,
+        "says": ""
+      },
+      {
+        "minutes": 10,
+        "costs": "own",
+        "title": "Commute",
+        "takes": 10,
+        "people": 0,
+        "late": 0,
+        "says": ""
+      },
+      {
+        "minutes": 15,
+        "costs": "waits",
+        "title": "Supplier review",
+        "takes": 5,
+        "people": 1,
+        "late": 1,
+        "says": ""
+      }
+    ],
+    "extended": 0,
+    "go_at": 1796637900,
+    "pause": false,
+    "followed": null,
+    "nudge": false,
+    "saved": null,
+    "either": null,
+    "runs_until": null,
+    "then": null,
+    "away": false
+  },
+  "nothing-more-today": {
+    "id": "2aab9d7322951c46",
+    "rev": 0,
+    "mode": "meet-none",
+    "target": 1796637600,
+    "next_start": null,
+    "current": {
+      "title": "Roadmap sync",
+      "private": false,
+      "kind": "meeting"
+    },
+    "next": null,
+    "speaker": {
+      "name": "Heinzel",
+      "hat": "#0f766e",
+      "session": null
+    },
+    "told": false,
+    "muted": false,
+    "skip": false,
+    "quiet": false,
+    "done": null,
+    "can": [
+      "ended",
+      "extend",
+      "mute",
+      "skip"
+    ],
+    "level": "full",
+    "answer": null,
+    "organizer": null,
+    "choices": [
+      {
+        "act": "ended",
+        "word": "ended",
+        "more": false,
+        "primary": true,
+        "enabled": true,
+        "tells": false,
+        "accept": false
+      },
+      {
+        "act": "extend",
+        "word": "extend",
+        "more": false,
+        "primary": false,
+        "enabled": true,
+        "tells": false,
+        "accept": false
+      },
+      {
+        "act": "mute",
+        "word": "mute",
+        "more": true,
+        "primary": false,
+        "enabled": true,
+        "tells": false,
+        "accept": false
+      },
+      {
+        "act": "skip",
+        "word": "hide",
+        "more": true,
+        "primary": false,
+        "enabled": true,
+        "tells": false,
+        "accept": false
+      }
+    ],
+    "also": null,
+    "follows": false,
+    "level_after": null,
+    "ended_at": null,
+    "after": {
+      "kind": "last",
+      "title": null,
+      "start": null,
+      "end": null,
+      "join": null,
+      "tomorrow": null
+    },
+    "prices": [
+      {
+        "minutes": 5,
+        "costs": "nothing",
+        "title": null,
+        "takes": 0,
+        "people": 0,
+        "late": 0,
+        "says": ""
+      },
+      {
+        "minutes": 10,
+        "costs": "nothing",
+        "title": null,
+        "takes": 0,
+        "people": 0,
+        "late": 0,
+        "says": ""
+      },
+      {
+        "minutes": 15,
+        "costs": "nothing",
+        "title": null,
+        "takes": 0,
+        "people": 0,
+        "late": 0,
+        "says": ""
+      }
+    ],
+    "extended": 0,
+    "go_at": null,
+    "pause": false,
+    "followed": null,
+    "nudge": false,
+    "saved": null,
+    "either": null,
+    "runs_until": null,
+    "then": null,
+    "away": false
+  },
+  "a-birthday-and-a-task": {
+    "id": "2aab9d7322951c46",
+    "rev": 0,
+    "mode": "meet-none",
+    "target": 1796637600,
+    "next_start": null,
+    "current": {
+      "title": "Roadmap sync",
+      "private": false,
+      "kind": "meeting"
+    },
+    "next": null,
+    "speaker": {
+      "name": "Heinzel",
+      "hat": "#0f766e",
+      "session": null
+    },
+    "told": false,
+    "muted": false,
+    "skip": false,
+    "quiet": false,
+    "done": null,
+    "can": [
+      "ended",
+      "extend",
+      "mute",
+      "skip"
+    ],
+    "level": "full",
+    "answer": null,
+    "organizer": null,
+    "choices": [
+      {
+        "act": "ended",
+        "word": "ended",
+        "more": false,
+        "primary": true,
+        "enabled": true,
+        "tells": false,
+        "accept": false
+      },
+      {
+        "act": "extend",
+        "word": "extend",
+        "more": false,
+        "primary": false,
+        "enabled": true,
+        "tells": false,
+        "accept": false
+      },
+      {
+        "act": "mute",
+        "word": "mute",
+        "more": true,
+        "primary": false,
+        "enabled": true,
+        "tells": false,
+        "accept": false
+      },
+      {
+        "act": "skip",
+        "word": "hide",
+        "more": true,
+        "primary": false,
+        "enabled": true,
+        "tells": false,
+        "accept": false
+      }
+    ],
+    "also": null,
+    "follows": false,
+    "level_after": null,
+    "ended_at": null,
+    "after": {
+      "kind": "last",
+      "title": null,
+      "start": null,
+      "end": null,
+      "join": null,
+      "tomorrow": null
+    },
+    "prices": [
+      {
+        "minutes": 5,
+        "costs": "nothing",
+        "title": null,
+        "takes": 0,
+        "people": 0,
+        "late": 0,
+        "says": ""
+      },
+      {
+        "minutes": 10,
+        "costs": "nothing",
+        "title": null,
+        "takes": 0,
+        "people": 0,
+        "late": 0,
+        "says": ""
+      },
+      {
+        "minutes": 15,
+        "costs": "nothing",
+        "title": null,
+        "takes": 0,
+        "people": 0,
+        "late": 0,
+        "says": ""
+      }
+    ],
+    "extended": 0,
+    "go_at": null,
+    "pause": false,
+    "followed": null,
+    "nudge": false,
+    "saved": null,
+    "either": null,
+    "runs_until": null,
+    "then": null,
+    "away": false
+  },
+  "nothing-more-today-with-tomorrow": {
+    "id": "2aab9d7322951c46",
+    "rev": 0,
+    "mode": "meet-none",
+    "target": 1796637600,
+    "next_start": null,
+    "current": {
+      "title": "Roadmap sync",
+      "private": false,
+      "kind": "meeting"
+    },
+    "next": null,
+    "speaker": {
+      "name": "Heinzel",
+      "hat": "#0f766e",
+      "session": null
+    },
+    "told": false,
+    "muted": false,
+    "skip": false,
+    "quiet": false,
+    "done": null,
+    "can": [
+      "ended",
+      "extend",
+      "mute",
+      "skip"
+    ],
+    "level": "full",
+    "answer": null,
+    "organizer": null,
+    "choices": [
+      {
+        "act": "ended",
+        "word": "ended",
+        "more": false,
+        "primary": true,
+        "enabled": true,
+        "tells": false,
+        "accept": false
+      },
+      {
+        "act": "extend",
+        "word": "extend",
+        "more": false,
+        "primary": false,
+        "enabled": true,
+        "tells": false,
+        "accept": false
+      },
+      {
+        "act": "mute",
+        "word": "mute",
+        "more": true,
+        "primary": false,
+        "enabled": true,
+        "tells": false,
+        "accept": false
+      },
+      {
+        "act": "skip",
+        "word": "hide",
+        "more": true,
+        "primary": false,
+        "enabled": true,
+        "tells": false,
+        "accept": false
+      }
+    ],
+    "also": null,
+    "follows": false,
+    "level_after": null,
+    "ended_at": null,
+    "after": {
+      "kind": "last",
+      "title": null,
+      "start": null,
+      "end": null,
+      "join": null,
+      "tomorrow": {
+        "title": "Planning",
+        "start": 1796720400
+      }
+    },
+    "prices": [
+      {
+        "minutes": 5,
+        "costs": "nothing",
+        "title": null,
+        "takes": 0,
+        "people": 0,
+        "late": 0,
+        "says": ""
+      },
+      {
+        "minutes": 10,
+        "costs": "nothing",
+        "title": null,
+        "takes": 0,
+        "people": 0,
+        "late": 0,
+        "says": ""
+      },
+      {
+        "minutes": 15,
+        "costs": "nothing",
+        "title": null,
+        "takes": 0,
+        "people": 0,
+        "late": 0,
+        "says": ""
+      }
+    ],
+    "extended": 0,
+    "go_at": null,
+    "pause": false,
+    "followed": null,
+    "nudge": false,
+    "saved": null,
+    "either": null,
+    "runs_until": null,
+    "then": null,
+    "away": false
+  },
+  "on-a-break": {
+    "id": "2aab9d7322951c46",
+    "rev": 0,
+    "mode": "free",
+    "target": 1796638200,
+    "next_start": 1796638200,
+    "current": null,
+    "next": {
+      "title": "Supplier review",
+      "private": false,
+      "place": "Room Linde (7) [Video Room]",
+      "where": "Room Linde",
+      "join": "https://meet.example.com/x",
+      "address": null,
+      "people": 1
+    },
+    "speaker": {
+      "name": "Heinzel",
+      "hat": "#0f766e",
+      "session": null
+    },
+    "told": false,
+    "muted": false,
+    "skip": false,
+    "quiet": false,
+    "done": null,
+    "can": [
+      "join",
+      "onmyway",
+      "late",
+      "decline",
+      "mute",
+      "skip"
+    ],
+    "level": "full",
+    "answer": "accepted",
+    "organizer": null,
+    "choices": [
+      {
+        "act": "join",
+        "word": "join",
+        "more": false,
+        "primary": false,
+        "enabled": true,
+        "tells": false,
+        "accept": false
+      },
+      {
+        "act": "onmyway",
+        "word": "onmyway",
+        "more": false,
+        "primary": true,
+        "enabled": true,
+        "tells": false,
+        "accept": false
+      },
+      {
+        "act": "late",
+        "word": "late",
+        "more": false,
+        "primary": false,
+        "enabled": true,
+        "tells": true,
+        "accept": false
+      },
+      {
+        "act": "decline",
+        "word": "decline",
+        "more": true,
+        "primary": false,
+        "enabled": true,
+        "tells": true,
+        "accept": false
+      },
+      {
+        "act": "mute",
+        "word": "mute",
+        "more": true,
+        "primary": false,
+        "enabled": true,
+        "tells": false,
+        "accept": false
+      },
+      {
+        "act": "skip",
+        "word": "hide",
+        "more": true,
+        "primary": false,
+        "enabled": true,
+        "tells": false,
+        "accept": false
+      }
+    ],
+    "also": null,
+    "follows": false,
+    "level_after": null,
+    "ended_at": null,
+    "after": null,
+    "prices": [],
+    "extended": 0,
+    "go_at": 1796637900,
+    "pause": true,
+    "followed": null,
+    "nudge": false,
+    "saved": null,
+    "either": null,
+    "runs_until": null,
+    "then": null,
+    "away": false
+  },
+  "break-over": {
+    "id": "2aab9d7322951c46",
+    "rev": 0,
+    "mode": "free",
+    "target": 1796638200,
+    "next_start": 1796638200,
+    "current": null,
+    "next": {
+      "title": "Supplier review",
+      "private": false,
+      "place": "Room Linde (7) [Video Room]",
+      "where": "Room Linde",
+      "join": "https://meet.example.com/x",
+      "address": null,
+      "people": 1
+    },
+    "speaker": {
+      "name": "Heinzel",
+      "hat": "#0f766e",
+      "session": null
+    },
+    "told": false,
+    "muted": false,
+    "skip": false,
+    "quiet": false,
+    "done": null,
+    "can": [
+      "join",
+      "onmyway",
+      "late",
+      "decline",
+      "mute",
+      "skip"
+    ],
+    "level": "full",
+    "answer": "accepted",
+    "organizer": null,
+    "choices": [
+      {
+        "act": "join",
+        "word": "join",
+        "more": false,
+        "primary": false,
+        "enabled": true,
+        "tells": false,
+        "accept": false
+      },
+      {
+        "act": "onmyway",
+        "word": "onmyway",
+        "more": false,
+        "primary": true,
+        "enabled": true,
+        "tells": false,
+        "accept": false
+      },
+      {
+        "act": "late",
+        "word": "late",
+        "more": false,
+        "primary": false,
+        "enabled": true,
+        "tells": true,
+        "accept": false
+      },
+      {
+        "act": "decline",
+        "word": "decline",
+        "more": true,
+        "primary": false,
+        "enabled": true,
+        "tells": true,
+        "accept": false
+      },
+      {
+        "act": "mute",
+        "word": "mute",
+        "more": true,
+        "primary": false,
+        "enabled": true,
+        "tells": false,
+        "accept": false
+      },
+      {
+        "act": "skip",
+        "word": "hide",
+        "more": true,
+        "primary": false,
+        "enabled": true,
+        "tells": false,
+        "accept": false
+      }
+    ],
+    "also": null,
+    "follows": false,
+    "level_after": null,
+    "ended_at": null,
+    "after": null,
+    "prices": [],
+    "extended": 0,
+    "go_at": 1796637900,
+    "pause": false,
+    "followed": null,
+    "nudge": false,
+    "saved": null,
+    "either": null,
+    "runs_until": null,
+    "then": null,
+    "away": false
+  },
+  "ended-early-last-one": {
+    "id": "2aab9d7322951c46",
+    "rev": 0,
+    "mode": "meet-none",
+    "target": 1796637600,
+    "next_start": null,
+    "current": {
+      "title": "Roadmap sync",
+      "private": false,
+      "kind": "meeting"
+    },
+    "next": null,
+    "speaker": {
+      "name": "Heinzel",
+      "hat": "#0f766e",
+      "session": null
+    },
+    "told": false,
+    "muted": false,
+    "skip": false,
+    "quiet": false,
+    "done": {
+      "kind": "ended",
+      "at": 1796637180
+    },
+    "can": [],
+    "level": "full",
+    "answer": null,
+    "organizer": null,
+    "choices": [],
+    "also": null,
+    "follows": false,
+    "level_after": null,
+    "ended_at": null,
+    "after": {
+      "kind": "last",
+      "title": null,
+      "start": null,
+      "end": null,
+      "join": null,
+      "tomorrow": null
+    },
+    "prices": [],
+    "extended": 0,
+    "go_at": null,
+    "pause": false,
+    "followed": null,
+    "nudge": false,
+    "saved": {
+      "minutes": 7,
+      "people": 5,
+      "at": 1796637180
+    },
+    "either": null,
+    "runs_until": null,
+    "then": null,
+    "away": false
+  },
+  "ended-early-free-until": {
+    "id": "2aab9d7322951c46",
+    "rev": 0,
+    "mode": "meet-none",
+    "target": 1796637600,
+    "next_start": null,
+    "current": {
+      "title": "Roadmap sync",
+      "private": false,
+      "kind": "meeting"
+    },
+    "next": null,
+    "speaker": {
+      "name": "Heinzel",
+      "hat": "#0f766e",
+      "session": null
+    },
+    "told": false,
+    "muted": false,
+    "skip": false,
+    "quiet": false,
+    "done": {
+      "kind": "ended",
+      "at": 1796637180
+    },
+    "can": [],
+    "level": "full",
+    "answer": null,
+    "organizer": null,
+    "choices": [],
+    "also": null,
+    "follows": false,
+    "level_after": null,
+    "ended_at": null,
+    "after": {
+      "kind": "later",
+      "title": "Supplier review",
+      "start": 1796639700,
+      "end": 1796641200,
+      "join": null,
+      "tomorrow": null
+    },
+    "prices": [],
+    "extended": 0,
+    "go_at": null,
+    "pause": false,
+    "followed": null,
+    "nudge": false,
+    "saved": {
+      "minutes": 7,
+      "people": 5,
+      "at": 1796637180
+    },
+    "either": null,
+    "runs_until": null,
+    "then": null,
+    "away": false
+  },
+  "ended-early-next-soon": {
+    "id": "2aab9d7322951c46",
+    "rev": 0,
+    "mode": "free",
+    "target": 1796638200,
+    "next_start": 1796638200,
+    "current": null,
+    "next": {
+      "title": "Supplier review",
+      "private": false,
+      "place": "Room Linde (7) [Video Room]",
+      "where": "Room Linde",
+      "join": "https://meet.example.com/x",
+      "address": null,
+      "people": 1
+    },
+    "speaker": {
+      "name": "Heinzel",
+      "hat": "#0f766e",
+      "session": null
+    },
+    "told": false,
+    "muted": false,
+    "skip": false,
+    "quiet": false,
+    "done": null,
+    "can": [
+      "join",
+      "onmyway",
+      "late",
+      "decline",
+      "mute",
+      "skip"
+    ],
+    "level": "full",
+    "answer": "accepted",
+    "organizer": null,
+    "choices": [
+      {
+        "act": "join",
+        "word": "join",
+        "more": false,
+        "primary": false,
+        "enabled": true,
+        "tells": false,
+        "accept": false
+      },
+      {
+        "act": "onmyway",
+        "word": "onmyway",
+        "more": false,
+        "primary": true,
+        "enabled": true,
+        "tells": false,
+        "accept": false
+      },
+      {
+        "act": "late",
+        "word": "late",
+        "more": false,
+        "primary": false,
+        "enabled": true,
+        "tells": true,
+        "accept": false
+      },
+      {
+        "act": "decline",
+        "word": "decline",
+        "more": true,
+        "primary": false,
+        "enabled": true,
+        "tells": true,
+        "accept": false
+      },
+      {
+        "act": "mute",
+        "word": "mute",
+        "more": true,
+        "primary": false,
+        "enabled": true,
+        "tells": false,
+        "accept": false
+      },
+      {
+        "act": "skip",
+        "word": "hide",
+        "more": true,
+        "primary": false,
+        "enabled": true,
+        "tells": false,
+        "accept": false
+      }
+    ],
+    "also": null,
+    "follows": false,
+    "level_after": null,
+    "ended_at": null,
+    "after": null,
+    "prices": [],
+    "extended": 0,
+    "go_at": 1796637900,
+    "pause": false,
+    "followed": null,
+    "nudge": false,
+    "saved": {
+      "minutes": 7,
+      "people": 5,
+      "at": 1796637180
+    },
+    "either": null,
+    "runs_until": null,
+    "then": null,
+    "away": false
+  },
+  "over-nothing-after": {
+    "id": "2aab9d7322951c46",
+    "rev": 0,
+    "mode": "meet-none",
+    "target": 1796637600,
+    "next_start": null,
+    "current": {
+      "title": "Roadmap sync",
+      "private": false,
+      "kind": "meeting"
+    },
+    "next": null,
+    "speaker": {
+      "name": "Heinzel",
+      "hat": "#0f766e",
+      "session": null
+    },
+    "told": false,
+    "muted": false,
+    "skip": false,
+    "quiet": false,
+    "done": null,
+    "can": [
+      "ended",
+      "extend",
+      "mute",
+      "skip"
+    ],
+    "level": "full",
+    "answer": null,
+    "organizer": null,
+    "choices": [
+      {
+        "act": "ended",
+        "word": "ended",
+        "more": false,
+        "primary": true,
+        "enabled": true,
+        "tells": false,
+        "accept": false
+      },
+      {
+        "act": "extend",
+        "word": "extend",
+        "more": false,
+        "primary": false,
+        "enabled": true,
+        "tells": false,
+        "accept": false
+      },
+      {
+        "act": "mute",
+        "word": "mute",
+        "more": true,
+        "primary": false,
+        "enabled": true,
+        "tells": false,
+        "accept": false
+      },
+      {
+        "act": "skip",
+        "word": "hide",
+        "more": true,
+        "primary": false,
+        "enabled": true,
+        "tells": false,
+        "accept": false
+      }
+    ],
+    "also": null,
+    "follows": false,
+    "level_after": null,
+    "ended_at": null,
+    "after": {
+      "kind": "last",
+      "title": null,
+      "start": null,
+      "end": null,
+      "join": null,
+      "tomorrow": null
+    },
+    "prices": [
+      {
+        "minutes": 5,
+        "costs": "nothing",
+        "title": null,
+        "takes": 0,
+        "people": 0,
+        "late": 0,
+        "says": ""
+      },
+      {
+        "minutes": 10,
+        "costs": "nothing",
+        "title": null,
+        "takes": 0,
+        "people": 0,
+        "late": 0,
+        "says": ""
+      },
+      {
+        "minutes": 15,
+        "costs": "nothing",
+        "title": null,
+        "takes": 0,
+        "people": 0,
+        "late": 0,
+        "says": ""
+      }
+    ],
+    "extended": 0,
+    "go_at": null,
+    "pause": false,
+    "followed": null,
+    "nudge": false,
+    "saved": null,
+    "either": null,
+    "runs_until": null,
+    "then": null,
+    "away": false
+  },
+  "over-people-wait": {
+    "id": "2aab9d7322951c46",
+    "rev": 0,
+    "mode": "meet-follow",
+    "target": 1796637600,
+    "next_start": 1796637600,
+    "current": {
+      "title": "Roadmap sync",
+      "private": false,
+      "kind": "meeting"
+    },
+    "next": {
+      "title": "Supplier review",
+      "private": false,
+      "place": null,
+      "where": "Video call",
+      "join": "https://meet.example.com/x",
+      "address": null,
+      "people": 4
+    },
+    "speaker": {
+      "name": "Heinzel",
+      "hat": "#0f766e",
+      "session": null
+    },
+    "told": false,
+    "muted": false,
+    "skip": false,
+    "quiet": false,
+    "done": null,
+    "can": [
+      "join",
+      "onmyway",
+      "extend",
+      "late",
+      "ended",
+      "decline",
+      "gonext",
+      "mute",
+      "skip"
+    ],
+    "level": "full",
+    "answer": "accepted",
+    "organizer": null,
+    "choices": [
+      {
+        "act": "join",
+        "word": "join",
+        "more": false,
+        "primary": true,
+        "enabled": true,
+        "tells": false,
+        "accept": false
+      },
+      {
+        "act": "onmyway",
+        "word": "onmyway",
+        "more": false,
+        "primary": false,
+        "enabled": true,
+        "tells": false,
+        "accept": false
+      },
+      {
+        "act": "extend",
+        "word": "stay",
+        "more": false,
+        "primary": false,
+        "enabled": true,
+        "tells": true,
+        "accept": false
+      },
+      {
+        "act": "late",
+        "word": "late",
+        "more": true,
+        "primary": false,
+        "enabled": true,
+        "tells": true,
+        "accept": false
+      },
+      {
+        "act": "late",
+        "word": "break_late",
+        "more": true,
+        "primary": false,
+        "enabled": true,
+        "tells": true,
+        "accept": false
+      },
+      {
+        "act": "ended",
+        "word": "ended",
+        "more": true,
+        "primary": false,
+        "enabled": true,
+        "tells": false,
+        "accept": false
+      },
+      {
+        "act": "decline",
+        "word": "decline",
+        "more": true,
+        "primary": false,
+        "enabled": true,
+        "tells": true,
+        "accept": false
+      },
+      {
+        "act": "mute",
+        "word": "mute",
+        "more": true,
+        "primary": false,
+        "enabled": true,
+        "tells": false,
+        "accept": false
+      },
+      {
+        "act": "skip",
+        "word": "hide",
+        "more": true,
+        "primary": false,
+        "enabled": true,
+        "tells": false,
+        "accept": false
+      }
+    ],
+    "also": null,
+    "follows": false,
+    "level_after": null,
+    "ended_at": null,
+    "after": null,
+    "prices": [
+      {
+        "minutes": 5,
+        "costs": "waits",
+        "title": "Supplier review",
+        "takes": 8,
+        "people": 4,
+        "late": 1,
+        "says": ""
+      },
+      {
+        "minutes": 10,
+        "costs": "waits",
+        "title": "Supplier review",
+        "takes": 13,
+        "people": 4,
+        "late": 1,
+        "says": ""
+      },
+      {
+        "minutes": 15,
+        "costs": "waits",
+        "title": "Supplier review",
+        "takes": 18,
+        "people": 4,
+        "late": 1,
+        "says": ""
+      }
+    ],
+    "extended": 0,
+    "go_at": 1796637480,
+    "pause": false,
+    "followed": null,
+    "nudge": false,
+    "saved": null,
+    "either": null,
+    "runs_until": null,
+    "then": null,
+    "away": false
+  },
+  "made-longer-again": {
+    "id": "2aab9d7322951c46",
+    "rev": 0,
+    "mode": "meet-follow",
+    "target": 1796637900,
+    "next_start": 1796637600,
+    "current": {
+      "title": "Roadmap sync",
+      "private": false,
+      "kind": "meeting"
+    },
+    "next": {
+      "title": "Supplier review",
+      "private": false,
+      "place": null,
+      "where": "Video call",
+      "join": "https://meet.example.com/x",
+      "address": null,
+      "people": 1
+    },
+    "speaker": {
+      "name": "Heinzel",
+      "hat": "#0f766e",
+      "session": null
+    },
+    "told": false,
+    "muted": false,
+    "skip": false,
+    "quiet": false,
+    "done": null,
+    "can": [
+      "join",
+      "onmyway",
+      "extend",
+      "late",
+      "ended",
+      "decline",
+      "gonext",
+      "mute",
+      "skip"
+    ],
+    "level": "full",
+    "answer": "accepted",
+    "organizer": null,
+    "choices": [
+      {
+        "act": "join",
+        "word": "join",
+        "more": false,
+        "primary": true,
+        "enabled": true,
+        "tells": false,
+        "accept": false
+      },
+      {
+        "act": "onmyway",
+        "word": "onmyway",
+        "more": false,
+        "primary": false,
+        "enabled": true,
+        "tells": false,
+        "accept": false
+      },
+      {
+        "act": "extend",
+        "word": "stay",
+        "more": false,
+        "primary": false,
+        "enabled": true,
+        "tells": true,
+        "accept": false
+      },
+      {
+        "act": "late",
+        "word": "late",
+        "more": true,
+        "primary": false,
+        "enabled": true,
+        "tells": true,
+        "accept": false
+      },
+      {
+        "act": "late",
+        "word": "break_late",
+        "more": true,
+        "primary": false,
+        "enabled": true,
+        "tells": true,
+        "accept": false
+      },
+      {
+        "act": "ended",
+        "word": "ended",
+        "more": true,
+        "primary": false,
+        "enabled": true,
+        "tells": false,
+        "accept": false
+      },
+      {
+        "act": "decline",
+        "word": "decline",
+        "more": true,
+        "primary": false,
+        "enabled": true,
+        "tells": true,
+        "accept": false
+      },
+      {
+        "act": "mute",
+        "word": "mute",
+        "more": true,
+        "primary": false,
+        "enabled": true,
+        "tells": false,
+        "accept": false
+      },
+      {
+        "act": "skip",
+        "word": "hide",
+        "more": true,
+        "primary": false,
+        "enabled": true,
+        "tells": false,
+        "accept": false
+      }
+    ],
+    "also": null,
+    "follows": false,
+    "level_after": null,
+    "ended_at": null,
+    "after": null,
+    "prices": [
+      {
+        "minutes": 5,
+        "costs": "waits",
+        "title": "Supplier review",
+        "takes": 10,
+        "people": 1,
+        "late": 1,
+        "says": ""
+      },
+      {
+        "minutes": 10,
+        "costs": "waits",
+        "title": "Supplier review",
+        "takes": 15,
+        "people": 1,
+        "late": 1,
+        "says": ""
+      },
+      {
+        "minutes": 15,
+        "costs": "waits",
+        "title": "Supplier review",
+        "takes": 20,
+        "people": 1,
+        "late": 1,
+        "says": ""
+      }
+    ],
+    "extended": 1,
+    "go_at": 1796637480,
+    "pause": false,
+    "followed": null,
+    "nudge": false,
+    "saved": null,
+    "either": null,
+    "runs_until": null,
+    "then": null,
+    "away": false
+  },
+  "focus-is-over": {
+    "id": "aa9bec7165027726",
+    "rev": 0,
+    "mode": "meet-none",
+    "target": 1796643000,
+    "next_start": null,
+    "current": {
+      "title": "Deep work",
+      "private": false,
+      "kind": "focus"
+    },
+    "next": null,
+    "speaker": {
+      "name": "Heinzel",
+      "hat": "#0f766e",
+      "session": null
+    },
+    "told": false,
+    "muted": false,
+    "skip": false,
+    "quiet": false,
+    "done": null,
+    "can": [
+      "ended",
+      "extend",
+      "mute",
+      "skip"
+    ],
+    "level": "soft",
+    "answer": null,
+    "organizer": null,
+    "choices": [
+      {
+        "act": "ended",
+        "word": "ended",
+        "more": false,
+        "primary": true,
+        "enabled": true,
+        "tells": false,
+        "accept": false
+      },
+      {
+        "act": "extend",
+        "word": "extend",
+        "more": false,
+        "primary": false,
+        "enabled": true,
+        "tells": false,
+        "accept": false
+      },
+      {
+        "act": "mute",
+        "word": "mute",
+        "more": true,
+        "primary": false,
+        "enabled": true,
+        "tells": false,
+        "accept": false
+      },
+      {
+        "act": "skip",
+        "word": "hide",
+        "more": true,
+        "primary": false,
+        "enabled": true,
+        "tells": false,
+        "accept": false
+      }
+    ],
+    "also": null,
+    "follows": false,
+    "level_after": null,
+    "ended_at": null,
+    "after": {
+      "kind": "last",
+      "title": null,
+      "start": null,
+      "end": null,
+      "join": null,
+      "tomorrow": null
+    },
+    "prices": [
+      {
+        "minutes": 5,
+        "costs": "nothing",
+        "title": null,
+        "takes": 0,
+        "people": 0,
+        "late": 0,
+        "says": ""
+      },
+      {
+        "minutes": 10,
+        "costs": "nothing",
+        "title": null,
+        "takes": 0,
+        "people": 0,
+        "late": 0,
+        "says": ""
+      },
+      {
+        "minutes": 15,
+        "costs": "nothing",
+        "title": null,
+        "takes": 0,
+        "people": 0,
+        "late": 0,
+        "says": ""
+      }
+    ],
+    "extended": 0,
+    "go_at": null,
+    "pause": false,
+    "followed": null,
+    "nudge": false,
+    "saved": null,
+    "either": null,
+    "runs_until": null,
+    "then": null,
+    "away": false
+  },
+  "own-block-ends": {
+    "id": "fb5db43dbc1da867",
+    "rev": 0,
+    "mode": "meet-none",
+    "target": 1796637600,
+    "next_start": null,
+    "current": {
+      "title": "Lunch",
+      "private": false,
+      "kind": "own"
+    },
+    "next": null,
+    "speaker": {
+      "name": "Heinzel",
+      "hat": "#0f766e",
+      "session": null
+    },
+    "told": false,
+    "muted": false,
+    "skip": false,
+    "quiet": false,
+    "done": null,
+    "can": [
+      "ended",
+      "extend",
+      "mute",
+      "skip"
+    ],
+    "level": "soft",
+    "answer": null,
+    "organizer": null,
+    "choices": [
+      {
+        "act": "ended",
+        "word": "ended",
+        "more": false,
+        "primary": true,
+        "enabled": true,
+        "tells": false,
+        "accept": false
+      },
+      {
+        "act": "extend",
+        "word": "extend",
+        "more": false,
+        "primary": false,
+        "enabled": true,
+        "tells": false,
+        "accept": false
+      },
+      {
+        "act": "mute",
+        "word": "mute",
+        "more": true,
+        "primary": false,
+        "enabled": true,
+        "tells": false,
+        "accept": false
+      },
+      {
+        "act": "skip",
+        "word": "hide",
+        "more": true,
+        "primary": false,
+        "enabled": true,
+        "tells": false,
+        "accept": false
+      }
+    ],
+    "also": null,
+    "follows": false,
+    "level_after": null,
+    "ended_at": null,
+    "after": {
+      "kind": "last",
+      "title": null,
+      "start": null,
+      "end": null,
+      "join": null,
+      "tomorrow": null
+    },
+    "prices": [
+      {
+        "minutes": 5,
+        "costs": "nothing",
+        "title": null,
+        "takes": 0,
+        "people": 0,
+        "late": 0,
+        "says": ""
+      },
+      {
+        "minutes": 10,
+        "costs": "nothing",
+        "title": null,
+        "takes": 0,
+        "people": 0,
+        "late": 0,
+        "says": ""
+      },
+      {
+        "minutes": 15,
+        "costs": "nothing",
+        "title": null,
+        "takes": 0,
+        "people": 0,
+        "late": 0,
+        "says": ""
+      }
+    ],
+    "extended": 0,
+    "go_at": null,
+    "pause": false,
+    "followed": null,
+    "nudge": false,
+    "saved": null,
+    "either": null,
+    "runs_until": null,
+    "then": null,
+    "away": false
+  },
+  "time-to-leave": {
+    "id": "f507185d58e88666",
+    "rev": 0,
+    "mode": "free",
+    "target": 1796637600,
+    "next_start": 1796637600,
+    "current": null,
+    "next": {
+      "title": "Supplier review",
+      "private": false,
+      "place": "1 Example Street, Exampleton",
+      "where": "1 Example Street, Exampleton",
+      "join": null,
+      "address": "1 Example Street, Exampleton",
+      "people": 1
+    },
+    "speaker": {
+      "name": "Heinzel",
+      "hat": "#0f766e",
+      "session": null
+    },
+    "told": false,
+    "muted": false,
+    "skip": false,
+    "quiet": false,
+    "done": null,
+    "can": [
+      "onmyway",
+      "late",
+      "decline",
+      "mute",
+      "skip"
+    ],
+    "level": "full",
+    "answer": "accepted",
+    "organizer": null,
+    "choices": [
+      {
+        "act": "join",
+        "word": "no_link",
+        "more": false,
+        "primary": false,
+        "enabled": false,
+        "tells": false,
+        "accept": false
+      },
+      {
+        "act": "onmyway",
+        "word": "onmyway",
+        "more": false,
+        "primary": true,
+        "enabled": true,
+        "tells": false,
+        "accept": false
+      },
+      {
+        "act": "late",
+        "word": "late",
+        "more": false,
+        "primary": false,
+        "enabled": true,
+        "tells": true,
+        "accept": false
+      },
+      {
+        "act": "decline",
+        "word": "decline",
+        "more": true,
+        "primary": false,
+        "enabled": true,
+        "tells": true,
+        "accept": false
+      },
+      {
+        "act": "mute",
+        "word": "mute",
+        "more": true,
+        "primary": false,
+        "enabled": true,
+        "tells": false,
+        "accept": false
+      },
+      {
+        "act": "skip",
+        "word": "hide",
+        "more": true,
+        "primary": false,
+        "enabled": true,
+        "tells": false,
+        "accept": false
+      }
+    ],
+    "also": null,
+    "follows": false,
+    "level_after": null,
+    "ended_at": null,
+    "after": null,
+    "prices": [],
+    "extended": 0,
+    "go_at": 1796636400,
+    "pause": false,
+    "followed": null,
+    "nudge": false,
+    "saved": null,
+    "either": null,
+    "runs_until": null,
+    "then": null,
+    "away": false
+  }
+}

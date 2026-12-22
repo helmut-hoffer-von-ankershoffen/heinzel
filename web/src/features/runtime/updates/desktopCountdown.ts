@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from "react";
 import { type DesktopUse, followDesktopUse, noticeTyping, pageInUse } from "./appUse";
-import { watchArrivals } from "./arrival";
+import { noticeHiding, seenAgain, unseenFor, watchArrivals } from "./arrival";
 import type { UpdateStatus } from "./controller";
 import { reloadHeld, workOnScreen } from "./work";
 
@@ -12,6 +12,8 @@ const RETRY_MS = 10 * 60_000;
 type Decision = { target: string; deadline: number | null; retry?: number; unanswered?: number };
 /** How often a countdown starts over for a window that only came into view; someone who acts there gets it every time. */
 const UNANSWERED = 3;
+/** A look this long after the one before is the first after a sleep of the page. */
+const AWAKE_MS = 5_000;
 type DesktopClient = { clientFlavor?: string; clientOS?: string; remoteWorkspace?: boolean; lifecycle?: unknown };
 let inThisWindow: Decision | null = null;
 let localOnly = false;
@@ -75,6 +77,7 @@ export function useDesktopCountdown(target: string | null, enabled: boolean, idl
   const arrivals = useRef<ReturnType<typeof watchArrivals> | null>(null);
   const onMac = localMacClient() !== null;
   useEffect(() => (onMac ? noticeTyping() : undefined), [onMac]);
+  useEffect(() => noticeHiding(), []);
   useEffect(() => {
     if (!target) return;
     const watch = watchArrivals();
@@ -93,6 +96,7 @@ export function useDesktopCountdown(target: string | null, enabled: boolean, idl
     setManual(false);
     if (!target) return;
     let active = true;
+    let looked = 0;
     const update = () => {
       let decision = read(target);
       const arrival = arrivals.current?.look(Date.now()) ?? "none";
@@ -104,8 +108,12 @@ export function useDesktopCountdown(target: string | null, enabled: boolean, idl
         return;
       }
       const now = Date.now();
+      const justWoke = now - looked > AWAKE_MS;
+      looked = now;
+      if (arrival !== "none") seenAgain(now);
       const use = desktopUse.current();
       if (!idle || use === "used" || held()) {
+        seenAgain(now); // whoever paused the music or waits for the answer may be right here: 30 seconds from its end
         if (decision) store(null);
         setSeconds(null);
         return;
@@ -123,7 +131,15 @@ export function useDesktopCountdown(target: string | null, enabled: boolean, idl
         setSeconds(null);
         return;
       }
-      const deadline = decision?.deadline ?? now + COUNTDOWN_MS;
+      // Behind a locked screen the page wakes for seconds, minutes apart: a countdown nobody can see would only cost
+      // another wake. The time it was hidden already counts as the countdown. The first look only lets the page hear
+      // why it woke: someone may just have unlocked the screen.
+      const unseen = !decision && unseenFor(COUNTDOWN_MS, now);
+      if (unseen && justWoke) {
+        setSeconds(null);
+        return;
+      }
+      const deadline = decision?.deadline ?? (unseen ? now : now + COUNTDOWN_MS);
       if (!decision) store({ target, deadline });
       const left = Math.max(0, Math.ceil((deadline - now) / 1000));
       if (left) {

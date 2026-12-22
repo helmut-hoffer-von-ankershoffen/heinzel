@@ -583,3 +583,62 @@ release. hz takes an app only from Publish or Release tag, a Dev install needs n
 would hand the Developer ID key to code that only focused tests have seen. Builds beyond the newest 10 are deleted once
 they are 3 days old, by their exact tag shape, and only while `DEV_CLEANUP` is `on`. The tag is pushed with the release deploy key: a build's tag is a `v*` tag,
 and every pattern that a signing environment admits must be created by that key alone.
+
+**Amendment, 22 Dec (owner decision): three channels, Dev, Beta and Stable.** What each takes is one function
+(`services/install/_channels.py`) that the updater, the installer and the release cache share:
+
+| Channel | Stored as | Takes |
+| --- | --- | --- |
+| Stable | `stable` | final versions `X.Y.Z` GitHub does not flag as a pre-release, as before |
+| Beta | `beta` | those, and accepted `X.Y.Z` that GitHub flags as a pre-release |
+| Dev | `edge` | everything: also builds `X.Y.Z.devN` and today's `X.Y.ZrcN` |
+
+- Dev stays stored as `edge`, because a version an update rolls back to knows no `dev`; `--channel dev` and
+  `--to dev` are accepted. People read Dev everywhere, and a build as `0.9.100-dev.31`.
+- A flagged `X.Y.Z` counts on Beta and Dev only once its acceptance marker names its wheel's digest. Automatic updates
+  ask the same of every release on both channels, a build included.
+- Versions decide by order and nothing downgrades. Leaving Dev for Beta or Stable waits until that channel is as new
+  and says so.
+- Beta and Dev install the release's own wheel from GitHub. Builds and plain candidates are not on PyPI, so GitHub's
+  list of releases names them. It is asked at most every 10 minutes per computer, a failure included, because GitHub
+  allows 60 anonymous requests an hour per address. PyPI still finds `rcN` within a minute on Dev. Beta is looked at
+  every 30 minutes, like Stable, and installs at once.
+- The desktop app of a flagged `X.Y.Z` installs only when the release's acceptance marker accepts that version.
+- A build `X.Y.Z.devN` has no Mac app (decided 22 Dec): signing and notarizing each one would hand the Developer ID key
+  to code that only focused tests have seen. hz keeps the installed app, says so in one line and never calls it behind.
+  The app follows the next candidate or release. For those a missing app stays an error.
+
+**Amendment, 22 Dec: going back to Stable keeps automatic updates.** Beta and Dev install the release's own wheel, and
+on Stable such an installation used to count as pinned, so it never updated itself again. It does now: it stays until
+Stable is newer, and then automatic updates move it to the package index. A release wheel a person named with
+`hz system update --source` is a pin and is never undone. uv's receipt looks the same for both, so hz notes each wheel
+it is told to install and each one it chooses (`services/install/_chosen_wheel.py`). Earlier versions noted neither. A
+wheel without a note counts as hz's own while Beta or Dev is followed, as before. On Stable it does so only when the
+updater's saved plan names a release seen on Dev; else it stays a pin. That frees most installations already stuck, once
+they run a version with this rule. One that was only ever updated by hand, without the web server, needs one more
+`hz system update`.
+
+GitHub's list is read on, at most 6 pages, until it names a stable release, so many builds never hide Beta's candidate;
+an answer that took more pages is kept longer. A build has no app profile, so it comes back as its wheel alone, installed
+with `uv tool install`.
+
+**Amendment, 22 Dec: nothing depends on the address of a deleted build.** Dev builds are deleted after a few days, but
+uv asks the address in its receipt again whenever a plugin changes. hz therefore keeps the wheel it runs, verified by its
+sha256, in its cache (`services/install/_own_wheel.py`) and hands uv that file. The receipt keeps naming the release. One
+wheel is kept, replaced once a newer hz started, and removed by an uninstall or a move to the package index. If the
+address can't be put back into uv's records, the tool folder is restored from a copy taken before the command. Without a
+good copy a plugin change stops, changes nothing and names `hz system update`, which moves hz to the newest accepted
+version of its channel. After an uninstall on Dev, `uvx heinzel@latest` asks for the newest accepted build and names its
+command, never the old one, and says how the plugins come back.
+
+**Amendment, 22 Dec: a signed channel file for Beta and Dev.** One file at a fixed address names the newest version on
+each, the sha256 of its wheel and the withdrawn versions ([the format and the signing step](../CHANNEL_FILE.md)). An
+Ed25519 key inside hz verifies it before use. A rising serial number refuses an older file, an expiry of at most 14 days
+refuses a frozen one. hz downloads only from its fixed repository, and installs only when the signed file, the release's
+`acceptance.json` and the downloaded bytes all name the same hash. So neither a leaked key alone nor write access to the
+releases alone can bring in another wheel. Someone who has both still can.
+
+hz takes the newer of the file and Stable, so Dev and Beta never fall behind Stable as the earlier `edge.json` did.
+Missing, invalid, older or expired, nothing is taken from it: hz stays on its version and says why, and never falls back
+to a way that checks less. Stable does not read it. Until a public key is shipped, hz does not ask for it, and Beta and
+Dev are found as described above.

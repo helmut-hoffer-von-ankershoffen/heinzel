@@ -26,9 +26,9 @@ does not inherit it.
 | `plugins_enabled` | `HZ_PLUGINS_ENABLED` | `True` | Load the modules that installed plugins bring. Turn it off only to find a broken plugin. |
 | `update_check` | `HZ_UPDATE_CHECK` | `True` | Look for a newer release at most once an hour and mention it after a command's output. The check uses no personal data, and never runs in CI or in JSON, MCP or REST output. Never read from a project's hz.toml. |
 | `auto_update` | `HZ_AUTO_UPDATE` | `True` | Installs new versions of hz and its plugins by itself, after a 30-second warning you can postpone; never during a chat answer or a running job. Never read from a project's hz.toml. |
-| `auto_update_min_age_hours` | `HZ_AUTO_UPDATE_MIN_AGE_HOURS` | `6` | How old a release of hz must be before automatic updates install it, so a broken release can be withdrawn first. On the edge channel it is 0 unless you set it: a new release installs at once. Never read from a project's hz.toml. |
-| `auto_update_plugin_min_age_hours` | `HZ_AUTO_UPDATE_PLUGIN_MIN_AGE_HOURS` | `24` | How old a plugin's release must be before automatic updates install it, so a broken or hijacked release can be withdrawn first. On the edge channel a plugin from Heinzel's own repositories installs at once. Never read from a project's hz.toml. |
-| `update_channel` | `HZ_UPDATE_CHANNEL` | `'stable'` | What updating moves to. Stable has passed the full tests. Edge is the newest release candidate, sooner and less tested, or stable when that is newer. Choosing a channel installs nothing until you update. Going back to stable never downgrades: edge stays installed until stable is as new, and your data stays as it is. Choices: stable, edge, main. |
+| `auto_update_min_age_hours` | `HZ_AUTO_UPDATE_MIN_AGE_HOURS` | `6` | How old a release of hz must be before automatic updates install it, so a broken release can be withdrawn first. On Dev and Beta it is 0 unless you set it: a new release installs at once. Never read from a project's hz.toml. |
+| `auto_update_plugin_min_age_hours` | `HZ_AUTO_UPDATE_PLUGIN_MIN_AGE_HOURS` | `24` | How old a plugin's release must be before automatic updates install it, so a broken or hijacked release can be withdrawn first. On Dev a plugin from Heinzel's own repositories installs at once. Never read from a project's hz.toml. |
+| `update_channel` | `HZ_UPDATE_CHANNEL` | `'stable'` | What updating moves to. Stable has passed every test. Beta gets the next release about a day earlier, Dev every new build with fewer tests; both take Stable when that is newer. Choosing installs nothing until you update. Going back never downgrades: what is installed stays until the channel is as new. Choices: stable, beta, edge, main. |
 | `features` | `HZ_FEATURES` | `frozenset()` | Unfinished work to switch on by name; it may change or break. In the environment, separate them with commas. |
 | `disabled_modules` | `HZ_DISABLED_MODULES` | `frozenset()` | Modules Heinzelmännchen doesn't load, with their submodules. In the environment, separate them with commas. |
 | `activity_sampling` | `HZ_ACTIVITY_SAMPLING` | `True` | Keep a running count of what Heinzelmännchen spends its processor time on, by connector, job and request, for Doctor and Today. It slows down or pauses by itself if counting costs more than one percent. Turn it off only if you suspect the count itself. Takes effect when hz starts again. Never read from a project's hz.toml. |
@@ -118,6 +118,9 @@ does not inherit it.
 | --- | --- | --- | --- |
 | `extend_notify_slack` | `HZ_ORG_COUNTDOWN__EXTEND_NOTIFY_SLACK` | `False` | If extending makes you late, Slack-message your next meeting's organizer (yours: its first accepted guest); needs the Slack app reinstalled from its current manifest, which reads people's email. Never read from a project's hz.toml. |
 | `extend_updates_calendar` | `HZ_ORG_COUNTDOWN__EXTEND_UPDATES_CALENDAR` | `False` | Move the end of a meeting you organize, and the start of your next one if you organize it, to the new end; only that occurrence, and its guests get the calendar's usual update. Never read from a project's hz.toml. |
+| `hide_titles` | `HZ_ORG_COUNTDOWN__HIDE_TITLES` | `False` | For when you share your screen or show it on a second display: hz can't know about either. On a mirrored display they are hidden anyway. Never read from a project's hz.toml. |
+| `invitations` | `HZ_ORG_COUNTDOWN__INVITATIONS` | `'pop-up'` | Where new invitations show, with Accept, Maybe and Decline: as a small silent card on your Mac when you are free, only in the calendar and its menu, or not at all. Choices: pop-up, menu, off. Never read from a project's hz.toml. |
+| `week_line` | `HZ_ORG_COUNTDOWN__WEEK_LINE` | `True` | One quiet line in your calendar, for you alone: how many meetings ended in time, as far as your clicks tell. Kept on this computer for a week, without titles or people; off deletes it. Never read from a project's hz.toml. |
 
 ## `[report]`
 
@@ -150,6 +153,8 @@ does not inherit it.
 | `unit_dir` | `HZ_SYSTEM_DAEMON__UNIT_DIR` | platform-specific | Where installing the daemon writes its LaunchAgent on macOS, or its systemd user units on Linux. |
 | `mode` | `HZ_SYSTEM_DAEMON__MODE` | `'resident'` | resident: one background process runs every task when it is due; tick: a timer starts a short run every few minutes. Applies when the service is installed, restarted or updated. Choices: resident, tick. |
 | `max_children` | `HZ_SYSTEM_DAEMON__MAX_CHILDREN` | `4` | How many tasks the resident background service runs at once, each in its own process. |
+| `load_all_plugins` | `HZ_SYSTEM_DAEMON__LOAD_ALL_PLUGINS` | `False` | A scheduled task starts with only its own plugin and loads the others when it asks for them, which halves its cost. Turn this on if a task fails that way. |
+| `load_all_plugins_for` | `HZ_SYSTEM_DAEMON__LOAD_ALL_PLUGINS_FOR` | `frozenset()` | Only the tasks of these modules start with every plugin loaded. In the environment, separate them with commas. |
 
 ## `[system.directory]`
 

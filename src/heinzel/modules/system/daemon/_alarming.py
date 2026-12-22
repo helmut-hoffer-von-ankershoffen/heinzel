@@ -6,6 +6,7 @@ __lazy_modules__ = [
     "heinzel.modules.system.daemon._models",
 ]
 
+from collections.abc import Collection
 from datetime import datetime, timedelta, tzinfo
 
 from heinzel import Check, HeinzelError, Status
@@ -38,10 +39,20 @@ def alarming_jobs(jobs: list[JobInfo], ledger: Ledger, now: datetime, zone: tzin
     return failing
 
 
-def job_checks(jobs: list[JobInfo], ledger: Ledger, now: datetime, zone: tzinfo) -> list[Check]:
-    """The doctor's findings about jobs: each quarantined one with why and what lifts it, then the failing ones."""
+def job_checks(
+    jobs: list[JobInfo], ledger: Ledger, now: datetime, zone: tzinfo, alone: Collection[str] = ()
+) -> list[Check]:
+    """The doctor's findings about jobs: each quarantined one with why and what lifts it, then the failing ones.
+
+    `alone` are the jobs that start with only their own plugin loaded: if one fails, the way out of that is named too.
+    """
     checks = [
-        Check(name=f"job {job.job}", status=Status.DEGRADED, detail=job.quarantine.text, fix=job.quarantine.lifted_by)
+        Check(
+            name=f"job {job.job}",
+            status=Status.DEGRADED,
+            detail=job.quarantine.text,
+            fix=job.quarantine.lifted_by + _load_all([job.job], alone),
+        )
         for job in jobs
         if job.quarantine is not None
     ]
@@ -51,10 +62,20 @@ def job_checks(jobs: list[JobInfo], ledger: Ledger, now: datetime, zone: tzinfo)
                 name="jobs",
                 status=Status.DEGRADED,
                 detail=f"failing: {', '.join(failing)}",
-                fix="See `hz system daemon jobs` and `hz system daemon logs`",
+                fix="See `hz system daemon jobs` and `hz system daemon logs`" + _load_all(failing, alone),
             )
         )
     return checks
+
+
+def _load_all(failing: list[str], alone: Collection[str]) -> str:
+    """How to load every plugin again for the failing jobs that start without, or nothing if there are none."""
+    if not (jobs := [job for job in failing if job in alone]):
+        return ""
+    return (
+        f". {', '.join(jobs)} started with only its own plugin loaded; to load every plugin again, run "
+        "`hz system config set system.daemon.load_all_plugins true`, then `hz system daemon restart`"
+    )
 
 
 def _failed_once_after_success(ledger: Ledger, job: str) -> bool:

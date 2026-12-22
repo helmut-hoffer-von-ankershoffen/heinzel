@@ -9,7 +9,7 @@ import pytest
 from heinzel import Event
 from heinzel.modules.org._agenda import Agenda, CalendarWeek
 from heinzel.modules.org._meetings import guest_groups, read_meetings
-from heinzel.services.core._attention import Object, plan
+from heinzel.services.core._attention import Object, State, plan
 
 pytestmark = pytest.mark.unit
 
@@ -35,6 +35,7 @@ def run(name: str):
 
 def test_the_fixtures_cover_every_case_of_the_design() -> None:
     assert NAMES == [
+        "asked-before-next",
         "ended-extend",
         "ended-follow-up",
         "next",
@@ -63,7 +64,17 @@ def test_the_fixtures_say_what_the_design_says() -> None:
     assert "late" in late.first.can  # type: ignore[union-attr]
     assert kinds["now-overlap"].then.relation == "overlap"  # type: ignore[union-attr]
     assert not kinds["now-on-time-then"].first.late  # type: ignore[union-attr]
-    assert kinds["ended-follow-up"].first.can == ["gonext", "extend"]  # type: ignore[union-attr]
+    follow = kinds["ended-follow-up"].first
+    assert follow is not None
+    assert (follow.kind, follow.can) == ("next", ["join", "onmyway", "late", "decline"]), "over: the next one counts"
+    asked = kinds["asked-before-next"]
+    assert asked.asked is not None
+    assert (asked.asked.event.title, asked.first.event.title, asked.unanswered) == (  # type: ignore[union-attr]
+        "Supplier review",
+        "Quarterly planning",
+        1,
+    ), "named as not answered; the next one stays the settled one"
+    assert [choice.act for choice in asked.asked.choices if not choice.more] == ["accept", "tentative", "decline"]
     assert kinds["nothing"].first is None
     assert kinds["problem"].problem
     assert kinds["problem"].fix
@@ -206,3 +217,37 @@ def test_default_and_mail_events_still_count_as_meetings(kind: str) -> None:
     cards = cards_for(event("a", NOW - timedelta(minutes=2), NOW + timedelta(hours=1), kind=kind), now=NOW)
     assert cards.first is not None
     assert cards.first.kind == "now"
+
+
+def test_the_row_stands_on_the_card_it_is_about() -> None:
+    running = event("a", NOW - timedelta(minutes=30), NOW + timedelta(minutes=5))
+    follow = event("b", NOW + timedelta(minutes=10), NOW + timedelta(minutes=40))
+    cards = cards_for(running, follow, now=NOW)
+    assert cards.first is not None
+    assert cards.then is not None
+    assert [choice.act for choice in cards.first.choices] == ["ended", "extend"]
+    assert [choice.act for choice in cards.then.choices] == ["join", "onmyway", "break", "late", "decline"]
+    assert [choice.act for choice in cards.then.choices if choice.primary] == ["join"]
+
+
+def test_on_the_way_no_card_says_late() -> None:
+    begun = event("a", NOW - timedelta(minutes=3), NOW + timedelta(hours=1))
+    first = plan([begun], NOW, provider="p")
+    assert first is not None
+    going = plan([begun], NOW, State(id=first.id, mode="going"), provider="p")
+    agenda = Agenda(now=NOW, timezone="UTC", current=begun, next=None)
+    cards = read_meetings(agenda, None, going, NOW, OWNER)
+    assert cards.first is not None
+    assert cards.countdown is not None
+    assert (cards.first.late, cards.countdown.going) == (False, True)
+    assert "arrived" in cards.first.can
+
+
+def test_a_card_and_the_week_name_the_place_as_the_countdown_does() -> None:
+    raw = "Room Linde (7) [Video Room]"
+    cards = cards_for(event("a", NOW + timedelta(hours=1), NOW + timedelta(hours=2), location=raw), now=NOW)
+    assert cards.first is not None
+    assert (cards.first.where, cards.first.event.location) == ("Room Linde", raw)
+    bare = cards_for(event("a", NOW + timedelta(hours=1), NOW + timedelta(hours=2)), now=NOW)
+    assert bare.first is not None
+    assert bare.first.where is None, "a link alone is no place"
