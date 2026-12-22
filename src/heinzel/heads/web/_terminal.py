@@ -8,7 +8,8 @@ text frames are JSON control messages, `{"resize": [cols, rows]}`; the shell's o
 The server may send `{"agent_title": ...}` on that same authenticated socket for the foreground agent's session name.
 Both directions are bounded: a shell that prints faster than the browser reads is paused by the pseudo-terminal,
 and a browser that types faster than the shell reads stops being read. Closing the socket hangs up the shell's
-whole process group (ADR 0048). When `hz ui serve` stops, each terminal hangs up its shell the same way and closes its
+whole process group (ADR 0048). Removing the paired device that opened a terminal closes it the same way
+(`_removed`). When `hz ui serve` stops, each terminal hangs up its shell the same way and closes its
 socket with "going away" and a reason the app shows (`Stopping`).
 
 POSIX only: on Windows the socket closes with a reason the app shows.
@@ -33,6 +34,7 @@ from fastapi.websockets import WebSocketDisconnect
 
 from heinzel.heads import _kit
 from heinzel.heads.web._agent_titles import claude_title
+from heinzel.heads.web._removed import REMOVED, removed
 from heinzel.heads.web._shutdown import Stopping
 
 if os.name == "posix":
@@ -44,6 +46,7 @@ POLICY_VIOLATION = 1008
 UNSUPPORTED = 1003
 TRY_AGAIN_LATER = 1013
 GOING_AWAY = 1001
+ORIGIN_REMOVED = "This origin is no longer allowed."
 STOPPED = "The web app stopped. Run hz ui to start it again."
 RESTARTED = "The web app is restarting. Open the terminal again in a moment."
 """Close reasons the app shows as they are, so plain text: Ctrl-C stopped `hz ui serve`, or it restarts (ADR 0047)."""
@@ -93,13 +96,13 @@ class OriginSessions:
         with self._lock:
             self._terminals.discard(terminal)
 
-    def revoke_origins(self, removed: frozenset[str]) -> None:
+    def revoke_origins(self, gone: frozenset[str]) -> None:
         """Close only active terminals whose external origin is no longer permitted."""
         with self._lock:
             terminals = tuple(self._terminals)
         for terminal in terminals:
-            if terminal.origin in removed:
-                terminal.revoke()
+            if terminal.origin in gone:
+                terminal.revoke(ORIGIN_REMOVED)
 
 
 def shell() -> str:
@@ -131,7 +134,8 @@ def add_route(  # noqa: PLR0913 - the app plus explicit terminal authentication,
     token: str,
     port: int | None,
     allowed_origins: frozenset[str] | Callable[[], frozenset[str]] = frozenset(),
-    accept: Callable[[str], object],
+    accept: Callable[[str], str | None],
+    still: Callable[[str], bool] | None = None,
     stopping: Stopping | None = None,
     sessions: OriginSessions | None = None,
     register_origin: Callable[[str, Callable[[], None]], bool] | None = None,
@@ -146,6 +150,7 @@ def add_route(  # noqa: PLR0913 - the app plus explicit terminal authentication,
             port=port,
             allowed_origins=allowed_origins,
             accept=accept,
+            still=still,
             stopping=stopping,
             sessions=sessions,
             register_origin=register_origin,
@@ -158,15 +163,17 @@ async def session(  # noqa: PLR0913 - the socket plus explicit terminal authenti
     token: str,
     port: int | None,
     allowed_origins: frozenset[str] | Callable[[], frozenset[str]] = frozenset(),
-    accept: Callable[[str], object] | None = None,
+    accept: Callable[[str], str | None] | None = None,
+    still: Callable[[str], bool] | None = None,
     stopping: Stopping | None = None,
     sessions: OriginSessions | None = None,
     register_origin: Callable[[str, Callable[[], None]], bool] | None = None,
 ) -> None:
-    """Serve one terminal on `websocket` until either side closes it, or the server stops.
+    """Serve one terminal on `websocket` until either side closes it, its device is removed, or the server stops.
 
-    `accept` admits another token besides the session's: the web head's paired devices (ADR 0046), so the installed
-    app's terminal works after it reopens without a new link. `stopping` closes the terminal when the server stops.
+    `accept` admits another token besides the session's and names its owner: the web head's paired devices (ADR 0046),
+    so the installed app's terminal works after it reopens without a new link. `still` says whether that owner may
+    stay, asked again while the terminal is open. `stopping` closes the terminal when the server stops.
     """
     headers = websocket.headers
     origin = headers.get("origin")
@@ -182,7 +189,8 @@ async def session(  # noqa: PLR0913 - the socket plus explicit terminal authenti
         await websocket.close(code=POLICY_VIOLATION, reason="Refused: open the terminal from the hz ui app.")
         return
     await websocket.accept()
-    if not await _authenticated(websocket, token, accept):
+    authenticated, device = await _authenticated(websocket, token, accept)
+    if not authenticated:
         await websocket.close(code=POLICY_VIOLATION, reason="Refused: the session token is missing or wrong.")
         return
     active_origins = allowed_origins() if callable(allowed_origins) else allowed_origins
@@ -194,7 +202,7 @@ async def session(  # noqa: PLR0913 - the socket plus explicit terminal authenti
         host_help=_kit.WEB_HOST_HELP,
     )
     if problem:
-        await websocket.close(code=POLICY_VIOLATION, reason="This origin is no longer allowed.")
+        await websocket.close(code=POLICY_VIOLATION, reason=ORIGIN_REMOVED)
         return
     if os.name != "posix":
         await websocket.close(code=UNSUPPORTED, reason="The terminal needs macOS or Linux.")
@@ -203,12 +211,12 @@ async def session(  # noqa: PLR0913 - the socket plus explicit terminal authenti
         await websocket.close(code=TRY_AGAIN_LATER, reason=f"{SHELLS} terminals are open; close one and try again.")
         return
     origin = _external_origin(headers.get("host", ""), origin, active_origins)
-    terminal = _Terminal(websocket, origin=origin)
+    terminal = _Terminal(websocket, origin=origin, device=device, still=still)
     _open.add(terminal)
     if origin is not None and register_origin is not None:
         if not register_origin(origin, lambda: sessions.add(terminal) if sessions is not None else None):
             _open.discard(terminal)
-            await websocket.close(code=POLICY_VIOLATION, reason="This origin is no longer allowed.")
+            await websocket.close(code=POLICY_VIOLATION, reason=ORIGIN_REMOVED)
             return
     elif sessions is not None:
         sessions.add(terminal)
@@ -230,23 +238,38 @@ def _external_origin(host: str, origin: str | None, allowed_origins: frozenset[s
     return origin if name not in _kit.LOOPBACK else None
 
 
-async def _authenticated(websocket: WebSocket, token: str, accept: Callable[[str], object] | None) -> bool:
+async def _authenticated(
+    websocket: WebSocket, token: str, accept: Callable[[str], str | None] | None
+) -> tuple[bool, str | None]:
+    """Whether the first message holds a token that opens a terminal, and the paired device it belongs to, if any."""
     try:
         first = await asyncio.wait_for(websocket.receive_text(), TOKEN_SECONDS)
         given = json.loads(first).get("token", "")
     except (TimeoutError, WebSocketDisconnect, ValueError, AttributeError, KeyError, RuntimeError):
-        return False
+        return False, None
     if not isinstance(given, str):
-        return False
-    return hmac.compare_digest(given.encode(), token.encode()) or (accept is not None and bool(accept(given)))
+        return False, None
+    if hmac.compare_digest(given.encode(), token.encode()):
+        return True, None
+    device = accept(given) if accept is not None else None
+    return device is not None, device
 
 
 class _Terminal:
     """One shell on one pseudo-terminal, joined to one WebSocket with bounded buffers both ways."""
 
-    def __init__(self, websocket: WebSocket, *, origin: str | None = None) -> None:
+    def __init__(
+        self,
+        websocket: WebSocket,
+        *,
+        origin: str | None = None,
+        device: str | None = None,
+        still: Callable[[str], bool] | None = None,
+    ) -> None:
         self.websocket = websocket
         self.origin = origin
+        self.device, self.still = device, still
+        """The paired device that opened it, if one did, and whether a device is still paired."""
         self.loop = asyncio.get_running_loop()
         self.output: asyncio.Queue[bytes | str] = asyncio.Queue(maxsize=OUTPUT_CHUNKS)
         self.paused = False
@@ -260,20 +283,27 @@ class _Terminal:
         self._revoked = False
         self._revocation_task: asyncio.Task[None] | None = None
 
-    def revoke(self) -> None:
+    def revoke(self, reason: str) -> None:
         """Close this socket on its own event loop so the receiver hangs up the shell process group."""
         with contextlib.suppress(RuntimeError):
-            self.loop.call_soon_threadsafe(self._schedule_revocation)
+            self.loop.call_soon_threadsafe(self._schedule_revocation, reason)
 
-    def _schedule_revocation(self) -> None:
+    async def _close_when_removed(self) -> None:
+        """Close this terminal once the paired device that opened it is removed."""
+        device, still = self.device, self.still
+        if device is not None and still is not None:
+            await removed(lambda: still(device))
+            self._schedule_revocation(REMOVED)
+
+    def _schedule_revocation(self, reason: str) -> None:
         if not self._revoked:
             self._revoked = True
             self.revoked.set()
-            self._revocation_task = self.loop.create_task(self._close_for_revoked_origin())
+            self._revocation_task = self.loop.create_task(self._close_revoked(reason))
 
-    async def _close_for_revoked_origin(self) -> None:
+    async def _close_revoked(self, reason: str) -> None:
         with contextlib.suppress(RuntimeError, WebSocketDisconnect):
-            await self.websocket.close(code=POLICY_VIOLATION, reason="This origin is no longer allowed.")
+            await self.websocket.close(code=POLICY_VIOLATION, reason=reason)
 
     async def run(self, stopped: asyncio.Event, stopping: Stopping) -> None:
         self.main, process = _spawn()
@@ -283,6 +313,7 @@ class _Terminal:
         closer = asyncio.create_task(self._close_when(stopped, stopping))
         receiver = asyncio.create_task(self._receive())
         revoked = asyncio.create_task(self.revoked.wait())
+        owner = asyncio.create_task(self._close_when_removed())
         try:
             done, _ = await asyncio.wait((receiver, revoked), return_when=asyncio.FIRST_COMPLETED)
             if revoked in done and not receiver.done():
@@ -296,6 +327,7 @@ class _Terminal:
             titles.cancel()
             closer.cancel()
             revoked.cancel()
+            owner.cancel()
             try:
                 with contextlib.suppress(asyncio.CancelledError, WebSocketDisconnect, RuntimeError, OSError):
                     await sender

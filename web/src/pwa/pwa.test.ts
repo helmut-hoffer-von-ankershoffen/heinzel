@@ -70,6 +70,26 @@ describe("pairing", () => {
     expect(deviceToken()).toBe("hzd_mine");
   });
 
+  it.each([
+    ["on another device", "https://mini.example.ts.net/", undefined, null],
+    ["on this computer", "http://127.0.0.1:8737/", undefined, "session"],
+    ["in a native app", "https://mini.example.ts.net/", { mobileWorkspace: true }, "session"],
+  ])("lets go of the link's token once paired only in a browser elsewhere: %s", async (_where, url, native, kept) => {
+    vi.stubGlobal("location", new URL(url));
+    vi.stubGlobal("heinzelDesktop", native);
+    sessionStorage.setItem("hz.token", "session");
+    const paired = vi.fn(async () => Response.json({ token: "hzd_device" }));
+    expect(await pairDevice(paired as unknown as typeof fetch)).toBe(true);
+    expect(sessionStorage.getItem("hz.token")).toBe(kept);
+    expect(token()).toBe(kept ?? "hzd_device");
+    sessionStorage.setItem("hz.token", "another link");
+    await dropStaleDevice(async () => Promise.reject(new TypeError("offline")));
+    expect(sessionStorage.getItem("hz.token")).toBe("another link"); // not confirmed: both stay
+    await dropStaleDevice(async () => new Response(null, { status: 200 }));
+    expect(sessionStorage.getItem("hz.token")).toBe(kept && "another link");
+    vi.unstubAllGlobals();
+  });
+
   it("names the device by browser and system only", () => {
     const mac = "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/605.1.15 (KHTML, like Gecko)";
     expect(deviceName(`${mac} Chrome/141.0 Safari/537.36`)).toBe("Chrome on macOS");

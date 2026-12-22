@@ -59,6 +59,11 @@ credential, each device can be revoked on its own, and nothing new crosses the m
     `hmac.compare_digest`.
   - `hz ui --devices` lists them, `hz ui --revoke ID` (or `all`) unpairs; the app's Settings can unpair itself
     (`DELETE /api/_web/device`); a refused device token is dropped by the app, so the next link pairs again.
+  - Removing a device also ends what it has open. A terminal, an event stream and an MCP stream (for its own token)
+    outlive the check of the request that opened them, and the removal may come from another process, so the server
+    asks again every second while one is open and closes it; when the store can't be read, after 30 seconds
+    (`heads/web/_removed.py`). A browser on another computer or phone lets go of the link's session token once it is
+    paired, so its tab ends with the device too. The native apps and browsers on hz's own computer keep it.
   - A device token unused for 30 days stops working and is removed; pairing again takes a link from `hz ui`.
   - Trade-off, accepted: a device token lives until it is revoked or goes unused, in the browser profile's storage,
     where any script of this origin could read it, which the CSP limits to the app's own. Someone with the person's

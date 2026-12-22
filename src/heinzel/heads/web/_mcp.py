@@ -4,7 +4,7 @@ The streamable-HTTP MCP head of ADR 0142 is a path of the one web server (port `
 covers too), not a process of its own. It is shut by default: while `mcp_http` is off every request to `/mcp` is a
 plain 404, outside the page fallback, and nothing of the MCP head is built. The setting is read again with each
 request (at most once a second), so `hz system serve mcp-start`, `mcp-stop` and Settings → MCP act at once, and
-each shows what the other did. Switching it off ends the open MCP sessions.
+each shows what the other did. Switching it off ends the open MCP sessions, and revoking a token ends its streams.
 
 Who gets in is decided in two places, neither of them the page's session: the web head's own guard (Host and Origin,
 as for `/api`) runs before this path, and the MCP SDK's bearer check then accepts only an unexpired `hzmcp_` token
@@ -26,9 +26,11 @@ from typing import TYPE_CHECKING, Literal
 from fastapi import FastAPI
 from fastapi.responses import JSONResponse
 from pydantic import BaseModel, ConfigDict, Field
+from starlette.datastructures import Headers
 from starlette.routing import Route
 from starlette.types import ASGIApp, Receive, Scope, Send
 
+from heinzel.heads.web._removed import while_allowed
 from heinzel.heads.web._shutdown import Stopping
 from heinzel.kernel import KERNEL_SECTION, ConfigEditor, HeinzelError, Settings
 
@@ -107,7 +109,12 @@ class McpEndpoint:
             await JSONResponse({"error": "Not found."}, status_code=NOT_FOUND)(scope, receive, send)
             return
         app = await self._running()
-        await app(scope, receive, send)
+        await while_allowed(app, scope, receive, send, lambda: self._holder_of(scope))  # its token may be revoked
+
+    def _holder_of(self, scope: Scope) -> Callable[[], bool]:
+        """The question whether the token this request came with still works, for a stream that stays open."""
+        given = Headers(scope=scope).get("authorization", "").partition(" ")[2].strip()
+        return lambda: self._tokens.verify(given)[0] is not None
 
     async def _close(self) -> None:
         """End the open sessions once the switch went off, so the next switch-on builds a fresh head."""

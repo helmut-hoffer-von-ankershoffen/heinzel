@@ -23,7 +23,7 @@ def test_simultaneous_harness_builds_leave_default_lookup_unchanged(make_kernel,
     def overlapping_build(*args, **kwargs):
         rendezvous.wait(timeout=scaled(5))
         assert web.devices_for_user is lookup
-        assert kwargs["accept"].__self__ is not None
+        assert kwargs["still"].__self__ is not None
         return add_terminal(*args, **kwargs)
 
     monkeypatch.setattr(web._terminal, "add_route", overlapping_build)

@@ -1,6 +1,6 @@
 // Pairing (ADR 0046): with the session token `hz ui` opened the tab with, ask once for a device token and keep it,
 // so this browser, or the app installed from it, opens without a new link. `hz ui --devices` lists the paired ones.
-import { nativeWorkspaces } from "@/layout/titlebar";
+import { nativeMobileWorkspace, nativeWorkspaces } from "@/layout/titlebar";
 import {
   authorityEpoch,
   DEVICE_KEY,
@@ -27,6 +27,16 @@ export function deviceName(agent: string = navigator.userAgent): string {
 }
 
 /**
+ * On a phone or another computer, a paired browser lets go of the link's token: with it, this tab would still get in
+ * after the device was removed. On hz's own computer, and in the apps, which manage it themselves, it stays.
+ */
+function keepOnlyDevice(): void {
+  const host = window.location.hostname;
+  if (["127.0.0.1", "localhost", "[::1]"].includes(host) || nativeWorkspaces() || nativeMobileWorkspace()) return;
+  dropSessionToken();
+}
+
+/**
  * A sign-in link next to an older pairing: forget a device token the host refuses, so `pairDevice` pairs again with
  * the link. Otherwise the next launch, without the link, would only have the refused token. Kept when unreachable.
  */
@@ -36,7 +46,9 @@ export async function dropStaleDevice(fetcher: typeof fetch = (request) => globa
   if (!session || !device || session === device) return;
   try {
     const result = await fetcher(lifecycleRequest(device));
-    if (result.status !== 401 || deviceToken() !== device) return;
+    if (deviceToken() !== device) return;
+    if (result.ok) keepOnlyDevice();
+    if (result.status !== 401) return;
     localStorage.removeItem(DEVICE_KEY);
     notifyAuthorityChange();
   } catch {
@@ -74,6 +86,7 @@ export async function pairDevice(fetcher: typeof fetch = (request) => globalThis
     if (!token) return false;
     localStorage.setItem(DEVICE_KEY, token);
     notifyAuthorityChange();
+    keepOnlyDevice();
     return true;
   } catch {
     return false; // storage blocked or `hz ui` gone: the session token still works in this tab

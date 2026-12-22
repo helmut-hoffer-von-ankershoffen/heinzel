@@ -1,0 +1,192 @@
+"""Removing a paired device ends what it still has open: its terminal, its event streams; a token's MCP streams too."""
+
+import asyncio
+import contextlib
+import json
+import os
+import threading
+
+import pytest
+from starlette.testclient import TestClient
+
+from heinzel import HeinzelError, Module
+from heinzel.heads import web
+from heinzel.modules.system.client import Devices, McpTokens
+from heinzel.testing import scaled
+
+pytestmark = pytest.mark.integration
+
+TOKEN = "t" * 43
+ORIGIN = "http://testserver"
+AT_ONCE = scaled(5)
+
+
+@pytest.fixture
+def released() -> threading.Event:
+    return threading.Event()
+
+
+@pytest.fixture
+def world(make_kernel, monkeypatch, tmp_path, released):
+    """The app, its devices, and the same store as another process sees it (`hz ui serve --revoke`)."""
+    monkeypatch.setenv("SHELL", "/bin/sh")
+    monkeypatch.setenv("HOME", str(tmp_path))
+    monkeypatch.setattr(web._kit, "LOOPBACK", web._kit.LOOPBACK | {"testserver"})
+    slow = Module("slow", "Test-only operations.")
+
+    @slow.operation(read_only=False)
+    def wait() -> str:
+        """Take as long as the test does."""
+        released.wait(scaled(60))
+        return "done"
+
+    stopping = web.Stopping()
+    devices = Devices(tmp_path / "web")
+    app = web.build(
+        make_kernel(builtins=True, slow=slow), port=None, token=TOKEN, static=None, devices=devices, stopping=stopping
+    )
+
+    def finish() -> None:
+        released.set()
+        stopping.stop()
+
+    yield app, devices, Devices(tmp_path / "web"), finish
+    finish()
+
+
+@contextlib.contextmanager
+def shell(app, token: str):
+    with TestClient(app).websocket_connect("/api/terminal", headers={"origin": ORIGIN}) as socket:
+        socket.send_text(json.dumps({"token": token}))
+        yield socket
+
+
+def answers(socket, number: int) -> bool:
+    socket.send_bytes(f"echo is-$(({number}+1))-\n".encode())
+    seen = b""
+    while f"is-{number + 1}-".encode() not in seen:
+        seen += socket.receive().get("bytes") or b""
+    return True
+
+
+def closing(socket) -> dict[str, object]:
+    """The close of `socket`, or nothing when it is still open after `AT_ONCE`."""
+    found: dict[str, object] = {}
+    done = threading.Event()
+
+    def read() -> None:
+        while (message := socket.receive())["type"] != "websocket.close":
+            pass
+        found.update(message)
+        done.set()
+
+    threading.Thread(target=read, daemon=True).start()
+    done.wait(AT_ONCE)
+    return found
+
+
+@pytest.mark.skipif(os.name != "posix", reason="the terminal needs a POSIX pseudo-terminal")
+def test_a_removed_devices_terminal_closes_at_once_and_every_other_stays(world):
+    app, devices, elsewhere, _ = world
+    lost, lost_token = devices.pair("Lost phone")
+    _, kept_token = devices.pair("Kept phone")
+    with shell(app, TOKEN) as mine, shell(app, kept_token) as kept, shell(app, lost_token) as gone:
+        assert answers(mine, 1)
+        assert answers(kept, 1)
+        assert answers(gone, 1)
+        assert [device.name for device in elsewhere.revoke(lost.id)] == ["Lost phone"]
+        close = closing(gone)
+        assert close.get("code") == 1008, "the terminal is still open"
+        assert "removed" in str(close["reason"])
+        assert answers(mine, 2)
+        assert answers(kept, 2)
+
+
+@pytest.mark.parametrize(
+    ("method", "path"), [("GET", "/api/system/notify/stream"), ("POST", "/api/stream/slow/wait")], ids=["events", "run"]
+)
+def test_a_removed_devices_event_stream_ends_at_once(world, method, path):
+    app, devices, elsewhere, finish = world
+    lost, lost_token = devices.pair("Lost phone")
+    _, kept_token = devices.pair("Kept phone")
+    ended: dict[str, threading.Event] = {name: threading.Event() for name in ("lost", "kept")}
+
+    def read(client: TestClient, name: str, token: str) -> None:
+        headers = {"origin": ORIGIN, "authorization": f"Bearer {token}"}
+        assert client.request(method, path, headers=headers).status_code == 200
+        ended[name].set()
+
+    with TestClient(app) as client:  # one event loop, as the server has
+        for name, token in (("lost", lost_token), ("kept", kept_token)):
+            threading.Thread(target=read, args=(client, name, token), daemon=True).start()
+        try:
+            assert not ended["lost"].wait(1.5)  # it is open
+            elsewhere.revoke(lost.id)
+            assert ended["lost"].wait(AT_ONCE)
+            assert not ended["kept"].is_set()
+        finally:
+            finish()
+
+
+def test_an_ordinary_answer_is_sent_whole(world):
+    app, devices, _, _ = world
+    _, token = devices.pair("Phone")
+    answer = TestClient(app).get("/api/system/info", headers={"authorization": f"Bearer {token}"})
+    assert answer.status_code == 200
+    assert int(answer.headers["content-length"]) == len(answer.content)
+
+
+async def _forever(scope, receive, send):
+    """A stream that never ends by itself."""
+    del scope, receive
+    await send({"type": "http.response.start", "status": 200, "headers": []})
+    while True:
+        await send({"type": "http.response.body", "body": b".", "more_body": True})
+        await asyncio.sleep(0.05)
+
+
+def test_a_revoked_mcp_tokens_open_stream_ends_at_once(make_kernel, tmp_path):
+    tokens = McpTokens(tmp_path / "mcp")
+    record, token = tokens.create("codex", "read")
+    endpoint = web.McpEndpoint(make_kernel(), tokens, web.Stopping(), enabled=lambda: True)
+    endpoint._app = _forever
+    sent: list[dict[str, object]] = []
+
+    async def scenario() -> None:
+        async def send(message):
+            sent.append(message)
+
+        headers = [(b"authorization", f"Bearer {token}".encode())]
+        scope = {"type": "http", "method": "GET", "path": "/mcp", "headers": headers}
+        stream = asyncio.create_task(endpoint(scope, None, send))
+        await asyncio.sleep(1.3)
+        assert not stream.done()
+        McpTokens(tmp_path / "mcp").revoke(record.id)
+        done, _ = await asyncio.wait({stream}, timeout=AT_ONCE)
+        stream.cancel()
+        assert done
+
+    asyncio.run(scenario())
+    assert sent[-1] == {"type": "http.response.body", "body": b"", "more_body": False}
+
+
+def test_a_store_that_cant_be_read_ends_it_within_half_a_minute(monkeypatch):
+    from heinzel.heads.web import _removed
+
+    assert _removed.LOOK_SECONDS <= _removed.TRUST_SECONDS <= 30
+    now = [0.0]
+    looks: list[float] = []
+
+    async def sleep(seconds: float) -> None:
+        now[0] += seconds
+
+    def unreadable() -> bool:
+        looks.append(now[0])
+        if now[0] < 5:
+            return True
+        msg = "The paired device store is damaged"
+        raise HeinzelError(msg)
+
+    monkeypatch.setattr(_removed.asyncio, "sleep", sleep)
+    asyncio.run(_removed.removed(unreadable, clock=lambda: now[0]))
+    assert 30 <= looks[-1] <= 35

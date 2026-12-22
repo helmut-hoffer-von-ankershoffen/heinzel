@@ -21,6 +21,7 @@ from heinzel.heads.web._browser_bridge import BridgeSlot  # noqa: TC001 - get_ty
 from heinzel.heads.web._chatgpt_signin import local_callback_navigation
 from heinzel.heads.web._compress import ViewCompression, view_sources
 from heinzel.heads.web._ranges import FILMS, film_response
+from heinzel.heads.web._removed import DeviceStreams
 from heinzel.heads.web._shutdown import Stopping
 from heinzel.kernel import DaemonLifecycleWait, LocalWebRuntime, Notifications, Progress
 
@@ -272,16 +273,22 @@ def build(  # noqa: PLR0913 - all but the kernel by keyword
     app = serialize_routes(web.FastAPI(docs_url=None, redoc_url=None, openapi_url=None))  # one route build at a time
     terminal_sessions, runtime, activity = lifecycle(kernel, port, web.WEB_LIFECYCLE_WAIT_SECONDS)
     middleware(app, port, runtime, activity, web.secure)
-    app.add_middleware(ViewCompression, sources=view_sources(kernel))  # outermost: sees the final answer
-
     paired = devices or web.devices_for_user()
     stopping = stopping or web.Stopping()
+
+    def accept(presented: str) -> str | None:
+        return device.id if (device := paired.check(presented)) else None
+
+    app.add_middleware(DeviceStreams, still=paired.still_paired)  # what a removed device has open ends
+    app.add_middleware(ViewCompression, sources=view_sources(kernel))  # outermost: sees the final answer
+
     _terminal.add_route(
         app,
         token=token,
         port=port,
         allowed_origins=lambda: runtime.loaded_origins,
-        accept=paired.check,
+        accept=accept,
+        still=paired.still_paired,
         stopping=stopping,
         sessions=terminal_sessions,
         register_origin=runtime.register_if_origin_allowed,
@@ -299,7 +306,7 @@ def build(  # noqa: PLR0913 - all but the kernel by keyword
         port=port,
         token=token,
         restart=restart,
-        accept=lambda presented: device.id if (device := paired.check(presented)) else None,
+        accept=accept,
     )
     app.state.lifecycle = endpoints.state.lifecycle
     web.add_recent_clients(endpoints)
