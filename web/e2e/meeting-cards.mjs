@@ -10,7 +10,8 @@ import { journeyServer } from "./vite-server.mjs";
 
 const require = createRequire(import.meta.url);
 const axe = readFileSync(require.resolve("axe-core/axe.min.js"), "utf8");
-const [shots] = process.argv.slice(2);
+// The second argument, a part of `chromium phone light next sidebar`, runs only the pages whose name has it.
+const [shots, only = ""] = process.argv.slice(2);
 if (shots) mkdirSync(shots, { recursive: true });
 
 const dir = new URL("../../tests/fixtures/meetings/", import.meta.url);
@@ -19,6 +20,27 @@ const fixtures = Object.fromEntries(
     .filter((file) => file.endsWith(".json"))
     .map((file) => [file.replace(/\.json$/, ""), JSON.parse(readFileSync(new URL(file, dir), "utf8")).expected]),
 );
+// Every answer side by side in the day and the week, each in a 15 minute block too: axe checks their contrast.
+const ANSWERS = [
+  ["Agreed with a longer title that wraps", "accepted"],
+  ["My own block", null],
+  ["Perhaps", "tentative"],
+  ["Open question", "pending"],
+  ["No thanks", "declined"],
+];
+const answered = (now) =>
+  ANSWERS.map(([title, response], index) => {
+    const start = Date.parse(now) + (index + 4) * 15 * 60_000;
+    return {
+      id: `answer-${index}`,
+      title,
+      start: new Date(start).toISOString(),
+      end: new Date(start + 15 * 60_000).toISOString(),
+      all_day: false,
+      response,
+      location: "Room Linde",
+    };
+  });
 const week = {
   timezone: "UTC",
   since: "2026-12-06T23:00:00Z",
@@ -84,6 +106,7 @@ try {
           const context = await browser.newContext({ viewport, isMobile: mobile, hasTouch: mobile, colorScheme: mode });
           for (const [name, cards] of Object.entries(fixtures)) {
             const page = await context.newPage();
+            await page.addInitScript(() => localStorage.setItem("hz.calendar.declined", "shown"));
             const pageErrors = [];
             page.on("pageerror", (error) => pageErrors.push(String(error)));
             await page.clock.setFixedTime(new Date(cards.now));
@@ -93,7 +116,7 @@ try {
                 const path = new URL(route.request().url()).pathname;
                 const answer = {
                   "/api/org/meetings": cards,
-                  "/api/org/calendar": week,
+                  "/api/org/calendar": { ...week, events: answered(cards.now), answerable: true },
                   "/api/org/calendar-reminders-status": { enabled: true, service: "running", owner: "daemon" },
                   "/api/system/ui/widgets": widgets,
                 }[path];
@@ -104,6 +127,7 @@ try {
             );
             for (const [surface, extra] of SURFACES) {
               const where = `${engineName} ${viewName} ${mode} ${name} ${surface}${extra}`;
+              if (!only.split(" ").every((part) => where.includes(part))) continue;
               // The menu bar window is its own native window: its page's viewport is the window's width.
               const windowWidth = Number(/width=(\d+)/.exec(extra)?.[1]);
               await page.setViewportSize({ width: windowWidth || viewport.width, height: viewport.height });

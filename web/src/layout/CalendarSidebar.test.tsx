@@ -123,9 +123,7 @@ it("keeps the last cards offline, says since when, and turns the countdown butto
   });
   expect(await screen.findByText(/^Offline \u00b7 as of \d\d:\d\d$/)).toBeInTheDocument();
   expect(screen.getByRole("region", { name: /you are late/ })).toBeInTheDocument();
-  await waitFor(() =>
-    expect(screen.queryByRole("button", { name: "Running late\u2026" })).not.toBeInTheDocument(),
-  );
+  await waitFor(() => expect(screen.queryByRole("button", { name: "Running late\u2026" })).not.toBeInTheDocument());
   await userEvent.setup().click(screen.getByRole("button", { name: /calendars$/ }));
   for (const box of screen.getAllByRole("checkbox")) expect(box).toBeDisabled();
 });

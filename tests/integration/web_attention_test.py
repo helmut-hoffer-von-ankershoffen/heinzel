@@ -36,7 +36,8 @@ from heinzel.modules.system.notify import _push
 from heinzel.modules.system.notify._action_port import DeviceActionPort
 from heinzel.modules.system.notify._device_action import signed_headers
 from heinzel.modules.system.notify._push import RelayAnswer, b64
-from heinzel.services.core._attention import Object, alerts
+from heinzel.services.core._attention import Object
+from heinzel.services.core._attention_alerts import alerts
 from heinzel.testing.transports import WebHarness
 
 pytestmark = pytest.mark.integration
@@ -713,7 +714,7 @@ def test_an_unanswered_invitation_mails_nobody_until_it_is_accepted(writable):
     alone = writable.read()
     assert (alone["quiet"], alone["can"]) == (
         True,
-        ["accept", "decline", "tentative", "join", "onmyway", "mute", "skip"],
+        ["accept", "tentative", "decline", "join", "onmyway", "mute", "skip"],
     )
     writable.events = [_meeting("next", 0, 30)]
     assert (writable.read()["quiet"], writable.read()["rev"]) == (False, alone["rev"] + 1)
@@ -926,3 +927,17 @@ def test_an_answer_wakes_the_phones_and_a_draft_does_not(writable, monkeypatch):
     assert woken == []
     writable.done(item, "onmyway")
     assert woken == [1]
+
+
+def test_an_invitation_is_answered_from_the_web_session_only_when_the_calendar_confirms(writable):
+    session = {"Authorization": f"Bearer {TOKEN}"}
+    writable.events = [_invited("next", 60, 90)]
+    body = {"event": "next", "response": "accepted"}
+    assert writable.client.post("/api/org/calendar-answer", json=body).status_code == 401
+    answer = writable.client.post("/api/org/calendar-answer", headers=session, json=body)
+    assert answer.status_code == 200, answer.text
+    assert (answer.json()["response"], writable.declined) == ("accepted", ["next"])
+    writable.answered = "pending"
+    assert writable.client.post("/api/org/calendar-answer", headers=session, json=body).status_code >= 400
+    body["response"] = "pending"
+    assert writable.client.post("/api/org/calendar-answer", headers=session, json=body).status_code == 422

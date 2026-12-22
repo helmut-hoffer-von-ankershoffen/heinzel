@@ -35,6 +35,7 @@ def run(name: str):
 
 def test_the_fixtures_cover_every_case_of_the_design() -> None:
     assert NAMES == [
+        "asked-before-next",
         "ended-extend",
         "ended-follow-up",
         "next",
@@ -66,6 +67,14 @@ def test_the_fixtures_say_what_the_design_says() -> None:
     follow = kinds["ended-follow-up"].first
     assert follow is not None
     assert (follow.kind, follow.can) == ("next", ["join", "onmyway", "late", "decline"]), "over: the next one counts"
+    asked = kinds["asked-before-next"]
+    assert asked.asked is not None
+    assert (asked.asked.event.title, asked.first.event.title, asked.unanswered) == (  # type: ignore[union-attr]
+        "Supplier review",
+        "Quarterly planning",
+        1,
+    ), "named as not answered; the next one stays the settled one"
+    assert [choice.act for choice in asked.asked.choices if not choice.more] == ["accept", "tentative", "decline"]
     assert kinds["nothing"].first is None
     assert kinds["problem"].problem
     assert kinds["problem"].fix

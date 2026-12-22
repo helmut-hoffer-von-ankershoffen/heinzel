@@ -7,10 +7,12 @@ draws the row (the Mac pop-up, the menu bar, the web cards, the iPhone) draws ex
 import json
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
+from typing import Any
 
 import pytest
 
-from heinzel.services.core._attention import Object, State, alerts, plan, stage, start_key
+from heinzel.services.core._attention import Object, State, plan, stage, start_key
+from heinzel.services.core._attention_alerts import alerts
 from heinzel.services.core._meeting_place import is_somewhere
 from heinzel.spec._calendar import Event
 from heinzel.spec._contacts import Participant
@@ -60,12 +62,12 @@ def shown(item: Object | None) -> tuple[list[str], list[str]]:
 
 
 NOW = meeting("now", -60, 0)
-LINKED = {"conference_url": LINK}
-ROOMED = {"location": ROOM}
-BOTH = {**LINKED, **ROOMED}
+LINKED: dict[str, Any] = {"conference_url": LINK}
+ROOMED: dict[str, Any] = {"location": ROOM}
+BOTH: dict[str, Any] = {**LINKED, **ROOMED}
 FREE_MORE = ["decline", "mute", "hide"]
 IN_MORE = ["ended", "decline", "mute", "hide"]
-UNANSWERED = ["*accept", "decline_invitation", "maybe"]
+UNANSWERED = ["*accept", "maybe", "decline_invitation"]
 
 ROWS: dict[str, tuple[list[Event], float, str | None, str, list[str], list[str]]] = {
     # situation: events, minute, what the person did before, mode, first click, behind More
@@ -251,7 +253,7 @@ def test_the_end_before_a_gap_says_when_the_next_one_starts() -> None:
 
 
 @pytest.mark.parametrize("second_copy", [{}, {"organizer": ME}])
-def test_declined_shows_nowhere_and_leaves_the_meeting_beside_it(second_copy: dict[str, object]) -> None:
+def test_declined_shows_nowhere_and_leaves_the_meeting_beside_it(second_copy: dict[str, Any]) -> None:
     declined = meeting("next", 0, 30, "declined", **second_copy)
     assert plan([declined], at(-4)) is None
     beside = plan([declined, meeting("other", 0, 30)], at(-4))
@@ -328,5 +330,5 @@ def test_an_answer_given_here_counts_before_the_calendar_says_so() -> None:
         ({}, False),
     ],
 )
-def test_a_room_or_an_address_is_somewhere_and_a_link_is_not(fields: dict[str, object], somewhere: bool) -> None:
+def test_a_room_or_an_address_is_somewhere_and_a_link_is_not(fields: dict[str, Any], somewhere: bool) -> None:
     assert is_somewhere(meeting("next", 0, 30, **fields)) is somewhere

@@ -138,3 +138,11 @@ specified in 0176's Actions section, which this record amends.
   apart in the record: the history line of an object it finished carries `"via": "web"`, a signed device's `"device"`.
   The security trade is the owner's: a web session token, which already reaches the whole private API of its web head,
   now also reaches these acts, where before only a key that never leaves a paired device's keychain did.
+- Amendment (0.9.99), owner decision: hz serves the row of acts itself (`choices`: order, filled button, what is behind
+  More) with the countdown and the meeting cards, so no client decides which button is shown. New acts under the same
+  checks: `onmyway` for every next meeting (one click, tells nobody), `arrived`, `back`, `tell` (a draft first), and
+  `accept` and `tentative`, which answer the invitation at once through `calendar.respond`: the person's own click on
+  the button that says so is the confirmation ADR 0059 asks for. `join` and `onmyway` may carry `accept` only where the
+  row offered them so. `can` stays for apps from before the row. The web head's private `calendar-answer` answers one
+  invitation from a card or an event's details in the same way; no agent reaches it. After an act hz wakes the iPhones
+  with an empty background push, so steps they scheduled themselves stop.

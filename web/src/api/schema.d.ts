@@ -1985,6 +1985,29 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/org/calendar-answer": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Answer one invitation; its organiser hears from the calendar.
+         * @description Answer one invitation; its organiser hears from the calendar.
+         *
+         *     Raises:
+         *         HeinzelError: If the calendar did not confirm the answer.
+         */
+        post: operations["org_calendar_answer"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/org/calendar-choose": {
         parameters: {
             query?: never;
@@ -5896,6 +5919,8 @@ export interface components {
          * @description The meeting you are in now and your next one, or why they can't be read.
          */
         Agenda: {
+            /** @description A meeting you have not answered or said maybe to (its `response`) that starts no later than `next`; none if there is none. */
+            asked?: components["schemas"]["Event"] | null;
             /**
              * Calendar
              * @description The adapter bound to `calendar`, e.g. google, also when that binding can't be used; none when no calendar is connected.
@@ -5913,7 +5938,7 @@ export interface components {
              * @description The command that connects a calendar when none is; none otherwise (`problem` says what to do).
              */
             fix?: string | null;
-            /** @description The first event starting after now, not all-day and not cancelled, until the end of tomorrow; none if there is none. */
+            /** @description The first meeting starting after now that you accepted or hold yourself, until the end of tomorrow; none if there is none. One you have not settled is `asked`. */
             next?: components["schemas"]["Event"] | null;
             /**
              * Next Where
@@ -5936,6 +5961,12 @@ export interface components {
              * @description Your IANA time zone when known.
              */
             timezone?: string | null;
+            /**
+             * Unanswered
+             * @description How many invitations until the end of tomorrow you have not answered.
+             * @default 0
+             */
+            unanswered: number;
             /**
              * Web Label
              * @description The calendar's name for "Open in ...", e.g. Google Calendar; none without one.
@@ -6595,6 +6626,12 @@ export interface components {
              * @description The bound adapter whose calendar ids these are.
              */
             adapter?: string | null;
+            /**
+             * Answerable
+             * @description Whether an invitation can be answered from here.
+             * @default false
+             */
+            answerable: boolean;
             /**
              * Calendars
              * @description Readable calendars, or none for a single-calendar adapter.
@@ -12061,10 +12098,10 @@ export interface components {
             guests: components["schemas"]["GuestGroups"];
             /**
              * Kind
-             * @description `now` while it runs, `ended` just after, `next` before it, `then` for the second.
+             * @description `now` while it runs, `ended` just after, `next` before it, `then` for the second, `asked` for one you have not answered or said maybe to.
              * @enum {string}
              */
-            kind: "now" | "next" | "ended" | "then";
+            kind: "now" | "next" | "ended" | "then" | "asked";
             /**
              * Late
              * @description `now` only: it started under 15 minutes ago and join is offered.
@@ -12082,6 +12119,14 @@ export interface components {
          * @description The cards of every surface, and what they need to say so in words.
          */
         MeetingCards: {
+            /**
+             * Answerable
+             * @description Whether an invitation can be answered from here.
+             * @default false
+             */
+            answerable: boolean;
+            /** @description A meeting you have not answered or said maybe to, before the next settled one: named as such, never as the next one. */
+            asked?: components["schemas"]["MeetingCard"] | null;
             /** @description The countdown object to act on; none when the countdown is off or finished. */
             countdown?: components["schemas"]["CountdownRef"] | null;
             /**
@@ -12114,6 +12159,12 @@ export interface components {
              * @description Your IANA time zone when known.
              */
             timezone?: string | null;
+            /**
+             * Unanswered
+             * @description How many invitations until the end of tomorrow are unanswered.
+             * @default 0
+             */
+            unanswered: number;
             /**
              * V
              * @description The body's version.
@@ -21051,6 +21102,20 @@ export interface components {
              */
             body: string;
         };
+        /** org_calendar_answer_Input */
+        org_calendar_answer_Input: {
+            /**
+             * Event
+             * @description The invitation's id, one occurrence.
+             */
+            event: string;
+            /**
+             * Response
+             * @description Your answer.
+             * @enum {string}
+             */
+            response: "accepted" | "tentative" | "declined";
+        };
         /** org_calendar_choose_Input */
         org_calendar_choose_Input: {
             /**
@@ -21734,6 +21799,7 @@ export type SchemaHeinzelSearchConversationInput = components['schemas']['heinze
 export type SchemaHeinzelSetLevelInput = components['schemas']['heinzel_set_level_Input'];
 export type SchemaHeinzelShareDraftLinkInput = components['schemas']['heinzel_share_draft_link_Input'];
 export type SchemaOrgAttentionWebActInput = components['schemas']['org_attention_web_act_Input'];
+export type SchemaOrgCalendarAnswerInput = components['schemas']['org_calendar_answer_Input'];
 export type SchemaOrgCalendarChooseInput = components['schemas']['org_calendar_choose_Input'];
 export type SchemaOrgCalendarSelectionInput = components['schemas']['org_calendar_selection_Input'];
 export type SchemaOrgCalendarWorkingLocationInput = components['schemas']['org_calendar_working_location_Input'];
@@ -24875,6 +24941,39 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["CalendarWeek"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    org_calendar_answer: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["org_calendar_answer_Input"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Event"];
                 };
             };
             /** @description Validation Error */

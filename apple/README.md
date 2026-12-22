@@ -176,19 +176,28 @@ reads it afresh, so no restart is needed. A calendar must be connected.
   holds: the Heinzel named like the countdown's speaker, else the first one created. Read once per countdown and every
   5 minutes. Without a look, an old hz or a failed read: the default look and hz's speaker name; without the script:
   the small drawn head. A hat or shirt left on "theme default" is drawn in the default colours.
-- **Join:** before a meeting with an https video link, Join is there the whole time the countdown is shown (hz's
-  `JOIN_OPENS`, 10 minutes) and stays at least 2 minutes after the start. On the Mac, Join is a video icon button
-  ("Join video call"); before it opens, a video icon and the time it opens; a meeting without a link shows a
-  struck-through video icon ("No video link" as tooltip and accessibility label).
-- **On my way:** before a meeting somewhere to travel to (hz's `address`: a location that is no link, video service or
-  booked room), whatever you answered. One click switches the countdown to going: no sound, no push, Join stays. Where
-  someone else organises the meeting and mail can be written, it first shows the message ("I'm on my way to ...") and
-  goes only on Send; an unanswered invitation or a meeting of your own tells nobody. On the way, the address opens
-  Apple Maps' directions and shows the time by car, from MapKit and only with location access already given to
-  Heinzel (it never asks); without it, no time.
-- Running late, Can't attend and Stay longer before a next meeting first show a draft; only Send or Decline under
-  its exact text approves it. hz offers them only while the connected mail (message) or calendar (decline) serves
-  writes. "Sent" and "declined" are taken from hz's answer alone; if it failed, the draft stays.
+- **Which buttons:** hz decides them (`services/core/_attention_choices.py`): which acts, their order, the one filled
+  button and what is behind **…**, served as `choices` with the countdown and with the meeting cards. The Mac window, the
+  menu bar page, the web cards, the Live Activity and the notifications only draw them, with the same words
+  (`AttentionWords`, `calendar.act.*`). An act or word this app does not know is left out; for an hz without `choices` the
+  row comes from its `can`. In order: Join (a quiet struck-through camera when there is no link), On my way, Running late,
+  Stay longer; behind **…** Meeting ended, Can't attend, Mute, Hide. Filled is On my way before a meeting in a room or at
+  an address, Join before a call, Meeting ended with nothing after.
+- **On my way:** one click, no question, nothing is sent. The running meeting counts as ended; no sound, push, red or
+  worried face follows on any device. It shows place and start, says once that it has started, and closes on Join, I'm
+  there or 5 minutes after the start. Tell them I'm coming (behind **…**) shows a message first; Not going yet brings the
+  countdown back. An address opens Apple Maps' directions and shows the time by car, from MapKit and only with location
+  access already given to Heinzel (it never asks).
+- **By my answer:** accepted or my own as above. Maybe: at the top, never the middle, one soft step at the start.
+  Not answered: small at the top, silent; Accept, Maybe and Decline first, Join and On my way behind **…** also accept and
+  say so. Declined: nowhere, also not through a copy in another calendar.
+- **A gap** of up to 15 minutes to the next meeting: the clock runs to the end, then to the next start; nothing says late
+  before that start. The iPhone schedules the start's own steps ahead (`….next`), and a push of the same step stays silent.
+- **Two at the same time:** the accepted one leads; the other is one quiet line below with its own Join.
+- Running late, Can't attend, Tell them and Stay longer before a next meeting first show a draft; only Send or Decline
+  under its exact text approves it. For a meeting of your own, Running late goes to its guests. hz offers them only while
+  the connected mail (message) or calendar (decline, accept) serves writes. "Sent" and "declined" are taken from hz's
+  answer alone; if it failed, the draft stays.
 
 - **Pushed steps:** with `push_notices`, `[system.notify] push` and this iPhone's **Push to this device** also on,
   the computer whose hz holds the calendar pushes the same steps (background service, never early, nothing for muted,

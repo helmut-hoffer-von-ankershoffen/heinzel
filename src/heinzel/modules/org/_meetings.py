@@ -15,7 +15,7 @@ from pydantic import AwareDatetime, BaseModel, Field
 from heinzel import Event, Invitee
 from heinzel.kernel import clean_text
 from heinzel.modules.org._agenda import LOOKAHEAD_DAYS, Agenda, CalendarWeek
-from heinzel.services.core._attention import COUNTED_KINDS, Object, is_meeting
+from heinzel.services.core._attention import COUNTED_KINDS, Object, is_meeting, titled
 from heinzel.services.core._attention_choices import Act, Choice, permitted
 
 LATE_WINDOW = timedelta(minutes=15)
@@ -31,7 +31,7 @@ RUNNING_ONLY = frozenset({"extend", "ended"})
 _ANSWERS = ("accepted", "tentative", "pending", "declined")
 _YOU = "You"
 
-Kind = Literal["now", "next", "ended", "then"]
+Kind = Literal["now", "next", "ended", "then", "asked"]
 Relation = Literal["back_to_back", "overlap"]
 
 
@@ -57,7 +57,10 @@ class GuestGroups(BaseModel):
 class MeetingCard(BaseModel):
     """One card: a meeting, how it stands now and what may be done about it."""
 
-    kind: Kind = Field(description="`now` while it runs, `ended` just after, `next` before it, `then` for the second.")
+    kind: Kind = Field(
+        description="`now` while it runs, `ended` just after, `next` before it, `then` for the second, "
+        "`asked` for one you have not answered or said maybe to."
+    )
     event: Event = Field(description="The meeting, as the calendar connector gave it.")
     late: bool = Field(default=False, description="`now` only: it started under 15 minutes ago and join is offered.")
     relation: Relation | None = Field(
@@ -95,6 +98,13 @@ class MeetingCards(BaseModel):
     timezone: str | None = Field(default=None, description="Your IANA time zone when known.")
     first: MeetingCard | None = Field(description="NOW, ENDED or NEXT; none when nothing is running or coming.")
     then: MeetingCard | None = Field(description="THEN: the meeting after the first, until the end of tomorrow.")
+    asked: MeetingCard | None = Field(
+        default=None,
+        description="A meeting you have not answered or said maybe to, before the next settled one: named as such, "
+        "never as the next one.",
+    )
+    unanswered: int = Field(default=0, description="How many invitations until the end of tomorrow are unanswered.")
+    answerable: bool = Field(default=False, description="Whether an invitation can be answered from here.")
     web_label: str | None = Field(
         default=None, description="The calendar's name for `Open in ...`, e.g. Google Calendar."
     )
@@ -219,9 +229,7 @@ def _ended(pool: list[Event], now: datetime, item: Object | None) -> Event | Non
 
 def _then(pool: list[Event], first: Event, now: datetime, cutoff: datetime) -> Event | None:
     after = max(now.astimezone(UTC), first.start.astimezone(UTC))
-    later = [
-        e for e in pool if e.start.astimezone(UTC) > after and e.start.astimezone(UTC) < cutoff and not _same(e, first)
-    ]
+    later = [e for e in pool if titled(e) and after < e.start.astimezone(UTC) < cutoff and not _same(e, first)]
     return min(later, key=lambda e: (e.start.astimezone(UTC), e.id), default=None)
 
 
@@ -256,6 +264,8 @@ def read_meetings(
         timezone=agenda.timezone,
         first=None,
         then=None,
+        unanswered=agenda.unanswered,
+        answerable=agenda.writable is True,
         web_label=agenda.web_label,
         web_today=agenda.web_today,
         countdown_target=None if attention is None or attention.done is not None else attention.target,
@@ -286,9 +296,10 @@ def read_meetings(
         first = _card("next", coming, owner_email, attention)
     else:
         first = None
+    asked = None if agenda.asked is None else _card("asked", agenda.asked, owner_email, attention)
     then: MeetingCard | None = None
     if first is not None and (follow := _then(pool, first.event, now, cutoff)) is not None:
         then = _card("then", follow, owner_email, attention).model_copy(
             update={"relation": _relation(first.event, follow)}
         )
-    return empty.model_copy(update={"first": first, "then": then})
+    return empty.model_copy(update={"first": first, "then": then, "asked": asked})

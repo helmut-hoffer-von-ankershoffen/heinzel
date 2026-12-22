@@ -60,7 +60,10 @@ export function MeetingActs({
     setMore(false);
     void acts.run(choice, card.event.id);
   };
-  const draw = (choice: Choice) => <Act key={choice.word} choice={choice} state={state} small={small} press={press} />;
+  const tight = row.filter((choice) => !choice.more).length > 3;
+  const draw = (choice: Choice) => (
+    <Act key={choice.word} choice={choice} state={state} small={small} tight={tight} press={press} />
+  );
   return (
     <>
       {state.cards?.countdown?.going && row.some((choice) => choice.act === "back") && !bar && (
@@ -68,7 +71,7 @@ export function MeetingActs({
       )}
       {row.length > 0 && !(mine && acts.pending && !bar) && (
         <div
-          className={cn("flex w-full flex-wrap items-center gap-2 max-sm:gap-1.5", barred && "max-sm:hidden")}
+          className={cn("flex w-full flex-wrap items-center gap-2 max-sm:gap-1", barred && "max-sm:hidden")}
           data-meeting-acts=""
         >
           {row.filter((choice) => !choice.more).map(draw)}
@@ -80,7 +83,7 @@ export function MeetingActs({
               title={t("calendar.card.more")}
               aria-label={t("calendar.card.more")}
               aria-expanded={more}
-              className={cn(small && "size-8", "pointer-coarse:size-11")}
+              className={cn(small && "size-8", "max-sm:w-9 pointer-coarse:h-11 sm:pointer-coarse:w-11")}
               onClick={() => setMore(!more)}
             >
               <Ellipsis aria-hidden="true" />
@@ -99,11 +102,14 @@ function Act({
   choice,
   state,
   small,
+  tight,
   press,
 }: {
   choice: Choice;
   state: MeetingState;
   small: boolean;
+  /** Four buttons or more: on a phone they give up their icons and some padding. */
+  tight: boolean;
   press: (choice: Choice) => void;
 }) {
   const Icon = ICONS[choice.word];
@@ -120,12 +126,12 @@ function Act({
       type="button"
       variant={choice.primary ? "solid" : "outline"}
       size={small ? "sm" : "default"}
-      className="max-sm:px-2.5 pointer-coarse:min-h-11"
+      className={cn(tight ? "max-sm:px-2" : "max-sm:px-2.5", "pointer-coarse:min-h-11")}
       disabled={state.acts.busy}
       onClick={() => press(choice)}
     >
       {/* On a phone only the camera keeps its icon, so the row and More stay on one line. */}
-      {Icon && <Icon aria-hidden="true" className={cn(Icon !== Video && "max-sm:hidden")} />}
+      {Icon && <Icon aria-hidden="true" className={cn((tight || Icon !== Video) && "max-sm:hidden")} />}
       {text}
     </Button>
   );

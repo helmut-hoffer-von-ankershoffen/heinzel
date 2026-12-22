@@ -52,7 +52,10 @@ def render_agenda(agenda: Agenda) -> RenderableType:
     now.append(_event(current, "until", current.end, agenda.now) if current else "free")
     then = Text("Next: ")
     then.append(_event(upcoming, "at", upcoming.start, agenda.now) if upcoming else "nothing until the end of tomorrow")
-    return Group(now, then)
+    if agenda.asked is None:
+        return Group(now, then)
+    word = "Not answered" if agenda.asked.response == "pending" else "Maybe"
+    return Group(now, Text(f"{word}: {_event(agenda.asked, 'at', agenda.asked.start, agenda.now)}"), then)
 
 
 def _event(event: Event, word: str, at: datetime, now: datetime) -> str:

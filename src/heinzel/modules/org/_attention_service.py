@@ -52,8 +52,8 @@ from heinzel.services.core._attention import (
     Object,
     Speaker,
     State,
-    alerts,
     anchor,
+    asked,
     coming,
     ending,
     plan,
@@ -62,6 +62,7 @@ from heinzel.services.core._attention import (
     start_key,
     upcoming,
 )
+from heinzel.services.core._attention_alerts import alerts
 from heinzel.services.core._attention_choices import Act, permitted
 
 FEATURE = "attention_countdown"
@@ -238,6 +239,7 @@ def serve_read(source: Source, writes: Writes | None = None, speaker: Speaker | 
         object=item,
         running=running(found.events, now, found.home),
         coming=coming(found.events, now, found.home),
+        asked=asked(found.events, now, found.home),
     )
 
 
@@ -415,10 +417,12 @@ def _carry(  # noqa: PLR0913, PLR0917 - the approved draft's parts and who speak
                     made.append(extension)
         elif record is not None and record.draft is None and draft.effect != "answer":
             records[item.id] = record.model_copy(update={"draft": draft})
-        body = {**_body(found, records, folder, now, writes, speaker), outcome: done}
+        body: dict[str, JsonValue] = {**_body(found, records, folder, now, writes, speaker), outcome: done}
     if done:
         return AttentionAnswer(status=HTTPStatus.OK, body=body)
-    body = {**body, "error": error} if draft.effect == "answer" else {**body, "error": error, "draft": draft.shown()}
+    body["error"] = error
+    if draft.effect != "answer":
+        body["draft"] = draft.shown()
     return AttentionAnswer(status=HTTPStatus.BAD_GATEWAY, body=body)
 
 

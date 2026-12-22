@@ -141,6 +141,8 @@ struct MeetingCards: Decodable, Equatable, Sendable {
     var timezone: String?
     var first: MeetingCard?
     var then: MeetingCard?
+    /// Not answered, or maybe, before the next settled one; nil from an older hz.
+    var asked: MeetingCard?
     var webLabel: String?
     var webToday: String?
     var countdownTarget: Int?
@@ -149,7 +151,7 @@ struct MeetingCards: Decodable, Equatable, Sendable {
     var fix: String?
 
     private enum Keys: String, CodingKey {
-        case v, now, timezone, first, then, webLabel, webToday, countdownTarget, countdown, problem, fix
+        case v, now, timezone, first, then, asked, webLabel, webToday, countdownTarget, countdown, problem, fix
     }
     init(from decoder: any Decoder) throws {
         let values = try decoder.container(keyedBy: Keys.self)
@@ -158,6 +160,7 @@ struct MeetingCards: Decodable, Equatable, Sendable {
         timezone = try values.decodeIfPresent(String.self, forKey: .timezone)
         first = try values.decodeIfPresent(MeetingCard.self, forKey: .first)
         then = try values.decodeIfPresent(MeetingCard.self, forKey: .then)
+        asked = try values.decodeIfPresent(MeetingCard.self, forKey: .asked)
         webLabel = try values.decodeIfPresent(String.self, forKey: .webLabel)
         webToday = try values.decodeIfPresent(String.self, forKey: .webToday)
         countdownTarget = try values.decodeIfPresent(Int.self, forKey: .countdownTarget)
@@ -190,6 +193,10 @@ struct MeetingCards: Decodable, Equatable, Sendable {
 
     /// The state in words, for VoiceOver on the status item. Nil when there is nothing to say.
     func spoken(now: Date) -> String? {
+        if let asked, first?.kind != "now" {
+            let word = asked.event.response == "tentative" ? "Maybe" : "Not answered"
+            return "\(word): \(asked.event.title) in \(Self.minutes(asked.event.start.timeIntervalSince(now)))"
+        }
         guard let first else { return nil }
         let title = first.event.title
         switch first.kind {

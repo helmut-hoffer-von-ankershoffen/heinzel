@@ -353,12 +353,19 @@ final class CountdownModel {
     /// The meeting that starts next, as hz's last read named it.
     private(set) var coming: AttentionRunning?
 
+    /// What is not answered, or maybe, before it.
+    private(set) var asked: AttentionRunning?
+
     /// Beside the menu bar icon: the countdown while its window is put away, else the time left in the meeting
-    /// running now, for its whole length, else the time until the next one. hz names only real meetings for both: no
+    /// running now, for its whole length, else the time until the next one; one not answered before it says so. hz names only real meetings for both: no
     /// all-day or day-long block, nobody else's entry, nothing declined, tentative or free.
     var menuBarText: String? {
         if away { return presentation?.countdown }
-        return running?.timeLeft(at: now) ?? coming?.timeUntil(at: now)
+        if let left = running?.timeLeft(at: now) { return left }
+        if let asked, let wait = asked.timeUntil(at: now) {
+            return (asked.answer == "tentative" ? "Maybe" : "Not answered") + " · \(wait)"
+        }
+        return coming?.timeUntil(at: now)
     }
 
     /// The large menu bar window's countdown row ("Planning starts in 12:34") while the window is put away.
@@ -707,12 +714,14 @@ final class CountdownModel {
         case .received(let response):
             running = response.running
             coming = response.coming
+            asked = response.asked
             apply(response.object)
             await refreshLook()
             await updateTravel()
         case .off, .rejected:
             running = nil
             coming = nil
+            asked = nil
             apply(nil)
         case .unavailable: break
         }

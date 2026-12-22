@@ -178,8 +178,8 @@ def _unanswered(*, link: bool, can: Can) -> list[Choice]:
         return [*going, *_hiding(sounds=False)]
     return [
         Choice(act="accept", word="accept", primary=True),
-        Choice(act="decline", word="decline_invitation", tells=True),
         Choice(act="tentative", word="maybe"),
+        Choice(act="decline", word="decline_invitation", tells=True),
         *going,
         *_hiding(sounds=False),
     ]

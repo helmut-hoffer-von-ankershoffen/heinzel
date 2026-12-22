@@ -29,8 +29,6 @@ WAY = timedelta(minutes=5)  # on the way, the object is gone this long after the
 JOIN_CLOSES = timedelta(minutes=2)  # and stays offered at least this long after it, whoever else is invited
 ALONE = timedelta(minutes=1)  # a block without other people or a link is gone this long after its start: nobody waits
 TEXT_LIMIT = 120
-ALERT_OFFSETS = (-5, -2, -1, 0, 2)  # minutes from the target at which a step alerts, as the apps schedule them
-SHORT_TITLE = 40  # a title as a line shows it
 
 DoneKind = Literal["joined", "declined", "ended", "missed"]
 
@@ -61,6 +59,12 @@ COUNTED_KINDS = frozenset({"default", "from_gmail"})
 
 DAY = timedelta(days=1)
 """An entry this long or longer is a day block (time off, a hackathon week), never a meeting."""
+
+
+class Asked(Running):
+    """A meeting coming up that you have not settled: named as such, never as your next one."""
+
+    answer: Literal["pending", "tentative"] = Field(description="Not answered yet, or you said maybe.")
 
 
 class Next(_Record):
@@ -193,6 +197,10 @@ class AttentionRead(BaseModel):
     coming: Running | None = Field(
         default=None, description="The meeting that starts next within the read window; null if none does."
     )
+    asked: Asked | None = Field(
+        default=None,
+        description="A meeting you have not answered or said maybe to, starting no later than `coming`; null if none.",
+    )
 
 
 class CountdownAlert(_Record):
@@ -307,6 +315,35 @@ def coming(events: list[Event], now: datetime, home: str | None = None) -> Runni
     return _running(event, _Where(events, home))
 
 
+def unsettled(events: list[Event], now: datetime, before: datetime | None = None) -> Event | None:
+    """The first meeting you have not answered or said maybe to, coming up or just begun, starting by `before`.
+
+    Raises:
+        ValueError: If now is not timezone-aware.
+    """
+    _aware(now)
+    found = [
+        event
+        for event in events
+        if is_meeting(event)
+        and not titled(event)
+        and event.start > now - MISSED
+        and event.end > now
+        and (before is None or event.start <= before)
+    ]
+    return min(found, key=lambda event: (event.start, event.end, event.id), default=None)
+
+
+def asked(events: list[Event], now: datetime, home: str | None = None) -> Asked | None:
+    """`unsettled` by the next settled start, with its place line, for the Mac's menu bar title."""
+    nearest = coming(events, now, home)
+    event = unsettled(events, now, None if nearest is None else datetime.fromtimestamp(nearest.start, UTC))
+    if event is None or event.start <= now:
+        return None
+    shown = _running(event, _Where(events, home)).model_dump()
+    return Asked(**shown, answer="tentative" if event.response == "tentative" else "pending")
+
+
 @dataclass(frozen=True)
 class _Where:
     """What places a meeting's location line: the events (for the day's working location) and the home zone."""
@@ -392,90 +429,6 @@ def stage(item: Object, now: datetime) -> int:
     if minutes < 0:
         return 5
     return sum(minutes <= limit for limit in (5, 2, 1, 0))
-
-
-def alerts(item: Object) -> list[CountdownAlert]:
-    """The alerting steps of `item`, as `AttentionNotifications.plan` and `AttentionPresentation` of the apps have them.
-
-    None for a muted, skipped, quiet or finished object, or once you are going.
-    With nothing after the meeting only its end alerts; before a meeting you said maybe to, only its start, softly.
-    A meeting that ends before the next one starts has no late step: nobody is late yet.
-    """
-    if (
-        item.done is not None
-        or item.skip
-        or item.muted
-        or item.quiet
-        or item.mode not in {"free", "meet-none", "meet-follow"}
-    ):
-        return []
-    # Nothing after the meeting: only its end is worth a push.
-    offsets: tuple[int, ...] = (0,) if item.mode == "meet-none" or item.level == "soft" else ALERT_OFFSETS
-    if _gap(item):
-        offsets = tuple(offset for offset in offsets if offset <= 0)
-    return [
-        CountdownAlert(
-            object=item.id,
-            offset=offset,
-            due=item.target + offset * 60,
-            title=item.speaker.name,
-            body=_spoken(item, offset),
-            sound=_sound(item, offset),
-        )
-        for offset in offsets
-    ]
-
-
-def _sound(item: Object, offset: int) -> Literal["standard", "tap"]:
-    """00:00 of a meeting that ends rings; the free 00:00 and the other follow-up steps tap as before."""
-    if item.level == "soft":
-        return "tap"
-    if item.mode == "free":
-        return "tap" if offset == 0 else "standard"
-    return "standard" if offset == 0 else "tap"
-
-
-def _gap(item: Object) -> int:
-    """Whole minutes between the running meeting's end and the next start, rounded up; 0 when they touch."""
-    if item.mode != "meet-follow" or item.next_start is None:
-        return 0
-    return max(0, math.ceil((item.next_start - item.target) / 60))
-
-
-def _short(title: str | None) -> str:
-    text = "(no title)" if title is None else title
-    return text if len(text) <= SHORT_TITLE else text[: SHORT_TITLE - 1].strip() + "…"
-
-
-def _spoken(item: Object, offset: int) -> str:
-    """The line of the free or follow-up countdown at an alerting step (`-offset` minutes left)."""
-    if item.mode == "meet-none":
-        return "Time is up."
-    if item.mode == "meet-follow" and item.level == "soft":
-        return f"Time is up. {_short(item.next.title if item.next else None)} is next, you said maybe."
-    current = _short(item.current.title if item.current else None)
-    following_title = _short(item.next.title if item.next else None)
-    if item.mode == "free":
-        if item.level == "soft":
-            return f"{following_title} starts now. You said maybe."
-        return {
-            -5: f"{following_title} in 5 minutes.",
-            -2: "2 minutes. Time to get up.",
-            -1: "One minute. They are waiting.",
-            0: "Now.",
-            2: "2 min late.",
-        }[offset]
-    gap = _gap(item)
-    up = "Time is up. They expect you now." if item.told else f"{following_title} now. {current} is over time."
-    if gap:
-        up = f"Time is up. {following_title} in {gap} minute{'' if gap == 1 else 's'}."
-    return {
-        -5: f"5 minutes left here. {following_title} is next.",
-        -2: f"2 minutes, then {following_title}.",
-        -1: f"One minute, then {following_title}.",
-        0: up,
-        2: f"2 min late for {following_title}.",
-    }[offset]
 
 
 def is_meeting(event: Event) -> bool:

@@ -17,8 +17,8 @@ from heinzel.services.core._attention import (
     Next,
     Object,
     Speaker,
-    alerts,
 )
+from heinzel.services.core._attention_alerts import alerts
 
 pytestmark = pytest.mark.unit
 

@@ -252,7 +252,10 @@ struct AttentionRunning: Codable, Equatable, Sendable {
     /// Where it is as one short line, from hz's one formatter; nil when unknown and from an hz before .79.
     var placeLine: String? = nil
 
-    enum CodingKeys: String, CodingKey { case title, start, end, placeLine = "where" }
+    /// On `asked` only: `pending` (not answered) or `tentative` (maybe).
+    var answer: String? = nil
+
+    enum CodingKeys: String, CodingKey { case title, start, end, placeLine = "where", answer }
 
     /// "1 h 12" or "38 min" (minutes round up), then "9:59" in the last ten minutes; nil once it has ended.
     func timeLeft(at now: Date) -> String? {
@@ -281,6 +284,8 @@ struct AttentionResponse: Codable, Equatable, Sendable {
     var running: AttentionRunning? = nil
     /// The meeting that starts next within hz's read window; nil if none does and from an hz that doesn't send it.
     var coming: AttentionRunning? = nil
+    /// A meeting not answered, or answered maybe, no later than `coming`: named as such, never as the next one.
+    var asked: AttentionRunning? = nil
     var draft: AttentionDraft? = nil
     /// Answers to `approve`: true only once the adapter confirmed the message or the decline.
     var sent: Bool? = nil

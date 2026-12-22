@@ -9,7 +9,7 @@ import { useMeetings } from "./meetings";
 
 export function MeetingTile({ onOpen }: { onOpen?: () => void }) {
   const cards = useMeetings();
-  if (!cards.data || cards.data.problem || !cards.data.first) return null;
+  if (!cards.data || cards.data.problem || !(cards.data.first || cards.data.asked)) return null;
   return (
     <li
       data-widget="meeting-tile"

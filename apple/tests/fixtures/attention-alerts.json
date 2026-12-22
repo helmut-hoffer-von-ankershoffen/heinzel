@@ -513,8 +513,8 @@
       "done": null,
       "can": [
         "accept",
-        "decline",
         "tentative",
+        "decline",
         "join",
         "onmyway",
         "mute",
@@ -534,21 +534,21 @@
           "accept": false
         },
         {
-          "act": "decline",
-          "word": "decline_invitation",
-          "more": false,
-          "primary": false,
-          "enabled": true,
-          "tells": true,
-          "accept": false
-        },
-        {
           "act": "tentative",
           "word": "maybe",
           "more": false,
           "primary": false,
           "enabled": true,
           "tells": false,
+          "accept": false
+        },
+        {
+          "act": "decline",
+          "word": "decline_invitation",
+          "more": false,
+          "primary": false,
+          "enabled": true,
+          "tells": true,
           "accept": false
         },
         {

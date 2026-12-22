@@ -10,6 +10,7 @@ import { spanText } from "@/layout/calendarModel";
 import { SignInProblem } from "@/layout/SignInProblem";
 import { conferenceLink } from "@/lib/conferenceLink";
 import { cn } from "@/lib/utils";
+import { AnswerButtons, LOOK, type Look, lookOf } from "./answer";
 import { MeetingActs, rowOf } from "./MeetingActs";
 import {
   type CardEvent,
@@ -76,12 +77,19 @@ function Cards_({ variant, state }: { variant: Variant; state: MeetingState }) {
   const full = variant === "window" || variant === "sidebar";
   return (
     <div className="space-y-3" data-variant={variant} data-offline={offline || undefined}>
+      {/* Before the next one, or after the meeting that runs: where it falls in the day. */}
+      {cards.asked && chosen?.kind !== "now" && (
+        <FirstCard card={cards.asked} cards={cards} now={now} variant={variant} state={state} />
+      )}
       {chosen ? (
         <FirstCard card={chosen} cards={cards} now={now} variant={variant} state={state} />
-      ) : (
+      ) : cards.asked ? null : (
         <Block label={{ text: t("calendar.card.nextBare"), tone: "ink" }}>
           <p className="text-[17px] text-foreground">{t("calendar.card.nothing")}</p>
         </Block>
+      )}
+      {cards.asked && chosen?.kind === "now" && (
+        <FirstCard card={cards.asked} cards={cards} now={now} variant={variant} state={state} />
       )}
       {cards.then && (
         <ThenCard
@@ -99,11 +107,19 @@ function Cards_({ variant, state }: { variant: Variant; state: MeetingState }) {
 }
 
 /** A label above its card; the label is the card's name for assistive technology. */
-function Block({ label, children }: { label: Label; children: ReactNode }) {
+function Block({ label, look = "settled", children }: { label: Label; look?: Look; children: ReactNode }) {
   return (
     <section aria-label={label.text} className="space-y-1.5">
       <p className={cn("text-[13px] font-medium tracking-wide uppercase", TONE[label.tone])}>{label.text}</p>
-      <div className="min-w-0 space-y-2 rounded-xl border border-border bg-card p-3 text-sm">{children}</div>
+      <div
+        data-look={look}
+        className={cn(
+          "min-w-0 space-y-2 rounded-xl p-3 text-sm",
+          look === "settled" ? "border border-border bg-card" : LOOK[look],
+        )}
+      >
+        {children}
+      </div>
     </section>
   );
 }
@@ -166,7 +182,7 @@ function FirstCard({
   const ended = card.kind === "ended";
   const back = cards.then?.relation === "back_to_back" && running;
   return (
-    <Block label={label}>
+    <Block label={label} look={lookOf(event)}>
       <div className="flex items-start gap-1.5">
         <h3 className={cn("min-w-0 flex-1 font-semibold break-words", running ? "text-[20px]" : "text-[17px]")}>
           {title}
@@ -199,6 +215,7 @@ function FirstCard({
         small={compact}
         barred={variant === "sidebar" && barCard(state) === card}
       />
+      {card.kind === "asked" && !row.length && cards.answerable && !state.offline && <AnswerButtons event={event} />}
       {!compact && <Guests card={card} running={running} />}
       {compact && <CompactGuests card={card} />}
       {!compact && !running && <NotesAndOrganizer event={event} />}
@@ -303,7 +320,9 @@ function Guests({ card, running }: { card: MeetingCard; running: boolean }) {
   const [open, setOpen] = useState(!running);
   const g = card.guests;
   const all = g.accepted.length + g.tentative.length + g.pending.length + g.declined.length + g.unknown.length;
-  const answer = !running && card.event.response && card.event.response !== "accepted" ? card.event.response : null;
+  // The card of a meeting you have not settled says so in its label already.
+  const said = card.kind === "asked" || running;
+  const answer = !said && card.event.response && card.event.response !== "accepted" ? card.event.response : null;
   if (all === 0 && !answer) return null;
   const groups = (
     <dl className="space-y-0.5">
@@ -556,7 +575,7 @@ function ThenCard({
 
 /** The card whose row the phone's bar shows: the one with the filled button. */
 const barCard = ({ cards, ...state }: MeetingState) =>
-  [cards?.first, cards?.then].find(
+  [cards?.asked, cards?.first, cards?.then].find(
     (item) => item && rowOf(item, { ...state, cards }).some((choice) => choice.primary),
   ) ?? null;
 

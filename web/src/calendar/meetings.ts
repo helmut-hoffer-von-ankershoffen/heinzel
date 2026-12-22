@@ -55,7 +55,7 @@ export type GuestGroups = {
   you?: number | null;
 };
 export type MeetingCard = {
-  kind: "now" | "next" | "ended" | "then";
+  kind: "now" | "next" | "ended" | "then" | "asked";
   event: CardEvent;
   late?: boolean;
   relation?: "back_to_back" | "overlap" | null;
@@ -69,6 +69,11 @@ export type MeetingCards = {
   timezone?: string | null;
   first: MeetingCard | null;
   then: MeetingCard | null;
+  /** Not answered, or maybe, before the next settled meeting: named as such, never as the next one. */
+  asked: MeetingCard | null;
+  /** Invitations without an answer until the end of tomorrow. */
+  unanswered: number;
+  answerable: boolean;
   web_label?: string | null;
   web_today?: string | null;
   countdown_target?: number | null;
@@ -130,35 +135,44 @@ export const WORDS = {
   accept_onmyway: "calendar.act.accept_onmyway",
 } as const satisfies Record<Choice["word"], string>;
 
-const full = (card: SchemaMeetingCard | null): MeetingCard | null =>
-  card && {
-    ...card,
-    event: card.event as CardEvent,
-    // A word this page has no text for belongs to a newer server: that act is left out.
-    choices: (card.choices ?? [])
-      .filter((choice) => choice.word in WORDS)
-      .map((choice) => ({
-        ...choice,
-        more: choice.more ?? false,
-        primary: choice.primary ?? false,
-        enabled: choice.enabled ?? true,
-        tells: choice.tells ?? false,
-        accept: choice.accept ?? false,
-      })),
-    guests: {
-      accepted: card.guests.accepted ?? [],
-      tentative: card.guests.tentative ?? [],
-      pending: card.guests.pending ?? [],
-      declined: card.guests.declined ?? [],
-      unknown: card.guests.unknown ?? [],
-      you: card.guests.you ?? null,
-    },
-  };
+const full = (card: SchemaMeetingCard | null | undefined): MeetingCard | null =>
+  card
+    ? {
+        ...card,
+        event: card.event as CardEvent,
+        // A word this page has no text for belongs to a newer server: that act is left out.
+        choices: (card.choices ?? [])
+          .filter((choice) => choice.word in WORDS)
+          .map((choice) => ({
+            ...choice,
+            more: choice.more ?? false,
+            primary: choice.primary ?? false,
+            enabled: choice.enabled ?? true,
+            tells: choice.tells ?? false,
+            accept: choice.accept ?? false,
+          })),
+        guests: {
+          accepted: card.guests.accepted ?? [],
+          tentative: card.guests.tentative ?? [],
+          pending: card.guests.pending ?? [],
+          declined: card.guests.declined ?? [],
+          unknown: card.guests.unknown ?? [],
+          you: card.guests.you ?? null,
+        },
+      }
+    : null;
 
 /** The generated answer with its optional lists filled in, so the cards never test for them. */
 export function normalise(cards: SchemaMeetingCards): MeetingCards {
-  // biome-ignore lint/suspicious/noThenProperty: `then` is the answer's own field (the card after the first)
-  return { ...cards, first: full(cards.first), then: full(cards.then) }; // NOSONAR: the answer's own field
+  return {
+    ...cards,
+    first: full(cards.first),
+    // biome-ignore lint/suspicious/noThenProperty: `then` is the answer's own field (the card after the first)
+    then: full(cards.then), // NOSONAR: the answer's own field
+    asked: full(cards.asked),
+    unanswered: cards.unanswered ?? 0,
+    answerable: cards.answerable ?? false,
+  }; // NOSONAR: the answer's own field
 }
 
 const FAR = 30_000;
@@ -167,7 +181,7 @@ const AROUND = 15 * 60_000;
 
 /** How soon to ask again: every 30 s, every 10 s in the 15 minutes around a start or an end. */
 export function meetingsInterval(cards: MeetingCards | undefined, now = Date.now()): number {
-  const edges = [cards?.first?.event, cards?.then?.event].flatMap((event) =>
+  const edges = [cards?.first?.event, cards?.then?.event, cards?.asked?.event].flatMap((event) =>
     event ? [Date.parse(event.start), Date.parse(event.end)] : [],
   );
   return edges.some((edge) => Math.abs(edge - now) <= AROUND) ? NEAR : FAR;
@@ -215,6 +229,13 @@ export function cardLabel(card: MeetingCard, now: number, cards: MeetingCards): 
     return {
       text: t("calendar.card.now", { left: t("calendar.left", { span: spanText(left) }) }),
       tone: left < 5 ? "warn" : "ink",
+    };
+  }
+  if (card.kind === "asked") {
+    const when = start <= now ? t("calendar.card.now_") : whenText(start, now, zone);
+    return {
+      text: t(card.event.response === "tentative" ? "calendar.card.maybeAt" : "calendar.card.asked", { when }),
+      tone: "ink",
     };
   }
   if (card.kind === "ended") return { text: t("calendar.card.ended", { span: spanBetween(end, now) }), tone: "ink" };

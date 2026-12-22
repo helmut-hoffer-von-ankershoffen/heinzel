@@ -510,7 +510,12 @@ def _editable(week: CalendarWeek, view: CapabilityView) -> CalendarWeek:
     """`week`, saying whether its working locations can be set here (the adapter's optional `set_working_location`)."""
     if week.problem is not None:
         return week
-    return week.model_copy(update={"working_location_editable": location_editable(view, week.adapter)})
+    return week.model_copy(
+        update={
+            "working_location_editable": location_editable(view, week.adapter),
+            "answerable": view.serves(CALENDAR_WRITE)[1] is None,
+        }
+    )
 
 
 # The one answer every surface draws its meeting cards from (the menu bar window, the app's calendar sidebar, the footer
@@ -636,6 +641,37 @@ def calendar_working_location(
         msg = "Name the place you work from."
         raise HeinzelError(msg) from None
     return calendar.set_working_location(day, location)
+
+
+# The person clicks Accept, Maybe or Decline on a card or in an event's details; that click is the confirmation
+# (ADR 0059). Only the web head, behind its session token, offers it, and never an agent.
+@module.operation(
+    name="calendar-answer",
+    read_only=False,
+    private=True,
+    heads={"web"},
+    agents="never",
+    requires=["calendar:write"],
+    # Most calendars are read-only: a calendar that can't write is no Doctor finding; no answer is offered then.
+    health_feature="attention_countdown",
+)
+def calendar_answer(
+    calendar: Calendar,
+    cache: MeetingsCache,
+    event: Annotated[str, Field(min_length=1, max_length=1024, description="The invitation's id, one occurrence.")],
+    response: Annotated[Literal["accepted", "tentative", "declined"], Field(description="Your answer.")],
+) -> Event:
+    """Answer one invitation; its organiser hears from the calendar.
+
+    Raises:
+        HeinzelError: If the calendar did not confirm the answer.
+    """
+    answered = calendar.respond(event, response)
+    cache.forget()
+    if answered.response != response:
+        msg = "The calendar didn't confirm the answer. Look in the calendar before you try again."
+        raise HeinzelError(msg)
+    return answered
 
 
 class CalendarChosen(BaseModel):

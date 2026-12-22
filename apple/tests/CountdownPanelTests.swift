@@ -30,6 +30,8 @@ final class Host: @unchecked Sendable {
     var running: AttentionRunning?
     /// The meeting that starts next, as hz's read names it.
     var coming: AttentionRunning?
+    /// The one not settled before it.
+    var asked: AttentionRunning?
     /// hz is unreachable: every request fails in transport.
     var reachable = true
     /// Every signed act is answered with this status and nothing else.
@@ -97,7 +99,7 @@ final class Host: @unchecked Sendable {
         let asks = ["late", "decline", "extend"].contains(act) || (act == "onmyway" && tellsOnMyWay)
             || (approving && status != 200)
         let data = try JSONEncoder().encode(AttentionResponse(
-            v: 1, object: object, running: running, coming: coming, draft: asks ? draft : nil, sent: approving ? approval.sent : nil,
+            v: 1, object: object, running: running, coming: coming, asked: asked, draft: asks ? draft : nil, sent: approving ? approval.sent : nil,
             error: status == 502 ? "Not done: invented refusal." : nil))
         return (data, HTTPURLResponse(url: request.url!, statusCode: status, httpVersion: nil, headerFields: nil)!)
     }
@@ -666,6 +668,14 @@ struct CountdownPanelTests {
         time.at(0); model.tick()
         await model.refresh()
         precondition(model.menuBarText == "4 min", "\(model.menuBarText ?? "nil")")
+        // One not answered before it is named as such, never as the next one.
+        host.asked = AttentionRunning(title: "Review", start: end + 2 * 60, end: end + 30 * 60, answer: "pending")
+        await model.refresh()
+        precondition(model.menuBarText == "Not answered · 2 min", "\(model.menuBarText ?? "nil")")
+        host.asked?.answer = "tentative"
+        await model.refresh()
+        precondition(model.menuBarText == "Maybe · 2 min")
+        host.asked = nil
         // A running meeting wins over the next one.
         host.running = AttentionRunning(title: "Standup", start: end - 600, end: end + 120)
         await model.refresh()

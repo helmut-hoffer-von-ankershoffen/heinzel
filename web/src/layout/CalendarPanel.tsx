@@ -21,6 +21,7 @@ import { readDeadline } from "@/api/deadline";
 import { keys } from "@/api/keys";
 import { stream } from "@/api/stream";
 import { token } from "@/api/token";
+import { settled } from "@/calendar/answer";
 import { CountdownStrip } from "@/calendar/CountdownStrip";
 import { CalendarLink, DayWeek, type Event, eventKey, useView, useWeek } from "@/calendar/DayWeek";
 import { EventDetail, useEventDetail } from "@/calendar/EventDetail";
@@ -281,6 +282,8 @@ function Panel({ onClose }: { onClose: () => void }) {
           event={detail.event}
           zone={data?.timezone ?? null}
           webLabel={data?.web?.label ?? state?.cards?.web_label}
+          answerable={!!data?.answerable && !offline}
+          onAnswered={detail.replace}
           onClose={detail.close}
         />
       )}
@@ -363,8 +366,8 @@ function TodayStatus({
   now: number;
   tz: string | null;
 }) {
-  const running = day.events.find((item) => rowState(item.event, now).state === "running");
-  const next = nextEvent(day.events, now);
+  const running = day.events.find((item) => settled(item.event) && rowState(item.event, now).state === "running");
+  const next = nextEvent(day.events, now, settled);
   const nothing = t("calendar.statusNothing");
   const now_ = running
     ? t("calendar.statusLeft", {

@@ -1193,6 +1193,17 @@
       "Agenda": {
         "description": "The meeting you are in now and your next one, or why they can't be read.",
         "properties": {
+          "asked": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/Event"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "A meeting you have not answered or said maybe to (its `response`) that starts no later than `next`; none if there is none."
+          },
           "calendar": {
             "anyOf": [
               {
@@ -1249,7 +1260,7 @@
                 "type": "null"
               }
             ],
-            "description": "The first event starting after now, not all-day and not cancelled, until the end of tomorrow; none if there is none."
+            "description": "The first meeting starting after now that you accepted or hold yourself, until the end of tomorrow; none if there is none. One you have not settled is `asked`."
           },
           "next_where": {
             "anyOf": [
@@ -1292,6 +1303,12 @@
             ],
             "description": "Your IANA time zone when known.",
             "title": "Timezone"
+          },
+          "unanswered": {
+            "default": 0,
+            "description": "How many invitations until the end of tomorrow you have not answered.",
+            "title": "Unanswered",
+            "type": "integer"
           },
           "web_label": {
             "anyOf": [
@@ -2379,6 +2396,12 @@
             ],
             "description": "The bound adapter whose calendar ids these are.",
             "title": "Adapter"
+          },
+          "answerable": {
+            "default": false,
+            "description": "Whether an invitation can be answered from here.",
+            "title": "Answerable",
+            "type": "boolean"
           },
           "calendars": {
             "anyOf": [
@@ -12073,12 +12096,13 @@
             "description": "Its guests by answer."
           },
           "kind": {
-            "description": "`now` while it runs, `ended` just after, `next` before it, `then` for the second.",
+            "description": "`now` while it runs, `ended` just after, `next` before it, `then` for the second, `asked` for one you have not answered or said maybe to.",
             "enum": [
               "now",
               "next",
               "ended",
-              "then"
+              "then",
+              "asked"
             ],
             "title": "Kind",
             "type": "string"
@@ -12117,6 +12141,23 @@
       "MeetingCards": {
         "description": "The cards of every surface, and what they need to say so in words.",
         "properties": {
+          "answerable": {
+            "default": false,
+            "description": "Whether an invitation can be answered from here.",
+            "title": "Answerable",
+            "type": "boolean"
+          },
+          "asked": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/MeetingCard"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "A meeting you have not answered or said maybe to, before the next settled one: named as such, never as the next one."
+          },
           "countdown": {
             "anyOf": [
               {
@@ -12203,6 +12244,12 @@
             ],
             "description": "Your IANA time zone when known.",
             "title": "Timezone"
+          },
+          "unanswered": {
+            "default": 0,
+            "description": "How many invitations until the end of tomorrow are unanswered.",
+            "title": "Unanswered",
+            "type": "integer"
           },
           "v": {
             "const": 1,
@@ -27842,6 +27889,34 @@
         "title": "org_attention_web_act_Input",
         "type": "object"
       },
+      "org_calendar_answer_Input": {
+        "additionalProperties": false,
+        "properties": {
+          "event": {
+            "description": "The invitation's id, one occurrence.",
+            "maxLength": 1024,
+            "minLength": 1,
+            "title": "Event",
+            "type": "string"
+          },
+          "response": {
+            "description": "Your answer.",
+            "enum": [
+              "accepted",
+              "tentative",
+              "declined"
+            ],
+            "title": "Response",
+            "type": "string"
+          }
+        },
+        "required": [
+          "event",
+          "response"
+        ],
+        "title": "org_calendar_answer_Input",
+        "type": "object"
+      },
       "org_calendar_choose_Input": {
         "additionalProperties": false,
         "properties": {
@@ -32956,6 +33031,48 @@
           }
         },
         "summary": "Show a week from your selected calendars (all by default; `selection` overrides for this read).",
+        "tags": [
+          "org"
+        ]
+      }
+    },
+    "/org/calendar-answer": {
+      "post": {
+        "description": "Answer one invitation; its organiser hears from the calendar.\n\nRaises:\n    HeinzelError: If the calendar did not confirm the answer.",
+        "operationId": "org_calendar_answer",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/org_calendar_answer_Input"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Event"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Answer one invitation; its organiser hears from the calendar.",
         "tags": [
           "org"
         ]

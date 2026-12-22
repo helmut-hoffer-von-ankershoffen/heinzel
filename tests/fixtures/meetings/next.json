@@ -1,5 +1,7 @@
 {
   "expected": {
+    "answerable": false,
+    "asked": null,
     "countdown": null,
     "countdown_target": null,
     "first": {
@@ -192,6 +194,7 @@
       "relation": null
     },
     "timezone": "UTC",
+    "unanswered": 0,
     "v": 1,
     "web_label": "Calendar",
     "web_today": "https://calendar.example.com/day/2026/12/7"

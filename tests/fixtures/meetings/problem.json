@@ -1,5 +1,7 @@
 {
   "expected": {
+    "answerable": false,
+    "asked": null,
     "countdown": null,
     "countdown_target": null,
     "first": null,
@@ -8,6 +10,7 @@
     "problem": "Calendar unavailable: sign-in expired.",
     "then": null,
     "timezone": "UTC",
+    "unanswered": 0,
     "v": 1,
     "web_label": null,
     "web_today": null

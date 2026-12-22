@@ -21,6 +21,7 @@ import { UpdateStatus } from "../features/runtime/UpdateStatus";
 import { CalendarGlyph } from "./CalendarGlyph";
 import { CalendarFooterBody, useCalendarPane } from "./CalendarPane";
 import { calendarActions } from "./CalendarSummary";
+import { openText } from "./calendarModel";
 import { DurableHeinzelStatus } from "./DurableHeinzelStatus";
 import { HealthStatus } from "./HealthStatus";
 import { PluginsPending } from "./PluginsPending";
@@ -153,13 +154,29 @@ function MeetingItem({ now, onOpen, panelOpen }: Readonly<{ now: Date; onOpen: (
   const url = eventLink(cards.data?.first ?? null, cards.data);
   const webLink = url && cards.data?.web_label ? { label: cards.data.web_label, url } : null;
   const unavailable = model.kind === "unknown";
+  const open = openText(agenda.data, ms);
+  const waiting = agenda.data?.unanswered ?? 0;
+  const spoken = [model.description, open, waiting > 0 ? t("calendar.answer.waiting", { count: waiting }) : null];
   return (
     // Opening the calendar closes this pane, so it never stays over the panel it opened.
     <FooterItem
       label="Calendar"
-      triggerLabel={`Calendar: ${model.description}`}
+      triggerLabel={`Calendar: ${spoken.filter(Boolean).join("; ")}`}
       state={unavailable ? "bad" : "off"}
-      content={<CalendarGlyph model={model} />}
+      content={
+        <span className="relative inline-flex">
+          <CalendarGlyph model={model} />
+          {waiting > 0 && (
+            <span
+              data-unanswered=""
+              aria-hidden="true"
+              className="absolute -top-1.5 -right-2 inline-flex h-3.5 min-w-3.5 items-center justify-center rounded-full border border-dashed border-current bg-background px-0.5 text-[10px] leading-none font-semibold"
+            >
+              {waiting > 9 ? "9+" : waiting}
+            </span>
+          )}
+        </span>
+      }
       className="px-0"
       quiet={panelOpen}
       paneName="Calendar summary"

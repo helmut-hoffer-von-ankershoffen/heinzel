@@ -407,7 +407,7 @@ it("opens a clicked meeting's details with provider, Join, organizer and guests,
   expect(within(sheet).getByRole("heading", { name: "Accepted (1)" })).toBeInTheDocument();
   expect(within(sheet).getByRole("heading", { name: "No answer yet (1)" })).toBeInTheDocument();
   expect(sheet).toHaveTextContent("bob@example.com");
-  expect(sheet).toHaveTextContent("Your answerTentative");
+  expect(sheet).toHaveTextContent("Your answerMaybe");
   expect(within(sheet).getByRole("region", { name: "Agenda" })).toHaveTextContent("Agenda: numbers");
   expect(row).toHaveAttribute("aria-pressed", "true");
   await expectAccessible(container);

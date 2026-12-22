@@ -7,6 +7,7 @@ from pathlib import Path
 
 import pytest
 
+from heinzel.modules.org._calendar_merge import merge_copies
 from heinzel.services.core._attention import (
     HATS,
     Done,
@@ -14,7 +15,7 @@ from heinzel.services.core._attention import (
     Running,
     Speaker,
     State,
-    alerts,
+    asked,
     coming,
     is_meeting,
     plan,
@@ -22,6 +23,7 @@ from heinzel.services.core._attention import (
     speaker_of,
     stage,
 )
+from heinzel.services.core._attention_alerts import alerts
 from heinzel.spec._calendar import Event, EventKind
 from heinzel.spec._contacts import Participant
 from heinzel.spec._org import CalendarSpeaker
@@ -237,7 +239,7 @@ def test_an_unanswered_invitation_is_quiet_and_offers_no_message() -> None:
     assert before is not None
     assert (before.quiet, before.can) == (
         True,
-        ["accept", "decline", "tentative", "join", "onmyway", "mute", "skip"],
+        ["accept", "tentative", "decline", "join", "onmyway", "mute", "skip"],
     )
     during = plan([current(), invited], at(-1))
     assert during is not None
@@ -470,3 +472,24 @@ def test_on_my_way_switches_the_countdown_to_going_and_keeps_join() -> None:
     assert alerts(going) == [], "on the way, nothing rings or pushes"
     assert plan([street], at(4), State(id=first.id, mode="going")).done is None, "never missed"  # type: ignore[union-attr]
     assert plan([street], at(5), State(id=first.id, mode="going")) is None, "gone five minutes after the start"
+
+
+def test_what_is_open_before_the_next_settled_meeting_has_a_name_of_its_own() -> None:
+    open_one = event("a", 10, 40, title="Review").model_copy(update={"response": "pending"})
+    settled = event("b", 30, 60, title="Planning")
+    found = asked([open_one, settled], at(0))
+    assert found is not None
+    assert (found.title, found.answer, found.start) == ("Review", "pending", int(at(10).timestamp()))
+    assert asked([event("b", 5, 60), open_one], at(0)) is None, "after the next one: it waits"
+    maybe = asked([open_one.model_copy(update={"response": "tentative"})], at(0))
+    assert maybe is not None
+    assert maybe.answer == "tentative"
+    assert asked([open_one.model_copy(update={"response": "declined"})], at(0)) is None
+
+
+def test_a_copy_you_declined_in_another_calendar_is_gone_too() -> None:
+    own = event("own", 0, 30).model_copy(update={"response": "declined", "ical_uid": "uid-1"})
+    copy = event("copy", 0, 30).model_copy(update={"response": None, "ical_uid": "uid-1", "organized_by_user": True})
+    merged = [found for _, found in merge_copies([("team", False, copy), ("me", True, own)])]
+    assert [found.id for found in merged] == ["own"]
+    assert plan(merged, at(-5)) is None

@@ -99,6 +99,11 @@ class MeetingsCache:
                     return kept.reads
         return self._read(key, loaders)
 
+    def forget(self) -> None:
+        """Drop the kept reads: what they said was just changed from here."""
+        with self._lock:
+            self._kept = None
+
     def refreshing(self) -> threading.Thread | None:
         """The background read running now, if any; tests join it."""
         return self._refreshing
