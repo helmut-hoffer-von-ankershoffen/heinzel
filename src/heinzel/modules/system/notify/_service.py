@@ -15,6 +15,8 @@ __lazy_modules__ = [
     "heinzel.modules.system.notify._models",
     "heinzel.modules.system.notify._native",
     "heinzel.modules.system.notify._store",
+    "heinzel.modules.system.notify._text",
+    "heinzel.modules.system.notify._told",
     "heinzel.modules.system.notify._upkeep",
     "heinzel.modules.system.notify._watch",
 ]
@@ -26,7 +28,6 @@ import secrets
 import shutil
 import sys
 import threading
-import time
 from collections.abc import Callable, Mapping, Sequence
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
@@ -73,11 +74,11 @@ from heinzel.modules.system.notify._models import (
 )
 from heinzel.modules.system.notify._native import ALLOW, HEINZEL, ICON_CACHE, Native, native
 from heinzel.modules.system.notify._store import Store
-from heinzel.modules.system.notify._told import remember, told_names
+from heinzel.modules.system.notify._text import event_route, no_url, with_command
+from heinzel.modules.system.notify._told import DamagedNotices
 from heinzel.modules.system.notify._upkeep import clean, install_app, look_after, open_command
 from heinzel.modules.system.notify._watch import calendar_keys as _calendar_keys
 from heinzel.modules.system.notify._watch import daemon_state, doctor_problems, watch
-from heinzel.services.core._durable_state import kept_copies
 
 logger = logging.getLogger(__name__)
 _EVENTS = get_logger("system.notify")
@@ -93,10 +94,6 @@ SETTINGS_URL = "x-apple.systempreferences:com.apple.Notifications-Settings.exten
 STALE = timedelta(hours=12)
 """A notice that waited longer than this to be shown doesn't pop up any more; it stays in the list."""
 MAX_LOG_PROBLEM = 280
-
-
-COPIES_EVERY = 60.0
-"""Seconds between two looks for files hz set aside."""
 
 
 class NotifyService(DeviceActionPort):
@@ -124,13 +121,11 @@ class NotifyService(DeviceActionPort):
         """
         self.settings = notify
         self.store = Store(settings.state_dir / "notify")
-        self._looking = False
-        self._told: set[str] = set()
-        self._looked_for_copies = float("-inf")
+        self._damaged = DamagedNotices()
         self._clock = clock or (lambda: datetime.now(UTC))
         self.hours = policy.working_hours(org, policy.local_zone())
         self._notifier = notifier
-        self._ui_url: Callable[[str], str | None] = ui_url or _no_url
+        self._ui_url: Callable[[str], str | None] = ui_url or no_url
         self.watcher: Callable[[], int] | None = None
         """What `look` runs once an hour; set by `for_user`."""
         self.daemon: Callable[[], DaemonState | None] = lambda: None
@@ -425,7 +420,7 @@ class NotifyService(DeviceActionPort):
 
     def recent(self, limit: int = 50) -> list[Notice]:
         """The latest notices that are still shown, newest first: resolved ones have disappeared."""
-        self._report_set_aside()
+        self._damaged.report(self.emit_once, self.store.directory)
         return self._shown(list(reversed(self.store.read())))[:limit]
 
     def _shown(self, notices: list[Notice]) -> list[Notice]:
@@ -502,41 +497,13 @@ class NotifyService(DeviceActionPort):
             )
         return resolved
 
-    def _report_set_aside(self) -> None:
-        """One notice for each saved file hz set aside as damaged, wherever that happened: the copies are the memory.
-
-        Looks at most once a minute, so listing notices stays as fast as it was; each copy is told once (its key).
-        """
-        if self._looking or time.monotonic() - self._looked_for_copies < COPIES_EVERY:
-            return
-        self._looking, self._looked_for_copies = True, time.monotonic()
-        try:
-            told = self._told | told_names(self.store.directory)
-            for copy in kept_copies(self.store.directory.parent):
-                name = f"{copy.parent.name}/{copy.name}"
-                if name in told:
-                    continue
-                self._told.add(name)  # once per process at least, whatever happens to the small file
-                if self.emit_once(
-                    NoticeKind.DOCTOR,
-                    "A saved file was damaged",
-                    f"{copy.name.split('.damaged-')[0]} could not be used, so hz started it new. The old file lies in "
-                    f"{copy}.",
-                    route="/",
-                    command="hz system doctor",
-                    key=f"damaged:{name}",
-                ):
-                    remember(self.store.directory, name)
-        finally:
-            self._looking = False
-
     def due(self, now: datetime | None = None) -> list[Notice]:
         """Notices to pop up now, oldest first: not shown, their time come, not stale, within the hour's rate limit.
 
         The limit counts what was shown in the last hour too, so notices held overnight don't all pop up at nine.
         """
         now = now or self._clock()
-        self._report_set_aside()
+        self._damaged.report(self.emit_once, self.store.directory)
         notices = self.store.read()
         visible = {notice.id for notice in self._shown(notices)}
         shown = sum(
@@ -655,7 +622,7 @@ class NotifyService(DeviceActionPort):
         problem: str | None = None
         for index, notice in enumerate(claimed):
             url = self._ui_url(event_route(notice)) if self.notifier.clicks else None
-            body = notice.body if url is not None else _with_command(notice.body, notice.command)
+            body = notice.body if url is not None else with_command(notice.body, notice.command)
             if notice.kind is NoticeKind.CALENDAR and (
                 not self._calendar_permitted(Delivery.DAEMON)
                 or (notice.expires is not None and self._clock() >= notice.expires)
@@ -895,7 +862,7 @@ class NotifyService(DeviceActionPort):
         if notifier.name is None:
             return notifier.detail
         url = self._ui_url(event_route(notice)) if notifier.clicks else None
-        body = notice.body if url is not None else _with_command(notice.body, notice.command)
+        body = notice.body if url is not None else with_command(notice.body, notice.command)
         problem = notifier.post(notice.title, body, url=url, asking=True)  # someone pressed the button
         self.store.native_result(self._clock(), problem)
         if problem is None:
@@ -954,7 +921,7 @@ class NotifyService(DeviceActionPort):
 
         Resolved notices have disappeared; `resolved` keeps them, for their history.
         """
-        self._report_set_aside()
+        self._damaged.report(self.emit_once, self.store.directory)
         kept = list(reversed(self.store.read()))
         if not resolved:
             kept = self._shown(kept)
@@ -974,17 +941,3 @@ class NotifyService(DeviceActionPort):
     def health(self) -> list[Check]:
         """Report durable store integrity and how notices reach you, without changing notification state."""
         return notify_checks(self.store, self.settings, self.notifier, self.hours)
-
-
-def event_route(notice: Notice) -> str:
-    """The notice's route with its id, so the app can open on the notice (`?event=<id>`)."""
-    return f"{notice.route}{'&' if '?' in notice.route else '?'}event={notice.id}"
-
-
-def _no_url(route: str) -> str | None:  # noqa: ARG001 - the web app has no stable address yet
-    return None
-
-
-def _with_command(body: str, command: str) -> str:
-    """The body, ending with the command that shows the notice, for notifiers whose click opens nothing useful."""
-    return f"{body} Run: {command}".strip() if body else f"Run: {command}"

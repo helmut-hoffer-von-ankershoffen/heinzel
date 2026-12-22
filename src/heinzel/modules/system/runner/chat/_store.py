@@ -7,6 +7,8 @@ process, appends to it under its own lock while a message is being answered (ADR
 
 __lazy_modules__ = [
     "heinzel.modules.system.runner._models",
+    "heinzel.modules.system.runner.chat._card",
+    "heinzel.modules.system.runner.chat._find",
     "heinzel.modules.system.runner.chat._models",
     "heinzel.modules.system.runner.chat._policy",
 ]
@@ -17,7 +19,6 @@ import json
 import os
 import re
 import secrets
-import shlex
 import shutil
 import stat
 import time
@@ -27,10 +28,12 @@ from pathlib import Path
 
 from pydantic import JsonValue, ValidationError
 
-from heinzel import ActionGate, CurrentUser, HeinzelError, Kernel, OperationLet, ProposedCall, Settings
-from heinzel.kernel import McpChatSessions, command_words, operation_path, public_parameters
+from heinzel import ActionGate, CurrentUser, HeinzelError, Kernel, ProposedCall, Settings
+from heinzel.kernel import McpChatSessions
 from heinzel.kernel._browser import BROWSER_MODULE, QUOTED_NOTICE
 from heinzel.modules.system.runner._models import RunnerSettings
+from heinzel.modules.system.runner.chat._card import describe
+from heinzel.modules.system.runner.chat._find import EMPTY_GRACE, move_aside, naming, unread_chat
 from heinzel.modules.system.runner.chat._models import (
     ChatAction,
     ChatContext,
@@ -41,8 +44,6 @@ from heinzel.modules.system.runner.chat._models import (
     ChatSummary,
 )
 from heinzel.modules.system.runner.chat._policy import guarded_settings, refusal
-from heinzel.services.core._durable_state import StateUnreadableError, read_text
-from heinzel.services.session._tool_presentation import whole_command
 
 PRIVATE_DIR = 0o700
 PRIVATE_FILE = 0o600
@@ -113,10 +114,6 @@ def _write_private(path: Path, text: str) -> None:
     finally:
         with contextlib.suppress(FileNotFoundError):
             temporary.unlink()
-
-
-EMPTY_GRACE = timedelta(days=1)
-"""How long a chat without a message is a chat still to be used, not yet one to clear first."""
 
 
 class ChatStore(McpChatSessions):
@@ -205,8 +202,7 @@ class ChatStore(McpChatSessions):
             chat = ChatSession.model_validate_json((path / SESSION).read_text(encoding="utf-8"))
         except (OSError, ValidationError) as exc:
             msg = (
-                f"Chat session {session} can't be read ({exc.__class__.__name__}); "
-                f"`hz chat remove {session} --set-aside` moves it away."
+                f"Chat session {session} can't be read ({type(exc).__name__}); `hz chat remove {session} --set-aside`."
             )
             raise HeinzelError(msg) from None
         if chat.id != session:
@@ -431,45 +427,10 @@ class ChatStore(McpChatSessions):
         chats = self._actions_chats(durable_session, self.personal_owner())
         return sorted(chats, key=lambda chat: chat.created)
 
-    def _naming(self, session_id: str) -> tuple[list[tuple[Path, ChatSession]], list[tuple[str, str]]]:
-        """The chats whose file names `session_id`, and the ones that name it but can't be used.
-
-        A chat that does not name it is no concern of the search, whatever its file holds or whether it can be read.
-
-        Returns:
-            The chats found with their folders, and (folder name, why) for each that names the session but can't be
-            read now, or does not fit this version (a word of a newer hz).
-        """
-        found: list[tuple[Path, ChatSession]] = []
-        unread: list[tuple[str, str]] = []
-        paths = sorted(self.root.glob(f"[!.]*/{SESSION}")) if self.root.is_dir() else []
-        for path in paths:
-            try:
-                text = read_text(path, "A chat") or ""
-                if session_id not in text:
-                    continue
-                found.append((path, ChatSession.model_validate_json(text)))
-            except StateUnreadableError as refused:
-                unread.append((path.parent.name, str(refused)))
-            except ValidationError:
-                unread.append((path.parent.name, "it is damaged or from a newer hz"))
-        return found, unread
-
-    @staticmethod
-    def _unread_chat(unread: list[tuple[str, str]]) -> HeinzelError:
-        """The refusal that names the chat that can't be used, and what to do about it."""
-        name, why = unread[0]
-        msg = f"Chat {name} can't be used now ({why}). `hz chat remove {name} --set-aside` moves it away."
-        return HeinzelError(msg)
-
     def _actions_chats(self, durable_session: str, owner: str) -> list[ChatSession]:
-        """The Heinzel's actions chats; a chat that can't be read refuses only when it may be the one asked for.
-
-        Raises:
-            HeinzelError: If no chat was found and one that names the session can't be used.
-        """
+        """The Heinzel's actions chats; one that can't be read is skipped (at worst one more, empty, chat)."""
         found: list[ChatSession] = []
-        named, _unread = self._naming(durable_session)
+        named, _unread = naming(self.root, durable_session)
         for path, raw in named:
             context = raw.context
             if context is None or context.kind != "heinzel" or context.ref != durable_session:
@@ -477,7 +438,7 @@ class ChatStore(McpChatSessions):
             if raw.personal_session_id != durable_session or raw.personal_owner_id != owner:
                 continue
             found.append(self.load(path.parent.name))  # a refusal here is about this chat alone
-        return found  # a Heinzel may have several: one that can't be read costs at most a new, empty one
+        return found
 
     def heinzel_of(self, session_id: str) -> str | None:
         """The Heinzel's chat an actions chat belongs to, from its verified binding; None for any other chat."""
@@ -635,7 +596,7 @@ class ChatStore(McpChatSessions):
             HeinzelError: If multiple or unbound chats claim this personal session, or a chat can't be read now.
         """
         found: ChatSession | None = None
-        named, unread = self._naming(session_id)
+        named, unread = naming(self.root, session_id)
         for path, raw in named:
             if (
                 raw.context is not None
@@ -655,7 +616,7 @@ class ChatStore(McpChatSessions):
                 raise HeinzelError(msg)
             found = chat
         if found is None and unread:
-            raise self._unread_chat(unread)
+            unread_chat(unread)
         return found
 
     def find_context(self, kind: str, ref: str, request_id: str) -> ChatSession | None:
@@ -696,16 +657,13 @@ class ChatStore(McpChatSessions):
         return sorted(summaries, key=lambda summary: summary.updated, reverse=True)
 
     def remove(self, session: str, *, set_aside: bool = False) -> None:
-        """Delete a session and everything it holds; with `set_aside`, move it to `.ID.damaged-DATE` instead.
-
-        A chat that can't be read is never deleted: `set_aside` moves its folder away without reading it, so the
-        searches for a person's chats go on without it, and what it holds stays for the person to look at.
+        """Delete a session and everything it holds; with `set_aside`, move one that can't be read away.
 
         Raises:
             HeinzelError: If there is no such session, or it can't be moved.
         """
         if set_aside:
-            self._set_aside(session)
+            move_aside(self.root, session, self.load)
             return
         with self.locked(session) as chat:
             if chat.personal_session_id is not None:
@@ -713,56 +671,12 @@ class ChatStore(McpChatSessions):
                 raise HeinzelError(msg)
             shutil.rmtree(self.directory(session))
 
-    def _set_aside(self, session: str) -> None:
-        """Rename the folder of `session` to `.ID.damaged-DATE[-n]` without reading it.
-
-        Raises:
-            HeinzelError: If there is no such folder or it can't be renamed.
-        """
-        self.directory_name(session)
-        try:
-            self.load(session)
-        except HeinzelError:
-            pass  # it can't be used: that is what this is for
-        else:
-            msg = (
-                f"Chat session {session} can be read: `hz chat remove {session}` deletes it; --set-aside is for others."
-            )
-            raise HeinzelError(msg)
-        folder = self.root / session
-        day = datetime.now(UTC).strftime("%Y%m%d")
-        for number in range(1, 10):
-            target = self.root / f".{session}.damaged-{day}{'' if number == 1 else f'-{number}'}"
-            if not os.path.lexists(target):
-                try:
-                    folder.rename(target)
-                except OSError as exc:
-                    msg = f"Chat session {session} could not be moved away: {exc.strerror or type(exc).__name__}."
-                    raise HeinzelError(msg) from None
-                return
-        msg = f"Chat session {session} could not be moved away: too many copies of it exist."
-        raise HeinzelError(msg)
-
-    def directory_name(self, session: str) -> None:
-        """Check that `session` is a session id of a folder that exists, without reading its file.
-
-        Raises:
-            HeinzelError: If `session` is not an id, or no such folder exists.
-        """
-        if len(session) != 16 or any(c not in "0123456789abcdef" for c in session):  # noqa: PLR2004 - token_hex(8)
-            msg = f"{session!r} is not a chat session id; `hz chat list` shows them."
-            raise HeinzelError(msg)
-        if not (self.root / session).is_dir():
-            msg = f"There is no chat session {session}."
-            raise HeinzelError(msg)
-
     def prune(self, *, protect: str | None = None) -> list[str]:  # noqa: C901 - retention and owner isolation
         """Remove sessions unchanged for longer than `keep_days`, and beyond `keep_sessions` the empty ones first.
 
         A session with an action that still waits for an answer is never removed here, and neither is `protect`
         (the one just made). Over the count, empty sessions go first, the oldest of them, then the oldest of the rest.
-        A session is empty for this only when it has been empty for a day: one opened a moment ago in another window
-        is a chat still to be used.
+        A chat counts as empty only after a day (`EMPTY_GRACE`): one just opened elsewhere is still to be used.
 
         Returns:
             The ids removed.
@@ -786,8 +700,8 @@ class ChatStore(McpChatSessions):
                 found.append((modified, path, kind))
             elif path.is_dir() and not path.name.startswith("."):
                 with contextlib.suppress(OSError):
-                    if any(child.name == SESSION for child in path.iterdir()):  # it has its file: it stays
-                        continue
+                    if any(child.name == SESSION for child in path.iterdir()):
+                        continue  # it has its file: only the look failed, so it stays
                     if datetime.fromtimestamp(path.stat().st_mtime, UTC) < cutoff:
                         shutil.rmtree(path)  # a session that never got its file
         found.sort(reverse=True)
@@ -877,26 +791,6 @@ class StoreGate(ActionGate):
         if reason := refusal(call.module, call.operation, call.arguments, guarded_settings(self._kernel)):
             raise HeinzelError(reason)
         return self._store.propose(call)
-
-
-def describe(kernel: Kernel | None, module: str, operation: str, arguments: dict[str, JsonValue]) -> str:
-    """An action as the command that does the same, built from what runs: `hz system config set org.role lead`.
-
-    What the command line does not have, or not with these arguments, shows its name and each argument.
-    """
-    found = [] if kernel is None else [(kernel, *one) for one in kernel.lets(OperationLet)]
-    for known, record, let in found:
-        if record.qualname != module or let.name != operation or not (let.heads is None or "cli" in let.heads):
-            continue
-        parameters = public_parameters(known, let)
-        if set(arguments) <= {parameter.name for parameter in parameters}:
-            return whole_command(command_words(operation_path(known, record, let)), parameters, arguments)
-    words = [f"{module}.{operation}"]
-    for name, value in arguments.items():
-        if value is not None:
-            text = value if isinstance(value, str) else json.dumps(value, ensure_ascii=False)
-            words.append(f"{name}={shlex.quote(text)}")
-    return " ".join(words)
 
 
 def dumps(value: object) -> str:
