@@ -230,6 +230,7 @@ struct WorkspaceView: WebRepresentable {
         ))
         context.coordinator.surroundings = surroundings
         context.coordinator.observeBackground(of: view, onChange: appearance)
+        context.coordinator.pageEnd = PageEnd.hold(view.scrollView)
         #endif
         view.load(URLRequest(url: endpoint.url))
         return view

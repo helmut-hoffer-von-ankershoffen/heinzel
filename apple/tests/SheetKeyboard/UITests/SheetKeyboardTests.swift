@@ -78,6 +78,41 @@ import XCTest
         }
     }
 
+    /// Turned upright three times while typing in the page's own field: how far it then stands above the keyboard.
+    private func turnedWhileTyping(_ environment: [String: String]) -> [CGFloat] {
+        app.terminate()
+        device.orientation = .portrait
+        app.launchEnvironment = environment
+        app.launch()
+        let field = app.textViews["Message"], keyboard = app.keyboards.firstMatch
+        XCTAssert(field.waitForExistence(timeout: 20))
+        func above() -> CGFloat {
+            Thread.sleep(forTimeInterval: 2)
+            XCTAssert(keyboard.exists && keyboard.frame.height > 150, "no software keyboard, see README.md")
+            return keyboard.frame.minY - field.frame.maxY
+        }
+        field.tap()
+        XCTAssert(keyboard.waitForExistence(timeout: 10))
+        let before = above()
+        return (1...3).map { _ in
+            device.orientation = .landscapeRight
+            Thread.sleep(forTimeInterval: 2)
+            device.orientation = .portrait
+            return above() - before
+        }
+    }
+
+    func testThePageStaysAboveTheKeyboardWhenTurnedWhileTyping() {
+        for moved in turnedWhileTyping(["CHAT": "1"]) { XCTAssertEqual(moved, 0, accuracy: 1) }
+    }
+
+    /// Not our code: what WebKit does by itself. Once this fails, `PageEnd` has done its work and can go.
+    func testWebKitAloneStillMovesThePageAway() throws {
+        try XCTSkipUnless(UIDevice.current.userInterfaceIdiom == .phone, "never seen on an iPad")
+        let moved = turnedWhileTyping(["CHAT": "1", "PLAIN": "1"])
+        XCTAssert(moved.contains { $0 > 10 }, "WebKit leaves the page where it is now (\(moved)): remove PageEnd")
+    }
+
     /// Not our code: what SwiftUI does by itself. Once this fails, `makesNoRoomForKeyboard` has done its work and can go.
     func testSwiftUIAloneStillKeepsTheRoom() throws {
         try XCTSkipUnless(UIDevice.current.userInterfaceIdiom == .pad, "never seen on an iPhone")

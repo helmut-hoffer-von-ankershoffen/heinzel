@@ -3,16 +3,18 @@
 	archiveVersion = 1; classes = {}; objectVersion = 77;
 	objects = {
 A00000000000000000000001 = {isa = PBXProject; attributes = {TargetAttributes = {A00000000000000000000021 = {TestTargetID = A00000000000000000000011;};};}; buildConfigurationList = A00000000000000000000002; developmentRegion = en; knownRegions = (en); mainGroup = A00000000000000000000003; productRefGroup = A00000000000000000000004; projectDirPath = ""; projectRoot = ""; targets = (A00000000000000000000011, A00000000000000000000021);};
-A00000000000000000000003 = {isa = PBXGroup; children = (A00000000000000000000005, A00000000000000000000009, A00000000000000000000006, A00000000000000000000004); sourceTree = "<group>";};
+A00000000000000000000003 = {isa = PBXGroup; children = (A00000000000000000000005, A00000000000000000000009, A0000000000000000000000B, A00000000000000000000006, A00000000000000000000004); sourceTree = "<group>";};
 A00000000000000000000004 = {isa = PBXGroup; children = (A00000000000000000000007, A00000000000000000000008); name = Products; sourceTree = "<group>";};
 A00000000000000000000005 = {isa = PBXFileSystemSynchronizedRootGroup; path = App; sourceTree = "<group>";};
 A00000000000000000000006 = {isa = PBXFileSystemSynchronizedRootGroup; path = UITests; sourceTree = "<group>";};
 A00000000000000000000007 = {isa = PBXFileReference; explicitFileType = wrapper.application; path = SheetKeyboard.app; sourceTree = BUILT_PRODUCTS_DIR;};
 A00000000000000000000008 = {isa = PBXFileReference; explicitFileType = wrapper.cfbundle; path = SheetKeyboardUITests.xctest; sourceTree = BUILT_PRODUCTS_DIR;};
 A00000000000000000000011 = {isa = PBXNativeTarget; buildConfigurationList = A00000000000000000000012; buildPhases = (A00000000000000000000013); buildRules = (); dependencies = (); fileSystemSynchronizedGroups = (A00000000000000000000005); name = SheetKeyboard; productName = SheetKeyboard; productReference = A00000000000000000000007; productType = "com.apple.product-type.application";};
-A00000000000000000000013 = {isa = PBXSourcesBuildPhase; files = (A0000000000000000000000A);};
+A00000000000000000000013 = {isa = PBXSourcesBuildPhase; files = (A0000000000000000000000A, A0000000000000000000000C);};
 A00000000000000000000009 = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; name = SheetKeyboardRoom.swift; path = ../../App/SheetKeyboardRoom.swift; sourceTree = SOURCE_ROOT;};
 A0000000000000000000000A = {isa = PBXBuildFile; fileRef = A00000000000000000000009; };
+A0000000000000000000000B = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; name = PageEnd.swift; path = ../../App/PageEnd.swift; sourceTree = SOURCE_ROOT;};
+A0000000000000000000000C = {isa = PBXBuildFile; fileRef = A0000000000000000000000B; };
 A00000000000000000000021 = {isa = PBXNativeTarget; buildConfigurationList = A00000000000000000000022; buildPhases = (A00000000000000000000023); buildRules = (); dependencies = (A00000000000000000000024); fileSystemSynchronizedGroups = (A00000000000000000000006); name = SheetKeyboardUITests; productName = SheetKeyboardUITests; productReference = A00000000000000000000008; productType = "com.apple.product-type.bundle.ui-testing";};
 A00000000000000000000023 = {isa = PBXSourcesBuildPhase; files = ();};
 A00000000000000000000024 = {isa = PBXTargetDependency; target = A00000000000000000000011; targetProxy = A00000000000000000000025;};

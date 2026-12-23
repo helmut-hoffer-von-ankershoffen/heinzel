@@ -2,9 +2,15 @@ import SwiftUI
 import WebKit
 
 /// A page with a text field, sheets in which nothing is typed, and one with a field too. `PLAIN` leaves Heinzel's `makesNoRoomForKeyboard` out:
-/// then this is SwiftUI alone.
+/// then this is SwiftUI alone. `CHAT` shows a web page with its field at the lower edge instead, as Heinzel's chat has it,
+/// held by `PageEnd`; with `PLAIN` this is WebKit alone.
 @main struct SheetKeyboardApp: App {
-    var body: some Scene { WindowGroup { Page() } }
+    private let environment = ProcessInfo.processInfo.environment
+    var body: some Scene {
+        WindowGroup {
+            if environment["CHAT"] != nil { WebChat(plain: environment["PLAIN"] != nil) } else { Page() }
+        }
+    }
 }
 
 private struct Page: View {
@@ -82,6 +88,39 @@ private struct SheetContent: View {
                 Text("\(Int(kept))").font(.caption2).accessibilityIdentifier("kept")
             }
     }
+}
+
+/// As high as the room above the keyboard, so there is nothing to scroll.
+private struct WebChat: UIViewRepresentable {
+    let plain: Bool
+
+    final class Holder { var end: NSKeyValueObservation? }
+    func makeCoordinator() -> Holder { Holder() }
+
+    func makeUIView(context: Context) -> WKWebView {
+        let view = WKWebView()
+        if !plain { context.coordinator.end = PageEnd.hold(view.scrollView) }
+        view.loadHTMLString("""
+            <!doctype html><meta name="viewport" content="width=device-width, initial-scale=1">
+            <style>
+                * { box-sizing: border-box } body { margin: 0; font: 17px system-ui }
+                main { display: flex; flex-direction: column; height: var(--height, 100dvh) }
+                p { flex: 1; min-height: 0; margin: 0 } textarea { height: 56px; margin: 12px; font: inherit }
+                nav { height: 48px } [data-low] nav { display: none }
+            </style>
+            <main><nav>Top</nav><p>Messages</p><textarea aria-label="Message"></textarea><nav>End</nav></main>
+            <script>
+                const fit = () => {
+                    document.documentElement.style.setProperty("--height", visualViewport.height + "px");
+                    document.documentElement.toggleAttribute("data-low", visualViewport.height < 300);
+                };
+                fit();
+                visualViewport.addEventListener("resize", fit);
+            </script>
+            """, baseURL: nil)
+        return view
+    }
+    func updateUIView(_ view: WKWebView, context: Context) { }
 }
 
 private struct WebField: UIViewRepresentable {
