@@ -27,8 +27,8 @@ paraphrases of at most 15 words, never quotes, names or transcript paths. Create
 2. **Record outcomes.** `gh issue list --label audit --state all --json number,state,title,body,closedAt` and the
    same for `gh pr list`. Append an `outcome` line per proposal decided since the last run: merged = `accepted`,
    closed unmerged = `rejected` with the closing comment paraphrased as the reason, open more than 14 days = `stale`.
-3. **Audit.** Start `consistency-auditor` with the ledger summary from steps 1–2. On tier deep, start it with model
-   `fable` and effort `max`, and ask it to also compare I8 with two or three well-regarded peer projects, as skill
+3. **Audit.** Start `consistency-auditor` with the ledger summary from steps 1–2. On tier deep, start it with
+   effort `max`, and ask it to also compare I8 with two or three well-regarded peer projects, as skill
    `raise-the-bar` does.
 4. **Select.** Drop findings whose fingerprint is open in the ledger, whose class was rejected twice, that are
    Unconfirmed, or that match a `do_not_codify` correction. Keep at most five; at most two become pull requests.

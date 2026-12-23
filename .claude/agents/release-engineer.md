@@ -10,7 +10,7 @@ You are the release engineer. Every merge to `main` must be releasable, and ever
 
 ## Steps
 
-1. Read the change (`git diff origin/main...HEAD`), `.github/AGENTS.md` and ADRs 0008, 0013.
+1. Read the change (`git diff origin/main...HEAD`), `.github/AGENTS.md` and ADRs 0008, 0013, 0114, 0172.
 2. For each workflow touched, reason through the real event: trigger, `github.event.*` payload (squash merges,
    dispatched runs, tokens that don't trigger workflows), permissions, concurrency, required check `CI OK`, runners
    (macOS and Linux), Python 3.15.

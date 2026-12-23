@@ -13,7 +13,7 @@ express it, prove that level catches a violation, and fix the existing violation
 | Level | Use when | Where |
 | --- | --- | --- |
 | Test or CI check | The rule is checkable from files: structure, presence, naming, links, frontmatter, AST patterns | `tests/unit/*_test.py` (AST and file checks like `standards_test.py`), CI job |
-| Lint or type rule | An existing tool has a rule for it | `pyproject.toml` (ruff, mypy, pyright, import-linter), `typos.toml`, zizmor |
+| Lint or type rule | An existing tool has a rule for it | `pyproject.toml` (ruff, mypy, pyright, import-linter, typos), zizmor |
 | Git hook | It must hold for every tool and person before code is shared | `.pre-commit-config.yaml` (prek) |
 | Claude Code hook | It is about how an agent works (commands, edits, finishing) | `.claude/hooks/`, `.claude/settings.json` |
 | Skill or agent | It is a procedure or a judgment call | `.claude/skills/`, `.claude/agents/` |

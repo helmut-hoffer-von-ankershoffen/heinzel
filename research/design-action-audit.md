@@ -1,6 +1,6 @@
 # Audit: actions in panes
 
-Date: 2026-11-07. Rules: [design/README.md, "Actions in panes"](../design/README.md#actions-in-panes). Paths are
+Date: 2026-11-07. Rules: [design/README.md, "Actions"](../design/README.md#actions). Paths are
 under `web/src/`. Line numbers are from the audit and drift as files change.
 
 Each finding names the rule it breaks:

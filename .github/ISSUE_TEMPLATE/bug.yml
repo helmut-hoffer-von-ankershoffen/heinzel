@@ -20,6 +20,7 @@ body:
     id: doctor
     attributes:
       label: Output of `hz --version` and `hz system doctor --json`
+      description: It names your computer, your user name and your plugins. Take out what others should not see.
       render: json
     validations:
       required: true
