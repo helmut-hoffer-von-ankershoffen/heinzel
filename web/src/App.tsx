@@ -1,5 +1,7 @@
 // The routes and the app root.
+import { useState, useSyncExternalStore } from "react";
 import { createBrowserRouter, Navigate, type RouteObject, RouterProvider, useSearchParams } from "react-router";
+import { subscribeAuthority, token } from "@/api/token";
 import { Providers, queryClient } from "@/app/providers";
 import { CopyCommand } from "@/components/common";
 import { ErrorBoundary, RouteError } from "@/components/ErrorScreen";
@@ -73,7 +75,10 @@ export function NoToken() {
 }
 
 export function App({ hasToken }: { hasToken: boolean }) {
-  if (!hasToken) {
+  // Signed out while it runs, because this device was removed: the pairing page, not a workspace full of errors.
+  const held = useSyncExternalStore(subscribeAuthority, token);
+  const [began] = useState(held !== null);
+  if (!hasToken || (began && held === null)) {
     return (
       <>
         <SplashGone />

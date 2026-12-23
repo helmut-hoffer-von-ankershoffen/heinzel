@@ -46,9 +46,29 @@ Chosen option: **hz serves what follows, the acts, the price of each stay-longer
 - **Longer tells only who it concerns, after a preview**: a stay-longer writes to or moves (ADR 0185) one meeting at
   most, the next one the person goes to and that has not begun, and only when it makes them late. Every line that goes
   out and every time that moves is shown first; if it would be another one by the approval, it is shown again. The
-  switches of ADR 0185 are the owner's standing yes to the plain case: the one next meeting, someone else's, from a
-  fresh read. That goes out at once, and the display says for a minute what went to whom and which way (`followed`).
-  Several that begin together, one the person organizes, or one from an old read is shown first there too.
+  switches of ADR 0185 are the owner's standing yes to the plain case: the one next meeting, someone else's. That goes
+  out at once, and the display says for a minute what went to whom and which way (`followed`). Several that begin
+  together, or one the person organizes, is shown first there too.
+- **The yes is to the line above the button.** `prices` serves that line with the new end (`until`) and a digest (`key`)
+  of all it does; the app sends both back. If the calendar, read again for the click, gives another digest or another
+  end, or a calendar fails that did not when the line was made, nothing goes out and the card shows the preview with the
+  reason. The new end is the one shown, and
+  a second device with the same line sends nothing twice. An app from before this sends no `key`: its click counts at the
+  revision it saw, as before.
+- **An approval does what was shown, or it is asked again.** The calendar is read again for it. While it can't be read,
+  its last good read counts for 2 minutes; after that nothing goes out, the card says so in plain words and keeps the
+  message for another try. A message or a Decline needs the calendar its meeting is in; a stay-longer needs none. Whom it goes to, its text, its times and what moves are bound
+  by a digest, never by the words of the preview: "a guest" may be somebody else by now. If one of them differs, the
+  card shows the new preview instead of sending. The time a message names is the time the countdown then runs to.
+- **A calendar that fails keeps nobody in a meeting from staying longer.** One that can't be read is left out: what it
+  held more than 2 minutes ago is told nothing and not moved. The line before the click names it (`without`: "Without the
+  calendar "Team": it can't be read since 09:40. So Review isn't told."), and the click does exactly that. Only one that
+  fails for the first time at the click shows the preview first; the second click goes through without it, whatever else
+  fails by then. So two clicks are always enough.
+- **"Not done" is said only of what certainly did not go out.** From the moment a message or an answer is handed over, no
+  error and no silence says whether it went out. Then the card says "It may have been sent. Look in Sent before you send
+  it again.", with the connector's own warning to look first, and the button that sends it is gone (`unsure`). Another
+  message needs another preview. A stay-longer stands all the same, so that asking for it again writes to nobody twice.
 - **One person gets one message** of a stay-longer: Slack where that switch is on and Slack knows them, else a mail,
   never both. After a Slack that failed there is no mail either, since it may have arrived; a notice says so. Which way is
   decided once, at the click; without a connected Slack it is the mail, with its preview.
@@ -79,11 +99,23 @@ Chosen option: **hz serves what follows, the acts, the price of each stay-longer
   setting switches it off and deletes them.
 - **No message names the running meeting**, nor its guests or room, in Slack, mail or a preview: who gets it need not
   know of it. Only the meeting it is about, and the delay.
+- **An error from outside is never repeated.** What a mail, chat or calendar service says when it refuses may hold an
+  address, a title or its whole answer. The log and the notices of a stay-longer, an answer and a reminder get only the
+  kind of error; the card says in hz's own words who refused it and what to do.
 - **When to set out** (`go_at`): 2 minutes before a call, 5 before a room, the way there plus 5 before an address. hz
   cannot measure a way; a device that may use its location reports it (`travel`), else an address counts as 20 minutes
   and no travel time is claimed.
 - **A short break** (`pause`) is silent until `go_at`; then the countdown to the start goes on as always. `level` says how
   loud it is from then on, so that an iPhone plans those steps even if it does not run again.
+- **An outage of a calendar silences nothing.** The countdown, the meeting cards and the calendar reminders (ADR 0126) go
+  by one rule (`_reminder_look.GOOD_FOR`): each calendar that can't be read is known from its last good read for 12
+  hours, and every line about such a meeting says so ("as of 09:54"): the next one, the running one, the second at the
+  same time and what comes later. A meeting that moved or was cancelled meanwhile may
+  remind once too much; after the first good read everything is right again and nothing is said twice. After 15 minutes
+  of asking in vain, awake and with a network (a sleep or a dropped network adds nothing and takes nothing), in working hours and in no meeting, one notice without a sound says it once
+  per outage and at most once an hour, whichever process asks: "Your calendar can't be read since 09:54. I go on with
+  what I know." The card has the same line. What was kept is still never
+  evidence: an approval or a message to others has a stricter rule of its own.
 - **Focus time** is started, never counted down to; only its end, once started here, is one soft line.
 - **Meetings of 15 minutes or less** show their end in the last 5.
 - **Ended early** is said once, for half a minute (`saved`): minutes given back, and to how many people.

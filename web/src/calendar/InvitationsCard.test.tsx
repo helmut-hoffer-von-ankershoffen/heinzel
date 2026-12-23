@@ -129,3 +129,30 @@ it("says focus time and time off, not free", () => {
   expect(screen.getByText(/^In your focus time,/)).toBeInTheDocument();
   expect(screen.queryByText("You are free then.")).not.toBeInTheDocument();
 });
+
+it("answers for the time that stood there at the click, and keeps the Decline open when it did not go out", async () => {
+  const api = mockApi({ "/api/stream/org/calendar-answer": () => new Response("no", { status: 500 }) });
+  const cards = (start: number) =>
+    normalise({
+      ...(FIXTURES.nothing as Parameters<typeof normalise>[0]),
+      invitations: [invite("Supplier review", { start, end: start + 1800 })],
+      answerable: true,
+    });
+  const card = (start: number) => (
+    <QueryClientProvider client={new QueryClient()}>
+      <InvitationsCard cards={cards(start)} />
+    </QueryClientProvider>
+  );
+  const sent = async () =>
+    Promise.all(api.calls.filter((c) => c.url.includes("calendar-answer")).map((c) => c.clone().json()));
+  const { rerender } = render(card(NOW + 7200));
+  fireEvent.click(screen.getByRole("button", { name: "Accept" }));
+  rerender(card(NOW + 9000));
+  await later(UNDO_MS + 100);
+  expect(await sent()).toMatchObject([{ response: "accepted", start: NOW + 7200, end: NOW + 9000 }]);
+  fireEvent.click(screen.getByRole("button", { name: "Decline…" }));
+  fireEvent.click(screen.getByRole("button", { name: "Decline" }));
+  await later(100);
+  expect(await sent()).toHaveLength(2);
+  expect(screen.getByText(/Your calendar answers “declined”/)).toBeInTheDocument();
+});

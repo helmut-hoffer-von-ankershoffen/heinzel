@@ -14,6 +14,10 @@ class HeinzelError(Exception):
     __module__ = _PUBLISHED_MODULE
 
 
+class PersonOnlyError(HeinzelError):
+    """No chat may do this, confirmed or not: the person runs it themselves (ADR 0045)."""
+
+
 class SubscriptionUsageLimitError(HeinzelError):
     """A redacted, fixed classification of an observed subscription limit."""
 

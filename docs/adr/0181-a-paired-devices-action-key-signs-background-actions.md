@@ -167,11 +167,11 @@ readable by the owner only) and replaced by each good read. It holds titles, tim
 person's own answer; of the others only how many they are and, while an invitation is unanswered, the name of who asks,
 which the countdown shows. No address, notes or guest names.
 
-It is deleted after 24 hours, and at once when no calendar
-is connected, its connector is signed out, a calendar is switched off, or the countdown is off; a damaged entry counts
-as nothing kept.
+It is used and kept for 12 hours, and deleted at once when no calendar
+is connected, its connector is signed out, a calendar is switched off, or the countdown and the calendar reminders are
+off; a damaged entry counts as nothing kept.
 
-A failing calendar is judged from it, however long it fails and across a restart, so its meetings are
+A failing calendar is judged from it for those 12 hours, also across a restart, so its meetings are
 still said at their start and end, with "as of 09:40" in the line and in the push. What was kept is never evidence, and
 an answer a healthy calendar gives now is never overruled by a copy a failing one held. While a calendar can't be read,
 the answer says since when (`unread`), and a screen with nothing to show says so instead of looking free. Only when no
@@ -179,7 +179,8 @@ calendar was ever read is there no answer (503).
 
 Each cell says what happens 1 minute after the click, 5 minutes after it, at the start and at the end of the meeting.
 The click comes 9 minutes before a meeting of 20 minutes. A click that answers nothing (Join and On my way to an accepted
-meeting, a refused Decline) leaves the answer to whatever read there is.
+meeting, a refused Decline) leaves the answer to whatever read there is. A Decline by a read older than 2 minutes is
+such a refused one: the person is asked to try again (ADR 0191).
 `tests/integration/meeting_sequences_test.py` runs every cell of this table.
 
 | Click | Calendar says it | Calendar still says the old | Calendar says something else | Calendar fails | Calendar fails for over 1 h | Calendar fails, hz restarted | Calendar fails for over 1 h, hz restarted | Calendar says it, another one fails | Calendar says it, another one fails for over 1 h, hz restarted | Calendar moved the meeting 20 min | Calendar read before the click |
@@ -190,5 +191,5 @@ meeting, a refused Decline) leaves the answer to whatever read there is.
 | On my way and accept | quiet quiet quiet loud | quiet quiet quiet loud | quiet quiet quiet quiet | quiet quiet quiet loud | quiet quiet quiet loud | quiet quiet quiet loud | quiet quiet quiet loud | quiet quiet quiet loud | quiet quiet quiet loud | quiet quiet loud loud | quiet quiet quiet loud |
 | Join | quiet quiet quiet loud | quiet quiet quiet loud | quiet quiet quiet quiet | quiet quiet quiet loud | quiet quiet quiet loud | quiet quiet quiet loud | quiet quiet quiet loud | quiet quiet quiet loud | quiet quiet quiet loud | quiet quiet loud loud | quiet quiet quiet quiet |
 | On my way | quiet quiet quiet loud | quiet quiet quiet loud | quiet quiet quiet quiet | quiet quiet quiet loud | quiet quiet quiet loud | quiet quiet quiet loud | quiet quiet quiet loud | quiet quiet quiet loud | quiet quiet quiet loud | quiet quiet loud loud | quiet quiet quiet quiet |
-| Decline | quiet quiet quiet quiet | quiet loud loud loud | soft soft soft quiet | quiet quiet quiet quiet | quiet quiet quiet quiet | quiet quiet quiet quiet | quiet quiet quiet quiet | quiet quiet quiet quiet | quiet quiet quiet quiet | quiet quiet loud loud | quiet quiet quiet quiet |
+| Decline | quiet quiet quiet quiet | quiet loud loud loud | soft soft soft quiet | quiet quiet quiet quiet | loud loud loud loud | quiet quiet quiet quiet | loud loud loud loud | quiet quiet quiet quiet | quiet quiet quiet quiet | quiet quiet loud loud | quiet quiet quiet quiet |
 | Decline, refused by the calendar | loud loud loud loud | loud loud loud loud | soft soft soft quiet | loud loud loud loud | loud loud loud loud | loud loud loud loud | loud loud loud loud | loud loud loud loud | loud loud loud loud | quiet quiet loud loud | soft soft soft quiet |

@@ -79,3 +79,14 @@ token. Serving refuses a non-loopback host without `--expose` and refuses to sta
 
 Bead 4p8.6 of the dogfood epic (agents attach to the board through hz). A public endpoint (ChatGPT web) stays out of
 scope; it would need OAuth and a separate decision.
+
+**A token ends with the device it was made on.** The web app makes tokens too, on a paired device.
+
+- The record names where it was made: `cli`, or `device:` and the device's id. It is refused as soon as a person removed
+  the device, in whichever process, and goes from the store with it.
+- Before a device is removed, the app and `hz ui serve --revoke` at a terminal say how many tokens go and name them. A
+  token of unknown origin, made before the record named it, stays and is listed there.
+- A pairing that merely went unused for 30 days ends none of them: an agent may use the token every day while nobody
+  opens that browser. The notice names them, and their origin is unknown from then on.
+- An older hz ignores the new field. If it rewrites the file, the origin is unknown again.
+- Confirmation: `tests/integration/web_removed_device_test.py`, `web/src/notifications/UnpairDevice.test.tsx`.

@@ -1,14 +1,13 @@
 // Settings > General: install the app, desktop notifications in this browser, and unpairing this browser.
 // The browser's permission is asked only when the person turns notifications on, never on page load.
 import { useEffect, useId, useState } from "react";
-import { forgetDevice } from "@/api/device";
 import { deviceToken } from "@/api/token";
-import { Button } from "@/components/ui/button";
 import { t } from "@/i18n";
 import { InstallApp } from "@/pwa/InstallApp";
 import { nativeNotices, notificationStateKey, setDesktop, useDesktopState } from "./desktop";
 import { NotificationTest } from "./NotificationTest";
 import { notificationSoundAvailable, notificationSoundEnabled, setNotificationSoundEnabled } from "./sound";
+import { UnpairDevice } from "./UnpairDevice";
 
 export function NotificationSettings() {
   const state = useDesktopState();
@@ -81,19 +80,7 @@ export function NotificationSettings() {
         </p>
       </div>
       <NotificationTest />
-      {paired && (
-        <div className="flex flex-wrap items-center gap-2 text-xs text-muted-foreground">
-          <span>{t("device.paired")}</span>
-          <Button
-            variant="ghost"
-            size="sm"
-            onClick={() => void forgetDevice().then(() => setPaired(false))}
-            title={t("device.forgetHint")}
-          >
-            {t("device.forget")}
-          </Button>
-        </div>
-      )}
+      {paired && <UnpairDevice onUnpaired={() => setPaired(false)} />}
     </div>
   );
 }

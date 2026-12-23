@@ -33,11 +33,17 @@ class SelfChatLedger:
         self._parts = tuple(parts)
 
     @contextmanager
-    def locked(self) -> Generator[dict[str, dict[str, str]]]:
+    def locked(self, *, change: bool = False) -> Generator[dict[str, dict[str, str]]]:
         """The ledger under an exclusive lock; what the block changed in it is written back, a pure read writes nothing.
+
+        With `change`, a file that can't be read refuses at once: the block has to find something before it can change
+        it, and an empty ledger would tell it that there is nothing to do.
 
         Yields:
             Each part's entries by key.
+
+        Raises:
+            StateUnreadableError: If the file can't be read and the block means to change it, or did.
         """
         self.directory.mkdir(parents=True, exist_ok=True, mode=0o700)
         descriptor = os.open(self._lock, os.O_WRONLY | os.O_CREAT | os.O_APPEND, 0o600)
@@ -48,6 +54,8 @@ class SelfChatLedger:
                 try:
                     state = self._read()
                 except StateUnreadableError as error:  # a read still works (empty), a change is refused
+                    if change:
+                        raise
                     refused = error
                     state = self._empty()
                 before = _entries(state)

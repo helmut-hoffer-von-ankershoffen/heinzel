@@ -16,6 +16,7 @@ from typing import TYPE_CHECKING, Protocol, cast
 from heinzel.heads.web._resume import accept, offer
 from heinzel.heads.web._self_heal import heal_command, healing
 from heinzel.heads.web._shutdown import Stopping, restart_deadline
+from heinzel.heads.web._sign_ins import Handed, SignIns
 from heinzel.kernel import installation_mutation_pending
 from heinzel.services.core._activity import sampling
 
@@ -99,6 +100,8 @@ class _Handover:
         *,
         pending: Callable[[], bool],
     ) -> None:
+        self.sign_ins: SignIns | None = None
+        """The sign-in links with who holds them, handed on beside the token; set by `serve`."""
         self.sock, self.token, self.bridge, self.execute, self.pending = sock, token, bridge, execute, pending
         self.fd: int | None = None
         self.taken = threading.Lock()  # one replacement: the finished shutdown's, or the deadline's
@@ -131,7 +134,11 @@ class _Handover:
             return
         # The desktop app does not start the new process, so its bridge token travels with the socket and the token:
         # through a pipe, since any program of this user can read the environment a process started with.
-        resume, reader = offer(cast("int", self.fd), self.token, self.bridge())
+        links = self.sign_ins
+        token = self.token if links is None else links.current()
+        resume, reader = offer(
+            cast("int", self.fd), token, self.bridge(), links.handover() if links is not None else ()
+        )
         try:
             self.execute(executable, command, {**web.os.environ, web.RESUME: resume})
         except BaseException:
@@ -188,8 +195,12 @@ def serve(  # noqa: PLR0913 - the options of `hz ui serve`, one lifecycle
     if static is not None and not (static / "index.html").is_file():
         raise web.HeinzelError(web.NOT_BUILT)  # before binding a port, so nothing is left open
     # Read and removed at once, so nothing this process starts inherits a token.
-    resume, bridge_token = accept(os.environ.pop(web.RESUME, None), os.environ.pop(web.BROWSER_BRIDGE, None))
+    handed: list[Handed] = []
+    resume, bridge_token = accept(os.environ.pop(web.RESUME, None), os.environ.pop(web.BROWSER_BRIDGE, None), handed)
     sock, token, resumed = web._session(resume, port, waiting)  # noqa: SLF001
+    devices, tokens = web.devices_for_user(), web.tokens_for_user()
+    sign_ins = SignIns(token, devices, handed=handed if handed or not resumed else None)
+    token = sign_ins.token  # another one when an older hz handed its own on
     bridge = web._browser_bridge.BridgeSlot(token, bridge_token)  # noqa: SLF001
     browser = browser and not resumed
     bound = int(sock.getsockname()[1])
@@ -202,6 +213,7 @@ def serve(  # noqa: PLR0913 - the options of `hz ui serve`, one lifecycle
             supervised is not None and installation_mutation_pending(Path(web.sys.prefix), kernel.settings.state_dir)
         ),
     )
+    handover.sign_ins = sign_ins
 
     def restart() -> None:
         handover.prepare(stopping)
@@ -223,6 +235,9 @@ def serve(  # noqa: PLR0913 - the options of `hz ui serve`, one lifecycle
             restart=restart_server if restartable else None,
             stopping=stopping,
             bridge_token=bridge,
+            devices=devices,
+            mcp_tokens=tokens,
+            sign_ins=sign_ins,
         )
     except BaseException:
         sock.close()
@@ -236,7 +251,6 @@ def serve(  # noqa: PLR0913 - the options of `hz ui serve`, one lifecycle
         timeout_keep_alive=web.KEEP_ALIVE_SECONDS,
     )
     server = web.stopping_server(config, stopping)
-    url = web.session_url(bound, token, base)
     lifecycle = app.state.lifecycle
     publication = web.WebPublication(
         web.Config.load(Path.home()).settings(web.Settings, web.KERNEL_SECTION).state_dir / "ui",
@@ -244,11 +258,12 @@ def serve(  # noqa: PLR0913 - the options of `hz ui serve`, one lifecycle
         bound,
         lifecycle.instance,
         lifecycle.version,
-        url,
+        lambda: web.session_url(bound, sign_ins.current(), base),
         restart_server,
         lambda: setattr(server, "should_exit", True),
         register_bridge=bridge.register,
         check_schedule=lambda: app.state.auto_update.check_schedule(),  # noqa: PLW0108 - read when asked, not here
+        new_url=lambda: web.session_url(bound, sign_ins.new(), base),
         web_origins=lambda: sorted(kernel.resolve(web.LocalWebRuntime).loaded_origins),
     )
 
@@ -266,6 +281,7 @@ def serve(  # noqa: PLR0913 - the options of `hz ui serve`, one lifecycle
         with (
             sampling("web", kernel.settings.state_dir, enabled=kernel.settings.activity_sampling),
             healing(lambda: heal_command(kernel), lambda: bool(server.started)),
+            web.ending_unused(kernel, web.device_access(devices, tokens), sign_ins),
         ):
             server.run(sockets=[sock])
     finally:

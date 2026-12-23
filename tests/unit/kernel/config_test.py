@@ -11,6 +11,7 @@ pytestmark = pytest.mark.unit
 
 
 class ExampleSettings(ModuleSettings):
+    allowed_in_project = frozenset({"greeting", "times"})
     greeting: str = "Hello"
     times: int = 1
 
@@ -154,7 +155,7 @@ def test_reread_keeps_a_configuration_built_in_code():
 class TrustedSettings(ModuleSettings):
     greeting: str = "Hello"
     command: str = "safe"
-    ignored_in_project = frozenset({"command"})
+    allowed_in_project = frozenset({"greeting"})
 
 
 def test_a_renamed_section_fills_in_what_the_new_one_does_not_set(monkeypatch):

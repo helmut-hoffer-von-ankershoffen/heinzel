@@ -28,6 +28,7 @@ import { DaemonSettings } from "./DaemonSettings";
 import { FROM_CLAUDE, FromClaudeSection } from "./FromClaudeSection";
 import { McpSettings } from "./McpSettings";
 import { ModuleHeader, PluginsSection } from "./PluginsSection";
+import { ProjectFileNotice } from "./ProjectFileNotice";
 import { pendingSettings, usePendingSettings } from "./pendingSettings";
 import { Row, Switch } from "./SettingControls";
 import { pendingSentence, SettingsRestartBar } from "./SettingsRestartBar";
@@ -101,14 +102,17 @@ export function SettingsDialog({ section, initialQuery, onSection, onClose }: Pr
         </header>
         <Loaded query={config}>
           {(report) => (
-            <Body
-              report={report}
-              query={query}
-              setQuery={setQuery}
-              searchRef={searchRef}
-              section={section}
-              onSection={onSection}
-            />
+            <>
+              <ProjectFileNotice report={report} />
+              <Body
+                report={report}
+                query={query}
+                setQuery={setQuery}
+                searchRef={searchRef}
+                section={section}
+                onSection={onSection}
+              />
+            </>
           )}
         </Loaded>
         {asking && <hr className="shrink-0 border-border" />}

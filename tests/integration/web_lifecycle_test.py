@@ -55,6 +55,7 @@ def sample_module():
 
     @module.settings
     class ExampleSettings(ModuleSettings):
+        allowed_in_project = frozenset({"count"})
         count: int = Field(default=1, ge=0, le=10)
         options: dict[str, int] = Field(default_factory=lambda: {"one": 1, "two": 2})
         private: str = Field(default="protected", json_schema_extra={"x-private": True})

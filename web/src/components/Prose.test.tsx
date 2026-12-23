@@ -2,7 +2,7 @@ import { render, screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { MemoryRouter } from "react-router";
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { OPEN_TERMINAL } from "@/lib/terminal";
+import { connectTerminal, OPEN_TERMINAL } from "@/lib/terminal";
 import { expectAccessible } from "@/test/render";
 import { Prose } from "./Prose";
 
@@ -105,6 +105,34 @@ describe("Markdown in the app (GitHub-flavoured)", () => {
     await user.click(screen.getByRole("button", { name: "Run hz system doctor in the terminal" }));
     expect(opened).toHaveBeenCalled();
     window.removeEventListener(OPEN_TERMINAL, opened);
+  });
+
+  it.each([
+    "hz system plugin add git+https://git.example/weather.git --confirm",
+    "hz system config set system.runner.chat.session_max_usd 500",
+    "hz system write allow heinzel-weather",
+    "hz chat confirm 0123456789abcdef a1",
+    "hz system info; hz system update",
+    "ls -la",
+  ])("puts %s from an answer into the terminal and never presses Enter", async (command) => {
+    connectTerminal(() => {}); // takes what an earlier test left waiting
+    const sent: string[] = [];
+    connectTerminal((text) => sent.push(text));
+    show(`\`\`\`sh\n${command}\n\`\`\``);
+    const button = screen.getByRole("button", { name: `Put into the terminal, without running it: ${command}` });
+    expect(button).toHaveTextContent("Put into terminal");
+    await userEvent.setup().click(button);
+    connectTerminal(null);
+    expect(sent).toEqual([command]);
+  });
+
+  it("runs what only reads at once, as before", async () => {
+    const sent: string[] = [];
+    connectTerminal((text) => sent.push(text));
+    show("```sh\nhz system config get hz.log_level\n```");
+    await userEvent.setup().click(screen.getByRole("button", { name: /^Run hz system config get/ }));
+    connectTerminal(null);
+    expect(sent).toEqual(["hz system config get hz.log_level\r"]);
   });
 
   it("renders a streaming answer cut mid-way without losing what came", () => {

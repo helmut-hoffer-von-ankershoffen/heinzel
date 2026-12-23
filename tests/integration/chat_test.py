@@ -370,8 +370,8 @@ def test_the_command_the_agent_starts_is_the_gated_chat_server(tmp_path, monkeyp
     project = tmp_path / "project"
     project.mkdir()
     state = tmp_path / "project-state"
-    (project / "hz.toml").write_text(f"[hz]\nstate_dir = {json.dumps(str(state))}\n", encoding="utf-8")
-    monkeypatch.delenv("HZ_STATE_DIR")  # so the project file decides where sessions are, in both processes
+    # How a person keeps a project's state in the project; its hz.toml alone can't move it.
+    monkeypatch.setenv("HZ_STATE_DIR", str(state))
     monkeypatch.chdir(project)  # the head that opens the chat runs in the project, and so must the server
     kernel = boot()  # as `hz` boots there
     session = json.loads(hz(kernel, "chat", "open", "--json").output)["id"]

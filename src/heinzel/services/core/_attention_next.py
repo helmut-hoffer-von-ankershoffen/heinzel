@@ -53,6 +53,10 @@ class After(_Record):
     end: int | None = Field(default=None, description="When it ends, in epoch seconds.")
     join: str | None = Field(default=None, description="Of a meeting that is still on: its https video link.")
     tomorrow: Tomorrow | None = Field(default=None, description="After the last one: tomorrow's first meeting.")
+    as_of: str | None = Field(
+        default=None,
+        description="When its calendar was last read, such as 09:40, if that can't be read now: it may have changed.",
+    )
 
 
 class Price(_Record):
@@ -70,6 +74,15 @@ class Price(_Record):
         default="",
         description="What goes to whom and what moves at once with it, by your standing yes; empty when nobody is told "
         "or a preview comes first.",
+    )
+    without: str = Field(
+        default="", description="Which calendars can't be read, and what a stay-longer leaves alone for that."
+    )
+    until: int = Field(default=0, description="The new end, in epoch seconds, as it is shown; 0 where a preview comes.")
+    key: str = Field(
+        default="",
+        description="A digest of what goes out and moves with it. A stay-longer without a preview sends it back with "
+        "`until`, and is made only while it would still do the same.",
     )
 
 

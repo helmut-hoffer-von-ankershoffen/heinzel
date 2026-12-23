@@ -33,9 +33,14 @@ def tricky() -> Module:
         return Report(note=TRICKY)
 
     @module.operation
+    def refuse() -> str:
+        """Fail as the system does, whose words are shown."""
+        raise PermissionError(TRICKY)
+
+    @module.operation
     def crash() -> str:
-        """Fail with a bug."""
-        raise RuntimeError(TRICKY)
+        """Fail with a bug, of which only the kind and the place are shown."""
+        raise type("[reverse]Bug", (RuntimeError,), {})(TRICKY)
 
     @module.health
     def health() -> list[Check]:
@@ -56,7 +61,10 @@ def plain(text: str) -> str:
 
 def test_error_messages_are_plain_text(make_kernel):
     assert plain(TRICKY) in output(make_kernel, "tricky", "fail")
-    assert plain(TRICKY) in output(make_kernel, "tricky", "crash")
+    assert plain(TRICKY) in output(make_kernel, "tricky", "refuse")
+    crashed = output(make_kernel, "tricky", "crash")
+    assert "crashfailed:[reverse]Bugat" in crashed
+    assert "code_host" not in crashed
 
 
 def test_default_tables_are_plain_text(make_kernel):

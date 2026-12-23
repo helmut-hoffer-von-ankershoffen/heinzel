@@ -10,7 +10,7 @@ import { useEffect, useRef, useState } from "react";
 import { token } from "@/api/token";
 import { Button } from "@/components/ui/button";
 import { t } from "@/i18n";
-import { connectTerminal, followSize } from "@/lib/terminal";
+import { connectTerminal, followSize, InputLine } from "@/lib/terminal";
 import { followTerminalTheme, terminalTheme } from "@/lib/terminalTheme";
 import { cn } from "@/lib/utils";
 import { desktopState } from "@/notifications/desktop";
@@ -328,6 +328,7 @@ function TerminalView({
   const terminalRef = useRef<Terminal | null>(null);
   const refitRef = useRef<(() => void) | null>(null);
   const senderRef = useRef<((text: string) => void) | null>(null);
+  const lineRef = useRef<InputLine | null>(null);
   const copyOnSelect = useRef(options.copyOnSelect);
   const initial = useRef(options);
   const touch = useTouchPrimary();
@@ -356,6 +357,8 @@ function TerminalView({
     terminal.open(element);
     terminalRef.current = terminal;
     const scheme = window.location.protocol === "https:" ? "wss" : "ws";
+    const line = new InputLine(); // this shell's own: a restart begins with an empty one
+    lineRef.current = line;
     const socket = new WebSocket(`${scheme}://${window.location.host}/api/terminal`);
     socket.binaryType = "arraybuffer";
     const encoder = new TextEncoder();
@@ -407,6 +410,7 @@ function TerminalView({
       setReason(event.reason);
     };
     const typed = terminal.onData((data) => {
+      line.typed(data);
       if (socket.readyState === WebSocket.OPEN) socket.send(encoder.encode(data));
     });
     const titled = terminal.onTitleChange((title) =>
@@ -551,7 +555,7 @@ function TerminalView({
     if (!active || state !== "open") return;
     refitRef.current?.();
     if (!ready) return;
-    connectTerminal((text) => senderRef.current?.(text));
+    connectTerminal((text) => senderRef.current?.(text), lineRef.current ?? undefined);
     return () => connectTerminal(null);
   }, [active, state, ready]);
   return (
@@ -606,6 +610,7 @@ function TerminalView({
                 const sequence = arrows.includes(label)
                   ? `\x1b${terminalRef.current?.modes?.applicationCursorKeysMode ? "O" : "["}${key}`
                   : key;
+                lineRef.current?.typed(sequence);
                 senderRef.current?.(sequence);
                 terminalRef.current?.focus();
               }}

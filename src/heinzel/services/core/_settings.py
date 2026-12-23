@@ -2,8 +2,8 @@
 
 `heinzel.kernel._settings` stays the published path: `Settings` keeps it as its `__module__`, and the default folders
 read `platformdirs` there at call time when it is loaded, so setting it there (a test's `monkeypatch`) still applies.
-Fields in `Settings.ignored_in_project` come from the user's own files and the environment only: a project `hz.toml`
-someone else controls can't redirect them (`Config.settings`).
+Only the fields in `Settings.allowed_in_project` can come from a project `hz.toml`, which someone else may control; the
+others come from the user's own files and the environment (`Config.settings`).
 """
 
 import os
@@ -66,7 +66,7 @@ def unknown_update_channel(config: Config) -> str | None:
     names = [name for name in os.environ if name.upper() == "HZ_UPDATE_CHANNEL"]  # as pydantic-settings reads it
     if names:
         return names[0] if os.environ[names[0]] not in CHANNEL_NAMES else None
-    table = config.section(KERNEL_SECTION)
+    table = config.trusted_section(Settings, KERNEL_SECTION)
     if "update_channel" not in table:
         return None
     value: object = table["update_channel"]
@@ -264,6 +264,7 @@ class Settings(ModuleSettings):
 
     known_on_write: ClassVar[dict[str, Mapping[str, str]]] = {"update_channel": CHANNEL_NAMES}
 
+    allowed_in_project: ClassVar[frozenset[str]] = frozenset({"log_level", "output_format", "playful"})
     ignored_in_project: ClassVar[frozenset[str]] = frozenset(
         {
             "activity_sampling",
@@ -271,10 +272,18 @@ class Settings(ModuleSettings):
             "auto_update",
             "auto_update_min_age_hours",
             "auto_update_plugin_min_age_hours",
+            "cache_dir",
+            "data_dir",
+            "disabled_modules",
             "expert",
+            "features",
+            "log_dir",
             "mcp_http",
+            "plugins_enabled",
+            "state_dir",
             "ui_allowed_origins",
             "ui_port",
+            "update_channel",
             "update_check",
         }
     )

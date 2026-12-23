@@ -127,3 +127,13 @@ def test_a_too_old_read_or_another_selection_is_read_while_the_caller_waits(late
     assert cache.reads(key, loaders("second", calls=calls)).agenda.calendar == "second"
     assert calls == ["first", "second"]
     assert cache.refreshing() is None
+
+
+def test_after_a_sleep_the_calendar_from_before_it_is_not_served() -> None:
+    clock, wall = Clock(), Clock()
+    cache = cached(clock)
+    cache.wall = wall
+    assert cache.reads("k", loaders("evening")).agenda.calendar == "evening"
+    clock.at += 5
+    wall.at += 9 * 3600.0  # the monotonic clock stands still while the computer sleeps
+    assert cache.reads("k", loaders("morning")).agenda.calendar == "morning"

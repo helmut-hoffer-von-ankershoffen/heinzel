@@ -348,10 +348,11 @@ struct Endpoint: Equatable {
     }
     #endif
 
-    /// A device token forgets itself (`DELETE /api/_web/device`); best effort when switching sync off, rotating or
-    /// removing an iCloud workspace.
-    func revokeDeviceToken() async {
-        _ = try? await readAuthenticatedAPI("api/_web/device", method: "DELETE")
+    /// A device token forgets itself (`DELETE /api/_web/device`); best effort. `whole` removes the device with all it
+    /// has, when sync is switched off or an iCloud workspace removed; without it only an old key goes after a renewal.
+    func revokeDeviceToken(whole: Bool) async {
+        _ = try? await readAuthenticatedAPI("api/_web/device", method: "DELETE",
+                                            query: whole ? [URLQueryItem(name: "whole", value: "true")] : [])
     }
 
     /// One contribution of this workspace (`GET /api/system/ui/status` or `widgets`), for the machine gallery.

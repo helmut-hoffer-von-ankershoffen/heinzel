@@ -177,7 +177,7 @@ export function EventDetail({
           ))}
         </dl>
         <AsOf since={since} zone={zone} />
-        {answering && <AnswerButtons event={event} onAnswered={onAnswered} />}
+        {answering && <AnswerButtons event={event} onAnswered={onAnswered} zone={zone} />}
         {join && (
           <Button
             type="button"

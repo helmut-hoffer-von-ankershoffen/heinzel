@@ -81,14 +81,27 @@ hide outside expert mode (`audience="expert"`, ADR 0041) is still a tool. In cha
   from text the proposal carried. `decline` records the no. The CLI asks `Run it? [y/N]` (anything but y declines;
   Ctrl-D leaves and keeps it pending); the web app shows a card with Confirm and Decline.
 - Some operations never run from a chat, confirmed or not, because one click on a plausible proposal would install
-  code or widen what agents may do: `system plugin add/remove/new`, `system update`, `system agent install/uninstall`,
-  `system config init`, `system credential set/remove`, `system daemon install/uninstall/resume`, and `system config
-  set/unset` of `hz.*`, `capabilities.*`, `system.runner.*`, `system.credential.*`, `system.daemon.*`,
-  `system.agent.*`, `system.changelog.*`, `system.plugin.*`, `workflow.*` and `team.*`, and of every setting a project
-  `hz.toml` may not set (`ignored_in_project`, in any module, plugins' too: what a repository someone else controls may
-  not decide, an agent may not either; your profile is among them) (`system.runner.chat._policy`). They are refused
-  when proposed and again at confirm; the person runs them in a terminal. Daemon install and uninstall may also be
+  code or widen what agents may do: `system plugin add/add-extra/remove/new/refresh/repair/restore/enable/disable/bind/
+  unbind`, `system update/keep/channel`, `system agent install/uninstall`, `system config init`, `system credential
+  set/remove`, `system daemon install/uninstall/resume`, `team new/join/adopt`, `org sync --accept`, and `system config
+  set/set-many/unset`, in either file, of `hz.*`, `capabilities.*`, `system.runner.*`, `system.credential.*`,
+  `system.daemon.*`, `system.agent.*`, `system.changelog.*`, `system.plugin.*`, `workflow.*` and `team.*`, and of every
+  setting a project `hz.toml` may not set (all but `allowed_in_project`, in any module, plugins' too: what a repository
+  someone else controls may not decide, an agent may not either; your profile is among them, and what a plugin says
+  nothing about) (`system.runner.chat._policy`). Names are compared in one form, whatever their dashes, underscores and
+  case, and a name nobody knows counts as one that writes. They are refused
+  when proposed and again at confirm; the person runs them in a terminal. The list goes by name; what holds goes by the
+  act: while a confirmed action runs, the configuration writer refuses a guarded setting and the installer refuses to
+  run (`heinzel.services.core._chat_limits`), so an operation nobody listed, a plugin's too, can't do it either. A test
+  fails on a write an agent head offers that is neither refused nor reviewed. The refusal hands over
+  one finished command, as the CLI takes it, for the person to run themselves. Daemon install and uninstall may also be
   initiated from the daemon Settings page, which has its own explicit confirmation and is not a chat action (ADR 0039).
+- A command under a model's text, or anybody else's (an invitation's notes), has a button. It runs at once only what is
+  on the generated list of core's commands that only read (`web/src/lib/readOnlyCommands.ts`), alone and without
+  anything a shell expands. Any other, a plugin's too, is put into the terminal; the person reads it and presses Enter.
+  Either replaces what is on the terminal's line, so Enter never sends more than the block says; once the person typed
+  something since the last Enter, a "Run" only puts the command there too (`InputLine`).
+  hz's own suggestions (doctor, updates) keep their button.
 
 The kernel gains `ActionGate` and `ProposedCall` (`heinzel.kernel.session._chat`; not `ChatGate`, since `Chat` is the
 messaging capability), `McpServer`, `ToolProfile.mcp_servers` and `ToolProfile.read_files` in the agent runner

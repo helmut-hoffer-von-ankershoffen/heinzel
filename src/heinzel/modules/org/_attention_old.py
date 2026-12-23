@@ -14,23 +14,42 @@ from heinzel.services.core._attention import (
     CalendarEvents,
     Object,
     Running,
+    beside,
     ending,
     for_apps,
     start_key,
     upcoming,
 )
+from heinzel.services.core._attention_next import After
 from heinzel.services.core._attention_overlap import Overlap
-from heinzel.services.core._meeting_events import title_of
+from heinzel.services.core._meeting_events import AS_OF, title_of
+from heinzel.services.core._reminder_look import GOOD_FOR
+
+
+def read_since(found: CalendarEvents) -> int | None:
+    """When the calendars that are known from an old read now were read, the oldest of them; None when none is.
+
+    One that failed for longer than `GOOD_FOR` is known no more: its time is not that of the others.
+    """
+    now = (found.at or datetime.now(UTC)).timestamp()
+    used = [one.since for one in found.blind if one.since is not None and now - one.since < GOOD_FOR.total_seconds()]
+    return min(used, default=None)
+
+
+def read_at(found: CalendarEvents) -> str | None:
+    """`read_since` in the person's zone; with the day when that was not today."""
+    since = read_since(found)
+    if since is None:
+        return None
+    zone = ZoneInfo(found.home) if found.home else None
+    at = datetime.fromtimestamp(since, UTC).astimezone(zone)
+    today = (found.at or datetime.now(UTC)).astimezone(zone)
+    return f"{at:%H:%M}" if at.date() == today.date() else f"{at:%a %H:%M}"
 
 
 def _as_of(found: CalendarEvents) -> str | None:
-    """When a failing calendar was last read, in the person's zone; with the day when that was not today."""
-    if found.unread is None or found.unread.since is None:
-        return None
-    zone = ZoneInfo(found.home) if found.home else None
-    at = datetime.fromtimestamp(found.unread.since, UTC).astimezone(zone)
-    today = (found.at or datetime.now(UTC)).astimezone(zone)
-    return f"as of {at:%H:%M}" if at.date() == today.date() else f"as of {at:%a %H:%M}"
+    at = read_at(found)
+    return None if at is None else f"as of {at}"
 
 
 def dated[R: Running](found: CalendarEvents, shown: R | None) -> R | None:
@@ -61,25 +80,50 @@ def asked_about(found: CalendarEvents, store: Store, now: datetime, writes: Writ
 
 
 def served(found: CalendarEvents, store: Store, item: Object, now: datetime) -> Object:
-    """`item` as every app is told it. A meeting known only from an old read says so where its place is shown.
+    """`item` as every app is told it. Each meeting known only from an old read says so where it is shown.
 
-    An app without a place line for the running meeting shows it with that meeting's title. What is told to others
-    never holds it: drafts are written from the object before this.
+    The next one says it with its place; the running one and the second at the same time have no place line in the apps
+    and say it behind their title. What is told to others never holds it: drafts are written from the object before
+    this.
     """
-    said, day = _as_of(found), day_of(found, store)
-    if said is None:
+    at, day = read_at(found), day_of(found, store)
+    if at is None:
         return for_apps(item)
     update: dict[str, object] = {}
-    event, running = upcoming(day, now, item.id), ending(day, now, item.id)
+    event, running, other = upcoming(day, now, item.id), ending(day, now, item.id), beside(day, now, item.id)
     if item.next is not None and event is not None and event.id in found.kept:
-        update["next"] = item.next.model_copy(update={"where": _joined(said, item.next.where)})
-    if item.current is not None and running is not None and running.id in found.kept and item.next is None:
-        update["current"] = item.current.model_copy(update={"title": f"{item.current.title} \u00b7 {said}"})
+        update["next"] = item.next.model_copy(update={"where": _joined(f"as of {at}", item.next.where)})
+    if item.current is not None and running is not None and running.id in found.kept:
+        update["current"] = item.current.model_copy(update={"title": f"{item.current.title}{AS_OF}{at}"})
+    if item.also is not None and other is not None and other.id in found.kept:
+        update["also"] = item.also.model_copy(update={"title": f"{item.also.title}{AS_OF}{at}"})
+    if item.after is not None and _later_is_old(found, item.after):
+        update["after"] = item.after.model_copy(update={"as_of": at})
     return for_apps(item.model_copy(update=update))
 
 
+def _later_is_old(found: CalendarEvents, after: After) -> bool:
+    """Whether what follows is known only from an old read; that nothing does is as old as the oldest calendar."""
+    start = after.tomorrow.start if after.tomorrow is not None else after.start
+    if start is None:
+        return True
+    return any(event.id in found.kept and int(event.start.timestamp()) == start for event in found.events)
+
+
+def plain(item: Object) -> Object:
+    """`item` with its titles as the calendar has them, for lines that say it once at their end (`from_old`)."""
+    parts = {name: part for name in ("current", "also") if (part := getattr(item, name)) is not None}
+    titles = {name: part.model_copy(update={"title": part.title.partition(AS_OF)[0]}) for name, part in parts.items()}
+    return item.model_copy(update=titles)
+
+
 def from_old(item: Object) -> str:
-    """What a push adds when it speaks of a meeting known only from an old read, as its line says (`_served`)."""
-    line = (item.next.where if item.next else item.current.title if item.current else None) or ""
-    said = next((part for part in line.split(" \u00b7 ") if part.startswith("as of ")), None)
-    return "" if said is None else f" ({said})"
+    """What a push adds when it speaks of a meeting known only from an old read, as `served` marks it."""
+    lines = [item.next.where if item.next else None, item.current.title if item.current else None]
+    if item.also is not None and (item.either is not None or item.also.own):  # else no push names it
+        lines.append(item.also.title)
+    for line in lines:
+        for part in (line or "").split(" \u00b7 "):
+            if part.startswith("as of "):
+                return f" ({part})"
+    return ""

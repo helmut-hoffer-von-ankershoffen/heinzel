@@ -18,6 +18,7 @@ export const plugins = {
   "contrib.toggle.notOff": "Could not turn it off. Try again.",
   "contrib.toggle.details": "Details",
   "contrib.toggle.copyUrl": "Copy link",
+  "contrib.toggle.linkHour": "Opens for an hour; a device that opens it stays signed in",
   "contrib.toggle.copyAppLink": "Copy app link",
   "contrib.toggle.shareUrl": "Share",
   "contrib.toggle.shareFailed": "Could not share the link; copy it instead.",
