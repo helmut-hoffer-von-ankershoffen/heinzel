@@ -311,7 +311,8 @@ struct HeinzelApp: App {
         #endif
         #if os(iOS)
         // At launch: a Lock Screen button or a notification may be what started the app.
-        AttentionPhone.install(link: { PhoneCountdown.link() }, signer: { PhoneCountdown.signer() })
+        AttentionPhone.install(link: { PhoneCountdown.link() }, gone: { PhoneCountdown.gone() },
+                               signer: { PhoneCountdown.signer() })
         #endif
     }
 
@@ -363,7 +364,22 @@ private enum PhoneCountdown {
               let client = AttentionClient(origin: origin) else { return sharedSignIn() }
         return AttentionLink(client: client, token: capture.credential.token,
                              workspaceID: capture.credential.workspaceID,
-                             scope: ActivityWidgetData.currentScope(for: origin) ?? capture.credential.workspaceID)
+                             scope: ActivityWidgetData.currentScope(for: origin) ?? capture.credential.workspaceID,
+                             refused: {
+                                 WidgetCredentialStore.invalidateShared(capture.activation)
+                                 ActivityWidgetData.reload()
+                             })
+    }
+
+    /// No sign-in of a chosen workspace is left here, for sure: signed out, removed, or taken back by the Mac. An
+    /// activation without a credential is the widgets' renewal, and the Keychain can't answer before the first unlock.
+    static func gone() -> Bool {
+        let defaults = UserDefaults.standard
+        #if DEBUG
+        if defaults.string(forKey: "HeinzelDemoActivity") != nil { return false }
+        #endif
+        guard let address = defaults.string(forKey: "serverOrigin"), !address.isEmpty else { return true }
+        return ActivityWidgetData.currentActivation() == nil && WorkspaceKeychain.answers(address: address)
     }
 
     /// The chosen workspace's sign-in from iCloud; none once the person signed out of it or removed it here.
@@ -1763,6 +1779,9 @@ struct ConnectionView: View {
         if serverOrigin == item.address {
             clearWidgetActivity()
             serverOrigin = ""
+            #if os(iOS)
+            AttentionPhone.shared?.forget()
+            #endif
         }
         // Nothing of the old sign-in may outlive removal: a fresh sign-in link must start from scratch.
         if let origin = URL(string: item.address) {
@@ -3518,7 +3537,7 @@ struct ConnectionView: View {
 
     /// The start of everything on a new phone: the words name the buttons as they are on the Mac.
     private static let whereTheLinkIs =
-        "On your Mac, open Heinzel, then Settings, Share over Tailscale, Copy sign-in link. Send it to this device and paste it here."
+        "On your Mac, open Heinzel, then Settings, Share over Tailscale. Press Share or Copy link, send the link to this device and paste it here."
     #if os(iOS)
     @State private var entrySheetHeight: CGFloat = 200
     #endif
@@ -3883,6 +3902,9 @@ struct ConnectionView: View {
         endpoint = nil
         serverOrigin = ""
         clearWidgetActivity()
+        #if os(iOS)
+        AttentionPhone.shared?.forget()
+        #endif
         chatRequest = nil
         link = ""
         loadFailure = nil

@@ -101,6 +101,46 @@ enum AttentionActOutcome: Equatable, Sendable {
     case unreachable
 }
 
+/// Where the countdown is read from and which workspace it belongs to.
+struct AttentionLink: Sendable {
+    let client: AttentionClient
+    let token: String
+    let workspaceID: String
+    /// The widgets' scope of the workspace, for its display key.
+    let scope: String
+    /// `token` is the workspace's sign-in itself, not the widgets' credential: it answers too.
+    var signedIn = false
+    /// hz refused `token`: what else on this phone was read with it goes too.
+    var refused: @MainActor @Sendable () -> Void = {}
+}
+
+/// What a read means for the countdown this phone shows and has planned.
+enum AttentionStanding {
+    /// hz answered; nil: it serves none.
+    case served(AttentionResponse?, AttentionLink)
+    /// hz was not reached, or can't read who is paired right now: everything stays.
+    case unknown
+    /// This phone may not know it any more: signed out, or removed here or on the Mac. Nothing of it stays.
+    case ended
+
+    /// `find`: the sign-in to use now. A refused one is looked for once more, since a renewed one may have arrived.
+    /// `gone`: none is left on this phone, for sure.
+    @MainActor static func read(limit: TimeInterval? = nil, gone: () -> Bool, find: () async -> AttentionLink?) async -> Self {
+        var refused: Set<String> = []
+        while let link = await find(), !refused.contains(link.token) {
+            switch await link.client.read(token: link.token, workspaceID: link.workspaceID, limit: limit) {
+            case .received(let response): return .served(response, link)
+            case .off: return .served(nil, link)
+            case .unavailable: return .unknown
+            case .rejected:
+                refused.insert(link.token)
+                link.refused()
+            }
+        }
+        return !refused.isEmpty || gone() ? .ended : .unknown
+    }
+}
+
 /// Reads the countdown with the widget credential and writes signed device actions. A phone signed in only through
 /// iCloud never paired: it has neither, and reads and answers with that sign-in (a paired device's own token), as the web
 /// app does.

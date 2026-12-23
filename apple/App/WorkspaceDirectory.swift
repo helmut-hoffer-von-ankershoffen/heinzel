@@ -525,6 +525,12 @@ enum WorkspaceKeychain {
         return query
     }
 
+    /// Whether the Keychain answers at all for `address`, with an item or for sure without one: not before the first unlock.
+    static func answers(address: String) -> Bool {
+        let status = SecItemCopyMatching(query(address: address) as CFDictionary, nil)
+        return status == errSecSuccess || status == errSecItemNotFound
+    }
+
     private static func entry(address: String) -> SyncedWorkspace? {
         var query = query(address: address)
         query[kSecReturnData as String] = true

@@ -8,8 +8,14 @@ struct LiveActivityTests {
     final class Center: AttentionNoticeCenter, @unchecked Sendable {
         var pending: [String: AttentionNotice] = ["other.notice": AttentionNotice(
             identifier: "other.notice", date: .now, title: "", body: "", sound: .none, category: nil, object: "o")]
+        /// Shown ones: the name the system has for each, and what it carries.
+        var shown: [String: [String: String]] = [:]
         func pendingNotices() async -> [String] { Array(pending.keys) }
-        func removeNotices(_ identifiers: [String], delivered: Bool) { identifiers.forEach { pending[$0] = nil } }
+        func shownNotices() async -> [String] { shown.filter { AttentionNotifications.isOurs($0.key, $0.value) }.map(\.key) }
+        func removeNotices(_ identifiers: [String], delivered: Bool) {
+            identifiers.forEach { pending[$0] = nil }
+            if delivered { identifiers.forEach { shown[$0] = nil } }
+        }
         func schedule(_ notice: AttentionNotice, after seconds: TimeInterval) async throws {
             precondition(seconds >= 1)
             pending[notice.identifier] = notice
@@ -57,6 +63,19 @@ struct LiveActivityTests {
                 precondition(notice.sound == (alert.sound == .tap ? .tap : .standard))
             }
         }
+    }
+
+    /// Signed out or removed: nothing rings any more and no title stays in the notification centre, pushed ones included.
+    static func signedOutLeavesNothing() async {
+        let center = Center(), claims = Claims()
+        await AttentionNotifications.sync(object(.free), center: center, now: at(-3), claims: claims)
+        precondition(center.pending.count == 5 && claims.held.count == 4)
+        center.shown = ["heinzel.attention.a1.-5": ["attention": "a1"], "0f8c4f5e": ["notice": "countdown-a1--5", "path": "/"],
+                        "11aa22bb": ["notice": "note-7", "path": "/"]]
+        await AttentionNotifications.forget(center: center, now: at(-3), claims: claims)
+        precondition(Set(center.pending.keys) == ["other.notice"], "still planned: \(center.pending.keys)")
+        precondition(Set(center.shown.keys) == ["11aa22bb"], "still shown: \(center.shown.keys)")
+        precondition(claims.held.isEmpty, "signed in again, the steps ring as before")
     }
 
     /// A step rings once, whether the push or the scheduled notification comes to it first.
@@ -525,6 +544,7 @@ struct LiveActivityTests {
         theEndOfTheLineStays()
         await countdownNotices()
         await countdownRingsOnce()
+        await signedOutLeavesNothing()
         let alerts = URL(fileURLWithPath: path).deletingLastPathComponent().appendingPathComponent("attention-alerts.json")
         try countdownPushesMatch(Data(contentsOf: alerts))
         if CommandLine.arguments.count > 2 { try countdownFits(Data(contentsOf: URL(fileURLWithPath: CommandLine.arguments[2]))) }

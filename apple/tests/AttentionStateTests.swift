@@ -27,6 +27,7 @@ struct AttentionStateTests {
         theRowOfAnOlderHz()
         try theSignedFixtureVerifies(Data(contentsOf: URL(fileURLWithPath: fixtures + "/device-action-signed.json")))
         try await theClientReadsAndActs(object, data)
+        await whatARefusalMeans(data)
         print("attention probe passed")
     }
 
@@ -294,6 +295,48 @@ struct AttentionStateTests {
         { request in
             (body, HTTPURLResponse(url: request.url!, statusCode: status, httpVersion: nil, headerFields: nil)!)
         }
+    }
+
+    /// Only an answer of hz ends the countdown on this phone, or a sign-in that is gone for sure. No answer changes nothing.
+    @MainActor static func whatARefusalMeans(_ body: Data) async {
+        final class Phone {
+            var signIns: [(token: String, status: Int?)]
+            var gone = false, refused: [String] = []
+            init(_ signIns: [(String, Int?)]) { self.signIns = signIns.map { (token: $0.0, status: $0.1) } }
+        }
+        func reads(_ phone: Phone) async -> String {
+            let standing = await AttentionStanding.read(gone: { phone.gone }, find: {
+                guard let (token, status) = phone.signIns.first else { return nil }
+                let client = AttentionClient(origin: URL(string: "https://hz.example")!, perform: { request in
+                    guard let status else { throw URLError(.notConnectedToInternet) }
+                    return try await answering(status, body)(request)
+                })!
+                return AttentionLink(client: client, token: token, workspaceID: "w", scope: "s", refused: {
+                    phone.refused.append(token)
+                    if phone.signIns.count > 1 { phone.signIns.removeFirst() }
+                })
+            })
+            return switch standing {
+            case .served(let response, let link): "\(link.token) \(response == nil ? "none" : "served")"
+            case .unknown: "unknown"
+            case .ended: "ended"
+            }
+        }
+        let table: [(String, [(String, Int?)], String)] = [
+            ("answered", [("a", 200)], "a served"), ("off", [("a", 404)], "a none"),
+            ("offline", [("a", nil)], "unknown"), ("cannot read who is paired", [("a", 503)], "unknown"),
+            ("removed", [("a", 401)], "ended"), ("renewed meanwhile", [("a", 401), ("b", 200)], "b served"),
+            ("paired one removed, then no answer", [("a", 401), ("b", 503)], "unknown"),
+            ("both removed", [("a", 401), ("b", 401)], "ended"), ("no sign-in, nobody knows why", [], "unknown"),
+        ]
+        for (name, signIns, expected) in table {
+            let got = await reads(Phone(signIns))
+            precondition(got == expected, "\(name): \(got)")
+        }
+        let taken = Phone([]), out = Phone([("a", 401)])
+        taken.gone = true
+        let left = await (reads(taken), reads(out))
+        precondition(left == ("ended", "ended") && out.refused == ["a"], "the widgets' data goes with a refused credential")
     }
 
     static func theClientReadsAndActs(_ object: AttentionObject, _ body: Data) async throws {

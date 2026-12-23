@@ -58,3 +58,19 @@ def test_quiet_buttons_take_a_finger_and_a_sheet_says_what_is_true(tmp_path: Pat
 def test_the_page_leaves_room_for_window_buttons_and_follows_the_text_size(tmp_path: Path) -> None:
     said = _probe(tmp_path, "apple/App/PageSurroundings.swift", "apple/tests/PageSurroundingsTests.swift")
     assert "PASS: the page knows its surroundings" in said
+
+
+def test_a_new_phone_is_told_buttons_that_are_there() -> None:
+    """The start of everything on a phone: the words of the sharing pane on the Mac, as it draws them."""
+    source = (ROOT / "apple/App/HeinzelApp.swift").read_text(encoding="utf-8")
+    told = source.split("private static let whereTheLinkIs =", 1)[1].split('"', 2)[1]
+    pane = (ROOT / "web/src/components/ContributionToggle.tsx").read_text(encoding="utf-8")
+    words = (ROOT / "web/src/messages/plugins.ts").read_text(encoding="utf-8")
+    drawn = {
+        key: words.split(f'"contrib.toggle.{key}": "', 1)[1].split('"', 1)[0]
+        for key in ("shareUrl", "copyUrl", "copySignIn")
+        if f't("contrib.toggle.{key}")' in pane
+    }
+    assert drawn == {"shareUrl": "Share", "copyUrl": "Copy link"}, "the pane changed: change the words on the phone too"
+    assert "Press Share or Copy link," in told
+    assert "sign-in link" not in told

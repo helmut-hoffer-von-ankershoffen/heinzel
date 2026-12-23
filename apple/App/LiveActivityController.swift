@@ -97,6 +97,13 @@ enum LiveActivityController {
         defaults.set(step.remembered(started, id: id, began: began)?.stored, forKey: startedKey)
     }
 
+    /// Ends every countdown at once and drops what is kept of it.
+    static func forget(defaults: UserDefaults = .standard) async {
+        defaults.removeObject(forKey: keptKey)
+        defaults.removeObject(forKey: startedKey)
+        await endNow(Set(Activity<MeetingActivity>.activities.filter { $0.attributes.id.hasPrefix(countdownPrefix) }.map(\.id)))
+    }
+
     private nonisolated static func endNow(_ ids: Set<String>) async {
         for activity in Activity<MeetingActivity>.activities where ids.contains(activity.id) {
             await activity.end(nil, dismissalPolicy: .immediate)
@@ -315,17 +322,6 @@ enum LiveActivityController {
     #endif
 }
 
-/// Where the countdown is read from and which workspace it belongs to.
-struct AttentionLink: Sendable {
-    let client: AttentionClient
-    let token: String
-    let workspaceID: String
-    /// The widgets' scope of the workspace, for its display key.
-    let scope: String
-    /// `token` is the workspace's sign-in itself, not the widgets' credential: it answers too.
-    var signedIn = false
-}
-
 /// The iPhone's countdown: reads the object, keeps the Live Activity and the scheduled notifications matching it and
 /// sends the signed acts. The link and the signer are injected.
 @MainActor
@@ -352,13 +348,16 @@ final class AttentionPhone: ObservableObject {
     /// The one the person said they go to.
     var chosen: AttentionOverlap.Option? { overlap?.options.first(where: \.chosen) }
     private let link: () async -> AttentionLink?
+    private let gone: () -> Bool
     private let signer: () async -> DeviceActionSigner?
+    /// Changes when the sign-in goes: an answer that was still on its way then shows nothing any more.
+    private var epoch = 0
 
     /// Call once at launch, before any scene: a button on the Lock Screen may be what launched the app.
     @discardableResult
-    static func install(link: @escaping () async -> AttentionLink?,
+    static func install(link: @escaping () async -> AttentionLink?, gone: @escaping () -> Bool,
                         signer: @escaping () async -> DeviceActionSigner?) -> AttentionPhone {
-        let phone = AttentionPhone(link: link, signer: signer)
+        let phone = AttentionPhone(link: link, gone: gone, signer: signer)
         shared = phone
         AttentionIntentRunner.run = { id, act, on, accept, meeting in
             await phone.run(id, act, on: on, accept: accept, meeting: meeting)
@@ -374,8 +373,10 @@ final class AttentionPhone: ObservableObject {
     }
     #endif
 
-    private init(link: @escaping () async -> AttentionLink?, signer: @escaping () async -> DeviceActionSigner?) {
+    private init(link: @escaping () async -> AttentionLink?, gone: @escaping () -> Bool,
+                 signer: @escaping () async -> DeviceActionSigner?) {
         self.link = link
+        self.gone = gone
         self.signer = signer
     }
 
@@ -383,30 +384,51 @@ final class AttentionPhone: ObservableObject {
     /// `limit`: seconds a tap waits for hz.
     @discardableResult
     func refresh(limit: TimeInterval? = nil) async -> AttentionObject? {
-        if let link = await link() {
-            switch await link.client.read(token: link.token, workspaceID: link.workspaceID, limit: limit) {
-            case .received(let response): held.read(response); await show(link); return object
-            case .off: held.read(nil); await show(link); return object
-            case .rejected, .unavailable: break
-            }
+        let epoch = self.epoch
+        let standing = await AttentionStanding.read(limit: limit, gone: gone, find: link)
+        guard epoch == self.epoch else { return object }
+        switch standing {
+        case .served(let response, let link): held.read(response); await show(link); return object
+        case .ended: await forget().value; return nil
+        case .unknown: held.heard = false
         }
-        held.heard = false
         let now = Date.now
         if let object, CountdownPresentation.expiredOffline(object, now: now) { held.object = nil }
         await LiveActivityController.endExpired(now: now)
         return object
     }
 
+    /// Signed out, or the workspace was removed: no title stays on the Lock Screen and nothing rings any more. What is
+    /// held goes at once, the system's copies in a moment, also while the app leaves the screen.
+    @discardableResult
+    func forget() -> Task<Void, Never> {
+        epoch += 1
+        (held, preview) = (AttentionHeld(), nil)
+        let background = UIApplication.shared.beginBackgroundTask()
+        return Task {
+            await clear()
+            UIApplication.shared.endBackgroundTask(background)
+        }
+    }
+
+    private func clear() async {
+        await LiveActivityController.forget()
+        await AttentionNotifications.forget(center: UNUserNotificationCenter.current(), claims: PushKeyStore.current)
+    }
+
     /// Brings the Lock Screen, the planned notifications and the kept copy in line with what is held.
     private func show(_ link: AttentionLink) async {
-        let next = object
+        let next = object, epoch = self.epoch
         LiveActivityController.keep(next, overlap, workspace: link.scope)
         // Asked only once there is a countdown to sound, so nothing shows while the feature is off.
         if next != nil, UIApplication.shared.applicationState == .active {
             _ = try? await UNUserNotificationCenter.current().requestAuthorization(options: [.alert, .sound])
         }
+        guard epoch == self.epoch else { return }
         await LiveActivityController.show(next, workspace: link.scope)
         await AttentionNotifications.sync(next, center: UNUserNotificationCenter.current(), claims: PushKeyStore.current)
+        // The sign-in went while this was under way.
+        if epoch != self.epoch { await clear() }
     }
 
     private func current(_ id: String) async -> AttentionObject? {
@@ -422,18 +444,20 @@ final class AttentionPhone: ObservableObject {
 
     /// One signed act; whatever hz answers is applied. A stale revision only updates what is shown.
     func send(_ action: AttentionAction) async -> AttentionActOutcome {
-        guard let link = await link() else { return .refused(401) }
+        let epoch = self.epoch
+        guard let link = await link() else { await refresh(); return .refused(401) }
         let outcome: AttentionActOutcome
         if let signer = await signer() { outcome = await link.client.act(action, signer: signer) }
         else if link.signedIn { outcome = await link.client.act(action, signIn: link.token) }
         else { return .refused(401) }
+        guard epoch == self.epoch else { return outcome }
         switch outcome {
         case .done(let response):
             if held.answered(response, to: action.id) { await refresh() } else { await show(link) }
         case .stale(let response), .notSent(let response):
             if held.answered(response, to: action.id, refused: true) { await refresh() } else { await show(link) }
-        case .unknown, .unconfirmed, .unreachable: await refresh()
-        case .refused: break
+        // A refusal too: this phone may have been removed.
+        case .unknown, .unconfirmed, .unreachable, .refused: await refresh()
         }
         return outcome
     }

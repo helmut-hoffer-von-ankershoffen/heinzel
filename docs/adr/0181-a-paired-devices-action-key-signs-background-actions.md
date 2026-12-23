@@ -142,7 +142,8 @@ specified in 0176's Actions section, which this record amends.
   paired, so it has no widget credential and no action key, and it got no countdown without a word. It now reads
   `GET /api/_web/attention` with that token and answers through `attention-web-act`, as its page does. No right is new:
   a paired device's token reads and writes the whole private API already, and it ends with the device. The signed route
-  is untouched, and a web session token still reads nothing there.
+  is untouched, and a web session token still reads nothing there. When the sign-in is gone (signed out, removed here,
+  or refused by hz) the phone ends the card, its planned and shown reminders and the kept copy at once.
 - Amendment (0.9.99), owner decision: hz serves the row of acts itself (`choices`: order, filled button, what is behind
   More) with the countdown and the meeting cards, so no client decides which button is shown. New acts under the same
   checks: `onmyway` for every next meeting (one click, tells nobody), `arrived`, `back`, `tell` (a draft first), and
