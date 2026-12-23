@@ -13,7 +13,7 @@ Notes that show a combine ("fix: 0.9.78 combine of 1125, ...") instead of one en
 `scripts/changelog_combines.py` lists the members, so such a line means it did not run or a combine merged late.
 
 A release candidate's section in CHANGELOG.md holds everything since the last final. Its notes list only the entries the
-candidate before it did not have, and link to that full list; a final's notes are complete.
+candidate before it did not have, in at most CANDIDATE_BYTES, and link to that full list; a final's notes are complete.
 
 Usage: uv run --script scripts/release_notes.py v1.2.3
 """
@@ -89,6 +89,7 @@ def with_missing(notes: str, subjects: list[str]) -> str:
 
 
 CANDIDATE = re.compile(r"v?(\d+\.\d+\.\d+)rc(\d+)")
+CANDIDATE_BYTES = 4096  # installed versions read 30 releases with all their notes in one answer (release_page.py)
 
 
 def previous_candidate(changelog: str, version: str) -> str | None:
@@ -162,26 +163,37 @@ def entries(notes: str) -> list[tuple[str, str]]:
 def since_previous_candidate(changelog: str, version: str, notes: str) -> str:
     """A candidate's `notes` with only what the candidate before it did not list, and a link to the full list.
 
-    Unchanged for a final and for the first candidate. The link stands under a heading of its own: the text before the
-    first heading is the introduction, which a recut of the candidate takes over.
+    Unchanged for a final, and for the first candidate while its notes are short. What does not fit in CANDIDATE_BYTES
+    is left out from the end, whole entries only. The link stands under a heading of its own: the text before the first
+    heading is the introduction, which a recut of the candidate takes over.
     """
     previous = previous_candidate(changelog, version)
-    if previous is None:
+    if previous is None and (CANDIDATE.fullmatch(version) is None or len(notes.encode()) <= CANDIDATE_BYTES):
         return notes
-    known = {entry_key(entry) for _, entry in entries(section(changelog, previous))}
-    groups: dict[str, list[str]] = {}
-    for heading, entry in entries(notes):
-        if entry_key(entry) not in known:
-            groups.setdefault(heading, []).append(entry)
-    parts = [intro] if (intro := re.split(r"^(?:### |- )", notes, maxsplit=1, flags=re.MULTILINE)[0].strip()) else []
-    for heading, new in groups.items():
-        parts += [heading, "\n".join(new)] if heading else ["\n".join(new)]
+    known = {entry_key(entry) for _, entry in entries(section(changelog, previous))} if previous else set[str]()
+    new = [(heading, entry) for heading, entry in entries(notes) if entry_key(entry) not in known]
+    intro = re.split(r"^(?:### |- )", notes, maxsplit=1, flags=re.MULTILINE)[0].strip()
     tag = f"v{version.removeprefix('v')}"
     home = re.search(rf"^## \[{re.escape(tag[1:])}\]\((\S+)/releases/tag/", changelog, flags=re.MULTILINE)
     full = f"[CHANGELOG.md]({home[1]}/blob/{tag}/CHANGELOG.md)" if home else "CHANGELOG.md"
-    what = "These notes list what is new" if groups else "Nothing else is new"
-    parts += ["### Full list", f"{what} since v{previous}. Everything since the last final release is in {full}."]
-    return "\n\n".join(parts) + "\n"
+    since = f"since v{previous}" if previous else "since the last final release"
+    short = ""
+    for count in range(len(new), -1, -1):
+        groups: dict[str, list[str]] = {}
+        for heading, entry in new[:count]:
+            groups.setdefault(heading, []).append(entry)
+        parts = [intro] if intro else []
+        for heading, listed in groups.items():
+            parts += [heading, "\n".join(listed)] if heading else ["\n".join(listed)]
+        if count < len(new):
+            what = f"These notes list {count} of {len(new)} changes"
+        else:
+            what = "These notes list what is new" if new else "Nothing else is new"
+        parts += ["### Full list", f"{what} {since}. Everything since the last final release is in {full}."]
+        short = "\n\n".join(parts) + "\n"
+        if len(short.encode()) <= CANDIDATE_BYTES:
+            break
+    return short
 
 
 COMBINE = re.compile(r"\bcombine of\b", re.IGNORECASE)

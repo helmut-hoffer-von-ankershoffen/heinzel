@@ -173,6 +173,7 @@ CORE_ONLY = {  # path: why plugins don't get it
     ".github/workflows/stable-update.yml": "updates a clean Mac from Core's Stable and back; plugins have none",
     "scripts/acceptance/stable_update.py": "the proof that workflow runs on its Mac; plugins ship no app",
     "scripts/release_performance.py": "measures a Core candidate beside Stable; plugins have no candidate",
+    "scripts/release_page.py": "keeps Core's release page fit for installed hz versions; plugins have no candidates",
     "scripts/release_promote.py": "makes a Core candidate the Stable release (ADR 0114); plugins have no candidate",
     ".github/workflows/promote.yml": "promotes one Core candidate to Stable (ADR 0114); plugins have no candidate",
     "scripts/release_stage.py": "tells Core's candidates from its releases (ADR 0114); a plugin's tag is a release",

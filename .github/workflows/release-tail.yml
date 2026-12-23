@@ -390,6 +390,21 @@ jobs:
           python3 -I scripts/release_control.py notify-plugins --version "$VERSION" --wheel-url "$WHEEL_URL"
           --wheel-sha256 "$WHEEL" --commit "$COMMIT"
 
+      # A failure is an annotation, a red step and release/page on the release commit; the release stays accepted, and
+      # no tail starts again for it.
+      - name: Keep the newest stable release on the page that installed versions read
+        if: ${{ !cancelled() && steps.verdict.outcome == 'success' }}
+        continue-on-error: true
+        env:
+          GH_TOKEN: ${{ github.token }}
+          COMMIT: ${{ needs.publish.outputs.commit }}
+        run: |
+          uv run --no-project --frozen --no-build --python 3.15 python -I scripts/release_page.py || {
+            python3 -I scripts/release_control.py status page failure --commit "$COMMIT" \
+              --description "installed versions may not find the newest stable release: read run $GITHUB_RUN_ID"
+            exit 1
+          }
+
   # Beta takes only accepted releases, so the signed file that names the newest one is written again now. It is a run of
   # its own (channel-file.yml): this one gets neither its key nor a right to write releases.
   channel-file:

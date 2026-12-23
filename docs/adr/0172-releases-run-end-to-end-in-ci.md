@@ -94,6 +94,10 @@ Chosen option: **CI chain with bounded self-healing and policy-approved signing*
    it failed at the same step for the same reason as the run before it, it starts none and says so on the release commit
    (`release/tail`); the reason is what the failed jobs' error annotations say, and a failure that names none is tried
    again.
+   After an accepted verdict `scripts/release_page.py` turns superseded candidates into drafts, oldest first, until hz
+   0.9.66 to 0.9.98, which read only the first 30 public releases and at most 1,000,000 bytes, find the newest stable one
+   there. It deletes nothing, keeps the candidates still needed public, and a failure is reported without undoing the
+   release.
 5. **Signing approval by policy.** `macos-developer-id` and `app-store-connect` have no required reviewer; their
    deployment policy admits only the protected `main` branch. Before secrets are used, each signing job runs
    `scripts/release_signing_policy.py`: core repository, protected `refs/heads/main`, caller

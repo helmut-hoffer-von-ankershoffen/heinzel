@@ -2208,13 +2208,17 @@ def test_a_tail_that_failed_like_the_one_before_it_starts_no_further_tail_and_sa
 
 
 TRIED_AGAIN = [
-    ("another reason", failure(512570, compose_error(1, "HTTP Error 404")) | failure(512576, compose_error(2, CLOCK))),
+    (
+        "another reason",
+        failure(512570, compose_error(512564839, "HTTP Error 404")) | failure(512576, compose_error(512570783, CLOCK)),
+    ),
     ("another step", failure(512570, "same", step="PyPI") | failure(512576, "same")),
     ("another job", failure(512570, "same", job="Acceptance") | failure(512576, "same")),
     ("no reason named", failure(512570) | failure(512576)),
     (
         "the composition names no reason",
-        failure(512570, compose_error(1, chain.NO_CAUSE)) | failure(512576, compose_error(2, chain.NO_CAUSE)),
+        failure(512570, compose_error(512564839, chain.NO_CAUSE))
+        | failure(512576, compose_error(512570783, chain.NO_CAUSE)),
     ),
     ("unreadable", failure(512576, "same")),
 ]

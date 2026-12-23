@@ -202,6 +202,9 @@ NOT_MAKE = {  # workflow: {start of the step's command: why}
         "uv run --no-project --frozen --no-build --python 3.15 python -I scripts/release_status.py": (
             "writes the audit record release-record.json and attaches it to the release"
         ),
+        "uv run --no-project --frozen --no-build --python 3.15 python -I scripts/release_page.py": (
+            "hides superseded candidates from the release page that installed versions read"
+        ),
     },
     "release-ios.yml": {
         "python3 -I scripts/pypi_release.py checkout": (
