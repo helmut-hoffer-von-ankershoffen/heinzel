@@ -5173,8 +5173,8 @@ export interface paths {
         get?: never;
         put?: never;
         /**
-         * Import the chosen sites' Chrome cookies into the built-in browser; the desktop app asks you first.
-         * @description Import the chosen sites' Chrome cookies into the built-in browser; the desktop app asks you first.
+         * Import the chosen sites' Chrome cookies into the Mac app's browser; it asks you first.
+         * @description Import the chosen sites' Chrome cookies into the Mac app's browser; it asks you first.
          */
         post: operations["ui_browser_cookie_import"];
         delete?: never;
@@ -5253,8 +5253,8 @@ export interface paths {
         get?: never;
         put?: never;
         /**
-         * Take a site's imported cookies out of the built-in browser again; the desktop app asks you first.
-         * @description Take a site's imported cookies out of the built-in browser again; the desktop app asks you first.
+         * Take a site's imported cookies out of the built-in browser again; its app asks you first.
+         * @description Take a site's imported cookies out of the built-in browser again; its app asks you first.
          */
         post: operations["ui_browser_cookie_remove"];
         delete?: never;
@@ -8119,7 +8119,7 @@ export interface components {
         ChromeProfiles: {
             /**
              * Desktop
-             * @description Whether a desktop app with the built-in browser is connected to take the cookies; without one an import fails.
+             * @description Whether the Heinzel Mac app is connected, which alone imports; without it an import fails.
              * @default false
              */
             desktop: boolean;

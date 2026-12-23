@@ -5115,7 +5115,7 @@
         "properties": {
           "desktop": {
             "default": false,
-            "description": "Whether a desktop app with the built-in browser is connected to take the cookies; without one an import fails.",
+            "description": "Whether the Heinzel Mac app is connected, which alone imports; without it an import fails.",
             "title": "Desktop",
             "type": "boolean"
           },
@@ -41447,7 +41447,7 @@
     },
     "/ui/browser/cookie/import": {
       "post": {
-        "description": "Import the chosen sites' Chrome cookies into the built-in browser; the desktop app asks you first.",
+        "description": "Import the chosen sites' Chrome cookies into the Mac app's browser; it asks you first.",
         "operationId": "ui_browser_cookie_import",
         "requestBody": {
           "content": {
@@ -41481,7 +41481,7 @@
             "description": "Validation Error"
           }
         },
-        "summary": "Import the chosen sites' Chrome cookies into the built-in browser; the desktop app asks you first.",
+        "summary": "Import the chosen sites' Chrome cookies into the Mac app's browser; it asks you first.",
         "tags": [
           "ui"
         ]
@@ -41579,7 +41579,7 @@
     },
     "/ui/browser/cookie/remove": {
       "post": {
-        "description": "Take a site's imported cookies out of the built-in browser again; the desktop app asks you first.",
+        "description": "Take a site's imported cookies out of the built-in browser again; its app asks you first.",
         "operationId": "ui_browser_cookie_remove",
         "requestBody": {
           "content": {
@@ -41613,7 +41613,7 @@
             "description": "Validation Error"
           }
         },
-        "summary": "Take a site's imported cookies out of the built-in browser again; the desktop app asks you first.",
+        "summary": "Take a site's imported cookies out of the built-in browser again; its app asks you first.",
         "tags": [
           "ui"
         ]
