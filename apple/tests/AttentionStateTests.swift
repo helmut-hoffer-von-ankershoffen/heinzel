@@ -87,11 +87,11 @@ struct AttentionStateTests {
             (.free, [
                 (-10, "Supplier review at 11:00.", .none, .silent, .silent, .silent),
                 (-5, "Supplier review in 5 minutes.", .none, .chime, .sound, .sound),
-                (-2, "2 minutes. Time to get up.", .amber, .chime, .soundAndHaptic, .soundAndHaptic),
-                (-1, "One minute. They are waiting.", .amber, .ringRepeating, .sound, .sound),
-                (0, "Now.", .red, .ringOnce, .haptic, .haptic),
-                (1, "1 min late.", .red, .silent, .silent, .silent),
-                (2, "2 min late.", .red, .ringOnce, .sound, .sound),
+                (-2, "2 minutes. Time to get up for Supplier review.", .amber, .chime, .soundAndHaptic, .soundAndHaptic),
+                (-1, "One minute to Supplier review. They are waiting.", .amber, .ringRepeating, .sound, .sound),
+                (0, "Supplier review now.", .red, .ringOnce, .haptic, .haptic),
+                (1, "1 min late for Supplier review.", .red, .silent, .silent, .silent),
+                (2, "2 min late for Supplier review.", .red, .ringOnce, .sound, .sound),
                 (5, "Missed: Supplier review. Recorded.", .none, .silent, .silent, .silent),
             ]),
             (.meetNone, [
@@ -168,7 +168,7 @@ struct AttentionStateTests {
     static func toldGoingDoneMutedAndSkipped() {
         let later = boundary + 600
         precondition(at(0, make(.free, told: true, target: later)).line == "They know: you join at 11:10.")
-        precondition(at(0, make(.meetFollow, told: true)).line == "Time is up. They expect you now.")
+        precondition(at(0, make(.meetFollow, told: true)).line == "Time is up. They expect you in Supplier review now.")
         precondition(at(0, make(.meetFollow, told: true)).detail == "Next: Supplier review · 11:00 · told: you join 11:00")
         precondition(at(0, make(.meetNone)).detail == "Roadmap sync · nothing after")
         precondition(at(0, make(.free)).detail == "Supplier review · 11:00")
@@ -195,16 +195,17 @@ struct AttentionStateTests {
         precondition(at(-2, wordy).line == "2 minutes. Wrap up, then \(cut).", at(-2, wordy).line)
         precondition(at(0, wordy).line == "\(cut) now. \(cut) is over time.")
         precondition(at(-2, wordy).detail == "Next: \(cut) · 11:00")
-        precondition(at(0, make(.free)).line == "Now." && at(-5, make(.free)).line == "Supplier review in 5 minutes.")
+        precondition(at(0, make(.free)).line == "Supplier review now." && at(-5, make(.free)).line == "Supplier review in 5 minutes.")
         var invited = make(.free)
         invited.quiet = true
         precondition((-10...2).allSatisfy { at($0, invited).macSound == .silent && at($0, invited).phoneSound == .silent })
         precondition((-10...2).allSatisfy { at($0, invited).colour == .none }, "no amber or red for an unanswered one")
         precondition(at(-1, invited, locked: true).macSound == .nothing)
-        precondition(at(-1, make(.free)).line == "One minute. They are waiting." && at(-2, make(.free)).line == "2 minutes. Time to get up.")
+        precondition(at(-1, make(.free)).line == "One minute to Supplier review. They are waiting."
+            && at(-2, make(.free)).line == "2 minutes. Time to get up for Supplier review.")
         precondition(at(-1, invited).line == "Supplier review in 1 minute." && at(-2, invited).line == "Supplier review in 2 minutes.",
                      "nobody waits for an unanswered invitation or a block of one's own: it does not press")
-        precondition(at(-5, invited).line == at(-5, make(.free)).line && at(0, invited).line == "Now.")
+        precondition(at(-5, invited).line == at(-5, make(.free)).line && at(0, invited).line == "Supplier review now.")
         let muted = at(-2, make(.free, muted: true))
         precondition(muted.macSound == .muted && muted.phoneSound == .muted)
         let skipped = at(-2, make(.free, skip: true))

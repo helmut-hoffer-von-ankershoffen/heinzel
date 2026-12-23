@@ -148,6 +148,16 @@ struct LiveActivityTests {
             }
         }
         precondition(AttentionNotifications.plan(secret, now: at(-10)).allSatisfy { !$0.body.contains("Roadmap") && !$0.body.contains("Supplier") })
+        // Every step names its meeting, a private one as that; its card has the time and Join all the same.
+        var next = overlaps["chosen"]!.object!
+        for (hidden, name) in [(false, AttentionPresentation.short(next.next!.title)), (true, "Private meeting")] {
+            next.next?.private = hidden
+            let start = Date(timeIntervalSince1970: TimeInterval(next.target))
+            let plan = AttentionNotifications.plan(next, now: start - 600)
+            precondition(plan.count == 5 && plan.allSatisfy { $0.body.contains(name) }, "\(plan.map(\.body))")
+            let card = CountdownPresentation(next, now: start - 240, time: { _ in "11:00" })
+            precondition(card.detail == "\(name) · 11:00" && card.buttons.first?.act == .join, "\(card.detail ?? "") \(card.buttons)")
+        }
 
         for item in [object(.free), object(.meetFollow)] {
             precondition(AttentionNotifications.plan(item, now: at(-10)).filter(\.urgent).map(\.date) == [at(-1)])
@@ -434,8 +444,9 @@ struct LiveActivityTests {
     static func countdownNotices() async {
         let plan = AttentionNotifications.plan(object(.free), now: at(-10), time: { _ in "11:00" })
         precondition(plan.map(\.date) == [-5, -2, -1, 0, 2].map(at))
-        precondition(plan.map(\.body) == ["Supplier review in 5 minutes.", "2 minutes. Time to get up.",
-                                         "One minute. They are waiting.", "Now.", "2 min late."])
+        precondition(plan.map(\.body) == ["Supplier review in 5 minutes.", "2 minutes. Time to get up for Supplier review.",
+                                         "One minute to Supplier review. They are waiting.", "Supplier review now.",
+                                         "2 min late for Supplier review."])
         precondition(plan.map(\.sound) == [.standard, .standard, .standard, .tap, .standard])
         precondition(plan.allSatisfy { $0.category == "heinzel.attention.row.join-late" || $0.category == nil })
         let follow = AttentionNotifications.plan(object(.meetFollow), now: at(-3), time: { _ in "11:00" })

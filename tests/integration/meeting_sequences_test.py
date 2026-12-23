@@ -102,7 +102,7 @@ def moves(world: World, name: str, minutes: int) -> Callable[[], None]:
     return change
 
 
-FULL = ["5 minutes.", "Time to get up.", "They are waiting.", "Now.", "late."]
+FULL = ["5 minutes.", "Time to get up", "They are waiting.", "now.", "late"]
 
 
 def said(found: list[str], about: str = "") -> list[str]:
@@ -115,8 +115,8 @@ def test_the_end_before_a_gap_is_always_pushed(day: World, gap: int) -> None:
     found = runs(day, -10, gap + 3)
     word = "minute" if gap == 1 else "minutes"
     assert said(found, "Time is up") == [f"0 Time is up. next in {gap} {word}."]
-    assert said(found, "Now.") == ["0 Now."], "and the next start as always"
-    assert not [line for line in found[: found.index("0 Now.")] if "late" in line]
+    assert said(found, "now.") == ["0 next now."], "and the next start as always"
+    assert not [line for line in found[: found.index("0 next now.")] if "late" in line]
 
 
 def test_the_end_before_my_own_block_is_pushed_and_the_block_is_silent(day: World) -> None:
@@ -218,10 +218,10 @@ def test_on_my_way_to_a_meeting_that_goes_away_never_silences_the_next_one(day: 
     found = runs(day, -9, 13, {-8: act(day, "onmyway"), -6: gone})
     assert [line.split(" ", 1)[1] for line in found] == [
         "second in 5 minutes.",
-        "2 minutes. Time to get up.",
-        "One minute. They are waiting.",
-        "Now.",
-        "2 min late.",
+        "2 minutes. Time to get up for second.",
+        "One minute to second. They are waiting.",
+        "second now.",
+        "2 min late for second.",
     ], "the running meeting stays left; the second one is counted down to in full"
 
 
@@ -264,10 +264,10 @@ def test_a_maybe_never_hides_an_accepted_meeting_beside_it(day: World) -> None:
     found = runs(day, -10, 6)
     assert [line for line in found if "You said maybe" not in line] == [
         "-5 agreed in 5 minutes.",
-        "-2 2 minutes. Time to get up.",
-        "-1 One minute. They are waiting.",
-        "0 Now.",
-        "2 2 min late.",
+        "-2 2 minutes. Time to get up for agreed.",
+        "-1 One minute to agreed. They are waiting.",
+        "0 agreed now.",
+        "2 2 min late for agreed.",
     ]
 
 
@@ -390,7 +390,7 @@ def test_declined_here_and_accepted_again_in_the_calendar_is_announced(day: Worl
     calendar(day, next="accepted")()
     found = runs(day, -5.5 if seen else -4.4, 6)
     assert said(found, "waiting"), found
-    assert said(found, "Now.")
+    assert said(found, "now.")
 
 
 def test_accepted_here_and_back_to_maybe_in_the_calendar_is_maybe(day: World) -> None:
@@ -738,7 +738,7 @@ def test_the_end_and_the_next_start_are_pushed_while_the_calendar_fails(
     rung = list(phone.rung.values())
     assert [line.partition(" (as of ")[0] for line in rung if line.startswith("0 ")] == [
         "0 Time is up. next in 10 minutes.",
-        "0 Now.",
+        "0 next now.",
     ]
 
 
@@ -769,7 +769,7 @@ def test_a_calendar_failing_for_hours_still_says_every_start_and_end(two: World,
     if restarted:
         _restart(two)
     found = _rings(two, -100, 45)
-    assert (len(said(found, "Now.")), len(said(found, "Time is up"))) == (2, 1), found
+    assert (len(said(found, "now.")), len(said(found, "Time is up"))) == (2, 1), found
     two.now = at(-60)
     body = two.client.get("/api/_web/attention", headers=two.widget).json()
     assert (body["object"], body["unread"]) == (None, {"since": int(at(-130).timestamp()), "every": False})
@@ -783,7 +783,7 @@ def test_a_meeting_beside_it_never_takes_the_steps_of_one_in_a_failing_calendar(
     two.failing = {"team"}
     _restart(two)
     found = _rings(two, -15, 1)
-    assert len(said(found, "Now.")) == 1
+    assert len(said(found, "now.")) == 1
     assert said(found, "next in 5 minutes")
 
 
@@ -799,7 +799,7 @@ def test_a_copy_in_a_failing_calendar_never_hides_what_my_own_calendar_says(two:
     assert two.read() is None
     calendar(two, next="accepted")()
     two.failing = {"team"}
-    assert said(_rings(two, -12, 1), "Now.") == ["0 Now."]
+    assert said(_rings(two, -12, 1), "now.") == ["0 next now."]
 
 
 @pytest.mark.parametrize("before", ["accepted", "tentative"])
@@ -967,10 +967,10 @@ def test_a_read_that_began_first_and_fails_last_never_wipes_the_good_one(
         "-1 One minute, then next.",
         "0 Time is up. next in 10 minutes.",
         "-5 next in 5 minutes.",
-        "-2 2 minutes. Time to get up.",
-        "-1 One minute. They are waiting.",
-        "0 Now.",
-        "2 2 min late.",
+        "-2 2 minutes. Time to get up for next.",
+        "-1 One minute to next. They are waiting.",
+        "0 next now.",
+        "2 2 min late for next.",
     ]
 
 
@@ -1030,10 +1030,10 @@ def test_a_break_is_silent_until_it_is_time_to_go_and_then_counts_down(day: Worl
     found = runs(day, -9, 15, {-2: act(day, "break")})
     assert found[:1] == ["-5 5 minutes left. Decide, and who does what. next is next."]
     assert found[1:] == [
-        "-2 2 minutes. Time to get up.",
-        "-1 One minute. They are waiting.",
-        "0 Now.",
-        "2 2 min late.",
+        "-2 2 minutes. Time to get up for next.",
+        "-1 One minute to next. They are waiting.",
+        "0 next now.",
+        "2 2 min late for next.",
     ], "a call: time to go two minutes before"
 
 
@@ -1286,10 +1286,10 @@ def test_an_iphone_keeps_the_next_starts_steps_during_a_break(day: World) -> Non
     item = day.done(day.read(), "break")
     assert (item["pause"], item["level"], item["quiet"]) == (True, "full", False), "an app plans from the level"
     assert runs(day, -1, 15) == [
-        "-2 2 minutes. Time to get up.",
-        "-1 One minute. They are waiting.",
-        "0 Now.",
-        "2 2 min late.",
+        "-2 2 minutes. Time to get up for next.",
+        "-1 One minute to next. They are waiting.",
+        "0 next now.",
+        "2 2 min late for next.",
     ], "silent until it is time to go"
 
 
