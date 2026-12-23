@@ -328,6 +328,7 @@
       "mode": "free",
       "muted": false,
       "next": {
+        "id": "d88abc9c3223be8d",
         "address": "Main street 1, Springfield",
         "join": "https://meet.example.com/abc",
         "people": 4,

@@ -1310,12 +1310,17 @@ def test_my_own_appointment_during_a_meeting_is_announced(day: World) -> None:
     assert [line.split()[0] for line in runs(day, -9, 3)] == ["-5", "-2", "-1", "0", "2"]
 
 
-def test_the_cards_and_the_week_show_the_same_choice(day: World, monkeypatch: pytest.MonkeyPatch) -> None:
-    session = {"Authorization": f"Bearer {TOKEN}"}
+def _read_at_once(day: World, monkeypatch: pytest.MonkeyPatch) -> None:
+    """The cards go by the day's clock, and read the calendar each time."""
     monkeypatch.setattr(_agenda, "local_now", lambda _: day.now)
     monkeypatch.setattr(org, "local_now", lambda _: day.now)
     monkeypatch.setattr(_meetings_cache, "FRESH", 0.0)
     monkeypatch.setattr(_meetings_cache, "STALE_LIMIT", 0.0)
+
+
+def test_the_cards_and_the_week_show_the_same_choice(day: World, monkeypatch: pytest.MonkeyPatch) -> None:
+    session = {"Authorization": f"Bearer {TOKEN}"}
+    _read_at_once(day, monkeypatch)
 
     def cards() -> dict:
         return day.client.get("/api/org/meetings", headers=session).json()
@@ -1388,3 +1393,43 @@ def test_ending_stands_first_on_the_card_of_the_running_meeting(day: World, monk
         assert first["choices"][-1]["act"] == "extend", number
     either = day.read()["either"]
     assert [choice["word"] for choice in either if not choice["more"]] == ["ended", "stay"]
+
+
+def _twins(first: str, second: str, answer: str) -> list[Event]:
+    """An accepted meeting, and one with the same title and time that was answered `answer`."""
+    one, two = _meeting(first, 0, 30), _meeting(second, 0, 30)
+    return [
+        one.model_copy(update={"title": "Weekly", "response": "accepted"}),
+        two.model_copy(update={"title": "Weekly", "response": answer}),
+    ]
+
+
+@pytest.mark.parametrize("answer", ["pending", "tentative"])
+@pytest.mark.parametrize("inside", [False, True])
+def test_a_card_never_offers_the_acts_of_a_meeting_with_the_same_title_and_time(
+    day: World, monkeypatch: pytest.MonkeyPatch, answer: str, inside: bool
+) -> None:
+    """Decline on the one sent anew declined the accepted one, by its preview too."""
+    _read_at_once(day, monkeypatch)
+    day.events = [*([_meeting("running", -30, 0)] if inside else []), *_twins("yes", "anew", answer)]
+    day.now = at(-5)
+    found = day.client.get("/api/org/meetings", headers={"Authorization": f"Bearer {TOKEN}"}).json()
+    shown = {card["event"]["id"]: card for card in (found["first"], found["then"], found["asked"]) if card}
+    assert (shown["anew"]["can"], shown["anew"]["choices"]) == ([], [])
+    assert "decline" in shown["yes"]["can"]
+
+
+@pytest.mark.parametrize("name", ["late", "decline", "onmyway"])
+def test_an_act_shown_for_one_meeting_is_refused_once_another_has_its_title_and_time(day: World, name: str) -> None:
+    """Nothing in sight changed: only the name of the next meeting tells them apart."""
+    before, after = _twins("before", "after", "accepted")
+    day.events, day.now = [_meeting("running", -30, 0), before], at(-5)
+    held = day.read()
+    assert name in held["can"]
+    day.events[1] = after
+    again = day.read()
+    assert (again["id"], again["next"]["title"]) == (held["id"], held["next"]["title"])
+    assert again["next"]["id"] != held["next"]["id"]
+    minutes = {"minutes": 5} if name == "late" else {}
+    assert day.act(held, name, **minutes).status_code == 409
+    assert (day.mailed, day.declined) == ([], [])

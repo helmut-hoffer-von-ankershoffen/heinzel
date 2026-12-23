@@ -232,6 +232,13 @@ struct LiveActivityTests {
             }
             precondition(new.means(.ended, mark: old.mark) && new.means(.mute, mark: old.mark), "about the running one")
         }
+        // One sent anew has the same title, time and link, and another name: an old button never means it.
+        var first = alpha
+        first.next?.id = "one"
+        var anew = first
+        anew.next?.id = "two"
+        precondition(!anew.means(.onmyway, mark: first.mark) && AttentionObject.tapped(anew, mark: first.mark) == .choose)
+        precondition(first.means(.onmyway, mark: first.packed.mark), "the Lock Screen's copy names it too")
         // A private one in a room: its title is hidden in the notification, and its button still means it.
         var secret = room
         secret.next?.private = true

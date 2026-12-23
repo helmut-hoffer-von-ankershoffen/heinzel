@@ -6,10 +6,11 @@ from pathlib import Path
 
 import pytest
 
-from heinzel import Event
+from heinzel import Event, Invitee
 from heinzel.modules.org._agenda import Agenda, CalendarWeek
 from heinzel.modules.org._meetings import MeetingCards, guest_groups, read_meetings
 from heinzel.services.core._attention import Object, State, plan
+from heinzel.services.core._meeting_names import end_key
 
 pytestmark = pytest.mark.unit
 
@@ -33,14 +34,17 @@ def read(case) -> MeetingCards:
         attention,
         datetime.fromisoformat(given["now"]),
         given["owner_email"],
+        known=[Event.model_validate(event) for event in given.get("known", [])],
     )
 
 
 def test_the_fixtures_cover_every_case_of_the_design() -> None:
     assert NAMES == [
         "asked-before-next",
+        "asked-same-title",
         "ended-extend",
         "ended-follow-up",
+        "ended-old-read",
         "next",
         "nothing",
         "now-late-then-back-to-back",
@@ -267,5 +271,53 @@ def test_the_running_meeting_keeps_its_acts_whatever_the_countdown_calls_it(titl
 
 def test_of_two_meetings_with_one_title_only_the_counted_one_can_be_ended() -> None:
     case = json.loads((FIXTURES / "now-on-time-then.json").read_text(encoding="utf-8"))
-    case["inputs"]["agenda"]["current"]["id"] = "its-double"
+    running = case["inputs"]["agenda"]["current"]
+    double = {**running, "id": "its-double"}
+    case["inputs"]["agenda"]["current"] = double
+    assert read(case).first.event.id == running["id"]  # type: ignore[union-attr]  # the counted one is shown, with its acts
+    week = case["inputs"]["week"]["events"]
+    case["inputs"]["week"]["events"] = [event for event in week if event["id"] != running["id"]]
     assert not {"ended", "extend"} & {choice.act for choice in read(case).first.choices}  # type: ignore[union-attr]
+
+
+def test_an_invitation_with_the_title_and_time_of_an_accepted_meeting_has_none_of_its_acts() -> None:
+    """Sent anew: Decline on the one not answered would have declined the accepted one."""
+    cards, _ = run("asked-same-title")
+    assert cards.first is not None
+    assert cards.asked is not None
+    assert (cards.first.event.title, cards.first.event.start) == (cards.asked.event.title, cards.asked.event.start)
+    assert "decline" in cards.first.can
+    assert (cards.asked.can, cards.asked.choices) == ([], [])
+
+
+def test_of_two_accepted_meetings_at_one_time_the_card_shows_the_counted_one() -> None:
+    """With the same title and time, too: else the card names one and its acts would be about the other."""
+    guests = [Invitee(name="Mira", email="mira@example.com", response="accepted")] * 3
+    begun, end = NOW - timedelta(minutes=30), NOW + timedelta(minutes=5)
+    small, big = event("z", begun, end), event("a", begun, end, attendees=guests)
+    for pair in ([small, big], [big, small]):
+        item = plan(pair, NOW, provider="p")
+        cards = cards_for(*pair, now=NOW)
+        assert cards.first is not None
+        assert item is not None
+        assert item.id == end_key(cards.first.event, "p")
+        assert [choice.act for choice in cards.first.choices] == ["ended", "extend"]
+    later = [e.model_copy(update={"start": end, "end": end + timedelta(minutes=30)}) for e in (small, big)]
+    for pair in (later, later[::-1]):
+        cards = cards_for(*pair, now=NOW)
+        assert cards.first is not None
+        assert "decline" in cards.first.can
+
+
+def test_an_ended_meeting_set_aside_is_not_shown_from_the_countdowns_own_events() -> None:
+    case = json.loads((FIXTURES / "ended-old-read.json").read_text(encoding="utf-8"))
+    given = case["inputs"]
+    cards = read_meetings(
+        Agenda.model_validate(given["agenda"]),
+        CalendarWeek.model_validate(given["week"]),
+        Object.model_validate(given["attention"]),
+        datetime.fromisoformat(given["now"]),
+        aside=frozenset({given["known"][0]["id"]}),
+        known=[Event.model_validate(event) for event in given["known"]],
+    )
+    assert cards.first is None or cards.first.kind != "ended"

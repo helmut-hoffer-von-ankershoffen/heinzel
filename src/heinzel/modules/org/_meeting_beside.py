@@ -51,7 +51,9 @@ def cards(reads: Reads, now: Now, writes: Writes) -> MeetingCards:
         "notice": read.notice,
         "week": line,
     }
-    return read_meetings(agenda, week, read.object, now.at, now.me, aside=aside).model_copy(update=beside)
+    known = () if found is None else found.events
+    shown = read_meetings(agenda, week, read.object, now.at, now.me, aside=aside, known=known)
+    return shown.model_copy(update=beside)
 
 
 def _week(now: datetime) -> WeekLine | None:

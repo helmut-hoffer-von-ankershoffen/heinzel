@@ -135,6 +135,16 @@ def test_the_card_of_the_running_meeting_keeps_its_acts_while_the_calendar_fails
     assert [choice["act"] for choice in first["choices"]] == ["ended", "extend"]
 
 
+def test_a_meeting_that_just_ended_keeps_its_card_while_its_calendar_fails(old) -> None:
+    """The week holds nothing of that calendar then; the countdown does, and still offers both acts."""
+    old(_meeting("old now", -30, 0), _meeting("fresh next", 60, 90))
+    for minute, kind in ((-5, "now"), (3, "ended")):
+        old.world.now = at(minute)
+        first = cards(old.world)["first"]
+        assert (first["kind"], first["event"]["id"]) == (kind, "old now")
+        assert [choice["act"] for choice in first["choices"]] == ["ended", "extend"]
+
+
 def test_of_two_later_ones_at_the_same_time_the_fresh_one_is_not_called_old(old) -> None:
     item, _, _ = old(_meeting("fresh now", -30, 0), _meeting("a fresh later", 60, 90), _meeting("old later", 60, 90))
     assert (item["after"]["title"], item["after"]["as_of"]) == ("a fresh later", None)

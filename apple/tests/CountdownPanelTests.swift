@@ -507,6 +507,15 @@ struct CountdownPanelTests {
         let before = host.acts.count
         await card.run("nonsense")
         precondition(host.acts.count == before && card.choice == nil, "An unknown act does nothing")
+        // A card names the countdown it was drawn for: nothing runs on the one that took its place.
+        let drawn = Fixture.object(.free)
+        for (id, rev) in [("another", drawn.rev), (drawn.id, drawn.rev - 1)] {
+            for act in ["late", "extend", "ended", "gonext"] { await card.run(act, id: id, rev: rev) }
+        }
+        precondition(host.acts.count == before && card.choice == nil, "An act shown for another meeting does nothing")
+        await card.run("late", id: drawn.id, rev: drawn.rev)
+        precondition(card.choice == .late, "The one it was shown for")
+        card.dismiss()
         await skipped.show()
 
         let muted = model(Fixture.object(.free), at: -1)

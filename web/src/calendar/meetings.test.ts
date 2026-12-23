@@ -20,8 +20,10 @@ const at = (name: string) => Date.parse(cards(name).now);
 it("reads every shared fixture", () => {
   expect(NAMES).toEqual([
     "asked-before-next",
+    "asked-same-title",
     "ended-extend",
     "ended-follow-up",
+    "ended-old-read",
     "next",
     "nothing",
     "now-late-then-back-to-back",

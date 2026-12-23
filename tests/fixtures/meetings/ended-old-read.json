@@ -1,0 +1,423 @@
+{
+  "expected": {
+    "v": 1,
+    "now": "2026-12-07T15:02:00Z",
+    "timezone": "UTC",
+    "first": {
+      "kind": "ended",
+      "event": {
+        "id": "q1",
+        "title": "Quarterly planning",
+        "start": "2026-12-07T14:00:00Z",
+        "end": "2026-12-07T15:00:00Z",
+        "all_day": false,
+        "organizer": {
+          "name": "Mira Chen",
+          "email": "mira@example.com"
+        },
+        "attendees": [
+          {
+            "name": "Me",
+            "email": "me@example.com",
+            "response": "accepted",
+            "optional": false
+          },
+          {
+            "name": "Mira Chen",
+            "email": "mira@example.com",
+            "response": "accepted",
+            "optional": false
+          },
+          {
+            "name": "Tom Okafor",
+            "email": "tom@example.com",
+            "response": "accepted",
+            "optional": false
+          },
+          {
+            "name": "Lee Wong",
+            "email": "lee@example.com",
+            "response": "tentative",
+            "optional": false
+          },
+          {
+            "name": "Sam Patel",
+            "email": "sam@example.com",
+            "response": "pending",
+            "optional": false
+          },
+          {
+            "name": "Kim Novak",
+            "email": "kim@example.com",
+            "response": "declined",
+            "optional": false
+          }
+        ],
+        "status": "confirmed",
+        "conference_id": null,
+        "conference_url": "https://meet.example.com/abc",
+        "url": "https://calendar.example.com/e/q1",
+        "location": "Main street 1, Springfield",
+        "response": "accepted",
+        "organized_by_user": false,
+        "rooms": [
+          "Spree, 4th floor"
+        ],
+        "description": "Bring the numbers.",
+        "private": false,
+        "kind": "default",
+        "withheld": [],
+        "working_location": null,
+        "color": null,
+        "color_label": null,
+        "free": false,
+        "timezone": null
+      },
+      "where": "Main street 1, Springfield",
+      "late": false,
+      "relation": null,
+      "guests": {
+        "accepted": [
+          "You",
+          "Mira Chen",
+          "Tom Okafor"
+        ],
+        "tentative": [
+          "Lee Wong"
+        ],
+        "pending": [
+          "Sam Patel"
+        ],
+        "declined": [
+          "Kim Novak"
+        ],
+        "unknown": [],
+        "you": 0
+      },
+      "can": [
+        "ended",
+        "extend"
+      ],
+      "choices": [
+        {
+          "act": "ended",
+          "word": "ended",
+          "more": false,
+          "primary": true,
+          "enabled": true,
+          "tells": false,
+          "accept": false
+        },
+        {
+          "act": "extend",
+          "word": "extend",
+          "more": false,
+          "primary": false,
+          "enabled": true,
+          "tells": false,
+          "accept": false
+        }
+      ]
+    },
+    "then": null,
+    "asked": null,
+    "unanswered": 0,
+    "answerable": false,
+    "web_label": "Calendar",
+    "web_today": "https://calendar.example.com/day/2026/12/7",
+    "countdown_target": 1796655600,
+    "countdown": {
+      "id": "5a489dde1b6ff5ce",
+      "rev": 0,
+      "muted": false,
+      "skip": false,
+      "going": false,
+      "pause": false,
+      "go_at": null,
+      "after": {
+        "kind": "last",
+        "title": null,
+        "start": null,
+        "end": null,
+        "join": null,
+        "tomorrow": null,
+        "as_of": null
+      },
+      "prices": [
+        {
+          "minutes": 5,
+          "costs": "nothing",
+          "title": null,
+          "takes": 0,
+          "people": 0,
+          "late": 0,
+          "says": "",
+          "without": "",
+          "until": 0,
+          "key": ""
+        },
+        {
+          "minutes": 10,
+          "costs": "nothing",
+          "title": null,
+          "takes": 0,
+          "people": 0,
+          "late": 0,
+          "says": "",
+          "without": "",
+          "until": 0,
+          "key": ""
+        },
+        {
+          "minutes": 15,
+          "costs": "nothing",
+          "title": null,
+          "takes": 0,
+          "people": 0,
+          "late": 0,
+          "says": "",
+          "without": "",
+          "until": 0,
+          "key": ""
+        }
+      ],
+      "extended": 0,
+      "then": null,
+      "followed": null,
+      "runs_until": null
+    },
+    "saved": null,
+    "problem": null,
+    "fix": null,
+    "overlap": null,
+    "long_run": null,
+    "notice": null,
+    "invitations": [],
+    "week": null,
+    "unread": null
+  },
+  "inputs": {
+    "agenda": {
+      "calendar": "fake",
+      "current": null,
+      "fix": null,
+      "next": null,
+      "now": "2026-12-07T15:02:00Z",
+      "problem": null,
+      "timezone": "UTC",
+      "web_label": "Calendar",
+      "web_today": "https://calendar.example.com/day/2026/12/7",
+      "writable": null
+    },
+    "attention": {
+      "after": {
+        "as_of": null,
+        "end": null,
+        "join": null,
+        "kind": "last",
+        "start": null,
+        "title": null,
+        "tomorrow": null
+      },
+      "also": null,
+      "answer": null,
+      "away": false,
+      "can": [
+        "ended",
+        "extend",
+        "mute",
+        "skip"
+      ],
+      "choices": [
+        {
+          "accept": false,
+          "act": "ended",
+          "enabled": true,
+          "more": false,
+          "primary": true,
+          "tells": false,
+          "word": "ended"
+        },
+        {
+          "accept": false,
+          "act": "extend",
+          "enabled": true,
+          "more": false,
+          "primary": false,
+          "tells": false,
+          "word": "extend"
+        },
+        {
+          "accept": false,
+          "act": "mute",
+          "enabled": true,
+          "more": true,
+          "primary": false,
+          "tells": false,
+          "word": "mute"
+        },
+        {
+          "accept": false,
+          "act": "skip",
+          "enabled": true,
+          "more": true,
+          "primary": false,
+          "tells": false,
+          "word": "hide"
+        }
+      ],
+      "current": {
+        "kind": "meeting",
+        "private": false,
+        "title": "Quarterly planning · as of 09:40"
+      },
+      "done": null,
+      "either": null,
+      "ended_at": null,
+      "extended": 0,
+      "followed": null,
+      "follows": false,
+      "go_at": null,
+      "id": "5a489dde1b6ff5ce",
+      "level": "full",
+      "level_after": null,
+      "mode": "meet-none",
+      "muted": false,
+      "next": null,
+      "next_start": null,
+      "nudge": false,
+      "organizer": null,
+      "pause": false,
+      "prices": [
+        {
+          "costs": "nothing",
+          "key": "",
+          "late": 0,
+          "minutes": 5,
+          "people": 0,
+          "says": "",
+          "takes": 0,
+          "title": null,
+          "until": 0,
+          "without": ""
+        },
+        {
+          "costs": "nothing",
+          "key": "",
+          "late": 0,
+          "minutes": 10,
+          "people": 0,
+          "says": "",
+          "takes": 0,
+          "title": null,
+          "until": 0,
+          "without": ""
+        },
+        {
+          "costs": "nothing",
+          "key": "",
+          "late": 0,
+          "minutes": 15,
+          "people": 0,
+          "says": "",
+          "takes": 0,
+          "title": null,
+          "until": 0,
+          "without": ""
+        }
+      ],
+      "quiet": false,
+      "rev": 0,
+      "runs_until": null,
+      "saved": null,
+      "skip": false,
+      "speaker": {
+        "hat": "#0f766e",
+        "name": "Heinzel",
+        "session": null
+      },
+      "target": 1796655600,
+      "then": null,
+      "told": false
+    },
+    "now": "2026-12-07T15:02:00+00:00",
+    "owner_email": "me@example.com",
+    "week": {
+      "adapter": null,
+      "calendars": null,
+      "events": [],
+      "excluded": [],
+      "fix": null,
+      "problem": null,
+      "since": "2026-12-07T00:00:00Z",
+      "timezone": "UTC",
+      "until": "2026-12-14T00:00:00Z",
+      "warnings": [],
+      "web": null
+    },
+    "known": [
+      {
+        "all_day": false,
+        "attendees": [
+          {
+            "email": "me@example.com",
+            "name": "Me",
+            "optional": false,
+            "response": "accepted"
+          },
+          {
+            "email": "mira@example.com",
+            "name": "Mira Chen",
+            "optional": false,
+            "response": "accepted"
+          },
+          {
+            "email": "tom@example.com",
+            "name": "Tom Okafor",
+            "optional": false,
+            "response": "accepted"
+          },
+          {
+            "email": "lee@example.com",
+            "name": "Lee Wong",
+            "optional": false,
+            "response": "tentative"
+          },
+          {
+            "email": "sam@example.com",
+            "name": "Sam Patel",
+            "optional": false,
+            "response": "pending"
+          },
+          {
+            "email": "kim@example.com",
+            "name": "Kim Novak",
+            "optional": false,
+            "response": "declined"
+          }
+        ],
+        "conference_id": null,
+        "conference_url": "https://meet.example.com/abc",
+        "description": "Bring the numbers.",
+        "end": "2026-12-07T15:00:00Z",
+        "id": "q1",
+        "location": "Main street 1, Springfield",
+        "organized_by_user": false,
+        "organizer": {
+          "email": "mira@example.com",
+          "name": "Mira Chen"
+        },
+        "private": false,
+        "response": "accepted",
+        "rooms": [
+          "Spree, 4th floor"
+        ],
+        "start": "2026-12-07T14:00:00Z",
+        "status": "confirmed",
+        "title": "Quarterly planning",
+        "url": "https://calendar.example.com/e/q1",
+        "withheld": []
+      }
+    ]
+  }
+}

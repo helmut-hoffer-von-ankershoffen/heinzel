@@ -380,10 +380,11 @@ struct AttentionLinked: Codable, Equatable, Identifiable {
 }
 
 extension AttentionObject {
-    /// The next meeting as an opaque mark, by its start and its link, else its title: a button made for one never opens
-    /// another or goes to it.
+    /// The next meeting as an opaque mark, hz's own name for it: a button made for one never opens another or goes to it.
+    /// From an hz that names none, by its start and its link, else its title.
     var mark: String? {
         guard let next else { return nil }
+        if let id = next.id, !id.isEmpty { return id }
         let name = next.joinURL?.absoluteString ?? AttentionPresentation.short(next.title)
         return SHA256.hash(data: Data("\(nextStart ?? target) \(name)".utf8)).prefix(8)
             .map { String(format: "%02x", $0) }.joined()

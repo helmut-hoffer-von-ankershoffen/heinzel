@@ -149,6 +149,8 @@ struct AttentionObject: Codable, Equatable, Sendable {
     }
 
     struct Next: Codable, Equatable, Sendable {
+        /// hz's name for this meeting's start: another one with the same title and time has another. Nil from an older hz.
+        var id: String? = nil
         var title: String
         var `private`: Bool? = nil
         /// The location in full, as the calendar has it: the tooltip and the accessibility label.
@@ -159,7 +161,7 @@ struct AttentionObject: Codable, Equatable, Sendable {
         /// `place` when it is somewhere to travel to (directions, "On my way"); nil from an hz before "On my way".
         var address: String? = nil
 
-        enum CodingKeys: String, CodingKey { case title, `private`, place, placeLine = "where", join, address }
+        enum CodingKeys: String, CodingKey { case id, title, `private`, place, placeLine = "where", join, address }
 
         /// The line under the title: hz's short line; from an older hz its full place, or "Video call" for a link.
         var shownPlace: String? {

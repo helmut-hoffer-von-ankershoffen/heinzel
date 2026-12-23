@@ -6,7 +6,7 @@ by answer, so the menu bar window, the app's calendar sidebar, the footer and To
 decides "late" or "back to back" on its own. Texts ("12 min left") are made by the client from these fields.
 """
 
-from collections.abc import Iterable
+from collections.abc import Iterable, Sequence
 from dataclasses import dataclass
 from datetime import UTC, datetime, time, timedelta
 from typing import Literal
@@ -23,7 +23,7 @@ from heinzel.services.core._attention_choices import Act, Choice, permitted
 from heinzel.services.core._attention_next import After, Price
 from heinzel.services.core._attention_overlap import Chain, LongRun, Overlap
 from heinzel.services.core._meeting_events import COUNTED_KINDS, is_meeting, titled
-from heinzel.services.core._meeting_names import end_key
+from heinzel.services.core._meeting_names import end_key, start_key
 from heinzel.services.core._meeting_place import meeting_place, near_places
 
 LATE_WINDOW = timedelta(minutes=15)
@@ -236,13 +236,11 @@ def _pool(agenda: Agenda, week: CalendarWeek | None) -> list[Event]:
     return sorted(found.values(), key=lambda e: (e.start.astimezone(UTC), e.id))
 
 
-def _title(event: Event) -> str:
-    """How the countdown names the next meeting, which its object does not name by an id."""
-    return " ".join(clean_text(event.title).split())[:120] or "(no title)"
-
-
 def _offer(item: Object | None, event: Event, provider: str) -> list[Choice]:
-    """The part of the countdown's row that is about `event`; empty when its object is about other meetings."""
+    """The part of the countdown's row that is about `event`; empty when its object is about other meetings.
+
+    Only the names tell: another meeting may have the same title and time, and an act on it would go to the wrong one.
+    """
     if item is None or item.done is not None:
         return []
     # An object that counts to a meeting's end is named after it, whatever stands behind its title.
@@ -252,7 +250,7 @@ def _offer(item: Object | None, event: Event, provider: str) -> list[Choice]:
         # Ending is the easiest click, staying longer the last.
         mine.sort(key=lambda choice: _ORDER.get(choice.act, 0))
         return [choice.model_copy(update={"more": False}) for choice in mine]
-    if item.next is None or item.next_start != int(event.start.timestamp()) or item.next.title != _title(event):
+    if item.next is None or item.next.id != start_key(event, provider):
         return []
     row = item.choices if item.either is None else item.either  # two start then: each has its own acts beside this
     return [choice for choice in row if choice.act not in RUNNING_ONLY | WINDOW_ONLY]
@@ -291,6 +289,18 @@ def _then(pool: list[Event], first: Event, now: datetime, cutoff: datetime) -> E
     return min(later, key=lambda e: (e.start.astimezone(UTC), e.id), default=None)
 
 
+def _counted(shown: Event | None, pool: list[Event], item: Object | None, provider: str) -> Event | None:
+    """Of the meetings at the time of `shown`, the one the countdown counts: only that one has acts."""
+    if shown is None or item is None:
+        return shown
+    names = {item.id, "" if item.next is None else item.next.id}
+    for event in pool:
+        runs = event.end == shown.end and end_key(event, provider) in names
+        if titled(event) and event.start == shown.start and (runs or start_key(event, provider) in names):
+            return event
+    return shown
+
+
 def _same(one: Event, other: Event) -> bool:
     return one.id == other.id and one.start == other.start
 
@@ -324,6 +334,7 @@ def read_meetings(  # noqa: PLR0913 - the reads, the person and what they set as
     owner_email: str | None = None,
     *,
     aside: frozenset[str] = frozenset(),
+    known: Sequence[Event] = (),
 ) -> MeetingCards:
     """The two cards of `now`: what runs (or just ended, or comes next) and what follows.
 
@@ -332,7 +343,8 @@ def read_meetings(  # noqa: PLR0913 - the reads, the person and what they set as
     minutes ago and join is still offered); else a meeting that ended under 10 minutes ago and may still be extended or
     ended is ENDED; else the next one is NEXT. THEN is the meeting after it before the end of tomorrow, marked
     `back_to_back` or `overlap` against the first card's end. A meeting whose id is in `aside`, because the person goes
-    to another one at that time, is none of them.
+    to another one at that time, is none of them. `known` are the countdown's own events, which hold what a calendar
+    that can't be read now said last: the week does not, so a meeting that just ended is looked for there too.
     """
     empty = MeetingCards(
         now=now,
@@ -372,10 +384,12 @@ def read_meetings(  # noqa: PLR0913 - the reads, the person and what they set as
     first: MeetingCard | None
     current, coming = (e if e is not None and e.kind in COUNTED_KINDS else None for e in (agenda.current, agenda.next))
     pool, current, coming = _going(pool, (current, coming), aside, now)
+    current, coming = (_counted(event, pool, attention, provider) for event in (current, coming))
+    lately = [*pool, *(e for e in _plain(known) if e.id not in aside and not any(_same(e, other) for other in pool))]
     if current is not None:
         card = _card("now", current, owner_email, attention, provider)
         first = card.model_copy(update={"late": _is_late(current, now, attention, card.choices)})
-    elif (gone := _ended(pool, now, attention, provider)) is not None:
+    elif (gone := _ended(lately, now, attention, provider)) is not None:
         first = _card("ended", gone, owner_email, attention, provider)
     elif coming is not None:
         first = _card("next", coming, owner_email, attention, provider)
@@ -383,7 +397,10 @@ def read_meetings(  # noqa: PLR0913 - the reads, the person and what they set as
         first = None
     asked = None if agenda.asked is None else _card("asked", agenda.asked, owner_email, attention, provider)
     then: MeetingCard | None = None
-    if first is not None and (follow := _then(pool, first.event, now, cutoff)) is not None:
+    if (
+        first is not None
+        and (follow := _counted(_then(pool, first.event, now, cutoff), pool, attention, provider)) is not None
+    ):
         then = _card("then", follow, owner_email, attention, provider).model_copy(
             update={"relation": _relation(first.event, follow)}
         )

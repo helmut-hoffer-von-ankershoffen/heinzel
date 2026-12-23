@@ -861,7 +861,8 @@ enum MenuBarPageMessage: Equatable {
     case needsResult(id: String, ok: Bool, message: String?)
     case open(path: String)
     case openURL(URL)
-    case attention(act: String)
+    /// An act of a card, with the countdown and revision the card was drawn for; nil from an older page.
+    case attention(act: String, id: String? = nil, rev: Int? = nil)
     /// The page stopped with a script error (its root error boundary); the error's words.
     case failed(String)
 
@@ -892,7 +893,7 @@ enum MenuBarPageMessage: Equatable {
             return .openURL(url)
         case "attention":
             guard let act = body["act"] as? String, acts.contains(act) else { return nil }
-            return .attention(act: act)
+            return .attention(act: act, id: body["id"] as? String, rev: body["rev"] as? Int)
         case "failed":
             let text = (body["message"] as? String).map { String($0.prefix(300)) } ?? ""
             return .failed(text.isEmpty ? "unknown error" : text)
@@ -936,7 +937,7 @@ final class MenuBarSectionsPage: NSObject, WKNavigationDelegate, WKUIDelegate, W
     /// What the app does with the page's requests; set by the window.
     @ObservationIgnored var openCalendar: () -> Void = {}
     @ObservationIgnored var open: (String) -> Void = { _ in }
-    @ObservationIgnored var attention: (String) -> Void = { _ in }
+    @ObservationIgnored var attention: (String, String?, Int?) -> Void = { _, _, _ in }
     @ObservationIgnored var sections: ([MenuBarPluginSection]) -> Void = { _ in }
 
     /// The holder the column shows now; each window open makes a new one and the kept web view moves into it.
@@ -1198,9 +1199,9 @@ final class MenuBarSectionsPage: NSObject, WKNavigationDelegate, WKUIDelegate, W
 
     func userContentController(_ controller: WKUserContentController, didReceive message: WKScriptMessage) {
         guard message.frameInfo.isMainFrame, isSurface(message.webView?.url) else { return }
-        // The attention handler's body is the act alone.
+        // The attention handler's body is the act with what it was shown for, or the act alone.
         let body: Any = message.name == "heinzelAttention"
-            ? ["type": "attention", "act": (message.body as? [String: Any])?["act"] ?? message.body]
+            ? (message.body as? [String: Any] ?? ["act": message.body]).merging(["type": "attention"]) { $1 }
             : message.body
         guard let parsed = MenuBarPageMessage.parse(body) else { return }
         switch parsed {
@@ -1222,7 +1223,7 @@ final class MenuBarSectionsPage: NSObject, WKNavigationDelegate, WKUIDelegate, W
             resultsRevision += 1
         case .open(let path): open(path)
         case .openURL(let url): NSWorkspace.shared.open(url)
-        case .attention(let act): attention(act)
+        case .attention(let act, let id, let rev): attention(act, id, rev)
         }
     }
 }
