@@ -648,9 +648,12 @@ def test_the_largest_app_is_the_installers_own_limit():
 def shared(tmp_path, monkeypatch):
     """The reader at the moment `full.json` was written."""
     facts = json.loads((SHARED / "facts-full.json").read_text(encoding="utf-8"))
+    written = datetime.fromisoformat(facts["now"])
     made = reader(tmp_path)
-    found = made._checked((SHARED / "full.json").read_bytes(), datetime.fromisoformat(facts["now"]))
+    found = made._checked((SHARED / "full.json").read_bytes(), written)
     monkeypatch.setattr(made, "read", lambda _timeout: found)
+    # A day later the file is due, and this would test the date instead of the reader.
+    monkeypatch.setattr(_channel_file.Channels, "due", lambda file: written - file.issued_at >= _channel_file.RENEWED)
     return made, found, facts["content"]
 
 
@@ -666,7 +669,6 @@ def test_the_reader_takes_the_full_file_the_release_side_writes(tmp_path, monkey
     for channel in ("stable", "beta"):  # nothing on Beta: it follows Stable, and so do its plugins
         assert made.plugins(channel, 1)["heinzel-slack"].model_dump() == slack
     assert made.plugins("dev", 1) == {}  # its release names no plugins: the package index is asked
-    monkeypatch.setattr(_channel_file.Channels, "due", lambda _self: False)
     assert made.stable(1, lambda: pytest.fail("the file says it"))[0] == "0.9.99"
 
 
