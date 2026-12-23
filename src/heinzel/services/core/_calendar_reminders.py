@@ -13,8 +13,10 @@ from datetime import UTC, datetime, timedelta
 from typing import Protocol
 
 from heinzel.services import _resident
+from heinzel.services.core._meeting_events import PRIVATE_TITLE
 from heinzel.services.core._notifications import Notice, NoticeKind, Notifications
 from heinzel.services.core._remembered import remembered
+from heinzel.services.core._reminder_look import LATE, Around, Look, look, missed
 from heinzel.spec._calendar import Event
 from heinzel.spec._text import clean_text
 
@@ -28,11 +30,22 @@ class Agenda(Protocol):
     calendar: str | None
     problem: str | None
 
+    @property
+    def around(self) -> Around | None:
+        """Every meeting the read found; None when it does not say."""
+        ...
+
+
+class Looks(Protocol):
+    """Where the last look at the calendar is kept, across restarts."""
+
+    def last(self) -> Look | None: ...
+    def keep(self, look: Look) -> None: ...
+    def forget(self) -> None: ...
+
 
 LEAD = timedelta(minutes=5)
 MAX_POLL = timedelta(seconds=30)
-LATE = timedelta(minutes=10)
-"""How long after its start a meeting nobody was reminded of is said: the computer slept, or hz was not running."""
 logger = logging.getLogger("heinzel.kernel._calendar_reminders")
 
 
@@ -45,9 +58,6 @@ class Reminder:
     kind: str
     due: datetime
     expires: datetime
-
-
-TITLES = {"start": "Meeting starts soon", "late": "Meeting has started", "end": "Meeting ends soon"}
 
 
 def plan(events: list[Event], now: datetime, *, provider: str = "") -> list[Reminder]:
@@ -74,7 +84,8 @@ def plan(events: list[Event], now: datetime, *, provider: str = "") -> list[Remi
             continue
         boundary = (event.end if kind == "end" else event.start).astimezone(UTC)
         key = _key(event, kind, provider)
-        reminders.append(Reminder(key=key, title=event.title, kind=kind, due=boundary - LEAD, expires=boundary))
+        title = PRIVATE_TITLE if event.private else event.title
+        reminders.append(Reminder(key=key, title=title, kind=kind, due=boundary - LEAD, expires=boundary))
     return reminders
 
 
@@ -103,14 +114,17 @@ def _key(event: Event, kind: str, provider: str) -> str:
     return "calendar:" + hashlib.sha256(f"{identity}\0{kind}".encode()).hexdigest()
 
 
-def _late(events: list[Event], now: datetime, provider: str) -> list[Reminder]:
-    """The meeting that began a moment ago, said where nothing was before its start: the Mac slept through it."""
-    event = _running(_meetings(events), now.astimezone(UTC))
-    if event is None:
-        return []
-    start, end = event.start.astimezone(UTC), event.end.astimezone(UTC)
-    late = Reminder(_key(event, "late", provider), event.title, "late", start, min(end, start + LATE))
-    return [late] if now < late.expires else []
+def _around(agenda: "Agenda") -> Around:
+    """The meetings of `agenda`; only the ones it names where it does not say all of them."""
+    named = [event for event in (agenda.current, agenda.asked, agenda.next) if event is not None]
+    found = agenda.around or Around(agenda.calendar or "", named)
+    return Around(found.provider, _meetings(list(found.events)), found.until)
+
+
+def _late(event: Event, provider: str) -> Reminder:
+    """That `event` began, without a title: it is said when the lid opens, perhaps in front of others."""
+    start = event.start.astimezone(UTC)
+    return Reminder(_key(event, "late", provider), "", "late", start, min(event.end.astimezone(UTC), start + LATE))
 
 
 def agenda_plan(agenda: "Agenda", now: datetime) -> list[Reminder]:
@@ -119,9 +133,11 @@ def agenda_plan(agenda: "Agenda", now: datetime) -> list[Reminder]:
         return []
     asked = agenda.asked
     if asked is not None and asked.response == "pending":
-        asked = asked.model_copy(update={"title": f"Not answered: {asked.title}"})
+        title = PRIVATE_TITLE if asked.private else asked.title
+        asked = asked.model_copy(update={"title": f"Not answered: {title}", "private": False})
     events = [event for event in (agenda.current, asked, agenda.next) if event is not None]
-    return [*plan(events, now, provider=agenda.calendar), *_late(events, now, agenda.calendar)]
+    late = [_late(event, agenda.calendar) for event in _around(agenda).on(now) if now - event.start < LATE]
+    return [*plan(events, now, provider=agenda.calendar), *late]
 
 
 def _believed(notices: list[Notice], notifications: "Notifications", now: datetime) -> list[Notice]:
@@ -148,20 +164,15 @@ def reconcile(agenda: "Agenda", notifications: "Notifications", now: datetime) -
     reminders = agenda_plan(agenda, now)
     active = {reminder.key for reminder in reminders}
     recorded = [notice for notice in notifications.recent(200) if notice.kind is NoticeKind.CALENDAR]
-    notices = _believed(recorded, notifications, now)
-    # A reminder that ran out as a meeting began: hz was awake before it, whatever else begins at that moment.
-    awake = {notice.expires for notice in notices}
-    for notice in notices:
+    for notice in _believed(recorded, notifications, now):
         if notice.delivered_by is None and notice.key not in active:
             notifications.withdraw(notice.key)
     instant = now.astimezone(UTC)
     for reminder in reminders:
-        if reminder.kind == "late" and reminder.due in awake:
-            continue
-        if reminder.due <= instant < reminder.expires:
+        if reminder.kind != "late" and reminder.due <= instant < reminder.expires:
             notifications.emit_once(
                 NoticeKind.CALENDAR,
-                TITLES[reminder.kind],
+                "Meeting starts soon" if reminder.kind == "start" else "Meeting ends soon",
                 " ".join(clean_text(reminder.title).split())[:120] or "(no title)",
                 route="/",
                 command="hz org agenda",
@@ -171,6 +182,43 @@ def reconcile(agenda: "Agenda", notifications: "Notifications", now: datetime) -
     return reminders
 
 
+def _say_missed(agenda: "Agenda", notifications: "Notifications", now: datetime, last: Look | None) -> bool:
+    """Say once that a meeting began while hz was away; False when it could not be recorded, so it is tried again."""
+    around = _around(agenda)
+    began = missed(around, now, last)
+    if not began:
+        return True
+    told = {notice.key for notice in notifications.recent(200) if remembered(notice.at, now) is not None}
+    began = [event for event in began if _key(event, "start", around.provider) not in told]
+    if not began:
+        return True
+    late = _late(began[-1], around.provider)
+    return notifications.emit_once(
+        NoticeKind.CALENDAR,
+        _began_words(len(began), int((now - began[0].start).total_seconds() // 60)),
+        "Open Today to see it.",
+        route="/",
+        command="hz org agenda",
+        key=late.key,
+        expires=late.expires,
+    )
+
+
+def _began_words(count: int, minutes: int) -> str:
+    """How many meetings began, the first one `minutes` ago."""
+    if count > 1:
+        return f"{count} meetings started in the last {f'{minutes} minutes' if minutes > 1 else 'minute'}"
+    ago = "just now" if minutes < 1 else "1 minute ago" if minutes == 1 else f"{minutes} minutes ago"
+    return f"A meeting started {ago}"
+
+
+def _look(agenda: "Agenda", now: datetime, reminders: list[Reminder]) -> Look:
+    """What to keep of this look, with the meetings whose start it just said."""
+    around = _around(agenda)
+    due = {item.key for item in reminders if item.kind == "start" and item.due <= now}
+    return look(around, now, [event for event in around.events if _key(event, "start", around.provider) in due])
+
+
 def withdraw_pending(notifications: Notifications) -> None:
     """Suppress outstanding calendar notices when consent or provider state is unavailable."""
     for notice in notifications.recent(200):
@@ -178,17 +226,23 @@ def withdraw_pending(notifications: Notifications) -> None:
             notifications.withdraw(notice.key)
 
 
-def cycle(
+def cycle(  # noqa: PLR0913 - what to read, where to say it, and the seams tests replace
     read: Callable[[], Agenda],
     notifications: Notifications,
     now: datetime,
     *,
     enabled: bool,
     clock: Callable[[], datetime] | None = None,
+    looks: Looks | None = None,
 ) -> timedelta:
-    """Refresh, reconcile and attempt delivery; return the delay until the next refresh or deadline."""
+    """Refresh, reconcile and attempt delivery; return the delay until the next refresh or deadline.
+
+    `looks` keeps when hz last looked; without it no start counts as missed.
+    """
     if not enabled:
         withdraw_pending(notifications)
+        if looks is not None:
+            looks.forget()
         return MAX_POLL
     try:
         agenda = read()
@@ -202,6 +256,8 @@ def cycle(
         return MAX_POLL
     reminders = reconcile(agenda, notifications, now)
     if agenda.problem is None:
+        if looks is not None and agenda.calendar is not None and _say_missed(agenda, notifications, now, looks.last()):
+            looks.keep(_look(agenda, now, reminders))
         notifications.post_native()
     upcoming = [reminder.due - now.astimezone(UTC) for reminder in reminders if reminder.due > now.astimezone(UTC)]
     return min([MAX_POLL, *upcoming])

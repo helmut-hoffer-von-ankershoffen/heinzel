@@ -17,6 +17,7 @@ event; a failure is also a notice. No titles reach the log, only outcomes and re
 import hashlib
 import logging
 import math
+import re
 import threading
 from collections.abc import Callable, Iterable
 from dataclasses import dataclass, field
@@ -34,6 +35,7 @@ TITLE_LIMIT = 80
 """Longest meeting title a message names."""
 
 _EVENTS = get_logger("heinzel.org.countdown")
+_ADDRESS = re.compile(r"[^\s<>\"'(),;:]+@[^\s<>\"'(),;:]+")
 
 
 @dataclass(frozen=True)
@@ -252,8 +254,9 @@ def _move(move: Move, update: Update | None, tell: Tell) -> None:
 
 
 def _tell(tell: Tell, title: str, line: str) -> None:
+    """Show a notice; it may stand on a locked or shared screen, so a guest's address in a refusal stays out of it."""
     try:
-        tell(title, line)
+        tell(title, _ADDRESS.sub("(address)", line))
     except Exception:  # noqa: BLE001 - a lost notice never fails anything
         log_event(_EVENTS, "org.countdown.extend.notice", level=logging.WARNING, outcome="error")
 

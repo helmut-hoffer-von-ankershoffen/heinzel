@@ -11,6 +11,7 @@ __lazy_modules__ = [
     "heinzel.modules.org._extend_run",
     "heinzel.modules.org._extend_settings",
     "heinzel.modules.org._meeting_beside",
+    "heinzel.modules.org._reminder_looks",
     "heinzel.modules.org._reminder_service",
     "heinzel.modules.org._reminder_worker",
 ]
@@ -18,6 +19,7 @@ __lazy_modules__ = [
 from collections.abc import Callable, Mapping
 from datetime import date, datetime, time, timedelta
 from http import HTTPStatus
+from pathlib import Path
 from typing import Annotated, Any, Literal
 
 from pydantic import BaseModel, Field, ValidationError
@@ -86,6 +88,7 @@ from heinzel.modules.org._meetings import MeetingCards, Now
 from heinzel.modules.org._meetings_cache import Loaders, MeetingsCache
 from heinzel.modules.org._models import ROLES, OrgSettings, Profile
 from heinzel.modules.org._profile import ProfileService, ask_profile
+from heinzel.modules.org._reminder_looks import LastLook
 from heinzel.modules.org._reminder_maintenance import CalendarMaintenance
 from heinzel.modules.org._reminder_service import Profile as ReminderProfile
 from heinzel.modules.org._reminder_service import (
@@ -451,11 +454,13 @@ def calendar_reminders(
     """
     last.look_after(local_now(None), needed=countdown_enabled() and view.serves(CALENDAR)[0] is not None)
     pushing = countdown_enabled() and notifications.countdown_push_ready()
+    selected = ReminderProfile.selected()
+    looks = LastLook(Path(selected.environment["HZ_STATE_DIR"]))
     if not pushing and not notifications.enabled(NoticeKind.CALENDAR):
+        looks.forget()
         return JobInactive(reason="Calendar reminders are off.")
     if view.serves(CALENDAR)[0] is None:
         return JobInactive(reason="No calendar is connected.")
-    selected = ReminderProfile.selected()
     if retire(selected) in {"changed", "unverified", "kept"}:
         return JobInactive(
             reason="The separate reminder service was changed outside Heinzel and still runs; doctor names it."
@@ -465,6 +470,7 @@ def calendar_reminders(
         lambda: lifecycle(selected),
         countdown_enabled,
         lambda: push_due(lambda: kernel.call(attention_events), notifications, _writes(kernel, view), _speaker(kernel)),
+        looks,
     )
     run_reminders(reads, notifications)
     return None
@@ -477,8 +483,10 @@ def calendar_reminder_worker(kernel: Kernel) -> None:
     with lifecycle(selected):
         verify_binding()
         notifications = kernel.resolve(Notifications)
+    looks = LastLook(Path(selected.environment["HZ_STATE_DIR"]))
     run_reminders(
-        WorkerReads(lambda: kernel.call(agenda), lambda: lifecycle(selected), countdown_enabled), notifications
+        WorkerReads(lambda: kernel.call(agenda), lambda: lifecycle(selected), countdown_enabled, looks=looks),
+        notifications,
     )
 
 

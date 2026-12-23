@@ -14,10 +14,10 @@ import threading
 from collections.abc import Callable
 from concurrent.futures import ThreadPoolExecutor
 from datetime import UTC, date, datetime, time, timedelta, tzinfo
-from typing import Annotated, Literal, Protocol, cast
+from typing import Annotated, Literal, Protocol, Self, cast
 from zoneinfo import ZoneInfo
 
-from pydantic import AwareDatetime, BaseModel, ConfigDict, Field, ValidationError
+from pydantic import AwareDatetime, BaseModel, ConfigDict, Field, PrivateAttr, ValidationError
 
 from heinzel import (
     Calendar,
@@ -48,6 +48,7 @@ from heinzel.modules.org._discovery import local_timezone
 from heinzel.services.core._attention import unsettled
 from heinzel.services.core._meeting_events import is_meeting, titled
 from heinzel.services.core._meeting_place import meeting_place, near_places
+from heinzel.services.core._reminder_look import Around
 
 CALENDAR = Requirement.parse("calendar:read")
 CALENDAR_WRITE = Requirement.parse("calendar:write")
@@ -147,6 +148,17 @@ class Agenda(BaseModel):
     web_today: str | None = Field(
         default=None, description="The https address of today's day view in the calendar's web app; none without one."
     )
+    _around: Around | None = PrivateAttr(default=None)
+
+    @property
+    def around(self) -> Around | None:
+        """Every meeting this read found, for the reminders alone: never served."""
+        return self._around
+
+    def beside(self, around: Around) -> Self:
+        """This agenda, with every meeting its read found."""
+        self._around = around
+        return self
 
 
 class CalendarWeekEvent(Event):
@@ -541,7 +553,7 @@ def read_agenda(calendar: Calendar, bindings: Bindings, now: datetime, choice: C
         timezone=zone,
         calendar=adapter,
         writable=writable,
-    )
+    ).beside(Around(adapter, meetings, None if warnings else midnight))
 
 
 MAX_TITLE = 60

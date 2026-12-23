@@ -171,3 +171,17 @@ def test_a_person_not_in_slack_is_said_in_a_notice():
 
     assert sent == [("zed@example.com", "t")]
     assert [title for title, _ in told] == ["Message not sent"]
+
+
+def test_no_address_stands_in_a_notice_about_a_message_that_failed():
+    told: list[tuple[str, str]] = []
+
+    def refuses(*_):
+        msg = "Slack has no <guest@example.com>, ask an admin"
+        raise HeinzelError(msg)
+
+    work = Plan(notice=LateNotice(to="guest@example.com", text="t"))
+    carry_out(work, refuses, None, lambda *said: told.append(said))
+    assert told == [
+        ("Slack message not sent", "Your next meeting wasn't told you're late: Slack has no <(address)>, ask an admin")
+    ]

@@ -7,6 +7,9 @@ from heinzel.spec._text import clean_text
 
 TEXT_LIMIT = 120
 
+PRIVATE_TITLE = "Private meeting"
+"""What a notification calls a meeting the calendar marks private: it stands on a locked or shared screen."""
+
 COUNTED_KINDS = frozenset({"default", "from_gmail"})
 """Event kinds that are meetings; focus time, out of office, working location, tasks and birthdays are not."""
 

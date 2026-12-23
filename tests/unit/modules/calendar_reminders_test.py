@@ -5,7 +5,7 @@ from zoneinfo import ZoneInfo
 
 import pytest
 
-from heinzel import Event
+from heinzel import Event, Participant
 from heinzel.kernel._calendar_reminders import plan
 
 pytestmark = pytest.mark.unit
@@ -206,14 +206,15 @@ def test_worker_hands_one_valid_reminder_to_the_native_notifier(settings, monkey
 
 
 class Reminded:
-    """The real store and planner with a clock to set, and one look every time it is asked."""
+    """The real store, planner and last look with a clock to set, and one look every time it is asked."""
 
     def __init__(self, settings, *events, now):
-        self.settings, self.events, self.now = settings, events, now
+        self.settings, self.events, self.now, self.enabled = settings, list(events), now, True
         self.restart()
 
     def restart(self):
         from heinzel.kernel._calendar_reminders import agenda_plan
+        from heinzel.modules.org._reminder_looks import LastLook
         from heinzel.modules.system.notify import NotifyService, NotifySettings
 
         chosen = NotifySettings(calendar=True, native=False, working_hours=False)
@@ -221,14 +222,21 @@ class Reminded:
         self.service.calendar_valid = lambda now: {
             item.key for item in agenda_plan(self.agenda(), now) if item.due <= now < item.expires
         }
+        self.last = LastLook(self.settings.state_dir)
 
     def agenda(self):
-        from heinzel.modules.org._agenda import Agenda
+        from unittest.mock import Mock
 
-        on = [e for e in self.events if e.start <= self.now < e.end]
-        later = [e for e in self.events if e.start > self.now]
-        return Agenda(now=self.now, current=max(on, key=lambda e: (e.start, e.id), default=None),
-                      next=min(later, key=lambda e: (e.start, e.id), default=None), calendar="fixture")  # fmt: skip
+        from heinzel import Calendar
+        from heinzel.modules.org._agenda import read_agenda
+
+        calendar = Mock(spec=Calendar)
+        calendar.events.side_effect = lambda window: [
+            e for e in self.events if e.end > window.since and e.start < window.until
+        ]
+        bindings = Mock()
+        bindings.serves.return_value = ("fixture", None)
+        return read_agenda(calendar, bindings, self.now)
 
     def looks(self, now):
         """The titles that pop up when hz looks at `now`, as the app claims them."""
@@ -236,13 +244,20 @@ class Reminded:
         from heinzel.kernel._calendar_reminders import cycle
 
         self.now = now
-        cycle(self.agenda, self.service, now, enabled=True, clock=lambda: self.now)
+        cycle(self.agenda, self.service, now, enabled=self.enabled, clock=lambda: self.now, looks=self.last)
         shown = self.service.deliver([notice.id for notice in self.service.due()], Delivery.WEB)
+        self.said = [f"{notice.title} {notice.body}" for notice in shown]
         return [notice.title for notice in shown]
+
+    def awake(self, start, end):
+        """What pops up while hz looks every half minute from minute `start` to `end`."""
+        return [
+            title for half in range(int(start * 2), int(end * 2) + 1) for title in self.looks(START + minutes(half / 2))
+        ]
 
 
 START = datetime(2026, 12, 23, 10, tzinfo=UTC)
-SOON, BEGUN = "Meeting starts soon", "Meeting has started"
+SOON = "Meeting starts soon"
 
 
 def minutes(count):
@@ -280,21 +295,90 @@ def test_a_correction_by_a_few_minutes_or_a_new_time_zone_tells_nothing_twice(se
     assert hz.looks((START - minutes(3)).astimezone(away)) == []
 
 
-@pytest.mark.parametrize(("woke", "said"), [(0, [BEGUN]), (3, [BEGUN]), (9, [BEGUN]), (10, []), (40, [])])
-def test_a_mac_that_slept_through_the_start_says_so_once(settings, woke, said):
-    hz = Reminded(settings, event("meeting", START, START + minutes(60)), now=START - minutes(20))
-    assert hz.looks(START - minutes(10)) == []
+def at_minutes(name, start, end, **fields):
+    fields.setdefault("response", "accepted")
+    others = [Participant(email="me@example.com"), Participant(email="guest@example.com")]
+    return event(name, START + minutes(start), START + minutes(end), attendees=others, **fields)
+
+
+@pytest.mark.parametrize(
+    ("woke", "said"),
+    [
+        (0, ["A meeting started just now"]),
+        (1, ["A meeting started 1 minute ago"]),
+        (9, ["A meeting started 9 minutes ago"]),
+        (10, []),
+    ],
+)
+def test_a_start_slept_through_is_said_once_without_its_title(settings, woke, said):
+    hz = Reminded(settings, at_minutes("Divorce lawyer", 0, 60), now=START)
+    assert hz.awake(-21, -20) == []
     assert hz.looks(START + minutes(woke)) == said
-    assert hz.looks(START + minutes(woke) + timedelta(seconds=30)) == []
+    assert "lawyer" not in "".join(hz.said)
+    hz.restart()
+    assert hz.awake(woke + 0.5, 12) == []
 
 
-def test_a_meeting_beside_the_one_that_was_reminded_of_is_not_said_late(settings):
-    both = [event(name, START, START + minutes(60)) for name in ("one", "two")]
-    hz = Reminded(settings, *both, now=START - minutes(6))
-    assert hz.looks(START - minutes(5)) == [SOON]
-    assert hz.looks(START + minutes(1)) == []
+def test_two_starts_slept_through_are_one_notice_and_one_that_is_over_is_none(settings):
+    hz = Reminded(settings, at_minutes("one", 0, 60), at_minutes("two", 3, 60), at_minutes("over", 1, 4), now=START)
+    hz.looks(START - minutes(20))
+    assert hz.awake(6, 12) == ["2 meetings started in the last 6 minutes"]
 
 
-def test_a_short_meeting_slept_through_is_over(settings):
-    hz = Reminded(settings, event("short", START, START + minutes(3)), now=START - minutes(20))
-    assert hz.looks(START + minutes(3)) == []
+def test_awake_no_start_is_missed_whatever_the_calendar_says_later(settings):
+    """In the meeting, hz looking all the time: the start is corrected, one is added, one is invited to."""
+    corrected = Reminded(settings, at_minutes("next", 0, 60), now=START)
+    assert corrected.awake(-20, 6) == [SOON]
+    corrected.events = [at_minutes("next", 5, 60)]
+    assert corrected.awake(6.5, 14) == []
+    corrected.events = [at_minutes("next", 5, 60), at_minutes("late", 12, 40, response="pending")]
+    assert corrected.awake(14.5, 20) == []
+    corrected.events.append(at_minutes("ad hoc", 19, 40, organized_by_user=True))
+    assert corrected.awake(20.5, 30) == []
+
+
+def test_nobody_in_a_meeting_is_told_of_one_beside_it_after_a_nap(settings):
+    mine, beside = at_minutes("mine", -30, 60), at_minutes("beside", 0, 30)
+    hz = Reminded(settings, mine, beside, now=START)
+    assert hz.awake(-20, -6) == []
+    assert hz.awake(3, 9) == []
+    walked = Reminded(settings, at_minutes("told", 100, 160), now=START)
+    assert walked.awake(90, 96) == [SOON]
+    walked.events = [at_minutes("told", 105, 160), at_minutes("other", 103, 130, response="pending")]
+    assert walked.awake(107, 114) == []  # the lid was closed on the way there, and the start corrected meanwhile
+
+
+def test_a_meeting_added_while_the_mac_slept_has_its_own_way(settings):
+    hz = Reminded(settings, now=START)
+    hz.awake(-21, -20)
+    hz.events = [at_minutes("ad hoc", 0, 30, organized_by_user=True), at_minutes("asked", 1, 30, response="pending")]
+    assert hz.awake(3, 12) == []
+
+
+def test_one_moved_to_right_after_another_while_the_mac_slept_is_said(settings):
+    before = at_minutes("before", -60, 0)
+    hz = Reminded(settings, before, at_minutes("next", 30, 60), now=START)
+    assert hz.awake(-20, -4) == ["Meeting ends soon"]
+    hz.events = [before, at_minutes("next", 0, 30)]
+    assert hz.awake(3, 12) == ["A meeting started 3 minutes ago"]
+
+
+def test_reminders_switched_on_in_a_meeting_say_nothing_about_its_start(settings):
+    hz = Reminded(settings, at_minutes("mine", 0, 60), now=START)
+    hz.looks(START - minutes(20))
+    hz.enabled = False
+    assert hz.looks(START - minutes(19)) == []
+    hz.enabled = True
+    assert hz.awake(4, 12) == []
+
+
+@pytest.mark.parametrize("response", ["accepted", "pending"])
+def test_a_private_title_stands_in_no_reminder(settings, response):
+    hz = Reminded(settings, at_minutes("Divorce lawyer", 0, 20, private=True, response=response), now=START)
+    said = []
+    for minute in (-6, -5, 14, 15):
+        hz.looks(START + minutes(minute))
+        said += hz.said
+    prefix = "Not answered: " if response == "pending" else ""
+    assert said[0] == f"{SOON} {prefix}Private meeting"
+    assert "lawyer" not in "".join(said)
