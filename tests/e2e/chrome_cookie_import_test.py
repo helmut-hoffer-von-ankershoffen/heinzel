@@ -38,10 +38,14 @@ def test_the_person_imports_ticked_chrome_sites_and_removes_one_in_settings(make
     ledger = App().imports(SITES)["ledger"]
     named = {site: [entry for entry in ledger if entry["domain"].endswith(site)] for site in SITES}
     token = secrets.token_urlsafe(32)
-    slots, made = [], web._browser_bridge.BridgeSlots
-    monkeypatch.setattr(
-        web._browser_bridge, "BridgeSlots", lambda *given, **how: slots.append(made(*given, **how)) or slots[-1]
-    )
+    slots = []
+
+    class Slots(web._browser_bridge.BridgeSlots):
+        def __init__(self, *given, **how):
+            super().__init__(*given, **how)
+            slots.append(self)
+
+    monkeypatch.setattr(web._browser_bridge, "BridgeSlots", Slots)
     monkeypatch.setattr(web, "serve", functools.partial(web.serve, restartable=False))
     with MountedServer(kernel, monkeypatch) as server:
         assert slots[0].register(f"cookies:{token}")  # as `hz ui attach` does for the Mac app
