@@ -27,6 +27,7 @@ from heinzel.kernel import (
 )
 from heinzel.services.core._error_kind import broke
 from heinzel.services.core._service_log import service_log
+from heinzel.services.install._bytecode import keep_out_of_tool
 
 if TYPE_CHECKING:
     from heinzel.kernel import _head_view
@@ -192,6 +193,7 @@ def serve_group(
             elif isinstance(result, BaseModel):
                 out_console.print(result.model_dump_json(), soft_wrap=True, highlight=False, markup=False)
 
+        keep_out_of_tool(kernel)
         with kernel.resolve(CurrentUser).local("daemon"), service_log():
             head.serve(kernel, parse_duration(interval), report)
 
