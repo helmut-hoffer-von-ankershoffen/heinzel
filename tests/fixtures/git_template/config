@@ -1,0 +1,5 @@
+; Every repository a test makes starts from this folder (tests/_git.py): git never works in it behind the test.
+[maintenance]
+	auto = false
+[gc]
+	auto = 0

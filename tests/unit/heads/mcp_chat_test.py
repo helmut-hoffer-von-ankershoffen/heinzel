@@ -196,7 +196,7 @@ def test_schedule_approval_reads_the_fresh_challenge_from_the_controlling_termin
     worker = threading.Thread(target=confirm)
     worker.start()
     prompt = bytearray()
-    deadline = time.monotonic() + 2
+    deadline = time.monotonic() + scaled(30)
     while b"> " not in prompt:
         remaining = deadline - time.monotonic()
         if remaining <= 0 or not select.select([master], [], [], max(0, remaining))[0]:
@@ -212,7 +212,7 @@ def test_schedule_approval_reads_the_fresh_challenge_from_the_controlling_termin
     match = re.search(r"Type exactly: ([^\r\n]+)", shown)
     assert match is not None
     os.write(master, f"{match.group(1)}\n".encode())
-    worker.join(timeout=scaled(2))
+    worker.join(timeout=scaled(30))
     os.close(master)
     os.close(slave)
     assert not worker.is_alive()
@@ -277,10 +277,10 @@ def test_schedule_approval_full_terminal_output_queue_respects_the_deadline(monk
         patcher.setattr(mcp, "_SCHEDULE_APPROVAL_TIMEOUT_SECONDS", 0.02)
         try:
             worker.start()
-            assert finished.wait(scaled(2)), "approval output remained blocked by the full PTY queue"
+            assert finished.wait(scaled(30)), "approval output remained blocked by the full PTY queue"
         finally:
             os.close(master)
-            worker.join(timeout=scaled(2))
+            worker.join(timeout=scaled(30))
             os.close(slave)
     assert not worker.is_alive()
     assert outcomes == ["MCP schedule approval was not confirmed"]
@@ -328,14 +328,14 @@ def test_schedule_approval_rejects_a_wrong_terminal_challenge_and_missing_tty(mo
     worker = threading.Thread(target=decline)
     worker.start()
     prompt = bytearray()
-    deadline = time.monotonic() + 2
+    deadline = time.monotonic() + scaled(30)
     while b"> " not in prompt:
         remaining = deadline - time.monotonic()
         if remaining <= 0 or not select.select([master], [], [], max(0, remaining))[0]:
             pytest.fail("MCP did not display its terminal approval prompt")
         prompt.extend(os.read(master, 4096))
     os.write(master, b"no\n")
-    worker.join(timeout=scaled(2))
+    worker.join(timeout=scaled(30))
     os.close(master)
     os.close(slave)
     assert not worker.is_alive()

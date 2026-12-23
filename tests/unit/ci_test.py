@@ -24,9 +24,10 @@ from types import SimpleNamespace
 import pytest
 import yaml
 
-from heinzel.testing import scaled
-from tests._git import git_environment
+from heinzel.testing import process_hang, scaled
+from tests._git import TEMPLATE, git_environment
 from tests._mac_runner import HOSTED_OR_SELF_HOSTED
+from tests._make import printed
 
 _ISOLATED_GIT = ("git", "-c", "user.name=Test", "-c", "user.email=test@example.com", "-c", "core.hooksPath=/dev/null")
 
@@ -51,16 +52,8 @@ def _workflow(filename: str) -> dict:
 def test_installed_browser_service_journey_keeps_cold_starts_out_of_browser_shards():
     lanes = "'$(E2E_WEB)' '$(E2E_WEB_1)' '$(E2E_WEB_2)' '$(E2E_WEB_3)' '$(E2E_WEB_4)'"
     recipe = f"show-browser-allocation:\n\t@printf '%s\\n' {lanes}"
-    result = subprocess.run(
-        ["make", "--no-print-directory", "-f", "Makefile", "-f", "-", "show-browser-allocation"],
-        cwd=REPO,
-        input=recipe + "\n",
-        check=True,
-        capture_output=True,
-        text=True,
-        timeout=scaled(30),
-    )
-    browser, first, second, third, fourth = [set(line.split()) for line in result.stdout.splitlines()]
+    allocation = printed("-f", "Makefile", "-f", "-", "show-browser-allocation", stdin=recipe + "\n")
+    browser, first, second, third, fourth = [set(line.split()) for line in allocation.splitlines()]
     journey = "tests/e2e/ui_service_browser_test.py"
     assert journey not in browser
     assert journey not in first | second | third | fourth
@@ -524,7 +517,7 @@ def test_plugin_only_changes_skip_core_work_and_keep_required_plugin_checks(
     monkeypatch.setenv("GIT_INDEX_FILE", str(foreign_index))
     monkeypatch.setenv("GIT_DIR", str(tmp_path / "foreign.git"))
     environment = {key: value for key, value in os.environ.items() if not key.startswith("GIT_")}
-    environment.update(GIT_CONFIG_GLOBAL=os.devnull, GIT_CONFIG_NOSYSTEM="1")
+    environment.update(GIT_CONFIG_GLOBAL=os.devnull, GIT_CONFIG_NOSYSTEM="1", **TEMPLATE)
 
     def git(*args):
         return subprocess.run(
@@ -1273,7 +1266,7 @@ def test_gate_review_operator_switch(tmp_path, enabled, mode):
     )
     gh = f"gh() {{ case \"$*\" in *compare/base...head) echo '{comparison}';; *) echo '[project]';; esac; }}\n"
     script = gh + scope["run"]
-    subprocess.run(["bash", "-e", "-o", "pipefail", "-c", script], env=environment, check=True, timeout=scaled(5))
+    subprocess.run(["bash", "-e", "-o", "pipefail", "-c", script], env=environment, check=True, timeout=process_hang())
     assert output.read_text().strip() == f"mode={mode}"
 
 
@@ -1300,7 +1293,7 @@ def test_gate_review_records_only_a_successful_operator_pause(tmp_path, scope, m
         HISTORY_OUTCOME=history,
         GITHUB_STEP_SUMMARY=str(summary),
     )
-    result = subprocess.run(["bash", "-e", "-c", judge["run"]], env=environment, check=False, timeout=scaled(5))
+    result = subprocess.run(["bash", "-e", "-c", judge["run"]], env=environment, check=False, timeout=process_hang())
     assert (result.returncode == 0) is skipped
     assert summary.exists() is skipped
     if skipped:
@@ -1363,7 +1356,7 @@ def test_operator_pause_judges_actual_history(tmp_path, case):
         HISTORY_OUTCOME=outcome,
         GITHUB_STEP_SUMMARY=str(summary),
     )
-    result = subprocess.run(["bash", "-e", "-c", _gate_judge_script()], env=env, check=False, timeout=scaled(5))
+    result = subprocess.run(["bash", "-e", "-c", _gate_judge_script()], env=env, check=False, timeout=process_hang())
     assert (result.returncode == 0) == (case in {"first", "prior_clear"})
 
 
@@ -1411,7 +1404,7 @@ def test_gate_prior_policy_is_read_from_the_pinned_base(tmp_path):
         root.mkdir()
 
         # A pre-push hook exports GIT_* for the enclosing repository; the fixture repository must not inherit it.
-        env = {key: value for key, value in os.environ.items() if not key.startswith("GIT_")}
+        env = {key: value for key, value in os.environ.items() if not key.startswith("GIT_")} | TEMPLATE
 
         def git(*args, cwd=root, env=env):
             subprocess.run(
@@ -1506,7 +1499,7 @@ def test_scope_uses_event_comparison_when_the_pr_moves(tmp_path, filename, mode)
         ENABLED="true",
     )
     result = subprocess.run(
-        ["bash", "-ec", _gate_scope_script()], env=env, capture_output=True, check=False, timeout=scaled(5)
+        ["bash", "-ec", _gate_scope_script()], env=env, capture_output=True, check=False, timeout=process_hang()
     )
     if mode is None:
         assert result.returncode != 0
@@ -1590,7 +1583,7 @@ def test_gate_review_only_waives_a_confirmed_spend_limit(tmp_path, changes, prev
         env=env,
         capture_output=True,
         text=True,
-        timeout=scaled(10),
+        timeout=process_hang(),
     )
     if skip:
         assert result.returncode == 0, result.stderr
@@ -1611,7 +1604,7 @@ def test_gate_review_only_waives_a_confirmed_spend_limit(tmp_path, changes, prev
             },
             capture_output=True,
             text=True,
-            timeout=scaled(10),
+            timeout=process_hang(),
         )
         assert result.returncode == 0, result.stderr
         assert "review skipped" in summary.read_text(encoding="utf-8")
@@ -1638,7 +1631,7 @@ def test_gate_review_does_not_accept_approval_after_explicit_rejection(tmp_path)
         "GITHUB_OUTPUT": str(output),
     }
     args = ["bash", "-e", "-o", "pipefail", "-c"]
-    subprocess.run([*args, collect], env=env, check=True, timeout=scaled(10))
+    subprocess.run([*args, collect], env=env, check=True, timeout=process_hang())
     assert output.read_text(encoding="utf-8").splitlines()[:2] == [
         "explicit_rejection=true",
         "verdict_line=VERDICT: APPROVE",
@@ -1660,7 +1653,7 @@ def test_gate_review_does_not_accept_approval_after_explicit_rejection(tmp_path)
         check=False,
         capture_output=True,
         text=True,
-        timeout=scaled(10),
+        timeout=process_hang(),
     )
     assert result.returncode == 1
     assert "reported an explicit rejection" in result.stdout
@@ -2072,14 +2065,7 @@ def test_the_test_matrix_keeps_the_whole_output_of_a_failure():
     ],
 )
 def test_only_macos_unit_gets_a_longer_test_parallel_budget(host, level, sessions, step_timeout):
-    plan = subprocess.run(
-        ["make", "--no-print-directory", "-n", "test-parallel", f"PARALLEL_HOST_OS={host}", f"TEST_LEVELS={level}"],
-        cwd=REPO,
-        check=True,
-        capture_output=True,
-        text=True,
-        timeout=scaled(4),
-    ).stdout
+    plan = printed("-n", "test-parallel", f"PARALLEL_HOST_OS={host}", f"TEST_LEVELS={level}")
     assert re.findall(r"--session-timeout=(\d+)", plan) == sessions
     assert re.findall(r"STEP_TIMEOUT=(\d+)", plan) == ([step_timeout] if step_timeout else [])
     # Integration: the four lanes cut by measured cost (tests/integration_lanes.py), one session each (bead 4okm1).
@@ -2125,44 +2111,19 @@ def test_every_integration_lane_has_its_own_linux_cell(monkeypatch, release_only
     assert "INTEGRATION_SESSIONS" not in step["env"]  # the cell's name alone picks its lane
 
 
-@pytest.mark.parametrize("result", ["cancelled", "failure", "skipped", None])
-def test_ci_ok_is_red_when_an_integration_lane_did_not_pass(result):
+@pytest.mark.parametrize("result", ["success", "cancelled", "failure", "skipped", None])
+def test_ci_ok_is_red_when_an_integration_lane_did_not_pass(tmp_path, result):
     """GitHub gives a matrix one result: `cancelled` when a lane hit its limit, `failure` when one failed."""
-    jobs = _ci_jobs()
-    results = {name: {"result": "success", "outputs": {}} for name in jobs["ci-ok"]["needs"]}
-    verdicts = []
-    for test in ({"result": "success"}, result and {"result": result}):
-        results["test"] = test
-        state = {name: job for name, job in results.items() if job}
-        environment = {
-            "PATH": os.environ["PATH"],
-            "NEEDS": json.dumps(state),
-            "RESULTS": json.dumps(state),
-            "EVENT": "pull_request",
-            "FULL_RELEASE": "true",
-            "FULL_MATRIX": "true",
-            "PLUGINS": "False",
-        }
-        plain = {**environment, "RESULTS": " ".join(job["result"] for job in state.values())}
-        steps = {step["name"]: step["run"] for step in jobs["ci-ok"]["steps"]}
-        verdicts.append(
-            [
-                subprocess.run(
-                    ["bash", "-e", "-c", steps[name]],
-                    env=env,
-                    capture_output=True,
-                    text=True,
-                    check=False,
-                    timeout=scaled(30),
-                ).returncode
-                for name, env in (
-                    ("Fail if any required job failed, naming each with its verdict", plain),
-                    ("Require the complete direct CI workload", environment),
-                )
-            ]
-        )
-    assert verdicts[0] == [0, 0]
-    assert verdicts[1] == [1 if result in ("cancelled", "failure") else 0, 1]
+    results = dict.fromkeys(_ci_jobs()["ci-ok"]["needs"], "success")
+    del results["test"]
+    if result:
+        results["test"] = result
+    code, _ = _ci_ok_verdicts(tmp_path, results, '{"jobs": []}', "")
+    assert code == (1 if result in ("cancelled", "failure") else 0)
+    state = json.dumps({name: {"result": outcome} for name, outcome in results.items()})
+    code, out = _ci_ok_run("", RESULTS=state, FULL_RELEASE="true", FULL_MATRIX="true", PLUGINS="False")
+    assert code == (0 if result == "success" else 1)
+    assert ("Required full CI job did not pass: test" in out) is (result != "success")
 
 
 SITE_ONLY_PATHS = [
@@ -2882,7 +2843,7 @@ def _template_test_fixture(
         f"with pathlib.Path({str(events)!r}).open('a') as stream: stream.write(target + '\\n')\n"
         "if target == 'setup':\n"
         "    ready = pathlib.Path(os.environ['STARTER_STARTED'])\n"
-        "    deadline = time.monotonic() + 2\n"
+        f"    deadline = time.monotonic() + {process_hang()}\n"
         "    while not ready.exists() and time.monotonic() < deadline:\n"
         "        time.sleep(.01)\n"
         "    if not ready.exists(): raise SystemExit('starter did not overlap setup')\n"
@@ -2919,14 +2880,14 @@ def _template_test_fixture(
         "    if child is not None:\n"
         "        try: os.killpg(child.pid, signal.SIGTERM)\n"
         "        except ProcessLookupError: pass\n"
-        f"        try: child.wait(timeout={scaled(2)})\n"
+        f"        try: child.wait(timeout={process_hang()})\n"
         "        except subprocess.TimeoutExpired: os.killpg(child.pid, signal.SIGKILL); child.wait()\n"
         "    parent_stopped.write_text('stopped'); raise SystemExit(128 + signum)\n"
         f"signal.signal(signal.SIGTERM, {'signal.SIG_IGN' if starter_ignores_term else 'stop'})\n"
         + child_start
         + "if child is not None:\n"
         + "    ready = pathlib.Path(os.environ['STARTER_CHILD_READY'])\n"
-        + "    deadline = time.monotonic() + 2\n"
+        + f"    deadline = time.monotonic() + {process_hang()}\n"
         + "    while not ready.exists() and time.monotonic() < deadline: time.sleep(.01)\n"
         + "    if not ready.exists(): raise SystemExit('starter child did not start')\n"
         + "started.write_text(str(os.getpid()))\n"
@@ -2950,6 +2911,7 @@ def _template_test_fixture(
         "MAKE_FAILURE": make_failure,
         "EVENTS": str(events),
         "TEMPLATE_AUDIT": "1",
+        **({} if starter_ignores_term else {"TEMPLATE_TEST_GRACE": "50"}),
     }
 
 
@@ -2962,7 +2924,7 @@ def test_template_test_overlaps_after_wheel_and_cleans_starter_when_governed_che
         env=environment,
         capture_output=True,
         text=True,
-        timeout=scaled(10),
+        timeout=process_hang(),
         check=False,
     )
     assert result.returncode == 23, result.stdout + result.stderr
@@ -2994,7 +2956,7 @@ def test_template_test_propagates_starter_failure_after_governed_audit(tmp_path)
         env=environment,
         capture_output=True,
         text=True,
-        timeout=scaled(10),
+        timeout=process_hang(),
         check=False,
     )
     assert result.returncode == 143, result.stdout + result.stderr
@@ -3018,19 +2980,19 @@ def test_template_test_signal_cleans_the_independent_starter_tree(tmp_path):
         start_new_session=True,
     )
     try:
-        deadline = time.monotonic() + 5
+        deadline = time.monotonic() + process_hang()
         while not (tmp_path / "starter.started").exists() and time.monotonic() < deadline:
             time.sleep(scaled(0.01))
         assert (tmp_path / "starter.started").exists()
         process.send_signal(signal.SIGTERM)
-        output, _ = process.communicate(timeout=scaled(5))
+        output, _ = process.communicate(timeout=process_hang())
         assert process.returncode == 143, output
         assert (tmp_path / "starter.parent-stopped").is_file()
         assert (tmp_path / "starter.child-stopped").is_file()
     finally:
         if process.poll() is None:
             process.kill()
-            process.wait(timeout=scaled(5))
+            process.wait(timeout=process_hang())
         if (tmp_path / "starter.started").exists():
             with contextlib.suppress(ProcessLookupError):
                 os.kill(int((tmp_path / "starter.started").read_text()), signal.SIGTERM)
@@ -3058,7 +3020,7 @@ def test_template_test_bounds_cleanup_of_a_nonresponsive_starter(tmp_path):
     assert result.returncode == 23, result.stdout + result.stderr
     started = tmp_path / "starter.started"
     assert started.is_file()
-    assert finished_at - started.stat().st_mtime < scaled(7)  # 3 s grace + KILL + exit; a missing KILL runs on forever
+    assert finished_at - started.stat().st_mtime < process_hang()  # a missing KILL runs on forever
     assert not (tmp_path / "starter.parent-stopped").exists()
 
 
@@ -3826,16 +3788,24 @@ def test_homepage_diff_rejects_unavailable_base(homepage_git_repo, event):
 
 
 @pytest.mark.parametrize("result", ["success", "failure", "cancelled"])
-def test_generated_plugin_ci_aggregate_runtime(result):
+def test_generated_plugin_ci_aggregate_runtime(tmp_path, result):
     job = _generated_plugin_ci()["jobs"]["ci-ok"]
     step = next(step for step in job["steps"] if "RESULTS" in step.get("env", {}))
+    gh = tmp_path / "gh"  # asked for the run's jobs after a failure
+    gh.write_text("#!/bin/sh\n")
+    gh.chmod(0o755)
     run = subprocess.run(
         ["bash", "-e", "-c", step["run"]],
         capture_output=True,
         text=True,
         check=False,
         timeout=scaled(30),
-        env={**os.environ, "RESULTS": result, "NEEDS": json.dumps({"test": {"result": result, "outputs": {}}})},
+        env={
+            **os.environ,
+            "PATH": f"{tmp_path}:{os.environ['PATH']}",
+            "RESULTS": result,
+            "NEEDS": json.dumps({"test": {"result": result, "outputs": {}}}),
+        },
     )
     assert (run.returncode == 0) is (result == "success")
 
@@ -3909,6 +3879,7 @@ def test_renaming_a_build_input_into_apple_keeps_its_original_scope(tmp_path):
         "GIT_AUTHOR_EMAIL": "fixture@example.test",
         "GIT_COMMITTER_NAME": "Fixture",
         "GIT_COMMITTER_EMAIL": "fixture@example.test",
+        **TEMPLATE,
     }
 
     def git(*args):
@@ -4043,7 +4014,7 @@ def test_the_candidate_desktop_archive_step_tags_a_final_and_a_release_candidate
         capture_output=True,
         text=True,
         check=True,
-        timeout=scaled(10),
+        timeout=process_hang(),
     ).stdout
     assert derived == f"v{version}"
     source = (REPO / "desktop/ci/release-macos.mjs").read_text()

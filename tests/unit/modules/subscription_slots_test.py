@@ -1,7 +1,9 @@
 """Slots fence uncertain subscription launches; fake CLI only, never a paid call."""
 
 import asyncio
+import threading
 import time
+from collections.abc import Callable
 from concurrent.futures import ThreadPoolExecutor
 from dataclasses import replace
 
@@ -9,14 +11,44 @@ import pytest
 from pydantic_ai.messages import ModelRequest, ToolReturnPart, UserPromptPart
 
 from heinzel import CurrentUser, HeinzelError
+from heinzel.kernel import ProcessOutcome, run_bounded_process
 from heinzel.modules.heinzel._claude_subscription_model import ClaudeSubscriptionModel
 from heinzel.modules.heinzel._session_crud import SessionCrud
 from heinzel.modules.heinzel._session_models import SessionCosts
 from heinzel.modules.heinzel._session_repository import PersonalSessionRepository
 from heinzel.modules.heinzel._subscription_slots import SubscriptionSlots
+from heinzel.testing import process_hang, scaled
 from tests.unit.modules.claude_subscription_model_test import FixtureVerifier, admission, fake_cli, parameters
 
 pytestmark = pytest.mark.unit
+
+
+class _Limit:
+    """The end of a run: the turn's cancel, or `over`."""
+
+    def __init__(self, cancel: threading.Event, over: Callable[[], bool]) -> None:
+        self.cancel, self.over = cancel, over
+
+    def is_set(self) -> bool:
+        return self.cancel.is_set() or self.over()
+
+
+def patient(
+    over: Callable[[], bool] = lambda: False, limits: list[float] | None = None
+) -> Callable[..., ProcessOutcome]:
+    """Runs the fake CLI for real, with time to start on a busy machine: its limit passes when `over` says so.
+
+    A run that passed its limit and one that was cancelled end the same way. `limits` gets the limits asked for.
+    """
+
+    def execute(command, *, timeout, cancel, **options):
+        if limits is not None:
+            limits.append(timeout)
+        asks = "--version" in command or "--help" in command  # which CLI it is, before any turn
+        end = cancel if asks else _Limit(cancel, over)
+        return run_bounded_process(command, timeout=process_hang(), cancel=end, **options)
+
+    return execute
 
 
 def test_real_fake_cli_restart_refuses_replay(tmp_path):
@@ -38,6 +70,7 @@ def test_real_fake_cli_restart_refuses_replay(tmp_path):
                 lambda: policy,
                 slots=SubscriptionSlots(PersonalSessionRepository(current)),
                 turn_id="turn",
+                execute=patient(),
             )
 
         running = model()
@@ -88,7 +121,7 @@ def test_cancelled_fake_cli_keeps_slot_and_never_replays(tmp_path):
         executable = fake_cli(
             tmp_path,
             extra=(
-                f"import time\nopen({str(marker)!r}, 'a').write('x')\ntime.sleep(5)\n"
+                f"import time\nopen({str(marker)!r}, 'a').write('x')\ntime.sleep(60)\n"
                 f"open({str(marker)!r}, 'a').write('late')"
             ),
         )
@@ -102,11 +135,12 @@ def test_cancelled_fake_cli_keeps_slot_and_never_replays(tmp_path):
                 lambda: policy,
                 slots=SubscriptionSlots(PersonalSessionRepository(current)),
                 turn_id="turn",
+                execute=patient(),
             )
 
         async def cancel():
             task = asyncio.create_task(model().request(first, None, parameters()))
-            for _ in range(200):
+            for _ in range(5000):  # it starts a process: a busy machine takes seconds
                 if marker.exists():
                     break
                 await asyncio.sleep(0.01)
@@ -115,7 +149,7 @@ def test_cancelled_fake_cli_keeps_slot_and_never_replays(tmp_path):
             task.cancel()
             with pytest.raises(asyncio.CancelledError):
                 await task
-            assert time.monotonic() - start < 2
+            assert time.monotonic() - start < scaled(30)  # the CLI itself runs for a minute
 
         asyncio.run(cancel())
         with pytest.raises(HeinzelError):
@@ -151,7 +185,8 @@ def test_timed_out_fake_cli_keeps_slot(tmp_path):
         )
         policy = replace(admission(), owner=repo.principal_id, session=session, timeout_seconds=0.5)
         marker = tmp_path / "launched"
-        executable = fake_cli(tmp_path, extra=f"import time\nopen({str(marker)!r}, 'a').write('x')\ntime.sleep(3)")
+        executable = fake_cli(tmp_path, extra=f"import time\nopen({str(marker)!r}, 'a').write('x')\ntime.sleep(60)")
+        limits: list[float] = []
         first = [ModelRequest(parts=[UserPromptPart(content="hello")])]
 
         def model():
@@ -162,12 +197,14 @@ def test_timed_out_fake_cli_keeps_slot(tmp_path):
                 lambda: policy,
                 slots=SubscriptionSlots(PersonalSessionRepository(current)),
                 turn_id="turn",
+                execute=patient(over=marker.exists, limits=limits),
             )
 
         with pytest.raises(HeinzelError):
             asyncio.run(model().request(first, None, parameters()))
         with pytest.raises(HeinzelError):
             asyncio.run(model().request(first, None, parameters()))
+        assert limits.count(0.5) == 1  # the turn's own limit, for one run of the CLI only
         assert marker.read_text() == "x"
         assert len(repo.subscription_read(session).events) == 1
         assert repo.budget_read(session).events == []

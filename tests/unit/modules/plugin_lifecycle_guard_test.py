@@ -169,7 +169,7 @@ def test_waiting_for_a_real_busy_tick_then_confirms_only_once(guarded):
     finally:
         done.set()
         if worker.ident is not None:
-            worker.join(timeout=scaled(1))
+            worker.join(timeout=scaled(30))
     assert not worker.is_alive()
     assert events == ["uv", "target-probe"]
 

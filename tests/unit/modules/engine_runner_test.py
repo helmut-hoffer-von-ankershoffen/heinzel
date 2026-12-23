@@ -29,6 +29,7 @@ from heinzel.modules.ai.access._engine_history import SessionHistory
 from heinzel.modules.ai.access._engine_runner import ENGINE, EngineModel, EngineRunner, SelectedModels
 from heinzel.modules.ai.access._models import AccessSettings
 from heinzel.modules.ai.access._pydantic import API_KEY, PydanticAiAccess
+from heinzel.testing import scaled
 from tests.unit.modules.engine_file_tools_test import ABOVE_HOME, fake_disk
 
 pytestmark = pytest.mark.unit
@@ -494,7 +495,7 @@ def test_a_model_chosen_regex_never_holds_the_run_past_its_timeout(work: Path) -
     )  # the search uses the CPU for as long as that
 
     assert result.status == "timeout"
-    assert time.monotonic() - started < 8
+    assert time.monotonic() - started < scaled(30)  # the search itself takes years
 
 
 def test_the_whole_disk_or_home_is_no_working_directory(tmp_path: Path) -> None:

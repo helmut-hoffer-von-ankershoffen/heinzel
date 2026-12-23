@@ -11,7 +11,7 @@ from types import SimpleNamespace
 
 import pytest
 
-from heinzel.testing import scaled
+from heinzel.testing import process_hang, scaled
 
 pytestmark = pytest.mark.unit
 ROOT = Path(__file__).resolve().parents[2]
@@ -1815,7 +1815,7 @@ def test_release_mode_never_grants_a_hosted_writer(tmp_path, inputs, accepted):
         capture_output=True,
         text=True,
         check=False,
-        timeout=scaled(5),
+        timeout=process_hang(),
     )
     if accepted:
         assert result.returncode == 0, result.stderr

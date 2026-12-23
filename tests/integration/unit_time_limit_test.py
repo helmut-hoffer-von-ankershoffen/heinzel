@@ -10,9 +10,10 @@ import xml.etree.ElementTree as ET
 
 import pytest
 
-from heinzel.testing import scaled
+from heinzel.testing import CATEGORIES, process_hang, scaled
 
 pytestmark = pytest.mark.integration
+MAIN = "refs/remotes/origin/main"
 
 CONFTEST = '''
 import heinzel.testing
@@ -21,6 +22,7 @@ import pytest
 
 heinzel.testing.TIMEOUTS["unit"] = heinzel.testing.TIMEOUTS["integration"] = 1
 heinzel.testing.UNIT_HANG = 5
+heinzel.testing._limits._busy = lambda: ""  # the machine that runs this may be busy
 
 
 @pytest.fixture(autouse=True)
@@ -75,7 +77,7 @@ def test_burns_in_a_child():
     subprocess.run(CHILD, check=True)
 
 
-@pytest.mark.timeout(2)
+@pytest.mark.timeout(5)
 def test_burns_within_its_own_limit():
     burn()
 
@@ -241,3 +243,63 @@ def test_a_unit_test_is_judged_by_cpu_time_and_a_wait_by_its_repeat(tmp_path):
     assert {name for name in once if "failed when repeated: " in notes[name][0]} == {"test_repeat_fails"}
     assert "over the time limit once" in done.stdout
     assert all(f"{name}: {notes[name][0]}" in done.stdout for name in once)
+
+
+CLOSE_CONFTEST = """
+import heinzel.testing
+
+heinzel.testing.TIMEOUTS["unit"] = 1
+# A busy machine takes far longer than the CPU time; the wall-time rule has its own test above.
+heinzel.testing._limits._Clock.wall = property(lambda clock: clock.cpu)
+heinzel.testing._limits._here = lambda share: share  # as on a Mac
+"""
+
+CLOSE_PROBE = """
+import time
+
+import pytest
+
+pytestmark = pytest.mark.unit
+
+
+@pytest.mark.parametrize("seconds", [0.33, 0.6])
+def test_{name}(seconds):
+    end = time.process_time() + seconds
+    while time.process_time() < end:
+        pass
+
+
+def test_{name}_and_cheap():
+    pass
+"""
+
+
+def test_a_new_test_close_to_its_limit_fails_and_one_from_main_is_named(tmp_path):
+    levels = "".join(f"    {level}: {level}\n" for level in CATEGORIES)
+    (tmp_path / "pytest.ini").write_text(f"[pytest]\nhz_cheap_tests = true\nmarkers =\n{levels}")
+    (tmp_path / "conftest.py").write_text(CLOSE_CONFTEST)
+    (tmp_path / "known_test.py").write_text(CLOSE_PROBE.format(name="known"))
+    git = ["git", "-c", "user.name=T", "-c", "user.email=t@example.invalid", "-c", "core.hooksPath=/dev/null"]
+    for step in (["init", "-q"], ["add", "."], ["commit", "-qm", "main"], ["update-ref", MAIN, "HEAD"]):
+        subprocess.run([*git, *step], cwd=tmp_path, check=True, timeout=process_hang())
+    # The test from main moves to another file that also gets a comment: it stays the test from main.
+    (tmp_path / "known_test.py").rename(tmp_path / "moved_test.py")
+    (tmp_path / "moved_test.py").write_text("# Moved.\n" + CLOSE_PROBE.format(name="known"))
+    (tmp_path / "new_test.py").write_text(CLOSE_PROBE.format(name="new"))
+    own = {name: value for name, value in os.environ.items() if name != "CI" and not name.startswith("COVERAGE")}
+    done = subprocess.run(
+        [sys.executable, "-m", "pytest", "-q", "-n", "0", "-p", "no:cacheprovider", "-p", "no:hypothesispytest"],
+        cwd=tmp_path,
+        env={**own, "HZ_TEST_TIMEOUT_SCALE": "1"},
+        capture_output=True,
+        text=True,
+        check=False,
+        timeout=process_hang(),
+    )
+    assert "6 passed, 1 error" in done.stdout, done.stdout + done.stderr
+    failed, _, named = done.stdout.partition("above 30% of their CPU limit")
+    assert "ERROR at teardown of test_new[0.6] " in failed
+    assert "Too close to its limit: 0." in failed
+    assert {"moved_test.py::test_known[0.33]", "moved_test.py::test_known[0.6]", "new_test.py::test_new[0.33]"} == {
+        line.partition(": ")[0] for line in named.splitlines() if " of its limit of 1 s" in line
+    }

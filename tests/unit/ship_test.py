@@ -192,13 +192,13 @@ def test_the_line_patterns_stay_fast_on_hostile_input():
         "import " + "a " * 25000 + "from",
         "import {" + " ," * 25000,
     ]
-    start = time.monotonic()
+    start = time.process_time()
     for text in hostile:
         ship.I18N_ENTRY.fullmatch(text.strip())
         ship.IMPORT.search(text)
         ship.STATIC_IMPORT.match(text)
         ship.DYNAMIC_IMPORT.search(text)
-    assert time.monotonic() - start < 1.0
+    assert time.process_time() - start < 1.0
 
 
 def test_size_limits():

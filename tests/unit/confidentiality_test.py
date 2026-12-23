@@ -9,7 +9,7 @@ from pathlib import Path
 
 import pytest
 
-from heinzel.testing import scaled
+from heinzel.testing import process_hang
 
 pytestmark = pytest.mark.unit
 
@@ -314,7 +314,7 @@ def test_a_lone_carriage_return_in_a_merge_range_neither_breaks_the_push_scan_no
         monkeypatch.setenv(f"GIT_{role}_EMAIL", "dev@example.com")
 
     def git(*args):
-        subprocess.run(["git", *args], check=True, capture_output=True, timeout=scaled(5))
+        subprocess.run(["git", *args], check=True, capture_output=True, timeout=process_hang())
 
     def commit(name, content):
         (tmp_path / name).write_bytes(content)
