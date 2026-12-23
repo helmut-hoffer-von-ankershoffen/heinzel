@@ -89,7 +89,7 @@ final class Navigation: NSObject, WKNavigationDelegate, WKUIDelegate, WKScriptMe
 
     #if os(macOS)
     /// Runs a countdown button the page asked for (`late`, `extend`, `ended`, `gonext`); set by the app at start.
-    static var attentionAct: (@MainActor (String) -> Void)?
+    static var attentionAct: (@MainActor (String, String?, Int?) -> Void)?
 
     /// Tells the workspace's page about the countdown (`heinzel:panel { countdown }`) so its sidebar can show the strip.
     func sendPanel(_ detail: [String: Any]) {
@@ -885,7 +885,8 @@ final class Navigation: NSObject, WKNavigationDelegate, WKUIDelegate, WKScriptMe
             guard isSelected(), self.workspace === workspace, let act, MenuBarPageMessage.acts.contains(act) else {
                 return (nil, "Not available")
             }
-            Self.attentionAct?(act)
+            let shown = body as? [String: Any]
+            Self.attentionAct?(act, shown?["id"] as? String, shown?["rev"] as? Int)
             return (true, nil)
         }
         if message.name == "heinzelDrag" {

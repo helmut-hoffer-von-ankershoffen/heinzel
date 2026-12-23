@@ -380,10 +380,11 @@ struct AttentionLinked: Codable, Equatable, Identifiable {
 }
 
 extension AttentionObject {
-    /// The next meeting as an opaque mark, by its start and its link, else its title: a button made for one never opens
-    /// another or goes to it.
+    /// The next meeting as an opaque mark, hz's own name for it: a button made for one never opens another or goes to it.
+    /// From an hz that names none, by its start and its link, else its title.
     var mark: String? {
         guard let next else { return nil }
+        if let id = next.id, !id.isEmpty { return id }
         let name = next.joinURL?.absoluteString ?? AttentionPresentation.short(next.title)
         return SHA256.hash(data: Data("\(nextStart ?? target) \(name)".utf8)).prefix(8)
             .map { String(format: "%02x", $0) }.joined()
@@ -412,10 +413,14 @@ extension AttentionObject {
         return packed
     }
 
-    /// Whether a button for `act`, made for the meeting `mark`, still means this countdown. Ending and muting are about
-    /// the running one.
+    /// Whether a button for `act`, made for the meeting `mark`, still means this countdown. Ending, staying longer and
+    /// muting are about the running one. Of the next one only hz's own name tells: without it nothing is done, for
+    /// another meeting can have the same start, title and link.
     func means(_ act: AttentionAct, mark: String?) -> Bool {
-        [.ended, .mute, .skip].contains(act) || mark == nil || mark == self.mark
+        if [.ended, .extend, .mute, .skip].contains(act) { return true }
+        guard let next else { return mark == nil }
+        guard let id = next.id, !id.isEmpty else { return false }
+        return mark == id
     }
 
     enum JoinTap: Equatable { case open(URL), choose }
@@ -459,17 +464,19 @@ enum LiveRoute {
         return url.pathComponents[2]
     }
 
-    /// A countdown button that needs the app: it only ever opens a preview of the act, for the object it names.
-    static func attention(id: String, act: AttentionAct) -> URL? {
-        guard validID(id), opensApp(act) else { return nil }
-        return URL(string: "heinzel://app/attention/\(id)/\(act.rawValue)")
+    /// A countdown button that needs the app: it only ever opens a preview of the act, for the object it names and the
+    /// next meeting (`mark`) it was drawn for.
+    static func attention(id: String, act: AttentionAct, meeting: String?) -> URL? {
+        guard validID(id), opensApp(act), meeting.map(validID) ?? true else { return nil }
+        return URL(string: "heinzel://app/attention/\(id)/\(act.rawValue)" + (meeting.map { "/\($0)" } ?? ""))
     }
 
-    static func attentionAct(_ url: URL) -> (id: String, act: AttentionAct)? {
+    static func attentionAct(_ url: URL) -> (id: String, act: AttentionAct, meeting: String?)? {
+        let parts = url.pathComponents
         guard url.scheme == "heinzel", url.host == "app", url.query == nil, url.fragment == nil,
-              url.pathComponents.count == 4, url.pathComponents[1] == "attention", validID(url.pathComponents[2]),
-              let act = AttentionAct(rawValue: url.pathComponents[3]), opensApp(act) else { return nil }
-        return (url.pathComponents[2], act)
+              (4...5).contains(parts.count), parts[1] == "attention", parts.dropFirst(4).allSatisfy(validID), validID(parts[2]),
+              let act = AttentionAct(rawValue: parts[3]), opensApp(act) else { return nil }
+        return (parts[2], act, parts.count == 5 ? parts[4] : nil)
     }
 
     private static func opensApp(_ act: AttentionAct) -> Bool { [.join, .late, .extend, .decline, .tell, .directions, .choose].contains(act) }

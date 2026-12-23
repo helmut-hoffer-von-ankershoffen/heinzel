@@ -467,7 +467,7 @@ final class AttentionPhone: ObservableObject {
     /// A countdown button that opens the app. False for any other URL.
     func open(_ url: URL) -> Bool {
         guard let route = LiveRoute.attentionAct(url) else { return false }
-        Task { await show(route.id, route.act) }
+        Task { await show(route.id, route.act, meeting: route.meeting) }
         return true
     }
 
@@ -489,6 +489,8 @@ final class AttentionPhone: ObservableObject {
         if act == .join || act == .choose { return await choose(id, act, meeting: meeting) }
         await refresh(limit: 2)
         guard let object = await current(id), object.done == nil else { return }
+        // Drawn for a meeting that another one took the place of: no sheet for that one.
+        guard object.means(act, mark: meeting) else { return await AttentionNotifications.failed(id) }
         if act == .directions {
             var parts = URLComponents(string: "https://maps.apple.com/")!
             parts.queryItems = [URLQueryItem(name: "daddr", value: object.next?.address), URLQueryItem(name: "dirflg", value: "d")]
@@ -677,7 +679,7 @@ struct AttentionPreviewSheet: View {
     @State private var draft: AttentionDraft?
     @State private var problem: String?
     @State private var busy = false
-    /// It may have gone out: the sheet says where to look and sends nothing more.
+    /// It may have gone out, or its meeting is gone: the sheet says so and sends nothing more.
     @State private var unsure = false
 
     init(phone: AttentionPhone, preview: AttentionPhone.Preview) {
@@ -784,6 +786,11 @@ struct AttentionPreviewSheet: View {
             draft = unsure ? nil : response.draft ?? draft
             problem = response.error ?? "Not sent."
         case .stale(let response):
+            if let now = response.object, !now.means(preview.act, mark: preview.object.mark) {
+                // The sheet names the meeting it was opened for, and sends nothing for the one in its place.
+                unsure = true
+                return fail("The meeting changed. Nothing was sent.")
+            }
             latest = response.object ?? latest
             fail("It changed. Choose again.")
         case .unread(let words): problem = words
