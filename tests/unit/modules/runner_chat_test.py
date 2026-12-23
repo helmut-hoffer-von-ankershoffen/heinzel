@@ -25,7 +25,7 @@ from heinzel import (
 )
 from heinzel.modules.system.runner._models import RunnerSettings
 from heinzel.modules.system.runner.chat import ChatMessage, ChatService, ChatSettings, ChatStore
-from heinzel.modules.system.runner.chat._policy import refusal
+from heinzel.modules.system.runner.chat._policy import SettingNames, refusal
 from heinzel.modules.system.runner.chat._service import (
     CHAT_TIMEOUT,
     PREAMBLE,
@@ -35,7 +35,6 @@ from heinzel.modules.system.runner.chat._service import (
     transcript,
 )
 from heinzel.modules.system.runner.chat._store import MAX_MESSAGES, MAX_PROPOSALS, StoreGate, now
-from heinzel.services.core._guarded_settings import SettingNames
 
 pytestmark = pytest.mark.unit
 

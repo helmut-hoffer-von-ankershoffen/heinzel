@@ -8,7 +8,7 @@ import pytest
 from heinzel import CalendarSource, Delivery, Event, HeinzelError, Participant
 from heinzel.kernel._calendar_reminders import plan
 
-pytestmark = pytest.mark.unit
+pytestmark = [pytest.mark.unit, pytest.mark.usefixtures("no_disk_waits")]
 
 
 def event(name, start, end, **fields):

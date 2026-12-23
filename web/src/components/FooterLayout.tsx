@@ -24,6 +24,7 @@ export const FOOTER_RELOCATED = "hz:footer-relocated";
 type Registered = { element: HTMLElement; host: HTMLElement; priority: number; pinned: boolean };
 type Layout = { measured: string[]; hidden: string[]; empty: string[]; compactCredit: boolean; width: number };
 type Context = Layout & {
+  thumb: boolean;
   register: (id: string, item: Registered) => () => void;
   overflowOpen: boolean;
   setOverflowOpen: (open: boolean) => void;
@@ -43,7 +44,18 @@ export function useFooterLayout() {
   return value;
 }
 
-export function FooterLayout({ children, className, ...props }: ComponentPropsWithoutRef<"footer">) {
+/**
+ * For a thumb each item is as tall as a phone's bar and wide enough to hit. The size belongs to the item, in the footer
+ * and under More alike: measured smaller under More it would fit, come back, be too wide again and leave, without end.
+ */
+const THUMB = "[&_button]:min-h-11 [&_button]:min-w-9 [&_button]:justify-center";
+
+export function FooterLayout({
+  children,
+  className,
+  thumb = false,
+  ...props
+}: ComponentPropsWithoutRef<"footer"> & { thumb?: boolean }) {
   const root = useRef<HTMLElement>(null);
   const registered = useRef(new Map<string, Registered>());
   const observer = useRef<ResizeObserver | null>(null);
@@ -206,7 +218,9 @@ export function FooterLayout({ children, className, ...props }: ComponentPropsWi
     }
   }, [layout.hidden, overflowTarget, overflowOpen]);
   return (
-    <FooterContext value={{ ...layout, register, overflowOpen, setOverflowOpen, overflowTarget, setOverflowTarget }}>
+    <FooterContext
+      value={{ ...layout, thumb, register, overflowOpen, setOverflowOpen, overflowTarget, setOverflowTarget }}
+    >
       <footer
         {...props}
         data-footer-width={layout.width}
@@ -237,7 +251,7 @@ export function FooterPart({
   const anchor = useRef<HTMLDivElement>(null);
   const content = useRef<HTMLDivElement>(null);
   const [host] = useState(() => document.createElement("div"));
-  const { register, measured, hidden, empty, overflowOpen, overflowTarget } = useFooterLayout();
+  const { register, thumb, measured, hidden, empty, overflowOpen, overflowTarget } = useFooterLayout();
   // A late contribution must not expose a temporary pointer target before its capacity decision commits.
   const measuring = id !== FOOTER_MORE && !measured.includes(id);
   const concealed = id === FOOTER_MORE ? hidden.length === 0 : measuring || hidden.includes(id) || empty.includes(id);
@@ -289,7 +303,11 @@ export function FooterPart({
       {createPortal(
         <div className={inOverflow ? "flex w-full flex-col items-start gap-1 rounded px-1 py-1" : "inline-flex"}>
           {inOverflow && <span className="w-full min-w-0 break-words text-xs">{description}</span>}
-          <div ref={content} data-footer-content={id} className="inline-flex w-max shrink-0 items-center text-ui">
+          <div
+            ref={content}
+            data-footer-content={id}
+            className={cn("inline-flex w-max shrink-0 items-center text-ui", thumb && THUMB)}
+          >
             <FooterVisibility value={!concealed || inOverflow}>{children}</FooterVisibility>
           </div>
         </div>,

@@ -44,6 +44,7 @@ from heinzel.modules.system.ui._models import (
     StatusEntry,
     UiSettings,
     ViewEntry,
+    Waiting,
     WidgetEntry,
 )
 from heinzel.modules.system.ui._service import UiService
@@ -211,6 +212,24 @@ def navigation(service: UiService) -> list[NavEntry]:
     return service.navigation()
 
 
+def render_waiting(entries: list[Waiting]) -> RenderableType:
+    """How many things wait behind each sidebar entry that says so."""
+    if not entries:
+        return Text("No sidebar entry shows a number; a plugin declares one with module.nav(source=..., waiting=...).")
+    table = Table(box=None, pad_edge=False)
+    for column in ("Id", "Waiting"):
+        table.add_column(column, overflow="fold")
+    for entry in entries:
+        table.add_row(entry.id, entry.problem or str(entry.count or 0))
+    return table
+
+
+@module.operation(render=render_waiting, private=True)
+def waiting(service: UiService) -> list[Waiting]:
+    """List how many things wait behind each sidebar entry that shows a number, from what the plugins keep."""
+    return service.waiting()
+
+
 def render_listing(found: list[ContributionInfo]) -> RenderableType:
     """Each contribution and where it shows."""
     if not found:
@@ -361,6 +380,7 @@ __all__ = [
     "StatusEntry",
     "UiService",
     "UiSettings",
+    "Waiting",
     "WidgetEntry",
     "module",
 ]

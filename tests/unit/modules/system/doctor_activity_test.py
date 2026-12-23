@@ -238,6 +238,24 @@ def test_the_widget_of_a_paused_sampler_has_no_bar_and_no_buckets():
     assert facts.items[1].text.startswith("Sampling is paused for hz web")
 
 
+@pytest.mark.parametrize(
+    ("cpu", "covered", "state", "shown"),
+    [
+        (9.9, 300.0, "running", False),  # quiet: no news
+        (10.0, 300.0, "running", True),  # at work
+        (80.0, 300.0, "slowed", True),  # too much
+        (80.0, 20.0, "running", False),  # just started
+        (80.0, 300.0, "off", False),  # the person's own choice
+        (0.0, 300.0, "paused", True),  # it stopped itself
+    ],
+)
+def test_today_has_the_card_only_while_hz_is_at_work_or_something_is_wrong(cpu, covered, state, shown):
+    process = _with(_web(), state=state)
+    window = process.windows[1].model_copy(update={"cpu_percent": cpu, "covered_seconds": covered})
+    report = ActivityReport(processes=[process.model_copy(update={"windows": [window]})])
+    assert (_activity.widget_for(_activity.overview(report, 300, None)) is not None) is shown
+
+
 def test_no_widget_without_a_process():
     assert _activity.widget_for(_activity.overview(ActivityReport(), 300, None)) is None
 

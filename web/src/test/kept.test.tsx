@@ -9,7 +9,7 @@ import { ApiError } from "@/api/client";
 import { ReadError, refusedRead, standing } from "@/api/standing";
 import { Providers, queryClient } from "@/app/providers";
 import { FIXTURES } from "@/calendar/fixtures";
-import { MeetingProvider } from "@/calendar/MeetingCards";
+import { MeetingCards, MeetingProvider } from "@/calendar/MeetingCards";
 import { CalendarPanel } from "@/layout/CalendarPanel";
 import { MenuBarSurface } from "@/layout/MenuBarCalendar";
 import { MenuBarSections } from "@/layout/MenuBarSections";
@@ -85,26 +85,99 @@ function plugin(slot: ViewEntry["slot"]) {
 }
 const app = (path: string) => renderAt(path).client;
 
+const start = Date.parse(NOW) / 1000;
+const invitation = {
+  id: "supplier-review0",
+  event: "event-supplier",
+  kind: "new",
+  title: "Supplier review",
+  start: start + 7200,
+  end: start + 9000,
+  was: null,
+  who: "Ada Example",
+  where: null,
+  repeats: false,
+  url: "https://calendar.example.com/e",
+  day: { kind: "free", title: null, start: null, end: null },
+};
+const ASKED = FIXTURES["asked-before-next"]?.asked?.event.title as string;
+const option = (id: string, title: string) => ({
+  id: id.repeat(16),
+  title,
+  start: start + 480,
+  end: start + 2280,
+  join: "https://meet.example.com/x",
+  people: 4,
+  minutes: 30,
+  rev: 0,
+  chosen: false,
+  aside: false,
+  role: "optional",
+  choices: [
+    { act: "join", word: "join" },
+    { act: "choose", word: "choose" },
+  ],
+});
+const several = {
+  kind: "same",
+  start: start + 480,
+  end: start + 2280,
+  ask: "now",
+  decided: false,
+  options: [option("a", "Roadmap sync"), option("b", "Budget round")],
+};
+const draft = { id: "d-0123456789ab", to: "mira@example.com", subject: "Late", text: "Running 5 min late." };
+const reviewed = {
+  id: "0123456789abcdef",
+  title: "Review",
+  created: NOW,
+  updated: NOW,
+  personal_session_id: ID,
+  context: { kind: "route", ref: "/", detail: "" },
+  messages: [],
+  actions: [
+    {
+      id: "a1",
+      tool: "heinzel_propose_check_in",
+      module: "heinzel",
+      operation: "propose-check-in",
+      command: "hz heinzel propose-check-in",
+      arguments: { session_id: ID },
+      status: "pending",
+    },
+  ],
+  costs: { spent_usd: 0, session_max_usd: 2, message_max_usd: 0.25 },
+};
+/** The chat with Helmi that the review above belongs to. */
+const chatting = {
+  "/api/heinzel/sessions": {
+    sessions: [{ session_id: ID, name: "Helmi", state: "awake", last_seq: 1, updated_at: NOW }],
+  },
+  "/api/heinzel/session": { session_id: ID, heinzel_id: ID, name: "Helmi", messages: [] },
+  "/api/system/runner/chat/heinzel-actions": [],
+};
+
 type Row = {
   panel: string;
+  /** The moment its answers belong to, when it is not the common one. */
+  now?: string;
   /** What the panel reads: these answers fail, everything else goes on answering. */
   reads: Record<string, unknown>;
   mount: () => QueryClient | undefined;
   /** What it shows from them. */
   shows: () => HTMLElement[];
   since: RegExp;
-  /** What acts on what it shows, while it is fresh. */
-  acts?: () => HTMLElement[];
+  /** The names of what acts on what it shows: each is there while it is fresh, and none once it is not. */
+  acts?: RegExp[];
+  /** Where they stand, when the same names stand elsewhere too. */
+  within?: () => HTMLElement | null;
   ready?: () => Promise<unknown>;
   /** It closed with the refusal: the person opens it anew. */
   again?: boolean;
 };
 const VIEW = /^Not up to date · as of \d\d:\d\d$/;
 const CALENDAR = /^Offline · as of \d\d:\d\d$/;
-const joins = () => [
-  ...screen.queryAllByRole("button", { name: /^Join/ }),
-  ...screen.queryAllByRole("link", { name: /^Join/ }),
-];
+const JOIN = [/^Join/];
 const agenda = {
   "/api/org/agenda": { current: planning, next: null, problem: null, timezone: "UTC" },
 };
@@ -179,7 +252,7 @@ const PANELS: Row[] = [
     },
     shows: () => within(screen.getByRole("region", { name: "Calendar summary" })).queryAllByText(/Quarterly planning/),
     since: CALENDAR,
-    acts: joins,
+    acts: JOIN,
   },
   {
     panel: "the menu bar page",
@@ -190,7 +263,7 @@ const PANELS: Row[] = [
     },
     shows: () => screen.queryAllByText(/In Quarterly planning/),
     since: CALENDAR,
-    acts: joins,
+    acts: JOIN,
   },
   {
     panel: "the menu bar window",
@@ -203,7 +276,7 @@ const PANELS: Row[] = [
       ),
     shows: () => screen.queryAllByText(/Quarterly planning/),
     since: CALENDAR,
-    acts: joins,
+    acts: JOIN,
   },
   {
     panel: "Today's meeting tile",
@@ -211,7 +284,7 @@ const PANELS: Row[] = [
     mount: () => app("/"),
     shows: () => screen.queryAllByRole("heading", { name: "Quarterly planning" }),
     since: CALENDAR,
-    acts: joins,
+    acts: JOIN,
   },
   {
     panel: "the calendar beside the page",
@@ -219,7 +292,7 @@ const PANELS: Row[] = [
     mount: () => own(<CalendarPanel onClose={() => undefined} />),
     shows: () => screen.queryAllByText(/Quarterly planning/),
     since: CALENDAR,
-    acts: joins,
+    acts: JOIN,
   },
   {
     panel: "a meeting's details",
@@ -231,10 +304,56 @@ const PANELS: Row[] = [
     again: true,
     shows: () => screen.queryAllByRole("dialog", { name: "Quarterly planning" }),
     since: CALENDAR,
-    acts: () =>
-      screen
-        .queryAllByRole("dialog", { name: "Quarterly planning" })
-        .flatMap((sheet) => within(sheet).queryAllByRole("button", { name: /^(Join|Accept|Maybe|Decline)/ })),
+    acts: [/^Join/, /^Accept/, /^Maybe/, /^Decline/],
+    within: () => screen.queryByRole("dialog", { name: "Quarterly planning" }),
+  },
+  {
+    panel: "the invitations",
+    reads: { "/api/org/meetings": { ...CARDS, answerable: true, invitations: [invitation] } },
+    mount: () => own(<MeetingCards variant="window" />),
+    shows: () => screen.queryAllByText("Supplier review"),
+    since: CALENDAR,
+    acts: [/^Accept/, /^Maybe/, /^Decline/],
+    within: () => screen.queryByRole("region", { name: "1 invitation" }),
+  },
+  {
+    panel: "a meeting not answered yet, and the countdown's line",
+    now: FIXTURES["asked-before-next"]?.now,
+    reads: { "/api/org/meetings": FIXTURES["asked-before-next"] },
+    mount: () => own(<CalendarPanel onClose={() => undefined} />),
+    shows: () => screen.queryAllByText(ASKED),
+    since: CALENDAR,
+    acts: [/^Accept/, /^Maybe/, /^Decline/, /^Mute/, /^Skip this one/],
+  },
+  {
+    panel: "several meetings at one time",
+    reads: { "/api/org/meetings": { ...FIXTURES.nothing, now: NOW, overlap: several } },
+    mount: () => own(<MeetingCards variant="window" />),
+    shows: () => screen.queryAllByText("Budget round"),
+    since: CALENDAR,
+    acts: [/^Join Budget round/, /^I’ll go to this one: Budget round/],
+  },
+  {
+    panel: "a message drafted for a meeting",
+    now: FIXTURES["now-late-then-back-to-back"]?.now,
+    reads: { "/api/org/meetings": FIXTURES["now-late-then-back-to-back"] },
+    mount: () => own(<MeetingCards variant="window" />),
+    ready: async () => {
+      fireEvent.click(await screen.findByRole("button", { name: "Running late…" }));
+      await screen.findByRole("group", { name: "Message to mira@example.com" });
+    },
+    shows: () => screen.queryAllByText("Running 5 min late."),
+    since: CALENDAR,
+    acts: [/^Send$/],
+  },
+  {
+    panel: "a review opened in the chat",
+    reads: { "/api/system/runner/chat/show": reviewed },
+    mount: () => app(`/profile?chat=${ID}&agent-chat=${reviewed.id}`),
+    shows: () => screen.queryAllByText(/hz heinzel propose-check-in/),
+    since: VIEW,
+    acts: [/^Confirm$/, /^Decline$/],
+    within: () => screen.queryByRole("complementary", { name: "Chat" }),
   },
 ];
 
@@ -255,17 +374,37 @@ const said = (words: RegExp) => [
   ...screen.queryAllByRole("button", { name: words }).filter((element) => element.closest("footer")),
 ];
 
-describe.each(PANELS)("$panel", ({ reads, mount, shows, since, acts, ready, again }) => {
+describe.each(PANELS)("$panel", ({ now = NOW, reads, mount, shows, since, acts = [], within: place, ready, again }) => {
   let status = 200;
-  const start = async () => {
+  /** Which of the named acts can be pressed now. */
+  const offered = () => {
+    const where = place ? place() : document.body;
+    if (!where) return [];
+    const part = within(where);
+    return acts.filter((name) =>
+      [...part.queryAllByRole("button", { name }), ...part.queryAllByRole("link", { name })].some(
+        (element) => !(element as HTMLButtonElement).disabled,
+      ),
+    );
+  };
+  const begin = async () => {
     status = 200;
+    vi.setSystemTime(new Date(now));
     const failing = Object.fromEntries(
       Object.entries(reads).map(([path, body]) => [
         path,
         () => (status === 200 ? body : { status, body: { error: "no" } }),
       ]),
     );
-    mockApi({ ...shell, "/api/system/doctor": doctor, "/api/system/daemon/jobs": [], ...calendars, ...failing });
+    mockApi({
+      ...shell,
+      "/api/system/doctor": doctor,
+      "/api/system/daemon/jobs": [],
+      "/api/org/attention-web-act": () => Response.json({ status: 200, body: { draft, object: { rev: 0 } } }),
+      ...calendars,
+      ...chatting,
+      ...failing,
+    });
     const client = mount();
     await ready?.();
     await vi.waitFor(() => expect(shows().length).toBeGreaterThan(0), 5000);
@@ -280,23 +419,23 @@ describe.each(PANELS)("$panel", ({ reads, mount, shows, since, acts, ready, agai
   };
 
   it("stays readable after a failed read, says since when, and nothing acts on it", async () => {
-    const refresh = await start();
+    const refresh = await begin();
     expect(said(since)).toHaveLength(0);
-    if (acts) expect(acts().length).toBeGreaterThan(0);
+    await vi.waitFor(() => expect(offered()).toEqual(acts), 5000);
     await refresh(503);
     expect(shows().length).toBeGreaterThan(0);
     expect(said(since).length).toBeGreaterThan(0);
-    if (acts) expect(acts()).toHaveLength(0);
+    expect(offered()).toEqual([]);
     await refresh(200);
     expect(said(since)).toHaveLength(0);
-    if (acts) expect(acts().length).toBeGreaterThan(0);
+    expect(offered()).toEqual(acts);
   });
 
   it.each([401, 403])("ends with a refused sign-in (%s) until a read succeeds again", async (refused) => {
-    const refresh = await start();
+    const refresh = await begin();
     await refresh(refused);
     expect(shows()).toHaveLength(0);
-    if (acts) expect(acts()).toHaveLength(0);
+    expect(offered()).toEqual([]);
     await refresh(503);
     expect(shows()).toHaveLength(0);
     expect(said(since)).toHaveLength(0);

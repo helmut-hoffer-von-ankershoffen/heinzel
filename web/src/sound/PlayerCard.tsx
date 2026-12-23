@@ -20,6 +20,7 @@ import {
   type KeyboardEvent,
   type PointerEvent,
   type ReactNode,
+  useCallback,
   useEffect,
   useEffectEvent,
   useLayoutEffect,
@@ -195,6 +196,15 @@ export function PlayerCard({
     };
   }, [docked, hidden, slot]);
 
+  // The top bar's lower edge: the floating card stays below it.
+  const [bandTop, setBandTop] = useState(0);
+  // The height of a phone's bar at the bottom, 0 without one: the card stays above that too.
+  const [bandEnd, setBandEnd] = useState(0);
+  const noteBand = useCallback((band: { top: number; height: number }) => {
+    const bounds = viewportBounds();
+    setBandTop(band.top);
+    setBandEnd(Math.max(0, bounds.top + bounds.height - band.top - band.height));
+  }, []);
   const initialPosition = pref.x === null || pref.y === null;
   useLayoutEffect(() => {
     // Minimized, the card has no box: measuring it would move the remembered place.
@@ -203,7 +213,7 @@ export function PlayerCard({
       const rect = workspaceRect(card.current);
       if (!rect) return;
       const band = playerBand();
-      setBandTop(band.top);
+      noteBand(band);
       // The initial anchor follows the viewport and player size until the person moves it.
       if (initialPosition) return;
       const next = clampToWindow(rect.left, rect.top, rect, band);
@@ -217,7 +227,7 @@ export function PlayerCard({
       unwatch();
       observer?.disconnect();
     };
-  }, [pref.minimized, pref.docked, pref.phone, phone, initialPosition]);
+  }, [pref.minimized, pref.docked, pref.phone, phone, initialPosition, noteBand]);
 
   const size = () => {
     const rect = workspaceRect(card.current);
@@ -350,8 +360,6 @@ export function PlayerCard({
   const [heightCap, setHeightCap] = useState<number | null>(null);
   const [cardHeight, setCardHeight] = useState<number | null>(null);
   const [footerInset, setFooterInset] = useState(0);
-  // The top bar's lower edge: the floating card stays below it.
-  const [bandTop, setBandTop] = useState(0);
   const requested = pref.width ?? WIDTH;
   const geometry = floatingPlayerGeometry(viewport.width, Math.max(floor, Math.min(requested, heightCap ?? requested)));
   useLayoutEffect(() => {
@@ -374,7 +382,7 @@ export function PlayerCard({
       if (!(width > 0) || !(mediaHeight > 0)) return;
       setCardHeight(cardHeight);
       const band = playerBand();
-      setBandTop(band.top);
+      noteBand(band);
       const fit = fitFloatingWidth({
         width: element.getBoundingClientRect().width,
         cardHeight,
@@ -396,11 +404,11 @@ export function PlayerCard({
       observer?.disconnect();
       unwatch();
     };
-  }, [docked, compactRail]);
+  }, [docked, compactRail, noteBand]);
   // The first place is above the bottom bar; a card too tall for that (a landscape phone) moves down toward the margin,
-  // never up over the top bar.
+  // never up over the top bar and never onto a phone's bar with the navigation.
   const bottom = Math.max(
-    8,
+    bandEnd + 8,
     Math.min(
       Math.max(footerInset, Math.min(68, viewport.height / 6)),
       viewport.height - bandTop - 8 - (cardHeight ?? 0),
@@ -410,7 +418,7 @@ export function PlayerCard({
   const space = viewport.width - geometry.width;
   const initialLeft = compactRail && bottom < footerInset ? Math.max(0, space - 12) : Math.min(12, space);
   const floatingStyle = initialPosition ? { left: initialLeft, bottom } : { left: pref.x ?? 0, top: pref.y ?? 0 };
-  const maxHeight = Math.max(1, viewport.height - (initialPosition ? bottom : 0) - bandTop - 8);
+  const maxHeight = Math.max(1, viewport.height - (initialPosition ? bottom : bandEnd) - bandTop - 8);
   const dockedAt = at ?? { left: 0, top: 0, width: WIDTH };
   const narrow = geometry.width < 218;
   const subminimum = !docked && geometry.width < 200;
@@ -618,8 +626,8 @@ export function PlayerCard({
 }
 
 /**
- * Where a floating card may be: the visible window below the app's top bar, so it never covers "Open navigation" or the
- * other header controls.
+ * Where a floating card may be: the visible window below the app's top bar and, on a phone, above the bar at the bottom.
+ * Both hold the navigation, "Open navigation" among it, and a card over them would lock the person into the page.
  */
 export function playerBand(viewport: { left: number; top: number; width: number; height: number } = viewportBounds()): {
   left: number;
@@ -633,7 +641,11 @@ export function playerBand(viewport: { left: number; top: number; width: number;
     box && box.height > 0
       ? Math.max(viewport.top, Math.min(box.bottom, viewport.top + viewport.height / 2))
       : viewport.top;
-  return { left: viewport.left, top, width: viewport.width, height: Math.max(1, viewport.top + viewport.height - top) };
+  const end = viewport.top + viewport.height;
+  const below = typeof document === "undefined" ? null : document.querySelector("[data-phone-navigation]");
+  const edge = below?.getBoundingClientRect();
+  const bottom = edge && edge.height > 0 ? Math.max(top + 1, Math.min(edge.top, end)) : end;
+  return { left: viewport.left, top, width: viewport.width, height: Math.max(1, bottom - top) };
 }
 
 /** The provider's smallest video height (YouTube's 200 px minimum). */

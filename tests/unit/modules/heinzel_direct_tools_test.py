@@ -25,7 +25,7 @@ from heinzel.modules.ui.browser._relay import NO_TURN
 from heinzel.modules.ui.browser._relay import handle as relay_handle
 from tests._fake_browser import FakeDesktop
 
-pytestmark = pytest.mark.unit
+pytestmark = [pytest.mark.unit, pytest.mark.usefixtures("no_disk_waits")]
 
 HEINZEL = "hz-0123456789ABCDEFGHJKMNPQRS"
 OTHER = "hz-ZZZZZZZZZZZZZZZZZZZZZZZZZZ"

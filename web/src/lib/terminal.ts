@@ -13,9 +13,13 @@ export const OPEN_TERMINAL = "hz:open-terminal";
 
 /** To the end of the line, then delete it back to its start: what every shell does with Ctrl-E and Ctrl-U. */
 const CLEAR = "\u0005\u0015";
-/** What the terminal answers by itself when a program asks it something; nobody typed that. */
-// biome-ignore lint/suspicious/noControlCharactersInRegex: escape sequences are what it matches
-const ANSWERS = /^(?:\u001b\[[?>=]?[\d;]*(?:\$y|[cnRt])|\u001b\[[IO]|\u001b[\]P][^\u0007\u001b]*(?:\u0007|\u001b\\))+$/;
+/** What the terminal answers by itself when a program asks it something, with ␛ for escape and ␇ for the bell. */
+const ANSWERS = /^(?:␛\[[?>=]?[\d;]*(?:\$y|[cnRt])|␛\[[IO]|␛[\]P][^␇␛]*(?:␇|␛\\))+$/;
+
+/** Whether nobody typed `data`: it is such an answer. Text that holds one of the two signs itself is typed. */
+function answeredItself(data: string): boolean {
+  return !/[␛␇]/.test(data) && ANSWERS.test(data.replaceAll("\u001b", "␛").replaceAll("\u0007", "␇"));
+}
 
 /**
  * What this page knows of the line one shell is waiting with. A button's command never joins what is there already: the
@@ -29,7 +33,7 @@ export class InputLine {
 
   /** The person typed `data`. Enter and Ctrl-C leave an empty line. */
   typed(data: string): void {
-    if (ANSWERS.test(data)) return;
+    if (answeredItself(data)) return;
     this.used = true;
     this.known = ["\r", "\n", "\u0003"].includes(data.slice(-1));
   }

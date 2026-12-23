@@ -14,7 +14,18 @@ code either.
 from pydantic import JsonValue
 
 from heinzel import HeinzelError
-from heinzel.services.core._guarded_settings import SettingNames, canonical, setting_refusal
+from heinzel.services.core._guarded_settings import SettingNames, canonical, limited, setting_refusal
+
+__all__ = [
+    "NEVER",
+    "NOT_FROM_A_CHAT",
+    "SettingNames",
+    "guarded_settings",
+    "limited",
+    "refusal",
+    "setting_refusal",
+    "written_keys",
+]
 
 NOT_FROM_A_CHAT = frozenset(
     {

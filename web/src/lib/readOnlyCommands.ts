@@ -86,6 +86,7 @@ export const READ_ONLY: ReadonlySet<string> = new Set([
   "hz system ui saves-on-click",
   "hz system ui status",
   "hz system ui views",
+  "hz system ui waiting",
   "hz system ui widgets",
   "hz system write list",
   "hz system write plugins",

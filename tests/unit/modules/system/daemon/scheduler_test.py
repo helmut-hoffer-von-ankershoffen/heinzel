@@ -27,7 +27,7 @@ from heinzel.modules.system.daemon._task_state import TRIAL_AFTER, Task, TaskSta
 from heinzel.services.core import _activity_recorder as activity
 from heinzel.spec._activity import BucketKey
 
-pytestmark = pytest.mark.unit
+pytestmark = [pytest.mark.unit, pytest.mark.usefixtures("no_disk_waits")]
 
 BERLIN = ZoneInfo("Europe/Berlin")
 T0 = datetime(2026, 10, 5, 10, 0, 30, tzinfo=BERLIN)

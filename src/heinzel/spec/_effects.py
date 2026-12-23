@@ -42,6 +42,11 @@ class OperationCall(_Data):
     show_command: bool = Field(
         default=True, description="From the effect: false folds the exact command behind *Show details*."
     )
+    saving: str | None = Field(default=None, description="From the effect: what the toast says while it runs.")
+    saved: str | None = Field(default=None, description="From the effect: what the toast says once it is done.")
+    not_saved: str | None = Field(
+        default=None, description="From the effect: what the toast says before the reason when it failed."
+    )
     consent: Literal["click", "offer"] | None = Field(
         default=None,
         description="How the app asks (ADR 0186), set only by the server for a plugin view's action that may save on "
@@ -57,8 +62,15 @@ class OperationCall(_Data):
     )
 
 
+TOAST_WORDS = ("saving", "saved", "not_saved")
+"""The words an action may name for the toast of a save on click, on the effect and on the call built from it."""
 PLACEHOLDER = re.compile(r"\{([a-z_][a-z0-9_]*)\}")
 """`{name}` in a confirmation's words: what the person typed into the input `name`."""
+
+
+MAX_TOAST = 40
+"""The longest words an action gives the toast of a save on click; it is one short line beside an icon."""
+_Toast = Annotated[Text, Field(max_length=MAX_TOAST)]
 
 
 @_published_data
@@ -94,18 +106,30 @@ class RunOperation(_Data):
         description="Whether the confirmation shows the exact `hz` command; false folds it and every long value "
         "behind *Show details*, so the dialog asks in words and the inputs stay out of sight.",
     )
+    saving: _Toast | None = Field(
+        default=None,
+        description="For an operation that saves on click: what its toast says while it runs, e.g. `Asking`, plain "
+        "text of at most 40 characters; may use `{name}` like `confirm`. Default: *Saving*.",
+    )
+    saved: _Toast | None = Field(
+        default=None, description="Like `saving`, once it is done, e.g. `Asked`. Default: *Saved*."
+    )
+    not_saved: _Toast | None = Field(
+        default=None,
+        description="Like `saving`, before the reason when it failed, e.g. `Not asked`. Default: *Not saved*.",
+    )
     call: OperationCall | None = Field(
         default=None, description="Filled in by `system.ui`; whatever a plugin sets here is replaced."
     )
 
     @model_validator(mode="after")
     def _placeholders_name_inputs(self) -> Self:
-        """`{name}` in the confirmation's words names one of the action's inputs; any other brace is refused.
+        """`{name}` in the action's words names one of the action's inputs; any other brace is refused.
 
         Raises:
             ValueError: If a brace is no placeholder, or a placeholder names no input of the action.
         """
-        for field in ("confirm", "confirm_detail"):
+        for field in ("confirm", "confirm_detail", *TOAST_WORDS):
             words = getattr(self, field) or ""
             names = PLACEHOLDER.findall(words)
             if "{" in PLACEHOLDER.sub("", words) or "}" in PLACEHOLDER.sub("", words):
@@ -133,4 +157,4 @@ class RunCommand(_Data):
 Effect = Annotated[Navigate | OpenUrl | RunOperation | RunCommand, Field(discriminator="kind")]
 """What a click does: exactly one of navigate, open, operation and command."""
 
-__all__ = ["PLACEHOLDER", "Effect", "OperationCall", "RunCommand", "RunOperation"]
+__all__ = ["PLACEHOLDER", "TOAST_WORDS", "Effect", "OperationCall", "RunCommand", "RunOperation"]

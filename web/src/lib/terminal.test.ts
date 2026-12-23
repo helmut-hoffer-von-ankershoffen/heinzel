@@ -115,6 +115,7 @@ describe("a button's command and what is on the line already", () => {
     ["a pasted line, with its line break", ["\u001b[200~rm x\n\u001b[201~"]],
     ["a command from the history", ["\u001b[A"]],
     ["an edit of what was put there", ["ls\r", "x", "\u007f"]],
+    ["the sign for escape, typed", ["ls\r", "␛[I"]],
   ])("only puts it there after %s, and presses no Enter", (_, keys) => {
     expect(shell(keys, run)).toEqual([`${CLEAR}hz system info`]);
   });

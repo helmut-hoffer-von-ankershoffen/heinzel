@@ -494,6 +494,9 @@ class SessionSnapshot(BaseModel):
         default=None,
         description="The earliest accepted message without a recorded answer or resolution, across all pages.",
     )
+    set_aside: list[RequestId] = Field(
+        default_factory=list, description="The accepted messages on this page that were left without an answer."
+    )
     pending_actions: list[ActionProposal] = Field(
         description="Stored actions awaiting a decision or reconciliation.", default_factory=list[ActionProposal]
     )

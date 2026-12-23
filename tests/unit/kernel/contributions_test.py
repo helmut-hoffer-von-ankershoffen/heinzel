@@ -222,6 +222,22 @@ def test_an_operation_may_ask_in_words_and_fold_its_command_away():
         RunOperation(operation="save", inputs=("count",), confirm_detail="Save count} verdicts")
 
 
+def test_an_action_may_name_the_words_of_its_toast_and_needs_none():
+    plain = RunOperation(operation="save")
+    assert (plain.saving, plain.saved, plain.not_saved) == (None, None, None)
+    asked = RunOperation(
+        operation="ask", inputs=("who",), saving=" Asking\n{who} ", saved="Asked {who}", not_saved="Not asked"
+    )
+    assert (asked.saving, asked.saved, asked.not_saved) == ("Asking {who}", "Asked {who}", "Not asked")
+    for word in ("saving", "saved", "not_saved"):
+        assert getattr(RunOperation(operation="ask", **{word: "x" * 40}), word) == "x" * 40
+        for bad in ("", "x" * 41):
+            with pytest.raises(ValidationError):
+                RunOperation(operation="ask", **{word: bad})
+        with pytest.raises(ValidationError, match="names no input"):
+            RunOperation(operation="ask", **{word: "Asked {who}"})
+
+
 def test_status_items_and_widgets_are_views_with_defaults():
     module = Module("acme", "Acme.")
 

@@ -92,10 +92,12 @@ describe("Doctor", () => {
     expect(await screen.findByRole("alert")).toHaveTextContent("Refused: something specific");
   });
 
-  it("says to open the link again when the token is stale", async () => {
+  it("says why the sign-in ended, and the command for a new link, when the token is stale", async () => {
     mockApi({ ...shell, "/api/system/doctor": { status: 401, body: { error: "Refused: send the session token" } } });
     renderAt("/doctor");
-    expect(await screen.findByRole("alert")).toHaveTextContent("Open the link the running `hz ui serve` printed");
+    const alert = await screen.findByRole("alert");
+    expect(alert).toHaveTextContent("This page's sign-in ended");
+    expect(alert).toHaveTextContent("hz ui open");
   });
 
   it("offers a connector's own Sign in for its expired sign-in, and only that connector's (79dm)", async () => {

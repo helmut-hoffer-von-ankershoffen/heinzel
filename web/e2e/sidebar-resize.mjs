@@ -4,6 +4,7 @@ import assert from "node:assert/strict";
 import { mkdirSync } from "node:fs";
 import { join } from "node:path";
 import { chromium } from "playwright-core";
+import { openTerminal } from "./open-navigation.mjs";
 
 const [url, shots] = process.argv.slice(2);
 mkdirSync(shots, { recursive: true });
@@ -66,7 +67,8 @@ try {
   });
   const small = await phone.newPage();
   await small.goto(url);
-  await small.getByRole("button", { name: "Terminal" }).first().waitFor();
+  await openTerminal(small);
+  await small.getByRole("region", { name: "Terminal", exact: true }).waitFor();
   assert.equal(await small.getByRole("separator", { name: "Resize sidebar" }).count(), 0);
   result.phone = "no handle";
   await phone.close();

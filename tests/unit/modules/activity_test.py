@@ -115,6 +115,12 @@ def test_old_runs_are_not_in_the_last_hour():
     assert counts.runs_last_hour == 0
 
 
+def test_a_turn_the_person_left_does_not_keep_the_heinzel_stuck():
+    left = ("interactive.abandoned", interactive_turn_id("a"), {"acknowledged": True}, None)
+    counts = run_counts(_events(_accepted("a"), _turn("interactive.started", "a"), left), NOW)
+    assert (counts.last_run_failed, counts.running) == (False, False)
+
+
 @pytest.mark.parametrize("failure", ["interactive.abandoned", "agent.schedule-failed"])
 def test_the_latest_failed_outcome_marks_the_last_run_failed(failure):
     events = _events(

@@ -5,7 +5,7 @@ import { authorityEpoch, subscribeAuthority } from "@/api/token";
 import { Button } from "@/components/ui/button";
 
 /** The server's recorded state of an accepted turn; shared by the recovery card and the message states. */
-export function useTurnState(sessionId: string, requestId: string, enabled = true) {
+export function useTurnState(sessionId: string, requestId: string, enabled = true, watch = false) {
   const authority = useSyncExternalStore(subscribeAuthority, authorityEpoch);
   return useQuery({
     queryKey: turnStateKey(sessionId, requestId, authority),
@@ -15,6 +15,9 @@ export function useTurnState(sessionId: string, requestId: string, enabled = tru
     refetchOnMount: "always",
     enabled,
     gcTime: 0,
+    // A turn that still runs, or (`watch`) may be about to start, is looked at until it has ended one way or the other.
+    refetchInterval: (query) =>
+      query.state.data?.running || (watch && query.state.data?.status !== "completed") ? 2000 : false,
   });
 }
 
@@ -86,13 +89,11 @@ export function UncertainTurnRecovery({
   requestId,
   onResolved,
   allowPendingDaemon = false,
-  allowPendingExpired = false,
 }: {
   sessionId: string;
   requestId: string;
   onResolved: () => void;
   allowPendingDaemon?: boolean;
-  allowPendingExpired?: boolean;
 }) {
   const [acknowledgement, setAcknowledgement] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
@@ -100,18 +101,15 @@ export function UncertainTurnRecovery({
   const state = useTurnState(sessionId, requestId);
   const begin = useTurnAction(sessionId, requestId);
   const acknowledgementKey = `${authorityEpoch()}:${sessionId}:${requestId}:${state.data?.status}`;
-  // Expired input that never started is simply not sent: nothing ran, the server re-checks that under its lock (bmfv).
-  const notSent = allowPendingExpired && state.data?.status === "pending";
-  const acknowledged = acknowledgement === acknowledgementKey || notSent;
+  const acknowledged = acknowledgement === acknowledgementKey;
   const setAside = async () => {
     const status = state.data?.status;
-    let done = false;
     if (
       !acknowledged ||
       busy ||
       state.isError ||
       state.isFetching ||
-      !(status === "unresolved" || ((allowPendingDaemon || allowPendingExpired) && status === "pending"))
+      !(status === "unresolved" || (allowPendingDaemon && status === "pending"))
     )
       return;
     setBusy(true);
@@ -137,7 +135,6 @@ export function UncertainTurnRecovery({
       if (!response.ok || !data) throw problem(response.status, failure);
       if (data.session_id !== sessionId || data.request_id !== requestId || data.status !== "abandoned")
         throw new Error("Unexpected resolution");
-      done = notSent;
     } catch {
       if (action.current()) setError(true);
     } finally {
@@ -146,26 +143,12 @@ export function UncertainTurnRecovery({
       if (action.current()) setBusy(false);
       action.finish();
     }
-    if (done && action.current()) onResolved();
   };
   return (
     <section aria-label="Resolve an uncertain turn" className="space-y-2 rounded border border-border p-2 text-sm">
       {state.isError && <p role="alert">The saved turn state could not be checked.</p>}
       {error && <p role="alert">The set-aside request was not confirmed. Check the saved state before proceeding.</p>}
-      {notSent && (
-        <>
-          <p>Not sent. Write it again to retry.</p>
-          <Button
-            type="button"
-            size="sm"
-            disabled={busy || state.isError || state.isFetching}
-            onClick={() => void setAside()}
-          >
-            Try again
-          </Button>
-        </>
-      )}
-      {allowPendingDaemon && !allowPendingExpired && state.data?.status === "pending" && (
+      {allowPendingDaemon && state.data?.status === "pending" && (
         <>
           <p>
             No model work has been recorded as started for this background turn. Setting it aside prevents a later

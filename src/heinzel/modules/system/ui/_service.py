@@ -6,13 +6,15 @@ __lazy_modules__ = [
     "heinzel.modules.system.ui._effects",
     "heinzel.modules.system.ui._models",
     "heinzel.modules.system.ui._pages",
+    "heinzel.modules.system.ui._shapes",
+    "heinzel.modules.system.ui._waiting",
 ]
 
 import inspect
 import shlex
 from collections.abc import Callable, Mapping
 from dataclasses import dataclass
-from typing import Annotated, Any, Literal
+from typing import Any, Literal
 
 from pydantic import BaseModel, JsonValue, TypeAdapter, ValidationError
 
@@ -37,16 +39,13 @@ from heinzel import (
     StatusLet,
     ViewLet,
     WidgetLet,
-    WidgetView,
     WidgetViews,
     clean_text,
 )
 from heinzel.kernel import (
-    Badge,
     Effect,
     LayerLet,
     OperationCall,
-    Widget,
     command_words,
     operation_path,
     plugin_icons,
@@ -66,9 +65,12 @@ from heinzel.modules.system.ui._models import (
     StatusEntry,
     UiSettings,
     ViewEntry,
+    Waiting,
     WidgetEntry,
 )
 from heinzel.modules.system.ui._pages import own_page, page_problem
+from heinzel.modules.system.ui._shapes import BADGE, ITEM, VIEW_ID, widget_shape
+from heinzel.modules.system.ui._waiting import asks_a_service, counting, numbers
 from heinzel.services.session._tool_presentation import runnable_command
 
 HEAD = "web"
@@ -79,19 +81,6 @@ KEY = f"{SECTION}.contributions"
 VIEWS_KEY = f"{SECTION}.views"
 
 KINDS: dict[Kind, type[ContributionLet]] = {"status": StatusLet, "action": ActionLet, "widget": WidgetLet}
-_ITEM = TypeAdapter(StatusItem | None)
-_WIDGET: TypeAdapter[Any] = TypeAdapter(Widget | None)
-_VIEWS: TypeAdapter[Any] = TypeAdapter(WidgetViews)
-_VIEW_ID: TypeAdapter[str] = TypeAdapter(Annotated[str, WidgetView.model_fields["id"]])
-
-
-def _widget_shape(value: object) -> Any:  # noqa: ANN401 - a Widget, WidgetViews or None
-    """Check a widget view's result against the shape it means, so a problem names that shape's fields alone."""
-    several = isinstance(value, dict) and "views" in value
-    return (_VIEWS if several else _WIDGET).validate_python(value)
-
-
-_BADGE: TypeAdapter[Any] = TypeAdapter(Badge | None)
 
 
 class Unusable(Exception):  # noqa: N818 - a reason, not a crash
@@ -264,7 +253,9 @@ class UiService:
         for contribution in self._pick(StatusLet, item):
             let = contribution.let
             assert isinstance(let, StatusLet)  # noqa: S101 - picked by kind
-            value, problem = self._viewed(contribution, let.source, let.view, _ITEM.validate_python)
+            value, problem = self._viewed(
+                contribution.record, contribution.id, let.source, let.view, ITEM.validate_python
+            )
             if value is not None:
                 value, problem = self._with_effects(contribution.record, value)
             if isinstance(value, StatusItem):  # the host alone says where an icon loads from
@@ -279,7 +270,7 @@ class UiService:
         for contribution in self._pick(WidgetLet, item):
             let = contribution.let
             assert isinstance(let, WidgetLet)  # noqa: S101 - picked by kind
-            value, problem = self._viewed(contribution, let.source, let.view, _widget_shape)
+            value, problem = self._viewed(contribution.record, contribution.id, let.source, let.view, widget_shape)
             if value is not None:
                 value, problem = self._with_effects(contribution.record, value)
             views, first = (value.views, value.views[0].widget) if isinstance(value, WidgetViews) else (None, value)
@@ -349,7 +340,7 @@ class UiService:
             msg = f"No widget {item!r}; there are: {', '.join(known) or 'none'}"
             raise HeinzelError(msg)
         try:
-            _VIEW_ID.validate_python(view)
+            VIEW_ID.validate_python(view)
         except ValidationError as exc:
             msg = f"{view!r} is no view's name: {_problems(exc)}"
             raise HeinzelError(msg) from exc
@@ -381,7 +372,9 @@ class UiService:
             except Exception as exc:  # noqa: BLE001 - isolation boundary, as in _viewed
                 effect, problem = None, f"{contribution.id} failed: {type(exc).__name__}"
             if problem is None and let.source is not None and let.badge is not None:
-                badge, problem = self._viewed(contribution, let.source, let.badge, _BADGE.validate_python)
+                badge, problem = self._viewed(
+                    contribution.record, contribution.id, let.source, let.badge, BADGE.validate_python
+                )
             entries.append(
                 ActionEntry(
                     **self._entry(contribution, problem),
@@ -481,6 +474,17 @@ class UiService:
             entries.append(self._navigation(record, fallback, declared=False))
         return sorted(entries, key=lambda entry: (entry.order, entry.id))
 
+    def waiting(self) -> list[Waiting]:
+        """The number on each sidebar entry that declares one; the only place its source runs."""
+        return numbers(self._kernel.lets(NavLet), self._uncounted, self._viewed)
+
+    def _uncounted(self, record: ModuleRecord, name: str) -> str | None:
+        """Why the operation `name` can't be the source of a waiting number; None when it can."""
+        try:
+            return asks_a_service(self.source(record, name), name)
+        except Unusable as exc:
+            return str(exc)
+
     def _navigation(self, record: ModuleRecord, let: NavLet, *, declared: bool = True) -> NavEntry:
         settings, sidebar, problem = let.settings, let.sidebar, None
         try:
@@ -503,6 +507,7 @@ class UiService:
             order=let.order,
             settings=settings,
             sidebar=sidebar,
+            waiting_label=getattr(let, "waiting_label", None) if sidebar is not None else None,
             problem=problem,
         )
 
@@ -537,6 +542,10 @@ class UiService:
                 if isinstance(let, WidgetLet) and (missing := self.missing_page(contribution)):
                     found.append((contribution.id, missing))
         found.extend((entry.id, entry.problem) for entry in self.navigation() if entry.problem is not None)
+        for record, nav in self._kernel.lets(NavLet):
+            source, _ = counting(nav)
+            if source is not None and (why := self._uncounted(record, source)):
+                found.append((f"{record.qualname}:{nav.name}", why))
         found.extend((entry.id, entry.problem) for entry in self.views() if entry.problem is not None)
         found.extend(self.icon_problems())
         return found
@@ -633,6 +642,12 @@ class UiService:
             confirm=effect.confirm,
             confirm_detail=effect.confirm_detail,
             show_command=effect.show_command,
+            # A process whose files were replaced under it may still hold the classes without these.
+            **{
+                word: getattr(effect, word, None)
+                for word in ("saving", "saved", "not_saved")
+                if word in OperationCall.model_fields
+            },
         )
 
     def _operation(self, record: ModuleRecord, name: str) -> OperationLet:
@@ -658,24 +673,24 @@ class UiService:
         return picked
 
     def _viewed(
-        self, contribution: Contribution, source: str, view: Callable[[Any], Any], shape: Callable[[Any], Any]
+        self, record: ModuleRecord, item: str, source: str, view: Callable[[Any], Any], shape: Callable[[Any], Any]
     ) -> tuple[Any, str | None]:
         """The view of the source's result, checked against its shape; or None and why, never a traceback."""
         try:
-            operation = self.source(contribution.record, source)
+            operation = self.source(record, source)
             result = self._kernel.invoke(operation)
             value = view(result)
             if isinstance(value, BaseModel):
                 value = value.model_dump()  # validated again below, so a model built without checks can't pass
             return shape(value), None
         except Unusable as exc:
-            return None, f"{contribution.id}: {exc}"
+            return None, f"{item}: {exc}"
         except HeinzelError as exc:
-            return None, _safe(f"{contribution.id}: {exc}")
+            return None, _safe(f"{item}: {exc}")
         except ValidationError as exc:
-            return None, _safe(f"{contribution.id} returned something the app can't show: {_problems(exc)}")
+            return None, _safe(f"{item} returned something the app can't show: {_problems(exc)}")
         except Exception as exc:  # noqa: BLE001 - isolation boundary: one broken contribution never breaks the others
-            return None, f"{contribution.id} failed: {type(exc).__name__}"
+            return None, f"{item} failed: {type(exc).__name__}"
 
     def _with_effects[T: BaseModel](self, record: ModuleRecord, value: T) -> tuple[T | None, str | None]:
         """`value` with every effect in it resolved; None and why when one can't work."""

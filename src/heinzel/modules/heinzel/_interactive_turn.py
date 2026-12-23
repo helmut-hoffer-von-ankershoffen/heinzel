@@ -15,6 +15,7 @@ __lazy_modules__ = [
     "heinzel.modules.heinzel._engine",
     "heinzel.modules.heinzel._host_tools",
     "heinzel.modules.heinzel._input_receipts",
+    "heinzel.modules.heinzel._left_turns",
     "heinzel.modules.heinzel._model_admission",
     "heinzel.modules.heinzel._model_grants",
     "heinzel.modules.heinzel._playbook_adoption",
@@ -56,6 +57,7 @@ from heinzel.modules.heinzel._direct_tools import TurnToolbox
 from heinzel.modules.heinzel._engine import EngineCheckpoint, TurnAuthority, TurnDeps, TurnLimits, run_turn
 from heinzel.modules.heinzel._host_tools import HostToolCatalog, OperationFailedError
 from heinzel.modules.heinzel._input_receipts import ApprovedInputSnapshots
+from heinzel.modules.heinzel._left_turns import heard
 from heinzel.modules.heinzel._model_admission import ConnectedModelFactory, connected_model
 from heinzel.modules.heinzel._model_grants import ModelGrant, ModelGrants
 from heinzel.modules.heinzel._playbook_adoption import PlaybookDraftTools, playbook_tool_schemas
@@ -67,7 +69,11 @@ from heinzel.modules.heinzel._session_crud import SessionCrud, is_retired
 from heinzel.modules.heinzel._session_models import QUESTION_ASKED, BackendBinding, SessionMessage
 from heinzel.modules.heinzel._source_set_suggestions import SourceSetSuggestionTools, source_set_suggestion_schemas
 from heinzel.modules.heinzel._source_suggestions import SourceSuggestionTools, source_suggestion_schemas
-from heinzel.modules.heinzel._turn_activity import ToolActivity, TurnActivityProjection, interactive_turn_id
+from heinzel.modules.heinzel._turn_activity import (
+    ToolActivity,
+    TurnActivityProjection,
+    interactive_turn_id,
+)
 from heinzel.modules.heinzel._turn_authority_fence import TurnAuthorityFence
 from heinzel.modules.heinzel._turn_skill_adapter import TurnSkillAdapter, skill_tool_schemas
 from heinzel.modules.heinzel._user_proposal_tools import UserProposalTools, user_proposal_schemas
@@ -374,10 +380,7 @@ class InteractiveTurn:
             omitted = False
             for previous_event in reversed(ordered[:-1]):
                 if previous_event.kind == "interactive.abandoned":
-                    entry = {
-                        "role": "system",
-                        "text": "The prior turn was set aside with an uncertain outcome; it was not retried.",
-                    }
+                    entry = {"role": "system", "text": heard(previous_event, events)}
                     size = len(json.dumps(entry, ensure_ascii=True).encode()) + 2
                     if size > remaining:
                         omitted = True

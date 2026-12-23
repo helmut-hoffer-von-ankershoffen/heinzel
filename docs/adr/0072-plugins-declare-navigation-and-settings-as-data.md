@@ -80,3 +80,12 @@ arbitrary providers, explicit-over-legacy precedence and disabled/uninstalled mo
 Settings/sidebar consumption and missing Clock provider. A private contribution-action regression will verify the
 same JSON body as direct invocation and absence of sensitive URL arguments. Existing contribution and public-API
 snapshot tests, generated OpenAPI/client checks and import contracts remain required.
+
+## More Information
+
+- Amendment: a sidebar entry may declare one number, how many things wait for the person behind it
+  (`source`, `waiting`, `waiting_label`), as an action declares a badge ([ADR 0056](0056-modules-contribute-status-items-actions-and-widgets-as-data.md)):
+  a pure function of the result of one of the module's own read-only operations. `system.ui navigation` still runs
+  nothing: it only says that an entry counts, and a separate operation, `system.ui waiting`, runs the counts, each one
+  isolated. A source that requires a capability is refused, since it is asked every minute for as long as the app is
+  open: a number comes from what the plugin keeps. The app draws at most 99+ and says the number with its words.

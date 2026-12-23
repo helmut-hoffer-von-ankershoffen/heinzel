@@ -2,6 +2,7 @@ import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { act, render, screen, waitFor, within } from "@testing-library/react";
 import { MemoryRouter } from "react-router";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { queryClient } from "@/app/providers";
 import { FIXTURES } from "@/calendar/fixtures";
 import { mockApi } from "@/test/render";
 import { MenuBarBoundary } from "./MenuBarBoundary";
@@ -59,9 +60,9 @@ function answers(extra: Record<string, unknown> = {}) {
   });
 }
 
-function mount(plugins = ["clock:zones"]) {
+function mount(plugins = ["clock:zones"], client = new QueryClient({ defaultOptions: { queries: { retry: false } } })) {
   return render(
-    <QueryClientProvider client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}>
+    <QueryClientProvider client={client}>
       <MemoryRouter>
         <MenuBarSections layout={{ meetings: ["meetings", "calendar"], plugins }} />
       </MemoryRouter>
@@ -114,6 +115,29 @@ it("draws the cards, the calendar and the plugin section, and tells the host wha
   });
   const needs = posted.find((message) => message.type === "needs") as { items: { title: string; session: string }[] };
   expect(needs.items).toEqual([expect.objectContaining({ title: "Bruno wants to check in", session: "hz-01" })]);
+});
+
+it.each([
+  ["a failed read tells the host nothing, so what waits stays there", 503, ["Bruno wants to check in"]],
+  ["a refused sign-in takes it back", 401, []],
+])("%s", async (_name, status, titles) => {
+  let up = true;
+  const known = { session_id: "hz-01", items: [{ binding, status: "proposed" }] };
+  answers({ "/api/heinzel/agent-schedules": () => (up ? known : { status, body: { error: "no" } }) });
+  const client = queryClient();
+  mount(undefined, client);
+  const told = () => posted.filter((message) => message.type === "needs") as { items: { title: string }[] }[];
+  await waitFor(() => expect(told()).toHaveLength(1));
+  up = false;
+  await act(() => client.refetchQueries({ queryKey: ["menubar", "needs"] }));
+  await waitFor(() =>
+    expect(
+      told()
+        .at(-1)
+        ?.items.map((item) => item.title),
+    ).toEqual(titles),
+  );
+  expect(told()).toHaveLength(titles.length ? 1 : 2);
 });
 
 describe("sectionIds", () => {
