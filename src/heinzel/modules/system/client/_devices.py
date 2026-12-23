@@ -193,11 +193,16 @@ class Devices:
     def pair(self, name: str) -> tuple[Device, str]:
         """Make a device token for `name`; the record and the token, which is shown this once.
 
+        Nobody gets the name of the shared sign-in this way: whoever had it would be renewed in its place.
+
         Raises:
             HeinzelError: If MAX_DEVICES are paired already.
         """
+        label = re.sub(r"\s+", " ", clean_text(name)).strip()[:NAME_LIMIT]
+        return self._pair("a browser" if label.casefold() in {"", SHARED_SIGN_IN.casefold()} else label)
+
+    def _pair(self, label: str) -> tuple[Device, str]:
         token = PREFIX + secrets.token_urlsafe(32)
-        label = re.sub(r"\s+", " ", clean_text(name)).strip()[:NAME_LIMIT] or "a browser"
         with self._locked() as folder:
             now = self._clock()
             previous = self._read(folder)
@@ -218,8 +223,8 @@ class Devices:
             self._write(folder, [*previous, device])  # an unused one takes no place, and goes in its own time
         return device, token
 
-    def pair_shared(self, name: str) -> tuple[Device, str]:
-        """A key for the one device that stands for all that share the sign-in `name`.
+    def pair_shared(self) -> tuple[Device, str]:
+        """A key for the one device that stands for all that use the sign-in the Mac app shares.
 
         The first time it pairs. After that the same device gets a new key, so what those devices registered and have
         open goes on. The key before it counts until `let_go` or the next renewal: they learn of the new one later.
@@ -227,9 +232,9 @@ class Devices:
         token = PREFIX + secrets.token_urlsafe(32)
         with self._locked() as folder:
             now, devices = self._clock(), self._read(folder)
-            shared = [d for d in devices if d.name == name and now - d.last_used <= UNUSED_FOR]
-            if shared:
-                old = max(shared, key=lambda device: device.created)
+            shared = [d for d in devices if d.name == SHARED_SIGN_IN and now - d.last_used <= UNUSED_FOR]
+            if shared:  # an older hz may have left one nobody ever got: the one in use is the one to renew
+                old = max(shared, key=lambda device: (device.last_used, device.created))
                 if self._fence_marker(folder, old):  # the widget's fence stands beside the key
                     self._fence_marker(folder, old.model_copy(update={"sha256": digest(token)}), create=True)
                 new = old.model_copy(
@@ -241,7 +246,7 @@ class Devices:
                 )
                 self._write(folder, [new if d.id == old.id else d for d in devices])
                 return new, token
-        return self.pair(name)
+        return self._pair(SHARED_SIGN_IN)
 
     def let_go(self, token: str) -> bool:
         """End the keys a device had before its last renewal, when `token` is one of them; False when it is none.

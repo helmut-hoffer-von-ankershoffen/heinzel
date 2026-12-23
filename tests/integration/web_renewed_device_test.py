@@ -1,6 +1,7 @@
 """The sign-in the Mac app shares through iCloud gets a new key every two weeks: that removes nobody (ADR 0046)."""
 
 import threading
+from datetime import UTC, datetime, timedelta
 
 import pytest
 from starlette.testclient import TestClient
@@ -121,16 +122,18 @@ def test_only_the_shared_sign_in_is_one_device(world):  # noqa: F811
         client.post("/api/_web/device", headers=bearer(TOKEN), json={"name": "Safari on iPhone"})
     far = {"origin": ORIGIN, "authorization": f"Bearer {TOKEN}", "x-forwarded-for": "100.64.0.7"}
     mint(client)
-    client.post("/api/_web/device", headers=far, json={"name": "iCloud sign-in"})  # nobody elsewhere takes it over
-    assert len({device.id for device in elsewhere.paired()}) == 4
+    for name in ("iCloud sign-in", " icloud  Sign-In "):  # nobody elsewhere takes it over, or its name
+        client.post("/api/_web/device", headers=far, json={"name": name})
+    assert [device.name for device in elsewhere.paired()].count("iCloud sign-in") == 1
+    assert len({device.id for device in elsewhere.paired()}) == 5
 
 
 def test_a_widgets_fence_goes_on_with_the_new_key(tmp_path):
 
     devices = Devices(tmp_path / "web")
-    first, old = devices.pair_shared("iCloud sign-in")
+    first, old = devices.pair_shared()
     fence = devices.widget_fence_negotiate(first.id, old, "me")
-    _, new = devices.pair_shared("iCloud sign-in")
+    _, new = devices.pair_shared()
     assert fence is not None
     assert devices.widget_fence_negotiate(first.id, new, "me") == fence
     assert devices.let_go(old)
@@ -139,8 +142,24 @@ def test_a_widgets_fence_goes_on_with_the_new_key(tmp_path):
     assert devices.widget_fence_negotiate(first.id, new, "me") == fence
 
 
+def test_the_renewal_takes_the_sign_in_that_is_used_not_one_that_was_never_handed_out(tmp_path):
+    """An older hz made a second record, and the Mac app was stopped before it could share it."""
+    now = [datetime(2026, 12, 1, tzinfo=UTC)]
+    devices = Devices(tmp_path / "web", clock=lambda: now[0])
+    used, key = devices.pair_shared()
+    now[0] += timedelta(days=1)
+    with devices._locked() as folder:
+        lost = used.model_copy(update={"id": "0" * 8, "sha256": "0" * 64, "created": now[0], "last_used": now[0]})
+        devices._write(folder, [*devices.listed(), lost])
+    now[0] += timedelta(days=13)
+    assert devices.check(key) is not None  # the phones and the Mac use it every day
+    renewed, _ = devices.pair_shared()
+    assert renewed.id == used.id
+    assert devices.let_go(key)
+
+
 def test_the_keys_before_the_last_two_renewals_are_gone(tmp_path):
 
     devices = Devices(tmp_path / "web")
-    keys = [devices.pair_shared("iCloud sign-in")[1] for _ in range(4)]  # the Mac never came to let one go
+    keys = [devices.pair_shared()[1] for _ in range(4)]  # the Mac never came to let one go
     assert [devices.check(key) is not None for key in keys] == [False, True, True, True]

@@ -94,7 +94,7 @@ def _for_session(app: FastAPI, access: DeviceAccess, sessions: SignIns) -> None:
         if (session := _session(request)) is None:
             return _refused("pair with the link `hz ui serve` opened, not with a device token.")
         if _for_others(request, body.name):
-            device, token = access.devices.pair_shared(body.name)
+            device, token = access.devices.pair_shared()
         else:
             device, token = access.devices.pair(body.name)
             sessions.holds(session, device.id)  # whoever pairs with a session ends with the device, that session too
