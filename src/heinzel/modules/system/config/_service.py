@@ -15,7 +15,7 @@ import stat
 import sys
 import tempfile
 import tomllib
-from collections.abc import Generator, Iterable
+from collections.abc import Collection, Generator, Iterable
 from contextlib import contextmanager
 from pathlib import Path
 from typing import Any, Literal, TypeGuard, cast
@@ -49,7 +49,7 @@ from heinzel.modules.system.config._models import (
 from heinzel.modules.system.config._options import apply, lookup
 from heinzel.modules.system.config._reveal import Revealer
 from heinzel.modules.system.config._schema import reference_hints, setting_schemas
-from heinzel.services.core._config import field_name
+from heinzel.services.core._config import field_name, settings_of
 from heinzel.services.core._config_problem import tables_of
 from heinzel.spec._capability_bindings import CAPABILITIES_SECTION
 
@@ -298,7 +298,7 @@ class ConfigService(ConfigEditor):
                     table[name] = parsed
                 writes.append((section, name, parsed))
             for section, (model, table) in tables.items():
-                self._validate_together(section, model, table)
+                self._validate_together(section, model, table, {name for owner, name, _ in writes if owner == section})
             path = self._scope_file(scope)
             document = _load(path)
             for section, name, parsed in writes:
@@ -310,22 +310,30 @@ class ConfigService(ConfigEditor):
             _save(path, document)
             return path
 
-    def _validate_together(self, section: str, model: type[ModuleSettings], table: dict[str, Any]) -> None:
-        """Refuse a section whose values, with every change of one batch applied, don't validate.
+    def _validate_together(
+        self, section: str, model: type[ModuleSettings], table: dict[str, Any], names: Collection[str]
+    ) -> None:
+        """Refuse a table whose settings `names` changed, when it doesn't validate because of that.
+
+        Another setting that was wrong before stops nothing: whoever corrects two does it one after the other.
 
         Raises:
             HeinzelError: Naming the setting (or the section, for a rule across settings) and what fits.
         """
-        try:
-            Config(files=(), data=_nest(section, table)).settings(model, section)
-        except ValidationError as exc:
-            error = exc.errors()[0]
-            where = ".".join(str(part) for part in error.get("loc", ()))
-            key = f"{section}.{where}" if where else section
-            msg = f"Invalid value for {key}: {error['msg']}"
-            if where in model.model_fields:
-                msg += f"\n{self._example(key, section, where, model)}"
-            raise HeinzelError(msg) from exc
+        after = _errors(section, model, table)
+        before = _errors(section, model, self._kernel.config.reread().section(section))
+        typed = _errors(section, model, {name: table[name] for name in names if name in table}, alone=True)
+        where = next((name for name in after if not name or name in typed or name not in before), None)
+        if where is None:
+            return
+        key = f"{section}.{where}" if where else section
+        if where in names or not where:  # only what was typed just now is told with its value
+            msg = f"Invalid value for {key}: {after[where]['msg']}"
+        else:
+            msg = f"With this change {key} would not be valid any more"
+        if where in model.model_fields:
+            msg += f"\n{self._example(key, section, where, model)}"
+        raise HeinzelError(msg)
 
     def change_list(
         self,
@@ -380,11 +388,7 @@ class ConfigService(ConfigEditor):
         self._require(model.model_fields[name], write=True)
         parsed = self._checked_value(key, section, name, model, value)
         table = {**self._kernel.config.reread().section(section), name: parsed}
-        try:
-            Config(files=(), data=_nest(section, table)).settings(model, section)
-        except ValidationError as exc:
-            msg = f"Invalid value for {key}: {exc.errors()[0]['msg']}\n{self._example(key, section, name, model)}"
-            raise HeinzelError(msg) from exc
+        self._validate_together(section, model, table, {name})
         path = self._scope_file(scope)
         document = _load(path)
         _table(document, section)[name] = parsed
@@ -482,25 +486,38 @@ class ConfigService(ConfigEditor):
     def _example(self, key: str, section: str, name: str, model: type[ModuleSettings]) -> str:
         """How to write a value for `key`: what kind of value it takes and a command line that sets one."""
         schema = model.model_json_schema()["properties"].get(name, {})
-        config = self._kernel.config
-        value: Any = to_jsonable_python(getattr(self._in_effect(config, model, section)[0], name))
-        if choices := schema.get("enum"):
-            kind = ""  # the validation message already lists the choices
-            value = choices[0]
-        elif schema.get("type") == "array":
-            kind = "A list, written as a TOML array in single quotes."
-            value = value or PLACEHOLDER_LIST
-        elif schema.get("type") == "object":
-            kind = "A table, written as a TOML inline table in single quotes."
-        elif isinstance(value, bool):
-            kind = "true or false."
-        elif isinstance(value, int | float):
-            kind = "A number."
-        else:
-            kind = "Text."
-            value = value or "text"
-        text = value if isinstance(value, str) else toml_value(value)
-        return f"{kind} For example:".lstrip() + f"\n  hz system config set {key} {shlex.quote(text)}"
+        value = self._example_value(section, name, model, schema)
+        kind = ""  # for a choice the validation message lists them
+        if not _choices(schema):
+            kinds = {
+                "array": "A list, written as a TOML array in single quotes.",
+                "object": "A table, written as a TOML inline table in single quotes.",
+                "boolean": "true or false.",
+                "integer": "A number.",
+                "number": "A number.",
+            }
+            kind = kinds.get(str(schema.get("type")), "Text.")
+        text = "VALUE" if value is None else shlex.quote(value if isinstance(value, str) else toml_value(value))
+        return f"{kind} For example:".lstrip() + f"\n  hz system config set {key} {text}"
+
+    def _example_value(self, section: str, name: str, model: type[ModuleSettings], schema: dict[str, Any]) -> Any:  # noqa: ANN401 - any TOML value
+        """A value `name` accepts: one its field names, a choice, its default or a plain one; None when none is known.
+
+        Never the value in effect: an example is copied into messages and issues.
+        """
+        field = model.model_fields[name]
+        plain = {"array": PLACEHOLDER_LIST, "integer": 1, "number": 1.0, "boolean": True}.get(str(schema.get("type")))
+        default = to_jsonable_python(_default(field)) if "Secret" not in str(field.annotation) else None
+        for value in (*(field.examples or ()), *_choices(schema), default, plain, "text"):
+            refused = model.refused_on_write.get(name, frozenset())
+            known = model.known_on_write.get(name)
+            if value in (None, "", [], {}) or (isinstance(value, str) and value in refused):
+                continue
+            if known is not None and value not in known:
+                continue
+            if name not in _errors(section, model, {name: value}, alone=True):
+                return value
+        return None
 
     def _scope_file(self, scope: Scope) -> Path:
         if scope == "user":
@@ -587,6 +604,30 @@ def _serialized(path: Path) -> Generator[None]:
     finally:
         if descriptor >= 0:
             os.close(descriptor)
+
+
+def _errors(
+    section: str, model: type[ModuleSettings], table: dict[str, Any], *, alone: bool = False
+) -> dict[str, dict[str, Any]]:
+    """The first error of each setting of a table, by its name; `""` for a rule across the settings.
+
+    With `alone` the environment has no say: only the values in `table` count.
+    """
+    prefix = f"HZ_EXAMPLE_ONLY_{env_prefix(section)}" if alone else env_prefix(section)
+    try:
+        settings_of(model, table, prefix)
+    except ValidationError as exc:
+        found: dict[str, dict[str, Any]] = {}
+        for error in exc.errors():
+            found.setdefault(str(error["loc"][0]) if error["loc"] else "", dict(error))
+        return found
+    return {}
+
+
+def _choices(schema: dict[str, Any]) -> list[Any]:
+    """The values a setting's schema lists, also where it may be left out (`anyOf`)."""
+    options = cast("list[dict[str, Any]]", schema.get("anyOf", []))
+    return next((cast("list[Any]", one["enum"]) for one in (schema, *options) if "enum" in one), [])
 
 
 def _variables() -> frozenset[str]:

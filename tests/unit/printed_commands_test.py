@@ -3,10 +3,15 @@
 Advice given in a broken state is run in that state: `tests/integration/advice_test.py`.
 """
 
+import subprocess
+from pathlib import Path
+
 import pytest
 import typer
 from typer.testing import CliRunner
 
+from heinzel import HeinzelError
+from heinzel.heads import bootstrap
 from heinzel.heads.cli import build
 from heinzel.kernel import command_words, exposed
 from heinzel.services.session._tool_presentation import runnable_command, whole_command
@@ -138,6 +143,17 @@ def test_a_command_hz_composes_from_a_call_is_one_the_command_line_takes(make_ke
             wrong.append(f"hz {text}: {why}")
     assert tried > 50
     assert not wrong, "\n".join(wrong)
+
+
+@pytest.mark.parametrize("service", [("ui",), ("system", "daemon"), ("system", "notify")])
+def test_the_installer_names_a_command_that_looks_at_the_service(root, monkeypatch, service):
+    monkeypatch.setattr(bootstrap, "installed_app", lambda: Path("/tool/bin/hz"))
+    failed = subprocess.CompletedProcess([], 1, "", "")
+    monkeypatch.setattr(bootstrap.subprocess, "run", lambda *_, **__: failed)
+    with pytest.raises(HeinzelError) as caught:
+        bootstrap._install_services(Path("/tool/bin/hz"), [service], {})
+    [one] = _printed_commands._in(str(caught.value), "bootstrap", 1, told=True)
+    assert (one.quoted, problem(one, root)) == (True, None)
 
 
 def test_the_list_of_plugins_and_examples_names_none_of_hzs_own_commands(root):

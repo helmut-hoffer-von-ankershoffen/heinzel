@@ -1,3 +1,4 @@
+import shlex
 import tomllib
 
 import pytest
@@ -5,6 +6,7 @@ from pydantic import BaseModel, Field
 
 from heinzel import Config, ConfigEditor, HeinzelError, Module, ModuleSettings
 from heinzel.modules.system.config import ConfigService
+from heinzel.services.core._config_problem import tables_of
 
 pytestmark = pytest.mark.unit
 
@@ -199,3 +201,46 @@ def test_report_lists_registered_preview_features(make_kernel):
     setting = next(s for s in report.settings if (s.section, s.key) == ("hz", "features"))
     assert setting.json_schema is not None
     assert setting.json_schema["x-feature-catalog"] == feature_catalog()
+
+
+def test_two_wrong_settings_are_corrected_one_after_the_other(make_kernel, tmp_path, monkeypatch):
+    """A person who corrects the one is not stopped by the other, and never shown its value."""
+    monkeypatch.setenv("HZ_CONFIG_HOME", str(tmp_path))
+    file = tmp_path / "config.toml"
+    file.write_text('[org]\nemail = "ghp_wrong"\nhandle = "Not A Handle!"\n', encoding="utf-8")
+    service = ConfigService(make_kernel(builtins=True))
+    service.set("org.email", "mira@example.com")
+    service.set_many(["org.role=engineer"])
+    assert tomllib.loads(file.read_text(encoding="utf-8"))["org"] == {
+        "email": "mira@example.com",
+        "handle": "Not A Handle!",
+        "role": "engineer",
+    }
+    with pytest.raises(HeinzelError, match=r"Invalid value for org\.email") as caught:
+        service.set("org.email", "nobody")
+    assert "Not A Handle" not in str(caught.value)
+
+
+def test_a_wrong_variable_does_not_stop_a_right_value(make_kernel, tmp_path, monkeypatch):
+    monkeypatch.setenv("HZ_CONFIG_HOME", str(tmp_path))
+    kernel = make_kernel(builtins=True)
+    monkeypatch.setenv("HZ_ORG__EMAIL", "ghp_wrong")
+    path = ConfigService(kernel).set("org.email", "mira@example.com")
+    assert tomllib.loads(path.read_text(encoding="utf-8")) == {"org": {"email": "mira@example.com"}}
+
+
+def test_the_example_of_every_setting_is_accepted(make_kernel, tmp_path, monkeypatch):
+    """What an error shows as the way to set a value is typed as it stands: it must work, or say VALUE."""
+    monkeypatch.setenv("HZ_CONFIG_HOME", str(tmp_path))
+    service, without = ConfigService(make_kernel(builtins=True)), set()
+    for model, section in tables_of(service._kernel):
+        for name, field in model.model_fields.items():
+            key = f"{section}.{name}"
+            command = shlex.split(service._example(key, section, name, model).splitlines()[-1])
+            assert command[:-1] == ["hz", "system", "config", "set", key]
+            if command[-1] == "VALUE":
+                without.add(key)
+            elif service._permitted(field, write=True):
+                service.set(key, command[-1])
+                service.unset(key)
+    assert without <= {"system.skill.chat", "system.ui.contributions", "system.ui.views", "system.ui.save_on_click"}

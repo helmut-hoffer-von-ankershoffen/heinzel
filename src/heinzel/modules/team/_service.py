@@ -559,7 +559,7 @@ class TeamService:
         write_step = self._local(f"add {', '.join(m.handle for m, _ in new)} to {ROSTER}", write)
         recovery = "if you may not push to the team, send the drafted entries to one of its owners"
         steps = self._change_steps(checkout, manifest, write_step, [ROSTER], message, "hz/draft-roster", recovery)
-        self._carry_out(plan, steps, yes=yes, again=_again(["hz", "team", "draft"], person=person))
+        self._carry_out(plan, steps, yes=yes, again=None)
         return plan
 
     # Showing and adopting --------------------------------------------------------------------------------------------
@@ -793,11 +793,15 @@ class TeamService:
         if step.keep is not None and output is not None:
             step.keep(plan, output)
 
-    def _carry_out(self, plan: TeamPlan, steps: list[_Step], *, yes: bool, again: list[str]) -> None:
-        """Run `steps`, or only add them to the plan when one waits for a yes and `yes` wasn't given."""
+    def _carry_out(self, plan: TeamPlan, steps: list[_Step], *, yes: bool, again: list[str] | None) -> None:
+        """Run `steps`, or only add them to the plan when one waits for a yes and `yes` wasn't given.
+
+        `again` is the command that does it with a yes, when there is one.
+        """
         plan.actions += [step.action for step in steps]
         if any(step.action.remote or step.action.confirm for step in steps) and not yes:
-            plan.next = [f"The rest waits for your yes; to go ahead: {_shown([*again, '--yes'])}"]
+            go_ahead = "." if again is None else f"; to go ahead: {_shown([*again, '--yes'])}"
+            plan.next = [f"The rest waits for your yes{go_ahead}"]
             return
         for step in steps:
             self._do(step, plan)
