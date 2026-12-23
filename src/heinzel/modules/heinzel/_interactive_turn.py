@@ -15,6 +15,7 @@ __lazy_modules__ = [
     "heinzel.modules.heinzel._engine",
     "heinzel.modules.heinzel._host_tools",
     "heinzel.modules.heinzel._input_receipts",
+    "heinzel.modules.heinzel._left_turns",
     "heinzel.modules.heinzel._model_admission",
     "heinzel.modules.heinzel._model_grants",
     "heinzel.modules.heinzel._playbook_adoption",
@@ -56,6 +57,7 @@ from heinzel.modules.heinzel._direct_tools import TurnToolbox
 from heinzel.modules.heinzel._engine import EngineCheckpoint, TurnAuthority, TurnDeps, TurnLimits, run_turn
 from heinzel.modules.heinzel._host_tools import HostToolCatalog, OperationFailedError
 from heinzel.modules.heinzel._input_receipts import ApprovedInputSnapshots
+from heinzel.modules.heinzel._left_turns import heard
 from heinzel.modules.heinzel._model_admission import ConnectedModelFactory, connected_model
 from heinzel.modules.heinzel._model_grants import ModelGrant, ModelGrants
 from heinzel.modules.heinzel._playbook_adoption import PlaybookDraftTools, playbook_tool_schemas
@@ -71,7 +73,6 @@ from heinzel.modules.heinzel._turn_activity import (
     ToolActivity,
     TurnActivityProjection,
     interactive_turn_id,
-    tools_called,
 )
 from heinzel.modules.heinzel._turn_authority_fence import TurnAuthorityFence
 from heinzel.modules.heinzel._turn_skill_adapter import TurnSkillAdapter, skill_tool_schemas
@@ -92,15 +93,6 @@ def _word_count(arguments: dict[str, JsonValue]) -> str:
 
 # Host-owned implementations only. External adapters require separately enforced grants before registration.
 _READ_TOOLS: dict[str, Callable[[dict[str, JsonValue]], str]] = {"text.word_count": _word_count}
-
-
-def _set_aside(event: SessionEvent, events: list[SessionEvent]) -> str:
-    """What the next turn is told about one that was left: whether it ran, and what it may already have done."""
-    if event.data.get("withdrawn") is True:
-        return "The prior message was left unanswered by the person; nothing was done for it."
-    tools = sorted(set(tools_called(events, event.key or "")))
-    done = f" It had already asked for these tools, which may have taken effect: {', '.join(tools)}." if tools else ""
-    return f"The prior turn was set aside with an uncertain outcome; it was not retried.{done}"
 
 
 def _billing(binding: BackendBinding) -> Literal["plan", "api"]:
@@ -388,7 +380,7 @@ class InteractiveTurn:
             omitted = False
             for previous_event in reversed(ordered[:-1]):
                 if previous_event.kind == "interactive.abandoned":
-                    entry = {"role": "system", "text": _set_aside(previous_event, events)}
+                    entry = {"role": "system", "text": heard(previous_event, events)}
                     size = len(json.dumps(entry, ensure_ascii=True).encode()) + 2
                     if size > remaining:
                         omitted = True

@@ -6,6 +6,7 @@ import assert from "node:assert/strict";
 import { mkdirSync } from "node:fs";
 import { join } from "node:path";
 import { chromium, webkit } from "playwright-core";
+import { openAppWithSetupClosed } from "./chat-ready.mjs";
 import { closeNavigation, openNavigation } from "./open-navigation.mjs";
 
 const [url, shots, engine = "chromium"] = process.argv.slice(2);
@@ -65,8 +66,7 @@ try {
         },
       }),
     );
-    await page.goto(url);
-    await page.locator("#splash").waitFor({ state: "hidden", timeout: 15_000 });
+    await openAppWithSetupClosed(page, new URL(url));
     await page.getByRole("button", { name: /^Calendar: .*In Planning/ }).waitFor();
     for (const width of WIDTHS)
       for (const { name, zoom, text } of SIZES) {

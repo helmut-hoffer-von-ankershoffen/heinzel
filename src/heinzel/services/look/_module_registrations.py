@@ -396,6 +396,10 @@ class LookRegistrations:
             ValueError: If a value or target is invalid, the name is duplicated, only one of source and waiting is
                 given, a number has no sidebar entry, or four entries already exist.
         """
+        # A process updating in place may still hold the previous generation's NavLet.
+        number: dict[str, Any] = (
+            {"source": source, "waiting": waiting, "waiting_label": waiting_label} if hasattr(NavLet, "waiting") else {}
+        )
         let = NavLet(
             name=name,
             title=title,
@@ -404,12 +408,7 @@ class LookRegistrations:
             settings=settings,
             sidebar=sidebar,
             plugin_icon=plugin_icon,
-            # A process updating in place may still hold the previous generation's NavLet.
-            **(
-                cast("Any", {"source": source, "waiting": waiting, "waiting_label": waiting_label})
-                if hasattr(NavLet, "waiting")
-                else {}
-            ),
+            **number,
         )
         self._contribute("nav", let)
         return let

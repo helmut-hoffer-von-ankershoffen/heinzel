@@ -11,6 +11,7 @@ __lazy_modules__ = [
     "heinzel.modules.heinzel._connected_read_set_approvals",
     "heinzel.modules.heinzel._connected_read_set_reviews",
     "heinzel.modules.heinzel._connected_read_sets",
+    "heinzel.modules.heinzel._left_turns",
     "heinzel.modules.heinzel._levels",
     "heinzel.modules.heinzel._models",
     "heinzel.modules.heinzel._scheduled_notifications",
@@ -28,9 +29,7 @@ from dataclasses import dataclass, replace
 from pathlib import Path
 from typing import TYPE_CHECKING, Literal, Protocol
 
-from pydantic import JsonValue
-
-from heinzel import Config, CurrentUser, HeinzelError, Kernel, Notifications, SessionEvent, UsageEntry
+from heinzel import Config, CurrentUser, HeinzelError, Kernel, Notifications, UsageEntry
 from heinzel.kernel import (
     PRIVATE_WRITE,
     AiModelsSource,
@@ -50,6 +49,7 @@ from heinzel.modules.heinzel._connected_grants import ConnectedReadGrants
 from heinzel.modules.heinzel._connected_read_set_approvals import ConnectedReadSetApprovals
 from heinzel.modules.heinzel._connected_read_set_reviews import ConnectedReadSetReviews
 from heinzel.modules.heinzel._connected_read_sets import ConnectedReadSets
+from heinzel.modules.heinzel._left_turns import leaving, tools_called
 from heinzel.modules.heinzel._levels import HeinzelIntelligence, LevelChoice, TurnLevel, declared_levels, resolve
 from heinzel.modules.heinzel._models import HeinzelSettings
 from heinzel.modules.heinzel._scheduled_notifications import ScheduledNotificationPolicy, ScheduledNotifications
@@ -59,7 +59,7 @@ from heinzel.modules.heinzel._session_models import (
     BackendBinding,
 )
 from heinzel.modules.heinzel._subscription_slots import SubscriptionSlots
-from heinzel.modules.heinzel._turn_activity import TurnActivityProjection, interactive_turn_id, tools_called
+from heinzel.modules.heinzel._turn_activity import TurnActivityProjection, interactive_turn_id
 from heinzel.modules.heinzel._user_chat_models import (
     UserChatAnswer,
     UserToolActivity,
@@ -767,31 +767,6 @@ class UserChatService:
         except HeinzelError:
             return True
 
-    def _abandonment_state(
-        self, session: str, request: str, accepted: SessionEvent, starts: list[SessionEvent]
-    ) -> tuple[dict[str, JsonValue], bool]:
-        """What the record of a set-aside turn says beside its owner, and whether the turn never started.
-
-        A person's own message that was never answered can be left as an expired one always could. It is recorded as
-        one, which every installed version reads, and as `withdrawn`, which tells the two apart.
-
-        Raises:
-            HeinzelError: If the request is neither an allowed unstarted turn nor a single recorded start.
-        """
-        origin = accepted.data.get("origin")
-        if starts:
-            if len(starts) != 1 or starts[0].data.get("message_id") != request:
-                msg = "Only one recorded start of a stopped turn can be set aside"
-                raise HeinzelError(msg)
-            return {}, False
-        if origin == "daemon":
-            return {"unstarted": True}, True
-        if origin not in _HEADS:
-            msg = "Only a stopped turn, or an unanswered message of your own or of the background service, can be left"
-            raise HeinzelError(msg)
-        withdrawn = self._crud.read_message(session, accepted).status != "expired"
-        return {"unstarted": True, "expired_input": True, **({"withdrawn": True} if withdrawn else {})}, True
-
     def abandon(
         self, session: str, request: str, *, expected_status: Literal["pending", "unresolved"] = "unresolved"
     ) -> UserTurnResolution:
@@ -810,7 +785,9 @@ class UserChatService:
                 starts = [e for e in events if e.kind == "interactive.started" and e.key == turn]
                 resolutions = [e for e in events if e.kind == "interactive.abandoned" and e.key == turn]
                 accepted = next(e for e in events if e.kind == "message.accepted" and e.key == f"message-{request}")
-                facts, unstarted = self._abandonment_state(session, request, accepted, starts)
+                facts, unstarted = leaving(
+                    request, accepted, starts, lambda: self._crud.read_message(session, accepted).status == "expired"
+                )
                 if expected_status != ("pending" if unstarted else "unresolved"):
                     msg = "The turn state changed; inspect it and confirm again"
                     raise HeinzelError(msg)

@@ -5,6 +5,8 @@ __lazy_modules__ = [
     "heinzel.modules.system.ui._effects",
     "heinzel.modules.system.ui._models",
     "heinzel.modules.system.ui._pages",
+    "heinzel.modules.system.ui._shapes",
+    "heinzel.modules.system.ui._waiting",
 ]
 
 import inspect
@@ -12,9 +14,9 @@ import json
 import shlex
 from collections.abc import Callable, Mapping
 from dataclasses import dataclass
-from typing import Annotated, Any, Literal
+from typing import Any, Literal
 
-from pydantic import BaseModel, Field, JsonValue, TypeAdapter, ValidationError
+from pydantic import BaseModel, JsonValue, TypeAdapter, ValidationError
 
 from heinzel import (
     ActionLet,
@@ -37,16 +39,13 @@ from heinzel import (
     StatusLet,
     ViewLet,
     WidgetLet,
-    WidgetView,
     WidgetViews,
     clean_text,
 )
 from heinzel.kernel import (
-    Badge,
     Effect,
     LayerLet,
     OperationCall,
-    Widget,
     operation_path,
     plugin_icons,
     public_parameters,
@@ -68,6 +67,8 @@ from heinzel.modules.system.ui._models import (
     WidgetEntry,
 )
 from heinzel.modules.system.ui._pages import own_page, page_problem
+from heinzel.modules.system.ui._shapes import BADGE, ITEM, VIEW_ID, widget_shape
+from heinzel.modules.system.ui._waiting import asks_a_service, counting, numbers
 
 HEAD = "web"
 """The head the app calls operations through; a source or an operation effect must be exposed there."""
@@ -77,25 +78,6 @@ KEY = f"{SECTION}.contributions"
 VIEWS_KEY = f"{SECTION}.views"
 
 KINDS: dict[Kind, type[ContributionLet]] = {"status": StatusLet, "action": ActionLet, "widget": WidgetLet}
-_ITEM = TypeAdapter(StatusItem | None)
-_WIDGET: TypeAdapter[Any] = TypeAdapter(Widget | None)
-_VIEWS: TypeAdapter[Any] = TypeAdapter(WidgetViews)
-_VIEW_ID: TypeAdapter[str] = TypeAdapter(Annotated[str, WidgetView.model_fields["id"]])
-
-
-def _widget_shape(value: object) -> Any:  # noqa: ANN401 - a Widget, WidgetViews or None
-    """Check a widget view's result against the shape it means, so a problem names that shape's fields alone."""
-    several = isinstance(value, dict) and "views" in value
-    return (_VIEWS if several else _WIDGET).validate_python(value)
-
-
-_BADGE: TypeAdapter[Any] = TypeAdapter(Badge | None)
-_COUNT: TypeAdapter[int | None] = TypeAdapter(Annotated[int, Field(strict=True, ge=0)] | None)
-
-
-def _counts(let: NavLet) -> tuple[str | None, Callable[[Any], Any] | None]:
-    """What counts the things waiting behind an entry; none for a NavLet a plugin made before there were numbers."""
-    return getattr(let, "source", None), getattr(let, "waiting", None)
 
 
 class Unusable(Exception):  # noqa: N818 - a reason, not a crash
@@ -267,7 +249,7 @@ class UiService:
             let = contribution.let
             assert isinstance(let, StatusLet)  # noqa: S101 - picked by kind
             value, problem = self._viewed(
-                contribution.record, contribution.id, let.source, let.view, _ITEM.validate_python
+                contribution.record, contribution.id, let.source, let.view, ITEM.validate_python
             )
             if value is not None:
                 value, problem = self._with_effects(contribution.record, value)
@@ -283,7 +265,7 @@ class UiService:
         for contribution in self._pick(WidgetLet, item):
             let = contribution.let
             assert isinstance(let, WidgetLet)  # noqa: S101 - picked by kind
-            value, problem = self._viewed(contribution.record, contribution.id, let.source, let.view, _widget_shape)
+            value, problem = self._viewed(contribution.record, contribution.id, let.source, let.view, widget_shape)
             if value is not None:
                 value, problem = self._with_effects(contribution.record, value)
             views, first = (value.views, value.views[0].widget) if isinstance(value, WidgetViews) else (None, value)
@@ -353,7 +335,7 @@ class UiService:
             msg = f"No widget {item!r}; there are: {', '.join(known) or 'none'}"
             raise HeinzelError(msg)
         try:
-            _VIEW_ID.validate_python(view)
+            VIEW_ID.validate_python(view)
         except ValidationError as exc:
             msg = f"{view!r} is no view's name: {_problems(exc)}"
             raise HeinzelError(msg) from exc
@@ -385,7 +367,7 @@ class UiService:
                 effect, problem = None, f"{contribution.id} failed: {type(exc).__name__}"
             if problem is None and let.source is not None and let.badge is not None:
                 badge, problem = self._viewed(
-                    contribution.record, contribution.id, let.source, let.badge, _BADGE.validate_python
+                    contribution.record, contribution.id, let.source, let.badge, BADGE.validate_python
                 )
             entries.append(
                 ActionEntry(
@@ -487,36 +469,15 @@ class UiService:
         return sorted(entries, key=lambda entry: (entry.order, entry.id))
 
     def waiting(self) -> list[Waiting]:
-        """The number on each sidebar entry that declares one, each isolated; the only place its source runs."""
-        found: list[tuple[int, Waiting]] = []
-        for record, let in self._kernel.lets(NavLet):
-            source, count = _counts(let)
-            if source is None or count is None:
-                continue
-            item = f"{record.qualname}:{let.name}"
-            try:
-                self._kept(record, source)
-            except Unusable as exc:
-                found.append((let.order, Waiting(id=item, problem=f"{item}: {exc}")))
-                continue
-            value, problem = self._viewed(record, item, source, count, _COUNT.validate_python)
-            found.append((let.order, Waiting(id=item, count=value, problem=problem)))
-        return [entry for _, entry in sorted(found, key=lambda pair: (pair[0], pair[1].id))]
+        """The number on each sidebar entry that declares one; the only place its source runs."""
+        return numbers(self._kernel.lets(NavLet), self._uncounted, self._viewed)
 
-    def _kept(self, record: ModuleRecord, name: str) -> OperationLet:
-        """The source of a waiting number, which reads what the plugin keeps and never asks a service.
-
-        It runs every minute for as long as the app is open.
-
-        Raises:
-            Unusable: If the operation can't be a source, or requires a capability.
-        """
-        operation = self.source(record, name)
-        if operation.requires:
-            needs = ", ".join(str(requirement) for requirement in operation.requires)
-            msg = f"its source `{name}` requires {needs}; a waiting number is counted from what the plugin keeps"
-            raise Unusable(msg)
-        return operation
+    def _uncounted(self, record: ModuleRecord, name: str) -> str | None:
+        """Why the operation `name` can't be the source of a waiting number; None when it can."""
+        try:
+            return asks_a_service(self.source(record, name), name)
+        except Unusable as exc:
+            return str(exc)
 
     def _navigation(self, record: ModuleRecord, let: NavLet, *, declared: bool = True) -> NavEntry:
         settings, sidebar, problem = let.settings, let.sidebar, None
@@ -576,12 +537,9 @@ class UiService:
                     found.append((contribution.id, missing))
         found.extend((entry.id, entry.problem) for entry in self.navigation() if entry.problem is not None)
         for record, nav in self._kernel.lets(NavLet):
-            source, _ = _counts(nav)
-            try:
-                if source is not None:
-                    self._kept(record, source)
-            except Unusable as exc:
-                found.append((f"{record.qualname}:{nav.name}", str(exc)))
+            source, _ = counting(nav)
+            if source is not None and (why := self._uncounted(record, source)):
+                found.append((f"{record.qualname}:{nav.name}", why))
         found.extend((entry.id, entry.problem) for entry in self.views() if entry.problem is not None)
         found.extend(self.icon_problems())
         return found

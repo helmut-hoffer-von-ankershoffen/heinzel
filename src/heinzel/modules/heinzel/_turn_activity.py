@@ -7,11 +7,9 @@ from typing import TYPE_CHECKING, Literal, cast
 
 from pydantic import BaseModel, Field
 
-from heinzel import HeinzelError, SessionEvent
+from heinzel import HeinzelError
 
 if TYPE_CHECKING:
-    from collections.abc import Iterable
-
     from heinzel.modules.heinzel._session_crud import SessionCrud
 
 _MAX_ACTIVITY = 100
@@ -20,27 +18,6 @@ _MAX_ACTIVITY = 100
 def interactive_turn_id(request_id: str) -> str:
     """Derive the stable durable turn identity for one accepted message request."""
     return "interactive-" + hashlib.sha256(request_id.encode()).hexdigest()
-
-
-# These only ever read; running one again changes nothing.
-_READS = frozenset({"text.word_count", "hz.read", "connected_read", "connected_read_set", "unavailable"})
-
-
-def tools_called(events: "Iterable[SessionEvent]", turn: str) -> list[str]:
-    """The tools a turn had asked for, one name for each call, without those that only read."""
-    names: list[str] = []
-    for event in events:
-        name = event.data.get("tool")
-        asked = "requested" if event.kind == "interactive.tool" else "completed"
-        if (
-            event.turn == turn
-            and event.kind in {"interactive.tool", "interactive.skill-tool"}
-            and event.data.get("status") == asked
-            and isinstance(name, str)
-            and name not in _READS
-        ):
-            names.append(name)
-    return names
 
 
 class ToolActivity(BaseModel):
