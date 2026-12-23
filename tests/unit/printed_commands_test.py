@@ -55,6 +55,10 @@ def test_every_command_hz_shows_exists_with_its_options_and_arguments(root):
         ("hz team show payments", "hz team show takes no 'payments'"),
         ("Report first: hz report <id> heartbeat", "hz report has no command before 'heartbeat'"),
         ("Run hz\nsystem nope.", "hz system has no command 'nope'"),
+        ("hz web open", "hz has no command 'web'"),
+        ("hz daemon restart", "hz has no command 'daemon'"),
+        ("In a terminal: hz web serve", "hz has no command 'web'"),
+        ("Run `hz kernel status`.", "hz has no command 'kernel'"),
     ],
 )
 def test_a_command_that_does_not_work_is_found(root, text, why):
@@ -76,6 +80,9 @@ def test_a_command_that_does_not_work_is_found(root, text, why):
         "`hz clock` comes with a plugin.",
         "`hz system doctor --help`",
         "hz doesn't know your handle yet.",
+        "hz web",
+        "The process `hz daemon` uses the most.",
+        "hz daemon is busy",
         "hz ui restart did not finish",
         "hz system config set ai.access.model openai:{}, or set its endpoint",
         "`hz --install-completion`",

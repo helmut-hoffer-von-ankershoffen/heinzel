@@ -25,7 +25,7 @@ from heinzel.modules.system.client._mcp_tokens import McpTokens
 from heinzel.modules.system.notify._store import Store
 from heinzel.modules.system.skill._export import Exporter
 from heinzel.modules.system.write import _service as write
-from heinzel.services.core._durable_state import StateUnreadableError
+from heinzel.services.core._durable_state import StateUnreadableError, load
 from heinzel.services.session._self_chat_ledger import SelfChatLedger
 
 pytestmark = pytest.mark.unit
@@ -244,6 +244,13 @@ def test_a_device_that_went_unused_stays_known_while_its_tokens_cannot_be_read(
     _, kept = access.let_unused_go(lambda _due: None)
     assert (kept, forgotten) == (["phone (read)"], [{"1"}])
     assert [row.get("made_on", row) for row in _json(tokens.path)] == [None, "cli", newer]
+
+
+def test_a_list_nested_too_deeply_is_damaged_like_any_other(tmp_path: Path):
+    path = tmp_path / "list.json"
+    path.write_text("[" * 100_000, encoding="utf-8")
+    assert load(path, "The list", json.loads, list) == []
+    assert len(list(tmp_path.glob("list.json.damaged-*"))) == 1
 
 
 def test_a_ledger_that_does_not_fit_is_kept_not_lost(tmp_path: Path):

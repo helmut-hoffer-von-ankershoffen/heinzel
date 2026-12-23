@@ -1,4 +1,5 @@
 import email.message
+import errno
 import io
 import json
 import shlex
@@ -22,7 +23,6 @@ from heinzel.modules.system.updater import _update_install
 from heinzel.modules.system.updater._adapter_state import FileInstallationState
 from heinzel.modules.system.updater._update import UpdateService
 from heinzel.modules.system.updater._update_rules import blocking_plugins, core_line
-from heinzel.modules.system.updater._update_steps import Steps
 from heinzel.services.install import _chosen_wheel
 
 pytestmark = pytest.mark.unit
@@ -2775,32 +2775,108 @@ class NextOnDev(FakeChannels):
         return EdgeRelease("0.6.0", NEXT_WHEEL, "a" * 64)
 
 
-def by_hand(service):
-    """The update of a person, after the look for an interrupted update, which needs a real tool."""
-    return service._by_hand(Steps(service._progress, [], 0, desktop=None, daemon=False), None, "0.5.0", "edge")
+GOOD_NOTE = json.dumps({"chosen": EDGE_WHEEL, "own": [], "before": []}).encode()
+DAMAGED_NOTES = {
+    "text": b"damaged",
+    "half": GOOD_NOTE[:40],
+    "one byte in the address": GOOD_NOTE.replace(b"heinzel-0", b"heinzel-\xff"),
+    "random bytes": bytes(range(256)),
+    "zeros": bytes(300),
+    "too large": b"[" * 20_000,
+}
 
 
-def test_an_update_by_hand_says_which_choice_it_replaces_and_then_hz_goes_on(tmp_path, monkeypatch):
+@pytest.fixture
+def chosen(tmp_path):
+    """An hz whose release a person chose, with a newer one on Dev; its update starts as `hz system update` does."""
     service = _channels(_edge_pin(), NextOnDev())
     service._state = FileInstallationState(tmp_path)
     service._progress = Rows()
+    service.prepare = lambda *_: None  # looks for an interrupted update, which needs a real tool
     _chosen_wheel.note_chosen(tmp_path, EDGE_WHEEL)
-    (tmp_path / _chosen_wheel.NOTE).write_text("damaged")
-    said_before, record = [], service._install
+    assert json.loads((tmp_path / _chosen_wheel.NOTE).read_bytes()) == json.loads(GOOD_NOTE)
+    return service
+
+
+def said(service):
+    return [detail for id_, _, detail in service._progress.rows if id_.startswith("again:")]
+
+
+def reads(monkeypatch, note, *fail):
+    """Fail the n-th reads of the note, as without free file handles; how many there were."""
+    real, count = Path.read_bytes, []
+
+    def read(self):
+        if self == note:
+            count.append(self)
+            if len(count) in fail:
+                raise OSError(errno.EMFILE, "Too many open files")
+        return real(self)
+
+    monkeypatch.setattr(Path, "read_bytes", read)
+    return count
+
+
+@pytest.mark.parametrize("damage", DAMAGED_NOTES.values(), ids=DAMAGED_NOTES)
+@pytest.mark.parametrize(("channel", "current"), [("edge", "0.5.0"), ("edge", "0.6.0"), ("stable", "0.5.0")])
+def test_an_update_by_hand_ends_every_damage_of_the_note(chosen, tmp_path, damage, channel, current):
+    """One byte that is no text ended every form of the update with a UnicodeDecodeError, and it was the way out."""
+    note = tmp_path / _chosen_wheel.NOTE
+    note.write_bytes(damage)
+    assert not _chosen_wheel.follows(tmp_path, _edge_pin(), channel)
+    chosen.update(current=current, channel=channel)
+    follows = "Dev" if channel == "edge" else "Stable"
+    [row] = said(chosen)
+    assert row.startswith(f"Your earlier choice can't be read; hz {current} may be one. This update follows {follows}")
+    assert _chosen_wheel.follows(tmp_path, _edge_pin(), channel)
+    assert [copy.read_bytes() for copy in note.parent.glob(f"{note.name}.damaged-*")] == [damage]
+    chosen._progress.rows.clear()
+    chosen.update(current=current, channel=channel)
+    assert said(chosen) == []
+
+
+@pytest.mark.parametrize("damage", DAMAGED_NOTES.values(), ids=DAMAGED_NOTES)
+def test_naming_the_release_again_keeps_it_after_every_damage(chosen, tmp_path, damage):
+    (tmp_path / _chosen_wheel.NOTE).write_bytes(damage)
+    chosen.update(EDGE_WHEEL, current="0.5.0")
+    assert _chosen_wheel.unsure(tmp_path, _edge_pin()) is None
+    assert not _chosen_wheel.follows(tmp_path, _edge_pin(), "edge")
+
+
+def test_an_update_by_hand_says_which_choice_it_replaces_before_it_does(chosen, tmp_path, monkeypatch):
+    before, record = [], chosen._install
 
     def install(*args, **kwargs):
-        said_before.extend(service._progress.rows)
+        before.extend(said(chosen))
         return record(*args, **kwargs)
 
-    monkeypatch.setattr(service, "_install", install)
-    by_hand(service)
-    [row] = [detail for id_, _, detail in said_before if id_ == "again:your-choice"]
-    assert "can't read whether you chose hz 0.5.0 yourself. This update replaces it" in row
-    assert _chosen_wheel.follows(tmp_path, _edge_pin(), "edge")
+    monkeypatch.setattr(chosen, "_install", install)
+    chosen.update(current="0.5.0", channel="edge")
+    [row] = before
+    assert row.startswith("You chose hz 0.5.0 yourself. This update replaces it if Dev has a newer one")
+    assert _chosen_wheel.follows(tmp_path, CorePin("url", f"heinzel @ {NEXT_WHEEL}", NEXT_WHEEL), "stable")
 
-    service._progress.rows.clear()
-    by_hand(service)
-    assert not [id_ for id_, *_ in service._progress.rows if id_.startswith("again:")]
+
+@pytest.mark.parametrize("fail", [(2,), (2, 3), (3,), (2, 3, 4, 5)])
+def test_a_note_that_cannot_be_read_for_a_moment_costs_no_choice(chosen, tmp_path, monkeypatch, fail):
+    """With nothing newer the good note was set aside then, and hz replaced the chosen release by itself later."""
+    note = tmp_path / _chosen_wheel.NOTE
+    reads(monkeypatch, note, *fail)
+    chosen.update(current="0.6.0", channel="edge")
+    assert chosen.installs == []
+    monkeypatch.undo()
+    assert json.loads(note.read_bytes()) == json.loads(GOOD_NOTE)
+    for channel in ("stable", "beta", "edge"):
+        assert not _chosen_wheel.follows(tmp_path, _edge_pin(), channel)
+
+
+def test_an_update_by_hand_is_refused_while_the_note_cannot_be_read(chosen, tmp_path, monkeypatch):
+    note = tmp_path / _chosen_wheel.NOTE
+    reads(monkeypatch, note, 1)
+    with pytest.raises(HeinzelError, match=r"\(no free file handles\); nothing was changed\. Try again"):
+        chosen.update(current="0.5.0", channel="edge")
+    assert (chosen.installs, said(chosen)) == ([], [])
+    assert not _chosen_wheel.follows(tmp_path, _edge_pin(), "edge")
 
 
 def test_only_an_update_by_hand_takes_todays_signed_list_as_a_new_start(tmp_path, monkeypatch):
@@ -2808,14 +2884,14 @@ def test_only_an_update_by_hand_takes_todays_signed_list_as_a_new_start(tmp_path
     asked = []
 
     class List:
-        unread = True
+        problem = "damaged"
 
         def __init__(self, repository, cache):
             assert (repository, cache) == ("owner/name", tmp_path)
 
         def read(self, _timeout):
             asked.append(_channel_file._BY_HAND.get())
-            List.unread = False
+            List.problem = None
 
     monkeypatch.setattr(_channel_file, "ChannelFile", List)
     releases = FakeChannels()
@@ -2828,18 +2904,16 @@ def test_only_an_update_by_hand_takes_todays_signed_list_as_a_new_start(tmp_path
     assert [id_ for id_, *_ in service._progress.rows if id_.startswith("again:")] == ["again:signed-list"]
 
 
-def test_an_update_by_hand_that_fails_leaves_the_choice(tmp_path, monkeypatch):
-    service = _channels(_edge_pin(), NextOnDev())
-    service._state = FileInstallationState(tmp_path)
-    _chosen_wheel.note_chosen(tmp_path, EDGE_WHEEL)
+def test_an_update_by_hand_that_fails_leaves_the_choice(chosen, tmp_path, monkeypatch):
     (tmp_path / _chosen_wheel.NOTE).write_text("damaged")
 
     def fails(*_args, **_kwargs):
-        raise HeinzelError
+        msg = "no"
+        raise HeinzelError(msg)
 
-    monkeypatch.setattr(service, "_install", fails)
+    monkeypatch.setattr(chosen, "_install", fails)
     with pytest.raises(HeinzelError):
-        by_hand(service)
+        chosen.update(current="0.5.0", channel="edge")
     assert _chosen_wheel.unsure(tmp_path, _edge_pin())
 
 

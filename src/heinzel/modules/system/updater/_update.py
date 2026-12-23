@@ -670,7 +670,7 @@ class UpdateService(UpdateChannels):
             current=current,
             latest=latest,
             target=latest if latest is not None and channel != "main" and is_newer(latest, current) else None,
-            core="\n".join([core_line(current, latest, channel, self._lookup_failure), *self._again(current).values()]),
+            core=self._said_before(core_line(current, latest, channel, self._lookup_failure), current, channel),
             plugins=plans,
             desktop=self._app_comes_along(latest or current),
             desktop_running=self._app_comes_along(latest or current) and self._running(),

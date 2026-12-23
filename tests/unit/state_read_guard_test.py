@@ -159,7 +159,6 @@ ALLOWED: dict[tuple[str, str], str] = {
     ("services/core/_desktop_update_promise.py", "promise_update_on_quit"): WHOLE,
     ("services/core/_github_limit.py", "waits_until"): CACHE,
     ("services/install/_chosen_wheel.py", "_followed_dev"): RUNTIME,
-    ("services/install/_chosen_wheel.py", "_read"): GATE,
     ("services/install/_installation_continuity.py", "_metadata"): RUNTIME,
     ("services/install/_installation_continuity.py", "matches"): RUNTIME,
     ("services/install/_release.py", "ReleaseCache._read"): CACHE,
