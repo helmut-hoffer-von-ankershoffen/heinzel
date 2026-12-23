@@ -22,6 +22,17 @@ export function applyTheme(theme: Theme = resolve(stored())): void {
   document.documentElement.style.colorScheme = theme;
 }
 
+/**
+ * Follow the system for the life of the page, unless the person picked light or dark. Not left to the theme button: on a
+ * phone it exists only while the menu is open, and a page open at dusk stayed white all night.
+ */
+export function followSystem(): () => void {
+  const media = window.matchMedia?.("(prefers-color-scheme: dark)");
+  const follow = () => applyTheme();
+  media?.addEventListener("change", follow);
+  return () => media?.removeEventListener("change", follow);
+}
+
 const CHANGED = "hz:mode";
 
 /** The mode and a setter; every user of the hook follows a change made by another. */
