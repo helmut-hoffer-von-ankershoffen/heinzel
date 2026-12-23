@@ -18,8 +18,46 @@ import UserNotifications
         print("PASS: a page made anew keeps its place")
     }
 
-    @MainActor static func main() {
+    /// Removed on the Mac, and the widgets' refresh hears it before the countdown: their sign-in goes, and the countdown's
+    /// next read finds none and learns nothing. The page's report has to end it then.
+    @MainActor static func aRefusalHeardElsewhereEndsTheCountdown() async {
+        let studio = Endpoint("https://studio.example")!, attic = Endpoint("https://attic.example")!
+        let notices = WorkspaceNotifications.shared, pushes = PushNotifications.shared
+        var chosen: String? = "https://studio.example", links = 1, card: String? = "Supplier review"
+        pushes.endCountdown(of: { chosen }) { card = nil }
+        func read() async {
+            let standing = await AttentionStanding.read(gone: {
+                AttentionStanding.gone(workspace: chosen, shared: false, inKeychain: false, renewing: false)
+            }, find: {
+                let refused = AttentionClient(origin: studio.origin) { request in
+                    (Data(), HTTPURLResponse(url: request.url!, statusCode: 401, httpVersion: nil, headerFields: nil)!)
+                }!
+                return Array(repeating: AttentionLink(client: refused, token: "t", workspaceID: "w", scope: "s"), count: links)
+            })
+            if case .ended = standing { card = nil }
+        }
+
+        links = 0
+        await read()
+        precondition(card != nil, "a missing sign-in alone is no refusal: it may be one that is being renewed")
+        pushes.signedOut(scope: notices.scope(for: attic))
+        precondition(card != nil, "another workspace refused this phone")
+        pushes.signedOut(scope: notices.scope(for: studio))
+        precondition(card == nil, "the page heard the refusal: the card may neither stay nor ring")
+
+        // The other order, and a removal, which has no chosen workspace any more when it says so.
+        (card, links) = ("Supplier review", 1)
+        await read()
+        precondition(card == nil)
+        (card, chosen) = ("Supplier review", "")
+        pushes.signedOut(scope: notices.scope(for: studio), removed: true)
+        precondition(card == nil)
+        print("PASS: a refusal ends the countdown, whoever hears it first")
+    }
+
+    @MainActor static func main() async {
         placesAreKept()
+        await aRefusalHeardElsewhereEndsTheCountdown()
         typealias Case = (UNAuthorizationStatus, UNNotificationSetting, UNNotificationSetting, Bool?,
                           WorkspaceAlertAccess, String)
         var cases: [Case] = [

@@ -316,6 +316,9 @@ struct HeinzelApp: App {
         // At launch: a Lock Screen button or a notification may be what started the app.
         AttentionPhone.install(links: { PhoneCountdown.links() }, gone: { PhoneCountdown.gone() },
                                signer: { PhoneCountdown.signer() })
+        PushNotifications.shared.endCountdown(of: { UserDefaults.standard.string(forKey: "serverOrigin") }) {
+            AttentionPhone.shared?.forget()
+        }
         #endif
     }
 
@@ -2757,9 +2760,11 @@ struct ConnectionView: View {
                 return
             }
             if message.blocksSession { confirmedOrigin = nil }
+            if message.revokesAccess && endpoint.origin.scheme == "https" {
+                PushNotifications.shared.signedOut(scope: WorkspaceNotifications.shared.scope(for: endpoint))
+            }
             if message == .signIn && endpoint.origin.scheme == "https" {
                 needsSignIn.insert(endpoint.origin)
-                PushNotifications.shared.signedOut(scope: WorkspaceNotifications.shared.scope(for: endpoint))
                 // The navigation error has no captured secure activation.
                 // Do not let it revoke a newer credential at this origin.
                 let signInWidgetToken = ActivityWidgetData.legacyRefreshToken()
@@ -3162,6 +3167,7 @@ struct ConnectionView: View {
         Image("StartupIcon")
             .accessibilityElement()
             .accessibilityLabel(startupText)
+            .accessibilityHidden(startupSpeaks)  // the words under it say the same
             .overlay(alignment: .top) {
                 if startupSpeaks {
                     VStack(spacing: 18) {
@@ -4227,10 +4233,10 @@ struct ConnectionView: View {
                 connectionIssue = lost.issue
                 if lost.issue.blocksSession {
                     confirmedOrigin = nil
-                    if lost.issue == .signIn {
-                        needsSignIn.insert(watch.origin)
+                    if lost.issue.revokesAccess {
                         PushNotifications.shared.signedOut(scope: WorkspaceNotifications.shared.scope(for: target))
                     }
+                    if lost.issue == .signIn { needsSignIn.insert(watch.origin) }
                 }
             }
         })

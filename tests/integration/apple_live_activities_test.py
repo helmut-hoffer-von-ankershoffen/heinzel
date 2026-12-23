@@ -148,6 +148,13 @@ def test_signing_out_and_removing_a_workspace_end_its_countdown() -> None:
     assert "signedOut(scope: WorkspaceNotifications.shared.scope(for: removed), removed: true)" in removal
     chosen = removal.split("if serverOrigin == item.address {", 1)[1].split("\n        }\n", 1)[0]
     assert chosen.index('serverOrigin = ""') < chosen.index(forgets)
+    # A refusal goes the same way, whichever part of the app hears it (the third review: the widgets heard it first).
+    assert forgets in source.split("PushNotifications.shared.endCountdown(of:", 1)[1].split("\n        }\n", 1)[0]
+    report = source.split("}, reportError: { message in", 1)[1].split("}, appearance:", 1)[0]
+    lost = source.split("            case .lost(let lost):", 1)[1].split("\n        })\n", 1)[0]
+    for heard in (report, lost):
+        refused = heard.split("revokesAccess", 1)[1].split("}", 1)[0]
+        assert "PushNotifications.shared.signedOut(scope:" in refused, "401 and 403 alike"
     phone = (ROOT / "apple/App/LiveActivityController.swift").read_text(encoding="utf-8")
     clear = phone.split("    private func clear() async {", 1)[1].split("\n    }\n", 1)[0]
     assert "LiveActivityController.forget()" in clear

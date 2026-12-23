@@ -195,11 +195,25 @@ final class PushNotifications {
         return device.map { ["device": $0] } ?? [:]
     }
 
-    /// Signed out of `scope`, or its hz refused this device: no push of it can be opened from now on, and hz is told to
-    /// send none. The person's choice comes back with the sign-in (`signedIn`), unless the workspace was removed.
+    private var endsCountdown: (String) -> Void = { _ in }
+
+    /// The iPhone's countdown ends with the sign-in of the workspace it is of, whoever hears of that first. The page's
+    /// or the widgets' refresh may get hz's refusal before the countdown does, and then it has nothing left to ask with:
+    /// it would never hear the refusal itself. `chosen`: that workspace's address; none, and there is no countdown to keep.
+    func endCountdown(of chosen: @escaping () -> String?, _ forget: @escaping () -> Void) {
+        endsCountdown = { scope in
+            let chosen = chosen() ?? ""
+            if chosen.isEmpty || chosen == scope { forget() }
+        }
+    }
+
+    /// Signed out of `scope`, or its hz refused this device: what still speaks for it on this device ends here. The
+    /// countdown goes, no push of it can be opened from now on, and hz is told to send none. The person's choice comes
+    /// back with the sign-in (`signedIn`), unless the workspace was removed.
     /// `signIn`: the iCloud sign-in where it is gone from here already; it is used now and not kept.
     @discardableResult
     func signedOut(scope: String, removed: Bool = false, signIn: String? = nil) -> Task<Void, Never>? {
+        endsCountdown(scope)
         guard let store = PushKeyStore.current else { return nil }
         if let identity = store.load(workspace: scope), let origin = URL(string: scope), origin.scheme == "https" {
             let key = store.actionKey(workspace: scope)?.rawRepresentation
