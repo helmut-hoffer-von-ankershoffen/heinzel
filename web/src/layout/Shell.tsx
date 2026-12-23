@@ -25,6 +25,7 @@ import { cn } from "@/lib/utils";
 import { useVisualViewport } from "@/lib/viewport";
 import { anchorWorkspace } from "@/lib/workspaceAnchor";
 import { useNativeContract } from "@/native/useNativeContract";
+import { NotPairedNotice } from "@/notifications/NotPairedNotice";
 import { useNoticeStream } from "@/notifications/useNoticeStream";
 import { usePushRegistration } from "@/notifications/usePushRegistration";
 import { Onboarding } from "@/onboarding/OnboardingWizard";
@@ -798,6 +799,7 @@ function Layout() {
         </aside>
       )}
       <div ref={area} inert={inlineOpen} className="workspace-area relative flex min-w-0 flex-1 flex-col">
+        <NotPairedNotice />
         <div ref={belowHeader} hidden={beside || full} className="shrink-0" />
         <div
           ref={scroller}
