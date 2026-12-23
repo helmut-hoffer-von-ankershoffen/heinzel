@@ -811,8 +811,8 @@ struct AttentionPresentation: Equatable, Sendable {
                 line = "\(next) in \(Self.plural(minutes))."
             } else {
                 line = ["\(next) at \(clock(object.target)).", "\(next) in \(Self.plural(minutes)).",
-                        "\(Self.plural(minutes)). Time to get up.", "One minute. They are waiting.", "Now.",
-                        "\(-minutes) min late."][stage]
+                        "\(Self.plural(minutes)). Time to get up for \(next).", "One minute to \(next). They are waiting.",
+                        "\(next) now.", "\(-minutes) min late for \(next)."][stage]
             }
         } else if object.mode == .meetNone {
             line = ["\(current) ends at \(clock(object.target)).", "\(Self.plural(minutes)) left. Decide, and who does what.",
@@ -829,7 +829,7 @@ struct AttentionPresentation: Equatable, Sendable {
                     "\(Self.plural(minutes)). Wrap up, then \(next).",
                     "One minute, then \(next).",
                     object.gap > 0 ? "Time is up. \(next) in \(Self.plural(object.gap))."
-                        : object.told ? "Time is up. They expect you now." : "\(next) now. \(current) is over time.",
+                        : object.told ? "Time is up. They expect you in \(next) now." : "\(next) now. \(current) is over time.",
                     "\(-minutes) min late for \(next)."][stage]
         }
 

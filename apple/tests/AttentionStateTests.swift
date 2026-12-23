@@ -27,6 +27,7 @@ struct AttentionStateTests {
         theRowOfAnOlderHz()
         try theSignedFixtureVerifies(Data(contentsOf: URL(fileURLWithPath: fixtures + "/device-action-signed.json")))
         try await theClientReadsAndActs(object, data)
+        await whatARefusalMeans(data)
         print("attention probe passed")
     }
 
@@ -87,11 +88,11 @@ struct AttentionStateTests {
             (.free, [
                 (-10, "Supplier review at 11:00.", .none, .silent, .silent, .silent),
                 (-5, "Supplier review in 5 minutes.", .none, .chime, .sound, .sound),
-                (-2, "2 minutes. Time to get up.", .amber, .chime, .soundAndHaptic, .soundAndHaptic),
-                (-1, "One minute. They are waiting.", .amber, .ringRepeating, .sound, .sound),
-                (0, "Now.", .red, .ringOnce, .haptic, .haptic),
-                (1, "1 min late.", .red, .silent, .silent, .silent),
-                (2, "2 min late.", .red, .ringOnce, .sound, .sound),
+                (-2, "2 minutes. Time to get up for Supplier review.", .amber, .chime, .soundAndHaptic, .soundAndHaptic),
+                (-1, "One minute to Supplier review. They are waiting.", .amber, .ringRepeating, .sound, .sound),
+                (0, "Supplier review now.", .red, .ringOnce, .haptic, .haptic),
+                (1, "1 min late for Supplier review.", .red, .silent, .silent, .silent),
+                (2, "2 min late for Supplier review.", .red, .ringOnce, .sound, .sound),
                 (5, "Missed: Supplier review. Recorded.", .none, .silent, .silent, .silent),
             ]),
             (.meetNone, [
@@ -168,7 +169,7 @@ struct AttentionStateTests {
     static func toldGoingDoneMutedAndSkipped() {
         let later = boundary + 600
         precondition(at(0, make(.free, told: true, target: later)).line == "They know: you join at 11:10.")
-        precondition(at(0, make(.meetFollow, told: true)).line == "Time is up. They expect you now.")
+        precondition(at(0, make(.meetFollow, told: true)).line == "Time is up. They expect you in Supplier review now.")
         precondition(at(0, make(.meetFollow, told: true)).detail == "Next: Supplier review · 11:00 · told: you join 11:00")
         precondition(at(0, make(.meetNone)).detail == "Roadmap sync · nothing after")
         precondition(at(0, make(.free)).detail == "Supplier review · 11:00")
@@ -218,16 +219,17 @@ struct AttentionStateTests {
         precondition(at(-2, wordy).line == "2 minutes. Wrap up, then \(cut).", at(-2, wordy).line)
         precondition(at(0, wordy).line == "\(cut) now. \(cut) is over time.")
         precondition(at(-2, wordy).detail == "Next: \(cut) · 11:00")
-        precondition(at(0, make(.free)).line == "Now." && at(-5, make(.free)).line == "Supplier review in 5 minutes.")
+        precondition(at(0, make(.free)).line == "Supplier review now." && at(-5, make(.free)).line == "Supplier review in 5 minutes.")
         var invited = make(.free)
         invited.quiet = true
         precondition((-10...2).allSatisfy { at($0, invited).macSound == .silent && at($0, invited).phoneSound == .silent })
         precondition((-10...2).allSatisfy { at($0, invited).colour == .none }, "no amber or red for an unanswered one")
         precondition(at(-1, invited, locked: true).macSound == .nothing)
-        precondition(at(-1, make(.free)).line == "One minute. They are waiting." && at(-2, make(.free)).line == "2 minutes. Time to get up.")
+        precondition(at(-1, make(.free)).line == "One minute to Supplier review. They are waiting."
+            && at(-2, make(.free)).line == "2 minutes. Time to get up for Supplier review.")
         precondition(at(-1, invited).line == "Supplier review in 1 minute." && at(-2, invited).line == "Supplier review in 2 minutes.",
                      "nobody waits for an unanswered invitation or a block of one's own: it does not press")
-        precondition(at(-5, invited).line == at(-5, make(.free)).line && at(0, invited).line == "Now.")
+        precondition(at(-5, invited).line == at(-5, make(.free)).line && at(0, invited).line == "Supplier review now.")
         let muted = at(-2, make(.free, muted: true))
         precondition(muted.macSound == .muted && muted.phoneSound == .muted)
         let skipped = at(-2, make(.free, skip: true))
@@ -318,6 +320,75 @@ struct AttentionStateTests {
         }
     }
 
+    /// Only a refusal of hz ends the countdown on this phone, or a sign-in that is gone for sure. No answer, an answer that
+    /// takes too long and one that says nothing change nothing, also while the widgets' credential is being renewed.
+    @MainActor static func whatARefusalMeans(_ body: Data) async {
+        enum Answer { case status(Int), offline, late }
+        final class Phone {
+            /// What each look finds, the last one again.
+            var looks: [[(token: String, answer: Answer, renewing: Bool)]]
+            var gone = false, refused: [String] = []
+            init(_ looks: [[(String, Answer, Bool)]]) { self.looks = looks.map { $0.map { (token: $0.0, answer: $0.1, renewing: $0.2) } } }
+        }
+        func reads(_ phone: Phone) async -> String {
+            let standing = await AttentionStanding.read(gone: { phone.gone }, find: {
+                let look = phone.looks.count > 1 ? phone.looks.removeFirst() : phone.looks.first ?? []
+                return look.map { found in
+                    let client = AttentionClient(origin: URL(string: "https://hz.example")!, perform: { request in
+                        switch found.answer {
+                        case .status(let code): try await answering(code, body)(request)
+                        case .offline: throw URLError(.notConnectedToInternet)
+                        case .late: throw URLError(.timedOut)
+                        }
+                    })!
+                    return AttentionLink(client: client, token: found.token, workspaceID: "w", scope: "s", renewing: found.renewing,
+                                         refused: { phone.refused.append(found.token) })
+                }
+            })
+            return switch standing {
+            case .served(let response, let link): "\(link.token) \(response == nil ? "none" : "served")"
+            case .unknown: "unknown"
+            case .ended: "ended"
+            }
+        }
+        let table: [(String, [[(String, Answer, Bool)]], String)] = [
+            ("answered", [[("a", .status(200), false)]], "a served"), ("off", [[("a", .status(404), false)]], "a none"),
+            ("no answer", [[("a", .offline, false)]], "unknown"), ("timeout", [[("a", .late, false)]], "unknown"),
+            ("503", [[("a", .status(503), false)]], "unknown"), ("refused", [[("a", .status(401), false)]], "ended"),
+            ("renewed meanwhile", [[("a", .status(401), false)], [("b", .status(200), false)]], "b served"),
+            ("the other sign-in counts", [[("a", .status(401), false), ("b", .status(200), false)]], "b served"),
+            ("refused, then no answer", [[("a", .status(401), false), ("b", .status(503), false)]], "unknown"),
+            ("both refused", [[("a", .status(401), false), ("b", .status(401), false)]], "ended"),
+            ("during a renewal the old one still reads", [[("a", .status(200), true)]], "a served"),
+            ("during a renewal, no answer", [[("a", .offline, true)]], "unknown"),
+            ("during a renewal, timeout", [[("a", .late, true)]], "unknown"),
+            ("during a renewal, 503", [[("a", .status(503), true)]], "unknown"),
+            ("hz took the new one, its answer was lost", [[("a", .status(401), true)]], "unknown"),
+            ("no sign-in, nobody knows why", [[]], "unknown"),
+        ]
+        for (name, looks, expected) in table {
+            let got = await reads(Phone(looks))
+            precondition(got == expected, "\(name): \(got)")
+        }
+        let taken = Phone([[]]), out = Phone([[("a", .status(401), false)]]), renewed = Phone([[("a", .status(401), true)]])
+        taken.gone = true
+        let left = await (reads(taken), reads(out), reads(renewed))
+        precondition(left == ("ended", "ended", "unknown") && out.refused == ["a"] && renewed.refused.isEmpty,
+                     "the widgets' data goes with a refused credential, never with one that is being renewed")
+
+        // A paired phone is never gone by itself, whatever is missing; the iCloud phone is once the Mac took the sign-in back.
+        func gone(_ workspace: String?, shared: Bool, _ inKeychain: Bool?, renewing: Bool = false) -> Bool {
+            AttentionStanding.gone(workspace: workspace, shared: shared, inKeychain: inKeychain, renewing: renewing)
+        }
+        precondition(gone("", shared: false, nil) && gone(nil, shared: true, true), "signed out")
+        for inKeychain in [true, false, nil] {
+            for renewing in [true, false] { precondition(!gone("https://a", shared: false, inKeychain, renewing: renewing)) }
+        }
+        precondition(gone("https://a", shared: true, false))
+        precondition(!gone("https://a", shared: true, nil) && !gone("https://a", shared: true, true), "locked, or still there")
+        precondition(!gone("https://a", shared: true, false, renewing: true))
+    }
+
     static func theClientReadsAndActs(_ object: AttentionObject, _ body: Data) async throws {
         let origin = URL(string: "https://hz.example")!
         for refused in ["http://hz.example", "https://a@hz.example", "https://hz.example/x", "file:///x"] {
@@ -382,5 +453,28 @@ struct AttentionStateTests {
         let garbled = await AttentionClient(origin: origin, perform: answering(200, Data("{".utf8)))!
             .act(.ended(object), signer: signer)
         precondition(garbled == .unconfirmed)
+        try await theICloudSignInAnswersToo(object, response, body)
+    }
+
+    /// A phone signed in only through iCloud has no action key: it sends what the web app sends, and understands it.
+    static func theICloudSignInAnswersToo(_ object: AttentionObject, _ response: AttentionResponse, _ body: Data) async throws {
+        let origin = URL(string: "https://hz.example")!
+        let sent = try AttentionClient(origin: origin)!.actRequest(.mute(object, on: true), signIn: "hzd_x")
+        precondition(sent.url?.path == "/api/org/attention-web-act" && sent.httpMethod == "POST")
+        precondition(sent.value(forHTTPHeaderField: "Authorization") == "Bearer hzd_x")
+        let wrapped = try JSONDecoder().decode([String: String].self, from: sent.httpBody!)
+        precondition(wrapped == ["body": #"{"act":"mute","id":"f6d3f0142af40ce4","on":true,"rev":0}"#])
+        for (http, status, outcome) in [(200, 200, AttentionActOutcome.done(response)), (200, 409, .stale(response)),
+                                        (200, 404, .unknown), (401, 200, .refused(401))] {
+            let answer = try JSONSerialization.data(withJSONObject: ["status": status, "body": JSONSerialization.jsonObject(with: body)])
+            let got = await AttentionClient(origin: origin, perform: answering(http, answer))!.act(.goNext(object), signIn: "hzd_x")
+            precondition(got == outcome, "\(http) \(status)")
+        }
+        let garbled = await AttentionClient(origin: origin, perform: answering(200, Data("{".utf8)))!
+            .act(.ended(object), signIn: "hzd_x")
+        precondition(garbled == .unconfirmed)
+        let offline = await AttentionClient(origin: origin, perform: { _ in throw URLError(.notConnectedToInternet) })!
+            .act(.ended(object), signIn: "hzd_x")
+        precondition(offline == .unreachable)
     }
 }

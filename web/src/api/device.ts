@@ -13,20 +13,41 @@ import {
   subscribeAuthority,
 } from "./token";
 
-/** What the browser is, in words, for `hz ui --devices`: no fingerprint, just the browser, the system and the mode. */
-export function deviceName(agent: string = navigator.userAgent): string {
-  const browser = /Edg\//.test(agent)
+type AppBridge = { clientFlavor?: string; clientOS?: string };
+
+/** The system in words; an iPad's page calls itself a Mac, and only its touch screen tells the two apart. */
+function systemName(agent: string, touchPoints: number): string {
+  if (/iPhone|iPod/.test(agent)) return "iPhone";
+  if (/iPad/.test(agent) || (/Macintosh/.test(agent) && touchPoints > 1)) return "iPad";
+  if (/Android/.test(agent)) return "Android";
+  if (/Mac OS X|Macintosh/.test(agent)) return "macOS";
+  return /Linux/.test(agent) ? "Linux" : "another system";
+}
+
+/**
+ * What this is, in words, for `hz ui --devices`: no fingerprint, just the Heinzel app or the browser, the system and
+ * the mode. The app says itself which system it runs on.
+ */
+export function deviceName(
+  agent: string = navigator.userAgent,
+  touchPoints: number = navigator.maxTouchPoints ?? 0,
+  app: AppBridge | undefined = (window as Window & { heinzelDesktop?: AppBridge }).heinzelDesktop,
+): string {
+  if (app?.clientFlavor) {
+    const system = { iOS: "iPhone", iPadOS: "iPad" }[app.clientOS ?? ""] ?? app.clientOS;
+    return `Heinzel app on ${system ?? systemName(agent, touchPoints)}`;
+  }
+  const browser = /Edg(?:iOS|A)?\//.test(agent)
     ? "Edge"
-    : /Chrome\//.test(agent)
+    : /Chrome\/|CriOS\//.test(agent)
       ? "Chrome"
-      : /Firefox\//.test(agent)
+      : /Firefox\/|FxiOS\//.test(agent)
         ? "Firefox"
         : /Safari\//.test(agent)
           ? "Safari"
           : "A browser";
-  const system = /Mac OS X|Macintosh/.test(agent) ? "macOS" : /Linux/.test(agent) ? "Linux" : "another system";
   const installed = window.matchMedia?.("(display-mode: standalone)").matches ? " (installed)" : "";
-  return `${browser} on ${system}${installed}`;
+  return `${browser} on ${systemName(agent, touchPoints)}${installed}`;
 }
 
 /**

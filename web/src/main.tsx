@@ -4,7 +4,7 @@ import { App } from "@/App";
 import { dropStaleDevice, dropStaleSession, followSessions, pairDevice } from "@/api/device";
 import { adoptToken, deviceToken, followTokenLinks, sessionToken } from "@/api/token";
 import { MenuBarSurface, menuBarMode, menuBarSurface } from "@/layout/MenuBarCalendar";
-import { applyTheme } from "@/layout/theme";
+import { applyTheme, followSystem } from "@/layout/theme";
 import { expireDrafts } from "@/lib/keptDrafts";
 import { focusPressedButtons } from "@/lib/pressFocus";
 import { captureInstallPrompt } from "@/pwa/install";
@@ -50,6 +50,7 @@ async function startApp() {
   (globalThis as { hzBootRetry?: { start: (mode: string) => void } }).hzBootRetry?.start("watch");
 
   applyTheme();
+  followSystem();
   captureInstallPrompt(); // before the browser fires it, so "Install app" can offer it later
   window.addEventListener("load", () => void registerServiceWorker());
   // A new `#token=…` (e.g. after `hz ui` restarted) replaces the stored one and starts the app afresh. Registered before

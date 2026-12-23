@@ -3,7 +3,12 @@ import { useEffect, useState } from "react";
 /** The desktop app's title bar row: its height and the room the window controls take on either side (px). */
 export type Titlebar = { height: number; left: number; right: number };
 
-type Workspaces = { currentName(): Promise<string>; open(): Promise<boolean> };
+type Workspaces = {
+  currentName(): Promise<string>;
+  open(): Promise<boolean>;
+  /** Whether there is another one to go to; an older app doesn't say. */
+  several?(): Promise<boolean>;
+};
 
 type Bridge = {
   titlebar?: Titlebar | null;

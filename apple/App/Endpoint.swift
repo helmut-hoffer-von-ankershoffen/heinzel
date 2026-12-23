@@ -637,6 +637,9 @@ final class RefuseRedirects: NSObject, URLSessionTaskDelegate {
 enum ConnectionError: LocalizedError {
     case authentication, accessDenied, unverifiedWorkspace, missingCLI, startup, stopped
 
+    /// The workspace answered and said no.
+    var refuses: Bool { self == .authentication || self == .accessDenied }
+
     var errorDescription: String? {
         switch self {
         case .authentication: "Heinzel did not accept the sign-in link. Copy a fresh link from the host and try again."

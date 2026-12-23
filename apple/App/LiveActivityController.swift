@@ -75,7 +75,7 @@ enum LiveActivityController {
             NSLog("Heinzel countdown: cannot seal: %@", String(describing: error))
             return
         }
-        let update = ActivityContent(state: state, staleDate: CountdownPresentation.redraw(object))
+        let update = ActivityContent(state: state, staleDate: CountdownPresentation.staleDate(object, now: .now))
         // Ended by an earlier call (see `change`): the system removes it at its date, no app needed, and ignores a new one.
         let ended = all.filter { $0.activityState == .ended }
         let started = CountdownPresentation.Started(defaults.string(forKey: startedKey))
@@ -95,6 +95,13 @@ enum LiveActivityController {
             if began || orRemove { await endNow(old) }
         }
         defaults.set(step.remembered(started, id: id, began: began)?.stored, forKey: startedKey)
+    }
+
+    /// Ends every countdown at once and drops what is kept of it.
+    static func forget(defaults: UserDefaults = .standard) async {
+        defaults.removeObject(forKey: keptKey)
+        defaults.removeObject(forKey: startedKey)
+        await endNow(Set(Activity<MeetingActivity>.activities.filter { $0.attributes.id.hasPrefix(countdownPrefix) }.map(\.id)))
     }
 
     private nonisolated static func endNow(_ ids: Set<String>) async {
@@ -315,15 +322,6 @@ enum LiveActivityController {
     #endif
 }
 
-/// Where the countdown is read from and which workspace it belongs to.
-struct AttentionLink: Sendable {
-    let client: AttentionClient
-    let token: String
-    let workspaceID: String
-    /// The widgets' scope of the workspace, for its display key.
-    let scope: String
-}
-
 /// The iPhone's countdown: reads the object, keeps the Live Activity and the scheduled notifications matching it and
 /// sends the signed acts. The link and the signer are injected.
 @MainActor
@@ -349,14 +347,17 @@ final class AttentionPhone: ObservableObject {
     var question: AttentionOverlap? { overlap?.question(object) }
     /// The one the person said they go to.
     var chosen: AttentionOverlap.Option? { overlap?.options.first(where: \.chosen) }
-    private let link: () async -> AttentionLink?
+    private let links: () async -> [AttentionLink]
+    private let gone: () -> Bool
     private let signer: () async -> DeviceActionSigner?
+    /// Changes when the sign-in goes: an answer that was still on its way then shows nothing any more.
+    private var epoch = 0
 
     /// Call once at launch, before any scene: a button on the Lock Screen may be what launched the app.
     @discardableResult
-    static func install(link: @escaping () async -> AttentionLink?,
+    static func install(links: @escaping () async -> [AttentionLink], gone: @escaping () -> Bool,
                         signer: @escaping () async -> DeviceActionSigner?) -> AttentionPhone {
-        let phone = AttentionPhone(link: link, signer: signer)
+        let phone = AttentionPhone(links: links, gone: gone, signer: signer)
         shared = phone
         AttentionIntentRunner.run = { id, act, on, accept, meeting in
             await phone.run(id, act, on: on, accept: accept, meeting: meeting)
@@ -372,8 +373,10 @@ final class AttentionPhone: ObservableObject {
     }
     #endif
 
-    private init(link: @escaping () async -> AttentionLink?, signer: @escaping () async -> DeviceActionSigner?) {
-        self.link = link
+    private init(links: @escaping () async -> [AttentionLink], gone: @escaping () -> Bool,
+                 signer: @escaping () async -> DeviceActionSigner?) {
+        self.links = links
+        self.gone = gone
         self.signer = signer
     }
 
@@ -381,30 +384,61 @@ final class AttentionPhone: ObservableObject {
     /// `limit`: seconds a tap waits for hz.
     @discardableResult
     func refresh(limit: TimeInterval? = nil) async -> AttentionObject? {
-        if let link = await link() {
-            switch await link.client.read(token: link.token, workspaceID: link.workspaceID, limit: limit) {
-            case .received(let response): held.read(response); await show(link); return object
-            case .off: held.read(nil); await show(link); return object
-            case .rejected, .unavailable: break
-            }
+        let epoch = self.epoch
+        let standing = await AttentionStanding.read(limit: limit, gone: gone, find: links)
+        guard epoch == self.epoch else { return object }
+        switch standing {
+        case .served(let response, let link):
+            Self.readWithSharedSignIn = link.signedIn
+            held.read(response)
+            await show(link)
+            return object
+        case .ended: await forget().value; return nil
+        case .unknown: held.heard = false
         }
-        held.heard = false
         let now = Date.now
         if let object, CountdownPresentation.expiredOffline(object, now: now) { held.object = nil }
         await LiveActivityController.endExpired(now: now)
         return object
     }
 
+    /// Whether the last answer came with the iCloud sign-in alone, also after a restart: `AttentionStanding.gone`.
+    static var readWithSharedSignIn: Bool {
+        get { UserDefaults.standard.bool(forKey: "attention.shared") }
+        set { UserDefaults.standard.set(newValue, forKey: "attention.shared") }
+    }
+
+    /// Signed out, or the workspace was removed: no title stays on the Lock Screen and nothing rings any more. What is
+    /// held goes at once, the system's copies in a moment, also while the app leaves the screen.
+    @discardableResult
+    func forget() -> Task<Void, Never> {
+        epoch += 1
+        (held, preview) = (AttentionHeld(), nil)
+        let background = UIApplication.shared.beginBackgroundTask()
+        return Task {
+            await clear()
+            UIApplication.shared.endBackgroundTask(background)
+        }
+    }
+
+    private func clear() async {
+        await LiveActivityController.forget()
+        await AttentionNotifications.forget(center: UNUserNotificationCenter.current(), claims: PushKeyStore.current)
+    }
+
     /// Brings the Lock Screen, the planned notifications and the kept copy in line with what is held.
     private func show(_ link: AttentionLink) async {
-        let next = object
+        let next = object, epoch = self.epoch
         LiveActivityController.keep(next, overlap, workspace: link.scope)
         // Asked only once there is a countdown to sound, so nothing shows while the feature is off.
         if next != nil, UIApplication.shared.applicationState == .active {
             _ = try? await UNUserNotificationCenter.current().requestAuthorization(options: [.alert, .sound])
         }
+        guard epoch == self.epoch else { return }
         await LiveActivityController.show(next, workspace: link.scope)
         await AttentionNotifications.sync(next, center: UNUserNotificationCenter.current(), claims: PushKeyStore.current)
+        // The sign-in went while this was under way.
+        if epoch != self.epoch { await clear() }
     }
 
     private func current(_ id: String) async -> AttentionObject? {
@@ -420,15 +454,21 @@ final class AttentionPhone: ObservableObject {
 
     /// One signed act; whatever hz answers is applied. A stale revision only updates what is shown.
     func send(_ action: AttentionAction) async -> AttentionActOutcome {
-        guard let link = await link(), let signer = await signer() else { return .refused(401) }
-        let outcome = await link.client.act(action, signer: signer)
+        let epoch = self.epoch
+        guard let link = await links().first else { await refresh(); return .refused(401) }
+        let outcome: AttentionActOutcome
+        if let signer = await signer() { outcome = await link.client.act(action, signer: signer) }
+        else if link.signedIn { outcome = await link.client.act(action, signIn: link.token) }
+        else { return .refused(401) }
+        guard epoch == self.epoch else { return outcome }
         switch outcome {
         case .done(let response):
             if held.answered(response, to: action.id) { await refresh() } else { await show(link) }
         case .stale(let response), .notSent(let response):
             if held.answered(response, to: action.id, refused: true) { await refresh() } else { await show(link) }
-        case .unknown, .unconfirmed, .unreachable: await refresh()
-        case .refused, .unread: break
+        // A refusal too: this phone may have been removed.
+        case .unknown, .unconfirmed, .unreachable, .refused: await refresh()
+        case .unread: break
         }
         return outcome
     }
@@ -563,12 +603,13 @@ struct AttentionChoiceSheet: View {
                     if let object { ForEach(links) { row($0, object, alone: links.count == 1) } }
                 }
                 if let problem { Text(problem).foregroundStyle(.red) }
-                Button(phone.question?.decided == false ? "Not now" : "Done", role: .cancel) { dismiss() }.frame(minHeight: 44)
+                QuietButton(phone.question?.decided == false ? "Not now" : "Done") { dismiss() }
+                    .padding(.leading, -QuietButton.beside)
             }
             .padding(20)
             .frame(maxWidth: .infinity, alignment: .leading)
         }
-        .presentationDetents([.medium, .large])
+        .modifier(AttentionSheetStyle())
         .onChange(of: phone.question?.options.map(\.id)) { (draft, problem) = (nil, nil) }
     }
 
@@ -595,14 +636,14 @@ struct AttentionChoiceSheet: View {
                 Text((draft.act == .decline ? "Your calendar answers \"declined\". " : "") + "To \(draft.draft.to)")
                     .font(.caption).foregroundStyle(.secondary)
                 Text(draft.draft.text)
-                HStack {
+                AttentionButtons {
                     button(draft.act == .decline ? "Decline" : "Send", filled: true) { await approve(option) }
                     button("Not now") { self.draft = nil }
                 }
             } else {
                 let acts = option.row.filter { $0.enabled && !$0.more }
                 ForEach(Array(stride(from: 0, to: acts.count, by: 2)), id: \.self) { index in
-                    HStack {
+                    AttentionButtons {
                         ForEach(acts[index..<min(index + 2, acts.count)]) { choice in
                             let words = AttentionWords.text(choice.word) ?? ""
                             button(words, filled: choice.primary) { await press(choice, option, about) }
@@ -709,14 +750,16 @@ struct AttentionPreviewSheet: View {
         return draft.effect == .decline ? "Decline" : "Send"
     }
 
-    var body: some View {
+    var body: some View { AttentionSheet { content } }
+
+    private var content: some View {
         VStack(alignment: .leading, spacing: 16) {
             Text(title).font(.headline)
             if timed {
                 Picker("Minutes", selection: $minutes) {
                     ForEach(Self.choices(preview), id: \.self) { Text("\($0) min").tag($0) }
                 }
-                .pickerStyle(.segmented)
+                .modifier(MinutesPicker())
                 .disabled(busy)
                 .onChange(of: minutes) { draft = nil }
             }
@@ -736,18 +779,15 @@ struct AttentionPreviewSheet: View {
                 Text(told.line)
             }
             if let problem { Text(problem).foregroundStyle(.red) }
-            HStack {
+            AttentionButtons {
                 if followed == nil, !unsure {
                     Button(confirm) { Task { await proceed() } }
                         .prominentButtonStyle()
                         .disabled(busy)
                 }
-                Button(followed != nil || unsure ? "Done" : preview.act == .decline ? "Keep" : "Cancel", role: .cancel) { dismiss() }
+                QuietButton(followed != nil || unsure ? "Done" : preview.act == .decline ? "Keep" : "Cancel") { dismiss() }
             }
         }
-        .padding(20)
-        .frame(maxWidth: .infinity, alignment: .leading)
-        .presentationDetents([.medium])
     }
 
     private func proceed() async {

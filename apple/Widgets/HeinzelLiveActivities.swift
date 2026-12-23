@@ -43,9 +43,9 @@ struct MeetingLiveActivity: Widget {
                 }
                 DynamicIslandExpandedRegion(.bottom) {
                     if let object, let countdown {
-                        VStack(alignment: .leading, spacing: 8) {
+                        VStack(alignment: .leading, spacing: 8 - CountdownButtons.around) {
                             CountdownText(countdown: countdown)
-                            CountdownButtons(object: object, countdown: countdown)
+                            CountdownButtons(object: object, countdown: countdown).padding(.bottom, -CountdownButtons.around)
                         }
                         .frame(maxWidth: .infinity, alignment: .leading)
                     } else {
@@ -101,7 +101,7 @@ private struct CountdownBanner: View {
 
     var body: some View {
         let countdown = CountdownPresentation(object, now: CountdownPresentation.drawn(object, stale: stale))
-        VStack(alignment: .leading, spacing: 10) {
+        VStack(alignment: .leading, spacing: 10 - CountdownButtons.around) {
             HStack(alignment: .center, spacing: 10) {
                 CountdownPortrait(speaker: object.speaker, workspace: workspace, size: countdown.heinzelSize)
                 CountdownText(countdown: countdown)
@@ -109,7 +109,7 @@ private struct CountdownBanner: View {
                 CountdownClock(countdown: countdown).font(.title2.weight(.semibold))
                     .foregroundStyle(CountdownPalette.tint(countdown.shown.colour) ?? .white)
             }
-            CountdownButtons(object: object, countdown: countdown)
+            CountdownButtons(object: object, countdown: countdown).padding(.bottom, -CountdownButtons.around)
         }
         .padding(14)
         .frame(maxWidth: .infinity, alignment: .leading)
@@ -132,7 +132,11 @@ private struct CountdownText: View {
             Text(countdown.headline).font(.subheadline.weight(.semibold)).lineLimit(2)
                 .fixedSize(horizontal: false, vertical: true)
             if let detail = countdown.detail {
-                Text(detail).font(.caption).lineLimit(1).opacity(0.75)
+                HStack(spacing: 0) {
+                    Text(detail.dropLast(countdown.detailEnd.count))
+                    Text(countdown.detailEnd).layoutPriority(1)
+                }
+                .font(.caption).lineLimit(1).opacity(0.75)
             }
         }
         .accessibilityElement(children: .ignore)
@@ -183,6 +187,9 @@ private struct CountdownMark: View {
 }
 
 private struct CountdownButtons: View {
+    /// A button is drawn 30 points high and takes a tap 44 points high: this much above it and below it.
+    static let around: CGFloat = 7
+
     let object: AttentionObject
     let countdown: CountdownPresentation
 
@@ -199,8 +206,10 @@ private struct CountdownButtons: View {
                         Image(systemName: muted ? "speaker.slash.fill" : "speaker.wave.2.fill")
                             .font(.footnote).frame(width: 32, height: 30)
                             .background(.white.opacity(0.18), in: Capsule())
+                            .padding(.vertical, Self.around).padding(.horizontal, 6).contentShape(Rectangle())
                     }
                     .buttonStyle(.plain)
+                    .padding(.horizontal, -6)
                     .accessibilityLabel(muted ? "Unmute" : "Mute")
                 }
             }
@@ -214,6 +223,7 @@ private struct CountdownButtons: View {
             .padding(.horizontal, 10).frame(height: 30)
             .foregroundStyle(primary ? Color.black : Color.white)
             .background(primary ? Color.white : Color.white.opacity(0.18), in: Capsule())
+            .padding(.vertical, Self.around).contentShape(Rectangle())
         if button.inPlace {
             Button(intent: AttentionActIntent(id: object.id, act: button.act, accept: button.accept, meeting: object.mark)) { label }
                 .buttonStyle(.plain)

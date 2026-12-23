@@ -200,10 +200,28 @@ import Foundation
         precondition(WorkspaceStartMetrics.brandTop(regularWidth: true, compactHeight: false) == 48)
         precondition(WorkspaceStartMetrics.brandTop(regularWidth: false, compactHeight: false) == 24)
         precondition(WorkspaceStartMetrics.brandTop(regularWidth: false, compactHeight: true) == 8)
+        precondition(WorkspaceStartMetrics.brandTop(regularWidth: false, compactHeight: false, controls: 42) == 50, "below the window's buttons")
+        precondition(WorkspaceStartMetrics.brandTop(regularWidth: true, compactHeight: false, controls: 30) == 48)
         print("PASS: the start screen's logo sits lower on phones and more on iPads, not in short windows")
     }
 
+    /// Signed in through iCloud, a phone has a workspace and a countdown but no widgets, and it is told why.
+    static func widgetsSayWhatTheyNeed() {
+        precondition(WorkspaceWidgetsNotice.shows(source: .iCloud, available: true, signedIn: false))
+        for (source, available, signedIn) in [(RecentWorkspace.Source.iCloud, true, true), (.pasted, true, false), (.iCloud, false, false)] {
+            precondition(!WorkspaceWidgetsNotice.shows(source: source, available: available, signedIn: signedIn))
+        }
+        // A workspace removed on this device: its shared sign-in no longer reads the countdown either.
+        let defaults = UserDefaults(suiteName: "workspace-forgotten-\(UUID().uuidString)")!
+        precondition(WorkspaceForgotten.dates(defaults).isEmpty)
+        let removed = ["https://studio.example": Date(timeIntervalSinceReferenceDate: 800_000_000)]
+        defaults.set(try! JSONEncoder().encode(removed), forKey: WorkspaceForgotten.key)
+        precondition(WorkspaceForgotten.dates(defaults) == removed)
+        print("PASS: widgets without a sign-in of their own say so")
+    }
+
     static func main() {
+        widgetsSayWhatTheyNeed()
         verifyNameKey()
         verifyMerge()
         verifyRemoval()

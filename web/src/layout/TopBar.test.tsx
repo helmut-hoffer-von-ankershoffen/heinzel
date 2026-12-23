@@ -46,6 +46,33 @@ describe("TopBar title", () => {
     );
     expect(await screen.findByText("Weather")).toBeInTheDocument();
   });
+
+  it("lets the plugin's name give way before the page's own name", () => {
+    const client = new QueryClient();
+    client.setQueryData(
+      ["ui", "views"],
+      [{ id: "media:drafts", slot: "page", route: "/plugins/media", title: "Heinzel Media: Drafts" }],
+    );
+    render(
+      <QueryClientProvider client={client}>
+        <MemoryRouter initialEntries={["/plugins/media"]}>
+          <TopBar
+            chatOpen={false}
+            onToggleChat={() => {}}
+            terminalOpen={false}
+            onToggleTerminal={() => {}}
+            calendarOpen={false}
+            onOpenCalendar={() => {}}
+          />
+        </MemoryRouter>
+      </QueryClientProvider>,
+    );
+    const title = screen.getByRole("button", { name: "Heinzel Media: Drafts" });
+    const [plugin, page] = Array.from(title.querySelectorAll(".truncate"));
+    expect([plugin?.textContent, page?.textContent]).toEqual(["Heinzel Media:", " Drafts"]);
+    expect(plugin).toHaveClass("shrink-[999]");
+    expect(page).not.toHaveClass("shrink-[999]");
+  });
 });
 
 describe("TopBar chat button", () => {
