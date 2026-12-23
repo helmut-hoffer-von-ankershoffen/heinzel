@@ -5,9 +5,11 @@ every question it tells hz what holds it. hz never restarts the app itself: an a
 sentence someone had begun.
 """
 
+import fcntl
+import os
 import threading
-from collections.abc import Callable
-from contextlib import suppress
+from collections.abc import Callable, Generator
+from contextlib import contextmanager, suppress
 from datetime import datetime, timedelta
 from pathlib import Path
 from typing import Literal
@@ -42,6 +44,7 @@ _SAVED = timedelta(minutes=15)
 DAILY = timedelta(days=1)
 """How often the log repeats a reason that still holds."""
 KEPT = "desktop-behind.json"
+LOCK = "desktop-behind.lock"
 
 
 class _Kept(BaseModel):
@@ -66,26 +69,52 @@ class AppBehind:
         """A person dismisses on the server's threads, the log is written on the updater's."""
         self.word: AppWord | None = None
         """The page's last word; for the log alone."""
+        self._kept = self._noted() or _Kept()
+        self._app, self._behind = self._kept.app, self._kept.behind
+        """The app this server looks at, and how long it is behind by this server's own count."""
+        self._saved = True
+        """Whether the file has what is known here; on a full disk it falls behind."""
+
+    def _noted(self) -> _Kept | None:
         try:
-            self._kept = _Kept.model_validate_json(self._path.read_bytes())
+            return _Kept.model_validate_json(self._path.read_bytes())
         except (OSError, ValidationError):
-            self._kept = _Kept()
-        self._behind = self._kept.behind
+            return None
+
+    @contextmanager
+    def _latest(self) -> Generator[None]:
+        """The note as the file has it now, and no other server on this state folder changes it meanwhile.
+
+        Each `hz ui serve` kept a copy of its own and wrote all of it: one that had not heard the OK undid it.
+        """
+        with self._lock:
+            lock = None
+            with suppress(OSError):  # a folder that takes no lock takes no note either
+                lock = os.open(self._path.with_name(LOCK), os.O_RDWR | os.O_CREAT | os.O_CLOEXEC | os.O_NOFOLLOW, 0o600)
+                fcntl.flock(lock, fcntl.LOCK_EX)  # held for one small write
+            try:
+                self._kept = (self._noted() if self._saved else None) or self._kept
+                yield
+            finally:
+                if lock is not None:
+                    os.close(lock)
 
     def _keep(self, **change: object) -> None:
-        self._kept = self._kept.model_copy(update=change)
+        self._kept, self._saved = self._kept.model_copy(update=change), False
         with suppress(OSError, HeinzelError):  # it is then said again after the next start of hz
             private_write(self._path, self._kept.model_dump_json() + "\n")
+            self._saved = True
 
     def overdue(self, version: str) -> bool:
         """Whether the app at `version`, looked at now, stays behind for `LONG`, and nobody has read that yet."""
-        with self._lock:
+        with self._latest():
             before, self._looked = self._looked, self._awake()
             if self._kept.app != version:
-                self._behind = timedelta()
-                self._keep(app=version, behind=self._behind, told=False, logged={})
-                return False
-            if before is not None:
+                self._keep(app=version, behind=timedelta(), told=False, logged={})
+                self._app = ""
+            if self._app != version:  # new here; another server may have noted it already
+                self._app, self._behind = version, self._kept.behind
+            elif before is not None:
                 self._behind += timedelta(seconds=self._looked - before)
             if self._behind - self._kept.behind >= _SAVED:
                 self._keep(behind=self._behind)
@@ -93,12 +122,13 @@ class AppBehind:
 
     def read(self) -> None:
         """A person read that the app stays behind: nothing more is said about this version of it."""
-        with self._lock:
-            self._keep(told=True)
+        with self._latest():
+            if self._kept.app == self._app:  # else another one is here by now, and nobody read about that
+                self._keep(told=True)
 
     def news(self, now: datetime) -> str | None:
         """Why the app stays, when the log should say it now: as the reason first appears, and then once a day."""
-        with self._lock:
+        with self._latest():
             reason = SAID[self.word]
             last = remembered(self._kept.logged.get(reason), now)
             if last is not None and now - last < DAILY:
