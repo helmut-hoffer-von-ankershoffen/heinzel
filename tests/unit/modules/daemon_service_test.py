@@ -2092,8 +2092,7 @@ def test_mutation_scope_commits_verified_checkpoint_and_requests_active_handover
 
 
 OUTSIDE_DESKTOP = (
-    "hz's background service belongs to the desktop session. Run this in a terminal on that Mac, "
-    "or let automatic updates do it; nothing was changed"
+    "hz's background service belongs to the desktop session. Run this in a terminal on that Mac; nothing was changed."
 )
 
 
@@ -2386,6 +2385,16 @@ def test_every_other_manager_command_over_ssh_stays_desktop_only(make, bin_dir, 
         with pytest.raises(HeinzelError, match="background service belongs to the desktop session"):
             service.owned_manager_command(command, handover=handover)
     assert command not in asked
+
+
+@pytest.mark.parametrize("change", ["uninstall", "restart"])
+def test_a_change_over_ssh_says_where_to_run_it_and_promises_nothing_else(make, bin_dir, change):
+    service = make(runner=Runner(bin_dir))
+    service.install(timedelta(minutes=5))
+    _over_ssh(service, [_gui_domain()])
+    with pytest.raises(HeinzelError) as refused:
+        getattr(service, change)()
+    assert str(refused.value) == OUTSIDE_DESKTOP
 
 
 @pytest.mark.parametrize("state", ["off", "paused"])

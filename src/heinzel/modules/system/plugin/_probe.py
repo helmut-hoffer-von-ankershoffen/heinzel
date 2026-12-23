@@ -22,7 +22,11 @@ _MISSING = ("repository not found", "not found", "404", "does not appear to be a
 _REFUSED = ("authentication failed", "could not read username", "terminal prompts disabled", "403", "denied")
 _NO_CREDENTIAL = "could not read username"
 """Git's words when no helper gave it a sign-in at all; a sign-in that is read and refused gets other words."""
-_KEYCHAIN_CLOSED = ("user interaction is not allowed", "-25308")
+_KEYCHAIN_CLOSED = (
+    "user interaction is not allowed",
+    "interaction with the security server is not allowed",  # Git Credential Manager
+    "-25308",
+)
 
 SIGN_IN_UNREADABLE = "this session can't read the GitHub sign-in; run this in the hz app or in a terminal on that Mac"
 

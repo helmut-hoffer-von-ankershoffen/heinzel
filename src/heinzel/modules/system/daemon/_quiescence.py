@@ -213,8 +213,8 @@ class QuiescenceChecks:
             msg = f"The daemon's user service manager cannot be verified; {kept}."
             if self._outside_desktop_session():
                 msg = (
-                    "hz's background service belongs to the desktop session. Run this in a terminal on that Mac, "
-                    f"or let automatic updates do it; {kept}."
+                    "hz's background service belongs to the desktop session. Run this in a terminal on that Mac; "
+                    f"{kept}."
                 )
             raise HeinzelError(msg)
         result = self._quiescence_probe(command)

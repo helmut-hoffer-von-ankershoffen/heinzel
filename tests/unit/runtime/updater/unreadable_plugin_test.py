@@ -200,6 +200,7 @@ def test_the_probe_keeps_home_and_path_for_git(monkeypatch):
 
 NO_SIGN_IN = "fatal: could not read Username for 'https://github.com': terminal prompts disabled"
 CLOSED = f"failed to get: -25308\n{NO_SIGN_IN}"
+CLOSED_MANAGER = f"fatal: Interaction with the Security Server is not allowed. [0xffff9d24]\n{NO_SIGN_IN}"
 
 
 class Session(Runner):
@@ -215,7 +216,7 @@ class Session(Runner):
         return super().run(command, timeout=timeout, env=env)
 
 
-@pytest.mark.parametrize(("said", "session"), [(NO_SIGN_IN, "Background"), (CLOSED, "Aqua")])
+@pytest.mark.parametrize(("said", "session"), [(NO_SIGN_IN, "Background"), (CLOSED, "Aqua"), (CLOSED_MANAGER, "Aqua")])
 def test_a_sign_in_this_session_cant_read_is_not_called_a_refusal(said, session):
     reason = probe_github(URL, Session(said, session), "darwin")
     assert reason == ("this session can't read the GitHub sign-in; run this in the hz app or in a terminal on that Mac")
