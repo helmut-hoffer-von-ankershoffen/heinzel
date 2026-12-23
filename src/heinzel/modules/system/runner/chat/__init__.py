@@ -397,13 +397,22 @@ def sessions(store: ChatStore) -> list[ChatSummary]:
 
 
 @module.operation(read_only=False, heads=HEADS)
-def remove(store: ChatStore, session: Session) -> list[ChatSummary]:
+def remove(
+    store: ChatStore,
+    session: Session,
+    set_aside: Annotated[
+        bool,
+        Field(description="Move a chat that can't be read to `.ID.damaged-DATE` in the chat folder; deletes nothing."),
+    ] = False,
+) -> list[ChatSummary]:
     """Delete a chat session and everything it holds; returns the sessions left.
 
+    With `set_aside` nothing is deleted: the chat's folder is moved away, which works for a chat that can't be read.
+
     Raises:
-        HeinzelError: If there is no such session.
+        HeinzelError: If there is no such session, or it can't be moved.
     """
-    store.remove(session)
+    store.remove(session, set_aside=set_aside)
     return store.sessions()
 
 

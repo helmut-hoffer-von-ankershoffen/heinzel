@@ -131,6 +131,9 @@ export const settings = {
   "settings.pending.closeTitle": "Restart for your changes?",
   "settings.pending.restartNow": "Restart now",
   "settings.pending.keep": "Keep for later",
+  "settings.pending.waiting.one": "1 setting waits for a restart",
+  "settings.pending.waiting.many": "{count} settings wait for a restart",
+  "settings.pending.waitingDetail": "Kept for later: {names}. They take effect after a restart.",
   "settings.stagedDropped": "Changed elsewhere: your unsaved change was dropped.",
   "settings.severalOn":
     "Links open in the connector they belong to, and a search asks each one. {adapter}, the first, is the default.",

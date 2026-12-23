@@ -333,7 +333,7 @@ def serve_act(  # noqa: PLR0913, PLR0917 - the request's parts, who speaks and w
         return AttentionAnswer(status=HTTPStatus.BAD_REQUEST, body={"error": "The action is malformed"})
     found = source()
     made: list[Extension] = []
-    with opened(clock()) as store:
+    with opened(clock(), act=True) as store:
         if request.act == "travel":
             return _travel(found, store, request, writes or Writes(), speaker)
         decided = _decide(found, store, request, writes or Writes(), speaker, via, made)
@@ -378,7 +378,7 @@ def answer_invitation(
     found: CalendarEvents | None = None
     with contextlib.suppress(HeinzelError):  # an unreadable calendar can still take an answer
         found = source()
-    with opened(now) as store:
+    with opened(now, act=True) as store:
         if found is not None:
             believe(store, found, now)
         held = claim(store, meeting, response, says(found, event_id), now)

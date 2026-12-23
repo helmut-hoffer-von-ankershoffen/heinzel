@@ -35,3 +35,6 @@ class InstalledSkill(BaseModel):
 
     name: str = Field(description="Skill name.")
     target: Path = Field(description="Directory the skill was copied to or removed from.")
+    kept: Path | None = Field(
+        default=None, description="Where your own version of the folder was moved, if it was not as hz made it."
+    )

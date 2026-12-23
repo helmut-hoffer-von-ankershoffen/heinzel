@@ -20,6 +20,7 @@ from typing import Any, cast
 
 from heinzel.kernel import HeinzelError
 from heinzel.kernel._logging import get_logger, log_event
+from heinzel.services.core._durable_state import load
 from heinzel.spec._duration import parse_duration
 
 log = get_logger("heinzel.input")
@@ -164,15 +165,22 @@ class InputCursors:
     def _entry(state: dict[str, Any], contract: str, input_id: str) -> dict[str, Any]:
         return cast("dict[str, Any]", state.setdefault(contract, {}).setdefault(input_id, {}))
 
+    @property
+    def path(self) -> Path:
+        """The cursor file."""
+        return self._path
+
     def _load(self) -> dict[str, Any]:
-        try:
-            data: object = json.loads(self._path.read_text(encoding="utf-8"))
-        except FileNotFoundError:
-            return {}
-        except (OSError, ValueError):
-            log_event(log, "heinzel.input.cursor", outcome="error", reason="unreadable; starting afresh")
-            return {}
-        return cast("dict[str, Any]", data) if isinstance(data, dict) else {}
+        """The cursors; a file that can't be read refuses the look (`StateUnreadableError`) and is left as it is."""
+        return load(self._path, "The input cursors", self._parse, dict)
+
+    @staticmethod
+    def _parse(text: str) -> dict[str, Any]:
+        data: object = json.loads(text)
+        if not isinstance(data, dict):
+            msg = "not a table"
+            raise ValueError(msg)  # noqa: TRY004 - read as damage by `load`
+        return cast("dict[str, Any]", data)
 
     def _save(self, state: dict[str, Any]) -> None:
         temporary = self._path.with_name(f".{FILENAME}.{secrets.token_hex(6)}")
