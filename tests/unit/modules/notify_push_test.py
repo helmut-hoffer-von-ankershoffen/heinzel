@@ -773,7 +773,9 @@ def test_a_removed_device_cannot_register_until_allowed_again(make, relay):
     assert len(relay.routes) == 1
 
 
-@pytest.mark.parametrize("entry", [{"name": "Old iPhone", "platform": "ios", "why": {"by": "me"}}, ["me"], {"v": 2}])
+@pytest.mark.parametrize(
+    "entry", [{"name": "Old iPhone", "platform": "ios", "why": {"by": "me"}}, ["me"], {"v": 2}, "v3|me"]
+)
 def test_a_device_removed_with_a_newer_hz_stays_out_until_allowed_here(make, relay, entry):
     """After a step back its entry can't be read; left out of the refusals, the device would get pushes again."""
     service = make()

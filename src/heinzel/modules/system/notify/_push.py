@@ -172,6 +172,14 @@ def _removed_by_newer(device: str, entry: object) -> RemovedDevice:
 REMOVED = "This device was removed from the push list: choose Allow again in Settings > Notifications first"
 
 
+def _removed_entry(device: str, text: str) -> RemovedDevice:
+    """The device as removed; a text this hz can't read still names it, so that it can be allowed again."""
+    try:
+        return RemovedDevice.model_validate_json(text)
+    except ValidationError:
+        return _removed_by_newer(device, text)
+
+
 class PushStatus(BaseModel):
     """Whether notices also reach your devices as pushes, which kinds, and which devices."""
 
@@ -469,7 +477,7 @@ class Pusher:
         if not self.ledger.path.exists():
             return []
         with self.ledger.locked() as state:
-            known = [RemovedDevice.model_validate_json(text) for text in state["removed"].values()]
+            known = [_removed_entry(device, text) for device, text in state["removed"].items()]
             return known + [_removed_by_newer(device, entry) for device, entry in self.ledger.unread("removed").items()]
 
     def allow(self, device: str) -> None:
