@@ -34,8 +34,9 @@ from itertools import accumulate
 from pathlib import Path
 from typing import Any
 
+from tests._source_files import part_of, text_of, tree_of
+
 REPO = Path(__file__).resolve().parents[1]
-SOURCE = REPO / "src/heinzel"
 HOLE = "{}"
 COMING = "coming in the next release"
 _NOUN = """
@@ -212,9 +213,6 @@ def _in(text: str, file: str, line: int, *, told: bool) -> Iterator[Printed]:
         yield Printed(file, at, " ".join(rest.split()), quoted, told, alone=text.strip() == f"hz {rest.strip()}")
 
 
-type Constants = dict[str, dict[str, str]]
-
-
 def _flat(node: ast.AST, known: Mapping[str, str]) -> str | None:
     """The text of an expression, with `{}` for what only the running program knows."""
     if isinstance(node, ast.Constant):
@@ -244,11 +242,6 @@ def _composed(node: ast.Call, known: Mapping[str, str]) -> str | None:
     return None
 
 
-@cache
-def _parsed(source: str) -> ast.Module:
-    return ast.parse(source)
-
-
 def _dotted(node: ast.AST) -> str:
     """The name an expression is: `name` or `module.name`; empty for any other."""
     if isinstance(node, ast.Attribute):
@@ -257,14 +250,16 @@ def _dotted(node: ast.AST) -> str:
     return node.id if isinstance(node, ast.Name) else ""
 
 
+def _file_of(module: str) -> str:
+    """The file of a module of hz, by its path in the repository; empty when there is none."""
+    path = f"src/{module.replace('.', '/')}"
+    return next((file for file in (f"{path}.py", f"{path}/__init__.py") if text_of(file)), "")
+
+
 @cache
-def _constants() -> Constants:
-    """The texts each module of hz names at its top: `FIX_COMMAND = "hz system doctor fix"`."""
-    found: Constants = {}
-    for path in SOURCE.rglob("*.py"):
-        name = ".".join(path.relative_to(SOURCE.parent).with_suffix("").parts).removesuffix(".__init__")
-        found[name] = _named(_parsed(path.read_text(encoding="utf-8")))
-    return found
+def _constants(module: str) -> dict[str, str]:
+    """The texts a module of hz names at its top: `FIX_COMMAND = "hz system doctor fix"`."""
+    return _named(tree_of(file)) if (file := _file_of(module)) else {}
 
 
 def _named(tree: ast.Module) -> dict[str, str]:
@@ -285,19 +280,17 @@ def _statements(node: ast.AST) -> Iterator[ast.AST]:
             yield from _statements(one)
 
 
-def _known(tree: ast.Module) -> dict[str, str]:
-    """What a name in a module's texts stands for, also one it imports."""
-    constants = _constants()
+def _known(tree: ast.Module, source: str) -> dict[str, str]:
+    """What a name in a module's texts stands for, also one it imports; only files that can name one are parsed."""
     known = _named(tree)
     for node in _statements(tree):
         if isinstance(node, ast.ImportFrom) and node.module and not node.level:
             for alias in node.names:
                 name = alias.asname or alias.name
-                if (text := constants.get(node.module, {}).get(alias.name)) is not None:
-                    known[name] = text
-                known |= {
-                    f"{name}.{key}": text for key, text in constants.get(f"{node.module}.{alias.name}", {}).items()
-                }
+                if f"\n{alias.name} = " in text_of(_file_of(node.module)):
+                    known |= {name: text} if (text := _constants(node.module).get(alias.name)) is not None else {}
+                if f"{name}." in source and _file_of(f"{node.module}.{alias.name}"):
+                    known |= {f"{name}.{key}": text for key, text in _constants(f"{node.module}.{alias.name}").items()}
     return known
 
 
@@ -309,8 +302,8 @@ NAMED = frozenset({"description", "help", "title", "doc", "epilog"})
 
 def in_python(source: str, file: str = "text.py") -> Iterator[Printed]:
     """The commands in the texts of a Python file; comments are no texts."""
-    tree = _parsed(source)
-    known = _known(tree)
+    tree = ast.parse(source)
+    known = _known(tree, source)
     names = {re.escape(name.rpartition(".")[2]) for name, text in known.items() if "hz" in text}
     telling = re.compile(rf"\b(?:{'|'.join(['hz', *sorted(names)])})\b")
     before = [0, *accumulate(bool(telling.search(line)) for line in source.split("\n"))]
@@ -458,7 +451,8 @@ WHERE = {
 """The files of a kind that hold texts for people, where others only hold data or steps of CI."""
 
 
-def _read(name: str) -> Iterator[Printed]:
+def read(name: str) -> Iterator[Printed]:
+    """The commands of one file; none of a file that holds no text for people."""
     made = name.removesuffix(".jinja")
     kind = Path(made).suffix or Path(made).name
     if kind not in READERS or not name.startswith(WHERE.get(kind, "")):
@@ -477,6 +471,7 @@ def _read(name: str) -> Iterator[Printed]:
 
 
 @cache
-def printed() -> tuple[Printed, ...]:
-    """Every command hz shows somewhere."""
-    return tuple(sorted({one for name in _files() for one in _read(name)}))
+def printed(part: int | None = None) -> tuple[Printed, ...]:
+    """Every command hz shows somewhere, or those of a part of its files (`PARTS`)."""
+    files = [name for name in _files() if part is None or part_of(name) == part]
+    return tuple(sorted({one for name in files for one in read(name)}))

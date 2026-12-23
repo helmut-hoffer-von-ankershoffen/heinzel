@@ -1070,7 +1070,8 @@
       "start": null,
       "end": null,
       "join": null,
-      "tomorrow": null
+      "tomorrow": null,
+      "as_of": null
     },
     "prices": [
       {
@@ -1200,7 +1201,8 @@
       "start": 1796638560,
       "end": 1796639400,
       "join": null,
-      "tomorrow": null
+      "tomorrow": null,
+      "as_of": null
     },
     "prices": [
       {
@@ -2233,7 +2235,8 @@
       "start": null,
       "end": null,
       "join": null,
-      "tomorrow": null
+      "tomorrow": null,
+      "as_of": null
     },
     "prices": [
       {

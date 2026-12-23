@@ -632,7 +632,8 @@
       "start": 1796639700,
       "end": 1796641200,
       "join": null,
-      "tomorrow": null
+      "tomorrow": null,
+      "as_of": null
     },
     "prices": [
       {
@@ -772,7 +773,8 @@
       "start": 1796637600,
       "end": 1796643000,
       "join": null,
-      "tomorrow": null
+      "tomorrow": null,
+      "as_of": null
     },
     "prices": [
       {
@@ -902,7 +904,8 @@
       "start": 1796640000,
       "end": 1796643000,
       "join": null,
-      "tomorrow": null
+      "tomorrow": null,
+      "as_of": null
     },
     "prices": [
       {
@@ -1032,7 +1035,8 @@
       "start": 1796637900,
       "end": 1796652000,
       "join": null,
-      "tomorrow": null
+      "tomorrow": null,
+      "as_of": null
     },
     "prices": [
       {
@@ -1162,7 +1166,8 @@
       "start": 1796638800,
       "end": 1796661600,
       "join": null,
-      "tomorrow": null
+      "tomorrow": null,
+      "as_of": null
     },
     "prices": [
       {
@@ -1292,7 +1297,8 @@
       "start": null,
       "end": null,
       "join": null,
-      "tomorrow": null
+      "tomorrow": null,
+      "as_of": null
     },
     "prices": [
       {
@@ -1422,7 +1428,8 @@
       "start": 1796637600,
       "end": 1796640300,
       "join": null,
-      "tomorrow": null
+      "tomorrow": null,
+      "as_of": null
     },
     "prices": [
       {
@@ -1734,7 +1741,8 @@
       "start": null,
       "end": null,
       "join": null,
-      "tomorrow": null
+      "tomorrow": null,
+      "as_of": null
     },
     "prices": [
       {
@@ -1864,7 +1872,8 @@
       "start": null,
       "end": null,
       "join": null,
-      "tomorrow": null
+      "tomorrow": null,
+      "as_of": null
     },
     "prices": [
       {
@@ -1997,7 +2006,8 @@
       "tomorrow": {
         "title": "Planning",
         "start": 1796720400
-      }
+      },
+      "as_of": null
     },
     "prices": [
       {
@@ -2308,7 +2318,8 @@
       "start": null,
       "end": null,
       "join": null,
-      "tomorrow": null
+      "tomorrow": null,
+      "as_of": null
     },
     "prices": [],
     "extended": 0,
@@ -2366,7 +2377,8 @@
       "start": 1796639700,
       "end": 1796641200,
       "join": null,
-      "tomorrow": null
+      "tomorrow": null,
+      "as_of": null
     },
     "prices": [],
     "extended": 0,
@@ -2577,7 +2589,8 @@
       "start": null,
       "end": null,
       "join": null,
-      "tomorrow": null
+      "tomorrow": null,
+      "as_of": null
     },
     "prices": [
       {
@@ -3069,7 +3082,8 @@
       "start": null,
       "end": null,
       "join": null,
-      "tomorrow": null
+      "tomorrow": null,
+      "as_of": null
     },
     "prices": [
       {
@@ -3199,7 +3213,8 @@
       "start": null,
       "end": null,
       "join": null,
-      "tomorrow": null
+      "tomorrow": null,
+      "as_of": null
     },
     "prices": [
       {

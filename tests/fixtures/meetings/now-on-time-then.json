@@ -4,6 +4,7 @@
     "asked": null,
     "countdown": {
       "after": {
+        "as_of": null,
         "end": 1796657100,
         "join": null,
         "kind": "focus",
@@ -435,6 +436,7 @@
     },
     "attention": {
       "after": {
+        "as_of": null,
         "end": 1796657100,
         "join": null,
         "kind": "focus",
