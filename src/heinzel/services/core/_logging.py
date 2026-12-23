@@ -19,6 +19,8 @@ from dataclasses import dataclass, field
 from datetime import UTC, datetime
 from typing import Literal, cast
 
+from heinzel.services.core._log_text import MessageFormatter
+
 _PUBLISHED_MODULE = "heinzel.kernel._logging"
 
 type Outcome = Literal["ok", "error", "skipped"]
@@ -196,7 +198,7 @@ def record_fields(record: logging.LogRecord) -> dict[str, object]:
     return redact({key: value for key, value in record.__dict__.items() if key not in _RECORD_ATTRIBUTES})
 
 
-class JsonFormatter(logging.Formatter):
+class JsonFormatter(MessageFormatter):
     """One JSON object per line: `at` (UTC), `level`, `logger`, `event` and the event's fields."""
 
     __module__ = _PUBLISHED_MODULE
@@ -216,7 +218,7 @@ class JsonFormatter(logging.Formatter):
         return json.dumps(line, default=str, ensure_ascii=False)
 
 
-class TextFormatter(logging.Formatter):
+class TextFormatter(MessageFormatter):
     """`event key=value ...` for a person reading a terminal or a plain log."""
 
     __module__ = _PUBLISHED_MODULE

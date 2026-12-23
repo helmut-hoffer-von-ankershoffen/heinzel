@@ -318,7 +318,10 @@ class Schedule(ScheduleCalm, ScheduleCore, SchedulePluginNews, ScheduleReload):
                 if self._stopped_during_wake(before_wait, self.reason):
                     return
                 if not self._files_replaced(self._clock()):
-                    self.tick()
+                    with _replaced_files.answering():  # also this step may need a file for the first time
+                        self.tick()
+            except _replaced_files.RestartingError:
+                pass  # logged; the next step restarts
             except Exception:
                 log.exception("automatic update step failed")
             before_wait = self._clock()

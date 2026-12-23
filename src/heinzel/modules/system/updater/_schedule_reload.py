@@ -118,8 +118,9 @@ class ScheduleReload(ScheduleRetry):
     def _files_replaced(self, now: datetime) -> bool:
         """Whether this step was about a restart that something needs now, not only at the next check.
 
-        A request failed on the files another process replaced, or a restart into them did not work. With automatic
-        updates off too: nothing is installed.
+        A request or a step of the updater failed on the files another process replaced, or a restart into them did
+        not work. With automatic updates off too: nothing is installed. Until it has happened there is no other step:
+        what it needs may be gone, and news is for the hz that starts.
         """
         if self._restart is None or (not _replaced_files.noticed() and self._looks.began is None):
             return False
@@ -128,16 +129,11 @@ class ScheduleReload(ScheduleRetry):
             _replaced_files.forget()
             _replaced_files.say(_replaced_files.UPDATING)
             return False
-        if not self._looks.due(now):
-            return False
-        if not self._load_installed(now):
+        if self._looks.ahead(now):  # a clock that was ahead wrote them (`_right_clock`)
+            self._looks = Looks()
+        if self._looks.due(now) and not self._load_installed(now):
             self._not_yet(now, None)  # its version can't be read: uv is at it, or was stopped halfway
         return True
-
-    def _right_clock(self, now: datetime) -> None:
-        super()._right_clock(now)
-        if self._looks.ahead(now):
-            self._looks = Looks()
 
     def _stuck_or(self, message: str | None) -> str | None:
         """`message`, or the command that repairs the installation until a person read it; Settings keeps that one."""

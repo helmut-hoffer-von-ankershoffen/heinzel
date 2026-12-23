@@ -1938,6 +1938,20 @@ def test_a_server_that_failed_on_replaced_files_restarts_at_once(replaced):
     assert replaced.calls == {"restart": 1, "update": 0}
 
 
+def test_a_step_of_the_updater_that_needs_a_missing_file_leads_to_the_restart_too(replaced, monkeypatch):
+    """Nobody has asked for anything. The updater's thread went on once a second, or ended with the log's own error."""
+    monkeypatch.setattr(_replaced_files, "_loaded", False)
+    steps = []
+
+    def tick():
+        steps.append(1)
+        raise ImportError(name="heinzel.modules.system.updater._later")
+
+    monkeypatch.setattr(replaced.made, "tick", tick)
+    replaced.run(3)
+    assert (steps, replaced.calls["restart"]) == ([1], 1)
+
+
 def test_a_server_stays_while_the_installed_hz_does_not_start_and_says_what_to_run(replaced, caplog):
     tries = []
 
@@ -2021,7 +2035,7 @@ def test_no_restart_in_front_of_a_meeting_countdown(replaced):
     _replaced_files._noticed.set()
     replaced.run(300)
     assert replaced.calls["restart"] == 0
-    assert len(asked) <= 6
+    assert len(asked) <= 17  # every few seconds in the first minute, then once a minute
     assert "restarts after the meeting countdown" in replaced.answer()
     replaced.made.meeting = lambda _wait: False
     replaced.run(60)
