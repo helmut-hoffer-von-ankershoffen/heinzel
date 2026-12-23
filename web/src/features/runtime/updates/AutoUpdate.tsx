@@ -35,6 +35,9 @@ const PLACE =
   "w-[min(24rem,calc(var(--hz-viewport-width,100vw)_-_8rem))] max-sm:left-16 max-sm:w-auto " +
   "rounded-xl border border-foreground/20 bg-background p-4 text-sm text-foreground shadow-lg";
 
+/** The installer waits 20 seconds for the app to quit and has everything here: an app still old after this did not follow. */
+const INSTALLS_MS = 60_000;
+
 export function AutoUpdate() {
   const client = useQueryClient();
   const { on } = useAutoUpdateSetting();
@@ -56,6 +59,12 @@ export function AutoUpdate() {
   const [now, setNow] = useState(() => Date.now());
   const [busy, setBusy] = useState(false);
   const [problem, setProblem] = useState<string | null>(null);
+  const [started, setStarted] = useState(false);
+  useEffect(() => {
+    if (!started) return;
+    const again = window.setTimeout(() => setStarted(false), INSTALLS_MS);
+    return () => window.clearTimeout(again);
+  }, [started]);
   const loaded = useRef<string | null>(null);
   const [skewBuild, setSkewBuild] = useState<{ version: string; identity: string } | null>(null);
   // A new version is running, but unsent text or a running turn holds the reload until the composer is idle.
@@ -154,7 +163,8 @@ export function AutoUpdate() {
     try {
       saveOpenWork();
       await updateDesktopApp(AbortSignal.timeout(15_000));
-      await act("/dismiss");
+      // The message goes when the app has followed. If the installer fails it stays, with the reason and the button.
+      setStarted(true);
     } catch (error) {
       setProblem(error instanceof Error ? error.message : t("updates.failed"));
     } finally {
@@ -199,11 +209,14 @@ export function AutoUpdate() {
             {problem}
           </p>
         )}
-        {status.update_app && (
-          <Button size="sm" className="mr-2" disabled={busy} onClick={() => void updateApp()}>
-            {t("updates.desktopAction")}
-          </Button>
-        )}
+        {status.update_app &&
+          (started ? (
+            <p className="text-muted-foreground">{t("updates.desktopStarted")}</p>
+          ) : (
+            <Button size="sm" className="mr-2" disabled={busy} onClick={() => void updateApp()}>
+              {t("updates.desktopAction")}
+            </Button>
+          ))}
         <Button size="sm" variant="outline" disabled={busy} onClick={() => void act("/dismiss")}>
           {t("autoUpdate.ok")}
         </Button>

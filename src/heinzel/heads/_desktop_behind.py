@@ -6,14 +6,16 @@ sentence someone had begun.
 """
 
 import threading
+from collections.abc import Callable
 from contextlib import suppress
-from datetime import UTC, datetime, timedelta
+from datetime import datetime, timedelta
 from pathlib import Path
 from typing import Literal
 
 from pydantic import BaseModel, Field, ValidationError
 
 from heinzel import HeinzelError
+from heinzel._adapter_system import SYSTEM_CLOCK
 from heinzel.kernel import private_write
 from heinzel.services.core._remembered import remembered
 
@@ -33,7 +35,10 @@ SAID: dict[AppWord | None, str] = {
     "desktop": "something is typed or plays in its built-in browser",
 }
 LONG = timedelta(days=3)
-"""After this long the person is told, until they have read it once."""
+"""After this long, awake and with hz running, the person is told until they have read it once. A Mac asleep over the
+weekend gave the page no moment to restart the app: only the time it had counts."""
+_SAVED = timedelta(minutes=15)
+"""How much of that time a restart of hz may lose, so that not every look writes."""
 DAILY = timedelta(days=1)
 """How often the log repeats a reason that still holds."""
 KEPT = "desktop-behind.json"
@@ -43,8 +48,8 @@ class _Kept(BaseModel):
     """What outlasts a restart of hz."""
 
     app: str = ""
-    since: datetime = datetime.min.replace(tzinfo=UTC)
-    """When hz first found the app at this version too old."""
+    behind: timedelta = timedelta()
+    """How long the app at this version is too old, awake and with hz running."""
     told: bool = False
     logged: dict[str, datetime] = Field(default_factory=dict[str, datetime])
     """When the log last gave each reason."""
@@ -53,9 +58,10 @@ class _Kept(BaseModel):
 class AppBehind:
     """How long the open app is behind, and what was said about it."""
 
-    def __init__(self, folder: Path) -> None:
-        """`folder` is the web server's state."""
-        self._path = folder / KEPT
+    def __init__(self, folder: Path, awake: Callable[[], float] = SYSTEM_CLOCK.monotonic) -> None:
+        """`folder` is the web server's state; `awake` counts seconds and stands still while the Mac sleeps."""
+        self._path, self._awake = folder / KEPT, awake
+        self._looked: float | None = None
         self._lock = threading.RLock()
         """A person dismisses on the server's threads, the log is written on the updater's."""
         self.word: AppWord | None = None
@@ -64,20 +70,26 @@ class AppBehind:
             self._kept = _Kept.model_validate_json(self._path.read_bytes())
         except (OSError, ValidationError):
             self._kept = _Kept()
+        self._behind = self._kept.behind
 
     def _keep(self, **change: object) -> None:
         self._kept = self._kept.model_copy(update=change)
         with suppress(OSError, HeinzelError):  # it is then said again after the next start of hz
             private_write(self._path, self._kept.model_dump_json() + "\n")
 
-    def overdue(self, version: str, now: datetime) -> bool:
-        """Whether the app at `version` stays behind for `LONG` now, and nobody has read that yet."""
+    def overdue(self, version: str) -> bool:
+        """Whether the app at `version`, looked at now, stays behind for `LONG`, and nobody has read that yet."""
         with self._lock:
-            since = remembered(self._kept.since, now)
-            if self._kept.app != version or since is None:
-                self._keep(app=version, since=now, told=False, logged={})
+            before, self._looked = self._looked, self._awake()
+            if self._kept.app != version:
+                self._behind = timedelta()
+                self._keep(app=version, behind=self._behind, told=False, logged={})
                 return False
-            return now - since >= LONG and not self._kept.told
+            if before is not None:
+                self._behind += timedelta(seconds=self._looked - before)
+            if self._behind - self._kept.behind >= _SAVED:
+                self._keep(behind=self._behind)
+            return self._behind >= LONG and not self._kept.told
 
     def read(self) -> None:
         """A person read that the app stays behind: nothing more is said about this version of it."""

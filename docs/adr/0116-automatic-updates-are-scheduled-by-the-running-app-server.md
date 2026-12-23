@@ -142,8 +142,9 @@ place (ADR 0047, 0083) and runs whether or not a window is open.
   the restart fits into one wake. Only the page restarts the app: it knows what is open, and an unsent message or a
   text in a field does not outlast the app. hz itself never does, also where no page can: a window that shows another
   computer. The page says with every question what holds the app; the log gives each reason when it first appears and
-  then once a day. After three days a message says it, with a button that updates the app, until someone has read it:
-  once for each version of the app.
+  then once a day. After three days, counted while the Mac is awake and hz runs, a message says it, with a button that
+  updates the app: until the app has followed, or someone has read it once for this version of the app. A try that
+  failed leaves the message there, with the reason.
 - **The app is quit last.** The new app is downloaded and verified first, wherever the open one is. No countdown
   starts before it is here, or while it can't be had; the page says why. Then it is asked
   to quit, its processes must really have ended (for a moment they are closed by name but still in use), the bundle is

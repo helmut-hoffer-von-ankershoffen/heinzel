@@ -31,7 +31,7 @@ from heinzel.heads.web._updates import DESKTOP_UPDATE_PATH
 from heinzel.kernel import Installation
 from heinzel.kernel._desktop_app import desktop_app_here
 from heinzel.kernel._desktop_isolation import desktop_isolated
-from heinzel.kernel._desktop_update_failure import desktop_update_succeeded
+from heinzel.kernel._desktop_update_failure import desktop_update_failure, desktop_update_succeeded
 from heinzel.kernel._logging import JsonFormatter, log_event
 from heinzel.modules.system.client import open_updater_file, private_directory
 from heinzel.modules.system.updater.api import Activity, AutoUpdateStatus, Schedule, StateFiles
@@ -55,8 +55,8 @@ STATE_FILES = StateFiles(private_directory, open_updater_file)
 
 
 APP_STAYS = (
-    "The Mac app has stayed at {app} for three days, because nothing could restart it without getting in your way. "
-    "The button updates it now; what is open in it is not kept."
+    "The Mac app has stayed at {app} for more than three days, because nothing could restart it without getting in "
+    "your way. The button updates it now; what is open in it is not kept."
 )
 AUTO_UPDATE_LOG = "auto-update.log"
 LOG_BYTES = 1024 * 1024
@@ -158,17 +158,26 @@ class AutoUpdater(Schedule):
 
     def _app_stays(self, version: str, now: datetime) -> None:
         """The open app at `version` waits for its page to restart it: log why, and tell the person after days."""
-        self._app_overdue = version if self._app_behind.overdue(version, now) else None
+        self._app_overdue = version if self._app_behind.overdue(version) else None
         if (why := self._app_behind.news(now)) is not None:
             log_event(log, "update.auto.desktop", status="deferred", before=version, reason=f"the app is open: {why}")
+
+    def _app_message(self) -> str | None:
+        """That the Mac app stays behind, only while the app here still is that one, and why the last try failed."""
+        if self._app_overdue is None or (found := desktop_app_here()) is None:
+            return None
+        if found.version != self._app_overdue:  # it followed since the last look
+            self._app_overdue = None
+            return None
+        words, failure = APP_STAYS.format(app=found.version), desktop_update_failure(Path.home(), self._version)
+        return words if failure is None or failure.running else f"{words} The last try did not work: {failure.reason}"
 
     @override
     def status(self) -> AutoUpdateStatus:
         """The plan's status; when nothing else is to be said, that the Mac app stays behind."""
         found = super().status()
-        if self._app_overdue is None or found.message is not None or found.development is not None:
+        if found.message is not None or found.development is not None or (words := self._app_message()) is None:
             return found
-        words = APP_STAYS.format(app=self._app_overdue)
         return found.model_copy(update={"message": words, "update_app": True})
 
     @override
