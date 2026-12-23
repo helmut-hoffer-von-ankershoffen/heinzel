@@ -1,4 +1,4 @@
-"""The messages a cookie hand-over sends the desktop app: the consent its dialog shows, the cookies, the end."""
+"""The messages a cookie hand-over sends the app: the consent its dialog shows, the sites, the end."""
 
 from typing import Annotated, Final, Literal
 
@@ -8,13 +8,13 @@ DIALOG_SITES: Final = 25
 """Sites one native dialog lists in full; a longer choice is asked in parts."""
 VALUE_LIMIT: Final = 4096
 CONSENT_SECONDS: Final = 100
-"""How long the desktop's dialog waits for the person; with the bridge's slack below the relay's 180 seconds."""
+"""How long the app's dialog waits for the person; with the bridge's slack below the relay's 180 seconds."""
 GRANT: Final = r"^[A-Za-z0-9_-]{43}$"
 SITE: Final = r"^[a-z0-9.-]{1,253}$"
 
 
 class WireCookie(BaseModel):
-    """A cookie as the desktop's `cookies.set` takes it."""
+    """A cookie with its value, as a hand-off to a phone carries it (`_handoff`); no app sends or takes one."""
 
     model_config = ConfigDict(extra="forbid", strict=True)
 
@@ -38,7 +38,7 @@ class ConsentSite(BaseModel):
 
 
 class ConsentRequest(BaseModel):
-    """What the desktop's dialog shows; its answer is the grant."""
+    """What the app's dialog shows; its answer is the grant."""
 
     model_config = ConfigDict(extra="forbid", strict=True)
 
@@ -59,13 +59,6 @@ class WireRemoval(BaseModel):
 
     url: Annotated[str, Field(pattern=r"^https?://[a-z0-9.-]{1,253}/", max_length=2048)]
     name: Annotated[str, Field(max_length=VALUE_LIMIT)]
-
-
-class SetRequest(BaseModel):
-    model_config = ConfigDict(extra="forbid", strict=True)
-
-    grant: Annotated[str, Field(pattern=GRANT)]
-    cookies: Annotated[list[WireCookie], Field(min_length=1, max_length=500)]
 
 
 class RemoveRequest(BaseModel):

@@ -71,9 +71,9 @@ final class LocalService: NSObject, NSApplicationDelegate, ObservableObject {
     /// The exact arguments: the app only ever attaches. Tests check that `serve` never appears.
     static let attachArguments = ["ui", "attach"]
     /// Added when the app has a browser bridge to offer: the token then goes to the command on stdin, never in
-    /// arguments or the environment. hz registers it only while the flag `app_cookie_import` is on (bead ei58y,
-    /// ADR 0189). The option is this app's own: an hz from before it refuses it as unknown, and the app then
-    /// attaches without it, so it never takes the bridge from an hz that does not know its import.
+    /// arguments or the environment. hz keeps it for the import of Chrome sign-ins alone (ADR 0189). The option is this
+    /// app's own: an hz from before it refuses it as unknown, and the app then attaches without it, so it never takes
+    /// the browser from a desktop app at an hz that has one place for both.
     static let bridgeArgument = "--cookie-bridge-token-stdin"
     /// The app's end of Core's browser bridge (`ChromeCookieBridge`): its token, and how to serve the service at an
     /// origin once an attach offered it. The app sets it at launch; nil offers no bridge.

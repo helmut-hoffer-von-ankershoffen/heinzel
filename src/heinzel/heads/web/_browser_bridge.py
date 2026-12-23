@@ -46,6 +46,7 @@ import re
 import secrets
 import threading
 from collections.abc import Callable
+from dataclasses import dataclass
 from typing import TYPE_CHECKING, Final, cast
 
 from fastapi import FastAPI, WebSocket
@@ -57,6 +58,7 @@ from heinzel.heads.web._shutdown import Stopping
 from heinzel.kernel import HeinzelError
 from heinzel.kernel._browser import NEEDS_DESKTOP, BrowserBridge, BrowserCommand, BrowserError
 from heinzel.kernel._logging import get_logger, log_event
+from heinzel.services.core._cookie_bridge import CookieBridge
 
 if TYPE_CHECKING:
     from heinzel.kernel import _head_view
@@ -71,6 +73,8 @@ HELLO: Final = "hz-browser-bridge"
 POLICY_VIOLATION: Final = 1008
 PROTOCOL_ERROR: Final = 1002
 GOING_AWAY: Final = 1001
+COOKIES: Final = "cookies:"
+"""Before the token that `hz ui attach` registers for the Mac app's end of the cookie import (`BridgeSlots`)."""
 HELLO_SECONDS: Final = 5.0
 ANSWER_SECONDS: Final = 60.0
 """How long one command may take in the desktop; a navigation waits for its page for 15 seconds at most."""
@@ -108,6 +112,14 @@ def kernel_bridge(kernel: "_head_view.HeadKernel") -> BrowserBridge | None:
     """The bridge the browser operations use, or None while their module is not loaded."""
     try:
         return kernel.resolve(BrowserBridge)
+    except HeinzelError:
+        return None
+
+
+def cookie_bridge(kernel: "_head_view.HeadKernel") -> BrowserBridge | None:
+    """The Mac app's bridge for the cookie import, or None while the browser module is not loaded."""
+    try:
+        return kernel.resolve(CookieBridge)
     except HeinzelError:
         return None
 
@@ -182,6 +194,31 @@ class BridgeSlot:
         """Count one admitted desktop as gone."""
         with self._lock:
             self._connected -= 1
+
+
+class BridgeSlots:
+    """Two slots under one address: the desktop app's, for tabs, and the Mac app's, for the cookie import alone.
+
+    Neither takes the other's place, so agents keep their browser while the Mac app is open (ADR 0189). A socket's
+    token says which of the two it is.
+    """
+
+    def __init__(self, session_token: str, given: str | None) -> None:
+        """Start with what `current` of the process before handed on, if anything."""
+        tabs, _, cookies = (given or "").partition(" ")
+        self.tabs = BridgeSlot(session_token, tabs or None)
+        self.cookies = BridgeSlot(session_token, cookies or None)
+
+    def current(self) -> str | None:
+        """What a restart hands on; an hz from before the second slot takes neither token when there are two."""
+        tabs, cookies = self.tabs.current(), self.cookies.current()
+        return f"{tabs or ''} {cookies}" if cookies else tabs
+
+    def register(self, given: str) -> bool:
+        """Take a token for the slot it names: the Mac app's begins with `COOKIES`."""
+        if given.startswith(COOKIES):
+            return self.cookies.register(given.removeprefix(COOKIES))
+        return self.tabs.register(given)
 
 
 def wire_agent(actor: str, kind: str) -> dict[str, JsonValue]:
@@ -308,62 +345,74 @@ def _outcome(message: dict[str, object]) -> dict[str, JsonValue] | BrowserError 
     return BrowserError(_CONTROL.sub(" ", text)[:_MESSAGE_LENGTH], code=code if code in CODES else "failed")
 
 
-def add_route(
+def add_route(  # noqa: PLR0913 - the address, who may connect, and the two bridges
     app: FastAPI,
     *,
-    token: "BridgeSlot | str | Callable[[], str | None] | None",
+    token: "BridgeSlots | BridgeSlot | str | Callable[[], str | None] | None",
     port: int | None,
     bridge: Callable[[], BrowserBridge | None],
+    cookies: Callable[[], BrowserBridge | None] = lambda: None,
     stopping: Stopping | None = None,
 ) -> None:
     """Add `/api/browser-bridge` to `app`.
 
     `token` is the bridge token, or None when no desktop app started or attached to this service; a callable reads
     the token a desktop app registered later through `hz ui attach`, and a `BridgeSlot` also learns while a desktop
-    is connected, so it refuses another token meanwhile. `bridge()` is the kernel's bridge, or None while the browser
-    module is not loaded.
+    is connected, so it refuses another token meanwhile. `BridgeSlots` adds the Mac app's slot for the cookie import.
+    `bridge()` is the kernel's bridge, `cookies()` its bridge for that import, or None while the module is not loaded.
     """
+    tabs = token.tabs if isinstance(token, BridgeSlots) else token
+    slot = tabs if isinstance(tabs, BridgeSlot) else None
+    read = tabs.current if isinstance(tabs, BridgeSlot) else tabs
     current: list[_Desktop] = []
-    slot = token if isinstance(token, BridgeSlot) else None
-    read = token.current if isinstance(token, BridgeSlot) else token
+    importing: list[_Desktop] = []
 
     @app.websocket(PATH)
     async def browser_bridge(websocket: WebSocket) -> None:
         given = read() if callable(read) else read
-        await session(websocket, token=given, port=port, bridge=bridge(), stopping=stopping, current=current, slot=slot)
+        places = [_Place(link, current, slot, given)] if given is not None and (link := bridge()) is not None else []
+        if isinstance(token, BridgeSlots) and token.cookies.current() is not None and (link := cookies()) is not None:
+            places.append(_Place(link, importing, token.cookies))
+        await session(websocket, places, port=port, stopping=stopping)
 
 
-async def session(  # noqa: PLR0913 - the socket plus explicit authentication, the bridge and shutdown policy
-    websocket: WebSocket,
-    *,
-    token: str | None,
-    port: int | None,
-    bridge: BrowserBridge | None,
-    stopping: Stopping | None = None,
-    current: list["_Desktop"] | None = None,
-    slot: BridgeSlot | None = None,
+@dataclass(frozen=True)
+class _Place:
+    """What a socket may be the end of: a kernel's bridge, and the one connected to it now."""
+
+    bridge: BrowserBridge
+    holder: list["_Desktop"]
+    slot: BridgeSlot | None = None
+    token: str | None = None
+
+    def admits(self, given: str) -> bool:
+        """Whether `given` is this place's token; a slot's may have changed since the socket opened."""
+        if self.slot is not None:
+            return self.slot.admit(given)
+        return self.token is not None and hmac.compare_digest(given.encode(), self.token.encode())
+
+
+async def session(
+    websocket: WebSocket, places: "list[_Place]", *, port: int | None, stopping: Stopping | None = None
 ) -> None:
     """Serve one desktop app on `websocket` until either side closes it, a newer one connects or the server stops.
 
-    `current` holds the desktop connected through this route, so a newer one can end it. `slot` learns that a
-    desktop is connected, from its hello until its socket is gone.
+    Its token names which of `places` it is the end of. A place's holder is the app connected there, so a newer one
+    can end it; its slot learns that one is connected, from its hello until its socket is gone.
     """
     headers = websocket.headers
     problem = _kit.request_refusal(headers, _kit.LOOPBACK, port, host_help=_kit.WEB_HOST_HELP)
-    if token is None or bridge is None or problem or headers.get("origin") is None:
+    if not places or problem or headers.get("origin") is None:
         await websocket.close(code=POLICY_VIOLATION, reason="Refused: only the desktop app on this computer connects.")
         return
     await websocket.accept()
     given = await _hello(websocket)
-    # A slot's token may have changed since the socket opened: compare against the current one, and count it at once.
-    admitted = given is not None and (
-        slot.admit(given) if slot is not None else hmac.compare_digest(given.encode(), token.encode())
-    )
-    if not admitted:
+    place = None if given is None else next((one for one in places if one.admits(given)), None)
+    if place is None:
         await websocket.close(code=POLICY_VIOLATION, reason="Refused: the hello frame or the bridge token is wrong.")
         return
     desktop = _Desktop(websocket)
-    holder = current if current is not None else []
+    holder = place.holder
     if holder:
         log_event(audit, "browser.bridge.reconnected")
     for older in holder:
@@ -371,13 +420,13 @@ async def session(  # noqa: PLR0913 - the socket plus explicit authentication, t
     holder[:] = [desktop]
     try:
         await websocket.send_text(json.dumps({"ready": True, "version": VERSION}))
-        bridge.connect(desktop)
+        place.bridge.connect(desktop)
         with (stopping or Stopping()).watch() as stopped:
             await _serve(desktop, stopped)
     finally:
-        if slot is not None:
-            slot.leave()
-        bridge.disconnect(desktop)
+        if place.slot is not None:
+            place.slot.leave()
+        place.bridge.disconnect(desktop)
         desktop.close()
         if desktop in holder:
             holder.remove(desktop)

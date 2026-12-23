@@ -279,7 +279,7 @@ export const settings = {
   "cookies.import": "Import from Chrome…",
   "cookies.unavailable": "Not available on this computer",
   "cookies.needsDesktop":
-    "The import needs the Heinzel desktop app with its built-in browser, open on this computer. This window has none connected, so nothing could take the sign-ins.",
+    "Only the Heinzel Mac app imports sign-ins from Chrome, because it alone reads Chrome's key. Open its current version on this Mac, then come back here.",
   "cookies.readFailed": "Chrome's sign-ins could not be read: {reason}",
   "cookies.dialogTitle": "Import sign-ins from Chrome",
   "cookies.profile": "Chrome profile",
@@ -295,10 +295,12 @@ export const settings = {
   "cookies.money": "Bank or payments",
   "cookies.signIn": "Sign-in provider",
   "cookies.note":
-    "Only the sites you tick come in, into the built-in browser only. Heinzels and other agents that use the built-in browser can then act as you on these sites. The desktop app asks you once more in its own window, then macOS asks before Chrome's key is read: choose \u201cAllow\u201d, not \u201cAlways Allow\u201d, which lets that program read Chrome's key again without asking you. Values stay on this Mac.",
+    "Only the sites you tick come in, into the Mac app's built-in browser only. Heinzels and other agents that use the built-in browser can then act as you on these sites. The Mac app asks you once more in its own window, then macOS asks for Chrome's key and names Heinzel. Values stay in that app.",
+  "cookies.python":
+    "If you imported before this version and chose \u201cAlways Allow\u201d for Python, take that back: open Keychain Access, login, \u201cChrome Safe Storage\u201d, Access Control, and remove Python. Heinzel can't do this for you.",
   "cookies.cancel": "Cancel",
   "cookies.run": "Import",
-  "cookies.running": "Importing… answer the desktop app's question, then macOS's",
+  "cookies.running": "Importing… answer the Mac app's question, then macOS's",
   "cookies.doneOne": "Imported {count} cookies for 1 site",
   "cookies.done": "Imported {count} cookies for {sites} sites",
   "cookies.failed": "Nothing was imported: {reason}",

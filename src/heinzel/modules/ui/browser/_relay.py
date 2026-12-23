@@ -23,6 +23,7 @@ from heinzel.kernel._text import redact_emails
 from heinzel.kernel.session._chat_services import McpChatSessions
 from heinzel.kernel.session._chat_tools import AUTHENTICATION, HEAD, ChatTool, ChatToolError, chat_tools
 from heinzel.modules.ui.browser.cookie._service import forward
+from heinzel.services.core._cookie_bridge import APP_COOKIES, COOKIES
 
 log = logging.getLogger(__name__)
 REFUSED = "This is not a browser tool of this chat."
@@ -36,9 +37,9 @@ def handle(kernel: Kernel, kind: str, session: str, tool: str, arguments: dict[s
             return _for_heinzel(kernel, session, tool, arguments)
         if kind == "external":
             return _for_local_agent(kernel, tool, arguments)
-        if kind == "cookies":
-            # The person's terminal hands over a cookie import (ADR 0173): checked, then only passed to the desktop.
-            return {"result": forward(kernel, tool, arguments)}
+        if kind in {COOKIES, APP_COOKIES}:
+            # The person's terminal removes or imports cookies (ADR 0173): checked, then only passed to that app.
+            return {"result": forward(kernel, tool, arguments, app=kind == APP_COOKIES)}
     except ChatToolError as exc:
         return {"error": str(exc)}
     except HeinzelError as exc:
@@ -79,17 +80,20 @@ def _for_local_agent(kernel: Kernel, tool: str, arguments: dict[str, JsonValue])
 
 
 class RelayHost:
-    """Opens the relay while a desktop is connected to this process's bridge, and closes it when it leaves."""
+    """Opens the relay while an app is connected to one of this process's bridges; closes it when the last leaves."""
 
     def __init__(self, kernel: Kernel) -> None:
         """Serve calls with `kernel`'s own tools."""
         self._kernel = kernel
         self._lock = Lock()
         self._relay: BrowserRelay | None = None
+        self._bridges: set[str] = set()
 
-    def follow(self, connected: bool) -> None:
-        """Open on the first desktop, close on the last; a relay that cannot open leaves this process working."""
+    def follow(self, bridge: str, connected: bool) -> None:
+        """Open on the first app, close on the last; a relay that cannot open leaves this process working."""
         with self._lock:
+            (self._bridges.add if connected else self._bridges.discard)(bridge)
+            connected = bool(self._bridges)
             if connected and self._relay is None:
                 try:
                     self._relay = BrowserRelay(self._kernel.settings.state_dir, self._handle)

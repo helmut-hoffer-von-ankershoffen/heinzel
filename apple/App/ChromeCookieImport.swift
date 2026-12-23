@@ -6,7 +6,7 @@ import SQLite3
 
 /// Chrome's cookies of the chosen sites, read and decrypted inside this signed app (bead ei58y, ADR 0173).
 ///
-/// hz's Python never asks the Keychain and never sees a value when the flag `app_cookie_import` is on: it sends
+/// hz's Python never asks the Keychain and never sees a value (ADR 0189): it sends
 /// `cookies_import {grant, profile, sites}` and keeps only the names this answers. The app asks macOS for "Chrome
 /// Safe Storage" itself, so the Keychain's "Always Allow" binds to this app's code signature, not to a Python
 /// interpreter any script can run. The key lives only for one import and is wiped after it.

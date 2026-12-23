@@ -85,8 +85,8 @@ export function createServices() {
         return focused && windows.has(focused) && !focused.isDestroyed() ? focused : ownedWindows()[0] ?? null;
       },
     }),
-    // The person's Chrome import (ADR 0173) writes into the website partition only, never the product's session, and
-    // only under a grant from this native dialog, which no hz process, script or web page can answer.
+    // The person's imported Chrome sign-ins (ADR 0173) leave the website partition only, never the product's session,
+    // and only under a grant from this native dialog, which no hz process, script or web page can answer.
     createCookieImport({
       cookies: () => websiteCookies(session),
       ask: (options, seconds) => {

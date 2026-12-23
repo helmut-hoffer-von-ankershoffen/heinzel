@@ -17,14 +17,12 @@ from typer.core import TyperGroup
 
 from heinzel.kernel import (
     KERNEL_SECTION,
-    Config,
     ConfigEditor,
     CurrentUser,
     HeinzelError,
     Notifications,
     PersistentWeb,
     Settings,
-    feature_enabled,
     parse_duration,
 )
 from heinzel.services.core._error_kind import broke
@@ -301,21 +299,8 @@ def ui_command(
 
 
 _BRIDGE_TOKEN_LIMIT = 256
-_MAC_APP_BRIDGE = "app_cookie_import"
-
-
-def _mac_app_takes_bridge() -> bool:
-    """Whether the Mac app may hold the browser bridge: the person's own files, never a project's hz.toml.
-
-    Off, the Mac app's token is dropped, so the Electron desktop keeps the bridge and agents keep their browser.
-    This is a switch, no authentication: any program of the same user can register a bridge token of its own with
-    the plain option, as before (ADR 0162, ADR 0189). The option only keeps the Mac app, which serves the cookie
-    import and no tab, from taking the bridge while its flag is off.
-    """
-    try:
-        return feature_enabled(Config.load(Path.home()).settings(Settings, KERNEL_SECTION), _MAC_APP_BRIDGE)
-    except (HeinzelError, OSError, ValueError):
-        return False
+_COOKIE_BRIDGE = "cookies:"
+"""Before the Mac app's token: the service keeps it in the slot of the cookie import (`BridgeSlots`, ADR 0189)."""
 
 
 def attach_command(kernel: "_head_view.HeadKernel", err_console: Console) -> Callable[..., None]:
@@ -334,8 +319,8 @@ def attach_command(kernel: "_head_view.HeadKernel", err_console: Console) -> Cal
             bool,
             typer.Option(
                 "--cookie-bridge-token-stdin",
-                help="Read the Mac app's bridge token from standard input; registered only while the feature "
-                "app_cookie_import is on, else ignored. The Mac app's bridge serves the Chrome cookie import alone.",
+                help="Read the Mac app's bridge token from standard input and register it for the import of Chrome "
+                "sign-ins alone; the desktop app keeps the built-in browser.",
             ),
         ] = False,
     ) -> None:
@@ -354,8 +339,8 @@ def attach_command(kernel: "_head_view.HeadKernel", err_console: Console) -> Cal
             bridge = sys.stdin.readline(_BRIDGE_TOKEN_LIMIT + 2).rstrip("\r\n") or None
         elif cookie_bridge_token_stdin:
             # An hz from before this option refuses it as unknown, so the Mac app never takes the bridge there.
-            offered = sys.stdin.readline(_BRIDGE_TOKEN_LIMIT + 2).rstrip("\r\n") or None
-            bridge = offered if _mac_app_takes_bridge() else None
+            offered = sys.stdin.readline(_BRIDGE_TOKEN_LIMIT + 2).rstrip("\r\n")
+            bridge = f"{_COOKIE_BRIDGE}{offered}" if offered else None
         if not kernel.provides(PersistentWeb):
             err_console.print(message("Can't attach:", "the ui module is not loaded."))
             raise typer.Exit(1)

@@ -5736,7 +5736,7 @@ $ hz ui attach [OPTIONS]
 
 * `--json`: Print JSON.
 * `--bridge-token-stdin`: Read the desktop app&#x27;s browser-bridge token from standard input and register it.
-* `--cookie-bridge-token-stdin`: Read the Mac app&#x27;s bridge token from standard input; registered only while the feature app_cookie_import is on, else ignored. The Mac app&#x27;s bridge serves the Chrome cookie import alone.
+* `--cookie-bridge-token-stdin`: Read the Mac app&#x27;s bridge token from standard input and register it for the import of Chrome sign-ins alone; the desktop app keeps the built-in browser.
 * `--help`: Show this message and exit.
 
 ### `hz ui browser`
@@ -5781,7 +5781,7 @@ $ hz ui browser cookie [OPTIONS] COMMAND [ARGS]...
 
 ##### `hz ui browser cookie import`
 
-(expert) Import the chosen sites&#x27; Chrome cookies into the built-in browser; the desktop app asks you first.
+(expert) Import the chosen sites&#x27; Chrome cookies into the Mac app&#x27;s browser; it asks you first.
 
 **Usage**:
 
@@ -5851,7 +5851,7 @@ $ hz ui browser cookie profiles [OPTIONS]
 
 ##### `hz ui browser cookie remove`
 
-(expert) Take a site&#x27;s imported cookies out of the built-in browser again; the desktop app asks you first.
+(expert) Take a site&#x27;s imported cookies out of the built-in browser again; its app asks you first.
 
 **Usage**:
 

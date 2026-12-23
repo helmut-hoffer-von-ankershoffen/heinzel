@@ -92,7 +92,8 @@ actor ChromeCookieTaker {
         /// The names of an import's cookies that Core has not acknowledged, kept across a restart of the app
         /// (a private file; names and places, never a value). Saving none forgets them.
         var loadPending: @Sendable () -> [Removal]
-        var savePending: @Sendable ([Removal]) -> Void
+        /// False when they are not on disk; what was kept before is then still there.
+        var savePending: @Sendable ([Removal]) -> Bool
     }
 
     private let rules: ChromeCookieSites?
@@ -100,6 +101,8 @@ actor ChromeCookieTaker {
     private let grants: ChromeCookieGrants
     private let effects: Effects
     private var asking = false
+    /// An import is being written: its names are on disk, and the cookies are not a left-over of an earlier start.
+    private var importing = false
     private var quietUntil = Date.distantPast
     /// The import Core has not acknowledged yet: the frame it answered, its grant, and what it wrote.
     private var unacknowledged: (id: String, grant: String, cookies: [Removal])?
@@ -146,19 +149,22 @@ actor ChromeCookieTaker {
         if unacknowledged?.grant == grant { await undo() }
     }
 
-    /// At the start: an import the app did not see acknowledged before it ended is taken out again.
+    /// At the start: an import the app did not see acknowledged before it ended is taken out again. Never the one this
+    /// app is writing or waits for: that has its own ways out (`undo`).
     func recover() async {
+        guard !importing, unacknowledged == nil else { return }
         let left = effects.loadPending()
         guard !left.isEmpty else { return }
         _ = await effects.remove(left)
-        effects.savePending([])
+        guard !importing, unacknowledged == nil else { return }  // one began meanwhile and keeps its own names there
+        _ = effects.savePending([])
     }
 
     private func undo() async {
         guard let last = unacknowledged else { return }
         unacknowledged = nil
         if !last.cookies.isEmpty { _ = await effects.remove(last.cookies) }
-        effects.savePending([])
+        _ = effects.savePending([])
     }
 
     static func failure(_ error: Error) -> Failure {
@@ -192,7 +198,7 @@ actor ChromeCookieTaker {
             // Core's ledger holds this import now: it stays, and its names are forgotten here.
             guard unacknowledged?.grant == grant else { throw Failure.noGrant }
             unacknowledged = nil
-            effects.savePending([])
+            _ = effects.savePending([])
             return [:]
         case "cookies_end":
             guard Set(args.keys) == ["grant"], let grant = args["grant"] as? String else { throw Failure.invalid }
@@ -237,7 +243,9 @@ actor ChromeCookieTaker {
     }
 
     private func importCookies(_ args: [String: Any], id: String) async throws -> [String: Any] {
-        guard let rules, effects.released() else { throw Failure.noGrant }
+        guard let rules, effects.released(), !importing else { throw Failure.noGrant }
+        importing = true
+        defer { importing = false }
         let started = effects.now()
         let late = Failure(code: "timeout", message: "The import took too long, so nothing was imported. Try again.")
         let (request, outcome) = try ChromeCookieImport.prepare(
@@ -247,7 +255,9 @@ actor ChromeCookieTaker {
         await undo()  // an earlier import nobody acknowledged does not stay once a granted one follows
         // The names of everything this import may write are on disk before the first cookie is.
         let planned = request.sites.flatMap { outcome.cookies[$0] ?? [] }.map { Removal(url: $0.url, name: $0.name) }
-        effects.savePending(planned)
+        guard effects.savePending(planned) else {
+            throw Failure(code: "failed", message: "The app could not note what to undo, so nothing was imported.")
+        }
         var refused: [String: Set<Int>] = [:]
         var written: [Removal] = []
         for site in request.sites {
@@ -263,7 +273,7 @@ actor ChromeCookieTaker {
             }
         }
         unacknowledged = (id, request.grant, written)
-        effects.savePending(written)
+        _ = effects.savePending(written)  // not on disk: the planned names are, and they cover these
         let grant = request.grant, wait = effects.wait
         Task { [weak self] in
             await wait(Self.ackWait)
@@ -382,6 +392,48 @@ actor ChromeCookieTaker {
             "com.apple.security.cs.disable-executable-page-protection", "com.apple.security.cs.debugger",
         ]
         return developerID && hardenedRuntime && !open.contains { entitlements[$0] as? Bool == true }
+    }
+}
+
+/// The names of an import nobody acknowledged yet, in a private file: names and places, never a value.
+enum ChromeCookiePending {
+    /// Where the names of an unacknowledged import wait across a restart: this person's Application Support, 0600.
+    static func pendingFile() -> URL? {
+        guard let folder = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask).first else {
+            return nil
+        }
+        return folder.appending(path: Bundle.main.bundleIdentifier ?? "team.heinzel.apple")
+            .appending(path: "chrome-cookie-import-pending.json")
+    }
+
+    static func load(from place: URL? = pendingFile()) -> [ChromeCookieTaker.Removal] {
+        guard let file = place, let data = try? Data(contentsOf: file), data.count <= 4 << 20,
+              let items = (try? JSONSerialization.jsonObject(with: data)) as? [[String: String]] else { return [] }
+        return items.compactMap { item in
+            guard let url = item["url"], let name = item["name"], ChromeCookieTaker.host(ofURL: url) != nil else { return nil }
+            return ChromeCookieTaker.Removal(url: url, name: name)
+        }
+    }
+
+    /// Whether the names are on disk now; if not, those kept before still are. No names: the file goes.
+    static func save(_ removals: [ChromeCookieTaker.Removal], in place: URL? = pendingFile()) -> Bool {
+        guard let file = place else { return false }
+        let manager = FileManager.default
+        guard !removals.isEmpty else {
+            try? manager.removeItem(at: file)
+            return !manager.fileExists(atPath: file.path)
+        }
+        let folder = file.deletingLastPathComponent()
+        let fresh = folder.appending(path: ".\(file.lastPathComponent).\(UUID().uuidString)")
+        let items = removals.map { ["url": $0.url, "name": $0.name] }
+        guard let data = try? JSONSerialization.data(withJSONObject: items),
+              (try? manager.createDirectory(at: folder, withIntermediateDirectories: true)) != nil,
+              manager.createFile(atPath: fresh.path, contents: nil, attributes: [.posixPermissions: 0o600]),
+              let handle = try? FileHandle(forWritingTo: fresh) else { return false }
+        defer { try? manager.removeItem(at: fresh) }  // nothing is left of it after the rename
+        guard (try? handle.write(contentsOf: data)) != nil, (try? handle.synchronize()) != nil,
+              (try? handle.close()) != nil else { return false }
+        return rename(fresh.path, file.path) == 0
     }
 }
 #endif

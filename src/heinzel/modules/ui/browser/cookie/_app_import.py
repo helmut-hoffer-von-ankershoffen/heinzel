@@ -1,53 +1,38 @@
-"""The import done by the signed Mac app itself (bead ei58y, flag `app_cookie_import`).
+"""The import done by the signed Mac app itself (bead ei58y, ADR 0189).
 
-With the flag on, this process never asks the Keychain and never sees a cookie value. After the person's grant it
-sends `cookies_import {grant, profile, sites}`; the signed Mac app reads Chrome's Safe Storage password (macOS binds
-"Always Allow" to that app's signature, not to a Python interpreter), decrypts the chosen sites' cookies, writes them
-into its browser and answers counts and the ledger: names, domains and paths. An answer with any other field (a
-`value`), with a cookie outside the asked sites, or whose counts do not match its ledger is refused whole: no count of
-it is believed. The entries of it that name a cookie of an asked site are still kept (`AnswerRefusedError.named`), so
-a cookie the app did write is never left in the browser without its undo. Whoever holds the bridge so learns site
-names only, which Chrome's cookie file shows anyway.
-
-The flag is read from the person's own files, never from a project's `hz.toml`: a folder hz is started in can
-neither switch the app's import on nor switch hz's own Keychain read back on.
+hz never asks the Keychain and never sees a cookie value. After the person's grant it sends `cookies_import {grant,
+profile, sites}`; the signed Mac app reads Chrome's Safe Storage password (macOS binds "Always Allow" to that app's
+signature, not to a Python interpreter), decrypts the chosen sites' cookies, writes them into its browser and answers
+counts and the ledger: names, domains and paths. An answer with any other field (a `value`), with a cookie outside the
+asked sites, or whose counts do not match its ledger is refused whole: no count of it is believed. The entries of it
+that name a cookie of an asked site are still kept (`AnswerRefusedError.named`), so a cookie the app did write is never
+left in the browser without its undo. Whoever takes the app's place on its bridge so learns site names only, which
+Chrome's cookie file shows anyway.
 """
 
 __lazy_modules__ = ["heinzel.modules.ui.browser.cookie._models", "heinzel.modules.ui.browser.cookie._sites"]
 
 from collections.abc import Callable
-from pathlib import Path
 from typing import Final
 
 from pydantic import JsonValue, ValidationError
 
-from heinzel import Config
-from heinzel.kernel import KERNEL_SECTION, HeinzelError, Settings, feature_enabled
+from heinzel.kernel import HeinzelError
 from heinzel.modules.ui.browser.cookie._models import CookieImportResult, SiteImport
 from heinzel.modules.ui.browser.cookie._sites import site_of
 from heinzel.modules.ui.browser.cookie._wire import ImportAnswer, LedgerEntry
 
-FEATURE: Final = "app_cookie_import"
 REFUSED: Final = "The Mac app's answer to the cookie import is not counts and names alone, so it is not used."
-NO_VALUES: Final = (
-    "The signed Mac app imports these cookies itself; a hand-over with cookie values is refused (bead ei58y)."
-)
-NO_KEY: Final = (
-    "The Heinzel Mac app reads Chrome's key and imports the cookies itself; hz's own programs do not read that key."
-)
 ONLY_MAC_APP: Final = (
-    "Sign-ins from Chrome are imported by the Heinzel Mac app, which reads Chrome's key itself. "
-    "Open the Heinzel Mac app and import there."
+    "Sign-ins from Chrome are imported by the Heinzel Mac app alone, which reads Chrome's key itself. "
+    "Open its current version on this Mac, then try again."
 )
 NOT_CONFIRMED: Final = (
     "The Heinzel Mac app did not confirm this import, so it takes these cookies out of its browser again. Try again."
 )
-OTHER_BROWSER: Final = (
-    "The sign-ins of {sites} were imported into the built-in browser of {app}. Remove them there first: "
-    "open {app} and use Settings > Browser."
+OPEN_FIRST: Final = (
+    "The sign-ins of {sites} are in the built-in browser of {app}. Open it on this Mac, then remove them again."
 )
-MAC_APP: Final = "mac-app"
-"""The taker a ledger site names when the Mac app wrote its cookies; none is the desktop app (Electron)."""
 NAMED_LIMIT: Final = 5000
 """Entries of a refused answer kept for the undo at most: 25 sites of Chrome's 180 cookies each, and some room."""
 
@@ -61,21 +46,6 @@ class AnswerRefusedError(HeinzelError):
         """Carry the entries that do name a cookie of an asked site, for the undo."""
         super().__init__(REFUSED)
         self.named = named
-
-
-def _own_settings() -> Settings:
-    return Config.load(Path.home()).settings(Settings, KERNEL_SECTION)
-
-
-def app_decrypts() -> bool:
-    """Whether the signed Mac app, not any program of hz, reads Chrome's key and decrypts.
-
-    The person's own files, read afresh: a project's hz.toml can't switch the flag. Off when unreadable.
-    """
-    try:
-        return feature_enabled(_own_settings(), FEATURE)
-    except (HeinzelError, OSError, ValueError):
-        return False
 
 
 def _site_of(entry: LedgerEntry) -> str | None:

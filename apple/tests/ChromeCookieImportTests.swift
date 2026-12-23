@@ -14,8 +14,19 @@ struct ChromeCookieImportTests {
         private var _asked = 0, _dialogs: [ChromeCookieTaker.Dialog] = [], _written: [String: [[String: Any]]] = [:]
         private var _removed: [ChromeCookieTaker.Removal] = [], _now = Date(), _allow = true, _released = true
         private var _slowKeychain: TimeInterval = 0, _slowWrite: TimeInterval = 0
-        private var _pending: [ChromeCookieTaker.Removal] = []
+        private var _pending: [ChromeCookieTaker.Removal] = [], _keeps = true
+        private var _meanwhile: (@Sendable () async -> Void)?
 
+        /// Whether the names of an import can be kept on disk.
+        var keeps: Bool {
+            get { lock.withLock { _keeps } }
+            set { lock.withLock { _keeps = newValue } }
+        }
+        /// What happens while the browser takes the cookies.
+        var meanwhile: (@Sendable () async -> Void)? {
+            get { lock.withLock { _meanwhile } }
+            set { lock.withLock { _meanwhile = newValue } }
+        }
         var pending: [ChromeCookieTaker.Removal] {
             get { lock.withLock { _pending } }
             set { lock.withLock { _pending = newValue } }
@@ -74,6 +85,7 @@ struct ChromeCookieImportTests {
             let now = Date(timeIntervalSince1970: Double(arguments[4])!), list = try rules(arguments[5])
             try refusals(chrome: chrome, password: password, now: now, rules: list, old: URL(filePath: arguments[6]))
             try await taker(chrome: chrome, password: password, now: now, rules: list)
+            try pending(in: chrome.deletingLastPathComponent().appending(path: "pending"))
             print("ok")
         default: preconditionFailure("unknown mode")
         }
@@ -241,19 +253,48 @@ struct ChromeCookieImportTests {
         }
     }
 
+    /// The private file of the names: 0600, whole or as it was before, and gone when there is nothing to undo.
+    static func pending(in folder: URL) throws {
+        let file = folder.appending(path: "app/pending.json")  // neither folder is there yet
+        let one = ChromeCookieTaker.Removal(url: "https://mail.example.org/", name: "sid")
+        let two = ChromeCookieTaker.Removal(url: "https://example.org/", name: "pref")
+        precondition(ChromeCookiePending.load(from: file).isEmpty && ChromeCookiePending.save([one], in: file))
+        precondition(ChromeCookiePending.load(from: file) == [one])
+        let manager = FileManager.default
+        let mode = try manager.attributesOfItem(atPath: file.path)[.posixPermissions] as? Int
+        precondition(mode == 0o600, "the file is not private")
+        try manager.setAttributes([.posixPermissions: 0o500], ofItemAtPath: folder.appending(path: "app").path)
+        precondition(!ChromeCookiePending.save([two], in: file), "a folder it can't write to")
+        precondition(ChromeCookiePending.load(from: file) == [one], "the names from before are still there")
+        try manager.setAttributes([.posixPermissions: 0o700], ofItemAtPath: folder.appending(path: "app").path)
+        precondition(ChromeCookiePending.save([one, two], in: file) && ChromeCookiePending.load(from: file) == [one, two])
+        let left = try manager.contentsOfDirectory(atPath: folder.appending(path: "app").path)
+        precondition(left == ["pending.json"], "half a file is left")
+        precondition(ChromeCookiePending.save([], in: file) && ChromeCookiePending.load(from: file).isEmpty)
+        precondition(!ChromeCookiePending.save([one], in: nil))
+    }
+
     static func taker(chrome: URL, password: Data, now: Date, rules: ChromeCookieSites) async throws {
         let seen = Seen()
         seen.now = now
         let effects = ChromeCookieTaker.Effects(
             ask: { dialog, _ in seen.ask(dialog) },
             password: { seen.password(password) },
-            write: { site, cookies in seen.write(site, cookies); return [] },
+            write: { site, cookies in
+                await seen.meanwhile?()
+                seen.write(site, cookies)
+                return []
+            },
             remove: { cookies in seen.remove(cookies); return cookies.count },
             now: { seen.now },
             released: { seen.released },
             wait: { _ in try? await Task.sleep(for: .seconds(3600)) },  // the tests call `overdue` themselves
             loadPending: { seen.pending },
-            savePending: { seen.pending = $0 }
+            savePending: { names in
+                guard seen.keeps else { return false }
+                seen.pending = names
+                return true
+            }
         )
         let taker = ChromeCookieTaker(rules: rules, chrome: chrome, effects: effects)
         let person: [String: Any] = ["id": "person:cookie-import", "name": "cookie-import", "kind": "person"]
@@ -369,6 +410,26 @@ struct ChromeCookieImportTests {
         seen.pending = [ChromeCookieTaker.Removal(url: "https://mail.example.org/", name: "sid")]
         await ChromeCookieTaker(rules: rules, chrome: chrome, effects: effects).recover()
         check(seen.removed.map(\.name) == ["sid"] && seen.pending.isEmpty, "a left-over import is undone at the start")
+        seen.reset()
+
+        // A new attach while an import is written, or waits for its acknowledgement, takes nothing out: the names on disk
+        // are that import's own, not a left-over.
+        let attached = try await done("cookies_consent", consent("import", sites))["grant"] as! String
+        seen.meanwhile = { await taker.recover() }
+        _ = try await done("cookies_import", ["grant": attached, "profile": "Default", "sites": sites])
+        seen.meanwhile = nil
+        await taker.recover()
+        check(seen.removed.isEmpty && Set(seen.pending.map(\.name)) == all, "a running import was cleaned up")
+        _ = try await done("cookies_ack", ["grant": attached])
+        seen.reset()
+
+        // What to undo can't be noted (a full disk): nothing is written.
+        let unnoted = try await done("cookies_consent", consent("import", sites))["grant"] as! String
+        seen.keeps = false
+        check(try await refused("cookies_import", ["grant": unnoted, "profile": "Default", "sites": sites]) == "failed",
+              "an import nobody could undo")
+        check(seen.writtenNames.isEmpty && seen.removed.isEmpty, "it wrote nothing")
+        seen.keeps = true
         seen.reset()
 
         // An import still writing when Core has stopped waiting stops and takes back what it wrote.

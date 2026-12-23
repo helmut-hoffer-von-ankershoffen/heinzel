@@ -14,6 +14,16 @@ GROUPS = "com.apple.security.application-groups"
 KEYCHAIN = "keychain-access-groups"
 APS = "com.apple.developer.aps-environment"
 PUSH_GROUP = "team.heinzel.push"
+OPEN = (
+    "com.apple.security.get-task-allow",
+    "com.apple.security.cs.debugger",
+    "com.apple.security.cs.disable-library-validation",
+    "com.apple.security.cs.disable-executable-page-protection",
+    "com.apple.security.cs.allow-dyld-environment-variables",
+    "com.apple.security.cs.allow-unsigned-executable-memory",
+)
+"""What lets other code run or attach under the app's identity, to which macOS binds "Always Allow" on Chrome's key: the
+app refuses to import with any of them (`ChromeCookieTaker.released`), so no release may carry one (ADR 0189)."""
 
 
 def require(condition: object, message: str) -> None:
@@ -64,7 +74,8 @@ def verify_metadata(  # noqa: PLR0913 - independent release and bundle inputs
     require(info.get("HeinzelWidgetGroup") == group, "runtime Mac App Group differs")
     require(signed.get(GROUPS) == [group], "signed Mac App Group differs")
     require(signed.get("com.apple.developer.team-identifier", team) == team, "entitlement signing team differs")
-    require(signed.get("com.apple.security.get-task-allow", False) is False, "debug entitlement is enabled")
+    held = [name for name in OPEN if signed.get(name, False) is not False]
+    require(not held, f"entitlement lets other code in: {', '.join(held)}")
     require(info.get("HeinzelWidgetEnrollmentEnabled") == "NO", "widget credential enrollment is enabled")
     if bundle_id == APP:
         require(info.get("HeinzelManagedInstall") == "YES", "not the managed desktop application")

@@ -1,8 +1,8 @@
-"""The grant of the desktop app's dialog and the checked shapes of a cookie hand-over (ADR 0173).
+"""The grant of the app's own dialog and the checked shapes of a cookie hand-over (ADR 0173).
 
-The cookie service's `forward` uses these: a consent goes to the desktop's dialog and its grant is kept in the book
-of this process's bridge; a set, an import or a removal passes only with the live grant of its purpose and only for
-the granted sites.
+The cookie service's `forward` uses these: a consent goes to the app's dialog and its grant is kept in the book
+of this process's bridge; an import or a removal passes only with the live grant of its purpose and only for the
+granted sites.
 """
 
 __lazy_modules__ = ["heinzel.modules.ui.browser.cookie._sites"]
@@ -28,20 +28,17 @@ from heinzel.modules.ui.browser.cookie._wire import (
     EndRequest,
     ImportRequest,
     RemoveRequest,
-    SetRequest,
 )
 
 ACTOR: Final = "cookie-import"
 GRANT_SECONDS: Final = 300.0
 """How long a grant from the dialog lives if its hand-over never ends it."""
 GRANT_TOKEN: Final = re.compile(GRANT)
-NO_GRANT: Final = (
-    "This cookie hand-over carries no grant from the desktop app's own dialog for these sites, so it is refused."
-)
+NO_GRANT: Final = "This cookie hand-over carries no grant from the app's own dialog for these sites, so it is refused."
 
 
 class NotGrantedError(HeinzelError):
-    """A cookie hand-over the person did not allow in the desktop app's dialog, or for other sites."""
+    """A cookie hand-over the person did not allow in the app's dialog, or for other sites."""
 
 
 @dataclass(frozen=True, slots=True)
@@ -53,7 +50,7 @@ class Grant:
 
 
 class GrantBook:
-    """The one live grant the desktop's dialog gave through this process's bridge."""
+    """The one live grant the app's dialog gave through this process's bridge."""
 
     def __init__(self) -> None:
         self._lock = threading.Lock()
@@ -100,13 +97,10 @@ def url_host(url: str) -> str:
     return url.split("://", 1)[1].split("/", 1)[0]
 
 
-def hosts(request: SetRequest | RemoveRequest | ImportRequest) -> list[str]:
+def hosts(request: RemoveRequest | ImportRequest) -> list[str]:
     if isinstance(request, ImportRequest):
         return list(request.sites)
-    hosts = [url_host(cookie.url) for cookie in request.cookies]
-    if isinstance(request, SetRequest):
-        hosts += [cookie.domain for cookie in request.cookies if cookie.domain is not None]
-    return hosts
+    return [url_host(cookie.url) for cookie in request.cookies]
 
 
 def parse(action: str, arguments: dict[str, JsonValue]) -> BaseModel | None:
@@ -119,7 +113,6 @@ def parse(action: str, arguments: dict[str, JsonValue]) -> BaseModel | None:
         return None
     models: dict[str, type[BaseModel]] = {
         "cookies_consent": ConsentRequest,
-        "cookies_set": SetRequest,
         "cookies_import": ImportRequest,
         "cookies_remove": RemoveRequest,
         "cookies_end": EndRequest,
@@ -149,7 +142,7 @@ def shown(request: ConsentRequest) -> dict[str, JsonValue]:
         msg = f"One question names at most {DIALOG_SITES} different sites."
         raise HeinzelError(msg)
     if any(site_of(name) != name for name in names):
-        msg = "A site in this question is no registrable domain, so the desktop app is not asked."
+        msg = "A site in this question is no registrable domain, so the app is not asked."
         raise HeinzelError(msg)
     sites: list[JsonValue] = [
         {"site": item.site, "cookies": item.cookies, "kind": category_of(item.site)}

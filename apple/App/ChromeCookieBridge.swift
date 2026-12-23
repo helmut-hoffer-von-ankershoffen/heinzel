@@ -6,15 +6,18 @@ import WebKit
 
 /// The Mac app as the taker of Core's browser bridge for the person's Chrome cookie import (bead ei58y, ADR 0173).
 ///
-/// The app hands `hz ui attach` a bridge token of its own; Core registers it only while the flag `app_cookie_import`
-/// is on in the person's own settings, so without the flag this connects to nothing and the Electron desktop keeps
-/// the bridge. Connected, it serves `ChromeCookieTaker` and nothing else: the consent is this app's own alert, the
-/// Keychain question names this app, and the cookies go into the built-in browser's website store only.
+/// The app hands `hz ui attach` a bridge token of its own; Core keeps it in a slot of its own, so the desktop app keeps
+/// the browser agents open tabs in. Connected, it serves `ChromeCookieTaker` and nothing else: the consent is this app's
+/// own alert, the Keychain question names this app, and the cookies go into the built-in browser's website store only.
 @MainActor
 final class ChromeCookieBridge {
     nonisolated static let path = "api/browser-bridge"
     nonisolated static let hello = "hz-browser-bridge"
     nonisolated static let version = 1
+    /// How often in a row, and how many seconds apart, a socket that is refused or finds no service is tried again: a
+    /// restart of the service takes less than that.
+    nonisolated static let attempts = 12
+    nonisolated static let pause = 5.0
     nonisolated static let chrome = "Library/Application Support/Google/Chrome"
 
     /// This launch's bridge token: 32 random bytes, in no file, URL or page; `hz ui attach` reads it from stdin.
@@ -45,49 +48,24 @@ final class ChromeCookieBridge {
                 now: { Date() },
                 released: { released },
                 wait: { seconds in try? await Task.sleep(for: .seconds(seconds)) },
-                loadPending: { Self.loadPending() },
-                savePending: { Self.savePending($0) }
+                loadPending: { ChromeCookiePending.load() },
+                savePending: { ChromeCookiePending.save($0) }
             )
         )
     }
 
     // MARK: an import Core has not acknowledged
 
-    /// Where the names of an unacknowledged import wait across a restart: this person's Application Support, 0600.
-    nonisolated static func pendingFile() -> URL? {
-        guard let folder = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask).first else {
-            return nil
-        }
-        return folder.appending(path: Bundle.main.bundleIdentifier ?? "team.heinzel.apple")
-            .appending(path: "chrome-cookie-import-pending.json")
+    /// At launch, before any attach: take out what an import wrote that nobody acknowledged before the app ended.
+    func recoverAtLaunch() {
+        guard !ChromeCookiePending.load().isEmpty else { return }  // the usual start makes no taker and reads one missing file
+        let taker = taker
+        Task.detached { await taker.recover() }
     }
 
-    nonisolated static func loadPending() -> [ChromeCookieTaker.Removal] {
-        guard let file = pendingFile(), let data = try? Data(contentsOf: file), data.count <= 4 << 20,
-              let items = (try? JSONSerialization.jsonObject(with: data)) as? [[String: String]] else { return [] }
-        return items.compactMap { item in
-            guard let url = item["url"], let name = item["name"], ChromeCookieTaker.host(ofURL: url) != nil else { return nil }
-            return ChromeCookieTaker.Removal(url: url, name: name)
-        }
-    }
-
-    nonisolated static func savePending(_ removals: [ChromeCookieTaker.Removal]) {
-        guard let file = pendingFile() else { return }
-        let manager = FileManager.default
-        guard !removals.isEmpty else {
-            try? manager.removeItem(at: file)
-            return
-        }
-        let items = removals.map { ["url": $0.url, "name": $0.name] }
-        guard let data = try? JSONSerialization.data(withJSONObject: items) else { return }
-        try? manager.createDirectory(at: file.deletingLastPathComponent(), withIntermediateDirectories: true)
-        try? manager.removeItem(at: file)
-        manager.createFile(atPath: file.path, contents: data, attributes: [.posixPermissions: 0o600])
-    }
-
-    /// Serve the bridge of the service at `origin` until its socket ends; a newer call replaces an older one. When
-    /// Core did not register this app's token (the flag is off, or another desktop holds the bridge), the hello is
-    /// refused and nothing more happens until the next attach.
+    /// Serve the bridge of the service at `origin`; a newer call replaces an older one. When its socket ends it is
+    /// opened again, since a service that restarts itself hands this app's token on. One that does not know the token
+    /// refuses the hello, and the next attach registers it.
     func connect(origin: URL) {
         session?.cancel()
         guard var parts = URLComponents(url: origin.appending(path: Self.path), resolvingAgainstBaseURL: false),
@@ -99,7 +77,11 @@ final class ChromeCookieBridge {
         let token = token, taker = taker
         session = Task.detached {
             await taker.recover()
-            await Self.serve(request, token: token, taker: taker)
+            var refused = 0
+            while !Task.isCancelled, refused < Self.attempts {
+                refused = await Self.serve(request, token: token, taker: taker) ? 0 : refused + 1
+                try? await Task.sleep(for: .seconds(Self.pause))
+            }
         }
     }
 
@@ -112,7 +94,8 @@ final class ChromeCookieBridge {
         "\(url.scheme ?? "http")://\(url.host() ?? "127.0.0.1")" + (url.port.map { ":\($0)" } ?? "")
     }
 
-    private nonisolated static func serve(_ request: URLRequest, token: String, taker: ChromeCookieTaker) async {
+    /// Serve one socket until it ends; whether Core took this app's token.
+    private nonisolated static func serve(_ request: URLRequest, token: String, taker: ChromeCookieTaker) async -> Bool {
         let socket = URLSession(configuration: .ephemeral).webSocketTask(with: request)
         socket.maximumMessageSize = 1 << 20
         socket.resume()
@@ -122,7 +105,7 @@ final class ChromeCookieBridge {
               (try? await socket.send(.string(String(decoding: first, as: UTF8.self)))) != nil,
               case let .string(ready)? = try? await socket.receive(),
               let answer = (try? JSONSerialization.jsonObject(with: Data(ready.utf8))) as? [String: Any],
-              answer["ready"] as? Bool == true, answer["version"] as? Int == version else { return }
+              answer["ready"] as? Bool == true, answer["version"] as? Int == version else { return false }
         await withTaskGroup(of: Void.self) { commands in
             // Each command answers on its own, so a probe is not held up by an open dialog.
             while !Task.isCancelled, case let .string(text)? = try? await socket.receive() {
@@ -140,6 +123,7 @@ final class ChromeCookieBridge {
             }
             commands.cancelAll()
         }
+        return true
     }
 
     // MARK: the dialog
@@ -199,13 +183,13 @@ final class ChromeCookieBridge {
 
     // MARK: this build
 
-    /// Whether the running app is the released one: its signature valid, Developer ID, hardened runtime and no
+    /// Whether the running app is the released one: its signature valid, Heinzel's Developer ID, hardened runtime and no
     /// entitlement that lets other code in (`ChromeCookieTaker.released`). Read once, from the running code itself.
     nonisolated static func releasedBuild() -> Bool {
         var running: SecCode?
         guard SecCodeCopySelf([], &running) == errSecSuccess, let running else { return false }
         var requirement: SecRequirement?
-        guard SecRequirementCreateWithString(AppSigningFacts.developerIDRequirement as CFString, [], &requirement) == errSecSuccess,
+        guard SecRequirementCreateWithString(AppSigningFacts.releasedRequirement as CFString, [], &requirement) == errSecSuccess,
               let requirement, SecCodeCheckValidity(running, [], requirement) == errSecSuccess else { return false }
         var onDisk: SecStaticCode?
         var information: CFDictionary?

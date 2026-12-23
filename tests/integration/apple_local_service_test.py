@@ -185,8 +185,6 @@ def test_mac_app_attaches_to_the_owned_service_and_never_spawns_or_stops_one(
         )
         # Loss and explicit reattachment after rotation need a second attach. Concurrent starts share one.
         expected_attaches = {"lost": 2, "backoff": 2, "renew": 4}.get(mode, 1)
-        assert (tmp_path / "argv").read_text(encoding="utf-8") == "attach\n" * expected_attaches
-        expected_attaches = 2 if mode in {"lost", "backoff"} else 1
         offering = "attach --cookie-bridge-token-stdin\n"
         expected = {
             # The bridge is offered with an option of its own; an hz that does not know it gets the plain attach.

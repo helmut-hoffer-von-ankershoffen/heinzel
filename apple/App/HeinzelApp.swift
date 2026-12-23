@@ -5003,11 +5003,12 @@ extension LocalService {
         return menu.dockMenu()
     }
 
-    /// Before the first attach: offer hz this app's browser bridge for the person's Chrome cookie import. hz takes
-    /// it only while the flag `app_cookie_import` is on (ADR 0189); until it does, this costs one random token.
+    /// Before the first attach: offer hz this app's bridge for the person's Chrome cookie import, which this app alone
+    /// does (ADR 0189), and take out what an import left behind that nobody acknowledged before the app ended.
     func applicationWillFinishLaunching(_ notification: Notification) {
         let bridge = ChromeCookieBridge(store: { IntegratedBrowser.guestStore() })
         browserBridge = (bridge.token, { bridge.connect(origin: $0) })
+        bridge.recoverAtLaunch()
     }
 
     /// Started from Finder or Spotlight with the icon hidden: Settings opens once with the icon's row marked.

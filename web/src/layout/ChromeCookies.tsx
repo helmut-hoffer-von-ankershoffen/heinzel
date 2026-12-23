@@ -42,7 +42,7 @@ export function ChromeCookies() {
       </section>
     );
   if (!profiles.data) return null;
-  // Without a connected desktop app with the built-in browser nothing can take the cookies: say so before any pick.
+  // Only the Mac app imports: without it nothing can take the cookies, so say so before any pick.
   const desktop = profiles.data.desktop !== false;
   const sites = imported.data?.sites ?? [];
   const remove = async (site: string) => {
@@ -71,6 +71,7 @@ export function ChromeCookies() {
             {t("cookies.import")}
           </Button>
           {!desktop && <p className="text-muted-foreground">{t("cookies.needsDesktop")}</p>}
+          {sites.length > 0 && <p className="text-muted-foreground">{t("cookies.python")}</p>}
         </>
       ) : (
         <p className="text-muted-foreground" title={profiles.data.reason ?? undefined}>
@@ -198,6 +199,7 @@ function ImportDialog({
             </label>
           )}
           <p className="text-muted-foreground">{t("cookies.note")}</p>
+          <p className="text-muted-foreground">{t("cookies.python")}</p>
           {preview.isPending && <p>{t("cookies.loading")}</p>}
           {preview.isError && <p role="alert">{t("cookies.failed", { reason: reason(preview.error) })}</p>}
           {preview.data && all.length === 0 && <p>{t("cookies.empty")}</p>}

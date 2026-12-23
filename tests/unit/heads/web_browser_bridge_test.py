@@ -14,6 +14,7 @@ from starlette.websockets import WebSocketDisconnect
 from heinzel.heads import _kit, web
 from heinzel.heads.web import _browser_bridge, _resume, _serve
 from heinzel.kernel._browser import NEEDS_DESKTOP, BrowserBridge, BrowserCommand, BrowserError
+from heinzel.services.core._cookie_bridge import CookieBridge
 from heinzel.testing import scaled
 
 pytestmark = pytest.mark.unit
@@ -478,3 +479,65 @@ def test_bridge_slot_logs_never_carry_a_token(slot_client, caplog):
         shown = f"{record.getMessage()} {vars(record)}"
         for token in (TOKEN, OTHER, SESSION, MALFORMED):
             assert token not in shown
+
+
+COOKIES = "c" * 43
+"""The Mac app's token, for the cookie import alone."""
+
+
+@pytest.fixture
+def two(bridge, monkeypatch):
+    """The slots of the desktop app and the Mac app, each with its bridge, and a client."""
+    monkeypatch.setattr(_kit, "LOOPBACK", _kit.LOOPBACK | {"testserver"})
+    slots, cookies, app = _browser_bridge.BridgeSlots(SESSION, None), CookieBridge(), FastAPI()
+    _browser_bridge.add_route(app, token=slots, port=None, bridge=lambda: bridge, cookies=lambda: cookies)
+    return slots, cookies, TestClient(app)
+
+
+@pytest.mark.parametrize("first", ["desktop", "mac"])
+def test_the_mac_app_never_takes_the_browser_from_the_desktop_app_nor_the_other_way_round(two, bridge, first):
+    slots, cookies, client = two
+    tokens = {"desktop": (TOKEN, bridge, slots.tabs), "mac": (COOKIES, cookies, slots.cookies)}
+    sockets = {}
+    for name in sorted(tokens, key=lambda name: name != first):
+        token, link, slot = tokens[name]
+        assert slots.register(token if name == "desktop" else f"cookies:{token}") is True
+        sockets[name] = connect(client).__enter__()
+        sockets[name].send_text(json.dumps({**HELLO, "token": token}))
+        assert json.loads(sockets[name].receive_text()) == READY
+        assert (slot.connected, link.available) == (True, True)
+    assert slots.register("cookies:" + OTHER) is False, "while the Mac app is connected nobody takes its place"
+    assert slots.register(OTHER) is False
+    thread, outcome = ask(bridge)  # an agent's tab command goes to the desktop app alone
+    frame = json.loads(sockets["desktop"].receive_text())
+    sockets["desktop"].send_text(json.dumps({"id": frame["id"], "ok": True, "result": {}}))
+    thread.join(scaled(5))
+    assert outcome == {"result": {}}
+    sockets["mac"].close()
+    wait_until(lambda: not cookies.available and not slots.cookies.connected)
+    assert bridge.available
+    sockets["desktop"].close()
+    wait_until(lambda: not bridge.available)
+
+
+def test_with_the_mac_app_alone_an_agents_tab_still_needs_the_desktop_app(two, bridge):
+    slots, cookies, client = two
+    assert slots.register(f"cookies:{COOKIES}") is True
+    with connect(client) as mac:
+        mac.send_text(json.dumps({**HELLO, "token": COOKIES}))
+        assert json.loads(mac.receive_text()) == READY
+        assert cookies.available
+        thread, outcome = ask(bridge)
+        thread.join(scaled(5))
+        assert outcome["error"].code == "unavailable"
+
+
+@pytest.mark.parametrize("held", [(TOKEN, None), (None, COOKIES), (TOKEN, COOKIES), (None, None)])
+def test_a_restart_hands_both_tokens_on_each_into_its_own_slot(held):
+    before = _browser_bridge.BridgeSlots(SESSION, None)
+    for token, prefix in zip(held, ("", "cookies:"), strict=True):
+        assert token is None or before.register(prefix + token)
+    after = _browser_bridge.BridgeSlots(SESSION, before.current())
+    assert (after.tabs.current(), after.cookies.current()) == held
+    # An hz from before the second slot reads one token or none, never a wrong one.
+    assert _browser_bridge.bridge_token(before.current(), SESSION) == (held[0] if held[1] is None else None)
