@@ -24,6 +24,7 @@ from heinzel.services.core._environment import subprocess_environment
 from heinzel.services.core._progress import Progress
 from heinzel.services.install import _installation_continuity, _own_wheel, _receipt_pins, _tool_links, _tool_python
 from heinzel.services.install._bytecode import undisturbed
+from heinzel.services.install._compile_ahead import compile_ahead, compiled_before
 from heinzel.services.install._uv_locate import missing_uv_message, with_search_path
 from heinzel.spec._errors import HeinzelError
 
@@ -123,6 +124,8 @@ class ToolCommands:
 
     own_wheel: "_own_wheel.OwnWheel | None" = None
     """hz's copy of the release wheel it is installed from; set by whoever knows the cache folder."""
+    web_bytecode: Path | None = None
+    """Where the supervised web server keeps its compiled modules (`_bytecode.web_cache`); set with it."""
 
     prefix: Path
     _progress: Progress
@@ -486,7 +489,9 @@ class ToolCommands:
             elif position >= len(command) or command[position] != python[0]:
                 msg = "The selected tool interpreter changed; reload before updating."
                 raise HeinzelError(msg)
-        kept = _installation_continuity.kept_records(self.prefix) if command[1:3] == ["tool", "install"] else {}
+        installs = command[1:3] == ["tool", "install"]
+        kept = _installation_continuity.kept_records(self.prefix) if installs else {}
+        compiled = compiled_before(self.prefix, self.web_bytecode) if installs and not sys.dont_write_bytecode else None
         with self._progress.task(activity):
             try:
                 result = _own_wheel.run(
@@ -504,6 +509,8 @@ class ToolCommands:
             if lost := self._put_back(kept):  # uv's outcome stands; the lost record is said, not raised over it
                 stderr = f"{result.stderr}\n" if result.stderr else ""
                 result = subprocess.CompletedProcess(result.args, result.returncode, result.stdout, stderr + lost)
+            if compiled is not None and result.returncode == 0:
+                compile_ahead(self.prefix, compiled)
             return result
 
     def _put_back(self, kept: dict[str, bytes]) -> str:

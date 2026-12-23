@@ -69,6 +69,7 @@
 "integration/cli_test.py" = 17.2
 "integration/codex_test.py" = 1.0
 "integration/collection_lanes_test.py" = 15.0
+"integration/compile_ahead_real_uv_test.py" = 19.6
 "integration/confidentiality_cli_test.py" = 1.6
 "integration/confidentiality_hooks_test.py" = 10.4
 "integration/config_list_test.py" = 0.3
@@ -301,6 +302,7 @@
 "integration/cli_test.py" = 17.2
 "integration/codex_test.py" = 1.0
 "integration/collection_lanes_test.py" = 15.0
+"integration/compile_ahead_real_uv_test.py" = 19.6
 "integration/confidentiality_cli_test.py" = 1.6
 "integration/confidentiality_hooks_test.py" = 10.4
 "integration/config_list_test.py" = 0.3

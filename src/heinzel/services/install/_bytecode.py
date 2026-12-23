@@ -15,6 +15,13 @@ from collections.abc import Callable, Iterable
 from pathlib import Path, PurePosixPath
 
 CACHE = "__pycache__"
+
+
+def web_cache(cache_dir: Path) -> Path:
+    """Where the supervised web server keeps its compiled modules: never in the tool it outlives (qqnoi)."""
+    return cache_dir.expanduser().absolute() / "pycache"
+
+
 _COMPILED = (".pyc", ".pyo")
 _WRITTEN = re.compile(r".+\.py[co](\.\d+)?")
 AGAIN = (0.2, 1.0, 3.0)

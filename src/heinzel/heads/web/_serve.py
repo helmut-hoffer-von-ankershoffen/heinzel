@@ -18,6 +18,7 @@ from heinzel.heads.web._self_heal import change_left, heal_command, healing
 from heinzel.heads.web._shutdown import Stopping, restart_deadline
 from heinzel.kernel import installation_mutation_pending
 from heinzel.services.core._activity import sampling
+from heinzel.services.install._bytecode import web_cache
 
 if TYPE_CHECKING:
     from heinzel.heads.web._auto_update import AutoUpdater
@@ -157,7 +158,7 @@ def keep_bytecode_in_cache(cache_dir: Path, process: _Bytecode, environ: Mutable
     empty"). From here on this process writes its bytecode under the cache folder; the restart exec and every child
     take the folder from the environment (the launcher's isolated `-I` start ignores it, so this sets it itself).
     """
-    folder = cache_dir.expanduser().absolute() / "pycache"
+    folder = web_cache(cache_dir)
     process.pycache_prefix = str(folder)
     environ[PYCACHE] = str(folder)
     return folder

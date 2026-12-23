@@ -74,6 +74,7 @@ from heinzel.modules.system.updater._schedule_plugins import ScheduledPlugins
 from heinzel.modules.system.updater._trial import ready_trial
 from heinzel.modules.system.updater._trial_check import update_trial_checks
 from heinzel.modules.system.updater._update import UpdateService
+from heinzel.services.install._bytecode import web_cache
 from heinzel.services.install._channels import CANDIDATE_CHANNELS
 from heinzel.services.install._own_wheel import OwnWheel
 
@@ -127,6 +128,7 @@ def _update_service(installation: Installation, releases: ReleaseSource, kernel:
     plugins = kernel.resolve(PluginReleases) if kernel.provides(PluginReleases) else None
     daemon = kernel.resolve(DaemonAttestation) if kernel.provides(DaemonAttestation) else None
     installation.own_wheel = OwnWheel(kernel.settings.cache_dir)
+    installation.web_bytecode = web_cache(kernel.settings.cache_dir)
     return UpdateService(
         installation,
         releases,
