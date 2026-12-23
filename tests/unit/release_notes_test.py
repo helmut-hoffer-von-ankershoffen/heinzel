@@ -1,6 +1,5 @@
 import importlib.util
 import os
-import subprocess
 from pathlib import Path
 
 import pytest
@@ -122,21 +121,6 @@ def test_every_commit_between_the_previous_tag_and_the_tag_is_listed(tmp_path, m
     assert "- fix: in the candidate (#886)" in release_notes.with_missing(
         "- other\n", release_notes.tag_subjects("v0.2.0")
     )
-
-
-def test_a_build_of_dev_is_no_previous_release(tmp_path, monkeypatch):
-    """Builds are tagged on main itself, so they lie between two releases."""
-    monkeypatch.chdir(tmp_path)
-
-    def git(*arguments):
-        names = ("-c", "user.name=F", "-c", "user.email=f@example.invalid", "-c", "tag.gpgSign=false")
-        subprocess.run(["git", *names, "-c", "commit.gpgSign=false", *arguments], check=True, timeout=scaled(10))
-
-    git("init", "--quiet")
-    for subject, tag in (("a", "v0.9.99"), ("fix: b (#2)", "v0.9.100.dev7"), ("chore(release): v0.9.100", "v0.9.100")):
-        git("commit", "--quiet", "--allow-empty", "-m", subject)
-        git("tag", tag)
-    assert release_notes.tag_subjects("v0.9.100") == ["chore(release): v0.9.100", "fix: b (#2)"]
 
 
 def test_a_heading_with_the_cut_time_still_yields_its_section():

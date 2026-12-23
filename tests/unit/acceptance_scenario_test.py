@@ -211,37 +211,6 @@ def test_lane_b_starts_from_pypi_latest_and_binds_the_candidate(tmp_path, monkey
         scenario.bind_candidate_releases(args, tmp_path)
 
 
-@pytest.mark.parametrize(("version", "added"), [("0.9.101.dev31", True), ("0.9.999", False), ("0.9.999rc1", False)])
-def test_a_build_starts_as_the_newest_known_version_and_nothing_else_gets_a_row_here(
-    tmp_path, monkeypatch, version, added
-):
-    """The foreground table is stamped with each release; what a candidate without a row gets is the harness's rule."""
-    harness = scenario.HARNESS
-    monkeypatch.setattr(harness, "FOREGROUND_UI", dict(harness.FOREGROUND_UI))
-    monkeypatch.setattr(harness, "bind_old_app", lambda version, _: {"version": version, "profile_sha256": "p" * 64})
-    candidate = {"version": version, "sha256": "c" * 64, "wheel": tmp_path / "w.whl", "dir": tmp_path}
-    monkeypatch.setattr(harness, "bind_candidate", lambda *_: candidate)
-    args = SimpleNamespace(from_version="0.9.98", candidate_wheel=tmp_path / "w.whl", expect_wheel_sha256="c" * 64)
-    scenario.bind_candidate_releases(args, tmp_path)
-    assert (version in harness.FOREGROUND_UI) is added
-    if added:
-        assert harness.foreground_ui_command(version) == ("ui", "serve")
-
-
-def test_a_build_is_accepted_for_dev_only_after_both_systems_updated_to_its_published_wheel():
-    jobs = yaml.safe_load((ROOT / ".github/workflows/accept-build.yml").read_text(encoding="utf-8"))["jobs"]
-    assert jobs["prove"]["strategy"]["matrix"]["os"] == ["ubuntu-24.04", "macos-latest"]
-    assert [step["run"] for step in jobs["prove"]["steps"] if "run" in step][-1] == "make test-upgrade"
-    assert jobs["accept"]["needs"] == ["pins", "prove"]
-    assert "always()" not in str(jobs)
-    assert [name for name, job in jobs.items() if job["permissions"].get("contents") == "write"] == ["accept"]
-    assert "secrets." not in str(jobs)
-    assert "checkout" not in str(jobs["accept"])
-    written = jobs["accept"]["steps"][0]["run"]
-    assert 'scope: "build"' in written
-    assert "--clobber" not in written  # an acceptance is never replaced here
-
-
 def test_lane_b_starts_from_the_release_before_while_the_latest_app_profile_is_unpublished(tmp_path, monkeypatch):
     # wd5fn: between the PyPI upload of N and its app-vN release, P0 failed with 404 and blocked every PR.
     harness = scenario.HARNESS

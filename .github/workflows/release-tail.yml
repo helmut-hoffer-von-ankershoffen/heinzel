@@ -42,7 +42,7 @@ jobs:
       profile: ${{ steps.snapshot.outputs.profile_sha256 }}
       profile_url: ${{ steps.snapshot.outputs.profile_url }}
       commit: ${{ steps.commit.outputs.commit }}
-      candidate: ${{ steps.commit.outputs.candidate }}
+      rc: ${{ steps.commit.outputs.rc }}
       wheel_url: ${{ steps.core-published.outputs.wheel_url }}
     env:
       GH_TOKEN: ${{ github.token }}
@@ -56,20 +56,12 @@ jobs:
           enable-cache: false
       - id: commit
         name: Resolve the release commit the tail's statuses live on
-        # candidate=true (scripts/release_stage.py): acceptance proves its bytes as a candidate (never the public path,
-        # which must not select it), the verdict writes its marker but never Latest, and plugins are not told. A
-        # candidate under a plain number also stays off PyPI until its promotion (pypi=false).
+        # rc=true for a release candidate X.Y.ZrcN: acceptance proves its bytes as a candidate (never the public path,
+        # which must not select it), the verdict writes its marker but never Latest, and plugins are not told.
         run: |
-          stage="$(python3 -I scripts/release_stage.py github "v$VERSION")"
-          case "$stage:$VERSION" in
-            candidate:*rc*) candidate=true pypi=true ;;
-            candidate:*) candidate=true pypi=false ;;
-            release:*) candidate=false pypi=true ;;
-            *) echo "error: v$VERSION is a $stage; a tail takes a candidate or a release" >&2; exit 1 ;;
-          esac
-          printf 'candidate=%s\npypi=%s\n' "$candidate" "$pypi" >> "$GITHUB_OUTPUT"
-          commit="$(python3 -I scripts/release_stage.py commit "v$VERSION")" # by the exact tag, never a branch of that name
-          echo "commit=$commit" >> "$GITHUB_OUTPUT"
+          [[ "$VERSION" =~ ^(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)(rc[1-9][0-9]*)?$ ]] || { echo "error: $VERSION is no X.Y.Z or X.Y.ZrcN" >&2; exit 1; }
+          if [[ "$VERSION" == *rc* ]]; then echo "rc=true" >> "$GITHUB_OUTPUT"; else echo "rc=false" >> "$GITHUB_OUTPUT"; fi
+          echo "commit=$(gh api "repos/$GITHUB_REPOSITORY/commits/v$VERSION" --jq .sha)" >> "$GITHUB_OUTPUT"
       - name: Hold gate (tail)
         env:
           RELEASE_HOLD: ${{ vars.RELEASE_HOLD }}
@@ -84,18 +76,15 @@ jobs:
           gh release view "v$VERSION" -R "$GITHUB_REPOSITORY" --json isDraft,assets --jq 'select(.isDraft == false) | .assets[].name' | grep -qx artifact-manifest.json \
             || { echo "error: v$VERSION has no published release with its producer manifest" >&2; exit 1; }
       - name: Hold gate (pypi)
-        if: steps.commit.outputs.pypi == 'true'
         env:
           RELEASE_HOLD: ${{ vars.RELEASE_HOLD }}
           COMMIT: ${{ steps.commit.outputs.commit }}
         run: python3 -I scripts/release_control.py gate pypi --commit "$COMMIT"
       - name: Record release/pypi on the release commit
-        if: steps.commit.outputs.pypi == 'true'
         env:
           COMMIT: ${{ steps.commit.outputs.commit }}
         run: python3 -I scripts/release_control.py status pypi pending --commit "$COMMIT" --description "PyPI publish of the release wheel"
       - name: Publish the exact GitHub release bytes to PyPI
-        if: steps.commit.outputs.pypi == 'true'
         run: |
           if curl -fsS -o /dev/null "https://pypi.org/pypi/heinzel/$VERSION/json"; then echo "ok   PyPI has $VERSION"; exit 0; fi
           before="$(gh run list -R "$GITHUB_REPOSITORY" -w pypi.yml -b "v$VERSION" -L 1 --json databaseId --jq '.[0].databaseId // 0')"
@@ -109,12 +98,11 @@ jobs:
           test -n "$run" || { echo "error: the PyPI dispatch created no new run" >&2; exit 1; }
           gh run watch "$run" -R "$GITHUB_REPOSITORY" --exit-status --interval 30 > /dev/null
       - id: core-published
-        name: Verify PyPI serves the tag's exact Core wheel before composition (or nothing of a plain candidate)
+        name: Verify PyPI serves the tag's exact Core wheel before composition
         run: |
           uv run --no-project --frozen --no-build --python 3.15 python scripts/release_chain.py core-published \
             --version "$VERSION" --wait 300
       - name: Record release/pypi on the release commit
-        if: steps.commit.outputs.pypi == 'true'
         env:
           COMMIT: ${{ steps.commit.outputs.commit }}
         run: python3 -I scripts/release_control.py status pypi success --commit "$COMMIT" --description "PyPI serves the tag's exact Core wheel"
@@ -131,9 +119,6 @@ jobs:
         name: Compose the standard app from the verified Core wheel
         env:
           CORE_WHEEL: ${{ steps.core-published.outputs.wheel_url }}
-          # A plain number does not show the plugins' compose that it is a candidate, so it is told. A compose.yml that
-          # does not know the input yet refuses the dispatch: the app of a candidate never becomes Latest by accident.
-          PRERELEASE: ${{ steps.commit.outputs.pypi == 'false' && '-fprerelease=true' || '' }}
           RELEASE_TOKEN: ${{ github.ref == 'refs/heads/main' && github.event_name == 'workflow_dispatch' && secrets.RELEASE_TOKEN || '' }}
         run: |
           if gh release view "app-v$VERSION" -R helmut-hoffer-von-ankershoffen/heinzel-plugins > /dev/null 2>&1; then exit 0; fi
@@ -143,7 +128,7 @@ jobs:
           # silently waits for the plugins' schedule (lesson 14).
           test -n "$RELEASE_TOKEN" || { echo "error: RELEASE_TOKEN is missing: compose of v$VERSION not dispatched" >&2; exit 1; }
           dispatched="$(GH_TOKEN="$RELEASE_TOKEN" gh workflow run compose.yml -R helmut-hoffer-von-ankershoffen/heinzel-plugins --ref main \
-            -f version="$VERSION" -f core_wheel="$CORE_WHEEL" ${PRERELEASE:+"$PRERELEASE"} 2>&1)" \
+            -f version="$VERSION" -f core_wheel="$CORE_WHEEL" 2>&1)" \
             || { echo "$dispatched" >&2; echo "error: the compose dispatch of v$VERSION failed" >&2; exit 1; }
           echo "$dispatched"
           # The snapshot watches this run: a failed compose fails the tail at once with its cause (v0.9.99rc1).
@@ -198,9 +183,9 @@ jobs:
       release_attempt: release-tail-${{ github.run_id }}
       # A release candidate is proved as a candidate of its published bytes: the same thirteen cases, but the public
       # path (which selects only finals) is no proof of it. A final keeps the public run (these stay empty).
-      candidate_wheel_url: ${{ needs.publish.outputs.candidate == 'true' && needs.publish.outputs.wheel_url || '' }}
-      candidate_wheel_sha256: ${{ needs.publish.outputs.candidate == 'true' && needs.publish.outputs.wheel || '' }}
-      candidate_profile_url: ${{ needs.publish.outputs.candidate == 'true' && needs.publish.outputs.profile_url || '' }}
+      candidate_wheel_url: ${{ needs.publish.outputs.rc == 'true' && needs.publish.outputs.wheel_url || '' }}
+      candidate_wheel_sha256: ${{ needs.publish.outputs.rc == 'true' && needs.publish.outputs.wheel || '' }}
+      candidate_profile_url: ${{ needs.publish.outputs.rc == 'true' && needs.publish.outputs.profile_url || '' }}
 
   record-acceptance:
     name: Record release/acceptance
@@ -230,8 +215,7 @@ jobs:
   # failed TestFlight run is an alarm, never an un-publish, and Apple's processing never delays or withholds Latest.
   ios:
     name: Start iOS TestFlight v${{ inputs.version }}
-    # A candidate's iOS build is `sm release ios` on the Mini, not this job: an rc never starts it, a plain number is
-    # asked for its stage first.
+    # A release candidate's iOS build is `sm release ios` on the Mini, not this job.
     if: github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main' && vars.HEINZEL_IOS_TESTFLIGHT == 'true' && !contains(inputs.version, 'rc')
     runs-on: ubuntu-24.04
     timeout-minutes: 5
@@ -242,9 +226,6 @@ jobs:
       GH_TOKEN: ${{ github.token }}
       VERSION: ${{ inputs.version }}
     steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          persist-credentials: false
       - name: A tail runs only from main, on a published release
         env:
           REF: ${{ github.ref }}
@@ -254,10 +235,7 @@ jobs:
           gh release view "v$VERSION" -R "$GITHUB_REPOSITORY" --json isDraft,assets --jq 'select(.isDraft == false) | .assets[].name' | grep -qx artifact-manifest.json \
             || { echo "error: v$VERSION has no published release with its producer manifest" >&2; exit 1; }
       - name: Dispatch release-ios.yml for this version
-        run: |
-          stage="$(python3 -I scripts/release_stage.py github "v$VERSION")"
-          if [ "$stage" != release ]; then echo "v$VERSION is a $stage; no TestFlight run from here"; exit 0; fi
-          gh workflow run release-ios.yml -R "$GITHUB_REPOSITORY" --ref main -f version="$VERSION"
+        run: gh workflow run release-ios.yml -R "$GITHUB_REPOSITORY" --ref main -f version="$VERSION"
 
   wait-for-older:
     name: Wait for older release tails
@@ -348,7 +326,7 @@ jobs:
       # missing token or a failed dispatch is logged and posted as release/plugins; it never fails the release.
       # Never for a release candidate: a plugin floor on an rc would make uv resolve the rc for stable installs.
       - name: Tell the plugins repository that v${{ inputs.version }} is accepted (core-released)
-        if: ${{ !cancelled() && steps.verdict.outcome == 'success' && needs.publish.outputs.candidate == 'false' }}
+        if: ${{ !cancelled() && steps.verdict.outcome == 'success' && needs.publish.outputs.rc == 'false' }}
         continue-on-error: true
         env:
           GH_TOKEN: ${{ github.token }}
@@ -360,22 +338,6 @@ jobs:
         run: >-
           python3 -I scripts/release_control.py notify-plugins --version "$VERSION" --wheel-url "$WHEEL_URL"
           --wheel-sha256 "$WHEEL" --commit "$COMMIT"
-
-  # Beta takes only accepted releases, so the signed file that names the newest one is written again now. It is a run of
-  # its own (channel-file.yml): this one gets neither its key nor a right to write releases.
-  channel-file:
-    name: Start the channel file
-    needs: verdict
-    if: ${{ !cancelled() && needs.verdict.result == 'success' && vars.CHANNEL_FILE == 'on' }}
-    runs-on: ubuntu-24.04
-    timeout-minutes: 5
-    permissions:
-      actions: write
-    steps:
-      - name: Dispatch channel-file.yml
-        env:
-          GH_TOKEN: ${{ github.token }}
-        run: gh workflow run channel-file.yml -R "$GITHUB_REPOSITORY" --ref main
 
   close-tail:
     name: Record release/tail

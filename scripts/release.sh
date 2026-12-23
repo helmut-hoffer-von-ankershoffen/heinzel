@@ -34,10 +34,8 @@ if [[ "$current" == *rc* && ! "$bump" =~ $version_re ]]; then
 fi
 if [[ "$bump" =~ $version_re ]]; then
   # An exact version only moves up: above the current version and, as the next version, above every released final.
-  # A number a failed candidate used up may be skipped; its tag is on a release branch, not on main.
   released="$(git tag --merged HEAD --list 'v[0-9]*')"
-  used="$(git tag --list 'v[0-9]*')"
-  next="$(uv run --frozen --no-sync --no-build python scripts/release_version.py exact "$current" "$bump" "$released" "$used")" ||
+  next="$(uv run --frozen --no-sync --no-build python scripts/release_version.py exact "$current" "$bump" "$released")" ||
     die "the exact version $bump is refused"
 elif [[ "$bump" == "auto" ]]; then
   next="$(uv run --frozen --no-sync --no-build git-cliff --offline --bumped-version)"

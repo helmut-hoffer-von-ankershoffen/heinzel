@@ -6,18 +6,16 @@ case "$GITHUB_EVENT_NAME:$GITHUB_REF:$GITHUB_WORKFLOW_REF" in
   "push:refs/heads/main:$workflow/release-tag.yml@refs/heads/main") ;;
   "workflow_dispatch:refs/heads/main:$workflow/release-tag.yml@refs/heads/main") ;;
   "push:refs/tags/$TAG:$workflow/publish.yml@refs/tags/$TAG")
-    # A candidate cut on its release branch (candidate.yml) runs Publish at its own protected tag. It has no release PR
+    # A candidate cut on release/vX.Y.ZrcN (candidate.yml) runs Publish at its own protected tag. It has no release PR
     # and no candidate run: its evidence is the release source rule and the base rule on the stamp's parent, read by
-    # the signing policy now. Nothing is promoted, so Publish builds both apps from the tag. Finals keep main: a plain
-    # vX.Y.Z passes only as the unpublished stamp of its release branch while RELEASE_CHANNELS names beta.
-    stage="$(python3 -I scripts/release_stage.py signs "$TAG")"
-    test "$stage" = candidate
+    # the signing policy now. Nothing is promoted, so Publish builds both apps from the tag. Finals keep main.
+    [[ "$TAG" =~ ^v(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)rc[1-9][0-9]*$ ]] \
+      || { echo "A final is signed from main, never at its own tag." >&2; exit 1; }
     test "$GITHUB_REF_TYPE" = tag
     test "$(git cat-file -t "refs/tags/$TAG")" = tag
     commit="$(python3 -I scripts/pypi_release.py checkout "$TAG")"
     python3 -I scripts/release_signing_policy.py publish --reviewed "$GITHUB_SHA" >&2
     echo "$commit" >> "$GITHUB_OUTPUT"
-    echo "stage=$stage" >> "$GITHUB_OUTPUT"
     exit 0
     ;;
   *) echo "Unexpected caller, event or ref for Core signing." >&2; exit 1 ;;

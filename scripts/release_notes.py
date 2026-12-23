@@ -56,9 +56,9 @@ def tag_subjects(tag: str) -> list[str]:
 
     A final's previous tag is the previous final, as in its changelog section (git-cliff skips candidate tags).
     """
-    skipped = ["--exclude", "*.dev*", *([] if "rc" in tag else ["--exclude", "*rc*"])]  # builds of Dev lie on main
+    finals_only = [] if "rc" in tag else ["--exclude", "*rc*"]
     previous = subprocess.run(  # noqa: S603 - fixed git argv, the tag comes from the workflow's own ref
-        ["git", "describe", "--tags", "--abbrev=0", "--match", "v[0-9]*", "--exclude", "*-*", *skipped, f"{tag}^"],  # noqa: S607
+        ["git", "describe", "--tags", "--abbrev=0", "--match", "v[0-9]*", "--exclude", "*-*", *finals_only, f"{tag}^"],  # noqa: S607
         capture_output=True,
         text=True,
         check=False,

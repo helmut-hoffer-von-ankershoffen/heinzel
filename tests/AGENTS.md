@@ -5,7 +5,6 @@
 - Put new files under their level's directory. `make test-parallel TEST_LEVELS=integration` also collects
   E2E inventory for the partition guard, then executes only integration cases; runtime marker checks retain deselected
   cases. Four legacy paths in `tests/conftest.py` keep their unit fixtures.
-  CI runs the level as four lanes; `make test-parallel TEST_LEVELS=integration-3` runs one as its job does.
   `--full-level-collection` disables pruning without changing explicit paths or the marker/path check.
   To focus the E2E partition guard, collect `tests/e2e` alongside its integration file and select `-m integration`;
   E2E bodies remain deselected, and a partial inventory fails closed.

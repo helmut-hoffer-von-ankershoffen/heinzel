@@ -1,7 +1,6 @@
 name: Candidate
 
-# Cut one release candidate on its own release branch (ADR 0114; `sm release rc` dispatches it): vX.Y.ZrcN, or, while
-# RELEASE_CHANNELS names `beta`, vX.Y.Z, whose files a promotion later makes the Stable release unchanged. The base is
+# Cut one release candidate vX.Y.ZrcN on its own release branch (ADR 0114; `sm release rc` dispatches it). The base is
 # the newest merged main commit with a tested tree (scripts/release_base.py); the cut writes one stamp commit on it
 # (release files only, scripts/release_cut.py), checks it with Publish's own release source check, and pushes the
 # branch release/vX.Y.ZrcN and the annotated tag with the release deploy key in one atomic push (both or neither; a
@@ -63,12 +62,11 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
           COMMIT: ${{ inputs.commit }}
-          CHANNELS: ${{ vars.RELEASE_CHANNELS }}
         run: |
           git fetch --quiet --force --tags origin
-          uv run --no-project --frozen --no-build --python 3.15 python -I scripts/release_cut.py plan --channels "$CHANNELS" --wait 1200 ${COMMIT:+--contains "$COMMIT"} > "$RUNNER_TEMP/plan.json"
+          uv run --no-project --frozen --no-build --python 3.15 python -I scripts/release_cut.py plan --wait 1200 ${COMMIT:+--contains "$COMMIT"} > "$RUNNER_TEMP/plan.json"
           cat "$RUNNER_TEMP/plan.json"
-          jq -r '"base=\(.base)", "tag=\(.tag // "")", "version=\(.version // "")", "intro=\(.intro // "")"' "$RUNNER_TEMP/plan.json" >> "$GITHUB_OUTPUT"
+          jq -r '"base=\(.base)", "tag=\(.tag // "")", "version=\(.version // "")"' "$RUNNER_TEMP/plan.json" >> "$GITHUB_OUTPUT"
       - id: stamp
         name: Stamp the release files on the base and check it as Publish will
         if: steps.plan.outputs.tag != ''
@@ -77,8 +75,6 @@ jobs:
           BASE: ${{ steps.plan.outputs.base }}
           TAG: ${{ steps.plan.outputs.tag }}
           VERSION: ${{ steps.plan.outputs.version }}
-          INTRO: ${{ steps.plan.outputs.intro }}
-          CHANNELS: ${{ vars.RELEASE_CHANNELS }}
         run: |
           work="$RUNNER_TEMP/stamp"
           git worktree add --quiet --detach "$work" "$BASE"
@@ -88,7 +84,7 @@ jobs:
           uv pip install --quiet --python "$RUNNER_TEMP/cliff/bin/python" --require-hashes --no-deps --only-binary :all: -r "$RUNNER_TEMP/cliff.txt"
           (cd "$work" && "$RUNNER_TEMP/cliff/bin/git-cliff" --offline --unreleased --tag "$TAG" --strip header) > "$RUNNER_TEMP/section.md"
           uv run --no-project --frozen --no-build --python 3.15 python -I scripts/release_cut.py --root "$work" stamp --version "$VERSION" --section "$RUNNER_TEMP/section.md" \
-            --intro "$INTRO" --channels "$CHANNELS"
+            --intro "Release candidate $VERSION, cut from main at ${BASE:0:9}."
           uv run --no-project --frozen --no-build --python 3.15 python -I scripts/changelog_combines.py "$work/CHANGELOG.md" --version "$VERSION" --repo "$work"
           git -C "$work" -c user.name="github-actions[bot]" -c user.email="41898282+github-actions[bot]@users.noreply.github.com" \
             commit --quiet --all --message "chore(release): $TAG"
@@ -96,7 +92,7 @@ jobs:
             tag -a "$TAG" -m "$TAG"
           stamp="$(git -C "$work" rev-parse "refs/tags/$TAG^{commit}")"
           git update-ref "refs/remotes/origin/release/$TAG" "$stamp" # where the push puts it, for the checks below
-          uv run --no-project --frozen --no-build --python 3.15 python -I scripts/release_cut.py --root "$work" verify --tag "$TAG" --base "$BASE" --channels "$CHANNELS"
+          uv run --no-project --frozen --no-build --python 3.15 python -I scripts/release_cut.py --root "$work" verify --tag "$TAG" --base "$BASE"
           (cd "$work" && python3 -I scripts/pypi_release.py checkout "$TAG" > /dev/null) # Publish's own check, from the tag
           git -C "$work" show --stat --format='%H %s' "$stamp"
           git bundle create "$RUNNER_TEMP/stamp.bundle" "$BASE..refs/tags/$TAG"
@@ -146,8 +142,7 @@ jobs:
         with:
           name: candidate-stamp
           path: ${{ runner.temp }}
-      - id: check
-        name: Check the stamp and the owner settings again, without the key
+      - name: Check the stamp and the owner settings again, without the key
         env:
           GH_TOKEN: ${{ github.token }}
           CHANNELS: ${{ vars.RELEASE_CHANNELS }}
@@ -155,7 +150,7 @@ jobs:
           TAG: ${{ needs.cut.outputs.tag }}
           STAMP: ${{ needs.cut.outputs.stamp }}
         run: |
-          uv run --no-project --frozen --no-build --python 3.15 python -I scripts/release_cut.py shape --tag "$TAG" --channels "$CHANNELS" # a candidate, never a final
+          [[ "$TAG" =~ ^v(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)rc[1-9][0-9]*$ ]] # a candidate, never a final
           git bundle verify --quiet "$RUNNER_TEMP/stamp.bundle"
           git fetch --quiet "$RUNNER_TEMP/stamp.bundle" "refs/tags/$TAG:refs/tags/$TAG"
           test "$(git rev-parse "refs/tags/$TAG^{commit}")" = "$STAMP"
@@ -172,21 +167,18 @@ jobs:
           git update-ref "refs/remotes/origin/release/$TAG" "$STAMP"
           work="$RUNNER_TEMP/stamp"
           git worktree add --quiet --detach "$work" "refs/tags/$TAG"
-          uv run --no-project --frozen --no-build --python 3.15 python -I scripts/release_cut.py --root "$work" verify --tag "$TAG" --base "$BASE" --channels "$CHANNELS"
+          uv run --no-project --frozen --no-build --python 3.15 python -I scripts/release_cut.py --root "$work" verify --tag "$TAG" --base "$BASE"
           (cd "$work" && python3 -I scripts/pypi_release.py checkout "$TAG" > /dev/null)
           uv run --no-project --frozen --no-build --python 3.15 python -I scripts/release_cut.py --root "$work" ready --tag "$TAG" --channels "$CHANNELS" > "$RUNNER_TEMP/ready.json"
           jq -r '.missing[] | "Not ready: \(.)"' "$RUNNER_TEMP/ready.json"
           test "$(jq -r .push "$RUNNER_TEMP/ready.json")" = true
-          echo "tag=$TAG" >> "$GITHUB_OUTPUT"
       - name: Push the branch and the tag in one atomic push
         env:
           TAG: ${{ needs.cut.outputs.tag }}
-          CHECKED: ${{ steps.check.outputs.tag }}
           STAMP: ${{ needs.cut.outputs.stamp }}
           DEPLOY_KEY: ${{ secrets.RELEASE_DEPLOY_KEY }}
         run: |
-          test -n "$TAG"
-          test "$TAG" = "$CHECKED" # exactly the candidate tag the step above admitted
+          [[ "$TAG" =~ ^v(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)rc[1-9][0-9]*$ ]]
           ssh="$RUNNER_TEMP/ssh"
           trap 'rm -rf "$ssh"' EXIT
           install -d -m 700 "$ssh"

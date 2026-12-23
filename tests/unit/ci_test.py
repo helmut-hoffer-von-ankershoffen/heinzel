@@ -33,8 +33,10 @@ _ISOLATED_GIT = ("git", "-c", "user.name=Test", "-c", "user.email=test@example.c
 pytestmark = pytest.mark.unit
 
 REPO = Path(__file__).resolve().parents[2]
-INTEGRATION_CELLS = ["integration-1", "integration-2", "integration-3", "integration-4"]
-TEST_CELLS = ["unit", *INTEGRATION_CELLS]
+TEST_MATRIX_TIMEOUT = (
+    "${{ contains(matrix.os, 'macos') && matrix.levels == 'integration' && 17 || "
+    "(matrix.levels == 'integration' || (contains(matrix.os, 'macos') && matrix.levels == 'unit')) && 15 || 10 }}"
+)
 
 
 @lru_cache(maxsize=64)
@@ -200,7 +202,6 @@ NOT_MAKE = {  # workflow: {start of the step's command: why}
         'picked="$(uv run': "reads the newest accepted release for the dry run's tail checks",
     },
     "release-tail.yml": {
-        "gh workflow run channel-file.yml": "starts the signed channel file, which has the key, as a run of its own",
         '[[ "$VERSION" =~': "refuses a tail off main, of no X.Y.Z, or of a release that is not published",
         'runs="$(gh run list': "dispatches a failed tail again, up to three runs a version",
         'if curl -fsS -o /dev/null "https://pypi.org': "dispatches PyPI on the tag unless the version is there",
@@ -209,9 +210,7 @@ NOT_MAKE = {  # workflow: {start of the step's command: why}
             "one tail step of the release chain, reading GitHub first"
         ),
         "python3 -I scripts/release_control.py": "the release hold gate, before the stage writes anything (ADR 0172)",
-        'stage="$(python3 -I scripts/release_stage.py github': (
-            "asks the one stage function: what the tail does with a candidate, and iOS TestFlight for a release only"
-        ),
+        "gh workflow run release-ios.yml": "starts the iOS TestFlight run on the published release, apart from Latest",
         "uv run --no-project --frozen --no-build --python 3.15 python -I scripts/release_status.py": (
             "writes the audit record release-record.json and attaches it to the release"
         ),
@@ -251,9 +250,7 @@ NOT_MAKE = {  # workflow: {start of the step's command: why}
             "promotes the release candidate's macOS apps by sha256 and tree instead of building them again"
         ),
         'test "v$(uv version --short)" = "$TAG"': "refuses a tag that doesn't match the project version",
-        '[[ "$GITHUB_REF" == "refs/tags/$TAG" && "$STAGE" == candidate ]]': (
-            "refuses the candidate tail job on any run but a candidate's own tag run, before the hold gate"
-        ),
+        "shopt -s extglob": "refuses a candidate tail job on a tag that is no vX.Y.ZrcN, before the hold gate",
         'test "$(git rev-parse HEAD)" = "$GITHUB_SHA"': (
             "binds the checkout to the run's commit, then the one release source check before tooling (ADR 0114)"
         ),
@@ -280,21 +277,18 @@ NOT_MAKE = {  # workflow: {start of the step's command: why}
         "tar -xzf notifier.tar.gz": "unpacks Heinzel Notifier into the package before the wheel is built",
         "unzip -l ": "asserts that the released wheel ships Heinzel Notifier",
     },
-    "dev-build.yml": {
-        "python3 -I scripts/release_control.py gate tag": "the release hold gate before a build is decided",
-        'test "$(git rev-parse HEAD)" = "$GITHUB_SHA"': "decides whether main's head is built",
+    "edge.yml": {
+        'commit="$(git rev-parse HEAD)"': "plans the edge release from the commit and the releases so far",
         "tar -czf notifier.tar.gz": "preserves the notifier executable bits and signature across runners",
         "tar -xzf notifier.tar.gz": "restores the notifier built without publishing credentials",
         "uv run --no-build --frozen --script scripts/check_confidentiality.py": "scans the tree with the term list",
-        'cliff="$(sed': "writes the notes with the locked git-cliff",
-        "uv run --no-project --frozen --no-build --python 3.15 python -I scripts/dev_build.py": (
-            "stamps the version in the build checkout, and deletes builds nobody needs"
-        ),
-        "uv build --package heinzel": "builds only the core project's wheel",
-        'test "$(ls dist)" =': "asserts the wheel's version and payload",
-        '[[ "$VERSION" =~ ^(0|[1-9][0-9]*)': "pushes exactly the build's tag with the deploy key",
+        "uv run --no-build --frozen --script scripts/release_channel.py": "stamps and describes the edge release",
+        "uv build --package heinzel": "builds only the core project",
+        'test -f "dist/heinzel-': "asserts the wheel's version and payload",
+        "uv export ": "exports the release's CycloneDX bill of materials",
+        'cliff="$(sed': "writes the release notes and the channel pointer with the locked git-cliff",
         'cp "$BUNDLE"': "attaches the provenance attestation and creates the pre-release",
-        "gh workflow run accept-build.yml": "starts the small acceptance of the build",
+        "gh release view edge-channel": "moves the pointer the opt-in path reads",
     },
     "pypi.yml": {
         'test "$(git rev-parse HEAD)" = "$GITHUB_SHA"': (
@@ -328,34 +322,6 @@ NOT_MAKE = {  # workflow: {start of the step's command: why}
         "uv run --no-build --frozen --script scripts/source_review.py": "the guard and the tool-free review",
         ': "source-review final identity"': "rechecks the pull request and the protected ref on a fresh runner",
     },
-    "channel-file.yml": {
-        "mkdir work": "reads the newest Beta and Dev from the published releases and the file online now",
-        'test -n "$CHANNEL_KEY"': "signs the content with the environment's key, which no make target may see",
-        "gh release view channels": "replaces the signed file at its fixed address",
-    },
-    "accept-build.yml": {
-        'stage="$(python3 -I scripts/release_stage.py github': "names the build and verifies its wheel's provenance",
-        'name="heinzel-$VERSION-py3-none-any.whl"': "takes exactly the published wheel instead of building one",
-        "jq -n --arg version": "writes the acceptance of the build onto its release",
-        "gh workflow run channel-file.yml": "starts the signed channel file, which has the key, as a run of its own",
-    },
-    "stable-update.yml": {
-        'stage="$(python3 -I scripts/release_stage.py github': "names the candidate, Stable and the exact wheel",
-        "python3 -I scripts/acceptance/stable_update.py": "updates a clean Mac by hz's own updater, and goes back",
-        "uv run --no-project --frozen --no-build --python 3.15 python -I scripts/release_performance.py": (
-            "measures the published candidate beside Stable on the same Mac"
-        ),
-    },
-    "promote.yml": {
-        "gh workflow run channel-file.yml": "starts the signed channel file, which has the key, as a run of its own",
-        "python3 -I scripts/release_control.py gate": "the release hold gates before Latest moves and before PyPI",
-        "uv run --no-project --frozen --no-build --python 3.15 python -I scripts/release_promote.py": (
-            "judges the proofs of one candidate, then makes the same files the Stable release"
-        ),
-        'commit="$(python3 -I scripts/release_stage.py commit "v$VERSION")"': (
-            "posts release/pypi and tells the plugins repository, as the tail does for a final"
-        ),
-    },
     "candidate.yml": {
         "python3 -I scripts/release_control.py gate tag": "the release hold gate before a cut or its push",
         "git fetch --quiet --force --tags origin": "chooses the tested base and numbers the candidate by the tags",
@@ -364,10 +330,9 @@ NOT_MAKE = {  # workflow: {start of the step's command: why}
             "uv run --no-project --frozen --no-build --python 3.15 "
             'python -I scripts/release_cut.py --root "$RUNNER_TEMP/stamp"'
         ): ("reads back the owner settings that switch the push on"),
-        "uv run --no-project --frozen --no-build --python 3.15 python -I scripts/release_cut.py shape": (
-            "checks the tag, the stamp and the settings again, without the key"
+        '[[ "$TAG" =~ ^v(0|[1-9][0-9]*)': (
+            "checks the stamp and the settings again, then pushes the branch and the tag atomically with the key"
         ),
-        'test -n "$TAG"\ntest "$TAG" = "$CHECKED"': "pushes the checked branch and tag atomically with the key",
     },
     "release-tag.yml": {
         'tag="v$(uv version --short)"': "tags a merged release commit",
@@ -1849,7 +1814,7 @@ def test_the_matrices_are_linux_only_and_the_mac_jobs_run_every_suite():
     jobs = _ci_jobs()
     test, e2e = jobs["test"], jobs["e2e"]
     matrix = test["strategy"]["matrix"]
-    assert (matrix["os"], matrix["levels"], "include" in matrix) == (["ubuntu-24.04"], TEST_CELLS, False)
+    assert (matrix["os"], matrix["levels"], "include" in matrix) == (["ubuntu-24.04"], ["unit", "integration"], False)
     assert e2e["strategy"]["matrix"]["os"] == ["ubuntu-24.04"]
     suites = e2e["strategy"]["matrix"]["suite"]
     assert suites == ["cli", "supervised", "web-1", "web-2", "web-3", "web-4"]
@@ -1888,7 +1853,7 @@ def test_matrices_and_mac_jobs_keep_every_workload_and_failure_required():
         assert "continue-on-error" not in jobs[name]
         assert "concurrency" not in jobs[name]
         assert name in jobs["ci-ok"]["needs"]
-    assert jobs["test"]["timeout-minutes"] == 10
+    assert jobs["test"]["timeout-minutes"] == TEST_MATRIX_TIMEOUT
     assert jobs["e2e"]["timeout-minutes"] == "${{ contains(matrix.os, 'macos') && 18 || 15 }}"
     assert any(step.get("run") == "make test-parallel" for step in jobs["test"]["steps"])
     assert any(step.get("run") == "make test-e2e SUITE=${{ matrix.suite }}" for step in jobs["e2e"]["steps"])
@@ -2063,7 +2028,7 @@ def test_e2e_sequence_stops_after_readme_failure(tmp_path, first_fails):
 
 def test_the_test_matrix_keeps_the_whole_output_of_a_failure():
     jobs = _ci_jobs()
-    assert jobs["test"]["timeout-minutes"] * 60 > 420 + 120  # so the session ends itself first, and says what ran
+    assert jobs["test"]["timeout-minutes"] == TEST_MATRIX_TIMEOUT
     recipe = (REPO / "Makefile").read_text(encoding="utf-8").split("\ntest-parallel:", 1)[1].split("\n\n", 1)[0]
     assert "--session-timeout=420" in recipe
     step = next(step for step in jobs["test"]["steps"] if step.get("run") == "make test-parallel")
@@ -2077,7 +2042,6 @@ def test_the_test_matrix_keeps_the_whole_output_of_a_failure():
         ("Darwin", "integration", ["420"] * 4, None),
         ("Linux", "unit", ["420"], "420"),
         ("Linux", "integration", ["420"] * 4, "420"),
-        *(("Linux", cell, ["420"], "420") for cell in INTEGRATION_CELLS),
     ],
 )
 def test_only_macos_unit_gets_a_longer_test_parallel_budget(host, level, sessions, step_timeout):
@@ -2093,85 +2057,7 @@ def test_only_macos_unit_gets_a_longer_test_parallel_budget(host, level, session
     assert re.findall(r"STEP_TIMEOUT=(\d+)", plan) == ([step_timeout] if step_timeout else [])
     # Integration: the four lanes cut by measured cost (tests/integration_lanes.py), one session each (bead 4okm1).
     lanes = re.findall(r"--integration-half=(\d) --integration-shards=(\d)", plan)
-    whole = {"unit": [], "integration": ["1", "2", "3", "4"]}
-    assert lanes == [(lane, "4") for lane in whole.get(level, [level[-1]])]
-    assert plan.count("(integration) and not perf") == len(lanes)
-    # Without it one worker got all 44 slow tests of one file, and the other three waited two minutes for it.
-    assert plan.count("--maxschedchunk=8") == len(lanes)
-
-
-@pytest.mark.parametrize(
-    ("release_only", "lane_exclude", "cells"),
-    [
-        ("false", "[]", TEST_CELLS),
-        ("", "", TEST_CELLS),
-        ("false", '[{"os":"macos-latest"}]', TEST_CELLS),  # a push to main
-        ("true", "[]", ["unit"]),  # a release bump alone on a base whose main run passed every cell
-    ],
-)
-def test_every_integration_lane_has_its_own_linux_cell(monkeypatch, release_only, lane_exclude, cells):
-    """A lane without a cell would be tests that never run, and CI OK sees the matrix only as one result."""
-    monkeypatch.syspath_prepend(str(REPO))
-    from scripts import main_schedule_policy
-    from tests import integration_lanes
-
-    assert len(INTEGRATION_CELLS) == integration_lanes.INTEGRATION_LANES
-    test = _ci_jobs()["test"]
-    context = {
-        "needs.changes.outputs.release_only": release_only,
-        "needs.changes.outputs.lane_exclude": lane_exclude,
-    }
-    matrix = test["strategy"]["matrix"]
-    excluded = main_schedule_policy.value(matrix["exclude"].split(" # ")[0], context)
-    left = [
-        level
-        for level in matrix["levels"]
-        if not any(row.items() <= {"os": "ubuntu-24.04", "levels": level}.items() for row in excluded)
-    ]
-    assert left == cells
-    step = next(step for step in test["steps"] if step.get("run") == "make test-parallel")
-    assert step["env"]["TEST_LEVELS"] == "${{ matrix.levels || 'unit or integration' }}"
-    assert "INTEGRATION_SESSIONS" not in step["env"]  # the cell's name alone picks its lane
-
-
-@pytest.mark.parametrize("result", ["cancelled", "failure", "skipped", None])
-def test_ci_ok_is_red_when_an_integration_lane_did_not_pass(result):
-    """GitHub gives a matrix one result: `cancelled` when a lane hit its limit, `failure` when one failed."""
-    jobs = _ci_jobs()
-    results = {name: {"result": "success", "outputs": {}} for name in jobs["ci-ok"]["needs"]}
-    verdicts = []
-    for test in ({"result": "success"}, result and {"result": result}):
-        results["test"] = test
-        state = {name: job for name, job in results.items() if job}
-        environment = {
-            "PATH": os.environ["PATH"],
-            "NEEDS": json.dumps(state),
-            "RESULTS": json.dumps(state),
-            "EVENT": "pull_request",
-            "FULL_RELEASE": "true",
-            "FULL_MATRIX": "true",
-            "PLUGINS": "False",
-        }
-        plain = {**environment, "RESULTS": " ".join(job["result"] for job in state.values())}
-        steps = {step["name"]: step["run"] for step in jobs["ci-ok"]["steps"]}
-        verdicts.append(
-            [
-                subprocess.run(
-                    ["bash", "-e", "-c", steps[name]],
-                    env=env,
-                    capture_output=True,
-                    text=True,
-                    check=False,
-                    timeout=scaled(30),
-                ).returncode
-                for name, env in (
-                    ("Fail if any required job failed, naming each with its verdict", plain),
-                    ("Require the complete direct CI workload", environment),
-                )
-            ]
-        )
-    assert verdicts[0] == [0, 0]
-    assert verdicts[1] == [1 if result in ("cancelled", "failure") else 0, 1]
+    assert lanes == ([(str(lane), "4") for lane in range(1, 5)] if level == "integration" else [])
 
 
 SITE_ONLY_PATHS = [
@@ -2537,7 +2423,7 @@ def test_every_event_tests_only_python_3_15(event, expected):
         "needs.changes.outputs.affected != 'true' && "
         "(matrix.os == 'ubuntu-24.04' && matrix.python == '3.15' && matrix.levels == 'unit')"
     )
-    assert test["strategy"]["matrix"]["levels"] == TEST_CELLS  # Linux shards by level and lane under the cap
+    assert test["strategy"]["matrix"]["levels"] == ["unit", "integration"]  # Linux shards by level under the cap
 
 
 @pytest.mark.parametrize(
@@ -3224,9 +3110,8 @@ def test_main_lanes_gate_every_platform_job():
         assert jobs[name]["strategy"]["matrix"]["exclude"] == (
             "${{ fromJSON(needs.changes.outputs.lane_exclude || '[]') }}"
         ), name
-    lanes = json.dumps([{"levels": cell} for cell in INTEGRATION_CELLS], separators=(",", ":"))
     assert jobs["test"]["strategy"]["matrix"]["exclude"] == (  # a focused release candidate runs the unit cell alone
-        f"${{{{ fromJSON(needs.changes.outputs.release_only == 'true' && '{lanes}' "
+        "${{ fromJSON(needs.changes.outputs.release_only == 'true' && '[{\"levels\":\"integration\"}]' "
         "|| needs.changes.outputs.lane_exclude || '[]') }}"
     )
     assert "lane" not in jobs["build"]["if"]  # the macOS lane builds the wheel with the notifier it just built
@@ -4106,7 +3991,7 @@ def test_a_focused_release_candidate_runs_exactly_the_focused_inventory(release_
     named = {jobs[name].get("name", name) for name in runs} - {jobs["test"]["name"], candidate.QUARANTINE_REGISTRY}
     assert named | {candidate.UNIT_CELL} == success
     exclude = jobs["test"]["strategy"]["matrix"]["exclude"]
-    assert 'needs.changes.outputs.release_only == \'true\' && \'[{"levels":"integration-1"},' in exclude
+    assert "needs.changes.outputs.release_only == 'true' && '[{\"levels\":\"integration\"}]'" in exclude
     # The Mac apps job keeps its CLI end-to-end suite, the app builds and the archive Publish promotes.
     for flag in ("MAC_E2E", "MAC_NOTIFIER", "MAC_APPLE", "MAC_ELECTRON"):
         assert _mac_flag("macos-apps", flag, "pull_request", outputs["changes"]), flag
