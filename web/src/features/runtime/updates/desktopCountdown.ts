@@ -70,14 +70,14 @@ const held = (): boolean => reloadHeld() || workOnScreen() || pageInUse();
 
 /** What the desktop said about its own surfaces at the last look. */
 let desktopSaid: DesktopUse = "unknown";
-/** Someone cancelled the restart for this version: hz must not do it either. */
+/** Someone cancelled the restart for this version. */
 let cancelled = false;
 
 export type AppWord = "free" | "unknown" | "cancelled" | "typing" | "sound" | "text" | "draft" | "dialog" | "desktop";
 
 /**
- * What of the app is in use, in one word for hz, which may restart the app itself only after "free". So that is said
- * only when the desktop has just answered as well. Only the page of this Mac's own app knows; null in every other window.
+ * What of the app is in use, in one word for hz's log: why the app stays on its old version. "free" only on a fresh
+ * answer of the desktop. Only the page of this Mac's own app knows; null in every other window.
  */
 export function appWord(): AppWord | null {
   if (localMacClient() === null) return null;

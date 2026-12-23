@@ -95,7 +95,7 @@ async function read<T>(path: string, signal: AbortSignal): Promise<T> {
 const STATUS_MS = 8_000;
 
 /**
- * The update facts. `app` tells hz what of the Mac app is in use (`appWord`).
+ * The update facts. `app` tells hz, for its log, what of the Mac app is in use (`appWord`).
  *
  * A read without an end stopped every later one behind it: the Mac app stayed on its old version for good (bc8p1). So
  * one that takes `STATUS_MS` is given up and read once more at once, for a hidden page is awake for seconds only.

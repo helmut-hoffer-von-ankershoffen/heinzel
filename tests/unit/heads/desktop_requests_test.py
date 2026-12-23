@@ -119,15 +119,15 @@ class Server:
 
     def __init__(self):
         self.now, self._version, self._app_ahead = START, __version__, AppAhead()
-        self.looked_unseen = []
+        self.stayed = []
         entry = _app.desktop_executable(None)  # type: ignore[arg-type] - the fixture's
         self._kernel = SimpleNamespace(resolve=lambda _: SimpleNamespace(tool_entrypoints=lambda: [entry]))
 
     def _clock(self):
         return self.now
 
-    def _restart_unseen(self, version, _now):
-        self.looked_unseen.append(version)
+    def _app_stays(self, version, _now):
+        self.stayed.append(version)
 
     def check(self, minutes):
         for _ in range(minutes):
@@ -144,7 +144,7 @@ def test_beside_a_waiting_update_a_closed_app_is_fetched_and_not_said_to_be_open
     server = Server()
     AutoUpdater._fetch_desktop(server)  # type: ignore[arg-type]
     assert _desktop_kept.ready(__version__, "electron")
-    assert server.looked_unseen == (["0.0.1"] if opened else [])
+    assert server.stayed == (["0.0.1"] if opened else [])
 
 
 @pytest.mark.parametrize("network", [True, None])
@@ -152,7 +152,7 @@ def test_two_hours_beside_an_open_app_cost_one_lookup_and_one_download(mac, gith
     server = Server()
     server.check(120)
     asked = len(github.api)
-    assert server.looked_unseen == ["0.0.1"] * 120  # each time whether nobody would see the restart
+    assert server.stayed == ["0.0.1"] * 120  # each look hears that it is still open
     assert asked == 2  # one lookup: the release's facts before and after the download, which must agree
     assert github.downloads.count(github.archive) == 1
     assert (mac.open, mac.happened) == (True, [])

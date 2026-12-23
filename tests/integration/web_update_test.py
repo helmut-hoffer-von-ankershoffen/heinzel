@@ -304,23 +304,10 @@ def test_the_status_says_when_server_work_holds_an_automatic_restart(make_kernel
     assert app.get("/api/update-status", headers=AUTH).json()["idle"] is True
 
 
-class Hold:
-    """The meeting hold, by what is on screen now."""
-
-    def __init__(self, on_screen: list[bool]) -> None:
-        self.on_screen = on_screen
-
-    def __call__(self, _wait: float) -> bool:
-        return self.on_screen[0]
-
-    def none_near(self) -> bool:
-        return not self.on_screen[0]
-
-
 def test_a_meeting_countdown_holds_the_restart_a_window_asks_for_by_itself(make_kernel, tmp_path, monkeypatch):
     """An idle server that runs an older hz than is installed is restarted by the open window (`autoLoad.ts`)."""
     on_screen = [True]
-    monkeypatch.setattr(web, "meeting_hold", lambda _kernel: Hold(on_screen))
+    monkeypatch.setattr(web, "meeting_hold", lambda _kernel: lambda _wait: on_screen[0])
     app = client(make_kernel, tmp_path, installation=Upgraded(tmp_path, "999.0.0"))
     held = app.get("/api/update-status", headers=AUTH).json()
     assert (held["installed"], held["idle"]) == ("999.0.0", False)
@@ -430,7 +417,7 @@ def test_a_meeting_countdown_holds_the_apps_restart_until_it_is_answered(make_ke
     monkeypatch.setattr(_updates.platform, "system", lambda: "Darwin")
     monkeypatch.setattr(Kernel, "fresh_settings", lambda self: self.settings)
     started, on_screen = [], [True]
-    monkeypatch.setattr(web, "meeting_hold", lambda _kernel: Hold(on_screen))
+    monkeypatch.setattr(web, "meeting_hold", lambda _kernel: lambda _wait: on_screen[0])
     monkeypatch.setattr(_updates.SYSTEM_RUNNER, "spawn", lambda command, **_kwargs: started.append(command))
     app = client(make_kernel, tmp_path, automatic=True, channel="dev")
     route = "/api/update-status/desktop"
