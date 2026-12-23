@@ -57,3 +57,40 @@ def test_a_notice_that_could_not_be_saved_is_not_told_and_comes_when_the_file_re
     failing.off()
     assert store.change_once(now, "second", lambda notices: notices.append(_note(2, now))) is True
     assert sorted(notice.id for notice in store.read()) == ["i1", "i2"]  # told once, not twice
+
+
+@pytest.mark.parametrize("folder", ["data_dir", "config"])
+def test_a_damaged_file_in_the_data_or_config_folder_is_told_too(settings, monkeypatch, tmp_path, folder):
+    from heinzel.modules.system.notify import NotifyService, NotifySettings, _service
+
+    settings = settings.model_copy(
+        update={"state_dir": tmp_path / "state", "data_dir": tmp_path / "data", "cache_dir": tmp_path / "cache"}
+    )
+    monkeypatch.setattr(_service, "user_config_dir", lambda: tmp_path / "config")
+    path = (tmp_path / ("data" if folder == "data_dir" else "config")) / "input-cursors.json"
+    path.parent.mkdir(parents=True)
+    path.write_text("{cut", encoding="utf-8")
+    assert durable.set_aside(path, "The cursors") is not None
+    told = [
+        n
+        for n in NotifyService(settings, NotifySettings(working_hours=False), {}).recent()
+        if n.key.startswith("damaged:")
+    ]
+    assert len(told) == 1
+    assert "input-cursors.json could not be used" in told[0].body
+    assert "{cut" not in told[0].body
+
+
+def test_a_list_that_cant_be_read_is_no_empty_list(settings, failing):
+    from heinzel import HeinzelError
+    from heinzel.modules.system.notify import NotifyService, NotifySettings
+
+    service = NotifyService(settings, NotifySettings(working_hours=False), {})
+    now = datetime.now(UTC)
+    service.store.change_once(now, "first", lambda notices: notices.append(_note(1, now)))
+    assert [n.id for n in service.listing(10).notices] == ["i1"]
+    failing(service.store.path, "EMFILE", -1)
+    with pytest.raises(HeinzelError, match="can't be read now"):  # base: an empty list
+        service.listing(10)
+    failing.off()
+    assert [n.id for n in service.listing(10).notices] == ["i1"]
