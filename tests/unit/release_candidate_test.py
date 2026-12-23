@@ -1530,3 +1530,207 @@ def test_a_dispatch_tests_a_plain_candidate_without_a_release_pr(monkeypatch, tm
     else:
         with pytest.raises(candidate.CandidateError, match="no unique canonical open release PR"):
             candidate.select_release()
+
+
+# ------------------------------------------------------------------------------------------------ reads of GitHub
+@pytest.fixture
+def github_says(monkeypatch, tmp_path):
+    """A `gh` that gives the listed answers one after the other, (exit code, words); its calls and the pauses."""
+
+    def answers(*given):
+        for number, (code, words) in enumerate(given, 1):
+            (tmp_path / f"answer-{number}").write_text(f"printf '%s\\n' {shlex.quote(words)} >&2\nexit {code}\n")
+        stub = tmp_path / "bin" / "gh"
+        stub.parent.mkdir(exist_ok=True)
+        stub.write_text(
+            f'#!/bin/sh\necho "$*" >> {tmp_path}/calls\n'
+            f"answer={tmp_path}/answer-$(($(wc -l < {tmp_path}/calls)))\n"
+            'if [ -f "$answer" ]; then . "$answer"; fi\nprintf "[]"\n'
+        )
+        stub.chmod(0o755)
+        monkeypatch.setenv("PATH", str(stub.parent), prepend=os.pathsep)
+
+    pauses, now = [], [0.0]
+
+    def sleep(seconds):
+        pauses.append(seconds)
+        now[0] += seconds
+
+    monkeypatch.setattr(candidate, "time", SimpleNamespace(sleep=sleep, monotonic=lambda: now[0]))
+    monkeypatch.setattr(candidate, "lost", [])
+    calls = tmp_path / "calls"
+    return SimpleNamespace(answers=answers, pauses=pauses, now=now, calls=lambda: calls.read_text().splitlines())
+
+
+PULLS = ["gh", "api", f"repos/{candidate.REPOSITORY}/commits/{HEAD}/pulls"]
+
+
+@pytest.mark.parametrize(
+    "answer",
+    [
+        (1, "gh: Server Error (HTTP 502)"),
+        (1, 'Get "https://api.github.com/repos/o/r/commits/a/pulls": net/http: TLS handshake timeout'),
+        (1, "error connecting to api.github.com\ncheck your internet connection or https://githubstatus.com"),
+        (1, "gh: API rate limit exceeded for installation ID 1. (HTTP 403)"),
+        (1, "gh: You have exceeded a secondary rate limit. (HTTP 403)"),
+        (1, "gh: Too Many Requests (HTTP 429)"),
+        (1, "gh: Request Timeout (HTTP 408)"),
+        (1, "words that nobody has seen yet"),
+        (1, ""),
+    ],
+)
+def test_a_read_that_github_did_not_answer_is_asked_again(github_says, capsys, answer):
+    github_says.answers(answer)
+    assert candidate.command(PULLS) == b"[]"
+    assert len(github_says.calls()) == 2
+    assert github_says.pauses == [5]
+    said = capsys.readouterr().err
+    assert "asked again in 5 s" in said
+    assert (" ".join(answer[1].split()) or "It said nothing.") in said
+
+
+def test_a_read_that_fails_to_the_end_names_what_github_said(github_says):
+    github_says.answers(*[(1, f"gh: Bad Gateway, try {number} (HTTP 502)") for number in range(1, 6)])
+    with pytest.raises(subprocess.CalledProcessError) as failed:
+        candidate.command(PULLS)
+    assert len(github_says.calls()) == 4
+    assert github_says.pauses == [5, 20, 60]
+    assert "gh: Bad Gateway, try 4 (HTTP 502)" in str(failed.value)
+    assert f"commits/{HEAD}/pulls" in str(failed.value)
+
+
+@pytest.mark.parametrize(
+    "answer",
+    [
+        (1, "gh: Not Found (HTTP 404)"),
+        (1, "gh: Bad credentials (HTTP 401)"),
+        (1, "gh: Resource not accessible by integration (HTTP 403)"),
+        (1, "gh: No commit found for SHA: abc (HTTP 422)"),
+        (4, "To get started with GitHub CLI, please run:  gh auth login"),
+    ],
+)
+def test_a_clear_no_ends_the_read_at_once_with_its_words(github_says, answer):
+    github_says.answers(answer)
+    with pytest.raises(subprocess.CalledProcessError) as failed:
+        candidate.command(PULLS)
+    assert len(github_says.calls()) == 1
+    assert github_says.pauses == []
+    assert " ".join(answer[1].split()) in str(failed.value)
+
+
+def test_a_signed_address_stays_out_of_the_log_and_leaves_the_reason_in_it(github_says, capsys):
+    """GitHub redirects a download to its storage; when that breaks, gh names the whole address with its signature."""
+    link = "https://storage.example/artifact.zip?se=2026-12-23&sp=r&sig=" + "x" * 600
+    github_says.answers(*[(1, f'Get "{link}": Service Unavailable')] * 4)
+    with pytest.raises(subprocess.CalledProcessError) as failed:
+        candidate.command(["gh", "api", "repos/o/r/actions/artifacts/1/zip"])
+    log = capsys.readouterr().err
+    assert log.count('Get "https://storage.example/artifact.zip?...": Service Unavailable') == 3
+    assert 'It said: Get "https://storage.example/artifact.zip?...": Service Unavailable' in str(failed.value)
+    assert "sig=" not in log + str(failed.value)
+
+
+@pytest.mark.parametrize("text", [None, "", b""], ids=["none", "text", "bytes"])
+def test_a_command_that_wrote_nothing_has_no_words(text):
+    assert candidate.one_line(text) == ""
+
+
+def test_a_github_that_hangs_leaves_the_job_time_to_say_so(github_says, monkeypatch):
+    """The step that reads the settings before the push reads three times, and its job ends after 600 s."""
+
+    def hangs(argv, timeout, **_):
+        github_says.now[0] += timeout
+        raise subprocess.TimeoutExpired(argv, timeout)
+
+    monkeypatch.setattr(candidate.subprocess, "run", hangs)
+    github_says.answers()
+    ends = []
+    for _ in range(3):
+        with pytest.raises(subprocess.TimeoutExpired):
+            candidate.command(PULLS)
+        ends.append(github_says.now[0])
+    assert github_says.pauses == [5, 20, 60]
+    assert ends == [205, 235, 265]
+
+
+def test_a_quick_failure_that_was_got_over_leaves_the_next_read_its_repeats(github_says):
+    failure = (1, "gh: Server Error (HTTP 502)")
+    github_says.answers(failure, (0, ""), failure, failure, failure, (0, ""))
+    candidate.command(PULLS)
+    candidate.command(PULLS)
+    assert github_says.pauses == [5, 5, 20, 60]
+
+
+@pytest.mark.parametrize("write", [["--method", "POST"], ["-XPOST"], ["-f", "a=b"], ["--input", "-"]])
+def test_a_write_is_never_repeated(github_says, write):
+    github_says.answers((1, "gh: Server Error (HTTP 502)"))
+    with pytest.raises(subprocess.CalledProcessError):
+        candidate.command([*PULLS, *write])
+    assert len(github_says.calls()) == 1
+    assert github_says.pauses == []
+
+
+def test_a_commit_status_is_the_only_write_that_is_asked_again(github_says):
+    """Posted twice it says the same: the newest status of a context counts. Every other write could act twice."""
+    status = ["gh", "api", "--method", "POST", f"repos/{candidate.REPOSITORY}/statuses/{HEAD}", "-f", "state=success"]
+    github_says.answers((1, "gh: Server Error (HTTP 502)"))
+    candidate.command(status)
+    assert len(github_says.calls()) == 2
+    assert github_says.pauses == [5]
+
+
+@pytest.mark.parametrize(
+    "write",
+    [
+        "api --method POST repos/o/r/dispatches --input -",
+        "api --method POST repos/o/r/git/refs -f ref=refs/tags/v1",
+        "api --method POST repos/o/r/issues/1/comments -f body=x",
+        "api --method POST repos/o/r/actions/runs/1/rerun-failed-jobs",
+        f"api --method POST repos/o/r/commits/{HEAD}/comments -f body=x",
+        f"api --method POST repos/o/r/statuses/{HEAD}/more",
+        f"api --method PATCH repos/o/r/statuses/{HEAD}",
+        f"api --method DELETE repos/o/r/statuses/{HEAD}",
+        "workflow run compose.yml",
+        f"variable set RELEASE_HOLD --body repos/o/r/statuses/{HEAD}",
+    ],
+)
+def test_no_other_write_is_asked_again(github_says, write):
+    github_says.answers((1, "gh: Server Error (HTTP 502)"))
+    with pytest.raises(subprocess.CalledProcessError):
+        candidate.command(["gh", *write.split()])
+    assert len(github_says.calls()) == 1
+    assert github_says.pauses == []
+
+
+@pytest.mark.parametrize("late", [1, 9])
+def test_a_read_without_an_answer_in_time_is_asked_again(github_says, monkeypatch, late):
+    github_says.answers()
+    real, tries = subprocess.run, []
+
+    def run(argv, **options):
+        tries.append(options["timeout"])
+        if len(tries) <= late:
+            raise subprocess.TimeoutExpired(argv, options["timeout"])
+        return real(argv, **options)
+
+    monkeypatch.setattr(candidate.subprocess, "run", run)
+    if late == 1:
+        assert candidate.command(PULLS) == b"[]"
+        assert tries == [30, 30]
+    else:
+        with pytest.raises(subprocess.TimeoutExpired):
+            candidate.command(PULLS)
+        assert tries == [30] * 4
+
+
+def test_git_repeats_a_fetch_but_no_local_command(monkeypatch, tmp_path):
+    pauses = []
+    monkeypatch.setattr(candidate, "time", SimpleNamespace(sleep=pauses.append, monotonic=lambda: 0.0))
+    monkeypatch.setattr(candidate, "lost", [])
+    for argv in (["git", "-C", str(tmp_path), "rev-parse", "no-such-name"], ["git", "show", "no-such-name"]):
+        with pytest.raises(subprocess.CalledProcessError, match="It said: fatal"):
+            candidate.command(argv)
+    assert pauses == []
+    with pytest.raises(subprocess.CalledProcessError, match="It said: fatal"):
+        candidate.command(["git", "-C", str(tmp_path), "fetch", str(tmp_path / "nowhere")])
+    assert pauses == [5, 20, 60]
