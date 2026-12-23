@@ -2,6 +2,7 @@
 
 import asyncio
 import contextlib
+import errno
 import json
 import os
 import threading
@@ -305,6 +306,75 @@ def test_the_command_line_asks_first_and_names_what_goes_and_what_stays(make_ker
         ["old-agent"] if answer == "y" else ["codex", "cursor", "old-agent"]
     )
     assert len(devices.paired()) == (0 if answer == "y" else 1)
+
+
+@pytest.fixture
+def stuck(monkeypatch):
+    """Every change of the list of devices fails from here on, as on a full or read-only disk."""
+
+    def stick(error: OSError) -> None:
+        def replace(*_: object) -> None:
+            raise error
+
+        monkeypatch.setattr(Devices, "_replace", staticmethod(replace))
+
+    return stick
+
+
+@pytest.mark.parametrize("error", [OSError(errno.ENOSPC, "No space left on device"), PermissionError(13, "Read-only")])
+def test_a_removal_that_cant_be_saved_says_so_everywhere_and_removes_nothing(
+    world, stuck, make_kernel, monkeypatch, error
+):
+    app, devices, _, _ = world
+    tokens = McpTokens(devices.directory)
+    monkeypatch.setattr(web, "devices_for_user", lambda: devices)
+    monkeypatch.setattr(web, "tokens_for_user", lambda: tokens)
+    client = TestClient(app)
+    session, device, own = signed_in(client, "Lost phone")
+    _, agent = tokens.create("codex", "write", made_on=f"device:{device}")
+    stuck(error)
+    refused = client.delete("/api/_web/device?whole=true", headers=bearer(own))
+    assert refused.status_code == 503
+    said = [refused.json()["error"]]
+    for which in (device, "all"):
+        done = CliHarness(make_kernel(builtins=True)).invoke(["ui", "serve", "--revoke", which])
+        assert done.exit_code == 1
+        said.append(" ".join(done.output.split()))
+        assert "Unpaired" not in done.output
+    for words in said:
+        assert "Nothing was removed" in words
+        assert error.strerror in words
+        assert "The device can still get in." in words
+    assert [d.id for d in devices.paired()] == [device]
+    assert tokens.verify(agent)[1] == "ok"
+    for token in (session, own):
+        assert client.get("/api/system/info", headers=bearer(token)).status_code == 200
+
+
+def test_only_the_file_of_the_access_tokens_is_stuck(world, monkeypatch):
+    app, devices, _, _ = world
+    client, tokens = TestClient(app), McpTokens(devices.directory)
+    _, device, own = signed_in(client, "Lost phone")
+    _, agent = tokens.create("codex", "write", made_on=f"device:{device}")
+
+    def full(*_: object) -> None:
+        raise OSError(errno.ENOSPC, "No space left on device")
+
+    monkeypatch.setattr(McpTokens, "_write", full)
+    assert client.delete("/api/_web/device?whole=true", headers=bearer(own)).json()["revoked"] == [device]
+    assert tokens.verify(agent)[1] == "unknown"  # refused without its device
+
+
+def test_a_list_that_cant_be_read_is_not_a_device_that_does_not_exist(make_kernel, monkeypatch, tmp_path):
+    devices = Devices(tmp_path / "web")
+    monkeypatch.setattr(web, "devices_for_user", lambda: devices)
+    monkeypatch.setattr(web, "tokens_for_user", lambda: McpTokens(tmp_path / "mcp"))
+    phone, _ = devices.pair("Lost phone")
+    devices.path.write_text("damaged", encoding="utf-8")
+    done = CliHarness(make_kernel(builtins=True)).invoke(["ui", "serve", "--revoke", phone.id])
+    assert done.exit_code == 1
+    assert "Nothing was removed" in done.output
+    assert "No such device" not in done.output
 
 
 @pytest.mark.parametrize("others", [False, True])

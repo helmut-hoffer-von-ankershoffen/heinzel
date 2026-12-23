@@ -172,6 +172,16 @@ class Devices:
         except (OSError, HeinzelError):
             return []
 
+    def listed(self) -> list[Device]:
+        """As `paired`, read strictly: a file that can't be read is not an empty one.
+
+        Raises:
+            HeinzelError: If the store is damaged or unsafe.
+            OSError: If it can't be read.
+        """
+        with self._folder() as folder:
+            return self._read(folder)
+
     def nobody(self) -> bool:
         """Whether nothing is paired; a store that can't be read is not nobody."""
         try:

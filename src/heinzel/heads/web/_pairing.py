@@ -38,6 +38,7 @@ log = logging.getLogger(__name__)
 
 FORBIDDEN = 403
 CONFLICT = 409
+UNAVAILABLE = 503
 EVERY_SECONDS = 3600.0
 FIRST_SECONDS = 60.0
 """How long after its start the server looks first: a start has more urgent work."""
@@ -144,9 +145,12 @@ def _for_device(app: FastAPI, access: DeviceAccess, unpaired: Callable[[bool], o
         # The Mac app renews the shared sign-in by making a new key and deleting the old one: that removes nothing.
         # Whoever means the device itself says `whole`; then it goes, in the middle of a renewal too.
         device = this(request)
-        if device and not whole and access.devices.let_go(paired_token(request)):
-            return JSONResponse({"revoked": []})
-        gone = access.remove(device).devices if device not in {"", "all"} else []
+        try:
+            if device and not whole and access.let_go(paired_token(request)):
+                return JSONResponse({"revoked": []})
+            gone = access.remove(device).devices if device not in {"", "all"} else []
+        except HeinzelError as failed:  # the page keeps its key, and says so
+            return JSONResponse(status_code=UNAVAILABLE, content={"error": str(failed)})
         # After the answer: the relay may be slow, and nothing is sent to an unpaired device meanwhile anyway.
         ends = BackgroundTask(lambda: unpaired(access.devices.nobody())) if gone else None
         return JSONResponse({"revoked": [d.id for d in gone]}, background=ends)

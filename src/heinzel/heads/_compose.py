@@ -402,8 +402,18 @@ def _unpair(
     """Unpair the device `which` (or `all`) with everything it holds; with `ask`, say what ends and ask first.
 
     Raises:
-        typer.Exit: With 1 when no device has that id.
+        typer.Exit: With 1 when no device has that id, or nothing could be removed.
     """
+    try:
+        _unpair_now(access, which, err_console, kernel, ask=ask)
+    except HeinzelError as failed:
+        err_console.print(message("Not done:", str(failed)))
+        raise typer.Exit(1) from failed
+
+
+def _unpair_now(
+    access: "DeviceAccess", which: str, err_console: Console, kernel: "_kernel_view.KernelView", *, ask: bool
+) -> None:
     plan = access.plan(which)
     if which == "all" and not plan.devices:
         access.remove(which)

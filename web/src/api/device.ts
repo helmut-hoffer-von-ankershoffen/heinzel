@@ -191,23 +191,30 @@ export async function pairDevice(fetcher: typeof fetch = (request) => globalThis
   }
 }
 
-/** Unpair this browser: the host forgets its token and ends its session, and so does this browser. */
+/** The host could not remove this browser, and says why. */
+export class NotUnpaired extends Error {}
+
+/**
+ * Unpair this browser: the host forgets its token and ends its session, and only then so does this browser. When the
+ * host couldn't, or didn't answer, this throws and the browser keeps its token to ask again.
+ */
 export async function forgetDevice(fetcher: typeof fetch = (request) => globalThis.fetch(request)): Promise<void> {
   const device = deviceToken();
   if (!device) return;
-  try {
-    const answer = await fetcher(
-      // The device itself, not only this key: one shared through iCloud may just be getting a new one.
-      new Request(`${window.location.origin}/api/_web/device?whole=true`, {
-        method: "DELETE",
-        headers: { Authorization: `Bearer ${device}` },
-      }),
-    );
-    if (answer.ok) dropSessionToken();
-  } finally {
-    localStorage.removeItem(DEVICE_KEY);
-    notifyAuthorityChange();
+  const answer = await fetcher(
+    // The device itself, not only this key: one shared through iCloud may just be getting a new one.
+    new Request(`${window.location.origin}/api/_web/device?whole=true`, {
+      method: "DELETE",
+      headers: { Authorization: `Bearer ${device}` },
+    }),
+  );
+  if (!answer.ok && answer.status !== 401) {
+    const said = (await answer.json().catch(() => null)) as { error?: unknown } | null;
+    throw new NotUnpaired(typeof said?.error === "string" ? said.error : "");
   }
+  dropSessionToken();
+  localStorage.removeItem(DEVICE_KEY);
+  notifyAuthorityChange();
 }
 
 type SessionCheck = { epoch: number; device: string; done: Promise<void> };

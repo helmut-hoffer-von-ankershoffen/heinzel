@@ -8,11 +8,17 @@ Only a person removes. A pairing that went unused for 30 days ends by itself, an
 its own pushes: `let_unused_go` first unties what others may still use, then takes the record away.
 """
 
-from collections.abc import Callable, Iterable
+import logging
+from collections.abc import Callable, Generator, Iterable
+from contextlib import contextmanager
 from dataclasses import dataclass, field
 
+from heinzel.kernel import HeinzelError
+from heinzel.kernel._logging import log_event
 from heinzel.modules.system.client._devices import SHARED_SIGN_IN, Device, Devices
 from heinzel.modules.system.client._mcp_tokens import McpToken, McpTokens
+
+log = logging.getLogger(__name__)
 
 
 @dataclass(frozen=True, slots=True)
@@ -57,6 +63,27 @@ def _names(tokens: Iterable[McpToken]) -> str:
     return ", ".join(f"{token.actor} ({token.scope})" for token in tokens)
 
 
+@contextmanager
+def _nothing_removed() -> Generator[None]:
+    """Say in words that a removal failed: whoever asked for it must not think the device is out.
+
+    Yields:
+        Nothing.
+
+    Raises:
+        HeinzelError: If the list of devices can't be read or saved.
+    """
+    try:
+        yield
+    except (HeinzelError, OSError) as exc:
+        why = (exc.strerror or type(exc).__name__) if isinstance(exc, OSError) else str(exc)
+        msg = (
+            f"Nothing was removed: the list of devices can't be changed ({why}). The device can still get in. Free "
+            "some space or make the disk writable, then remove it again."
+        )
+        raise HeinzelError(msg) from exc
+
+
 class DeviceAccess:
     """The paired devices of this machine together with the access tokens made on them."""
 
@@ -66,12 +93,38 @@ class DeviceAccess:
         self.tokens = tokens
 
     def plan(self, which: str) -> Removal:
-        """What removing the device `which` (an id, or `all`) would remove; nothing changes."""
-        return self._of([device for device in self.devices.paired() if which in {"all", device.id}])
+        """What removing the device `which` (an id, or `all`) would remove; nothing changes.
+
+        Raises:
+            HeinzelError: If the list of devices can't be read: then nobody can say, and `no such device` is no answer.
+        """
+        with _nothing_removed():
+            listed = self.devices.listed()
+        return self._of([device for device in listed if which in {"all", device.id}])
 
     def remove(self, which: str) -> Removal:
-        """Remove the device `which` (an id, or `all`) and everything of it."""
-        return self._ended(self.devices.revoke(which))
+        """Remove the device `which` (an id, or `all`) and everything of it.
+
+        Raises:
+            HeinzelError: If the list of devices can't be saved, in words for the person; then nothing was removed.
+        """
+        with _nothing_removed():
+            gone = self.devices.revoke(which)
+        found = self._of(gone)
+        try:
+            self.tokens.revoke_all_of({device.id for device in gone})
+        except OSError as exc:  # they are refused without their device; only their entries stay
+            log_event(log, "access.tokens.kept", level=logging.WARNING, problem=type(exc).__name__)
+        return found
+
+    def let_go(self, token: str) -> bool:
+        """End an earlier key of a renewed device (`Devices.let_go`).
+
+        Raises:
+            HeinzelError: If the list of devices can't be saved; then nothing was removed.
+        """
+        with _nothing_removed():
+            return self.devices.let_go(token)
 
     def let_unused_go(self, untie: Callable[[set[str]], object]) -> tuple[list[Device], list[str]]:
         """Take the records of the devices whose pairing ended unused away; which, and the tokens made there, by name.
@@ -94,11 +147,6 @@ class DeviceAccess:
             [token for token in tokens if token.device in ids],
             [token for token in tokens if token.made_on is None] if devices else [],
         )
-
-    def _ended(self, devices: list[Device]) -> Removal:
-        found = self._of(devices)
-        self.tokens.revoke_all_of({device.id for device in devices})
-        return found
 
 
 __all__ = ["DeviceAccess", "Removal"]

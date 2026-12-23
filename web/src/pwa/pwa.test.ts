@@ -68,16 +68,23 @@ describe("pairing", () => {
     stop();
   });
 
-  it("signs this page out when it is unpaired, unless the host couldn't be asked", async () => {
+  it("signs this page out when it is unpaired", async () => {
     localStorage.setItem(DEVICE_KEY, "hzd_mine");
     sessionStorage.setItem("hz.token", "session");
-    await expect(
-      forgetDevice((async () => Promise.reject(new TypeError("offline"))) as unknown as typeof fetch),
-    ).rejects.toThrow("offline");
-    expect(sessionStorage.getItem("hz.token")).toBe("session");
-    localStorage.setItem(DEVICE_KEY, "hzd_mine");
     await forgetDevice((async () => Response.json({ revoked: ["ab12"] })) as unknown as typeof fetch);
     expect(token()).toBeNull();
+  });
+
+  it.each([
+    ["says it couldn't", async () => Response.json({ error: "Nothing was removed." }, { status: 503 }), "Nothing was"],
+    ["fails", async () => new Response("Internal Server Error", { status: 500 }), ""],
+    ["can't be reached", async () => Promise.reject(new TypeError("offline")), "offline"],
+  ])("keeps the token to ask again when the host %s", async (_, fetcher, words) => {
+    localStorage.setItem(DEVICE_KEY, "hzd_mine");
+    sessionStorage.setItem("hz.token", "session");
+    await expect(forgetDevice(fetcher as unknown as typeof fetch)).rejects.toThrow(words);
+    expect(localStorage.getItem(DEVICE_KEY)).toBe("hzd_mine");
+    expect(token()).toBe("session");
   });
 
   it("hands on a link's own token, made again halfway through its hour, or this page's when the host can't make one", async () => {

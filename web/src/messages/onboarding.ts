@@ -169,6 +169,7 @@ export const onboarding = {
   "device.askUnknowns":
     "{count} access tokens stay, because nobody knows where they were made: {names}. Revoke those made here under MCP.",
   "device.askUnsure": "Heinzel couldn't say which access tokens for agents go with it. Look under MCP.",
+  "device.askFailed": "Heinzel didn't confirm it, so this browser can probably still get in. Try again.",
   "device.askKeep": "Keep it",
   "splash.retrying": "Trying again every few seconds; this page reconnects by itself.",
 } as const;

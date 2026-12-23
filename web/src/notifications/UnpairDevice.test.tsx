@@ -6,16 +6,18 @@ import { UnpairDevice } from "./UnpairDevice";
 
 const calls: Request[] = [];
 let holdings: Response;
+let removal: () => Promise<Response>;
 
 beforeEach(() => {
   calls.length = 0;
+  removal = async () => Response.json({ revoked: ["ab12"] });
   localStorage.setItem("hz.device", "hzd_mine");
   sessionStorage.setItem("hz.token", "session");
   vi.stubGlobal(
     "fetch",
     vi.fn(async (request: Request) => {
       calls.push(request);
-      return request.method === "GET" ? holdings : Response.json({ revoked: ["ab12"] });
+      return request.method === "GET" ? holdings : removal();
     }),
   );
 });
@@ -53,6 +55,26 @@ it("asks first, naming the access tokens that go and those that may have been ma
   await vi.waitFor(() => expect(done).toHaveBeenCalled());
   expect(calls.at(-1)?.method).toBe("DELETE");
   expect(sessionStorage.getItem("hz.token")).toBeNull();
+});
+
+it("says that nothing was removed and lets the person try again", async () => {
+  holdings = Response.json({ id: "ab12", tokens: [], unknown: [] });
+  const done = vi.fn();
+  render(<UnpairDevice onUnpaired={done} />);
+  const user = userEvent.setup();
+  await user.click(screen.getByRole("button", { name: "Unpair" }));
+  removal = async () => Response.json({ error: "Nothing was removed: the device can still get in." }, { status: 503 });
+  await user.click(await screen.findByRole("button", { name: "Unpair" }));
+  expect(await screen.findByRole("alert")).toHaveTextContent("Nothing was removed: the device can still get in.");
+  removal = async () => Promise.reject(new TypeError("Failed to fetch"));
+  await user.click(screen.getByRole("button", { name: "Unpair" }));
+  expect(await screen.findByRole("alert")).toHaveTextContent("this browser can probably still get in");
+  expect(done).not.toHaveBeenCalled();
+  expect(localStorage.getItem("hz.device")).toBe("hzd_mine");
+  removal = async () => Response.json({ revoked: ["ab12"] });
+  await user.click(screen.getByRole("button", { name: "Unpair" }));
+  await vi.waitFor(() => expect(done).toHaveBeenCalled());
+  expect(localStorage.getItem("hz.device")).toBeNull();
 });
 
 it("says that a sign-in shared through iCloud is more than this device", async () => {

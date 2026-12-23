@@ -2,7 +2,7 @@
 // access tokens for agents made on it. So it asks first, and the question names those tokens.
 import { Unlink, X } from "lucide-react";
 import { useId, useState } from "react";
-import { type DeviceHoldings, deviceHoldings, forgetDevice } from "@/api/device";
+import { type DeviceHoldings, deviceHoldings, forgetDevice, NotUnpaired } from "@/api/device";
 import { PaneAction, PaneActions } from "@/components/PaneActions";
 import { Button } from "@/components/ui/button";
 import { t } from "@/i18n";
@@ -14,6 +14,7 @@ const names = (tokens: DeviceHoldings["tokens"]) =>
 export function UnpairDevice({ onUnpaired }: Readonly<{ onUnpaired: () => void }>) {
   const [asking, setAsking] = useState<{ holds: DeviceHoldings | null }>();
   const [busy, setBusy] = useState(false);
+  const [failed, setFailed] = useState<string>();
   const titleId = useId();
   const ask = async () => {
     setBusy(true);
@@ -22,9 +23,12 @@ export function UnpairDevice({ onUnpaired }: Readonly<{ onUnpaired: () => void }
   };
   const unpair = async () => {
     setBusy(true);
+    setFailed(undefined);
     try {
       await forgetDevice();
       onUnpaired();
+    } catch (cause) {
+      setFailed((cause instanceof NotUnpaired && cause.message) || t("device.askFailed"));
     } finally {
       setBusy(false);
     }
@@ -68,6 +72,11 @@ export function UnpairDevice({ onUnpaired }: Readonly<{ onUnpaired: () => void }
         </p>
       )}
       {holds === null && <p>{t("device.askUnsure")}</p>}
+      {failed && (
+        <p role="alert" className="text-destructive">
+          {failed}
+        </p>
+      )}
       <PaneActions align="end" words="all">
         <PaneAction key="keep" icon={X} disabled={busy} autoFocus onClick={() => setAsking(undefined)}>
           {t("device.askKeep")}
