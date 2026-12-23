@@ -12,7 +12,7 @@ import json
 import os
 import re
 import zipfile
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
@@ -50,15 +50,20 @@ from scripts.focused_plan import (
 )
 from scripts.merge_gate import ARTIFACT, GITHUB, Gate, fetch_evidence, red_below, whole_total
 from scripts.release_candidate import (
+    MAX_ATTEMPTS,
     REPOSITORY,
     WORKFLOW,
     CandidateError,
+    by_name,
     expected_jobs,
     focused_base,
     job_inventory,
+    moment,
+    produced_artifact,
     quarantine_lane,
     release_version,
     require,
+    rerun_history,
     valid_sha,
 )
 
@@ -73,6 +78,8 @@ REMOTE_FIELDS = 2
 MAX_UPLOAD_LOG = 64 * 1024
 FULL_EXECUTION_INPUTS = (*PROTECTED_FILES, "Makefile", "pyproject.toml")
 FULL_PR_KIND = "full-pr-reviewed"
+PART = "Coverage tests ("
+"""How the jobs that measure one part of the coverage are named; `Coverage` combines their data."""
 UPLOAD_NAME = "Upload focused CI evidence"
 CANDIDATE_UPLOAD_NAME = "Run actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9"
 # Verify the producer's presentation-only claim on the authenticated Git diff.
@@ -103,11 +110,12 @@ UPLOAD = re.compile(
 
 @dataclass(frozen=True)
 class GateSource:
-    """GitHub's original workload attempt and the exact source it tested."""
+    """A workflow run, the attempt of it that is judged, and the exact source it tested."""
 
     run: dict[str, Any]
     source: WorkloadSource
     commit: str
+    attempt: int = 1
 
 
 @dataclass(frozen=True)
@@ -116,6 +124,14 @@ class FullPrWorkload:
 
     jobs: list[dict[str, Any]]
     homepage_only: bool
+    repeated: tuple[str, ...] = ()
+    """The jobs a rerun executed again; every other job is kept from the attempt it passed in."""
+
+    def rerun_notes(self, attempt: int) -> list[str]:
+        """What a reader must know about a verdict on a rerun."""
+        shown = ", ".join(self.repeated)
+        note = f"Attempt {attempt} decides. Ran again: {shown}; every other job is kept from its pass."
+        return [note] if self.repeated else []
 
 
 def _positive(value: object) -> bool:
@@ -149,7 +165,9 @@ def pull_identity(gate: Gate, head: str) -> tuple[dict[str, Any], str, str]:
     return pr, fields[0], base
 
 
-def _authenticated_run(gate: Gate, run_id: int, *, candidate_composite: bool = False) -> dict[str, Any]:
+def _authenticated_run(
+    gate: Gate, run_id: int, *, candidate_composite: bool = False, rerun: bool = False
+) -> dict[str, Any]:
     require(run_id > 0 and gate.repo == REPOSITORY and valid_sha(gate.head), "invalid workflow event identity")
     run = gate.github(f"actions/runs/{run_id}")
     original = gate.github(f"actions/runs/{run_id}/attempts/1")
@@ -176,6 +194,8 @@ def _authenticated_run(gate: Gate, run_id: int, *, candidate_composite: bool = F
     # canonical composite, this judge reads Coverage from the original attempt.
     if attempt == 1:
         require(original["conclusion"] == "success", "original workflow attempt was unsuccessful")
+    elif rerun:  # an ordinary full run: its latest attempt decides (owner 2026-12-02), judged by `_made_good`
+        require(attempt <= MAX_ATTEMPTS, f"a full pull request run counts up to attempt {MAX_ATTEMPTS}")
     else:
         require(
             candidate_composite and original["conclusion"] in {"cancelled", "failure"},
@@ -259,7 +279,7 @@ def _is_published_check(gate: Gate, source: GateSource, job: dict[str, Any]) -> 
         and "runner_id" in job
         and "runner_name" in job
         and type(job.get("run_attempt")) is int
-        and job["run_attempt"] == 1
+        and job["run_attempt"] == source.attempt
         and job.get("head_sha") == source.source.head
         and job.get("check_run_url") == f"{GITHUB}/repos/{REPOSITORY}/check-runs/{job['id']}"
     ):
@@ -280,10 +300,10 @@ def _is_published_check(gate: Gate, source: GateSource, job: dict[str, Any]) -> 
 
 
 def jobs_for(gate: Gate, source: GateSource) -> list[dict[str, Any]]:
-    """Bind each job to the original attempt, exact source and genuine Actions suite."""
+    """Bind each job to the judged attempt, exact source and genuine Actions suite."""
     run = source.run
     suite = gate.github(f"check-suites/{run['check_suite_id']}")
-    # A pending API check can change the suite's aggregate. The original Actions
+    # A pending API check can change the suite's aggregate. The judged Actions
     # attempt and its individual workload checks supply execution conclusions.
     require(
         suite["id"] == run["check_suite_id"]
@@ -291,13 +311,13 @@ def jobs_for(gate: Gate, source: GateSource) -> list[dict[str, Any]]:
         and suite["head_sha"] == source.source.head,
         "unexpected GitHub Actions check suite",
     )
-    raw_jobs = job_inventory(gate.github, run["id"])
+    raw_jobs = job_inventory(gate.github, run["id"], source.attempt)
     jobs = [job for job in raw_jobs if not _is_published_check(gate, source, job)]
     for job in jobs:
         require(
             _positive(job["id"])
             and job.get("run_id") == run["id"]
-            and job.get("run_attempt") == 1
+            and job.get("run_attempt") == source.attempt
             and job.get("head_sha") == source.source.head
             and job.get("status") == "completed",
             "job identity or attempt mismatch",
@@ -779,6 +799,76 @@ def _full_pr_source(source: GateSource, base: str, authorization: dict[str, Any]
     )
 
 
+def _made_good(
+    gate: Gate, source: GateSource, jobs: list[dict[str, Any]], read: Callable[[str], bytes]
+) -> tuple[str, ...]:
+    """The jobs a rerun executed again, when its latest attempt makes the earlier ones good.
+
+    GitHub lists a job that a rerun kept under the new attempt with its old times and runner. `rerun_history` finds the
+    attempt each passed job ran in; it refuses an earlier attempt of another run, head, branch or job inventory, and a
+    failed execution is never a kept one. So the inventory `jobs`, green as a whole, is each job's own latest pass.
+    Beyond that, nothing an earlier failure left behind may count: a repeated job checked out the tested merge, the
+    coverage data of each part comes from the execution that passed and was there before `Coverage` started, and
+    `CI OK` ran in the latest attempt, after all the others.
+
+    Raises:
+        CandidateError: The latest attempt does not stand for a whole green run.
+    """
+    run, attempts = source.run, {}
+    for number in range(1, source.attempt):
+        rows = jobs_for(gate, replace(source, attempt=number))
+        attempts[number] = {
+            "run": gate.github(f"actions/runs/{run['id']}/attempts/{number}"),
+            "jobs": quarantine_lane(rows, run["id"], source.source.head, number),
+        }
+    executed, _ = rerun_history(run, jobs, attempts, source.source.head)
+    names = by_name(jobs)
+    judged = moment(names["CI OK"]["started_at"])
+    require(
+        executed.get("CI OK") == source.attempt
+        and all(moment(names[name]["completed_at"]) <= judged for name in executed.keys() - {"CI OK"}),
+        "the latest attempt did not judge the whole run again",
+    )
+    repeated = tuple(sorted(name for name, attempt in executed.items() if attempt > 1))
+    for name in repeated:
+        _same_checkout(source, names[name], read)
+    if "Coverage" in executed:
+        _coverage_parts(gate, run["id"], names)
+    return repeated
+
+
+def _same_checkout(source: GateSource, job: dict[str, Any], read: Callable[[str], bytes]) -> None:
+    """Each checkout of this repository in a repeated job is the tested merge, in the Sonar scan the head (ci.yml).
+
+    Checkouts of other repositories are not judged here.
+    """
+    tested, what = (source.source.head, "head") if job["name"] == "Sonar scan" else (source.commit, "merge commit")
+    for step in job["steps"]:
+        if step["name"].startswith("Run actions/checkout@") and step["conclusion"] == "success":
+            log = read(f"actions/jobs/{job['id']}/steps/{step['number']}/logs")
+            synced = re.findall(rb"(?m)^\d{4}-[^ \r\n]+ Syncing repository: ([^ \r\n]+)\r?$", log)
+            require(len(synced) == 1, f"ambiguous checkout in the repeated job {job['name']}")
+            require(
+                synced[0].decode() != REPOSITORY or full_checkout(log) == tested,
+                f"the repeated job {job['name']} tested another {what}",
+            )
+
+
+def _coverage_parts(gate: Gate, run_id: int, names: dict[str, dict[str, Any]]) -> None:
+    """`Coverage` combined the data of each part's counted execution, never of one that failed."""
+    listed = gate.github(f"actions/runs/{run_id}/artifacts?per_page={MAX_ARTIFACTS}")
+    require(listed["total_count"] == len(listed["artifacts"]) < MAX_ARTIFACTS, "incomplete artifact inventory")
+    parts = {f"coverage-data-{name[len(PART) : -1]}": job for name, job in names.items() if name.startswith(PART)}
+    data = [row for row in listed["artifacts"] if row["name"].startswith("coverage-data-")]
+    require(parts and {row["name"] for row in data} == set(parts), "coverage data without its counted part")
+    for name, job in parts.items():
+        produced_artifact(data, name, job)
+        require(
+            moment(job["completed_at"]) <= moment(names["Coverage"]["started_at"]),
+            "Coverage ran before a part of it was repeated",
+        )
+
+
 def full_pr_jobs(
     gate: Gate,
     source: GateSource,
@@ -788,7 +878,7 @@ def full_pr_jobs(
 ) -> FullPrWorkload:
     """Verify ordinary full CI without inventing a focused plan or release-candidate identity."""
     _full_pr_source(source, base, authorization)
-    jobs = quarantine_lane(jobs_for(gate, source), source.run["id"], source.source.head)
+    jobs = quarantine_lane(jobs_for(gate, source), source.run["id"], source.source.head, source.attempt)
     changed_jobs = [job for job in jobs if job["name"] == "Changed paths"]
     require(len(changed_jobs) == 1 and changed_jobs[0]["conclusion"] == "success", "full PR selector job is missing")
     log = read(f"actions/jobs/{changed_jobs[0]['id']}/logs")
@@ -808,7 +898,8 @@ def full_pr_jobs(
         if job["conclusion"] == "success":
             _check(gate, source, job)
     require(full_checkout(log) == source.commit, "full CI tested another merge commit")
-    return FullPrWorkload(jobs, homepage)
+    repeated = _made_good(gate, source, jobs, read) if source.attempt > 1 else ()
+    return FullPrWorkload(jobs, homepage, repeated)
 
 
 CAPACITY_NOT_ACQUIRED = "The job was not acquired by Runner of type hosted even after multiple attempts"
@@ -1090,6 +1181,22 @@ def verify_full_pr_capacity(gate: Gate, run_id: int, read: Callable[[str], bytes
     }
 
 
+def _measured_total(gate: Gate, source: GateSource, coverage: dict[str, Any], read: Callable[[str], bytes]) -> float:
+    """The total the counted execution of `Coverage` measured, from the artifact its own upload log names."""
+    run_id = source.run["id"]
+    response = gate.github(f"actions/runs/{run_id}/artifacts?name={ARTIFACT}")
+    artifacts = response["artifacts"]
+    require(
+        response["total_count"] == len(artifacts)
+        and 1 <= len(artifacts) <= source.attempt
+        and all(row["name"] == ARTIFACT and row["workflow_run"]["id"] == run_id for row in artifacts),
+        "candidate needs one coverage artifact from its own attempt",
+    )
+    # Each execution of Coverage leaves a total of its own.
+    measured = produced_artifact(artifacts, ARTIFACT, coverage) if source.attempt > 1 else artifacts[0]
+    return whole_total(_verified_archive(read, coverage, measured, ARTIFACT, CANDIDATE_UPLOAD_NAME))
+
+
 def verify(  # noqa: PLR0913 - one linear verdict; the notes only describe it
     gate: Gate,
     run_id: int,
@@ -1099,7 +1206,10 @@ def verify(  # noqa: PLR0913 - one linear verdict; the notes only describe it
     slots: tuple[str, ...] = (),
     notes: list[str] | None = None,
 ) -> str:
-    """Return a typed verdict for the completed original CI attempt, without publishing checks.
+    """Return a typed verdict for the completed CI run, without publishing checks.
+
+    An ordinary full run counts by its latest attempt (`_made_good`); focused evidence and a release candidate need
+    their original one.
 
     `notes` collects what a reader of the check run needs: the scope and the measured and required coverage.
     """
@@ -1116,8 +1226,9 @@ def verify(  # noqa: PLR0913 - one linear verdict; the notes only describe it
         "unknown PR authorization kind",
     )
     full = not candidate and (not registry or reviewed_full)
-    run = _authenticated_run(gate, run_id, candidate_composite=candidate)
+    run = _authenticated_run(gate, run_id, candidate_composite=candidate, rerun=full)
     source = _pr_source(gate, run, snapshot, candidate=candidate)
+    source = replace(source, attempt=run["run_attempt"] if full else 1)
     if (
         not candidate
         and not full
@@ -1126,6 +1237,8 @@ def verify(  # noqa: PLR0913 - one linear verdict; the notes only describe it
     ):
         source = _tested_source_after_main_moves(gate, source, manifest, snapshot[2], read)
     full_jobs = full_pr_jobs(gate, source, snapshot[2], read, authorization) if full else None
+    if full_jobs is not None:
+        notes.extend(full_jobs.rerun_notes(source.attempt))
     scope = None
     if not full:
         scope = resolve(
@@ -1149,15 +1262,7 @@ def verify(  # noqa: PLR0913 - one linear verdict; the notes only describe it
         ]
         require(len(jobs) == 1, "canonical candidate requires the exact Coverage job")
         _check(gate, source, jobs[0])
-        response = gate.github(f"actions/runs/{run_id}/artifacts?name={ARTIFACT}")
-        artifacts = response["artifacts"]
-        require(
-            response["total_count"] == len(artifacts) == 1
-            and artifacts[0]["name"] == ARTIFACT
-            and artifacts[0]["workflow_run"]["id"] == run_id,
-            "candidate needs one coverage artifact from its own attempt",
-        )
-        total = whole_total(_verified_archive(read, jobs[0], artifacts[0], ARTIFACT, CANDIDATE_UPLOAD_NAME))
+        total = _measured_total(gate, source, jobs[0], read)
         floor = red_below(Path(WORKFLOW).read_text())
         notes.append(f"Whole-project coverage: measured {total}%, required {floor}%. Scope: the whole project.")
         require(total >= floor, f"full candidate coverage {total}% is below its {floor}% floor")
@@ -1189,7 +1294,7 @@ def verify(  # noqa: PLR0913 - one linear verdict; the notes only describe it
         and (not (candidate or full) or current["base"]["sha"] == main)
         and (source.source.event != "pull_request" or merge == snapshot[1])
         and (not (candidate or full) or source.source.event != "pull_request" or merge == source.commit)
-        and _authenticated_run(gate, run_id, candidate_composite=candidate) == run,
+        and _authenticated_run(gate, run_id, candidate_composite=candidate, rerun=full) == run,
         "source or workflow attempt changed during verification",
     )
     if not candidate:

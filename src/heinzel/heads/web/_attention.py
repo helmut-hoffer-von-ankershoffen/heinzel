@@ -27,6 +27,7 @@ from heinzel.kernel._identity import PRIVATE_READ, PRIVATE_WRITE
 
 if TYPE_CHECKING:
     from heinzel.kernel import _head_view
+    from heinzel.services.core._attention_models import AttentionRead
 
 FEATURE = "attention_countdown"
 NO_STORE = {"Cache-Control": "no-store"}
@@ -56,6 +57,16 @@ def _enabled() -> bool:
         return feature_enabled(Config.load(Path.home()).settings(Settings, KERNEL_SECTION), FEATURE)
     except (HeinzelError, OSError, ValueError):
         return False
+
+
+def countdown(kernel: "_head_view.HeadKernel") -> "AttentionRead | None":
+    """The countdown the app shows now, read as this server's owner; None while the feature is off."""
+    operation = _operation(kernel, "attention") if _enabled() else None
+    if operation is None:
+        return None
+    with kernel.resolve(CurrentUser).local_read("daemon"):
+        found: AttentionRead = kernel.invoke(operation)
+    return found
 
 
 def _act(

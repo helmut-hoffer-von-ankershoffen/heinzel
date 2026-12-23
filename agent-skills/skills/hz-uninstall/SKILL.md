@@ -7,7 +7,8 @@ description: Uninstall Heinzelmännchen from this machine - its agent skills, th
 
 1. Confirm with the user what to remove. By default the CLI, its plugins and Heinzelmännchen's agent skills go; the
    configuration and local data stay. Only with their explicit go-ahead, add `--purge` to also delete the user
-   configuration file and Heinzelmännchen's data and cache directories (`hz system config show` lists them — show the user).
+   configuration file and Heinzelmännchen's data, cache, state and log directories (chats and history; there is no way
+   back). `hz system config show` lists them: show the user.
 2. Run the script that ships with this skill:
 
    ```bash

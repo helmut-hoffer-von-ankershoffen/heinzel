@@ -68,6 +68,7 @@ def test_durable_composer_survives_update_reload_and_stays_session_scoped(tmp_pa
         "HZ_CLAUDE_SWITCH_DIR": str(tmp_path / "switch"),
         "HZ_SYSTEM_CREDENTIAL__BACKEND": "environment",
         "HZ_PLUGINS_ENABLED": "false",
+        "PYTHONPATH": str(REPO / "tests/fixtures/github_offline"),
         "HZ_HEINZEL__USER_DIR": str(user_dir),
         "HZ_ORG__HANDLE": "mira",
         "HZ_ORG__ROLE": "engineering-manager",
@@ -76,7 +77,7 @@ def test_durable_composer_survives_update_reload_and_stays_session_scoped(tmp_pa
         "HZ_ORG__EMAIL": "mira@example.com",
     }
     ui = subprocess.Popen(
-        ["uv", "run", "hz", "ui", "serve", "--no-browser", "--port", "0"],
+        [sys.executable, "-m", "heinzel", "ui", "serve", "--no-browser", "--port", "0"],
         cwd=REPO,
         env=env,
         stdout=subprocess.PIPE,

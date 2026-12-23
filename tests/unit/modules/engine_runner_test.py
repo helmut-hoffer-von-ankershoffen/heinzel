@@ -490,8 +490,8 @@ def test_a_model_chosen_regex_never_holds_the_run_past_its_timeout(work: Path) -
     started = time.monotonic()
 
     result = runner(model).run(
-        "go", contract="", tools=ToolProfile(working_dir=work), timeout=timedelta(seconds=2), budget=Budget()
-    )
+        "go", contract="", tools=ToolProfile(working_dir=work), timeout=timedelta(seconds=1), budget=Budget()
+    )  # the search uses the CPU for as long as that
 
     assert result.status == "timeout"
     assert time.monotonic() - started < 8

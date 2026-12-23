@@ -9517,10 +9517,10 @@ export interface components {
             end?: number | null;
             /**
              * Kind
-             * @description Free, overlapping a meeting of yours, without a break after or before one, or outside your hours.
+             * @description Free, overlapping a meeting of yours, in your focus time or time off, without a break after or before a meeting, or outside your hours.
              * @enum {string}
              */
-            kind: "free" | "overlaps" | "right_after" | "right_before" | "outside_hours";
+            kind: "free" | "overlaps" | "focus" | "away" | "right_after" | "right_before" | "outside_hours";
             /**
              * Start
              * @description That meeting's start, in epoch seconds.

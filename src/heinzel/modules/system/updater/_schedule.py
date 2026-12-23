@@ -350,9 +350,8 @@ class Schedule(SchedulePluginNews, ScheduleRetry):
         if due:
             log_event(log, "update.auto.apply", update=update_summary(plan))
             self.apply()
-        elif checking and not waiting and not self.plan.core and not self.plan.plugins:
-            self._refresh_desktop()
-            self._repair_plugins()
+        elif checking:
+            self._after_quiet_check(busy=bool(waiting))
 
     def _skip(self, decision: str, line: str | None, cleared: str | None = None) -> None:
         """Keep why an automatic update is skipped in the log, once per change; `cleared` once it stops, if given.
@@ -393,12 +392,6 @@ class Schedule(SchedulePluginNews, ScheduleRetry):
                 self._restart()
             except Exception as exc:  # noqa: BLE001 - the plugins are installed; the next start loads them
                 log_event(log, "update.auto.repair_restart", level=logging.WARNING, outcome="error", error=str(exc))
-
-    def _refresh_desktop(self) -> None:
-        """Bring an already installed desktop shell up to this running stable Core: the web head's `AutoUpdater` does.
-
-        The desktop installation belongs to the heads, which this context does not import.
-        """
 
     def check(self, now: datetime) -> bool:
         """Ask for a newer stable hz and newer plugins old enough to install; what can't be asked stays as it was.

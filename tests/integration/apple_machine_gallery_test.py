@@ -23,6 +23,7 @@ def test_the_machine_gallery_reads_only_for_the_owners_pages(tmp_path: Path) -> 
         [
             "xcrun",
             "swiftc",
+            "-whole-module-optimization",  # one compiler process: less CPU time than one for each file
             "-swift-version",
             "6",
             "-parse-as-library",

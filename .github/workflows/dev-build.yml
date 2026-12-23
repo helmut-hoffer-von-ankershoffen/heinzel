@@ -1,0 +1,254 @@
+name: Dev build
+
+# A build X.Y.Z.devN of main for the channel Dev (ADR 0114; scripts/dev_build.py): a GitHub pre-release with the wheel,
+# never Latest, never on PyPI. Dark until RELEASE_CHANNELS names `dev`. Started when CI passed on main and once an hour,
+# it builds main's head only when that head is tested, something that ships changed since the newest build, and that
+# build is an hour old. A dispatch by hand drops the hour, nothing else.
+#
+# No Mac app: hz keeps the one that is installed, the signed and notarized app of the last candidate or release. hz takes
+# an app only from Publish or Release tag, and the Developer ID key stays with those; a build an hour would hand it to
+# code that only focused tests have seen. It costs none of Apple's 75 notarizations a day either.
+#
+# The version is stamped in the build checkout; nothing is committed to main. The tag is pushed with the release deploy
+# key, because only that key may create `v*` tags once the rules of the settings note, step 14, are in place; Publish
+# ignores `v*.dev*`. Then accept-build.yml proves the build in a few minutes; until then no Mac takes it. Last, builds
+# nobody needs are deleted, once DEV_CLEANUP is `on`.
+
+on:
+  workflow_run: # zizmor: ignore[dangerous-triggers] runs main's own code only, after a green push run of main
+    workflows: [CI]
+    types: [completed]
+    branches: [main]
+  schedule:
+    - cron: "37 * * * *" # catches what the hour between two builds held back
+  workflow_dispatch:
+
+permissions: {}
+
+concurrency:
+  group: dev-build
+  cancel-in-progress: false
+
+jobs:
+  plan:
+    name: Decide whether main's head is built
+    if: >-
+      github.repository == 'helmut-hoffer-von-ankershoffen/heinzel' && github.ref == 'refs/heads/main' &&
+      contains(vars.RELEASE_CHANNELS, 'dev') &&
+      (github.event_name != 'workflow_run' ||
+       (github.event.workflow_run.conclusion == 'success' && github.event.workflow_run.event == 'push' &&
+        github.event.workflow_run.head_repository.full_name == github.repository))
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      contents: read
+      actions: read # the base rule reads main's runs and the tested-tree receipts
+    outputs:
+      commit: ${{ steps.plan.outputs.commit }}
+      version: ${{ steps.plan.outputs.version }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: ./.github/actions/setup-uv
+        with:
+          enable-cache: false # this decides a build, and a poisoned cache must not be able to reach it (zizmor)
+      - name: Hold gate
+        env:
+          RELEASE_HOLD: ${{ vars.RELEASE_HOLD }}
+        run: python3 -I scripts/release_control.py gate tag
+      - id: plan
+        name: Main's head, when it is tested, changed and due
+        env:
+          GH_TOKEN: ${{ github.token }}
+          RELEASE_CHANNELS: ${{ vars.RELEASE_CHANNELS }}
+          NOW: ${{ github.event_name == 'workflow_dispatch' && '--now' || '' }}
+        run: |
+          test "$(git rev-parse HEAD)" = "$GITHUB_SHA" # the wheel's provenance names this run's commit
+          git fetch --quiet --force --tags origin
+          uv run --no-project --frozen --no-build --python 3.15 python -I scripts/dev_build.py plan ${NOW:+"$NOW"} > "$RUNNER_TEMP/plan.json"
+          jq -r '.nothing // "Build \(.version) of \(.commit)"' "$RUNNER_TEMP/plan.json" | tee -a "$GITHUB_STEP_SUMMARY"
+          jq -r '"commit=\(.commit // "")", "version=\(.version // "")"' "$RUNNER_TEMP/plan.json" >> "$GITHUB_OUTPUT"
+
+  notifier:
+    name: Build Heinzel Notifier without publishing credentials
+    needs: plan
+    if: needs.plan.outputs.version != ''
+    runs-on: ${{ vars.SELF_HOSTED_MAC != 'off' && (github.event_name == 'push' || github.event_name == 'schedule' || github.event_name == 'workflow_run' || (github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository) || (github.event_name == 'workflow_dispatch' && (github.triggering_actor == github.repository_owner || github.triggering_actor == 'github-actions[bot]'))) && fromJSON('["self-hosted","heinzel-mac-ci"]') || 'macos-latest' }} # heinzel-mac: trusted events only, fork PRs stay hosted
+    timeout-minutes: 10
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: ./.github/actions/setup-uv
+        with:
+          enable-cache: false # this builds a release artifact (zizmor)
+      - run: make notifier
+      - name: Pack the notifier with its executable bits and signature
+        run: tar -czf notifier.tar.gz -C src/heinzel/modules/system/notify/macos HeinzelNotifier.app
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: dev-notifier
+          path: notifier.tar.gz
+          if-no-files-found: error
+          retention-days: 1
+
+  build:
+    name: Build and verify ${{ needs.plan.outputs.version }}
+    needs: [plan, notifier]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    permissions:
+      contents: read
+    env:
+      VERSION: ${{ needs.plan.outputs.version }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: ./.github/actions/setup-uv
+        with:
+          enable-cache: false # this builds a release artifact (zizmor)
+      - name: Check the build for confidential terms
+        env:
+          CONFIDENTIAL_TERMS: ${{ secrets.CONFIDENTIAL_TERMS }}
+        run: uv run --no-build --frozen --script scripts/check_confidentiality.py --require
+      - name: Check runtime license compatibility
+        run: make licenses
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: dev-notifier
+      - name: Restore the notifier
+        run: tar -xzf notifier.tar.gz -C src/heinzel/modules/system/notify/macos && rm notifier.tar.gz
+      - name: Write the notes, everything since the last release
+        run: |
+          cliff="$(sed -n '/^name = "git-cliff"$/{n;s/version = "\(.*\)"/\1/p;}' uv.lock)" # the locked version, without building
+          {
+            echo "Build of \`$GITHUB_SHA\` for the channel Dev. It has no Mac app of its own: the installed one stays."
+            echo "Below: everything since the last release."
+            echo
+            uvx --no-build "git-cliff@$cliff" --offline --unreleased --strip all
+          } > release-notes.md
+      - name: Stamp the version in this checkout only
+        run: uv run --no-project --frozen --no-build --python 3.15 python -I scripts/dev_build.py stamp "$VERSION"
+      - name: Build the core wheel
+        run: uv build --package heinzel --wheel --out-dir dist
+      - name: Remove uv's generated build helper
+        run: make pypi-clean-build-marker
+      - name: Verify the wheel is this version and ships the notifier
+        run: |
+          test "$(ls dist)" = "heinzel-$VERSION-py3-none-any.whl"
+          unzip -p "dist/heinzel-$VERSION-py3-none-any.whl" "heinzel-$VERSION.dist-info/METADATA" | grep -qx "Version: $VERSION"
+          unzip -l "dist/heinzel-$VERSION-py3-none-any.whl" | grep -q 'HeinzelNotifier.app/Contents/MacOS/notifier'
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: dev-build
+          path: |
+            dist/*
+            release-notes.md
+          if-no-files-found: error
+          retention-days: 7
+
+  tag:
+    name: Tag ${{ needs.plan.outputs.version }}
+    needs: [plan, build]
+    runs-on: ubuntu-24.04 # GitHub-hosted only: the deploy key never reaches a self-hosted runner
+    timeout-minutes: 5
+    environment: release # the only holder of RELEASE_DEPLOY_KEY; admits main only
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Push exactly this one tag, once
+        env:
+          COMMIT: ${{ needs.plan.outputs.commit }}
+          VERSION: ${{ needs.plan.outputs.version }}
+          DEPLOY_KEY: ${{ secrets.RELEASE_DEPLOY_KEY }}
+        run: |
+          [[ "$VERSION" =~ ^(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.dev[1-9][0-9]*$ ]] \
+            || { echo "error: $VERSION is no build X.Y.Z.devN" >&2; exit 1; } # never a candidate or a release
+          test "$COMMIT" = "$GITHUB_SHA"
+          there="$(git ls-remote origin "refs/tags/v$VERSION" | cut -f 1)"
+          if [ "$there" = "$COMMIT" ]; then echo "v$VERSION is there already."; exit 0; fi # a rerun goes on
+          test -z "$there" || { echo "error: v$VERSION names another commit" >&2; exit 1; }
+          ssh="$RUNNER_TEMP/ssh"
+          trap 'rm -rf "$ssh"' EXIT
+          install -d -m 700 "$ssh"
+          printf '%s\n' "$DEPLOY_KEY" > "$ssh/key"
+          chmod 600 "$ssh/key"
+          # GitHub's published host key (api.github.com/meta ssh_keys), pinned: no trust on first use.
+          echo 'github.com ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIOMqqnkVzrm0SdG6UOoqKLsabgH5C9okWi0dh2l9GKJl' > "$ssh/known_hosts"
+          export GIT_SSH_COMMAND="ssh -F /dev/null -o IdentityAgent=none -i $ssh/key -o IdentitiesOnly=yes -o StrictHostKeyChecking=yes -o UserKnownHostsFile=$ssh/known_hosts"
+          git push --quiet "git@github.com:${GITHUB_REPOSITORY}.git" "$COMMIT:refs/tags/v$VERSION"
+
+  publish:
+    name: Publish ${{ needs.plan.outputs.version }} as a GitHub pre-release
+    needs: [plan, tag]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    permissions:
+      contents: write
+      id-token: write
+      attestations: write
+    env:
+      VERSION: ${{ needs.plan.outputs.version }}
+      GH_TOKEN: ${{ github.token }}
+      GH_REPO: ${{ github.repository }}
+    steps:
+      # No checkout or project code: this job writes the release.
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: dev-build
+      - id: attest
+        uses: actions/attest-build-provenance@4d101475d8b20a2381f78447822ac1eab6504dd8 # v4.2.2
+        with:
+          subject-path: dist/*
+      - name: Create the pre-release, never Latest
+        env:
+          BUNDLE: ${{ steps.attest.outputs.bundle-path }}
+        run: |
+          cp "$BUNDLE" dist/provenance.sigstore.json
+          gh release create "v$VERSION" dist/* --verify-tag --title "Build $VERSION" --notes-file release-notes.md \
+            --prerelease --latest=false
+
+  accept:
+    name: Start its acceptance
+    needs: [plan, publish]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    permissions:
+      actions: write
+    steps:
+      - name: Dispatch accept-build.yml
+        env:
+          GH_TOKEN: ${{ github.token }}
+          VERSION: ${{ needs.plan.outputs.version }}
+        run: gh workflow run accept-build.yml -R "$GITHUB_REPOSITORY" --ref main -f version="$VERSION"
+
+  tidy:
+    name: Delete builds nobody needs
+    needs: publish
+    # Its own switch: an hz that still points at a deleted wheel could not reinstall it when only a plugin updates.
+    if: vars.DEV_CLEANUP == 'on'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      contents: write # deletes releases and tags of the exact shape vX.Y.Z.devN
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: ./.github/actions/setup-uv
+        with:
+          enable-cache: false
+      - name: Keep the newest 10, those younger than 3 days and the newest accepted one
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: uv run --no-project --frozen --no-build --python 3.15 python -I scripts/dev_build.py tidy --apply | tee -a "$GITHUB_STEP_SUMMARY"
+        shell: bash # with pipefail: a refusal must not pass through tee
