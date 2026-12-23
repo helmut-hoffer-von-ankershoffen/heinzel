@@ -343,7 +343,7 @@ UNREADABLE = (subprocess.SubprocessError, OSError, ValueError, KeyError, TypeErr
 def cause(exc: BaseException) -> str:
     """The kind of a failed read and, when GitHub or gh said something, these words on one line."""
     stated = exc.stderr if isinstance(exc, (subprocess.CalledProcessError, subprocess.TimeoutExpired)) else None
-    words = " ".join((stated.decode(errors="replace") if isinstance(stated, bytes) else stated or "").split())
+    words = script("release_base").candidate_module().one_line(stated)
     return f"{type(exc).__name__}: {words[:300]}" if words else type(exc).__name__
 
 

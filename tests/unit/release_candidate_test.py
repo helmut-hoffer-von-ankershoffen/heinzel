@@ -1550,10 +1550,16 @@ def github_says(monkeypatch, tmp_path):
         stub.chmod(0o755)
         monkeypatch.setenv("PATH", str(stub.parent), prepend=os.pathsep)
 
-    pauses = []
-    monkeypatch.setattr(candidate, "time", SimpleNamespace(sleep=pauses.append))
+    pauses, now = [], [0.0]
+
+    def sleep(seconds):
+        pauses.append(seconds)
+        now[0] += seconds
+
+    monkeypatch.setattr(candidate, "time", SimpleNamespace(sleep=sleep, monotonic=lambda: now[0]))
+    monkeypatch.setattr(candidate, "lost", [])
     calls = tmp_path / "calls"
-    return SimpleNamespace(answers=answers, pauses=pauses, calls=lambda: calls.read_text().splitlines())
+    return SimpleNamespace(answers=answers, pauses=pauses, now=now, calls=lambda: calls.read_text().splitlines())
 
 
 PULLS = ["gh", "api", f"repos/{candidate.REPOSITORY}/commits/{HEAD}/pulls"]
@@ -1610,6 +1616,49 @@ def test_a_clear_no_ends_the_read_at_once_with_its_words(github_says, answer):
     assert len(github_says.calls()) == 1
     assert github_says.pauses == []
     assert " ".join(answer[1].split()) in str(failed.value)
+
+
+def test_a_signed_address_stays_out_of_the_log_and_leaves_the_reason_in_it(github_says, capsys):
+    """GitHub redirects a download to its storage; when that breaks, gh names the whole address with its signature."""
+    link = "https://storage.example/artifact.zip?se=2026-12-23&sp=r&sig=" + "x" * 600
+    github_says.answers(*[(1, f'Get "{link}": Service Unavailable')] * 4)
+    with pytest.raises(subprocess.CalledProcessError) as failed:
+        candidate.command(["gh", "api", "repos/o/r/actions/artifacts/1/zip"])
+    log = capsys.readouterr().err
+    assert log.count('Get "https://storage.example/artifact.zip?...": Service Unavailable') == 3
+    assert 'It said: Get "https://storage.example/artifact.zip?...": Service Unavailable' in str(failed.value)
+    assert "sig=" not in log + str(failed.value)
+
+
+@pytest.mark.parametrize("text", [None, "", b""], ids=["none", "text", "bytes"])
+def test_a_command_that_wrote_nothing_has_no_words(text):
+    assert candidate.one_line(text) == ""
+
+
+def test_a_github_that_hangs_leaves_the_job_time_to_say_so(github_says, monkeypatch):
+    """The step that reads the settings before the push reads three times, and its job ends after 600 s."""
+
+    def hangs(argv, timeout, **_):
+        github_says.now[0] += timeout
+        raise subprocess.TimeoutExpired(argv, timeout)
+
+    monkeypatch.setattr(candidate.subprocess, "run", hangs)
+    github_says.answers()
+    ends = []
+    for _ in range(3):
+        with pytest.raises(subprocess.TimeoutExpired):
+            candidate.command(PULLS)
+        ends.append(github_says.now[0])
+    assert github_says.pauses == [5, 20, 60]
+    assert ends == [205, 235, 265]
+
+
+def test_a_quick_failure_that_was_got_over_leaves_the_next_read_its_repeats(github_says):
+    failure = (1, "gh: Server Error (HTTP 502)")
+    github_says.answers(failure, (0, ""), failure, failure, failure, (0, ""))
+    candidate.command(PULLS)
+    candidate.command(PULLS)
+    assert github_says.pauses == [5, 5, 20, 60]
 
 
 @pytest.mark.parametrize("write", [["--method", "POST"], ["-XPOST"], ["-f", "a=b"], ["--input", "-"]])
@@ -1676,7 +1725,8 @@ def test_a_read_without_an_answer_in_time_is_asked_again(github_says, monkeypatc
 
 def test_git_repeats_a_fetch_but_no_local_command(monkeypatch, tmp_path):
     pauses = []
-    monkeypatch.setattr(candidate, "time", SimpleNamespace(sleep=pauses.append))
+    monkeypatch.setattr(candidate, "time", SimpleNamespace(sleep=pauses.append, monotonic=lambda: 0.0))
+    monkeypatch.setattr(candidate, "lost", [])
     for argv in (["git", "-C", str(tmp_path), "rev-parse", "no-such-name"], ["git", "show", "no-such-name"]):
         with pytest.raises(subprocess.CalledProcessError, match="It said: fatal"):
             candidate.command(argv)

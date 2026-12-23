@@ -48,6 +48,11 @@ MAX_JOBS = 1000
 PR_PAGE_SIZE = 100
 MAX_PROOF = 64 * 1024
 READ_RETRY_PAUSES = (5, 20, 60)  # seconds between tries of a GitHub read or status post that got no usable answer
+REPEAT_LIMIT = 240
+"""Seconds that all tries without an answer and their pauses may take together, for all calls of one reader.
+
+A GitHub that hangs costs 30 s a try. Three such reads in a row would outlast the 10 minutes of the job that pushes a
+candidate, and the job would end without a word of why. One read alone (205 s) keeps its three repeats."""
 STATUS_POST = re.compile(r"repos/[\w.-]+/[\w.-]+/statuses/[0-9a-f]{40}")
 CLEAR_NO = re.compile(r"(?:\bHTTP|returned error:) 4(?!08|29)\d\d\b", re.IGNORECASE)
 """How `gh` and `git` report an answer that stays the same when asked again: every 4xx but a timeout and a rate limit.
@@ -57,6 +62,10 @@ connection, words nobody has seen yet) is asked again: on 23 December one such f
 RATE_LIMIT = re.compile(r"rate limit|abuse detection", re.IGNORECASE)
 GH_NOT_SIGNED_IN = 4  # gh's own exit code: it asked nobody
 WORDS = 500  # characters of a failed command's own words in its error
+QUERY = re.compile(r"\?[^\s\"]+")
+"""The query of an address. GitHub redirects a download to its storage with a signature there, 600 characters long: a
+key that must not be in a public log, in front of the words that say what broke."""
+lost: list[float] = []  # seconds, of every try without an answer and every pause after one
 # The original attempt plus at most two reruns of its failed jobs, all of the same run on the same head and tree.
 MAX_ATTEMPTS = 3
 SOURCE_JOB = "Release candidate source"
@@ -201,12 +210,17 @@ class CommandFailedError(subprocess.CalledProcessError):
         return f"{super().__str__()} {said(self)}"
 
 
+def one_line(text: str | bytes | None) -> str:
+    """What a command wrote, on one line and without the query of any address (`QUERY`); before it is cut to length."""
+    written = text.decode(errors="replace") if isinstance(text, bytes) else text or ""
+    return QUERY.sub("?...", " ".join(written.split()))
+
+
 def said(error: subprocess.CalledProcessError | subprocess.TimeoutExpired) -> str:
     """What a failed command wrote on standard error, on one line; or that it wrote nothing."""
     if isinstance(error, subprocess.TimeoutExpired):
         return f"No answer within {error.timeout:g} s."
-    text = error.stderr or b""
-    words = " ".join((text if isinstance(text, str) else text.decode(errors="replace")).split())
+    words = one_line(error.stderr)
     return f"It said: {words[:WORDS]}" if words else "It said nothing."
 
 
@@ -237,7 +251,8 @@ def worth_asking_again(error: subprocess.CalledProcessError) -> bool:
 def command(argv: list[str], timeout: float = 30) -> bytes:
     """Run fixed source/API commands, reads and the post of a commit status, through installed tools without a shell.
 
-    A read from GitHub or a status post that got no usable answer is asked again after each of `READ_RETRY_PAUSES`.
+    A read from GitHub or a status post that got no usable answer is asked again after each of `READ_RETRY_PAUSES`,
+    as long as pause and try still fit into `REPEAT_LIMIT`.
 
     Raises:
         CommandFailedError: The command failed: a clear no at once, everything else after the last repeat.
@@ -248,6 +263,7 @@ def command(argv: list[str], timeout: float = 30) -> bytes:
     require(executable, "release evidence tool is not installed")
 
     def run() -> bytes:
+        started = time.monotonic()
         try:
             return subprocess.run(  # noqa: S603 - fixed installed git/gh, no shell; callers validate all source identities
                 [str(executable), *argv[1:]],
@@ -256,7 +272,11 @@ def command(argv: list[str], timeout: float = 30) -> bytes:
                 timeout=timeout,
             ).stdout
         except subprocess.CalledProcessError as error:
+            lost.append(time.monotonic() - started)
             raise CommandFailedError(error.returncode, error.cmd, error.output, error.stderr) from None
+        except subprocess.TimeoutExpired:
+            lost.append(time.monotonic() - started)
+            raise
 
     for pause in READ_RETRY_PAUSES if asks_github(argv) or posts_status(argv) else ():
         try:
@@ -264,6 +284,9 @@ def command(argv: list[str], timeout: float = 30) -> bytes:
         except (CommandFailedError, subprocess.TimeoutExpired) as error:
             if isinstance(error, CommandFailedError) and not worth_asking_again(error):
                 raise
+            if sum(lost) + pause + timeout > REPEAT_LIMIT:
+                raise
+            lost.append(pause)
             print(f"GitHub gave no usable answer, asked again in {pause} s. {said(error)}", file=sys.stderr, flush=True)
             time.sleep(pause)
     return run()

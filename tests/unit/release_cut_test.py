@@ -761,7 +761,7 @@ def reader_sleeps(monkeypatch, sleep):
     """One reader of GitHub for every call, which pauses with `sleep`."""
     rules = cut.script("release_base")
     reader = rules.candidate_module()
-    reader.time = SimpleNamespace(sleep=sleep)
+    reader.time = SimpleNamespace(sleep=sleep, monotonic=lambda: 0.0)
     monkeypatch.setattr(rules, "candidate_module", lambda: reader)
 
 
@@ -846,6 +846,14 @@ def test_a_setting_that_github_refuses_to_show_is_named_with_its_words(signs_rc,
     assert len(missing) == 3
     assert all("Resource not accessible by integration (HTTP 403)" in line for line in missing)
     assert gh.pauses == []
+
+
+def test_a_signed_address_never_reaches_the_reason_a_setting_is_missing(signs_rc, gh):
+    link = "https://storage.example/artifact.zip?sv=1&sig=" + "x" * 600
+    gh.failing(f"Get {link} : Service Unavailable (HTTP 503)", 99)
+    missing = cut.ready(cut.github()[0], TAG, "rc", signs_rc)
+    assert "sig=" not in "".join(missing)
+    assert "https://storage.example/artifact.zip?... : Service Unavailable (HTTP 503)" in missing[0]
 
 
 def test_the_command_line_stamps_release_candidates_only(tmp_path, capsys):

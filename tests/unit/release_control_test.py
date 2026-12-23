@@ -93,7 +93,9 @@ def acceptance(control, monkeypatch, tmp_path):
     calls, pauses, gh = tmp_path / "calls", [], tmp_path / "bin" / "gh"
     gh.parent.mkdir()
     monkeypatch.setenv("PATH", str(gh.parent), prepend=os.pathsep)
-    monkeypatch.setattr(control.candidate_module(), "time", SimpleNamespace(sleep=pauses.append))
+    clock = SimpleNamespace(sleep=pauses.append, monotonic=lambda: 0.0)
+    monkeypatch.setattr(control.candidate_module(), "time", clock)
+    monkeypatch.setattr(control.candidate_module(), "lost", [])
     for name, value in ENV.items():
         monkeypatch.setenv(name, value)
 
