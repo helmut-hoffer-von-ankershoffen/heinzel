@@ -1214,10 +1214,11 @@ GATES = [replace(gate, crash=RED) for gate in (*BASES, *CANDIDATES, *CHAIN, *CUT
 
 @pytest.fixture(scope="module", autouse=True)
 def one_candidate_module():
-    """`release_chain` loads `release_candidate.py` anew for each call; hundreds of cases would compile it each time."""
+    """The scripts load `release_candidate.py` anew for each call; hundreds of cases would compile it each time."""
     with pytest.MonkeyPatch.context() as patch:
         for one in {id(module): module for module in (chain, release_chain_test.chain)}.values():
             patch.setattr(one, "load_candidate_module", cache(one.load_candidate_module))
+        patch.setattr(base, "candidate_module", cache(base.candidate_module))
         yield
 
 

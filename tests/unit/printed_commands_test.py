@@ -10,25 +10,27 @@ import pytest
 
 from heinzel import HeinzelError
 from heinzel.heads import bootstrap
-from heinzel.kernel import command_words, exposed
+from heinzel.kernel import Kernel, Settings, command_words, discover, exposed
 from heinzel.services.session._tool_presentation import runnable_command, whole_command
 from heinzel.testing.heads import command_tree, typed
 from tests import _printed_commands
-from tests._printed_commands import Printed, in_code, in_markdown, in_python, printed, problem
+from tests._printed_commands import Printed, in_code, in_markdown, in_python, printed, problem, read
+from tests._source_files import PARTS
 
-# Reading every file takes seconds on a loaded runner, twice that with coverage: the integration limit, scaled by CI.
-pytestmark = [pytest.mark.unit, pytest.mark.timeout(15)]
-
-
-@pytest.fixture
-def root(make_kernel):
-    """The commands of hz with its own modules, those for experts included."""
-    return command_tree(make_kernel(builtins=True))
+pytestmark = pytest.mark.unit
 
 
-def test_every_command_hz_shows_exists_with_its_options_and_arguments(root):
-    found = printed()
-    assert len(found) > 1000, "the collector lost its texts"
+@pytest.fixture(scope="module")
+def root(tmp_path_factory):
+    """The commands of hz with its own modules, those for experts included; they are only read, so built once."""
+    settings = Settings(state_dir=tmp_path_factory.mktemp("state"))
+    return command_tree(Kernel(settings, discover(plugins=False)[0]))
+
+
+@pytest.mark.parametrize("part", PARTS)
+def test_every_command_hz_shows_exists_with_its_options_and_arguments(root, part):
+    found = printed(part)
+    assert len(found) > 200, "the collector lost its texts"
     wrong = [f"{one}\n    {why}" for one in found if (why := problem(one, root))]
     assert not wrong, "hz tells people to type these:\n" + "\n".join(wrong)
 
@@ -105,7 +107,7 @@ def test_prose_placeholders_and_working_commands_pass(root, text):
     ],
 )
 def test_the_sources_a_person_reads_are_read(file):
-    assert [one for one in printed() if one.file == file]
+    assert list(read(file))
 
 
 def test_the_texts_of_python_are_read_with_their_values_and_constants():
