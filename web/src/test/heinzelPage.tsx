@@ -43,12 +43,13 @@ export const snapshot = {
 export function renderPage(element: ReactNode, path = `/heinzel/${sessionId}`) {
   sessionStorage.setItem("hz.token", "test-token");
   const router = createMemoryRouter([{ path: "/heinzel/:id", element }], { initialEntries: [path] });
+  const client = queryClient();
   const view = render(
-    <Providers client={queryClient()}>
+    <Providers client={client}>
       <RouterProvider router={router} />
     </Providers>,
   );
-  return { router, ...view };
+  return { router, client, ...view };
 }
 
 export const posted = (calls: Request[], suffix: string) =>

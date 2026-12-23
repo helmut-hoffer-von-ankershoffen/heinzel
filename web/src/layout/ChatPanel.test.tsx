@@ -1,6 +1,7 @@
 import { act, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, describe, expect, it } from "vitest";
+import { keys } from "@/api/keys";
 import { parseEvents } from "@/api/stream";
 import { base, empty } from "@/test/chat";
 import { mockApi } from "@/test/render";
@@ -78,6 +79,33 @@ describe("ChatPanel", () => {
     // One chat instance from Start on: the composer the person typed in is still the one shown, with their words.
     expect(panel.getByLabelText("Message Helmi")).toHaveValue("Hello right after Start");
     expect(panel.getByLabelText("Message Helmi")).toBe(composer);
+  });
+
+  it("keeps the chat, and what is typed in it, while its list cannot be read", async () => {
+    const helmi = "hz-01ARZ3NDEKTSV4RRFFQ69G5FAV";
+    let there = true;
+    const listed = {
+      session_id: helmi,
+      name: "Helmi",
+      state: "awake",
+      last_seq: 0,
+      updated_at: "2026-11-14T09:00:00Z",
+    };
+    mockApi({
+      ...base,
+      "/api/heinzel/sessions": () => (there ? { sessions: [listed] } : { status: 503, body: { error: "away" } }),
+      "/api/heinzel/session": { session_id: helmi, heinzel_id: helmi, name: "Helmi", messages: [] },
+    });
+    const { client } = renderAt("/doctor");
+    const panel = within(await screen.findByRole("complementary", { name: "Chat" }));
+    const composer = await panel.findByLabelText("Message Helmi");
+    await waitFor(() => expect(composer).toBeEnabled());
+    await userEvent.type(composer, "half a sentence");
+    there = false;
+    await act(async () => client.refetchQueries({ queryKey: keys.heinzel.sessions }));
+    await waitFor(() => expect(client.getQueryState(keys.heinzel.sessions)?.status).toBe("error"));
+    expect(panel.getByLabelText("Message Helmi")).toBe(composer);
+    expect(composer).toHaveValue("half a sentence");
   });
 });
 

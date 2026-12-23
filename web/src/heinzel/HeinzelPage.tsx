@@ -48,7 +48,7 @@ export function HeinzelPage() {
     const menu = document.activeElement?.closest('[role="dialog"], [aria-haspopup][aria-expanded="true"]');
     if (loaded && !menu) heading.current?.focus();
   }, [loaded, id]);
-  if (!valid || snapshot.isError)
+  if (!valid || (snapshot.isError && !data))
     return (
       <div className="mx-auto max-w-3xl p-6">
         <p role="alert">{t("page.loadError")}</p>

@@ -38,7 +38,7 @@ export function ChatPanel({ onCollapse }: { onCollapse: () => void }) {
         {t("state.loading")}
       </p>
     );
-  if (heinzels.isError)
+  if (heinzels.isError && !heinzels.data)
     return (
       <div role={splashUp ? "status" : "alert"} className="space-y-2 p-3 text-sm">
         <p>{t("oneChat.loadError")}</p>
