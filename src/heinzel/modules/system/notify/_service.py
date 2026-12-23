@@ -922,7 +922,7 @@ class NotifyService(DeviceActionPort):
         Resolved notices have disappeared; `resolved` keeps them, for their history.
         """
         self._damaged.report(self.emit_once, self.store.directory)
-        kept = list(reversed(self.store.read()))
+        kept = list(reversed(self.store.read_listed()))
         if not resolved:
             kept = self._shown(kept)
         if before is not None:

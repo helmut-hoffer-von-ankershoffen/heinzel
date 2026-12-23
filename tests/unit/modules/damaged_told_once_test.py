@@ -79,3 +79,18 @@ def test_a_damaged_file_in_the_data_or_config_folder_is_told_too(settings, monke
     assert len(told) == 1
     assert "input-cursors.json could not be used" in told[0].body
     assert "{cut" not in told[0].body
+
+
+def test_a_list_that_cant_be_read_is_no_empty_list(settings, failing):
+    from heinzel import HeinzelError
+    from heinzel.modules.system.notify import NotifyService, NotifySettings
+
+    service = NotifyService(settings, NotifySettings(working_hours=False), {})
+    now = datetime.now(UTC)
+    service.store.change_once(now, "first", lambda notices: notices.append(_note(1, now)))
+    assert [n.id for n in service.listing(10).notices] == ["i1"]
+    failing(service.store.path, "EMFILE", -1)
+    with pytest.raises(HeinzelError, match="can't be read now"):  # base: an empty list
+        service.listing(10)
+    failing.off()
+    assert [n.id for n in service.listing(10).notices] == ["i1"]
