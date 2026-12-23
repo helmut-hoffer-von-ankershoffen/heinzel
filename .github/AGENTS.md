@@ -22,9 +22,11 @@ browser, Electron, release acceptance) and its limits.
   owner's switch `SELF_HOSTED_MAC=off` sends everything to hosted runners.
 - `runs-on` is the routing expression in `tests/_mac_runner.py`. CI jobs ask for `self-hosted` + `heinzel-mac-ci`, which
   every host registers; release jobs for `self-hosted` + `heinzel-mac`, which only a host allowed to run them registers
-  (owner, 2026-12-11: the Mac mini, the Mac mini Pro and the MacBook Air). The long jobs `macos-web` and
-  `macos-supervised` also ask for `heinzel-mac-fast`, which the slower Air does not register, while the variable
-  `MAC_FAST_LABEL` is `on`. Host labels such as `mini-pro` are for diagnostics only.
+  (owner, 2026-12-11: the Mac mini, the Mac mini Pro and the MacBook Air). The hosts give a freed machine to a waiting
+  release job first, so a release's own Mac acceptance shards ask for `heinzel-mac` too; those of a pull request's dry
+  run are CI jobs. The long jobs `macos-web` and `macos-supervised` also ask for `heinzel-mac-fast`, which the slower
+  Air does not register, while the variable `MAC_FAST_LABEL` is `on`. Host labels such as `mini-pro` are for diagnostics
+  only.
 - Jobs with signing or publishing secrets (`publish.yml`, `release-ios.yml`) run there only for a push or an owner
   dispatch on `main` or a `v*` tag of this repository, never for a pull request. The secrets stay in protected
   environments, the signing identity goes into a temporary keychain, and the VM is destroyed after the job.
@@ -112,12 +114,16 @@ browser, Electron, release acceptance) and its limits.
   `cut_sha` replans that cut and prints plan, gate and candidate verdict. Built for later: cut on a first-attempt green
   main tip, candidate CI (full, at most 3 attempts), merge as the owner only if main has not moved, tag and Publish. The
   schedule does nothing unless `vars.AUTO_CUT` is `true`, which the owner decided against.
-- `release-tail.yml` ("Release tail", core only): everything after the tag of a final or a candidate: compose at the
-  wheel asset, PyPI, the sharded `acceptance.yml` on both OSes, the verdict, the marker `acceptance.json`, then, for a
-  final, Latest. One concurrency group per version, so tails overlap; a marker waits until every older release is
-  terminal. **A verdict counts only from a run's first attempt: repeat acceptance by a new dispatch, never by a rerun.**
-  A rejected marker is replaced only by a person's dispatch from a main that moved since and accepts the same wheel
-  and profile; the rejection stays as `acceptance-run-RUN.json`.
+- `release-tail.yml` ("Release tail", core only): everything after the tag of a final or a candidate: PyPI, compose at
+  the wheel asset (an rc's app is composed beside the upload and published only once PyPI serves that wheel), the
+  sharded `acceptance.yml` on both OSes, the verdict, the marker `acceptance.json`, then, for a final, Latest. One
+  concurrency group per version, so tails overlap; a marker waits until every older release is terminal.
+  **A verdict counts only from a run's first attempt: repeat acceptance by a new dispatch, never by a rerun.** A
+  rejected marker is replaced only by a person's dispatch from a main that moved since and accepts the same wheel and
+  profile; the rejection stays as `acceptance-run-RUN.json`.
+- `release-page.yml` ("Release page", core only, `scripts/release_page.py`): after an accepted release it turns
+  superseded candidates into drafts, so that installed versions, which read only the first page of the public list, find
+  Stable there. A dispatch by hand is safe: it hides nothing while the page fits.
 - `release-rerun.yml`: reruns failed jobs: on any branch, on attempts 1 and 2, a job no runner took or a failed fetch; on
   main, once, a stray failure of at most two jobs; on a release candidate, once, a known flake
   (`.github/known-flakes.toml`).

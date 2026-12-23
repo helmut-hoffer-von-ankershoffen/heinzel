@@ -14,6 +14,7 @@ from tests._mac_runner import (
     RELEASE_HOSTED_OR_SELF_HOSTED,
     TRUSTED,
     TRUSTED_FAST,
+    release_first,
     selected,
 )
 
@@ -62,6 +63,7 @@ def evaluate(expression: str, **case: str):
 
 
 RELEASE_SECRETS = ("publish.yml", "release-ios.yml")  # signing and publishing: main or a release tag only
+RELEASE_PROOF = ("acceptance.yml", "shard")  # a release's proof: no secret, but served before main's CI jobs
 
 
 def test_no_macos_job_names_a_hosted_or_self_hosted_label_outside_the_routing():
@@ -79,6 +81,9 @@ def test_no_macos_job_names_a_hosted_or_self_hosted_label_outside_the_routing():
         if workflow in RELEASE_SECRETS:
             assert runs_on == RELEASE_HOSTED_OR_SELF_HOSTED, (workflow, job)
             continue
+        if (workflow, job) == RELEASE_PROOF:
+            assert runs_on == release_first("matrix.os")
+            continue
         allowed = (HOSTED_OR_SELF_HOSTED, selected("matrix.os"), selected("inputs.os"), FAST_OR_HOSTED)
         assert runs_on in allowed, (workflow, job)
 
@@ -93,7 +98,7 @@ def test_every_known_macos_job_without_release_secrets_is_routed():
 
 def test_jobs_with_signing_or_publishing_secrets_use_only_the_release_routing():
     """Owner rule 2026-12-10: signing, notarization and TestFlight run on the VMs too, only on main or a release tag."""
-    release = {(w, j) for w, j, r in _runs_on() if isinstance(r, str) and RELEASE in r}
+    release = {(w, j) for w, j, r in _runs_on() if isinstance(r, str) and RELEASE in r} - {RELEASE_PROOF}
     assert {w for w, _ in release} == set(RELEASE_SECRETS)
     assert len(release) == 7
     assert {("publish.yml", "swift-developer-id"), ("release-ios.yml", "testflight")} <= release
@@ -173,9 +178,30 @@ def test_fast_routing_by_event(case, expected):
     assert evaluate(FAST_OR_HOSTED, **case) == expected
 
 
+@pytest.mark.parametrize(
+    ("case", "expected"),
+    [
+        ({"event": "workflow_dispatch", "actor": "github-actions[bot]"}, SELF_HOSTED),  # the tail, started by Publish
+        ({"event": "workflow_dispatch", "actor": OWNER}, SELF_HOSTED),  # the tail again, by a person
+        ({"event": "workflow_dispatch", "actor": OWNER, "ref": "refs/tags/v1.2.3"}, SELF_HOSTED),  # a final, by sm
+        ({"event": "pull_request", "head": SAME, "ref": "refs/pull/1/merge"}, CI_SELF_HOSTED),  # a dry run: a CI job
+        ({"event": "workflow_dispatch", "actor": OWNER, "ref": "refs/heads/feature"}, CI_SELF_HOSTED),
+        ({"event": "pull_request", "head": "someone/heinzel", "ref": "refs/pull/1/merge"}, "macos-latest"),  # a fork
+        ({"event": "workflow_dispatch", "actor": "a-collaborator"}, "macos-latest"),
+        ({"event": "workflow_dispatch", "actor": OWNER, "gate": "off"}, "macos-latest"),
+        ({"event": "workflow_dispatch", "actor": OWNER, "gate": ""}, SELF_HOSTED),  # unset: wait for a VM
+    ],
+)
+def test_a_releases_mac_shards_are_served_before_mains_ci_jobs(case, expected):
+    """The hosts give a freed machine first to a waiting job that asks for heinzel-mac and not for heinzel-mac-ci."""
+    ((_, _, shard),) = [found for found in _runs_on() if found[:2] == RELEASE_PROOF]
+    assert evaluate(shard, **case) == expected
+
+
 def test_linux_cells_of_a_routed_matrix_stay_on_their_runner():
     for os in ("ubuntu-24.04", "ubuntu-24.04-arm"):
         assert evaluate(selected("matrix.os"), event="push", os=os) == os
+        assert evaluate(release_first("matrix.os"), event="workflow_dispatch", os=os) == os
 
 
 def test_release_jobs_never_reach_ci_only_hosts():

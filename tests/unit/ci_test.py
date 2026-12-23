@@ -188,8 +188,11 @@ NOT_MAKE = {  # workflow: {start of the step's command: why}
         "gh workflow run channel-file.yml": "starts the signed channel file, which has the key, as a run of its own",
         '[[ "$VERSION" =~': "refuses a tail off main, of no X.Y.Z, or of a release that is not published",
         'runs="$(gh run list': "dispatches a failed tail again, up to three runs a version",
-        'if curl -fsS -o /dev/null "https://pypi.org': "dispatches PyPI on the tag unless the version is there",
+        'read -r before status < <(gh run list -R "$GITHUB_REPOSITORY" -w pypi.yml': (
+            "dispatches PyPI on the tag unless the version is there or its upload still runs"
+        ),
         'if gh release view "app-v': "dispatches the standard app composition unless it exists",
+        'if [ -n "$PYPI_RUN" ]': "awaits an rc's upload, then proves PyPI serves its wheel, by the two scripts below",
         "uv run --no-project --frozen --no-build --python 3.15 python scripts/release_chain.py": (
             "one tail step of the release chain, reading GitHub first"
         ),
@@ -200,6 +203,7 @@ NOT_MAKE = {  # workflow: {start of the step's command: why}
         "uv run --no-project --frozen --no-build --python 3.15 python -I scripts/release_status.py": (
             "writes the audit record release-record.json and attaches it to the release"
         ),
+        "gh workflow run release-page.yml": "starts the page's run, which may write releases, as a run of its own",
     },
     "release-ios.yml": {
         "python3 -I scripts/pypi_release.py checkout": (
@@ -324,6 +328,12 @@ NOT_MAKE = {  # workflow: {start of the step's command: why}
         "mkdir work": "reads the newest Beta and Dev from the published releases and the file online now",
         'test -n "$CHANNEL_KEY"': "signs the content with the environment's key, which no make target may see",
         "gh release view channels": "replaces the signed file at its fixed address",
+        "gh workflow run release-page.yml": "starts the page's run, which may write releases, as a run of its own",
+    },
+    "release-page.yml": {
+        "uv run --no-project --frozen --no-build --python 3.15 python -I scripts/release_page.py": (
+            "hides superseded candidates from the release page that installed versions read"
+        ),
     },
     "accept-build.yml": {
         'stage="$(python3 -I scripts/release_stage.py github': "names the build and verifies its wheel's provenance",

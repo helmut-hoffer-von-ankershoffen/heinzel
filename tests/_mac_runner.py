@@ -48,3 +48,13 @@ RELEASE = (
     'fromJSON(\'["self-hosted","heinzel-mac"]\')'
 )
 RELEASE_HOSTED_OR_SELF_HOSTED = f"${{{{ {RELEASE} || 'macos-latest' }}}}"
+
+
+def release_first(os: str) -> str:
+    """The runs-on of a release's own proof, the acceptance shards, whose OS comes from `os`.
+
+    Started by a release they ask for the release label, so a host gives them a free machine before main's CI jobs. The
+    same workflow started by a pull request stays a CI job. No secret is in them: only the order changes. Every host
+    allowed to run release jobs runs the same VM image for both labels.
+    """
+    return f"${{{{ {os} == 'macos-latest' && {RELEASE} || {os} == 'macos-latest' && {TRUSTED} || {os} }}}}"

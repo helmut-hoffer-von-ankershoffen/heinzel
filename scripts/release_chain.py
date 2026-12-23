@@ -19,11 +19,16 @@ Order and rules (they are the rules the local driver kept):
   red before and green on the same run, head and tree (scripts/release_candidate.py).
 - merge: only when main has not moved since the candidate base and every check main's rules require has passed on
   the head (the merge state is never read); squash, pinned to the verified head.
-- compose: dispatched once PyPI and the tag agree on the published Core wheel.
+- compose: dispatched once PyPI and the tag agree on the published Core wheel; for an rc beside its upload to PyPI,
+  once the tag's wheel is verified on GitHub. The plugins publish an rc's app only after PyPI serves that wheel.
 - snapshot: after the GitHub release, PyPI and the composed app exist: the wheel and profile digests, with the
   GitHub and PyPI wheel equal.
+- tail-retry: whether a failed tail starts again by itself: not after a rejection, and not when it failed at the same
+  step for the same reason as the tail before it. A failure whose reason nothing names, or that only the network or the
+  machine explains, is tried again, 3 runs in all.
 - wait-older: wait for older release tails before entering the shared writer queue. An older release whose tail
-  failed out (3 failed first-attempt runs, none running) is absorbed: it keeps no marker and is never accepted.
+  failed out (3 failed first-attempt runs, or the last two for the same reason; none running) is absorbed: it keeps no
+  marker and is never accepted.
 - verdict: recheck older tails, the published bytes and this run's first-attempt acceptance receipts under one writer;
   then the marker, then Latest.
   Each receipt is the reduction of the sharded acceptance (acceptance.yml, every shard of its OS, same attempt).
@@ -109,6 +114,22 @@ DEFER_LATEST_TRAILER = "Heinzel-Release-Tail"
 DEFER_LATEST_STATUS = "heinzel/release-tail-required"
 DEFER_LATEST_CANDIDATE = "Heinzel-Release-Candidate: hosted-chain"
 ABSORB_AFTER = 3  # failed first-attempt tail runs of a version (the dispatch-again cap): its tail failed out
+AGAIN_JOB = "Dispatch the tail again after a failure"  # release-tail.yml, dispatch-again: never a tail's own failure
+NO_CAUSE = "no cause named"  # a failed job whose annotations say only that a command exited
+EXIT_NOTE = re.compile(r"Process completed with exit code \d+\.?")
+TRANSIENT = re.compile(
+    r"HTTP (?:Error )?(?:429|5\d\d)\b|Too Many Requests|Server Error|Bad Gateway|Service Unavailable|"
+    r"Gateway Time-?out|rate limit|(?:read|connection|operation|request|job|action \S+|has) timed out|"
+    r"timed out after \d+ (?:s|min)\b|i/o timeout|connection (?:reset|refused|closed|aborted)|could not resolve|"
+    r"TLS handshake|lost communication|shutdown signal|maximum execution time|operation was canceled",
+    re.IGNORECASE,
+)
+"""The network, or the machine: such a failure says nothing about the release, however often it comes.
+
+A bare number or a test that waited in vain is none of it: "500 ms", "2 of 503 tests", "timed out waiting for".
+"""
+RUN_NUMBER = re.compile(r"\d{6,}")  # run and job ids, which differ between two runs that failed for the same reason
+CAUSE_LIMIT = 600
 MAX_IN_FLIGHT = 2  # releases at once: one in its tail, one at its front (cut, candidate, merge, tag)
 PASSING = ("success", "neutral", "skipped")
 PROBE_BRANCH = "release-probe/"
@@ -118,7 +139,8 @@ PAGE = 100
 POLL = 20
 COMPOSE_GRACE = 300  # seconds a successful compose run gets for its app release to become readable
 COMMAND_TIMEOUT = 300  # seconds for one gh, git or curl call
-RELEASE_PAGES = 3
+RELEASE_ROWS = 300  # public releases to look at; a token with write rights gets every draft before the first of them
+RELEASE_PAGES = 50
 READ_RETRY_PAUSES = (5, 20, 60)  # seconds between tries of a GitHub read answered with a server error
 SERVER_ERROR = re.compile(r"HTTP 50[0234]\b|Server Error", re.IGNORECASE)
 RUN_OUTPUT = "GITHUB_OUTPUT"
@@ -327,11 +349,19 @@ def bump_kind(current: str, wanted: str) -> str:
 # ------------------------------------------------------------------------------------------------ reading GitHub
 
 
-def releases(read: Callable[[str], Any]) -> list[dict[str, Any]]:
-    """The newest Core releases, without the builds X.Y.Z.devN: dozens of them may lie above the last release.
+def is_build(release: dict[str, Any]) -> bool:
+    """Whether it is a build X.Y.Z.devN of Dev."""
+    return BUILD.fullmatch(str(release.get("tag_name")).removeprefix("v")) is not None
+
+
+def release_rows(read: Callable[[str], Any], counts: Callable[[dict[str, Any]], bool]) -> list[dict[str, Any]]:
+    """The releases as GitHub lists them, until RELEASE_ROWS public ones that count were seen, or all of them.
+
+    To a token with write rights GitHub lists all drafts first, and superseded candidates are drafts
+    (`release_page.py`): a fixed number of pages would one day hold nothing else.
 
     Raises:
-        ChainError: The listing is unreadable.
+        ChainError: The listing is unreadable, or longer than RELEASE_PAGES.
     """
     found: list[dict[str, Any]] = []
     for page in range(1, RELEASE_PAGES + 1):
@@ -339,10 +369,16 @@ def releases(read: Callable[[str], Any]) -> list[dict[str, Any]]:
         if not isinstance(rows, list):
             msg = "cannot read the Core releases"
             raise ChainError(msg)
-        found += [row for row in rows if not BUILD.fullmatch(str(row.get("tag_name")).removeprefix("v"))]
-        if len(rows) < PAGE:
-            break
-    return found
+        found += rows
+        if len(rows) < PAGE or sum(row.get("draft") is False and counts(row) for row in found) >= RELEASE_ROWS:
+            return found
+    msg = f"the Core releases are not read to their end in {RELEASE_PAGES} pages"
+    raise ChainError(msg)
+
+
+def releases(read: Callable[[str], Any]) -> list[dict[str, Any]]:
+    """The newest Core releases, without the builds X.Y.Z.devN: dozens of them may lie above the last release."""
+    return [row for row in release_rows(read, lambda row: not is_build(row)) if not is_build(row)]
 
 
 def final_releases(read: Callable[[str], Any]) -> list[dict[str, Any]]:
@@ -916,15 +952,71 @@ def recovery_tail_running(read: Callable[[str], Any], version: str, origin: int)
     return any(name == title and status != "completed" for name, status in seen.values())
 
 
-def failed_out(rows: list[dict[str, Any]], version: str) -> bool:
+def job_errors(read: Callable[[str], Any], job: dict[str, Any]) -> str:
+    """What the error annotations of a failed job say, the one part of its log any token may read; "" when nothing."""
+    try:
+        notes = read(f"check-runs/{job.get('id')}/annotations?per_page={PAGE}")
+    except ChainError:
+        return ""
+    told = [
+        " ".join(str(note.get("message") or "").split())
+        for note in (notes if isinstance(notes, list) else [])
+        if isinstance(note, dict) and note.get("annotation_level") == "failure"
+    ]
+    return "; ".join(text for text in told if text and not EXIT_NOTE.fullmatch(text))[:CAUSE_LIMIT]
+
+
+def tail_failure(read: Callable[[str], Any], run_id: int) -> str:
+    """Where and why one tail run failed: each failed job, its failed steps and its reason.
+
+    "" when a job names no reason, or one of the network or the machine: another tail may well pass then.
+    """
+    data = read(f"actions/runs/{run_id}/jobs?filter=latest&per_page={PAGE}")
+    found = []
+    for job in (data.get("jobs") if isinstance(data, dict) else None) or []:
+        if job.get("conclusion") not in {"failure", "timed_out"} or job.get("name") == AGAIN_JOB:
+            continue
+        errors = job_errors(read, job)
+        if not errors or NO_CAUSE in errors or TRANSIENT.search(errors):
+            return ""
+        steps = [str(s.get("name")) for s in job.get("steps") or [] if s.get("conclusion") == "failure"]
+        found.append(f"{job.get('name')}: {', '.join(steps)}: {RUN_NUMBER.sub('N', errors)}")
+    return "; ".join(sorted(found))
+
+
+def same_failure(read: Callable[[str], Any], one: int, other: int) -> str:
+    """The failure two tail runs share, step and reason; "" when they differ or a reason is not known."""
+    failure = tail_failure(read, one)
+    return failure if failure and failure == tail_failure(read, other) else ""
+
+
+def repeated_failure(read: Callable[[str], Any], version: str, current: int) -> str:
+    """The failure the tail run `current` shares with the run of `version` before it; "" also when it cannot be read."""
+    try:
+        data = read(f"actions/workflows/{TAIL}/runs?per_page={PAGE}")
+        rows = data.get("workflow_runs") if isinstance(data, dict) else None
+        before = [r for r in rows or [] if r.get("display_title") == f"Release tail v{version}" and r["id"] < current]
+        last = max(before, key=lambda row: row["id"], default=None)
+        if last is None or last.get("conclusion") != "failure":
+            return ""
+        return same_failure(read, current, last["id"])
+    except ChainError as exc:
+        say(f"note: cannot compare this failure with the tail before it: {exc}")
+        return ""
+
+
+def failed_out(read: Callable[[str], Any], rows: list[dict[str, Any]], version: str) -> bool:
     """Whether the tail of `version` ran out without a verdict, so it can never reach one.
 
-    At least ABSORB_AFTER runs, every one a completed, failed first attempt dispatched on main of this repository;
-    none queued, running, cancelled, rerun or green.
+    At least ABSORB_AFTER runs, or fewer when the last two failed for the same reason (`tail-retry` stops there); every
+    one a completed, failed first attempt dispatched on main of this repository; none queued, running, cancelled, rerun
+    or green.
     """
     title = f"Release tail v{version}"
-    mine = [row for row in rows if row.get("display_title") == title]
-    return len(mine) >= ABSORB_AFTER and all(
+    mine = sorted((row for row in rows if row.get("display_title") == title), key=lambda row: row["id"])
+    if len(mine) < ABSORB_AFTER and not (len(mine) > 1 and same_failure(read, mine[-1]["id"], mine[-2]["id"])):
+        return False
+    return all(
         row.get("status") == "completed"
         and row.get("conclusion") == "failure"
         and row.get("run_attempt") == 1
@@ -947,9 +1039,9 @@ def absorbed(read: Callable[[str], Any], older: list[str], version: str) -> set[
         if not asking or asking.get("prerelease") is not False:
             return set()
         rows = tail_run_inventory(read)
+        return {v for v in older if vkey(v) < vkey(version) and failed_out(read, rows, v)}
     except ChainError:
         return set()
-    return {v for v in older if vkey(v) < vkey(version) and failed_out(rows, v)}
 
 
 def in_flight(read: Callable[[str], Any], requested: str, current: str) -> dict[str, str] | None:
@@ -1863,8 +1955,10 @@ def snapshot(
     return {"version": version, "commit": commit, "wheel_sha256": wheel, "profile_sha256": profile}
 
 
-def published_core_wheel(read: Callable[[str], Any], version: str) -> str:
+def published_core_wheel(read: Callable[[str], Any], version: str, *, github_only: bool = False) -> str:
     """Return the Core wheel digest shared by the GitHub release and PyPI.
+
+    `github_only` leaves PyPI out: an rc's app is composed while its upload runs, and PyPI is verified after it.
 
     Raises:
         Wait: The release or wheel evidence is pending.
@@ -1889,6 +1983,11 @@ def published_core_wheel(read: Callable[[str], Any], version: str) -> str:
     if not wheel or not asset_digest(release, "artifact-manifest.json"):
         msg = f"v{version} has no wheel or producer manifest with a provider digest yet"
         raise Wait(msg)
+    if github_only:
+        if not is_rc(version):
+            msg = f"only a release candidate X.Y.ZrcN is composed beside its PyPI upload, not {version}"
+            raise ChainError(msg)
+        return wheel
     check_pypi(version, wheel, absent=candidate and not is_rc(version))
     return wheel
 
@@ -2050,7 +2149,7 @@ def older_open(read: Callable[[str], Any], version: str) -> None:
             msg = f"the older v{', v'.join(pending)} is still in its tail; v{version} goes after it"
             raise Wait(msg)
         for v in older:
-            say(f"ok   v{v}: {ABSORB_AFTER}+ failed tail runs and none running; absorbed by v{version}, never accepted")
+            say(f"ok   v{v}: its tail failed out and none is running; absorbed by v{version}, never accepted")
 
 
 def marker_of(release: dict[str, Any]) -> dict[str, Any] | None:
@@ -2581,7 +2680,11 @@ def parser() -> argparse.ArgumentParser:
             ("--wait", {"type": float, "default": 1800}),
         ),
         "probe": (("--repo", {"type": Path, "default": Path()}),),
-        "core-published": (("--version", {"required": True}), ("--wait", {"type": float, "default": 300})),
+        "core-published": (
+            ("--version", {"required": True}),
+            ("--wait", {"type": float, "default": 300}),
+            ("--github-only", {"action": "store_true"}),
+        ),
         "snapshot": (
             ("--version", {"required": True}),
             ("--wait", {"type": float, "default": 3600}),
@@ -2815,9 +2918,9 @@ def cmd_probe(args: argparse.Namespace) -> int:
 
 
 def cmd_core_published(args: argparse.Namespace) -> int:
-    """Supply the exact tag wheel URL after PyPI publication has been verified."""
+    """Supply the exact tag wheel URL after PyPI publication (for `--github-only` the GitHub release) is verified."""
     version = args.version
-    poll("Core publication", lambda: published_core_wheel(get, version), args.wait)
+    poll("Core publication", lambda: published_core_wheel(get, version, github_only=args.github_only), args.wait)
     output(
         {
             "wheel_url": f"https://github.com/{REPOSITORY}/releases/download/v{version}/heinzel-{version}-py3-none-any.whl"
@@ -2827,14 +2930,17 @@ def cmd_core_published(args: argparse.Namespace) -> int:
 
 
 def compose_failure(read_plugins: Callable[[str], Any], run_id: str) -> str:
-    """The failed jobs and steps of one plugins compose run, as one line ("" when none is named)."""
+    """The failed jobs, steps and reasons of one plugins compose run, as one line ("" when none is named)."""
     jobs = (read_plugins(f"actions/runs/{run_id}/jobs") or {}).get("jobs") or []
     failed = []
     for job in jobs:
         if job.get("conclusion") not in {"failure", "timed_out", "cancelled"}:
             continue
         steps = [s.get("name", "") for s in job.get("steps") or [] if s.get("conclusion") == "failure"]
-        failed.append(f"{job.get('name', '?')}: {', '.join(steps)}" if steps else str(job.get("name", "?")))
+        failed.append(
+            (f"{job.get('name', '?')}: {', '.join(steps)}" if steps else str(job.get("name", "?")))
+            + f" [{job_errors(read_plugins, job) or NO_CAUSE}]"
+        )
     return "; ".join(failed)
 
 
@@ -2869,7 +2975,7 @@ def watched_snapshot(  # noqa: PLR0913 - the snapshot inputs, the compose run it
             if state.get("conclusion") != "success":
                 cause = compose_failure(read_plugins, compose_run)
                 msg = (
-                    f"compose of v{version} ended {state.get('conclusion')} ({cause or 'no failed step named'}): "
+                    f"compose of v{version} ended {state.get('conclusion')} ({cause or NO_CAUSE}): "
                     f"app-v{version} will not be published by this tail. Read {url}, fix the composition, then "
                     "dispatch the tail again"
                 )
@@ -2903,7 +3009,7 @@ def cmd_wait_older(args: argparse.Namespace) -> int:
 
 
 def cmd_tail_retry(args: argparse.Namespace) -> int:
-    """Permit a fresh tail after a transient failure, never to supersede a rejection (ADR 0172).
+    """Permit a fresh tail after a transient failure, never to supersede a rejection (ADR 0172) or repeat a failure.
 
     Raises:
         ChainError: The version, published release, asset list or marker could not be verified.
@@ -2926,6 +3032,9 @@ def cmd_tail_retry(args: argparse.Namespace) -> int:
     if found is not None and not found["accepted"]:
         say(f"v{version} was rejected; only a person can supersede its rejection after main advances")
         output({"retry": "false"})
+    elif failure := repeated_failure(get, version, int(os.environ.get("GITHUB_RUN_ID") or 0)):
+        annotate(f"v{version}: two tails in a row failed for the same reason, so no third starts by itself: {failure}")
+        output({"retry": "false", "stopped": f"stopped, the same failure twice: {failure}"})
     else:
         # No marker yet, or an accepted release whose remaining bookkeeping failed.
         output({"retry": "true"})
@@ -3042,13 +3151,20 @@ COMMANDS: dict[str, Callable[[argparse.Namespace], int]] = {
 }
 
 
+def annotate(text: str) -> None:
+    """Say an error; in Actions also as an annotation, from which the next tail and the plugins read the reason."""
+    say(f"error: {text}")
+    if os.environ.get("GITHUB_ACTIONS") == "true":
+        say("::error::" + text.replace("%", "%25").replace("\r", "%0D").replace("\n", "%0A"))
+
+
 def main(argv: list[str] | None = None) -> int:
     """Run one chain step; a refusal prints its reason and exits 1."""
     args = parser().parse_args(argv)
     try:
         return COMMANDS[args.command](args)
     except ChainError as exc:
-        say(f"error: {exc}")
+        annotate(str(exc))
         return 1
 
 
