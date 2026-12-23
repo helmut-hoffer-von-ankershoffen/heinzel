@@ -25,6 +25,9 @@ struct WorkspaceView: WebRepresentable {
 
     let endpoint: Endpoint
     let isObscured: Bool
+    #if os(iOS)
+    var surroundings = PageSurroundings()
+    #endif
     var registerPage: (WKWebView) -> Void = { _ in }
     var reportsWidgetActivity = false
     var isSelected: () -> Bool = { true }
@@ -217,6 +220,10 @@ struct WorkspaceView: WebRepresentable {
         view.uiDelegate = context.coordinator
         view.allowsBackForwardNavigationGestures = true
         #if os(iOS)
+        configuration.userContentController.addUserScript(WKUserScript(
+            source: PageSurroundings.rules, injectionTime: .atDocumentStart, forMainFrameOnly: true, in: .defaultClient
+        ))
+        context.coordinator.surroundings = surroundings
         context.coordinator.observeBackground(of: view, onChange: appearance)
         #endif
         view.load(URLRequest(url: endpoint.url))
@@ -343,6 +350,7 @@ struct WorkspaceView: WebRepresentable {
     func updateUIView(_ view: WKWebView, context: Context) {
         view.accessibilityElementsHidden = isObscured
         view.isUserInteractionEnabled = !isObscured
+        context.coordinator.surroundings = surroundings
         updateWidgetActivity(context.coordinator)
     }
     static func dismantleUIView(_ view: WKWebView, coordinator: Navigation) { coordinator.close(view) }

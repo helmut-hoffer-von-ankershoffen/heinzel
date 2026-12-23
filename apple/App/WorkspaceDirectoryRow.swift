@@ -226,6 +226,7 @@ struct WorkspaceDirectoryRow: View {
             HStack(spacing: 8) {
                 Image(systemName: state.symbol)
                     .foregroundStyle(WorkspaceRowPalette.color(state.tone))
+                    .dynamicTypeSize(...DynamicTypeSize.xxxLarge)  // larger, it would lie over the name beside it
                     .frame(width: 22).accessibilityHidden(true)
                 VStack(alignment: .leading, spacing: 2) {
                     ViewThatFits(in: .horizontal) {
@@ -359,6 +360,7 @@ struct WorkspaceBrandHeader: View {
             VStack(alignment: .leading, spacing: 6) {
                 Text("Heinzelmännchen")
                     .font(.system(.title2, design: .serif, weight: .semibold))
+                    .lineLimit(1).minimumScaleFactor(0.5)  // one long word: smaller before it is cut
                     .accessibilityAddTraits(.isHeader)
                 Text(tagline)
                     .font(.footnote).multilineTextAlignment(.leading)
@@ -428,7 +430,13 @@ struct WorkspaceConnectFlow: Identifiable, Equatable {
 struct WorkspaceConnectSheet: View {
     let flow: WorkspaceConnectFlow
     var warning: Color = .orange
+    /// The workspace that is open now and stays so until the other one answers; nil on the start screen.
+    var keeps: String?
     let choose: (WorkspaceConnectFlow.Choice) -> Void
+
+    static func meanwhile(keeps: String?) -> String {
+        keeps.map { "\($0) stays open until it answers." } ?? "Heinzel opens it as soon as it answers."
+    }
 
     var body: some View {
         VStack(alignment: .leading, spacing: 16) {
@@ -439,10 +447,12 @@ struct WorkspaceConnectSheet: View {
                     Text("Connecting to " + flow.name + "…").font(.headline)
                 }
                 .accessibilityElement(children: .combine)
-                Text("Heinzel checks the workspace before it switches. Your current workspace stays open.")
+                Text(Self.meanwhile(keeps: keeps))
                     .font(.subheadline).foregroundStyle(.secondary)
                     .fixedSize(horizontal: false, vertical: true)
-                Button("Cancel", role: .cancel) { choose(.cancel) }
+                Button(role: .cancel) { choose(.cancel) } label: {
+                    Text("Cancel").frame(minWidth: 44, minHeight: 44).contentShape(Rectangle())
+                }
                     .frame(maxWidth: .infinity, alignment: .trailing)
                     #if os(macOS)
                     .keyboardShortcut(.cancelAction)

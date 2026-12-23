@@ -340,6 +340,16 @@ final class Navigation: NSObject, WKNavigationDelegate, WKUIDelegate, WKScriptMe
     }
 
     #if os(iOS)
+    /// Told to every document as it begins, and to the shown one on each change.
+    var surroundings = PageSurroundings() {
+        didSet { if surroundings != oldValue { tellSurroundings() } }
+    }
+
+    private func tellSurroundings() {
+        guard let workspace else { return }
+        workspace.evaluateJavaScript(surroundings.script, in: nil, in: .defaultClient)
+    }
+
     func observeBackground(of view: WKWebView, onChange: @escaping @MainActor @Sendable (Color) -> Void) {
         backgroundObservation = view.observe(\.underPageBackgroundColor, options: [.initial, .new]) { [weak view] _, _ in
             Task { @MainActor in
@@ -1213,6 +1223,9 @@ final class Navigation: NSObject, WKNavigationDelegate, WKUIDelegate, WKScriptMe
         guard webView === workspace, let navigation, currentNavigation === navigation else { return }
         endProvisionalLoad(navigation)
         hasCommittedWorkspace = true
+        #if os(iOS)
+        tellSurroundings()
+        #endif
     }
 
     func webView(_ webView: WKWebView, didFinish navigation: WKNavigation!) {

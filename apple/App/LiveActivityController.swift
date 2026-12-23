@@ -566,12 +566,13 @@ struct AttentionChoiceSheet: View {
                     if let object { ForEach(links) { row($0, object, alone: links.count == 1) } }
                 }
                 if let problem { Text(problem).foregroundStyle(.red) }
-                Button(phone.question?.decided == false ? "Not now" : "Done", role: .cancel) { dismiss() }.frame(minHeight: 44)
+                QuietButton(phone.question?.decided == false ? "Not now" : "Done") { dismiss() }
+                    .padding(.leading, -QuietButton.beside)
             }
             .padding(20)
             .frame(maxWidth: .infinity, alignment: .leading)
         }
-        .presentationDetents([.medium, .large])
+        .modifier(AttentionSheetStyle())
         .onChange(of: phone.question?.options.map(\.id)) { (draft, problem) = (nil, nil) }
     }
 
@@ -598,14 +599,14 @@ struct AttentionChoiceSheet: View {
                 Text((draft.act == .decline ? "Your calendar answers \"declined\". " : "") + "To \(draft.draft.to)")
                     .font(.caption).foregroundStyle(.secondary)
                 Text(draft.draft.text)
-                HStack {
+                AttentionButtons {
                     button(draft.act == .decline ? "Decline" : "Send", filled: true) { await approve(option) }
                     button("Not now") { self.draft = nil }
                 }
             } else {
                 let acts = option.row.filter { $0.enabled && !$0.more }
                 ForEach(Array(stride(from: 0, to: acts.count, by: 2)), id: \.self) { index in
-                    HStack {
+                    AttentionButtons {
                         ForEach(acts[index..<min(index + 2, acts.count)]) { choice in
                             let words = AttentionWords.text(choice.word) ?? ""
                             button(words, filled: choice.primary) { await press(choice, option, about) }
@@ -705,14 +706,16 @@ struct AttentionPreviewSheet: View {
         return draft.effect == .decline ? "Decline" : "Send"
     }
 
-    var body: some View {
+    var body: some View { AttentionSheet { content } }
+
+    private var content: some View {
         VStack(alignment: .leading, spacing: 16) {
             Text(title).font(.headline)
             if timed {
                 Picker("Minutes", selection: $minutes) {
                     ForEach(Self.choices(preview), id: \.self) { Text("\($0) min").tag($0) }
                 }
-                .pickerStyle(.segmented)
+                .modifier(MinutesPicker())
                 .disabled(busy)
                 .onChange(of: minutes) { draft = nil }
             }
@@ -733,18 +736,15 @@ struct AttentionPreviewSheet: View {
                 Text(told.line)
             }
             if let problem { Text(problem).foregroundStyle(.red) }
-            HStack {
+            AttentionButtons {
                 if followed == nil {
                     Button(confirm) { Task { await proceed() } }
                         .prominentButtonStyle()
                         .disabled(busy)
                 }
-                Button(followed != nil ? "Done" : preview.act == .decline ? "Keep" : "Cancel", role: .cancel) { dismiss() }
+                QuietButton(followed != nil ? "Done" : preview.act == .decline ? "Keep" : "Cancel") { dismiss() }
             }
         }
-        .padding(20)
-        .frame(maxWidth: .infinity, alignment: .leading)
-        .presentationDetents([.medium])
     }
 
     private func proceed() async {

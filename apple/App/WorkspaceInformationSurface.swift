@@ -25,6 +25,9 @@ enum WorkspaceStartMetrics {
         if compactHeight { return 8 }
         return regularWidth ? 48 : 24
     }
+
+    /// Large text, or a phone on its side: pinned, the logo and the checks would leave the list no height at all.
+    static func flows(accessibilitySize: Bool, compactHeight: Bool) -> Bool { accessibilitySize || compactHeight }
 }
 
 struct WorkspaceStartLayout<Brand: View, Heading: View, Rows: View, Footer: View>: View {
@@ -36,6 +39,10 @@ struct WorkspaceStartLayout<Brand: View, Heading: View, Rows: View, Footer: View
     #if os(iOS)
     @Environment(\.horizontalSizeClass) private var widthClass
     @Environment(\.verticalSizeClass) private var heightClass
+    @Environment(\.dynamicTypeSize) private var typeSize
+    private var flows: Bool {
+        WorkspaceStartMetrics.flows(accessibilitySize: typeSize.isAccessibilitySize, compactHeight: heightClass == .compact)
+    }
     private var brandTop: CGFloat {
         WorkspaceStartMetrics.brandTop(regularWidth: widthClass == .regular, compactHeight: heightClass == .compact)
     }
@@ -47,7 +54,7 @@ struct WorkspaceStartLayout<Brand: View, Heading: View, Rows: View, Footer: View
         #if os(iOS)
         // The whole page pulls to refresh: the rows alone do not bounce while they fit, and may be empty.
         ScrollView {
-            page.containerRelativeFrame(.vertical)
+            if flows { flowingPage } else { page.containerRelativeFrame(.vertical) }
         }
         .scrollBounceBehavior(.always, axes: .vertical)
         #else
@@ -59,13 +66,16 @@ struct WorkspaceStartLayout<Brand: View, Heading: View, Rows: View, Footer: View
         #endif
     }
 
+    /// The logo and its line stay moderate at the largest text sizes: what a person came for is below them.
     private var brandBlock: some View {
-        brand().frame(maxWidth: 440).padding(.horizontal, 16).padding(.top, brandTop).padding(.bottom, 8)
+        brand().dynamicTypeSize(...DynamicTypeSize.accessibility1)
+            .frame(maxWidth: 440).padding(.horizontal, 16).padding(.top, brandTop).padding(.bottom, 8)
     }
 
     #if os(macOS)
     /// About two rows: less room than this for a longer directory would only show a slit of it.
     private var usableRowsHeight: CGFloat { min(contentHeight ?? 120, 120) }
+    #endif
 
     private var flowingPage: some View {
         VStack(spacing: 0) {
@@ -81,7 +91,6 @@ struct WorkspaceStartLayout<Brand: View, Heading: View, Rows: View, Footer: View
         }
         .frame(maxWidth: .infinity)
     }
-    #endif
 
     private var page: some View {
         VStack(spacing: 0) {

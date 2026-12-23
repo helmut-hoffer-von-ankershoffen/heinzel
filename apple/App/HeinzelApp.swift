@@ -2470,6 +2470,18 @@ struct ConnectionView: View {
         let appBuild = AppBuildObservation.bridgeMember(
             heinzelAppBuild, observation: try? JSONDecoder().decode(AppBuildObservation.self, from: appBuildObservation)
         )
+        #if os(iOS)
+        var view = workspaceView(page, obscured: obscured, appBuild: appBuild, scope: scope)
+        view.surroundings = PageSurroundings(windowControls: windowControls, textScale: PageSurroundings.textScale(body: bodyText, width: pageWidth))
+        return view.id(endpoint.url).id(revision)
+        #else
+        return workspaceView(page, obscured: obscured, appBuild: appBuild, scope: scope).id(endpoint.url).id(revision)
+        #endif
+    }
+
+    private func workspaceView(_ page: WorkspacePage, obscured: Bool, appBuild: String, scope: Int) -> WorkspaceView {
+        let endpoint = page.endpoint
+        let revision = page.id
         return WorkspaceView(endpoint: endpoint, isObscured: obscured,
                       registerPage: { pageSessions.register($0, page: revision) },
                       reportsWidgetActivity: mayRefreshWidgetActivity && !obscured,
@@ -2616,8 +2628,6 @@ struct ConnectionView: View {
             // A staged page paints before it is current, and WebKit does not repeat the colour then.
             workspaceBackgrounds[revision] = color
         })
-            .id(endpoint.url)
-            .id(revision)
     }
 
     @ViewBuilder
@@ -2636,8 +2646,14 @@ struct ConnectionView: View {
                 .opacity(obscured ? 0 : 1)
                 #if os(iOS)
                 .background {
-                    if !obscured { (workspaceBackgrounds[loadRevision] ?? Color("StartupBackground")).ignoresSafeArea(.container) }
+                    // Behind the keyboard too: the page ends above it, and its rounded corners show what lies behind.
+                    if !obscured { (workspaceBackgrounds[loadRevision] ?? Color("StartupBackground")).ignoresSafeArea() }
                 }
+                .onGeometryChange(for: CGSize.self) { proxy in
+                    guard #available(iOS 26.0, *) else { return .zero }
+                    return PageSurroundings.windowControls(corner: proxy.containerCornerInsets.topLeading)
+                } action: { windowControls = $0 }
+                .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { pageWidth = $0 }
                 #endif
                 .allowsHitTesting(!obscured)
                 .task(id: loadingWorkspace) {
@@ -2762,6 +2778,14 @@ struct ConnectionView: View {
                         .foregroundStyle(ConnectionPalette.warning)
                         .connectionPanel()
                 }
+                #if os(iOS)
+                if widgetsNeedLink {
+                    Label(WorkspaceWidgetsNotice.text(device: WorkspaceTailnet.deviceWord), systemImage: "square.grid.2x2")
+                        .font(.footnote)
+                        .foregroundStyle(ConnectionPalette.ink)
+                        .connectionPanel()
+                }
+                #endif
                 if let problem, problem != .signIn {
                     Button("Retry " + workspaceName(endpoint.origin), systemImage: "arrow.clockwise") {
                         showConnection = false
@@ -2778,14 +2802,6 @@ struct ConnectionView: View {
                             Text(syncStatus).font(.footnote).foregroundStyle(ConnectionPalette.muted)
                         }
                     }
-                #if os(iOS)
-                if widgetsNeedLink {
-                    Label(WorkspaceWidgetsNotice.text(device: WorkspaceTailnet.deviceWord), systemImage: "square.grid.2x2")
-                        .font(.footnote)
-                        .foregroundStyle(ConnectionPalette.ink)
-                        .connectionPanel()
-                }
-                #endif
                     .connectionPanel()
                 } else if endpoint.origin.scheme == "http" {
                     Label(CloudSignInCapability.detail(.notInBuild), systemImage: "icloud.slash")
@@ -2810,6 +2826,12 @@ struct ConnectionView: View {
         }
         #if os(iOS)
         .refreshable { directoryRevision += 1; await refreshConnectionStatus(for: endpoint) }
+        .task(id: endpoint.origin) {
+            let store = WidgetCredentialStore.configured()
+            widgetsNeedLink = WorkspaceWidgetsNotice.shows(
+                source: recentWorkspaces.first { $0.address == endpoint.origin.absoluteString }?.source,
+                available: store != nil, signedIn: store?.capture() != nil)
+        }
         #endif
     }
 
@@ -2826,12 +2848,6 @@ struct ConnectionView: View {
             } else {
                 Text(problem.detail(at: endpoint.origin, probe: directoryResults[endpoint.origin],
                                     deviceOnTailnet: deviceOnTailnet, device: WorkspaceTailnet.deviceWord))
-        .task(id: endpoint.origin) {
-            let store = WidgetCredentialStore.configured()
-            widgetsNeedLink = WorkspaceWidgetsNotice.shows(
-                source: recentWorkspaces.first { $0.address == endpoint.origin.absoluteString }?.source,
-                available: store != nil, signedIn: store?.capture() != nil)
-        }
                     .font(.callout)
                     .foregroundStyle(ConnectionPalette.muted)
             }
@@ -3367,7 +3383,8 @@ struct ConnectionView: View {
     private var connectSheet: some View {
         Group {
             if let connectFlow {
-                WorkspaceConnectSheet(flow: connectFlow, warning: ConnectionPalette.warning, choose: chooseInConnectSheet)
+                WorkspaceConnectSheet(flow: connectFlow, warning: ConnectionPalette.warning,
+                                      keeps: confirmedOrigin.map { workspaceName($0) }, choose: chooseInConnectSheet)
             }
         }
         .foregroundStyle(ConnectionPalette.ink)
@@ -3464,6 +3481,13 @@ struct ConnectionView: View {
             connection: connection, target: target, document: { target.flatMap { pageSessions.view(for: $0.page) } })
     }
 
+    /// The start of everything on a new phone: the words name the buttons as they are on the Mac.
+    private static let whereTheLinkIs =
+        "On your Mac, open Heinzel, then Settings, Share over Tailscale, Copy sign-in link. Send it to this device and paste it here."
+    #if os(iOS)
+    @State private var entrySheetHeight: CGFloat = 200
+    #endif
+
     private var linkEntrySheet: some View {
         ScrollView {
             VStack(alignment: .leading, spacing: 12) {
@@ -3473,7 +3497,9 @@ struct ConnectionView: View {
                         .keyboardShortcut(.cancelAction)
                         #endif
                 }
-                linkField("Sign-in URL", submit: connectDraft)
+                linkField("Sign-in link", submit: connectDraft)
+                Text(Self.whereTheLinkIs).font(.footnote).foregroundStyle(ConnectionPalette.muted)
+                    .fixedSize(horizontal: false, vertical: true)
                 if let error {
                     Label(error, systemImage: "exclamationmark.circle").font(.footnote)
                         .foregroundStyle(ConnectionPalette.warning)
@@ -3481,6 +3507,9 @@ struct ConnectionView: View {
             }
             .frame(maxWidth: 440, alignment: .leading).padding(20)
             .frame(maxWidth: .infinity)
+            #if os(iOS)
+            .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { entrySheetHeight = $0 }
+            #endif
         }
         .background(ConnectionPalette.appSurface)
         .foregroundStyle(ConnectionPalette.ink).environment(\.colorScheme, .light)
@@ -3492,7 +3521,7 @@ struct ConnectionView: View {
                 AccessibilityNotification.Announcement(message).post()
             }
         }
-        .presentationDetents([.height(dynamicTypeSize.isAccessibilitySize ? 300 : (error == nil ? 160 : 215)), .large])
+        .presentationDetents([.height(max(160, entrySheetHeight)), .large])
         .presentationDragIndicator(.visible)
         #else
         .frame(minWidth: 380, idealWidth: 420, minHeight: 160, idealHeight: 200)
