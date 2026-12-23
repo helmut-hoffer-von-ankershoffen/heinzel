@@ -48,6 +48,13 @@ def test_every_command_hz_shows_exists_with_its_options_and_arguments(root):
         ("Store it: hz system credential set.", "hz system credential set: Missing parameter: name"),
         ("hz ui", "hz ui only shows its help"),
         ("Run `hz ui` to start it.", "hz ui only shows its help"),
+        ("hz organisation sync", "hz has no command 'organisation'"),
+        ("hz workflows sessions", "hz has no command 'workflows'"),
+        ("hz config set hz.log_level DEBUG", "hz has no command 'config'"),
+        ("hz heinzel discover assets", "hz heinzel discover takes no 'assets'"),
+        ("hz team show payments", "hz team show takes no 'payments'"),
+        ("Report first: hz report <id> heartbeat", "hz report has no command before 'heartbeat'"),
+        ("Run hz\nsystem nope.", "hz system has no command 'nope'"),
     ],
 )
 def test_a_command_that_does_not_work_is_found(root, text, why):
@@ -68,10 +75,31 @@ def test_a_command_that_does_not_work_is_found(root, text, why):
         "`hz system plugin enable/disable NAME` switches it.",
         "`hz clock` comes with a plugin.",
         "`hz system doctor --help`",
+        "hz doesn't know your handle yet.",
+        "hz ui restart did not finish",
+        "hz system config set ai.access.model openai:{}, or set its endpoint",
+        "`hz --install-completion`",
     ],
 )
 def test_prose_placeholders_and_working_commands_pass(root, text):
     assert [why for one in in_python(f"def advise():\n    msg = {text!r}") if (why := problem(one, root))] == []
+
+
+@pytest.mark.parametrize(
+    "file",
+    [
+        "copier.yml",
+        "docs/_data/catalog.json",
+        "docs/scenes.toml",
+        "scripts/generate_docs.py",
+        "src/heinzel/modules/telemetry/_render.py",
+        "template/Makefile",
+        "template/README.md.jinja",
+        "template/SECURITY.md.jinja",
+    ],
+)
+def test_the_sources_a_person_reads_are_read(file):
+    assert [one for one in printed() if one.file == file]
 
 
 def test_the_texts_of_python_are_read_with_their_values_and_constants():
@@ -84,6 +112,9 @@ def advice(name):  # `hz comment`
     if name == "hz app":
         return f"Run `hz system keep {name}` or " "`hz system info`"
     return say(FIX, f"{FIX} --json")
+def compose(name, words):
+    run(shlex.join(["hz", "comment", name, *words]))
+    say("Run `hz org {} now`".format(name))
 """
     found = {(one.text, one.told) for one in in_python(source)}
     assert found == {
@@ -93,6 +124,8 @@ def advice(name):  # `hz comment`
         ("system keep {}", True),
         ("system info", True),
         ("system info --json", True),
+        ("comment {} ...", True),
+        ("org {} now", True),
     }
 
 
@@ -105,8 +138,20 @@ let hint = "Run hz app \\(verb) again"
 const wait = (ms) => sleep<number>(ms);
 /** Until `hz ui` answers: Promise<void> */
 const done = () => 1; // `hz comment`
+<p>Run hz system keep {name} now</p>
+let long = THREE
+  Run hz system
+  Or `hz app doctor`.
+  THREE
 """
-    assert [one.text for one in in_code(code)] == ["ui open", "system keep {} now", "app {} again"]
+    assert [one.text for one in in_code(code.replace("THREE", '"""'))] == [
+        "ui open",
+        "system keep {} now",
+        "app {} again",
+        "system keep {} now",
+        "system",
+        "app doctor",
+    ]
     document = """
 Run `hz system info`.
 ```bash
