@@ -9,6 +9,7 @@ import pytest
 
 from heinzel import Event, HeinzelError
 from heinzel.modules.org import _invitation_service
+from heinzel.modules.org._attention_consent import ELSEWHERE
 from heinzel.modules.org._attention_service import FEATURE
 from heinzel.modules.org._attention_store import opened
 from heinzel.modules.org._invitation_service import InvitationReads
@@ -282,6 +283,33 @@ def test_one_far_ahead_that_moved_shows_its_new_time_first(world, one, response,
     assert (said["written"], said["moved"], world.declined) == (False, times(world.events[0]), [])
     assert respond(world, response, **said["moved"]).json()["written"] is True
     assert world.declined == ["far"]
+
+
+@pytest.mark.parametrize("to", [5, 30], ids=["in-5-days", "in-30-days"])
+@pytest.mark.parametrize("response", ["accepted", "tentative", "declined"])
+def test_one_shown_for_tomorrow_that_moved_far_away_shows_its_new_time_first(world, one, response, to):
+    """The countdown's read does not hold it any more: it is asked for by its id."""
+    seen = times(invited("far", 1440, 1470))
+    world.events = [invited("far", to * 1440, to * 1440 + 30)]
+    asked = one(lambda: world.events[0])
+    said = respond(world, response, **seen).json()
+    assert (said["written"], said["moved"], world.declined) == (False, times(world.events[0]), [])
+    assert asked == ["window", "far"], "one more request"
+    again = respond(world, response, **said["moved"]).json()
+    assert (again["written"], again["checked"], world.declined) == (True, True, ["far"])
+
+
+def test_one_shown_for_tomorrow_that_is_gone_or_cannot_be_asked_for_is_not_answered(world, one):
+    seen = times(invited("far", 1440, 1470))
+    one(lambda: None)
+    assert _invitation_service.GONE in respond(world, "accepted", **seen).text
+
+    def fails() -> Event | None:
+        raise HeinzelError(OUTSIDE)
+
+    one(fails)
+    assert ELSEWHERE in respond(world, "accepted", **seen).text, "it isn't at its time any more, that much is read"
+    assert world.declined == []
 
 
 @pytest.mark.parametrize("left", [None, "cancelled"])

@@ -616,18 +616,21 @@ def test_an_invitation_on_a_card_is_not_answered_for_another_time(world, respons
 
 
 @pytest.mark.parametrize("response", ["accepted", "tentative", "declined"])
-@pytest.mark.parametrize(("days", "why"), [(5, MOVED), (30, ELSEWHERE), (None, ELSEWHERE)])
-def test_one_shown_for_tomorrow_that_moved_away_is_not_answered(world, response, days, why):
+@pytest.mark.parametrize("days", [5, 30, None])
+def test_one_shown_for_tomorrow_that_moved_away_is_not_answered(world, response, days):
     """The read around now does not hold it any more: that is an answer too, not a calendar nobody could read."""
     tomorrow = _meeting("next", 1440, 1470).model_copy(update={"response": "pending"})
     world.events[1:] = [] if days is None else [tomorrow]
     if days is not None:
         moved = {name: getattr(tomorrow, name) + timedelta(days=days - 1) for name in ("start", "end")}
         world.events[1] = tomorrow.model_copy(update=moved)
-    refused = answer(world, response, **epochs(tomorrow))
-    assert refused.status_code >= 400
-    assert why in refused.text
+    said = answer(world, response, **epochs(tomorrow))
     assert world.declined == []
+    if days == 5:  # among the invitations' days, which this connector is asked for: it reads no event by its id
+        assert said.json()["moved"] == epochs(world.events[1])
+    else:
+        assert said.status_code >= 400
+        assert ELSEWHERE in said.text
 
 
 def test_one_that_is_not_there_while_a_calendar_fails_may_still_be_accepted(world):

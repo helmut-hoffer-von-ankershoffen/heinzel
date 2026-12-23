@@ -306,6 +306,11 @@ def _one(reads: Reads, provider: str, event_id: str) -> CalendarEvents:
     return CalendarEvents(provider=provider, events=[event], at=clock(), complete=False)
 
 
+def _fresh(found: CalendarEvents, event_id: str) -> Event | None:
+    """The event as a read of now has it, not as an old one had."""
+    return next((event for event in found.events if event.id == event_id and event_id not in found.old), None)
+
+
 def answer_one(  # noqa: PLR0913, PLR0917 - which one, the answer and how it was seen
     reads: Reads,
     provider: str,
@@ -316,8 +321,8 @@ def answer_one(  # noqa: PLR0913, PLR0917 - which one, the answer and how it was
 ) -> CalendarAnswered:
     """Answer one invitation, read again first; `seen` are its times on the screen, None where it has none to compare.
 
-    One further ahead than the countdown reads is asked for by itself. One that moved is not answered: its times now
-    come back, to be shown first.
+    One that isn't in the countdown's read is asked for by itself: it is further ahead, or it moved there since it was
+    shown. One that moved is not answered: its times now come back, to be shown first.
 
     Raises:
         HeinzelError: If it is gone, a Decline can't be checked, another answer is on its way, or the calendar refused.
@@ -325,7 +330,9 @@ def answer_one(  # noqa: PLR0913, PLR0917 - which one, the answer and how it was
     far = seen is not None and seen[0] > (clock() + NEAR).timestamp()
     found: CalendarEvents | None = None
     try:
-        found = _one(reads, provider, event_id) if far else reads.near()
+        found = None if far else reads.near()
+        if far or (seen is not None and found is not None and _fresh(found, event_id) is None):
+            found = _one(reads, provider, event_id)
     except HeinzelError as exc:  # an unreadable calendar can still take an Accept or a Maybe (ADR 0181)
         if str(exc) == GONE:
             raise
@@ -335,8 +342,7 @@ def answer_one(  # noqa: PLR0913, PLR0917 - which one, the answer and how it was
             raise HeinzelError(UNREAD)
         return found
 
-    fresh = [] if found is None else [event for event in found.events if event.id not in found.old]
-    event = next((event for event in fresh if event.id == event_id), None)
+    event = None if found is None else _fresh(found, event_id)
     if event is not None and seen is not None and not event.all_day:
         now = (int(event.start.timestamp()), int(event.end.timestamp()))
         if now != seen:
