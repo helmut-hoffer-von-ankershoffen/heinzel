@@ -4,11 +4,13 @@
 import { act, cleanup, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { createMemoryRouter, RouterProvider } from "react-router";
-import { afterEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { routes } from "@/App";
+import { dropSessionToken } from "@/api/token";
 import { Providers, queryClient } from "@/app/providers";
 import { queueDurableSend, withoutWords, withWords } from "@/chat/durableDraft";
 import { base } from "@/test/chat";
+import { ownComputer } from "@/test/ownComputer";
 import { expectAccessible, mockApi } from "@/test/render";
 import { renderAt } from "@/test/renderApp";
 
@@ -148,6 +150,7 @@ const remember = (pending: object) =>
   );
 const line = (kind: string) => document.querySelector<HTMLElement>(`[data-message-state="${kind}"]`);
 
+beforeEach(ownComputer);
 afterEach(() => {
   vi.useRealTimers();
   sessionStorage.clear();
@@ -636,4 +639,63 @@ describe("Leave it on a message hz never got keeps every other word", () => {
     expect(withoutWords("B", "A")).toBe("B");
     expect(withoutWords("Abc", "A")).toBe("Abc");
   });
+});
+
+describe("an unsent message kept on this computer", () => {
+  const KEY = `hz.durable.composer.${helmi}`;
+  const kept = (text: string, more: object = {}) =>
+    JSON.stringify({
+      version: 1,
+      session_id: helmi,
+      saved_at: Date.now(),
+      text,
+      pending: null,
+      agentPending: null,
+      checkInRequest: null,
+      ...more,
+    });
+  const pause = (ms: number) => new Promise((done) => setTimeout(done, ms));
+
+  it("is not written again after signing out, when a message was on its way", async () => {
+    sessionStorage.setItem("hz.token", "session");
+    let answer: ((response: object) => void) | undefined;
+    journal([], undefined, {
+      "/api/heinzel/chat": () =>
+        new Promise((done) => {
+          answer = done as (response: object) => void;
+        }),
+    });
+    renderAt("/doctor");
+    await send("My private words");
+    await waitFor(() => expect(answer).toBeDefined());
+    act(() => dropSessionToken());
+    expect(localStorage.getItem(KEY)).toBeNull();
+    await act(async () => {
+      answer?.({ status: 401, body: { error: "Sign in" } });
+      await pause(300);
+    });
+    expect(localStorage.getItem(KEY)).toBeNull();
+  });
+
+  it("is not called failed in a second window while the first one waits for the answer", async () => {
+    const { turns } = journal([{ id: "done", text: "Hi", status: "completed" }]);
+    renderAt("/doctor");
+    const panel = await chat();
+    await waitFor(() => expect(panel.getByLabelText("Message Helmi")).toBeEnabled());
+    const firstWindow = async (pending: object) => {
+      const value = kept("Good morning", { pending });
+      localStorage.setItem(KEY, value);
+      await act(async () => {
+        window.dispatchEvent(new StorageEvent("storage", { key: KEY, newValue: value, storageArea: localStorage }));
+        await pause(200);
+      });
+    };
+    await firstWindow({ request_id: "r-9", message: "Good morning" });
+    const early = panel.queryByText(/Not sent/);
+    turns.push({ id: "r-9", text: "Good morning", status: "pending", at: new Date().toISOString() });
+    await firstWindow({ request_id: "r-9", message: "Good morning", accepted: true });
+    Object.assign(turns[1] as Turn, { status: "unresolved", running: true });
+    await act(() => pause(4500));
+    expect([early, panel.queryByText(/Not answered/)]).toEqual([null, null]);
+  }, 20_000);
 });

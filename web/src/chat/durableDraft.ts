@@ -1,10 +1,23 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { registerReloadHold, registerUpdatePreparation } from "@/features/runtime/updates/work";
-import { isLocalServer } from "@/lib/browser";
-import { DRAFT_KEPT_MS, DRAFT_PREFIX as PREFIX } from "@/lib/keptDrafts";
+import { DRAFT_KEPT_MS, expireDrafts, keptOnDisk, DRAFT_PREFIX as PREFIX, writingStopped } from "@/lib/keptDrafts";
 
-/** On this computer's own workspace a draft outlives the app (a day); elsewhere it stays with the tab. */
-const store = (): Storage => (isLocalServer() ? localStorage : sessionStorage);
+/** In the Mac app on its own workspace a draft outlives the app (a day); where the page can't tell, it stays in the tab. */
+const store = (): Storage => (keptOnDisk() ? localStorage : sessionStorage);
+
+/** An older version kept it in the tab: take that over once, so that the update that brings this loses nothing. */
+function takeOverTab(key: string): void {
+  if (store() === sessionStorage) return;
+  try {
+    const old = sessionStorage.getItem(key);
+    if (old === null || localStorage.getItem(key) !== null) return;
+    const saved = JSON.parse(old) as object;
+    localStorage.setItem(key, JSON.stringify({ ...saved, saved_at: Date.now() }));
+    sessionStorage.removeItem(key);
+  } catch {
+    // Unreadable: the chat says so when it reads it.
+  }
+}
 const REQUEST_ID = /^[A-Za-z0-9][A-Za-z0-9_-]{0,127}$/;
 
 export type DurableRequest = {
@@ -47,6 +60,7 @@ function isRequest(value: unknown): value is DurableRequest {
 
 function read(key: string, sessionId: string): { state: DurableComposerState; error: boolean } {
   try {
+    takeOverTab(key);
     const raw = store().getItem(key);
     if (raw === null) return { state: empty(), error: false };
     const value: unknown = JSON.parse(raw);
@@ -91,6 +105,7 @@ function write(key: string, sessionId: string, state: DurableComposerState): voi
     if (store().getItem(key) !== null) throw new Error("The saved message could not be cleared.");
     return;
   }
+  if (store() === localStorage && writingStopped()) return; // signed out: nothing of it goes back to disk
   const value: SavedComposer = { version: 1, session_id: sessionId, saved_at: Date.now(), ...state };
   const encoded = JSON.stringify(value);
   store().setItem(key, encoded);
@@ -175,7 +190,10 @@ export function takeDurableSend(sessionId: string, shown: string, now: () => num
 /** Keep unsent and idempotently retryable work in this tab, scoped to one durable session. */
 export function useDurableDraft(sessionId: string) {
   const key = `${PREFIX}${sessionId}`;
-  const [initial] = useState(() => read(key, sessionId));
+  const [initial] = useState(() => {
+    expireDrafts();
+    return read(key, sessionId);
+  });
   const [state, setState] = useState(initial.state);
   const stateRef = useRef(state);
   const [storageError, setStorageError] = useState(initial.error);
@@ -236,14 +254,16 @@ export function useDurableDraft(sessionId: string) {
     return () => window.removeEventListener(PREFILLED, prefilled);
   }, [key, recoveryBlocked, sessionId]);
 
-  // Another window of this chat saved a newer text (they share the kept draft on this computer): the newest edit wins.
+  // Another window of this chat saved a newer text (they share the kept text on this computer): the newest edit wins.
   useEffect(() => {
     const changed = (event: StorageEvent) => {
       if (event.key !== key || event.storageArea !== localStorage || recoveryBlocked) return;
       const { state: saved, error } = read(key, sessionId);
       if (error) return;
-      stateRef.current = saved;
-      setState(saved);
+      // Only the text: a message the other window is sending is its own to answer, not a failure of this one.
+      const next = { ...stateRef.current, text: saved.text };
+      stateRef.current = next;
+      setState(next);
     };
     window.addEventListener("storage", changed);
     return () => window.removeEventListener("storage", changed);

@@ -1,7 +1,7 @@
 import { act, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { createMemoryRouter, RouterProvider } from "react-router";
-import { afterEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { routes } from "@/App";
 import { daemonStatusKey } from "@/api/daemon";
 import { Providers, queryClient } from "@/app/providers";
@@ -11,6 +11,7 @@ import { preserveUpdateWork } from "@/features/runtime/updates/work";
 import { HeinzelPage } from "@/heinzel/HeinzelPage";
 import { frame } from "@/test/chat";
 import { config, shell } from "@/test/fixtures";
+import { ownComputer } from "@/test/ownComputer";
 import { expectAccessible, mockApi } from "@/test/render";
 import { renderAt } from "@/test/renderApp";
 
@@ -84,6 +85,7 @@ const approvedChat = {
   messages: [{ role: "action", text: "Ran `hz heinzel schedule-control`: schedule active" }],
 };
 
+beforeEach(ownComputer);
 afterEach(() => sessionStorage.clear());
 
 describe("personal conversation links", () => {

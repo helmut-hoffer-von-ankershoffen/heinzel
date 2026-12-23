@@ -2,7 +2,7 @@
 // server, and is kept in sessionStorage for this tab only. No cookie: another site can't make the browser send it.
 // A paired device's token (ADR 0046) lives in localStorage, so the installed app reopens from the Dock without a link;
 // the session token, when there is one, comes first.
-import { forgetDrafts } from "@/lib/keptDrafts";
+import { noteSignIn } from "@/lib/keptDrafts";
 
 const KEY = "hz.token";
 export const DEVICE_KEY = "hz.device";
@@ -86,7 +86,7 @@ export function authorityEpoch(): number {
 
 export function notifyAuthorityChange(): void {
   authorityEpoch();
-  if (token() === null) forgetDrafts(); // signed out: what was typed here is not kept for the next person
+  noteSignIn(token() !== null); // signed out: what was typed here is not kept for the next person
   for (const listener of authorityListeners) listener();
 }
 

@@ -1,9 +1,11 @@
 import { act, renderHook } from "@testing-library/react";
-import { afterEach, expect, it } from "vitest";
+import { afterEach, beforeEach, expect, it } from "vitest";
 import { dropSessionToken } from "@/api/token";
 import { reloadHeld } from "@/features/runtime/updates/work";
+import { ownComputer } from "@/test/ownComputer";
 import { useDurableDraft } from "./durableDraft";
 
+beforeEach(ownComputer);
 afterEach(() => {
   sessionStorage.clear();
   localStorage.clear();
@@ -108,4 +110,39 @@ it("shows the newer text another window of the same chat saved", () => {
     window.dispatchEvent(new StorageEvent("storage", { key: KEPT, newValue: newer, storageArea: localStorage }));
   });
   expect(hook.result.current.state.text).toBe("Newer from the other window");
+});
+
+const OLD_KEY = "hz.durable.composer.session-old";
+const keptText = (id: string, text: string, savedAt = Date.now()) =>
+  JSON.stringify({
+    version: 1,
+    session_id: id,
+    saved_at: savedAt,
+    text,
+    pending: null,
+    agentPending: null,
+    checkInRequest: null,
+  });
+
+it("takes over the text the tab kept before this version, once", () => {
+  sessionStorage.setItem(KEPT, keptText("session-keep", "Typed before the update"));
+  expect(renderHook(() => useDurableDraft("session-keep")).result.current.state.text).toBe("Typed before the update");
+  expect(localStorage.getItem(KEPT)).toContain("Typed before the update");
+  expect(sessionStorage.getItem(KEPT)).toBeNull();
+});
+
+it("removes every text kept longer than a day at the start, also of a chat that is never opened again", () => {
+  localStorage.setItem(OLD_KEY, keptText("session-old", "Old words", Date.now() - 48 * 3_600_000));
+  renderHook(() => useDurableDraft("another-chat"));
+  expect(localStorage.getItem(OLD_KEY)).toBeNull();
+});
+
+it("keeps the text in the tab only where the page can't tell that it is this computer", () => {
+  delete (window as Window & { heinzelDesktop?: object }).heinzelDesktop; // a browser at localhost may be a tunnel
+  const hook = renderHook(() => useDurableDraft("session-keep"));
+  act(() => {
+    hook.result.current.update({ text: "Stays in the tab" });
+  });
+  expect(localStorage.getItem(KEPT)).toBeNull();
+  expect(sessionStorage.getItem(KEPT)).toContain("Stays in the tab");
 });

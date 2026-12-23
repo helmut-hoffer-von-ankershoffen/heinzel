@@ -5,6 +5,7 @@ import { dropStaleDevice, dropStaleSession, followSessions, pairDevice } from "@
 import { adoptToken, deviceToken, followTokenLinks, sessionToken } from "@/api/token";
 import { MenuBarSurface, menuBarMode, menuBarSurface } from "@/layout/MenuBarCalendar";
 import { applyTheme } from "@/layout/theme";
+import { expireDrafts } from "@/lib/keptDrafts";
 import { focusPressedButtons } from "@/lib/pressFocus";
 import { captureInstallPrompt } from "@/pwa/install";
 import { registerServiceWorker } from "@/pwa/register";
@@ -25,6 +26,7 @@ if (surface) {
   applyTheme(mode ?? undefined);
   // The Mac window keeps its page and loads it again with a fresh token: only the fragment changes, so reload here.
   followTokenLinks();
+  expireDrafts(); // what was kept for longer than a day goes, whichever chat it was in
   adoptToken();
   // The app's splash never belongs to the panel.
   document.getElementById("splash")?.remove();

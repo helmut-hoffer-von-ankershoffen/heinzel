@@ -1,7 +1,9 @@
-import { afterEach, expect, it } from "vitest";
+import { afterEach, beforeEach, expect, it } from "vitest";
+import { ownComputer } from "@/test/ownComputer";
 import { prefillDurableDraft, queueDurableSend, takeDurableSend } from "./durableDraft";
 
 const id = "hz-01ARZ3NDEKTSV4RRFFQ69G5FAV";
+beforeEach(ownComputer);
 afterEach(() => sessionStorage.clear());
 
 it("queues text to send at once in an empty composer, taken once when the chat shows that text (ADR 0170)", () => {

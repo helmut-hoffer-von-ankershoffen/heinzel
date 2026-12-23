@@ -1,14 +1,16 @@
 import { screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { afterEach, describe, expect, it } from "vitest";
+import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { FIXTURES } from "@/calendar/fixtures";
 import { doctorCards, eventCards, jobCards, type TodayCard } from "@/chat/today";
 import { assertActionStructure } from "@/components/PaneActions";
 import { base } from "@/test/chat";
 import { doctor } from "@/test/fixtures";
+import { ownComputer } from "@/test/ownComputer";
 import { expectAccessible, mockApi } from "@/test/render";
 import { renderAt } from "@/test/renderApp";
 
+beforeEach(ownComputer);
 afterEach(() => {
   sessionStorage.clear();
   localStorage.clear();

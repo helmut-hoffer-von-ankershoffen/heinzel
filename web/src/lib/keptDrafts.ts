@@ -1,14 +1,63 @@
 // Unsent chat messages kept on this computer (`@/chat/durableDraft`): for a day, and gone when the person signs out.
+import { nativeWorkspaces } from "@/layout/titlebar";
+import { isLocalServer } from "./browser";
+
 export const DRAFT_PREFIX = "hz.durable.composer.";
 export const DRAFT_KEPT_MS = 24 * 3_600_000;
 
-/** Forget every kept message, in this tab and on disk. */
-export function forgetDrafts(): void {
-  for (const area of [localStorage, sessionStorage]) {
+/**
+ * Whether the page can know that it is this computer's own workspace: the Mac app on its own server. A browser at
+ * `localhost` may be a tunnel to another computer, so it can't tell, and keeps a message in its tab only.
+ */
+export function keptOnDisk(): boolean {
+  const desktop = (window as Window & { heinzelDesktop?: { remoteWorkspace?: boolean } }).heinzelDesktop;
+  return isLocalServer() && nativeWorkspaces() !== undefined && desktop?.remoteWorkspace !== true;
+}
+
+const areas = (): Storage[] => {
+  const found: Storage[] = [];
+  for (const area of ["localStorage", "sessionStorage"] as const) {
     try {
-      for (const key of Object.keys(area)) if (key.startsWith(DRAFT_PREFIX)) area.removeItem(key);
+      found.push(window[area]);
     } catch {
-      // Storage blocked: nothing was kept.
+      // Storage blocked: nothing was kept there.
+    }
+  }
+  return found;
+};
+
+function eachKept(visit: (area: Storage, key: string) => void): void {
+  for (const area of areas()) {
+    try {
+      for (const key of Object.keys(area)) if (key.startsWith(DRAFT_PREFIX)) visit(area, key);
+    } catch {
+      // Storage blocked: nothing was kept there.
     }
   }
 }
+
+/** Forget every kept message, in this tab and on disk. */
+export function forgetDrafts(): void {
+  eachKept((area, key) => area.removeItem(key));
+}
+
+/** Remove what stands on disk for longer than a day, whatever chat it belongs to. */
+export function expireDrafts(now: number = Date.now()): void {
+  eachKept((area, key) => {
+    if (area !== localStorage) return;
+    try {
+      const saved = (JSON.parse(area.getItem(key) ?? "null") as { saved_at?: unknown } | null)?.saved_at;
+      if (typeof saved === "number" && now - saved > DRAFT_KEPT_MS) area.removeItem(key);
+    } catch {
+      // Not ours to read; the chat that owns it says so when it opens.
+    }
+  });
+}
+
+let signedOut = false;
+/** Said at every change of who is signed in: while nobody is, a message on its way is not written down again. */
+export function noteSignIn(signedIn: boolean): void {
+  if (!signedIn) forgetDrafts();
+  signedOut = !signedIn;
+}
+export const writingStopped = (): boolean => signedOut;
