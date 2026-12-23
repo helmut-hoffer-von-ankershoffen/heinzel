@@ -38,6 +38,7 @@ import { isLocalServer } from "@/lib/browser";
 import { contributionPath } from "@/lib/navigation";
 import { requestOperation } from "@/lib/operationRun";
 import { cn } from "@/lib/utils";
+import { useKeyboardOpen } from "@/lib/viewport";
 import { clock, groupWeek, nextEvent, rowState } from "./agendaModel";
 import { selectionText } from "./CalendarSummary";
 import { spanText } from "./calendarModel";
@@ -139,7 +140,9 @@ function Panel({ onClose }: { onClose: () => void }) {
   const phone = useMediaQuery("(max-width: 639px)");
   // A phone in landscape: the notices, the events and the actions don't fit one above the other, so they scroll together
   // under the title. The largest iPhones are 440 px high then.
-  const short = useMediaQuery("(max-height: 480px)");
+  // A short screen, or one the keyboard made short: the whole panel scrolls as one, so that no action ends outside it.
+  const keyboard = useKeyboardOpen();
+  const short = useMediaQuery("(max-height: 480px)") || keyboard;
   const fallbackLink = httpsOnly(state?.cards?.web_today);
   return (
     <section aria-label={t("calendar.title")} className="relative flex h-full min-h-0 flex-col">

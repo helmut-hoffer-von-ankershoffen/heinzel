@@ -1388,6 +1388,16 @@ def test_phone_bar_keeps_the_countdown_and_more_at_every_text_size(environment, 
 
 
 @pytest.mark.timeout(600)
+@pytest.mark.parametrize("engine", ["chromium", "webkit"])
+def test_mute_in_the_calendar_is_in_reach_with_the_keyboard_open_at_320_px(environment, tmp_path, engine):
+    """Every Mute of the calendar panel can be scrolled to and pressed on a 320 px phone while the keyboard is open."""
+    env, _recorded = environment
+    result = drive_ui_script(env, tmp_path, "calendar-keyboard.mjs", engine=engine, args=(engine,))
+    assert result["engine"] == engine
+    assert result["cases"] >= 2
+
+
+@pytest.mark.timeout(600)
 def test_phone_pages_never_pan_sideways(environment, tmp_path):
     """On 375 and 390 px touch viewports no main page, panel or dialog scrolls or pans horizontally."""
     env, _recorded = environment
