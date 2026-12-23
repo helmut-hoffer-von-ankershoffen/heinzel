@@ -9,6 +9,8 @@ __lazy_modules__ = [
 
 import logging
 import shlex
+from contextlib import suppress
+from pathlib import Path
 
 from packaging.requirements import Requirement
 from packaging.version import Version
@@ -18,6 +20,7 @@ from heinzel.kernel import (
     CorePin,
 )
 from heinzel.kernel._logging import get_logger, log_event
+from heinzel.modules.system import _channel_file
 from heinzel.modules.system._github import RateLimitedError
 from heinzel.modules.system._models import UpdateResult
 from heinzel.modules.system._service import DEFAULT_REPOSITORY, RELEASE_TIMEOUT
@@ -32,6 +35,7 @@ from heinzel.modules.system.updater._update_rules import (
     rate_limited_lookup,
     stays_line,
 )
+from heinzel.modules.system.updater._update_steps import Steps
 from heinzel.services.install import _chosen_wheel
 from heinzel.services.install._channels import (
     CANDIDATE_CHANNELS,
@@ -73,6 +77,49 @@ class UpdateChannels(UpdateInstall):
         # Isolation boundary: whatever the package source raises, the plan says it couldn't be asked.
         except Exception:  # noqa: BLE001
             return None
+
+    def _again(self, current: str) -> dict[str, str]:
+        """What an update by hand starts again, by its row's name, because hz can't read its own note of it."""
+        found: dict[str, str] = {}
+        if self._state is not None and _chosen_wheel.unsure(self._state.folder, self._installation.core_pin()):
+            found["Your choice"] = (
+                f"hz can't read whether you chose hz {shown_version(current)} yourself. This update replaces it as "
+                "soon as your channel has a newer one, and hz updates itself from then on."
+            )
+        if (signed := self._signed_list()) is not None and signed.unread:
+            found["Signed list"] = (
+                "hz can't read which signed release list it used last. This update starts again from today's."
+            )
+        return found
+
+    def _signed_list(self) -> _channel_file.ChannelFile | None:
+        repository, cache = getattr(self._releases, "repository", None), getattr(self._releases, "cache_dir", None)
+        if not isinstance(repository, str) or not isinstance(cache, Path):
+            return None
+        return _channel_file.ChannelFile(repository, cache)
+
+    def _looked_by_hand(self, current: str, channel: UpdateChannel) -> str | None:
+        """The newest release for a plan a person asks for: it sees what the update will, and changes no note."""
+        with _channel_file.by_hand("look"):
+            return self._asked_latest(current, channel)
+
+    def _by_hand(self, steps: Steps, source: str | None, current: str, channel: UpdateChannel) -> UpdateResult:
+        """The update a person started: it says what it starts again, then does (`_chosen_wheel`, `_channel_file`)."""
+        if source is not None:  # names its own release, and is noted as chosen
+            return self._update(source, current, channel)
+        for name, detail in (again := self._again(current)).items():
+            steps.again(name.lower().replace(" ", "-"), name, detail)
+        if "Signed list" in again and (signed := self._signed_list()) is not None:
+            with _channel_file.by_hand("start"), suppress(ChannelFileError, OSError):  # else the note stays as it is
+                signed.read(RELEASE_TIMEOUT)
+        result = self._update(source, current, channel)
+        if self._state is not None:
+            try:
+                _chosen_wheel.start_again(self._state.folder, self._installation.core_pin())
+            except (HeinzelError, OSError) as exc:  # the release still counts as chosen; the doctor says so
+                problem = type(exc).__name__
+                log_event(log, "update.own_wheel.unnoted", level=logging.WARNING, outcome="error", error=problem)
+        return result
 
     def _newest(self, channel: str, current: str) -> str:
         """The newest release on Beta or Dev, else on stable, asked now; the plan and `hz system channel` ask here.

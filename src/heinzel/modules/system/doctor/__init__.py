@@ -1,6 +1,7 @@
 """The doctor submodule of system: every module's health checks in one report, for people, agents and CI."""
 
 __lazy_modules__ = [
+    "heinzel.modules.system",
     "heinzel.modules.system.doctor._saved_state",
 ]
 
@@ -20,6 +21,7 @@ from heinzel.kernel import Installation, Prompter, ReleaseCache, user_config_dir
 from heinzel.kernel._lifecycle_repair import LifecycleRepair
 from heinzel.kernel.install._tool_python import PythonNeed, managed_root
 from heinzel.kernel.install._uv_locate import find_uv
+from heinzel.modules.system import _channel_file
 from heinzel.modules.system.doctor import _activity, _compute
 from heinzel.modules.system.doctor import _repair_walk as fixing
 from heinzel.modules.system.doctor._saved_state import saved_state_checks
@@ -27,6 +29,7 @@ from heinzel.modules.system.doctor._self_heal import Healer, HealReport
 from heinzel.services.core import _github_limit
 from heinzel.services.core._config_problem import in_words, of_setting, tables_of
 from heinzel.services.core._settings import unknown_update_channel
+from heinzel.services.install import _chosen_wheel
 from heinzel.services.install._channels import shown_version
 from heinzel.spec._activity import WINDOWS, ActivityReport
 
@@ -288,6 +291,7 @@ def core(kernel: Kernel) -> list[Check]:
     )
     checks.extend(continuity_checks(kernel))
     checks.extend(channel_checks(kernel))
+    checks.extend(unread_note_checks(kernel))
     checks.append(release_check(settings))
     if (until := _github_limit.waits_until()) is not None:  # not a fault: hz waits, and says until when
         checks.append(Check(name="github limit", status=Status.UP, detail=_github_limit.sentence(until)))
@@ -370,6 +374,28 @@ def _below(running: tuple[int, ...], python: str) -> bool:
     except ValueError:
         return False
     return running < wanted
+
+
+def unread_note_checks(kernel: Kernel) -> list[Check]:
+    """`chosen release` and `signed release list`, only while hz can't read its own note of one of them."""
+    settings = kernel.settings
+    try:
+        unsure = _chosen_wheel.unsure(settings.state_dir, kernel.resolve(Installation).core_pin())
+    except (HeinzelError, OSError):
+        unsure = False
+    checks = [Check(name="chosen release", status=Status.DEGRADED, detail=_chosen_wheel.UNSURE, fix="hz system update")]
+    checks = checks if unsure else []
+    if _channel_file.ChannelFile(_channel_file.REPOSITORY, settings.cache_dir).unread:
+        checks.append(
+            Check(
+                name="signed release list",
+                status=Status.DEGRADED,
+                detail="hz can't read which signed release list it used last, so it uses none: an older one could pass "
+                "for new. Beta and Dev get no update until you start again from today's list",
+                fix="hz system update",
+            )
+        )
+    return checks
 
 
 def channel_checks(kernel: Kernel) -> list[Check]:
