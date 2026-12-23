@@ -1621,6 +1621,38 @@ def test_a_write_is_never_repeated(github_says, write):
     assert github_says.pauses == []
 
 
+def test_a_commit_status_is_the_only_write_that_is_asked_again(github_says):
+    """Posted twice it says the same: the newest status of a context counts. Every other write could act twice."""
+    status = ["gh", "api", "--method", "POST", f"repos/{candidate.REPOSITORY}/statuses/{HEAD}", "-f", "state=success"]
+    github_says.answers((1, "gh: Server Error (HTTP 502)"))
+    candidate.command(status)
+    assert len(github_says.calls()) == 2
+    assert github_says.pauses == [5]
+
+
+@pytest.mark.parametrize(
+    "write",
+    [
+        "api --method POST repos/o/r/dispatches --input -",
+        "api --method POST repos/o/r/git/refs -f ref=refs/tags/v1",
+        "api --method POST repos/o/r/issues/1/comments -f body=x",
+        "api --method POST repos/o/r/actions/runs/1/rerun-failed-jobs",
+        f"api --method POST repos/o/r/commits/{HEAD}/comments -f body=x",
+        f"api --method POST repos/o/r/statuses/{HEAD}/more",
+        f"api --method PATCH repos/o/r/statuses/{HEAD}",
+        f"api --method DELETE repos/o/r/statuses/{HEAD}",
+        "workflow run compose.yml",
+        f"variable set RELEASE_HOLD --body repos/o/r/statuses/{HEAD}",
+    ],
+)
+def test_no_other_write_is_asked_again(github_says, write):
+    github_says.answers((1, "gh: Server Error (HTTP 502)"))
+    with pytest.raises(subprocess.CalledProcessError):
+        candidate.command(["gh", *write.split()])
+    assert len(github_says.calls()) == 1
+    assert github_says.pauses == []
+
+
 @pytest.mark.parametrize("late", [1, 9])
 def test_a_read_without_an_answer_in_time_is_asked_again(github_says, monkeypatch, late):
     github_says.answers()

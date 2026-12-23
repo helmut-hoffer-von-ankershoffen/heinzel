@@ -1,7 +1,10 @@
 """The release hold gate, the release/<stage> status ledger and the stage table (ADR 0172)."""
 
 import json
+import os
+import shlex
 from pathlib import Path
+from types import SimpleNamespace
 
 import pytest
 
@@ -60,7 +63,7 @@ def test_status_posts_the_stage_context_with_the_notary_id(control, monkeypatch,
     record.write_text(json.dumps({"id": "5bc7e4c9-80a3-4fb6-bdf6-9c1250bcc053", "status": "In Progress"}))
     calls = []
     text = "v0.9.59" + control.notary_text(str(record))
-    control.post_status("sign-swift", "pending", COMMIT, text, env=ENV, run=lambda argv: calls.append(argv) or 0)
+    control.post_status("sign-swift", "pending", COMMIT, text, env=ENV, run=lambda argv: calls.append(argv) or "")
     (argv,) = calls
     assert argv[:5] == ["gh", "api", "--method", "POST", f"repos/{ENV['GITHUB_REPOSITORY']}/statuses/{COMMIT}"]
     fields = dict(field.split("=", 1) for field in argv[6::2])
@@ -76,12 +79,67 @@ def test_status_posts_the_stage_context_with_the_notary_id(control, monkeypatch,
 )
 def test_status_refuses_unknown_input(control, stage, state, commit, message):
     with pytest.raises(control.ControlError, match=message):
-        control.post_status(stage, state, commit, "x", env=ENV, run=lambda argv: 0)
+        control.post_status(stage, state, commit, "x", env=ENV, run=lambda argv: "")
 
 
 def test_a_failed_post_is_an_error(control):
-    with pytest.raises(control.ControlError, match="failed"):
-        control.post_status("tag", "success", COMMIT, "x", env=ENV, run=lambda argv: 1)
+    with pytest.raises(control.ControlError, match=r"posting release/tag failed\. It said: no"):
+        control.post_status("tag", "success", COMMIT, "x", env=ENV, run=lambda argv: "It said: no")
+
+
+@pytest.fixture
+def acceptance(control, monkeypatch, tmp_path):
+    """The step "Record release/acceptance" with a `gh` that fails with the given words, one after the other."""
+    calls, pauses, gh = tmp_path / "calls", [], tmp_path / "bin" / "gh"
+    gh.parent.mkdir()
+    monkeypatch.setenv("PATH", str(gh.parent), prepend=os.pathsep)
+    monkeypatch.setattr(control.candidate_module(), "time", SimpleNamespace(sleep=pauses.append))
+    for name, value in ENV.items():
+        monkeypatch.setenv(name, value)
+
+    def record(*failures):
+        cases = "".join(f"{n}) echo {shlex.quote(words)} >&2; exit 1;;\n" for n, words in enumerate(failures, 1))
+        gh.write_text(f'#!/bin/sh\necho "$*" >> {calls}\ncase $(($(wc -l < {calls}))) in\n{cases}esac\n')
+        gh.chmod(0o755)
+        text = "acceptance in run 123: success"
+        code = control.main(["status", "acceptance", "success", "--commit", COMMIT, "--description", text])
+        return code, calls.read_text().splitlines(), pauses
+
+    return record
+
+
+def test_a_status_that_github_did_not_take_is_posted_again(acceptance, capsys):
+    """RC42 on 23 December: accepted, and one failed post made it look like a failure."""
+    code, posts, pauses = acceptance("gh: Server Error (HTTP 502)")
+    assert (code, pauses) == (0, [5])
+    assert len(posts) == 2
+    assert posts[0] == posts[1]
+    assert f"statuses/{COMMIT} -f state=success -f context=release/acceptance" in posts[0]
+    said = capsys.readouterr()
+    assert said.out == "ok   release/acceptance success\n"
+    assert "asked again in 5 s. It said: gh: Server Error (HTTP 502)" in said.err
+
+
+def test_a_status_that_is_never_taken_ends_with_what_github_said(acceptance, capsys):
+    code, posts, pauses = acceptance(*[f"gh: Bad Gateway, try {number} (HTTP 502)" for number in range(1, 6)])
+    assert (code, len(posts), pauses) == (1, 4, [5, 20, 60])
+    said = capsys.readouterr().err
+    assert "error: posting release/acceptance failed. It said: gh: Bad Gateway, try 4 (HTTP 502)" in said
+
+
+@pytest.mark.parametrize(
+    "words", ["gh: Resource not accessible by integration (HTTP 403)", "gh: No commit found for SHA (HTTP 422)"]
+)
+def test_a_status_that_github_refuses_is_posted_once(acceptance, capsys, words):
+    code, posts, pauses = acceptance(words)
+    assert (code, len(posts), pauses) == (1, 1, [])
+    assert f"posting release/acceptance failed. It said: {words}" in capsys.readouterr().err
+
+
+def test_without_gh_the_post_is_an_error_too(control, monkeypatch):
+    monkeypatch.setenv("PATH", "/nowhere")
+    with pytest.raises(control.ControlError, match=r"failed\. release evidence tool is not installed"):
+        control.post_status("tag", "success", COMMIT, "x", env=ENV)
 
 
 def test_missing_or_broken_record_adds_nothing(control, tmp_path):

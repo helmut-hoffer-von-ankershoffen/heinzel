@@ -47,7 +47,8 @@ DIGEST = re.compile(r"[0-9a-f]{64}")
 MAX_JOBS = 1000
 PR_PAGE_SIZE = 100
 MAX_PROOF = 64 * 1024
-READ_RETRY_PAUSES = (5, 20, 60)  # seconds between tries of a GitHub read that got no usable answer
+READ_RETRY_PAUSES = (5, 20, 60)  # seconds between tries of a GitHub read or status post that got no usable answer
+STATUS_POST = re.compile(r"repos/[\w.-]+/[\w.-]+/statuses/[0-9a-f]{40}")
 CLEAR_NO = re.compile(r"(?:\bHTTP|returned error:) 4(?!08|29)\d\d\b", re.IGNORECASE)
 """How `gh` and `git` report an answer that stays the same when asked again: every 4xx but a timeout and a rate limit.
 
@@ -217,6 +218,15 @@ def asks_github(argv: list[str]) -> bool:
     return argv[1:2] == ["api"] and not any(argument.startswith(writes) for argument in argv[2:])
 
 
+def posts_status(argv: list[str]) -> bool:
+    """Whether the command posts a commit status, the one write that is repeated.
+
+    The same context and state on the same commit once more changes nothing, for the newest status of a context counts.
+    Any other write could act twice: a dispatch, a rerun, a comment, a tag.
+    """
+    return argv[1:4] == ["api", "--method", "POST"] and any(map(STATUS_POST.fullmatch, argv[4:5]))
+
+
 def worth_asking_again(error: subprocess.CalledProcessError) -> bool:
     """Whether the same question may get another answer: not after a clear no (`CLEAR_NO`) or without a sign-in."""
     words = said(error)
@@ -225,9 +235,9 @@ def worth_asking_again(error: subprocess.CalledProcessError) -> bool:
 
 
 def command(argv: list[str], timeout: float = 30) -> bytes:
-    """Run fixed read-only source/API commands through installed tools without a shell.
+    """Run fixed source/API commands, reads and the post of a commit status, through installed tools without a shell.
 
-    A read from GitHub that got no usable answer is asked again after each of `READ_RETRY_PAUSES`.
+    A read from GitHub or a status post that got no usable answer is asked again after each of `READ_RETRY_PAUSES`.
 
     Raises:
         CommandFailedError: The command failed: a clear no at once, everything else after the last repeat.
@@ -248,7 +258,7 @@ def command(argv: list[str], timeout: float = 30) -> bytes:
         except subprocess.CalledProcessError as error:
             raise CommandFailedError(error.returncode, error.cmd, error.output, error.stderr) from None
 
-    for pause in READ_RETRY_PAUSES if asks_github(argv) else ():
+    for pause in READ_RETRY_PAUSES if asks_github(argv) or posts_status(argv) else ():
         try:
             return run()
         except (CommandFailedError, subprocess.TimeoutExpired) as error:
