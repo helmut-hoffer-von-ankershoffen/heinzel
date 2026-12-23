@@ -8,6 +8,9 @@ tests/unit/public_api_test.py
 tests/unit/settings_restart_test.py
 tests/unit/settings_ux_test.py
 tests/unit/local_http_test.py
+# They read only what the Makefile prints (tests/_make.py): no import leads to them, so no selection finds them.
+tests/unit/ci_e2e_lanes_test.py
+tests/unit/ci_macos_budget_test.py
 # The push hook's fallback when a change maps to no test (configuration, workflows): it runs this one file.
 tests/unit/scoped_checks_test.py
 # Structure ratchets: the Makefile's PUSH_RATCHETS (a test keeps them listed here).

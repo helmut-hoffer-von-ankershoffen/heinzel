@@ -9,6 +9,7 @@ from pathlib import Path
 import pytest
 
 from heinzel.testing import process_hang
+from tests._git import TEMPLATE
 
 pytestmark = pytest.mark.integration
 SCRIPT = Path(__file__).resolve().parents[2] / "scripts/check_confidentiality.py"
@@ -40,7 +41,7 @@ def _repo_with_a_marked_commit(path):
         return subprocess.run(
             [str(shutil.which("git")), *arguments],
             cwd=path,
-            env={key: value for key, value in os.environ.items() if not key.startswith("GIT_")},
+            env={key: value for key, value in os.environ.items() if not key.startswith("GIT_")} | TEMPLATE,
             capture_output=True,
             text=True,
             check=True,

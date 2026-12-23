@@ -11,6 +11,7 @@ import pytest
 
 from heinzel.modules.ai.access import _file_tools
 from heinzel.modules.ai.access._file_tools import ConfinedFiles, FileToolError
+from heinzel.testing import scaled
 
 pytestmark = pytest.mark.unit
 
@@ -223,11 +224,11 @@ def test_a_huge_offset_stops_at_the_byte_budget(tree: Path, monkeypatch: pytest.
     with big.open("wb") as out:
         out.write(b"text line\n" * 1000)
         out.truncate(64 * 1024**3)  # sparse: the rest is one endless line of NUL bytes
-    started = time.monotonic()
+    started = time.process_time()
 
     with pytest.raises(FileToolError, match="read its limit of 1 MiB"):
         ConfinedFiles(tree).read("big.log", offset=10**9)
-    assert time.monotonic() - started < 5
+    assert time.process_time() - started < 1
 
 
 def test_a_hard_link_is_refused_and_skipped(tree: Path) -> None:
@@ -294,7 +295,7 @@ def test_a_call_runs_in_a_child_that_is_stopped_at_its_deadline(tree: Path) -> N
     answer = _file_tools.run(files, "grep", {"pattern": "(a+)+$", "path": "evil.txt"}, seconds=1)
 
     assert answer.startswith("Refused: grep took longer than 1s")
-    assert time.monotonic() - started < 5
+    assert time.monotonic() - started < scaled(30)  # the search itself takes years
     assert _file_tools.run(files, "grep", {"pattern": "hello"}) == "README.md:2: hello world"
     assert _file_tools.run(files, "read", {"path": "../secret.txt"}).startswith("Refused: ../secret.txt goes up")
     assert _file_tools.run(files, "write", {"path": "x"}) == "Refused: no tool write"

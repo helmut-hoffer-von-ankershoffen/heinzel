@@ -19,7 +19,7 @@ from heinzel.modules.system.daemon import DaemonService, DaemonSettings
 from heinzel.modules.system.daemon import _abandoned_mutation as abandoned
 from heinzel.modules.system.daemon._abandoned_mutation import host_boot, marker_token_matches, parse_marker
 from heinzel.modules.system.daemon._runtime import lock
-from heinzel.testing import scaled
+from heinzel.testing import process_hang, scaled
 from tests.fixtures.daemon_manager import RecordedManager as Runner
 from tests.fixtures.daemon_manager import record_tool
 
@@ -116,7 +116,7 @@ def _receipts(service: DaemonService) -> list[dict]:
 
 def _dead_pid() -> int:
     child = subprocess.Popen([sys.executable, "-c", "pass"])
-    child.wait(timeout=scaled(10))
+    child.wait(timeout=process_hang())
     return child.pid
 
 
@@ -233,7 +233,7 @@ def test_a_live_owner_in_the_same_boot_keeps_the_marker(service):
             service.restart()
     finally:
         child.kill()
-        child.wait(timeout=scaled(10))
+        child.wait(timeout=process_hang())
     assert _marker(service).exists()
     assert not _receipts(service)
 
@@ -573,7 +573,7 @@ def test_the_standard_install_refuses_a_marker_it_may_not_retire(service, tmp_pa
     finally:
         if child is not None:
             child.kill()
-            child.wait(timeout=scaled(10))
+            child.wait(timeout=process_hang())
     assert _marker(service).exists()
     assert not _receipts(service)
 
@@ -645,7 +645,7 @@ def test_a_live_owner_whose_scope_ended_long_ago_is_archived_by_another_process(
         assert child.poll() is None
     finally:
         child.kill()
-        child.wait(timeout=scaled(10))
+        child.wait(timeout=process_hang())
     assert receipt is not None
     assert json.loads(receipt.read_text())["evidence"] == "scope-released"
     assert not _marker(service).exists()
@@ -662,7 +662,7 @@ def test_a_live_owner_holding_the_lifecycle_lock_keeps_even_an_old_marker(servic
             assert service.tick().locked
     finally:
         child.kill()
-        child.wait(timeout=scaled(10))
+        child.wait(timeout=process_hang())
     assert _marker(service).exists()
     assert not _receipts(service)
 
@@ -796,7 +796,7 @@ def test_a_live_owner_blocks_the_proof_and_keeps_the_marker(service, monkeypatch
         step = _walk_gates(service, orphan)
     finally:
         child.kill()
-        child.wait(timeout=scaled(10))
+        child.wait(timeout=process_hang())
     assert step.outcome == "failed"
     assert _marker(service).read_bytes() == original
     assert not tool.startup_state_matches()

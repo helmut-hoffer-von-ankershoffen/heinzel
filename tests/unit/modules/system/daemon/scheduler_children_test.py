@@ -15,7 +15,7 @@ from heinzel.modules.system.daemon._children import ProcessSpawner
 from heinzel.modules.system.daemon._scheduler import Scheduler
 from heinzel.modules.system.daemon._task_state import Task
 from heinzel.modules.system.daemon._wakeups import Wakeups
-from heinzel.testing import scaled
+from heinzel.testing import process_hang, scaled
 
 pytestmark = pytest.mark.unit
 
@@ -55,6 +55,20 @@ def _until(condition, scheduler: Scheduler, seconds: float) -> None:
         time.sleep(scaled(0.1))
 
 
+class _StartedClock:
+    """Real time that stands still until `file` is there: a slow start of the hanging child is no part of its limit."""
+
+    def __init__(self, file) -> None:
+        self.file, self.now, self.seen = file, 0.0, time.monotonic()
+
+    def __call__(self) -> float:
+        real = time.monotonic()
+        if self.file.is_file() and self.file.read_text():
+            self.now += real - self.seen
+        self.seen = real
+        return self.now
+
+
 @pytest.fixture
 def scheduler(tmp_path, monkeypatch):
     script = tmp_path / "child.py"
@@ -67,11 +81,12 @@ def scheduler(tmp_path, monkeypatch):
         Task(id="example:hang", trigger="every", every=timedelta(seconds=1), timeout=timedelta(seconds=1)),
         Task(id="org:resident", trigger="resident"),
     ]
+    clock = _StartedClock(out / "grandchild")
     built = Scheduler(
         tasks=tasks,
         spawner=ProcessSpawner(command=(sys.executable, str(script)), stderr=tmp_path / "children.err.log"),
         clock=lambda: datetime.now(UTC),
-        monotonic=time.monotonic,
+        monotonic=clock,
         zone=UTC,
         version="1.0",
         kill_grace=timedelta(0),
@@ -83,12 +98,12 @@ def scheduler(tmp_path, monkeypatch):
 def test_a_crash_and_a_hang_leave_the_resident_task_running_and_a_timeout_kills_the_group(scheduler):
     scheduler, out = scheduler
     states = scheduler.states
-    _until(lambda: states["example:crash"].failures >= 1 and (out / "grandchild").exists(), scheduler, 20)
+    _until(lambda: states["example:crash"].failures >= 1 and (out / "grandchild").exists(), scheduler, 50)
     grandchild = int((out / "grandchild").read_text())
-    _until(lambda: states["example:hang"].last_error is not None, scheduler, 20)
+    _until(lambda: states["example:hang"].last_error is not None, scheduler, 50)
     assert states["example:crash"].last_error == "exited with 3"
     assert states["example:hang"].last_error == "killed: ran longer than 0:00:01"
-    deadline = time.monotonic() + scaled(10)
+    deadline = time.monotonic() + process_hang()
     while _alive(grandchild) and time.monotonic() < deadline:
         time.sleep(scaled(0.05))
     assert not _alive(grandchild)
@@ -100,9 +115,9 @@ def test_a_crash_and_a_hang_leave_the_resident_task_running_and_a_timeout_kills_
 
 def test_drain_asks_a_resident_child_to_stop_and_reaps_it(scheduler):
     scheduler, out = scheduler
-    _until((out / "resident").exists, scheduler, 20)
+    _until((out / "resident").exists, scheduler, 50)
     child = scheduler.running["org:resident"][0].child
-    assert scheduler.drain(sleep=time.sleep, seconds=scaled(10)) == []
+    assert scheduler.drain(sleep=time.sleep, seconds=process_hang()) == []
     assert child.poll() is not None
     assert child.rss_mb() is None
     assert scheduler.states["org:resident"].failures == 0  # SIGTERM ended it because the supervisor asked
@@ -114,7 +129,7 @@ def test_the_spawner_runs_run_job_with_the_slot(tmp_path):
     script.write_text(f"import sys, pathlib; pathlib.Path({str(target)!r}).write_text(' '.join(sys.argv[1:]))")
     slot = datetime(2026, 10, 5, 10, 1, tzinfo=UTC)
     child = ProcessSpawner(command=(sys.executable, str(script)))("example:job", slot)
-    deadline = time.monotonic() + scaled(10)
+    deadline = time.monotonic() + process_hang()
     while child.poll() is None and time.monotonic() < deadline:
         time.sleep(scaled(0.05))
     assert child.poll() == 0
@@ -125,7 +140,7 @@ def test_a_look_at_a_child_lists_the_process_table_once(scheduler, monkeypatch):
     import psutil
 
     scheduler, out = scheduler
-    _until((out / "resident").exists, scheduler, 20)
+    _until((out / "resident").exists, scheduler, 50)
     child = scheduler.running["org:resident"][0].child
     walks = []
     children = psutil.Process.children
@@ -245,7 +260,7 @@ def test_a_zombie_grandchild_does_not_switch_the_memory_limit_off(tmp_path):
     )
     child = _spawn(code)
     try:
-        deadline = time.monotonic() + scaled(20)
+        deadline = time.monotonic() + process_hang()
         while not ready.exists() and time.monotonic() < deadline:
             time.sleep(scaled(0.05))
         assert child.rss_mb() > 1

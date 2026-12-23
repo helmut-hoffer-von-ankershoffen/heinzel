@@ -10,7 +10,8 @@ from pathlib import Path
 import pytest
 import yaml
 
-from heinzel.testing import scaled
+from heinzel.testing import process_hang
+from tests._git import TEMPLATE
 
 pytestmark = pytest.mark.unit
 ROOT = Path(__file__).resolve().parents[2]
@@ -47,6 +48,7 @@ def _admit(tmp_path, case, tag=TAG, channels="edge"):
         "PATH": os.environ["PATH"],
         "GIT_CONFIG_NOSYSTEM": "1",
         "GIT_CONFIG_GLOBAL": os.devnull,
+        **TEMPLATE,
         "GITHUB_REF": ref,
         "GITHUB_REF_TYPE": "branch" if defect == "branch-type" else ref.split("/")[1].removesuffix("s"),
         "GITHUB_EVENT_NAME": event,
@@ -65,7 +67,7 @@ def _admit(tmp_path, case, tag=TAG, channels="edge"):
             cwd=tmp_path,
             env=env,
             text=True,
-            timeout=scaled(5),
+            timeout=process_hang(),
         ).strip()
 
     git("init", "-q")
@@ -100,7 +102,7 @@ def _admit(tmp_path, case, tag=TAG, channels="edge"):
         capture_output=True,
         text=True,
         check=False,
-        timeout=scaled(10),
+        timeout=process_hang(),
     )
     output = (tmp_path / "output").read_text() if (tmp_path / "output").exists() else ""
     calls = (tmp_path / "policy").read_text().split() if (tmp_path / "policy").exists() else []
@@ -220,20 +222,20 @@ def _tail_guard(tmp_path, tag, stage):
         step["run"] for step in _publish_jobs()["tail"]["steps"] if step.get("name") == "Only a candidate's own tag run"
     )
     tmp_path.mkdir()
-    env = {"PATH": os.environ["PATH"], "HOME": str(tmp_path), "GIT_CONFIG_GLOBAL": os.devnull, "TAG": tag}
-    subprocess.run(["git", "init", "-q"], cwd=tmp_path, env=env, check=True, timeout=scaled(5))
+    env = {"PATH": os.environ["PATH"], "HOME": str(tmp_path), "GIT_CONFIG_GLOBAL": os.devnull, "TAG": tag} | TEMPLATE
+    subprocess.run(["git", "init", "-q"], cwd=tmp_path, env=env, check=True, timeout=process_hang())
     subprocess.run(
         ["git", "-c", "user.name=F", "-c", "user.email=f@example.invalid", "commit", "--allow-empty", "-qm", "x"],
         cwd=tmp_path,
         env=env,
         check=True,
-        timeout=scaled(5),
+        timeout=process_hang(),
     )
     sha = subprocess.check_output(
-        ["git", "rev-parse", "HEAD"], cwd=tmp_path, env=env, text=True, timeout=scaled(5)
+        ["git", "rev-parse", "HEAD"], cwd=tmp_path, env=env, text=True, timeout=process_hang()
     ).strip()
     env |= {"GITHUB_SHA": sha, "GITHUB_REF": f"refs/tags/{tag}", "STAGE": stage}
-    return subprocess.run(["bash", "-eu", "-c", guard], cwd=tmp_path, env=env, check=False, timeout=scaled(5))
+    return subprocess.run(["bash", "-eu", "-c", guard], cwd=tmp_path, env=env, check=False, timeout=process_hang())
 
 
 def test_only_a_candidates_own_tag_run_starts_its_tail_from_publish(tmp_path):

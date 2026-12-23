@@ -29,7 +29,7 @@ from heinzel.modules.system.plugin._stall_guard import (
     StallGuard,
     is_command,
 )
-from heinzel.testing import scaled
+from heinzel.testing import process_hang, scaled
 
 pytestmark = pytest.mark.unit
 
@@ -37,6 +37,7 @@ _STALLED_ADD = """
 import signal, subprocess, sys, time
 from datetime import timedelta
 from functools import partial
+from types import SimpleNamespace
 from pathlib import Path
 from heinzel import HeinzelError
 from heinzel.modules.system.plugin._receipts import PluginReceipts
@@ -44,14 +45,23 @@ from heinzel.modules.system.plugin._stall_guard import StallGuard
 
 if sys.argv[2] == "deaf":  # a hang the interrupt can't reach either, as in a blocked system call
     signal.pthread_sigmask(signal.SIG_BLOCK, {signal.SIGUSR2})
-step = timedelta(seconds=0.5)
-guard = partial(StallGuard, limit=step, grace=step, poll=timedelta(seconds=0.1), command=True)
+# No race with a busy machine: the limit passes once the child runs, and a change that hears has time to roll back.
+graces, running = [0.1, 0.1 if sys.argv[2] == "deaf" else 50], []
+guard = partial(
+    StallGuard,
+    limit=timedelta(seconds=0.5),
+    grace=SimpleNamespace(total_seconds=lambda: graces.pop(0)),
+    poll=timedelta(seconds=0.1),
+    command=True,
+    clock=lambda: float(len(running)),
+)
 try:
     receipts = PluginReceipts(Path(sys.argv[1]), guard=guard)
     with receipts.installing(), receipts.guarding():
         deaf = "import signal, time; signal.signal(signal.SIGTERM, signal.SIG_IGN); time.sleep(120)"
         child = subprocess.Popen([sys.executable, "-c", deaf])
         print(child.pid, flush=True)
+        running.append(child.pid)
         try:
             time.sleep(120)  # a hung step the change's own limits never end; its child ignores SIGTERM
         finally:
@@ -143,8 +153,8 @@ def _facts(receipt: Path) -> dict[str, Any]:
     return facts
 
 
-def _wait(done: Callable[[], bool], seconds: float = 5) -> None:
-    deadline = time.monotonic() + scaled(seconds)
+def _wait(done: Callable[[], bool]) -> None:
+    deadline = time.monotonic() + process_hang()
     while not done() and time.monotonic() < deadline:
         time.sleep(scaled(0.02))
 
@@ -161,7 +171,7 @@ def _stalled_command(tmp_path: Path, mode: str) -> tuple[subprocess.Popen[str], 
             PluginReceipts(tmp_path).installing(),
         ):
             pass
-        process.wait(timeout=scaled(20))
+        process.wait(timeout=process_hang())
         lines = process.stdout.read().split()
     finally:
         if process.poll() is None:
@@ -211,7 +221,7 @@ def test_a_stalled_change_on_a_server_thread_is_interrupted_and_frees_the_lock_w
         try:
             with _change(PluginReceipts(tmp_path, guard=guard)):
                 try:
-                    for _ in range(400):  # Python keeps running here: the interrupt reaches it
+                    for _ in range(4000):  # Python keeps running here: the interrupt reaches it
                         time.sleep(scaled(0.01))
                 finally:
                     outcome.append("rolled back")
@@ -220,7 +230,7 @@ def test_a_stalled_change_on_a_server_thread_is_interrupted_and_frees_the_lock_w
 
     worker = threading.Thread(target=change)
     worker.start()
-    worker.join(scaled(5))
+    worker.join(process_hang())
     assert outcome == ["rolled back", "stalled"]
     with PluginReceipts(tmp_path).installing():  # a later change goes ahead in the same process
         pass

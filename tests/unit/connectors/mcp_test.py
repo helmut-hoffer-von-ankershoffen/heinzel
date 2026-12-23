@@ -61,7 +61,7 @@ def server() -> MCPServer:
     @mcp.tool()
     def slow() -> str:
         """Waits for the test."""
-        release.wait(scaled(2))
+        release.wait(scaled(60))
         return "late"
 
     @mcp.tool()
@@ -83,7 +83,7 @@ TOOLS = [
 
 @pytest.fixture
 def connector():
-    with McpConnector.in_process(server(), tools=TOOLS, markers=MARKERS, timeout=scaled(2)) as running:
+    with McpConnector.in_process(server(), tools=TOOLS, markers=MARKERS, timeout=scaled(30)) as running:
         yield running
 
 
@@ -328,9 +328,9 @@ def test_redaction_stays_fast_on_hostile_lines(line):
 
     from heinzel.connectors.mcp import _redact
 
-    start = time.monotonic()
+    start = time.process_time()
     _redact(line)
-    assert time.monotonic() - start < 1.0
+    assert time.process_time() - start < 1.0
 
 
 def test_the_launchers_stderr_file_is_made_off_the_event_loop(monkeypatch, tmp_path):

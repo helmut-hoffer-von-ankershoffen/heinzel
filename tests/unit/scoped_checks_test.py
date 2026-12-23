@@ -10,7 +10,7 @@ from pathlib import Path
 
 import pytest
 
-from heinzel.testing import scaled
+from heinzel.testing import process_hang, scaled
 
 pytestmark = [pytest.mark.unit, pytest.mark.timeout(60)]  # the import graph parses the tree: ~1 s idle, more loaded
 
@@ -663,7 +663,7 @@ def test_direct_make_stops_before_web_preparation_or_full_checks_when_early_guar
         capture_output=True,
         text=True,
         check=False,
-        timeout=scaled(10),
+        timeout=process_hang(),
     )
     assert result.returncode != 0
     commands = record.read_text().splitlines()
@@ -1030,7 +1030,7 @@ def test_every_push_check_also_runs_the_structure_ratchets_and_sm_check_lists_th
         capture_output=True,
         text=True,
         check=True,
-        timeout=scaled(10),
+        timeout=process_hang(),
     ).stdout
     [unit] = [line for line in dry.splitlines() if "unit=uv run pytest " in line]
     listed = (REPO / "scripts/preflight_standards.txt").read_text().splitlines()

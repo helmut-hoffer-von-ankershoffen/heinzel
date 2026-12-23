@@ -193,6 +193,7 @@ filterwarnings = ["error"]
 log_level = "INFO"
 timeout = "15" # Fallback; heinzel.testing gives each test its level's timeout (unit 5 s of CPU time, integration 15 s of CPU time, e2e 120 s).
 session_timeout = "900" # Nothing waits longer than this for a hung suite; make test caps unit + integration lower.
+hz_cheap_tests = true # A new or changed test above 40 % of its CPU limit fails here: GitHub's Linux takes up to three times as long.
 markers = [
     # Test categories, following a public SDK's taxonomy (Martin Fowler's solitary vs. sociable distinction).
     # Every test carries exactly one of them; heinzel.testing (pytest11) enforces this.

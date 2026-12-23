@@ -18,7 +18,7 @@ from types import SimpleNamespace
 import pytest
 import yaml
 
-from heinzel.testing import scaled
+from heinzel.testing import process_hang
 
 pytestmark = pytest.mark.unit
 ROOT = Path(__file__).resolve().parents[2]
@@ -461,7 +461,7 @@ def test_recorder_binds_real_git_tree_and_exact_project_version(tmp_path, monkey
 
     def git(*args):
         return subprocess.run(
-            ["git", *args], capture_output=True, text=True, check=True, timeout=scaled(3)
+            ["git", *args], capture_output=True, text=True, check=True, timeout=process_hang()
         ).stdout.strip()
 
     git("init", "--quiet")
@@ -520,7 +520,7 @@ def test_recorder_binds_real_git_tree_and_exact_project_version(tmp_path, monkey
         )
         argv = shlex.split(line.replace('"$GITHUB_OUTPUT"', str(output)))
         assert argv[:2] == ["python3", "-I"]
-        subprocess.run(argv, cwd=tmp_path, env=env, check=True, capture_output=True, text=True, timeout=scaled(3))
+        subprocess.run(argv, cwd=tmp_path, env=env, check=True, capture_output=True, text=True, timeout=process_hang())
     assert output.read_text() == "full_release=true\nfull_matrix=true\nfocused_release=false\n"
     assert json.loads((tmp_path / "reports/release-candidate.json").read_text())["tree"] == tree
     assert not (cold / "uv").exists()
