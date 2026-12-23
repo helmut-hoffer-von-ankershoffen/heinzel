@@ -41,19 +41,20 @@ def settle_left_copy(installation: Installation, folder: Path, data: Path, now: 
         HeinzelError: If the copy went back and can't be verified.
         OSError: If it can't be put back or removed; what is left of it stays.
     """
-    tool = installation.for_interrupted_update()
     folder = folder.parent.resolve() / folder.name
-    snapshot = ToolSnapshot(tool.prefix, folder / "before-update", folder / "after-update")
-    if snapshot.copy.is_symlink() or not snapshot.copy.is_dir() or (folder / PLUGIN_CHANGE).is_file():
+    copy = folder / "before-update"
+    if copy.is_symlink() or not copy.is_dir() or (folder / PLUGIN_CHANGE).is_file():
         return ToolSnapshot.recover_interrupted(installation, folder)
-    installed, before, expected = _hz(tool.prefix), _hz(snapshot.copy), snapshot.expected()
+    tool = installation.for_interrupted_update()
+    snapshot = ToolSnapshot(tool.prefix, copy, folder / "after-update")
+    installed, before, expected = _hz(tool.prefix), _hz(copy), snapshot.expected()
     proven, reason = _proven(tool, snapshot, data) if installed else (False, "no hz is installed")
     versions: dict[str, Any] = {"installed": installed, "expected": expected, "copy": before}
     if proven:
         snapshot.discard()
         log_event(log, "update.copy.dropped", level=logging.WARNING, **versions)
         return False
-    if proven is None and installed not in {before, expected} and _recent(snapshot.copy, now or datetime.now(UTC)):
+    if proven is None and installed not in {before, expected} and _recent(copy, now or datetime.now(UTC)):
         msg = (
             f"An update that ended half way left a copy of hz {before}, and nobody can say yet whether the installed "
             f"hz {installed} is whole ({reason}). Nothing was changed; hz looks again by itself."
