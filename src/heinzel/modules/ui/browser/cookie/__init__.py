@@ -2,11 +2,10 @@
 
 Only you start it: in Settings > Browser of the web app, or on your own terminal; no Heinzel, MCP client, token or
 paired device can, and the operations are on no MCP head. A dry run lists the sites first. Every import and removal
-is then decided in the desktop app's own dialog, which binds it to the sites shown there; only after that does an
-import ask macOS for Chrome's Safe Storage password in macOS's own dialog and write the chosen sites' cookies, with
-Chrome's attributes, into the built-in browser of the desktop app. Heinzels and other agents that use the built-in
-browser can then act as you on those sites. Values are never shown, logged or kept by hz. Works on macOS with the
-desktop app open.
+is then decided in the app's own dialog, which binds it to the sites shown there. The import is the Heinzel Mac app's
+alone (ADR 0189): it asks macOS for Chrome's Safe Storage password in macOS's own dialog and writes the chosen sites'
+cookies, with Chrome's attributes, into its built-in browser. Heinzels and other agents that use the built-in browser
+can then act as you on those sites. hz reads no key and no value. Works on macOS with the Mac app open.
 """
 
 __lazy_modules__ = ["heinzel.modules.ui.browser.cookie._sites"]
@@ -27,7 +26,7 @@ from heinzel.modules.ui.browser.cookie._models import (
     CookieSites,
     ImportedSites,
 )
-from heinzel.modules.ui.browser.cookie._service import AGENTS_ACT, ALWAYS_ALLOW, CookieImport
+from heinzel.modules.ui.browser.cookie._service import AGENTS_ACT, REMOVE_PYTHON, CookieImport
 from heinzel.modules.ui.browser.cookie._sites import category_of
 
 module = Module("cookie", "Bring your Chrome sign-ins into the built-in browser, one site at a time.")
@@ -111,7 +110,7 @@ def preview(service: CookieImport, profile: Profile = "Default") -> CookieSites:
 
 @module.operation(name="import", heads=PERSON, private=True, read_only=False, agents="never")
 def import_(service: CookieImport, prompter: Prompter, site: Sites, profile: Profile = "Default") -> CookieImportResult:
-    """Import the chosen sites' Chrome cookies into the built-in browser; the desktop app asks you first."""
+    """Import the chosen sites' Chrome cookies into the Mac app's browser; it asks you first."""
 
     def confirm(chosen: list[str]) -> bool:
         if not prompter.interactive:
@@ -120,7 +119,7 @@ def import_(service: CookieImport, prompter: Prompter, site: Sites, profile: Pro
             f"Import Chrome's cookies for {len(chosen)} sites into the built-in browser: {consent_list(chosen)}."
         )
         prompter.say(f"You are then signed in there as in Chrome. {AGENTS_ACT}")
-        prompter.say(f"The desktop app asks you once more in its own window. {ALWAYS_ALLOW}")
+        prompter.say(f"The Heinzel Mac app asks you once more in its own window. {REMOVE_PYTHON}")
         return prompter.confirm("Import them?", default=False)
 
     return service.import_sites(profile, site, confirm)
@@ -140,7 +139,7 @@ def remove(
     ] = None,
     every: Annotated[bool, Field(description="Remove the imported cookies of every site.")] = False,
 ) -> CookieRemoval:
-    """Take a site's imported cookies out of the built-in browser again; the desktop app asks you first."""
+    """Take a site's imported cookies out of the built-in browser again; its app asks you first."""
     return service.remove(site or [], everything=every)
 
 

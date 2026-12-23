@@ -1,18 +1,20 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import { BridgeError } from "../src/browser-agent.js";
-import { BRIDGE_PATH, BRIDGE_TOKEN_ENV, createBrowserBridge, newBridgeToken } from "../src/browser-bridge.js";
+import { BRIDGE_PATH, BRIDGE_TOKEN_ENV, PATIENCE_MS, bridgeProof, createBrowserBridge, newBridgeToken } from "../src/browser-bridge.js";
 
 const AGENT = { id: "chat-1", name: "Ada", kind: "heinzel" };
-const TOKEN = "b".repeat(43);
+const THEIRS = "h".repeat(43);
 const SESSION = "s".repeat(40);
 
 function fixture({ handle = async () => ({}), connection = () => ({ origin: "http://127.0.0.1:8737", token: SESSION }) } = {}) {
   const sockets = [], timers = [], handled = [];
   let listener = null;
+  let offered = "";
+  const token = () => offered.split("\n")[0];
+  const attach = (taken = true) => { offered = bridge.offer(); bridge.registered(taken); return token(); };
   const bridge = createBrowserBridge({
     connection,
-    token: TOKEN,
     engine: { handle: (call) => { handled.push(call); return handle(call); } },
     listen: (added) => { listener = added; return () => { listener = null; }; },
     open: (url, origin) => {
@@ -23,18 +25,23 @@ function fixture({ handle = async () => ({}), connection = () => ({ origin: "htt
         close: (code, reason) => { socket.closed = [code, reason]; socket.readyState = 3; },
         fire: (name, event = {}) => handlers[name]?.(event),
         open: () => { socket.readyState = 1; socket.fire("open"); },
+        // hz's end of the exchange, for the token of the last attach unless another is given.
+        prove: (known = token(), where = new URL(origin).host) => socket.say({ nonce: THEIRS, proof: bridgeProof(known, "hz", where, socket.sent[0].nonce, THEIRS) }),
         say: (value) => socket.fire("message", { data: typeof value === "string" ? value : JSON.stringify(value) }) };
       sockets.push(socket); return socket;
     },
-    setTimer: (run, delay) => { const timer = { run, delay }; timers.push(timer); return timer; },
-    clearTimer: (timer) => { timers.splice(timers.indexOf(timer), 1); },
+    setTimer: (run, delay) => { const timer = { delay, run: () => { timers.splice(timers.indexOf(timer), 1); run(); } }; timers.push(timer); return timer; },
+    clearTimer: (timer) => { if (timers.includes(timer)) timers.splice(timers.indexOf(timer), 1); },
   });
+  attach();
   const settle = () => new Promise((resolve) => setImmediate(resolve));
-  const ready = () => { bridge.start(); const socket = sockets.at(-1); socket.open(); socket.say({ ready: true, version: 1 }); socket.sent.length = 0; return socket; };
-  return { bridge, sockets, timers, handled, settle, ready, emit: (event) => listener?.(event) };
+  const ready = () => { bridge.start(); const socket = sockets.at(-1); socket.open(); socket.prove(); socket.say({ ready: true, version: 1 }); socket.sent.length = 0; return socket; };
+  // The wait for hz's proof is a timer too; these are the ones that dial again.
+  const redials = () => timers.filter((timer) => timer.delay !== PATIENCE_MS);
+  return { bridge, sockets, timers, redials, handled, settle, ready, attach, token, emit: (event) => listener?.(event) };
 }
 
-test("the bridge dials the local web head and proves itself with the bridge token, never the session token", () => {
+test("the bridge proves that it knows the token of its attach and never sends it, nor the session token", () => {
   const f = fixture();
   f.bridge.start();
   f.bridge.start();
@@ -44,24 +51,93 @@ test("the bridge dials the local web head and proves itself with the bridge toke
   assert.equal(socket.origin, "http://127.0.0.1:8737");
   assert.deepEqual(socket.sent, []);
   socket.open();
-  assert.deepEqual(socket.sent, [{ hello: "hz-browser-bridge", version: 1, token: TOKEN }]);
-  assert(!JSON.stringify(socket.sent).includes(SESSION));
-  assert(!socket.url.includes(TOKEN));
+  const { nonce } = socket.sent[0];
+  assert.deepEqual(socket.sent, [{ hello: "hz-browser-bridge", version: 1, place: "tabs", nonce }]);
+  assert.match(nonce, /^[A-Za-z0-9_-]{43}$/);
+  socket.prove();
+  assert.deepEqual(socket.sent.slice(1), [{ proof: bridgeProof(f.token(), "app", "127.0.0.1:8737", nonce, THEIRS) }]);
   assert.equal(f.bridge.connected(), false);
-  // A token of its own each start, in the alphabet and length the web head takes.
+  socket.say({ ready: true, version: 1 });
+  assert.equal(f.bridge.connected(), true);
+  for (const secret of [SESSION, f.token()]) assert(!JSON.stringify([socket.sent, socket.url]).includes(secret));
   assert.match(newBridgeToken(), /^[A-Za-z0-9_-]{43}$/);
-  assert.notEqual(newBridgeToken(), newBridgeToken());
   assert.equal(BRIDGE_TOKEN_ENV, "HEINZEL_UI_BROWSER_BRIDGE");
 });
 
-test("nothing runs before the daemon's exact ready answer", async () => {
-  for (const first of [{ id: "1", command: "tabs", agent: AGENT, args: {} }, { ready: true }, { ready: true, version: 2 },
-    { ready: "yes", version: 1 }, { ready: true, version: 1, extra: 1 }, [], "not json"]) {
+test("both ends make the same proof", () => {
+  // The same values are in tests/unit/heads/web_browser_bridge_test.py.
+  assert.equal(bridgeProof("t".repeat(43), "hz", "127.0.0.1:8737", "a".repeat(43), "b".repeat(43)),
+    "d99e24745141e62b71e5d90f60518b302379bb2a9a74594c282b50a3afd0cae3");
+});
+
+test("whoever listens on hz's port gets nothing it could use, whatever it answers", async () => {
+  const wrong = { nonce: THEIRS, proof: "0".repeat(64) };
+  for (const first of [{ ready: true, version: 1 }, wrong, { ...wrong, proof: "" }, { ...wrong, proof: 1 }, { ...wrong, proof: "\u00e9".repeat(64) },
+    { nonce: THEIRS },
+    { id: "1", command: "tabs", agent: AGENT, args: {} }, [], "not json"]) {
     const f = fixture();
     f.bridge.start();
     const [socket] = f.sockets;
     socket.open();
     socket.say(first);
+    await f.settle();
+    assert.notEqual(socket.closed, null);
+    assert.equal(socket.sent.length, 1, "the app says nothing after its random value");
+    assert(!JSON.stringify(socket.sent).includes(f.token()));
+    assert.deepEqual(f.handled, []);
+    assert.equal(f.bridge.connected(), false);
+  }
+  // The frames of the real hz passed on from another port, or a proof for another token.
+  for (const [known, where] of [[undefined, "127.0.0.1:9999"], ["x".repeat(43), undefined]]) {
+    const f = fixture();
+    f.bridge.start();
+    f.sockets[0].open();
+    f.sockets[0].prove(known, where);
+    assert.notEqual(f.sockets[0].closed, null);
+    assert.equal(f.sockets[0].sent.length, 1);
+  }
+});
+
+test("a listener that says nothing holds the app only for a moment", () => {
+  const f = fixture();
+  f.bridge.start();
+  f.sockets[0].open();
+  const wait = f.timers.find((timer) => timer.delay === PATIENCE_MS);
+  wait.run();
+  assert.notEqual(f.sockets[0].closed, null);
+  f.redials()[0].run();
+  assert.equal(f.sockets.length, 2);
+  const open = fixture();
+  open.ready();
+  assert.equal(open.timers.length, 0, "an open bridge waits for nothing");
+});
+
+test("each attach has a token of its own; one hz did not take changes nothing", () => {
+  const f = fixture();
+  const first = f.token();
+  assert.notEqual(f.attach(), first);
+  const used = f.token();
+  const socket = f.ready();
+  assert.equal(f.attach(), used, "while the bridge is open hz takes no other");
+  socket.readyState = 3;
+  socket.fire("close");
+  const refused = f.attach(false);
+  assert.notEqual(refused, used);
+  f.redials()[0].run();
+  f.sockets[1].open();
+  f.sockets[1].prove(used);
+  assert.equal(f.sockets[1].sent.length, 2, "the app goes on with the token hz knows");
+});
+
+test("nothing runs before the daemon's exact ready answer", async () => {
+  for (const second of [{ id: "1", command: "tabs", agent: AGENT, args: {} }, { ready: true }, { ready: true, version: 2 },
+    { ready: "yes", version: 1 }, { ready: true, version: 1, extra: 1 }, [], "not json"]) {
+    const f = fixture();
+    f.bridge.start();
+    const [socket] = f.sockets;
+    socket.open();
+    socket.prove();
+    socket.say(second);
     await f.settle();
     assert.notEqual(socket.closed, null);
     assert.deepEqual(f.handled, []);
@@ -126,8 +202,9 @@ test("tab events go to the daemon only while the bridge is ready", () => {
   f.bridge.start();
   const [socket] = f.sockets;
   socket.open();
+  socket.prove();
   f.emit({ event: "stop", agent: "chat-1", tab: null });
-  assert.equal(socket.sent.length, 1);
+  assert.equal(socket.sent.length, 2);
   socket.say({ ready: true, version: 1 });
   f.emit({ event: "take-over", agent: "chat-1", tab: "t-00000001" });
   assert.deepEqual(socket.sent.at(-1), { event: "take-over", agent: "chat-1", tab: "t-00000001" });
@@ -139,14 +216,14 @@ test("a lost socket is dialled again with a growing wait; stop ends it", async (
   socket.readyState = 3;
   socket.fire("close");
   assert.equal(f.bridge.connected(), false);
-  assert.deepEqual(f.timers.map((timer) => timer.delay), [1000]);
-  f.timers.shift().run();
+  assert.deepEqual(f.redials().map((timer) => timer.delay), [1000]);
+  f.redials()[0].run();
   assert.equal(f.sockets.length, 2);
   // A refused dial: error and close both arrive, one retry is planned, and the wait doubles.
   f.sockets[1].fire("error");
   f.sockets[1].fire("close");
-  assert.deepEqual(f.timers.map((timer) => timer.delay), [2000]);
-  f.timers.shift().run();
+  assert.deepEqual(f.redials().map((timer) => timer.delay), [2000]);
+  f.redials()[0].run();
   // An answer of a call that outlived its socket goes nowhere.
   let finish;
   const slow = fixture({ handle: () => new Promise((resolve) => { finish = resolve; }) });
@@ -154,13 +231,13 @@ test("a lost socket is dialled again with a growing wait; stop ends it", async (
   old.say({ id: "1", command: "tabs", agent: AGENT, args: {} });
   old.readyState = 3;
   old.fire("close");
-  slow.timers.shift().run();
+  slow.redials()[0].run();
   const fresh = slow.sockets[1];
-  fresh.open(); fresh.say({ ready: true, version: 1 });
+  fresh.open(); fresh.prove(); fresh.say({ ready: true, version: 1 });
   finish({});
   await slow.settle();
   assert.deepEqual(old.sent, []);
-  assert.deepEqual(fresh.sent, [{ hello: "hz-browser-bridge", version: 1, token: TOKEN }]);
+  assert.equal(fresh.sent.length, 2, "only its own hello and proof");
   // Stop closes the socket, forgets the retry and the listener.
   f.sockets[2].open();
   f.bridge.stop();
@@ -177,6 +254,6 @@ test("without a local service there is no dial, only a later try", () => {
   f.bridge.start();
   assert.equal(f.sockets.length, 0);
   current = { origin: "http://127.0.0.1:9000", token: SESSION };
-  f.timers.shift().run();
+  f.redials()[0].run();
   assert.equal(f.sockets[0].url, "ws://127.0.0.1:9000/api/browser-bridge");
 });

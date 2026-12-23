@@ -312,14 +312,31 @@ SourceFileLoader.set_data = slowly
 threading.Thread(target=late, name="late", daemon=True).start()
 
 from heinzel.heads.cli import main
-sys.argv = ["hz", "system", "daemon", "serve", "--foreground"]
+sys.argv = ["hz", *sys.argv[3:]]
 main()
 """
-"""The daemon, which has just compiled a part of hz it needs for the first time when uv starts to empty the tool. It
+"""A server, which has just compiled a part of hz it needs for the first time when uv starts to empty the tool. It
 writes that as Python does, which makes missing folders again, and goes on for a moment, as with several parts."""
+HELLO = {
+    "jsonrpc": "2.0",
+    "id": 1,
+    "method": "initialize",
+    "params": {"protocolVersion": "2025-06-18", "capabilities": {}, "clientInfo": {"name": "agent", "version": "1"}},
+}
 
 
-def test_a_daemon_that_compiles_is_never_in_the_way_of_a_typed_uv_command(tmp_path, environment, python):
+@pytest.mark.parametrize(
+    ("arguments", "said"),
+    [
+        pytest.param(("system", "daemon", "serve", "--foreground"), None, id="daemon"),
+        pytest.param(("ui", "serve", "--port", "0", "--no-browser"), "#token=", id="hz ui in a terminal"),
+        pytest.param(("system", "serve", "mcp"), '"serverInfo"', id="MCP server of an agent"),
+        pytest.param(("system", "serve", "api", "--port", "0"), "Uvicorn running", id="REST API"),
+    ],
+)
+def test_a_server_that_compiles_is_never_in_the_way_of_a_typed_uv_command(
+    tmp_path, environment, python, arguments, said
+):
     """uv gave up half way, "Directory not empty", and left half a tool: hz's own updates ask uv again, a person can't
     know that (main's Mac lane, 23 December)."""
     install(environment, python, tree_wheel(tmp_path, "1.0.0", ROOT / "src"))
@@ -328,15 +345,26 @@ def test_a_daemon_that_compiles_is_never_in_the_way_of_a_typed_uv_command(tmp_pa
     go, compiled, log = tmp_path / "go", tmp_path / "compiled", tmp_path / "daemon.log"
     new = tree_wheel(tmp_path, "2.0.0", ROOT / "src")
     (tmp_path / "compiles.py").write_text(COMPILES)
-    command = [*prefix, tmp_path / "tools/heinzel/bin/python", "-I", tmp_path / "compiles.py", go, compiled]
+    command = [*prefix, tmp_path / "tools/heinzel/bin/python", "-I", tmp_path / "compiles.py", go, compiled, *arguments]
     with log.open("wb") as out:
-        daemon = subprocess.Popen(command, env=environment, cwd=tmp_path, stdout=out, stderr=subprocess.STDOUT)
+        server = subprocess.Popen(
+            command, env=environment, cwd=tmp_path, stdin=subprocess.PIPE, stdout=out, stderr=subprocess.STDOUT
+        )
+
+    def serves() -> bool:
+        if said is None:
+            return any((tmp_path / "home").rglob("daemon/heartbeat.json"))
+        return said in log.read_text()
+
     try:
-        until(lambda: any((tmp_path / "home").rglob("daemon/heartbeat.json")), log.read_text)
+        assert server.stdin is not None
+        server.stdin.write(json.dumps(HELLO).encode() + b"\n")  # what an agent says first; the others don't read it
+        server.stdin.flush()
+        until(serves, log.read_text)
         go.touch()
         until(compiled.exists, log.read_text)
         install(environment, python, new)
-        assert daemon.poll() is None  # it worked on meanwhile
+        assert server.poll() is None  # it worked on meanwhile
     finally:
-        daemon.terminate()
-        daemon.wait(timeout=scaled(30))
+        server.terminate()
+        server.communicate(timeout=scaled(30))

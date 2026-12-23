@@ -26,10 +26,8 @@ FEATURES: dict[str, str] = {
     "then no finding.",
     "share_to_heinzel": "Send to Heinzel: the share extension writes a shared link or text into a Heinzel's inbox, "
     "signed by the device's action key (ADR 0183); a project's hz.toml can't switch it.",
-    "app_cookie_import": "The signed Mac app reads Chrome's key and decrypts imported cookies itself; hz only names "
-    "the sites and keeps the names (bead ei58y). Off, hz decrypts and hands the values to the desktop app.",
     "cookie_handoff": "Hand one site's imported sign-in to a paired iPhone or iPad, signed by the Mac app and sealed "
-    "for that device (bead qb6uo); stays off until the Mac app reads Chrome's cookies itself.",
+    "for that device (bead qb6uo); the Mac app's end of it is not built yet.",
 }
 """Every flag and what it switches on; everything is off unless named in the setting `features`."""
 
@@ -45,12 +43,13 @@ RETIRED_FEATURES = frozenset(
         "captured_writes",
         "managed_mcp",
         "native_audio",
+        "app_cookie_import",
     }
 )
 """Flags that shipped or were removed (one_chat: the one kind of chat, ADR 0157; connected_channels: deleted, notices
 and questions go to the owner's own chat, ADR 0160; captured_writes: deleted, ADR 0121 was not built;
-managed_mcp: shipped, Start is always on, ADR 0175; native_audio: shipped, ADR 0166); a setting still naming one is
-ignored, not reported."""
+managed_mcp: shipped, Start is always on, ADR 0175; native_audio: shipped, ADR 0166; app_cookie_import: shipped, ADR
+0189); a setting still naming one is ignored, not reported."""
 
 
 class _Flagged(Protocol):

@@ -10,6 +10,7 @@ import os
 import re
 import shutil
 import subprocess
+import sys
 import time
 from collections.abc import Callable, Iterable, MutableMapping
 from pathlib import Path, PurePosixPath
@@ -46,6 +47,31 @@ def keep_bytecode_in_cache(cache_dir: Path, process: Interpreter, environ: Mutab
     process.pycache_prefix = str(folder)
     environ[PYCACHE] = str(folder)
     return folder
+
+
+class _Settings(Protocol):
+    @property
+    def cache_dir(self) -> Path: ...
+
+
+class Booted(Protocol):
+    """A kernel, for its settings alone: they are read only where the folder is moved."""
+
+    @property
+    def settings(self) -> _Settings:
+        """The settings that name the cache folder."""
+        ...
+
+
+def keep_out_of_tool(kernel: Booted) -> None:
+    """`keep_bytecode_in_cache` for a server that a person or an agent starts, if uv may replace its files.
+
+    `hz ui` in a terminal and the MCP server of Claude or Codex run for days as well. Nothing changes in a checkout, nor
+    for one that hz itself started: it has its folder already, and an update's trial start would compile everything
+    anew into a cache folder that is thrown away.
+    """
+    if sys.pycache_prefix is None and (Path(sys.prefix) / "uv-receipt.toml").is_file():
+        keep_bytecode_in_cache(kernel.settings.cache_dir, sys, os.environ)
 
 
 _COMPILED = (".pyc", ".pyo")

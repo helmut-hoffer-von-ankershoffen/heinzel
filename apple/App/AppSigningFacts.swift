@@ -23,6 +23,9 @@ struct AppSigningFacts: Equatable {
 
     static let developerIDRequirement = "anchor apple generic and certificate 1[field.1.2.840.113635.100.6.2.6] exists"
         + " and certificate leaf[field.1.2.840.113635.100.6.1.13] exists"
+    /// The team that signs Heinzel's releases, as hz checks it too (`TEAM` in `heads/_desktop_seal.py`).
+    static let releaseTeam = "FTG4WSW86A"
+    static let releasedRequirement = developerIDRequirement + " and certificate leaf[subject.OU] = \"\(releaseTeam)\""
     static let developmentRequirement = "anchor apple generic and certificate leaf[field.1.2.840.113635.100.6.1.12] exists"
     static let notarizedRequirement = "notarized"
 

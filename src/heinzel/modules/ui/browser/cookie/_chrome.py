@@ -15,7 +15,7 @@ import sqlite3
 import tempfile
 from collections.abc import Generator
 from contextlib import closing, contextmanager
-from dataclasses import dataclass, field
+from dataclasses import dataclass
 from pathlib import Path
 from typing import Final, cast
 
@@ -26,10 +26,7 @@ PROFILE: Final = re.compile(r"(Default|Profile [1-9][0-9]{0,2})")
 LOCAL_STATE_LIMIT: Final = 4 * 1024 * 1024
 WINDOWS_EPOCH_SECONDS: Final = 11_644_473_600
 """Seconds from 1601-01-01, Chrome's time zero, to 1970-01-01."""
-_COLUMNS: Final = (
-    "host_key, name, path, expires_utc, is_secure, is_httponly, samesite, has_expires, is_persistent, "
-    "top_frame_site_key"
-)
+_COLUMNS: Final = "host_key, expires_utc, has_expires, is_persistent, top_frame_site_key"
 
 
 @dataclass(frozen=True, slots=True)
@@ -42,20 +39,12 @@ class ChromeProfile:
 
 @dataclass(frozen=True, slots=True, kw_only=True)
 class ChromeCookie:
-    """One row of Chrome's cookie table; `encrypted` and `value` are never printed."""
+    """That one cookie is there: whose it is and until when, never its name or value."""
 
     host: str
-    name: str
-    path: str
     expires: float | None
     """Unix seconds; None for a cookie that ends with the browser session."""
-    secure: bool
-    http_only: bool
-    same_site: int
-    """Chrome's value: -1 unspecified, 0 none, 1 lax, 2 strict."""
     partitioned: bool
-    encrypted: bytes = field(default=b"", repr=False)
-    value: str = field(default="", repr=False)
 
 
 def profiles(chrome: Path) -> list[ChromeProfile]:
@@ -105,7 +94,7 @@ def profile_folder(chrome: Path, profile: str) -> Path:
 
 def _database(folder: Path) -> Path:
     for candidate in (folder / "Network" / "Cookies", folder / "Cookies"):
-        if candidate.is_file() and not candidate.is_symlink():
+        if candidate.is_file() and not candidate.is_symlink() and not candidate.parent.is_symlink():
             return candidate
     msg = "This Chrome profile has no cookies to import."
     raise HeinzelError(msg)
@@ -135,20 +124,17 @@ def _expires(raw: object, persistent: object) -> float | None:
     return raw / 1_000_000 - WINDOWS_EPOCH_SECONDS
 
 
-def read(folder: Path, *, sites: frozenset[str] | None = None, values: bool = False) -> tuple[int, list[ChromeCookie]]:
-    """The database version and the cookies of a profile; with `values`, also their stored values.
-
-    `sites` filters before any value is read: `site_of(host)` must be in it. Values are read only with `values`.
+def read(folder: Path, *, sites: frozenset[str] | None = None) -> tuple[int, list[ChromeCookie]]:
+    """The database version and the cookies of a profile, of `sites` alone when given; never a value.
 
     Raises:
         HeinzelError: If the database cannot be read.
     """
-    columns = _COLUMNS + (", value, encrypted_value" if values else "")
     try:
         with _copy(folder) as copy, closing(sqlite3.connect(f"{copy.as_uri()}?mode=ro", uri=True)) as database:
             row = database.execute("SELECT value FROM meta WHERE key = 'version'").fetchone()
             version = int(row[0]) if row else 0
-            rows = database.execute(f"SELECT {columns} FROM cookies").fetchall()  # noqa: S608 - fixed column list
+            rows = database.execute(f"SELECT {_COLUMNS} FROM cookies").fetchall()  # noqa: S608 - fixed column list
     except (OSError, sqlite3.Error, ValueError) as exc:
         msg = f"Chrome's cookie database cannot be read: {type(exc).__name__}."
         raise HeinzelError(msg) from None
@@ -157,18 +143,5 @@ def read(folder: Path, *, sites: frozenset[str] | None = None, values: bool = Fa
         host = item[0]
         if not isinstance(host, str) or (sites is not None and site_of(host) not in sites):
             continue
-        found.append(
-            ChromeCookie(
-                host=host,
-                name=str(item[1]),
-                path=str(item[2] or "/"),
-                expires=_expires(item[3], item[7] and item[8]),
-                secure=bool(item[4]),
-                http_only=bool(item[5]),
-                same_site=int(item[6]) if isinstance(item[6], int) else -1,
-                partitioned=bool(item[9]),
-                value=str(item[10] or "") if values else "",
-                encrypted=bytes(item[11] or b"") if values else b"",
-            )
-        )
+        found.append(ChromeCookie(host=host, expires=_expires(item[1], item[2] and item[3]), partitioned=bool(item[4])))
     return version, found

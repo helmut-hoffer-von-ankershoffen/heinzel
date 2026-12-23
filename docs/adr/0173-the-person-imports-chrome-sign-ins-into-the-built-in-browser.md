@@ -3,6 +3,7 @@ status: accepted
 date: 2026-11-28
 implementation: partial
 decision-makers: owner (need, 0.9.59), architect (shape)
+amended-by: 0189
 related: 0045, 0117, 0140, 0162
 ---
 
@@ -49,7 +50,16 @@ where may a value go?
 
 ## Decision Outcome
 
-Chosen option: **hz reads and decrypts, the desktop writes, person-only operations**, because it gives the person
+**Since 0.9.99 the signed Heinzel Mac app alone imports** ([ADR 0189](0189-the-signed-mac-app-reads-chromes-key-and-imports-the-cookies-itself.md)).
+hz reads no key, decrypts nothing and gets no value; the desktop app imports nothing and only takes out again what an
+older hz brought into its browser. So "Reading and decrypting" and "Where values go" below, and the desktop app's part
+in an import, tell how it was. Who may start an import, what the person agrees to and the undo per site stay.
+
+**What the person has to do once.** If you ever imported before and chose "Always Allow" for Python in macOS's prompt,
+take that back, because no program can do it for you: open Keychain Access, choose the login keychain, open "Chrome Safe
+Storage", then Access Control, and remove Python from the list. Settings > Browser and the terminal say so too.
+
+The first decision was: **hz reads and decrypts, the desktop writes, person-only operations**, because it gives the person
 both the Settings action and the terminal, reads the key through the system's Keychain API with macOS's own prompt,
 and keeps values between Chrome's file and the browser's store.
 

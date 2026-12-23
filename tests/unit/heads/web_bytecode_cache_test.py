@@ -189,3 +189,48 @@ def test_a_job_and_a_trial_start_inherit_the_folder(monkeypatch, tmp_path):
         assert (os.environ if environment is None else environment)["PYTHONPYCACHEPREFIX"] == str(tmp_path / "pycache")
     trial = trial_environment(tmp_path / "scratch", os.environ, tmp_path / "config")
     assert trial["PYTHONPYCACHEPREFIX"] == str(tmp_path / "pycache")
+
+
+SERVERS = {
+    "heinzel/heads/api/__init__.py": "hands over to `_serve.serve`",
+    "heinzel/heads/daemon/__init__.py": "has no settings; the command that calls it sets the folder (`_compose`)",
+    "heinzel/heads/mcp/__init__.py": "hands over to `_transport.serve`",
+    "heinzel/heads/web/_serve.py": "`web.serve` calls it, with the folder set",
+}
+"""The files whose `serve` leaves the folder to another one."""
+
+
+def test_every_server_of_ours_keeps_its_compiled_code_out_of_the_tool():
+    """They run for days while a person or hz itself replaces the tool; the fifth one is not to repeat the fault."""
+    found = {}
+    for path in (ROOT / "src/heinzel").rglob("*.py"):
+        source = path.read_text(encoding="utf-8")
+        if "static" in path.parts or "\ndef serve(" not in source:
+            continue
+        serve = next(n for n in ast.parse(source).body if isinstance(n, ast.FunctionDef) and n.name == "serve")
+        code = ast.unparse(serve)
+        found[path.relative_to(ROOT / "src").as_posix()] = (
+            "keep_bytecode_in_cache(" in code or "keep_out_of_tool(" in code
+        )
+    assert {path for path, keeps in found.items() if not keeps} == set(SERVERS), found
+    assert len(found) == len(SERVERS) + 4  # the web app, MCP, REST and the daemon
+
+
+@pytest.mark.parametrize(
+    ("tool", "inherited", "kept"),
+    [(True, None, "cache/pycache"), (True, "/hz/pycache", "/hz/pycache"), (False, None, None)],
+)
+def test_a_server_somebody_else_starts_moves_only_out_of_a_tool_and_keeps_what_it_inherited(
+    monkeypatch, tmp_path, tool, inherited, kept
+):
+    prefix = tmp_path / "tools/heinzel"
+    prefix.mkdir(parents=True)
+    if tool:
+        (prefix / "uv-receipt.toml").touch()
+    monkeypatch.setattr(sys, "prefix", str(prefix))
+    monkeypatch.setattr(sys, "pycache_prefix", inherited)
+    monkeypatch.setenv("PYTHONPYCACHEPREFIX", inherited or "")
+    _bytecode.keep_out_of_tool(SimpleNamespace(settings=SimpleNamespace(cache_dir=tmp_path / "cache")))
+    expected = kept if kept is None or kept.startswith("/") else str(tmp_path / kept)
+    assert sys.pycache_prefix == expected
+    assert os.environ["PYTHONPYCACHEPREFIX"] == (expected or "")

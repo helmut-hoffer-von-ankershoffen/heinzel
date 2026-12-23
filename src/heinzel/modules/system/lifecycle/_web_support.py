@@ -26,6 +26,8 @@ WEB_CHECK = "web launcher"
 BRIDGE_RETRY_SECONDS = 3.0
 """How long attach asks again when the server refuses the bridge token: a desktop app that just quit may still be
 connected for a moment, until the server sees its socket close."""
+COOKIE_RETRY_SECONDS = 6.0
+"""The same for the Mac app's place: a service that just restarted keeps it a few seconds for the app it had."""
 BRIDGE_POLL_SECONDS = 0.1
 BRIDGE_REFUSED = "Another program holds the browser bridge, so the built-in browser is off."
 """The one line `hz ui attach` prints when the server keeps another program's bridge: under 80 characters, so a
@@ -70,10 +72,10 @@ def register_bridge(
     `timing` is the clock and the sleep.
 
     Raises:
-        BridgeRefusedError: If the server still refuses it after `BRIDGE_RETRY_SECONDS`; it carries `url`.
+        BridgeRefusedError: If the server still refuses it after that time; it carries `url`.
     """
     clock, sleep = timing
-    deadline = clock() + BRIDGE_RETRY_SECONDS
+    deadline = clock() + (COOKIE_RETRY_SECONDS if bridge.startswith("cookies:") else BRIDGE_RETRY_SECONDS)
     while control(f"bridge {bridge}").get("bridge") is not True:
         if clock() >= deadline:
             raise BridgeRefusedError(url)
