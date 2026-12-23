@@ -17,8 +17,10 @@ REPO = Path(__file__).resolve().parents[2]
 SITE = "https://heinzel.team/"
 # Built from parts so this file does not contain the string it forbids.
 OLD_DOMAIN = "hoffer-von-ankershoffen" + ".me"
-# The imprint links the provider's own website on the owner's request; it is not a link to the product site.
-PERSONAL_LINK_ALLOWED = {"docs/imprint.md"}
+# The site links its maker's own homepage on the owner's request (imprint; every page's footer and author, 23 December
+# 2026); it is not a link to the product site, so only this one address may stand there.
+HOMEPAGE = f"https://helmut.{OLD_DOMAIN}/"
+PERSONAL_LINK_ALLOWED = {"docs/imprint.md", "docs/overrides/main.html", "docs/overrides/partials/footer.html"}
 ASSOCIATION_SCRIPT = REPO / "apple/scripts/association-file"
 
 
@@ -43,7 +45,9 @@ def test_no_tracked_file_points_at_the_old_site_domain() -> None:
         except (UnicodeDecodeError, OSError):
             continue  # binary files
         name = str(path.relative_to(REPO))
-        if OLD_DOMAIN in text and name not in PERSONAL_LINK_ALLOWED:
+        if name in PERSONAL_LINK_ALLOWED:
+            text = text.replace(HOMEPAGE, "")
+        if OLD_DOMAIN in text:
             offenders.append(name)
     assert not offenders, f"These files still use the old site domain; use {SITE}: {offenders}"
 
