@@ -617,6 +617,7 @@ describe("authenticated URL copy", () => {
   });
 
   it("says why there can't be another link, and offers the address without a sign-in", async () => {
+    sessionStorage.setItem("hz.token", "another-session"); // the link of the one before is remembered for a while
     vi.mocked(fetch).mockImplementation(async () =>
       Response.json({ error: "50 devices are signed in with links of their own." }, { status: 409 }),
     );
