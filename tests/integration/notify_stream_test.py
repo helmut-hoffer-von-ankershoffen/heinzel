@@ -2,7 +2,10 @@
 
 import asyncio
 import json
+import re
 from datetime import UTC, datetime
+from itertools import pairwise
+from pathlib import Path
 from types import SimpleNamespace
 
 import pytest
@@ -17,6 +20,7 @@ from heinzel.testing import scaled
 
 pytestmark = pytest.mark.integration
 
+ROOT = Path(__file__).resolve().parents[2]
 TOKEN = "s3ssion-token-for-tests"
 BASE = "http://127.0.0.1:8000"
 AUTH = {"Authorization": f"Bearer {TOKEN}"}
@@ -241,6 +245,40 @@ def test_a_stream_says_at_its_start_and_within_a_second_that_the_update_facts_ch
 
 def test_a_countdown_reaches_a_window_within_two_seconds():
     assert _stream.FACTS_SECONDS + 1.0 <= 2.0  # the updater's own step is a second
+
+
+def test_a_window_never_takes_a_stream_that_works_for_a_silent_one(kernel, monkeypatch):
+    """A window waits twelve seconds longer than hz is ever silent: a very busy computer needs nine of them."""
+    now, stopping = [0.0], Stopping()
+    monkeypatch.setattr(_stream, "FACTS_SECONDS", 0.001)
+    monkeypatch.setattr(_stream, "POLL_SECONDS", 0.002)
+
+    def facts() -> str:
+        now[0] += 1.0  # asked once a second
+        if now[0] > 100:
+            stopping.stop()
+        return "nothing new"
+
+    async def connected() -> bool:
+        return False
+
+    async def run() -> list[float]:
+        stream = _stream._events(
+            SimpleNamespace(is_disconnected=connected),  # type: ignore[arg-type] - all it asks of the request
+            kernel.resolve(Notifications),
+            popups=False,
+            once=False,
+            clock=lambda: now[0],
+            stopping=stopping,
+            facts=facts,
+        )
+        return [now[0] async for _text in stream]
+
+    signs = asyncio.run(run())
+    page = (ROOT / "web/src/features/runtime/updates/updateLine.ts").read_text(encoding="utf-8")
+    [limit] = re.findall(r"^const SILENT_MS = ([0-9_]+);$", page, re.MULTILINE)
+    assert signs[-1] > 80
+    assert max(after - before for before, after in pairwise(signs)) <= int(limit) / 1000 - 12
 
 
 def test_the_facts_change_with_all_that_a_window_shows_of_updates_and_with_nothing_else(kernel, monkeypatch, tmp_path):

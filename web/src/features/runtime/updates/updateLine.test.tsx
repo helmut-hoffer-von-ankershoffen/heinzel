@@ -168,6 +168,35 @@ it("does not trust a line that has fallen silent", async () => {
   expect(await during(20_000)).toBeGreaterThanOrEqual(18);
 });
 
+it.each([
+  ["visible", true],
+  ["hidden", false],
+])("sees a countdown in time that began just after the line fell silent, while %s", async (_name, visible) => {
+  inView(visible);
+  footer();
+  lineUp();
+  await wait(45_000);
+  act(() => updateLine.told()); // the last that came through; both questions are asked now, the next ones are far
+  clearInterval(pings);
+  await wait(1_000);
+  const began = Date.now();
+  plan = { ...PLAN, phase: "countdown", seconds_left: 30 };
+  asked = [];
+  await wait(30_000);
+  const plans = asked.filter((one) => one.path === "/api/auto-update").map((one) => one.at - began);
+  expect(plans[0]).toBeLessThanOrEqual(21_000); // nine of its thirty seconds are left
+  expect(plans.length).toBeGreaterThanOrEqual(4); // and it is followed from there
+  expect(plans.length).toBeLessThanOrEqual(7); // every two seconds, as without a line
+});
+
+it("does not call a line silent on which hz was once late", async () => {
+  footer();
+  act(() => updateLine.told());
+  pings = setInterval(() => updateLine.heard(), 19_000); // a busy computer
+  await wait(45_000);
+  expect(await during(MINUTES)).toBeLessThanOrEqual(6);
+});
+
 it("asks at once when the window comes into view", async () => {
   inView(false);
   footer();

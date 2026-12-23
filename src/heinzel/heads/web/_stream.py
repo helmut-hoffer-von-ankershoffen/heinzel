@@ -38,7 +38,9 @@ PATH = "/system/notify/stream"
 POLL_SECONDS = 2.0
 FACTS_SECONDS = 1.0
 """How often a stream looks whether the update facts changed: a countdown shows within two seconds."""
-PING_SECONDS = 15.0
+PING_SECONDS = 5.0
+"""A page takes a stream as dead that says nothing for 20 seconds (`updateLine.ts`). The rest is for a computer busy to
+its limit: one round of a stream took nine seconds there."""
 LIFETIME_SECONDS = 300.0
 _NOTHING = object()
 

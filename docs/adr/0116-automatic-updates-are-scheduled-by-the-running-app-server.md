@@ -217,8 +217,9 @@ place (ADR 0047, 0083) and runs whether or not a window is open.
   notice stream (ADR 0041) when something of it changed, looking once a second, and the windows ask at once then. They
   ask every two seconds only while an update, a countdown or a restart is under way or a person asked for one in the last two
   minutes, otherwise every 30 seconds in view and every 60 hidden, and at once when the window comes into view or wakes. A
-  window that did not hear hz say so on its stream, or hears nothing on it for 40 seconds, asks every two seconds as
-  before, so no countdown passes unseen.
+  window that did not hear hz say so on its stream asks every two seconds as before. One whose stream falls silent, as
+  behind a proxy or on a lost network, does so too: hz gives a sign of life every 5 to 7 seconds, a window looks
+  once a second whether the last is over 20 seconds old, and then asks at once. So no countdown passes unseen.
 - **Two servers on one state folder.** Every change to the plan reads the state file, changes it and writes it back
   under an exclusive `flock` (`auto-update.lock`), so one server's postpone and another's dismissal both stay; no
   last writer wins. Applying takes a second lock (`auto-update-apply.lock`) held until the process is replaced; a

@@ -7,8 +7,8 @@ import { useEffect } from "react";
 export const CLOSE_MS = 2_000;
 export const SEEN_MS = 30_000;
 export const UNSEEN_MS = 60_000;
-/** hz pings every 15 seconds: a line silent for longer than two pings is dead, whatever the browser believes. */
-const SILENT_MS = 40_000;
+/** hz pings every 5 seconds, on a very busy computer within 16: a line silent for longer is dead, browser or not. */
+const SILENT_MS = 20_000;
 /** How long after a person's click the window follows closely: an installer and a restart fit into it. */
 const ASKED_MS = 120_000;
 /** A look this long after the one before it is the first after a sleep of the page or the computer. */
@@ -43,11 +43,14 @@ export const updateLine = {
     askedUntil = Date.now() + ASKED_MS;
     ask();
   },
+  /** Whether nothing came on a line that is up for longer than hz ever is silent, or the clock was set back. */
+  silent(): boolean {
+    const now = Date.now();
+    return heardAt !== null && (now - heardAt > SILENT_MS || heardAt > now);
+  },
   /** The time until the next question; `underWay` says that the last answer needs following. */
   pace(underWay: boolean): number {
-    const now = Date.now();
-    const silent = heardAt === null || now - heardAt > SILENT_MS || heardAt > now;
-    if (underWay || silent || now < askedUntil) return CLOSE_MS;
+    if (underWay || heardAt === null || updateLine.silent() || Date.now() < askedUntil) return CLOSE_MS;
     return document.visibilityState === "visible" ? SEEN_MS : UNSEEN_MS;
   },
 };
@@ -63,15 +66,21 @@ export function useUpdateLine(refetch: () => unknown): void {
   }, [refetch]);
 }
 
-/** Ask at once when the window comes into view, and when the page or the computer wakes; once for each window. */
+/**
+ * Ask at once when the window comes into view, when the page or the computer wakes, and when the line falls silent: the
+ * next question may be a minute away then, and a countdown has thirty seconds. Once for each window.
+ */
 export function useAskOnReturn(): void {
   useEffect(() => {
     let looked = Date.now();
+    let silent = updateLine.silent();
     const look = () => {
       const now = Date.now();
       const slept = now - looked > SLEPT_MS || now < looked;
       looked = now;
-      if (slept) ask();
+      const fellSilent = !silent && updateLine.silent();
+      silent = updateLine.silent();
+      if (slept || fellSilent) ask();
     };
     const seen = () => {
       looked = Date.now();
