@@ -1,6 +1,6 @@
 // The real Settings dialog on fixed facts, opened at `?section=` (default: Updates), for the update channel (bead
-// 51mra). `channel=stable|dev|main` is the saved channel, `env=1` sets it in the environment, `dev=rc|none|unknown`
-// is what Dev takes today, `installed=rc` runs a release candidate, `fail=1` makes every save fail. Every save is kept in `window.hzWrites`.
+// 51mra). `channel=stable|edge|main` is the saved channel, `env=1` sets it in the environment, `edge=rc|none|unknown`
+// is what the edge channel takes today, `installed=rc` runs a release candidate, `fail=1` makes every save fail. Every save is kept in `window.hzWrites`.
 import { createRoot } from "react-dom/client";
 import { MemoryRouter } from "react-router";
 import { Providers, queryClient } from "../src/app/providers";
@@ -11,14 +11,14 @@ import "../src/index.css";
 const params = new URLSearchParams(window.location.search);
 const section = params.get("section") ?? "updates";
 const failing = params.get("fail") === "1";
-const dev = params.get("dev") ?? "none";
+const edge = params.get("edge") ?? "none";
 let channel = params.get("channel") ?? "stable";
 const writes: string[][] = [];
 Object.assign(window, { hzWrites: writes });
 
 const LABELS = {
   stable: "Stable (recommended)",
-  dev: "Dev (every new build)",
+  edge: "Edge (newest release candidate)",
   main: "The main branch (newest commit)",
 };
 const setting = (key: string, value: unknown, json_schema: object, extra: object = {}) => ({
@@ -43,11 +43,11 @@ const config = () => ({
       channel,
       {
         type: "string",
-        enum: ["stable", "beta", "dev", "main"],
+        enum: ["stable", "beta", "edge", "main"],
         default: "stable",
         title: "Update channel",
         description:
-          "What updating moves to. Stable has passed the full tests. Dev is every new build, sooner " +
+          "What updating moves to. Stable has passed the full tests. Edge is the newest release candidate, sooner " +
           "and less tested, or stable when that is newer.",
         "x-live": true,
         "x-labels": LABELS,
@@ -60,11 +60,11 @@ const config = () => ({
     ),
   ],
 });
-const DEV = {
-  rc: { dev: "0.9.95rc1", dev_candidate: true, beta: "0.9.94" },
-  none: { dev: "0.9.94", dev_candidate: false, beta: "0.9.94" },
-  unknown: { dev: null, dev_candidate: false, beta: null },
-}[dev];
+const EDGE = {
+  rc: { edge: "0.9.95rc1", edge_candidate: true, beta: "0.9.94" },
+  none: { edge: "0.9.94", edge_candidate: false, beta: "0.9.94" },
+  unknown: { edge: null, edge_candidate: false, beta: null },
+}[edge];
 const INSTALLED =
   params.get("installed") === "rc"
     ? { installed: "0.9.95rc1", installed_candidate: true, installed_ahead: true }
@@ -89,7 +89,7 @@ window.fetch = async (input: RequestInfo | URL, init?: RequestInit): Promise<Res
       channel,
       changed: false,
       statement: `You are on ${channel}.`,
-      ...DEV,
+      ...EDGE,
       ...INSTALLED,
     });
   if (path === "/api/system/expert") return Response.json({ expert: false, operations: {}, next: [] });

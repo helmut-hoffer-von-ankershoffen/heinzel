@@ -17,7 +17,6 @@ from heinzel.modules.system.daemon import DaemonService, DaemonSettings
 from heinzel.modules.system.daemon._alarming import job_checks
 from heinzel.modules.system.daemon._ledger import Ledger
 from heinzel.modules.system.daemon._models import Disposition, Wake
-from heinzel.modules.system.daemon._owed_proof import OwedProof
 from heinzel.modules.system.daemon._render import render_jobs
 from heinzel.modules.system.daemon._resident import exit_code
 from heinzel.modules.system.daemon._runtime import lock
@@ -25,7 +24,6 @@ from heinzel.modules.system.daemon._scheduler import EXIT_INACTIVE, EXIT_TIMED_O
 from heinzel.modules.system.daemon._status_item import status_item
 from heinzel.modules.system.daemon._units import plist_path
 from heinzel.services.core._job_start import VARIABLE, JobStart
-from heinzel.services.install import _replaced_files, _start_check
 from heinzel.testing import scaled
 
 pytestmark = [pytest.mark.unit, pytest.mark.usefixtures("no_disk_waits")]
@@ -269,105 +267,6 @@ def test_serve_starts_resident_tasks_and_writes_the_heartbeat(service, clock):
     assert not (service.state_dir / "tick.lock").read_text()  # released; the lock file stays empty
 
 
-@pytest.mark.parametrize("finished", [True, False])
-def test_a_change_that_ended_half_way_is_finished_at_the_start_and_then_the_jobs_run(
-    service, clock, monkeypatch, finished
-):
-    """After a reboot in the middle of an update nobody else would: the web server's launcher waits for this."""
-    marker, slept, started, asked = service.state_dir / "mutation-pending.json", [], [], []
-    service.state_dir.mkdir(parents=True, exist_ok=True)
-    marker.write_text("{}")
-    monkeypatch.setattr(DaemonService, "change_left", lambda _self: marker.exists())
-
-    def finish(_self):
-        asked.append(clock.now)
-        if finished:
-            marker.unlink()
-
-    monkeypatch.setattr(OwedProof, "_ask", finish)
-
-    def sleep(seconds):
-        slept.append(seconds)
-        clock.now += timedelta(seconds=30)
-        time.sleep(scaled(0.02))
-
-    def spawner(task, _slot):
-        started.append(task)
-        return Child(1)
-
-    service.serve(foreground=True, spawner=spawner, sleep=sleep, loops=5, drain_seconds=0)
-    assert asked == [T0]  # at once, and not in every round
-    assert slept[0] <= 1.0  # the jobs wait for it no longer than they must
-    assert ("example:keeper" in started) is finished
-
-
-def test_the_jobs_start_as_soon_as_the_change_is_finished(service, clock, monkeypatch):
-    """The longer it takes, the less often the scheduler asks: after 7 seconds in 1, 2, 4 and then 8 seconds."""
-    marker, over, begun = service.state_dir / "mutation-pending.json", threading.Event(), {}
-    service.state_dir.mkdir(parents=True, exist_ok=True)
-    marker.write_text("{}")
-    monkeypatch.setattr(DaemonService, "change_left", lambda _self: marker.exists())
-    monkeypatch.setattr(OwedProof, "_ask", lambda _self: (over.wait(scaled(10)), marker.unlink()))
-
-    def sleep(seconds):
-        assert seconds <= 1.0
-        clock.now += timedelta(seconds=1)
-        if clock.now == T0 + timedelta(seconds=9):
-            over.set()
-            while threading.active_count() > 1 and marker.exists():
-                time.sleep(scaled(0.01))
-            time.sleep(scaled(0.05))  # its thread ends
-
-    def spawner(task, _slot):
-        begun.setdefault(task, clock.now)
-        return Child(1)
-
-    service.serve(foreground=True, spawner=spawner, sleep=sleep, loops=14, drain_seconds=0)
-    assert begun["example:keeper"] <= T0 + timedelta(seconds=11)
-
-
-@pytest.mark.parametrize("other", [True, False])
-def test_after_a_put_back_to_another_version_the_supervisor_ends_for_it(service, clock, monkeypatch, other):
-    """It started as the new hz, put the old one back and went on as the new one, until somebody restarted it."""
-    marker, started, asked = service.state_dir / "mutation-pending.json", [], []
-    service.state_dir.mkdir(parents=True, exist_ok=True)
-    marker.write_text("{}")
-    monkeypatch.setattr(DaemonService, "change_left", lambda _self: marker.exists())
-    monkeypatch.setattr(_replaced_files, "_started_with", _replaced_files.files())
-    looks = iter([_start_check.Start(None), _start_check.Start("0.0.1")])  # slow once: it stays until that one starts
-    monkeypatch.setattr(_start_check, "look", lambda: asked.append(clock.now) or next(looks))
-
-    def put_back(_self):
-        if other:
-            monkeypatch.setattr(
-                _replaced_files, "_started_with", _replaced_files.Files(None, ("heinzel-0.0.2.dist-info",))
-            )
-        marker.unlink()
-
-    monkeypatch.setattr(OwedProof, "_ask", put_back)
-
-    def sleep(_seconds):
-        clock.now += timedelta(minutes=1)
-        time.sleep(scaled(0.05))
-
-    def serve():
-        service.serve(
-            foreground=True,
-            spawner=lambda task, _slot: started.append(task) or Child(1),
-            sleep=sleep,
-            loops=12,
-            drain_seconds=0,
-        )
-
-    if other:
-        with pytest.raises(_replaced_files.RestartingError):
-            serve()
-    else:
-        serve()
-    assert len(asked) == (2 if other else 0)
-    assert "example:keeper" in started  # and the jobs didn't wait for the restart
-
-
 def test_serve_starts_nothing_while_paused(service, clock):
     service.pause()
     started = []
@@ -378,39 +277,6 @@ def test_serve_starts_nothing_while_paused(service, clock):
         loops=2,
     )
     assert started == []
-
-
-def test_jobs_go_on_beside_the_question_whether_the_new_hz_starts(service, monkeypatch):
-    """What needs a replaced file fails by itself. The supervisor ends only once there is an hz to start instead."""
-    another = _replaced_files.Files(None, ("heinzel-0.0.1.dist-info",))
-    monkeypatch.setattr(_replaced_files, "_started_with", another)
-    monkeypatch.setattr(_replaced_files, "_loaded", False)
-    monkeypatch.setattr(_replaced_files, "_noticed", threading.Event())
-    monkeypatch.setattr(_replaced_files, "_words", _replaced_files.UPDATED)
-    looks = iter([_start_check.Start(None, broken=True), _start_check.Start(None), _start_check.Start("2.0.0")])
-    steps, waited, step = [], [], service._step
-
-    def first_use(*_args, **_kwargs):
-        raise ModuleNotFoundError(name="heinzel.modules.system.daemon._later")
-
-    def counted(scheduler):
-        steps.append(len(waited))
-        return step(scheduler)
-
-    def sleep(seconds):
-        waited.append(seconds)
-        if (thread := service._new_hz._thread) is not None:
-            thread.join(scaled(5))
-
-    monkeypatch.setattr(service, "_consume_resume_requests", first_use)
-    monkeypatch.setattr(service, "_step", counted)
-    monkeypatch.setattr(_start_check, "look", lambda: next(looks))
-    with pytest.raises(HeinzelError, match="was updated while this ran"):
-        service.serve(foreground=True, spawner=lambda task, slot: Child(1), sleep=sleep)
-    assert steps == list(range(6))  # each look took one turn, and no turn went without the jobs
-    assert max(waited) <= 60
-    heartbeat = json.loads((service.state_dir / "heartbeat.json").read_text())
-    assert "stopped_at" in heartbeat  # drained, as after SIGTERM
 
 
 def test_resume_job_is_consumed_by_the_next_loop(service, clock, tmp_path):
@@ -612,67 +478,3 @@ def test_the_heartbeat_says_which_jobs_start_alone(service, monkeypatch):
     service._spawner()
     service.serve(foreground=True, spawner=lambda task, slot: Child(1), loops=1, sleep=lambda _s: None)
     assert service.alone == ["example:often"]
-
-
-def test_the_first_jobs_run_while_a_new_version_is_still_being_proven(service, monkeypatch):
-    """After the update of 23 December no job ran until the whole tool had been read twice."""
-    started, proven, running = threading.Event(), [], []
-
-    def reads_the_whole_tool():
-        assert started.wait(scaled(10)), "no job started before the proof"
-        return "a" * 64, "b" * 64, {"ticks": 1}
-
-    monkeypatch.setattr(service, "_service_manager_pid", os.getpid)
-    monkeypatch.setattr(service, "_begin_handover_observation", reads_the_whole_tool)
-    monkeypatch.setattr(
-        service, "_settle_handover_locked", lambda observed, _now: proven.append((observed, running[:]))
-    )
-
-    def spawner(task, _slot):
-        running.append(task)
-        started.set()
-        return Child(400 + len(running))
-
-    service.serve(spawner=spawner, sleep=lambda _s: time.sleep(scaled(0.01)), loops=200, drain_seconds=0)
-    [(observed, jobs)] = proven  # once
-    assert observed[0] == "a" * 64
-    assert jobs  # they had begun, and the proof was written down beside them
-
-
-def test_a_proof_that_needs_a_replaced_file_ends_the_supervisor_for_the_new_hz(service, monkeypatch):
-    """Without the proof no job is let in, so a supervisor that can't write it down would stand still for ever."""
-    another = _replaced_files.Files(None, ("heinzel-0.0.1.dist-info",))
-    monkeypatch.setattr(_replaced_files, "_started_with", another)
-    monkeypatch.setattr(_replaced_files, "_loaded", False)
-    monkeypatch.setattr(_replaced_files, "_noticed", threading.Event())
-    monkeypatch.setattr(_start_check, "look", lambda: _start_check.Start("2.0.0"))
-
-    def missing(*_args, **_kwargs):
-        raise ImportError(name="heinzel.modules.system.daemon._later")
-
-    monkeypatch.setattr(service, "_service_manager_pid", os.getpid)
-    monkeypatch.setattr(service, "_begin_handover_observation", lambda: None)
-    monkeypatch.setattr(service, "attest_start", missing)
-    with pytest.raises(_replaced_files.RestartingError):
-        service.serve(
-            spawner=lambda task, slot: Child(1), sleep=lambda _s: time.sleep(scaled(0.01)), loops=500, drain_seconds=0
-        )
-
-
-def test_a_proof_that_cannot_be_read_or_written_yet_stops_no_job(service, monkeypatch):
-    tries, running = [], []
-
-    def refused(*_args):
-        raise OSError
-
-    monkeypatch.setattr(service, "_service_manager_pid", os.getpid)
-    monkeypatch.setattr(service, "_begin_handover_observation", refused)
-    monkeypatch.setattr(service, "attest_start", lambda observed, ticking: tries.append(observed) or len(tries) == 3)
-
-    def spawner(task, _slot):
-        running.append(task)
-        return Child(500 + len(running))
-
-    service.serve(spawner=spawner, sleep=lambda _s: time.sleep(scaled(0.01)), loops=50, drain_seconds=0)
-    assert tries == [None, None, None]  # asked again while a lifecycle writer is busy, then no more
-    assert running

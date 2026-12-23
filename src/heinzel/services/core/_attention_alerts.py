@@ -4,7 +4,7 @@ import math
 from typing import Literal
 
 from heinzel.services.core._attention import CountdownAlert, Object
-from heinzel.services.core._meeting_words import PRIVATE_TITLE
+from heinzel.services.core._meeting_events import PRIVATE_TITLE
 
 ALERT_OFFSETS = (-5, -2, -1, 0, 2)
 """Minutes from the target at which a step alerts, as the apps schedule them."""

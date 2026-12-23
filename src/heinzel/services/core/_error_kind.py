@@ -24,7 +24,9 @@ def broke(error: BaseException) -> str:
     if isinstance(error, BaseExceptionGroup):
         group = cast("BaseExceptionGroup[BaseException]", error)
         return f"{broke(group.exceptions[0])} (first of {len(group.exceptions)})"
-    kind, own, inner, trace = kind_of(error), "", "", error.__traceback__
+    kind, own, inner, trace = type(error).__name__, "", "", error.__traceback__
+    if isinstance(error, ImportError) and (missing := _module(error)):
+        kind = f"{kind} ({missing})"
     while trace is not None:
         module = str(trace.tb_frame.f_globals.get("__name__", ""))
         if _MODULE.fullmatch(module) and not module.startswith("importlib"):
@@ -35,12 +37,6 @@ def broke(error: BaseException) -> str:
     if inner and inner != own:
         places.append(f"in {inner}")
     return " ".join([kind, ", ".join(places)]) if places else kind
-
-
-def kind_of(error: BaseException) -> str:
-    """The kind of `error`, and the module that could not be imported."""
-    missing = _module(error) if isinstance(error, ImportError) else ""
-    return f"{type(error).__name__} ({missing})" if missing else type(error).__name__
 
 
 def _module(error: ImportError) -> str:

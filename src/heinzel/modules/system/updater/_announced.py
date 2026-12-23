@@ -1,14 +1,12 @@
-"""What an automatic update needs around `uv tool install` (ADR 0116): a copy to go back to.
+"""What an automatic update needs around `uv tool install` (ADR 0116): a copy to go back to, and a trial start.
 
 The copy is of the whole uv tool environment, taken before anything is installed, on the same file system. Putting it
 back moves each entry of the copy into the tool folder. If uv recreated that directory, the old startup record no
 longer matches its identity. For a previously verified installation, the content fingerprint captured before the
 update proves the put-back restored its files, and continuity can be recorded for the new directory (ADR 0108).
-"""
 
-__lazy_modules__ = [
-    "heinzel.modules.system.updater._room",
-]
+The trial start runs the newly installed `hz ui serve` on throwaway folders before anything restarts into it.
+"""
 
 import contextlib
 import importlib.metadata
@@ -16,8 +14,15 @@ import json
 import os
 import re
 import shutil
+import signal
 import stat
-from collections.abc import Mapping
+import subprocess
+import sys
+import tempfile
+import threading
+import urllib.parse
+import urllib.request
+from collections.abc import Mapping, Sequence
 from dataclasses import dataclass, field
 from datetime import datetime, timedelta
 from pathlib import Path
@@ -26,11 +31,10 @@ from typing import cast
 from packaging.requirements import InvalidRequirement, Requirement
 from packaging.version import Version
 
-from heinzel.kernel import HeinzelError, Installation, private_directory, private_read, private_write
+from heinzel._adapter_system import SYSTEM_RUNNER
+from heinzel.kernel import HeinzelError, Installation, private_directory, private_read, private_write, user_config_dir
 from heinzel.kernel._install_source import PLUGIN_CHANGE, source_record
-from heinzel.modules.system.updater._room import NoCopyError, OtherDiskError, copy_failed, room_for
-from heinzel.services.install import _replaced_files
-from heinzel.services.install._bytecode import clear_bytecode_only, copy_installed, is_bytecode
+from heinzel.ports import ProcessRunner
 
 MOVED_ASIDE = ".everything-the-update-left-is-here"
 """Written once every entry the update left is aside: from then on, only the copy moves."""
@@ -143,7 +147,7 @@ class Announcement:
     commit: str | None = None
     """The commit hz's release tag named when it was announced."""
     digest: str | None = None
-    """On Dev and Beta: the sha256 of the announced hz release's wheel, which hz checks itself (ADR 0114)."""
+    """On the edge channel: the sha256 of the announced hz release's wheel, which hz checks itself (ADR 0114)."""
     plugin_commits: Mapping[str, str] = field(default_factory=dict[str, str])
     """For announced plugins pinned to a GitHub commit: the commit their release tag named when it was announced."""
     exclude_newer: datetime | None = None
@@ -151,7 +155,7 @@ class Announcement:
     exclude_newer_core: datetime | None = None
     """The same for hz itself: hz's minimum age."""
     exclude_newer_plugins: Mapping[str, datetime] = field(default_factory=dict[str, datetime])
-    """The same for these announced plugins, each held at its exact version: on Dev, a first-party release may be
+    """The same for these announced plugins, each held at its exact version: on edge, a first-party release may be
     minutes old (ADR 0137, amended 18 Dec). What they need still resolves within `exclude_newer`."""
 
 
@@ -168,10 +172,6 @@ class ToolSnapshot:
         return self.copy.parent / ".rollback" / "continuity"
 
     @property
-    def _expected(self) -> Path:
-        return self._proof.with_name("expected")
-
-    @property
     def _partial(self) -> Path:
         return self.copy.with_suffix(".partial")
 
@@ -181,82 +181,53 @@ class ToolSnapshot:
 
     @classmethod
     def take(
-        cls,
-        prefix: Path,
-        folder: Path,
-        *,
-        content: str | None = None,
-        plugin_change: bool = False,
-        expected: str | None = None,
+        cls, prefix: Path, folder: Path, *, content: str | None = None, plugin_change: bool = False
     ) -> "ToolSnapshot":
         """Copy the tool folder into `folder`, which must be on its file system so putting it back is a rename.
 
         `content` is supplied only after the existing continuity record has been verified. `plugin_change` marks the
-        copy of a keep, skip or undo (`PLUGIN_CHANGE`), written before anything is copied. `expected` is the hz the
-        change installs: another one found beside the copy is somebody else's (`_left_copy`).
+        copy of a keep, skip or undo (`PLUGIN_CHANGE`), written before anything is copied.
 
         Raises:
-            NoCopyError: If the disk has too little space, the copy fails or a change of plugins has its folder on
-                another disk; nothing may be installed then, and nothing of a copy is left.
-            OtherDiskError: If `folder` is on another file system.
-            HeinzelError: If the tool holds what can't be copied, or an earlier copy can't be put back.
-            OSError: If the folder for the copy can't be made.
+            HeinzelError: If `folder` is on another file system; nothing may be installed then.
+            OSError: If it can't be copied, for example for lack of space; nothing may be installed then.
         """
         folder = folder.parent.resolve() / folder.name
         snapshot = cls(prefix, folder / "before-update", folder / "after-update")
         snapshot.recover()  # a copy left by a process that died during its update is the truth: put it back first
         snapshot._clean_discarded()
+        partial = snapshot._partial
         private_directory(folder)  # owner-only, tightening a legacy 0755 folder
         sync_directory(folder.parent)
         if folder.stat().st_dev != prefix.stat().st_dev:
-            if not plugin_change:
-                raise OtherDiskError
             msg = (
                 "The state folder is on another disk than hz, so a change couldn't be put back; nothing installed. "
                 "Put hz's state folder (HZ_STATE_DIR) on the same disk, or remove the plugin that can't be read: "
                 "hz system plugin remove NAME."
             )
-            raise NoCopyError(msg)
-        needed = room_for(prefix, KEPT)
+            raise HeinzelError(msg)
         if plugin_change:
             private_write(folder / PLUGIN_CHANGE, "unrecorded\n" if content is None else "recorded\n")
             sync_directory(folder)
         else:
             (folder / PLUGIN_CHANGE).unlink(missing_ok=True)
-        try:
-            snapshot._fill(content, expected)
-        except OSError as exc:
-            snapshot._forget_partial()
-            copy_failed(exc, needed)
-        except BaseException:
-            snapshot._forget_partial()
-            raise
-        return snapshot
-
-    def _fill(self, content: str | None, expected: str | None) -> None:
-        """Copy the tool folder, note what is known about the change, and only then let it count as a copy."""
-        partial = self._partial
         partial.mkdir(mode=0o700)
-        for source in sorted(self.prefix.iterdir()):
+        for source in sorted(prefix.iterdir()):
             if source.name in KEPT:
                 continue
             target = partial / source.name
             if source.is_dir() and not source.is_symlink():
-                copy_installed(source, target)
+                shutil.copytree(source, target, symlinks=True)
             else:
                 shutil.copy2(source, target, follow_symlinks=False)
         sync_tree(partial)
-        for note, text in ((self._proof, content and f"{content}\n{self.prefix}"), (self._expected, expected)):
-            if text is not None:
-                private_write(note, text)
-                sync_directory(note.parent)
-        partial.rename(self.copy)  # only a complete copy is ever put back
-        sync_directory(self.copy.parent)
-
-    def _forget_partial(self) -> None:
-        """Delete half a copy and what was noted for it: nothing was changed, and the space is needed."""
-        for left in (self._partial, self._proof.parent):
-            shutil.rmtree(left, ignore_errors=True)
+        if content is not None:
+            proof = snapshot._proof
+            private_write(proof, f"{content}\n{prefix}")
+            sync_directory(proof.parent)
+        partial.rename(snapshot.copy)  # only a complete copy is ever put back
+        sync_directory(folder)
+        return snapshot
 
     def restore(self, *, discard: bool = True) -> None:
         """Put the copy back into the tool folder, entry by entry, each an atomic rename; the folder itself stays.
@@ -286,7 +257,6 @@ class ToolSnapshot:
         if discard and os.path.lexists(self._proof):
             msg = "An unfinished automatic update needs verified recovery."
             raise HeinzelError(msg)
-        _replaced_files.load_before_change(self.prefix)  # another hz comes back beneath this process
         self.aside.mkdir(mode=0o700, exist_ok=True)
         sync_directory(self.aside.parent)
         moved_in = self.aside / MOVED_ASIDE
@@ -294,7 +264,6 @@ class ToolSnapshot:
             if os.path.lexists(self.prefix / MOVED_ASIDE):
                 msg = "The installed tool contains the reserved automatic update phase name."
                 raise HeinzelError(msg)
-            self.prefix.mkdir(exist_ok=True)  # uv deletes the whole folder when it can't finish a new environment
             for entry in sorted(self.prefix.iterdir()):
                 if entry.name not in KEPT:
                     entry.rename(self.aside / entry.name)
@@ -304,7 +273,6 @@ class ToolSnapshot:
         _sync_file(moved_in)
         sync_directory(self.aside)
         for entry in sorted(self.copy.iterdir()):
-            clear_bytecode_only(self.prefix / entry.name)  # made again by a process that was compiling just then
             entry.rename(self.prefix / entry.name)
         sync_directory(self.prefix)
         sync_directory(self.prefix.parent)
@@ -413,13 +381,6 @@ class ToolSnapshot:
             raise HeinzelError(msg)
         return content
 
-    def expected(self) -> str | None:
-        """The hz the change was installing; None when the copy doesn't say, as those of older versions."""
-        try:
-            return private_read(self._expected).strip() or None
-        except (OSError, HeinzelError):
-            return None
-
     def discard(self) -> None:
         """Delete the copy and what an update left."""
         # Disarm rollback atomically. A process killed while deleting an obsolete copy must not leave a partial
@@ -478,21 +439,117 @@ def sync_tree(root: Path) -> None:
     for directory, _, files in os.walk(root, topdown=False, onerror=_raise_walk_error):
         for name in files:
             path = Path(directory, name)
-            if is_bytecode(directory, name):  # Python makes it again; it may be gone or replaced by now
-                continue
             if not stat.S_ISLNK(path.lstat().st_mode):
                 _sync_file(path)
         sync_directory(Path(directory))
 
 
-def trial_start(version: str) -> bool:
-    """Whether the installed hz starts, for an older hz that still asks here while it finishes its own update.
+TRIAL_SECONDS = 90.0
+"""How long the new version may take to answer before its start counts as failed."""
 
-    A plain yes or no: it doesn't know `TrialStart`, and would take any answer that isn't empty for a yes.
+
+TRIAL_DIRECTORIES = {
+    "HZ_STATE_DIR": "state",
+    "HZ_DATA_DIR": "data",
+    "HZ_CACHE_DIR": "cache",
+    "HZ_LOG_DIR": "log",
+    "HZ_SYSTEM_DAEMON__UNIT_DIR": "units",
+}
+"""Where a trial start keeps what it writes: empty folders of its own, never the live ones."""
+
+
+def trial_environment(scratch: Path, environ: Mapping[str, str], config: Path) -> dict[str, str]:
+    """The environment of a trial start: a throwaway copy of the configuration, empty folders for everything else.
+
+    The trial reads the same settings and plugins as the restart would, but anything it writes (state, data, cache,
+    logs, the configuration) lands in `scratch`, which is deleted after it; it neither checks nor installs updates.
     """
-    from heinzel.modules.system.updater import _trial  # noqa: PLC0415 - today's hz asks there itself
+    env = {key: value for key, value in environ.items() if key != "HEINZEL_UI_RESUME"}
+    copy = scratch / "config"
+    if config.is_dir():
+        shutil.copytree(config, copy, symlinks=True, ignore_dangling_symlinks=True, dirs_exist_ok=True)
+    else:
+        copy.mkdir(parents=True)
+    env["HZ_CONFIG_HOME"] = str(copy)
+    for variable, name in TRIAL_DIRECTORIES.items():
+        (scratch / name).mkdir(parents=True, exist_ok=True)
+        env[variable] = str(scratch / name)
+    env["HZ_AUTO_UPDATE"] = "false"
+    env["HZ_UPDATE_CHECK"] = "false"
+    return env
 
-    return _trial.trial_start(version).outcome == "started"
+
+INTERRUPTIBLE = (
+    "import os, signal, sys; signal.signal(signal.SIGINT, signal.SIG_DFL); os.execvp(sys.argv[1], sys.argv[1:])"
+)
+"""Starts a trial's command with SIGINT at its default, in the same process (it replaces itself with the command).
+
+A process started by a background shell job or under `nohup` ignores SIGINT, and every child inherits that. The trial
+is stopped with SIGINT, so a server that started with SIGINT ignored would stop the trial only after the wait and the
+kill. A function run between fork and exec would do the same, but is not safe in a process with threads.
+"""
+
+
+def interruptible(command: Sequence[str]) -> list[str]:
+    """`command`, started so that SIGINT stops it whatever this process inherited for that signal."""
+    return [sys.executable, "-I", "-S", "-c", INTERRUPTIBLE, *command]
+
+
+def trial_start(
+    version: str,
+    timeout: float = TRIAL_SECONDS,
+    command: Sequence[str] | None = None,
+    runner: ProcessRunner = SYSTEM_RUNNER,
+) -> bool:
+    """Whether the installed hz starts a web app server that answers with `version`, before this one restarts into it.
+
+    It runs `hz ui serve` as the restart would, on a free port with its own token, against a throwaway copy of the
+    configuration and empty folders (`trial_environment`), asks `/api/lifecycle` once, then stops it and deletes what
+    it wrote. Nothing of this server or its live folders is touched, so a failure changes nothing here.
+    """
+    command = list(command or [sys.executable, "-m", "heinzel", "ui", "serve", "--port", "0", "--no-browser"])
+    # The verdict is known once the server stopped. A child that still writes into the throwaway folders while they
+    # are deleted (ENOTEMPTY, seen live on 0.9.78) must not turn a finished trial into an error: that left the
+    # update's daemon mutation pending under the still running web server, which fenced the daemon for hours.
+    with tempfile.TemporaryDirectory(prefix="hz-trial-", ignore_cleanup_errors=True) as scratch:
+        try:
+            env = trial_environment(Path(scratch), os.environ, user_config_dir())
+            child = runner.spawn(interruptible(command), env=env, capture=True)
+        except OSError:
+            return False
+        lines: list[str] = []
+        reader = threading.Thread(target=lambda: lines.append(child.stdout.readline() if child.stdout else ""))
+        reader.daemon = True
+        reader.start()
+        try:
+            reader.join(timeout)
+            return _answers(lines[0] if lines else "", version)
+        finally:
+            child.send_signal(signal.SIGINT)
+            try:
+                child.wait(15)
+            except subprocess.TimeoutExpired:
+                child.kill()
+                child.wait(15)
+            if child.stdout is not None:
+                child.stdout.close()
+
+
+def _answers(line: str, version: str) -> bool:
+    """Whether the server whose session link is `line` answers `/api/lifecycle` with `version`."""
+    url = urllib.parse.urlsplit(line.strip())
+    token = urllib.parse.parse_qs(url.fragment).get("token", [""])[0]
+    if url.scheme != "http" or url.hostname != "127.0.0.1" or not token:
+        return False
+    request = urllib.request.Request(
+        f"http://127.0.0.1:{url.port}/api/lifecycle", headers={"Authorization": f"Bearer {token}"}
+    )
+    try:
+        with urllib.request.urlopen(request, timeout=10) as response:  # noqa: S310 - checked above
+            answer: object = json.loads(response.read(64 * 1024))
+    except (OSError, ValueError):
+        return False
+    return isinstance(answer, dict) and cast("dict[str, object]", answer).get("version") == version
 
 
 def cutoffs(items: list[str], plugins: list[str]) -> dict[str, datetime]:

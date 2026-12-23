@@ -2,7 +2,6 @@
 
 import json
 import os
-import shutil
 import signal
 import subprocess
 import sys
@@ -552,41 +551,7 @@ def test_an_unverified_reinstall_keeps_the_marker(service, tmp_path, outcome):
     assert not _receipts(service) or _receipts(service)[0]["status"] == "archiving"
 
 
-@pytest.mark.parametrize("plugin", [True, False])
-@pytest.mark.parametrize("tool_is", ["there", "gone"])
-def test_the_standard_install_retires_the_copy_of_a_dead_update_with_its_marker(service, tmp_path, tool_is, plugin):
-    """When uv was killed while hz was out of the tool, the installer is the only way left, and it refused.
-
-    `gone`: the person ran `uv tool uninstall heinzel` first, as the installer says of the rest of a tool.
-    """
-    tool = _rebuilt_outside_hz(service)
-    folder = service.state_dir.parent / "auto-update"
-    for name in ("before-update", "before-update.retired", "after-update", ".rollback"):
-        (folder / name / "lib").mkdir(parents=True)
-    if plugin:
-        (folder / "plugin-change").write_text("recorded")
-    if tool_is == "gone":
-        shutil.rmtree(tool.prefix)
-        (tmp_path / "bin/hz").unlink()
-        assert service.orphaned_mutation() is not None  # what `uvx heinzel` asks first
-    assert not service.replaceable_mutation()  # while hz runs, its background service settles the copy
-
-    def fail() -> None:
-        with service.quiescence_guard(tmp_path / "bin"):
-            raise RuntimeError
-
-    with pytest.raises(RuntimeError):
-        fail()
-    assert _marker(service).exists()
-    assert (folder / "before-update").is_dir()  # an install that failed took nothing away
-    with service.quiescence_guard(tmp_path / "bin"):
-        record_tool(tool.prefix, tmp_path / "bin")
-    assert not _marker(service).exists()
-    assert not list(folder.iterdir())
-    assert not service.restart().restarted  # no daemon installed; the point is that nothing refuses any more
-
-
-@pytest.mark.parametrize("gate", ["live-owner", "legacy", "linked-copy", "standard-install", "handover-pending"])
+@pytest.mark.parametrize("gate", ["live-owner", "legacy", "before-update", "standard-install", "handover-pending"])
 def test_the_standard_install_refuses_a_marker_it_may_not_retire(service, tmp_path, gate):
     _rebuilt_outside_hz(service)
     child = None
@@ -595,9 +560,8 @@ def test_the_standard_install_refuses_a_marker_it_may_not_retire(service, tmp_pa
         service._write_state("mutation-pending.json", {"token": TOKEN, "pid": child.pid, "boot": BOOT_BEFORE})
     elif gate == "legacy":
         service._write_state("mutation-pending.json", {"token": TOKEN})
-    elif gate == "linked-copy":  # hz never makes one
-        (service.state_dir.parent / "auto-update").mkdir(parents=True)
-        (service.state_dir.parent / "auto-update/before-update").symlink_to(tmp_path)
+    elif gate == "before-update":
+        (service.state_dir.parent / "auto-update/before-update").mkdir(parents=True)
     elif gate == "standard-install":
         service._write_state("standard-install-pending.json", {"token": "c" * 64})
     else:
@@ -1064,50 +1028,3 @@ def test_retry_after_moving_completed_request_preserves_its_evidence(service, mo
         assert service._recover_abandoned_mutation() is not None
         assert not _marker(service).exists()
         assert _receipts(service) == [receipt | {"status": "archived"}]
-
-
-# The daemon and the web server finish it by themselves ----------------------------------------------------------------
-
-
-def test_only_a_change_that_provably_runs_no_more_is_left(service, monkeypatch):
-    monkeypatch.setattr(abandoned, "process_started_ns", lambda pid: None)
-    assert not service.change_left()  # no change at all
-    service._write_state("mutation-pending.json", {"token": TOKEN, "pid": _dead_pid(), "boot": BOOT_BEFORE})
-    assert service.change_left()
-    with lock(service.state_dir / "lifecycle.lock") as acquired:
-        assert acquired
-        assert not service.change_left()  # somebody is at it
-    service._write_state("mutation-pending.json", {"token": TOKEN, "pid": os.getppid(), "boot": BOOT_BEFORE})
-    _age(service, abandoned.SCOPE_RELEASED_AFTER - timedelta(seconds=1))
-    assert not service.change_left()  # its process lives
-    _age(service, abandoned.SCOPE_RELEASED_AFTER)
-    assert service.change_left()  # and holds nothing any more, as after a failed update in a running web server
-    _marker(service).write_text("{}")
-    assert not service.change_left()  # not ours
-
-
-@pytest.mark.parametrize("proven", [True, False])
-def test_what_the_doctor_would_do_is_done_without_being_asked(service, monkeypatch, tmp_path, proven):
-    from heinzel.kernel._lifecycle_repair import LifecycleRepair
-    from heinzel.modules.system import _repair
-
-    calls = []
-    orphan = _orphan_proof(service, monkeypatch, tmp_path, proven=proven)
-
-    def gates():
-        return orphan.finding(None) if service.replaceable_mutation() else service.gate_finding()
-
-    def never():
-        pytest.fail("no service is restarted from here")
-
-    looks = {_repair.GATES: gates, _repair.CONTINUITY: lambda: None, _repair.DAEMON: never, _repair.WEB: never}
-    checks = tuple(looks.items())
-    repair = LifecycleRepair(checks, left=service.change_left)
-    monkeypatch.setattr(_repair, "lifecycle_repair", lambda _kernel: repair)
-    assert _repair.finish_left(None, lambda: calls.append("put back")) is None  # nothing is left
-    assert calls == []
-    tool = _plugin_install_interrupted(service)
-    assert _repair.finish_left(None, lambda: calls.append("put back")) is proven
-    assert calls == ["put back"]  # a copy goes first: what is proven is what then lies there
-    assert _marker(service).exists() is not proven
-    assert tool.startup_state_matches() is proven

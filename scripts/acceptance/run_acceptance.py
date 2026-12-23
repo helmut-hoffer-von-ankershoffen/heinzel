@@ -150,10 +150,11 @@ PROFILE_FIXTURE = {
 }
 RELEASE_WHEEL_URL = re.compile(
     r"https://github\.com/helmut-hoffer-von-ankershoffen/heinzel/releases/download/"
-    r"v(?P<version>[0-9]+\.[0-9]+\.[0-9]+(?:rc[1-9][0-9]*)?)"
+    r"(?:v(?=[0-9.]+(?:rc[1-9][0-9]*)?/)|edge-v(?=[0-9.]+\.dev))"
+    r"(?P<version>[0-9]+\.[0-9]+\.[0-9]+(?:\.dev[0-9]+|rc[1-9][0-9]*)?)"
     r"/heinzel-(?P=version)-py3-none-any\.whl"
 )
-CANDIDATE_VERSION = re.compile(r"[0-9]+\.[0-9]+\.[0-9]+(?:rc[1-9][0-9]*)?")
+CANDIDATE_VERSION = re.compile(r"[0-9]+\.[0-9]+\.[0-9]+(?:\.dev[0-9]+|rc[1-9][0-9]*)?")
 RELEASE_PROFILE_URL = re.compile(
     r"https://github\.com/helmut-hoffer-von-ankershoffen/heinzel-plugins/releases/download/"
     r"app-v(?P<version>[0-9]+\.[0-9]+\.[0-9]+(?:\.dev[0-9]+|rc[1-9][0-9]*)?)/standard\.json"
@@ -258,14 +259,14 @@ def check(condition, message):
         fail(message)
 
 
-PRERELEASE = None
-"""The one release-candidate version an explicit candidate run accepts as Core; None on every public run, so
+EDGE_CANDIDATE = None
+"""The one edge or release-candidate version an explicit candidate run accepts as Core; None on every public run, so
 no default can."""
 
 
 def is_accepted_core(version):
-    """A final version, or exactly the release candidate this run was asked to prove."""
-    return is_final_version(version) or (PRERELEASE is not None and version == PRERELEASE)
+    """A final version, or exactly the edge release or release candidate this run was asked to prove."""
+    return is_final_version(version) or (EDGE_CANDIDATE is not None and version == EDGE_CANDIDATE)
 
 
 def is_final_version(version):
@@ -2940,7 +2941,7 @@ def case_private_plugin(case):
 
 
 def assert_final_install(case, where):
-    """The default path installed a final version and a final profile, never a pre-release one."""
+    """The default path installed a final version and a final profile, never an edge or pre-release one."""
     receipt = json.loads((case.root / "data_dir/standard-app.json").read_bytes())
     versions = {a["name"]: a["version"] for a in receipt.get("artifacts", [])}
     check(versions, f"{where}: the receipt names no distributions")
@@ -2960,7 +2961,7 @@ def assert_final_install(case, where):
 
 
 def case_default_is_stable(case):
-    """The default never selects a pre-release: literal `uvx heinzel@latest` and the curl installer's app discovery."""
+    """The default never selects edge: literal `uvx heinzel@latest` and the curl installer's app discovery."""
     skip_for_candidate(case, "This case proves what the public commands select.")
     case.provide_uv()
 
@@ -3191,18 +3192,18 @@ def candidate_app(candidate, profile, accepted, parent):
 def bind_release_candidate(args, parent):
     """Bind a held release's wheel (URL plus sha256) and the app profile that selects it. Executes nothing.
 
-    Only final and release-candidate (vX.Y.ZrcN) versions on this project's release pages are accepted. The
+    Only final, release-candidate (vX.Y.ZrcN) and edge versions on this project's release pages are accepted. The
     wheel and every profile artifact are downloaded, hashed and bound before any case runs; PyPI is not consulted,
     because the bytes may not be published there yet.
     """
     version, app = args.expect_version, args.expect_app_version
     check(
         version == app and CANDIDATE_VERSION.fullmatch(version),
-        "A candidate names one final or release-candidate version",
+        "A candidate names one final, release-candidate or edge version",
     )
     if not is_final_version(version):
-        global PRERELEASE  # noqa: PLW0603 - set once, before any case runs, for this explicit run only
-        PRERELEASE = version
+        global EDGE_CANDIDATE  # noqa: PLW0603 - set once, before any case runs, for this explicit run only
+        EDGE_CANDIDATE = version
     wheel_url, profile_url = args.candidate_wheel_url, args.candidate_profile_url
     wheel_match = RELEASE_WHEEL_URL.fullmatch(wheel_url or "")
     check(wheel_match, "--candidate-wheel-url must be this project's final release wheel")
@@ -3211,7 +3212,8 @@ def bind_release_candidate(args, parent):
     check(profile_match, "--candidate-profile-url must be a final app release's standard.json")
     check(profile_match["version"] == app, "The candidate profile's app version differs from --expect-app-version")
     # From here on, only the validated parts go on the wire, never the given strings.
-    wheel_url = f"{CORE_REPOSITORY}/releases/download/v{version}/heinzel-{version}-py3-none-any.whl"
+    tag = f"v{version}" if is_final_version(version) or RC_VERSION.fullmatch(version) else f"edge-v{version}"
+    wheel_url = f"{CORE_REPOSITORY}/releases/download/{tag}/heinzel-{version}-py3-none-any.whl"
     profile_url = f"{COLLECTION}/releases/download/app-v{app}/standard.json"
     wanted = args.candidate_wheel_sha256 or ""
     check(re.fullmatch(r"[0-9a-f]{64}", wanted), "--candidate-wheel-sha256 must be a lowercase SHA-256")

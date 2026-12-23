@@ -6,7 +6,6 @@ import typer
 from rich.console import Console
 
 from heinzel.services.core._error_kind import wordless_errors
-from heinzel.services.core._log_text import MessageFormatter
 
 if TYPE_CHECKING:
     from heinzel.heads.cli._mount import Mount as _Mount
@@ -146,12 +145,11 @@ def root(kernel: HeadKernel, *, plain: bool) -> tuple[typer.Typer, _Mount]:
     ) -> None:
         terminal = cli.RichHandler(console=cli.err_console, show_path=False)
         terminal.addFilter(cli.people_only(kernel.settings.log_level))
-        terminal.setFormatter(MessageFormatter("%(message)s"))
         # What other libraries log of an error, the web server of a failed request too: its kind and where, no words.
         for speaker in (terminal, cli.logging.getLogger("uvicorn.error")):
             speaker.addFilter(wordless_errors)
         terminal.setLevel(kernel.settings.log_level)  # a logger lowered for its own log file stays quiet here
-        cli.logging.basicConfig(level=kernel.settings.log_level, handlers=[terminal])
+        cli.logging.basicConfig(level=kernel.settings.log_level, format="%(message)s", handlers=[terminal])
 
     progress = cli.ConsoleProgress(cli.err_console, playful=cli.factory_playful_allowed(kernel, cli.err_console))
     kernel.bind(cli.Progress, progress)

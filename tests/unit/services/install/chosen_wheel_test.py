@@ -13,8 +13,8 @@ WHEEL = "v2.0.0/heinzel-2.0.0-py3-none-any.whl"
 def test_a_release_wheel_is_recognised(monkeypatch, spelling, server):
     """The tests with a real uv serve releases over plain http; a pattern for https alone found none of them there."""
     if server is not None:
-        monkeypatch.setattr(_receipt_pins, "RELEASE_WHEEL_PREFIX", f"{server}v")
-    url = (server or _receipt_pins.RELEASE_WHEEL_PREFIX.removesuffix("v")) + WHEEL
+        monkeypatch.setattr(_receipt_pins, "EDGE_WHEEL_PREFIX", f"{server}v")
+    url = (server or _receipt_pins.EDGE_WHEEL_PREFIX.removesuffix("v")) + WHEEL
     assert _chosen_wheel.release_wheel(spelling.format(url)) == url
 
 

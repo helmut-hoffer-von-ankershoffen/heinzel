@@ -20,7 +20,6 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Literal, cast
 
-from heinzel.services.core import _earlier_channel
 from heinzel.services.core._durable_state import StateUnreadableError, read_text, set_aside
 from heinzel.services.core._private_control import private_write
 from heinzel.services.install import _receipt_pins
@@ -144,7 +143,7 @@ def _write(state: Path, notes: _Notes) -> None:
 def release_wheel(source: str) -> str | None:
     """The release wheel's address in a requirement or URL, without its digest; None for any other source."""
     url = re.split(r"\s*@\s*(?=[a-z][a-z0-9+.-]*://)", source, maxsplit=1)[-1].strip().partition("#")[0]
-    return url if url.startswith(_receipt_pins.RELEASE_WHEEL_PREFIX) else None
+    return url if url.startswith((_receipt_pins.EDGE_WHEEL_PREFIX, _receipt_pins.RELEASE_WHEEL_PREFIX)) else None
 
 
 def note_chosen(state: Path, source: str) -> None:
@@ -229,12 +228,12 @@ def start_again(state: Path, pin: CorePin | None) -> None:
 
 
 def _installed_wheel(pin: CorePin | None) -> str | None:
-    return None if pin is None or not pin.is_release_wheel else release_wheel(pin.ref or "")
+    return None if pin is None or not pin.is_edge else release_wheel(pin.ref or "")
 
 
 def _followed_dev(state: Path) -> bool:
     """Whether the updater's saved plan names a release it saw on Dev, as only a computer that followed Dev has."""
     with suppress(OSError, ValueError, AttributeError):
         plan = cast("dict[str, object]", json.loads((state / PLAN).read_text(encoding="utf-8")))
-        return _earlier_channel.seen(plan, "seen_version") is not None
+        return isinstance(plan.get("edge_seen"), str)
     return False

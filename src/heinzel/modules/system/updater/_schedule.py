@@ -13,11 +13,7 @@ guarded state folder of the client context (`StateFiles`), which this context do
 __lazy_modules__ = [
     "heinzel.modules.system._handover",
     "heinzel.modules.system.updater._download",
-    "heinzel.modules.system.updater._earlier_names",
-    "heinzel.modules.system.updater._left_proof",
-    "heinzel.modules.system.updater._room",
     "heinzel.modules.system.updater._schedule_plan",
-    "heinzel.modules.system.updater._schedule_slow",
     "heinzel.modules.system.updater._schedule_state",
 ]
 
@@ -35,6 +31,7 @@ from datetime import datetime, timedelta
 from pathlib import Path
 from typing import IO, Any, ClassVar
 
+from packaging.version import Version
 from pydantic import JsonValue
 
 from heinzel import HeinzelError, __version__
@@ -45,31 +42,27 @@ from heinzel.kernel import (
     DaemonAttestation,
     Installation,
     OperationLet,
+    PluginReleases,
     ReleaseCache,
     ReleaseSource,
     Settings,
 )
 from heinzel.kernel._logging import get_logger, log_event
+from heinzel.kernel._logging import step as log_step
 from heinzel.modules.system._handover import RestoredHandoverError
-from heinzel.modules.system.updater import _github_kept, _schedule_early, _schedule_kernel, _schedule_release
+from heinzel.modules.system.updater import _github_kept, _schedule_edge, _schedule_kernel, _schedule_release
 from heinzel.modules.system.updater._download import DownloadFailedError
-from heinzel.modules.system.updater._earlier_names import retire_earlier_names
-from heinzel.modules.system.updater._left_proof import left_proof
-from heinzel.modules.system.updater._room import NoCopyError
-from heinzel.modules.system.updater._schedule_calm import ScheduleCalm
-from heinzel.modules.system.updater._schedule_core import ScheduleCore
 from heinzel.modules.system.updater._schedule_held import SchedulePluginNews
 from heinzel.modules.system.updater._schedule_plan import (
     ACCEPTANCE_EVENT,
     CHECK_EVERY,
     COUNTDOWN,
-    DEV_CHECK_EVERY,
-    DEV_JITTER,
+    EDGE_CHECK_EVERY,
+    EDGE_JITTER,
     FILENAME,
     FIRST_CHECK,
     JITTER,
     POSTPONE,
-    PROVE_OPERATION,
     RECHECK_GAP,
     RECOVER_OPERATION,
     RELOAD_RETRY,
@@ -84,11 +77,11 @@ from heinzel.modules.system.updater._schedule_plan import (
     Plan,
     PluginHold,
     UpdateFailure,
+    check_answer,
     done,
     failed,
     failure_message,
     found,
-    no_copy_message,
     postpone,
     settle,
     step,
@@ -96,6 +89,7 @@ from heinzel.modules.system.updater._schedule_plan import (
 from heinzel.modules.system.updater._schedule_plan import plan_phase as _phase
 from heinzel.modules.system.updater._schedule_policy import (
     CHECKS_OFF,
+    CORE_FALLBACKS,
     DEVELOPMENT,
     DEVELOPMENT_VARIABLES,
     PINNED,
@@ -105,15 +99,15 @@ from heinzel.modules.system.updater._schedule_policy import (
     error_reason,
     update_summary,
 )
-from heinzel.modules.system.updater._schedule_reload import ScheduleReload
-from heinzel.modules.system.updater._schedule_slow import tried_news
+from heinzel.modules.system.updater._schedule_policy import core_candidates as _core_candidates
+from heinzel.modules.system.updater._schedule_policy import old_enough as _old_enough
+from heinzel.modules.system.updater._schedule_retry import ScheduleRetry
 from heinzel.modules.system.updater._schedule_state import StateFiles
 from heinzel.modules.system.updater._schedule_state import locked as _locked
 from heinzel.modules.system.updater._schedule_state import try_lock as _try_lock
 from heinzel.modules.system.updater._schedule_state import unlock as _unlock
-from heinzel.services.install import _chosen_wheel, _replaced_files
+from heinzel.services.install import _chosen_wheel
 from heinzel.services.install._channels import CANDIDATE_CHANNELS
-from heinzel.services.install._start_check import Looks
 
 UpdateKernel = _schedule_kernel.UpdateKernel
 
@@ -164,7 +158,7 @@ events = get_logger("web.auto_update")
 _now: Callable[[], datetime] = SYSTEM_CLOCK.now  # The isolated server fixture advances this clock across restarts.
 
 
-class Schedule(ScheduleCalm, ScheduleCore, SchedulePluginNews, ScheduleReload):
+class Schedule(SchedulePluginNews, ScheduleRetry):
     """Run the web server update plan, retaining its countdown, deferral and restart outcome."""
 
     files: ClassVar[StateFiles]
@@ -217,8 +211,8 @@ class Schedule(ScheduleCalm, ScheduleCore, SchedulePluginNews, ScheduleReload):
         """What held the countdown off at the last look, so the log says it once per change."""
         self._applying: IO[str] | None = None
         """Held from the start of an apply until this process ends, so no other `hz ui serve` applies meanwhile."""
-        self._looks = Looks()
-        """When a restart into another installed hz that did not work is tried again."""
+        self._reloading: str | None = None
+        """The installed hz this process asked to restart into; asked once, the restart replaces the process."""
         self.plan = self._read(fresh=True) or Plan()
         now = self._clock()
         self._next_check = now + self._between(*FIRST_CHECK)
@@ -227,16 +221,13 @@ class Schedule(ScheduleCalm, ScheduleCore, SchedulePluginNews, ScheduleReload):
         if self.plan.restarting_to is not None:
             with self._editing() as plan:
                 if plan.restarting_to == version:
-                    _schedule_early.restarted(plan, version, self._kernel, now)
+                    _schedule_edge.restarted(plan, version, self._kernel)
                 elif plan.restarting_to is not None:
                     failed(plan, failure_message(version), now, version)
                     plan.failed_tool, plan.failed_gate = self._tool(), not self._gate_gone()
         with self._editing() as plan:
             self._forget_installed_plugins(plan)
             settle(plan, version, now)
-        if self.development is None and retire_earlier_names(kernel, version, log, plan=self.plan.earlier):
-            with self._editing() as plan:
-                plan.earlier = False
 
     # Settings and conditions ----------------------------------------------------------------------------------------
 
@@ -305,8 +296,6 @@ class Schedule(ScheduleCalm, ScheduleCore, SchedulePluginNews, ScheduleReload):
         if self.development is not None:
             log_event(log, "update.auto.off", reason=self.development)
             return
-        if self._restart is not None:
-            _replaced_files.say(_replaced_files.UPDATING)  # from here on this process restarts itself
         threading.Thread(target=self._run, name="hz-auto-update", daemon=True).start()
 
     def stop(self) -> None:
@@ -319,18 +308,14 @@ class Schedule(ScheduleCalm, ScheduleCore, SchedulePluginNews, ScheduleReload):
             try:
                 if self._stopped_during_wake(before_wait, self.reason):
                     return
-                if not self._files_replaced(self._clock()):
-                    with _replaced_files.answering():  # also this step may need a file for the first time
-                        self.tick()
-            except _replaced_files.RestartingError:
-                pass  # logged; the next step restarts
+                self.tick()
             except Exception:
                 log.exception("automatic update step failed")
             before_wait = self._clock()
 
     def tick(self) -> None:
         """One look at the plan: check when due, open or cancel the countdown, apply when it ends."""
-        self._right_clock(now := self._clock())
+        now = self._clock()
         reason = self.reason()
         self._skip("off", reason and f"automatic update skipped: {reason}", "automatic updates run again")
         if reason is not None:
@@ -345,16 +330,18 @@ class Schedule(ScheduleCalm, ScheduleCore, SchedulePluginNews, ScheduleReload):
         checking = now >= self._next_check
         if checking:
             # This module's names, which the end-to-end fake replaces: no cadence helper of another module.
-            dev = self._read_settings().update_channel == "dev"
-            every, jitter = (DEV_CHECK_EVERY, DEV_JITTER) if dev else (CHECK_EVERY, JITTER)
+            edge = self._read_settings().update_channel == "edge"
+            every, jitter = (EDGE_CHECK_EVERY, EDGE_JITTER) if edge else (CHECK_EVERY, JITTER)
             self._next_check = now + every + self._between(timedelta(0), jitter)
             checking = self.check(now)  # False once this process restarts into an hz installed under it
             self._after_check(now, every)
         waiting = self.waiting_for()
-        holds = self._holding(waiting, now)
+        if waiting != self._waited:  # what holds the countdown off, in the log once per change
+            self._waited = waiting
+            log_event(log, "update.auto.waiting", waits_for=", ".join(waiting) or "nothing")
         with self._editing() as plan:
             counting = plan.apply_at
-            due = step(plan, now, busy=bool(holds))
+            due = step(plan, now, busy=bool(waiting))
             if due:
                 plan.applying = True
             elif plan.apply_at != counting:
@@ -399,7 +386,7 @@ class Schedule(ScheduleCalm, ScheduleCore, SchedulePluginNews, ScheduleReload):
             return
         if getattr(result, "needs", None):
             log_event(log, "update.auto.repair", outcome="ok", detail=getattr(result, "message", ""))
-        if getattr(result, "restart_required", False) and self._restart is not None and self._meeting_over():
+        if getattr(result, "restart_required", False) and self._restart is not None:
             try:
                 self._restart()
             except Exception as exc:  # noqa: BLE001 - the plugins are installed; the next start loads them
@@ -421,20 +408,18 @@ class Schedule(ScheduleCalm, ScheduleCore, SchedulePluginNews, ScheduleReload):
             return False
         self._clear_repaired(now)
         self._release_skipped()
-        if (owed := left_proof(self._kernel.settings.state_dir)) is not None and owed.open(now):
-            self._ask(PROVE_OPERATION, "the proof an update still owes failed")
         settings = self._read_settings()
         core_ok = plugins_ok = True
         errors: list[str] = []
         try:
-            core = self._core_news(settings, now)
+            core = self._check_core(settings, now)
         except Exception as exc:  # noqa: BLE001 - offline or rate-limited: keep what hz's last check found
             log_event(log, "update.auto.check", outcome="error", target="hz", error=str(exc))
-            core = _schedule_early.CoreCheck.of(self.plan)
+            core = _schedule_edge.CoreCheck.of(self.plan)
             core_ok = False
             errors.append(f"hz: {error_reason(exc)}")
         try:
-            news = self._check_plugins(settings, now, core.core)
+            news = self._check_plugins(settings, now)
         except Exception as exc:  # noqa: BLE001 - the same for the plugins
             log_event(log, "update.auto.check", outcome="error", target="plugins", error=str(exc))
             news = None
@@ -450,13 +435,69 @@ class Schedule(ScheduleCalm, ScheduleCore, SchedulePluginNews, ScheduleReload):
             core.record(plan, plugins, now)
             if news is not None:
                 _schedule_release.record_plugins(plan, news)
-            self._settle_calm(plan, now, settings, news, core)
             if (plan.core, plan.plugins) != before:
                 log_event(log, "update.auto.found", update=update_summary(plan) or "nothing newer")
         if settings.update_channel in CANDIDATE_CHANNELS and news is not None and self.plan.failed_handover:
             self._clear_repaired(now, fresh_plugins=True)
         self._recheck_blocked(now)
         return True
+
+    def _check_core(self, settings: Settings, now: datetime) -> _schedule_edge.CoreCheck:
+        """A newer stable, accepted hz old enough to install, its tag's commit, and a newer one held back.
+
+        The commit is the one its tag names, for an installation from a tag; the held one is a release that is
+        not accepted (yet).
+
+        Acceptance is the release train's verdict on the published wheel, uploaded with the release; a release
+        without it never installs itself, however old. `hz system update` doesn't ask.
+
+        While the newest release is too new or not accepted, the newest older one between the running hz and it that
+        is both counts: releases a few hours apart would otherwise keep every installation on its version for good.
+        """
+        if settings.update_channel in CANDIDATE_CHANNELS:
+            return _schedule_edge.check_edge_core(self._kernel, settings, now, self._version, self.plan, events)
+        source = self._kernel.resolve(ReleaseSource)
+        latest = source.latest_version(TIMEOUT)
+        ReleaseCache(self._kernel.settings.cache_dir).remember(latest, now)
+        version = Version(latest)
+        if version.is_prerelease or version.is_devrelease or version <= Version(self._version):
+            return _schedule_edge.CoreCheck()
+        index = self._kernel.resolve(PluginReleases) if self._kernel.provides(PluginReleases) else None
+        if index is None:
+            return _schedule_edge.CoreCheck()
+        held: str | None = None
+        asked = 0
+        for candidate in _core_candidates(index, version, Version(self._version)):
+            if not _old_enough(candidate.uploaded_at, settings.auto_update_min_age_hours, now):
+                continue
+            verdict, commit = self._core_verdict(source, candidate.version)
+            if verdict == "accepted":
+                return _schedule_edge.CoreCheck(candidate.version, commit)
+            if verdict == "held" and held is None:
+                held = candidate.version
+            asked += 1
+            if asked >= CORE_FALLBACKS:
+                break
+        return _schedule_edge.CoreCheck(held=held)
+
+    def _core_verdict(self, source: ReleaseSource, version: str) -> tuple[str, str | None]:
+        """Whether hz `version` may install itself ("accepted"), waits for acceptance ("held") or never ("pre-release").
+
+        With "accepted", the commit its tag names for an installation from a tag, else None.
+        """
+        with log_step(events, ACCEPTANCE_EVENT, operation="auto_update", step="acceptance", version=version) as s:
+            if not source.accepted(version, TIMEOUT):
+                s.skip("not accepted")
+                return "held", None
+        if not self._from_tag():
+            return "accepted", None  # from PyPI: its release there is what counts, GitHub isn't asked again
+        facts = source.release_facts(version, TIMEOUT)
+        return ("pre-release", None) if facts.prerelease else ("accepted", facts.commit)
+
+    def _from_tag(self) -> bool:
+        """Whether hz is installed from a release tag (else from PyPI)."""
+        pin = self._kernel.resolve(Installation).core_pin()
+        return pin is not None and pin.kind == "release" and pin.git is not None
 
     def apply(self) -> None:
         """Install exactly the announced versions (`system.apply_announced`), then restart in place.
@@ -477,42 +518,34 @@ class Schedule(ScheduleCalm, ScheduleCore, SchedulePluginNews, ScheduleReload):
             if (result := self._attempt(news)) is None:  # another change held the tool: it tries again in minutes
                 return
         except Exception as exc:  # noqa: BLE001 - every failure leaves the old version running and is reported once
+            log_event(log, "update.auto.apply_failed", level=logging.WARNING, outcome="error", error=str(exc))
             self._error = error_reason(exc)
             rollback = (exc, news) if isinstance(exc, RestoredHandoverError) else None
-            tried = exc.tried if isinstance(exc, RestoredHandoverError) else None
-            self._log_trial(tried)
             download = isinstance(exc, DownloadFailedError)  # nothing was installed: it tries again soon
-            words = self._failure_words(exc)
-            self._fail(words, reason=self._error, rollback=rollback, download=download, tried=tried)
+            words = self._error if download else failure_message(self._version)
+            self._fail(words, reason=self._error, rollback=rollback, download=download)
             return
         after = getattr(result, "after", None)
         message = getattr(result, "message", None) or failure_message(self._version)
         if getattr(result, "blocked", False):
             self._block(message)
             return
-        tried = tried_news(news, self._version, getattr(result, "trial", None))
-        self._log_trial(tried)
+        if getattr(result, "refused", False):
+            with self._editing() as plan:
+                plan.refused = {"core": news["core"], "plugins": news["plugins"]}
         if not getattr(result, "updated", False) or not isinstance(after, str) or self._restart is None:
-            self._not_installed(result, news, message, tried)
+            self._fail(message)
             return
         with self._editing() as plan:
             plan.restarting_to = after
         try:
-            if self._meeting_over():  # one may have come up while it installed; False: this server ends anyway
-                self._restart()  # the apply lock stays held until this process is replaced
+            self._restart()  # the apply lock stays held until this process is replaced
         except Exception as exc:  # noqa: BLE001 - the windows must stop showing "applying" and say what to do
             log_event(log, "update.auto.restart", level=logging.WARNING, outcome="error", version=after, error=str(exc))
             self._fail(
                 f"hz {after} is installed, but this server couldn't restart into it, so hz {self._version} keeps "
                 "running. Restart hz ui to finish the update."
             )
-
-    def _failure_words(self, exc: Exception) -> str:
-        """What the person reads of a failed attempt; the log has the whole error, unless its one line says it all."""
-        if isinstance(exc, NoCopyError):  # nothing was changed, and only the person can make room
-            return no_copy_message(str(exc))
-        log_event(log, "update.auto.apply_failed", level=logging.WARNING, outcome="error", error=str(exc))
-        return error_reason(exc) if isinstance(exc, DownloadFailedError) else failure_message(self._version)
 
     def _takes_apply(self) -> bool:
         """Whether this server applies now: not one restarting into another hz, nor beside another that applies."""
@@ -535,10 +568,52 @@ class Schedule(ScheduleCalm, ScheduleCore, SchedulePluginNews, ScheduleReload):
             return False
         return True
 
+    def _installed_elsewhere(self) -> str | None:
+        """The hz version installed now when it isn't the one this process runs; None when it is, or can't be read.
+
+        `hz system update`, the footer of another window, another `hz ui serve` on this state folder or the desktop
+        app may have installed a release since this process started. Doubt counts as none: no restart on a guess.
+        """
+        try:
+            installed = self._kernel.resolve(Installation).installed_core_version()
+            return installed if Version(installed) != Version(self._version) else None
+        except Exception:  # noqa: BLE001 - unreadable metadata keeps this process; the next check asks again
+            log_event(log, "update.auto.installed_version", level=logging.DEBUG, outcome="unreadable", exc_info=True)
+            return None
+
+    def _load_installed(self, now: datetime) -> bool:
+        """Restart into the hz installed under this process, once idle; True while the installed one differs.
+
+        This process can't apply news then: `system.apply-announced` refuses an outdated process ("reload before
+        updating"), and that failure would hold every server on this state folder off for six hours, while the
+        footer keeps saying an update is available. The process that starts runs what is installed and asks for
+        news itself.
+        """
+        installed = self._installed_elsewhere()
+        if installed is None or self._restart is None:
+            return False
+        if self._reloading == installed:
+            return True
+        if waiting := self.waiting_for():
+            self._next_check = now + RELOAD_RETRY
+            log_event(log, "update.auto.reload", outcome="waiting", installed=installed, waiting=", ".join(waiting))
+            return True
+        log_event(log, "update.auto.reload", outcome="restarting", installed=installed, running=self._version)
+        self._reloading = installed
+        try:
+            self._restart()
+        except Exception as exc:  # noqa: BLE001 - this process keeps running; the next look tries again
+            self._reloading = None
+            self._next_check = now + RELOAD_RETRY
+            log_event(
+                log, "update.auto.reload", level=logging.WARNING, outcome="error", installed=installed, error=str(exc)
+            )
+        return True
+
     def _tag_moved(self, news: dict[str, Any]) -> str | None:
-        """Why hz's tag or release wheel can't be trusted now: it changed since it was announced, or can't be asked."""
-        early = self._read_settings().update_channel in CANDIDATE_CHANNELS
-        return _schedule_release.core_tag_moved(self._kernel, news, self._version, self._from_tag, early=early)
+        """Why hz's tag or edge wheel can't be trusted now: it changed since it was announced, or can't be asked."""
+        edge = self._read_settings().update_channel in CANDIDATE_CHANNELS
+        return _schedule_release.core_tag_moved(self._kernel, news, self._version, self._from_tag, edge=edge)
 
     def _plugin_tag_moved(self, news: dict[str, Any]) -> dict[str, tuple[str, bool]]:
         """Each tagged plugin that can't be trusted now, with one line why and whether its tag moved (else unasked)."""
@@ -564,17 +639,13 @@ class Schedule(ScheduleCalm, ScheduleCore, SchedulePluginNews, ScheduleReload):
             _unlock(handle)
 
     def _recover_with_lock(self) -> None:
-        self._ask(RECOVER_OPERATION, "finishing an interrupted automatic update failed")
-
-    def _ask(self, name: str, failure: str) -> None:
-        """Run one of the system module's own operations for the updater; a failure is logged, never raised."""
         for record, operation in self._kernel.lets(OperationLet):
-            if record.qualname == UPDATE_MODULE and operation.name == name:
+            if record.qualname == UPDATE_MODULE and operation.name == RECOVER_OPERATION:
                 try:
                     with self._kernel.resolve(CurrentUser).local("daemon"):
                         self._kernel.invoke(operation)
                 except Exception:
-                    log.exception(failure)
+                    log.exception("finishing an interrupted automatic update failed")
 
     def _update(self, news: dict[str, Any]) -> object:
         return _schedule_release.run_update(self._kernel, news)
@@ -588,7 +659,7 @@ class Schedule(ScheduleCalm, ScheduleCore, SchedulePluginNews, ScheduleReload):
         """
         reason = self.reason()
         with self._lock:
-            return self._check_answer(reason, waiting=self._held or self._stop.is_set())
+            return check_answer(self.plan, reason, waiting=self._held or self._stop.is_set(), at=self._next_check)
 
     def status(self) -> AutoUpdateStatus:
         """The plan as every window shows it."""
@@ -608,21 +679,19 @@ class Schedule(ScheduleCalm, ScheduleCore, SchedulePluginNews, ScheduleReload):
                 plugins=dict(plan.plugins),
                 seconds_left=left if phase == "countdown" else None,
                 apply_at=plan.apply_at if phase == "countdown" else None,
-                next_window_at=self._opens_at(plan, now) if phase == "waiting" else None,
+                next_window_at=plan.window_at if phase == "waiting" else None,
                 postponements=plan.postponements,
-                message=None if self.development is not None else self._stuck_or(self._with_reason(plan.message)),
+                message=None if self.development is not None else self._with_reason(plan.message),
                 development=self.development,
                 held=self.development or (reason if reason == CHECKS_OFF else None),
                 error=None if self.development is not None else self._error,
-                last_failure=None
-                if self.development
-                else self._stuck or UpdateFailure.of(plan.failed_at, plan.failed_reason),
+                last_failure=None if self.development else UpdateFailure.of(plan.failed_at, plan.failed_reason),
                 by_hand=[] if self.development is not None else self.by_hand(),
                 holds=[] if self.development is not None else self.holds(),
                 checked_at=self._looked[0] if self._looked else None,
                 core_checked=self._looked[1] if self._looked else None,
                 plugins_checked=self._looked[2] if self._looked else None,
-                plugins_held=[] if self.development else [*self._calm_lines(plan, now), *plan.held_plugins],
+                plugins_held=[] if self.development is not None else list(plan.held_plugins),
                 core_held=None if self.development is not None else plan.core_held,
                 core_held_reason=None if self.development is not None else plan.core_held_reason,
                 blocked=None if self.development is not None else plan.blocked,
@@ -634,7 +703,7 @@ class Schedule(ScheduleCalm, ScheduleCore, SchedulePluginNews, ScheduleReload):
         Presses at the same moment share one look: the later ones wait for it and then find it too recent.
         """
         with self._recheck_lock:
-            self._right_clock(now := self._clock())
+            now = self._clock()
             if self._looked is not None and now - self._looked[0] < RECHECK_GAP:
                 return self.status()
             _github_kept.ask_again()
@@ -654,7 +723,6 @@ class Schedule(ScheduleCalm, ScheduleCore, SchedulePluginNews, ScheduleReload):
 
     def dismiss(self) -> AutoUpdateStatus:
         """The message was read, in one window for all of them."""
-        self._stuck_read = True
         with self._editing() as plan:
             plan.message = None
         return self.status()

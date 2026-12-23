@@ -91,31 +91,7 @@ async function read<T>(path: string, signal: AbortSignal): Promise<T> {
   return response.json() as Promise<T>;
 }
 
-/** A read whose answer was lost never settles: hz restarted under it, or the page slept while it came. */
-const STATUS_MS = 8_000;
-
-/**
- * The update facts. `app` tells hz, for its log, what of the Mac app is in use (`appWord`).
- *
- * A read without an end stopped every later one behind it: the Mac app stayed on its old version for good (bc8p1). So
- * one that takes `STATUS_MS` is given up and read once more at once, for a hidden page is awake for seconds only.
- */
-export async function readUpdateStatus(signal: AbortSignal, app: string | null = null): Promise<UpdateStatus> {
-  const path = app === null ? "/update-status" : `/update-status?app=${app}`;
-  for (let last = false; ; last = true) {
-    const ended = new AbortController();
-    const began = Date.now();
-    // By the clock, looked at every second: a page that sleeps stops its timers, not the time.
-    const late = window.setInterval(() => Date.now() - began >= STATUS_MS && ended.abort(), 1_000);
-    try {
-      return await read<UpdateStatus>(path, AbortSignal.any([signal, ended.signal]));
-    } catch (error) {
-      if (last || signal.aborted || !ended.signal.aborted) throw error;
-    } finally {
-      window.clearInterval(late);
-    }
-  }
-}
+export const readUpdateStatus = (signal: AbortSignal) => read<UpdateStatus>("/update-status", signal);
 
 /**
  * Update the desktop app to this server's release: the server runs `hz app install --restart` on its own, which

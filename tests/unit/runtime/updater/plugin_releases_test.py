@@ -13,8 +13,7 @@ import pytest
 from heinzel.kernel import CorePin, Installation, PluginRelease
 from heinzel.modules.system.plugin._provenance import is_first_party
 from heinzel.modules.system.updater import _adapter_tags
-from heinzel.modules.system.updater._plugin_closure import closure
-from heinzel.modules.system.updater._plugin_releases import FIRST_PARTY, LOOKS, PinnedPlugins, PyPIPluginReleases
+from heinzel.modules.system.updater._plugin_releases import FIRST_PARTY, PinnedPlugins, PyPIPluginReleases, closure
 from heinzel.modules.system.updater._schedule_policy import AgeGate
 from heinzel.modules.system.updater._update_rules import plugin_plan
 from heinzel.testing import scaled
@@ -295,18 +294,18 @@ def test_a_release_too_new_for_the_age_gate_is_listed_with_when_it_is_accepted()
     assert AgeGate(0, TAGGED).accepted_at(PluginRelease("1.0.0", None)) is None  # no gate: nothing waits
 
 
-@pytest.mark.parametrize("dev", [False, True])
-def test_an_explicit_wheel_path_inside_app_artifacts_is_never_followed(tmp_path, dev):
+@pytest.mark.parametrize("edge", [False, True])
+def test_an_explicit_wheel_path_inside_app_artifacts_is_never_followed(tmp_path, edge):
     path = tmp_path / "app-artifacts" / "heinzel_weather-0.4.0-py3-none-any.whl"
     pin = CorePin("local", f"heinzel-weather @ {path.as_uri()}", str(path), "heinzel-weather")
     releases = PyPIPluginReleases(
         Receipt([pin], {"heinzel-weather": "0.4.0"}), fetch=lambda *_: pytest.fail("asked the index for a local pin")
     )
-    assert releases.announceable(5.0, AgeGate(0, TAGGED, dev=dev)).releases == {}
+    assert releases.announceable(5.0, AgeGate(0, TAGGED, edge=edge)).releases == {}
 
 
-@pytest.mark.parametrize("dev", [False, True])
-def test_a_frequently_tagged_plugin_can_move_while_its_newest_tag_waits(dev):
+@pytest.mark.parametrize("edge", [False, True])
+def test_a_frequently_tagged_plugin_can_move_while_its_newest_tag_waits(edge):
     newest = "c" * 40
     github = GitHub(
         {"heinzel-weather": [("0.4.1", NEW["heinzel-weather"]), ("0.4.2", newest)]},
@@ -314,7 +313,7 @@ def test_a_frequently_tagged_plugin_can_move_while_its_newest_tag_waits(dev):
         dates={newest: TAGGED + timedelta(hours=20)},
     )
     receipt = Receipt([tagged_pin("heinzel-weather")], {"heinzel-weather": "0.4.0"})
-    gate = AgeGate(24, TAGGED + timedelta(hours=25), dev=dev)
+    gate = AgeGate(24, TAGGED + timedelta(hours=25), edge=edge)
     news = PyPIPluginReleases(receipt, github=github, requires=lambda name: []).announceable(5.0, gate)
     assert news.releases == {"heinzel-weather": PluginRelease("0.4.1", TAGGED, commit=NEW["heinzel-weather"])}
     assert news.held == [
@@ -322,25 +321,17 @@ def test_a_frequently_tagged_plugin_can_move_while_its_newest_tag_waits(dev):
     ]
 
 
-def test_older_tags_are_asked_once_while_they_wait_a_few_at_a_check_and_a_missing_commit_cannot_end_it():
-    versions = [(f"0.4.{n}", f"{n:040x}") for n in range(1, 21)]
+def test_only_three_older_tags_are_asked_and_a_missing_commit_cannot_end_the_check():
+    versions = [(f"0.4.{n}", f"{n:040x}") for n in range(1, 6)]
     github = GitHub({"heinzel-weather": versions}, dates={sha: TAGGED for _, sha in versions})
+    del github.answers[f"{API}/commits/{versions[-2][1]}"]
     receipt = Receipt([tagged_pin("heinzel-weather")], {"heinzel-weather": "0.4.0"})
-    releases = PyPIPluginReleases(receipt, github=github, requires=lambda name: [])
-    newest = f"{API}/releases/tags/heinzel-weather/v0.4.20"
-
-    def look(hours):
-        github.asked.clear()
-        news = releases.announceable(5.0, AgeGate(24, TAGGED + timedelta(hours=hours)))
-        return news, [path for path in github.asked if "/releases/tags/" in path and path != newest]
-
-    looks = [look(hours) for hours in (1, 2, 3)]
-    assert [news.releases for news, _ in looks] == [{}, {}, {}]
-    assert [len(asked) for _, asked in looks] == [LOOKS, 19 - LOOKS, 0]  # then nothing until one is old enough
-    del github.answers[f"{API}/commits/{versions[-1][1]}"]  # the newest tag's commit is gone: only that plugin waits
-    news, _ = look(25)
+    gate = AgeGate(24, TAGGED + timedelta(hours=2))
+    news = PyPIPluginReleases(receipt, github=github, requires=lambda name: []).announceable(5.0, gate)
     assert news.releases == {}
-    assert "its repository can't be read" in news.held[0]
+    assert [path for path in github.asked if "/commits/" in path] == [
+        f"{API}/commits/{sha}" for _, sha in reversed(versions[1:])
+    ]
 
 
 @pytest.mark.parametrize("reason", ["recent", "unpublished", "wrong-version", "already-installed"])

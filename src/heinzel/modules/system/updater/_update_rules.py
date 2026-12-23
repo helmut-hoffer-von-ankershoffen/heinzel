@@ -43,8 +43,8 @@ log = get_logger("update")
 DEFAULT_BRANCH = "main"
 """The repository's default branch: a pin to it is kept in place, the way an install without a ref is."""
 
-type UpdateChannel = Literal["stable", "beta", "dev", "main", "release"]
-"""Where updates come from; `release` is stable's earlier name (ADR 0114)."""
+type UpdateChannel = Literal["stable", "beta", "edge", "main", "release"]
+"""Where updates come from; people read `edge` as Dev, and `release` is stable's earlier name (ADR 0114)."""
 
 DAEMON_SECONDS = 90.0
 """How long an update waits for the handed-over daemon's first tick to report the version it loaded."""
@@ -284,7 +284,7 @@ def stays_line(current: str, latest: str, channel: str) -> str:
     current, latest = shown_version(current), shown_version(latest)
     if same:
         return f"hz {current} stays: it is the newest release on {on}."
-    if channel == "dev":
+    if channel == "edge":
         return f"hz {current} stays: it is newer than the newest release on {on}, {latest}."
     name = "Stable" if on == "stable" else on
     return f"You stay on hz {current} until {name} is newer; it has {latest} now. Nothing is downgraded."
@@ -396,20 +396,6 @@ def plugin_step(update: PluginUpdate) -> tuple[State, str]:
     if update.disabled:
         return "warn", "Taken out: it does not allow this hz yet"
     return "warn", f"Held back at {update.before or 'its version'}: it does not allow the new hz yet"
-
-
-UNSETTLED = "Something kept writing into the installation while it was compared."
-
-
-def unproven_line(*, recorded: bool) -> str:
-    """After an update that runs but could not be compared: what that means, and what finishes it.
-
-    The terminal knows it by these words (`_render.NOT_COMPARED`).
-    """
-    line = "The update is installed, but hz could not compare its files yet, because something kept writing there."
-    if not recorded:
-        return line
-    return f"{line} Its background service does that within an hour of running; `hz system doctor fix` does it now."
 
 
 def with_heads(message: str, heads: list[HeadRefresh]) -> str:

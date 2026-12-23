@@ -81,7 +81,7 @@ class Checkout:
             "rev-list": str(self.count),
         }[arguments[0]]
 
-    def plan(self, found=None, *, channels="rc, dev", at_once=False):
+    def plan(self, found=None, *, channels="edge, dev", at_once=False):
         found = [build(1200, hours=2)] if found is None else found
         return dev.plan(channels, found, NOW, at_once=at_once, run=self.git, why_not=lambda _: self.why_not)
 
@@ -102,7 +102,7 @@ def changed(**fields):
     ("checkout", "given", "why"),
     [
         (Checkout(), {"channels": ""}, "does not name dev"),
-        (Checkout(), {"channels": "rc beta devel"}, "does not name dev"),  # the exact word
+        (Checkout(), {"channels": "edge beta devel"}, "does not name dev"),  # the exact word
         (Checkout(), {"found": [build(1200, hours=0.9)]}, "is 54 min old; one build an hour"),
         (changed(last=HEAD), {}, "nothing that ships changed since v0.9.101.dev1200"),
         (changed(changed="docs/a.md\ntests/unit/x_test.py"), {}, "nothing that ships changed"),
@@ -121,7 +121,7 @@ def test_a_person_may_skip_the_hour_and_nothing_else():
     assert Checkout().plan(recent, at_once=True)["version"] == "0.9.101.dev1234"
     assert "main is known red" in changed(why_not="main is known red").plan(recent, at_once=True)["nothing"]
     assert "nothing that ships" in changed(last=HEAD).plan(recent, at_once=True)["nothing"]
-    assert "does not name dev" in Checkout().plan(recent, at_once=True, channels="rc")["nothing"]
+    assert "does not name dev" in Checkout().plan(recent, at_once=True, channels="edge")["nothing"]
 
 
 def test_the_head_is_built_only_by_the_base_rule_of_a_candidate(monkeypatch):
@@ -203,7 +203,7 @@ def test_a_build_goes_with_its_release_first_and_its_tag_second():
         "v0.9.99rc28",
         "v0.9.101.dev0",
         "v0.9.101.dev07",
-        "nightly-v0.9.101.dev7",
+        "edge-v0.9.101.dev7",
         "v0.9.101.dev7-x",
         "v0.9.101.dev7\n",
         "xv0.9.101.dev7",
@@ -367,6 +367,6 @@ def test_publish_leaves_builds_alone_and_their_acceptance_names_their_builder():
 
 def test_the_plan_command_reads_the_switch_from_the_environment(monkeypatch, capsys):
     monkeypatch.setattr(dev.script("release_chain"), "get", lambda _: [])
-    monkeypatch.setenv("RELEASE_CHANNELS", "rc")
+    monkeypatch.setenv("RELEASE_CHANNELS", "edge")
     assert dev.main(["plan"]) == 0
     assert json.loads(capsys.readouterr().out) == {"nothing": "RELEASE_CHANNELS does not name dev"}

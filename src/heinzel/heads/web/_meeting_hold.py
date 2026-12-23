@@ -1,9 +1,9 @@
-"""Whether a meeting countdown is on screen, so that neither the Mac app nor this server is restarted under it.
+"""Whether a meeting countdown is on screen, so that the Mac app is not restarted under it.
 
 The countdown, its pop-up and its Join button belong to the app. hz knows when they show: it serves the same countdown
 object to the app (`_attention`). From ten minutes before a meeting starts or ends until the countdown is over or
-answered, an automatic update waits, and so does a restart nobody asked for. Someone who comes back to a Mac that slept
-is asked about afresh: what the calendar said before the sleep lets neither go.
+answered, an automatic update of the app waits. Someone who comes back to a Mac that slept is asked about afresh: what
+the calendar said before the sleep does not let the app go.
 """
 
 import math
@@ -32,14 +32,6 @@ OUTDATED = 45 * 60.0
 """Seconds after which an old answer says nothing any more: it names the next meeting an hour ahead, and `AHEAD` of a
 meeting the app stays."""
 
-LONGEST = 2 * 60 * 60.0
-"""Seconds of holding after which only what `counts` at that moment still holds: on a day of short meetings that nobody
-answers, one countdown follows the other until the evening."""
-UNASKED = 45 * 60.0
-"""Seconds without a question after which holding begins anew."""
-LAST_STEP = 2 * 60
-"""Seconds after its target at which a countdown takes its last step. What stays up then only says how late it is."""
-
 
 def on_screen(read: "AttentionRead", now: float, looked: float | None = None) -> bool:
     """Whether the countdown in `read` is on screen at `now`, or will be within `AHEAD`.
@@ -58,15 +50,6 @@ def on_screen(read: "AttentionRead", now: float, looked: float | None = None) ->
             return True
         steps += own
     return any(step - AHEAD <= now < step + AFTER for step in steps)
-
-
-def counts(read: "AttentionRead", now: float) -> bool:
-    """Whether a countdown counts or an invitation's card is up at `now`: the least that holds a restart off."""
-    item = read.object
-    if item is None or item.done is not None or item.skip:
-        return read.invitation is not None
-    steps = [step for step in (item.target, item.next_start, item.runs_until) if step is not None]
-    return any(step - AHEAD <= now < step + LAST_STEP for step in steps)
 
 
 class _Mark:
@@ -94,8 +77,6 @@ class MeetingHold:
         self._known = False
         self._last: tuple[AttentionRead | None, float] = None, 0.0
         """The last answer, and when its look began."""
-        self._holds_since: _Mark | None = None
-        self._asked: _Mark | None = None
 
     def __call__(self, wait: float = 1.0) -> bool:
         """Whether the app must stay now, waiting at most `wait` seconds for a new look.
@@ -103,20 +84,7 @@ class MeetingHold:
         A look that is not back yet, or failed, leaves what was known before: its times still hold. Before the first
         answer nobody knows, so the app stays, and so it is again once that answer is `OUTDATED`, as after a night's
         sleep. A look that fails or takes longer than `GIVE_UP` ends that, so a broken calendar never blocks updates.
-        After `LONGEST` of holding, the next minute in which nothing `counts` ends it.
         """
-        if not self._holds(wait):
-            self._holds_since = None
-            return False
-        if self._holds_since is None or self._asked is None or self._asked.age() >= UNASKED:
-            self._holds_since = _Mark()
-        self._asked = _Mark()
-        last, _ = self._last
-        long = self._known and last is not None and self._holds_since.age() >= LONGEST
-        return not long or last is None or counts(last, SYSTEM_CLOCK.now().timestamp())
-
-    def _holds(self, wait: float) -> bool:
-        """The same without the limit."""
         with self._lock:
             age = math.inf if self._looked is None else self._looked.age()
             if self._known and age >= OUTDATED:

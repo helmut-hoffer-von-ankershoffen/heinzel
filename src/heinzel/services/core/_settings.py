@@ -16,7 +16,6 @@ import platformdirs
 from pydantic import BeforeValidator, Field, field_validator
 from pydantic_settings import NoDecode, SettingsConfigDict
 
-from heinzel.services.core import _earlier_channel
 from heinzel.services.core._config import Config
 from heinzel.services.core._origins import https_origins as _https_origin_values
 from heinzel.services.core._origins import split_origins as _split_origin_values
@@ -36,9 +35,18 @@ def _user_path(kind: str) -> Path:
     return cast("Path", getattr(_dirs(), f"user_{kind}_path")(APP_NAME))
 
 
-CHANNEL_NAMES = {"stable": "stable", "beta": "beta", "dev": "dev", "main": "main", "release": "stable"}
-"""Each update channel a configuration may name, with the one it means and is stored as: `release` is Stable's earlier
-name. Dev's earlier name is read, never written (`_earlier_channel`)."""
+CHANNEL_NAMES = {
+    "stable": "stable",
+    "beta": "beta",
+    "edge": "edge",
+    "dev": "edge",
+    "main": "main",
+    "release": "stable",
+}
+"""Each update channel a configuration may name, with the one it means and is stored as.
+
+`edge` is what people read as Dev: an hz an update rolls back to knows only that word. `release` is Stable's earlier
+name."""
 
 
 def _update_channel(value: object) -> str:
@@ -47,8 +55,7 @@ def _update_channel(value: object) -> str:
     A newer hz can store a channel an older one has never heard of; after a rollback the older one must still start.
     `Settings.known_on_write` keeps such a value from being written, and doctor says that one is stored.
     """
-    named = _earlier_channel.channel(value)
-    return CHANNEL_NAMES.get(named, "stable") if isinstance(named, str) else "stable"
+    return CHANNEL_NAMES.get(value, "stable") if isinstance(value, str) else "stable"
 
 
 def unknown_update_channel(config: Config) -> str | None:
@@ -58,11 +65,11 @@ def unknown_update_channel(config: Config) -> str | None:
     """
     names = [name for name in os.environ if name.upper() == "HZ_UPDATE_CHANNEL"]  # as pydantic-settings reads it
     if names:
-        return names[0] if _earlier_channel.channel(os.environ[names[0]]) not in CHANNEL_NAMES else None
+        return names[0] if os.environ[names[0]] not in CHANNEL_NAMES else None
     table = config.trusted_section(Settings, KERNEL_SECTION)
     if "update_channel" not in table:
         return None
-    value = _earlier_channel.channel(table["update_channel"])
+    value: object = table["update_channel"]
     return None if isinstance(value, str) and value in CHANNEL_NAMES else "hz.update_channel"
 
 
@@ -180,7 +187,7 @@ class Settings(ModuleSettings):
         "repositories installs at once.",
         json_schema_extra={"x-unit": "hours", "x-expert": True, "x-live": True},
     )
-    update_channel: Annotated[Literal["stable", "beta", "dev", "main"], BeforeValidator(_update_channel)] = Field(
+    update_channel: Annotated[Literal["stable", "beta", "edge", "main"], BeforeValidator(_update_channel)] = Field(
         default="stable",
         title="Update channel",
         description="What updating moves to. Stable has passed every test. Beta gets the next release about a day "
@@ -191,7 +198,7 @@ class Settings(ModuleSettings):
             "x-labels": {
                 "stable": "Stable (recommended)",
                 "beta": "Beta (the next release, a day earlier)",
-                "dev": "Dev (every new build)",
+                "edge": "Dev (every new build)",
                 "main": "The main branch (newest commit)",
             },
         },

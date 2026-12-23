@@ -47,7 +47,6 @@ from heinzel.services.install._polled import PolledViews
 from heinzel.services.install._receipt_overrides import OVERRIDE_ERROR, without_verified_overrides
 from heinzel.services.install._receipt_policy import ToolConstraintPolicy as _ToolConstraintPolicy
 from heinzel.services.install._tool_fingerprints import ToolFingerprints
-from heinzel.services.install._unsettled import UnsettledError
 from heinzel.services.install._uv_locate import find_uv, missing_uv_message, with_search_path
 from heinzel.spec._errors import HeinzelError
 
@@ -63,6 +62,7 @@ _validate_receipt_policy = _policy.validate_receipt_policy
 # Receipt and pin parsing lives in services (K2a); these names stay this module's historical exports and patch
 # points (`_CompatibilityModule` below forwards a patch to the leaf that reads it).
 CORE_DISTRIBUTION = _receipt_pins.CORE_DISTRIBUTION
+EDGE_WHEEL_PREFIX = _receipt_pins.EDGE_WHEEL_PREFIX
 CorePin = _receipt_pins.CorePin
 IndexPluginPin = _receipt_pins.IndexPluginPin
 PinKind = _receipt_pins.PinKind
@@ -475,21 +475,17 @@ class Installation(_tool_commands.ToolCommands, PolledViews, ToolFingerprints):
         expected_version: str | None = None,
         forbidden: tuple[str, ...] = (),
         constraints: tuple[str, ...] = (),
-        settled: bool = True,
     ) -> dict[str, str]:
         """Inspect selected metadata under a stable local generation without starting the installed tool.
-
-        Without `settled` the versions and sources are checked all the same, but not that the tool held still.
 
         A requirement bound to the release wheel the caller read and checked (`_trusted_profile.trusting`) is held to
         that wheel's bytes: uv records such a wheel URL without its digest, so the installed core is proven first.
 
         Raises:
             HeinzelError: If the selected sources, versions or local generation cannot be established.
-            UnsettledError: If something wrote into the tool meanwhile.
         """
         self._current_tool_target()
-        before = self.startup_fingerprint() if settled else ""
+        before = self.startup_fingerprint()
         proven: frozenset[tuple[str, str]] = frozenset()
         release = _trusted_profile.trusted_release()
         if (
@@ -512,9 +508,9 @@ class Installation(_tool_commands.ToolCommands, PolledViews, ToolFingerprints):
         result = _installed_metadata.inspect_requirements(
             self.prefix, requirements, expected_version, forbidden=forbidden, constraints=constraints, proven=proven
         )
-        if settled and self.startup_fingerprint() != before:
+        if self.startup_fingerprint() != before:
             msg = "The installed tool changed during metadata inspection; no installed code was started."
-            raise UnsettledError(msg)
+            raise HeinzelError(msg)
         return result
 
     def unchanged_wheel_sources(self, requirements: Sequence[str], moving: Collection[str]) -> tuple[str, ...]:

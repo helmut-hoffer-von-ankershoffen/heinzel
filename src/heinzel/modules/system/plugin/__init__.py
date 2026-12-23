@@ -36,7 +36,6 @@ from heinzel.modules.system.plugin._refresh_models import PluginRefresh
 from heinzel.modules.system.plugin._service import TEMPLATE, PluginService
 from heinzel.modules.system.plugin._setup import SetupService
 from heinzel.modules.system.plugin._setup_models import Checklist, SetupBind, SetupResult
-from heinzel.services.install._compile_ahead import LISTS as COMPILE_LISTS
 from heinzel.services.install._own_wheel import OwnWheel
 
 
@@ -90,7 +89,6 @@ def _plugin_service(kernel: Kernel, installation: Installation, settings: Plugin
     lifecycle = kernel.resolve(DaemonInstallationLifecycle) if kernel.provides(DaemonInstallationLifecycle) else None
     web = kernel.resolve(WebHeadRefresh) if kernel.provides(WebHeadRefresh) else None
     installation.own_wheel = OwnWheel(kernel.settings.cache_dir)
-    installation.compile_lists = kernel.settings.state_dir / COMPILE_LISTS
     return PluginService(kernel, installation, settings, lifecycle=lifecycle, web=web)
 
 

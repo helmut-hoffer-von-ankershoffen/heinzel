@@ -2,13 +2,12 @@
 
 __lazy_modules__ = [
     "heinzel.modules.org._attention_choosing",
-    "heinzel.modules.org._read_age",
+    "heinzel.modules.org._steady",
 ]
 
 from collections.abc import Collection, Sequence
 from dataclasses import dataclass, replace
 from datetime import UTC, datetime
-from typing import TYPE_CHECKING
 from zoneinfo import ZoneInfo
 
 from heinzel import Event
@@ -16,13 +15,10 @@ from heinzel.modules.org._attention_choosing import day_of
 from heinzel.modules.org._attention_drafts import LONGEST, Writes, arrival, longer
 from heinzel.modules.org._attention_store import Store
 from heinzel.modules.org._extend_followup import Extension, Plan, Way, plan, selves
-from heinzel.modules.org._read_age import FRESH
-from heinzel.services.core._attention import CalendarEvents, Known, Object, ending, told_late
+from heinzel.modules.org._steady import FRESH
+from heinzel.services.core._attention import Blind, CalendarEvents, Known, Object, ending, told_late
 from heinzel.services.core._attention_next import Price
 from heinzel.services.core._meeting_events import title_of
-
-if TYPE_CHECKING:  # an older hz in memory lacks it (`tests/unit/cross_version_imports_test.py`)
-    from heinzel.services.core._attention import Blind
 
 NOBODY = "Nobody is told, and nothing moves."
 
@@ -36,7 +32,7 @@ class Longer:
     writes: Writes
     left: frozenset[str] = frozenset()
     """Ids of the events nothing is sent or moved by: their calendar can't be read."""
-    blind: "Sequence[Blind]" = ()
+    blind: Sequence[Blind] = ()
     """The calendars that can't be read now."""
     out: frozenset[str] = frozenset()
     """Those of them, by id, that `left` leaves out; what the others said a moment ago still counts."""

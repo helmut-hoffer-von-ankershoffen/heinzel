@@ -1,6 +1,6 @@
-"""On Dev, a new release of a followed or first-party plugin installs at once; everything else waits (ADR 0137).
+"""On edge, a new release of a followed or first-party plugin installs at once; everything else waits (ADR 0137).
 
-Amended 18 Dec (owner): no wait on Dev for a new release, and no build attestation asked. A first-party release from
+Amended 18 Dec (owner): no wait on edge for a new release, and no build attestation asked. A first-party release from
 PyPI must still be exactly the files of the published GitHub Release of the plugin repository; a tagged release still
 needs its published GitHub Release and a commit that says its version. Stable is unchanged: every release waits.
 """
@@ -72,12 +72,12 @@ class GitHub:
         return self.answers[key]
 
 
-def news(github, *, dev=True, fetch=None):
+def news(github, *, edge=True, fetch=None):
     releases = PyPIPluginReleases(Receipt(), fetch or pypi(WHEEL, SDIST), github=github, requires=lambda name: [])
-    return releases.announceable(5.0, AgeGate(24, NOW, dev=dev))
+    return releases.announceable(5.0, AgeGate(24, NOW, edge=edge))
 
 
-def test_on_dev_a_first_party_release_is_announced_at_once_without_an_attestation():
+def test_on_edge_a_first_party_release_is_announced_at_once_without_an_attestation():
     github = GitHub(WHEEL, SDIST)
     found = news(github)
     assert found.releases == {NAME: PluginRelease("0.5.0", UPLOADED, attested_until=UPLOADED)}
@@ -85,7 +85,7 @@ def test_on_dev_a_first_party_release_is_announced_at_once_without_an_attestatio
     assert not [path for path in github.asked if "/attestations/" in path]  # no attestation is asked
 
 
-def test_on_dev_a_third_party_release_waits_the_minimum_age():
+def test_on_edge_a_third_party_release_waits_the_minimum_age():
     github = GitHub()
     github.answers.clear()  # the first-party repository never released it
     found = news(github)
@@ -95,13 +95,13 @@ def test_on_dev_a_third_party_release_waits_the_minimum_age():
 
 def test_on_stable_a_first_party_release_waits_and_github_is_not_asked():
     github = GitHub(WHEEL, SDIST)
-    found = news(github, dev=False)
+    found = news(github, edge=False)
     assert found.releases == {}
     assert len(found.held) == 1
     assert github.asked == []
 
 
-def test_on_dev_a_release_already_old_enough_is_not_asked_about_its_github_release():
+def test_on_edge_a_release_already_old_enough_is_not_asked_about_its_github_release():
     github = GitHub()
     found = news(github, fetch=pypi(WHEEL, uploaded=NOW - timedelta(days=2)))
     assert list(found.releases) == [NAME]
@@ -109,12 +109,12 @@ def test_on_dev_a_release_already_old_enough_is_not_asked_about_its_github_relea
 
 
 @pytest.mark.parametrize("flag", ["draft", "prerelease"])
-def test_on_dev_a_draft_or_pre_release_github_release_is_never_eligible_at_once(flag):
+def test_on_edge_a_draft_or_pre_release_github_release_is_never_eligible_at_once(flag):
     found = news(GitHub(WHEEL, SDIST, **{flag: True}))
     assert found.releases == {}
 
 
-def test_on_dev_pypi_files_the_github_release_does_not_have_wait():
+def test_on_edge_pypi_files_the_github_release_does_not_have_wait():
     found = news(GitHub(WHEEL), fetch=pypi(WHEEL, SDIST))
     assert found.releases == {}
 
@@ -164,7 +164,7 @@ OWNER = "helmut-hoffer-von-ankershoffen"
         (OWNER.replace("k", "\N{KELVIN SIGN}"), "heinzel-plugins", False),
     ],
 )
-def test_dev_owner_matches_the_ascii_repository_after_removing_the_clone_suffix_once(owner, repository, permitted):
+def test_edge_owner_matches_the_ascii_repository_after_removing_the_clone_suffix_once(owner, repository, permitted):
     source = PluginSource(kind="git", name=None, url=f"https://github.com/{owner}/{repository}")
     assert _adapter_tags.owned(source.github) is permitted
     assert _adapter_tags.owned(source.github, allowed=_adapter_tags.REPOSITORIES) is permitted
@@ -184,7 +184,7 @@ def own_pin(repository):
     )
 
 
-def followed(*, dev, now=TAGGED + timedelta(minutes=1), version="0.4.1", released=True, repository="heinzel-media"):
+def followed(*, edge, now=TAGGED + timedelta(minutes=1), version="0.4.1", released=True, repository="heinzel-media"):
     """A plugin pinned to a GitHub commit whose repository tagged 0.4.1 a minute ago: what the Pro saw on 18 Dec.
 
     `repository` is the maintainer's repository it comes from; None: a third party's (`acme-example`).
@@ -199,39 +199,39 @@ def followed(*, dev, now=TAGGED + timedelta(minutes=1), version="0.4.1", release
         pin = own_pin(repository)
     receipt = TaggedReceipt([pin], {NAME: "0.4.0"})
     releases = PyPIPluginReleases(receipt, github=github, requires=lambda name: [])
-    return releases.announceable(5.0, AgeGate(24, now, dev=dev))
+    return releases.announceable(5.0, AgeGate(24, now, edge=edge))
 
 
 WAITS = f"{NAME} 0.4.1 is not accepted yet: automatic updates install it from 2026-10-21 08:00 UTC."
 
 
 @pytest.mark.parametrize("repository", ["heinzel-media", "heinzel-acme", "heinzel-plugins", "Heinzel-Media"])
-def test_on_dev_a_new_release_of_a_plugin_from_the_maintainers_repositories_installs_at_once(repository):
-    found = followed(dev=True, repository=repository)
+def test_on_edge_a_new_release_of_a_plugin_from_the_maintainers_repositories_installs_at_once(repository):
+    found = followed(edge=True, repository=repository)
     assert found.releases == {NAME: PluginRelease("0.4.1", TAGGED, commit=NEW[NAME])}  # no cutoff: it is no index file
     assert (found.held, found.followed) == ([], [NAME])
 
 
 @pytest.mark.parametrize("repository", [None, "heinzel-media-fork", "heinzel-acme-x", "heinzel-med"])
-def test_on_dev_a_followed_plugin_from_any_other_repository_waits_its_24_hours(repository):
-    found = followed(dev=True, repository=repository)
+def test_on_edge_a_followed_plugin_from_any_other_repository_waits_its_24_hours(repository):
+    found = followed(edge=True, repository=repository)
     assert found.releases == {}
     assert found.held == [WAITS]
     assert found.followed == [NAME]  # still followed: it updates once old enough
-    assert list(followed(dev=True, repository=repository, now=TAGGED + timedelta(hours=24)).releases) == [NAME]
+    assert list(followed(edge=True, repository=repository, now=TAGGED + timedelta(hours=24)).releases) == [NAME]
 
 
 def test_on_stable_a_new_release_of_a_followed_plugin_waits_its_24_hours():
-    found = followed(dev=False)
+    found = followed(edge=False)
     assert found.releases == {}
     assert found.held == [WAITS]
-    assert list(followed(dev=False, now=TAGGED + timedelta(hours=24)).releases) == [NAME]
+    assert list(followed(edge=False, now=TAGGED + timedelta(hours=24)).releases) == [NAME]
 
 
-def test_on_dev_a_followed_plugins_tag_still_needs_its_github_release_and_a_commit_saying_its_version():
-    unreleased = followed(dev=True, released=False)
+def test_on_edge_a_followed_plugins_tag_still_needs_its_github_release_and_a_commit_saying_its_version():
+    unreleased = followed(edge=True, released=False)
     assert unreleased.releases == {}
     assert unreleased.held == [f"{NAME} 0.4.1 waits: its release tag has no published GitHub Release."]
-    other = followed(dev=True, version="0.4.0")
+    other = followed(edge=True, version="0.4.0")
     assert other.releases == {}
     assert other.held == [f"{NAME} 0.4.1 waits: its tag names a commit that doesn't say that version."]

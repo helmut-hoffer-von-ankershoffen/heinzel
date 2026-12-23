@@ -173,14 +173,14 @@ import Foundation
         precondition(version.installSourceLabel == nil && version.channelLabel == nil)
         precondition(version.backgroundServiceStatus == "Unknown")
         var sourced = payload
-        sourced["installedSource"] = "edge"  // as an hz up to 0.9.99 says both
+        sourced["installedSource"] = "edge"
         sourced["installedChannel"] = "edge"
         sourced["daemonLastVersion"] = "0.9.58"
         sourced["daemonLoaded"] = true
         sourced["daemonObservationStale"] = false
-        let earlier = WorkspaceVersionObservation.fromPayload(sourced, now: now)
-        precondition(earlier?.installSourceLabel == "GitHub release" && earlier?.channelLabel == "Dev")
-        precondition(earlier?.backgroundServiceStatus == "Active")
+        let edge = WorkspaceVersionObservation.fromPayload(sourced, now: now)
+        precondition(edge?.installSourceLabel == "GitHub release" && edge?.channelLabel == "Dev")
+        precondition(edge?.backgroundServiceStatus == "Active")
         sourced["daemonObservationStale"] = true
         precondition(WorkspaceVersionObservation.fromPayload(sourced, now: now)?.backgroundServiceStatus == "Last tick overdue")
         sourced["installedSource"] = "/Users/someone/Code/heinzel"

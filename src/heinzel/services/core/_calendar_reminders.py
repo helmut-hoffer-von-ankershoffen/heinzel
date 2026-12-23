@@ -13,8 +13,7 @@ from datetime import UTC, datetime, timedelta
 from typing import Protocol
 
 from heinzel.services import _resident
-from heinzel.services.core._meeting_events import has_others, titled
-from heinzel.services.core._meeting_words import PRIVATE_TITLE
+from heinzel.services.core._meeting_events import PRIVATE_TITLE, has_others, titled
 from heinzel.services.core._notifications import Notice, NoticeKind, Notifications
 from heinzel.services.core._remembered import remembered
 from heinzel.services.core._reminder_look import GOOD_FOR, LATE, Around, Look, look, missed
@@ -126,8 +125,7 @@ def _key(event: Event, kind: str, provider: str) -> str:
 def _around(agenda: "Agenda") -> Around:
     """The meetings of `agenda`; only the ones it names where it does not say all of them."""
     named = [event for event in (agenda.current, agenda.asked, agenda.next) if event is not None]
-    beside: Around | None = getattr(agenda, "around", None)  # the class a running rc38 still holds has none
-    found = beside or Around(agenda.calendar or "", named)
+    found = agenda.around or Around(agenda.calendar or "", named)
     return replace(found, events=_meetings(list(found.events)))
 
 

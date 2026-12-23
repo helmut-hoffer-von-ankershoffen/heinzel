@@ -2,8 +2,6 @@
 
 __lazy_modules__ = [
     "heinzel.modules.system.updater._announced",
-    "heinzel.modules.system.updater._busy",
-    "heinzel.modules.system.updater._left_copy",
     "heinzel.modules.system.updater._repack",
     "heinzel.modules.system.updater._unreadable",
     "heinzel.modules.system.updater._update_rules",
@@ -26,13 +24,12 @@ from heinzel.kernel._install_source import KEPT_FOLDER, PLUGIN_CHANGE, missing_k
 from heinzel.kernel._logging import get_logger, log_event
 from heinzel.modules.system._models import PluginUpdate
 from heinzel.modules.system.updater._announced import (
+    ToolSnapshot,
     allows_core,
     installed_distribution,
     plugin_commit,
     sync_directory,
 )
-from heinzel.modules.system.updater._busy import InstallationBusyError
-from heinzel.modules.system.updater._left_copy import settle_left_copy
 from heinzel.modules.system.updater._repack import repack
 from heinzel.modules.system.updater._schedule_plugins import ScheduledPlugins
 from heinzel.modules.system.updater._unreadable import (
@@ -140,29 +137,13 @@ class UpdateSkip(UpdateReport, ScheduledPlugins):
         if self._state is None:
             return
         folder = self._state.folder / "auto-update"
-        self._settle_left(folder)
+        ToolSnapshot.recover_interrupted(self._installation, folder)
         if (folder / PLUGIN_CHANGE).is_file():
             with self._mutation() as scope:
                 if scope is not None:
                     scope.capture()
                     scope.abort_unchanged()
             self._forget_change()
-
-    def _settle_left(self, folder: Path) -> bool:
-        """`settle_left_copy` for this installation, under the update lock; whether the copy went back.
-
-        Raises:
-            InstallationBusyError: If uv of the update that left it is still at work: then nothing is touched, for the
-                copy may be needed yet.
-        """
-        working = getattr(self._lifecycle, "working", None)
-        if working is not None and working():
-            msg = (
-                "An update was stopped while uv was at work, and uv is not done yet, so nothing was changed. "
-                "Try again in a few minutes."
-            )
-            raise InstallationBusyError(msg)
-        return settle_left_copy(self._installation, folder, self._data or folder.parent)
 
     def cut_short(self) -> bool:
         """Whether a keep, skip or undo died: its note outlives it."""

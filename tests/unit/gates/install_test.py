@@ -3,7 +3,6 @@
 import base64
 import contextlib
 import hashlib
-import io
 import json
 import os
 import shutil
@@ -28,7 +27,7 @@ from heinzel.heads import (
     _tool_install,
 )
 from heinzel.heads.cli import _app, _app_closing
-from heinzel.kernel import HeinzelError, Installation, ReleaseFacts, WheelRelease, _source_loading
+from heinzel.kernel import EdgeRelease, HeinzelError, Installation, ReleaseFacts, _source_loading
 from heinzel.modules.system import _channel_file, _channel_list, _github, _release_index, _service
 from heinzel.modules.system.client import _state_directory
 from heinzel.modules.system.daemon import _abandoned_mutation, _manager_commands, _mutation_scope, _resident
@@ -45,7 +44,6 @@ from heinzel.modules.system.updater import (
     _schedule_policy,
     _schedule_release,
     _schedule_retry,
-    _trial,
     _update_core,
     _update_report,
     _update_rules,
@@ -59,8 +57,6 @@ from heinzel.services.install import (
     _installation_continuity,
     _installed_metadata,
     _offline_remover,
-    _replaced_files,
-    _start_check,
     _startup_adoption,
     _tool_links,
     _uv_locate,
@@ -489,7 +485,7 @@ def ask_marker(method):
             return given if isinstance(given, bytes) else json.dumps(given, default=str).encode()
 
         world.patch.setattr(_github, "read_asset", read)
-        source = _service.GitHubReleases(_service.DEFAULT_REPOSITORY, "dev", world.tmp)
+        source = _service.GitHubReleases(_service.DEFAULT_REPOSITORY, "edge", world.tmp)
         return getattr(source, method)("0.9.100", 1.0)
 
     return ask
@@ -500,7 +496,7 @@ def not_found():
 
 
 def candidates():
-    return Case(dev_release=WheelRelease("0.9.100", "https://x/w.whl", A), accepted_wheel=A)
+    return Case(edge_release=EdgeRelease("0.9.100", "https://x/w.whl", A), accepted_wheel=A)
 
 
 def ask_core(evidence, _world):
@@ -517,7 +513,7 @@ def ask_moved(evidence, world):
 def ask_wheel_changed(evidence, _world):
     kernel = SimpleNamespace(resolve=lambda _: Asked(evidence))
     news = {"core": "0.9.100", "digest": evidence["announced"]}
-    return _schedule_release.core_wheel_changed(kernel, news, "0.9.99", early=evidence["early"])
+    return _schedule_release.core_wheel_changed(kernel, news, "0.9.99", edge=evidence["edge"])
 
 
 def core_facts():
@@ -673,8 +669,8 @@ CHANNELS = [
         also={"held for acceptance": (("prerelease",), True)},
     ),
     Gate(
-        function=_service._offered_release,
-        ask=lambda release, _: _service._offered_release([release], "dev"),
+        function=_service._edge_release,
+        ask=lambda release, _: _service._edge_release([release], "edge"),
         good=listed_release,
         parts=[(), ("draft",), ("prerelease",), ("tag_name",), ("assets",), ("assets", 0, "digest")],
         also={"held for acceptance": (("prerelease",), True)},
@@ -682,10 +678,10 @@ CHANNELS = [
     ),
     Gate(
         function=_install_channel.accepted_candidates,
-        ask=lambda e, _: list(_install_channel.accepted_candidates(Asked(e), "dev")),
+        ask=lambda e, _: list(_install_channel.accepted_candidates(Asked(e), "edge")),
         good=candidates,
         parts=[("accepted_wheel",)],
-        sources=[("dev_release",), ("accepted_wheel",)],
+        sources=[("edge_release",), ("accepted_wheel",)],
         also={"another wheel": (("accepted_wheel",), B)},
         refusal=HeinzelError,
         refused=lambda offered: not offered,
@@ -736,13 +732,13 @@ CHANNELS = [
     Gate(
         function=_schedule_release.core_wheel_changed,
         ask=ask_wheel_changed,
-        good=lambda: Case(announced=A, early=True, release_wheel=WheelRelease("0.9.100", "https://x/w.whl", A)),
-        sources=[("release_wheel",)],
+        good=lambda: Case(announced=A, edge=True, edge_wheel=EdgeRelease("0.9.100", "https://x/w.whl", A)),
+        sources=[("edge_wheel",)],
         also={
-            "another wheel": (("release_wheel",), WheelRelease("0.9.100", "https://x/w.whl", B)),
-            "the channel was left": (("early",), False),
+            "another wheel": (("edge_wheel",), EdgeRelease("0.9.100", "https://x/w.whl", B)),
+            "the channel was left": (("edge",), False),
         },
-        crash="typed: `release_wheel` answers a WheelRelease or raises",
+        crash="typed: `edge_wheel` answers an EdgeRelease or raises",
         refusal=DownloadFailedError,
         refused=lambda why: why is not None,
     ),
@@ -755,60 +751,6 @@ CHANNELS = [
             "an hour ago": (("uploaded",), NOW - timedelta(hours=1)),
             "in the future": (("uploaded",), NOW + timedelta(days=2)),
         },
-    ),
-]
-
-
-# ------------------------------------------------------------------------------------------ whether a new hz starts
-
-
-def ask_trial(evidence, world):
-    """How a trial start goes whose server answers so; a minute passes at every look, so none waits long."""
-    clock = SimpleNamespace(now=0.0)
-    clock.monotonic, clock.sleep = lambda: clock.now, lambda _seconds: setattr(clock, "now", clock.now + 60)
-
-    def answer(*_args, **_named):
-        given = give(evidence["answer"])
-        return io.BytesIO((given if isinstance(given, str) else json.dumps(given, default=str)).encode())
-
-    world.patch.setattr(_trial.urllib.request, "urlopen", answer)
-    world.patch.setattr(_trial, "cpu_seconds", lambda _pid: None)
-    child = SimpleNamespace(pid=1, stdout=None, poll=lambda: evidence["ended"])
-    watch = _trial._Watch(child, "0.9.100", clock, 600.0, 120.0)
-    watch._link = "http://127.0.0.1:1/#token=x"
-    return watch.verdict()[0]
-
-
-def ask_start(evidence, world):
-    """Whether a server may restart into files that were replaced."""
-
-    world.patch.setattr(_start_check.subprocess, "run", lambda *_args, **_named: give(evidence["process"]))
-    world.patch.setattr(_replaced_files, "_started_with", _replaced_files.Files(None, ("heinzel-0.0.1.dist-info",)))
-    return _start_check.require() or "starts"
-
-
-STARTS = [
-    Gate(
-        function=_trial._Watch.verdict,
-        ask=ask_trial,
-        good=lambda: Case(ended=None, answer={"instance": "i", "version": "0.9.100"}),
-        parts=[("answer",), ("answer", "version")],
-        sources=[("answer",)],
-        also={"another version": (("answer", "version"), "0.9.99")},
-        refused=lambda outcome: outcome != "started",
-    ),
-    Gate(
-        function=_start_check.require,
-        ask=ask_start,
-        good=lambda: Case(process=SimpleNamespace(returncode=0, stdout="0.9.100\n", stderr="")),
-        sources=[("process",)],
-        also={
-            "it ends with an error": (("process", "returncode"), 1),
-            "a signal ends it": (("process", "returncode"), -9),
-            "it says nothing, for a file is missing": (("process", "stdout"), ""),
-        },
-        refusal=_replaced_files.RestartingError,
-        crash="typed: `subprocess.run` answers a finished process or raises",
     ),
 ]
 
@@ -1727,7 +1669,7 @@ PLUGINS = [
     ),
 ]
 
-GATES = [*INSIDE, *APP, *CHANNELS, *STARTS, *INSTALLED, *PLUGINS]
+GATES = [*INSIDE, *APP, *CHANNELS, *INSTALLED, *PLUGINS]
 
 
 @pytest.mark.parametrize("gate", GATES, ids=ids(GATES))

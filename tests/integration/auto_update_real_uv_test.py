@@ -9,12 +9,10 @@ folder, its tool, executable and cache folders are temporary, and no uv configur
 import base64
 import fcntl
 import hashlib
-import http.client
 import json
 import os
 import re
 import shutil
-import signal
 import socket
 import subprocess
 import sys
@@ -38,7 +36,7 @@ from heinzel.modules.system.plugin._models import PluginSettings
 from heinzel.modules.system.plugin._service import PluginService, _PackageMutation
 from heinzel.modules.system.updater._adapter_state import FileInstallationState
 from heinzel.modules.system.updater._announced import Announcement, environment_versions
-from heinzel.modules.system.updater._download import DownloadFailedError, NotThereYetError
+from heinzel.modules.system.updater._download import DownloadFailedError
 from heinzel.modules.system.updater._plugin_releases import PyPIPluginReleases
 from heinzel.modules.system.updater._update import UpdateService
 from heinzel.services.install._own_wheel import OwnWheel
@@ -71,9 +69,8 @@ def wheel(  # noqa: PLR0913 - the fields of a wheel a test varies
     *,
     python: str | None = None,
     extras: tuple[str, ...] = (),
-    more: Mapping[str, str] | None = None,
 ) -> None:
-    """A minimal pure-Python wheel of `name` at `version`, needing Python `python` if given; `more` files in it."""
+    """A minimal pure-Python wheel of `name` at `version`, needing Python `python` if given."""
     module, dist = name.replace("-", "_"), f"{name.replace('-', '_')}-{version}"
     metadata = (
         f"Metadata-Version: 2.1\nName: {name}\nVersion: {version}\n"
@@ -85,7 +82,6 @@ def wheel(  # noqa: PLR0913 - the fields of a wheel a test varies
         f"{module}/__init__.py": f'VERSION = "{version}"\n\n\ndef main():\n    print("{name} {version}")\n',
         f"{dist}.dist-info/METADATA": metadata,
         f"{dist}.dist-info/WHEEL": "Wheel-Version: 1.0\nGenerator: test\nRoot-Is-Purelib: true\nTag: py3-none-any\n",
-        **(more or {}),
     }
     if script:
         files[f"{dist}.dist-info/entry_points.txt"] = f"[console_scripts]\n{script} = {module}:main\n"
@@ -99,15 +95,15 @@ def wheel(  # noqa: PLR0913 - the fields of a wheel a test varies
             archive.writestr(path, text)
 
 
-def release(folder: Path, version: str, more: Mapping[str, str] | None = None) -> None:
+def release(folder: Path, version: str) -> None:
     """hz, its plugin and its dependency at `version` (the dependency moves on as well, but must stay)."""
-    wheel(folder, "heinzel", version, requires=("fakedep>=1",), script="hz", more=more)
+    wheel(folder, "heinzel", version, requires=("fakedep>=1",), script="hz")
     wheel(folder, "heinzel-clock", version, requires=("heinzel>=1",))
     wheel(folder, "fakedep", version)
 
 
-def private_python(shared: Path, minor: str = "3.13") -> str:
-    """Reuse an accepted runner interpreter or provision one Python `minor` for this isolated pytest run."""
+def private_python(shared: Path) -> str:
+    """Reuse an accepted runner interpreter or provision one old Python for this isolated pytest run."""
     runner = Path(sys.executable).resolve()
     try:
         _installation_continuity.external_python(runner)
@@ -118,14 +114,13 @@ def private_python(shared: Path, minor: str = "3.13") -> str:
 
     # Hosted images can have a controller Python outside the ownership policy. The old interpreter is immutable
     # input to these tests; cache only that interpreter rather than spending each case's 15 seconds provisioning it.
-    name = "rollback-source-python" if minor == "3.13" else f"source-python-{minor}"
-    folder = shared / name
-    with (shared / f"{name}.lock").open("a") as lock:
+    folder = shared / "rollback-source-python"
+    with (shared / "rollback-source-python.lock").open("a") as lock:
         fcntl.flock(lock, fcntl.LOCK_EX)
         if not (folder / "complete").is_file():
             env = {**os.environ, "UV_NO_CONFIG": "1", "UV_CACHE_DIR": str(folder / "cache")}
             found = subprocess.run(
-                [shutil.which("uv") or "uv", "python", "install", "--no-bin", minor, "--install-dir", str(folder)],
+                [shutil.which("uv") or "uv", "python", "install", "--no-bin", "3.13", "--install-dir", str(folder)],
                 env=env,
                 capture_output=True,
                 text=True,
@@ -134,9 +129,9 @@ def private_python(shared: Path, minor: str = "3.13") -> str:
             )
             if found.returncode != 0:
                 unavailable(f"no private Python for a uv tool, and uv couldn't install one: {found.stderr}")
-        candidates = sorted(folder.glob(f"cpython-{minor}.*/bin/python{minor}"))
+        candidates = sorted(folder.glob("cpython-3.13.*/bin/python3.13"))
         if len(candidates) != 1:
-            unavailable(f"uv did not provide one unambiguous private Python {minor}")
+            unavailable("uv did not provide one unambiguous private Python 3.13")
         python = candidates[0].resolve(strict=True)
         if not python.is_relative_to(folder.resolve(strict=True)):
             pytest.fail("uv selected an interpreter outside the private rollback fixture")
@@ -152,26 +147,6 @@ def original_python(tmp_path_factory) -> str:
     return private_python(shared)
 
 
-def offline_uv(wheels, receipt):
-    """Real uv, offline from `wheels`; the receipt then forgets the two offline flags (only those lines), as a PyPI
-    install records neither. Anything else uv writes, an empty `[tool.options]` table included, stays for the test to
-    see."""
-    offline = ["--no-index", "--find-links", str(wheels)]
-
-    def runner(command, environment=None):
-        result = _run(
-            [*command, *offline] if command[1:3] in (["tool", "install"], ["pip", "compile"]) else command, environment
-        )
-        if receipt.is_file() and command[1:3] == ["tool", "install"]:
-            text = receipt.read_text()
-            for line in ("no-index = true\n", f'find-links = ["{wheels.as_uri()}"]\n'):
-                text = text.replace(line, "")
-            receipt.write_text(text)
-        return result
-
-    return runner
-
-
 def uv_tool(tmp_path, monkeypatch, wheels, command):
     """Run `command`, a `uv tool install` of hz, offline from `wheels` into tool folders in `tmp_path`; its
     `Installation`. The receipt then has no `[tool.options]` table, as one from PyPI has none."""
@@ -179,8 +154,20 @@ def uv_tool(tmp_path, monkeypatch, wheels, command):
         monkeypatch.setenv(variable, str(tmp_path / folder))
     monkeypatch.setenv("UV_NO_CONFIG", "1")
     monkeypatch.delenv("UV_EXCLUDE_NEWER", raising=False)
+    offline = ["--no-index", "--find-links", str(wheels)]
     receipt = tmp_path / "tools" / "heinzel" / "uv-receipt.toml"
-    runner = offline_uv(wheels, receipt)
+
+    def runner(command, environment=None):
+        """Real uv, offline; the receipt then forgets the two offline flags (only those lines), as a PyPI install
+        records neither. Anything else uv writes, an empty `[tool.options]` table included, stays for the test to see.
+        """
+        result = _run([*command, *offline] if command[1:3] == ["tool", "install"] else command, environment)
+        if receipt.is_file():
+            text = receipt.read_text()
+            for line in ("no-index = true\n", f'find-links = ["{wheels.as_uri()}"]\n'):
+                text = text.replace(line, "")
+            receipt.write_text(text)
+        return result
 
     first = runner(command)
     assert first.returncode == 0, first.stderr
@@ -243,107 +230,6 @@ def test_real_uv_puts_everything_back_when_the_new_version_does_not_start(tool, 
     assert (versions["heinzel"], versions["heinzel-clock"], versions["fakedep"]) == ("1.0.0", "1.0.0", "1.0.0")
     assert (tool.prefix / "uv-receipt.toml").read_bytes() == receipt
     assert tool.startup_state_matches()
-
-
-@pytest.mark.parametrize(
-    "error", [http.client.BadStatusLine("220 mail"), RuntimeError(), KeyError("x"), KeyboardInterrupt()]
-)
-def test_real_uv_puts_everything_back_when_the_trial_itself_fails(tool, tmp_path, error):
-    """The new hz stayed installed, untried, and the web service refused every later update until it restarted."""
-    receipt = (tool.prefix / "uv-receipt.toml").read_bytes()
-
-    def fails(_version):
-        raise error
-
-    if isinstance(error, Exception):
-        result = apply(tool, tmp_path, starts=fails)
-        assert (result.updated, result.restored, result.refused) == (False, True, False), result.message
-        assert (result.trial.outcome, result.trial.error) == ("unprepared", type(error).__name__)
-    else:
-        with pytest.raises(type(error)):
-            apply(tool, tmp_path, starts=fails)
-    versions = environment_versions(tool.prefix)
-    assert (versions["heinzel"], versions["heinzel-clock"], versions["fakedep"]) == ("1.0.0", "1.0.0", "1.0.0")
-    assert (tool.prefix / "uv-receipt.toml").read_bytes() == receipt
-    assert tool.startup_state_matches()
-    assert not (tmp_path / "state" / "before-update").exists()  # nothing is left to recover
-    assert apply(tool, tmp_path, starts=True).updated  # and the next update goes through
-
-
-def test_real_uv_changes_nothing_while_the_index_does_not_list_a_release_yet(tool, tmp_path):
-    [clock] = (tmp_path / "wheels").glob("heinzel_clock-2.0.0-*.whl")
-    aside = clock.rename(tmp_path / clock.name)  # announced, and not on the page uv reads
-    before = {path: path.lstat().st_ctime_ns for path in tool.prefix.rglob("*")}
-    with pytest.raises(NotThereYetError) as failed:
-        apply(tool, tmp_path, starts=lambda _version: pytest.fail("nothing was installed to try"))
-    assert failed.value.releases == ["heinzel-clock==2.0.0"]
-    assert {path: path.lstat().st_ctime_ns for path in tool.prefix.rglob("*")} == before  # not one file was touched
-    assert not (tmp_path / "state").exists()  # and no copy was taken
-    aside.rename(clock)
-    assert apply(tool, tmp_path, starts=True).updated
-
-
-COMPILING = """
-import itertools, pathlib, sys, time
-import importlib._bootstrap_external as python
-prefix = pathlib.Path(sys.argv[1])
-for number in itertools.count():
-    for package in prefix.glob("lib/python*/site-packages/*/"):
-        if package.name.endswith(".dist-info"):
-            continue
-        cache = package / "__pycache__"
-        try:
-            cache.mkdir(exist_ok=True)
-            python._write_atomic(str(cache / f"module_{number % 40}.cpython-315.pyc"), b"inert" * 4000, 0o644)
-            if number % 50 == 49:
-                for file in cache.iterdir():
-                    file.unlink(missing_ok=True)
-                cache.rmdir()
-        except OSError:
-            pass
-    if number == 3:
-        print("compiling", flush=True)
-"""
-"""A process that imports one module after the other from the tool, as Python itself writes them."""
-
-
-@pytest.mark.parametrize("starts", [True, False])
-def test_real_uv_updates_and_puts_back_while_processes_keep_importing_from_the_tool(
-    tool, tmp_path, monkeypatch, starts
-):
-    """The Pro, 23 Dec 00:25: "Installation changed during inspection (snapshot mismatch)", with half of it done."""
-    command = [sys.executable, "-I", "-S", "-c", COMPILING, str(tool.prefix)]
-    with (
-        subprocess.Popen(command, stdout=subprocess.PIPE, text=True) as one,
-        subprocess.Popen(command, stdout=subprocess.PIPE, text=True) as two,
-    ):
-        try:
-            assert one.stdout.readline() == two.stdout.readline() == "compiling\n"
-            for _ in range(3):
-                before = tool.rollback_identity()
-                assert tool.rollback_identity() == before
-            uv = tool._runner
-
-            def alone(command, environment=None):
-                """uv stumbles over a folder that is filled while it removes it (`undisturbed`); not our matter here."""
-                changing = command[1:3] == ["tool", "install"]
-                for process in (one, two) if changing else ():
-                    process.send_signal(signal.SIGSTOP)
-                try:
-                    return uv(command, environment)
-                finally:
-                    for process in (one, two) if changing else ():
-                        process.send_signal(signal.SIGCONT)
-
-            monkeypatch.setattr(tool, "_runner", alone)
-            result = apply(tool, tmp_path, starts=starts)
-            assert (one.poll(), two.poll()) == (None, None)
-        finally:
-            one.kill()
-            two.kill()
-    assert (result.updated, result.restored) == (starts, not starts), result.message
-    assert environment_versions(tool.prefix)["heinzel"] == ("2.0.0" if starts else "1.0.0")
-    assert tool.startup_state_matches() is not starts  # the record is the put-back one's; no lifecycle renews it here
 
 
 # A release that needs a newer Python than the tool runs on ------------------------------------------------------------
@@ -461,23 +347,17 @@ def test_real_uv_keeps_the_continuity_record_across_a_successful_move(newer_rele
 
 
 @MANAGED_PYTHON
-def test_real_uv_interrupted_after_replacing_python_restores_verified_continuity(newer_release, tmp_path, monkeypatch):
-    """The updater is killed during the trial. An error there would be put back at once, a dead process puts nothing."""
+def test_real_uv_interrupted_after_replacing_python_restores_verified_continuity(newer_release, tmp_path):
     managed_python_or_skip()
     original = (newer_release.prefix / "bin/python").resolve(), newer_release.content_fingerprint()
 
-    def tried(version):
+    def interrupted(version):
         assert version == "2.0.0"
         assert (newer_release.prefix / "bin/python").resolve() != original[0]
-        return False
-
-    def killed(*_args, **_kwargs):
         raise InterruptedError
 
-    with monkeypatch.context() as dying:
-        dying.setattr(UpdateService, "_put_back", killed)
-        with pytest.raises(InterruptedError):
-            apply(newer_release, tmp_path, starts=tried, releases=NeedsNewerPython())
+    with pytest.raises(InterruptedError):
+        apply(newer_release, tmp_path, starts=interrupted, releases=NeedsNewerPython())
 
     state = tmp_path / "state"
     fresh = Installation(Progress(), prefix=newer_release.prefix, uv=shutil.which("uv"))
@@ -782,7 +662,7 @@ def test_adding_a_newer_tag_of_a_plugin_replaces_only_its_old_exact_pin(pinned_g
 
 
 @pytest.fixture
-def dev_mac(tmp_path, monkeypatch, original_python):
+def edge_mac(tmp_path, monkeypatch, original_python):
     """A Mac on 18 Dec: hz 0.9.99rc8, the only release in the index, with heinzel-hm 0.3.61 pinned `==0.3.61`.
     Both releases of the plugin need `heinzel>=0.9.83,<0.10`, as heinzel-hm's do."""
     wheels = tmp_path / "wheels"
@@ -799,18 +679,18 @@ def dev_mac(tmp_path, monkeypatch, original_python):
 
 
 @pytest.mark.timeout(120)
-def test_an_automatic_update_moves_a_plugin_past_its_old_pin_on_a_release_candidate(dev_mac, tmp_path):
+def test_an_automatic_update_moves_a_plugin_past_its_old_pin_on_a_release_candidate(edge_mac, tmp_path):
     announced = Announcement(None, {"heinzel-hm": "0.3.62"}, exclude_newer=datetime.now(UTC) + timedelta(days=1))
-    service = UpdateService(dev_mac, None, home=tmp_path / "home")  # type: ignore[arg-type]
+    service = UpdateService(edge_mac, None, home=tmp_path / "home")  # type: ignore[arg-type]
     result = service.apply_announced(announced, current="0.9.99rc8", folder=tmp_path / "state", trial=lambda v: True)
     assert result.updated, result.message
-    found = environment_versions(dev_mac.prefix)
+    found = environment_versions(edge_mac.prefix)
     assert (found["heinzel"], found["heinzel-hm"]) == ("0.9.99rc8", "0.3.62")  # the range allows the candidate
-    assert constraints(dev_mac) == []  # the old pin went
+    assert constraints(edge_mac) == []  # the old pin went
 
 
 class Candidate(ReleaseSource):
-    """The release source of a Dev Mac whose newest release is the candidate it runs."""
+    """The release source of an edge Mac whose newest release is the candidate it runs."""
 
     def latest_version(self, timeout):
         return "0.9.99rc8"
@@ -820,23 +700,23 @@ class Candidate(ReleaseSource):
 
 
 @pytest.mark.timeout(120)
-def test_an_update_by_hand_moves_a_plugin_past_its_old_pin_instead_of_holding_it_back(dev_mac, tmp_path, monkeypatch):
+def test_an_update_by_hand_moves_a_plugin_past_its_old_pin_instead_of_holding_it_back(edge_mac, tmp_path, monkeypatch):
     """`hz system update` said "Held back at 0.3.61: it does not allow the new hz yet": uv refused the old pin."""
     wheel(tmp_path / "wheels", "heinzel-hm", "0.3.63", requires=("heinzel>=0.9.83,<0.10",))
 
     def hz(*args):
-        found = environment_versions(dev_mac.prefix)
+        found = environment_versions(edge_mac.prefix)
         if args == ("--version",):
             return f"hz {found['heinzel']}"
         return json.dumps([{"distribution": n, "version": v} for n, v in found.items() if n.startswith("heinzel-")])
 
-    monkeypatch.setattr(dev_mac, "hz", hz)
+    monkeypatch.setattr(edge_mac, "hz", hz)
     state = FileInstallationState(tmp_path / "state")
-    service = UpdateService(dev_mac, Candidate(), home=tmp_path / "home", state=state, probe=lambda url: None)
+    service = UpdateService(edge_mac, Candidate(), home=tmp_path / "home", state=state, probe=lambda url: None)
     result = service.update(None, current="0.9.99rc8", daemon=False)
     [hm] = [plugin for plugin in result.plugins if plugin.distribution == "heinzel-hm"]
     assert (hm.status, hm.after) == ("upgraded", "0.3.63"), hm.reason
-    assert environment_versions(dev_mac.prefix)["heinzel-hm"] == "0.3.63"
+    assert environment_versions(edge_mac.prefix)["heinzel-hm"] == "0.3.63"
 
 
 @pytest.mark.timeout(60)

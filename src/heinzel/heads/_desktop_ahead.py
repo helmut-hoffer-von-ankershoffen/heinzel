@@ -21,7 +21,6 @@ from heinzel.heads._desktop_release import DesktopFlavor
 from heinzel.heads._desktop_report import SILENT
 from heinzel.heads._desktop_seal import ForeignAppError
 from heinzel.kernel._desktop_app import desktop_app_here
-from heinzel.services.core._remembered import remembered
 
 AGAIN = timedelta(minutes=30)
 """How long a failed try stands when GitHub doesn't say when to ask again."""
@@ -64,7 +63,7 @@ class AppAhead:
     def waits(self, version: str, now: datetime) -> bool:
         """Whether no other try for `version` may start now; a download that is still here holds nothing up."""
         last = self._last(version)
-        if last is None or now >= (remembered(last.until, now, LATER) or now):
+        if last is None or now >= last.until:
             return False
         return last.why is not None or not _desktop_kept.ready(version, _flavor())
 
@@ -101,9 +100,8 @@ class AppAhead:
         if (last := self._last(version)) is not None:
             if last.why is None:
                 return None
-            due = remembered(last.until, now, LATER) or now
-            return last.why, due if due > now and last.why != DOWNLOADS else None
-        self._asked = remembered(self._asked, now) or now
+            return last.why, last.until if last.until > now and last.why != DOWNLOADS else None
+        self._asked = self._asked or now
         return (DOWNLOADS, None) if now - self._asked < FIRST else None
 
     def fetch(self, version: str, now: datetime) -> None:

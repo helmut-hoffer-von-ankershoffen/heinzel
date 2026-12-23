@@ -23,8 +23,6 @@ __lazy_modules__ = [
     "heinzel.modules.system.updater._download",
     "heinzel.modules.system.updater._plugin_releases",
     "heinzel.modules.system.updater._recovery_staging",
-    "heinzel.modules.system.updater._there",
-    "heinzel.modules.system.updater._trial",
     "heinzel.modules.system.updater._unreadable",
     "heinzel.modules.system.updater._update_heads",
     "heinzel.modules.system.updater._update_rules",
@@ -35,6 +33,7 @@ __lazy_modules__ = [
 from collections.abc import Callable, Mapping, Sequence
 from dataclasses import replace
 from pathlib import Path
+from typing import Literal
 
 from packaging.requirements import Requirement
 from packaging.utils import canonicalize_name
@@ -60,7 +59,6 @@ from heinzel.modules.system._models import (
     UpdateResult,
 )
 from heinzel.modules.system._service import RELEASE_TIMEOUT, RELEASE_WHEELS
-from heinzel.modules.system._trial_start import TrialStart
 from heinzel.modules.system.updater._announced import (
     Announcement,
     ToolSnapshot,
@@ -70,11 +68,9 @@ from heinzel.modules.system.updater._announced import (
     installed_identity,
     plugin_commit,
 )
-from heinzel.modules.system.updater._download import DownloadFailedError, not_downloaded
+from heinzel.modules.system.updater._download import DownloadFailedError, server_away
 from heinzel.modules.system.updater._plugin_releases import COMMIT, PinnedPlugins
 from heinzel.modules.system.updater._recovery_staging import supervised_recovery
-from heinzel.modules.system.updater._there import index_releases, require_there
-from heinzel.modules.system.updater._trial import Tried, put_back_message, tried_start
 from heinzel.modules.system.updater._unreadable import KEEP_COMMAND, refusal, transient, unreadable
 from heinzel.modules.system.updater._update_channels import UpdateChannels
 from heinzel.modules.system.updater._update_heads import recorded_flavor
@@ -101,11 +97,11 @@ from heinzel.services.install._startup_adoption import AdoptionDeferredError, Co
 from heinzel.services.install._trusted_profile import bound_release
 
 
-def wheel_requirement(pin: CorePin, version: str, digest: str) -> str:
-    """Hz `version` as Dev and Beta install it: its own wheel at the official URL, bound by `digest` (ADR 0114).
+def edge_requirement(pin: CorePin, version: str, digest: str) -> str:
+    """Hz `version` as edge installs it: its release's own wheel at the official URL, bound by `digest` (ADR 0114).
 
     uv neither checks nor records that digest: the update reads the wheel and proves the installed core against it
-    (`bound_release`), as `hz system update` there does.
+    (`bound_release`), as `hz system update` on edge does.
     """
     return f"{pin.name} @ {RELEASE_WHEELS}{version}/heinzel-{version}-py3-none-any.whl#sha256={digest}"
 
@@ -113,7 +109,7 @@ def wheel_requirement(pin: CorePin, version: str, digest: str) -> str:
 class UpdateService(UpdateChannels):
     """Updates the uv tool environment Heinzelmännchen runs in, keeping its plugins."""
 
-    _undownloaded: DownloadFailedError | None = None
+    _undownloaded: Exception | None = None
     """Why uv could not download the announced versions, when it had not touched the tool folder."""
 
     def apply_announced(
@@ -122,7 +118,7 @@ class UpdateService(UpdateChannels):
         *,
         current: str = __version__,
         folder: Path | None = None,
-        trial: Callable[[str], TrialStart | bool],
+        trial: Callable[[str], bool],
     ) -> AnnouncedUpdate:
         """Install exactly the announced versions, prove the new hz starts, or put everything back (ADR 0116).
 
@@ -153,7 +149,7 @@ class UpdateService(UpdateChannels):
             if answer.updated:
                 self._follow_plugins()
         if self._undownloaded is not None:  # raised only here: inside, it would leave the mutation pending
-            raise self._undownloaded
+            raise DownloadFailedError from self._undownloaded
         return answer
 
     def _without_released(self, announced: Announcement, current: str) -> Announcement | AnnouncedUpdate:
@@ -182,7 +178,7 @@ class UpdateService(UpdateChannels):
         recovered = False
         if next(folder.glob("before-update*"), None) is not None:
             with self._across_processes("automatic"):
-                recovered = self._settle_left(folder)
+                recovered = ToolSnapshot.recover_interrupted(self._installation, folder)
         self._follow_plugins(settled=True)
         return recovered
 
@@ -198,7 +194,7 @@ class UpdateService(UpdateChannels):
             scope.record_added(self._installation.added_constraint_entries(policy, transient), options)
 
     def _apply_announced(
-        self, announced: Announcement, *, current: str, folder: Path | None, trial: Callable[[str], TrialStart | bool]
+        self, announced: Announcement, *, current: str, folder: Path | None, trial: Callable[[str], bool]
     ) -> AnnouncedUpdate:
         """`apply_announced`, under the update lock.
 
@@ -207,8 +203,8 @@ class UpdateService(UpdateChannels):
             OSError: If the copy can't be taken; nothing was installed.
         """
         # Reset here, not in the caller: a checker would take the cause of its later `raise ... from` for None.
-        self._undownloaded, self._unsettled, folder = None, None, folder or self._state_folder()
-        self._settle_left(folder)
+        self._undownloaded, folder = None, folder or self._state_folder()
+        ToolSnapshot.recover_interrupted(self._installation, folder)
         chosen = self._chosen(announced, current)
         if isinstance(chosen, AnnouncedUpdate):
             return chosen
@@ -243,9 +239,7 @@ class UpdateService(UpdateChannels):
                     self._installation.validate_install_constraints([core_requirement, *specs], constraints)
                     self._record_added(scope, policy, transient, added_options(announced))
                     before = self._fingerprints(include_content=True)
-                    snapshot = ToolSnapshot.take(
-                        prefix, folder, content=before.content if before.matched else None, expected=target
-                    )
+                    snapshot = ToolSnapshot.take(prefix, folder, content=before.content if before.matched else None)
                     self._require_generation(current, before.generation)
                 except (HeinzelError, OSError):
                     if snapshot is not None:
@@ -269,10 +263,10 @@ class UpdateService(UpdateChannels):
                         generation = self._installation.restore_receipt_requirements(
                             expected=generation, original=original_receipt, names=selection.held_at_commit
                         )
-                except Exception as exc:  # noqa: BLE001 - whatever failed, what it left is never what runs next
-                    return self._put_back(snapshot, (scope, plan), before, current, self._why(exc, before, announced))
-                if (tried := tried_start(trial, target)).trial.outcome != "started":
-                    return self._put_back(snapshot, (scope, plan), before, current, None, tried=tried)
+                except (HeinzelError, OSError) as exc:
+                    return self._put_back_failed(snapshot, (scope, plan), before, current, exc)
+                if not trial(target):
+                    return self._put_back(snapshot, (scope, plan), before, current, None, refused=target)
                 result = UpdateResult(
                     before=current,
                     after=target,
@@ -294,7 +288,6 @@ class UpdateService(UpdateChannels):
             restored=False,
             refused=False,
             message=with_heads(f"Installed hz {target}.", heads),
-            trial=tried.trial,
             heads=heads,
         )
 
@@ -309,6 +302,13 @@ class UpdateService(UpdateChannels):
         except AdoptionDeferredError as exc:
             raise DownloadFailedError from exc
 
+    def _is_still(self, before: "Before") -> bool:
+        """Whether the tool folder is untouched since `before`; doubt counts as changed."""
+        try:
+            return self._installation.startup_fingerprint() == before.generation
+        except (HeinzelError, OSError):
+            return False
+
     def _chosen(self, announced: Announcement, current: str) -> "tuple[Announcement, Selection] | AnnouncedUpdate":
         """The news to install and what goes into uv for it, or why nothing is installed."""
         rest = self._without_released(announced, current)
@@ -317,8 +317,6 @@ class UpdateService(UpdateChannels):
         if isinstance(rest, AnnouncedUpdate):
             return rest
         selection = self._announced_selection(rest.core or current, rest)
-        if not isinstance(selection, AnnouncedUpdate):
-            require_there(self._installation, rest, selection.core)
         return selection if isinstance(selection, AnnouncedUpdate) else (rest, selection)
 
     def _without_held(
@@ -356,12 +354,11 @@ class UpdateService(UpdateChannels):
             msg = "Heinzelmännchen wasn't installed with `uv tool install`; it can't update itself."
             raise HeinzelError(msg)
         prefix = self._installation.prefix.resolve(strict=True)
-        own_wheel = self._own_wheel(pin, "stable" if announced.digest is None else "dev")
-        indexed = pin.kind in ("index", "default") and pin.git is None
+        own_wheel = self._own_wheel(pin, "stable" if announced.digest is None else "edge")
         if announced.digest is not None:
             if announced.core is None or not (own_wheel or pin.kind in ("release", "index", "default")):
                 return refused_by_hand(target, "This installation is pinned on purpose")
-            core_requirement = wheel_requirement(pin, announced.core, announced.digest)
+            core_requirement = edge_requirement(pin, announced.core, announced.digest)
             self._note_own(core_requirement)  # only a wheel hz moves to: a plugin's update keeps the one there is
         elif pin.kind == "release" and pin.git:
             commit = announced.commit if announced.core is not None else installed_commit(prefix)
@@ -370,8 +367,8 @@ class UpdateService(UpdateChannels):
             core_requirement = pin.at(commit)
         elif own_wheel and announced.core:  # back on Stable: to the package index
             core_requirement = f"{pin.name}>={announced.core}"
-        elif indexed or (pin.is_release_wheel and announced.core is None):
-            core_requirement = pin.requirement  # plugins only: hz stays the release wheel it is
+        elif (pin.kind in ("index", "default") and pin.git is None) or (pin.is_edge and announced.core is None):
+            core_requirement = pin.requirement  # plugins only: hz stays the edge release wheel it is
         else:
             msg = "Only installations from release tags or the package index update themselves."
             raise HeinzelError(msg)
@@ -467,12 +464,18 @@ class UpdateService(UpdateChannels):
             raise
         return expected, tuple(f"{name}=={version}" for name, version in held.items()), policy
 
-    def _why(self, exc: Exception, before: "Before", announced: Announcement) -> str:
-        """Why the install failed, noting one where uv couldn't download it and changed nothing."""
-        away = not_downloaded(exc, index_releases(announced))
-        if away is not None and self._is_still(before):  # compared now: the put-back renews the folder's identity
-            self._undownloaded = away
-        return f"{exc}"
+    def _put_back_failed(
+        self,
+        snapshot: ToolSnapshot,
+        lifecycle: tuple[DaemonMutationScope | None, DaemonHandoverPlan | None],
+        before: "Before",
+        current: str,
+        exc: Exception,
+    ) -> AnnouncedUpdate:
+        """`_put_back` after a failed install, noting one where uv reached no server and changed nothing."""
+        if server_away(exc) and self._is_still(before):  # compared first: the put-back renews the folder's identity
+            self._undownloaded = exc
+        return self._put_back(snapshot, lifecycle, before, current, f"{exc}", refused=False)
 
     def _put_back(  # noqa: PLR0913 - the copy, the mutation, what it was and why
         self,
@@ -482,7 +485,7 @@ class UpdateService(UpdateChannels):
         current: str,
         why: str | None,
         *,
-        tried: Tried | None = None,
+        refused: str | Literal[False],
     ) -> AnnouncedUpdate:
         """Put the tool folder back from `snapshot`; its continuity matches again and the mutation completes.
 
@@ -491,7 +494,6 @@ class UpdateService(UpdateChannels):
             RestoredHandoverError: If the rollback succeeded but the daemon handover is uncertain.
         """
         scope, plan = lifecycle
-        refused = tried is not None and tried.trial.broken
         generation = self._restore_copy(snapshot, before, current)
         if scope is not None and plan is not None:
             # The folder is as it was, byte for byte, but not inode for inode: the mutation completes with the
@@ -501,13 +503,18 @@ class UpdateService(UpdateChannels):
                 scope.request(plan)
             except PendingHandoverError as exc:
                 # The manager failure must not hide a failed startup trial or its refusal.
-                raise RestoredHandoverError(exc, why, refused=refused, tried=tried and tried[:2]) from exc
-        if tried is not None and tried.ends is not None:  # asked to end during the trial, this process now may
-            raise tried.ends
-        message, trial = put_back_message(current, why, tried and tried[:2]), tried and tried.trial
-        return AnnouncedUpdate(
-            updated=False, after=current, restored=True, refused=refused, message=message, trial=trial
-        )
+                raise RestoredHandoverError(exc, why, refused=bool(refused)) from exc
+        if refused:
+            message = (
+                f"hz {refused} was installed but didn't start, so hz {current} and its plugins were put back as they "
+                "were and keep running. That update won't be tried again; a newer one will."
+            )
+        else:
+            message = (
+                f"The automatic update didn't install exactly the announced versions ({why}), so hz {current} and its "
+                "plugins were put back as they were and keep running. It will try again in 6 hours."
+            )
+        return AnnouncedUpdate(updated=False, after=current, restored=True, refused=bool(refused), message=message)
 
     def update(  # noqa: PLR0913 - what a person can ask for, each a keyword
         self,
@@ -531,7 +538,7 @@ class UpdateService(UpdateChannels):
         A daemon that runs older code than is installed is restarted too, even when nothing changed. With `daemon`
         false none of them is restarted: the result says which one still runs older code.
 
-        `channel` is where the installation follows: `dev` (the newest Dev release's wheel, verified by digest) or
+        `channel` is where the installation follows: `edge` (the newest edge release's wheel, verified by digest) or
         stable, which `release` also names: the releases (a pin to the newest release tag, which every later
         update follows; an installation on `main` moves there once a release is as new as it, never as a downgrade) or
         `main` (its newest commit).
@@ -585,8 +592,7 @@ class UpdateService(UpdateChannels):
         self._recover_web_launcher()
         self.prepare(SKIP.get())  # under the update lock, like all of this: it may change the tool folder
         started = self._clock()
-        self._handover = self._unsettled = None
-        self._without_copy = False
+        self._handover = None
         pins = self._installation.plugin_pins()
         names = [self.plugin_name(pin) for pin in pins]
         app = self._desktop_state()
@@ -617,7 +623,7 @@ class UpdateService(UpdateChannels):
                 heads.append(head)
                 steps.desktop(head)
             seconds = round(self._clock() - started, 1)
-            message = self._with_way_back(with_heads(result.message, heads) if result.updated else result.message)
+            message = with_heads(result.message, heads) if result.updated else result.message
             return result.model_copy(update={"heads": heads, "message": message, "seconds": seconds})
         finally:
             self._steps = None

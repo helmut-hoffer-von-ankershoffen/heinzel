@@ -5,24 +5,51 @@ On macOS, an owned child supplies a process unique-counter witness; a later mana
 counter in the same boot. This is process ordering evidence, not executable or complete runtime attestation.
 """
 
-__lazy_modules__ = [
-    "heinzel.modules.system.daemon._mac_birth",
-]
-
 import contextlib
+import ctypes
 import os
 import subprocess
 import time
 from pathlib import Path
-
-from heinzel.modules.system.daemon._mac_birth import mac_unique as _mac_unique
 
 _MAX_STAT_BYTES = 8192
 _MAX_DIGITS = 20
 _MAX_TICKS_PER_SECOND = 1_000_000
 _NANOSECONDS = 1_000_000_000
 _START_FIELD_INDEX = 19
+_MAC_UNIQUE_INFO = 17
 _MAX_UNIQUE_ID = (1 << 63) - 1
+
+
+class _MacUniqueInfo(ctypes.Structure):
+    _fields_ = [
+        ("uuid", ctypes.c_ubyte * 16),
+        ("unique_id", ctypes.c_uint64),
+        ("parent_unique_id", ctypes.c_uint64),
+        ("id_version", ctypes.c_int32),
+        ("reserved2", ctypes.c_uint32),
+        ("reserved3", ctypes.c_uint64),
+        ("reserved4", ctypes.c_uint64),
+    ]
+
+
+def _mac_unique(pid: int) -> tuple[int, int] | None:
+    """Read only the caller or its held child; invalid or unavailable libproc responses remain unknown."""
+    try:
+        library = ctypes.CDLL("/usr/lib/libproc.dylib", use_errno=True)
+        query = library.proc_pidinfo
+        query.argtypes = [ctypes.c_int, ctypes.c_int, ctypes.c_uint64, ctypes.c_void_p, ctypes.c_int]
+        query.restype = ctypes.c_int
+        info = _MacUniqueInfo()
+        size = ctypes.sizeof(info)
+        result: int = query(pid, _MAC_UNIQUE_INFO, 0, ctypes.byref(info), size)
+        unique, parent = int(info.unique_id), int(info.parent_unique_id)
+        if result != size or not 0 < unique <= _MAX_UNIQUE_ID or parent < 0:
+            return None
+    except (OSError, ValueError, AttributeError):
+        return None
+    else:
+        return unique, parent
 
 
 def _mac_witness() -> int | None:

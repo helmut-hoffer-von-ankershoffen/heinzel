@@ -18,7 +18,7 @@ export type Change = {
 export type Target = {
   /** The Heinzel version the click installs; null when hz itself stays, or follows a channel's newest build. */
   core: string | null;
-  /** The channel whose newest build the click installs (`dev`, `main`): no published version names it. */
+  /** The channel whose newest build the click installs (`edge`, `main`): no published version names it. */
   build: string | null;
   /** Each plugin that gets a newer version. */
   plugins: Change[];
@@ -51,7 +51,7 @@ export type Mode = "update" | "optional" | "retry";
 export type Context = {
   /** The server's automatic-update plan, when it answered. */
   auto?: AutoUpdateStatus;
-  /** The channel hz follows; on `dev` and `main` a click installs that channel's newest build. */
+  /** The channel hz follows; on `edge` and `main` a click installs that channel's newest build. */
   channel?: string | null;
   mode?: Mode;
 };
@@ -73,8 +73,8 @@ function what(core: string | null, plugins: Change[]): string {
   return core ?? pluginWords ?? "";
 }
 
-/** The channel's name in a sentence. */
-const buildName = (channel: string): string => (channel === "dev" ? t("channel.dev") : channel);
+/** The channel's name in a sentence: `edge` is what people read as Dev. */
+const buildName = (channel: string): string => (channel === "edge" ? t("channel.edge") : channel);
 
 function labelOf(core: string | null, build: string | null, plugins: number, unchecked: boolean, mode: Mode): string {
   if (build) return t("updates.action.build", { channel: buildName(build) });
@@ -89,12 +89,12 @@ function labelOf(core: string | null, build: string | null, plugins: number, unc
 
 /**
  * The target of a click, from the previewed plan. Automatic updates install only a release they cleared (`auto.core`):
- * a newest release they looked at and hold back is confirmed by name before it installs. On `dev`
+ * a newest release they looked at and hold back is confirmed by name before it installs. On `edge`
  * and `main` the click installs that channel's newest build, whatever stable release the plan's `latest` names.
  */
 export function target(plan: SchemaUpdatePlan, { auto, channel, mode = "update" }: Context = {}): Target {
   const all = plan.plugins ?? [];
-  const build = channel === "dev" || channel === "main" ? channel : null;
+  const build = channel === "edge" || channel === "main" ? channel : null;
   const core = build ? null : coreTarget(plan);
   const plugins = all
     .filter((plugin) => plugin.action === "update" && plugin.target)
@@ -128,8 +128,8 @@ export function target(plan: SchemaUpdatePlan, { auto, channel, mode = "update" 
     ? t(
         mode !== "optional"
           ? "updates.target.installs"
-          : build === "dev"
-            ? "updates.target.optionalDev"
+          : build === "edge"
+            ? "updates.target.optionalEdge"
             : "updates.target.optional",
         { what: words },
       )

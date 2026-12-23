@@ -9,9 +9,8 @@ import pytest
 
 from heinzel import HeinzelError
 from heinzel.heads.web import _self_heal
-from heinzel.heads.web._self_heal import SelfHealWatcher, change_left, heal_command, installed_hz
+from heinzel.heads.web._self_heal import SelfHealWatcher, heal_command, installed_hz
 from heinzel.kernel import Installation
-from heinzel.kernel._lifecycle_repair import LifecycleRepair
 from heinzel.testing import scaled
 
 pytestmark = pytest.mark.unit
@@ -108,30 +107,6 @@ def test_a_server_that_stops_within_the_first_delay_never_starts_a_child():
     watcher._thread.join(scaled(5))
     assert not watcher._thread.is_alive()
     assert ran == []
-
-
-def test_a_change_that_ended_half_way_is_looked_at_as_soon_as_the_server_answers():
-    """Nothing goes on there any more, and until it is finished no job starts."""
-    ran = threading.Event()
-    watcher = SelfHealWatcher(lambda: ["hz"], lambda: True, run=lambda _command: ran.set() or 0, left=lambda: True)
-    watcher.start()
-    assert ran.wait(scaled(5))
-    watcher.stop()
-
-
-def test_whether_a_change_ended_half_way_is_the_repairs_word():
-    def kernel(repair):
-        return SimpleNamespace(resolve=lambda kind: repair if kind is LifecycleRepair else None)
-
-    assert change_left(kernel(LifecycleRepair(checks=(), left=lambda: True)))
-    assert not change_left(kernel(LifecycleRepair(checks=(), left=lambda: False)))
-    assert not change_left(kernel(LifecycleRepair(checks=())))
-
-    def broken():
-        raise HeinzelError("unreadable")  # noqa: EM101 - a stand-in
-
-    assert not change_left(kernel(LifecycleRepair(checks=(), left=broken)))
-    assert not change_left(object())
 
 
 def test_the_child_runs_without_an_update_check(monkeypatch):

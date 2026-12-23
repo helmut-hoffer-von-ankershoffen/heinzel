@@ -14,7 +14,6 @@ from fastapi.responses import FileResponse, JSONResponse
 from fastapi.staticfiles import StaticFiles
 
 from heinzel.heads import _kit
-from heinzel.heads._files_replaced import answer_replaced_files
 from heinzel.heads._route_schema import serialize_routes
 from heinzel.heads._stream import StreamProgress
 from heinzel.heads.web import _terminal
@@ -291,7 +290,6 @@ def build(  # noqa: PLR0913 - all but the kernel by keyword
 
     app.add_middleware(DeviceStreams, still=still)  # what a removed device has open ends, its sign-in link's too
     app.add_middleware(ViewCompression, sources=view_sources(kernel))  # outermost: sees the final answer
-    answer_replaced_files(app)
 
     _terminal.add_route(
         app,

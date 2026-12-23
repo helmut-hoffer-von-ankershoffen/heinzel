@@ -9,6 +9,7 @@ index version, the receipt follows its original requirement again.
 """
 
 __lazy_modules__ = [
+    "heinzel.modules.system.updater._announced",
     "heinzel.modules.system.updater._update_rules",
 ]
 
@@ -22,17 +23,20 @@ from packaging.utils import canonicalize_name
 from packaging.version import Version
 
 from heinzel.kernel import CorePin, Installation, ToolConstraintPolicy
-from heinzel.modules.system.updater._update_rules import Installed, Mode
+from heinzel.modules.system.updater._announced import ToolSnapshot
+from heinzel.modules.system.updater._update_rules import Before, Installed, Mode
 
 
 @dataclass
 class Held:
-    """What one agreed install holds exactly, and the receipt policy to keep."""
+    """What one agreed install holds exactly, the receipt policy to keep, and the copy to put back from."""
 
     exact: Mapping[str, str]
     """The version each distribution must end at, by canonical name; empty when nothing is held."""
     receipt: bytes
     policy: ToolConstraintPolicy | None = None
+    snapshot: ToolSnapshot | None = None
+    before: Before | None = None
 
     def settle_guards(self, installation: Installation, modes: Mapping[str, Mode], selected: list[str]) -> list[str]:
         """Remove the guards used to install the agreed versions, or return the versions uv installed instead."""

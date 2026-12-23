@@ -142,10 +142,7 @@ class Case:
         offline = ["--no-index", "--find-links", str(self.wheels)]
 
         def runner(command, environment=None):
-            result = _run(
-                [*command, *offline] if command[1:3] in (["tool", "install"], ["pip", "compile"]) else command,
-                environment,
-            )
+            result = _run([*command, *offline] if command[1:3] == ["tool", "install"] else command, environment)
             receipt = tmp_path / "tools" / "heinzel" / "uv-receipt.toml"
             if receipt.is_file():
                 text = receipt.read_text()

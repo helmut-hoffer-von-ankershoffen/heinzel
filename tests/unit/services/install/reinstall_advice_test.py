@@ -20,8 +20,8 @@ def mac(tmp_path, monkeypatch):
     return tmp_path
 
 
-def dev(mac):
-    (mac / "config.toml").write_text('[hz]\nupdate_channel = "dev"\n')
+def edge(mac):
+    (mac / "config.toml").write_text('[hz]\nupdate_channel = "edge"\n')
 
 
 @pytest.mark.parametrize(
@@ -39,17 +39,17 @@ def dev(mac):
 )
 def test_the_newer_of_tool_and_data_decides(mac, installed, kept, command):
     """A candidate is named with its profile: the installers of 0.9.99rc1 to rc22 do not follow the channel."""
-    dev(mac)
+    edge(mac)
     if kept is not None:
         (mac / "standard-app.json").write_text(json.dumps({"core_version": kept}))
     assert advice.repair_command(installed) == command
 
 
-def test_stable_names_the_exact_candidate_and_the_launcher_only_opens_on_dev(mac):
+def test_stable_names_the_exact_candidate_and_the_launcher_only_opens_on_edge(mac):
     exact = advice.exact_command(advice.Version("0.9.99rc2"))
     assert advice.repair_command("0.9.99rc2") == exact
     assert advice.repair_command("0.9.99rc2", launcher=True) == exact
-    dev(mac)
+    edge(mac)
     assert advice.repair_command("0.9.99rc2", launcher=True) == "uvx heinzel@0.9.99rc2"
     assert advice.repair_command("0.9.98", launcher=True) == "uvx heinzel@latest"
 

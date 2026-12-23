@@ -58,7 +58,6 @@ def test_countdown_postpone_and_apply_with_a_fake_newer_release(tmp_path):
         # HOME stays the real one here, so the MCP server switches must not be read from or written to it (ADR 0146).
         "HZ_CLAUDE_SWITCH_DIR": str(tmp_path / "switch"),
         "HZ_SYSTEM_CREDENTIAL__BACKEND": "environment",
-        "HZ_DESKTOP_ISOLATED": "1",  # nor this Mac's own app: an update brings the installed app along
         # This is an existing installation's update journey, with a profile already supplied through normal config.
         # First-run setup is exercised separately by the onboarding and CLI setup journeys.
         "HZ_ORG__HANDLE": "mira",

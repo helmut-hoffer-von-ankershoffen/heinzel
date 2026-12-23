@@ -89,7 +89,7 @@ def test_other_code_is_light(path):
     "path",
     [
         "docs/ARCHITECTURE.md",
-        "docs/adr/0114-green-main-releases-to-dev-and-acceptance-promotes-to-stable.md",
+        "docs/adr/0114-green-main-releases-to-edge-and-acceptance-promotes-to-stable.md",
         "docs/assets/tour/screenshot.png",
         "tests/unit/paths_test.py",
         "tests/unit/credential_test.py",

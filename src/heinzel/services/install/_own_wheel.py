@@ -28,7 +28,6 @@ import tomlkit
 from packaging.requirements import InvalidRequirement, Requirement
 
 from heinzel.services.core._private_control import private_directory
-from heinzel.services.install._bytecode import copy_installed
 from heinzel.services.install._chosen_wheel import release_wheel
 from heinzel.spec._errors import HeinzelError
 
@@ -171,7 +170,7 @@ class ToolCopy:
     @staticmethod
     def _copy(source: Path, target: Path) -> None:
         if source.is_dir() and not source.is_symlink():
-            copy_installed(source, target)
+            shutil.copytree(source, target, symlinks=True)
         else:
             shutil.copy2(source, target, follow_symlinks=False)
 

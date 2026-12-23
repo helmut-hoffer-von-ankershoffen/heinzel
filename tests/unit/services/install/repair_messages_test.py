@@ -107,14 +107,14 @@ def candidate(tmp_path, monkeypatch):
 
 
 @pytest.mark.parametrize("message", MESSAGES)
-@pytest.mark.parametrize("channel", ["dev", "stable"])
+@pytest.mark.parametrize("channel", ["edge", "stable"])
 def test_a_message_never_sends_a_candidates_data_to_the_latest_stable(candidate, monkeypatch, message, channel):
     text = message(candidate(channel), monkeypatch)
     assert f"`{EXACT}`" in text
     assert "@latest" not in text
 
 
-@pytest.mark.parametrize("channel", ["dev", "stable"])
+@pytest.mark.parametrize("channel", ["edge", "stable"])
 @pytest.mark.parametrize("stop", [KeyboardInterrupt, OSError, None])
 def test_a_start_that_stopped_names_the_command_that_fits_the_data(candidate, monkeypatch, capsys, stop, channel):
     """After an uninstall no tool is left, so the person's next command alone decides which app meets the data."""
@@ -137,13 +137,13 @@ def test_a_start_that_stopped_names_the_command_that_fits_the_data(candidate, mo
 
 
 def test_an_explicit_profile_over_an_orphaned_change_names_the_fitting_launcher(candidate, monkeypatch):
-    candidate("dev")
+    candidate("edge")
     monkeypatch.setenv("HZ_APP_PROFILE", "https://example.invalid/standard.json")
     with pytest.raises(HeinzelError, match=f"`uvx heinzel@{CANDIDATE}` without HZ_APP_PROFILE"):
         bootstrap._finish_orphaned_change()
 
 
 def test_a_refused_web_change_names_the_fitting_launcher(candidate):
-    installation = SimpleNamespace(prefix=candidate("dev"), is_tool=False)
+    installation = SimpleNamespace(prefix=candidate("edge"), is_tool=False)
     text = _installation_check.unverified_part(installation, Path("/fixture/hz"), Path("/fixture/uv"))
     assert f"`uvx heinzel@{CANDIDATE}`" in text

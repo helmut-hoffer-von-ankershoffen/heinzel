@@ -108,10 +108,10 @@ def test_a_marker_a_live_owner_took_after_the_check_is_refused_by_the_install_an
     assert not list(path.parent.glob("abandoned-mutation-*"))
 
 
-def test_a_rollback_copy_beside_the_marker_goes_with_it(settings, tool, after_reboot):
+def test_a_rollback_copy_beside_the_marker_keeps_the_refusal(settings, tool, after_reboot):
     _marker(settings.state_dir)
     (settings.state_dir / "auto-update/before-update").mkdir(parents=True)
-    assert bootstrap._orphaned_change(tool, settings)
+    assert not bootstrap._orphaned_change(tool, settings)
 
 
 def test_no_marker_is_no_orphaned_change(settings, tool):

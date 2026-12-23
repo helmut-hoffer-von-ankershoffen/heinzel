@@ -115,10 +115,10 @@ def test_stable_finds_the_newest_final_release_on_pypi_while_the_api_is_rate_lim
     assert all("/releases/tags/v0.9.98" in url for url in api.urls)  # at most the one cached publication question
 
 
-def test_dev_finds_the_newest_public_candidate_with_pypis_digest_while_the_api_is_rate_limited(
+def test_edge_finds_the_newest_public_candidate_with_pypis_digest_while_the_api_is_rate_limited(
     api, pypi, web, tmp_path
 ):
-    release = GitHubReleases(DEFAULT_REPOSITORY, "dev", tmp_path).dev_release(5)
+    release = GitHubReleases(DEFAULT_REPOSITORY, "edge", tmp_path).edge_release(5)
     assert (release.version, release.sha256) == ("0.9.99rc7", digest("0.9.99rc7"))  # rc8 is no public release yet
     assert release.wheel == f"{RELEASE_WHEELS}0.9.99rc7/heinzel-0.9.99rc7-py3-none-any.whl"
     assert release.published_at is None  # unknown while the limit is used up: too new for the age gate
@@ -126,7 +126,7 @@ def test_dev_finds_the_newest_public_candidate_with_pypis_digest_while_the_api_i
 
 def test_a_yanked_release_never_counts(api, pypi, web, tmp_path):
     pypi.answer = document("0.9.98", "0.9.99rc7", yanked=("0.9.99rc7",))
-    assert GitHubReleases(DEFAULT_REPOSITORY, "dev", tmp_path).dev_release(5).version == "0.9.98"
+    assert GitHubReleases(DEFAULT_REPOSITORY, "edge", tmp_path).edge_release(5).version == "0.9.98"
 
 
 def test_the_publication_moment_is_asked_once_and_kept_on_disk(monkeypatch, pypi, web, tmp_path):
@@ -144,8 +144,8 @@ def test_the_publication_moment_is_asked_once_and_kept_on_disk(monkeypatch, pypi
         }
 
     monkeypatch.setattr(_github, "get_json", get_json)
-    first = GitHubReleases(DEFAULT_REPOSITORY, "dev", tmp_path).dev_release(5)
-    second = GitHubReleases(DEFAULT_REPOSITORY, "dev", tmp_path).dev_release(5)
+    first = GitHubReleases(DEFAULT_REPOSITORY, "edge", tmp_path).edge_release(5)
+    second = GitHubReleases(DEFAULT_REPOSITORY, "edge", tmp_path).edge_release(5)
     assert first.published_at == second.published_at == datetime(2026, 12, 18, 10, 14, 48, tzinfo=UTC)
     assert len([url for url in asked if "/releases/tags/" in url]) == 1
     assert len([url for url in asked if "/releases?" in url]) == 1  # the list for builds and candidates, kept too
@@ -174,20 +174,20 @@ def test_when_the_api_answers_its_rules_still_hold(monkeypatch, pypi, web, tmp_p
         return []
 
     monkeypatch.setattr(_github, "get_json", get_json)
-    releases = GitHubReleases(DEFAULT_REPOSITORY, "dev", tmp_path)
+    releases = GitHubReleases(DEFAULT_REPOSITORY, "edge", tmp_path)
     with pytest.raises(ValueError, match="no published release to follow"):
-        releases.dev_release(5)
+        releases.edge_release(5)
     assert lists  # it fell back to the REST API's list instead of trusting PyPI
 
 
-def test_the_dev_wheel_is_asked_again_without_the_api_and_a_withdrawn_one_raises(api, pypi, web, tmp_path):
-    releases = GitHubReleases(DEFAULT_REPOSITORY, "dev", tmp_path)
-    assert releases.release_wheel("0.9.99rc7", 5).sha256 == digest("0.9.99rc7")
+def test_the_edge_wheel_is_asked_again_without_the_api_and_a_withdrawn_one_raises(api, pypi, web, tmp_path):
+    releases = GitHubReleases(DEFAULT_REPOSITORY, "edge", tmp_path)
+    assert releases.edge_wheel("0.9.99rc7", 5).sha256 == digest("0.9.99rc7")
     pypi.answer = document("0.9.99rc7", yanked=("0.9.99rc7",))
     with pytest.raises(ValueError, match="not published"):
-        releases.release_wheel("0.9.99rc7", 5)
+        releases.edge_wheel("0.9.99rc7", 5)
     with pytest.raises(ValueError, match="not published"):
-        releases.release_wheel("0.9.99rc8", 5)  # on PyPI, but GitHub shows only a draft
+        releases.edge_wheel("0.9.99rc8", 5)  # on PyPI, but GitHub shows only a draft
     assert api.urls == []
 
 
@@ -224,10 +224,10 @@ def test_a_held_final_release_is_never_chosen_while_the_api_is_rate_limited(api,
     pypi.answer = document("0.9.98", "0.9.99rc7", "0.9.99")
     web.public.add("0.9.99")
     assert GitHubReleases(DEFAULT_REPOSITORY, cache_dir=tmp_path).highest_version(5) == "0.9.98"  # Latest
-    assert GitHubReleases(DEFAULT_REPOSITORY, "dev", tmp_path).dev_release(5).version == "0.9.99rc7"
-    dev = GitHubReleases(DEFAULT_REPOSITORY, "dev", tmp_path)
+    assert GitHubReleases(DEFAULT_REPOSITORY, "edge", tmp_path).edge_release(5).version == "0.9.99rc7"
+    edge = GitHubReleases(DEFAULT_REPOSITORY, "edge", tmp_path)
     with pytest.raises(ValueError, match="can't be confirmed"):
-        dev.release_wheel("0.9.99", 5)
+        edge.edge_wheel("0.9.99", 5)
 
 
 def test_without_latest_a_rate_limited_stable_lookup_fails_closed_and_says_why(api, pypi, web, tmp_path):
@@ -300,7 +300,7 @@ def test_beta_and_dev_find_what_only_github_lists_and_ask_it_seldom(github, pypi
         beta = releases.beta_release(5)
         assert (beta.version, beta.sha256) == ("0.9.100", digest("0.9.100"))
         assert releases.latest(5) == ("0.9.100", None)
-        assert releases.dev_release(5).version == "0.9.101.dev3"
+        assert releases.edge_release(5).version == "0.9.101.dev3"
     assert len([url for url in asked if "/releases?" in url]) == 1
     assert GitHubReleases(DEFAULT_REPOSITORY, cache_dir=tmp_path).highest_version(5) == "0.9.98"
 
@@ -308,13 +308,13 @@ def test_beta_and_dev_find_what_only_github_lists_and_ask_it_seldom(github, pypi
 def test_a_candidate_and_a_build_are_asked_again_by_their_tag(github, pypi, web, tmp_path):
     found, _ = github
     releases = GitHubReleases(DEFAULT_REPOSITORY, "beta", tmp_path)
-    assert releases.release_wheel("0.9.100", 5).sha256 == digest("0.9.100")
-    assert releases.release_wheel("0.9.101.dev3", 5).sha256 == digest("0.9.101.dev3")
+    assert releases.edge_wheel("0.9.100", 5).sha256 == digest("0.9.100")
+    assert releases.edge_wheel("0.9.101.dev3", 5).sha256 == digest("0.9.101.dev3")
     with pytest.raises(ValueError, match="no published release"):
-        releases.release_wheel("0.9.101", 5)  # not accepted
+        releases.edge_wheel("0.9.101", 5)  # not accepted
     found[0]["draft"] = True
     with pytest.raises(ValueError, match="no published release"):
-        releases.release_wheel("0.9.100", 5)  # withdrawn
+        releases.edge_wheel("0.9.100", 5)  # withdrawn
 
 
 def test_beta_never_passes_stable_off_as_its_newest_and_dev_keeps_what_pypi_knows(api, pypi, web, tmp_path):
@@ -324,7 +324,7 @@ def test_beta_never_passes_stable_off_as_its_newest_and_dev_keeps_what_pypi_know
     before = len(api.urls)
     with pytest.raises(OSError, match="asked again soon"):
         releases.beta_release(5)  # a failure is kept too, so a rate limit is not hammered
-    assert releases.dev_release(5).version == "0.9.99rc7"
+    assert releases.edge_release(5).version == "0.9.99rc7"
     assert not [url for url in api.urls[before:] if "/releases?" in url]
 
 
@@ -350,7 +350,7 @@ def test_many_newer_builds_never_hide_betas_candidate_and_the_pages_are_bounded(
     found[:] = [*builds[:70], listed("0.9.100"), listed("0.9.98", flagged=False), *builds[70:]]
     assert GitHubReleases(DEFAULT_REPOSITORY, "beta", tmp_path).beta_release(5).version == "0.9.100"
     assert pages == [1, 2, 3]  # down to the newest Stable, no further
-    assert GitHubReleases(DEFAULT_REPOSITORY, "beta", tmp_path).dev_release(5).version == "0.9.101.dev400"
+    assert GitHubReleases(DEFAULT_REPOSITORY, "beta", tmp_path).edge_release(5).version == "0.9.101.dev400"
     assert pages == [1, 2, 3]  # kept
     pages.clear()
     found[:] = builds
@@ -386,7 +386,7 @@ def test_an_hour_of_checks_on_dev_without_pypi_stays_far_below_githubs_limit(wit
         type("Clock", (datetime,), {"now": classmethod(lambda _cls, _zone=None: now[0])}),
     )
     for _minute in range(60):
-        assert GitHubReleases(DEFAULT_REPOSITORY, "dev", tmp_path).dev_release(5).version == "0.9.101.dev100"
+        assert GitHubReleases(DEFAULT_REPOSITORY, "edge", tmp_path).edge_release(5).version == "0.9.101.dev100"
         now[0] += timedelta(minutes=1)
     assert len(without_pypi) == 8  # 4 pages, kept for 40 minutes
 
@@ -397,28 +397,3 @@ def test_stable_is_found_without_pypi_below_any_number_of_builds(without_pypi, t
     assert without_pypi == [1, 2, 3, 4]
     assert releases.highest_version(5) == "0.9.98"
     assert len(without_pypi) == 8  # a person who asks again gets a fresh answer
-
-
-def test_an_older_release_comes_from_the_kept_list_and_only_when_it_is_old_enough(github, pypi, web, tmp_path):
-    found, asked = github
-    found[:] = [
-        listed("0.9.101.dev4") | {"published_at": "2026-12-22T14:00:00Z"},
-        listed("0.9.101.dev3") | {"published_at": "2026-12-22T12:00:00Z"},
-        listed("0.9.101", draft=True) | {"published_at": "2026-12-22T09:00:00Z"},
-        listed("0.9.100") | {"published_at": "2026-12-22T10:00:00Z"},
-        listed("0.9.98", flagged=False) | {"published_at": "2026-12-16T10:00:00Z"},
-        {"tag_name": "channels", "published_at": "2026-12-22T10:00:00Z", "assets": []},
-    ]
-    releases = GitHubReleases(DEFAULT_REPOSITORY, "dev", tmp_path)
-
-    def older(channel, below, hour):
-        until = datetime(2026, 12, 22, hour, tzinfo=UTC)
-        found = releases.older_release(channel, below, until, 5)
-        return None if found is None else (found.version, found.sha256)
-
-    assert older("dev", "0.9.101.dev4", 13) == ("0.9.101.dev3", digest("0.9.101.dev3"))
-    assert older("dev", "0.9.101.dev4", 11) == ("0.9.100", digest("0.9.100"))
-    assert older("beta", "0.9.101.dev4", 13) == ("0.9.100", digest("0.9.100"))  # never a build
-    assert older("beta", "0.9.100", 13) == ("0.9.98", digest("0.9.98"))
-    assert older("dev", "0.9.98", 13) is None
-    assert len([url for url in asked if "/releases?" in url]) == 1

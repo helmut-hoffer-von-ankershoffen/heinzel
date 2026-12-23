@@ -1,4 +1,4 @@
-"""The update service's channels, Stable, Beta, Dev and main, and the next release's hint."""
+"""The update service's channels, Stable, Beta, Dev (stored as `edge`) and main, and the next release's hint."""
 
 __lazy_modules__ = [
     "heinzel.modules.system._github",
@@ -49,10 +49,10 @@ from heinzel.services.install._channels import (
 log = get_logger("update")
 CHOICE, LOST, SIGNED = "Your choice", "Earlier choice", "Signed list"
 """The rows that say what an update by hand replaces or starts again."""
-TODAY_SECONDS = 300
+EDGE_TODAY_SECONDS = 300
 """How long the answer of `channel_today` is kept for one repository: a Settings page and an open Updates pane ask it
 again and again, and each ask is an unauthenticated GitHub request shared with the updater's own budget."""
-_today: dict[str, tuple[float, str, bool]] = {}
+_edge_today: dict[str, tuple[float, str, bool]] = {}
 
 
 class UpdateChannels(UpdateInstall):
@@ -158,7 +158,7 @@ class UpdateChannels(UpdateInstall):
         version = channel_release(self._releases, channel, RELEASE_TIMEOUT).version
         candidate = Version(version).is_prerelease
         if (key := self._today_key(channel)) is not None:
-            _today[key] = (self._clock(), version, candidate)
+            _edge_today[key] = (self._clock(), version, candidate)
         return version
 
     def _own_wheel(self, pin: CorePin, channel: str) -> bool:
@@ -179,7 +179,7 @@ class UpdateChannels(UpdateInstall):
         repository = getattr(self._releases, "repository", None)
         if not isinstance(repository, str):
             return None
-        return repository if channel == "dev" else f"{repository}#{channel}"
+        return repository if channel == "edge" else f"{repository}#{channel}"
 
     def _update(self, source: str | None, current: str, channel: UpdateChannel) -> UpdateResult:
         pin, requirements = self._installation.core_pin(), self._installation.requirements()
@@ -205,13 +205,13 @@ class UpdateChannels(UpdateInstall):
             )
             return self._with_release_hint(pin, result)
         if channel in CANDIDATE_CHANNELS:
-            return self._to_wheel(pin, plugins, current, generation, channel)
+            return self._to_edge(pin, plugins, current, generation, channel)
         return self._to_stable(pin, plugins, current, generation)
 
     def _to_stable(self, pin: CorePin, plugins: list[CorePin], current: str, generation: str | None) -> UpdateResult:
         """Follow stable from wherever the installation is pinned."""
-        if pin.is_release_wheel:
-            return self._from_wheel(pin, plugins, current, generation)
+        if pin.is_edge:
+            return self._from_edge(pin, plugins, current, generation)
         if pin.kind == "release":
             return self._to_latest_release(pin, plugins, current, generation)
         if pin.kind == "ref" and pin.ref == DEFAULT_BRANCH:
@@ -249,7 +249,7 @@ class UpdateChannels(UpdateInstall):
             return pin.at(ref)
         return f"{pin.name} @ git+https://github.com/{DEFAULT_REPOSITORY}@{ref}"
 
-    def _to_wheel(
+    def _to_edge(
         self,
         pin: CorePin,
         plugins: list[CorePin],
@@ -264,10 +264,10 @@ class UpdateChannels(UpdateInstall):
         Raises:
             HeinzelError: If the releases can't be asked for.
         """
-        if pin.kind in ("commit", "local", "url") and not pin.is_release_wheel:
+        if pin.kind in ("commit", "local", "url") and not pin.is_edge:
             return self._with_plugins(self._pinned(pin, current), pin, plugins, generation)
         try:
-            newest = channel_release(self._releases, channel, RELEASE_TIMEOUT)
+            edge = channel_release(self._releases, channel, RELEASE_TIMEOUT)
         # Isolation boundary: whatever the package source raises, the user gets one error with what to do.
         except Exception as exc:
             msg = (
@@ -275,31 +275,31 @@ class UpdateChannels(UpdateInstall):
                 f"hz {shown_version(current)} stays as it is."
             )
             raise HeinzelError(msg) from exc
-        if Version(newest.version) <= parse_version(current):
-            message = stays_line(current, newest.version, channel)
+        if Version(edge.version) <= parse_version(current):
+            message = stays_line(current, edge.version, channel)
             same = UpdateResult(
                 before=current,
                 after=current,
-                latest=newest.version,
+                latest=edge.version,
                 pinned_to=pin.ref,
                 updated=False,
                 message=message,
                 next=[],
             )
             return self._with_plugins(same, pin, plugins, generation)
-        self._note_own(newest.wheel)
+        self._note_own(edge.wheel)
         return self._install(
-            f"{pin.name} @ {newest.wheel}#sha256={newest.sha256}",
+            f"{pin.name} @ {edge.wheel}#sha256={edge.sha256}",
             pin,
             plugins,
             current=current,
-            latest=newest.version,
-            target=f"{label(channel)} {shown_version(newest.version)}",
+            latest=edge.version,
+            target=f"{label(channel)} {shown_version(edge.version)}",
             channel=channel,
             generation=generation,
         )
 
-    def _from_wheel(self, pin: CorePin, plugins: list[CorePin], current: str, generation: str | None) -> UpdateResult:
+    def _from_edge(self, pin: CorePin, plugins: list[CorePin], current: str, generation: str | None) -> UpdateResult:
         """Move from Beta or Dev to stable once it is as new; until then hz stays, because nothing ever downgrades.
 
         Raises:
@@ -345,19 +345,19 @@ class UpdateChannels(UpdateInstall):
         except ValueError:
             return False
 
-    def dev_today(self) -> tuple[str | None, bool]:
+    def edge_today(self) -> tuple[str | None, bool]:
         """What Dev takes today (`channel_today`)."""
-        return self.channel_today("dev")
+        return self.channel_today("edge")
 
     def channel_today(self, channel: str) -> tuple[str | None, bool]:
         """The release Beta or Dev takes today and whether its number names a build or a release candidate.
 
         (None, False) when it can't be asked. The same question the channel's update asks; it changes nothing. A known
-        answer is kept `TODAY_SECONDS` per repository; not knowing is never kept, so the next read asks again.
+        answer is kept `EDGE_TODAY_SECONDS` per repository; not knowing is never kept, so the next read asks again.
         """
         now = self._clock()  # the service's monotonic clock
         key = self._today_key(channel)
-        if key is not None and (kept := _today.get(key)) and now - kept[0] < TODAY_SECONDS:
+        if key is not None and (kept := _edge_today.get(key)) and now - kept[0] < EDGE_TODAY_SECONDS:
             return kept[1], kept[2]
         try:
             version = self._newest(channel, __version__)

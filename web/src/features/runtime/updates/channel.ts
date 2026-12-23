@@ -1,5 +1,5 @@
 // The update channel (setting `hz.update_channel`) as Settings → Updates and the Updates pane show it: which values the
-// app may save, their plain names, and what Beta and Dev take today, from the same release lookup the updater
+// app may save, their plain names, and what Beta and Dev (stored as `edge`) take today, from the same release lookup the updater
 // uses (`hz system channel`, which changes nothing without `to` and `yes`).
 import { useQuery } from "@tanstack/react-query";
 import { api, type SchemaChannelReport, unwrap } from "@/api/client";
@@ -7,7 +7,7 @@ import { keys } from "@/api/keys";
 import { t } from "@/i18n";
 
 export const CHANNEL_KEY = "hz.update_channel";
-const CHANNELS = ["stable", "beta", "dev", "main"] as const;
+const CHANNELS = ["stable", "beta", "edge", "main"] as const;
 export type Channel = (typeof CHANNELS)[number];
 
 export const isChannel = (value: unknown): value is Channel =>
@@ -23,7 +23,7 @@ export function offeredChannels(current: unknown, allowed?: readonly unknown[]):
 }
 
 export function channelName(value: unknown): string {
-  if (value === "dev") return t("channel.dev");
+  if (value === "edge") return t("channel.edge");
   if (value === "beta") return t("channel.beta");
   if (value === "main") return t("channel.main");
   return t("channel.stable");
@@ -40,9 +40,9 @@ export function useChannelReport(value: unknown, enabled = true) {
 }
 
 /** "Beta today: …" and "Dev today: …" in plain words; none until the report answered. */
-export function channelsToday(report: Pick<SchemaChannelReport, "beta" | "dev"> | undefined): string[] {
+export function channelsToday(report: Pick<SchemaChannelReport, "beta" | "edge"> | undefined): string[] {
   if (!report) return [];
-  return (["beta", "dev"] as const).map((channel) => {
+  return (["beta", "edge"] as const).map((channel) => {
     const version = report[channel];
     return version
       ? t("channel.today", { channel: channelName(channel), version })

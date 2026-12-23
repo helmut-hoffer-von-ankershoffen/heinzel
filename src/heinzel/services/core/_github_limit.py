@@ -77,10 +77,8 @@ def _write(until: float) -> None:
 
 
 def clock(until: float) -> str:
-    """`until` as a person reads it: the hour and minute here, with the day when that isn't today."""
-    at = time.localtime(until)
-    today = at[:3] == time.localtime()[:3]
-    return time.strftime("%H:%M" if today else "%H:%M on %Y-%m-%d", at)
+    """`until` as a person reads it: the hour and minute here."""
+    return time.strftime("%H:%M", time.localtime(until))
 
 
 def sentence(until: float) -> str:

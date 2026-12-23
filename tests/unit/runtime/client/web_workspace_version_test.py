@@ -241,7 +241,7 @@ def test_public_version_answers_without_a_token_and_keeps_the_handshake_private(
     monkeypatch.setattr(
         subject,
         "_installed",
-        lambda _kernel: subject.WorkspaceInstalledVersion(version="0.9.99rc7", source="local", channel="dev"),
+        lambda _kernel: subject.WorkspaceInstalledVersion(version="0.9.99rc7", source="local", channel="edge"),
     )
     token = "t" * 43
     app = web.build(make_kernel(builtins=True), port=8000, token=token, static=None)
@@ -249,7 +249,7 @@ def test_public_version_answers_without_a_token_and_keeps_the_handshake_private(
     response = client.get(web.PUBLIC_VERSION_ROUTE)
     assert response.status_code == 200
     # The exact release with its pre-release suffix and the channel; no source, daemon or machine facts.
-    assert response.json() == {"version": __version__, "installed": "0.9.99rc7", "channel": "dev"}
+    assert response.json() == {"version": __version__, "installed": "0.9.99rc7", "channel": "edge"}
     assert response.headers["cache-control"] == "no-store"
     assert client.get("/api/workspace-version").status_code == 401
     assert client.get(web.PUBLIC_VERSION_ROUTE, headers={"Host": "evil.example:8000"}).status_code == 403
@@ -265,7 +265,7 @@ def test_public_version_follows_an_update_within_the_refresh_window(make_kernel,
         if now[0] >= 20:
             raise OSError
         version = "0.9.98" if now[0] == 0 else "0.9.99rc7"
-        return subject.WorkspaceInstalledVersion(version=version, channel="dev")
+        return subject.WorkspaceInstalledVersion(version=version, channel="edge")
 
     class TimedFacts(subject.SlowWorkspaceFacts):
         def __init__(self, kernel):
@@ -282,7 +282,7 @@ def test_public_version_follows_an_update_within_the_refresh_window(make_kernel,
     assert client.get(web.PUBLIC_VERSION_ROUTE).json()["installed"] == "0.9.98"
     now[0] = 10
     refreshed = client.get(web.PUBLIC_VERSION_ROUTE)
-    assert refreshed.json() == {"version": __version__, "installed": "0.9.99rc7", "channel": "dev"}
+    assert refreshed.json() == {"version": __version__, "installed": "0.9.99rc7", "channel": "edge"}
     now[0] = 20
     assert client.get(web.PUBLIC_VERSION_ROUTE).json() == {"version": __version__, "installed": None, "channel": None}
     assert client.get(web.PUBLIC_VERSION_ROUTE).json()["installed"] is None
@@ -298,10 +298,10 @@ def test_concurrent_public_read_cannot_relabel_an_expired_installation(monkeypat
 
     def installed(_kernel):
         if not now[0]:
-            return subject.WorkspaceInstalledVersion(version="0.9.99rc7", channel="dev")
+            return subject.WorkspaceInstalledVersion(version="0.9.99rc7", channel="edge")
         # A second reader enters after the old receipt expires but before its replacement is available.
         concurrent.append(facts.read()[0])
-        return subject.WorkspaceInstalledVersion(version="0.9.99rc8", channel="dev")
+        return subject.WorkspaceInstalledVersion(version="0.9.99rc8", channel="edge")
 
     monkeypatch.setattr(subject, "_installed", installed)
     assert facts.read()[0].version == "0.9.99rc7"
@@ -394,8 +394,8 @@ def test_old_web_version_payload_keeps_backend_ip_unknown():
         ("release", "v0.9.58", "release"),
         (
             "url",
-            "https://github.com/helmut-hoffer-von-ankershoffen/heinzel/releases/download/v0.9.59rc1/x.whl",
-            "release",
+            "https://github.com/helmut-hoffer-von-ankershoffen/heinzel/releases/download/edge-v0.9.59/x.whl",
+            "edge",
         ),
         ("url", "https://example.test/private/heinzel.whl", "url"),
         ("ref", "main", "git"),

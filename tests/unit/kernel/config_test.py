@@ -195,9 +195,9 @@ def test_fresh_settings_follow_the_files_without_rebuilding_the_kernel(tmp_path,
     files = (ConfigFile("user", path),)
     kernel = Kernel(config=Config._read(files))
     assert kernel.settings.update_check is True
-    path.write_text('[hz]\nupdate_check = false\nupdate_channel = "dev"\n')
+    path.write_text('[hz]\nupdate_check = false\nupdate_channel = "edge"\n')
     fresh = kernel.fresh_settings()
-    assert (fresh.update_check, fresh.update_channel) == (False, "dev")
+    assert (fresh.update_check, fresh.update_channel) == (False, "edge")
     assert kernel.settings.update_check is True  # what the kernel booted with does not change
 
 
@@ -215,7 +215,7 @@ def test_fresh_settings_keep_the_booted_ones_when_there_is_no_file_or_it_is_brok
     assert kernel.fresh_settings() is booted  # invalid value
 
 
-@pytest.mark.parametrize("stored", ['"beta-of-tomorrow"', '""', "3", '["dev"]', '"Stable "'])
+@pytest.mark.parametrize("stored", ['"beta-of-tomorrow"', '""', "3", '["edge"]', '"Stable "'])
 @pytest.mark.parametrize("origin", ["file", "environment"])
 def test_an_unknown_stored_channel_loads_as_stable_and_keeps_every_other_setting(tmp_path, monkeypatch, stored, origin):
     from heinzel import Kernel
@@ -223,7 +223,7 @@ def test_an_unknown_stored_channel_loads_as_stable_and_keeps_every_other_setting
 
     monkeypatch.delenv("HZ_UPDATE_CHANNEL", raising=False)
     path = tmp_path / "hz.toml"
-    path.write_text(f"[hz]\nui_port = 4711\nupdate_channel = {stored if origin == 'file' else '"dev"'}\n")
+    path.write_text(f"[hz]\nui_port = 4711\nupdate_channel = {stored if origin == 'file' else '"edge"'}\n")
     if origin == "environment":
         monkeypatch.setenv("HZ_UPDATE_CHANNEL", stored.strip('"'))
     config = Config._read((ConfigFile("user", path),))
@@ -233,7 +233,7 @@ def test_an_unknown_stored_channel_loads_as_stable_and_keeps_every_other_setting
     assert unknown_update_channel(config) == ("hz.update_channel" if origin == "file" else "HZ_UPDATE_CHANNEL")
 
 
-@pytest.mark.parametrize("stored", [None, "stable", "dev", "main", "release"])
+@pytest.mark.parametrize("stored", [None, "stable", "edge", "main", "release"])
 def test_a_known_or_absent_channel_is_not_reported(tmp_path, monkeypatch, stored):
     from heinzel.services.core._settings import unknown_update_channel
 

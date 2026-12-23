@@ -31,6 +31,7 @@ HISTORICAL = {
     "_unpinned_index_requirement": "unpinned_index_requirement",
     "_without_added_options": "without_added_options",
     "CORE_DISTRIBUTION": "CORE_DISTRIBUTION",
+    "EDGE_WHEEL_PREFIX": "EDGE_WHEEL_PREFIX",
     "CorePin": "CorePin",
     "IndexPluginPin": "IndexPluginPin",
     "pin_from_receipt": "pin_from_receipt",
@@ -41,7 +42,7 @@ HISTORICAL = {
 def test_every_historical_name_is_the_moved_object():
     for name, moved in HISTORICAL.items():
         assert getattr(published, name) is getattr(leaf, moved), name
-    for name in ("CORE_DISTRIBUTION", "CorePin", "IndexPluginPin", "requirement_from_receipt"):
+    for name in ("CORE_DISTRIBUTION", "EDGE_WHEEL_PREFIX", "CorePin", "IndexPluginPin", "requirement_from_receipt"):
         assert getattr(heinzel.kernel, name) is getattr(leaf, name), name
     assert published.ToolConstraintPolicy is leaf.ToolConstraintPolicy
     assert heinzel.kernel.subprocess_environment is _credentials.subprocess_environment

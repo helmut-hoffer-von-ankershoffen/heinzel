@@ -247,7 +247,7 @@ export const PAGES: Page[] = [
       "hz.auto_update_plugin_min_age_hours",
       "hz.update_channel",
     ],
-    keywords: "release notes github token automatic updates channel stable beta dev release candidate",
+    keywords: "release notes github token automatic updates channel stable edge release candidate",
   },
   {
     id: "system",

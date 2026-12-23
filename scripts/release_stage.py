@@ -52,7 +52,7 @@ MAIN, BRANCH, ELSEWHERE = "main", "release branch", "elsewhere"
 _PLAIN = r"v(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)"
 PLAIN = re.compile(_PLAIN)
 RC = re.compile(_PLAIN + r"rc[1-9][0-9]*")
-DEV = re.compile(_PLAIN + r"\.dev[1-9][0-9]*")
+DEV = re.compile(r"(?:edge-)?" + _PLAIN + r"\.dev[1-9][0-9]*")
 PROMOTION = "promotion.json"
 """The record a promotion writes on the GitHub release before it clears the pre-release flag."""
 PLAIN_CHANNEL = "beta"

@@ -1,7 +1,7 @@
 # The channel file
 
 hz learns of a new release from one small signed file, before it asks PyPI or GitHub
-([ADR 0114](adr/0114-green-main-releases-to-dev-and-acceptance-promotes-to-stable.md)). The release side writes it; this
+([ADR 0114](adr/0114-green-main-releases-to-edge-and-acceptance-promotes-to-stable.md)). The release side writes it; this
 page is the contract between the two. Beta and Dev need it; Stable only learns faster from it. The reader is `src/heinzel/modules/system/_channel_file.py`.
 
 ## Two addresses

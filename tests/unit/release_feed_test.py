@@ -127,7 +127,7 @@ def test_each_channel_names_its_newest_accepted_release_above_stable(chain):
         release("v0.9.104", draft=True),  # withdrawn
         release("channels"),
         release("app-v0.9.109"),
-        release("nightly-v0.9.110.dev1"),
+        release("edge-v0.9.110.dev1"),
     ]
     assert newest(chain, *rows) == newest(chain, *reversed(rows)) == {"beta": "0.9.101", "dev": "0.9.103.dev31"}
     assert newest(chain, *rows[:3]) == {"beta": "0.9.101", "dev": "0.9.101"}

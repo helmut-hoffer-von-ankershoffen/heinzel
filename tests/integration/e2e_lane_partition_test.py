@@ -110,9 +110,6 @@ def test_ci_lanes_preserve_every_original_node_once_including_supervised_paramet
     expected_supervised.add(
         "tests/e2e/ui_service_test.py::test_installed_account_free_complete_profile_has_green_doctor"
     )
-    expected_supervised.add(
-        "tests/e2e/ui_service_test.py::test_the_published_hz_finds_what_it_still_loads_in_this_tree"  # 15 s, no browser
-    )
     expected_supervised.update(
         "tests/e2e/ui_service_browser_test.py::"
         f"test_installed_server_restarts_from_settings_and_reconnects_the_selected_profile[{platform}-{engine}]"

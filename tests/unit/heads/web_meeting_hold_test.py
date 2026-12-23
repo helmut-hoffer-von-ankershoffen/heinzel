@@ -7,9 +7,8 @@ import pytest
 
 from heinzel._adapter_system import SYSTEM_CLOCK
 from heinzel.heads.web import _meeting_hold
-from heinzel.heads.web._meeting_hold import MeetingHold, counts, on_screen
+from heinzel.heads.web._meeting_hold import MeetingHold, on_screen
 from heinzel.services.core._attention_models import AttentionRead, Done, Object, Running, Speaker
-from heinzel.services.core._invitations import Card
 from heinzel.testing import scaled
 
 pytestmark = pytest.mark.unit
@@ -87,50 +86,6 @@ def test_a_page_that_asks_every_two_seconds_reads_the_calendar_seldom(clock):
         clock.seconds += 2
     assert len(reads) == 6
     assert answers == [False] * 30 + [True] * 30  # its own times count between two looks
-
-
-CARD = Card(id="c", shows="one", invitations=[], overlaps=0)
-
-
-@pytest.mark.parametrize(
-    ("read", "still"),
-    [
-        pytest.param(countdown(NOW + 10 * MINUTE), True, id="it counts"),
-        pytest.param(countdown(NOW - 1 * MINUTE), True, id="it rings"),
-        pytest.param(countdown(NOW - 3 * MINUTE), False, id="it only says how late it is"),
-        pytest.param(countdown(NOW - 3 * MINUTE, next_start=NOW + 4 * MINUTE), True, id="the next one counts"),
-        pytest.param(countdown(NOW, done=Done(kind="joined", at=NOW)), False, id="joined"),
-        pytest.param(countdown(NOW, skip=True), False, id="skipped"),
-        pytest.param(AttentionRead(), False, id="nothing"),
-        pytest.param(AttentionRead(invitation=CARD), True, id="an invitation's card"),
-    ],
-)
-def test_after_two_hours_only_what_counts_or_asks_on_the_screen_holds(read, still):
-    assert counts(read, NOW) is still
-
-
-def test_a_day_of_short_meetings_nobody_answers_holds_for_two_hours_and_then_only_while_one_counts(clock):
-    """A meeting every 15 minutes: hz shows the next one from five minutes before it, else how late the last one is."""
-    quarter = 15 * MINUTE
-
-    def read():
-        return countdown(NOW + int((clock.seconds + 5 * MINUTE) // quarter) * quarter)
-
-    hold, free = MeetingHold(read), []
-    while clock.seconds < 8 * 60 * MINUTE:
-        if not hold(scaled(5)):
-            free.append(clock.seconds)
-        clock.seconds += 30
-    assert 120 * MINUTE <= free[0] < 135 * MINUTE
-    assert free[1] == free[0] + 30  # long enough for an update's countdown, too
-    assert all(second % quarter >= 2 * MINUTE and second % quarter < 10 * MINUTE for second in free)
-
-
-def test_a_hold_nobody_asked_about_for_a_while_does_not_count_as_a_long_one(clock):
-    hold = MeetingHold(lambda: countdown(NOW + int(clock.seconds) - 3 * MINUTE))
-    assert hold(scaled(5))
-    clock.seconds = 5 * 60 * MINUTE
-    assert hold(scaled(5))
 
 
 def test_a_calendar_that_fails_leaves_what_was_known_and_never_blocks_an_update_for_good(clock):

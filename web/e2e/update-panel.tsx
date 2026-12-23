@@ -247,12 +247,12 @@ const STATES: Record<string, Facts> = {
     },
     plan: { ...plan, plugins: [...plan.plugins, ...many.map((name) => update(name, "1.2.2", "1.2.3"))] },
   },
-  // hz follows Dev: a click installs that channel's newest build, which no stable version names.
-  dev: {
+  // hz follows edge: a click installs that channel's newest build, which no stable version names.
+  edge: {
     status,
     auto: idle,
-    plan: { ...plan, core: "hz 0.9.92 follows dev: its newest build is installed." },
-    channel: "dev",
+    plan: { ...plan, core: "hz 0.9.92 follows edge: its newest build is installed." },
+    channel: "edge",
   },
   // The click finds a newer release than the one the button named: nothing installs, the pane shows the new plan.
   changed: {
@@ -315,7 +315,7 @@ window.fetch = async (input: RequestInfo | URL, init?: RequestInit): Promise<Res
     return Response.json({ daypart: "day", weather: null, refresh: 3600 });
   if (url.pathname === "/api/lifecycle")
     return Response.json({ instance: "fixture", version: "0.9.92", restartable: true });
-  // What Dev takes today (`dev=rc`: a release candidate; otherwise none is newer than stable).
+  // What the edge channel takes today (`edge=rc`: a release candidate; otherwise none is newer than stable).
   if (url.pathname === "/api/system/channel")
     return Response.json({
       channel: facts.channel ?? "stable",
@@ -325,12 +325,12 @@ window.fetch = async (input: RequestInfo | URL, init?: RequestInit): Promise<Res
       installed_candidate: false,
       installed_ahead: false,
       beta: "0.9.94",
-      // Dev names the newest release the pane knows (`status.latest`), so the pane says one set of versions.
-      ...(params.get("dev") === "rc"
-        ? { dev: "0.9.95rc1", dev_candidate: true }
+      // Edge names the newest release the pane knows (`status.latest`), so the pane says one set of versions.
+      ...(params.get("edge") === "rc"
+        ? { edge: "0.9.95rc1", edge_candidate: true }
         : {
-            dev: (facts.status as typeof status).latest ?? (facts.status as typeof status).current,
-            dev_candidate: false,
+            edge: (facts.status as typeof status).latest ?? (facts.status as typeof status).current,
+            edge_candidate: false,
           }),
     });
   if (url.pathname === "/api/stream/system/update" && url.searchParams.get("preview") !== "true" && facts.changedTo)

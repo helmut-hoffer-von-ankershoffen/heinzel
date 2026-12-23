@@ -18,7 +18,7 @@ from heinzel.modules.system.plugin._service import PluginService, _PackageMutati
 from heinzel.modules.system.updater._announced import Announcement, environment_versions
 from heinzel.services.install._own_wheel import OwnWheel
 from tests.integration.auto_update_real_uv_test import needs_uv, original_python, tool, wheel  # noqa: F401 - fixtures
-from tests.integration.release_wheel_real_uv_test import Web, announce, installed, releases  # noqa: F401 - fixtures
+from tests.integration.edge_release_wheel_real_uv_test import Web, announce, installed, releases  # noqa: F401 - fixtures
 
 pytestmark = [pytest.mark.integration, pytest.mark.timeout(120)]
 

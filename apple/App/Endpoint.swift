@@ -229,10 +229,7 @@ struct Endpoint: Equatable {
         guard let answer = try? JSONDecoder().decode(Answer.self, from: data), let version = text(answer.version)
         else { return nil }
         return WorkspacePublicVersion(version: version, installed: text(answer.installed),
-                                      channel: text(answer.channel).flatMap {
-                                          // An hz up to 0.9.99 on another Mac still says Dev's earlier name.
-                                          $0 == "edge" ? "dev" : ["stable", "beta", "dev", "main"].contains($0) ? $0 : nil
-                                      })
+                                      channel: text(answer.channel).flatMap { ["stable", "beta", "edge", "main"].contains($0) ? $0 : nil })
     }
 
     static func connectionIssue(at origin: URL, using existingSession: URLSession? = nil) async -> WorkspaceProblem? {
@@ -423,7 +420,7 @@ struct Endpoint: Equatable {
 }
 
 /// What a listed workspace answers without a sign-in: the release it runs (pre-release suffix included), the one
-/// installed when the Mac knows it, and the update channel (`stable`, `beta`, `dev` or `main`).
+/// installed when the Mac knows it, and the update channel (`stable`, `beta`, `edge` or `main`).
 struct WorkspacePublicVersion: Codable, Equatable, Sendable {
     let version: String
     var installed: String? = nil

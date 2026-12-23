@@ -109,10 +109,6 @@ class DaemonMutationScope(Protocol):
         """Close a verified mutation and leave the running daemon as it is, for a person who asked for that."""
         ...
 
-    def finish_unproven(self, plan: DaemonHandoverPlan, *, restart: bool) -> DaemonHandoverRequest:
-        """Close a mutation whose new files run but could not be compared; its record stays, so nothing trusts it."""
-        ...
-
 
 @dataclass(frozen=True, slots=True)
 class DaemonLifecycleWait:
@@ -140,8 +136,6 @@ class DaemonInstallationLifecycle:
     busy: Callable[[], bool]
     orphaned: Callable[[], bool] = lambda: False
     """Whether a pending change's owner provably ended beside no rollback copy: the standard install retires it."""
-    working: Callable[[], bool] = lambda: False
-    """Whether what a killed change had started, such as uv, still replaces the tool's files."""
 
 
 # The kernel path stays the home of every class and function (pickles, resident processes).

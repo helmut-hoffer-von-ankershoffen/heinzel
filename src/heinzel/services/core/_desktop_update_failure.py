@@ -1,8 +1,8 @@
 """The record of an automatic desktop app update that did not end well: how often, when and why.
 
 The web server writes it before it starts the installer, so an attempt that dies without a word counts too; the
-installer completes it, and a success removes it. It bounds the retries (never a restart loop, never given up) and
-lets `hz system update` and `hz system doctor` say why the app stayed behind.
+installer completes it, and a success removes it. It bounds the retries (never a restart loop) and lets `hz system
+update` and `hz system doctor` say why the app stayed behind.
 
 Its own file, not part of `_desktop_app`, for the reason `_desktop_update_promise` names: a published process holds the
 older module in memory. `heinzel.kernel._desktop_update_failure` is the published path and is this very module.
@@ -16,15 +16,11 @@ from pathlib import Path
 from pydantic import BaseModel, Field, ValidationError
 
 from heinzel.services import _resident
-from heinzel.services.core._remembered import remembered
 
 UPDATE_FAILED = Path(".config/heinzel/desktop-update-failed.json")
 """Under the home folder."""
-RETRY_AFTER = (3600.0, 6 * 3600.0, 24 * 3600.0)
-"""How long after an attempt that touched the open app the next may start; from the third on it stays at once a day.
-
-An app that needs longer to quit than the installer waits, on a busy Mac, is no reason never to update it.
-"""
+RETRY_AFTER = (3600.0, 6 * 3600.0)
+"""How long after the first and the second attempt that touched the open app the next may start; then none."""
 UNTOUCHED_RETRY = 6 * 3600.0
 """How long after a failure that left the open app alone (a failed download) the next may start, without an end."""
 UNFINISHED = "The installer ended without saying why."
@@ -47,17 +43,17 @@ class DesktopUpdateFailure(BaseModel):
     )
 
     @property
-    def next_try(self) -> float:
-        """When the app may be restarted for this release on its own again."""
+    def next_try(self) -> float | None:
+        """When the app may be restarted for this release on its own again; None when it stays with a person."""
+        if self.restarts > len(RETRY_AFTER):
+            return None
         if self.until is not None and not self.touched:
             return self.until
-        if not self.touched or not self.restarts:
-            return self.at + UNTOUCHED_RETRY
-        return self.at + RETRY_AFTER[min(self.restarts, len(RETRY_AFTER)) - 1]
+        return self.at + (RETRY_AFTER[self.restarts - 1] if self.touched and self.restarts else UNTOUCHED_RETRY)
 
     def holds(self, now: float) -> bool:
-        """Whether no automatic attempt may start at `now`; one a clock that was ahead wrote down holds nothing."""
-        return remembered(self.at, now) is not None and now < self.next_try
+        """Whether no automatic attempt may start at `now`; a clock set back does not hold it for longer."""
+        return self.next_try is None or 0 <= now - self.at < self.next_try - self.at
 
 
 def may_replace_app(app: Path) -> bool:

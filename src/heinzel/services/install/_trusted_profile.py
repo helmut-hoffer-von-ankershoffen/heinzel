@@ -274,7 +274,7 @@ _RELEASE_WHEEL: ContextVar[CoreRelease | None] = ContextVar("release_wheel", def
 
 
 def release_wheel_url(version: str) -> str:
-    """The release's own wheel of hz `version` on GitHub: where Dev installs it from (ADR 0114)."""
+    """The release's own wheel of hz `version` on GitHub: where the edge channel installs it from (ADR 0114)."""
     return f"{RELEASE_WHEEL_PREFIX}{version}/{CORE}-{version}-py3-none-any.whl"
 
 

@@ -10,6 +10,7 @@ import sys
 from heinzel.services.install import _installation
 
 CORE_DISTRIBUTION = _installation.CORE_DISTRIBUTION
+EDGE_WHEEL_PREFIX = _installation.EDGE_WHEEL_PREFIX
 CorePin = _installation.CorePin
 IndexPluginPin = _installation.IndexPluginPin
 Installation = _installation.Installation

@@ -8,14 +8,12 @@ from heinzel import HeinzelError
 from heinzel.heads import _desktop_kept
 from heinzel.heads import _desktop_messages as say
 from heinzel.heads._desktop_receipt import Receipt
-from heinzel.heads._desktop_release import DesktopFlavor
+from heinzel.heads._desktop_release import DesktopFlavor, ReleaseGoneError
 from heinzel.heads._desktop_seal import ForeignAppError
 
 
 def _problem(reason: str, why: Exception) -> say.Problem:
     """What a person reads: the advice has to fit why the published app could not be had."""
-    from heinzel.heads._desktop_release import ReleaseGoneError  # noqa: PLC0415 - rc33 loads this file beside its own one
-
     if isinstance(why, (ReleaseGoneError, ForeignAppError)):
         return say.damaged_without_release(reason, why)
     if isinstance(why, OSError) or (type(why) is HeinzelError and isinstance(why.__cause__, OSError)):

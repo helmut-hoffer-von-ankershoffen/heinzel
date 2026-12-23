@@ -318,8 +318,7 @@ export async function verifyLayers(page, shots, screenshot) {
   if (!layout.allBelowDivider || !layout.allInside || !layout.profileLast || !layout.initial)
     throw new Error(`Compact controls overflow: ${JSON.stringify(layout)}`);
   const compactLayouts = [{ width: 1440, ...layout }];
-  // Below 480 px phones have the bar at the bottom instead (phone-bar.mjs): this rail is taken away there.
-  for (const width of [768, 480]) {
+  for (const width of [768, 390]) {
     await page.setViewportSize({ width, height: 900 });
     const bounded = await account.evaluate((element) => {
       const cluster = element.parentElement,

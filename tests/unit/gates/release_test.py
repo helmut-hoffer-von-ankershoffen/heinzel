@@ -585,7 +585,7 @@ CHAIN = [
         ask=lambda e, _: chain.rc_release_pr_refusal("0.9.99rc3", e["channels"], reading(e["answers"])),
         good=lambda: Case(channels="", answers=Case(rulesets=[])),
         sources=[("answers", "rulesets")],
-        also={"the switch is on": (("channels",), "rc")},
+        also={"the switch is on": (("channels",), "edge")},
         refused=bool,
     ),
 ]
@@ -678,7 +678,7 @@ CUTS = [
     ),
     Gate(
         function=cut.ready,
-        ask=lambda e, _: cut.ready(reading(e), release_cut_test.TAG, "rc", ROOT),
+        ask=lambda e, _: cut.ready(reading(e), release_cut_test.TAG, "edge", ROOT),
         good=owner_settings,
         parts=[
             ("rulesets/1", "enforcement"),

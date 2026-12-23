@@ -318,7 +318,7 @@ def test_private_case_child_inherits_desktop_isolation(tmp_path):
     assert out.strip() == "1"
 
 
-def test_release_candidate_urls_accept_only_this_projects_final_or_candidate_assets():
+def test_release_candidate_urls_accept_only_this_projects_final_or_edge_assets():
     wheel = harness.RELEASE_WHEEL_URL
     profile = harness.RELEASE_PROFILE_URL
     base = "https://github.com/helmut-hoffer-von-ankershoffen"
@@ -326,13 +326,14 @@ def test_release_candidate_urls_accept_only_this_projects_final_or_candidate_ass
     assert profile.fullmatch(f"{base}/heinzel-plugins/releases/download/app-v1.2.3/standard.json")
     for bad in (
         f"{base}/heinzel/releases/download/v1.2.4.dev5/heinzel-1.2.4.dev5-py3-none-any.whl",
-        f"{base}/heinzel/releases/download/nightly-v1.2.4/heinzel-1.2.4-py3-none-any.whl",
+        f"{base}/heinzel/releases/download/edge-v1.2.4/heinzel-1.2.4-py3-none-any.whl",
         f"{base}/heinzel/releases/download/v1.2.3/heinzel-1.2.4-py3-none-any.whl",
         f"{base}/other/releases/download/v1.2.3/heinzel-1.2.3-py3-none-any.whl",
         f"http://github.com/{base[19:]}/heinzel/releases/download/v1.2.3/heinzel-1.2.3-py3-none-any.whl",
         "https://example.invalid/heinzel-1.2.3-py3-none-any.whl",
     ):
         assert not wheel.fullmatch(bad), bad
+    assert wheel.fullmatch(f"{base}/heinzel/releases/download/edge-v1.2.4.dev5/heinzel-1.2.4.dev5-py3-none-any.whl")
     assert profile.fullmatch(f"{base}/heinzel-plugins/releases/download/app-v1.2.3.dev1/standard.json")
     assert not profile.fullmatch("https://example.invalid/standard.json")
 
@@ -351,7 +352,7 @@ def test_a_release_candidate_vx_y_zrcn_is_bound_like_a_final_tag_and_malformed_s
         assert not wheel.fullmatch(f"{base}/heinzel/releases/download/v{bad}/heinzel-{bad}-py3-none-any.whl"), bad
         assert not profile.fullmatch(f"{base}/heinzel-plugins/releases/download/app-v{bad}/standard.json"), bad
     for bad in (
-        f"{base}/heinzel/releases/download/nightly-v1.2.4rc1/heinzel-1.2.4rc1-py3-none-any.whl",
+        f"{base}/heinzel/releases/download/edge-v1.2.4rc1/heinzel-1.2.4rc1-py3-none-any.whl",
         f"{base}/heinzel/releases/download/v1.2.4rc1/heinzel-1.2.4-py3-none-any.whl",
         f"{base}/heinzel/releases/download/v1.2.4/heinzel-1.2.4rc1-py3-none-any.whl",
     ):
@@ -408,7 +409,7 @@ def bind_candidate_release(monkeypatch, tmp_path, version):
         return answers[url]
 
     monkeypatch.setattr(harness, "fetch", fetch)
-    monkeypatch.setattr(harness, "PRERELEASE", None)
+    monkeypatch.setattr(harness, "EDGE_CANDIDATE", None)
     args = SimpleNamespace(
         expect_version=version,
         expect_app_version=version,
@@ -418,7 +419,7 @@ def bind_candidate_release(monkeypatch, tmp_path, version):
         accept_profile_sha256=None,
     )
     report, _, candidate = harness.bind_release_candidate(args, tmp_path)
-    assert asked[0] == wheel_url  # its own release tag, never a Dev-v tag
+    assert asked[0] == wheel_url  # its own release tag, never an edge-v tag
     assert (report["core_wheel_sha256"], candidate["version"]) == (digest, version)
 
 
@@ -598,10 +599,10 @@ def test_the_summary_shows_the_verdict_and_every_case():
     assert "s: x" in text
 
 
-def test_only_the_named_dev_core_counts_and_public_runs_name_none(monkeypatch):
-    assert harness.PRERELEASE is None
+def test_only_the_named_edge_core_counts_and_public_runs_name_none(monkeypatch):
+    assert harness.EDGE_CANDIDATE is None
     assert not harness.is_accepted_core("1.2.4.dev5")
-    monkeypatch.setattr(harness, "PRERELEASE", "1.2.4.dev5")
+    monkeypatch.setattr(harness, "EDGE_CANDIDATE", "1.2.4.dev5")
     assert harness.is_accepted_core("1.2.4.dev5")
     assert not harness.is_accepted_core("1.2.4.dev6")
     assert harness.is_accepted_core("1.2.3")
@@ -683,12 +684,12 @@ def test_the_injected_fixture_is_valid_python():
     compile(harness.FIXTURE, "fixture", "exec")
 
 
-def test_a_public_preflight_never_accepts_a_dev_version(tmp_path, monkeypatch):
-    monkeypatch.setattr(harness, "PRERELEASE", None)
+def test_a_public_preflight_never_accepts_an_edge_version(tmp_path, monkeypatch):
+    monkeypatch.setattr(harness, "EDGE_CANDIDATE", None)
     args = argparse.Namespace(expect_version="1.2.4.dev5", expect_app_version="1.2.4.dev5")
     with pytest.raises(harness.StepFailed, match="must be final"):
         harness.preflight(args, tmp_path)
-    assert harness.PRERELEASE is None
+    assert harness.EDGE_CANDIDATE is None
 
 
 FAKE_LIST = """

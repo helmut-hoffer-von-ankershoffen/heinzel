@@ -5,7 +5,6 @@ Every collaborator resolves through the `heinzel.heads.web` facade at call time,
 `web.sys` and the other names keep steering a server started through `web.serve`.
 """
 
-import logging
 import socket
 import sys
 import threading
@@ -15,15 +14,11 @@ from types import ModuleType
 from typing import TYPE_CHECKING, Protocol, cast
 
 from heinzel.heads.web._resume import accept, offer
-from heinzel.heads.web._self_heal import change_left, heal_command, healing
+from heinzel.heads.web._self_heal import heal_command, healing
 from heinzel.heads.web._shutdown import Stopping, restart_deadline
 from heinzel.heads.web._sign_ins import Handed, SignIns
-from heinzel.kernel import HeinzelError, installation_mutation_pending
-from heinzel.kernel._logging import log_event
+from heinzel.kernel import installation_mutation_pending
 from heinzel.services.core._activity import sampling
-from heinzel.services.core._error_kind import broke
-from heinzel.services.install import _replaced_files, _start_check
-from heinzel.services.install._bytecode import web_cache
 
 if TYPE_CHECKING:
     from heinzel.heads.web._auto_update import AutoUpdater
@@ -33,8 +28,6 @@ else:
     from heinzel.kernel import _kernel
 
     HeadKernel = getattr(_kernel, "HeadKernel", _kernel.Kernel)
-
-log = logging.getLogger(__name__)
 
 
 def _head() -> ModuleType:
@@ -95,29 +88,6 @@ SUCCESSOR = Path(__file__).with_name("_resume.py")
 """What reads the handover pipe in the hz now on disk; a version before 0.9.99, installed or put back, has none."""
 
 
-def restart_after_answering(restart: Callable[[], None]) -> Callable[[], None]:
-    """`restart` for the control socket, whose client waits two seconds: a busy Mac starts the new hz slower to ask it.
-
-    Only where the installed files changed is there something to ask. If that hz doesn't start, this server stays, and
-    its updater goes on trying.
-    """
-
-    def ask_then_restart() -> None:
-        try:
-            restart()
-        except HeinzelError as exc:
-            _replaced_files.notice()
-            log_event(log, "web.restart", level=logging.WARNING, outcome="stays", error=broke(exc))
-
-    def request() -> None:
-        if _replaced_files.changed():
-            threading.Thread(target=ask_then_restart, name="hz-restart", daemon=True).start()
-        else:
-            restart()
-
-    return request
-
-
 class _Handover:
     """What a restart gives the successor, and the one replacement of this process by it."""
 
@@ -153,7 +123,6 @@ class _Handover:
             self._replace()
 
     def _replace(self) -> None:
-        _start_check.hold_until_it_starts()
         web = _head()
         executable = web.sys.executable
         command = [executable, "-m", "heinzel", *web.sys.argv[1:]]
@@ -195,7 +164,7 @@ def keep_bytecode_in_cache(cache_dir: Path, process: _Bytecode, environ: Mutable
     empty"). From here on this process writes its bytecode under the cache folder; the restart exec and every child
     take the folder from the environment (the launcher's isolated `-I` start ignores it, so this sets it itself).
     """
-    folder = web_cache(cache_dir)
+    folder = cache_dir.expanduser().absolute() / "pycache"
     process.pycache_prefix = str(folder)
     environ[PYCACHE] = str(folder)
     return folder
@@ -247,7 +216,6 @@ def serve(  # noqa: PLR0913 - the options of `hz ui serve`, one lifecycle
     handover.sign_ins = sign_ins
 
     def restart() -> None:
-        _start_check.require()  # whoever asked: never into an hz that doesn't start
         handover.prepare(stopping)
         server.should_exit = True
 
@@ -291,7 +259,7 @@ def serve(  # noqa: PLR0913 - the options of `hz ui serve`, one lifecycle
         lifecycle.instance,
         lifecycle.version,
         lambda: web.session_url(bound, sign_ins.current(), base),
-        restart_after_answering(restart_server),
+        restart_server,
         lambda: setattr(server, "should_exit", True),
         register_bridge=bridge.register,
         check_schedule=lambda: app.state.auto_update.check_schedule(),  # noqa: PLW0108 - read when asked, not here
@@ -312,7 +280,7 @@ def serve(  # noqa: PLR0913 - the options of `hz ui serve`, one lifecycle
         # A long-lived process: it shows where its CPU time goes, unless that is switched off (ADR 0184).
         with (
             sampling("web", kernel.settings.state_dir, enabled=kernel.settings.activity_sampling),
-            healing(lambda: heal_command(kernel), lambda: bool(server.started), lambda: change_left(kernel)),
+            healing(lambda: heal_command(kernel), lambda: bool(server.started)),
             web.ending_unused(kernel, web.device_access(devices, tokens), sign_ins),
         ):
             server.run(sockets=[sock])

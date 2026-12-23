@@ -7,7 +7,6 @@ directory is the test's own.
 import json
 import os
 import plistlib
-import time
 from datetime import timedelta
 from pathlib import Path
 
@@ -22,7 +21,6 @@ from heinzel.modules.system.daemon._units import (
     systemd_resident_timer,
     systemd_service,
 )
-from heinzel.testing import scaled
 from tests.fixtures.daemon_manager import RecordedManager as Runner
 from tests.unit.modules.daemon_service_test import T0, bin_dir, make  # noqa: F401 - fixtures
 
@@ -216,10 +214,7 @@ def test_the_supervisor_completes_the_update_handover_like_a_manager_bound_tick(
         def cpu_seconds(self):
             return None
 
-    # The proof is read beside the jobs, so the rounds have to take some time.
-    service.serve(
-        spawner=lambda _task, _slot: Child(), sleep=lambda _s: time.sleep(scaled(0.01)), loops=100, drain_seconds=0
-    )
+    service.serve(spawner=lambda _task, _slot: Child(), sleep=lambda _s: None, loops=2, drain_seconds=0)
     observed = service.handover_observation(result.request_id)
     assert observed is not None
     assert observed.version == __version__

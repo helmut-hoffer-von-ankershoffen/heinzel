@@ -9,13 +9,9 @@ __lazy_modules__ = [
     "heinzel.modules.system.plugin._probe",
     "heinzel.modules.system.updater._adapter_state",
     "heinzel.modules.system.updater._announced",
-    "heinzel.modules.system.updater._earlier_names",
-    "heinzel.modules.system.updater._schedule_early",
-    "heinzel.modules.system.updater._trial",
-    "heinzel.modules.system.updater._trial_check",
+    "heinzel.modules.system.updater._schedule_edge",
 ]
 
-import logging
 import os
 import re
 from datetime import UTC, datetime, timedelta
@@ -28,7 +24,6 @@ from rich.console import RenderableType
 from heinzel import HeinzelError, Homebrew, Kernel, ManualInstall, Module, Progress, __version__
 from heinzel.kernel import (
     KERNEL_SECTION,
-    Check,
     CoreMetadataVerifier,
     DaemonAttestation,
     DaemonInstallationLifecycle,
@@ -59,7 +54,7 @@ from heinzel.modules.system._models import (
     UpdatePlan,
     UpdateResult,
 )
-from heinzel.modules.system._repair import finish_left, lifecycle_repair
+from heinzel.modules.system._repair import lifecycle_repair
 from heinzel.modules.system._service import GitHubReleases, SystemService, github_releases
 from heinzel.modules.system._startup_adoption import HISTORY
 from heinzel.modules.system._tools import render as render_tools_text
@@ -69,17 +64,12 @@ from heinzel.modules.system.config._service import ConfigService
 from heinzel.modules.system.plugin._follow import follow
 from heinzel.modules.system.plugin._probe import probe_github
 from heinzel.modules.system.updater._adapter_state import FileInstallationState
-from heinzel.modules.system.updater._announced import Announcement, cutoffs
-from heinzel.modules.system.updater._earlier_names import retire_earlier_names
+from heinzel.modules.system.updater._announced import Announcement, cutoffs, trial_start
 from heinzel.modules.system.updater._plugin_releases import PyPIPluginReleases, plugin_releases
-from heinzel.modules.system.updater._schedule_early import core_min_age_hours
+from heinzel.modules.system.updater._schedule_edge import core_min_age_hours
 from heinzel.modules.system.updater._schedule_plugins import ScheduledPlugins
-from heinzel.modules.system.updater._trial import ready_trial
-from heinzel.modules.system.updater._trial_check import update_trial_checks
 from heinzel.modules.system.updater._update import UpdateService
-from heinzel.services.install._bytecode import web_cache
 from heinzel.services.install._channels import CANDIDATE_CHANNELS
-from heinzel.services.install._compile_ahead import LISTS as COMPILE_LISTS
 from heinzel.services.install._own_wheel import OwnWheel
 
 
@@ -132,8 +122,6 @@ def _update_service(installation: Installation, releases: ReleaseSource, kernel:
     plugins = kernel.resolve(PluginReleases) if kernel.provides(PluginReleases) else None
     daemon = kernel.resolve(DaemonAttestation) if kernel.provides(DaemonAttestation) else None
     installation.own_wheel = OwnWheel(kernel.settings.cache_dir)
-    installation.web_bytecode = web_cache(kernel.settings.cache_dir)
-    installation.compile_lists = kernel.settings.state_dir / COMPILE_LISTS
     return UpdateService(
         installation,
         releases,
@@ -256,11 +244,11 @@ def update(  # noqa: PLR0913 - the service, where to install from, and each answ
         Field(description="Install from here instead, e.g. git+https://github.com/org/heinzel@v1.2.0 or a wheel."),
     ] = None,
     channel: Annotated[
-        Literal["stable", "beta", "dev", "main", "release"] | None,
+        Literal["stable", "beta", "dev", "edge", "main", "release"] | None,
         Field(
             description="Follow `stable` (the default, setting `update_channel`; `release` is its earlier name): the "
             "newest published stable release, also from the other channels once it is as new; `beta`: the newest "
-            "accepted candidate, or stable once it is newer; `dev`: the newest "
+            "accepted candidate, or stable once it is newer; `dev` (stored as `edge`, which works too): the newest "
             "build, candidate or stable release; or `main`: its newest commit."
         ),
     ] = None,
@@ -374,14 +362,14 @@ def update(  # noqa: PLR0913 - the service, where to install from, and each answ
     """
     del yes  # accepted for scripts that still pass it; nothing is asked
     settings = kernel.settings
-    dev = settings.update_channel == "dev"  # Beta gets a release about once a day: every 30 minutes is enough
+    edge = settings.update_channel == "edge"  # Beta gets a release about once a day: every 30 minutes is enough
     automatic = AutomaticUpdates(
         enabled=settings.auto_update,
-        check_every_minutes=DEV_CHECK_MINUTES if dev else AUTOMATIC_CHECK_MINUTES,
+        check_every_minutes=EDGE_CHECK_MINUTES if edge else AUTOMATIC_CHECK_MINUTES,
         core_min_age_hours=core_min_age_hours(settings),
         plugin_min_age_hours=settings.auto_update_plugin_min_age_hours,
     )
-    chosen = channel or settings.update_channel
+    chosen = "edge" if channel == "dev" else channel or settings.update_channel
     shown = service.plan(channel=chosen, skip=skip) if source is None else None
     if preview:
         return _previewed(shown, "This was a preview; nothing was changed.", source)
@@ -398,7 +386,6 @@ def update(  # noqa: PLR0913 - the service, where to install from, and each answ
         daemon=daemon,
         skip=skip,
     )
-    retire_earlier_names(kernel, __version__, logging.getLogger(__name__))  # a computer without a web server
     return result.model_copy(update={"automatic": _with_schedule(kernel, automatic), "plan": shown})
 
 
@@ -452,8 +439,8 @@ def render_plan(plan: UpdatePlan) -> RenderableType:
 
 AUTOMATIC_CHECK_MINUTES = 30
 """How often the web server checks for updates (`updater._schedule.CHECK_EVERY`; a test checks)."""
-DEV_CHECK_MINUTES = 1
-"""How often it checks on Dev (`updater._schedule_plan.DEV_CHECK_EVERY`; a test checks)."""
+EDGE_CHECK_MINUTES = 1
+"""How often it checks on the edge channel (`updater._schedule_plan.EDGE_CHECK_EVERY`; a test checks)."""
 
 
 def render_kept(report: KeptReport) -> RenderableType:
@@ -513,7 +500,7 @@ def uninstall(
 
 def _exact_version(core: str | None) -> bool:
     """Whether `core` is a version written exactly as PEP 440 normalizes it, so it goes into a wheel URL unchanged."""
-    from packaging.version import InvalidVersion, Version  # noqa: PLC0415 - only a Dev announcement asks
+    from packaging.version import InvalidVersion, Version  # noqa: PLC0415 - only an edge announcement asks
 
     try:
         return core is not None and str(Version(core)) == core
@@ -536,11 +523,11 @@ def apply_announced(  # noqa: PLR0913, PLR0917 - the services and each part of t
     ] = [],  # noqa: B006 - never changed
     plugin_cutoffs: Annotated[
         list[str],
-        Field(description="Each at-once plugin on Dev as `name@time` (RFC 3339): nothing uploaded later resolves."),
+        Field(description="Each at-once plugin on edge as `name@time` (RFC 3339): nothing uploaded later resolves."),
     ] = [],  # noqa: B006 - never changed
     digest: Annotated[
         str | None,
-        Field(description="On Dev: the sha256 of the announced hz release's wheel, from its GitHub release."),
+        Field(description="On edge: the sha256 of the announced hz release's wheel, from its GitHub release."),
     ] = None,
 ) -> AnnouncedUpdate:
     """Install exactly the announced versions for automatic updates, or put everything back.
@@ -569,13 +556,11 @@ def apply_announced(  # noqa: PLR0913, PLR0917 - the services and each part of t
         plugin_commits=dict(item.split("@", 1) for item in plugin_commits),
         exclude_newer=now - timedelta(hours=settings.auto_update_plugin_min_age_hours),
         exclude_newer_core=now - timedelta(hours=core_min_age_hours(settings)),
-        # On Dev an attested first-party release may be minutes old: only such a plugin gets its own cutoff, the upload
+        # On edge an attested first-party release may be minutes old: only such a plugin gets its own cutoff, the upload
         # time the check verified (rounded up to the second, uv's resolution); every other plugin keeps the 24 h one.
-        exclude_newer_plugins=cutoffs(plugin_cutoffs, plugins) if settings.update_channel == "dev" else {},
+        exclude_newer_plugins=cutoffs(plugin_cutoffs, plugins) if settings.update_channel == "edge" else {},
     )
-    kept = kernel.settings
-    trial = ready_trial((kept.state_dir, kept.data_dir))  # before anything is installed, with all its code loaded
-    return service.apply_announced(announcement, folder=kept.state_dir / "auto-update", trial=trial)
+    return service.apply_announced(announcement, folder=kernel.settings.state_dir / "auto-update", trial=trial_start)
 
 
 @module.operation(private=True, read_only=False, heads={"auto-update"}, audience="everyday")
@@ -583,30 +568,9 @@ def recover_announced(service: UpdateService, kernel: Kernel) -> bool:
     """Finish putting back an automatic update that stopped half way (ADR 0116); whether there was one.
 
     The web app's server asks once when it starts, holding the apply lock. The tool folder goes back to the copy
-    and its pre-update continuity is verified before the recovery gate is removed. Not while uv of that update is
-    still at work: the daemon, or this server at its next check, finishes it then.
+    and its pre-update continuity is verified before the recovery gate is removed.
     """
     return service.recover_announced(kernel.settings.state_dir / "auto-update")
-
-
-@module.operation(private=True, read_only=False, heads={"auto-update"}, audience="everyday")
-def prove_left(service: UpdateService, kernel: Kernel) -> bool | None:
-    """Finish what an update left undone (ADR 0108); null when nothing is due, true when it is done.
-
-    That is a change half way, or a proof still owed. The daemon asks from its loop, the web app's server at its
-    automatic check. A change whose process ended is finished as `hz system doctor fix` does it. A proof is owed when
-    `hz system update` noted that something kept writing into its files while they were compared: they are in place
-    and run, only the record is new.
-    """
-    finished = finish_left(kernel, lambda: recover_announced(service, kernel))
-    proven = service.prove_left(datetime.now(UTC))
-    return finished if proven is None else proven and finished is not False
-
-
-@module.health
-def update_health(kernel: Kernel) -> list[Check]:
-    """Why the last automatic update was put back, when the new hz didn't get through its trial start (ADR 0116)."""
-    return update_trial_checks(kernel.settings.state_dir)
 
 
 @module.operation(read_only=False, audience="everyday", render=render_channel, agents="approve")
@@ -615,7 +579,7 @@ def channel(
     config: ConfigService,
     kernel: Kernel,
     to: Annotated[
-        Literal["stable", "beta", "dev", "main"] | None,
+        Literal["stable", "beta", "dev", "edge", "main"] | None,
         Field(description="The channel to move to; without it, shows the current one."),
     ] = None,
     *,
@@ -623,12 +587,13 @@ def channel(
 ) -> ChannelReport:
     """Show the update channel, or say what switching changes and, with `--yes`, switch.
 
-    The channels are stable (the default), beta (the next release, a day earlier) and dev (every new build).
-    Switching installs nothing until `hz system update`, and survives updates. Going back never downgrades: what is
-    installed stays until the chosen channel is as new. The report also names what Beta and Dev take today.
+    The channels are stable (the default), beta (the next release, a day earlier) and dev (every new build; stored as
+    `edge`). Switching installs nothing until `hz system update`, and survives updates. Going back never downgrades:
+    what is installed stays until the chosen channel is as new. The report also names what Beta and Dev take today.
     """
     selected = kernel.settings.update_channel
-    dev, candidate = service.dev_today()
+    target = "edge" if to == "dev" else to
+    edge, candidate = service.edge_today()
     beta, _ = service.channel_today("beta")
 
     def report(channel: str, changed: bool, statement: str) -> ChannelReport:
@@ -636,21 +601,21 @@ def channel(
             channel=channel,
             changed=changed,
             statement=statement,
-            dev=dev,
+            edge=edge,
             beta=beta,
             installed_ahead=service.waits(channel),
-            dev_candidate=candidate,
+            edge_candidate=candidate,
             installed=__version__,
             installed_candidate=service.is_candidate(__version__),
         )
 
-    if to is None:
+    if target is None:
         return report(selected, False, service.channel_summary(selected))  # noqa: FBT003
-    statement = service.channel_statement(selected, to)
-    if to == selected or not yes:
+    statement = service.channel_statement(selected, target)
+    if target == selected or not yes:
         return report(selected, False, statement)  # noqa: FBT003
-    config.set("hz.update_channel", to)
-    return report(to, True, statement)  # noqa: FBT003
+    config.set("hz.update_channel", target)
+    return report(target, True, statement)  # noqa: FBT003
 
 
 __all__ = [

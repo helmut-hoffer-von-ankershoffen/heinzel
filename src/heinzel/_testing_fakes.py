@@ -15,14 +15,12 @@ from dataclasses import dataclass, field
 from datetime import UTC, datetime, timedelta
 from typing import TYPE_CHECKING
 
-from heinzel.kernel import ReleaseFacts, WheelRelease
+from heinzel.kernel import EdgeRelease, ReleaseFacts
 
 if TYPE_CHECKING:
     from collections.abc import Callable, Generator, Iterator, Mapping, Sequence
     from pathlib import Path
 
-    from heinzel.modules.system._models import AnnouncedUpdate
-    from heinzel.modules.system._trial_start import TrialStart
     from heinzel.modules.system.updater._announced import Announcement
     from heinzel.ports import RunningProcess, ServiceJob
 
@@ -37,7 +35,6 @@ __all__ = [
     "FakeStatus",
     "MemoryInstallationState",
     "ScriptedProcessRunner",
-    "fake_installer",
     "install_fake_release",
     "installation",
 ]
@@ -249,7 +246,7 @@ class FakeReleaseSource:
         self._accepted: set[str] = set()
         self._requires: dict[str, str] = {}
         self._latest = latest
-        self._dev: WheelRelease | None = None
+        self._edge: EdgeRelease | None = None
         self.publish(latest, published=published)
 
     def publish(self, version: str, *, published: datetime | None = None, accepted: bool = True) -> None:
@@ -277,43 +274,43 @@ class FakeReleaseSource:
 
         return str(max(Version(v) for v in self._facts))
 
-    def dev_release(self, timeout: float) -> WheelRelease:
-        """The Dev release the test set with `set_dev`.
+    def edge_release(self, timeout: float) -> EdgeRelease:
+        """The edge release the test set with `set_edge`.
 
         Raises:
             OSError: If none was set, like an unreachable pointer.
         """
         del timeout
-        if self._dev is None:
-            msg = "no Dev release"
+        if self._edge is None:
+            msg = "no edge release"
             raise OSError(msg)
-        return self._dev
+        return self._edge
 
-    def beta_release(self, timeout: float) -> WheelRelease:
+    def beta_release(self, timeout: float) -> EdgeRelease:
         """The same release: a test that sets one means the channel under test."""
-        return self.dev_release(timeout)
+        return self.edge_release(timeout)
 
-    def set_dev(self, version: str, *, sha256: str = "0" * 64, published: datetime | None = None) -> None:
-        """Publish a Dev release."""
-        self._dev = WheelRelease(version, f"https://example.invalid/heinzel-{version}.whl", sha256, published)
+    def set_edge(self, version: str, *, sha256: str = "0" * 64, published: datetime | None = None) -> None:
+        """Publish an edge release."""
+        self._edge = EdgeRelease(version, f"https://example.invalid/heinzel-{version}.whl", sha256, published)
 
     def accepted_wheel(self, version: str, timeout: float) -> str | None:
-        """The Dev release's digest when `version` is accepted and is the Dev release; else "" or None."""
+        """The edge release's digest when `version` is accepted and is the edge release; else "" or None."""
         if not self.accepted(version, timeout):
             return None
-        return self._dev.sha256 if self._dev is not None and self._dev.version == version else ""
+        return self._edge.sha256 if self._edge is not None and self._edge.version == version else ""
 
-    def release_wheel(self, version: str, timeout: float) -> WheelRelease:
-        """The Dev release the test set, asked again by its version.
+    def edge_wheel(self, version: str, timeout: float) -> EdgeRelease:
+        """The edge release the test set, asked again by its version.
 
         Raises:
             OSError: If none was set or it is another version, like a withdrawn release.
         """
         del timeout
-        if self._dev is None or self._dev.version != version:
-            msg = f"no Dev release {version}"
+        if self._edge is None or self._edge.version != version:
+            msg = f"no edge release {version}"
             raise OSError(msg)
-        return self._dev
+        return self._edge
 
     def release_facts(self, version: str, timeout: float) -> ReleaseFacts:
         """The facts of a published release.
@@ -459,39 +456,6 @@ def installation(
     return FakeInstallation(folder, built, top, web_label)
 
 
-def fake_installer(applied: Path) -> Callable[..., AnnouncedUpdate]:
-    """`UpdateService.apply_announced` without uv: `applied` says what would be installed, then this hz's trial starts.
-
-    The trial's answer is judged as the real update judges it (`tried_start`), so this fake can't keep to an older form
-    of it: once the trial said more than yes or no, a fake that handed it on as `updated` failed every update.
-    """
-    from heinzel import __version__  # noqa: PLC0415 - no Heinzelmännchen model is built before a test asks for it
-    from heinzel.modules.system._models import AnnouncedUpdate  # noqa: PLC0415 - as above
-    from heinzel.modules.system.updater._trial import tried_start  # noqa: PLC0415 - as above
-
-    def apply_announced(
-        self: object,  # noqa: ARG001 - in the place of a method
-        announced: Announcement,
-        *,
-        trial: Callable[[str], TrialStart | bool],
-        **_: object,
-    ) -> AnnouncedUpdate:
-        what = f"{announced.core} {dict(announced.plugins)}"
-        applied.write_text(f"fake update applied: {what}\n", encoding="utf-8")
-        tried = tried_start(trial, __version__).trial
-        started = tried.outcome == "started"
-        return AnnouncedUpdate(
-            updated=started,
-            after=__version__,
-            restored=not started,
-            refused=tried.broken,
-            message="Fake update.",
-            trial=tried,
-        )
-
-    return apply_announced
-
-
 def install_fake_release(folder: Path) -> None:  # noqa: C901 - one patch of the running installation
     """Install the fake newer release of the automatic-update end-to-end test (ADR 0116); nothing is fetched.
 
@@ -506,6 +470,7 @@ def install_fake_release(folder: Path) -> None:  # noqa: C901 - one patch of the
     from heinzel.kernel import CorePin, Installation, PluginNews, PluginRelease, ReleaseFacts  # noqa: PLC0415 - these fakes patch the running installation, so it is imported late
 
     _service = importlib.import_module("heinzel.modules.system._service")
+    from heinzel.modules.system._models import AnnouncedUpdate  # noqa: PLC0415 - these fakes patch the running installation, so it is imported late
 
     _plugin_releases = importlib.import_module("heinzel.modules.system.updater._plugin_releases")
     _update = importlib.import_module("heinzel.modules.system.updater._update")
@@ -542,6 +507,15 @@ def install_fake_release(folder: Path) -> None:  # noqa: C901 - one patch of the
     def release(self: object, name: str, version: str, timeout: float) -> PluginRelease:  # noqa: ARG001
         return PluginRelease(version, long_ago)
 
+    def apply_announced(self: object, announced: Announcement, **kwargs: Callable[[str], bool]) -> AnnouncedUpdate:  # noqa: ARG001
+        """Instead of uv: record what would be installed, then the real trial start of this hz."""
+        what = f"{announced.core} {dict(announced.plugins)}"
+        applied.write_text(f"fake update applied: {what}\n", encoding="utf-8")
+        started = kwargs["trial"](__version__)
+        return AnnouncedUpdate(
+            updated=started, after=__version__, restored=not started, refused=not started, message="Fake update."
+        )
+
     def accepted(self: object, version: str, timeout: float) -> bool:  # noqa: ARG001
         return True
 
@@ -560,7 +534,7 @@ def install_fake_release(folder: Path) -> None:  # noqa: C901 - one patch of the
     _plugin_releases.PyPIPluginReleases.newer_releases = newer_releases
     _service.GitHubReleases.release_facts = release_facts
     _service.GitHubReleases.accepted = accepted
-    _update.UpdateService.apply_announced = fake_installer(applied)
+    _update.UpdateService.apply_announced = apply_announced
     _plugin_releases.PyPIPluginReleases.release = release
     _plugin_releases.PyPIPluginReleases.announceable = announceable
     setattr(_schedule, "_now", now)  # noqa: B010 - a name this module does not declare

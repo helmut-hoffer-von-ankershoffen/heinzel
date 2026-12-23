@@ -206,30 +206,6 @@ class MutationScope:
         self._close_marker()
         self.aborted = True  # nothing is left to commit; the daemon keeps running what it loaded
 
-    def finish_unproven(self, plan: DaemonHandoverPlan, *, restart: bool) -> DaemonHandoverRequest:
-        """Close a mutation whose new files are in place and start, but could not be compared.
-
-        Left open it would hold every service on code whose files are gone. The checkpoint is not renewed: it doesn't
-        match the tool, so nothing takes it for proven until a later proof. The daemon is asked to restart as after any
-        other change, only without a generation it could be bound to.
-
-        Raises:
-            HeinzelError: If this is not the open mutation, or it was closed already.
-        """
-        self._require_active()
-        if self.plan is not plan or self.requested or self.aborted:
-            msg = "The daemon handover does not match this mutation."
-            raise HeinzelError(msg)
-        asked = DaemonHandoverRequest(requested=False, reason="It was left as it is")
-        if restart:
-            try:
-                asked = self.authority.request(plan, None)
-            except (HeinzelError, OSError) as exc:
-                asked = DaemonHandoverRequest(requested=False, reason=str(exc))
-        self._close_marker()
-        self.aborted = True  # nothing is left to commit
-        return asked
-
     def commit(self) -> None:
         if self.aborted:
             return

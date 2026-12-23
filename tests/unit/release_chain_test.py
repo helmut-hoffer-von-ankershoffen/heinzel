@@ -1608,9 +1608,9 @@ def test_plan_cuts_a_release_candidate_by_its_exact_version():
 @pytest.mark.parametrize(
     ("channels", "version", "refused"),
     [
-        ("rc", "0.9.54rc1", True),
-        ("stable, rc", "0.9.54rc1", True),
-        ("rc", "0.9.54", False),  # finals keep the release PR
+        ("edge", "0.9.54rc1", True),
+        ("stable, edge", "0.9.54rc1", True),
+        ("edge", "0.9.54", False),  # finals keep the release PR
         ("", "0.9.54rc1", False),  # before the owner's last switch, a candidate still has its release PR
         ("stable", "0.9.54rc1", False),
         ("edgy", "0.9.54rc1", False),
@@ -1663,12 +1663,12 @@ def rulesets_read(*found, broken=False):
         (rulesets_read(tag_ruleset()), "", "creation of v*rc* tags is restricted"),
         (rulesets_read(tag_ruleset("refs/tags/v*")), "", "creation of v*rc* tags is restricted"),
         (rulesets_read(broken=True), "", "cannot be read"),
-        (rulesets_read(), "rc", "RELEASE_CHANNELS names rc"),
+        (rulesets_read(), "edge", "RELEASE_CHANNELS names edge"),
         (rulesets_read(), "", ""),
         (rulesets_read(tag_ruleset(rule="update")), "", ""),  # B4a alone does not stop the tag push
         (rulesets_read(tag_ruleset(enforcement="evaluate")), "", ""),
     ],
-    ids=["rc-rule", "v-rule", "unreadable", "rc", "none", "update-only", "evaluate-only"],
+    ids=["rc-rule", "v-rule", "unreadable", "edge", "none", "update-only", "evaluate-only"],
 )
 def test_an_rc_release_pr_is_refused_by_the_tag_ruleset_in_every_phase_and_finals_are_not(
     phase, read, channels, refused
@@ -2312,7 +2312,7 @@ def test_an_rc_is_proved_only_by_the_candidate_proof_of_its_own_release_assets()
     # A candidate proof is never a final's proof.
     assert "public path" in chain.receipt_ok(rc_receipt("Linux", version="0.9.54"), SNAP, "5", "1", "Linux")
     other = rc_receipt("Linux")
-    other["candidate_release"]["wheel_url"] = other["candidate_release"]["wheel_url"].replace("/v0.9.55rc1/", "/x-v")
+    other["candidate_release"]["wheel_url"] = other["candidate_release"]["wheel_url"].replace("/v0.9.55rc1/", "/edge-v")
     assert "candidate assets" in chain.receipt_ok(other, RC_SNAP, "5", "1", "Linux")
     other = rc_receipt("Linux")
     other["candidate_release"]["profile_url"] = other["candidate_release"]["profile_url"].replace("rc1", "rc2")

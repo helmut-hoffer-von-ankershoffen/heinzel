@@ -7,7 +7,6 @@ from pydantic import BaseModel, Field
 
 from heinzel.kernel import HeadRefresh
 from heinzel.kernel._desktop_app import DesktopApp
-from heinzel.modules.system._trial_start import TrialStart
 
 
 class ModuleInfo(BaseModel):
@@ -210,15 +209,15 @@ class KeptReport(BaseModel):
 class ChannelReport(BaseModel):
     """The update channel, and what a switch changes."""
 
-    channel: str = Field(description="The channel followed now: stable, beta, dev or main.")
+    channel: str = Field(description="The channel followed now: stable, beta, edge (shown as Dev) or main.")
     changed: bool = Field(description="Whether this call switched the channel.")
     statement: str = Field(description="What the switch changes; said before anything happens.")
-    dev: str | None = Field(
+    edge: str | None = Field(
         default=None,
         description="The release Dev takes today, as the updater asks for it; none when it can't be asked now.",
     )
     beta: str | None = Field(default=None, description="The release Beta takes today; none when it can't be asked now.")
-    dev_candidate: bool = Field(
+    edge_candidate: bool = Field(
         default=False, description="Whether Dev's release is a build or a release candidate by its number."
     )
     installed: str = Field(default="", description="The hz version running here.")
@@ -308,7 +307,6 @@ class AnnouncedUpdate(BaseModel):
         "which and how); the news stays and applies once that changes.",
     )
     message: str = Field(description="What happened, in one plain message.")
-    trial: TrialStart | None = Field(default=None, description="How the new hz's trial start went, when there was one.")
     heads: list[HeadRefresh] = Field(
         default_factory=list[HeadRefresh],
         description="What each installed long-running head runs after the update, as its live process reported it.",

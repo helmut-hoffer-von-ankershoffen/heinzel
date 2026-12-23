@@ -103,7 +103,7 @@ export const keys = {
   system: {
     bookmark: { list: ["system", "bookmark", "list"] },
     capability: { list: ["system", "capability", "list"] },
-    /** `hz system channel`: the channel's statement and what Dev takes today, for the channel it was asked for. */
+    /** `hz system channel`: the channel's statement and what edge takes today, for the channel it was asked for. */
     channel: (value: unknown) => ["system", "channel", value] as const,
     changelog: (newer: boolean) => ["system", "changelog", newer] as const,
     config: { show: ["system", "config", "show"] },

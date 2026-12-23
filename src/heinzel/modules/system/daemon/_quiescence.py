@@ -3,7 +3,6 @@
 __lazy_modules__ = [
     "heinzel.modules.system.daemon._abandoned_mutation",
     "heinzel.modules.system.daemon._handover_files",
-    "heinzel.modules.system.daemon._left_copy",
     "heinzel.modules.system.daemon._manager_commands",
     "heinzel.modules.system.daemon._mutation_scope",
     "heinzel.modules.system.daemon._ownership",
@@ -40,7 +39,6 @@ from heinzel.modules.system.daemon._handover_files import (
 from heinzel.modules.system.daemon._handover_files import (
     verified_handover_file as _open_verified_handover_file,
 )
-from heinzel.modules.system.daemon._left_copy import left_copy, retire_copy
 from heinzel.modules.system.daemon._manager_commands import (
     launchctl_quiescent_output as _launchctl_quiescent_output,
 )
@@ -556,20 +554,16 @@ class QuiescenceChecks:
         Only evidence is read; the install that follows checks it again under the lifecycle and tick locks.
         """
         try:
-            return self._orphaned_mutation(installs=True)
+            return self._orphaned_mutation()
         except (OSError, HeinzelError):
             return None
 
-    def _orphaned_mutation(self, *, installs: bool = False) -> Orphan | None:
-        """The pending marker a standard reinstall may retire (`find_orphan`); None when there is none.
-
-        The copy the dead change left to go back to is only the installer's to retire (`installs`).
-        """
+    def _orphaned_mutation(self) -> Orphan | None:
+        """The pending marker a standard reinstall may retire (`find_orphan`); None when there is none."""
         installation = self._quiescence_installation
         if installation is None or _safely_absent(self.state_dir / "mutation-pending.json"):
             return None
-        state = self.state_dir.parent
-        return find_orphan(state, installation, self._orphan_evidence, left_copy(state) if installs else ())
+        return find_orphan(self.state_dir.parent, installation, self._orphan_evidence)
 
     def _replace_orphaned_mutation(self, binary: Path, orphan: Orphan) -> None:
         """Archive a dead owner's marker once the reinstalled tool is verified and the daemon is still absent.
@@ -582,9 +576,7 @@ class QuiescenceChecks:
         if installation is None or not self._quiescent_snapshot(binary, orphan=orphan):
             msg = "The reinstalled tool or daemon could not be verified; the pending marker was kept. Install again."
             raise HeinzelError(msg)
-        state = self.state_dir.parent
-        retire_orphan(state, installation, orphan, self._orphan_evidence, self._clock, copy=left_copy(state))
-        retire_copy(state)  # after the marker: until then the install can be run again over both
+        retire_orphan(self.state_dir.parent, installation, orphan, self._orphan_evidence, self._clock)
 
     def _transactions_settled(self, gates: list[Path], orphan: Orphan | None) -> bool:
         """Whether no gate and no open handover is there; an open handover leaves its next step as the advice."""
@@ -617,7 +609,7 @@ class QuiescenceChecks:
                 msg = "The daemon lifecycle is changing or requires recovery."
                 raise HeinzelError(msg)
             self._recover_abandoned_gates_locked()
-            orphan = self._orphaned_mutation(installs=True)
+            orphan = self._orphaned_mutation()
             previous = self._interrupted_standard(binary) if orphan is None and self._handover_pending() else None
             with lock(self.state_dir / "tick.lock") as tick:
                 if tick and self._platform == "linux" and self._linux_manager_identity() is None:

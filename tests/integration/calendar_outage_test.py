@@ -1,23 +1,19 @@
 """A calendar that can't be read, through the kernel: the reminders' own operation, the check before a pop-up, the
 countdown and the cards go by the same last good read."""
 
-import time
 from collections.abc import Callable
 from datetime import timedelta
-from types import SimpleNamespace
 from zoneinfo import ZoneInfo
 
 import pytest
 
 from heinzel import Delivery, Event, Notifications
-from heinzel.heads.web import _meeting_hold
 from heinzel.kernel._calendar_reminders import cycle
 from heinzel.modules import org
 from heinzel.modules.org import _meetings_cache, _reminder_reads
 from heinzel.modules.org._attention_service import FEATURE
 from heinzel.modules.system.notify import NotifyService, NotifySettings
 from heinzel.modules.system.notify._service import _calendar_keys
-from heinzel.testing import scaled
 from tests.integration.meeting_sequences_test import World, _rings, at
 from tests.integration.web_attention_test import TOKEN, _meeting
 
@@ -77,27 +73,6 @@ def test_the_outage_is_said_once_and_the_reminder_comes(outage: tuple[World, Not
     since = f"{at(-40).astimezone():%H:%M}"
     outside = f"One of your calendars can't be read since {since}. I go on with what I know."
     assert found == [outside, *([] if counting else [f"Meeting starts soon next (as of {since})"])]
-
-
-@pytest.mark.parametrize(("hours", "held"), [(3, True), (11, True), (13, False)])
-def test_a_restart_waits_for_a_meeting_that_only_an_old_read_knows(
-    make_kernel, monkeypatch, hours: int, held: bool
-) -> None:
-    """The updater asks the countdown itself, so it goes by the same twelve hours as the reminders."""
-    monkeypatch.setenv("HZ_FEATURES", FEATURE)
-    monkeypatch.setattr(_reminder_reads, "online", lambda: True)
-    world = World(make_kernel, monkeypatch, calendars=("work", "team"))
-    clock = SimpleNamespace(now=lambda: world.now, monotonic=time.monotonic)
-    monkeypatch.setattr(_meeting_hold, "SYSTEM_CLOCK", clock)
-    world.events, world.held = [_meeting("next", 0, 60)], {"next": "team"}
-    world.register()
-    world.now = at(-60 * hours)
-    world.read()
-    world.failing = {"team"}
-    world.now = at(-30)
-    assert not _meeting_hold.meeting_hold(world.kernel)(scaled(10))
-    world.now = at(-5)
-    assert _meeting_hold.meeting_hold(world.kernel)(scaled(10)) is held
 
 
 @pytest.fixture

@@ -1,8 +1,6 @@
-import importlib
 import json
 import logging
 import re
-import shutil
 import sys
 import types
 from collections.abc import Callable, Iterator
@@ -24,7 +22,6 @@ from heinzel.kernel._logging import (
     step,
     wordless_errors,
 )
-from heinzel.services.core._log_text import MessageFormatter
 
 pytestmark = pytest.mark.unit
 
@@ -317,25 +314,3 @@ def test_the_text_formatter_writes_the_event_and_its_fields(logger):
 def test_the_log_format_setting_picks_the_formatter():
     assert isinstance(formatter("json"), JsonFormatter)
     assert isinstance(formatter("text"), TextFormatter)
-
-
-@pytest.mark.parametrize("made", [MessageFormatter, JsonFormatter, TextFormatter])
-def test_an_error_about_a_package_that_is_gone_can_always_be_logged(tmp_path, monkeypatch, made):
-    """While an update replaces hz's files. Python looks there for a hint, and its own error ended the thread."""
-    package = tmp_path / "gone_package"
-    package.mkdir()
-    (package / "__init__.py").write_text("")
-    monkeypatch.syspath_prepend(str(tmp_path))
-    importlib.import_module("gone_package")
-    shutil.rmtree(package)
-    try:
-        importlib.import_module("gone_package.later")
-    except ModuleNotFoundError:
-        record = logging.LogRecord("heinzel", logging.ERROR, __file__, 1, "a step failed", None, sys.exc_info())
-    finally:
-        sys.modules.pop("gone_package", None)
-    text = made().format(record)
-    assert "a step failed" in text
-    assert "ModuleNotFoundError (gone_package.later)" in text  # the kind and the module, not the error's words
-    assert "No module named" not in text
-    assert "logging_test.py" in text  # where it came from

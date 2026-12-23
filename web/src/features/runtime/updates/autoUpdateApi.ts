@@ -17,8 +17,6 @@ export type AutoUpdateStatus = {
   next_window_at: string | null;
   postponements: number;
   message: string | null;
-  /** `message` is that the Mac app stays behind: a button beside it updates the app. */
-  update_app?: boolean;
   /** Why this hz runs for development: it never updates itself, and both switches are disabled with this line. */
   development?: string | null;
   /** The line both switches show, disabled: development, or update checks off. */
@@ -31,7 +29,7 @@ export type AutoUpdateStatus = {
   checked_at?: string | null;
   /** A newer Heinzel release held back because its release is not accepted yet; a newer one may have replaced it. */
   core_held?: string | null;
-  /** On Dev: why `core_held` waits, in the server's plain words (not accepted yet, too new, still trying out). */
+  /** On edge: why `core_held` waits, in the server's plain words (not accepted yet, too new, still trying out). */
   core_held_reason?: string | null;
   /**
    * Why the news that waits is not installed until a person acts. It stays after its message was dismissed.

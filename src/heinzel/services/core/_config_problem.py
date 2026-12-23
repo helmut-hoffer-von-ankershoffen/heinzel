@@ -95,6 +95,11 @@ def in_words(problem: BaseException, kernel: HasSettings) -> str:
     return without_values(problem) if isinstance(problem, ValidationError) else broke(problem)
 
 
+def placed(problem: ValidationError) -> str:
+    """Which settings and where in them the first problem is, down to the item of a list: `ClockSettings zones.0`."""
+    return f"{problem.title} {'.'.join(map(str, without_value(problem).errors()[0]['loc']))}".rstrip()
+
+
 def without_values(problem: ValidationError) -> str:
     """What doesn't fit where, in one line, without the input pydantic quotes: a file or an answer can hold anything."""
     errors = without_value(problem).errors()

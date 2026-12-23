@@ -109,7 +109,6 @@ def status_item(status: DaemonStatus, now: datetime | None = None) -> StatusItem
     stopped = [job for job in status.failing if job in quarantined]
     failing = [job for job in status.failing if job not in quarantined]
     detail = [
-        *([DetailLine(text=status.idle.split(":")[0].capitalize(), tone="bad")] if status.idle else []),
         DetailLine(text=f"Last check {_ago(last, now)}" if last else "Waiting for its first check"),
         DetailLine(text=f"Jobs: {status.jobs}"),
         *(DetailLine(text=f"Quarantined: {job}{trials.get(job, '')}", tone="bad") for job in stopped[:5]),
@@ -127,7 +126,7 @@ def status_item(status: DaemonStatus, now: datetime | None = None) -> StatusItem
         )
     elif status.version:
         detail.append(DetailLine(text=f"Running hz {status.version}"))
-    restart = [RESTART] if status.version_mismatch or status.idle or not status.loaded else []
+    restart = [RESTART] if status.version_mismatch or not status.loaded else []
     stale = bool(last and interval and now - last > STALE_INTERVALS * interval)
     if status.paused:
         return StatusItem(
@@ -138,12 +137,10 @@ def status_item(status: DaemonStatus, now: datetime | None = None) -> StatusItem
             actions=[*restart, RESUME, LOGS, UNINSTALL],
         )
     # The doctor's rule, not every last failed run: one failure right after a good run stays calm (t3d2).
-    if not status.loaded or status.idle or status.alarming or stale or (last is None and not waiting):
+    if not status.loaded or status.alarming or stale or (last is None and not waiting):
         text = (
             "Background service not loaded"
             if not status.loaded
-            else "Background service runs no jobs"
-            if status.idle
             else f"Background service has problems: {len(status.alarming)} of {status.jobs} jobs"
             if status.alarming
             else "Background service not ticking"

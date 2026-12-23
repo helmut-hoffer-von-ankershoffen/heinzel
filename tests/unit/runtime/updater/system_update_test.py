@@ -14,11 +14,11 @@ from types import SimpleNamespace
 import pytest
 
 from heinzel import HeinzelError, Progress
-from heinzel.kernel import CorePin, Installation, ReleaseCache, ReleaseSource, Settings, WheelRelease
+from heinzel.kernel import CorePin, EdgeRelease, Installation, ReleaseCache, ReleaseSource, Settings
 from heinzel.modules.system import _channel_file, _github, _release_index
 from heinzel.modules.system._github import RateLimitedError, asset_host
 from heinzel.modules.system._models import UpdateResult
-from heinzel.modules.system._service import DEFAULT_REPOSITORY, GitHubReleases, _offered_release, _published_version
+from heinzel.modules.system._service import DEFAULT_REPOSITORY, GitHubReleases, _edge_release, _published_version
 from heinzel.modules.system.updater import _update_install
 from heinzel.modules.system.updater._adapter_state import FileInstallationState
 from heinzel.modules.system.updater._update import UpdateService
@@ -1072,14 +1072,6 @@ class FakeMutationLifecycle:
         self.aborted = True
         self.pending = False
 
-    def finish_unproven(self, plan, *, restart):
-        from heinzel.kernel import DaemonHandoverRequest
-
-        self.events.append("unproven")
-        self.aborted = True
-        self.pending = False
-        return DaemonHandoverRequest(requested=restart and plan.active, reason="fake manager")
-
 
 def test_core_update_holds_lifecycle_from_before_uv_through_checkpoint_and_handover(tmp_path):
     events = []
@@ -1748,33 +1740,33 @@ def test_conflicting_direct_source_is_refused_before_uv(tmp_path):
     assert not uv.commands
 
 
-DEV_WHEEL = (
+EDGE_WHEEL = (
     "https://github.com/helmut-hoffer-von-ankershoffen/heinzel/releases/download/"
     "v0.5.0rc1/heinzel-0.5.0rc1-py3-none-any.whl"
 )
-BUILD_WHEEL = (
+OLD_EDGE_WHEEL = (
     "https://github.com/helmut-hoffer-von-ankershoffen/heinzel/releases/download/"
-    "v0.5.0.dev7/heinzel-0.5.0.dev7-py3-none-any.whl"
+    "edge-v0.5.0.dev7/heinzel-0.5.0.dev7-py3-none-any.whl"
 )
 
 
 class FakeChannels(FakeReleases):
-    """Stable and Dev as separate answers, recording whether Dev was ever asked."""
+    """Stable and edge as separate answers, recording whether edge was ever asked."""
 
-    def __init__(self, highest="0.4.0", dev="0.5.0rc1"):
+    def __init__(self, highest="0.4.0", edge="0.5.0rc1"):
         super().__init__(highest)
-        self.dev = dev
-        self.dev_asked = 0
+        self.edge = edge
+        self.edge_asked = 0
 
-    def dev_release(self, timeout):
-        self.dev_asked += 1
-        return WheelRelease(self.dev, DEV_WHEEL, "a" * 64)
+    def edge_release(self, timeout):
+        self.edge_asked += 1
+        return EdgeRelease(self.edge, EDGE_WHEEL, "a" * 64)
 
-    beta_release = dev_release
+    beta_release = edge_release
 
 
-def _dev_pin():
-    return CorePin("url", f"heinzel @ {DEV_WHEEL}", DEV_WHEEL)
+def _edge_pin():
+    return CorePin("url", f"heinzel @ {EDGE_WHEEL}", EDGE_WHEEL)
 
 
 def _channels(pin, releases):
@@ -1808,30 +1800,30 @@ def _channels(pin, releases):
     [CorePin("index", "heinzel"), CorePin("release", f"heinzel @ git+{REPO}@v0.3.0", "v0.3.0", git=REPO)],
 )
 @pytest.mark.parametrize("channel", ["stable", "release"])
-def test_the_default_channel_never_asks_for_or_installs_dev(pin, channel):
+def test_the_default_channel_never_asks_for_or_installs_edge(pin, channel):
     releases = FakeChannels()
     service = _channels(pin, releases)
     service.update(current="0.3.0", channel=channel)
-    assert releases.dev_asked == 0
-    assert all("dev" not in core for core, _ in service.installs)
+    assert releases.edge_asked == 0
+    assert all("edge" not in core for core, _ in service.installs)
 
 
-def test_stable_to_dev_installs_the_digest_bound_wheel():
+def test_stable_to_edge_installs_the_digest_bound_wheel():
     service = _channels(CorePin("index", "heinzel"), FakeChannels())
-    assert service.update(current="0.4.0", channel="dev").message == "installed"
-    assert service.installs == [(f"heinzel @ {DEV_WHEEL}#sha256={'a' * 64}", "dev")]
+    assert service.update(current="0.4.0", channel="edge").message == "installed"
+    assert service.installs == [(f"heinzel @ {EDGE_WHEEL}#sha256={'a' * 64}", "edge")]
 
 
-def test_dev_never_moves_back_to_an_older_dev():
-    service = _channels(_dev_pin(), FakeChannels(dev="0.5.0rc1"))
-    result = service.update(current="0.5.0rc2", channel="dev")
+def test_edge_never_moves_back_to_an_older_edge():
+    service = _channels(_edge_pin(), FakeChannels(edge="0.5.0rc1"))
+    result = service.update(current="0.5.0rc2", channel="edge")
     assert service.installs == []
     assert result.updated is False
 
 
-def test_dev_to_stable_stays_until_stable_catches_up():
+def test_edge_to_stable_stays_until_stable_catches_up():
     releases = FakeChannels(highest="0.4.0")
-    service = _channels(_dev_pin(), releases)
+    service = _channels(_edge_pin(), releases)
     result = service.update(current="0.5.0rc1", channel="stable")
     assert service.installs == []
     assert result.after == "0.5.0rc1"
@@ -1844,33 +1836,33 @@ def test_dev_to_stable_stays_until_stable_catches_up():
 @pytest.mark.parametrize(
     "pin",
     [
-        CorePin("url", f"heinzel @ {DEV_WHEEL}", DEV_WHEEL),
-        CorePin("url", f"heinzel @ {BUILD_WHEEL}", BUILD_WHEEL),
+        CorePin("url", f"heinzel @ {EDGE_WHEEL}", EDGE_WHEEL),
+        CorePin("url", f"heinzel @ {OLD_EDGE_WHEEL}", OLD_EDGE_WHEEL),
     ],
 )
-def test_dev_to_stable_moves_once_stable_is_as_new(stable, pin):
+def test_edge_to_stable_moves_once_stable_is_as_new(stable, pin):
     service = _channels(pin, FakeChannels(highest=stable))
     assert service.update(current="0.5.0rc1", channel="stable").message == "installed"
     assert service.installs == [(f"heinzel>={stable}", "stable")]
 
 
-def test_someone_elses_wheel_stays_pinned_on_dev():
+def test_someone_elses_wheel_stays_pinned_on_edge():
     other = CorePin("url", "heinzel @ https://example.org/heinzel.whl", "https://example.org/heinzel.whl")
     releases = FakeChannels()
     service = _channels(other, releases)
     service._pinned = lambda *_a: UpdateResult(
         before="0.4.0", after="0.4.0", latest=None, pinned_to=None, updated=False, message="pinned", next=[]
     )
-    assert service.update(current="0.4.0", channel="dev").message == "pinned"
-    assert releases.dev_asked == 0
+    assert service.update(current="0.4.0", channel="edge").message == "pinned"
+    assert releases.edge_asked == 0
 
 
 @pytest.mark.parametrize(
     ("selected", "target", "current", "says"),
     [
-        ("stable", "dev", "0.4.0", "moves hz 0.4.0 to Dev 0.5.0rc1"),
-        ("dev", "stable", "0.5.0rc1", "until Stable is newer"),
-        ("dev", "stable", "0.4.0", "hz 0.4.0 stays: it is the newest release on stable."),
+        ("stable", "edge", "0.4.0", "moves hz 0.4.0 to Dev 0.5.0rc1"),
+        ("edge", "stable", "0.5.0rc1", "until Stable is newer"),
+        ("edge", "stable", "0.4.0", "hz 0.4.0 stays: it is the newest release on stable."),
         ("stable", "stable", "0.4.0", "Nothing changes"),
         ("release", "stable", "0.4.0", "Nothing changes"),
     ],
@@ -1885,14 +1877,14 @@ def test_the_statement_says_what_switching_changes_first(selected, target, curre
 
 def test_the_summary_says_where_the_next_update_goes():
     service = _channels(CorePin("index", "heinzel"), FakeChannels())
-    assert service.channel_summary("dev", "0.4.0").startswith("You are on Dev. The next update moves hz 0.4.0 to Dev")
+    assert service.channel_summary("edge", "0.4.0").startswith("You are on Dev. The next update moves hz 0.4.0 to Dev")
     assert service.channel_summary("release", "0.3.0").startswith(
         "You are on stable. The next update moves hz 0.3.0 to"
     )
 
 
 class _Unreachable(FakeChannels):
-    def dev_release(self, timeout):
+    def edge_release(self, timeout):
         msg = "GitHub could not be reached"
         raise OSError(msg)
 
@@ -1900,36 +1892,36 @@ class _Unreachable(FakeChannels):
 @pytest.mark.parametrize(
     ("releases", "today"),
     [
-        (FakeChannels(dev="0.5.0rc1"), ("0.5.0rc1", True)),
-        # No candidate is newer than stable: Dev takes stable's release today.
-        (FakeChannels(dev="0.4.0"), ("0.4.0", False)),
+        (FakeChannels(edge="0.5.0rc1"), ("0.5.0rc1", True)),
+        # No candidate is newer than stable: edge takes stable's release today.
+        (FakeChannels(edge="0.4.0"), ("0.4.0", False)),
         (_Unreachable(), (None, False)),
     ],
 )
-def test_dev_today_names_the_release_dev_takes_and_whether_it_is_a_candidate(releases, today):
-    assert _channels(CorePin("index", "heinzel"), releases).dev_today() == today
+def test_edge_today_names_the_release_edge_takes_and_whether_it_is_a_candidate(releases, today):
+    assert _channels(CorePin("index", "heinzel"), releases).edge_today() == today
 
 
-def test_dev_today_is_kept_a_while_per_repository_and_not_knowing_is_not_kept(monkeypatch):
+def test_edge_today_is_kept_a_while_per_repository_and_not_knowing_is_not_kept(monkeypatch):
     from heinzel.modules.system.updater import _update_channels
 
-    monkeypatch.setattr(_update_channels, "_today", {})
+    monkeypatch.setattr(_update_channels, "_edge_today", {})
     clock = [1000.0]
-    releases = FakeChannels(dev="0.5.0rc1")
+    releases = FakeChannels(edge="0.5.0rc1")
     releases.repository = "owner/name"
     service = _channels(CorePin("index", "heinzel"), releases)
     service._clock = lambda: clock[0]
-    assert service.dev_today() == ("0.5.0rc1", True)
-    releases.dev = "0.5.0rc2"
-    assert service.dev_today() == ("0.5.0rc1", True)  # one GitHub request for many reads
-    assert releases.dev_asked == 1
-    clock[0] += _update_channels.TODAY_SECONDS
-    assert service.dev_today() == ("0.5.0rc2", True)
+    assert service.edge_today() == ("0.5.0rc1", True)
+    releases.edge = "0.5.0rc2"
+    assert service.edge_today() == ("0.5.0rc1", True)  # one GitHub request for many reads
+    assert releases.edge_asked == 1
+    clock[0] += _update_channels.EDGE_TODAY_SECONDS
+    assert service.edge_today() == ("0.5.0rc2", True)
     unreachable = _Unreachable()
     unreachable.repository = "owner/other"
     failing = _channels(CorePin("index", "heinzel"), unreachable)
-    assert failing.dev_today() == (None, False)
-    assert "owner/other" not in _update_channels._today
+    assert failing.edge_today() == (None, False)
+    assert "owner/other" not in _update_channels._edge_today
 
 
 @pytest.mark.parametrize(("version", "candidate"), [("0.9.98rc1", True), ("0.9.97", False), ("not a version", False)])
@@ -1938,11 +1930,11 @@ def test_a_release_candidate_is_told_from_a_final_release(version, candidate):
 
 
 @pytest.mark.parametrize("cached", ["0.5.0rc1", "0.5.0.dev7", "0.5.0a1"])
-@pytest.mark.parametrize("channel", ["stable", "dev"])
-def test_a_cached_pre_release_is_only_news_on_dev(tmp_path, channel, cached):
+@pytest.mark.parametrize("channel", ["stable", "edge"])
+def test_a_cached_pre_release_is_only_news_on_edge(tmp_path, channel, cached):
     cache = ReleaseCache(tmp_path)
     cache.remember(cached)
-    assert cache.newer_than("0.4.0", channel) == (cached if channel == "dev" else None)
+    assert cache.newer_than("0.4.0", channel) == (cached if channel == "edge" else None)
 
 
 def test_the_old_release_setting_still_means_stable():
@@ -1953,13 +1945,13 @@ def test_the_old_release_setting_still_means_stable():
 @pytest.mark.parametrize(
     "release",
     [
-        {"tag_name": "nightly-v0.9.10.dev7", "prerelease": True},
-        {"tag_name": "nightly-channel", "prerelease": True},
+        {"tag_name": "edge-v0.9.10.dev7", "prerelease": True},
+        {"tag_name": "edge-channel", "prerelease": True},
         {"tag_name": "v0.9.10", "prerelease": True},  # held for acceptance
     ],
 )
 @pytest.mark.parametrize("prereleases", [False, True])
-def test_dev_and_held_releases_are_never_a_stable_version(release, prereleases):
+def test_edge_and_held_releases_are_never_a_stable_version(release, prereleases):
     assert _published_version({"draft": False, **release}, prereleases=prereleases) is None
 
 
@@ -1971,19 +1963,19 @@ def _release(tag, *, prerelease=False, draft=False, wheel=True, digest=None):
     return {"tag_name": tag, "draft": draft, "prerelease": prerelease, "assets": assets}
 
 
-def test_dev_follows_the_newest_release_candidate():
-    dev = _offered_release(
+def test_edge_follows_the_newest_release_candidate():
+    edge = _edge_release(
         [_release("v0.5.0"), _release("v0.5.1rc2", prerelease=True), _release("v0.5.1rc1", prerelease=True)]
     )
-    assert dev == WheelRelease(
+    assert edge == EdgeRelease(
         "0.5.1rc2",
         "https://github.com/helmut-hoffer-von-ankershoffen/heinzel/releases/download/v0.5.1rc2/heinzel-0.5.1rc2-py3-none-any.whl",
         "b" * 64,
     )
 
 
-def test_dev_never_falls_behind_a_newer_stable():
-    assert _offered_release([_release("v0.5.1rc3", prerelease=True), _release("v0.5.1")]).version == "0.5.1"
+def test_edge_never_falls_behind_a_newer_stable():
+    assert _edge_release([_release("v0.5.1rc3", prerelease=True), _release("v0.5.1")]).version == "0.5.1"
 
 
 @pytest.mark.parametrize(
@@ -1991,12 +1983,12 @@ def test_dev_never_falls_behind_a_newer_stable():
     [
         _release("v0.6.0", prerelease=True),  # a final version still held for acceptance
         _release("v0.6.0rc1", draft=True),
-        _release("nightly-v0.6.0.dev7", prerelease=True),
-        _release("nightly-channel", prerelease=True),
+        _release("edge-v0.6.0.dev7", prerelease=True),
+        _release("edge-channel", prerelease=True),
     ],
 )
-def test_dev_skips_drafts_held_and_old_dev_releases(skipped):
-    assert _offered_release([skipped, _release("v0.5.0")]).version == "0.5.0"
+def test_edge_skips_drafts_held_and_old_edge_releases(skipped):
+    assert _edge_release([skipped, _release("v0.5.0")]).version == "0.5.0"
 
 
 @pytest.mark.parametrize(
@@ -2017,54 +2009,54 @@ def test_dev_skips_drafts_held_and_old_dev_releases(skipped):
         },
     ],
 )
-def test_dev_refuses_a_release_without_its_own_wheel_and_digest(broken):
+def test_edge_refuses_a_release_without_its_own_wheel_and_digest(broken):
     with pytest.raises(ValueError, match="no wheel with a digest"):
-        _offered_release([broken, _release("v0.5.0")])
+        _edge_release([broken, _release("v0.5.0")])
 
 
 @pytest.mark.parametrize(
-    ("wheel", "dev"),
-    [(DEV_WHEEL, True), (BUILD_WHEEL, True), ("https://example.org/heinzel-0.5.0rc1-py3-none-any.whl", False)],
+    ("wheel", "edge"),
+    [(EDGE_WHEEL, True), (OLD_EDGE_WHEEL, True), ("https://example.org/heinzel-0.5.0rc1-py3-none-any.whl", False)],
 )
-def test_only_a_release_wheel_is_a_dev_pin(wheel, dev):
-    assert CorePin("url", f"heinzel @ {wheel}", wheel).is_release_wheel is dev
+def test_only_a_release_wheel_is_an_edge_pin(wheel, edge):
+    assert CorePin("url", f"heinzel @ {wheel}", wheel).is_edge is edge
 
 
-def test_the_release_check_on_dev_reports_the_newest_candidate(monkeypatch):
+def test_the_release_check_on_edge_reports_the_newest_candidate(monkeypatch):
     asked = []
     monkeypatch.setattr(_github, "latest_release_url", lambda *_a: asked.append("stable") or "")
     monkeypatch.setattr(_github, "get_json", lambda *_a: [_release("v0.5.0"), _release("v0.5.1rc1", prerelease=True)])
-    assert GitHubReleases("helmut-hoffer-von-ankershoffen/heinzel", "dev").latest(1) == ("0.5.1rc1", None)
+    assert GitHubReleases("helmut-hoffer-von-ankershoffen/heinzel", "edge").latest(1) == ("0.5.1rc1", None)
     assert asked == []
 
 
-def test_dev_with_nothing_published_says_so():
+def test_edge_with_nothing_published_says_so():
     with pytest.raises(ValueError, match="no published release"):
-        _offered_release([_release("nightly-v0.6.0.dev7", prerelease=True)])
+        _edge_release([_release("edge-v0.6.0.dev7", prerelease=True)])
 
 
-def test_dev_knows_when_its_release_was_published_and_unknown_stays_unknown():
+def test_edge_knows_when_its_release_was_published_and_unknown_stays_unknown():
     published = {**_release("v0.5.1rc1", prerelease=True), "published_at": "2026-12-15T10:00:00Z"}
-    assert _offered_release([published]).published_at == datetime(2026, 12, 15, 10, tzinfo=UTC)
+    assert _edge_release([published]).published_at == datetime(2026, 12, 15, 10, tzinfo=UTC)
     for at in (None, "yesterday"):
-        assert _offered_release([{**published, "published_at": at}]).published_at is None
+        assert _edge_release([{**published, "published_at": at}]).published_at is None
 
 
-def test_dev_asks_one_release_again_by_its_tag_with_the_same_checks(monkeypatch):
+def test_edge_asks_one_release_again_by_its_tag_with_the_same_checks(monkeypatch):
     asked = []
     answer = {**_release("v0.5.1rc1", prerelease=True), "published_at": "2026-12-15T10:00:00Z"}
     monkeypatch.setattr(_github, "get_json", lambda url, *_a: asked.append(url) or answer)
-    releases = GitHubReleases("helmut-hoffer-von-ankershoffen/heinzel", "dev")
-    assert releases.release_wheel("0.5.1rc1", 1).sha256 == "b" * 64
+    releases = GitHubReleases("helmut-hoffer-von-ankershoffen/heinzel", "edge")
+    assert releases.edge_wheel("0.5.1rc1", 1).sha256 == "b" * 64
     assert asked == [f"{_github.GITHUB_API}/repos/helmut-hoffer-von-ankershoffen/heinzel/releases/tags/v0.5.1rc1"]
     with pytest.raises(ValueError, match=r"when asked for 0\.5\.1rc2"):
-        releases.release_wheel("0.5.1rc2", 1)
+        releases.edge_wheel("0.5.1rc2", 1)
     answer = {**answer, "draft": True}  # withdrawn
     with pytest.raises(ValueError, match="no published release"):
-        releases.release_wheel("0.5.1rc1", 1)
+        releases.edge_wheel("0.5.1rc1", 1)
     answer = [answer]
     with pytest.raises(TypeError):
-        releases.release_wheel("0.5.1rc1", 1)
+        releases.edge_wheel("0.5.1rc1", 1)
 
 
 @pytest.mark.parametrize(
@@ -2077,7 +2069,7 @@ def test_dev_asks_one_release_again_by_its_tag_with_the_same_checks(monkeypatch)
         ("https://example.org/x", False),
     ],
 )
-def test_the_dev_pointer_is_read_only_from_github_over_https(url, allowed):
+def test_the_edge_pointer_is_read_only_from_github_over_https(url, allowed):
     assert asset_host(url) is allowed
 
 
@@ -2652,15 +2644,15 @@ def test_an_update_refuses_with_the_launcher_command_when_the_change_cannot_fini
     assert events == []  # nothing was installed or restarted
 
 
-def test_stable_to_dev_reads_the_release_wheel_before_uv_runs_and_a_wrong_one_installs_nothing(tmp_path):
+def test_stable_to_edge_reads_the_release_wheel_before_uv_runs_and_a_wrong_one_installs_nothing(tmp_path):
     uv = FakeUv("0.4.0")
     uv.next_version = "0.5.0rc1"
     service = UpdateService(installation(tmp_path, "", uv), FakeChannels())
     read: list[tuple[str, str, int]] = []
     service._read_release_wheel = lambda version, digest: read.append((version, digest, len(uv.commands)))
-    assert service.update(current="0.4.0", channel="dev").after == "0.5.0rc1"
+    assert service.update(current="0.4.0", channel="edge").after == "0.5.0rc1"
     assert read == [("0.5.0rc1", "a" * 64, 0)]  # uv checks no digest of a wheel URL: hz reads it first
-    assert uv.commands[0][uv.commands[0].index(PYTHON) + 1] == f"heinzel @ {DEV_WHEEL}#sha256={'a' * 64}"
+    assert uv.commands[0][uv.commands[0].index(PYTHON) + 1] == f"heinzel @ {EDGE_WHEEL}#sha256={'a' * 64}"
 
     def wrong(version: str, digest: str) -> None:
         msg = f"The release wheel of hz {version} is not the file its digest names; nothing was installed."
@@ -2670,7 +2662,7 @@ def test_stable_to_dev_reads_the_release_wheel_before_uv_runs_and_a_wrong_one_in
     uv.version, uv.next_version = "0.4.0", "0.5.0rc1"
     service._read_release_wheel = wrong
     with pytest.raises(HeinzelError, match="not the file its digest names"):
-        service.update(current="0.4.0", channel="dev")
+        service.update(current="0.4.0", channel="edge")
     assert uv.commands == []
 
 
@@ -2680,27 +2672,27 @@ def test_stable_to_dev_reads_the_release_wheel_before_uv_runs_and_a_wrong_one_in
         ("beta", "0.9.99", "0.9.100", "Beta 0.9.100"),
         ("beta", "0.9.98", "0.9.99", "Beta 0.9.99"),  # Stable is newer than every candidate
         ("beta", "0.9.100.dev31", "0.9.100", "Beta 0.9.100"),  # Dev to Beta, once Beta is newer
-        ("dev", "0.9.100", "0.9.101.dev3", "Dev 0.9.101-dev.3"),
-        ("dev", "0.9.99rc27", "0.9.99rc28", "Dev 0.9.99rc28"),
+        ("edge", "0.9.100", "0.9.101.dev3", "Dev 0.9.101-dev.3"),
+        ("edge", "0.9.99rc27", "0.9.99rc28", "Dev 0.9.99rc28"),
         ("beta", "0.9.101.dev3", "0.9.100", "You stay on hz 0.9.101-dev.3 until Beta is newer; it has 0.9.100 now."),
-        ("dev", "0.9.101.dev3", "0.9.101.dev2", "hz 0.9.101-dev.3 stays: it is newer than the newest release on Dev"),
+        ("edge", "0.9.101.dev3", "0.9.101.dev2", "hz 0.9.101-dev.3 stays: it is newer than the newest release on Dev"),
         ("beta", "0.9.100", "0.9.100", "hz 0.9.100 stays: it is the newest release on Beta."),
     ],
 )
 def test_beta_and_dev_install_only_a_newer_release_and_say_why_they_wait(channel, installed, newest, installs):
-    service = _channels(_dev_pin(), FakeChannels(dev=newest))
+    service = _channels(_edge_pin(), FakeChannels(edge=newest))
     result = service.update(current=installed, channel=channel)
     if installs.startswith(("hz ", "You stay")):
         assert service.installs == []
         assert installs in result.message
         assert service.waits(channel, installed) is (newest != installed)
     else:
-        assert service.installs == [(f"heinzel @ {DEV_WHEEL}#sha256={'a' * 64}", channel)]
+        assert service.installs == [(f"heinzel @ {EDGE_WHEEL}#sha256={'a' * 64}", channel)]
         assert installs in service.channel_summary(channel, installed)
 
 
 def test_leaving_dev_for_stable_waits_and_says_so():
-    service = _channels(_dev_pin(), FakeChannels(highest="0.9.99"))
+    service = _channels(_edge_pin(), FakeChannels(highest="0.9.99"))
     result = service.update(current="0.9.100.dev31", channel="stable")
     assert service.installs == []
     assert "You stay on hz 0.9.100-dev.31 until Stable is newer; it has 0.9.99 now." in result.message
@@ -2710,10 +2702,10 @@ def test_leaving_dev_for_stable_waits_and_says_so():
 @pytest.mark.parametrize(
     ("source", "noted"),
     [
-        (f"heinzel @ {DEV_WHEEL}#sha256={'a' * 64}", True),
-        (DEV_WHEEL, True),
-        (f"heinzel@{DEV_WHEEL}#sha256={'a' * 64}", True),
-        (f"heinzel[all]@ {DEV_WHEEL}", True),
+        (f"heinzel @ {EDGE_WHEEL}#sha256={'a' * 64}", True),
+        (EDGE_WHEEL, True),
+        (f"heinzel@{EDGE_WHEEL}#sha256={'a' * 64}", True),
+        (f"heinzel[all]@ {EDGE_WHEEL}", True),
         ("https://example.invalid/hz.whl", False),
     ],
 )
@@ -2721,16 +2713,16 @@ def test_a_release_wheel_named_with_source_is_noted_before_it_installs(tmp_path,
     service = _channels(CorePin("index", "heinzel"), FakeChannels())
     service._state = FileInstallationState(tmp_path)
     service.update(source, current="0.4.0")
-    pin = CorePin("url", source, DEV_WHEEL)
+    pin = CorePin("url", source, EDGE_WHEEL)
     assert (tmp_path / _chosen_wheel.NOTE).exists() is noted
     assert not _chosen_wheel.follows(tmp_path, pin, "stable")
-    assert _chosen_wheel.follows(tmp_path, pin, "dev") is not noted
+    assert _chosen_wheel.follows(tmp_path, pin, "edge") is not noted
 
 
 @pytest.mark.parametrize("ending", [HeinzelError, KeyboardInterrupt])
 def test_a_second_choice_that_fails_leaves_the_first_one_a_pin(tmp_path, monkeypatch, ending):
     """The note then named only the wheel that never was installed, and hz moved on from the one a person had chosen."""
-    first, second = DEV_WHEEL, DEV_WHEEL.replace("0.5.0", "0.6.0")
+    first, second = EDGE_WHEEL, EDGE_WHEEL.replace("0.5.0", "0.6.0")
     assert first != second
     service = _channels(CorePin("index", "heinzel"), FakeChannels())
     service._state = FileInstallationState(tmp_path)
@@ -2741,11 +2733,11 @@ def test_a_second_choice_that_fails_leaves_the_first_one_a_pin(tmp_path, monkeyp
 
     monkeypatch.setattr(service, "_install", fails)
     with pytest.raises(ending):
-        service._update(second, "0.5.0", "dev")  # after the look for an interrupted update, which needs a real tool
-    for channel in ("stable", "beta", "dev"):
+        service._update(second, "0.5.0", "edge")  # after the look for an interrupted update, which needs a real tool
+    for channel in ("stable", "beta", "edge"):
         assert not _chosen_wheel.follows(tmp_path, CorePin("url", first, first), channel)
     _chosen_wheel.note_own(tmp_path, first)  # hz itself takes it later: no choice any more
-    assert _chosen_wheel.follows(tmp_path, CorePin("url", first, first), "dev")
+    assert _chosen_wheel.follows(tmp_path, CorePin("url", first, first), "edge")
 
 
 def test_a_choice_that_cannot_be_noted_installs_nothing(tmp_path):
@@ -2754,15 +2746,15 @@ def test_a_choice_that_cannot_be_noted_installs_nothing(tmp_path):
     service = _channels(CorePin("index", "heinzel"), FakeChannels())
     service._state = FileInstallationState(tmp_path / "link")
     with pytest.raises((HeinzelError, OSError)):
-        service.update(DEV_WHEEL, current="0.4.0")
+        service.update(EDGE_WHEEL, current="0.4.0")
     assert service.installs == []
 
 
 def test_a_wheel_hz_takes_on_beta_is_noted_as_its_own(tmp_path):
-    service = _channels(CorePin("index", "heinzel"), FakeChannels(dev="0.5.0"))
+    service = _channels(CorePin("index", "heinzel"), FakeChannels(edge="0.5.0"))
     service._state = FileInstallationState(tmp_path)
     service.update(current="0.4.0", channel="beta")
-    assert _chosen_wheel.follows(tmp_path, _dev_pin(), "stable")
+    assert _chosen_wheel.follows(tmp_path, _edge_pin(), "stable")
 
 
 class Rows(Progress):
@@ -2773,17 +2765,17 @@ class Rows(Progress):
         return lambda _kind, data: self.rows.append((data["id"], data["state"], data.get("detail", "")))
 
 
-NEXT_WHEEL = DEV_WHEEL.replace("0.5.0", "0.6.0")
+NEXT_WHEEL = EDGE_WHEEL.replace("0.5.0", "0.6.0")
 
 
 class NextOnDev(FakeChannels):
     """Dev has a newer release than the installed one."""
 
-    def dev_release(self, timeout):
-        return WheelRelease("0.6.0", NEXT_WHEEL, "a" * 64)
+    def edge_release(self, timeout):
+        return EdgeRelease("0.6.0", NEXT_WHEEL, "a" * 64)
 
 
-GOOD_NOTE = json.dumps({"chosen": DEV_WHEEL, "own": [], "before": []}).encode()
+GOOD_NOTE = json.dumps({"chosen": EDGE_WHEEL, "own": [], "before": []}).encode()
 DAMAGED_NOTES = {
     "text": b"damaged",
     "half": GOOD_NOTE[:40],
@@ -2797,11 +2789,11 @@ DAMAGED_NOTES = {
 @pytest.fixture
 def chosen(tmp_path):
     """An hz whose release a person chose, with a newer one on Dev; its update starts as `hz system update` does."""
-    service = _channels(_dev_pin(), NextOnDev())
+    service = _channels(_edge_pin(), NextOnDev())
     service._state = FileInstallationState(tmp_path)
     service._progress = Rows()
     service.prepare = lambda *_: None  # looks for an interrupted update, which needs a real tool
-    _chosen_wheel.note_chosen(tmp_path, DEV_WHEEL)
+    _chosen_wheel.note_chosen(tmp_path, EDGE_WHEEL)
     assert json.loads((tmp_path / _chosen_wheel.NOTE).read_bytes()) == json.loads(GOOD_NOTE)
     return service
 
@@ -2826,17 +2818,17 @@ def reads(monkeypatch, note, *fail):
 
 
 @pytest.mark.parametrize("damage", DAMAGED_NOTES.values(), ids=DAMAGED_NOTES)
-@pytest.mark.parametrize(("channel", "current"), [("dev", "0.5.0"), ("dev", "0.6.0"), ("stable", "0.5.0")])
+@pytest.mark.parametrize(("channel", "current"), [("edge", "0.5.0"), ("edge", "0.6.0"), ("stable", "0.5.0")])
 def test_an_update_by_hand_ends_every_damage_of_the_note(chosen, tmp_path, damage, channel, current):
     """One byte that is no text ended every form of the update with a UnicodeDecodeError, and it was the way out."""
     note = tmp_path / _chosen_wheel.NOTE
     note.write_bytes(damage)
-    assert not _chosen_wheel.follows(tmp_path, _dev_pin(), channel)
+    assert not _chosen_wheel.follows(tmp_path, _edge_pin(), channel)
     chosen.update(current=current, channel=channel)
-    follows = "Dev" if channel == "dev" else "Stable"
+    follows = "Dev" if channel == "edge" else "Stable"
     [row] = said(chosen)
     assert row.startswith(f"Your earlier choice can't be read; hz {current} may be one. This update follows {follows}")
-    assert _chosen_wheel.follows(tmp_path, _dev_pin(), channel)
+    assert _chosen_wheel.follows(tmp_path, _edge_pin(), channel)
     assert [copy.read_bytes() for copy in note.parent.glob(f"{note.name}.damaged-*")] == [damage]
     chosen._progress.rows.clear()
     chosen.update(current=current, channel=channel)
@@ -2846,9 +2838,9 @@ def test_an_update_by_hand_ends_every_damage_of_the_note(chosen, tmp_path, damag
 @pytest.mark.parametrize("damage", DAMAGED_NOTES.values(), ids=DAMAGED_NOTES)
 def test_naming_the_release_again_keeps_it_after_every_damage(chosen, tmp_path, damage):
     (tmp_path / _chosen_wheel.NOTE).write_bytes(damage)
-    chosen.update(DEV_WHEEL, current="0.5.0")
-    assert _chosen_wheel.unsure(tmp_path, _dev_pin()) is None
-    assert not _chosen_wheel.follows(tmp_path, _dev_pin(), "dev")
+    chosen.update(EDGE_WHEEL, current="0.5.0")
+    assert _chosen_wheel.unsure(tmp_path, _edge_pin()) is None
+    assert not _chosen_wheel.follows(tmp_path, _edge_pin(), "edge")
 
 
 def test_an_update_by_hand_says_which_choice_it_replaces_before_it_does(chosen, tmp_path, monkeypatch):
@@ -2859,7 +2851,7 @@ def test_an_update_by_hand_says_which_choice_it_replaces_before_it_does(chosen, 
         return record(*args, **kwargs)
 
     monkeypatch.setattr(chosen, "_install", install)
-    chosen.update(current="0.5.0", channel="dev")
+    chosen.update(current="0.5.0", channel="edge")
     [row] = before
     assert row.startswith("You chose hz 0.5.0 yourself. This update replaces it if Dev has a newer one")
     assert _chosen_wheel.follows(tmp_path, CorePin("url", f"heinzel @ {NEXT_WHEEL}", NEXT_WHEEL), "stable")
@@ -2870,21 +2862,21 @@ def test_a_note_that_cannot_be_read_for_a_moment_costs_no_choice(chosen, tmp_pat
     """With nothing newer the good note was set aside then, and hz replaced the chosen release by itself later."""
     note = tmp_path / _chosen_wheel.NOTE
     reads(monkeypatch, note, *fail)
-    chosen.update(current="0.6.0", channel="dev")
+    chosen.update(current="0.6.0", channel="edge")
     assert chosen.installs == []
     monkeypatch.undo()
     assert json.loads(note.read_bytes()) == json.loads(GOOD_NOTE)
-    for channel in ("stable", "beta", "dev"):
-        assert not _chosen_wheel.follows(tmp_path, _dev_pin(), channel)
+    for channel in ("stable", "beta", "edge"):
+        assert not _chosen_wheel.follows(tmp_path, _edge_pin(), channel)
 
 
 def test_an_update_by_hand_is_refused_while_the_note_cannot_be_read(chosen, tmp_path, monkeypatch):
     note = tmp_path / _chosen_wheel.NOTE
     reads(monkeypatch, note, 1)
     with pytest.raises(HeinzelError, match=r"\(no free file handles\); nothing was changed\. Try again"):
-        chosen.update(current="0.5.0", channel="dev")
+        chosen.update(current="0.5.0", channel="edge")
     assert (chosen.installs, said(chosen)) == ([], [])
-    assert not _chosen_wheel.follows(tmp_path, _dev_pin(), "dev")
+    assert not _chosen_wheel.follows(tmp_path, _edge_pin(), "edge")
 
 
 def test_only_an_update_by_hand_takes_todays_signed_list_as_a_new_start(tmp_path, monkeypatch):
@@ -2921,22 +2913,22 @@ def test_an_update_by_hand_that_fails_leaves_the_choice(chosen, tmp_path, monkey
 
     monkeypatch.setattr(chosen, "_install", fails)
     with pytest.raises(HeinzelError):
-        chosen.update(current="0.5.0", channel="dev")
-    assert _chosen_wheel.unsure(tmp_path, _dev_pin())
+        chosen.update(current="0.5.0", channel="edge")
+    assert _chosen_wheel.unsure(tmp_path, _edge_pin())
 
 
-@pytest.mark.parametrize("channel", ["beta", "dev"])
+@pytest.mark.parametrize("channel", ["beta", "edge"])
 def test_a_refused_channel_file_keeps_the_version_and_every_place_says_why(channel):
     from heinzel.services.install._channels import ChannelFileError
 
     class Refused(FakeChannels):
-        def dev_release(self, timeout):
+        def edge_release(self, timeout):
             reason = "it expired 2026-12-29 12:00 UTC"
             raise ChannelFileError(reason)
 
-        beta_release = dev_release
+        beta_release = edge_release
 
-    service = _channels(_dev_pin(), Refused())
+    service = _channels(_edge_pin(), Refused())
     with pytest.raises(HeinzelError, match=r"it expired 2026-12-29 12:00 UTC.*hz 0\.9\.100 stays as it is"):
         service.update(current="0.9.100", channel=channel)
     assert service.installs == []

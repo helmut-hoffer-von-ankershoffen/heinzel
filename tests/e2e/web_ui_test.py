@@ -1012,7 +1012,7 @@ def test_docked_media_stays_below_every_overlay_in_mounted_chromium(environment,
     assert result["playbackAdvanced"] is True
     assert result["compactLayouts"][-2:] == [
         {"width": 768, "bounded": True},
-        {"width": 480, "bounded": True},
+        {"width": 390, "bounded": True},
     ]
 
 

@@ -11,7 +11,6 @@ __lazy_modules__ = [
     "heinzel.modules.system.daemon._jobs",
     "heinzel.modules.system.daemon._ledger",
     "heinzel.modules.system.daemon._models",
-    "heinzel.modules.system.daemon._owed_proof",
     "heinzel.modules.system.daemon._runtime",
     "heinzel.modules.system.daemon._wakeups",
 ]
@@ -29,7 +28,6 @@ import time
 from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass, field
 from datetime import datetime, timedelta
-from functools import cached_property, partial
 from typing import TYPE_CHECKING, cast
 
 from pydantic import TypeAdapter
@@ -50,7 +48,6 @@ from heinzel.modules.system.daemon._models import (
     TaskInfo,
     Wake,
 )
-from heinzel.modules.system.daemon._owed_proof import OwedProof
 from heinzel.modules.system.daemon._runtime import TickLog, acquire, describe, lock, release, write_private
 from heinzel.modules.system.daemon._scheduler import (
     DRAIN_SECONDS,
@@ -67,7 +64,6 @@ from heinzel.services.core._activity import sampling
 from heinzel.services.core._durable_state import StateUnreadableError, load, refused_once
 from heinzel.services.core._error_kind import broke
 from heinzel.services.core._job_start import JobStart, job_starts, loaded_lets
-from heinzel.services.install import _replaced_files, _start_check
 
 if TYPE_CHECKING:
     from datetime import tzinfo
@@ -83,8 +79,6 @@ SUPERVISOR_LOCK = "supervisor.lock"
 RESUME_REQUESTS = "resume-requests.json"
 KEEPING_LABELS = {"org:calendar-reminders": "Calendar reminders"}
 """Plain words for why the service keeps running, by resident task (e9g0); others show their id."""
-PROOF_LOOK = 1.0
-"""Seconds between two looks whether the proof of a new version's start is done (`StartProof`)."""
 
 
 TRIED = "It is tried at its next time, at most once an hour, and runs again when that finishes in time"
@@ -104,13 +98,6 @@ class ResidentService:
     """`serve`, `run-job` and `resume-job` of DaemonService; their state lives on the service."""
 
     _starting_alone: Sequence[str] = ()
-    _proof: "StartProof | None" = None
-    """What this version's start still owes; the other question, whether a newer hz starts, is `_new_hz`'s."""
-    _owed: OwedProof | None = None
-    _finishing: bool = False
-    """Whether the jobs wait for a change that ended half way (`_owed`)."""
-    _outdated = False
-    """Whether such a change ended with another hz than this process started from."""
 
     if TYPE_CHECKING:
         _clock: Callable[[], datetime]
@@ -131,7 +118,6 @@ class ResidentService:
         def _begin_handover_observation(self) -> tuple[str, str, dict[str, int]] | None: ...
         def _settle_handover_locked(self, observed: tuple[str, str, dict[str, int]] | None, now: datetime) -> None: ...
         def _handover_pending(self) -> bool: ...
-        def change_left(self) -> bool: ...
         def _read_state(self, name: str) -> dict[str, str | int]: ...
         def _mode(self) -> str: ...
         def _unit_paths(self) -> list[Path]: ...
@@ -351,12 +337,12 @@ class ResidentService:
             scheduler.request_drain()
             stop.set()
 
-        self._proof = StartProof(self, held) if manager_bound else None
-        self._owed = OwedProof(self._kernel, self.state_dir.parent, self._clock, self.change_left)
+        attested = not manager_bound
         count = 0
         with Wakeups(drain) as wakeups:
             try:
                 while not stop.is_set() and (loops is None or count < loops):
+                    attested = attested or self._attest_start()
                     delay = self._loop_once(scheduler, started, manager_bound=manager_bound)
                     count += 1
                     if loops is not None and count >= loops:
@@ -449,70 +435,12 @@ class ResidentService:
         return [job for job in cast("list[object]", jobs) if isinstance(job, str)] if isinstance(jobs, list) else []
 
     def _loop_once(self, scheduler: Scheduler, started: datetime, *, manager_bound: bool) -> float:
-        """One look at the jobs; the seconds until the next.
-
-        A part that needs files an update replaced fails by itself: the jobs go on, and whether the new hz starts is
-        asked beside them.
-
-        Raises:
-            RestartingError: Once it does: launchd or systemd then starts it. Until then this process stays.
-        """
         scheduler.paused = self.paused
-        parts = (
-            partial(self._consume_resume_requests, scheduler),
-            partial(self._step, scheduler),
-            partial(self._write_heartbeat, scheduler, started, manager_bound=manager_bound),
-            partial(self._beside, scheduler),  # never before the first job
-        )
-        waits: list[float] = []
-        lacking: _replaced_files.RestartingError | None = None
-        for part in parts:
-            try:
-                with _replaced_files.answering():
-                    if (wait := part()) is not None:
-                        waits.append(wait)
-            except _replaced_files.RestartingError as exc:
-                lacking = exc
-        if lacking is None:
-            return min(waits)
-        start = self._new_hz.ask()
-        if start is not None and start.version is not None:
-            raise lacking
-        again = _start_check.SOON if start is None else _start_check.LATER
-        return min([*waits, again.total_seconds()])
-
-    def _beside(self, scheduler: Scheduler) -> float | None:
-        """Look at what an update left and at the proof of this version's start; the seconds until the next look.
-
-        Raises:
-            RestartingError: If the end of a change that was left put another hz in place, such as the old one.
-        """
-        left = self._owed is not None and self._owed.left
-        waited, self._finishing = self._finishing, self._owed is not None and self._owed.look()
-        if left and self._owed is not None and not self._owed.left:
-            self._outdated = _replaced_files.replaced()
-        if self._finishing:  # a change that ended half way: the jobs wait for it, and the proof as well
-            return PROOF_LOOK
-        if waited:
-            scheduler.admit_again()
-            return 0.0
-        if self._outdated:  # the jobs start from the files, so they run the other hz already
-            raise _replaced_files.RestartingError
-        if self._proof is None:
-            return None
-        if not self._proof.settled():
-            return PROOF_LOOK
-        self._proof = None
-        return 0.0  # it held jobs back: look at them at once
-
-    @staticmethod
-    def _step(scheduler: Scheduler) -> float:
+        self._consume_resume_requests(scheduler)
         with activity.head("scheduler"):
-            return scheduler.step()
-
-    @cached_property
-    def _new_hz(self) -> _start_check.Beside:
-        return _start_check.Beside()
+            delay = scheduler.step()
+        self._write_heartbeat(scheduler, started, manager_bound=manager_bound)
+        return delay
 
     def _spawner(self) -> Spawner:
         """Children run this interpreter's hz, the same code as the supervisor, with its environment."""
@@ -529,23 +457,16 @@ class ResidentService:
             starts=starts,
         )
 
-    def observe_start(self) -> tuple[str, str, dict[str, int]] | None:
-        """Read what a pending handover wants to know: the whole tool, twice. Takes no lock, so jobs run meanwhile."""
-        return self._begin_handover_observation()
-
-    def attest_start(self, observed: tuple[str, str, dict[str, int]] | None, *, ticking: bool) -> bool:
-        """Complete a pending handover as a manager-bound tick did; False while a lifecycle writer is busy.
-
-        `ticking`: this process holds the tick lock already, for the jobs it runs.
-        """
+    def _attest_start(self) -> bool:
+        """Complete a pending handover as a manager-bound tick did; False while a lifecycle writer is busy."""
         now = self._clock()
         with lock(self.state_dir / "lifecycle.lock") as lifecycle:
             if not lifecycle or not self._clear_after_recovery_locked():
                 return False
-            with contextlib.nullcontext(enter_result=True) if ticking else lock(self.state_dir / "tick.lock") as tick:
+            with lock(self.state_dir / "tick.lock") as tick:
                 if not tick:
                     return False
-                self._settle_handover_locked(observed, now)
+                self._settle_handover_locked(self._begin_handover_observation(), now)
         return True
 
     def _write_heartbeat(
@@ -572,32 +493,6 @@ class ResidentService:
             if type(interval) is int and interval > 0:
                 heartbeat["interval_minutes"] = interval
         write_private(self.state_dir / "heartbeat.json", json.dumps(heartbeat, indent=2) + "\n")
-
-
-class StartProof:
-    """The proof of a new version's start, on a thread beside the jobs (ADR 0169).
-
-    It reads the whole tool, which took 14 seconds on a busy Mac. No job waits for that: what runs them is the code
-    that would be proven, and it runs already. Only the last step, writing down what was seen, takes the locks.
-    """
-
-    def __init__(self, service: "ResidentService", held: Sequence[object]) -> None:
-        """For `service`, whose jobs hold the tick lock while `held` is not empty."""
-        self._service, self._held = service, held
-        self._observed: tuple[str, str, dict[str, int]] | None = None
-        self._thread: threading.Thread | None = None
-
-    def _observe(self) -> None:
-        with contextlib.suppress(Exception):  # nothing observed: settled as such, as a tick did
-            self._observed = self._service.observe_start()
-
-    def settled(self) -> bool:
-        """Whether it is done; the first call starts it, and so comes after the first round of jobs."""
-        if self._thread is None:
-            self._thread = threading.Thread(target=self._observe, name="hz-start-proof", daemon=True)
-            self._thread.start()
-            return False
-        return not self._thread.is_alive() and self._service.attest_start(self._observed, ticking=bool(self._held))
 
 
 @dataclass(frozen=True, slots=True)

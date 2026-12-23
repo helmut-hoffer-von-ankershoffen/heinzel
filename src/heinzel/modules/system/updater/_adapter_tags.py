@@ -22,9 +22,9 @@ REPOSITORIES = frozenset(
 OWNER_REPOSITORIES = REPOSITORIES | frozenset(
     {("helmut-hoffer-von-ankershoffen", "heinzel-media"), ("helmut-hoffer-von-ankershoffen", "heinzel-acme")}
 )
-"""The maintainer's repositories whose tagged plugin releases install at once on Dev, as GitHub owner and name,
+"""The maintainer's repositories whose tagged plugin releases install at once on edge, as GitHub owner and name,
 matched whole (never by prefix): the first-party ones and the maintainer's own plugin repositories (ADR 0137, 18 Dec).
-A plugin followed from any other repository waits the minimum age on Dev too."""
+A plugin followed from any other repository waits the minimum age on edge too."""
 PATTERN = re.compile(r"refs/tags/[A-Za-z0-9][A-Za-z0-9_.-]*/v(\*|\d[\dA-Za-z.+-]*)", re.ASCII)
 """A release tag pattern: `refs/tags/<distribution>/v*` or one exact `refs/tags/<distribution>/vX.Y.Z`."""
 REF = re.compile(r"refs/tags/[A-Za-z0-9][A-Za-z0-9_.-]*/v\d[\dA-Za-z.+-]*(\^\{\})?", re.ASCII)

@@ -370,7 +370,7 @@ private final class TestClock: @unchecked Sendable {
         let slow = (1...6).map { URL(string: "https://old\($0).tailnet.ts.net")! }
         let origins = [pro] + slow
         let clock = TestClock(Date(timeIntervalSince1970: 1_900_000_000))
-        let rc7 = WorkspacePublicVersion(version: "0.9.99rc7", installed: "0.9.99rc7", channel: "dev")
+        let rc7 = WorkspacePublicVersion(version: "0.9.99rc7", installed: "0.9.99rc7", channel: "edge")
         let prober: @Sendable (URL) async -> WorkspaceHostProbe = { origin in
             if origin == pro { return WorkspaceHostProbe(.online, nil) }
             try? await Task.sleep(for: .milliseconds(20))
@@ -429,7 +429,7 @@ private final class TestClock: @unchecked Sendable {
             ledger: ledger, network: true, recorded: records, now: expires, needsSignIn: { _, _ in false },
             session: { _ in nil }).first!
         precondition(stale.versionText.hasPrefix("v0.9.99rc7 · Dev · last seen "), stale.versionText)
-        let next = WorkspacePublicVersion(version: "0.9.99rc7", installed: "0.9.99rc8", channel: "dev")
+        let next = WorkspacePublicVersion(version: "0.9.99rc7", installed: "0.9.99rc8", channel: "edge")
         ledger.recordVersion(next, for: pro, at: expires)
         precondition(ledger.liveRelease(pro, now: expires) == next)
         precondition(ledger.liveRelease(pro, now: expires - 1) == nil)
@@ -451,13 +451,13 @@ private final class TestClock: @unchecked Sendable {
     }
 
     static func verifyPublicRelease() {
-        let full = Endpoint.publicRelease(from: Data(#"{"version":"0.9.99rc7","installed":"0.9.99rc7","channel":"dev"}"#.utf8))
-        precondition(full == WorkspacePublicVersion(version: "0.9.99rc7", installed: "0.9.99rc7", channel: "dev"))
+        let full = Endpoint.publicRelease(from: Data(#"{"version":"0.9.99rc7","installed":"0.9.99rc7","channel":"edge"}"#.utf8))
+        precondition(full == WorkspacePublicVersion(version: "0.9.99rc7", installed: "0.9.99rc7", channel: "edge"))
         // An older Mac answers the version alone; an unknown channel is not shown.
         precondition(Endpoint.publicRelease(from: Data(#"{"version":"0.9.98"}"#.utf8)) == WorkspacePublicVersion(version: "0.9.98"))
         let odd = Endpoint.publicRelease(from: Data(#"{"version":"0.9.98","installed":null,"channel":"nightly"}"#.utf8))
         precondition(odd == WorkspacePublicVersion(version: "0.9.98"))
-        precondition(Endpoint.publicVersion(from: Data(#"{"version":"0.9.99rc7","channel":"dev"}"#.utf8)) == "0.9.99rc7")
+        precondition(Endpoint.publicVersion(from: Data(#"{"version":"0.9.99rc7","channel":"edge"}"#.utf8)) == "0.9.99rc7")
         print("PASS: the public answer carries the exact release, the installed one and the channel")
     }
 

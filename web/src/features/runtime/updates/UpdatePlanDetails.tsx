@@ -42,7 +42,7 @@ export function UpdatePlanDetails({
         <div>
           <p className="text-xs text-muted-foreground">{t("updates.plan.changes")}</p>
           <ul aria-label={t("updates.plan.changes")} className="space-y-1">
-            {/* On Dev and main the plan's own line says what happens to hz: no version names that build. */}
+            {/* On edge and main the plan's own line says what happens to hz: no version names that build. */}
             {target.build && plan.core && <li className="break-words">{plan.core}</li>}
             {target.core && (
               <li>

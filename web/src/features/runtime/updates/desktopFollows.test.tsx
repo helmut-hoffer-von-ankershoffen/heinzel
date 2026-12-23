@@ -1,14 +1,11 @@
 // The night of 22 December (bead heinzel-management-bc8p1): hz updated itself, one daemon job ran every minute, the
 // screen was locked and the app's window stayed open untouched. The app must follow then, and never over someone's use.
-import { QueryClient, QueryClientProvider, useQuery } from "@tanstack/react-query";
 import { act, renderHook } from "@testing-library/react";
-import type { ReactNode } from "react";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { TYPING_MS } from "./appUse";
 import type { UpdateStatus } from "./controller";
-import { appWord, desktopRestartTarget, restartRefused, useDesktopCountdown } from "./desktopCountdown";
-import { updateStatusPoll } from "./statusQuery";
-import { registerAppUse, registerReloadHold } from "./work";
+import { restartRefused, useDesktopCountdown } from "./desktopCountdown";
+import { registerAppUse } from "./work";
 
 const album = { playing: false };
 
@@ -165,7 +162,6 @@ it("asks the desktop only while nothing else holds a restart that is wanted", as
   off.unmount();
   const { rerender, result } = follow();
   rerender({ idle: false });
-  inUse.mockClear(); // it was asked at the first look, while it was idle
   await wait(60_000);
   expect(inUse).not.toHaveBeenCalled();
   rerender({ idle: true });
@@ -345,113 +341,4 @@ it("tries again later when the server refused, but not after a cancel", async ()
   act(() => result.current.cancel());
   await wait(3_600_000);
   expect(restart).toHaveBeenCalledTimes(2);
-});
-
-/** The footer as it runs in the app: it asks hz, and restarts the app on what hz says. */
-const asking = (answer: (ask: number, url: string) => Promise<Response>) => {
-  const urls: string[] = [];
-  vi.stubGlobal(
-    "fetch",
-    vi.fn((request: Request) => {
-      urls.push(request.url);
-      const reply = answer(urls.length, request.url);
-      return new Promise<Response>((resolve, reject) => {
-        request.signal.addEventListener("abort", () => reject(new DOMException("gone", "AbortError")));
-        reply.then(resolve, reject);
-      });
-    }),
-  );
-  const client = new QueryClient();
-  const restart = vi.fn();
-  const page = renderHook(
-    () => {
-      const status = useQuery({ queryKey: ["update-status"], ...updateStatusPoll(true) }).data;
-      return useDesktopCountdown(
-        desktopRestartTarget(status),
-        status !== undefined,
-        status?.app_idle !== false,
-        restart,
-      );
-    },
-    {
-      wrapper: ({ children }: { children: ReactNode }) => (
-        <QueryClientProvider client={client}>{children}</QueryClientProvider>
-      ),
-    },
-  );
-  return { ...page, restart, urls };
-};
-const BEHIND = {
-  current: "0.9.99rc36",
-  app_idle: true,
-  desktop: { version: "0.9.99rc35", variant: "native", behind: true },
-};
-const never = () => new Promise<Response>(() => {});
-/** An answer that needs no real turn of the event loop to be read. */
-const said = (body: unknown) => ({ ok: true, json: async () => body }) as Response;
-
-it("follows although an answer was lost while hz restarted (the Pro, 23 December, 03:23)", async () => {
-  inView(false);
-  const { restart, urls } = asking(async (ask) => (ask === 1 ? never() : said(BEHIND)));
-  await wait(3_000);
-  expect(restart).not.toHaveBeenCalled();
-  await wakes(1); // awake for 5 seconds: enough for a second question, the app's answer and the restart
-  expect(urls.length).toBeGreaterThan(1);
-  expect(restart).toHaveBeenCalledTimes(1);
-});
-
-it("goes on asking an hz that answers nothing at all, twice for each time it is asked", async () => {
-  const { restart, urls } = asking(never);
-  await wait(60_000);
-  expect(urls.length).toBeGreaterThanOrEqual(6);
-  expect(urls.length).toBeLessThanOrEqual(9);
-  expect(restart).not.toHaveBeenCalled();
-});
-
-it("tells hz that someone cancelled the restart, until the next version", async () => {
-  const { urls, result } = asking(async (ask) => said(ask < 12 ? BEHIND : { ...BEHIND, current: "0.9.99rc37" }));
-  await wait(10_000);
-  act(() => result.current.cancel());
-  await wait(6_000);
-  expect(new URL(urls.at(-1) ?? "").search).toBe("?app=cancelled");
-  await wait(20_000);
-  expect(new URL(urls.at(-1) ?? "").search).toBe("?app=free");
-});
-
-it("says free only when the desktop has just answered as well", async () => {
-  expect(appWord()).toBe("unknown"); // nobody asked it: something may be open in the built-in browser
-  const { urls } = asking(async () => said(BEHIND));
-  await wait(5_000);
-  expect(appWord()).toBe("free");
-  inUse.mockImplementation(never as never);
-  sleep(295_000);
-  await wait(1_500);
-  expect(appWord()).toBe("unknown"); // what it said before the page slept is no answer
-  await wait(20_000);
-  expect(appWord()).toBe("desktop"); // one that does not answer counts as in use
-  expect(new URL(urls[0] ?? "").search).toBe("?app=unknown");
-});
-
-it("tells hz what of the app is in use, and only from this Mac's own app", async () => {
-  album.playing = true;
-  const quiet = registerAppUse(() => album.playing);
-  expect(appWord()).toBe("sound");
-  album.playing = false;
-  let turn = true;
-  const done = registerReloadHold(() => turn);
-  expect(appWord()).toBe("draft");
-  turn = false;
-  const dialog = document.createElement("div");
-  dialog.setAttribute("role", "dialog");
-  document.body.append(dialog);
-  expect(appWord()).toBe("dialog");
-  dialog.remove();
-  inUse.mockResolvedValue(true);
-  const { urls } = asking(async () => said(BEHIND));
-  await wait(10_000);
-  expect(new URL(urls.at(-1) ?? "").search).toBe("?app=desktop");
-  vi.stubGlobal("heinzelDesktop", undefined);
-  expect(appWord()).toBeNull();
-  quiet();
-  done();
 });

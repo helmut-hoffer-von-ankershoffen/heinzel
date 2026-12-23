@@ -55,7 +55,7 @@ def test_an_oversized_or_hard_linked_file_is_refused(folder):
     big = _write(folder / "big", b"x" * (files.LIMIT + 1))
     with pytest.raises(HeinzelError, match="could not be verified"):
         recovery_file(big)
-    assert len(recovery_file(_write(folder / "at-the-limit", b"x" * files.LIMIT)).content) == files.LIMIT
+    assert len(recovery_file(_write(folder / "edge", b"x" * files.LIMIT)).content) == files.LIMIT
 
     original = _write(folder / "original")
     os.link(original, folder / "linked")
