@@ -93,8 +93,9 @@ def test_expired_budget_does_not_open_files(record, monkeypatch):
     def fail(*args, **kwargs):
         pytest.fail("expired observations must not open records")
 
-    monkeypatch.setattr(os, "open", fail)
-    assert cached_observation(record[0], record[1].name, -1).state == "unknown"
+    with monkeypatch.context() as patched:  # back before the test's folder is deleted
+        patched.setattr(os, "open", fail)
+        assert cached_observation(record[0], record[1].name, -1).state == "unknown"
 
 
 def test_declaration_rejects_path_traversal():

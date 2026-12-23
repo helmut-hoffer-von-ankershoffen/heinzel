@@ -45,20 +45,39 @@ from heinzel.modules.system.plugin._stall_guard import StallGuard
 
 if sys.argv[2] == "deaf":  # a hang the interrupt can't reach either, as in a blocked system call
     signal.pthread_sigmask(signal.SIG_BLOCK, {signal.SIGUSR2})
-# No race with a busy machine: the limit passes once the child runs, and a change that hears has time to roll back.
+# No race with a busy machine: the clock stands until the child runs and is a second further at each reading after that,
+# so the limit passes then, whichever thread is late. A change that hears has time to roll back.
 graces, running = [0.1, 0.1 if sys.argv[2] == "deaf" else 50], []
+readings, seconds = [], []
+
+
+def clock():
+    readings.append(True)
+    seconds.extend(running)
+    return float(len(seconds))
+
+
+def watch(guard, watch=StallGuard._watch):
+    while sys.argv[3] == "guard-late" and not running:
+        time.sleep(0.01)
+    watch(guard)
+
+
+StallGuard._watch = watch
 guard = partial(
     StallGuard,
     limit=timedelta(seconds=0.5),
     grace=SimpleNamespace(total_seconds=lambda: graces.pop(0)),
     poll=timedelta(seconds=0.1),
     command=True,
-    clock=lambda: float(len(running)),
+    clock=clock,
 )
 try:
     receipts = PluginReceipts(Path(sys.argv[1]), guard=guard)
     with receipts.installing(), receipts.guarding():
         deaf = "import signal, time; signal.signal(signal.SIGTERM, signal.SIG_IGN); time.sleep(120)"
+        while sys.argv[3] == "child-late" and len(readings) < 3:  # the guard has looked twice and saw no child
+            time.sleep(0.01)
         child = subprocess.Popen([sys.executable, "-c", deaf])
         print(child.pid, flush=True)
         running.append(child.pid)
@@ -159,9 +178,9 @@ def _wait(done: Callable[[], bool]) -> None:
         time.sleep(scaled(0.02))
 
 
-def _stalled_command(tmp_path: Path, mode: str) -> tuple[subprocess.Popen[str], int, list[str]]:
+def _stalled_command(tmp_path: Path, mode: str, late: str) -> tuple[subprocess.Popen[str], int, list[str]]:
     process = subprocess.Popen(
-        [sys.executable, "-c", _STALLED_ADD, str(tmp_path), mode], stdout=subprocess.PIPE, text=True
+        [sys.executable, "-c", _STALLED_ADD, str(tmp_path), mode, late], stdout=subprocess.PIPE, text=True
     )
     assert process.stdout is not None
     try:
@@ -182,8 +201,9 @@ def _stalled_command(tmp_path: Path, mode: str) -> tuple[subprocess.Popen[str], 
 
 
 @pytest.mark.timeout(30)  # a real interpreter that imports hz and stalls past its limit and grace
-def test_a_stalled_command_is_interrupted_rolls_back_and_releases_the_lock(tmp_path: Path) -> None:
-    process, child, lines = _stalled_command(tmp_path, "hears")
+@pytest.mark.parametrize("late", ["guard-late", "child-late"])
+def test_a_stalled_command_is_interrupted_rolls_back_and_releases_the_lock(tmp_path: Path, late: str) -> None:
+    process, child, lines = _stalled_command(tmp_path, "hears", late)
     assert process.returncode == 1  # its own failure path, not an exit that skips it
     assert lines == ["rolled", "back", "StalledChangeError"]
     with PluginReceipts(tmp_path).installing():  # the lock went the usual way
@@ -198,8 +218,9 @@ def test_a_stalled_command_is_interrupted_rolls_back_and_releases_the_lock(tmp_p
 
 
 @pytest.mark.timeout(30)
-def test_a_command_the_interrupt_cant_reach_is_ended_and_its_lock_goes_with_it(tmp_path: Path) -> None:
-    process, _, lines = _stalled_command(tmp_path, "deaf")
+@pytest.mark.parametrize("late", ["guard-late", "child-late"])
+def test_a_command_the_interrupt_cant_reach_is_ended_and_its_lock_goes_with_it(tmp_path: Path, late: str) -> None:
+    process, _, lines = _stalled_command(tmp_path, "deaf", late)
     assert process.returncode == STALLED_EXIT
     assert lines == []
     with PluginReceipts(tmp_path).installing():
