@@ -1,13 +1,17 @@
 """The settings a chat may not change, and the limits its actions run under (ADR 0045).
 
-Both kinds of a chat's writes are held to them: what the person confirmed, whatever module it is of, and what a plugin's
-operation marked `direct` does without asking once the owner allowed it. Core's own direct writes are not: each is
-reviewed in `tests/unit/modules/runner_chat_limits_test.py`, and some write one guarded setting on purpose.
+What the person confirmed is held to them, whatever module it is of, and so is every operation of a plugin that runs
+without asking: one marked `direct`, once the owner allowed it, and one that says it only reads. Core's own direct
+writes are not: each is reviewed in `tests/unit/modules/runner_chat_limits_test.py`, and some write one guarded setting
+on purpose.
 """
 
 from collections.abc import Callable
 from contextlib import AbstractContextManager
 from dataclasses import dataclass
+from typing import Any
+
+from pydantic_core import to_jsonable_python
 
 from heinzel.services.core._chat_limits import confirmed_in_chat
 from heinzel.services.core._config_problem import HasSettings, tables_of
@@ -72,10 +76,13 @@ def chat_limits(kernel: HasSettings) -> AbstractContextManager[None]:
     return confirmed_in_chat(lambda key: setting_refusal(key, SettingNames.of(kernel)))
 
 
-def limited[**P, T](kernel: HasSettings, run: Callable[P, T], *args: P.args, **kwargs: P.kwargs) -> T:
-    """Run what a person confirmed in a chat under its limits."""
+def limited[**P](kernel: HasSettings, run: Callable[P, object], *args: P.args, **kwargs: P.kwargs) -> Any:  # noqa: ANN401 - JSON
+    """What `run`, confirmed in a chat, returns as plain JSON data; both, the call and its answer, under the limits.
+
+    An operation may yield its answer, or work it out only while it is written down.
+    """
     with chat_limits(kernel):
-        return run(*args, **kwargs)
+        return to_jsonable_python(run(*args, **kwargs), fallback=str)
 
 
 __all__ = ["GUARDED_SETTINGS", "SettingNames", "canonical", "chat_limits", "limited", "setting_refusal"]

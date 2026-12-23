@@ -1,7 +1,7 @@
 """What an action of a chat may not do, checked where it would happen, whatever operation asks for it.
 
 A chat refuses the operations it knows to install code or to change a guarded setting. That list goes by name; this one
-goes by the act: while a confirmed action or a plugin's direct write runs, here or in a thread it started, the
+goes by the act: while a confirmed action or an operation of a plugin runs, here or in a thread it started, the
 configuration writer and the installer ask here first, so an operation nobody listed can't do it either (ADR 0045).
 """
 

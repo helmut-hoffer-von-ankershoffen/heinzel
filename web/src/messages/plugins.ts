@@ -19,7 +19,7 @@ export const plugins = {
   "contrib.toggle.details": "Details",
   "contrib.toggle.copyUrl": "Copy link",
   "contrib.toggle.linkHour": "Opens for an hour; a device that opens it stays signed in",
-  "contrib.toggle.linkPaired": "This link signs nobody in. The Mac app copies one that does.",
+  "contrib.toggle.linkPaired": "This link signs nobody in. One copied where hz runs does.",
   "contrib.toggle.copyAppLink": "Copy app link",
   "contrib.toggle.shareUrl": "Share",
   "contrib.toggle.shareFailed": "Could not share the link; copy it instead.",
