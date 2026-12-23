@@ -38,9 +38,13 @@ def test_a_damaged_file_is_told_once_per_process_when_nothing_can_be_written(set
     durable.set_aside(path, "The tokens")
     monkeypatch.setattr(_told, "remember", lambda directory, name: None)
     service = NotifyService(settings, NotifySettings(working_hours=False), {})
+    asked = []
+    emit_once = service.emit_once
+    service.emit_once = lambda *args, **kwargs: asked.append(kwargs["key"]) or emit_once(*args, **kwargs)
     for _ in range(3):
-        service._looked_for_copies = float("-inf")
+        service._damaged._looked = float("-inf")
         service.recent()
+    assert len(asked) == 1  # base without the memory: asked 3 times; the notice key alone hid the repeats
     assert len([n for n in service.store.read() if n.key.startswith("damaged:")]) == 1
 
 

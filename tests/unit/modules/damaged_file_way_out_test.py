@@ -75,8 +75,8 @@ def test_a_file_set_aside_is_told_once_whichever_process_did_it(settings):
     copy = durable.set_aside(path, "The push devices")
     assert copy is not None
     service = NotifyService(settings, NotifySettings(), {})  # a process that never saw it happen
-    service.recent()
-    service._looked_for_copies = float("-inf")
+    assert [n for n in service.recent() if n.key.startswith("damaged:")]  # told by the first look of this process
+    service._damaged._looked = float("-inf")
     service.recent()
     notices = [n for n in service.recent() if n.key.startswith("damaged:")]
     assert len(notices) == 1  # base: only the process that did it told, and only on its next pop-up

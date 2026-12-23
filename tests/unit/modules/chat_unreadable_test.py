@@ -145,3 +145,23 @@ def test_a_chat_set_aside_is_no_longer_found_and_a_healthy_one_is_refused(tmp_pa
             (kept / "session.json").chmod(0o600)  # readable again by then
         assert store.find_personal_chat(mine) is None  # base: found under its new name, refused for good
         assert store.heinzel_actions(HEINZEL_B) != actions  # a new one: no "not a chat session id"
+
+
+@pytest.mark.parametrize("what", ["session", "proposals"])
+def test_a_chat_with_bytes_that_are_no_text_stops_nothing_and_can_be_set_aside(tmp_path, what):
+    from heinzel import HeinzelError
+
+    current, _, store = _chats(tmp_path)
+    with current.local("cli"):
+        fine = store.create(None)
+        broken = store.create(None)
+        target = "session.json" if what == "session" else "proposals.jsonl"
+        (store.root / broken.id / target).write_bytes(b"\xff\xfe\x00\x81 not text \xc3\x28")
+        with pytest.raises(HeinzelError, match="--set-aside"):  # base: UnicodeDecodeError, a crash
+            store.load(broken.id)
+        assert [summary.id for summary in store.sessions()] == [fine.id]  # the list goes on
+        assert store.create(None)  # a new chat
+        assert store.heinzel_actions(HEINZEL_B)  # a new Heinzel
+        store.remove(broken.id, set_aside=True)  # base: crashed too
+        assert not (store.root / broken.id).exists()
+        assert list(store.root.glob(f".{broken.id}.damaged-*"))
