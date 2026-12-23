@@ -288,7 +288,7 @@ def teller(kernel: Kernel) -> Callable[[str, str], None]:
             title,
             line,
             route="/",
-            command="hz system config list",
+            command="hz system config show",
             key=f"meetings-extend:{hashlib.sha256(f'{title}{line}'.encode()).hexdigest()[:16]}",
         )
 

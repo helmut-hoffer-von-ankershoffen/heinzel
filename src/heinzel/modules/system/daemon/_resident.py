@@ -61,6 +61,7 @@ from heinzel.modules.system.daemon._task_state import Task
 from heinzel.modules.system.daemon._wakeups import Wakeups
 from heinzel.services.core import _activity_recorder as activity
 from heinzel.services.core._activity import sampling
+from heinzel.services.core._durable_state import StateUnreadableError, load, refused_once
 from heinzel.services.core._job_start import JobStart, job_starts, loaded_lets
 
 if TYPE_CHECKING:
@@ -82,6 +83,14 @@ KEEPING_LABELS = {"org:calendar-reminders": "Calendar reminders"}
 TRIED = "It is tried at its next time, at most once an hour, and runs again when that finishes in time"
 NEEDS_ANOTHER_VERSION = "It runs again with another version of hz or of its plugin"
 """What lifts a quarantine for running too long (another version does too), and any other."""
+
+
+def _parse_requests(text: str) -> list[str]:
+    data: object = json.loads(text)
+    if not isinstance(data, list):
+        msg = "not a list"
+        raise ValueError(msg)  # noqa: TRY004 - read as damage by `load`
+    return [item for item in cast("list[object]", data) if isinstance(item, str)]
 
 
 class ResidentService:
@@ -194,11 +203,8 @@ class ResidentService:
         return self._nudged(pending)
 
     def _resume_requests(self) -> list[str]:
-        try:
-            data = json.loads((self.state_dir / RESUME_REQUESTS).read_text(encoding="utf-8"))
-        except (OSError, ValueError):
-            return []
-        return [item for item in cast("list[object]", data) if isinstance(item, str)] if isinstance(data, list) else []
+        """The jobs waiting to be resumed; a file that can't be read refuses (`StateUnreadableError`), never "none"."""
+        return load(self.state_dir / RESUME_REQUESTS, "The list of jobs to resume", _parse_requests, list)
 
     def _consume_resume_requests(self, scheduler: Scheduler) -> None:
         if not (self.state_dir / RESUME_REQUESTS).exists():
@@ -206,7 +212,12 @@ class ResidentService:
         with lock(self.state_dir / "resume.lock") as acquired:
             if not acquired:
                 return
-            for job in self._resume_requests():
+            try:
+                pending = self._resume_requests()
+            except StateUnreadableError as refused:  # keep the file; the next loop looks again, said once
+                refused_once(refused, self.state_dir / RESUME_REQUESTS)
+                return
+            for job in pending:
                 scheduler.resume(job)
             (self.state_dir / RESUME_REQUESTS).unlink(missing_ok=True)
 

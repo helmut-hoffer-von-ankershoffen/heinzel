@@ -51,7 +51,7 @@ class ProposedCall:
     arguments: dict[str, JsonValue] = field(default_factory=dict[str, JsonValue])
     """The arguments the agent passed, as JSON; confirming runs exactly these."""
     command: str
-    """The call as a person reads it: `hz system config set --key ... --value ...`."""
+    """The call as a person reads it: `hz system config set org.role lead`."""
 
 
 @_published(_CHAT)

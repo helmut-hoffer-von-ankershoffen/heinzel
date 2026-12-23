@@ -159,7 +159,9 @@ def test_expiring_receipts_compact_without_replaying_on_clock_rollback(make, set
         NoticeKind.CALENDAR, "Meeting", "Next", key="new", expires=clock.now + timedelta(minutes=5), **args
     )
     state = json.loads((settings.state_dir / "notify" / "notices.json").read_text())
-    assert len(state["expiring_keys"]) == 1
+    assert (
+        len(state["expiring_keys"]) == 2
+    )  # an expired key is kept for a day: a clock that was ahead may be right again
     clock.now = start
     assert make(calendar=True, working_hours=False).emit_once(
         NoticeKind.CALENDAR, "Meeting", "Soon", key="old", expires=start + timedelta(minutes=5), **args
@@ -168,7 +170,40 @@ def test_expiring_receipts_compact_without_replaying_on_clock_rollback(make, set
     assert next(notice for notice in service.recent() if notice.key == "old").held == "expired"
 
 
-def test_missing_expiring_receipts_fail_closed(make, settings, clock):
+def test_expired_receipts_are_compacted_after_a_day(make, settings, clock):
+    service = make(calendar=True, working_hours=False)
+    args = {"route": "/", "command": "hz org agenda"}
+    assert service.emit_once(
+        NoticeKind.CALENDAR, "Meeting", "Soon", key="old", expires=clock.now + timedelta(minutes=5), **args
+    )
+    clock.now += timedelta(days=2)
+    assert service.emit_once(
+        NoticeKind.CALENDAR, "Meeting", "Next", key="new", expires=clock.now + timedelta(minutes=5), **args
+    )
+    state = json.loads((settings.state_dir / "notify" / "notices.json").read_text())
+    assert len(state["expiring_keys"]) == 1
+
+
+def test_a_reminder_is_not_told_twice_when_the_clock_was_ahead_for_a_moment_and_is_right_again(make, settings, clock):
+    service = make(calendar=True, working_hours=False)
+    start = clock.now
+    args = {"route": "/", "command": "hz org agenda"}
+    assert service.emit_once(
+        NoticeKind.CALENDAR, "Meeting", "Soon", key="old", expires=start + timedelta(minutes=30), **args
+    )
+    clock.now = start + timedelta(minutes=45)  # the clock is ahead: the first reminder looks expired
+    assert service.emit_once(
+        NoticeKind.CALENDAR, "Meeting", "Next", key="next", expires=clock.now + timedelta(minutes=30), **args
+    )
+    clock.now = start + timedelta(minutes=1)  # right again, and the planner asks about the first one once more
+    told_again = service.emit_once(
+        NoticeKind.CALENDAR, "Meeting", "Soon", key="old", expires=start + timedelta(minutes=30), **args
+    )
+    assert told_again  # the answer is "recorded", but it is the earlier notice: no second one
+    assert [n.key for n in service.recent()].count("old") == 1
+
+
+def test_missing_expiring_receipts_set_the_file_aside_and_notices_go_on(make, settings, clock):
     service = make(calendar=True, working_hours=False)
     args = {"route": "/", "command": "hz org agenda", "key": "calendar"}
     assert service.emit_once(NoticeKind.CALENDAR, "Meeting", "Soon", expires=clock.now + timedelta(minutes=5), **args)
@@ -176,10 +211,9 @@ def test_missing_expiring_receipts_fail_closed(make, settings, clock):
     state = json.loads(path.read_text())
     del state["expiring_keys"]
     path.write_text(json.dumps(state))
-    assert not service.emit_once(
-        NoticeKind.CALENDAR, "Meeting", "Soon", expires=clock.now + timedelta(minutes=5), **args
-    )
-    assert service.store.integrity_problem() is not None
+    assert service.emit_once(NoticeKind.CALENDAR, "Meeting", "Soon", expires=clock.now + timedelta(minutes=5), **args)
+    assert service.store.integrity_problem() is None
+    assert any(path.parent.glob("notices.json.damaged-*"))
 
 
 def test_expiring_receipt_capacity_fails_closed(make, settings, clock):
@@ -663,17 +697,18 @@ def test_uncertain_notice_lookup_fails_closed_on_damaged_store(make, settings):
     assert service.has_once("slot") is None
 
 
-def test_durable_store_damage_fails_closed_instead_of_forgetting_keys(make, settings):
+def test_durable_store_damage_is_set_aside_and_notices_go_on(make, settings):
     service = make()
     assert service.emit_once(NoticeKind.HEINZEL, "Check-in", "Due", route="/heinzel", command="hz", key="slot")
     path = settings.state_dir / "notify" / "notices.json"
     path.write_text("{damaged", encoding="utf-8")
-    assert not service.emit_once(NoticeKind.HEINZEL, "Check-in", "Due", route="/heinzel", command="hz", key="slot")
-    assert draft(service, key="other") is None
-    assert path.read_text(encoding="utf-8") == "{damaged"
+    assert service.emit_once(NoticeKind.HEINZEL, "Check-in", "Due", route="/heinzel", command="hz", key="slot")
+    assert draft(service, key="other") is not None
+    [kept] = path.parent.glob("notices.json.damaged-*")
+    assert kept.read_text(encoding="utf-8") == "{damaged"
 
 
-def test_legacy_writer_overwrite_fails_closed_instead_of_replaying_a_durable_key(make, settings):
+def test_legacy_writer_overwrite_is_set_aside_and_notices_go_on(make, settings):
     import subprocess
     import sys
 
@@ -718,8 +753,9 @@ with (path.parent / "notices.lock").open("a") as lock:
         timeout=process_hang(),
     )
 
-    assert not service.emit_once(NoticeKind.HEINZEL, "Check-in", "Due", route="/heinzel", command="hz", key="slot")
-    assert path.read_text(encoding="utf-8").strip() == "[]"
+    assert service.emit_once(NoticeKind.HEINZEL, "Check-in", "Due", route="/heinzel", command="hz", key="slot")
+    [kept] = path.parent.glob("notices.json.damaged-*")
+    assert kept.read_text(encoding="utf-8").strip() == "[]"
 
 
 def test_interrupted_atomic_notice_write_retries_without_losing_or_duplicating(make, monkeypatch):
@@ -1050,7 +1086,7 @@ def test_health_rejects_unsafe_paths_without_locking_or_changes(make, settings, 
 
 
 @pytest.mark.parametrize("fields", [{}, {"notices": []}, {"durable_keys": []}])
-def test_missing_durable_fields_fail_closed_for_health_and_writes(make, fields):
+def test_missing_durable_fields_are_a_health_finding_and_a_write_sets_the_file_aside(make, fields):
     import json
 
     service = make(native=False)
@@ -1058,15 +1094,12 @@ def test_missing_durable_fields_fail_closed_for_health_and_writes(make, fields):
     service.store.path.write_text(json.dumps(fields), encoding="utf-8")
     before = service.store.path.read_bytes()
     assert service.health()[0].status is Status.DOWN
-
-    def no_replay(notices):
-        pytest.fail("unproven replay evidence must not allow a notice mutation")
-
     with pytest.raises(OSError, match="durable notification store"):
-        service.store.change_once(service._clock(), "new-slot", no_replay)
-    with pytest.raises(OSError, match="durable notification store"):
-        service.store.has_once("slot")
-    assert service.store.path.read_bytes() == before
+        service.store.has_once("slot")  # a read stays unsure
+    assert service.store.change_once(service._clock(), "new-slot", lambda notices: None)  # a change goes on
+    [kept] = service.store.directory.glob("notices.json.damaged-*")
+    assert kept.read_bytes() == before
+    assert service.health()[0].status is not Status.DOWN
 
 
 def test_oversized_health_verification_is_unavailable_without_a_new_write_limit(make, monkeypatch):

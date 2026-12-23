@@ -202,7 +202,7 @@
             }
           ],
           "default": null,
-          "description": "For a contract's output: `draft` reads its newest local draft. Required, since nothing is published yet; published truth comes with `hz inbox`.",
+          "description": "For a contract's output: `draft` reads its newest local draft. Required, since nothing is published yet; published truth comes with approvals (ADR 0020).",
           "title": "Stage"
         },
         "recheck": {

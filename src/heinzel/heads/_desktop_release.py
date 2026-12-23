@@ -611,7 +611,15 @@ def _fetch_published(version: str, directory: Path, reporter: Reporter, flavor: 
             ):
                 msg = "The desktop release assets changed or differ from their published identities."
                 raise HeinzelError(msg)
-    except (OSError, ValueError, KeyError, TypeError, ValidationError, subprocess.SubprocessError) as exc:
+    except (  # an answer of another shape is no release: AttributeError is a field that is null instead of an object
+        OSError,
+        ValueError,
+        KeyError,
+        TypeError,
+        AttributeError,
+        ValidationError,
+        subprocess.SubprocessError,
+    ) as exc:
         msg = f"Could not retrieve and verify the official desktop bundle for hz {version}: {type(exc).__name__}."
         raise HeinzelError(msg) from exc
     return archive

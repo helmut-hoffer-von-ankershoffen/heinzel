@@ -84,7 +84,7 @@ does not inherit it.
 | Key | Environment variable | Default | Description |
 | --- | --- | --- | --- |
 | `time_zone` | `HZ_GRAPH__TIME_ZONE` | `None` | The time zone your team's contract schedules are read in; your computer's when not set. |
-| `offline_after` | `HZ_GRAPH__OFFLINE_AFTER` | `'2d'` | How long a Heinzelmännchen may stay silent, without even a heartbeat, before it shows as offline: a number with m, h or d, such as 36h. |
+| `offline_after` | `HZ_GRAPH__OFFLINE_AFTER` | `'2d'` | How long a Heinzelmännchen may stay silent, without even a heartbeat, before it shows as offline: a number with m, h or d, such as 36h. Example: "36h". |
 | `weeks` | `HZ_GRAPH__WEEKS` | `4` | How many weeks of kept promises the team graph counts. |
 
 ## `[heinzel]`
@@ -92,7 +92,7 @@ does not inherit it.
 | Key | Environment variable | Default | Description |
 | --- | --- | --- | --- |
 | `user_dir` | `HZ_HEINZEL__USER_DIR` | platform-specific | The folder of your own contracts; those with a schedule run on your daemon. Never read from a project's hz.toml. |
-| `schedule_team` | `HZ_HEINZEL__SCHEDULE_TEAM` | platform-specific | Team contracts your daemon runs on their schedule, by name; add @sha256: and a hash to run only the version you approved. The others run only when started by hand, so a team's contracts don't run on everyone's daemon. Never read from a project's hz.toml. |
+| `schedule_team` | `HZ_HEINZEL__SCHEDULE_TEAM` | platform-specific | Team contracts your daemon runs on their schedule, by name; add @sha256: and a hash to run only the version you approved. The others run only when started by hand, so a team's contracts don't run on everyone's daemon. Example: ["weekly-report"]. Never read from a project's hz.toml. |
 | `max_usd` | `HZ_HEINZEL__MAX_USD` | `1.0` | The most one run of a contract may cost in US dollars, scheduled or by hand, whatever the contract asks for. A scheduled run's retries share it. Never read from a project's hz.toml. |
 | `session_max_usd` | `HZ_HEINZEL__SESSION_MAX_USD` | `2.0` | The most one saved chat with a Heinzel may cost in US dollars on direct API replies. Never read from a project's hz.toml. |
 | `message_max_usd` | `HZ_HEINZEL__MESSAGE_MAX_USD` | `0.2` | The most one direct API reply in a saved chat with a Heinzel may cost in US dollars. Never read from a project's hz.toml. |
@@ -105,8 +105,8 @@ does not inherit it.
 | --- | --- | --- | --- |
 | `handle` | `HZ_ORG__HANDLE` | `None` | Your short name in teams, pull requests and contracts: lowercase letters, digits and dashes. Your GitHub login is a good choice. Example: "mira". Never read from a project's hz.toml. |
 | `role` | `HZ_ORG__ROLE` | `None` | What you do on your team, shown in your profile. Choices: engineer, engineering-manager, product-manager, program-manager. Never read from a project's hz.toml. |
-| `timezone` | `HZ_ORG__TIMEZONE` | `None` | Your time zone. The agenda and your default working hours use it. Never read from a project's hz.toml. |
-| `working_hours` | `HZ_ORG__WORKING_HOURS` | `(9, 18)` | When your working day starts and ends. In the environment, write them as 09-18. Never read from a project's hz.toml. |
+| `timezone` | `HZ_ORG__TIMEZONE` | `None` | Your time zone. The agenda and your default working hours use it. Example: "Europe/Berlin". Never read from a project's hz.toml. |
+| `working_hours` | `HZ_ORG__WORKING_HOURS` | `(9, 18)` | When your working day starts and ends. In the environment, write them as 09-18. Example: "09-18". Never read from a project's hz.toml. |
 | `github` | `HZ_ORG__GITHUB` | `None` | Your GitHub login, needed to approve and own contracts in a team. Example: "mira". Never read from a project's hz.toml. |
 | `coding_agent` | `HZ_ORG__CODING_AGENT` | `None` | The coding agent you write drafts with. Choices: claude-code, command, none. Never read from a project's hz.toml. |
 | `name` | `HZ_ORG__NAME` | `None` | Your name, from your Google or GitHub sign-in. It stays on this computer, never in a repository. Never read from a project's hz.toml. |
@@ -227,7 +227,7 @@ does not inherit it.
 | --- | --- | --- | --- |
 | `session_max_usd` | `HZ_SYSTEM_RUNNER_CHAT__SESSION_MAX_USD` | `2.0` | Stops new messages at the recorded spending limit. Never read from a project's hz.toml. |
 | `keep_days` | `HZ_SYSTEM_RUNNER_CHAT__KEEP_DAYS` | `30` | Runner chats only; personal conversations are excluded. |
-| `keep_sessions` | `HZ_SYSTEM_RUNNER_CHAT__KEEP_SESSIONS` | `50` | Oldest runner chats are removed; personal chats stay. |
+| `keep_sessions` | `HZ_SYSTEM_RUNNER_CHAT__KEEP_SESSIONS` | `50` | Beyond this, chats empty for a day go first, then the oldest; a waiting approval stays. |
 | `tools` | `HZ_SYSTEM_RUNNER_CHAT__TOOLS` | `'everyday'` | Which operations the chat's Heinzel can use: the everyday ones, or all of them. Every tool is included with every message, so fewer make each message cheaper. Choices: everyday, all. Never read from a project's hz.toml. |
 
 ## `[system.skill]`
@@ -278,4 +278,4 @@ does not inherit it.
 | `short_name` | `HZ_TEAM__SHORT_NAME` | `None` | A compact team label, up to 16 characters. Leave it empty to use a suggestion from the team name. Example: "DS". Never read from a project's hz.toml. |
 | `repository` | `HZ_TEAM__REPOSITORY` | `None` | Your team repository's address, the invite others join with; empty for a team repository that exists only on this computer. Example: "https://github.com/example/team.git". Never read from a project's hz.toml. |
 | `checkout` | `HZ_TEAM__CHECKOUT` | `None` | The folder your team repository is checked out in; its workflows folder holds the team's contracts. Never read from a project's hz.toml. |
-| `layer` | `HZ_TEAM__LAYER` | `None` | The layer plugin your team uses, by module name, when your team repository names none or you want another. Never read from a project's hz.toml. |
+| `layer` | `HZ_TEAM__LAYER` | `None` | The layer plugin your team uses, by module name, when your team repository names none or you want another. Example: "acme-payments". Never read from a project's hz.toml. |

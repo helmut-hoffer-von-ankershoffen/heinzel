@@ -156,7 +156,7 @@ def test_actions_get_their_badge_and_call_or_a_problem(service):
     assert (sync.label, sync.icon, sync.badge, sync.slots) == ("Sync reviews", "zap", 3, {"header": True})
     assert isinstance(sync.effect, RunOperation)
     assert sync.effect.call is not None
-    assert sync.effect.call.command == "hz acme sync --dry-run true"
+    assert sync.effect.call.command == "hz acme sync --dry-run"
     assert sync.effect.call.query == {"dry_run": True}
     assert (gone.effect, gone.problem) == (None, "module acme has no operation `nothing`")
 

@@ -108,7 +108,7 @@ def test_cli_main_reports_configuration_errors_through_facade_hooks(monkeypatch)
         raise cli.HeinzelError(message)
 
     monkeypatch.setattr(cli, "boot", broken)
-    monkeypatch.setattr(cli, "err_console", SimpleNamespace(print=printed.append))
+    monkeypatch.setattr(cli, "err_console", SimpleNamespace(print=lambda text, **_: printed.append(text)))
     monkeypatch.setattr(cli, "message", lambda title, text: f"{title}|{text}")
     monkeypatch.setattr(cli, "EX_CONFIG", 99)
     with pytest.raises(SystemExit):

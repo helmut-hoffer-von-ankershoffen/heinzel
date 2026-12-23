@@ -355,7 +355,8 @@ def _install_services(executable: Path, choices: list[tuple[str, ...]], environm
         )
         _event("start.service", step=" ".join(service), phase="end", outcome="error" if installed.returncode else "ok")
         if installed.returncode:
-            msg = f"Service installation did not complete. Inspect `hz {' '.join(service)} status` before retrying."
+            look = "hz system notify list" if service == ("system", "notify") else f"hz {' '.join(service)} status"
+            msg = f"Service installation did not complete. Inspect `{look}` before retrying."
             raise HeinzelError(msg)
         if service == ("system", "notify"):
             result = _json_object(installed.stdout)

@@ -89,7 +89,7 @@ class Healer:
         clock: Callable[[], datetime] = lambda: datetime.now(UTC),
         sleep: Callable[[float], None] = time.sleep,
     ) -> None:
-        """`folder` is the daemon's state folder; `walk` runs the automatic repairs (`Walk(guided=False).run`)."""
+        """`folder` is the daemon's state folder; `walk` runs the automatic repairs (`Walk(automatic=True).run`)."""
         self.repair, self.folder, self.walk = repair, folder, walk
         self.clock, self.sleep = clock, sleep
 

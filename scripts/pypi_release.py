@@ -564,7 +564,8 @@ def verify_provenance(proofs: list, manifest: dict, name: str, digest: str) -> N
             == f"https://github.com/{REPOSITORY}/{producer['workflow']}@{producer['source_ref']}"
             and certificate.get("buildConfigDigest") == manifest["commit"]
             and certificate.get("runnerEnvironment") == "github-hosted"
-            and result.get("verifiedTimestamps")
+            and isinstance(result.get("verifiedTimestamps"), list)
+            and result["verifiedTimestamps"]
             and predicate.get("runDetails", {}).get("metadata", {}).get("invocationId") == invocation
             and workflow
             == {

@@ -105,7 +105,7 @@ from heinzel.modules.system.plugin._models import (
     Source,
     plugin_kinds,
 )
-from heinzel.modules.system.plugin._needs import MAX_NEED_DEPTH, NEEDS_FILE
+from heinzel.modules.system.plugin._needs import MAX_NEED_DEPTH, NEEDS_FILE, Unread
 from heinzel.modules.system.plugin._needs import NeedsMemory as _NeedsMemory
 from heinzel.modules.system.plugin._needs import also as _also
 from heinzel.modules.system.plugin._needs import bind_detail as _bind_detail
@@ -238,8 +238,8 @@ class PluginService(_refresh_service.RefreshesPlugins, _restore.RecordedSet):
         """Discover answers by (words, catalogs): the time they stop counting and what they said."""
         self._pending_signature: tuple[tuple[str, str, str | None], ...] = ()
         self._pending_themes: dict[str, list[str]] = {}
-        self._unreadable: set[str] = set()
-        """Installed plugin versions whose catalog entry couldn't be read for a repair, so it isn't asked again."""
+        self._unreadable = Unread()
+        """Installed plugin versions whose catalog entry couldn't be read for a repair just now."""
 
         self._published_repositories: set[str] = set()
         self.distributions: Mapping[str, Distribution] | None = None
@@ -950,12 +950,12 @@ class PluginService(_refresh_service.RefreshesPlugins, _restore.RecordedSet):
             key = f"{canonicalize_name(plugin.distribution)}@{plugin.version or ''}@{plugin.revision or ''}"
             declared = memory.requires(key)
             if declared is None:
-                if key in self._unreadable:
+                if self._unreadable.stands(key):
                     continue
                 found = self._installed_requires(plugin)
                 if found is None:
-                    # Not a GitHub install, or unreadable/offline: asked again by the next process.
-                    self._unreadable.add(key)
+                    # Not a GitHub install, or offline just now: the web server runs for weeks, so it asks again.
+                    self._unreadable.note(key)
                     continue
                 declared = list(found)
                 memory.remember(key, declared)

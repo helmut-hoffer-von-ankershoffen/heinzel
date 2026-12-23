@@ -159,7 +159,7 @@ def test_a_failing_audit_line_never_makes_a_write_that_ran_look_failed(kernel, r
 def test_a_proposal_waits_in_the_actions_chat_and_runs_on_the_person_s_yes(kernel, ran):
     actions = actions_chat(kernel)
     text = tool(kernel, actions, "desk_publish").call({"title": "Week 43"})
-    assert str(text).startswith("Not run: `hz desk publish --title 'Week 43'`")
+    assert str(text).startswith("Not run: `hz desk publish 'Week 43'`")
     assert ran == []
     user = kernel.resolve(CurrentUser)
     with user.local("cli"):

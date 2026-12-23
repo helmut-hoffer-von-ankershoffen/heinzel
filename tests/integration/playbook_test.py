@@ -213,7 +213,7 @@ def test_playbooks_list_asset_types_templates_and_recommended_settings(kernel):
     ]
     code, text = hz(kernel, "heinzel", "playbooks", json_output=False)
     assert "recommends" in str(text)
-    assert listed["next"][-1]["command"] == "hz teamwork setup"
+    assert listed["next"][-1]["command"] == "hz setup teamwork"
 
 
 def test_discover_finds_candidates_through_what_you_can_read(make):

@@ -298,10 +298,11 @@ class Gate:
     # Coverage
 
     def coverage_job(self, name: str) -> dict[str, Any] | None:
-        """The latest completed run of the job at this head; None while it hasn't finished."""
+        """The latest run of the job at this head once it is completed; None while any run of it is not."""
         runs = self.github(f"commits/{self.head}/check-runs?per_page=100&check_name={urllib.parse.quote(name)}")
         found = sorted(runs.get("check_runs", []), key=lambda r: r.get("started_at") or "", reverse=True)
-        return found[0] if found and found[0].get("status") == "completed" else None
+        # A run that waits for its runner has no start time, so it would sort behind the older one it replaces.
+        return found[0] if found and all(run.get("status") == "completed" for run in found) else None
 
     def measured(self, job: dict[str, Any], *, run_id: int | None = None) -> float:
         """The total the pull request's own CI measured.

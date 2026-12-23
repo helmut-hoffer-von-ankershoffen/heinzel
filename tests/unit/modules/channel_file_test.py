@@ -1,6 +1,7 @@
 """The signed channel file: what is used, and what counts as absent (docs/CHANNEL_FILE.md)."""
 
 import base64
+import contextlib
 import email.message
 import hashlib
 import io
@@ -183,6 +184,64 @@ def test_a_file_that_is_missing_invalid_or_expired_is_refused_and_leaves_no_trac
     assert list(tmp_path.rglob("*.json")) == []
     served["body"] = signed(content(serial=1))
     assert reader(tmp_path).read(1) is not None  # a refused file never raises the serial number
+
+
+DAMAGE = {
+    "half a file": b'{"serial": 5, "sha',
+    "another shape": b"[5]",
+    "no number": b'{"serial": "5", "sha256": "a"}',
+    "no text": b"\xff\xfe\x00",
+    "nested too deeply": b"[" * 100_000,
+}
+
+
+@pytest.mark.parametrize("damage", DAMAGE.values(), ids=DAMAGE)
+def test_a_damaged_number_refuses_every_file_until_a_person_starts_again(served, tmp_path, damage):
+    """It counted as nothing seen, so an older file passed for new."""
+    served["body"] = signed(content(serial=6))
+    assert reader(tmp_path).read(1).serial == 6
+    _channel_file._LAST.clear()
+    note = tmp_path / "release-index" / _channel_file.SEEN
+    note.write_bytes(damage)
+    served["body"] = signed(content(serial=5))
+    assert reader(tmp_path).problem == "damaged"
+    with pytest.raises(ChannelFileError, match="can't read which signed release list it used last"):
+        reader(tmp_path).read(1)
+    with _channel_file.by_hand("look"):
+        assert reader(tmp_path).read(1).serial == 5  # the plan of a person's update
+    assert reader(tmp_path).problem == "damaged"  # changed nothing
+    assert _channel_file._LAST == {}  # and nothing else goes by what it saw
+    with _channel_file.by_hand("start"):
+        assert reader(tmp_path).read(1).serial == 5
+    assert reader(tmp_path).problem is None
+    assert len(list(note.parent.glob(f"{_channel_file.SEEN}.damaged-*"))) == 1  # the old note stays beside it
+    served["body"] = signed(content(serial=4))
+    with pytest.raises(ChannelFileError, match="serial number 4 is lower than 5"):
+        reader(tmp_path).read(1)
+
+
+@pytest.mark.parametrize("how", [None, "look", "start"])
+def test_a_number_that_cannot_be_read_now_refuses_also_by_hand_and_names_the_file(served, tmp_path, monkeypatch, how):
+    """The number may be fine: put aside, an older file would pass for new."""
+    monkeypatch.setenv("HOME", str(tmp_path))
+    note = tmp_path / "release-index" / _channel_file.SEEN
+    note.mkdir(parents=True)  # no file that can be read, for every user
+    asked = contextlib.nullcontext() if how is None else _channel_file.by_hand(how)
+    refused = pytest.raises(ChannelFileError, match=r"used last \(~/release-index/channels-seen\.json: .*Try again")
+    with asked, refused:
+        reader(tmp_path).read(1)
+    assert note.is_dir()
+    assert "~/release-index/channels-seen.json" in reader(tmp_path).problem
+
+
+def test_a_new_start_without_a_usable_file_changes_nothing(served, tmp_path):
+    note = tmp_path / "release-index" / _channel_file.SEEN
+    note.parent.mkdir()
+    note.write_text("damaged")
+    served["body"] = tampered()
+    with _channel_file.by_hand("start"), pytest.raises(ChannelFileError):
+        reader(tmp_path).read(1)
+    assert note.read_text() == "damaged"
 
 
 def test_an_older_file_or_a_second_one_with_the_same_number_is_refused(served, tmp_path):

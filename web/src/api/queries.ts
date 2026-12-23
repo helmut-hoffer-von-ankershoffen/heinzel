@@ -572,7 +572,7 @@ export const useRestartServer = ({
       }
       if (!(await waitForServer(interval))) {
         splash.send({ type: "restart-failed" });
-        throw new Error("hz ui didn't answer again; start it in a terminal: hz ui");
+        throw new Error("hz ui didn't answer again; start it in a terminal: hz ui serve");
       }
       reload();
     },
