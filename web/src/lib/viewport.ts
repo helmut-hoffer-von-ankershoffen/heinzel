@@ -63,14 +63,15 @@ export const LOW_LINGER_MS = 500;
 const TEXT_FIELD =
   "textarea, input:not([type=checkbox], [type=radio], [type=range], [type=button], [type=submit], [type=file], [type=color])";
 
+/** The text field somebody writes in: the one a keyboard on the screen is there for. */
+export function writtenField(): HTMLElement | null {
+  const field = document.activeElement;
+  return field instanceof HTMLElement && (field.matches(TEXT_FIELD) || field.isContentEditable) ? field : null;
+}
+
 /** Whether somebody writes in the workspace itself. A dialog or a menu over it has its own room. */
 function writes(): boolean {
-  const field = document.activeElement;
-  return (
-    field instanceof HTMLElement &&
-    (field.matches(TEXT_FIELD) || field.isContentEditable) &&
-    field.closest(".workspace-area") !== null
-  );
+  return writtenField()?.closest(".workspace-area") != null;
 }
 
 /**
