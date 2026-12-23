@@ -43,7 +43,7 @@ function Card({
       ref={ref}
       aria-current={focused || undefined}
       className={cn(
-        "relative flex min-w-0 flex-col gap-2 rounded-lg border-l-4 bg-card p-3 text-sm shadow-sm",
+        "relative flex min-w-0 flex-col gap-2 self-start rounded-lg border-l-4 bg-card p-3 text-sm shadow-sm",
         TONES[card.tone],
         focused && "ring-2 ring-ring",
       )}

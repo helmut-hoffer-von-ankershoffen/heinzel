@@ -345,6 +345,28 @@ it("keeps the picker and other meetings available when one calendar fails", asyn
   expect(await screen.findByRole("checkbox", { name: "Family" })).toBeChecked();
 });
 
+it("never says that there are no events when a calendar could not be read", async () => {
+  mockApi({
+    "/api/org/calendar": {
+      ...weekOf([]),
+      adapter: "google",
+      calendars: [personal, family],
+      excluded: [],
+      warnings: ["Family: Access expired"],
+    },
+    "/api/org/calendar-reminders-status": { enabled: false, service: "not installed" },
+  });
+  render(
+    <QueryClientProvider client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}>
+      <MemoryRouter>
+        <CalendarPanel onClose={vi.fn()} />
+      </MemoryRouter>
+    </QueryClientProvider>,
+  );
+  expect((await screen.findAllByText("No events in the calendars that could be read")).length).toBeGreaterThan(0);
+  expect(screen.queryByText("No events today")).not.toBeInTheDocument();
+});
+
 it("Refresh aborts the older calendar read, so a stale response never overwrites the edited meeting", async () => {
   let finishOld = () => {};
   const first = new Promise((resolve) => {

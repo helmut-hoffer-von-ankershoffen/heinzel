@@ -107,10 +107,14 @@ export function MeetHeinzel({ onCreated }: { onCreated: (sessionId: string) => v
     }
   };
   return (
-    <form onSubmit={(event) => void submit(event)} className="flex w-full max-w-2xl flex-col gap-5 text-left">
-      <div className="flex flex-col items-center gap-4 sm:flex-row sm:items-start">
+    <form
+      onSubmit={(event) => void submit(event)}
+      className="@container flex w-full max-w-2xl flex-col gap-5 text-left"
+    >
+      {/* The chat pane is narrow on every screen: the figure stands beside the choices only where both have room. */}
+      <div className="flex flex-col items-center gap-4 @lg:flex-row @lg:items-start">
         <LookFigure name={shown} look={look} part={part} onPart={setPart} />
-        <div className="flex min-w-0 flex-1 flex-col gap-4">
+        <div className="flex w-full min-w-0 flex-1 flex-col gap-4">
           <div className="flex flex-col gap-1">
             <label htmlFor={field} className="text-sm font-medium">
               {t("oneChat.nameLabel")}
@@ -168,7 +172,7 @@ export function MeetHeinzel({ onCreated }: { onCreated: (sessionId: string) => v
         {chosen && <p className="text-sm italic">{t(chosen.motto)}</p>}
         <p className="text-xs text-muted-foreground">{t("meet.missionHelp")}</p>
       </fieldset>
-      <Button type="submit" disabled={busy} className="h-11 self-start">
+      <Button type="submit" variant="solid" disabled={busy} className="h-11 self-start">
         {t("oneChat.start")}
       </Button>
       {failed && (

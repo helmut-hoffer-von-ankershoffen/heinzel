@@ -95,6 +95,25 @@ describe("my answer in the day", () => {
   });
 });
 
+describe("the answer buttons", () => {
+  const buttons = (response: "pending" | "tentative" | "accepted") => {
+    const { unmount } = wrap(<AnswerButtons event={event("Budget", 12, response)} />);
+    const filled = screen
+      .getAllByRole("button")
+      .filter((button) => /\bbg-(foreground|primary)\b/.test(button.className));
+    const given = screen.getAllByRole("button").filter((button) => button.getAttribute("aria-current") === "true");
+    const names = { filled: filled.map((b) => b.textContent), given: given.map((b) => b.textContent) };
+    unmount();
+    return names;
+  };
+
+  it("fills only the one to press; the answer already given has another look", () => {
+    expect(buttons("pending")).toEqual({ filled: ["Accept"], given: [] });
+    expect(buttons("tentative")).toEqual({ filled: [], given: ["Maybe"] });
+    expect(buttons("accepted")).toEqual({ filled: [], given: ["Accept"] });
+  });
+});
+
 describe("an unanswered invitation on the cards", () => {
   it("stands before the next meeting under its own name, with its answers first", async () => {
     const answer = FIXTURES["asked-before-next"];

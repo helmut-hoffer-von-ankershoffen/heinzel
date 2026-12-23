@@ -7,14 +7,12 @@ import subprocess
 from pathlib import Path
 
 import pytest
-import typer
-from typer.testing import CliRunner
 
 from heinzel import HeinzelError
 from heinzel.heads import bootstrap
-from heinzel.heads.cli import build
 from heinzel.kernel import command_words, exposed
 from heinzel.services.session._tool_presentation import runnable_command, whole_command
+from heinzel.testing.heads import command_tree, typed
 from tests import _printed_commands
 from tests._printed_commands import Printed, in_code, in_markdown, in_python, printed, problem
 
@@ -24,7 +22,7 @@ pytestmark = pytest.mark.unit
 @pytest.fixture
 def root(make_kernel):
     """The commands of hz with its own modules, those for experts included."""
-    return typer.main.get_command(build(make_kernel(builtins=True)))
+    return command_tree(make_kernel(builtins=True))
 
 
 def test_every_command_hz_shows_exists_with_its_options_and_arguments(root):
@@ -183,7 +181,7 @@ VALUES = {bool: True, int: 5, float: 1.5, str: "word"}
 def test_a_command_hz_composes_from_a_call_is_one_the_command_line_takes(make_kernel, compose):
     """The chat's cards and the web app show the command of a button: built from the operation, for every operation."""
     kernel = make_kernel(builtins=True)
-    root, wrong, tried = typer.main.get_command(build(kernel)), [], 0
+    root, wrong, tried = command_tree(kernel), [], 0
     for item in exposed(kernel, "cli"):
         arguments = {p.name: VALUES[p.annotation] for p in item.parameters if p.annotation in VALUES}
         needed = {p.name for p in item.parameters if p.default is p.empty}
@@ -215,5 +213,4 @@ def test_the_list_of_plugins_and_examples_names_none_of_hzs_own_commands(root):
 
 @pytest.mark.parametrize("name", sorted(_printed_commands.HELP_ONLY))
 def test_a_group_listed_as_help_only_shows_its_help(make_kernel, name):
-    done = CliRunner().invoke(build(make_kernel(builtins=True)), [name])
-    assert "Usage:" in done.output
+    assert "Usage:" in typed(make_kernel(builtins=True), [name]).detail

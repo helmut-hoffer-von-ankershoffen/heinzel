@@ -162,13 +162,15 @@ export function AnswerButtons({ event, onAnswered, undo = false }: Answered) {
             <Button
               key={response}
               type="button"
-              variant={
-                given || (response === "accepted" && event.response === "pending" && !declining) ? "solid" : "outline"
-              }
+              // Filled is what to press now, only while nothing is answered; the answer already given is outlined.
+              variant={response === "accepted" && event.response === "pending" && !declining ? "solid" : "outline"}
               size="sm"
               aria-current={given || undefined}
               disabled={busy !== null || waiting !== null || given}
-              className="disabled:opacity-100 pointer-coarse:min-h-11"
+              className={cn(
+                "disabled:opacity-100 pointer-coarse:min-h-11",
+                given && "border-foreground bg-accent font-semibold ring-1 ring-foreground",
+              )}
               aria-expanded={response === "declined" ? declining : undefined}
               onClick={() => click(response)}
             >

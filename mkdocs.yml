@@ -100,6 +100,9 @@ nav:
       - Install Heinzelmännchen: guides/install.md
       - Your first session: guides/first-steps.md
       - Product tour: guides/tour.md
+      - Calendar and meetings: guides/calendar-and-meetings.md
+      - iPhone and iPad: guides/iphone-and-ipad.md
+      - Troubleshooting: guides/troubleshooting.md
       - Bootstrap a team: guides/manager.md
       - Join a team: guides/joining.md
   - Plugin catalog: CATALOG.md
@@ -111,6 +114,7 @@ nav:
       - Extension contracts: PLUGINS.md
       - Themes and soundscapes: THEMES.md
       - Publishing: PUBLISHING.md
+      - Install internals: INSTALL_INTERNALS.md
       - Branding: BRANDING.md
   - Vision & architecture:
       - Where we are going: VISION.md

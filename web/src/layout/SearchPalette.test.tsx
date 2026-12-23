@@ -15,6 +15,13 @@ it("finds the Doctor and Today screens by name and opens them", async () => {
   await user.type(input, "doctor");
   const options = within(palette).getAllByRole("option", { hidden: true });
   expect(options[0]).toHaveTextContent(/^Doctor$/);
+  // A setting is found by its name in the files too, but people read its title.
+  await user.clear(input);
+  await user.type(input, "log_level");
+  expect(within(palette).getAllByRole("option", { hidden: true })[0]).toHaveTextContent(/^Log level/);
+  await user.clear(input);
+  await user.type(input, "calendar");
+  expect(within(palette).getAllByRole("option", { hidden: true })[0]).toHaveTextContent(/^Open calendar$/);
   await user.clear(input);
   await user.type(input, "today{Enter}");
   expect(router.state.location.pathname).toBe("/");

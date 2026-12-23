@@ -155,7 +155,7 @@ there. Everything about Heinzelmännchen itself lives under one administrative n
 hz --version
 hz join URL                                join a team: who you are, the team, what is still missing (CLI only)
 hz setup [MODULE]                          every module's setup step, or one module's, wizard style (CLI only)
-hz ui                                      the web app on localhost, opened in your browser
+hz ui open                                 the web app on localhost, opened in your browser
 hz system info                             also: modules, doctor, changelog, release, update
 hz system expert on                        every command in help; `off` shows just the everyday ones (ADR 0041)
 hz system config  show, get, set, unset or init

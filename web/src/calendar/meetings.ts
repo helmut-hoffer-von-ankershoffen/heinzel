@@ -19,6 +19,7 @@ import type {
   SchemaSaved,
 } from "@/api/client";
 import { keys } from "@/api/keys";
+import { ReadError, standing } from "@/api/standing";
 import { token } from "@/api/token";
 import { t } from "@/i18n";
 import { clock, dateLabel, dayKey } from "@/layout/agendaModel";
@@ -170,7 +171,7 @@ async function readMeetings(signal: AbortSignal): Promise<MeetingCards> {
     window.clearTimeout(timer);
     signal.removeEventListener("abort", stop);
   }
-  if (!response.ok) throw new Error(t("calendar.meetingsFailed", { status: response.status }));
+  if (!response.ok) throw new ReadError(response.status, t("calendar.meetingsFailed", { status: response.status }));
   return normalise((await response.json()) as SchemaMeetingCards);
 }
 
@@ -680,7 +681,10 @@ export type MeetingState = {
   cards: MeetingCards | undefined;
   now: number;
   acts: ReturnType<typeof useCountdownActs>;
+  /** The cards are not fresh: they stay readable, nothing acts on them. */
   offline: boolean;
+  /** Since when, in milliseconds; null while they are fresh. */
+  since: number | null;
 };
 
 /** The cards, the clock and the countdown's actions of one surface. */
@@ -688,5 +692,6 @@ export function useMeetingState(enabled = true): MeetingState {
   const query = useMeetings(enabled);
   const now = useClock();
   const acts = useCountdownActs(query.data);
-  return { query, cards: query.data, now, acts, offline: query.isError && query.data !== undefined };
+  const { since, shown } = standing(query);
+  return { query, cards: shown ? query.data : undefined, now, acts, offline: since !== null, since };
 }

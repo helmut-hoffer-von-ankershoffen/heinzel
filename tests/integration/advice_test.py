@@ -15,15 +15,13 @@ from dataclasses import dataclass
 from pathlib import Path
 
 import pytest
-import typer
-from typer.testing import CliRunner
 
 from heinzel import CredentialLet, Credentials
-from heinzel.heads.cli import build
 from heinzel.modules.ai.access._pydantic import SET_KEY
 from heinzel.modules.system._models import KeptReport
 from heinzel.modules.system.updater._update import UpdateService
 from heinzel.testing import MemoryBackend, scaled
+from heinzel.testing.heads import command_tree, typed
 from tests._printed_commands import Printed, in_python, problem
 
 pytestmark = pytest.mark.integration
@@ -218,7 +216,7 @@ def test_each_command_the_doctor_advises_exists_with_the_names_filled_in(home, m
     report, _ = json.JSONDecoder().raw_decode(said[said.index("{") :])  # what a log says may follow
     checks = [check for group in report["checks"].values() for check in group]
     advised_here = [one for check in checks for text in (check["fix"], check["detail"]) for one in told(text)]
-    root = typer.main.get_command(build(make_kernel(builtins=True)))
+    root = command_tree(make_kernel(builtins=True))
     assert len(advised_here) > 3
     assert [f"{one}: {why}" for one in advised_here if (why := problem(one, root))] == []
 
@@ -226,8 +224,8 @@ def test_each_command_the_doctor_advises_exists_with_the_names_filled_in(home, m
 def test_the_advice_for_a_missing_key_stores_the_key_the_access_reads(make_kernel):
     kernel, backend = make_kernel(builtins=True), MemoryBackend()
     kernel.bind(Credentials, Credentials(backend, [(r.qualname, let) for r, let in kernel.lets(CredentialLet)]))
-    done = CliRunner().invoke(build(kernel), shlex.split(SET_KEY)[1:], input="made-up-key\n")
-    assert done.exit_code == 0, done.output
+    done = typed(kernel, shlex.split(SET_KEY)[1:], "made-up-key\n")
+    assert done.status == 0, done.detail
     assert backend.get("ai.access", "api-key") == "made-up-key"
 
 
@@ -235,5 +233,5 @@ def test_the_advice_for_a_missing_key_stores_the_key_the_access_reads(make_kerne
 def test_keep_takes_the_name_where_every_message_writes_it(make_kernel, monkeypatch, name):
     asked = []
     monkeypatch.setattr(UpdateService, "keep", lambda _self, plugin, undo: asked.append((plugin, undo)) or KeptReport())
-    done = CliRunner().invoke(build(make_kernel(builtins=True)), ["system", "keep", *name, "--undo"])
-    assert (done.exit_code, asked) == (0, [("heinzel-gone", True)]), done.output
+    done = typed(make_kernel(builtins=True), ["system", "keep", *name, "--undo"])
+    assert (done.status, asked) == (0, [("heinzel-gone", True)]), done.detail
