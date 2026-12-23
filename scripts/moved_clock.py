@@ -376,10 +376,9 @@ def main(argv: list[str] | None = None) -> int:
     args = parser.parse_args(argv)
     try:
         if args.command == "run":
-            result = run(args.days, args.level)
-            (REPORTS / f"{args.days}-{args.level}.json").write_text(
-                json.dumps(result, indent=2) + "\n", encoding="utf-8"
-            )
+            level = next(level for level in LEVELS if level == args.level)  # our own word goes into commands and paths
+            result = run(args.days, level)
+            (REPORTS / f"{args.days}-{level}.json").write_text(json.dumps(result, indent=2) + "\n", encoding="utf-8")
             for test in result["found"]:  # type: ignore[attr-defined]
                 print(f"::warning::fails in {args.days} days, passes today: {test}")
             print(json.dumps(result, indent=2))
