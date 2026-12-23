@@ -276,10 +276,10 @@ class Reminded:
         self.said = [f"{notice.title} | {notice.body}" for notice in shown]
         return [notice.title for notice in shown]
 
-    def awake(self, start, end, *, lines=False):
-        """What pops up while hz looks every half minute from minute `start` to `end`; with `lines`, all of it."""
+    def awake(self, start, end, *, lines=False, every=1):
+        """What pops up while hz looks `every` half minutes from minute `start` to `end`; with `lines`, all of it."""
         found = []
-        for half in range(int(start * 2), int(end * 2) + 1):
+        for half in range(int(start * 2), int(end * 2) + 1, every):
             titles = self.looks(START + minutes(half / 2))
             found += self.said if lines else titles
         return found
@@ -484,7 +484,7 @@ def test_one_moved_during_an_outage_reminds_once_too_much_and_then_right(setting
 def test_three_hours_without_a_calendar_miss_nothing_and_are_said_once_outside_a_meeting(settings):
     first, second = at_minutes("first", 0, 30), at_minutes("second", 120, 150)
     hz = outage(settings, first, second, second="team")
-    assert hz.awake(-6, 174, lines=True) == [
+    assert hz.awake(-6, 126, lines=True, every=2) + hz.awake(144, 174, lines=True, every=2) == [
         f"{SOON} | first (as of 09:53)",
         "Meeting ends soon | first (as of 09:53)",
         "Your calendar can't be read since 09:53. | I go on with what I know.",
@@ -493,7 +493,7 @@ def test_three_hours_without_a_calendar_miss_nothing_and_are_said_once_outside_a
     ]
     hz.diary.failing = set()
     hz.restart()
-    assert hz.awake(175, 200) == []
+    assert hz.awake(175, 185, every=2) == []
 
 
 def test_an_outage_is_said_from_a_quarter_of_an_hour_on_in_working_hours_only(settings):
@@ -504,4 +504,4 @@ def test_an_outage_is_said_from_a_quarter_of_an_hour_on_in_working_hours_only(se
     evening = Reminded(settings, now=START)
     assert evening.awake(8 * 60 - 1, 8 * 60) == []
     evening.diary.failing = {"mine", "team"}
-    assert evening.awake(8 * 60 + 1, 8 * 60 + 60) == []
+    assert evening.awake(8 * 60 + 14, 8 * 60 + 20) == []

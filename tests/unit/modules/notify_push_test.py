@@ -2,6 +2,7 @@
 
 import base64
 import hashlib
+import importlib
 import json
 import stat
 import sys
@@ -272,6 +273,7 @@ def test_shown_in_the_web_app_clears_it_on_every_device(make, relay):
 def files_being_replaced() -> Iterator[None]:
     """A process that has not pushed yet, while an update swaps the cipher's files: importing it fails."""
     name = "cryptography.hazmat.primitives.hpke"
+    importlib.import_module(name)  # else there is nothing to take away in a process that has not pushed yet
     _push_seal._suite.cache_clear()
     with pytest.MonkeyPatch.context() as patch:
         patch.delattr(name)
