@@ -15,6 +15,7 @@ import { t } from "@/i18n";
 import { clearChatLink, isDurableSession, OPEN_CHAT, OPEN_NEW_CHAT, requestComposerFocus } from "@/lib/chatIntent";
 import { useOperationRun } from "@/lib/operationRun";
 import { OverlayTarget } from "@/lib/overlayTarget";
+import { usePaneFocus } from "@/lib/paneFocus";
 import { followPanel } from "@/lib/panelFollow";
 import { anchorPress } from "@/lib/pressAnchor";
 import { clampSidebar, readSidebarWidth, sidebarMax, writeSidebarWidth } from "@/lib/sidebarWidth";
@@ -285,14 +286,7 @@ function Layout() {
     return () => window.removeEventListener(DRAWER_EVENT, request);
   }, [openNavigation, closeNavigation]);
   const inlineOpen = drawerOpen && inlineDrawer;
-  useEffect(() => {
-    if (!inlineOpen) return;
-    const onEscape = (event: KeyboardEvent) => {
-      if (event.key === "Escape" && !event.defaultPrevented) closeNavigation();
-    };
-    window.addEventListener("keydown", onEscape);
-    return () => window.removeEventListener("keydown", onEscape);
-  }, [inlineOpen, closeNavigation]);
+  usePaneFocus({ open: inlineOpen, pane: navDrawer, onClose: closeNavigation, into: "none" });
   useEffect(() => {
     if (!compact) closeNavigation();
   }, [compact, closeNavigation]);

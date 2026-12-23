@@ -13,6 +13,7 @@ import {
 } from "react";
 import { createPortal } from "react-dom";
 import { t } from "@/i18n";
+import { usePaneFocus } from "@/lib/paneFocus";
 import { placePopover } from "@/lib/placement";
 import { cn } from "@/lib/utils";
 import { viewportBounds, watchViewport } from "@/lib/viewport";
@@ -392,38 +393,25 @@ export function FooterMore() {
     const unwatchViewport = watchViewport(position);
     window.addEventListener(FOOTER_RELOCATED, position);
     window.addEventListener("scroll", position, true);
-    // Focusing a status trigger previews its detail, which can cover the other rows in a narrow More list.
-    // A person who already moved on into the list or one of its details keeps the focus.
-    const frame = requestAnimationFrame(() => {
-      if (!containsControlled(panel, document.activeElement)) panel.focus({ preventScroll: true });
-    });
     const outside = (event: MouseEvent) => {
       if (!trigger.current?.contains(event.target as Node) && !containsControlled(panel, event.target))
         setOverflowOpen(false);
     };
-    const keydown = (event: KeyboardEvent) => {
-      if (event.key === "Escape" && !event.defaultPrevented) {
-        event.preventDefault();
-        setOverflowOpen(false);
-        trigger.current?.focus();
-      }
-    };
     window.addEventListener("mousedown", outside);
-    window.addEventListener("keydown", keydown);
     return () => {
       reposition.current = null;
       observer?.disconnect();
-      cancelAnimationFrame(frame);
       unwatchViewport();
       window.removeEventListener(FOOTER_RELOCATED, position);
       window.removeEventListener("scroll", position, true);
       window.removeEventListener("mousedown", outside);
-      window.removeEventListener("keydown", keydown);
     };
   }, [open, setOverflowOpen]);
   useLayoutEffect(() => {
     if (open) reposition.current?.();
   });
+  // Into the list, not its first item: focusing a status previews its detail, which can cover the other rows.
+  usePaneFocus({ open, pane, opener: trigger, onClose: () => setOverflowOpen(false) });
   return (
     <FooterPart id={FOOTER_MORE}>
       <button

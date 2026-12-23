@@ -47,7 +47,10 @@ it("asks first, naming the access tokens that go and those that may have been ma
   expect(question).toHaveTextContent("1 access token stays, because nobody knows where it was made: old-agent (write)");
   await expectAccessible(container);
   expect(calls.map((request) => request.method)).toEqual(["GET"]);
-  await user.click(screen.getByRole("button", { name: "Keep it" }));
+  await user.keyboard("{Escape}");
+  expect(screen.queryByRole("alertdialog")).toBeNull();
+  await user.click(screen.getByRole("button", { name: "Unpair" }));
+  await user.click(await screen.findByRole("button", { name: "Keep it" }));
   expect(screen.queryByRole("alertdialog")).toBeNull();
   expect(localStorage.getItem("hz.device")).toBe("hzd_mine");
   await user.click(screen.getByRole("button", { name: "Unpair" }));

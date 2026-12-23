@@ -100,13 +100,8 @@ export function HiddenWidgets({
     const close = (event: Event) => {
       if (event.target instanceof Node && !anchor.current?.contains(event.target)) setOpen(false);
     };
-    const onEscape = (event: KeyboardEvent) => event.key === "Escape" && setOpen(false);
     document.addEventListener("pointerdown", close);
-    document.addEventListener("keydown", onEscape);
-    return () => {
-      document.removeEventListener("pointerdown", close);
-      document.removeEventListener("keydown", onEscape);
-    };
+    return () => document.removeEventListener("pointerdown", close);
   }, [open]);
   useEffect(() => {
     if (!hidden.length) setOpen(false);
@@ -129,7 +124,8 @@ export function HiddenWidgets({
           anchor={anchor}
           role="dialog"
           aria-label={t("today.hiddenWidgets")}
-          focusFirst
+          into="first"
+          onClose={() => setOpen(false)}
           className="w-72"
         >
           <h2 className="px-1.5 pt-1 text-sm font-medium">{t("today.hiddenWidgets")}</h2>

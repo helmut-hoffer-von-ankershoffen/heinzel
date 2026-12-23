@@ -12,6 +12,7 @@ import { t } from "@/i18n";
 import { Switch } from "@/layout/SettingControls";
 import { isIOS } from "@/lib/browser";
 import { useOverlayTarget } from "@/lib/overlayTarget";
+import { usePaneFocus } from "@/lib/paneFocus";
 import { placePopover, popoverHeight } from "@/lib/placement";
 import { cn } from "@/lib/utils";
 import { viewportBounds, watchViewport } from "@/lib/viewport";
@@ -231,11 +232,15 @@ function Popover({
   anchor,
   side,
   dialog,
+  opener,
+  onClose,
   children,
 }: {
   anchor: RefObject<HTMLElement | null>;
   side: "above" | "right";
   dialog: RefObject<HTMLDivElement | null>;
+  opener: RefObject<HTMLButtonElement | null>;
+  onClose: () => void;
   children: ReactNode;
 }) {
   const [at, setAt] = useState<{ left: number; top: number; maxHeight: number } | null>(null);
@@ -263,6 +268,7 @@ function Popover({
       observer?.disconnect();
     };
   }, [anchor, dialog, side]);
+  usePaneFocus({ open: true, shown: at !== null, pane: dialog, opener, onClose });
   return createPortal(
     <div
       ref={dialog}
@@ -323,17 +329,8 @@ export function SoundButton({ compact = false, closeNavigation }: { compact?: bo
       const target = event.target as Node;
       if (!ref.current?.contains(target) && !dialog.current?.contains(target)) setOpen(false);
     };
-    const onKey = (event: KeyboardEvent) => {
-      if (event.key !== "Escape") return;
-      setOpen(false);
-      opener.current?.focus();
-    };
     window.addEventListener("mousedown", close);
-    window.addEventListener("keydown", onKey);
-    return () => {
-      window.removeEventListener("mousedown", close);
-      window.removeEventListener("keydown", onKey);
-    };
+    return () => window.removeEventListener("mousedown", close);
   }, [open]);
   const advancing = !sound.albumSelected || (album?.advancing ?? playing);
   const audible =
@@ -357,7 +354,13 @@ export function SoundButton({ compact = false, closeNavigation }: { compact?: bo
       {/* Always anchored to the speaker and placed inside the window: in the dock slot it sat under a docked player
           card, and in the collapsed rail's narrow slot it was cut off (xccg5, ylm0k). */}
       {open && list.data && (
-        <Popover anchor={ref} side={compact ? "right" : "above"} dialog={dialog}>
+        <Popover
+          anchor={ref}
+          side={compact ? "right" : "above"}
+          dialog={dialog}
+          opener={opener}
+          onClose={() => setOpen(false)}
+        >
           <PaneTitle>{t("sound.title")}</PaneTitle>
           <SoundChoices list={list.data} onActivate={finishSelection} />
           <Notes list={list.data} />

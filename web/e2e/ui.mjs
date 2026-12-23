@@ -1,23 +1,38 @@
-// Drive the app `hz ui` serves in Chromium (tests/e2e/web_ui_test.py): open the session URL, check the doctor
+// Drive the app `hz ui` serves in Chromium or WebKit (tests/e2e/web_ui_test.py): open the session URL, check the doctor
 // screen, run axe on every screen, collect console errors (a CSP violation is one), and take screenshots; then the
 // splash: with the API slowed down in light and dark, and with hz gone, where it turns into the fix.
-// Usage: node e2e/ui.mjs URL SCREENSHOT_DIR   (prints one JSON object)
+// Usage: node e2e/ui.mjs URL SCREENSHOT_DIR [webkit]   (prints one JSON object)
 import { mkdirSync, readFileSync } from "node:fs";
 import { createRequire } from "node:module";
 import { join } from "node:path";
-import { chromium } from "playwright-core";
+import { chromium, webkit } from "playwright-core";
+import { dismissFooterPanes } from "./dismiss-panes.mjs";
 import { addFooterProofItems, verifyFooter } from "./footer.mjs";
 import { verifyLayers } from "./layers.mjs";
 import { verifyNavigation } from "./navigation.mjs";
 
-const [url, shots] = process.argv.slice(2);
+const [url, shots, engine = "chromium"] = process.argv.slice(2);
 const base = new URL(url).origin;
 const require = createRequire(import.meta.url);
 const axeSource = readFileSync(require.resolve("axe-core/axe.min.js"), "utf8");
 const tags = ["wcag2a", "wcag2aa", "wcag21a", "wcag21aa", "wcag22aa"];
 mkdirSync(shots, { recursive: true });
 
+// WebKit hides from `route` what a page asks for through its service worker; the probes answer some of that themselves.
+const workers = engine === "webkit" ? { serviceWorkers: "block" } : {};
+
+// Two things WebKit says about the player's frame that are not the app's: it has no `allow-presentation`, which Chromium
+// needs there, and it runs a captions script of its own in every YouTube page, which the probe's stand-in cannot answer.
+const WEBKIT_SAYS = [
+  /^Error while parsing the 'sandbox' attribute: 'allow-presentation' is an invalid sandbox flag\.$/,
+  /^TypeError: this\._player\.getOption is not a function\./,
+];
+const report = (text) => {
+  if (engine !== "webkit" || !WEBKIT_SAYS.some((known) => known.test(text))) result.errors.push(text);
+};
+
 async function launch() {
+  if (engine === "webkit") return await webkit.launch();
   try {
     return await chromium.launch();
   } catch {
@@ -46,37 +61,11 @@ async function axeViolations(page, target = null) {
   );
 }
 
-async function dismissFooterPanes(page) {
-  // Footer panes are portaled and may have feature content instead of a version-based accessible name.
-  // Focus the owning trigger so Escape reaches the actual close handler, then wait for that pane to leave.
-  const controls = page.getByRole("contentinfo").locator("[aria-controls]");
-  for (let attempt = 0; attempt < 8; attempt++) {
-    let trigger;
-    let pane;
-    for (let index = 0; index < (await controls.count()); index++) {
-      const candidate = controls.nth(index);
-      const paneId = await candidate.getAttribute("aria-controls");
-      if (!paneId) continue;
-      const candidatePane = page.locator(`[id="${paneId}"]`);
-      if (await candidatePane.isVisible()) {
-        trigger = candidate;
-        pane = candidatePane;
-        break;
-      }
-    }
-    if (!trigger || !pane) return;
-    await trigger.focus();
-    await page.keyboard.press("Escape");
-    await pane.waitFor({ state: "hidden", timeout: 5000 });
-  }
-  throw new Error("Escape did not collapse every visible footer pane");
-}
-
 /** The splash, in a context of its own: its aborted requests are meant to fail, so they aren't the app's errors. A CSP
  * violation by its inline script still shows in the main context, which loads the same page. */
 async function splash() {
   for (const colorScheme of ["light", "dark"]) {
-    const context = await browser.newContext({ viewport, colorScheme });
+    const context = await browser.newContext({ viewport, colorScheme, ...workers });
     const page = await context.newPage();
     // hz holds every answer until the splash was seen, then has to let it go by itself.
     let release = () => undefined;
@@ -102,7 +91,7 @@ async function splash() {
     await context.close();
   }
   // hz isn't running: after a few seconds, the fix instead of a spinner.
-  const context = await browser.newContext({ viewport, colorScheme: "light" });
+  const context = await browser.newContext({ viewport, colorScheme: "light", ...workers });
   const page = await context.newPage();
   await page.route(API, (route) => route.abort("connectionrefused"));
   await page.goto(url);
@@ -114,12 +103,12 @@ async function splash() {
   await context.close();
 }
 try {
-  const context = await browser.newContext({ viewport, colorScheme: "light" });
+  const context = await browser.newContext({ viewport, colorScheme: "light", ...workers });
   const page = await context.newPage();
   page.on("console", (message) => {
-    if (message.type() === "error") result.errors.push(message.text());
+    if (message.type() === "error") report(message.text());
   });
-  page.on("pageerror", (error) => result.errors.push(String(error)));
+  page.on("pageerror", (error) => report(String(error)));
   // The console names no URL for a failed request; this does.
   page.on("response", (response) => {
     if (response.status() >= 400) result.errors.push(`${response.status()} ${new URL(response.url()).pathname}`);
