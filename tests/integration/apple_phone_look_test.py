@@ -96,3 +96,15 @@ def test_no_sheet_without_a_text_field_makes_room_for_the_keyboard() -> None:
     assert source.count(room) == 4, "a new sheet: does anybody type in it?"
     assert ".makesNoRoomForKeyboard(exceptWhileTyping: true)" in part("private var heinzelPicker: some View {")
     assert "makesNoRoomForKeyboard" not in part("private var linkEntrySheet: some View {"), "it was right as it is"
+
+
+def test_the_prompt_sheet_asks_for_no_height_a_phone_may_not_have() -> None:
+    """Above the keyboard of an iPad in landscape are 370 points; at least 460 put the title and Close out of reach."""
+    source = (ROOT / "apple/App/HeinzelApp.swift").read_text(encoding="utf-8")
+    sheet = source.split("private struct NativePromptSheet: View {", 1)[1].split("\nprivate struct ", 1)[0]
+    on_the_mac, everywhere = sheet.split("#if os(macOS)"), []
+    everywhere.append(on_the_mac[0])
+    everywhere += [part.split("#endif", 1)[1] for part in on_the_mac[1:]]
+    window = "minHeight: inline ? 300 : 460"
+    assert window in sheet
+    assert window not in "".join(everywhere)
