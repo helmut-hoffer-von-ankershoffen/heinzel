@@ -191,6 +191,10 @@ struct AttentionStateTests {
         // The time an old read was made stays in view behind a long title.
         let old = " · as of 09:40"
         precondition(AttentionPresentation.short(String(cut.dropLast()) + " more words" + old) == cut + old)
+        // A title that speaks of an age itself is all title, and hidden as a whole.
+        precondition(AttentionPresentation.plain("Divorce · as of March") == "Divorce · as of March")
+        precondition(AttentionPresentation.age("Standup · as of Mon 09:40") == " · as of Mon 09:40")
+        precondition(AttentionPresentation.age(place: "Room 1 · as of 09:40") == nil)
         // Hidden titles and places hide no age: that is no secret.
         let aged = AttentionObject(
             id: "a1", rev: 1, mode: .meetFollow, target: boundary, nextStart: boundary,

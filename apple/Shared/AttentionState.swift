@@ -940,7 +940,7 @@ struct AttentionPresentation: Equatable, Sendable {
 
     /// The title without " · as of 09:40", which hz adds while the meeting's calendar can't be read.
     static func plain(_ title: String) -> String {
-        title.range(of: " · as of ").map { String(title[..<$0.lowerBound]) } ?? title
+        title.range(of: " · \(ageForm)$", options: .regularExpression).map { String(title[..<$0.lowerBound]) } ?? title
     }
 
     /// That " · as of 09:40" behind a title; empty while its calendar can be read.
@@ -948,8 +948,11 @@ struct AttentionPresentation: Equatable, Sendable {
 
     /// The "as of 09:40" in a place line, without the place.
     static func age(place line: String?) -> String? {
-        line?.components(separatedBy: " · ").first { $0.hasPrefix("as of ") }
+        line?.components(separatedBy: " · ").first.flatMap { $0.range(of: "^\(ageForm)$", options: .regularExpression) == nil ? nil : $0 }
     }
+
+    /// A time, and the day before it when it was not today: a title that says "as of March" speaks of something else.
+    private static let ageForm = #"as of (\w+ )?\d\d:\d\d"#
 
     private static func plural(_ minutes: Int) -> String { "\(minutes) minute\(minutes == 1 ? "" : "s")" }
 

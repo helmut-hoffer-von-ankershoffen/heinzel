@@ -80,9 +80,13 @@ def old(make_kernel, monkeypatch) -> Callable[..., tuple[dict, list[str], str]]:
     """The countdown at minute -5, and what an iPhone is told until +1, once the calendar of the `old-` ones fails."""
     monkeypatch.setenv("HZ_FEATURES", FEATURE)
     monkeypatch.setattr(_reminder_reads, "online", lambda: False)  # also without any network
+    for name in ("FRESH", "STALE_LIMIT"):
+        monkeypatch.setattr(_meetings_cache, name, 0.0)
 
     def shown(*events: Event) -> tuple[dict, list[str], str]:
-        world = World(make_kernel, monkeypatch, writes=True, calendars=("work", "team"))
+        shown.world = world = World(make_kernel, monkeypatch, writes=True, calendars=("work", "team"))
+        for module in (org, _reminder_reads):
+            monkeypatch.setattr(module, "local_now", lambda _: world.now)
         world.register()
         world.events, world.held = list(events), {e.id: "team" for e in events if e.id.startswith("old")}
         world.now = at(-180)
@@ -119,6 +123,27 @@ def test_what_comes_later_says_how_old_it_is(old, later: int | None, kind: str) 
     item, _, read = old(_meeting("fresh now", -30, 0), *after)
     assert (item["after"]["kind"], item["after"]["as_of"]) == (kind, read)
     assert item["current"]["title"] == "fresh now"
+
+
+@pytest.mark.parametrize("name", ["old now", "old numbers \u00b7 as of March"])
+def test_the_card_of_the_running_meeting_keeps_its_acts_while_the_calendar_fails(old, name: str) -> None:
+    """Nothing follows and its end is near: End meeting and staying longer stand on the web card too."""
+    old(_meeting(name, -30, 0))
+    old.world.now = at(-5)
+    first = cards(old.world)["first"]
+    assert (first["kind"], first["event"]["title"]) == ("now", name)
+    assert [choice["act"] for choice in first["choices"]] == ["ended", "extend"]
+
+
+def test_of_two_later_ones_at_the_same_time_the_fresh_one_is_not_called_old(old) -> None:
+    item, _, _ = old(_meeting("fresh now", -30, 0), _meeting("a fresh later", 60, 90), _meeting("old later", 60, 90))
+    assert (item["after"]["title"], item["after"]["as_of"]) == ("a fresh later", None)
+
+
+def test_a_title_that_speaks_of_an_age_itself_is_no_old_read(old) -> None:
+    item, rung, _ = old(_meeting("Numbers \u00b7 as of March", -30, 0), _meeting("fresh", 0, 30))
+    assert item["current"]["title"] == "Numbers \u00b7 as of March"
+    assert not any("(as of" in line for line in rung)
 
 
 def test_a_fresh_meeting_never_looks_old(old) -> None:
