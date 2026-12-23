@@ -1,12 +1,16 @@
 """The web head's end of the browser bridge: who may connect as the desktop, and what crosses it (ADR 0162)."""
 
+import base64
+import contextlib
 import json
 import logging
 import re
+import socket
 import threading
 import time
 
 import pytest
+import uvicorn
 from fastapi import FastAPI
 from starlette.testclient import TestClient
 from starlette.websockets import WebSocketDisconnect
@@ -613,6 +617,15 @@ def test_with_the_mac_app_alone_an_agents_tab_still_needs_the_desktop_app(two, b
         assert outcome["error"].code == "unavailable"
 
 
+def test_the_mac_apps_token_never_moves_to_a_newly_taken_port():
+    before = _browser_bridge.BridgeSlots(SESSION, None)
+    assert before.register(TOKEN)
+    assert before.register(f"cookies:{COOKIES}")
+    after = _browser_bridge.BridgeSlots(SESSION, before.current(), same_port=False)
+    assert (after.tabs.current(), after.cookies.current()) == (TOKEN, None)
+    assert after.register(f"cookies:{OTHER}") is True, "the app's next attach brings a new one at once"
+
+
 @pytest.mark.parametrize("held", [(TOKEN, None), (None, COOKIES), (TOKEN, COOKIES), (None, None)])
 def test_a_restart_hands_both_tokens_on_each_into_its_own_slot(held):
     before = _browser_bridge.BridgeSlots(SESSION, None)
@@ -622,3 +635,52 @@ def test_a_restart_hands_both_tokens_on_each_into_its_own_slot(held):
     assert (after.tabs.current(), after.cookies.current()) == held
     # An hz from before the second slot reads one token or none, never a wrong one.
     assert _browser_bridge.bridge_token(before.current(), SESSION) == (held[0] if held[1] is None else None)
+
+
+def raw(port: int, *frames: dict) -> None:
+    """A program that says `frames` to the bridge and hangs up at once, without a goodbye."""
+    with socket.create_connection(("127.0.0.1", port), scaled(5)) as line:
+        line.sendall(
+            f"GET {_browser_bridge.PATH} HTTP/1.1\r\nHost: 127.0.0.1:{port}\r\nOrigin: http://127.0.0.1:{port}\r\n"
+            "Upgrade: websocket\r\nConnection: Upgrade\r\nSec-WebSocket-Version: 13\r\n"
+            f"Sec-WebSocket-Key: {base64.b64encode(bytes(16)).decode()}\r\n\r\n".encode()
+        )
+        assert b" 101 " in line.recv(4096)
+        for frame in frames:
+            text = json.dumps(frame).encode()
+            line.sendall(bytes([0x81, 0x80 | len(text), 0, 0, 0, 0]) + text)  # one short, masked text frame
+
+
+@pytest.mark.parametrize(
+    "frames",
+    [[], [{"hello": "hz-browser-bridge", "version": 1, "nonce": NONCE}], [{"hello": "x"}]],
+    ids=["before the hello", "before the proof", "after a wrong hello"],
+)
+def test_an_app_that_hangs_up_first_leaves_no_traceback_in_the_log(caplog, frames):
+    caplog.set_level(logging.INFO)
+    with contextlib.closing(socket.socket()) as free:
+        free.bind(("127.0.0.1", 0))
+        port = free.getsockname()[1]
+    slots, app, ended = _browser_bridge.BridgeSlots(SESSION, None), FastAPI(), threading.Event()
+    slots.register(f"cookies:{COOKIES}")
+    _browser_bridge.add_route(app, token=slots, port=port, bridge=lambda: None, cookies=CookieBridge)
+
+    async def watched(scope, receive, send):
+        try:
+            await app(scope, receive, send)
+        finally:
+            if scope["type"] == "websocket":
+                ended.set()
+
+    config = uvicorn.Config(watched, host="127.0.0.1", port=port, log_config=None, lifespan="off")
+    server = uvicorn.Server(config)
+    thread = threading.Thread(target=server.run, daemon=True)
+    thread.start()
+    try:
+        wait_until(lambda: server.started)
+        raw(port, *frames)
+        assert ended.wait(scaled(10))
+    finally:
+        server.should_exit = True
+        thread.join(scaled(10))
+    assert [record.getMessage() for record in caplog.records if record.levelno >= logging.ERROR] == []

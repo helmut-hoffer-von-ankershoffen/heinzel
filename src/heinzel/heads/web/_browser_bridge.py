@@ -209,9 +209,15 @@ class BridgeSlots:
     token says which of the two it is.
     """
 
-    def __init__(self, session_token: str, given: str | None) -> None:
-        """Start with what `current` of the process before handed on, if anything."""
+    def __init__(self, session_token: str, given: str | None, *, same_port: bool = True) -> None:
+        """Start with what `current` of the process before handed on, if anything.
+
+        The Mac app's token stays with the socket it was made for. On a port that was free for a moment (not
+        `same_port`), another program may have listened and held the app's call back; an hz that still knew the token
+        would then prove itself to the app through that program. The app's next attach brings a new one.
+        """
         tabs, _, cookies = (given or "").partition(" ")
+        cookies = cookies if same_port else ""
         self.tabs = BridgeSlot(session_token, tabs or None)
         self.cookies = BridgeSlot(session_token, cookies or None, waits=COMES_BACK)
 
@@ -417,7 +423,9 @@ async def session(
     where = f"127.0.0.1:{port}" if port is not None else headers.get("host", "")
     place = await _place_of(websocket, places, where)
     if place is None:
-        await websocket.close(code=POLICY_VIOLATION, reason="Refused: the hello frame or the bridge token is wrong.")
+        # An app that hung up first is no error: closing then raises, and would fill the log at each of its calls.
+        with contextlib.suppress(RuntimeError, WebSocketDisconnect):
+            await websocket.close(code=POLICY_VIOLATION, reason="Refused: the hello frame or the token is wrong.")
         return
     desktop = _Desktop(websocket)
     holder = place.holder
@@ -427,7 +435,8 @@ async def session(
         older.replaced.set()
     holder[:] = [desktop]
     try:
-        await websocket.send_text(json.dumps({"ready": True, "version": VERSION}))
+        if not await _said(websocket, {"ready": True, "version": VERSION}):
+            return
         place.bridge.connect(desktop)
         with (stopping or Stopping()).watch() as stopped:
             await _serve(desktop, stopped)
@@ -438,6 +447,15 @@ async def session(
         desktop.close()
         if desktop in holder:
             holder.remove(desktop)
+
+
+async def _said(websocket: WebSocket, frame: dict[str, JsonValue]) -> bool:
+    """Whether `frame` went out; False when the other side hung up."""
+    try:
+        await websocket.send_text(json.dumps(frame))
+    except (RuntimeError, WebSocketDisconnect):
+        return False
+    return True
 
 
 async def _first(websocket: WebSocket) -> dict[str, object]:
@@ -483,7 +501,8 @@ async def _proven(websocket: WebSocket, place: "_Place", nonce: str, where: str)
     if token is None:
         return False
     ours = secrets.token_urlsafe(32)
-    await websocket.send_text(json.dumps({"nonce": ours, "proof": proof(token, "hz", where, nonce, ours)}))
+    if not await _said(websocket, {"nonce": ours, "proof": proof(token, "hz", where, nonce, ours)}):
+        return False
     answer = await _first(websocket)
     given = answer.get("proof")
     return (

@@ -179,9 +179,7 @@ def _listening(app: FastAPI, port: int = 0):
     server = uvicorn.Server(uvicorn.Config(app, host="127.0.0.1", port=port, log_level="error"))
     thread = threading.Thread(target=server.run, daemon=True)
     thread.start()
-    end = time.monotonic() + scaled(10)
-    while not server.started and time.monotonic() < end:
-        time.sleep(scaled(0.02))
+    _until(lambda: server.started)
     try:
         yield server.servers[0].sockets[0].getsockname()[1]
     finally:
@@ -206,14 +204,25 @@ def _app(probe: Path, port: int):
         app.stdout.close()
 
 
+def _until(true) -> None:
+    end = time.monotonic() + scaled(10)
+    while not true() and time.monotonic() < end:
+        time.sleep(scaled(0.02))
+    assert true()
+
+
 def _went(app: subprocess.Popen) -> str:
     app.stdin.write("\n")
     app.stdin.flush()
     return app.stdout.readline().strip()
 
 
-@pytest.mark.parametrize("answer", [{"ready": True, "version": 1}, {"nonce": "n" * 43, "proof": "0" * 64}, {}])
-def test_whoever_listens_on_hzs_port_hears_nothing_of_the_apps_token(probe: Path, answer: dict) -> None:
+@pytest.mark.parametrize(
+    "answer",
+    [{"ready": True, "version": 1}, {"nonce": "n" * 43, "proof": "0" * 64}, {}, None],
+    ids=["ready", "a made-up proof", "nothing in it", "silence"],
+)
+def test_whoever_listens_on_hzs_port_hears_nothing_of_the_apps_token(probe: Path, answer: dict | None) -> None:
     heard: list[dict] = []
     squatter = FastAPI()
 
@@ -222,12 +231,13 @@ def test_whoever_listens_on_hzs_port_hears_nothing_of_the_apps_token(probe: Path
         await websocket.accept()
         with contextlib.suppress(Exception):
             heard.append(json.loads(await websocket.receive_text()))
-            await websocket.send_text(json.dumps(answer))
+            if answer is not None:
+                await websocket.send_text(json.dumps(answer))
             heard.append(json.loads(await websocket.receive_text()))
 
     with _listening(squatter) as port, _app(probe, port) as (app, token):
         assert _went(app) == "refused"
-    assert heard
+        _until(lambda: len(heard) > 1)  # also one that says nothing holds the app only for a moment
     assert {frozenset(frame) for frame in heard} == {frozenset({"hello", "version", "nonce"})}
     assert token not in json.dumps(heard)
     assert len({frame["nonce"] for frame in heard}) == len(heard), "a value that was used once is worth nothing"
@@ -244,3 +254,5 @@ def test_the_app_and_hz_prove_to_each_other_that_they_know_the_token(probe: Path
         assert _went(app) == "open"
         command = BrowserCommand(actor="cookie-import", kind="person", action="cookies_probe", arguments={})
         assert cookies.request(command) == {"imports": True}
+        assert _went(app) == "left"
+        _until(lambda: not cookies.available and not slots.cookies.connected)  # so the next attach finds the place free

@@ -38,7 +38,7 @@ final class ChromeCookieBridge {
                 password: { try ChromeCookieImport.keychainPassword() },
                 write: { _, cookies in await Self.write(cookies, store: store) },
                 remove: { removals in await Self.remove(removals, store: store) },
-                held: { names in await Self.held(names, store: store) },
+                held: { coming in await Self.held(coming, store: store) },
                 claim: { ChromeCookiePending.claim() },
                 now: { Date() },
                 released: { released },
@@ -96,21 +96,17 @@ final class ChromeCookieBridge {
         })
     }
 
-    /// Those of the named cookies the store has now, whole, so that they can be put back.
+    /// Those of the cookies to come that the store has now, whole, so that they can be put back.
     static func held(
-        _ names: [ChromeCookieTaker.Removal], store: @escaping @MainActor @Sendable () -> WKWebsiteDataStore
+        _ coming: [ChromeCookieImport.Cookie], store: @escaping @MainActor @Sendable () -> WKWebsiteDataStore
     ) async -> ChromeCookieTaker.Held {
         let stored = await store().httpCookieStore.allCookies()
-        var found: [ChromeCookieTaker.Removal: [HTTPCookie]] = [:]
-        for name in names {
-            guard let host = ChromeCookieTaker.host(ofURL: name.url) else { continue }
-            let path = ChromeCookieTaker.path(ofURL: name.url)
-            let same = stored.filter { ChromeCookieImport.same($0, host: host, name: name.name, path: path) }
-            if !same.isEmpty { found[name] = same }
+        let found = coming.compactMap { new in
+            stored.first { ChromeCookieImport.same($0, host: new.host, name: new.name, path: new.path) }.map { (new: new, old: $0) }
         }
-        let cookies = found.values.flatMap(\.self)
-        return .init(names: Set(found.keys)) { @MainActor in
-            for cookie in cookies { await store().httpCookieStore.setCookie(cookie) }
+        return .init(names: Set(found.map { .init(url: $0.new.url, name: $0.new.name) })) { @MainActor in
+            let jar = store().httpCookieStore
+            for old in ChromeCookieTaker.toPutBack(found, now: await jar.allCookies()) { await jar.setCookie(old) }
         }
     }
 

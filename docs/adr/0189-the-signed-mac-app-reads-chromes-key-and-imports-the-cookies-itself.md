@@ -54,7 +54,8 @@ hands both tokens on, and the app opens its socket again.
 
 The token goes over the owner-only control socket and never over hz's port, since another program may listen there while
 hz is down. hz shows first that it knows the token, by a keyed hash (HMAC-SHA256) over a random value of each side and
-the port; then the app shows the same, and only then it answers. Each attach has a new token.
+the port; then the app shows the same, and only then it answers. Each attach has a new token. A restarted service gets it
+only together with the socket itself: on a port that was free for a moment another program may sit in between.
 
 The option is no authentication: any program of the same user can register a token while the app is not connected. It then
 learns which sites the person chose, the profile and the counts, at a removal also the names and paths of the imported
@@ -104,8 +105,9 @@ match: refused whole). Five rules keep every written cookie undoable:
    cookie is written until the acknowledgement. Without that file nothing is imported. A lock beside it
    keeps a second copy of the app from taking a running import for a left-over, or from importing meanwhile.
 3. Taking an import back gives the browser back as it was: what the import brought goes, and a cookie it replaced is put
-   back, so a person who was signed in there stays so. Such a cookie is not in the file, so a start after a crash leaves
-   it alone; if the app ended while it wrote, Chrome's sign-in stays there in place of the person's own.
+   back, so a person who was signed in there stays so. Where the site has given a newer one since, that one stays. Such a
+   cookie is not in the file, so a start after a crash leaves it alone; if the app ended while it wrote, Chrome's sign-in
+   stays there in place of the person's own.
 4. hz waits 60 seconds for an answer. An import whose Keychain question took more than 45 seconds writes nothing,
    and one still writing after 50 seconds stops and takes back what it wrote.
 5. hz believes nothing of a refused answer and does not acknowledge it, but keeps the entries of it that name a

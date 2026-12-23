@@ -12,7 +12,7 @@ struct LocalServiceProbe {
             guard LocalService.bridgeArgument == "--cookie-bridge-token-stdin",
                   LocalService.optionUnknown(status: 2, stderr: Data("No such option: --x".utf8)),
                   !LocalService.optionUnknown(status: 1, stderr: Data("No such option: --x".utf8)),
-                  !LocalService.optionUnknown(status: 2, stderr: Data()) else { throw ProbeFailure.unexpectedStartup }
+                  !LocalService.optionUnknown(status: 2, stderr: Data()), !LocalService.bridgeRefused(stderr: Data()) else { throw ProbeFailure.unexpectedStartup }
             var served: [URL] = []
             service.browserBridge = ({ String(repeating: "t", count: 43) }, { served.append($0) })
             let endpoint = try await service.start()

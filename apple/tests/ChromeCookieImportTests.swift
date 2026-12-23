@@ -82,7 +82,18 @@ struct ChromeCookieImportTests {
                 for cookie in cookies { _browser[cookie] = nil }
             }
         }
-        func held(_ names: [ChromeCookieTaker.Removal]) -> ChromeCookieTaker.Held {
+        private var _undoing: (@Sendable () async -> Void)?, _later = false
+        /// What happens while an import is taken back.
+        var undoing: (@Sendable () async -> Void)? {
+            get { lock.withLock { _undoing } }
+            set { lock.withLock { _undoing = newValue } }
+        }
+        var later: Bool {
+            get { lock.withLock { _later } }
+            set { lock.withLock { _later = newValue } }
+        }
+        func held(_ coming: [ChromeCookieImport.Cookie]) -> ChromeCookieTaker.Held {
+            let names = coming.map { ChromeCookieTaker.Removal(url: $0.url, name: $0.name) }
             let there = browser.filter { names.contains($0.key) }
             return .init(names: Set(there.keys)) { self.browser.merge(there) { $1 } }
         }
@@ -264,6 +275,16 @@ struct ChromeCookieImportTests {
         precondition(ChromeCookieImport.same(domainWide, host: "example.org", name: "pref", path: "/a"))
         precondition(!ChromeCookieImport.same(domainWide, host: "www.example.org", name: "pref", path: "/a"))
 
+        // An import that is taken back puts back what it replaced, but not over what the site has given since.
+        func session(_ value: String) -> Cookie {
+            Cookie(host: "example.org", domain: nil, name: "sid", value: value, path: "/", secure: true, httpOnly: true,
+                   sameSite: "lax", expires: nil)
+        }
+        let old = session("the person's").httpCookie!, ours = session("Chrome's")
+        precondition(ChromeCookieTaker.toPutBack([(ours, old)], now: [ours.httpCookie!]).map(\.value) == ["the person's"])
+        precondition(ChromeCookieTaker.toPutBack([(ours, old)], now: [session("newer").httpCookie!]).isEmpty, "a newer one")
+        precondition(ChromeCookieTaker.toPutBack([(ours, old)], now: []).isEmpty, "the site signed the person out")
+
         // The build that may ask for Chrome's key: Developer ID, hardened runtime, nothing that lets other code in.
         precondition(ChromeCookieTaker.released(developerID: true, hardenedRuntime: true, entitlements: ["com.apple.security.device.audio-input": true]))
         precondition(!ChromeCookieTaker.released(developerID: false, hardenedRuntime: true, entitlements: [:]))
@@ -305,15 +326,15 @@ struct ChromeCookieImportTests {
     /// The app's end of the socket at `origin`: prints the token of its attach, waits until hz knows it, connects and
     /// says what became of it.
     @MainActor static func socket(origin: URL, rules: ChromeCookieSites) async throws {
+        setvbuf(stdout, nil, _IOLBF, 0)
         let effects = ChromeCookieTaker.Effects(
             ask: { _, _ in false }, password: { Data() }, write: { _, _ in [] }, remove: { _ in 0 }, held: { _ in .init() },
             claim: { {} }, now: { Date() }, released: { false }, wait: { _ in }, loadPending: { [] }, savePending: { _ in true }
         )
-        let socket = ChromeCookieSocket { ChromeCookieTaker(rules: rules, chrome: origin, effects: effects) }
+        let socket = ChromeCookieSocket(patience: 0.5) { ChromeCookieTaker(rules: rules, chrome: origin, effects: effects) }
         let earlier = socket.offer(), token = socket.offer()
         precondition(earlier != token && token.utf8.count == 43, "each attach has a token of its own")
         print(token)
-        fflush(stdout)
         _ = readLine()
         socket.connect(origin: origin)
         // While the socket is open Core takes no other token, so an attach meanwhile gets the same one.
@@ -321,8 +342,12 @@ struct ChromeCookieImportTests {
         var steady = true
         for _ in 0..<5 { steady = steady && socket.offer() == token }
         print(steady ? "open" : "refused")
-        fflush(stdout)
-        _ = readLine()
+        while readLine() != nil {
+            _ = socket.offer()
+            socket.connect(origin: URL(string: "http://127.0.0.1:1")!)  // another service: the one before is let go
+            print("left")
+            try await Task.sleep(for: .milliseconds(500))
+        }
     }
 
     static func taker(chrome: URL, password: Data, now: Date, rules: ChromeCookieSites) async throws {
@@ -337,8 +362,12 @@ struct ChromeCookieImportTests {
                 seen.write(site, cookies)
                 return []
             },
-            remove: { cookies in seen.remove(cookies); return cookies.count },
-            held: { names in seen.held(names) },
+            remove: { cookies in
+                await seen.undoing?()
+                seen.remove(cookies)
+                return cookies.count
+            },
+            held: { coming in seen.held(coming) },
             claim: { ChromeCookiePending.claim(names) },
             now: { seen.now },
             released: { seen.released },
@@ -495,6 +524,24 @@ struct ChromeCookieImportTests {
         seen.pending = Array(all.subtracting(["sid"])).map { .init(url: "https://example.org/", name: $0) }
         await ChromeCookieTaker(rules: rules, chrome: chrome, effects: effects).recover()
         check(seen.browser == [own: "the person's"] && seen.pending.isEmpty, "a start signed the person out")
+        seen.reset()
+
+        // The next import begins while the last one is still being taken back: it waits, and keeps its cookies and its note.
+        let going = try await importAgain()
+        let coming = try await done("cookies_consent", consent("import", sites))["grant"] as! String
+        let frame = try JSONSerialization.data(withJSONObject: [
+            "id": "next", "command": "cookies_import", "agent": person,
+            "args": ["grant": coming, "profile": "Default", "sites": sites],
+        ] as [String: Any])
+        seen.undoing = {
+            seen.undoing = nil
+            Task { _ = await taker.answer(frame: frame); seen.later = true }
+            try? await Task.sleep(for: .milliseconds(200))
+        }
+        _ = try await done("cookies_end", ["grant": going])
+        for _ in 0..<100 where !seen.later { try await Task.sleep(for: .milliseconds(20)) }
+        check(seen.later && seen.browser.count == 4 && seen.pending.count == 4, "the next import lost its cookies or its note")
+        _ = try await done("cookies_ack", ["grant": coming])
         seen.reset()
 
         // A second copy of the app: it takes a running import of the first for no left-over, and imports nothing itself.

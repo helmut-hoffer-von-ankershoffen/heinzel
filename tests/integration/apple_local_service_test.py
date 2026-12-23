@@ -9,6 +9,7 @@ from pathlib import Path
 
 import pytest
 
+from heinzel.modules.system.lifecycle._web_support import BRIDGE_REFUSED
 from heinzel.testing import process_hang, scaled
 
 pytestmark = [
@@ -36,6 +37,9 @@ if mode.startswith("bridge-") and sys.argv[1:] == ["attach", "--cookie-bridge-to
         # An hz from before the option: a usage error, nothing read, nothing registered.
         sys.stderr.write("Usage: hz ui attach [OPTIONS]\\nNo such option: --cookie-bridge-token-stdin\\n")
         exit(2)
+    if mode == "bridge-refused":
+        # hz attached, but the place is taken, as by the app's own connection that just came back.
+        sys.stderr.write(os.environ["HEINZEL_PROBE_REFUSED"] + "\\n")
     with open("offered", "w") as offered:
         offered.write(sys.stdin.readline() + ("HZ_CALLER set" if "HZ_CALLER" in os.environ else "no HZ_CALLER"))
 elif sys.argv[1:] != ["attach"]:
@@ -115,6 +119,7 @@ PROBES = {
     "renew",
     "bridge-old",
     "bridge-new",
+    "bridge-refused",
 }
 
 
@@ -166,6 +171,7 @@ def local_service_probe(tmp_path_factory: pytest.TempPathFactory) -> Path:
         "renew",
         "bridge-old",
         "bridge-new",
+        "bridge-refused",
     ],
 )
 def test_mac_app_attaches_to_the_owned_service_and_never_spawns_or_stops_one(
@@ -175,6 +181,7 @@ def test_mac_app_attaches_to_the_owned_service_and_never_spawns_or_stops_one(
     (tmp_path / "ui").write_text(CHILD, encoding="utf-8")
     monkeypatch.setenv("HZ_SPIKE_CLI", sys.executable)
     monkeypatch.setenv("HEINZEL_PROBE_MODE", mode)
+    monkeypatch.setenv("HEINZEL_PROBE_REFUSED", BRIDGE_REFUSED)
     monkeypatch.setenv("HEINZEL_PROBE_REPO", str(ROOT))
     try:
         subprocess.run(
@@ -190,9 +197,14 @@ def test_mac_app_attaches_to_the_owned_service_and_never_spawns_or_stops_one(
             # The bridge is offered with an option of its own; an hz that does not know it gets the plain attach.
             "bridge-old": offering + "attach\n",
             "bridge-new": offering,
+            "bridge-refused": offering,
         }.get(mode, "attach\n" * expected_attaches)
         assert (tmp_path / "argv").read_text(encoding="utf-8") == expected
-        if mode == "bridge-new":  # the token on stdin, and no label in the environment that an install would refuse
+        if mode in {
+            "bridge-new",
+            "bridge-refused",
+        }:
+            # The token on stdin, and no label in the environment that an install would refuse.
             assert (tmp_path / "offered").read_text(encoding="utf-8") == "t" * 43 + "\nno HZ_CALLER"
     finally:
         record = tmp_path / "service.pid"

@@ -80,9 +80,21 @@ actor ChromeCookieTaker {
     }
 
     /// Cookies of the browser that an import would replace: their names, and how to put them back as they were.
+    /// `restore` leaves one alone that is no longer as the import wrote it: the site has given a newer one since.
     struct Held: Sendable {
         var names: Set<Removal> = []
         var restore: @Sendable () async -> Void = {}
+    }
+
+    /// Which cookies to put back once an import is taken back: those it replaced, where the browser still has the import's
+    /// own. A site that has given a newer one since, or signed the person out, keeps its word.
+    static func toPutBack(_ replaced: [(new: ChromeCookieImport.Cookie, old: HTTPCookie)], now: [HTTPCookie]) -> [HTTPCookie] {
+        replaced.filter { pair in
+            now.contains {
+                $0.value == pair.new.value
+                    && ChromeCookieImport.same($0, host: pair.new.host, name: pair.new.name, path: pair.new.path)
+            }
+        }.map(\.old)
     }
 
     /// Everything outside this type: the dialog, the Keychain, the browser's cookie store, the clock, and whether
@@ -93,7 +105,7 @@ actor ChromeCookieTaker {
         var write: @Sendable (_ site: String, _ cookies: [ChromeCookieImport.Cookie]) async -> Set<Int>
         var remove: @Sendable ([Removal]) async -> Int
         /// Those of these cookies the browser has already: the person's own sign-ins, or an earlier import's.
-        var held: @Sendable ([Removal]) async -> Held
+        var held: @Sendable ([ChromeCookieImport.Cookie]) async -> Held
         /// Take the names' file for this app alone and answer how to let it go; nil while another copy of the app has it.
         var claim: @Sendable () -> (@Sendable () -> Void)?
         var now: @Sendable () -> Date
@@ -119,6 +131,8 @@ actor ChromeCookieTaker {
     private var unacknowledged: (id: String, grant: String, cookies: [Removal], held: Held)?
     /// Lets the file of the names go; set from the start of an import until it stays or is taken back.
     private var letGo: (@Sendable () -> Void)?
+    /// An import is being taken back; the next one waits for it, since both change the same file and the same cookies.
+    private var undoing: Task<Void, Never>?
 
     init(rules: ChromeCookieSites?, chrome: URL, grants: ChromeCookieGrants = ChromeCookieGrants(), effects: Effects) {
         self.rules = rules
@@ -165,7 +179,7 @@ actor ChromeCookieTaker {
     /// At the start: an import the app did not see acknowledged before it ended is taken out again. Never the one this
     /// app is writing or waits for: that has its own ways out (`undo`).
     func recover() async {
-        guard !importing, unacknowledged == nil, !effects.loadPending().isEmpty, let done = effects.claim() else { return }
+        guard !importing, unacknowledged == nil, undoing == nil, !effects.loadPending().isEmpty, let done = effects.claim() else { return }
         defer { done() }
         let left = effects.loadPending()  // read again: only now nobody else writes it
         _ = await effects.remove(left)
@@ -174,19 +188,25 @@ actor ChromeCookieTaker {
     }
 
     private func undo() async {
+        await undoing?.value
         guard let last = unacknowledged else { return }
         unacknowledged = nil
-        // What the import brought goes; what it replaced is as it was, so the person stays signed in there.
-        let brought = last.cookies.filter { !last.held.names.contains($0) }
-        if !brought.isEmpty { _ = await effects.remove(brought) }
-        await last.held.restore()
-        _ = effects.savePending([])
+        let work = Task {
+            // What the import brought goes; what it replaced is as it was, so the person stays signed in there.
+            let brought = last.cookies.filter { !last.held.names.contains($0) }
+            if !brought.isEmpty { _ = await effects.remove(brought) }
+            await last.held.restore()
+            _ = effects.savePending([])
+        }
+        undoing = work
+        await work.value
+        undoing = nil
         settled()
     }
 
     /// Let the file of the names go once nothing waits for it any more.
     private func settled() {
-        guard !importing, unacknowledged == nil else { return }
+        guard !importing, unacknowledged == nil, undoing == nil else { return }
         letGo?()
         letGo = nil
     }
@@ -289,8 +309,9 @@ actor ChromeCookieTaker {
         await undo()  // an earlier import nobody acknowledged does not stay once a granted one follows
         // The names of everything this import may bring are on disk before the first cookie is; what is there already is
         // not among them, so a start after a crash never signs the person out of a site they were signed in to.
-        let planned = request.sites.flatMap { outcome.cookies[$0] ?? [] }.map { Removal(url: $0.url, name: $0.name) }
-        let held = await effects.held(planned)
+        let coming = request.sites.flatMap { outcome.cookies[$0] ?? [] }
+        let planned = coming.map { Removal(url: $0.url, name: $0.name) }
+        let held = await effects.held(coming)
         guard effects.savePending(planned.filter { !held.names.contains($0) }) else {
             throw Failure(code: "failed", message: "The app could not note what to undo, so nothing was imported.")
         }
@@ -448,13 +469,18 @@ final class ChromeCookieSocket {
     nonisolated static let pause = 1.0
 
     private let taker: () -> ChromeCookieTaker
+    /// How many seconds the other side has to prove itself; one that says nothing does not hold the app.
+    private let patience: Double
     private var token = ""
     /// The token and the service of the socket that is open now.
     private var live: (token: String, origin: URL)?
     private var session: Task<Void, Never>?
 
     /// `taker` is made at the first connection, not before: it reads the site list and this app's signature.
-    init(taker: @escaping () -> ChromeCookieTaker) { self.taker = taker }
+    init(patience: Double = 5, taker: @escaping () -> ChromeCookieTaker) {
+        self.patience = patience
+        self.taker = taker
+    }
 
     nonisolated static func random() -> String {
         SymmetricKey(size: .bits256).withUnsafeBytes { Data($0) }.base64EncodedString()
@@ -469,7 +495,7 @@ final class ChromeCookieSocket {
         return token
     }
 
-    /// Serve the service at `origin`, which knows the token last offered; a newer call replaces an older one. When its
+    /// Serve the service at `origin`, which took the token last offered; a newer call replaces an older one. When its
     /// socket ends it is opened again, since a service that restarts itself hands the token on.
     func connect(origin: URL) {
         if let live, live.token == token, live.origin == origin { return }
@@ -481,7 +507,7 @@ final class ChromeCookieSocket {
         guard let url = parts.url else { return }
         var request = URLRequest(url: url)
         request.setValue("http://127.0.0.1:\(port)", forHTTPHeaderField: "Origin")
-        let token = token, taker = taker()
+        let token = token, taker = taker(), patience = patience
         let opened: @MainActor @Sendable () -> Void = { [weak self] in self?.opened(token, origin) }
         let ended: @MainActor @Sendable () -> Void = { [weak self] in self?.live = nil }
         session = Task {
@@ -489,7 +515,7 @@ final class ChromeCookieSocket {
             var refused = 0
             while !Task.isCancelled, refused < Self.attempts {
                 let served = await Self.serve(
-                    request, token: token, at: "127.0.0.1:\(port)", taker: taker, opened: opened
+                    request, token: token, at: "127.0.0.1:\(port)", taker: taker, patience: patience, opened: opened
                 )
                 if !Task.isCancelled { ended() }
                 refused = served ? 0 : refused + 1
@@ -511,13 +537,31 @@ final class ChromeCookieSocket {
 
     /// Serve one socket until it ends; whether Core proved itself and took this app.
     nonisolated static func serve(
-        _ request: URLRequest, token: String, at place: String, taker: ChromeCookieTaker,
+        _ request: URLRequest, token: String, at place: String, taker: ChromeCookieTaker, patience: Double,
         opened: @MainActor @Sendable () -> Void
     ) async -> Bool {
         let socket = URLSession(configuration: .ephemeral).webSocketTask(with: request)
         socket.maximumMessageSize = 1 << 20
         socket.resume()
-        defer { socket.cancel(with: .goingAway, reason: nil) }
+        // Waiting for a frame doesn't end with the task: only closing the socket ends it, and frees the app's place at hz.
+        return await withTaskCancellationHandler {
+            let served = await talk(over: socket, token: token, at: place, taker: taker, patience: patience, opened: opened)
+            socket.cancel(with: .goingAway, reason: nil)
+            return served
+        } onCancel: {
+            socket.cancel(with: .goingAway, reason: nil)
+        }
+    }
+
+    private nonisolated static func talk(
+        over socket: URLSessionWebSocketTask, token: String, at place: String, taker: ChromeCookieTaker,
+        patience: Double, opened: @MainActor @Sendable () -> Void
+    ) async -> Bool {
+        let late = Task {
+            try await Task.sleep(for: .seconds(patience))
+            socket.cancel(with: .goingAway, reason: nil)
+        }
+        defer { late.cancel() }
         func say(_ frame: [String: Any]) async -> Bool {
             guard let data = try? JSONSerialization.data(withJSONObject: frame) else { return false }
             return (try? await socket.send(.string(String(decoding: data, as: UTF8.self)))) != nil
@@ -534,6 +578,7 @@ final class ChromeCookieSocket {
               await say(["proof": proof(token, "app", place, nonce, theirs)]) else { return false }
         let ready = await hear()
         guard ready["ready"] as? Bool == true, ready["version"] as? Int == version else { return false }
+        late.cancel()
         await opened()
         await withTaskGroup(of: Void.self) { commands in
             // Each command answers on its own, so a probe is not held up by an open dialog.

@@ -86,6 +86,11 @@ final class LocalService: NSObject, NSApplicationDelegate, ObservableObject {
     nonisolated static func optionUnknown(status: Int32?, stderr: Data) -> Bool {
         status == 2 && String(decoding: stderr, as: UTF8.self).contains("No such option")
     }
+    /// Whether hz attached but kept its place for the app's own open connection, or for another program: the token of
+    /// this attach is worth nothing then, and what is connected stays. hz says so in one line (`BRIDGE_REFUSED`).
+    nonisolated static func bridgeRefused(stderr: Data) -> Bool {
+        String(decoding: stderr, as: UTF8.self).contains("holds the browser bridge")
+    }
     /// The supported restart of the owned service; never `serve`.
     static let restartArguments = ["ui", "restart"]
 
@@ -280,7 +285,7 @@ final class LocalService: NSObject, NSApplicationDelegate, ObservableObject {
                 return endpoint
             }
             attached = (executable, environment)
-            bridge?.connect(endpoint.origin)
+            if !Self.bridgeRefused(stderr: Self.readReason(reasonFile)) { bridge?.connect(endpoint.origin) }
             return endpoint
         } catch {
             // Only the one-shot attach command is ours to end; the service it reached keeps running.

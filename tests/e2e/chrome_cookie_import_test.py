@@ -38,10 +38,13 @@ def test_the_person_imports_ticked_chrome_sites_and_removes_one_in_settings(make
     ledger = App().imports(SITES)["ledger"]
     named = {site: [entry for entry in ledger if entry["domain"].endswith(site)] for site in SITES}
     token = secrets.token_urlsafe(32)
-    # As a restart hands the Mac app's token on, in the second slot; read and removed by the web head at start.
-    monkeypatch.setenv(web.BROWSER_BRIDGE, f" {token}")
+    slots, made = [], web._browser_bridge.BridgeSlots
+    monkeypatch.setattr(
+        web._browser_bridge, "BridgeSlots", lambda *given, **how: slots.append(made(*given, **how)) or slots[-1]
+    )
     monkeypatch.setattr(web, "serve", functools.partial(web.serve, restartable=False))
     with MountedServer(kernel, monkeypatch) as server:
+        assert slots[0].register(f"cookies:{token}")  # as `hz ui attach` does for the Mac app
         command = [
             sys.executable,
             str(ROOT / "scripts/web_build.py"),
