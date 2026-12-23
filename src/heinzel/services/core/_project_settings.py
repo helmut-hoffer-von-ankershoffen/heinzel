@@ -1,4 +1,4 @@
-"""What a project's `hz.toml` sets though a project can't: named by the CLI in one line and by doctor (ADR 0028)."""
+"""What a project's `hz.toml` sets in vain, not allowed or not valid: named by the CLI and by doctor (ADR 0028)."""
 
 from collections.abc import Iterable
 from typing import Any, Protocol
@@ -26,21 +26,36 @@ def ignored_project_settings(kernel: _Kernel, config: Config | None = None) -> l
     `config` is the configuration read again, for a head that keeps running; the kernel's own when not given.
     """
     config = config or kernel.config
-    if not any(file.scope == "project" for file, _ in config.layers):
-        return []
-    models: list[tuple[str, type[ModuleSettings]]] = [
-        (KERNEL_SECTION, Settings),
-        (CAPABILITIES_SECTION, CapabilitySettings),
-    ]
-    for record, let in kernel.lets(SettingsLet):
-        models.append((record.qualname, let.model))
-        if record.parent is None and record.module.renamed_from:
-            models.append((record.module.renamed_from, let.model))
     return [
         f"{section}.{key}"
-        for section, model in models
+        for model, names in _models(kernel, config)
+        for section in names
         for key in config.project_keys(section, model.user_only_fields())
     ]
+
+
+def invalid_project_settings(kernel: _Kernel, config: Config | None = None) -> dict[str, str]:
+    """`section.key` of what the project's `hz.toml` may set but sets to an invalid value: why, never the value."""
+    config = config or kernel.config
+    return {
+        key: why
+        for model, (section, *old) in _models(kernel, config)
+        for key, why in config.refused_in_project(model, section, renamed_from=old[0] if old else None).items()
+    }
+
+
+def _models(kernel: _Kernel, config: Config) -> list[tuple[type[ModuleSettings], tuple[str, ...]]]:
+    """Every settings model with its section and the section's old name; none where no project's file is read."""
+    if not any(file.scope == "project" for file, _ in config.layers):
+        return []
+    models: list[tuple[type[ModuleSettings], tuple[str, ...]]] = [
+        (Settings, (KERNEL_SECTION,)),
+        (CapabilitySettings, (CAPABILITIES_SECTION,)),
+    ]
+    for record, let in kernel.lets(SettingsLet):
+        old = record.module.renamed_from if record.parent is None else None
+        models.append((let.model, (record.qualname, old) if old else (record.qualname,)))
+    return models
 
 
 def environment_name(key: str) -> str:
@@ -49,4 +64,4 @@ def environment_name(key: str) -> str:
     return f"{env_prefix(section)}{name.upper().replace('-', '_')}"
 
 
-__all__ = ["environment_name", "ignored_project_settings"]
+__all__ = ["environment_name", "ignored_project_settings", "invalid_project_settings"]

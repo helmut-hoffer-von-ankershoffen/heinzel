@@ -189,6 +189,8 @@ class Scheduler:
     _admitted: bool = False
     _unread: bool = False
     """The saved state couldn't be read at the start: nothing is saved over it until it can."""
+    _newer: bool = False
+    """The saved state is in a newer hz's format: it is not used, and nothing is saved over it."""
     _refused_until: dict[bool, datetime] = field(default_factory=dict[bool, datetime])
     """By resident or not: while admission is refused, queued starts of that kind wait until then, not 50 ms."""
     _refusals: dict[bool, int] = field(default_factory=dict[bool, int])
@@ -228,7 +230,14 @@ class Scheduler:
             keep_damaged(self.state_path, "The daemon's schedule")
             data = {}
         self._unread = False
-        raw = cast("dict[str, object]", data).get("tasks") if isinstance(data, dict) else None
+        table = cast("dict[str, object]", data) if isinstance(data, dict) else {}
+        version = table.get("version")
+        self._newer = type(version) is int and version > STATE_VERSION
+        if self._newer:
+            msg = "The daemon's schedule is in the format of a newer hz; it is left as it is, and not used"
+            refused_once(StateUnreadableError(msg), self.state_path)
+            return {}
+        raw = table.get("tasks")
         return cast("dict[str, object]", raw) if isinstance(raw, dict) else {}
 
     def _adopt_stored(self) -> bool:
@@ -360,6 +369,8 @@ class Scheduler:
             return
         if self._unread and not self._adopt_stored():
             return  # the file couldn't be read at the start: never write over it
+        if self._newer:
+            return
         data = {"version": STATE_VERSION, "tasks": {key: state.dump() for key, state in self.states.items()}}
         write_private(self.state_path, json.dumps(data, indent=2, sort_keys=True) + "\n")
 
