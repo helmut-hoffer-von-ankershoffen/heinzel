@@ -10,7 +10,7 @@ name: Candidate
 # request path (release-chain.yml, release-tag.yml).
 #
 # A dry run until the owner settings are in place: the cut job always plans, stamps and verifies; the push job runs
-# only when `release_cut.py ready` reads back RELEASE_CHANNELS=edge, the rulesets B1, B2, B3', B4a, B4b, environment
+# only when `release_cut.py ready` reads back RELEASE_CHANNELS=rc, the rulesets B1, B2, B3', B4a, B4b, environment
 # release on main only, tag v*rc* (and only key-created tag patterns) on the signing environment, and a signing policy
 # of the stamped tree that signs the candidate's tag. The push job does not trust the cut job's answer: it reads the
 # settings back again and checks the stamp again before the key is in any environment. Only the push job names

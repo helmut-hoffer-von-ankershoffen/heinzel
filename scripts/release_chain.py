@@ -2710,12 +2710,12 @@ def parser() -> argparse.ArgumentParser:
     return top
 
 
-CANDIDATE_CHANNEL = "edge"
+CANDIDATE_CHANNEL = "rc"
 """The value of the repository variable RELEASE_CHANNELS that switches candidates to their own release branch."""
 
 
 def candidates_cut_on_branches(channels: str) -> bool:
-    """Whether RELEASE_CHANNELS names `edge` or `beta`: candidates are cut by candidate.yml, no longer by a release PR.
+    """Whether RELEASE_CHANNELS names `rc` or `beta`: candidates are cut by candidate.yml, no longer by a release PR.
 
     scripts/release_cut.py `ready` requires the same value (the last owner switch, V1); retiring candidate release PRs
     belongs to the step of the tag rulesets (settings note, B3').
@@ -2758,7 +2758,7 @@ def rc_tag_rules_in_force(read: Callable[[str], Any]) -> bool:
 def rc_release_pr_refusal(version: str, channels: str, read: Callable[[str], Any] | None = None) -> str:
     """Why a release PR of `version` must not go on ("" when it may): an rc once its path is retired.
 
-    An rc release PR is refused when RELEASE_CHANNELS names `edge` or the rc tag creation rule (B3') is in force, since
+    An rc release PR is refused when RELEASE_CHANNELS names `rc` or the rc tag creation rule (B3') is in force, since
     release-tag.yml could not push its tag; an unreadable ruleset refuses too (fail closed). Finals are never refused.
     """
     if not is_rc(version):
@@ -2766,7 +2766,7 @@ def rc_release_pr_refusal(version: str, channels: str, read: Callable[[str], Any
     if candidates_cut_on_branches(channels):
         return (
             f"v{version} is a release candidate: candidates are cut on their own release branch "
-            "(candidate.yml, `sm release rc`), never by a release PR, since RELEASE_CHANNELS names edge"
+            "(candidate.yml, `sm release rc`), never by a release PR, since RELEASE_CHANNELS names rc"
         )
     try:
         in_force = rc_tag_rules_in_force(read or get)

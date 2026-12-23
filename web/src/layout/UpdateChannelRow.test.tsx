@@ -12,7 +12,7 @@ import { PAGES, settingPage } from "./settingsSections";
 
 afterEach(() => vi.unstubAllGlobals());
 
-const EDGE_UPDATES =
+const DEV_UPDATES =
   "On Dev, Heinzelmännchen installs each new build by itself once its checks passed, often several a day.";
 const BETA_UPDATES = "On Beta, Heinzelmännchen installs each accepted candidate by itself, about one a day.";
 
@@ -32,18 +32,18 @@ const channelSetting = (value: string | null, source = "default"): SchemaSetting
     description: "What updating moves to.",
     json_schema: {
       type: "string",
-      enum: ["stable", "beta", "edge", "main"],
+      enum: ["stable", "beta", "dev", "main"],
       title: "Update channel",
       "x-live": true,
     },
   }) as unknown as SchemaSettingInfo;
 
-const report = (channel: string, edge: string | null, candidate: boolean, installed = "0.9.92") => ({
+const report = (channel: string, dev: string | null, candidate: boolean, installed = "0.9.92") => ({
   channel,
   changed: false,
   statement: "",
-  edge,
-  edge_candidate: candidate,
+  dev,
+  dev_candidate: candidate,
   beta: "0.9.94",
   installed,
   installed_candidate: installed.includes("rc"),
@@ -79,19 +79,19 @@ function show(
 
 describe("channel words", () => {
   it("offers Stable, Beta and Dev, Main only to someone already on it, and only what the schema allows", () => {
-    expect(offeredChannels("stable", ["stable", "beta", "edge", "main"])).toEqual(["stable", "beta", "edge"]);
-    expect(offeredChannels("main", ["stable", "beta", "edge", "main"])).toEqual(["stable", "beta", "edge", "main"]);
+    expect(offeredChannels("stable", ["stable", "beta", "dev", "main"])).toEqual(["stable", "beta", "dev"]);
+    expect(offeredChannels("main", ["stable", "beta", "dev", "main"])).toEqual(["stable", "beta", "dev", "main"]);
     expect(offeredChannels("stable", ["stable"])).toEqual(["stable"]);
-    expect(offeredChannels("bogus")).toEqual(["stable", "beta", "edge"]);
+    expect(offeredChannels("bogus")).toEqual(["stable", "beta", "dev"]);
   });
 
   it("says what Beta and Dev take today, a build as people read it", () => {
     expect(channelsToday(undefined)).toEqual([]);
-    expect(channelsToday({ beta: "0.9.100", edge: "0.9.101.dev3" })).toEqual([
+    expect(channelsToday({ beta: "0.9.100", dev: "0.9.101.dev3" })).toEqual([
       "Beta today: 0.9.100.",
       "Dev today: 0.9.101-dev.3.",
     ]);
-    expect(channelsToday({ beta: null, edge: "0.9.99rc27" })).toEqual([
+    expect(channelsToday({ beta: null, dev: "0.9.99rc27" })).toEqual([
       "Beta today: couldn't check right now.",
       "Dev today: 0.9.99rc27.",
     ]);
@@ -150,15 +150,15 @@ describe("UpdateChannelRow", () => {
     ).toBeVisible();
   });
 
-  it("asks before Dev: Cancel saves nothing, the confirmation saves edge and says when it counts", async () => {
+  it("asks before Dev: Cancel saves nothing, the confirmation saves dev and says when it counts", async () => {
     const user = userEvent.setup();
     const { saves } = show(channelSetting("stable"));
     await user.click(screen.getByRole("radio", { name: "Dev" }));
     const ask = screen.getByRole("alertdialog", { name: "Switch to Dev?" });
-    expect(within(ask).getByText(EDGE_UPDATES)).toBeVisible();
+    expect(within(ask).getByText(DEV_UPDATES)).toBeVisible();
     expect(within(ask).getByText("Nothing installs now.")).toBeVisible();
     // On Stable the row itself does not carry the Dev warning; the question does.
-    expect(screen.getAllByText(EDGE_UPDATES)).toHaveLength(1);
+    expect(screen.getAllByText(DEV_UPDATES)).toHaveLength(1);
     // The lines just above the question are not said again inside it.
     expect(within(ask).queryByText(/^Dev: every/)).not.toBeInTheDocument();
     expect(within(ask).queryByText(/^Dev today/)).not.toBeInTheDocument();
@@ -168,7 +168,7 @@ describe("UpdateChannelRow", () => {
     await user.click(screen.getByRole("radio", { name: "Dev" }));
     await user.click(screen.getByRole("button", { name: "Switch to Dev" }));
     expect(await screen.findByText("Saved. The next update check uses Dev.")).toBeVisible();
-    expect(saves()).toEqual([{ key: "hz.update_channel", value: "edge", scope: "user" }]);
+    expect(saves()).toEqual([{ key: "hz.update_channel", value: "dev", scope: "user" }]);
   });
 
   it("asks before Beta too, with Beta's own words", async () => {
@@ -184,9 +184,9 @@ describe("UpdateChannelRow", () => {
 
   it("goes back to Stable without a question", async () => {
     const user = userEvent.setup();
-    const { saves } = show(channelSetting("edge", "user"));
+    const { saves } = show(channelSetting("dev", "user"));
     // Someone already on Dev sees, in plain words, what updates by itself there and what does not.
-    expect(screen.getByText(EDGE_UPDATES)).toBeVisible();
+    expect(screen.getByText(DEV_UPDATES)).toBeVisible();
     await user.click(screen.getByRole("radio", { name: "Stable" }));
     expect(screen.queryByRole("alertdialog")).not.toBeInTheDocument();
     await waitFor(() => expect(saves()).toEqual([{ key: "hz.update_channel", value: "stable", scope: "user" }]));
@@ -218,11 +218,11 @@ describe("UpdateChannelRow", () => {
 describe("PaneChannel", () => {
   it("names the channel in plain words, what Dev takes, and links to the choice in Settings", async () => {
     sessionStorage.setItem("hz.token", "test-token");
-    mockApi({ "/api/system/channel": report("edge", "0.9.95rc1", true) });
+    mockApi({ "/api/system/channel": report("dev", "0.9.95rc1", true) });
     render(
       <Providers client={queryClient()}>
         <MemoryRouter initialEntries={["/chat"]}>
-          <PaneChannel channel="edge" />
+          <PaneChannel channel="dev" />
           <Where />
         </MemoryRouter>
       </Providers>,

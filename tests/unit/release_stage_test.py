@@ -32,7 +32,6 @@ def record(tag=NUMBER, *, prerelease=True, draft=False, promoted=False):
     ("tag", "origin", "release", "expected"),
     [
         ("v0.9.101.dev31", stages.ELSEWHERE, None, "build"),
-        ("edge-v0.9.101.dev31", stages.MAIN, None, "build"),
         ("v0.9.99rc27", stages.BRANCH, None, "candidate"),
         ("v0.9.99rc27", stages.MAIN, record("v0.9.99rc27"), "candidate"),
         ("v0.9.99", stages.MAIN, None, "release"),
@@ -130,7 +129,7 @@ def test_an_rc_needs_no_read_of_its_commit_or_branch():
 
 @pytest.mark.parametrize(
     ("channels", "expected"),
-    [("", False), ("edge", False), ("beta", True), ("edge, beta", True), ("edge beta", True), ("betamax", False)],
+    [("", False), ("rc", False), ("beta", True), ("rc, beta", True), ("rc beta", True), ("betamax", False)],
 )
 def test_the_switch_is_the_channel_beta(channels, expected):
     assert stages.plain_numbers(channels) is expected
@@ -141,14 +140,14 @@ def unread():
 
 
 def test_an_rc_tag_run_signs_as_before_whatever_the_switch_says():
-    for channels in ("", "edge", "beta"):
+    for channels in ("", "rc", "beta"):
         assert stages.signs("v0.9.99rc27", channels, unread, unread) == "candidate"
 
 
 @pytest.mark.parametrize("tag", [NUMBER, "v0.9.99rc0", "v0.9.99rc", "v0.9.100.dev3", "v0.9.100-x", "main"])
 def test_no_other_tag_run_signs_until_beta_is_named(tag):
     """Exactly today's refusal: a final is signed from main."""
-    for channels in ("", "edge"):
+    for channels in ("", "rc"):
         with pytest.raises(stages.StageError, match="signed from main, never at its own tag"):
             stages.signs(tag, channels, unread, unread)
 
@@ -177,7 +176,7 @@ def test_the_command_line_answers_or_refuses(capsys, monkeypatch):
     assert stages.main(["github", NUMBER]) == 0
     assert capsys.readouterr().out == "candidate\n"
     assert stages.main(["github", "v0.9"]) == 1
-    monkeypatch.setenv("RELEASE_CHANNELS", "edge")
+    monkeypatch.setenv("RELEASE_CHANNELS", "rc")
     assert stages.main(["signs", NUMBER]) == 1
     assert "never at its own tag" in capsys.readouterr().err
     assert stages.main(["signs"]) == 2
@@ -349,7 +348,7 @@ KEPT = {
     ".github/workflows/publish.yml": 1,  # `*rc*` errs toward pre-release for the plugins, which have no admission
     ".github/workflows/release-tail.yml": 2,  # PyPI takes an rc; an rc never starts TestFlight from the tail
     "scripts/pypi_release.py": 2,  # is_candidate names the shape; exact_tag writes a tag again
-    "scripts/release_chain.py": 1,  # bump_kind reads the number before the rc
+    "scripts/release_chain.py": 2,  # bump_kind reads the number before the rc; the word `rc` in RELEASE_CHANNELS
     "scripts/release_feed.py": 1,  # the order of two versions
     "scripts/release_notes.py": 1,  # a final's notes skip the rc tags
     "scripts/release_version.py": 2,  # numbers, never a stage

@@ -22,8 +22,9 @@ from heinzel.services.core._attention import Changed, Object, Saved, Unread
 from heinzel.services.core._attention_choices import Act, Choice, permitted
 from heinzel.services.core._attention_next import After, Price
 from heinzel.services.core._attention_overlap import Chain, LongRun, Overlap
-from heinzel.services.core._meeting_events import AS_OF, COUNTED_KINDS, is_meeting, titled
+from heinzel.services.core._meeting_events import COUNTED_KINDS, is_meeting, titled
 from heinzel.services.core._meeting_place import meeting_place, near_places
+from heinzel.services.core._meeting_words import AS_OF
 
 LATE_WINDOW = timedelta(minutes=15)
 """A meeting that started less than this long ago, with its join still offered, is one the person is late for."""

@@ -3741,11 +3741,11 @@
             "type": "boolean"
           },
           "channel": {
-            "description": "The channel followed now: stable, beta, edge (shown as Dev) or main.",
+            "description": "The channel followed now: stable, beta, dev or main.",
             "title": "Channel",
             "type": "string"
           },
-          "edge": {
+          "dev": {
             "anyOf": [
               {
                 "type": "string"
@@ -3755,12 +3755,12 @@
               }
             ],
             "description": "The release Dev takes today, as the updater asks for it; none when it can't be asked now.",
-            "title": "Edge"
+            "title": "Dev"
           },
-          "edge_candidate": {
+          "dev_candidate": {
             "default": false,
             "description": "Whether Dev's release is a build or a release candidate by its number.",
-            "title": "Edge Candidate",
+            "title": "Dev Candidate",
             "type": "boolean"
           },
           "installed": {
@@ -7280,6 +7280,30 @@
             },
             "title": "Failing",
             "type": "array"
+          },
+          "idle": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "That no job has run for some minutes though some are due, and why; none while they run.",
+            "title": "Idle"
+          },
+          "idle_fix": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "What to do about it: a command, or how long to wait.",
+            "title": "Idle Fix"
           },
           "installed": {
             "description": "Whether the unit files exist.",
@@ -27313,7 +27337,7 @@
                 "enum": [
                   "stable",
                   "beta",
-                  "edge",
+                  "dev",
                   "main"
                 ],
                 "type": "string"
@@ -27331,7 +27355,6 @@
                 "enum": [
                   "pypi",
                   "release",
-                  "edge",
                   "url",
                   "git",
                   "local"
@@ -35432,7 +35455,7 @@
     },
     "/system/channel": {
       "post": {
-        "description": "Show the update channel, or say what switching changes and, with `--yes`, switch.\n\nThe channels are stable (the default), beta (the next release, a day earlier) and dev (every new build; stored as\n`edge`). Switching installs nothing until `hz system update`, and survives updates. Going back never downgrades:\nwhat is installed stays until the chosen channel is as new. The report also names what Beta and Dev take today.",
+        "description": "Show the update channel, or say what switching changes and, with `--yes`, switch.\n\nThe channels are stable (the default), beta (the next release, a day earlier) and dev (every new build).\nSwitching installs nothing until `hz system update`, and survives updates. Going back never downgrades: what is\ninstalled stays until the chosen channel is as new. The report also names what Beta and Dev take today.",
         "operationId": "system_channel",
         "parameters": [
           {
@@ -35447,7 +35470,6 @@
                     "stable",
                     "beta",
                     "dev",
-                    "edge",
                     "main"
                   ],
                   "type": "string"
@@ -41070,7 +41092,7 @@
             }
           },
           {
-            "description": "Follow `stable` (the default, setting `update_channel`; `release` is its earlier name): the newest published stable release, also from the other channels once it is as new; `beta`: the newest accepted candidate, or stable once it is newer; `dev` (stored as `edge`, which works too): the newest build, candidate or stable release; or `main`: its newest commit.",
+            "description": "Follow `stable` (the default, setting `update_channel`; `release` is its earlier name): the newest published stable release, also from the other channels once it is as new; `beta`: the newest accepted candidate, or stable once it is newer; `dev`: the newest build, candidate or stable release; or `main`: its newest commit.",
             "in": "query",
             "name": "channel",
             "required": false,
@@ -41081,7 +41103,6 @@
                     "stable",
                     "beta",
                     "dev",
-                    "edge",
                     "main",
                     "release"
                   ],
@@ -41091,7 +41112,7 @@
                   "type": "null"
                 }
               ],
-              "description": "Follow `stable` (the default, setting `update_channel`; `release` is its earlier name): the newest published stable release, also from the other channels once it is as new; `beta`: the newest accepted candidate, or stable once it is newer; `dev` (stored as `edge`, which works too): the newest build, candidate or stable release; or `main`: its newest commit.",
+              "description": "Follow `stable` (the default, setting `update_channel`; `release` is its earlier name): the newest published stable release, also from the other channels once it is as new; `beta`: the newest accepted candidate, or stable once it is newer; `dev`: the newest build, candidate or stable release; or `main`: its newest commit.",
               "title": "Channel"
             }
           },

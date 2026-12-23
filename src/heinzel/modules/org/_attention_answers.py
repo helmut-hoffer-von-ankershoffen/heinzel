@@ -14,8 +14,6 @@ __lazy_modules__ = [
 from datetime import datetime, timedelta
 from typing import Literal
 
-from pydantic import BaseModel, Field
-
 from heinzel import Event
 from heinzel.modules.org._attention_clock import set_right
 from heinzel.modules.org._attention_store import Store
@@ -29,27 +27,6 @@ CLAIM = timedelta(minutes=3)
 FORGOTTEN = timedelta(days=400)
 """An answer to a meeting that never came into view is dropped after this long."""
 Answer = Literal["accepted", "tentative", "declined"]
-
-
-class CalendarAnswered(BaseModel):
-    """The answer an invitation has now."""
-
-    event: str = Field(description="The invitation's id.")
-    response: Literal["accepted", "tentative", "declined"] = Field(description="Your answer.")
-    written: bool = Field(description="Whether the calendar was written; false when it had this answer already.")
-    moved: "MovedTo | None" = Field(
-        default=None, description="Its times now, when they are not the ones you saw: nothing was answered."
-    )
-    checked: bool = Field(
-        default=True, description="Whether its time was read again before the answer; false when it couldn't be."
-    )
-
-
-class MovedTo(BaseModel):
-    """When an invitation is now."""
-
-    start: int = Field(description="Its start, in epoch seconds.")
-    end: int = Field(description="Its end, in epoch seconds.")
 
 
 type Said = tuple[str | None, int]

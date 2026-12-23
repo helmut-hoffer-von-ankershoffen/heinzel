@@ -54,6 +54,21 @@ the names stay where they were, and Python resolves them on first use.
 5. The resident manifest (`tests/fixtures/published_resident/record.py`) records each binding still pending after
    boot as a `lazy` line: like an import inside a function, it loads a file of the new tree after an in-place update,
    and the cross-version test checks it from the next release on.
+6. The process that replaces hz's files loads every built-in module right before (`services.install._replaced_files`),
+   about a second of work: from then on it takes nothing from the disk, whatever the new version has or lacks.
+7. A server, a daemon or an MCP process whose files another process replaced answers what it can no longer load with
+   one sentence instead of an import error: the web server "is being updated" (HTTP 503), the others "was updated while
+   this ran". A checkout never counts as replaced, so a bug there looks like one.
+8. Before a server or the daemon ends in favour of the installed hz, that one starts once in a process of its own
+   (`services.install._start_check`): it loads what a server loads and finds every file it was installed with. While it
+   doesn't, the process stays and looks again, a server after ten minutes with the command that repairs the
+   installation in the log and in Settings. As in an update's trial start (ADR 0116), slow is not broken: one that
+   needed longer than its minute is asked again with twice the time, up to 15 minutes, and nobody has to repair it.
+9. No restart that nobody asked for happens in front of a meeting countdown: the web server's own, the one at the end
+   of an automatic update and the one an open window asks for wait for the hold of the Mac app's update.
+   After two hours of holding it takes the next minute in which no countdown counts and no meeting card is up.
+   A person who asks for a restart gets it. The 12 hours between two restarts on Stable (ADR 0137) are for what
+   automatic updates install; an hz that a person installed is loaded without that wait.
 
 ### Consequences
 

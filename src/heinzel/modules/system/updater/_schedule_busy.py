@@ -5,6 +5,7 @@ minutes (`_busy`).
 """
 
 __lazy_modules__ = [
+    "heinzel.modules.system.updater._download",
     "heinzel.modules.system.updater._schedule_plan",
     "heinzel.modules.system.updater._schedule_policy",
     "heinzel.modules.system.updater._schedule_state",
@@ -18,8 +19,9 @@ from typing import IO, Any
 from heinzel.kernel import Installation
 from heinzel.kernel._logging import log_event
 from heinzel.modules.system.updater._busy import BUSY, BUSY_LIMIT, BUSY_RETRY, InstallationBusyError, gate_present
+from heinzel.modules.system.updater._download import NotThereYetError
 from heinzel.modules.system.updater._schedule_kernel import UpdateKernel
-from heinzel.modules.system.updater._schedule_plan import Plan, failure_message
+from heinzel.modules.system.updater._schedule_plan import Plan, failure_message, not_there_yet
 from heinzel.modules.system.updater._schedule_policy import error_reason
 from heinzel.modules.system.updater._schedule_state import unlock as _unlock
 
@@ -83,7 +85,9 @@ class ScheduleBusy:
     """Since when every update attempt met another installation change; this process only."""
 
     def _attempt(self, news: dict[str, Any]) -> object | None:
-        """The update's answer, or None when another change held the tool and the update tries again in minutes.
+        """The update's answer, or None when it tries again in minutes.
+
+        Then another change held the tool, or a release just published isn't in the package index yet.
 
         Raises:
             Exception: Whatever else the update raised; the schedule reports it as a failure.
@@ -93,11 +97,24 @@ class ScheduleBusy:
         except InstallationBusyError as exc:  # nothing was changed: another change holds the tool now
             self._wait_for_change(exc)
             return None
+        except NotThereYetError as exc:  # nothing was changed: the package index is some minutes behind
+            self._busy_since = None
+            self._wait_for_release(exc.releases)
+            return None
         except Exception:
             self._busy_since = None
             raise
         self._busy_since = None
         return result
+
+    def _wait_for_release(self, releases: list[str]) -> None:
+        """What was announced isn't in the package index yet: the same news waits some minutes, and nothing failed."""
+        with self._editing() as plan:
+            wait = not_there_yet(plan, releases, self._clock())
+        minutes = round(wait.total_seconds() / 60)
+        log_event(log, "update.auto.not_there_yet", releases=", ".join(releases), retry_in_minutes=minutes)
+        _unlock(self._applying)
+        self._applying = None
 
     def _busy_waits(self) -> list[str]:
         """What another installation change adds to what holds the countdown off: its name, or nothing."""

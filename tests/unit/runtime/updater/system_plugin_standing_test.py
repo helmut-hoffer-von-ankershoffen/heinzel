@@ -151,12 +151,12 @@ def test_the_render_module_imports_no_model_an_older_hz_lacks():
 
 
 def test_the_stated_check_interval_is_the_web_servers():
-    from heinzel.modules.system import AUTOMATIC_CHECK_MINUTES, EDGE_CHECK_MINUTES
+    from heinzel.modules.system import AUTOMATIC_CHECK_MINUTES, DEV_CHECK_MINUTES
     from heinzel.modules.system.updater._schedule import CHECK_EVERY
-    from heinzel.modules.system.updater._schedule_plan import EDGE_CHECK_EVERY
+    from heinzel.modules.system.updater._schedule_plan import DEV_CHECK_EVERY
 
     assert CHECK_EVERY.total_seconds() == AUTOMATIC_CHECK_MINUTES * 60
-    assert EDGE_CHECK_EVERY.total_seconds() == EDGE_CHECK_MINUTES * 60 == 60  # owner, 18 Dec: edge checks every minute
+    assert DEV_CHECK_EVERY.total_seconds() == DEV_CHECK_MINUTES * 60 == 60  # owner, 18 Dec: Dev checks every minute
 
 
 def test_a_next_check_time_past_the_local_calendar_is_left_out_never_a_crash(monkeypatch):

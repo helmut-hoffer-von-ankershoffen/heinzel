@@ -588,3 +588,15 @@ def test_a_calendar_that_failed_for_long_hides_no_new_outage(settings):
         "Your calendar can't be read since 10:00. | I go on with what I know.",
         f"{SOON} | next (as of 10:00)",
     ]
+
+
+def test_the_agenda_of_an_older_hz_in_memory_still_gives_reminders_and_cards():
+    """A server of rc38 whose files were replaced has the new code read its own old `Agenda`, which has no `around`."""
+    from types import SimpleNamespace
+
+    from heinzel.modules.org._meeting_beside import _unread
+    from heinzel.services.core._calendar_reminders import _around
+
+    old = SimpleNamespace(current=None, asked=None, next=at_minutes("next", 30, 60), calendar="fixture")
+    assert _unread(old) is None
+    assert [found.id for found in _around(old).events] == ["next"]

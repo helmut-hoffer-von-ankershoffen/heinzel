@@ -154,14 +154,14 @@ const STATES = [
     ["aren't being checked", "safety"],
   ],
   [
-    "edge",
-    "state=edge",
+    "dev",
+    "state=dev",
     "A newer build is available · install it here",
-    "Get the newest edge build",
+    "Get the newest Dev build",
     true,
     [
       "You get early builds: Heinzelmännchen itself waits for you.",
-      "Installs the newest edge build of Heinzelmännchen and heinzel-sm 0.4.5, then restarts.",
+      "Installs the newest Dev build of Heinzelmännchen and heinzel-sm 0.4.5, then restarts.",
     ],
     ["Heinzelmännchen 0.9.94", "to 0.9.94"],
   ],

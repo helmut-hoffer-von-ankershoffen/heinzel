@@ -13,7 +13,7 @@ from heinzel.heads import _install_channel as channel
 from heinzel.heads import bootstrap, install
 from heinzel.heads._tool_install import ToolTarget
 from heinzel.heads.cli import _uninstall
-from heinzel.kernel import EdgeRelease
+from heinzel.kernel import WheelRelease
 from heinzel.modules.system import _channel_file
 from heinzel.services.install import _reinstall_advice as advice
 
@@ -53,20 +53,20 @@ class Releases:
         if self.error is not None:
             raise self.error
 
-    def edge_release(self, _timeout):
+    def dev_release(self, _timeout):
         self._check()
-        return self.edge_wheel(str(max(map(Version, self.versions))), 1)
+        return self.release_wheel(str(max(map(Version, self.versions))), 1)
 
     def beta_release(self, _timeout):
         self._check()
         plain = [item for item in map(Version, self.versions) if not item.is_prerelease]
-        return self.edge_wheel(str(max(plain)), 1)
+        return self.release_wheel(str(max(plain)), 1)
 
-    def edge_wheel(self, version, _timeout):
+    def release_wheel(self, version, _timeout):
         if version not in self.versions:
             msg = "withdrawn"
             raise ValueError(msg)
-        return EdgeRelease(version, "https://example.invalid/wheel", digest(version))
+        return WheelRelease(version, "https://example.invalid/wheel", digest(version))
 
     def accepted_wheel(self, version, _timeout):
         return self.markers.get(version)
@@ -128,8 +128,8 @@ def dry_run(capsys, *arguments):
     return status, captured.out, captured.err
 
 
-@pytest.mark.parametrize("name", ["edge", "main"])
-def test_a_kept_edge_channel_installs_the_newest_accepted_candidate(mac, capsys, name):
+@pytest.mark.parametrize("name", ["dev", "main"])
+def test_a_kept_dev_channel_installs_the_newest_accepted_candidate(mac, capsys, name):
     choose(mac, name)
     wrote(mac, "0.9.99rc21")
     status, out, _err = dry_run(capsys)
@@ -149,7 +149,7 @@ def test_stable_and_a_fresh_mac_install_the_latest_stable_without_asking_for_can
 
 @pytest.mark.parametrize(
     "case",
-    [(None, "edge", STABLE), ("stable", "edge", STABLE), ("edge", "stable", "0.9.99rc21")],
+    [(None, "dev", STABLE), ("stable", "dev", STABLE), ("dev", "stable", "0.9.99rc21")],
 )
 def test_a_projects_file_never_decides_the_channel(mac, monkeypatch, tmp_path, capsys, case):
     user, project, version = case
@@ -172,11 +172,11 @@ def test_only_the_environment_counts_beside_the_persons_file_as_for_the_updater(
     monkeypatch.setattr(channel.Path, "home", lambda: home)
     choose(mac, "stable")
     if origin == "home":
-        (home / "hz.toml").write_text('[hz]\nupdate_channel = "edge"\n')
+        (home / "hz.toml").write_text('[hz]\nupdate_channel = "dev"\n')
     else:
-        monkeypatch.setenv("HZ_UPDATE_CHANNEL", "edge")
+        monkeypatch.setenv("HZ_UPDATE_CHANNEL", "dev")
     updater = Config.load(home).settings(Settings, "hz").update_channel  # as the daemon loads it
-    expected = "edge" if origin == "environment" else "stable"  # an hz.toml, also at home, can't choose the channel
+    expected = "dev" if origin == "environment" else "stable"  # an hz.toml, also at home, can't choose the channel
     assert updater == channel.installer_settings().update_channel == expected
     assert ("Heinzelmännchen 0.9.99rc21: " in dry_run(capsys)[1]) is (origin == "environment")
 
@@ -204,7 +204,7 @@ def test_a_channel_only_a_newer_hz_knows_installs_stable_and_says_so(mac, capsys
 
 @pytest.mark.parametrize(
     ("name", "expected"),
-    [("beta", "0.9.100"), ("edge", "0.9.101.dev3"), ("dev", "0.9.101.dev3"), ("stable", STABLE)],
+    [("beta", "0.9.100"), ("dev", "0.9.101.dev3"), ("edge", "0.9.101.dev3"), ("stable", STABLE)],
 )
 def test_the_installer_follows_the_updaters_rule_on_every_channel(mac, capsys, name, expected):
     choose(mac, name)
@@ -250,8 +250,8 @@ def test_data_of_a_newer_app_refuses_the_older_one_and_names_the_command(mac, ca
     assert f"`uvx --from heinzel==0.9.99rc21 hz-install --profile {url}`, or name another app with --profile" in message
 
 
-def test_edge_never_goes_below_the_kept_candidate_either(mac, capsys):
-    choose(mac, "edge")
+def test_dev_never_goes_below_the_kept_candidate_either(mac, capsys):
+    choose(mac, "dev")
     wrote(mac, "0.9.99rc22")  # published, but not accepted
     mac.releases.versions += ("0.9.99rc22",)
     status, _out, err = dry_run(capsys)
@@ -334,7 +334,7 @@ def test_missing_uv_folders_mean_no_installed_app(mac, monkeypatch, capsys):
 
 @pytest.mark.parametrize("error", [OSError("offline"), ValueError("not JSON"), TypeError("no list")])
 def test_an_unreadable_candidate_list_fails_closed_with_advice(mac, capsys, error):
-    choose(mac, "edge")
+    choose(mac, "dev")
     mac.releases.error = error
     assert install.main([]) == 1
     message = capsys.readouterr().err
@@ -357,13 +357,13 @@ def test_a_channel_file_nested_too_deeply_stops_the_installer_with_one_sentence(
 
 @pytest.mark.parametrize("marker", [None, "", "c" * 64])
 def test_a_candidate_without_the_updaters_proof_is_passed_over(mac, capsys, marker):
-    choose(mac, "edge")
+    choose(mac, "dev")
     mac.releases.markers["0.9.99rc21"] = marker
     assert "Heinzelmännchen 0.9.99rc20: " in dry_run(capsys)[1]
 
 
 def test_withdrawn_and_unpublished_candidates_are_passed_over(mac, capsys):
-    choose(mac, "edge")
+    choose(mac, "dev")
     mac.releases = Releases("0.9.99rc18", "0.9.99rc21", accepted=("0.9.99rc18", "0.9.99rc21"))
     mac.profiles = {"0.9.99rc18": published("0.9.99rc18")}
     assert "Heinzelmännchen 0.9.99rc18: " in dry_run(capsys)[1]
@@ -371,7 +371,7 @@ def test_withdrawn_and_unpublished_candidates_are_passed_over(mac, capsys):
 
 @pytest.mark.parametrize(("code", "status"), [(404, 0), (503, 1)])
 def test_only_not_found_means_a_candidate_is_gone(mac, monkeypatch, capsys, code, status):
-    choose(mac, "edge")
+    choose(mac, "dev")
     mac.releases.markers = {}
 
     def answer(_version, _timeout):
@@ -379,14 +379,14 @@ def test_only_not_found_means_a_candidate_is_gone(mac, monkeypatch, capsys, code
         raise HTTPError(url, code, "", {}, None)
 
     monkeypatch.setattr(
-        mac.releases, "edge_release", lambda _timeout: EdgeRelease("0.9.99rc21", "", digest("0.9.99rc21"))
+        mac.releases, "dev_release", lambda _timeout: WheelRelease("0.9.99rc21", "", digest("0.9.99rc21"))
     )
-    monkeypatch.setattr(mac.releases, "edge_wheel", answer)
+    monkeypatch.setattr(mac.releases, "release_wheel", answer)
     assert dry_run(capsys)[0] == status
 
 
 def test_an_unreachable_candidate_profile_never_becomes_an_older_app(mac, monkeypatch, capsys):
-    choose(mac, "edge")
+    choose(mac, "dev")
 
     def refuse(source, _limit):
         raise HTTPError(source, 503, "", {}, None)
@@ -398,7 +398,7 @@ def test_an_unreachable_candidate_profile_never_becomes_an_older_app(mac, monkey
 
 
 def test_a_profile_with_another_core_than_the_accepted_wheel_is_refused(mac, capsys):
-    choose(mac, "edge")
+    choose(mac, "dev")
     mac.profiles["0.9.99rc21"] = published("0.9.99rc21", core_digest="d" * 64)
     status, _out, err = dry_run(capsys)
     assert status == 1
@@ -406,7 +406,7 @@ def test_a_profile_with_another_core_than_the_accepted_wheel_is_refused(mac, cap
 
 
 def test_a_final_release_without_an_app_never_hides_the_command_for_the_kept_candidate(mac, capsys):
-    choose(mac, "edge")
+    choose(mac, "dev")
     wrote(mac, "0.9.99rc21")
     mac.releases = Releases(STABLE, "0.9.99rc21", "0.9.99", accepted=("0.9.99rc21",))
     status, _out, err = dry_run(capsys)
@@ -414,8 +414,8 @@ def test_a_final_release_without_an_app_never_hides_the_command_for_the_kept_can
     assert advice.exact_command(Version("0.9.99rc21")) in err
 
 
-def test_edge_takes_stable_once_it_is_the_newest(mac, capsys):
-    choose(mac, "edge")
+def test_dev_takes_stable_once_it_is_the_newest(mac, capsys):
+    choose(mac, "dev")
     mac.releases = Releases(STABLE, "0.9.98rc3", accepted=("0.9.98rc3",))
     assert f"Heinzelmännchen {STABLE}: " in dry_run(capsys)[1]
 
@@ -447,7 +447,7 @@ def test_every_kept_record_counts_and_damaged_ones_do_not(mac, monkeypatch, tmp_
 
 
 def test_the_bare_launchers_recovery_follows_the_channel_too(mac, monkeypatch, tmp_path):
-    choose(mac, "edge")
+    choose(mac, "dev")
     monkeypatch.setattr(channel.Path, "home", lambda: tmp_path / "home")
     project = tmp_path / "repository"
     project.mkdir()
@@ -473,13 +473,13 @@ def test_the_bare_launchers_recovery_follows_the_channel_too(mac, monkeypatch, t
     ("name", "running", "command"),
     [
         ("stable", "0.9.98", "uvx heinzel@latest"),
-        ("edge", "0.9.98", "uvx heinzel@latest"),
-        ("edge", "0.9.99rc21", "uvx heinzel@0.9.99rc21"),
+        ("dev", "0.9.98", "uvx heinzel@latest"),
+        ("dev", "0.9.99rc21", "uvx heinzel@0.9.99rc21"),
         (None, "0.9.99rc21", "uvx heinzel@0.9.99rc21"),
         ("stable", "0.9.99rc21", advice.exact_command(Version("0.9.99rc21"))),
-        ("edge", "0.9.99.dev1", "uvx heinzel@latest"),
-        ("edge", "0.9.99.dev1+gabc", "uvx heinzel@latest"),
-        ("edge", "unknown", "uvx heinzel@latest"),
+        ("dev", "0.9.99.dev1", "uvx heinzel@latest"),
+        ("dev", "0.9.99.dev1+gabc", "uvx heinzel@latest"),
+        ("dev", "unknown", "uvx heinzel@latest"),
     ],
 )
 def test_the_uninstall_advice_fits_the_channel(name, running, command):
@@ -487,7 +487,7 @@ def test_the_uninstall_advice_fits_the_channel(name, running, command):
 
 
 def test_the_uninstall_preview_names_the_command_for_the_kept_channel(mac, monkeypatch, capsys):
-    choose(mac, "edge")
+    choose(mac, "dev")
     monkeypatch.setattr(_uninstall, "__version__", "0.9.99rc21")
     monkeypatch.setattr(_uninstall, "_desktop", lambda: None)
     assert _uninstall.main(["--dry-run"]) == 0

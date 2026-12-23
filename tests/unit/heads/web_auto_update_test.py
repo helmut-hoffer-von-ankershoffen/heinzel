@@ -2,6 +2,7 @@
 
 import errno
 import json
+import logging
 import random
 import threading
 from datetime import UTC, datetime, timedelta
@@ -17,6 +18,7 @@ from heinzel import Settings
 from heinzel.heads import web
 from heinzel.heads.web import _auto_update as routes
 from heinzel.heads.web._auto_update import Activity, AutoUpdater
+from heinzel.heads.web._meeting_hold import MeetingHold
 from heinzel.kernel import (
     CorePin,
     Installation,
@@ -33,9 +35,13 @@ from heinzel.modules.system.updater import _busy as busy_rules
 from heinzel.modules.system.updater import _schedule as auto
 from heinzel.modules.system.updater import _schedule_plan as auto_plan
 from heinzel.modules.system.updater import _schedule_policy
+from heinzel.modules.system.updater._room import NoRoomError
 from heinzel.modules.system.updater._schedule import Plan
 from heinzel.modules.system.updater._schedule_plugins import ScheduledPlugins
+from heinzel.services.install import _replaced_files
 from heinzel.services.install._receipt_pins import RELEASE_WHEEL_PREFIX
+from heinzel.services.install._replaced_files import RestartingError
+from heinzel.services.install._start_check import StillStartingError
 from heinzel.testing import scaled
 
 pytestmark = pytest.mark.unit
@@ -400,7 +406,7 @@ def test_nothing_happens_while_off_or_on_another_channel_or_pinned(make_kernel, 
         assert calls["update"] == 0
 
 
-class EdgePlugins(Plugins):
+class DevPlugins(Plugins):
     """A first-party plugin release minutes old; the gate decides whether it moves."""
 
     def __init__(self):
@@ -410,7 +416,7 @@ class EdgePlugins(Plugins):
 
     def announceable(self, timeout, old_enough):
         self.gates.append(old_enough)
-        at_once = getattr(old_enough, "edge", False)
+        at_once = getattr(old_enough, "dev", False)
         release = PluginRelease("2.0.0", self.uploaded, attested_until=self.uploaded if at_once else None)
         return PluginNews({"heinzel-example": release} if at_once or old_enough(release) else {})
 
@@ -421,35 +427,35 @@ class EdgePlugins(Plugins):
         return self.released
 
 
-@pytest.mark.parametrize("pin", ["release", "edge"])
-def test_on_edge_plugins_update_by_themselves_every_few_minutes_even_when_hz_cant_be_asked(make_kernel, tmp_path, pin):
-    made, clock, calls, kernel = updater(make_kernel, tmp_path, channel="edge")
-    if pin == "edge":
+@pytest.mark.parametrize("pin", ["release", "dev"])
+def test_on_dev_plugins_update_by_themselves_every_few_minutes_even_when_hz_cant_be_asked(make_kernel, tmp_path, pin):
+    made, clock, calls, kernel = updater(make_kernel, tmp_path, channel="dev")
+    if pin == "dev":
         wheel = f"{RELEASE_WHEEL_PREFIX}0.9.90rc1/heinzel-0.9.90rc1-py3-none-any.whl"
         kernel.bind(Installation, Receipt(CorePin("url", f"heinzel @ {wheel}", ref=wheel), tmp_path))
-    plugins = EdgePlugins()
+    plugins = DevPlugins()
     kernel.bind(PluginReleases, plugins)
     advance(made, clock, 5 * 60)
     assert made.status().phase != "off"
     checked = clock.now
     advance(made, clock, 30)
     assert calls["update"] == 1
-    assert made.applied[0]["core"] is None  # this release source names no edge release: hz waits, the plugins don't
+    assert made.applied[0]["core"] is None  # this release source names no Dev release: hz waits, the plugins don't
     assert made.applied[0]["plugins"] == {"heinzel-example": "2.0.0"}
     assert made.applied[0]["plugin_cutoffs"] == {
         "heinzel-example": plugins.uploaded.isoformat()
     }  # the checked upload, not the apply time
-    assert [gate.edge for gate in plugins.gates] == [True]
-    assert made._next_check - checked <= auto_plan.EDGE_CHECK_EVERY + auto_plan.EDGE_JITTER
+    assert [gate.dev for gate in plugins.gates] == [True]
+    assert made._next_check - checked <= auto_plan.DEV_CHECK_EVERY + auto_plan.DEV_JITTER
 
 
 def test_on_stable_the_gate_never_asks_for_attestations_and_checks_stay_half_hourly(make_kernel, tmp_path):
     made, clock, _, kernel = updater(make_kernel, tmp_path)
-    plugins = EdgePlugins()
+    plugins = DevPlugins()
     kernel.bind(PluginReleases, plugins)
     advance(made, clock, 5 * 60)
     checked = clock.now
-    assert [gate.edge for gate in plugins.gates] == [False]
+    assert [gate.dev for gate in plugins.gates] == [False]
     assert made._next_check - checked >= auto_plan.CHECK_EVERY
 
 
@@ -491,6 +497,25 @@ def test_a_failed_update_keeps_the_version_says_so_once_and_retries_after_six_ho
         assert made.status().phase == "waiting"
     advance(made, clock, 30 * 60)
     assert made.status().phase == "countdown"
+
+
+def test_without_space_for_the_copy_the_person_reads_one_sentence_and_the_log_has_it_once(
+    make_kernel, tmp_path, caplog
+):
+    full = NoRoomError(124_100_000, 60_900_000)
+    made, clock, calls, _ = updater(make_kernel, tmp_path, outcome=full)
+    caplog.set_level(logging.INFO)
+    advance(made, clock, 5 * 60)
+    advance(made, clock, 30)
+    assert made.status().message == (
+        "The disk has too little space for the copy of hz that an update keeps to go back to: 125 MB are needed and "
+        "60 MB are free, so nothing was changed; hz tries again in 6 hours."
+    )
+    told = [record for record in caplog.records if str(full) in str(vars(record))]
+    assert [record.getMessage() for record in told] == ["update.auto.failed"]
+    advance(made, clock, 6 * 60 * 60)
+    advance(made, clock, 30)
+    assert calls == {"restart": 0, "update": 2}  # and it does
 
 
 def test_a_failure_is_kept_across_restarts_without_paths_and_cleared_by_the_next_success(make_kernel, tmp_path):
@@ -860,9 +885,14 @@ def test_an_update_that_did_not_start_is_put_back_and_never_tried_again(make_ker
     advance(made, clock, 5 * 60)
     advance(made, clock, 30)
     assert (calls, made.status().message) == ({"restart": 0, "update": 1}, message)
-    for _ in range(20):  # the same news is never applied again, however often it is announced
+    for _ in range(40):  # the same news is never applied again, however often it is announced
         advance(made, clock, 30 * 60)
-    assert calls["update"] == 1
+        advance(made, clock, 31)
+    # Its hz not with other plugins either; the plugin beside it goes alone, once, for it doesn't start here either.
+    assert [(news["core"], news["plugins"]) for news in made.applied] == [
+        ("9.9.9", {"heinzel-example": "2.0.0"}),
+        (None, {"heinzel-example": "2.0.0"}),
+    ]
     assert made.status().phase == "idle"
 
 
@@ -923,7 +953,11 @@ def test_a_newer_release_too_new_never_holds_back_an_older_one_old_enough(make_k
     kernel.bind(PluginReleases, Train(uploads))
     kernel.bind(ReleaseSource, releases := Accepting("9.9.9", {"9.9.9", "9.9.8", "9.9.7", "9.9.6"}))
     made.check(clock.now)
-    assert (made.plan.core, made.plan.commit, made.plan.core_held) == ("9.9.7", COMMIT, None)
+    assert (made.plan.core, made.plan.commit, made.plan.core_held) == ("9.9.7", COMMIT, "9.9.9")
+    assert made.status().core_held_reason == (
+        "Release 9.9.9 waits: it is under 6 hours old; it installs itself from 2026-11-02 14:39 UTC. "
+        "Before it, 9.9.8 installs itself from 2026-11-02 09:04 UTC."
+    )
     assert releases.asked == ["9.9.7"]  # the too-new ones are never asked for acceptance
     clock.now = START + timedelta(hours=1)
     made.check(clock.now)
@@ -1530,7 +1564,8 @@ def test_a_young_release_is_not_asked_for_its_verdict(make_kernel, tmp_path):
     kernel.bind(ReleaseSource, Releases(accepted=AssertionError("asked too early")))
     kernel.bind(PluginReleases, Plugins(core_uploaded=START))
     advance(made, clock, 5 * 60)
-    assert (made.status().core, made.status().core_held, made.status().core_checked) == (None, None, True)
+    assert (made.status().core, made.status().core_held, made.status().core_checked) == (None, "9.9.9", True)
+    assert "it installs itself from 2026-11-02 15:00 UTC" in made.status().core_held_reason
 
 
 def test_the_hold_survives_a_restart_in_the_saved_plan():
@@ -1581,7 +1616,9 @@ def test_an_update_that_stays_pending_never_keeps_the_app_from_following(make_ke
     monkeypatch.setattr(routes.platform, "system", lambda: "Darwin")
     monkeypatch.setattr(routes, "desktop_isolated", lambda: False)
     monkeypatch.setattr(routes.os.path, "lexists", lambda _: True)
-    monkeypatch.setattr(routes, "desktop_app_here", lambda: SimpleNamespace(version="0.9.0", variant="native"))
+    monkeypatch.setattr(
+        routes, "desktop_app_here", lambda: SimpleNamespace(path="/x.app", version="0.9.0", variant="native")
+    )
     monkeypatch.setattr(_desktop_installation, "install_desktop", lambda *_a, **_kw: "deferred")
     network, here, tries = [False], [False], []
 
@@ -1887,6 +1924,220 @@ def test_the_restart_into_the_installed_hz_waits_for_work_and_retries_a_failed_r
     assert calls["update"] == 0
 
 
+@pytest.fixture
+def replaced(make_kernel, tmp_path, monkeypatch):
+    """A server with automatic updates off, whose files another process just replaced by 9.9.9; one that has failed
+    on them. It comes with the background thread's own loop, a step each second."""
+    made, clock, calls, kernel = updater(make_kernel, tmp_path, on=False)
+    installed_under(kernel, tmp_path, "9.9.9")
+    another = _replaced_files.Files(None, ("heinzel-1.0.0.dist-info",))
+    monkeypatch.setattr(_replaced_files, "_started_with", another)
+    monkeypatch.setattr(_replaced_files, "_noticed", threading.Event())
+    monkeypatch.setattr(_replaced_files, "_words", _replaced_files.UPDATING)
+
+    def run(seconds):
+        steps = iter(range(seconds + 1))
+
+        def wait(_seconds):
+            clock.now += timedelta(seconds=1)
+            return next(steps) == seconds
+
+        monkeypatch.setattr(made, "_stop", SimpleNamespace(wait=wait, is_set=lambda: False))
+        made._run()
+
+    return SimpleNamespace(made=made, calls=calls, kernel=kernel, run=run, answer=lambda: str(RestartingError()))
+
+
+def test_a_server_that_failed_on_replaced_files_restarts_at_once(replaced):
+    """Not at the next check, half an hour away, and with automatic updates off too: nothing is installed."""
+    replaced.run(2)
+    assert replaced.calls["restart"] == 0
+    _replaced_files._noticed.set()
+    replaced.made._activity.enter()
+    replaced.run(2)
+    assert replaced.calls["restart"] == 0  # work comes first
+    replaced.made._activity.leave()
+    replaced.run(60)
+    assert replaced.calls == {"restart": 1, "update": 0}
+
+
+def test_a_step_of_the_updater_that_needs_a_missing_file_leads_to_the_restart_too(replaced, monkeypatch):
+    """Nobody has asked for anything. The updater's thread went on once a second, or ended with the log's own error."""
+    monkeypatch.setattr(_replaced_files, "_loaded", False)
+    steps = []
+
+    def tick():
+        steps.append(1)
+        raise ImportError(name="heinzel.modules.system.updater._later")
+
+    monkeypatch.setattr(replaced.made, "tick", tick)
+    replaced.run(3)
+    assert (steps, replaced.calls["restart"]) == ([1], 1)
+
+
+def test_a_server_stays_while_the_installed_hz_does_not_start_and_says_what_to_run(replaced, caplog):
+    tries = []
+
+    def refused():
+        tries.append(1)
+        raise RestartingError
+
+    replaced.made._restart = refused
+    _replaced_files._noticed.set()
+    replaced.run(9 * 60)
+    assert len(tries) == 13 + 7  # every five seconds for a minute, then every minute
+    assert replaced.answer() == "Heinzelmännchen is being updated. Try again in a moment."
+    assert replaced.made.status().message is None
+    replaced.run(2 * 60)
+    status = replaced.made.status()
+    assert status.message == status.last_failure.reason == replaced.answer()
+    assert "did not finish. Run this in a terminal: uvx --from heinzel@latest hz-install" in status.message
+    assert [r.levelname for r in caplog.records if getattr(r, "outcome", "") == "stuck"] == ["ERROR"]  # once
+    replaced.made.dismiss()
+    assert replaced.made.status().message is None  # read in every window; Settings goes on saying it
+    assert "Run this" in replaced.made.status().last_failure.reason
+
+    replaced.made._restart = lambda: replaced.calls.update(restart=1)  # repaired: it restarts by itself
+    replaced.run(60)
+    assert replaced.calls == {"restart": 1, "update": 0}
+
+
+def test_an_hz_that_is_only_slow_to_start_is_tried_again_and_nobody_is_told_to_repair_it(replaced):
+    tries = []
+
+    def slow():
+        tries.append(1)
+        raise StillStartingError
+
+    replaced.made._restart = slow
+    _replaced_files._noticed.set()
+    replaced.run(15 * 60)
+    assert 20 < len(tries) < 30  # every few seconds, then once a minute; each takes its time itself
+    assert (replaced.made.status().message, replaced.made.status().last_failure) == (None, None)
+    assert replaced.answer() == _replaced_files.UPDATING
+
+
+def test_a_clock_that_was_ahead_does_not_keep_the_server_from_trying_again(replaced):
+    def refused():
+        raise RestartingError
+
+    replaced.made._restart = refused
+    _replaced_files._noticed.set()
+    replaced.made._clock.now += timedelta(hours=3)
+    replaced.run(5)
+    replaced.made._clock.now -= timedelta(hours=3)
+    replaced.made._restart = lambda: replaced.calls.update(restart=1)
+    replaced.run(5)
+    assert replaced.calls["restart"] == 1
+
+
+def test_an_unreadable_installation_counts_as_one_that_does_not_start(replaced, tmp_path):
+    installed_under(replaced.kernel, tmp_path, auto.HeinzelError("no metadata"))  # uv was stopped halfway
+    _replaced_files._noticed.set()
+    replaced.run(11 * 60)
+    assert replaced.calls["restart"] == 0
+    assert "Run this in a terminal" in replaced.made.status().last_failure.reason
+
+
+def test_the_earlier_files_coming_back_end_it_without_a_restart(replaced, tmp_path, monkeypatch):
+    installed_under(replaced.kernel, tmp_path, auto.HeinzelError("no metadata"))
+    _replaced_files._noticed.set()
+    replaced.run(11 * 60)
+    installed_under(replaced.kernel, tmp_path, "1.0.0")
+    monkeypatch.setattr(_replaced_files, "_started_with", _replaced_files.files())
+    replaced.run(60)
+    assert replaced.made.status().last_failure is None
+    assert (replaced.calls["restart"], _replaced_files.noticed()) == (0, False)
+
+
+def test_no_restart_in_front_of_a_meeting_countdown(replaced):
+    asked = []
+    replaced.made.meeting = lambda wait: asked.append(wait) or True
+    replaced.run(120)
+    assert asked == []  # nothing waits for a restart: the calendar is not read for it
+    _replaced_files._noticed.set()
+    replaced.run(300)
+    assert replaced.calls["restart"] == 0
+    assert len(asked) <= 17  # every few seconds in the first minute, then once a minute
+    assert "restarts after the meeting countdown" in replaced.answer()
+    replaced.made.meeting = lambda _wait: False
+    replaced.run(60)
+    assert replaced.calls["restart"] == 1
+
+
+def test_a_calendar_that_is_slow_to_answer_first_costs_seconds_not_a_minute(replaced):
+    """Until its first answer nobody knows whether a meeting is on, so the restart waits (`MeetingHold`)."""
+    answers = iter([True, True])
+    replaced.made.meeting = lambda _wait: next(answers, False)
+    _replaced_files._noticed.set()
+    replaced.run(15)
+    assert replaced.calls["restart"] == 1
+
+
+def test_an_automatic_update_which_ends_in_a_restart_waits_for_a_meeting_countdown_too(make_kernel, tmp_path):
+    made, clock, calls, _ = updater(make_kernel, tmp_path)
+    made.meeting = lambda _wait: True
+    advance(made, clock, 5 * 60)
+    assert made.status().phase == "waiting"
+    made.meeting = lambda _wait: False
+    advance(made, clock, 1)
+    assert made.status().phase == "countdown"
+    made.meeting = lambda _wait: True  # one came up meanwhile
+    advance(made, clock, 60)
+    assert (made.status().phase, calls["update"]) == ("waiting", 0)
+
+
+def test_the_calendar_is_read_only_when_a_countdown_could_open(make_kernel, tmp_path):
+    made, clock, _, _ = updater(make_kernel, tmp_path)
+    asked = []
+    made.meeting = lambda wait: asked.append(wait) or False
+    advance(made, clock, 5 * 60)
+    assert asked
+    made.postpone()  # it waits, for hours maybe
+    asked.clear()
+    advance(made, clock, 5 * 60)
+    assert (made.status().phase, asked) == ("waiting", [])
+
+
+def test_a_server_that_cannot_restart_itself_says_nothing_about_a_stuck_update(replaced):
+    replaced.made._restart = None
+    _replaced_files._noticed.set()
+    replaced.run(11 * 60)
+    assert replaced.made.status().last_failure is None
+
+
+def test_an_update_that_took_until_a_meeting_countdown_restarts_after_it(make_kernel, tmp_path, monkeypatch):
+    made, clock, calls, _ = updater(make_kernel, tmp_path)
+    seen = []
+
+    def meeting(_wait):
+        """None as the countdown opens and runs; one from the moment the update has installed, for two looks."""
+        if calls["update"]:
+            seen.append(calls["restart"])
+        return 0 < len(seen) <= 2
+
+    made.meeting = meeting
+    monkeypatch.setattr(made, "_stop", SimpleNamespace(wait=lambda _seconds: False, is_set=lambda: False))
+    advance(made, clock, 5 * 60)
+    advance(made, clock, 30)
+    assert (seen[:3], calls) == ([0, 0, 0], {"restart": 1, "update": 1})
+
+
+def test_a_server_that_ends_during_a_meeting_countdown_does_not_restart(make_kernel, tmp_path, monkeypatch):
+    made, clock, calls, _ = updater(make_kernel, tmp_path)
+    made.meeting = lambda _wait: calls["update"] > 0
+    monkeypatch.setattr(made, "_stop", SimpleNamespace(wait=lambda _seconds: True, is_set=lambda: True))
+    advance(made, clock, 5 * 60)
+    advance(made, clock, 30)
+    assert calls == {"restart": 0, "update": 1}
+
+
+def test_the_web_app_gives_its_updater_the_hold_of_the_mac_apps_update(make_kernel, tmp_path):
+    settings = Settings(state_dir=tmp_path / "state", cache_dir=tmp_path / "cache")
+    app = web.build(make_kernel(builtins=True, settings_=settings), port=8000, token=TOKEN, static=None)
+    assert isinstance(app.state.auto_update.meeting, MeetingHold)
+
+
 def test_an_install_under_the_server_during_the_countdown_restarts_instead_of_applying(make_kernel, tmp_path):
     made, clock, calls, kernel = updater(make_kernel, tmp_path)
     advance(made, clock, 5 * 60)
@@ -2016,8 +2267,8 @@ def test_an_update_met_by_changes_for_longer_than_the_limit_is_a_failure(make_ke
 def test_an_at_once_plugin_whose_release_files_changed_before_installing_installs_nothing(
     make_kernel, tmp_path, now, words
 ):
-    made, clock, calls, kernel = updater(make_kernel, tmp_path, channel="edge")
-    plugins = EdgePlugins()
+    made, clock, calls, kernel = updater(make_kernel, tmp_path, channel="dev")
+    plugins = DevPlugins()
     kernel.bind(PluginReleases, plugins)
     advance(made, clock, 5 * 60)
     assert made.plan.plugins == {"heinzel-example": "2.0.0"}
