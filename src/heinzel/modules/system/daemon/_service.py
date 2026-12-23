@@ -71,7 +71,7 @@ from heinzel.kernel import (
     private_write,
     tick_interval,
 )
-from heinzel.kernel._logging import log_event
+from heinzel.kernel._logging import broke, log_event
 from heinzel.modules.system.daemon import _process_birth
 from heinzel.modules.system.daemon import _schedule as schedule
 from heinzel.modules.system.daemon._abandoned_mutation import host_boot, mutation_record
@@ -143,7 +143,6 @@ from heinzel.modules.system.daemon._units import (
     check_interval,
 )
 from heinzel.services.core._config_problem import sentence
-from heinzel.services.core._error_kind import broke
 
 if TYPE_CHECKING:
     import threading

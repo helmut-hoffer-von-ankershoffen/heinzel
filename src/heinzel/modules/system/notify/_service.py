@@ -46,7 +46,7 @@ from heinzel import (
     clean_text,
 )
 from heinzel.kernel import KERNEL_SECTION, feature_enabled
-from heinzel.kernel._logging import get_logger, log_event
+from heinzel.kernel._logging import broke, get_logger, log_event
 from heinzel.kernel.session._self_chat import STATE, SelfChat
 from heinzel.modules.system.notify import _chat, _push, _push_support, _resolve
 from heinzel.modules.system.notify import _policy as policy
@@ -79,7 +79,6 @@ from heinzel.modules.system.notify._told import DamagedNotices
 from heinzel.modules.system.notify._upkeep import clean, install_app, look_after, open_command
 from heinzel.modules.system.notify._watch import calendar_keys as _calendar_keys
 from heinzel.modules.system.notify._watch import daemon_state, doctor_problems, watch
-from heinzel.services.core._error_kind import broke
 
 logger = logging.getLogger(__name__)
 _EVENTS = get_logger("system.notify")

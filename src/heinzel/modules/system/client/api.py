@@ -4,6 +4,11 @@ The heads import these names from here, not from the package: a published hz tha
 old package in memory, which lacks them (`tests/unit/cross_version_imports_test.py`).
 """
 
+__lazy_modules__ = [
+    "heinzel.modules.system.client._access",
+    "heinzel.modules.system.client._devices",
+]
+
 from heinzel.modules.system.client._access import DeviceAccess, Removal
 from heinzel.modules.system.client._devices import SHARED_SIGN_IN
 
