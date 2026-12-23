@@ -9,16 +9,19 @@ A part of `_schedule.Schedule`, which it extends.
   (a doctor fix, the standard reinstall), the next check tries again (4d0pr).
 - An update that couldn't be downloaded installed nothing: it is tried again after `DOWNLOAD_RETRY`, doubling up to
   the six hours, so a short network drop costs minutes (6m5cb).
-- A verified plugin rollback whose handover was uncertain gets one early countdown on edge if a fresh check
+- A verified plugin rollback whose handover was uncertain gets one early countdown on Dev if a fresh check
   confirms the same selection and the daemon has observed that exact restored installation (82t2x).
 """
 
 __lazy_modules__ = [
     "heinzel.modules.system._handover",
     "heinzel.modules.system.updater._busy",
+    "heinzel.modules.system.updater._schedule_clock",
     "heinzel.modules.system.updater._schedule_plan",
     "heinzel.modules.system.updater._schedule_release",
+    "heinzel.modules.system.updater._schedule_slow",
     "heinzel.modules.system.updater._schedule_state",
+    "heinzel.modules.system.updater._trial",
 ]
 
 import logging
@@ -33,11 +36,24 @@ from heinzel._adapter_system import SYSTEM_RUNNER
 from heinzel.kernel import DaemonInstallationLifecycle, Installation
 from heinzel.kernel._logging import get_logger, log_event
 from heinzel.modules.system._handover import RestoredHandoverError
+from heinzel.modules.system._trial_start import TrialStart
 from heinzel.modules.system.updater._busy import gate_present
 from heinzel.modules.system.updater._schedule_busy import ScheduleBusy
-from heinzel.modules.system.updater._schedule_plan import Plan, download_failed, failed, failure_message
+from heinzel.modules.system.updater._schedule_clock import forget_times_ahead, times_ahead
+from heinzel.modules.system.updater._schedule_plan import (
+    CHECK_EVERY,
+    JITTER,
+    Plan,
+    download_failed,
+    failed,
+    failure_message,
+    refuse,
+)
 from heinzel.modules.system.updater._schedule_release import plan_news
+from heinzel.modules.system.updater._schedule_slow import record_trial, slow_start
 from heinzel.modules.system.updater._schedule_state import unlock as _unlock
+from heinzel.modules.system.updater._trial import trial_reason
+from heinzel.services.core._remembered import remembered
 
 log = logging.getLogger("heinzel.heads.web._auto_update")
 """The logger the web head's updater always had: log names stay as they were before the plan moved here."""
@@ -89,7 +105,7 @@ def _retry_record(plan: Plan) -> tuple[object, ...]:
 def _record_rollback(plan: Plan, error: RestoredHandoverError, attempted: dict[str, Any]) -> None:
     """Preserve refusal of the attempted release, or bind evidence only to an unchanged plugin selection."""
     if error.refused:
-        plan.refused = {"core": attempted["core"], "plugins": attempted["plugins"]}
+        refuse(plan, attempted, plan.failed_reason, None)
         plan.message = plan.failed_reason
     elif (
         plan.core is None
@@ -111,7 +127,11 @@ class ScheduleRetry(ScheduleBusy):
     _failed_checks: int = 0
     """Consecutive unanswered checks, capped once the retry reaches the usual cadence; this process only."""
 
-    def _fail(
+    def _look_when_it_opens(self, now: datetime) -> None:
+        """Check when plugin updates may install again, supplied by `ScheduleCalm`."""
+        raise NotImplementedError
+
+    def _fail(  # noqa: PLR0913 - the message, then what the failure was about, all by keyword
         self,
         message: str,
         *,
@@ -119,13 +139,18 @@ class ScheduleRetry(ScheduleBusy):
         gate: bool = False,
         rollback: tuple[RestoredHandoverError, dict[str, Any]] | None = None,
         download: bool = False,
+        tried: tuple[str, TrialStart] | None = None,
     ) -> None:
-        tool = self._tool()
+        tool, now = self._tool(), self._clock()
         with self._editing() as plan:
             if download:
-                download_failed(plan, message, self._clock(), self._version)
+                download_failed(plan, message, now, self._version)
+            elif tried is not None and not tried[1].broken:
+                slow_start(plan, tried, now, self._version)
             else:
-                failed(plan, message, self._clock(), self._version, reason)
+                failed(plan, message, now, self._version, reason)
+            if tried is not None:
+                record_trial(plan, tried, now)
             plan.failed_tool, plan.failed_gate = tool, gate
             if rollback is not None:
                 _record_rollback(plan, *rollback)
@@ -133,11 +158,43 @@ class ScheduleRetry(ScheduleBusy):
         _unlock(self._applying)
         self._applying = None
 
+    def _not_installed(
+        self, result: object, news: dict[str, Any], message: str, tried: tuple[str, TrialStart] | None
+    ) -> None:
+        """Record an update that installed nothing or was put back; one that proved broken is refused, with why."""
+        put_back = tried if tried is not None and tried[1].outcome != "started" else None
+        why = trial_reason(*put_back) if put_back is not None and put_back[1].broken else None
+        if getattr(result, "refused", False):
+            with self._editing() as plan:
+                refuse(plan, news, why or message, self._tool() if put_back is None else None)
+        self._fail(message, reason=why, tried=put_back)
+
+    def _log_trial(self, tried: tuple[str, TrialStart] | None) -> None:
+        """Every trial start with what it took, also one that worked: how close to its end it came is worth knowing."""
+        if tried is not None:
+            version, trial = tried
+            level, outcome = (logging.INFO, "ok") if trial.outcome == "started" else (logging.WARNING, "error")
+            facts = trial.model_dump(exclude={"outcome"}, exclude_none=True)
+            log_event(
+                events, "update.auto.trial", level=level, outcome=outcome, trial=trial.outcome, hz=version, **facts
+            )
+
     def _with_reason(self, message: str | None) -> str | None:
         """The plan's failure message with why it failed, when this process saw the failure; the stored words stay."""
         if message is not None and self._error and message == failure_message(self._version):
             return f"{message} Reason: {self._error}"
         return message
+
+    def _right_clock(self, now: datetime) -> None:
+        """Forget every time that lies further ahead than it can: the clock that wrote it was (`remembered`)."""
+        self._next_check = remembered(self._next_check, now, CHECK_EVERY + JITTER) or now
+        self._gate_since, self._busy_since = remembered(self._gate_since, now), remembered(self._busy_since, now)
+        if self._looked is not None and remembered(self._looked[0], now) is None:
+            self._looked = None
+        if ahead := times_ahead(self.plan, now):
+            log_event(events, "update.auto.clock", level=logging.WARNING, forgotten=", ".join(ahead))
+            with self._editing() as plan:
+                forget_times_ahead(plan, now)
 
     def _stopped_during_wake(self, before_wait: datetime, reason: Callable[[], str | None]) -> bool:
         """A due automatic check after macOS sleep waits briefly for a route; ordinary ticks run immediately."""
@@ -154,6 +211,7 @@ class ScheduleRetry(ScheduleBusy):
 
     def _after_check(self, now: datetime, every: timedelta) -> None:
         """Ask again within minutes when the check at `now` wasn't answered; an answered one resets the count."""
+        self._look_when_it_opens(now)
         if self._looked is None or self._looked[0] != now:
             return  # nothing was asked: this process restarts into another hz
         if self._looked[1] and self._looked[2]:

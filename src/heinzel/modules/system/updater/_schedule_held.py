@@ -42,16 +42,20 @@ class SchedulePluginNews:
         """The saved plan, to change and save."""
         raise NotImplementedError
 
-    def _check_plugins(self, settings: Settings, now: datetime) -> PluginNews:
-        """Newer plugin releases old enough to install that can move with what they need, dependencies first.
+    def _check_plugins(self, settings: Settings, now: datetime, core: str | None = None) -> PluginNews:
+        """The newest plugin releases old enough to install that fit hz and can move with what they need.
 
-        On edge, a release of a plugin pinned to a commit of one of the maintainer's repositories (by its release tag)
+        `core` is the hz release this check found, which installs with them; else they have to fit the running one.
+
+        On Dev, a release of a plugin pinned to a commit of one of the maintainer's repositories (by its release tag)
         or a first-party one from PyPI is old enough at once (ADR 0137, amended 18 Dec); every other release, and every
         one on stable, waits the minimum age.
         """
         if not self._kernel.provides(PluginReleases):
             return PluginNews({})
-        gate = AgeGate(settings.auto_update_plugin_min_age_hours, now, edge=settings.update_channel == "edge")
+        dev, stable = settings.update_channel == "dev", settings.update_channel == "stable"
+        hours = settings.auto_update_plugin_min_age_hours
+        gate = AgeGate(hours, now, dev=dev, core=core or self._version, ask_withdrawn=stable)
         return self._kernel.resolve(PluginReleases).announceable(TIMEOUT, gate)
 
     def _forget_installed_plugins(self, plan: Plan) -> None:

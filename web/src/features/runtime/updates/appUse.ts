@@ -84,11 +84,14 @@ function soundPlays(): boolean {
   );
 }
 
-/** Whether someone uses this page now, so far as the page itself can tell. */
-export function pageInUse(now = Date.now()): boolean {
+/** What of this page is in use now, so far as the page itself can tell; null when nothing is. */
+export function pageUse(now = Date.now()): "typing" | "sound" | "text" | null {
   const since = now - typedAt;
-  return (since >= 0 && since < TYPING_MS) || unsavedText() || soundPlays();
+  if (since >= 0 && since < TYPING_MS) return "typing";
+  return soundPlays() ? "sound" : unsavedText() ? "text" : null;
 }
+
+export const pageInUse = (now = Date.now()): boolean => pageUse(now) !== null;
 
 type Tab = { url?: string };
 type Desktop = {
@@ -118,9 +121,14 @@ export type DesktopUse = "free" | "used" | "unknown";
  * asked only while `wanted`: when nothing but its answer holds a restart. macOS lets a hidden page sleep for minutes
  * and run for seconds, so an answer counts from when it was asked for, and one from before a sleep never does.
  */
-export function followDesktopUse(wanted: () => boolean): { use: () => DesktopUse; stop: () => void } {
+export function followDesktopUse(wanted: () => boolean): {
+  use: () => DesktopUse;
+  /** Ask now if an answer is due: a page that just woke has only seconds until it sleeps again. */
+  look: () => void;
+  stop: () => void;
+} {
   const ask = question();
-  if (!ask) return { use: () => "free", stop: () => {} };
+  if (!ask) return { use: () => "free", look: () => {}, stop: () => {} };
   let current = 0;
   let askedAt: number | null = null;
   let said: { used: boolean; at: number } | null = null;
@@ -152,6 +160,7 @@ export function followDesktopUse(wanted: () => boolean): { use: () => DesktopUse
       if (!said || age < 0 || age > FRESH_MS) return "unknown";
       return said.used ? "used" : "free";
     },
+    look,
     stop: () => {
       current++;
       window.clearInterval(timer);

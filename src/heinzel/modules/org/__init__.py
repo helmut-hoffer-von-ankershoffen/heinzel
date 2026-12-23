@@ -66,7 +66,6 @@ from heinzel.modules.org._agenda import (
     read_week,
     status_item,
 )
-from heinzel.modules.org._attention_answers import CalendarAnswered
 from heinzel.modules.org._attention_drafts import Draft, Writes
 from heinzel.modules.org._attention_service import (
     Via,
@@ -77,6 +76,7 @@ from heinzel.modules.org._attention_service import (
     serve_act,
     serve_read,
 )
+from heinzel.modules.org._calendar_answered import CalendarAnswered
 from heinzel.modules.org._contract_check import (
     CalendarContractReport,
     check_events,

@@ -15,12 +15,21 @@ Record a published version (never against a real profile):
     HOME="$(mktemp -d)" uv run --no-project --isolated --with heinzel==VERSION python -I \
         tests/fixtures/published_resident/record.py | gzip -n -9 > tests/fixtures/published_resident/VERSION.txt.gz
 
+With `web` as its argument the process is the web server after a window opened, in this interpreter on a free port:
+what an update that another process made replaces beneath it until it restarts.
+
 Stored compressed: the names are a published version's own, and text scans of the tests must not read them.
 """
 
 import ast
+import contextlib
+import io
+import os
 import sys
-from collections.abc import Iterator
+import threading
+import time
+import urllib.request
+from collections.abc import Callable, Iterator
 from pathlib import Path
 
 
@@ -76,12 +85,44 @@ def _defined_class(module: object, name: str) -> bool:
     return isinstance(value, type) and value.__module__ == getattr(module, "__name__", None)
 
 
+def _serve_a_window(then: Callable[[], None]) -> None:
+    """Start `hz ui serve` here, open its page as a window does, then record and end the process."""
+    printed = io.StringIO()
+
+    def window() -> None:
+        while "#token=" not in printed.getvalue():
+            time.sleep(0.05)
+        base, _, fragment = printed.getvalue().split()[0].partition("/#token=")
+        headers = {"Authorization": f"Bearer {fragment.split('&')[0]}"}
+        for path in ("/", "/api/lifecycle", "/api/auto-update", "/api/system/info", "/api/system/config/show"):
+            with urllib.request.urlopen(urllib.request.Request(base + path, headers=headers), timeout=60) as answer:  # noqa: S310 - its own loopback URL
+                answer.read()
+        then()
+        sys.__stdout__.flush()
+        os._exit(0)
+
+    threading.Thread(target=window, daemon=True).start()
+    sys.argv = ["hz", "ui", "serve", "--port", "0", "--no-browser"]
+    from heinzel.heads.cli import main as cli
+
+    with contextlib.redirect_stdout(printed):
+        cli()
+
+
 def main() -> None:
-    import heinzel.heads.cli
-    from heinzel import __version__
+    if sys.argv[1:] == ["web"]:
+        _serve_a_window(_record)
+        return
     from heinzel.kernel import boot
 
     boot()
+    _record()
+
+
+def _record() -> None:
+    import heinzel
+    from heinzel import __version__
+
     lines = [f"version {__version__}"]
     for name in sorted(module for module in sys.modules if _heinzel(module)):
         names = sorted(vars(sys.modules[name]))
@@ -100,7 +141,7 @@ def main() -> None:
             found += _pending(module, package, tree, sys.modules[module])
         for target, names in found:
             lines.append(f"lazy {module} {target} {','.join(names)}".rstrip())
-    sys.stdout.write("\n".join(dict.fromkeys(lines)) + "\n")
+    sys.__stdout__.write("\n".join(dict.fromkeys(lines)) + "\n")
 
 
 if __name__ == "__main__":

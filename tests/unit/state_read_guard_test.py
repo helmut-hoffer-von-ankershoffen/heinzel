@@ -150,7 +150,7 @@ ALLOWED: dict[tuple[str, str], str] = {
     ("modules/system/ui/_service.py", "UiService.chosen"): SETTINGS,
     ("modules/system/updater/_adapter_state.py", "FileInstallationState.home_file"): WHOLE,
     ("modules/system/updater/_adapter_state.py", "FileInstallationState.update_owner"): WHOLE,
-    ("modules/system/updater/_announced.py", "_answers"): RUNTIME,
+    ("modules/system/updater/_announced.py", "ToolSnapshot.expected"): RUNTIME,
     ("modules/system/updater/_announced.py", "_read_change"): RUNTIME,
     ("modules/system/updater/_announced.py", "installed_commit"): RUNTIME,
     ("modules/system/write/_service.py", "WriteLog._allowances"): PURE_READ,

@@ -10,7 +10,7 @@ from datetime import datetime
 
 from heinzel import HeinzelError
 from heinzel.kernel import CapabilityView
-from heinzel.modules.org._agenda import CALENDAR_WRITE, CalendarWeek, location_editable
+from heinzel.modules.org._agenda import CALENDAR_WRITE, Agenda, CalendarWeek, location_editable
 from heinzel.modules.org._attention_drafts import Writes
 from heinzel.modules.org._attention_service import countdown_enabled, serve_read
 from heinzel.modules.org._attention_store import opened
@@ -42,7 +42,7 @@ def cards(reads: Reads, now: Now, writes: Writes) -> MeetingCards:
             read = AttentionRead()
     agenda = reads.agenda
     week = reads.week if agenda.problem is None and reads.week is not None and reads.week.problem is None else None
-    said = None if agenda.around is None else agenda.around.unread
+    said = _unread(agenda)
     unread = None if said is None else Unread(since=said[0], every=said[1])
     beside: dict[str, object] = {
         "unread": unread if found is None else found.unread,
@@ -52,6 +52,12 @@ def cards(reads: Reads, now: Now, writes: Writes) -> MeetingCards:
         "week": line,
     }
     return read_meetings(agenda, week, read.object, now.at, now.me, aside=aside).model_copy(update=beside)
+
+
+def _unread(agenda: Agenda) -> tuple[int | None, bool] | None:
+    """Since when which calendars can't be read. The `Agenda` a running rc38 holds after an update has no `around`."""
+    around = agenda.around if hasattr(agenda, "around") else None
+    return None if around is None else around.unread
 
 
 def _week(now: datetime) -> WeekLine | None:

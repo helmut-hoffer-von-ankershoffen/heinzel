@@ -182,7 +182,7 @@ def test_a_newer_core_from_the_index_stays(mac):
 
 
 def test_a_release_candidate_installed_from_its_own_wheel_stays(mac, tmp_path):
-    """The edge channel installs the core from its GitHub release (ADR 0114)."""
+    """Dev installs the core from its GitHub release (ADR 0114)."""
     released = tmp_path / "release"
     released.mkdir()
     app(released, "3.0.0rc1")

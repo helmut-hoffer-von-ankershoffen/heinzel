@@ -1,7 +1,7 @@
 import { expect, it } from "vitest";
 import type { AutoUpdateStatus } from "./autoUpdateApi";
 import type { UpdateStatus } from "./controller";
-import { describe, type Inputs, type Kind } from "./updateState";
+import { describe, type Inputs, type Kind, whenText } from "./updateState";
 
 const now = new Date("2026-11-07T10:40:00");
 const at = (time: string) => new Date(`2026-11-07T${time}:00`).toISOString();
@@ -175,12 +175,12 @@ const STATES: [Kind, Partial<Inputs>, string, string[]][] = [
     ["Plugins are checked when this pane opens"],
   ],
   [
-    // On edge automatic updates install an accepted release candidate; one they hold back is named with the server's
+    // On Dev automatic updates install an accepted release candidate; one they hold back is named with the server's
     // own reason.
     "waiting",
     {
       status: newer,
-      channel: "edge",
+      channel: "dev",
       plan: {
         ...plan,
         core_held: "0.9.29",
@@ -194,9 +194,9 @@ const STATES: [Kind, Partial<Inputs>, string, string[]][] = [
     ],
   ],
   [
-    // On edge without the server's words no reason is guessed (never "too young").
+    // On Dev without the server's words no reason is guessed (never "too young").
     "waiting",
-    { status: newer, channel: "edge" },
+    { status: newer, channel: "dev" },
     "You have 0.9.27 · 0.9.29 is waiting",
     ["Automatic updates don't install 0.9.29 yet", "They have not said why yet. Nothing to do."],
   ],
@@ -488,19 +488,48 @@ it("says one last-checked time and what it covers: the older one when both answe
   expect(describe({ ...base, status: { ...status, check_failed: true } }).lastChecked).toBe(
     "Last good check 10:32 · Heinzelmännchen and plugins",
   );
-  // The server's own look counts for hz when it answered: on edge it is the only one that asks.
-  const edge = describe({
+  // The server's own look counts for hz when it answered: on Dev it is the only one that asks.
+  const dev = describe({
     ...base,
-    channel: "edge",
+    channel: "dev",
     status: { ...status, last_ok_at: null },
     plan: { ...plan, checked_at: at("10:38") },
   });
-  expect(edge.lastChecked).toBe("Last checked 10:38 · Heinzelmännchen and plugins");
-  expect(edge.facts).toContain("It checks by itself about every 5 minutes.");
+  expect(dev.lastChecked).toBe("Last checked 10:38 · Heinzelmännchen and plugins");
+  expect(dev.facts).toContain("It checks by itself about every 5 minutes.");
   expect(
     describe({ ...base, status: { ...status, last_ok_at: null }, plan: { ...plan, core_checked: null } }).lastChecked,
   ).toBe("Last checked 10:32 · plugins only");
   expect(describe({ ...base, status: undefined, plan: undefined }).lastChecked).toBeNull();
+});
+
+it("says that a release which didn't start is not tried again while the plugins go on", () => {
+  const why =
+    "hz 0.9.29 ended by itself with exit code 1 after 3 seconds. It is not tried again by itself; a newer hz is, and plugins go on updating.";
+  const view = describe({
+    ...base,
+    status: newer,
+    plan: {
+      ...plan,
+      core_held: "0.9.29",
+      core_held_reason: why,
+      last_failure: { at: hoursAgo(8), reason: "hz 0.9.29 ended by itself with exit code 1 after 3 seconds" },
+    },
+  });
+  expect(view.waitingWhy).toBe(why);
+});
+
+it("says when a new hz comes while Stable pauses between two restarts", () => {
+  const line =
+    "hz 0.9.29 installs from 2026-12-22 22:10 UTC: on Stable automatic updates restart hz at most every 12 hours.";
+  const next = new Date(now.getTime() + 3 * 3_600_000);
+  const view = describe({
+    ...base,
+    status: newer,
+    plan: { ...plan, phase: "waiting", core: "0.9.29", next_window_at: next.toISOString(), plugins_held: [line] },
+  });
+  expect(view.headline).toBe(`0.9.29 installs by itself after ${whenText(next, now)}`);
+  expect(view.facts).toContain(line);
 });
 
 it("tells the facts for the details, with each plugin release that waits in the server's words", () => {
@@ -519,11 +548,11 @@ it("tells the facts for the details, with each plugin release that waits in the 
   expect(describe({ ...base, status: { ...status, latest: null } }).facts[1]).toBe("Newest: unknown");
   const off = describe({ ...base, status: newer, plan: { ...plan, enabled: false, phase: "off" } });
   expect(off.facts).toEqual(["Installed: 0.9.27", "Newest: 0.9.29"]);
-  // On main no published version names what a click installs; on edge the release candidate's version does.
+  // On main no published version names what a click installs; on Dev the release candidate's version does.
   expect(describe({ ...base, status: newer, channel: "main" }).facts[1]).toBe(
     "Follows the main channel: its newest build",
   );
-  expect(describe({ ...base, status: newer, channel: "edge" }).facts[1]).toBe(
+  expect(describe({ ...base, status: newer, channel: "dev" }).facts[1]).toBe(
     "Newest: 0.9.29 · does not install by itself yet",
   );
 });
@@ -672,6 +701,18 @@ it("keeps telling the last failed update after its message was read, until one w
   expect(told.rows.map((row) => row.id)).toEqual(["message", "next"]);
   expect(told.rows[0]).toMatchObject({ logs: true });
   expect(describe({ ...base, plan: { ...plan, last_failure: null } }).kind).toBe("current");
+});
+
+it("names the command for an update that did not finish, with automatic updates off too", () => {
+  // Half of another version is installed: the server stays on this one, and only a person can repair it.
+  const words =
+    "An update of Heinzelmännchen did not finish. Run this in a terminal: uvx --from heinzel@latest hz-install";
+  const stuck = { ...plan, message: words, last_failure: { at: at("09:15"), reason: words } };
+  const off = { enabled: false, phase: "off" as const, reason: "Automatic updates are off." };
+  for (const now of [stuck, { ...stuck, ...off }, { ...stuck, ...off, message: null }]) {
+    const view = describe({ ...base, status: { ...status, installed: "0.9.30" }, plan: now });
+    expect(view.rows.filter((row) => `${row.text} ${row.detail ?? ""}`.includes(words))).toHaveLength(1);
+  }
 });
 
 it("says a recorded failure as a past event once nothing waits to install (an owner's Mac, bead c6dbr)", () => {

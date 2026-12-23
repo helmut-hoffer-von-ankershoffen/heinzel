@@ -111,7 +111,7 @@ def test_insufficient_recovery_space_refuses_before_arming_any_update(installed_
     state = web.directory.parent
     monkeypatch.setattr(_recovery_staging.shutil, "disk_usage", lambda _: SimpleNamespace(free=0))
     with (
-        pytest.raises(HeinzelError, match="insufficient space"),
+        pytest.raises(HeinzelError, match=r"[1-9]\d* MB are needed and 0 MB are free, so nothing was changed"),
         _recovery_staging.supervised_recovery(installation, state / "auto-update", web.recovery_ready),
     ):
         pytest.fail("an update began without space for verified recovery")

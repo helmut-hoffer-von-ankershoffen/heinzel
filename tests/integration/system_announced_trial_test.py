@@ -12,7 +12,7 @@ from pathlib import Path
 
 import pytest
 
-from heinzel.modules.system.updater import _announced as announced
+from heinzel.modules.system.updater import _trial as announced
 from heinzel.testing import scaled
 
 pytestmark = pytest.mark.integration
@@ -61,10 +61,10 @@ def test_a_trial_start_runs_on_throwaway_folders_and_leaves_the_live_ones_untouc
     script = tmp_path / "trial.py"
     script.write_text(TRIAL_SERVER)
 
-    assert (
-        announced.trial_start("9.9.9", timeout=scaled(30), command=[sys.executable, "-I", "-S", str(script), str(seen)])
-        is True
+    trial = announced.trial_start(
+        "9.9.9", timeout=scaled(30), command=[sys.executable, "-I", "-S", str(script), str(seen)]
     )
+    assert trial.outcome == "started"
 
     assert (live["config"] / "hz.toml").read_text() == "[hz]\nui_port = 8737\n"
     assert [p.name for f in live.values() for p in f.iterdir()] == ["hz.toml"]  # nothing written anywhere live
@@ -75,13 +75,17 @@ def test_a_trial_start_runs_on_throwaway_folders_and_leaves_the_live_ones_untouc
     assert not scratch.exists()  # deleted with everything the trial wrote
 
 
-def test_a_trial_start_that_answers_another_version_fails(tmp_path):
+def test_a_trial_start_that_answers_another_version_is_broken(tmp_path, monkeypatch):
+    config = tmp_path / "config"
+    config.mkdir()
+    (config / "hz.toml").write_text("[hz]\n")
+    monkeypatch.setenv("HZ_CONFIG_HOME", str(config))
     seen, script = tmp_path / "seen.json", tmp_path / "trial.py"
     script.write_text(TRIAL_SERVER)
-    assert (
-        announced.trial_start("1.0.0", timeout=scaled(30), command=[sys.executable, "-I", "-S", str(script), str(seen)])
-        is False
+    trial = announced.trial_start(
+        "1.0.0", timeout=scaled(30), command=[sys.executable, "-I", "-S", str(script), str(seen)]
     )
+    assert (trial.outcome, trial.broken) == ("wrong-answer", True)
 
 
 def test_a_trial_start_whose_throwaway_folders_resist_deletion_still_answers(tmp_path, monkeypatch):
@@ -114,7 +118,7 @@ def test_a_trial_start_whose_throwaway_folders_resist_deletion_still_answers(tmp
         "9.9.9", timeout=scaled(30), command=[sys.executable, "-I", "-S", str(script), str(seen)]
     )
 
-    assert answered is True
+    assert answered.outcome == "started"
     assert resisted  # the deletion did fail, and the verdict stands
     monkeypatch.undo()
     real(resisted[0], ignore_errors=True)
@@ -149,14 +153,6 @@ def test_a_trial_start_stops_its_server_at_once_when_this_process_ignores_sigint
         took = time.monotonic() - started
     finally:
         signal.signal(signal.SIGINT, previous)
-    assert answered is True
+    assert answered.outcome == "started"
     assert waits == [15]  # one wait: the server ended on SIGINT, no kill and no second wait
     assert took < 15
-
-
-def test_the_trial_command_resets_sigint_and_keeps_the_command_and_its_arguments():
-    command = announced.interruptible(["hz", "ui", "serve", "--port", "0"])
-    assert command[:4] == [sys.executable, "-I", "-S", "-c"]
-    assert "signal.signal(signal.SIGINT, signal.SIG_DFL)" in command[4]
-    assert "os.execvp(sys.argv[1], sys.argv[1:])" in command[4]
-    assert command[5:] == ["hz", "ui", "serve", "--port", "0"]
