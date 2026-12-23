@@ -181,7 +181,8 @@ place (ADR 0047, 0083) and runs whether or not a window is open.
   back over it, without a word). Over one that can't be proven the copy goes back. While nobody can be asked, such as
   offline, an hz that is neither the copy's version nor the update's waits for the answer, for a day at most. If the
   update died while hz was out of the tool, nobody is left to look: then the standard installer takes the copy away
-  together with the dead update's marker, once the new hz is verified.
+  together with the dead update's marker, once the new hz is verified. A background service that finished such a change and
+  now has another hz in its place than it started from ends as soon as that one starts, so it runs what its jobs run.
 - **An update by hand has the same way back** (amended 23 Dec). It takes the same copy, in the same place, before uv
   runs; before, uv that gave up half way left no hz at all. When uv fails after it changed something, for whatever
   reason, the old version is put back and uv tries again from there, after 1 and 5 seconds. If that fails too, or

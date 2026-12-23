@@ -325,6 +325,48 @@ def test_the_jobs_start_as_soon_as_the_change_is_finished(service, clock, monkey
     assert begun["example:keeper"] <= T0 + timedelta(seconds=11)
 
 
+@pytest.mark.parametrize("other", [True, False])
+def test_after_a_put_back_to_another_version_the_supervisor_ends_for_it(service, clock, monkeypatch, other):
+    """It started as the new hz, put the old one back and went on as the new one, until somebody restarted it."""
+    marker, started, asked = service.state_dir / "mutation-pending.json", [], []
+    service.state_dir.mkdir(parents=True, exist_ok=True)
+    marker.write_text("{}")
+    monkeypatch.setattr(DaemonService, "change_left", lambda _self: marker.exists())
+    monkeypatch.setattr(_replaced_files, "_started_with", _replaced_files.files())
+    looks = iter([_start_check.Start(None), _start_check.Start("0.0.1")])  # slow once: it stays until that one starts
+    monkeypatch.setattr(_start_check, "look", lambda: asked.append(clock.now) or next(looks))
+
+    def put_back(_self):
+        if other:
+            monkeypatch.setattr(
+                _replaced_files, "_started_with", _replaced_files.Files(None, ("heinzel-0.0.2.dist-info",))
+            )
+        marker.unlink()
+
+    monkeypatch.setattr(OwedProof, "_ask", put_back)
+
+    def sleep(_seconds):
+        clock.now += timedelta(minutes=1)
+        time.sleep(scaled(0.05))
+
+    def serve():
+        service.serve(
+            foreground=True,
+            spawner=lambda task, _slot: started.append(task) or Child(1),
+            sleep=sleep,
+            loops=12,
+            drain_seconds=0,
+        )
+
+    if other:
+        with pytest.raises(_replaced_files.RestartingError):
+            serve()
+    else:
+        serve()
+    assert len(asked) == (2 if other else 0)
+    assert "example:keeper" in started  # and the jobs didn't wait for the restart
+
+
 def test_serve_starts_nothing_while_paused(service, clock):
     service.pause()
     started = []

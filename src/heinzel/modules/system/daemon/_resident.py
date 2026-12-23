@@ -108,6 +108,8 @@ class ResidentService:
     _owed: OwedProof | None = None
     _finishing: bool = False
     """Whether the jobs wait for a change that ended half way (`_owed`)."""
+    _outdated = False
+    """Whether such a change ended with another hz than this process started from."""
 
     if TYPE_CHECKING:
         _clock: Callable[[], datetime]
@@ -479,13 +481,22 @@ class ResidentService:
         return min([*waits, again.total_seconds()])
 
     def _beside(self, scheduler: Scheduler) -> float | None:
-        """Look at what an update left and at the proof of this version's start; the seconds until the next look."""
+        """Look at what an update left and at the proof of this version's start; the seconds until the next look.
+
+        Raises:
+            RestartingError: If the end of a change that was left put another hz in place, such as the old one.
+        """
+        left = self._owed is not None and self._owed.left
         waited, self._finishing = self._finishing, self._owed is not None and self._owed.look()
+        if left and self._owed is not None and not self._owed.left:
+            self._outdated = _replaced_files.replaced()
         if self._finishing:  # a change that ended half way: the jobs wait for it, and the proof as well
             return PROOF_LOOK
         if waited:
             scheduler.admit_again()
             return 0.0
+        if self._outdated:  # the jobs start from the files, so they run the other hz already
+            raise _replaced_files.RestartingError
         if self._proof is None:
             return None
         if not self._proof.settled():

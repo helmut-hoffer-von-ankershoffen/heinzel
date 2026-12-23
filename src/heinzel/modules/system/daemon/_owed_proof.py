@@ -40,6 +40,11 @@ class OwedProof:
         self._thread: threading.Thread | None = None
         self._left_change = False
 
+    @property
+    def left(self) -> bool:
+        """Whether the last look saw a change that ended half way, being finished or not."""
+        return self._left_change
+
     def look(self) -> bool:
         """Finish what is left on a thread beside the loop, if anything is; whether jobs wait for that now.
 
