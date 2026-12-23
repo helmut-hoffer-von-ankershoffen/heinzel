@@ -63,6 +63,7 @@ from heinzel.modules.system.updater._update_rules import (
     unproven_line,
 )
 from heinzel.ports import Clock, InstallationState, ProcessRunner, ReleaseSource
+from heinzel.services.core._error_kind import broke
 from heinzel.services.install._trusted_profile import trusted_release
 from heinzel.services.install._unsettled import UnsettledError
 
@@ -75,6 +76,11 @@ UPDATE_LOCK_NOTICE = 1.0
 """Seconds an update waits for the installation's update lock before it says it waits for another update."""
 UPDATE_LOCK_SECONDS = 600.0
 """Seconds an update waits for the update lock in all before it gives up with a clear error."""
+
+
+def _said(error: Exception) -> str:
+    """What the log says of `error`: hz's own words, but of anybody else's error only its kind and place."""
+    return str(error) if isinstance(error, HeinzelError) else broke(error)
 
 
 class UpdateCore:
@@ -340,7 +346,7 @@ class UpdateCore:
                 return result
             self._handover = (plan, scope.request(plan))
         except (HeinzelError, OSError) as exc:
-            log_event(log, "update.unproven", level=logging.WARNING, outcome="error", error=str(exc))
+            log_event(log, "update.unproven", level=logging.WARNING, outcome="error", error=_said(exc))
             while retire:  # the new hz runs: put back at the next start it would undo a finished update
                 retire.pop()()
             owed = recorded or self._owes_proof()
@@ -392,7 +398,7 @@ class UpdateCore:
         try:
             write_left_proof(folder, None if version is None else LeftProof(version))
         except OSError as exc:  # the doctor still finds the unmatched record
-            log_event(log, "update.unproven.not_noted", level=logging.WARNING, outcome="error", error=str(exc))
+            log_event(log, "update.unproven.not_noted", level=logging.WARNING, outcome="error", error=_said(exc))
 
     def _owes_proof(self) -> bool:
         """Whether an earlier update still owes its proof; this one has then nothing recorded to compare with."""
@@ -431,7 +437,7 @@ class UpdateCore:
         try:
             plugins = self._follow(settled)
         except (HeinzelError, OSError, ValueError) as exc:
-            log_event(log, "update.plugins.not_recorded", level=logging.WARNING, error=str(exc))
+            log_event(log, "update.plugins.not_recorded", level=logging.WARNING, error=_said(exc))
             return
         if plugins:
             log_event(log, "update.plugins.recorded", plugins=plugins)
@@ -504,7 +510,7 @@ class UpdateCore:
         try:
             requires = self._releases.requires_python(version, RELEASE_TIMEOUT)
         except Exception as exc:  # noqa: BLE001 - isolation boundary: an unknown requirement keeps today's interpreter
-            log_event(log, "update.python.unknown", level=logging.WARNING, version=version, error=str(exc))
+            log_event(log, "update.python.unknown", level=logging.WARNING, version=version, error=_said(exc))
             return None
         return newer_python(requires)
 
