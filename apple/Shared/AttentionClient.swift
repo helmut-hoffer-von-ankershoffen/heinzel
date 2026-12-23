@@ -101,11 +101,14 @@ enum AttentionActOutcome: Equatable, Sendable {
     case unreachable
 }
 
-/// Reads the countdown with the widget credential and writes signed device actions.
+/// Reads the countdown with the widget credential and writes signed device actions. A phone signed in only through
+/// iCloud never paired: it has neither, and reads and answers with that sign-in (a paired device's own token), as the web
+/// app does.
 struct AttentionClient: Sendable {
     typealias Perform = @Sendable (URLRequest) async throws -> (Data, URLResponse)
     static let readPath = "/api/_web/attention"
     static let actPath = DeviceActionSigner.prefix + "attention"
+    static let webActPath = "/api/org/attention-web-act"
     static let maxBody = 65_536
 
     let origin: URL
@@ -144,17 +147,30 @@ struct AttentionClient: Sendable {
         return try encoder.encode(action)
     }
 
-    func actRequest(_ action: AttentionAction, signer: DeviceActionSigner, now: Date = .now) throws -> URLRequest {
-        let body = try Self.body(action)
-        var request = request(Self.actPath)
+    private func post(_ path: String, _ body: Data, for action: AttentionAction) -> URLRequest {
+        var request = request(path)
         // Approving waits for the mail or calendar service.
         if [.approve, .accept, .tentative].contains(action.act) || action.accept == true || action.confirmed == true { request.timeoutInterval = 30 }
         request.httpMethod = "POST"
         request.httpBody = body
         request.setValue("application/json", forHTTPHeaderField: "Content-Type")
+        return request
+    }
+
+    func actRequest(_ action: AttentionAction, signer: DeviceActionSigner, now: Date = .now) throws -> URLRequest {
+        let body = try Self.body(action)
+        var request = post(Self.actPath, body, for: action)
         for (name, value) in try signer.headers(path: Self.actPath, body: body, now: now) {
             request.setValue(value, forHTTPHeaderField: name)
         }
+        return request
+    }
+
+    /// The same act with the workspace's sign-in, for a phone without an action key.
+    func actRequest(_ action: AttentionAction, signIn token: String) throws -> URLRequest {
+        let act = String(decoding: try Self.body(action), as: UTF8.self)
+        var request = post(Self.webActPath, try JSONEncoder().encode(["body": act]), for: action)
+        request.setValue("Bearer \(token)", forHTTPHeaderField: "Authorization")
         return request
     }
 
@@ -182,6 +198,16 @@ struct AttentionClient: Sendable {
         guard let request = try? actRequest(action, signer: signer, now: now) else { return .unconfirmed }
         guard let (status, data) = await send(request) else { return .unreachable }
         return Self.outcome(action.act, status: status, data: data)
+    }
+
+    func act(_ action: AttentionAction, signIn token: String) async -> AttentionActOutcome {
+        guard let request = try? actRequest(action, signIn: token) else { return .unconfirmed }
+        guard let (status, data) = await send(request) else { return .unreachable }
+        guard status == 200 else { return .refused(status) }
+        // The answer of the signed route, wrapped: its status and its body.
+        guard let answer = (try? JSONSerialization.jsonObject(with: data)) as? [String: Any], let served = answer["status"] as? Int,
+              let body = try? JSONSerialization.data(withJSONObject: answer["body"] as? [String: Any] ?? [:]) else { return .unconfirmed }
+        return Self.outcome(action.act, status: served, data: body)
     }
 
     /// What an answer of the signed route means; `attention-web-act` answers with the same status and body.

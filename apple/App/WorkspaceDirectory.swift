@@ -487,6 +487,28 @@ private struct SyncedWorkspace: Codable {
     let token: String
 }
 
+/// A device signed in through iCloud shares that one sign-in with all the others, and widgets need one of their own.
+enum WorkspaceWidgetsNotice {
+    static func shows(source: RecentWorkspace.Source?, available: Bool, signedIn: Bool) -> Bool {
+        source == .iCloud && available && !signedIn
+    }
+
+    static func text(device: String) -> String {
+        "Widgets stay empty: this \(device) is signed in through iCloud only. To fill them, copy a sign-in link on your Mac and add it here with +."
+    }
+}
+
+/// When a listed workspace was removed on this device: an older sign-in from iCloud no longer counts here.
+enum WorkspaceForgotten {
+    static let key = "forgottenWorkspaces"
+
+    static func dates(_ stored: Data) -> [String: Date] {
+        (try? JSONDecoder().decode([String: Date].self, from: stored)) ?? [:]
+    }
+
+    static func dates(_ defaults: UserDefaults) -> [String: Date] { dates(defaults.data(forKey: key) ?? Data()) }
+}
+
 enum WorkspaceKeychain {
     private static let service = "team.heinzel.apple.workspace-sign-in.v1"
 

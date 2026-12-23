@@ -353,5 +353,28 @@ struct AttentionStateTests {
         let garbled = await AttentionClient(origin: origin, perform: answering(200, Data("{".utf8)))!
             .act(.ended(object), signer: signer)
         precondition(garbled == .unconfirmed)
+        try await theICloudSignInAnswersToo(object, response, body)
+    }
+
+    /// A phone signed in only through iCloud has no action key: it sends what the web app sends, and understands it.
+    static func theICloudSignInAnswersToo(_ object: AttentionObject, _ response: AttentionResponse, _ body: Data) async throws {
+        let origin = URL(string: "https://hz.example")!
+        let sent = try AttentionClient(origin: origin)!.actRequest(.mute(object, on: true), signIn: "hzd_x")
+        precondition(sent.url?.path == "/api/org/attention-web-act" && sent.httpMethod == "POST")
+        precondition(sent.value(forHTTPHeaderField: "Authorization") == "Bearer hzd_x")
+        let wrapped = try JSONDecoder().decode([String: String].self, from: sent.httpBody!)
+        precondition(wrapped == ["body": #"{"act":"mute","id":"f6d3f0142af40ce4","on":true,"rev":0}"#])
+        for (http, status, outcome) in [(200, 200, AttentionActOutcome.done(response)), (200, 409, .stale(response)),
+                                        (200, 404, .unknown), (401, 200, .refused(401))] {
+            let answer = try JSONSerialization.data(withJSONObject: ["status": status, "body": JSONSerialization.jsonObject(with: body)])
+            let got = await AttentionClient(origin: origin, perform: answering(http, answer))!.act(.goNext(object), signIn: "hzd_x")
+            precondition(got == outcome, "\(http) \(status)")
+        }
+        let garbled = await AttentionClient(origin: origin, perform: answering(200, Data("{".utf8)))!
+            .act(.ended(object), signIn: "hzd_x")
+        precondition(garbled == .unconfirmed)
+        let offline = await AttentionClient(origin: origin, perform: { _ in throw URLError(.notConnectedToInternet) })!
+            .act(.ended(object), signIn: "hzd_x")
+        precondition(offline == .unreachable)
     }
 }

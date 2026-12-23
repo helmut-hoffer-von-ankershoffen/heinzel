@@ -322,6 +322,8 @@ struct AttentionLink: Sendable {
     let workspaceID: String
     /// The widgets' scope of the workspace, for its display key.
     let scope: String
+    /// `token` is the workspace's sign-in itself, not the widgets' credential: it answers too.
+    var signedIn = false
 }
 
 /// The iPhone's countdown: reads the object, keeps the Live Activity and the scheduled notifications matching it and
@@ -420,8 +422,11 @@ final class AttentionPhone: ObservableObject {
 
     /// One signed act; whatever hz answers is applied. A stale revision only updates what is shown.
     func send(_ action: AttentionAction) async -> AttentionActOutcome {
-        guard let link = await link(), let signer = await signer() else { return .refused(401) }
-        let outcome = await link.client.act(action, signer: signer)
+        guard let link = await link() else { return .refused(401) }
+        let outcome: AttentionActOutcome
+        if let signer = await signer() { outcome = await link.client.act(action, signer: signer) }
+        else if link.signedIn { outcome = await link.client.act(action, signIn: link.token) }
+        else { return .refused(401) }
         switch outcome {
         case .done(let response):
             if held.answered(response, to: action.id) { await refresh() } else { await show(link) }

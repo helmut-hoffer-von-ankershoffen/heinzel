@@ -295,6 +295,20 @@ def test_read_needs_the_widget_credential_and_the_action_a_signature(world):
     assert world.client.post(ACT, content=b"{}", headers=world.device).status_code == 401
 
 
+def test_a_paired_devices_own_token_reads_and_answers_until_it_is_removed(world):
+    """A phone signed in only through iCloud holds that token alone: no widget credential, no action key."""
+    world.events = [_meeting("Design review", 0, 30)]
+    read = world.client.get(READ, headers=world.device)
+    assert read.status_code == 200, read.text
+    assert read.json() == world.client.get(READ, headers=world.widget).json()
+    item = read.json()["object"]
+    act = {"body": json.dumps({"id": item["id"], "rev": item["rev"], "act": "mute", "on": True})}
+    answer = world.client.post("/api/org/attention-web-act", headers=world.device, json=act)
+    assert (answer.json()["status"], answer.json()["body"]["object"]["muted"]) == (200, True)
+    assert world.client.delete("/api/_web/device", headers=world.device).status_code == 200
+    assert world.client.get(READ, headers=world.device).status_code == 401
+
+
 def test_with_push_off_a_key_gets_only_the_countdown_scope_and_the_relay_is_not_asked(world):
     assert Relay.asked == []
     body = {**world.registration, "action_scopes": ["attention", "notice.reply", "notice.decide"]}

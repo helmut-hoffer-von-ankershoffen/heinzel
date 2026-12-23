@@ -146,7 +146,8 @@ reads it afresh, so no restart is needed. A calendar must be connected.
   read credential, which the app keeps in memory.
 - **iPhone:** the countdown is read with the widgets' credential (a signed build and an https workspace), on
   foreground, on each poll, on leaving the app and on a background push. Without a relay it can lag until the app
-  runs.
+  runs. An iPhone signed in only through iCloud has no such credential: it reads and answers with that sign-in. Its
+  widgets stay empty until the device gets a sign-in link of its own; the Workspaces sheet says so.
 - **Buttons** are signed with the device's action key (ADR 0181). With `attention_countdown` on, a paired page asks
   the app for the key alone (bridge action `key`) and registers it with its paired device token: no push build,
   `push_notices`, notification permission, APNs token or **Push to this device** is needed, and nothing goes to the

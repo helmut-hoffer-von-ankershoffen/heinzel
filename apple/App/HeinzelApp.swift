@@ -353,16 +353,29 @@ struct HeinzelApp: App {
 
 #if os(iOS)
 /// The iPhone countdown's connection: the widgets' read credential and the workspace's action key. Both are kept
-/// readable after the first unlock, so a Lock Screen button works while the phone is locked.
+/// readable after the first unlock, so a Lock Screen button works while the phone is locked. A phone signed in only
+/// through iCloud never paired and gets neither: it uses that sign-in, from the same Keychain.
 @MainActor
 private enum PhoneCountdown {
     static func link() -> AttentionLink? {
         guard let capture = WidgetCredentialStore.configured()?.capture(),
               let origin = URL(string: capture.credential.endpoint),
-              let client = AttentionClient(origin: origin) else { return nil }
+              let client = AttentionClient(origin: origin) else { return sharedSignIn() }
         return AttentionLink(client: client, token: capture.credential.token,
                              workspaceID: capture.credential.workspaceID,
                              scope: ActivityWidgetData.currentScope(for: origin) ?? capture.credential.workspaceID)
+    }
+
+    /// The chosen workspace's sign-in from iCloud; none once the person signed out of it or removed it here.
+    private static func sharedSignIn() -> AttentionLink? {
+        let defaults = UserDefaults.standard
+        guard let address = defaults.string(forKey: "serverOrigin"), let origin = URL(string: address),
+              let client = AttentionClient(origin: origin),
+              let shared = WorkspaceKeychain.signIn(address: address, newerThan: WorkspaceForgotten.dates(defaults)[address]),
+              let token = Endpoint(shared.link)?.token else { return nil }
+        return AttentionLink(client: client, token: token, workspaceID: "",
+                             scope: ActivityWidgetData.currentScope(for: origin) ?? ActivityWidgetData.scope(for: origin),
+                             signedIn: true)
     }
 
     static func signer() -> DeviceActionSigner? {
@@ -1232,7 +1245,7 @@ struct ConnectionView: View {
     @State private var startupIsSlow = false
     @AppStorage("serverOrigin") private var serverOrigin = ""
     @AppStorage("workspaceHistory") private var workspaceHistory = Data()
-    @AppStorage("forgottenWorkspaces") private var forgottenWorkspaces = Data()
+    @AppStorage(WorkspaceForgotten.key) private var forgottenWorkspaces = Data()
     @AppStorage("workspaceBackendVersions") private var workspaceBackendVersions = Data()
     @AppStorage("appBuildObservation") private var appBuildObservation = Data()
     @State private var cloudDirectory = WorkspaceCloudDirectory()
@@ -1297,6 +1310,12 @@ struct ConnectionView: View {
     }
     @State private var loadingWorkspace = false
     @State private var workspaceBackgrounds: [Int: Color] = [:]
+    #if os(iOS)
+    @State private var windowControls = CGSize.zero
+    @State private var pageWidth: CGFloat = 0
+    @State private var widgetsNeedLink = false
+    @ScaledMetric(relativeTo: .body) private var bodyText: CGFloat = 17
+    #endif
     @State private var error: String?
     @State private var widgetClearFailed = false
     @State private var widgetClearRetry = WidgetClearRetry()
@@ -1524,7 +1543,7 @@ struct ConnectionView: View {
     }
 
     private var forgottenWorkspaceDates: [String: Date] {
-        (try? JSONDecoder().decode([String: Date].self, from: forgottenWorkspaces)) ?? [:]
+        WorkspaceForgotten.dates(forgottenWorkspaces)
     }
 
     private var availableCloudWorkspaces: [RecentWorkspace] {
@@ -2759,6 +2778,14 @@ struct ConnectionView: View {
                             Text(syncStatus).font(.footnote).foregroundStyle(ConnectionPalette.muted)
                         }
                     }
+                #if os(iOS)
+                if widgetsNeedLink {
+                    Label(WorkspaceWidgetsNotice.text(device: WorkspaceTailnet.deviceWord), systemImage: "square.grid.2x2")
+                        .font(.footnote)
+                        .foregroundStyle(ConnectionPalette.ink)
+                        .connectionPanel()
+                }
+                #endif
                     .connectionPanel()
                 } else if endpoint.origin.scheme == "http" {
                     Label(CloudSignInCapability.detail(.notInBuild), systemImage: "icloud.slash")
@@ -2799,6 +2826,12 @@ struct ConnectionView: View {
             } else {
                 Text(problem.detail(at: endpoint.origin, probe: directoryResults[endpoint.origin],
                                     deviceOnTailnet: deviceOnTailnet, device: WorkspaceTailnet.deviceWord))
+        .task(id: endpoint.origin) {
+            let store = WidgetCredentialStore.configured()
+            widgetsNeedLink = WorkspaceWidgetsNotice.shows(
+                source: recentWorkspaces.first { $0.address == endpoint.origin.absoluteString }?.source,
+                available: store != nil, signedIn: store?.capture() != nil)
+        }
                     .font(.callout)
                     .foregroundStyle(ConnectionPalette.muted)
             }
