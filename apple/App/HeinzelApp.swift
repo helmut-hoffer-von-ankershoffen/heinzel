@@ -443,8 +443,11 @@ private struct PhoneCountdownHost: ViewModifier {
                 }
             }
             .sheet(item: $phone.preview) { preview in
-                if preview.act == .choose { AttentionChoiceSheet(phone: phone, tapped: preview.object) }
-                else { AttentionPreviewSheet(phone: phone, preview: preview) }
+                Group {
+                    if preview.act == .choose { AttentionChoiceSheet(phone: phone, tapped: preview.object) }
+                    else { AttentionPreviewSheet(phone: phone, preview: preview) }
+                }
+                .makesNoRoomForKeyboard()
             }
     }
 }
@@ -2243,6 +2246,7 @@ struct ConnectionView: View {
                 needsSignIn: !choosingWorkspace && loadFailure == .signIn,
                 workspaceIsCurrent: { target in endpoint == target && loadFailure == nil && !loadingWorkspace }
             )
+                .makesNoRoomForKeyboard()
                 .presentationBackground(ConnectionPalette.appSurface)
         }
         .sheet(isPresented: $showHeinzelPicker) { heinzelPicker }
@@ -2925,6 +2929,7 @@ struct ConnectionView: View {
         #if os(macOS)
         .frame(width: 460, height: connectionSheetHeight)
         #endif
+        .makesNoRoomForKeyboard()
         .environment(\.colorScheme, .light)
         .tint(ConnectionPalette.accent)
         .background(ConnectionPalette.appSurface)
@@ -3641,6 +3646,7 @@ struct ConnectionView: View {
         .foregroundStyle(ConnectionPalette.ink)
         .tint(ConnectionPalette.accent)
         .environment(\.colorScheme, .light)
+        .makesNoRoomForKeyboard()
         .presentationBackground(ConnectionPalette.appSurface)
         .presentationDetents([.medium])
         .interactiveDismissDisabled(connectFlow?.phase == .connecting)

@@ -74,3 +74,25 @@ def test_a_new_phone_is_told_buttons_that_are_there() -> None:
     assert drawn == {"shareUrl": "Share", "copyUrl": "Copy link"}, "the pane changed: change the words on the phone too"
     assert "Press Share or Copy link," in told
     assert "sign-in link" not in told
+
+
+def test_no_sheet_without_a_text_field_makes_room_for_the_keyboard() -> None:
+    """What the way around SwiftUI's fault does only a simulator shows (apple/tests/SheetKeyboard/README.md).
+
+    Here: every sheet has it that nothing is typed in, and none that needs the room.
+    """
+    source = (ROOT / "apple/App/HeinzelApp.swift").read_text(encoding="utf-8")
+
+    def part(name: str) -> str:
+        return source.split(name, 1)[1].split("\n    }\n", 1)[0]
+
+    room = ".makesNoRoomForKeyboard()"
+    assert room in part("private func connectionSheet(")
+    assert room in part("private var connectSheet: some View {")
+    assert room in source.split(".sheet(item: $phone.preview) {", 1)[1].split("\n            }\n", 1)[0]
+    dock = (ROOT / "apple/App/SoundDock.swift").read_text(encoding="utf-8")
+    assert room in dock.split("NavigationStack {", 1)[1].split(".toolbar {", 1)[0], "inside, or the stack keeps it"
+    assert room in source.split(".sheet(isPresented: $showConnectionHelp,", 1)[1].split("\n        }\n", 1)[0]
+    assert source.count(room) == 4, "a new sheet: does anybody type in it?"
+    for typed in ("private var linkEntrySheet: some View {", "private var heinzelPicker: some View {"):
+        assert room not in part(typed)
