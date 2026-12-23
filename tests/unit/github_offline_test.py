@@ -8,7 +8,7 @@ from pathlib import Path
 import pytest
 
 from heinzel.heads import _desktop_release
-from heinzel.modules.system import _github
+from heinzel.modules.system import _channel_file, _github
 from heinzel.testing import process_hang, scaled
 from tests.unit.conftest import no_real_gh
 
@@ -28,6 +28,12 @@ def test_a_test_that_asks_github_for_real_is_refused_and_named():
         _github.get_json(f"{_github.GITHUB_API}/rate_limit", None, 1.0)
 
 
+def test_a_test_never_hears_from_hzs_own_update_address():
+    """What it answers that day decided what a test of the signed release list saw."""
+    with pytest.raises(OSError, match="asked updates"):
+        _channel_file._own_address(5.0)
+
+
 def test_the_mac_apps_own_reader_is_refused_too(monkeypatch):
     monkeypatch.setattr(_desktop_release.time, "sleep", lambda _seconds: None)
     with pytest.raises(Exception, match="GitHub") as refused:
@@ -35,14 +41,15 @@ def test_the_mac_apps_own_reader_is_refused_too(monkeypatch):
     assert "the suite stays offline" in str(refused.value.__cause__ or refused.value.__context__)
 
 
-def test_a_process_with_the_fixture_on_its_path_is_refused():
-    asked = "import urllib.request as u; u.urlopen('https://api.github.com/rate_limit', timeout=1)"
+@pytest.mark.parametrize("host", ["api.github.com", "updates.heinzel.team"])
+def test_a_process_with_the_fixture_on_its_path_is_refused(host):
+    asked = f"import urllib.request as u; u.urlopen('https://{host}/x', timeout=1)"
     env = os.environ | {"PYTHONPATH": str(REPO / "tests/fixtures/github_offline")}
     done = subprocess.run(
         [sys.executable, "-c", asked], env=env, capture_output=True, text=True, check=False, timeout=scaled(20)
     )
     assert done.returncode == 1
-    assert "the suite stays offline: an hz started by a test asked api.github.com" in done.stderr
+    assert f"the suite stays offline: an hz started by a test asked {host}" in done.stderr
 
 
 @pytest.mark.parametrize("_again", [1, 2])

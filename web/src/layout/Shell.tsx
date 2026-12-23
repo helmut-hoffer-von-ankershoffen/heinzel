@@ -13,6 +13,7 @@ import { OperationDialog } from "@/components/OperationDialog";
 import { ownIcon } from "@/components/PluginIcon";
 import { t } from "@/i18n";
 import { clearChatLink, isDurableSession, OPEN_CHAT, OPEN_NEW_CHAT, requestComposerFocus } from "@/lib/chatIntent";
+import { keepPlace } from "@/lib/keyboardPlace";
 import { useOperationRun } from "@/lib/operationRun";
 import { OverlayTarget } from "@/lib/overlayTarget";
 import { usePaneFocus } from "@/lib/paneFocus";
@@ -433,6 +434,16 @@ function Layout() {
     if (!box || !region) return;
     return anchorPress(box, region);
   }, [flowingWorkspace, full]);
+  // After typing the page stands where it stood before the keyboard came. Another page or panel starts anew.
+  // biome-ignore lint/correctness/useExhaustiveDependencies: the route replaces the page inside the same boxes
+  useLayoutEffect(() => {
+    if (full) return;
+    if (!flowingWorkspace) return mainContent.current ? keepPlace(mainContent.current) : undefined;
+    if (!scroller.current) return;
+    const page = pageContent.current;
+    const panel = selectedPanel === "page" ? null : workspace.current;
+    return keepPlace(scroller.current, page && panel ? { page, panel } : undefined);
+  }, [flowingWorkspace, full, workspaceShown, selectedPanel, route]);
   // An explicit navigation to the view can repeat the same URL, and should still bring it into view.
   const previousLocation = useRef(location);
   const ownNavigation = useRef<{ path: string; search: string } | null>(null);

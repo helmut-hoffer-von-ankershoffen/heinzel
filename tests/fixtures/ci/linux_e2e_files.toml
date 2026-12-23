@@ -49,7 +49,9 @@ unmeasured = 30
 "tests/e2e/web_chat_page_test.py" = 7
 "tests/e2e/web_durable_composer_test.py" = 13
 "tests/e2e/web_one_chat_test.py" = 9
-"tests/e2e/web_ui_test.py" = 477
+# 477 s measured, and 37 for test_after_typing_the_page_stands_where_it_stood_before, which was in none of those runs: 26 s
+# on a Mac of 18 cores, times 69 / 49, what the paired browser below takes here and there. Measure it with the next runs.
+"tests/e2e/web_ui_test.py" = 514
 "tests/e2e/web_ui_test.py::test_a_paired_browser_reopens_signed_in_without_a_link_after_hz_ui_restarts" = 69
 "tests/e2e/web_ui_test.py::test_mobile_touch_viewports_keep_navigation_settings_and_chat_reachable" = 380
 "tests/e2e/web_ui_test.py::test_plugin_gallery_is_lazy_accessible_and_responsive_in_both_engines" = 80
