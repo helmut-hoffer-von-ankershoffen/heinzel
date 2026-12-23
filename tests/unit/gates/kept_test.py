@@ -149,7 +149,7 @@ def ask_hold(source, world):
     if not hasattr(world, "hold"):
         world.clock = FakeClock()
         world.patch.setattr(_meeting_hold, "SYSTEM_CLOCK", world.clock)
-        world.patch.setattr(_meeting_hold, "on_screen", lambda read, _now: read == "a meeting")
+        world.patch.setattr(_meeting_hold, "on_screen", lambda read, *_: read == "a meeting")
         world.hold = _meeting_hold.MeetingHold(source)
     return world.hold(scaled(5))
 

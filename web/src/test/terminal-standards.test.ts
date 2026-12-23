@@ -27,7 +27,6 @@ const ALLOWED: Record<string, string> = {
   "help.stuckBody": "the help page's last resort; follow-up: a Run doctor button",
   "token.missingTitle": "no session yet: the app cannot run anything for a page without its token",
   "token.missing": "no session yet: the app cannot run anything for a page without its token",
-  "token.refused": "no session yet: the app cannot run anything for a page without its token",
   "splash.unreachableCommand": "hz is not running, so no button can start it",
   "splash.pasteLabel": "hz is not running in this page yet; it names the link the server printed",
   "splash.pasteProblem": "hz is not running in this page yet; it names the link the server printed",
