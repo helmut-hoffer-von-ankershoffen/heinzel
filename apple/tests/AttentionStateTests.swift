@@ -188,6 +188,10 @@ struct AttentionStateTests {
         // A long title is cut in the line and the detail, so the window keeps its size and the minutes stay in view.
         let long = "Quarterly cross-functional supplier and logistics alignment review (EMEA)"
         let cut = "Quarterly cross-functional supplier and…"
+        // The time an old read was made stays in view behind a long title.
+        let old = " · as of 09:40"
+        precondition(AttentionPresentation.short(String(cut.dropLast()) + " more words" + old) == cut + old)
+        precondition(AttentionPresentation.short("Standup" + old) == "Standup" + old && AttentionPresentation.plain("Standup" + old) == "Standup")
         let wordy = AttentionObject(
             id: "a1", rev: 1, mode: .meetFollow, target: boundary, nextStart: boundary, current: .init(title: long),
             next: .init(title: long), speaker: .init(name: "Mina", hat: "#0f766e"), told: false, muted: false,

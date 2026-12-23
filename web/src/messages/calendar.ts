@@ -432,6 +432,7 @@ export const calendar = {
   "calendar.after.still": "{title} still runs until {end}.",
   "calendar.after.lastWith": "The last one today. Tomorrow: {title} at {start}.",
   "calendar.after.private": "a private entry",
+  "calendar.after.asOf": "{line} (as of {time})",
   "calendar.break.until": "Short break. Go at {time}.",
   "calendar.saved.alone": "{minutes} min back.",
   "calendar.saved": "{minutes} min back for {people}.",

@@ -930,8 +930,14 @@ struct AttentionPresentation: Equatable, Sendable {
     static let titleLimit = 40
 
     static func short(_ title: String) -> String {
-        guard title.count > titleLimit else { return title }
-        return title.prefix(titleLimit - 1).trimmingCharacters(in: .whitespaces) + "…"
+        let name = plain(title)
+        guard name.count > titleLimit else { return title }
+        return name.prefix(titleLimit - 1).trimmingCharacters(in: .whitespaces) + "…" + title.dropFirst(name.count)
+    }
+
+    /// The title without " · as of 09:40", which hz adds while the meeting's calendar can't be read.
+    static func plain(_ title: String) -> String {
+        title.range(of: " · as of ").map { String(title[..<$0.lowerBound]) } ?? title
     }
 
     private static func plural(_ minutes: Int) -> String { "\(minutes) minute\(minutes == 1 ? "" : "s")" }

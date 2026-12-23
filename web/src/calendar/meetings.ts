@@ -471,6 +471,12 @@ export function priceText(price: Price): string {
 
 /** What comes after the running meeting, in one line. */
 export function afterText(after: SchemaAfter, zone: string | null): string {
+  const line = afterLine(after, zone);
+  // Known only from an old read of a calendar that can't be read now: it may have moved.
+  return after.as_of ? t("calendar.after.asOf", { line, time: after.as_of }) : line;
+}
+
+function afterLine(after: SchemaAfter, zone: string | null): string {
   const at = (epoch: number | null | undefined) => (epoch ? clock(epoch * 1000, zone) : "");
   if (after.kind === "last")
     return after.tomorrow

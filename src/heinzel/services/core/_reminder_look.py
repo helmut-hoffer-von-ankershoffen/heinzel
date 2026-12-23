@@ -23,6 +23,8 @@ REACH = timedelta(hours=24)
 """How far ahead of it such a read is kept."""
 ABSENT = timedelta(seconds=90)
 """A pause between two looks longer than this: hz was away. Awake it looks every 30 seconds."""
+SLOW = timedelta(minutes=5)
+"""A read that hangs can take this long: up to it a pause counts towards an outage, as `ABSENT` at most."""
 LATE = timedelta(minutes=10)
 """How long after its start a missed meeting is still said."""
 MOVED = timedelta(minutes=15)
@@ -102,7 +104,7 @@ class Outage(BaseModel):
     at: AwareDatetime
     """The last look in vain."""
     asked: float = 0.0
-    """Seconds of such looks in a row; a sleep, or a while without a network, begins them anew."""
+    """Seconds it was asked in vain so far; a sleep, or a while without a network, adds nothing and takes nothing."""
 
 
 def in_vain(last: Outage | None, since: datetime, now: datetime, *, online: bool) -> Outage:
@@ -110,7 +112,8 @@ def in_vain(last: Outage | None, since: datetime, now: datetime, *, online: bool
     if last is None or remembered(last.at, now) is None or now - last.since >= GOOD_FOR:
         return Outage(since=since, at=now)
     pause = now - last.at
-    asked = last.asked + max(0.0, pause.total_seconds()) if online and pause <= ABSENT else 0.0
+    counts = online and timedelta(0) <= pause <= SLOW
+    asked = last.asked + (min(pause, ABSENT).total_seconds() if counts else 0.0)
     return Outage(since=last.since, at=max(now, last.at), asked=asked)
 
 

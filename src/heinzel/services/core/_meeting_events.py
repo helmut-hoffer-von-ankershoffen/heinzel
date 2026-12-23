@@ -7,6 +7,9 @@ from heinzel.spec._text import clean_text
 
 TEXT_LIMIT = 120
 
+AS_OF = " \u00b7 as of "
+"""Between a title and the time its calendar was read, while that can't be read; the apps know it too."""
+
 PRIVATE_TITLE = "Private meeting"
 """What a notification calls a meeting the calendar marks private: it stands on a locked or shared screen."""
 

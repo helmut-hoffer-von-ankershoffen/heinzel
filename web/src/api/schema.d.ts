@@ -5924,6 +5924,11 @@ export interface components {
          */
         After: {
             /**
+             * As Of
+             * @description When its calendar was last read, such as 09:40, if that can't be read now: it may have changed.
+             */
+            as_of?: string | null;
+            /**
              * End
              * @description When it ends, in epoch seconds.
              */

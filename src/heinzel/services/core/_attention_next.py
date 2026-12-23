@@ -53,6 +53,10 @@ class After(_Record):
     end: int | None = Field(default=None, description="When it ends, in epoch seconds.")
     join: str | None = Field(default=None, description="Of a meeting that is still on: its https video link.")
     tomorrow: Tomorrow | None = Field(default=None, description="After the last one: tomorrow's first meeting.")
+    as_of: str | None = Field(
+        default=None,
+        description="When its calendar was last read, such as 09:40, if that can't be read now: it may have changed.",
+    )
 
 
 class Price(_Record):

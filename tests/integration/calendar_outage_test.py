@@ -1,18 +1,20 @@
 """A calendar that can't be read, through the kernel: the reminders' own operation, the check before a pop-up, the
 countdown and the cards go by the same last good read."""
 
+from collections.abc import Callable
 from datetime import timedelta
+from zoneinfo import ZoneInfo
 
 import pytest
 
-from heinzel import Delivery, Notifications
+from heinzel import Delivery, Event, Notifications
 from heinzel.kernel._calendar_reminders import cycle
 from heinzel.modules import org
 from heinzel.modules.org import _meetings_cache, _reminder_reads
 from heinzel.modules.org._attention_service import FEATURE
 from heinzel.modules.system.notify import NotifyService, NotifySettings
 from heinzel.modules.system.notify._service import _calendar_keys
-from tests.integration.meeting_sequences_test import World, at
+from tests.integration.meeting_sequences_test import World, _rings, at
 from tests.integration.web_attention_test import TOKEN, _meeting
 
 pytestmark = pytest.mark.integration
@@ -71,3 +73,51 @@ def test_the_outage_is_said_once_and_the_reminder_comes(outage: tuple[World, Not
     since = f"{at(-40).astimezone():%H:%M}"
     outside = f"One of your calendars can't be read since {since}. I go on with what I know."
     assert found == [outside, *([] if counting else [f"Meeting starts soon next (as of {since})"])]
+
+
+@pytest.fixture
+def old(make_kernel, monkeypatch) -> Callable[..., tuple[dict, list[str], str]]:
+    """The countdown at minute -5, and what an iPhone is told until +1, once the calendar of the `old-` ones fails."""
+    monkeypatch.setenv("HZ_FEATURES", FEATURE)
+    monkeypatch.setattr(_reminder_reads, "online", lambda: False)  # also without any network
+
+    def shown(*events: Event) -> tuple[dict, list[str], str]:
+        world = World(make_kernel, monkeypatch, writes=True, calendars=("work", "team"))
+        world.register()
+        world.events, world.held = list(events), {e.id: "team" for e in events if e.id.startswith("old")}
+        world.now = at(-180)
+        world.read()
+        world.failing = {"team"}
+        world.now = at(-5)
+        item = world.read()
+        zone = world.kernel.call(org.attention_events).home
+        return item, _rings(world, -5, 1), f"{at(-180).astimezone(ZoneInfo(zone) if zone else None):%H:%M}"
+
+    return shown
+
+
+def test_the_running_meeting_says_how_old_it_is_when_another_follows(old) -> None:
+    item, rung, read = old(_meeting("old now", -30, 0), _meeting("fresh", 0, 30))
+    assert (item["current"]["title"], item["next"]["where"]) == (f"old now \u00b7 as of {read}", "Video call")
+    assert rung, "the time counted to is the old meeting's"
+    assert all(line.count("as of") == 1 and line.endswith(f" (as of {read})") for line in rung)
+
+
+def test_the_second_meeting_at_the_same_time_says_how_old_it_is(old) -> None:
+    item, rung, read = old(_meeting("fresh", 0, 30), _meeting("old too", 0, 45))
+    assert (item["next"]["title"], item["next"]["where"]) == ("fresh", "Video call")
+    assert item["also"]["title"] == f"old too \u00b7 as of {read}"
+    assert all(line.endswith(f" (as of {read})") for line in rung if "old too" in line)
+
+
+@pytest.mark.parametrize(("later", "kind"), [(60, "later"), (24 * 60 - 200, "last"), (None, "last")])
+def test_what_comes_later_says_how_old_it_is(old, later: int | None, kind: str) -> None:
+    after = [] if later is None else [_meeting("old later", later, later + 30)]
+    item, _, read = old(_meeting("fresh now", -30, 0), *after)
+    assert (item["after"]["kind"], item["after"]["as_of"]) == (kind, read)
+    assert item["current"]["title"] == "fresh now"
+
+
+def test_a_fresh_meeting_never_looks_old(old) -> None:
+    item, rung, _ = old(_meeting("fresh now", -30, 0), _meeting("fresh", 0, 30), _meeting("old later", 60, 90))
+    assert "as of" not in str(item) + "".join(rung)

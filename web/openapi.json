@@ -1193,6 +1193,18 @@
       "After": {
         "description": "What follows the running meeting.",
         "properties": {
+          "as_of": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "When its calendar was last read, such as 09:40, if that can't be read now: it may have changed.",
+            "title": "As Of"
+          },
           "end": {
             "anyOf": [
               {

@@ -934,7 +934,9 @@ def test_a_meeting_from_an_old_read_says_so_wherever_it_is_shown(two: World) -> 
     since = at(-9).astimezone(ZoneInfo(zone) if zone else None)
     line = f"as of {since:%H:%M} \u00b7 Video call"
     assert body["object"]["next"]["where"] == body["coming"]["where"] == body["running"]["where"] == line
-    assert body["object"]["current"]["title"] == "current", "its place line is the next one's"
+    assert body["object"]["current"]["title"] == f"current \u00b7 as of {since:%H:%M}", (
+        "its place line is the next one's"
+    )
     draft = _drafted(two, body["object"], "late", minutes=5)
     assert "as of" not in draft["text"] + draft["subject"]
     assert all(line.endswith(f" (as of {since:%H:%M})") for line in _rings(two, -7, 1))

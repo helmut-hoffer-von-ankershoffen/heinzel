@@ -671,7 +671,7 @@ final class CountdownModel {
     func toggleTitles() {
         let meeting = running ?? coming
         let end = meeting?.end ?? (object?.target ?? Int(now.timeIntervalSince1970)) + 3600
-        titlesFor = (!titlesHidden, meeting?.title ?? object?.current?.title, meeting?.start, Date(timeIntervalSince1970: TimeInterval(end)))
+        titlesFor = (!titlesHidden, meeting?.title ?? (object?.current?.title).map(AttentionPresentation.plain), meeting?.start, Date(timeIntervalSince1970: TimeInterval(end)))
         dismiss()
     }
 
@@ -679,7 +679,7 @@ final class CountdownModel {
     private func followTitles() {
         guard var held = titlesFor else { return }
         if let running, running.start == held.start { held.until = Date(timeIntervalSince1970: TimeInterval(running.end)) }
-        if let served, let title = served.current?.title, title == held.title, served.extended ?? 0 > 0 {
+        if let served, let title = served.current?.title, AttentionPresentation.plain(title) == held.title, served.extended ?? 0 > 0 {
             held.until = max(held.until, Date(timeIntervalSince1970: TimeInterval(served.target)))
         }
         titlesFor = held

@@ -70,7 +70,7 @@ from heinzel.modules.org._attention_drafts import (
 )
 from heinzel.modules.org._attention_effects import acted, approved
 from heinzel.modules.org._attention_notice import naming, notice_of
-from heinzel.modules.org._attention_old import asked_about, dated, from_old, served
+from heinzel.modules.org._attention_old import asked_about, dated, from_old, plain, served
 from heinzel.modules.org._attention_store import Record, Store, opened
 from heinzel.modules.org._attention_week import acted as week_acted
 from heinzel.modules.org._attention_week import note
@@ -312,7 +312,7 @@ def push_due(
     old = from_old(item)
     now = clock().timestamp()
     wait = PUSH_POLL
-    for alert in alerts(item):
+    for alert in alerts(plain(item)):
         ahead = alert.due - now
         if ahead > 0:
             wait = min(wait, timedelta(seconds=ahead))

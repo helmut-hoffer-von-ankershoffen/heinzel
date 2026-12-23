@@ -511,12 +511,42 @@ def test_neither_a_sleep_nor_a_missing_network_counts_as_an_outage(settings):
     unread = "Your calendar can't be read since 09:53."
     hz = outage(settings)
     assert hz.awake(-6, 4) == []
-    assert hz.awake(64, 78) == [], "an hour asleep, and 14 minutes awake"
+    assert hz.awake(64, 68) == [], "10 minutes awake, an hour asleep, 4 minutes awake"
     hz.online = False
-    assert hz.awake(78.5, 100) == []
+    assert hz.awake(68.5, 100) == []
     hz.online = True
-    assert hz.awake(100.5, 114) == []
-    assert hz.awake(114.5, 130) == [unread]
+    assert hz.awake(100.5, 110) == [unread], "the minutes from before are not forgotten"
+
+
+def test_opening_the_lid_gives_no_false_alarm(settings):
+    """Every hour the Mac wakes, and the first looks come before the network is really there."""
+    hz = Reminded(settings, now=START)
+    for hour in range(6):
+        hz.diary.failing = {"mine", "team"}
+        assert hz.awake(60 * hour, 60 * hour + 2) == []
+        hz.diary.failing = set()
+        assert hz.awake(60 * hour + 2.5, 60 * hour + 10) == []
+
+
+@pytest.mark.parametrize("case", ["asleep every 10 minutes", "network drops every 12 minutes", "reads that hang"])
+def test_a_real_outage_is_said_whatever_interrupts_it(settings, case):
+    hz = outage(settings)
+    said = []
+    if case == "reads that hang":
+        for look in range(60):  # 96 seconds each, and half a minute between two
+            said += hz.looks(START + timedelta(seconds=126 * look))
+    for half in range(2 * 60 if case != "reads that hang" else 0):
+        if case == "asleep every 10 minutes" and half % 40 >= 20:
+            continue
+        hz.online = case != "network drops every 12 minutes" or half % 24 >= 2
+        said += hz.awake(half / 2, half / 2)
+    assert said == ["Your calendar can't be read since 09:53."]
+
+
+def test_without_any_network_the_reminder_still_says_how_old_it_is(settings):
+    hz = outage(settings, at_minutes("next", 40, 60))
+    hz.online = False
+    assert hz.awake(-6, 39, lines=True) == [f"{SOON} | next (as of 09:53)"]
 
 
 def test_two_processes_with_a_read_of_their_own_say_an_outage_once(settings):
