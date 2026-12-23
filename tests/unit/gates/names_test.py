@@ -8,7 +8,9 @@ findings were the others. A function counts when its name begins with one of FIR
 import ast
 import importlib
 import inspect
+import re
 from collections.abc import Callable
+from functools import cache
 from pathlib import Path
 from typing import Any, NamedTuple
 
@@ -91,6 +93,7 @@ from heinzel.spec import _json
 from heinzel.spec._lets import OperationLet
 from heinzel.spec._playbook_declarations import PlaybookLet
 from tests._fail_closed import ROOT, Gate, holes, inner, script
+from tests._source_files import PARTS, part_of, python_files, text_of, tree_of
 from tests.unit.gates import always_yes, consent_test, install_test, promote_test, release_test, stores_test
 
 pytestmark = pytest.mark.unit
@@ -131,6 +134,9 @@ LAST = frozenset(
 )
 NOT_HZ = ("scripts/acceptance/", "src/heinzel/heads/web/static/", "src/heinzel/_testing_fakes.py")
 """The acceptance harness judges a finished release by running it; the fakes stand in for the real ports."""
+
+DEFINED = re.compile(r"\bdef\s+(\w+)")
+"""The name of every function a file defines, and maybe a word of its texts: enough to know what is worth parsing."""
 
 _keychain, _cookies = (
     importlib.import_module(f"heinzel.modules.ui.browser.cookie.{name}") for name in ("_keychain", "_service")
@@ -445,18 +451,23 @@ def where(function: Callable[..., Any]) -> tuple[str, str]:
     return str(Path(code.co_filename).resolve().relative_to(ROOT)), code.co_qualname
 
 
-def looks_like_a_gate(function: ast.FunctionDef | ast.AsyncFunctionDef) -> bool:
-    """The rule above, for one definition."""
-    words = function.name.strip("_").split("_")
-    if function.returns is not None and ast.unparse(function.returns).rsplit(".", 1)[-1] in {"Never", "NoReturn"}:
-        return False
-    body = [one for one in function.body if not (isinstance(one, ast.Expr) and isinstance(one.value, ast.Constant))]
-    if not body or (len(body) == 1 and ast.unparse(body[0]).startswith("raise NotImplementedError")):
-        return False
+def named_like_a_gate(name: str) -> bool:
+    """The rule above, as far as the name goes."""
+    words = name.strip("_").split("_")
     return words[0] in FIRST or words[-1] in LAST or (words[0] == "require" and len(words) > 1)
 
 
-def names_in(source: str) -> set[str]:
+def looks_like_a_gate(function: ast.FunctionDef | ast.AsyncFunctionDef) -> bool:
+    """The rule above, for one definition."""
+    if not named_like_a_gate(function.name):
+        return False
+    if function.returns is not None and ast.unparse(function.returns).rsplit(".", 1)[-1] in {"Never", "NoReturn"}:
+        return False
+    body = [one for one in function.body if not (isinstance(one, ast.Expr) and isinstance(one.value, ast.Constant))]
+    return bool(body) and not (len(body) == 1 and ast.unparse(body[0]).startswith("raise NotImplementedError"))
+
+
+def names_in(tree: ast.Module) -> set[str]:
     """The names of a file's gates as Python writes them: inside classes, other functions and any block."""
     found: set[str] = set()
 
@@ -471,19 +482,20 @@ def names_in(source: str) -> set[str]:
             else:
                 walk(one, inside)
 
-    walk(ast.parse(source), "")
+    walk(tree, "")
     return found
 
 
-def gates_by_name() -> set[tuple[str, str]]:
-    """Every such function of hz and its release scripts, by file and name."""
-    found: set[tuple[str, str]] = set()
-
-    for path in sorted([*(ROOT / "scripts").rglob("*.py"), *(ROOT / "src/heinzel").rglob("*.py")]):
-        file = str(path.relative_to(ROOT))
-        if not file.startswith(NOT_HZ):
-            found |= {(file, name) for name in names_in(path.read_text(encoding="utf-8"))}
-    return found
+@cache
+def gates_by_name(part: int) -> set[tuple[str, str]]:
+    """Every such function in a part of hz and its release scripts, by file and name."""
+    return {
+        (file, name)
+        for file in (*python_files("scripts"), *python_files("src/heinzel"))
+        if part_of(file) == part and not file.startswith(NOT_HZ)
+        if any(map(named_like_a_gate, set(DEFINED.findall(text_of(file)))))  # most files define none: not parsed
+        for name in names_in(tree_of(file))
+    }
 
 
 def in_tables() -> set[tuple[str, str]]:
@@ -495,8 +507,9 @@ def outside() -> list[tuple[str, str]]:
     return [where(function) for group in groups for function in group]
 
 
-def test_every_function_that_looks_like_a_gate_has_a_case_or_a_reason():
-    without = gates_by_name() - in_tables() - set(outside())
+@pytest.mark.parametrize("part", PARTS)
+def test_every_function_that_looks_like_a_gate_has_a_case_or_a_reason(part):
+    without = gates_by_name(part) - in_tables() - set(outside())
     assert not without, (
         "these look like gates and have no case: add one to a table in tests/unit/gates (what must it refuse when the "
         f"answer is missing, odd, cancelled or can't be read?), or a reason in names_test.py: {sorted(without)}"
@@ -523,7 +536,8 @@ else:
         finally:
             pass
 """
-    assert names_in(source) == {
+    assert set(map(named_like_a_gate, DEFINED.findall(source))) == {True, False}
+    assert names_in(ast.parse(source)) == {
         "outer.<locals>.verify_inside",
         "outer.<locals>.later.<locals>.ready",
         "verify_conditional",
@@ -531,11 +545,16 @@ else:
     }
 
 
-def test_no_reason_is_stale_or_beside_a_case():
+def test_no_gate_is_listed_twice_or_beside_a_case():
     listed = outside()
     assert len(listed) == len(set(listed)), "a function is listed twice"
     assert not set(listed) & in_tables(), "it has a case now: take it out here"
-    assert not set(listed) - gates_by_name(), "its name no longer looks like a gate, or it has no body: take it out"
+
+
+@pytest.mark.parametrize("part", PARTS)
+def test_no_reason_is_stale(part):
+    listed = {one for one in outside() if part_of(one[0]) == part}
+    assert not listed - gates_by_name(part), "its name no longer looks like a gate, or it has no body: take it out"
 
 
 def without_proof(entries, results):
