@@ -1,7 +1,9 @@
 import json
 import logging
 import re
-from collections.abc import Iterator
+import sys
+import types
+from collections.abc import Callable, Iterator
 
 import pytest
 
@@ -219,6 +221,57 @@ def _raised() -> ValueError:
 def test_an_error_is_logged_by_its_kind_and_where_in_hz_it_broke():
     assert re.fullmatch(r"ValueError at heinzel\.services\.core\._logging:\d+", broke(_raised()))
     assert broke(ValueError(OUTSIDE)) == "ValueError", "never raised: nowhere"
+
+
+def _module(monkeypatch, name: str, source: str = "", *, line: int = 1) -> types.ModuleType:
+    """A module `name` whose `source` begins at `line`."""
+    made = types.ModuleType(name)
+    monkeypatch.setitem(sys.modules, name, made)
+    exec(compile("\n" * (line - 1) + source, f"{name}.py", "exec"), made.__dict__)  # noqa: S102 - a module for this test
+    return made
+
+
+def _caught(call: Callable[[], object]) -> BaseException:
+    try:
+        call()
+    except BaseException as exc:  # noqa: BLE001 - the error is what is tested
+        return exc
+    pytest.fail("nothing was raised")
+
+
+@pytest.fixture
+def plugin(monkeypatch) -> types.ModuleType:
+    """A plugin `heinzel_x` that uses its own package `y`, as in this Mac's logs."""
+    package = _module(monkeypatch, "y")
+    package.__path__ = []
+    _module(monkeypatch, "y.render", "def head(card):\n    return card.get('host')\n", line=27)
+    _module(monkeypatch, "y.page", "def show():\n    from y.render import markup\n", line=11)
+    return _module(
+        monkeypatch,
+        "heinzel_x._service",
+        "import sys\n"
+        "def ask(): return sys.modules['y.render'].head('ada@example.com')\n"
+        "def show(): return sys.modules['y.page'].show()\n"
+        "def gone(): import y.colours\n",
+        line=146,
+    )
+
+
+def test_an_error_in_the_package_behind_a_plugin_names_both_places(plugin):
+    assert broke(_caught(plugin.ask)) == "AttributeError at heinzel_x._service:147, in y.render:28"
+
+
+def test_an_import_that_fails_names_what_is_missing(plugin):
+    assert broke(_caught(plugin.show)) == "ImportError (y.render.markup) at heinzel_x._service:148, in y.page:12"
+    assert broke(_caught(plugin.gone)) == "ModuleNotFoundError (y.colours) at heinzel_x._service:149"
+    assert broke(ImportError("ada@example.com", name="No user ada@example.com")) == "ImportError"
+
+
+def test_a_group_of_errors_is_its_first_one(plugin):
+    group = ExceptionGroup("ada@example.com", [_caught(plugin.ask), ValueError("x")])
+    assert broke(ExceptionGroup("all", [group])) == (
+        "AttributeError at heinzel_x._service:147, in y.render:28 (first of 2) (first of 1)"
+    )
 
 
 def test_what_another_library_logs_of_an_error_loses_its_words(logger):

@@ -37,6 +37,8 @@ REDACTED = "[redacted]"
 EVENT_NAME = re.compile(r"[a-z][a-z0-9_]*(\.[a-z][a-z0-9_]*)+")
 """Lower-case dotted segments, at least two: `area.operation` or `area.operation.step`."""
 
+_MODULE = re.compile(r"[A-Za-z_][\w.]{0,199}")
+"""A module's name, and nothing else an error may carry in its place."""
 _AREA = re.compile(r"[a-z][a-z0-9_]*(\.[a-z][a-z0-9_]*)*")
 _SECRET_KEY = re.compile(
     r"token|secret|passw(or)?d|api_?key|authorization|auth_header|cookie|credential|private_key|session_key|email",
@@ -94,17 +96,35 @@ def correlate(identifier: str | None = None) -> Generator[str]:
 
 
 def broke(error: BaseException) -> str:
-    """What a log says of `error`: its kind and the last line of hz or of a plugin it went through, never its words.
+    """What a log says of `error`: its kind and where it broke, never its words.
 
-    Like `HTTPStatusError at heinzel_google._calendar:759`; only the kind when it went through none.
+    `AttributeError at heinzel_x._service:148, in y.render:28`: the last line of hz or of a plugin it went through, and
+    the innermost one when that is somebody else's. An import that failed names the module, which is nobody's word; a
+    group is its first error; only the kind is left of one that was never raised.
     """
-    kind, where, trace = type(error).__name__, "", error.__traceback__
+    if isinstance(error, BaseExceptionGroup):
+        group = cast("BaseExceptionGroup[BaseException]", error)
+        return f"{broke(group.exceptions[0])} (first of {len(group.exceptions)})"
+    kind, own, inner, trace = type(error).__name__, "", "", error.__traceback__
+    if isinstance(error, ImportError) and (missing := _module(error)):
+        kind = f"{kind} ({missing})"
     while trace is not None:
         module = str(trace.tb_frame.f_globals.get("__name__", ""))
-        if module.partition(".")[0].partition("_")[0] == "heinzel":
-            where = f"{module}:{trace.tb_lineno}"
+        if _MODULE.fullmatch(module) and not module.startswith("importlib"):
+            inner = f"{module}:{trace.tb_lineno}"
+            own = inner if module.partition(".")[0].partition("_")[0] == ROOT else own
         trace = trace.tb_next
-    return f"{kind} at {where}" if where else kind
+    places = [f"at {own}"] if own else []
+    if inner and inner != own:
+        places.append(f"in {inner}")
+    return " ".join([kind, ", ".join(places)]) if places else kind
+
+
+def _module(error: ImportError) -> str:
+    """What could not be imported, as Python itself names it: `y.markup`; empty when it does not say."""
+    parts = [part for part in (error.name, getattr(error, "name_from", None)) if isinstance(part, str)]
+    named = ".".join(parts)
+    return named if _MODULE.fullmatch(named) else ""
 
 
 class WordlessErrors(logging.Filter):
@@ -116,8 +136,10 @@ class WordlessErrors(logging.Filter):
         error = record.exc_info[1] if record.exc_info else None
         if error is None:
             return True
-        said = copy.copy(record)
-        said.msg, said.args = f"{record.getMessage().rstrip()} ({broke(error)})", None
+        said, text = copy.copy(record), record.getMessage().rstrip()
+        if record.name == "asyncio":  # its further lines, and what follows a bracket, show the task, its error included
+            text = re.split(r"[\n<(]", text)[0].rstrip()
+        said.msg, said.args = f"{text} ({broke(error)})", None
         said.exc_info = said.exc_text = None
         return said
 

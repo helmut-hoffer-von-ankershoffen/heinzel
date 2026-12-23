@@ -25,6 +25,7 @@ from heinzel.kernel import (
     parse_duration,
 )
 from heinzel.kernel._logging import broke
+from heinzel.services.core._service_log import service_log
 
 if TYPE_CHECKING:
     from heinzel.kernel import _head_view
@@ -190,7 +191,7 @@ def serve_group(
             elif isinstance(result, BaseModel):
                 out_console.print(result.model_dump_json(), soft_wrap=True, highlight=False, markup=False)
 
-        with kernel.resolve(CurrentUser).local("daemon"):
+        with kernel.resolve(CurrentUser).local("daemon"), service_log():
             head.serve(kernel, parse_duration(interval), report)
 
     return serve
@@ -263,14 +264,15 @@ def ui_command(
                 and _open_persistent(kernel, browser=browser)
             ):
                 return
-            web.serve(
-                kernel,
-                port=kernel.settings.ui_port if port is None else port,
-                browser=browser,
-                announce=announce,
-                supervised=supervised,
-                waiting=lambda text: err_console.print(text, highlight=False, markup=False),
-            )
+            with service_log():
+                web.serve(
+                    kernel,
+                    port=kernel.settings.ui_port if port is None else port,
+                    browser=browser,
+                    announce=announce,
+                    supervised=supervised,
+                    waiting=lambda text: err_console.print(text, highlight=False, markup=False),
+                )
         except KeyboardInterrupt:  # Ctrl-C before the server took it over: stopped all the same
             pass
         except HeinzelError as exc:
@@ -665,6 +667,8 @@ def _serve_api(host: str, port: int, private: bool, credential_file: Path | None
         err_console.print(message("Can't serve:", "--credential-file requires --private."))
         raise typer.Exit(2)
     if private:
-        head.serve(host, port, private=True, credential_file=credential_file, announce=err_console.print)
+        with service_log():
+            head.serve(host, port, private=True, credential_file=credential_file, announce=err_console.print)
     else:
-        _refused_or_served(lambda: head.serve(host, port), err_console)
+        with service_log():
+            _refused_or_served(lambda: head.serve(host, port), err_console)
