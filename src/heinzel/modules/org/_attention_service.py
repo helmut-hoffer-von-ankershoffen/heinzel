@@ -177,8 +177,8 @@ def read_events(  # noqa: PLR0913, PLR0917 - what is read, from where, and how f
     except Exception as exc:  # noqa: BLE001 - a broken adapter is a refusal, never a free calendar
         msg = f"Reading your {adapter} calendar failed: {type(exc).__name__}"
         raise HeinzelError(msg) from None
-    if read.warnings and not read.complete and not read.events and read.chosen:
-        raise HeinzelError(read.warnings[0])
+    if read.warnings and read.none_read and not read.complete and not read.events and read.chosen:
+        raise HeinzelError(read.warnings[0])  # one that could be read and holds nothing counts: a meeting is cancelled
     return read.found(provider=adapter, home=home, at=now, until=window.until)
 
 
