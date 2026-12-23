@@ -4,6 +4,7 @@ import subprocess
 import sys
 import time
 from datetime import UTC, datetime, timedelta
+from types import SimpleNamespace
 
 import pytest
 
@@ -122,7 +123,7 @@ def test_an_unchanged_hz_is_not_started_to_be_asked(new_hz):
 def test_files_that_change_again_before_the_restart_are_waited_for(changed, new_hz, monkeypatch):
     begun = new_hz(STARTS, ENDS, ENDS, STARTS)
     waited = []
-    monkeypatch.setattr(_start_check.time, "sleep", waited.append)
+    monkeypatch.setattr(_start_check, "time", SimpleNamespace(sleep=waited.append))  # not for every other thread
     _start_check.require()
     _start_check.hold_until_it_starts()  # what was asked a moment ago still holds
     assert (len(begun), waited) == (1, [])

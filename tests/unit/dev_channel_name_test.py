@@ -337,12 +337,13 @@ def test_the_channels_earlier_name_does_not_come_back():
         path = ROOT / name
         if OTHER_FILES.search(name) or path.is_symlink() or not path.is_file():
             continue
-        try:
-            text = path.read_text(encoding="utf-8")
-        except UnicodeDecodeError:
-            continue
+        data = path.read_bytes()
         lines = ["the file's name"] if re.search(r"(?:^|[/_.-])edge(?:[_.-]|$)", name) else []
-        if "dge" in text or "EDGE" in text:
+        if b"edge" in data or b"Edge" in data or b"EDGE" in data:  # reading each file as text took most of the time
+            try:
+                text = data.decode()
+            except UnicodeDecodeError:
+                continue
             lines += [f"{at}: {x.strip()}" for at, x in enumerate(text.splitlines(), 1) if names_the_channel(name, x)]
         if lines:
             found[name] = lines

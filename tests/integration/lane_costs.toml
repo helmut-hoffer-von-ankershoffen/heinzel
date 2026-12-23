@@ -121,6 +121,7 @@
 "integration/journey_test.py" = 12.4
 "integration/kept_plugin_real_uv_test.py" = 142.7
 "integration/layer_test.py" = 6.2
+"integration/left_copy_real_uv_test.py" = 16.7
 "integration/levels_claude_test.py" = 1.9
 "integration/lifecycle_commands_test.py" = 1.4
 "integration/lifecycle_prepare_test.py" = 4.2
@@ -207,13 +208,13 @@
 "integration/ui_test.py" = 2.0
 "integration/unit_time_limit_test.py" = 16.6
 "integration/unrecorded_constraint_route_real_uv_test.py" = 8.0
-"integration/way_back_real_uv_test.py" = 27.0
 "integration/update_heads_real_uv_test.py" = 3.9
 "integration/update_lock_process_test.py" = 2.9
 "integration/update_notice_test.py" = 6.3
 "integration/update_test.py" = 10.7
 "integration/update_uv_minimal_path_test.py" = 0.2
 "integration/user_chat_test.py" = 7.5
+"integration/way_back_real_uv_test.py" = 44.2
 "integration/web_attention_test.py" = 27.1
 "integration/web_auto_update_stream_test.py" = 1.0
 "integration/web_chatgpt_signin_test.py" = 5.5
@@ -357,6 +358,7 @@
 "integration/journey_test.py" = 12.4
 "integration/kept_plugin_real_uv_test.py" = 142.7
 "integration/layer_test.py" = 6.2
+"integration/left_copy_real_uv_test.py" = 16.7
 "integration/levels_claude_test.py" = 1.9
 "integration/lifecycle_commands_test.py" = 1.4
 "integration/lifecycle_prepare_test.py" = 4.2
@@ -443,13 +445,13 @@
 "integration/ui_test.py" = 2.0
 "integration/unit_time_limit_test.py" = 16.6
 "integration/unrecorded_constraint_route_real_uv_test.py" = 8.0
-"integration/way_back_real_uv_test.py" = 27.0
 "integration/update_heads_real_uv_test.py" = 3.9
 "integration/update_lock_process_test.py" = 2.9
 "integration/update_notice_test.py" = 6.3
 "integration/update_test.py" = 10.7
 "integration/update_uv_minimal_path_test.py" = 0.2
 "integration/user_chat_test.py" = 7.5
+"integration/way_back_real_uv_test.py" = 44.2
 "integration/web_attention_test.py" = 27.1
 "integration/web_auto_update_stream_test.py" = 1.0
 "integration/web_chatgpt_signin_test.py" = 5.5
