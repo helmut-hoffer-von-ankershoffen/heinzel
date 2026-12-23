@@ -1,5 +1,6 @@
 // Pairing (ADR 0046): with the session token `hz ui` opened the tab with, ask once for a device token and keep it,
 // so this browser, or the app installed from it, opens without a new link. `hz ui --devices` lists the paired ones.
+import { useSyncExternalStore } from "react";
 import { nativeMobileWorkspace, nativeWorkspaces } from "@/layout/titlebar";
 import {
   authorityEpoch,
@@ -165,10 +166,31 @@ function lifecycleRequest(bearer: string): Request {
   });
 }
 
+/** Why the host would not pair this page ("" when it gave no reason); null while nothing is wrong. */
+let unpaired: string | null = null;
+const unpairedListeners = new Set<() => void>();
+function setUnpaired(reason: string | null): void {
+  if (unpaired === reason) return;
+  unpaired = reason;
+  for (const listener of unpairedListeners) listener();
+}
+
+/** Whether the host refused to pair this page, and why: its sign-in then ends after an hour. */
+export function usePairingRefused(): string | null {
+  return useSyncExternalStore(
+    (listener) => {
+      unpairedListeners.add(listener);
+      return () => unpairedListeners.delete(listener);
+    },
+    () => unpaired,
+  );
+}
+
 /** Pair this browser if it isn't yet and this tab has a session token; whether it is paired afterwards. */
 export async function pairDevice(fetcher: typeof fetch = (request) => globalThis.fetch(request)): Promise<boolean> {
   if (deviceToken()) return true;
-  const session = sessionToken();
+  // Not with a device's own key, as the phone app signs in: that one is paired already, and the host would refuse.
+  const session = linkSession();
   if (!session) return false;
   try {
     const response = await fetcher(
@@ -178,9 +200,15 @@ export async function pairDevice(fetcher: typeof fetch = (request) => globalThis
         body: JSON.stringify({ name: deviceName() }),
       }),
     );
-    if (!response.ok) return false;
+    if (!response.ok) {
+      if (response.status !== 409) return false; // only a refusal to pair says that this page ends after an hour
+      const said = (await response.json().catch(() => null)) as { error?: unknown } | null;
+      setUnpaired(typeof said?.error === "string" ? said.error : "");
+      return false;
+    }
     const paired = ((await response.json()) as { token?: string }).token;
     if (!paired) return false;
+    setUnpaired(null);
     localStorage.setItem(DEVICE_KEY, paired);
     notifyAuthorityChange();
     keepOnlyDevice();

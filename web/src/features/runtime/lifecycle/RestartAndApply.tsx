@@ -3,6 +3,7 @@ import { useEffect, useRef, useState } from "react";
 import { PaneAction, PaneActions } from "@/components/PaneActions";
 import { Button } from "@/components/ui/button";
 import { t } from "@/i18n";
+import { usePaneFocus } from "@/lib/paneFocus";
 import {
   type ApplyOptions,
   type ApplyPhase,
@@ -160,6 +161,8 @@ export function RestartAndApply({
     void latest.current();
   }, [start]);
 
+  const question = useRef<HTMLDivElement>(null);
+  usePaneFocus({ open: confirming, pane: question, onClose: () => setConfirming(false) });
   const apply = () => (direct ? void run() : setConfirming(true));
   // After a click on a direct button only "Restarting…" is left.
   const busy = direct && pending;
@@ -197,6 +200,7 @@ export function RestartAndApply({
       {deferred && deferredMessage && <p role="status">{deferredMessage}</p>}
       {confirming && (
         <div
+          ref={question}
           role="alertdialog"
           aria-label={actionLabel ?? t("lifecycle.action")}
           className="space-y-3 rounded-xl border border-border p-3"

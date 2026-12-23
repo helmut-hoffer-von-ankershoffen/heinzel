@@ -2,7 +2,7 @@
 // right with its control. Every change is `hz system config set|unset` in the user's configuration.
 
 import { FolderOpen, Monitor, Moon, RotateCw, Sun, Trash2, X } from "lucide-react";
-import { type KeyboardEvent, type ReactNode, useId, useRef, useState } from "react";
+import { type ReactNode, useId, useRef, useState } from "react";
 import type { SchemaConfigReport, SchemaSettingInfo } from "@/api/client";
 import { useConfig, useExpert, useInfo, useNavigation, usePlugins, useRevealConfig, useSetExpert } from "@/api/queries";
 import { VisualizationSettings } from "@/audio/VisualizationSettings";
@@ -12,6 +12,7 @@ import { PaneAction, PaneActions } from "@/components/PaneActions";
 import { Button } from "@/components/ui/button";
 import { SearchField } from "@/components/ui/search-field";
 import { type MessageKey, t } from "@/i18n";
+import { usePaneFocus } from "@/lib/paneFocus";
 import { cn } from "@/lib/utils";
 import { ChatChannelSettings } from "@/notifications/ChatChannelSettings";
 import { NotificationSettings } from "@/notifications/NotificationSettings";
@@ -73,11 +74,8 @@ export function SettingsDialog({ section, initialQuery, onSection, onClose }: Pr
     if (unsaved) setAsking(true);
     else onClose();
   };
-  const onKeyDown = (event: KeyboardEvent) => {
-    if (event.key !== "Escape") return;
-    if (asking) setAsking(false);
-    else requestClose();
-  };
+  const box = useRef<HTMLDivElement>(null);
+  usePaneFocus({ open: true, pane: box, onClose: () => (asking ? setAsking(false) : requestClose()) });
   return (
     // biome-ignore lint/a11y/noStaticElementInteractions: a click on the backdrop closes it; Escape and the close button do for keyboards
     <div
@@ -85,10 +83,10 @@ export function SettingsDialog({ section, initialQuery, onSection, onClose }: Pr
       onMouseDown={requestClose}
     >
       <div
+        ref={box}
         role="dialog"
         aria-modal="true"
         aria-labelledby={titleId}
-        onKeyDown={onKeyDown}
         onMouseDown={(event) => event.stopPropagation()}
         className="flex h-[min(52rem,100%)] w-[min(64rem,100%)] flex-col overflow-hidden rounded-xl border border-border bg-popover shadow-2xl"
       >

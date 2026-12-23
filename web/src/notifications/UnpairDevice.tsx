@@ -1,11 +1,12 @@
 // Unpairing this browser removes everything of it on the host: its session, what it has open, its push notices and the
 // access tokens for agents made on it. So it asks first, and the question names those tokens.
 import { Unlink, X } from "lucide-react";
-import { useId, useState } from "react";
+import { useId, useRef, useState } from "react";
 import { type DeviceHoldings, deviceHoldings, forgetDevice, NotUnpaired } from "@/api/device";
 import { PaneAction, PaneActions } from "@/components/PaneActions";
 import { Button } from "@/components/ui/button";
 import { t } from "@/i18n";
+import { usePaneFocus } from "@/lib/paneFocus";
 
 const list = new Intl.ListFormat("en");
 const names = (tokens: DeviceHoldings["tokens"]) =>
@@ -33,6 +34,8 @@ export function UnpairDevice({ onUnpaired }: Readonly<{ onUnpaired: () => void }
       setBusy(false);
     }
   };
+  const question = useRef<HTMLDivElement>(null);
+  usePaneFocus({ open: asking !== undefined, pane: question, onClose: () => !busy && setAsking(undefined) });
   if (!asking) {
     return (
       <div className="flex flex-wrap items-center gap-2 text-xs text-muted-foreground">
@@ -48,6 +51,7 @@ export function UnpairDevice({ onUnpaired }: Readonly<{ onUnpaired: () => void }
   const unknown = holds?.unknown ?? [];
   return (
     <div
+      ref={question}
       role="alertdialog"
       aria-modal="false"
       aria-labelledby={titleId}

@@ -5,6 +5,8 @@ import { dropStaleDevice, dropStaleSession, followSessions, pairDevice } from "@
 import { adoptToken, deviceToken, followTokenLinks, sessionToken } from "@/api/token";
 import { MenuBarSurface, menuBarMode, menuBarSurface } from "@/layout/MenuBarCalendar";
 import { applyTheme } from "@/layout/theme";
+import { expireDrafts } from "@/lib/keptDrafts";
+import { focusPressedButtons } from "@/lib/pressFocus";
 import { captureInstallPrompt } from "@/pwa/install";
 import { registerServiceWorker } from "@/pwa/register";
 import { splash } from "@/splash/store";
@@ -12,6 +14,9 @@ import "./index.css";
 // The offline page's retry (public/boot-retry.js), bundled here rather than as its own <script> in index.html: the
 // HTML's scripts are the frontend identity a verified update checks, and only hashed /assets/ files belong to it.
 import "../public/boot-retry.js";
+
+focusPressedButtons(); // before any handler of the app: a pressed button has the focus in WebKit too
+expireDrafts(); // what was kept for longer than a day goes, whichever chat it was in
 
 // The menu bar panels load only their surface (the calendar, or the quick entry and calendar): no pairing, service worker or boot retry of its own; the app
 // window owns those.

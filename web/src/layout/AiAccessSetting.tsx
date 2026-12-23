@@ -40,6 +40,7 @@ import {
 } from "@/layout/pluginActivation";
 import { PLANS } from "@/lib/operationPlans";
 import { OperationRecoveryRequired, type Phase, requestDrivenOperation } from "@/lib/operationRun";
+import { usePaneFocus } from "@/lib/paneFocus";
 import { cn } from "@/lib/utils";
 
 type Tone = "ok" | "idle" | "warn" | "bad";
@@ -244,6 +245,8 @@ const FIELDS: Record<"model" | "gateway", { key: string; label: MessageKey; plac
 /** One small dialog over the settings: a title, a close button and its content. */
 function Modal({ title, onClose, children }: { title: string; onClose: () => void; children: ReactNode }) {
   const titleId = useId();
+  const box = useRef<HTMLDivElement>(null);
+  usePaneFocus({ open: true, pane: box, onClose });
   return (
     // biome-ignore lint/a11y/noStaticElementInteractions: a click on the backdrop closes it; Escape and the close button do for keyboards
     <div
@@ -251,15 +254,10 @@ function Modal({ title, onClose, children }: { title: string; onClose: () => voi
       onMouseDown={onClose}
     >
       <div
+        ref={box}
         role="dialog"
         aria-modal="true"
         aria-labelledby={titleId}
-        onKeyDown={(event) => {
-          if (event.key === "Escape") {
-            event.stopPropagation();
-            onClose();
-          }
-        }}
         onMouseDown={(event) => event.stopPropagation()}
         className="flex w-[min(32rem,100%)] flex-col rounded-xl border border-border bg-popover p-4 shadow-2xl"
       >

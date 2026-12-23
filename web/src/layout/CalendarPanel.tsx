@@ -15,7 +15,7 @@ import {
   TriangleAlert,
   X,
 } from "lucide-react";
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { useNavigate } from "react-router";
 import { readDeadline } from "@/api/deadline";
 import { keys } from "@/api/keys";
@@ -38,6 +38,7 @@ import { isLocalServer } from "@/lib/browser";
 import { contributionPath } from "@/lib/navigation";
 import { requestOperation } from "@/lib/operationRun";
 import { cn } from "@/lib/utils";
+import { useKeyboardOpen } from "@/lib/viewport";
 import { clock, groupWeek, nextEvent, rowState } from "./agendaModel";
 import { selectionText } from "./CalendarSummary";
 import { spanText } from "./calendarModel";
@@ -139,10 +140,26 @@ function Panel({ onClose }: { onClose: () => void }) {
   const phone = useMediaQuery("(max-width: 639px)");
   // A phone in landscape: the notices, the events and the actions don't fit one above the other, so they scroll together
   // under the title. The largest iPhones are 440 px high then.
-  const short = useMediaQuery("(max-height: 480px)");
+  // A short screen, or one the keyboard made short: the whole panel scrolls as one, so that no action ends outside it.
+  const keyboard = useKeyboardOpen();
+  const short = useMediaQuery("(max-height: 480px)") || keyboard;
   const fallbackLink = httpsOnly(state?.cards?.web_today);
+  // The field being typed in (the place of a day) stays in the part the keyboard leaves, at each letter.
+  const panel = useRef<HTMLElement>(null);
+  useEffect(() => {
+    const area = panel.current;
+    if (!keyboard || !area) return;
+    const keep = (event: { target: EventTarget | null }) => {
+      if (event.target instanceof HTMLElement && event.target.matches("input, textarea, select"))
+        event.target.scrollIntoView?.({ block: "nearest" });
+    };
+    for (const type of ["focusin", "input"]) area.addEventListener(type, keep);
+    return () => {
+      for (const type of ["focusin", "input"]) area.removeEventListener(type, keep);
+    };
+  }, [keyboard]);
   return (
-    <section aria-label={t("calendar.title")} className="relative flex h-full min-h-0 flex-col">
+    <section ref={panel} aria-label={t("calendar.title")} className="relative flex h-full min-h-0 flex-col">
       <OperationDialog />
       <header className={cn("flex items-center border-b border-border", short ? "px-3 py-1" : "p-3")}>
         <PaneTitle

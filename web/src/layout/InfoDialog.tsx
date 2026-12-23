@@ -1,11 +1,12 @@
 // Changelog and help inside the app, as dialogs over the screen (`?panel=changelog|help`), not pages on GitHub.
 import { X } from "lucide-react";
-import { useId, useState } from "react";
+import { useId, useRef, useState } from "react";
 import { useChangelog, useExpert } from "@/api/queries";
 import { CopyCommand, Loaded } from "@/components/common";
 import { PaneAction } from "@/components/PaneActions";
 import { Prose } from "@/components/Prose";
 import { t } from "@/i18n";
+import { usePaneFocus } from "@/lib/paneFocus";
 import { releaseTime } from "@/lib/releaseTime";
 import { cn } from "@/lib/utils";
 
@@ -13,6 +14,8 @@ export type Panel = "changelog" | "help";
 
 export function InfoDialog({ panel, onClose }: { panel: Panel; onClose: () => void }) {
   const titleId = useId();
+  const box = useRef<HTMLDivElement>(null);
+  usePaneFocus({ open: true, pane: box, onClose });
   return (
     // biome-ignore lint/a11y/noStaticElementInteractions: a click on the backdrop closes it; Escape and the close button do for keyboards
     <div
@@ -20,10 +23,10 @@ export function InfoDialog({ panel, onClose }: { panel: Panel; onClose: () => vo
       onMouseDown={onClose}
     >
       <div
+        ref={box}
         role="dialog"
         aria-modal="true"
         aria-labelledby={titleId}
-        onKeyDown={(event) => event.key === "Escape" && onClose()}
         onMouseDown={(event) => event.stopPropagation()}
         className="flex h-[min(48rem,100%)] w-[min(48rem,100%)] flex-col overflow-hidden rounded-xl border border-border bg-popover shadow-2xl"
       >

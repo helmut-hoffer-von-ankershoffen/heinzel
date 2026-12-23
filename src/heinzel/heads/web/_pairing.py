@@ -106,11 +106,15 @@ def _for_session(app: FastAPI, access: "DeviceAccess", sessions: SignIns) -> Non
         # Only the token `hz ui serve` opened this tab with may pair.
         if (session := _session(request)) is None:
             return _refused("pair with the link `hz ui serve` opened, not with a device token.")
-        if _for_others(request, body.name):
-            device, token = access.devices.pair_shared()
-        else:
-            device, token = access.devices.pair(body.name)
-            sessions.holds(session, device.id)  # whoever pairs with a session ends with the device, that session too
+        try:
+            if _for_others(request, body.name):
+                device, token = access.devices.pair_shared()
+            else:
+                device, token = access.devices.pair(body.name)
+                # whoever pairs with a session ends with the device, that session too
+                sessions.holds(session, device.id)
+        except HeinzelError as full:  # 100 devices, or the list can't be saved: the page says why instead of nothing
+            return JSONResponse(status_code=CONFLICT, content={"error": str(full)})
         return JSONResponse({"id": device.id, "name": device.name, "token": token})
 
     @app.put("/_web/device", include_in_schema=False)

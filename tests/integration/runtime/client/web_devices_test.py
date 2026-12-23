@@ -68,6 +68,26 @@ def test_the_session_token_pairs_a_device_whose_token_then_opens_the_app(client,
     assert stat.S_IMODE(devices.directory.stat().st_mode) == 0o700
 
 
+def test_a_page_that_cannot_pair_is_told_why(client, devices):
+    with devices._locked() as folder:
+        devices._write(
+            folder,
+            [
+                Device(
+                    id=f"{i:08x}",
+                    name="Made up",
+                    created=datetime.now(UTC),
+                    last_used=datetime.now(UTC),
+                    sha256=f"{i:064x}",
+                )
+                for i in range(MAX_DEVICES)
+            ],
+        )
+    refused = client.post("/api/_web/device", json={"name": "one too many"}, headers=SESSION)
+    assert refused.status_code == 409
+    assert "devices are paired already" in refused.json()["error"]
+
+
 def test_a_device_token_never_pairs_another_one(client):
     device = {"Authorization": f"Bearer {pair(client)['token']}"}
     refused = client.post("/api/_web/device", json={"name": "x"}, headers=device)
