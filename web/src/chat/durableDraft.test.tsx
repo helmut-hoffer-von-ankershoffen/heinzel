@@ -146,3 +146,25 @@ it("keeps the text in the tab only where the page can't tell that it is this com
   expect(localStorage.getItem(KEPT)).toBeNull();
   expect(sessionStorage.getItem(KEPT)).toContain("Stays in the tab");
 });
+
+it("keeps text again once the app put a new session into the page", () => {
+  sessionStorage.setItem("hz.token", "one");
+  const hook = renderHook(() => useDurableDraft("session-keep"));
+  act(() => dropSessionToken());
+  sessionStorage.setItem("hz.token", "two");
+  act(() => {
+    hook.result.current.update({ text: "After it" });
+  });
+  expect(localStorage.getItem(KEPT)).toContain("After it");
+});
+
+it("does not offer the words another window is sending as a draft", () => {
+  const hook = renderHook(() => useDurableDraft("session-keep"));
+  const pending = { request_id: "a".repeat(32), message: "On its way" };
+  const sending = JSON.stringify({ ...JSON.parse(keptText("session-keep", "On its way\n\nTyped since")), pending });
+  localStorage.setItem(KEPT, sending);
+  act(() => {
+    window.dispatchEvent(new StorageEvent("storage", { key: KEPT, newValue: sending, storageArea: localStorage }));
+  });
+  expect(hook.result.current.state.text).toBe("Typed since");
+});

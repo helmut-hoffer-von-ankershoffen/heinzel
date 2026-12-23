@@ -16,6 +16,7 @@ import "./index.css";
 import "../public/boot-retry.js";
 
 focusPressedButtons(); // before any handler of the app: a pressed button has the focus in WebKit too
+expireDrafts(); // what was kept for longer than a day goes, whichever chat it was in
 
 // The menu bar panels load only their surface (the calendar, or the quick entry and calendar): no pairing, service worker or boot retry of its own; the app
 // window owns those.
@@ -26,7 +27,6 @@ if (surface) {
   applyTheme(mode ?? undefined);
   // The Mac window keeps its page and loads it again with a fresh token: only the fragment changes, so reload here.
   followTokenLinks();
-  expireDrafts(); // what was kept for longer than a day goes, whichever chat it was in
   adoptToken();
   // The app's splash never belongs to the panel.
   document.getElementById("splash")?.remove();

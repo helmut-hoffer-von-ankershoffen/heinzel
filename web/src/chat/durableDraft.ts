@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from "react";
+import { token } from "@/api/token";
 import { registerReloadHold, registerUpdatePreparation } from "@/features/runtime/updates/work";
 import { DRAFT_KEPT_MS, expireDrafts, keptOnDisk, DRAFT_PREFIX as PREFIX, writingStopped } from "@/lib/keptDrafts";
 
@@ -105,7 +106,8 @@ function write(key: string, sessionId: string, state: DurableComposerState): voi
     if (store().getItem(key) !== null) throw new Error("The saved message could not be cleared.");
     return;
   }
-  if (store() === localStorage && writingStopped()) return; // signed out: nothing of it goes back to disk
+  // Signed out: nothing of it goes back to disk, until the app puts a new session into the page.
+  if (store() === localStorage && writingStopped() && token() === null) return;
   const value: SavedComposer = { version: 1, session_id: sessionId, saved_at: Date.now(), ...state };
   const encoded = JSON.stringify(value);
   store().setItem(key, encoded);
@@ -261,7 +263,8 @@ export function useDurableDraft(sessionId: string) {
       const { state: saved, error } = read(key, sessionId);
       if (error) return;
       // Only the text: a message the other window is sending is its own to answer, not a failure of this one.
-      const next = { ...stateRef.current, text: saved.text };
+      const text = saved.pending ? withoutWords(saved.text, saved.pending.message) : saved.text;
+      const next = { ...stateRef.current, text };
       stateRef.current = next;
       setState(next);
     };
