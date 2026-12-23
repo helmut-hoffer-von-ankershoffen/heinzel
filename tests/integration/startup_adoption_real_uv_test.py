@@ -344,6 +344,7 @@ def test_a_published_wheel_of_another_digest_than_the_installed_profile_names_vo
     other = next(rebuilt.glob("*.whl"))
     result = stale.adopt(published=lambda version: (digest_of(other), other.read_bytes()))
     assert not result.adopted
+    assert not result.undecided
     assert "is no release whose wheel a verified profile names" in result.reason
 
 
@@ -357,6 +358,7 @@ def test_an_unreachable_release_server_defers_without_spending_the_attempt(stale
     result = stale.adopt(published=away)
     assert not result.adopted
     assert "could not be checked now" in result.reason
+    assert result.undecided  # a copy beside it waits for the answer (`_left_copy`)
     assert stale.attempts() == []
     assert stale.adopt(published=stale.release).adopted
 
@@ -836,6 +838,7 @@ def test_a_tool_hz_never_recorded_is_not_enrolled(stale):
     stale.record.unlink()
     result = stale.adopt()
     assert not result.adopted
+    assert not result.undecided
     assert "hz never recorded this tool" in result.reason
     assert not stale.record.exists()
     assert stale.attempts() == []

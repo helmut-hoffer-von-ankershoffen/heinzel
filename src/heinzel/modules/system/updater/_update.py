@@ -182,7 +182,7 @@ class UpdateService(UpdateChannels):
         recovered = False
         if next(folder.glob("before-update*"), None) is not None:
             with self._across_processes("automatic"):
-                recovered = ToolSnapshot.recover_interrupted(self._installation, folder)
+                recovered = self._settle_left(folder)
         self._follow_plugins(settled=True)
         return recovered
 
@@ -208,7 +208,7 @@ class UpdateService(UpdateChannels):
         """
         # Reset here, not in the caller: a checker would take the cause of its later `raise ... from` for None.
         self._undownloaded, self._unsettled, folder = None, None, folder or self._state_folder()
-        ToolSnapshot.recover_interrupted(self._installation, folder)
+        self._settle_left(folder)
         chosen = self._chosen(announced, current)
         if isinstance(chosen, AnnouncedUpdate):
             return chosen
@@ -243,7 +243,9 @@ class UpdateService(UpdateChannels):
                     self._installation.validate_install_constraints([core_requirement, *specs], constraints)
                     self._record_added(scope, policy, transient, added_options(announced))
                     before = self._fingerprints(include_content=True)
-                    snapshot = ToolSnapshot.take(prefix, folder, content=before.content if before.matched else None)
+                    snapshot = ToolSnapshot.take(
+                        prefix, folder, content=before.content if before.matched else None, expected=target
+                    )
                     self._require_generation(current, before.generation)
                 except (HeinzelError, OSError):
                     if snapshot is not None:

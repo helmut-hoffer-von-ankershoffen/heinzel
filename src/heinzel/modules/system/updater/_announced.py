@@ -163,6 +163,10 @@ class ToolSnapshot:
         return self.copy.parent / ".rollback" / "continuity"
 
     @property
+    def _expected(self) -> Path:
+        return self._proof.with_name("expected")
+
+    @property
     def _partial(self) -> Path:
         return self.copy.with_suffix(".partial")
 
@@ -172,12 +176,19 @@ class ToolSnapshot:
 
     @classmethod
     def take(
-        cls, prefix: Path, folder: Path, *, content: str | None = None, plugin_change: bool = False
+        cls,
+        prefix: Path,
+        folder: Path,
+        *,
+        content: str | None = None,
+        plugin_change: bool = False,
+        expected: str | None = None,
     ) -> "ToolSnapshot":
         """Copy the tool folder into `folder`, which must be on its file system so putting it back is a rename.
 
         `content` is supplied only after the existing continuity record has been verified. `plugin_change` marks the
-        copy of a keep, skip or undo (`PLUGIN_CHANGE`), written before anything is copied.
+        copy of a keep, skip or undo (`PLUGIN_CHANGE`), written before anything is copied. `expected` is the hz the
+        change installs: another one found beside the copy is somebody else's (`_left_copy`).
 
         Raises:
             HeinzelError: If `folder` is on another file system; nothing may be installed then.
@@ -212,10 +223,10 @@ class ToolSnapshot:
             else:
                 shutil.copy2(source, target, follow_symlinks=False)
         sync_tree(partial)
-        if content is not None:
-            proof = snapshot._proof
-            private_write(proof, f"{content}\n{prefix}")
-            sync_directory(proof.parent)
+        for note, text in ((snapshot._proof, content and f"{content}\n{prefix}"), (snapshot._expected, expected)):
+            if text is not None:
+                private_write(note, text)
+                sync_directory(note.parent)
         partial.rename(snapshot.copy)  # only a complete copy is ever put back
         sync_directory(folder)
         return snapshot
@@ -374,6 +385,13 @@ class ToolSnapshot:
             msg = "Automatic update recovery evidence is invalid; explicit recovery is required."
             raise HeinzelError(msg)
         return content
+
+    def expected(self) -> str | None:
+        """The hz the change was installing; None when the copy doesn't say, as those of older versions."""
+        try:
+            return private_read(self._expected).strip() or None
+        except (OSError, HeinzelError):
+            return None
 
     def discard(self) -> None:
         """Delete the copy and what an update left."""

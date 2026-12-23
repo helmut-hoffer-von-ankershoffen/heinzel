@@ -204,7 +204,8 @@ class UpdateInstall(UpdateWayBack):
                 self._verify_selection(pin, plugins, scope)
                 if automatic:
                     self._verify_automatic_generation(current, generation, scope)
-                with self._way_back((scope, plan), current) as retire:
+                expected = exact_core or self._target_release(pin, current, latest, target)
+                with self._way_back((scope, plan), current, expected) as retire:
                     result, candidate = self._install_scoped(
                         core,
                         pin,

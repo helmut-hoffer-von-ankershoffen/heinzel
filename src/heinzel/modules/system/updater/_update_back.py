@@ -44,6 +44,8 @@ class Copy:
     prefix: Path
     folder: Path
     before: "Before"
+    expected: str | None = None
+    """The hz this update installs, as far as that is known before."""
     snapshot: ToolSnapshot | None = None
     """None while there is no copy: the old version is in its place, or the new one for good (`retired`)."""
     retired: bool = False
@@ -57,7 +59,7 @@ class Copy:
             OSError: If it can't be copied, for example for lack of space.
         """
         content = self.before.content if self.before.matched else None
-        self.snapshot = ToolSnapshot.take(self.prefix, self.folder, content=content)
+        self.snapshot = ToolSnapshot.take(self.prefix, self.folder, content=content, expected=self.expected)
 
     def again(self) -> None:
         """Put the old version back and copy it once more, so that uv starts from what it started from.
@@ -90,7 +92,9 @@ class UpdateWayBack(UpdateSkip):
     """While an update by hand runs: what it goes back to."""
 
     @contextmanager
-    def _way_back(self, lifecycle: Lifecycle, current: str) -> Generator[Callable[[], None]]:
+    def _way_back(
+        self, lifecycle: Lifecycle, current: str, expected: str | None = None
+    ) -> Generator[Callable[[], None]]:
         """Copy the tool folder, and put it back when the block fails after uv changed something.
 
         Yields:
@@ -107,7 +111,7 @@ class UpdateWayBack(UpdateSkip):
         try:
             before = self._fingerprints(include_content=True)
             prefix = self._installation.prefix.resolve(strict=True)
-            copy = Copy(prefix, self._state_folder() / "auto-update", before)
+            copy = Copy(prefix, self._state_folder() / "auto-update", before, expected)
             copy.take()
         except (HeinzelError, OSError):
             if scope is not None:

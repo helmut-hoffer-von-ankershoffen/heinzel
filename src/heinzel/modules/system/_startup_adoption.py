@@ -108,6 +108,8 @@ class Adoption:
     adopted: bool
     reason: str = ""
     receipt: Path | None = None
+    undecided: bool = False
+    """Nobody could say now (no network, a lock, a gate): a later look may. Else the refusal is about the tool."""
 
 
 def receipt_path(state: Path, fingerprint: str) -> Path:
@@ -220,16 +222,27 @@ def adopt(  # noqa: PLR0913 - the tool, its folders, and the proof's knobs, all 
     now: Callable[[], datetime] = lambda: datetime.now(UTC),
     tolerated: frozenset[Path] = frozenset(),
     release_core: Wheel = wheel_core,
+    recorded: bool = False,
 ) -> Adoption:
     """Record the tool's startup state again if, and only if, the whole proof holds; never raises.
 
     The caller holds the update or repair it runs in (`adopt_locked` for one that holds nothing); this is never
     called from a web request. `tolerated` names gates the caller proved abandoned and holds the lock of (the
     pending marker of a change whose owner provably ended); every other gate still refuses.
+
+    `recorded` is for a caller that holds other evidence that hz had verified the tool in this folder: uv takes the
+    record along when it makes the folder anew, as `uv tool install --force` does.
     """
     try:
         return _adopt(
-            installation, state, data, published=published, now=now, tolerated=tolerated, release_core=release_core
+            installation,
+            state,
+            data,
+            published=published,
+            now=now,
+            tolerated=tolerated,
+            release_core=release_core,
+            recorded=recorded,
         )
     except Exception as exc:  # noqa: BLE001 - whatever it is, nothing is adopted and the update goes on to refuse
         return _refused(f"the tool could not be checked ({type(exc).__name__}: {exc})")
@@ -247,27 +260,27 @@ def adopt_locked(
         with MaintenanceLocks((host_maintenance_lock(installation.prefix), state / "ui/lifecycle.lock")):
             return adopt(installation, state, data, tolerated=tolerated)
     except (HeinzelError, OSError) as exc:
-        return _refused(f"another installation change holds the tool ({exc})")
+        return _refused(f"another installation change holds the tool ({exc})", undecided=True)
 
 
-def _refused(reason: str) -> Adoption:
+def _refused(reason: str, *, undecided: bool = False) -> Adoption:
     log_event(logger, "install.startup.adoption_refused", level=logging.WARNING, reason=reason)
-    return Adoption(adopted=False, reason=f"{reason}. Run `{FIX}`.")
+    return Adoption(adopted=False, reason=f"{reason}. Run `{FIX}`.", undecided=undecided)
 
 
-def _blocked(installation: Installation, state: Path, tolerated: frozenset[Path]) -> Adoption | None:
+def _blocked(
+    installation: Installation, state: Path, tolerated: frozenset[Path], *, recorded: bool = False
+) -> Adoption | None:
     """Why no proof is attempted at all: no tool, a gate, or nothing to adopt; None when one may be."""
     if not installation.is_tool or not callable(getattr(installation, "prove_startup_state", None)):
         return _refused("hz does not run from a uv tool of this release")
     gate = _present(gates(installation, state), tolerated)
     if gate is not None:
-        return _refused(f"an installation change is unfinished ({gate.name})")
+        return _refused(f"an installation change is unfinished ({gate.name})", undecided=True)
     if installation.startup_state_matches():
         return Adoption(adopted=False, reason="The tool matches its verified record.")
-    try:
+    with suppress(FileNotFoundError):
         recorded = stat.S_ISREG((installation.prefix / RECORD).lstat().st_mode)
-    except FileNotFoundError:
-        recorded = False
     if not recorded:  # a record is only ever recorded again: a tool hz never verified is not enrolled by proof
         return _refused("hz never recorded this tool")
     return None
@@ -356,7 +369,7 @@ def _later(attempt: Path, facts: dict[str, object], reason: str, hold: timedelta
     """Note that nothing was learned about this state, and when it is looked at again."""
     until = datetime.fromisoformat(cast("str", facts["at"])) + hold
     _write(attempt, facts | {"reason": reason, "until": until.isoformat()}, "deferred")
-    return _refused(f"{reason}; hz looks again later")
+    return _refused(f"{reason}; hz looks again later", undecided=True)
 
 
 def _adopt(  # noqa: PLR0913 - what `adopt` takes
@@ -368,8 +381,9 @@ def _adopt(  # noqa: PLR0913 - what `adopt` takes
     now: Callable[[], datetime],
     tolerated: frozenset[Path] = frozenset(),
     release_core: Wheel = wheel_core,
+    recorded: bool = False,
 ) -> Adoption:
-    blocked = _blocked(installation, state, tolerated)
+    blocked = _blocked(installation, state, tolerated, recorded=recorded)
     if blocked is not None:
         return blocked
     fingerprint = installation.startup_fingerprint()
@@ -379,11 +393,11 @@ def _adopt(  # noqa: PLR0913 - what `adopt` takes
     from_wheel = _from_wheel(installation, version)
     held = _held(earlier, moment, from_wheel=from_wheel)
     if held is not None:
-        return _refused(held)
+        return _refused(held, undecided=earlier.get("status") != "refused")
     facts = _facts(installation, fingerprint, earlier, moment)
     trusted = _lookup(version, data, published, release_core if from_wheel else None)
     if isinstance(trusted, str):
-        return _refused(trusted)
+        return _refused(trusted, undecided=True)
     if trusted.core is None:
         miss = {"source": "wheel" if from_wheel else "profile", "until": (moment + UNKNOWN_RELEASE_HOLD).isoformat()}
         _write(attempt, facts | miss, "refused")
@@ -412,7 +426,7 @@ def _walk(
         )
     except AdoptionDeferredError as exc:
         attempt.unlink()
-        return _refused(f"the tool could not be checked now ({exc})")
+        return _refused(f"the tool could not be checked now ({exc})", undecided=True)
     except (AdoptionRefusedError, ValueError) as exc:  # definite: these bytes are not a provable tool
         _write(attempt, facts | {"reason": str(exc)}, "refused")
         return _refused(f"the tool is not proven ({exc})")
@@ -436,4 +450,4 @@ def _walk(
     if not passing:
         return _later(attempt, facts, f"the proven tool could not be recorded ({reason})", RETRY_HOLD)
     attempt.unlink()
-    return _refused(f"the proven tool could not be recorded now ({reason})")
+    return _refused(f"the proven tool could not be recorded now ({reason})", undecided=True)

@@ -263,6 +263,9 @@ def test_an_update_whose_process_dies_leaves_the_copy_the_next_start_puts_back(b
         by_hand.update()
     assert by_hand.versions()[0] == "gone"
     monkeypatch.undo()
+    folder = by_hand.state / "auto-update"
+    left = ToolSnapshot(by_hand.installation.prefix, folder / "before-update", folder / "after-update")
+    assert left.expected() == "2.0.0"  # so an hz that is neither is known to be a person's
     assert ToolSnapshot.recover_interrupted(by_hand.installation, by_hand.state / "auto-update")
     assert by_hand.versions() == ["1.0.0"] * 3
     assert by_hand.starts() == "heinzel 1.0.0"

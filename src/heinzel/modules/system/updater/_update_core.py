@@ -82,6 +82,7 @@ class UpdateCore:
 
     _follow: Callable[[bool], list[str]] | None = None
     """Brings the plugin history up to what is installed; the system module gives it, None records nothing."""
+    _data: Path | None = None
 
     def __init__(  # noqa: PLR0913 - the installation, its boundaries, its heads and the seams tests replace
         self,

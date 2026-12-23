@@ -64,14 +64,17 @@ class Start(NamedTuple):
     """Whether it proved that it doesn't start."""
 
 
-def look() -> Start:
-    """Start the installed hz once, in the time that looks which were too short have earned it."""
+def look(python: str | None = None) -> Start:
+    """Start the installed hz once, in the time that looks which were too short have earned it.
+
+    `python` is the interpreter of the tool to start; without it, the one this process runs from.
+    """
     global _started, _limit  # noqa: PLW0603 - the files that started, and the time a start may take; one per process
     with _one:
         files = _replaced_files.files()
         try:
             done = subprocess.run(  # noqa: S603 - our own interpreter and a fixed program
-                [sys.executable, "-I", "-B", "-c", CHECK],
+                [python or sys.executable, "-I", "-B", "-c", CHECK],
                 capture_output=True,
                 text=True,
                 check=False,

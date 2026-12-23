@@ -293,7 +293,8 @@ def lifecycle_repair(kernel: Kernel) -> LifecycleRepair:
 def finish_left(kernel: Kernel, put_back: Callable[[], object]) -> bool | None:
     """Finish a change that ended half way, as `hz system doctor fix` does; None when there is none, else if it worked.
 
-    First `put_back` takes the copy the change may have left back into its place. Then the tool is proven and recorded
+    First `put_back` settles the copy the change may have left: it is dropped when the installed hz is proven, for a
+    person may have installed one since, and else it goes back into its place. Then the tool is proven and recorded
     again and the change's marker archived. The services are not restarted here: the daemon that asks runs already, and
     the web server's launcher goes on by itself. Only automatic fixes run, as in the background repair: they remove
     doubt and change no software, so nobody has to say yes to them.

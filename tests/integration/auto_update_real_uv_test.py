@@ -71,8 +71,9 @@ def wheel(  # noqa: PLR0913 - the fields of a wheel a test varies
     *,
     python: str | None = None,
     extras: tuple[str, ...] = (),
+    more: Mapping[str, str] | None = None,
 ) -> None:
-    """A minimal pure-Python wheel of `name` at `version`, needing Python `python` if given."""
+    """A minimal pure-Python wheel of `name` at `version`, needing Python `python` if given; `more` files in it."""
     module, dist = name.replace("-", "_"), f"{name.replace('-', '_')}-{version}"
     metadata = (
         f"Metadata-Version: 2.1\nName: {name}\nVersion: {version}\n"
@@ -84,6 +85,7 @@ def wheel(  # noqa: PLR0913 - the fields of a wheel a test varies
         f"{module}/__init__.py": f'VERSION = "{version}"\n\n\ndef main():\n    print("{name} {version}")\n',
         f"{dist}.dist-info/METADATA": metadata,
         f"{dist}.dist-info/WHEEL": "Wheel-Version: 1.0\nGenerator: test\nRoot-Is-Purelib: true\nTag: py3-none-any\n",
+        **(more or {}),
     }
     if script:
         files[f"{dist}.dist-info/entry_points.txt"] = f"[console_scripts]\n{script} = {module}:main\n"
@@ -97,9 +99,9 @@ def wheel(  # noqa: PLR0913 - the fields of a wheel a test varies
             archive.writestr(path, text)
 
 
-def release(folder: Path, version: str) -> None:
+def release(folder: Path, version: str, more: Mapping[str, str] | None = None) -> None:
     """hz, its plugin and its dependency at `version` (the dependency moves on as well, but must stay)."""
-    wheel(folder, "heinzel", version, requires=("fakedep>=1",), script="hz")
+    wheel(folder, "heinzel", version, requires=("fakedep>=1",), script="hz", more=more)
     wheel(folder, "heinzel-clock", version, requires=("heinzel>=1",))
     wheel(folder, "fakedep", version)
 

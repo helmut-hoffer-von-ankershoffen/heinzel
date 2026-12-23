@@ -171,10 +171,14 @@ place (ADR 0047, 0083) and runs whether or not a window is open.
   every hour (amended 22 Dec).
   Meeting another installation change (its gate, or the update lock
   held past its wait) is not a failure: nothing was changed, no message is shown, and the update tries again 5
-  minutes later. Only a change that has held the tool for 2 hours is reported as a failure, so a stale gate is named. **A copy left on disk is the truth:** if the process died after
-  taking it, during the install, or half way through putting it back, the next `hz ui` start puts it back
-  (`system.recover-announced`, only while no other server holds the apply lock), as does the next apply. If a crash
-  leaves hz unable to start at all, `uv tool install --reinstall heinzel` repairs it.
+  minutes later. Only a change that has held the tool for 2 hours is reported as a failure, so a stale gate is named. **A copy left on disk goes back unless the
+  installed hz is proven:** if the process died after taking it, during the install, or half way through putting it
+  back, the background service, the next `hz ui` start (`system.recover-announced`, only while no other server holds
+  the apply lock) or the next apply looks at the installed hz first. If a crash leaves hz unable to start at all,
+  `uv tool install --reinstall heinzel` repairs it, so there may be another hz by then than the update left. One that
+  starts and is proven (ADR 0108) stays, whichever version it is, and the copy goes (amended 23 Dec: the copy went
+  back over it, without a word). Over one that can't be proven the copy goes back. While nobody can be asked, such as
+  offline, an hz that is neither the copy's version nor the update's waits for the answer, for a day at most.
 - **An update by hand has the same way back** (amended 23 Dec). It takes the same copy, in the same place, before uv
   runs; before, uv that gave up half way left no hz at all. When uv fails after it changed something, for whatever
   reason, the old version is put back and uv tries again from there, after 1 and 5 seconds. If that fails too, or
@@ -226,7 +230,7 @@ leaves the continuity record unmatched or a handover pending, an interrupted put
 anything but exact versions for every installed distribution, `--refresh` or a missing `--exclude-newer` is passed,
 a plugin from git, a folder or a URL is refreshed, reinstalled or changed by an update or a put-back, or holds the
 rest, a new hz outside such a plugin's declared range installs anything, a tag rather than its recorded commit is installed, a copy left
-by a killed process isn't put back, a partial copy is, an installed hz runs before it is verified, a moved tag
+by a killed process isn't put back over an hz that can't be proven, or goes back over one that is, a partial copy is, an installed hz runs before it is verified, a moved tag
 installs anything, a release's age isn't its last upload to PyPI,
 the trial start writes to a live folder, the default is off, update checks off still checks, a release younger than
 its minimum age, a pre-release or one of unknown age is announced, other versions than announced or a moved tag are
