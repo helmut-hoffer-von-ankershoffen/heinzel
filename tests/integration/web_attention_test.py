@@ -171,9 +171,10 @@ class World:
                     raise world.late
                 return SentMail(id="sent-1")
 
+        self.calendar = Calendars if calendars else Calendar
         modes = {"read", "write"} if writes else {"read"}
         module = Module("fixturecalendar", "Test calendar")
-        module.provides("calendar", modes=modes)(Calendars if calendars else Calendar)
+        module.provides("calendar", modes=modes)(self.calendar)
         mail = Module("fixturemail", "Test mail")
         mail.provides("mail", modes=modes)(Mail)
         capabilities = {"calendar": "fixturecalendar", "mail": "fixturemail"}

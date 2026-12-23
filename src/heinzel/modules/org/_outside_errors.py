@@ -4,8 +4,8 @@ Two things are told apart. Before a message was handed over it certainly did not
 again. From then on nobody knows what an error means: it may have gone out, so the card says where to look, and the
 message does not come back to be sent by one more click.
 
-An error's own words may hold an address, a title or a whole answer of the vendor. A log gets its kind and where (`broke`); the person
-gets a sentence of hz's own, and the connector's warning to look first, if it gave one (ADR 0191).
+An error's own words may hold an address, a title or a whole answer of the vendor. A log gets its kind and where
+(`broke`); the person gets a sentence of hz's own, and the connector's warning to look first, if it gave one (ADR 0191).
 """
 
 import logging

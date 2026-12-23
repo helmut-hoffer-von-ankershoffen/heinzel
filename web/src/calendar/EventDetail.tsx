@@ -169,7 +169,7 @@ export function EventDetail({
             </Row>
           ))}
         </dl>
-        {answering && <AnswerButtons event={event} onAnswered={onAnswered} />}
+        {answering && <AnswerButtons event={event} onAnswered={onAnswered} zone={zone} />}
         {join && (
           <Button
             type="button"

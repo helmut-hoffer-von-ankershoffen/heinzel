@@ -609,11 +609,10 @@ def test_an_invitation_on_a_card_is_not_answered_for_another_time(world, respons
     world.events[1] = world.events[1].model_copy(update={"response": "pending"})
     seen = epochs(world.events[1])
     world.events[1] = _meeting("next", 60, 90).model_copy(update={"response": "pending"})
-    refused = answer(world, response, **seen)
-    assert refused.status_code >= 400
-    assert MOVED in refused.text
-    assert world.declined == []
-    assert answer(world, response, **epochs(world.events[1])).status_code == 200
+    shown = answer(world, response, **seen).json()
+    assert (shown["written"], shown["moved"], world.declined) == (False, epochs(world.events[1]), [])
+    again = answer(world, response, **shown["moved"]).json()
+    assert (again["written"], again["moved"], again["checked"], world.declined) == (True, None, True, ["next"])
 
 
 def test_a_decline_on_a_card_needs_a_calendar_read_just_now(world):

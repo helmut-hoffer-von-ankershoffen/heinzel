@@ -27,10 +27,12 @@ from typing import Literal
 
 from pydantic import BaseModel, ConfigDict, Field, JsonValue, ValidationError
 
-from heinzel import Event, HeinzelError, Kernel
+from heinzel import Calendar, Event, HeinzelError, Kernel, NotSupportedError
 from heinzel.kernel import CapabilityView
 from heinzel.modules.org._agenda import CALENDAR, local_now
+from heinzel.modules.org._attention_answers import CalendarAnswered, MovedTo
 from heinzel.modules.org._attention_consent import MOVED, UNREAD, unanswerable
+from heinzel.modules.org._attention_service import AHEAD as NEAR
 from heinzel.modules.org._attention_service import answer_invitation, clock, countdown_enabled
 from heinzel.modules.org._attention_store import Store, forget, opened
 from heinzel.modules.org._extend_settings import meeting_settings
@@ -259,6 +261,90 @@ def _not_answered(shown: Card | None, why: str) -> AttentionAnswer:
 
 def _holds(read: CalendarEvents, event_id: str | None) -> bool:
     return any(event.id == event_id for event in read.events)
+
+
+@dataclass(frozen=True)
+class Reads:
+    """The reads an answer beside the cards may need: around now, the invitations' days, and one event by its id."""
+
+    near: Callable[[], CalendarEvents]
+    ahead: Callable[[], CalendarEvents]
+    one: Callable[[str], Event | None]
+
+
+def one_event(calendar: Calendar, event_id: str) -> Event | None:
+    """One event as `calendar` has it now; None when nothing of it is left.
+
+    Raises:
+        NotSupportedError: If its connector reads no event by its id.
+        HeinzelError: If the read fails.
+    """
+    read: Callable[[str], Event | None] | None = getattr(calendar, "event", None)
+    if not callable(read):
+        raise NotSupportedError(CALENDAR.capability, "event")
+    try:
+        return read(event_id)
+    except HeinzelError:
+        raise
+    except Exception as exc:  # noqa: BLE001 - a broken adapter is a refusal, and its words are its own
+        msg = f"Reading that event failed: {type(exc).__name__}"
+        raise HeinzelError(msg) from None
+
+
+def _one(reads: Reads, provider: str, event_id: str) -> CalendarEvents:
+    """That one event as a read; of a connector that reads none by its id, the invitations' days as before.
+
+    Raises:
+        HeinzelError: If the calendar can't be read, or nothing of the event is left.
+    """
+    try:
+        event = reads.one(event_id)
+    except NotSupportedError:
+        return reads.ahead()
+    if event is None or event.status == "cancelled":
+        raise HeinzelError(GONE)
+    return CalendarEvents(provider=provider, events=[event], at=clock(), complete=False)
+
+
+def answer_one(  # noqa: PLR0913, PLR0917 - which one, the answer and how it was seen
+    reads: Reads,
+    provider: str,
+    event_id: str,
+    response: Response,
+    respond: Callable[[], str | None],
+    seen: tuple[int, int] | None,
+) -> CalendarAnswered:
+    """Answer one invitation, read again first; `seen` are its times on the screen, None where it has none to compare.
+
+    One further ahead than the countdown reads is asked for by itself. One that moved is not answered: its times now
+    come back, to be shown first.
+
+    Raises:
+        HeinzelError: If it is gone, a Decline can't be checked, another answer is on its way, or the calendar refused.
+    """
+    far = seen is not None and seen[0] > (clock() + NEAR).timestamp()
+    found: CalendarEvents | None = None
+    try:
+        found = _one(reads, provider, event_id) if far else reads.near()
+    except HeinzelError as exc:  # an unreadable calendar can still take an Accept or a Maybe (ADR 0181)
+        if str(exc) == GONE:
+            raise
+
+    def again() -> CalendarEvents:
+        if found is None:
+            raise HeinzelError(UNREAD)
+        return found
+
+    fresh = [] if found is None else [event for event in found.events if event.id not in found.old]
+    event = next((event for event in fresh if event.id == event_id), None)
+    if event is not None and seen is not None and not event.all_day:
+        now = (int(event.start.timestamp()), int(event.end.timestamp()))
+        if now != seen:
+            return CalendarAnswered(
+                event=event_id, response=response, written=False, moved=MovedTo(start=now[0], end=now[1])
+            )
+    written = answer_invitation(again, provider, event_id, response, respond, seen)
+    return CalendarAnswered(event=event_id, response=response, written=written, checked=event is not None)
 
 
 def _again(

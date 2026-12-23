@@ -14,10 +14,11 @@ __lazy_modules__ = [
     "heinzel.modules.org._outside_errors",
     "heinzel.modules.org._reminder_service",
     "heinzel.modules.org._reminder_worker",
+    "heinzel.modules.org._speaker",
 ]
 
 from collections.abc import Callable, Mapping
-from datetime import UTC, date, datetime, time, timedelta
+from datetime import date, datetime, time, timedelta
 from http import HTTPStatus
 from typing import Annotated, Any, Literal
 
@@ -28,7 +29,6 @@ from heinzel import (
     CALENDAR_CONTRACT,
     ByArguments,
     Calendar,
-    CalendarHeinzel,
     Check,
     Config,
     ConfigEditor,
@@ -50,10 +50,13 @@ from heinzel import (
 from heinzel.kernel import CapabilityView, DaemonAttestation, Requirement
 from heinzel.modules.org._agenda import (
     CALENDAR,
+    CALENDAR_QUERY_LIMIT,
     CALENDAR_WRITE,
     Agenda,
+    CalendarOffset,
     CalendarSelection,
     CalendarWeek,
+    CalendarWeekSelection,
     local_now,
     location_editable,
     read_agenda,
@@ -62,7 +65,6 @@ from heinzel.modules.org._agenda import (
 )
 from heinzel.modules.org._attention_answers import CalendarAnswered
 from heinzel.modules.org._attention_drafts import Draft, Writes
-from heinzel.modules.org._attention_service import AHEAD as READ_AHEAD
 from heinzel.modules.org._attention_service import (
     Via,
     answer_invitation,
@@ -82,7 +84,16 @@ from heinzel.modules.org._extend_followup import Extension, LateNotice, in_backg
 from heinzel.modules.org._extend_run import Ways, follow
 from heinzel.modules.org._extend_settings import meeting_settings
 from heinzel.modules.org._invitation_service import AHEAD as INVITED_AHEAD
-from heinzel.modules.org._invitation_service import Around, InvitationReads, invited, pops_up, waiting
+from heinzel.modules.org._invitation_service import (
+    Around,
+    InvitationReads,
+    Reads,
+    answer_one,
+    invited,
+    one_event,
+    pops_up,
+    waiting,
+)
 from heinzel.modules.org._invitation_service import answer as answer_invited
 from heinzel.modules.org._meeting_beside import cards, marked
 from heinzel.modules.org._meetings import MeetingCards, Now
@@ -105,15 +116,14 @@ from heinzel.modules.org._reminder_service import status as reminder_service_sta
 from heinzel.modules.org._reminder_service import uninstall as uninstall_reminders
 from heinzel.modules.org._reminder_worker import WorkerReads
 from heinzel.modules.org._reminder_worker import run as run_reminders
-from heinzel.modules.org._selection import CalendarChoice
+from heinzel.modules.org._selection import CalendarChoice, CalendarChosen
+from heinzel.modules.org._speaker import speaker
 from heinzel.modules.org._steady import LastGood, unless_signed_out
 from heinzel.modules.org._sync import SyncItem, SyncReport, SyncService, render_sync
 from heinzel.services.core._attention import (
     AttentionAnswer,
     AttentionRead,
     CalendarEvents,
-    Speaker,
-    speaker_of,
 )
 
 
@@ -141,8 +151,6 @@ module.service(MeetingsCache)
 module.service(LastGood)
 module.service(InvitationReads)
 
-CalendarOffset = Annotated[int, Field(ge=-52, le=52, description="Weeks before or after this week.")]
-CALENDAR_QUERY_LIMIT = 32_768
 # An ASCII-escaped supplementary Unicode code point can take 12 bytes; 100 full-length IDs plus the adapter
 # and JSON framing fit in 2 MiB even when the ASCII adapter name is also escaped.
 CALENDAR_BODY_LIMIT = 2 * 1024 * 1024
@@ -280,6 +288,19 @@ def invitation_events(calendar: Calendar, view: CapabilityView, choice: Calendar
     return read_events(calendar, view, choice, ahead=INVITED_AHEAD)
 
 
+@module.operation(
+    name="invitation-event",
+    private=True,
+    heads=set(),
+    requires=["calendar:read"],
+    optional=True,
+    health_feature="attention_countdown",
+)
+def invitation_event(calendar: Calendar, event: str) -> Event | None:
+    """One event as the calendar has it now, to answer it; some connectors read none by its id."""
+    return one_event(calendar, event)
+
+
 def _invited(kernel: Kernel, view: CapabilityView, *, counting: bool = False) -> tuple[CalendarEvents | None, Around]:
     """The invitations' last read, and what decides what shows."""
     return invited(kernel, view, lambda: kernel.call(invitation_events), counting=counting)
@@ -296,22 +317,12 @@ def _writes(kernel: Kernel, view: CapabilityView) -> Writes:
     return Writes(mail=mail, calendar=calendar, notify=notify, move=switches.extend_updates_calendar)
 
 
-def _speaker(kernel: Kernel) -> Speaker | None:
-    """Who speaks the countdown: the Heinzel that keeps the owner's calendar; the generic one when none can be found."""
-    if not kernel.provides(CalendarHeinzel):
-        return None
-    try:
-        return speaker_of(kernel.resolve(CalendarHeinzel).speaker())
-    except HeinzelError:
-        return None
-
-
 @module.operation(private=True, heads=set())
 def attention(kernel: Kernel, view: CapabilityView, last: LastGood) -> AttentionRead:
     """The meeting countdown to show now, if any."""
     if not countdown_enabled():
         last.forget()
-    read = serve_read(lambda: kernel.call(attention_events), _writes(kernel, view), _speaker(kernel))
+    read = serve_read(lambda: kernel.call(attention_events), _writes(kernel, view), speaker(kernel))
     shown = meeting_settings()[0]
     counting = read.object is not None or (read.overlap is not None and read.overlap.ask == "now")
     asks = pops_up(*_invited(kernel, view, counting=counting)) if shown.invitations == "pop-up" else None
@@ -348,7 +359,7 @@ def _answer(kernel: Kernel, view: CapabilityView, body: str, via: Via) -> Attent
         return said
     extended = _follow_up(kernel, view)
     answer = serve_act(
-        lambda: kernel.call(attention_events), body, _writes(kernel, view), deliver, _speaker(kernel), via, extended
+        lambda: kernel.call(attention_events), body, _writes(kernel, view), deliver, speaker(kernel), via, extended
     )
     if answer.status == HTTPStatus.OK and "draft" not in answer.body:
         _told(kernel, calendar=bool({"answered", "declined"} & answer.body.keys()))
@@ -465,7 +476,7 @@ def calendar_reminders(
         lambda: kernel.call(agenda),
         lambda: lifecycle(selected),
         countdown_enabled,
-        lambda: push_due(lambda: kernel.call(attention_events), notifications, _writes(kernel, view), _speaker(kernel)),
+        lambda: push_due(lambda: kernel.call(attention_events), notifications, _writes(kernel, view), speaker(kernel)),
     )
     run_reminders(reads, notifications)
     return None
@@ -542,7 +553,7 @@ def meetings(  # noqa: PLR0913, PLR0917 - the injected lets
         agenda=lambda: read_agenda(calendar, view, local_now(settings.timezone), choice),
         week=lambda: read_week(calendar, view, local_now(settings.timezone), 0, None, choice),
         events=(lambda: read_events(calendar, view, choice, None, last)) if counting else None,
-        speaker=lambda: _speaker(kernel),
+        speaker=lambda: speaker(kernel),
     )
     reads = cache.reads(key, loaders)
     shown = cards(reads, Now(now, settings.email), _writes(kernel, view))
@@ -578,14 +589,6 @@ def calendar_contract(calendar: Calendar, view: CapabilityView, settings: OrgSet
             contract=CALENDAR_CONTRACT, adapter=adapter, problems=[f"Reading the week failed: {exc}"[:300]]
         )
     return check_events(events).model_copy(update={"adapter": adapter})
-
-
-class CalendarWeekSelection(CalendarSelection):
-    """Browser calendar exclusions for one week."""
-
-    # Use the adapter slug grammar of Module.provides. An empty name still means no adapter selected.
-    adapter: str = Field(default="", pattern=r"^(?:[a-z][a-z0-9-]*)?$", max_length=CALENDAR_QUERY_LIMIT)
-    offset: CalendarOffset = 0
 
 
 # The web stream accepts large selections in its authenticated JSON body without putting opaque IDs in the URL.
@@ -659,7 +662,7 @@ def calendar_answer(  # noqa: PLR0913, PLR0917 - the injected lets and the answe
         bool, Field(description="Needed to decline: the person saw what the organiser will get, and confirmed it.")
     ] = False,
     start: Annotated[int | None, Field(description="Its start as you saw it, in epoch seconds.")] = None,
-    end: Annotated[int | None, Field(description="Its end as you saw it: one that moved is not answered.")] = None,
+    end: Annotated[int | None, Field(description="Its end as you saw it: one that moved is shown first.")] = None,
 ) -> CalendarAnswered:
     """Answer one invitation; its organiser hears from the calendar.
 
@@ -669,25 +672,20 @@ def calendar_answer(  # noqa: PLR0913, PLR0917 - the injected lets and the answe
     if response == "declined" and not confirmed:
         msg = "Confirm first that you decline: the organiser gets your answer."
         raise HeinzelError(msg)
-    provider = view.serves(CALENDAR)[0] or ""
-    far = start is not None and start > (datetime.now(UTC) + READ_AHEAD).timestamp()
-    written = answer_invitation(
-        lambda: kernel.call(invitation_events if far else attention_events),
-        provider,
+    answered = answer_one(
+        Reads(
+            lambda: kernel.call(attention_events),
+            lambda: kernel.call(invitation_events),
+            lambda one: kernel.call(invitation_event, event=one),
+        ),
+        view.serves(CALENDAR)[0] or "",
         event,
         response,
         lambda: calendar.respond(event, response).response,
         None if start is None or end is None else (start, end),
     )
     _told(kernel, calendar=True)
-    return CalendarAnswered(event=event, response=response, written=written)
-
-
-class CalendarChosen(BaseModel):
-    """The calendars switched off for one adapter, as now kept."""
-
-    adapter: str = Field(description="The adapter whose calendar ids these are.")
-    excluded: list[str] = Field(description="Ids of the calendars that are not read; all others are.")
+    return answered
 
 
 # One selection for every surface (sidebar, footer, menu bar, Today, countdown): kept on the server, not per browser.
@@ -794,5 +792,6 @@ __all__ = [
     "SyncItem",
     "SyncReport",
     "SyncService",
+    "answer_invitation",
     "module",
 ]

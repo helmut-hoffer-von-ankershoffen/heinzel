@@ -332,6 +332,8 @@ export const calendar = {
   "calendar.invite.day.outside_hours": "Outside your working hours.",
   "calendar.answer.goesOut": "Your answer goes out in 5 seconds.",
   "calendar.answer.undo": "Undo",
+  "calendar.answer.moved": "It moved to {when}. Nothing was answered yet. Answer again for the new time.",
+  "calendar.answer.unchecked": "Your answer went out. Whether its time still stands could not be checked.",
   "calendar.week.ended": "This week: {inTime} of {meetings} meetings ended in time",
   "calendar.week.given": "{minutes} min given back",
   "calendar.week.unknown": "{count} unknown",

@@ -43,7 +43,10 @@ Chosen option: **hz plans one silent card and a list; the clients draw**.
 - **The answer**: Accept and Maybe go out after five seconds, with Undo until then. Decline first shows what the
   organizer gets. What the display says afterwards is what the calendar confirmed. An answer belongs to the invitation
   and the time it was given for: the calendar is read again for it, or was read in the last 2 minutes; if that one
-  moved or is gone, nothing is sent, and the card says so. In a series the answer is for that date, and says so; the
+  moved or is gone, nothing is sent, and the card says so; the web app shows the new time, and the next click is for
+  that one. One further ahead than hz reads is asked for by its id, in one request, where the connector can
+  (`CalendarSources.event`, optional); else the answer goes out and the web app says that its time was not checked. In a
+  series the answer is for that date, and says so; the
   whole series is one link away in the calendar.
 - **Changed and cancelled**: an accepted meeting that moved and asks again names the old time. A cancelled one is one
   quiet line, where the connector reports cancelled entries.
@@ -54,6 +57,7 @@ Chosen option: **hz plans one silent card and a list; the clients draw**.
 ### Consequences
 
 - Good: the calendar's list always has every open invitation, whatever popped up.
+- Bad: with a connector that reads no single event, a moved one more than nine days ahead is answered unseen.
 - Bad: one more calendar read every two minutes while a screen asks, nine days ahead.
 - Bad: an Accept is lost when the Mac app quits within its five seconds; the invitation then stays open.
 - Open: Decline with a note, and the card on the iPhone. There the web app shows the list.

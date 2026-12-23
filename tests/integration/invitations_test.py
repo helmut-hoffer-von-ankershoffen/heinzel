@@ -2,11 +2,12 @@
 
 import json
 import logging
+from collections.abc import Callable
 from datetime import timedelta
 
 import pytest
 
-from heinzel import HeinzelError
+from heinzel import Event, HeinzelError
 from heinzel.modules.org import _invitation_service
 from heinzel.modules.org._attention_service import FEATURE
 from heinzel.modules.org._attention_store import opened
@@ -228,3 +229,87 @@ def test_while_the_calendar_cannot_be_read_an_answer_waits(fresh, minutes, statu
     if status != 200:
         assert "can't be read right now" in answer.json()["error"]
         assert answer.json()["invitation"]["id"] == shown["id"], "still on the card, to try again"
+
+
+# ------------------------------------------------------------------------- one further ahead than anything that is read
+
+FAR = 12 * 1440
+"""Twelve days ahead, in minutes."""
+
+
+def times(event: Event) -> dict[str, int]:
+    return {"start": int(event.start.timestamp()), "end": int(event.end.timestamp())}
+
+
+def respond(world: World, response: str, **seen: int):
+    body = {"event": "far", "response": response, "confirmed": True, **seen}
+    session = {"Authorization": f"Bearer {TOKEN}"}
+    return world.client.post("/api/org/calendar-answer", headers=session, json=body)
+
+
+@pytest.fixture
+def one(world, monkeypatch) -> Callable[[Callable[[], Event | None]], list[str]]:
+    """Give the connector a read of one event; what was read: that event's id, or a window."""
+
+    def give(found: Callable[[], Event | None]) -> list[str]:
+        asked: list[str] = []
+        window = world.calendar.events
+        monkeypatch.setattr(world.calendar, "events", lambda self, w: asked.append("window") or window(self, w))
+        read = lambda self, event: asked.append(event) or found()  # noqa: E731 - as an adapter's method
+        monkeypatch.setattr(world.calendar, "event", read, raising=False)
+        return asked
+
+    return give
+
+
+@pytest.mark.parametrize("response", ["accepted", "declined"])
+def test_one_far_ahead_is_read_by_itself_before_it_is_answered(world, one, response):
+    world.events = [invited("far", FAR, FAR + 30)]
+    asked = one(lambda: world.events[0])
+    said = respond(world, response, **times(world.events[0])).json()
+    assert (said["written"], said["moved"], said["checked"]) == (True, None, True)
+    assert (asked[:1], world.declined) == (["far"], ["far"])
+    assert "window" not in asked, "one request, not every calendar"
+
+
+@pytest.mark.parametrize("to", [FAR + 1440, 60], ids=["further", "tomorrow"])
+@pytest.mark.parametrize("response", ["accepted", "tentative", "declined"])
+def test_one_far_ahead_that_moved_shows_its_new_time_first(world, one, response, to):
+    seen = times(invited("far", FAR, FAR + 30))
+    world.events = [invited("far", to, to + 45)]
+    one(lambda: world.events[0])
+    said = respond(world, response, **seen).json()
+    assert (said["written"], said["moved"], world.declined) == (False, times(world.events[0]), [])
+    assert respond(world, response, **said["moved"]).json()["written"] is True
+    assert world.declined == ["far"]
+
+
+@pytest.mark.parametrize("left", [None, "cancelled"])
+def test_one_far_ahead_that_is_gone_is_not_answered(world, one, left):
+    event = invited("far", FAR, FAR + 30)
+    one(lambda: None if left is None else event.model_copy(update={"status": left}))
+    refused = respond(world, "accepted", **times(event))
+    assert refused.status_code >= 400
+    assert _invitation_service.GONE in refused.text
+    assert world.declined == []
+
+
+@pytest.mark.parametrize("raises", [HeinzelError, RuntimeError])
+def test_one_that_cannot_be_read_takes_an_accept_and_no_decline(world, one, raises):
+    world.events = [invited("far", FAR, FAR + 30)]
+
+    def fails() -> Event | None:
+        raise raises(OUTSIDE)
+
+    one(fails)
+    refused = respond(world, "declined", **times(world.events[0]))
+    assert _invitation_service.UNREAD in refused.text
+    assert world.declined == []
+    said = respond(world, "accepted", **times(world.events[0])).json()
+    assert (said["written"], said["checked"], world.declined) == (True, False, ["far"])
+
+
+def test_a_connector_without_that_read_answers_as_before_and_says_so(world):
+    world.events = [invited("far", FAR, FAR + 30)]
+    said = respond(world, "accepted", **times(world.events[0])).json()
+    assert (said["written"], said["moved"], said["checked"], world.declined) == (True, None, False, ["far"])

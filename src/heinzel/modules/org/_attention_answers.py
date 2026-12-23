@@ -31,6 +31,19 @@ class CalendarAnswered(BaseModel):
     event: str = Field(description="The invitation's id.")
     response: Literal["accepted", "tentative", "declined"] = Field(description="Your answer.")
     written: bool = Field(description="Whether the calendar was written; false when it had this answer already.")
+    moved: "MovedTo | None" = Field(
+        default=None, description="Its times now, when they are not the ones you saw: nothing was answered."
+    )
+    checked: bool = Field(
+        default=True, description="Whether its time was read again before the answer; false when it couldn't be."
+    )
+
+
+class MovedTo(BaseModel):
+    """When an invitation is now."""
+
+    start: int = Field(description="Its start, in epoch seconds.")
+    end: int = Field(description="Its end, in epoch seconds.")
 
 
 type Said = tuple[str | None, int]

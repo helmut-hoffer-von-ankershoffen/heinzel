@@ -2307,10 +2307,27 @@
       "CalendarAnswered": {
         "description": "The answer an invitation has now.",
         "properties": {
+          "checked": {
+            "default": true,
+            "description": "Whether its time was read again before the answer; false when it couldn't be.",
+            "title": "Checked",
+            "type": "boolean"
+          },
           "event": {
             "description": "The invitation's id.",
             "title": "Event",
             "type": "string"
+          },
+          "moved": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/MovedTo"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Its times now, when they are not the ones you saw: nothing was answered."
           },
           "response": {
             "description": "Your answer.",
@@ -13372,6 +13389,27 @@
           "lets"
         ],
         "title": "ModuleInfo",
+        "type": "object"
+      },
+      "MovedTo": {
+        "description": "When an invitation is now.",
+        "properties": {
+          "end": {
+            "description": "Its end, in epoch seconds.",
+            "title": "End",
+            "type": "integer"
+          },
+          "start": {
+            "description": "Its start, in epoch seconds.",
+            "title": "Start",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "start",
+          "end"
+        ],
+        "title": "MovedTo",
         "type": "object"
       },
       "NavEntry": {
@@ -28997,7 +29035,7 @@
                 "type": "null"
               }
             ],
-            "description": "Its end as you saw it: one that moved is not answered.",
+            "description": "Its end as you saw it: one that moved is shown first.",
             "title": "End"
           },
           "event": {

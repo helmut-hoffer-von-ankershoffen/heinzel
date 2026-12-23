@@ -172,6 +172,18 @@ class CalendarSelection(BaseModel):
     excluded: list[Annotated[str, Field(max_length=1024)]] = Field(default_factory=list, max_length=MAX_CALENDARS)
 
 
+CalendarOffset = Annotated[int, Field(ge=-52, le=52, description="Weeks before or after this week.")]
+CALENDAR_QUERY_LIMIT = 32_768
+
+
+class CalendarWeekSelection(CalendarSelection):
+    """Browser calendar exclusions for one week."""
+
+    # Use the adapter slug grammar of Module.provides. An empty name still means no adapter selected.
+    adapter: str = Field(default="", pattern=r"^(?:[a-z][a-z0-9-]*)?$", max_length=CALENDAR_QUERY_LIMIT)
+    offset: CalendarOffset = 0
+
+
 def effective_selection(adapter: str, explicit: CalendarSelection | None, choice: Chosen | None) -> CalendarSelection:
     """What a request names, else what is chosen on the server, else all calendars."""
     if explicit is not None and explicit.adapter:

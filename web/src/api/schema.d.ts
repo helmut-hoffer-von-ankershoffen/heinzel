@@ -6557,10 +6557,18 @@ export interface components {
          */
         CalendarAnswered: {
             /**
+             * Checked
+             * @description Whether its time was read again before the answer; false when it couldn't be.
+             * @default true
+             */
+            checked: boolean;
+            /**
              * Event
              * @description The invitation's id.
              */
             event: string;
+            /** @description Its times now, when they are not the ones you saw: nothing was answered. */
+            moved?: components["schemas"]["MovedTo"] | null;
             /**
              * Response
              * @description Your answer.
@@ -12749,6 +12757,22 @@ export interface components {
              * @description Version of that distribution.
              */
             version: string;
+        };
+        /**
+         * MovedTo
+         * @description When an invitation is now.
+         */
+        MovedTo: {
+            /**
+             * End
+             * @description Its end, in epoch seconds.
+             */
+            end: number;
+            /**
+             * Start
+             * @description Its start, in epoch seconds.
+             */
+            start: number;
         };
         /**
          * NavEntry
@@ -21709,7 +21733,7 @@ export interface components {
             confirmed: boolean;
             /**
              * End
-             * @description Its end as you saw it: one that moved is not answered.
+             * @description Its end as you saw it: one that moved is shown first.
              */
             end?: number | null;
             /**
@@ -22163,6 +22187,7 @@ export type SchemaModelPolicyReview = components['schemas']['ModelPolicyReview']
 export type SchemaModelTestResult = components['schemas']['ModelTestResult'];
 export type SchemaModuleDoc = components['schemas']['ModuleDoc'];
 export type SchemaModuleInfo = components['schemas']['ModuleInfo'];
+export type SchemaMovedTo = components['schemas']['MovedTo'];
 export type SchemaNavEntry = components['schemas']['NavEntry'];
 export type SchemaNavSettings = components['schemas']['NavSettings'];
 export type SchemaNavigate = components['schemas']['Navigate'];

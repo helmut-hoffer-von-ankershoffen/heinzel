@@ -53,6 +53,7 @@ function Row({ item, cards }: { item: SchemaOpenInvitation; cards: MeetingCards 
       {cards.answerable && (
         <AnswerButtons
           undo
+          zone={zone}
           event={{ id: item.event, title: titleOf(item.title), start, end, all_day: false, response: "pending" }}
         />
       )}
