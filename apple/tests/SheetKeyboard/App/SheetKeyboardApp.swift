@@ -1,7 +1,7 @@
 import SwiftUI
 import WebKit
 
-/// A page with a text field, and sheets in which nothing is typed. `PLAIN` leaves Heinzel's `makesNoRoomForKeyboard` out:
+/// A page with a text field, sheets in which nothing is typed, and one with a field too. `PLAIN` leaves Heinzel's `makesNoRoomForKeyboard` out:
 /// then this is SwiftUI alone.
 @main struct SheetKeyboardApp: App {
     var body: some Scene { WindowGroup { Page() } }
@@ -9,13 +9,13 @@ import WebKit
 
 private struct Page: View {
     private enum Kind: String, CaseIterable, Identifiable {
-        case small, medium, large, navigation
+        case small, medium, large, navigation, typed
         var id: Self { self }
         var detents: Set<PresentationDetent> {
             switch self {
             case .small: [.height(300), .large]
             case .medium: [.medium]
-            case .large, .navigation: [.large]
+            case .large, .navigation, .typed: [.large]
             }
         }
     }
@@ -38,7 +38,8 @@ private struct Page: View {
             }
         }
         .sheet(item: $sheet) { kind in
-            let content = SheetContent().modifier(Room(plain: environment["PLAIN"] != nil))
+            let content = SheetContent(typed: kind == .typed)
+                .modifier(Room(plain: environment["PLAIN"] != nil, whileTyping: kind == .typed))
             Group {
                 if kind == .navigation { NavigationStack { content } } else { content }
             }
@@ -48,18 +49,27 @@ private struct Page: View {
 }
 
 private struct Room: ViewModifier {
-    let plain: Bool
+    let plain: Bool, whileTyping: Bool
     func body(content: Content) -> some View {
-        if plain { content } else { content.makesNoRoomForKeyboard() }
+        if plain { content } else { content.makesNoRoomForKeyboard(exceptWhileTyping: whileTyping) }
     }
 }
 
 /// A list with a footer under it, and what the sheet keeps free below, as its text.
 private struct SheetContent: View {
+    let typed: Bool
     @State private var kept: CGFloat = 0
+    @State private var search = ""
+    @FocusState private var searching: Bool
 
     var body: some View {
-        ScrollView { Text("List").font(.title).frame(maxWidth: .infinity).padding() }
+        ScrollView {
+            Text("List").font(.title).frame(maxWidth: .infinity).padding()
+            if typed {
+                TextField("Search", text: $search).textFieldStyle(.roundedBorder).focused($searching).padding(.horizontal)
+                Button("Stop searching") { searching = false }
+            }
+        }
             .safeAreaInset(edge: .bottom, spacing: 0) {
                 Text("Footer").frame(maxWidth: .infinity).padding()
             }

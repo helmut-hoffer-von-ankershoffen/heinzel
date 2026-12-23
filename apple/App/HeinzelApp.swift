@@ -2096,6 +2096,7 @@ struct ConnectionView: View {
         .safeAreaInset(edge: .bottom, spacing: 0) {
             ConnectionFooter().background(Color("StartupBackground"))
         }
+        .makesNoRoomForKeyboard(exceptWhileTyping: true)
         .environment(\.colorScheme, .light)
         .tint(ConnectionPalette.accent)
         .presentationBackground(Color("StartupBackground"))
