@@ -338,7 +338,7 @@ class ChannelFile:
             if refused is not None:
                 raise refused
             raise problems[-1]
-        if self._seen is not None:
+        if self._seen is not None and _BY_HAND.get() != "look":  # a plan's look is nothing hz goes by
             _LAST[self._seen] = (SYSTEM_CLOCK.monotonic(), usable[-1])
         return usable[-1]
 
@@ -446,20 +446,26 @@ class ChannelFile:
 
         Raises:
             ChannelFileError: If the file is older than one this computer used, or a second one with its number, or the
-                number can't be read and no person updates by hand (`by_hand`).
+                number can't be read, or is damaged and no person updates by hand (`by_hand`).
         """
         if self._seen is None:
             return
-        if (last := self._last()) is None:
+        try:
+            last = self._last()
+        except OSError as exc:  # it may be fine: never put aside
+            raise ChannelFileError(self._closed(exc.strerror or type(exc).__name__)) from exc
+        if last is None:
             how = _BY_HAND.get()
             if how == "look":
                 return
-            if how is None or set_aside(self._seen, WHAT) is None:
+            if how is None:
                 msg = (
                     "hz can't read which signed release list it used last, so it uses none; `hz system update` starts "
                     "again from today's"
                 )
                 raise ChannelFileError(msg)
+            if set_aside(self._seen, WHAT) is None:
+                raise ChannelFileError(self._closed("damaged, and it can't be put aside"))
             last = (0, None)
         highest, known = last
         if serial < highest:
@@ -477,7 +483,11 @@ class ChannelFile:
             partial.replace(self._seen)
 
     def _last(self) -> tuple[int, str | None] | None:
-        """The highest serial number seen and its file's digest: zero without a note, None when it can't be read."""
+        """The highest serial number seen and its file's digest: zero without a note, None when it is damaged.
+
+        Raises:
+            OSError: If the note is there and can't be read now.
+        """
         if self._seen is None:
             return 0, None
         try:
@@ -486,13 +496,25 @@ class ChannelFile:
             return (serial, digest) if type(serial) is int and isinstance(digest, str) else None
         except FileNotFoundError:
             return 0, None
-        except (OSError, ValueError, TypeError, KeyError, RecursionError):
+        except (ValueError, TypeError, KeyError, RecursionError):
             return None
 
+    def _closed(self, why: str) -> str:
+        shown = str(self._seen).replace(f"{Path.home()}/", "~/", 1)
+        return (
+            f"hz can't read which signed release list it used last ({shown}: {why}), so it uses none. Try again; if "
+            "this stays, make that file and its folder yours again"
+        )
+
     @property
-    def unread(self) -> bool:
-        """Whether the note of the last file can't be read, so none is used until a person updates by hand."""
-        return bool(self._keys) and self._last() is None
+    def problem(self) -> str | None:
+        """Why no list is used: `damaged`, which a person's update ends, or words for a note that can't be read now."""
+        if not self._keys:
+            return None
+        try:
+            return None if self._last() is not None else "damaged"
+        except OSError as exc:
+            return self._closed(exc.strerror or type(exc).__name__)
 
 
 def _own_address(timeout: float) -> bytes:

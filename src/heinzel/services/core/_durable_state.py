@@ -95,7 +95,7 @@ def load[T](path: Path, what: str, parse: Callable[[str], T], empty: Callable[[]
         return empty()
     try:
         return parse(text)
-    except (ValueError, TypeError, KeyError, AttributeError):  # pydantic's ValidationError is a ValueError
+    except (ValueError, TypeError, KeyError, AttributeError, RecursionError):  # pydantic's is a ValueError
         keep_damaged(path, what)
         return empty()
 

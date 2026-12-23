@@ -6,6 +6,7 @@ __lazy_modules__ = [
 ]
 
 import os
+import shlex
 import sys
 from pathlib import Path
 from socket import gethostname
@@ -377,22 +378,32 @@ def _below(running: tuple[int, ...], python: str) -> bool:
 
 
 def unread_note_checks(kernel: Kernel) -> list[Check]:
-    """`chosen release` and `signed release list`, only while hz can't read its own note of one of them."""
-    settings = kernel.settings
+    """`chosen release` and `signed release list`, only while hz can't tell what its own note of one of them says."""
+    settings, checks = kernel.settings, list[Check]()
     try:
-        unsure = _chosen_wheel.unsure(settings.state_dir, kernel.resolve(Installation).core_pin())
+        pin = kernel.resolve(Installation).core_pin()
+        unsure = _chosen_wheel.unsure(settings.state_dir, pin)
     except (HeinzelError, OSError):
-        unsure = False
-    checks = [Check(name="chosen release", status=Status.DEGRADED, detail=_chosen_wheel.UNSURE, fix="hz system update")]
-    checks = checks if unsure else []
-    if _channel_file.ChannelFile(_channel_file.REPOSITORY, settings.cache_dir).unread:
+        pin = unsure = None
+    if unsure is not None:
+        closed = (
+            f"Run `hz system doctor` again; if this stays, make {settings.state_dir / _chosen_wheel.NOTE} yours again"
+        )
+        keep = f"hz system update --source {shlex.quote(pin.ref or '')}" if pin is not None else ""
+        fix = closed if unsure == _chosen_wheel.UNREAD else f"hz system update; or, to keep this release: {keep}"
+        checks.append(Check(name="chosen release", status=Status.DEGRADED, detail=unsure, fix=fix))
+    if (problem := _channel_file.ChannelFile(_channel_file.REPOSITORY, settings.cache_dir).problem) is not None:
+        damaged = problem == "damaged"
+        detail = (
+            "hz can't read which signed release list it used last, so it uses none: an older one could pass for new. "
+            "Beta and Dev get no update until you start again from today's list"
+        )
         checks.append(
             Check(
                 name="signed release list",
                 status=Status.DEGRADED,
-                detail="hz can't read which signed release list it used last, so it uses none: an older one could pass "
-                "for new. Beta and Dev get no update until you start again from today's list",
-                fix="hz system update",
+                detail=detail if damaged else problem,
+                fix="hz system update" if damaged else "Try again; then make the named file yours again",
             )
         )
     return checks

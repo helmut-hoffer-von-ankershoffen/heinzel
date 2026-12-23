@@ -24,6 +24,7 @@ from heinzel.modules.system.client._mcp_tokens import McpTokens
 from heinzel.modules.system.notify._store import Store
 from heinzel.modules.system.skill._export import Exporter
 from heinzel.modules.system.write import _service as write
+from heinzel.services.core._durable_state import load
 from heinzel.services.session._self_chat_ledger import SelfChatLedger
 
 pytestmark = pytest.mark.unit
@@ -203,6 +204,13 @@ def test_a_damaged_file_is_kept_beside_the_new_one_once_with_its_date(tmp_path: 
     tokens.create("three", "read")  # whole again: nothing more is copied
     assert len(list(tmp_path.glob("mcp-tokens.json.damaged-*"))) == 1
     assert len(_json(tokens.path)) == 2
+
+
+def test_a_list_nested_too_deeply_is_damaged_like_any_other(tmp_path: Path):
+    path = tmp_path / "list.json"
+    path.write_text("[" * 100_000, encoding="utf-8")
+    assert load(path, "The list", json.loads, list) == []
+    assert len(list(tmp_path.glob("list.json.damaged-*"))) == 1
 
 
 def test_a_ledger_that_does_not_fit_is_kept_not_lost(tmp_path: Path):

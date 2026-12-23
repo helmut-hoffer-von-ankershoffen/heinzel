@@ -260,7 +260,7 @@ class Schedule(SchedulePluginNews, ScheduleRetry):
         state, pin = self._kernel.settings.state_dir, self._kernel.resolve(Installation).core_pin()
         if _chosen_wheel.follows(state, pin, channel) or self._follows_releases():
             return None
-        return _chosen_wheel.UNSURE if _chosen_wheel.unsure(state, pin) else PINNED
+        return _chosen_wheel.unsure(state, pin) or PINNED
 
     def _follows_releases(self) -> bool:
         """Whether hz follows release tags or the package index: the installations `system.apply-announced` holds."""
