@@ -52,7 +52,8 @@ from heinzel.kernel import (
     toml_value,
     user_config_dir,
 )
-from heinzel.services.core._config_problem import in_words, placed
+from heinzel.services.core._config_place import placed
+from heinzel.services.core._config_problem import in_words
 from heinzel.services.core._error_kind import broke
 
 if TYPE_CHECKING:

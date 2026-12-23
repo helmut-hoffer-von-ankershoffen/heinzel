@@ -2,7 +2,7 @@
 
 A bare `update_channel` was refused as unknown (bead vdyxb). Each command boots its own kernel from the configuration
 on disk, as a new `hz` process does, so a switch has to survive into the next command. The commands run in-process:
-a separate process escaped the suite's offline fakes and asked PyPI and github.com for edge's release on every call,
+a separate process escaped the suite's offline fakes and asked PyPI and github.com for Dev's release on every call,
 which took longer than the test's timeout on a loaded runner (bead jprz3).
 """
 
@@ -23,9 +23,9 @@ def channel(**arguments: object) -> tuple[int, dict[str, Any]]:
 
 
 def test_the_channel_switches_both_ways_through_the_command_and_stays():
-    code, forward = channel(to="edge", yes=True)
-    assert (code, forward["channel"], forward["changed"]) == (0, "edge", True), forward
-    assert channel()[1]["channel"] == "edge"
+    code, forward = channel(to="dev", yes=True)
+    assert (code, forward["channel"], forward["changed"]) == (0, "dev", True), forward
+    assert channel()[1]["channel"] == "dev"
     code, back = channel(to="stable", yes=True)
     assert (code, back["channel"], back["changed"]) == (0, "stable", True), back
     assert channel()[1]["channel"] == "stable"

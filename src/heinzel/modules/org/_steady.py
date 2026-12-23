@@ -7,6 +7,7 @@ start and end as they were known, and the answer says since when it can't be rea
 
 __lazy_modules__ = [
     "heinzel.modules.org._attention_store",
+    "heinzel.modules.org._read_age",
     "heinzel.modules.org._reminder_service",
 ]
 
@@ -29,6 +30,7 @@ from heinzel.kernel import CapabilityView, SignInLet
 from heinzel.modules.org._agenda import CALENDAR, CalendarSelection, SourceRead, week_sources
 from heinzel.modules.org._attention_store import forget
 from heinzel.modules.org._calendar_merge import Copy, copy_key, merge_copies
+from heinzel.modules.org._read_age import FRESH
 from heinzel.modules.org._reminder_service import Profile
 from heinzel.services.core._attention import Blind, CalendarEvents, Unread
 from heinzel.services.core._meeting_events import has_others
@@ -45,8 +47,6 @@ HELD_FIELDS = frozenset(
 """What the countdown needs of an event, as the calendar has it; its notes, colours and web address are not kept. Of
 the people only how many take part and, while the invitation is unanswered, the name of who asks: the countdown serves
 it (`organizer`). No address is kept."""
-FRESH = timedelta(minutes=2)
-"""How old a failing calendar's last good read may be to send or move something by it."""
 AFTER = timedelta(minutes=15)
 """A meeting is kept this long after its end."""
 NAME_LIMIT = 40

@@ -296,6 +296,11 @@ class DaemonStatus(BaseModel):
         default_factory=list[Keeping], description="Why the service keeps running, per reason."
     )
     overdue: list[str] = Field(default_factory=list, description="Tasks due for over two minutes without running.")
+    idle: str | None = Field(
+        default=None,
+        description="That no job has run for some minutes though some are due, and why; none while they run.",
+    )
+    idle_fix: str | None = Field(default=None, description="What to do about it: a command, or how long to wait.")
     version_mismatch: bool = Field(
         default=False,
         description="Whether the install marker or the last observed tick differs from the hz that answers, or "

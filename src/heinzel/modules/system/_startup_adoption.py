@@ -18,7 +18,7 @@ archive it (otherwise the marker and the tool fence each other's repair for good
 
 One tool state that is definitely not proven is walked once: it leaves
 `daemon/startup-state-attempt-<fingerprint>.json` with the reason and is not walked again. Nothing else is
-remembered for good: a missing profile or Edge wheel is asked for again after a day, a walk that could not finish
+remembered for good: a missing profile or release wheel is asked for again after a day, a walk that could not finish
 (an unreadable file, a full disk, a kill) is tried again after an hour, after a day from the fifth time, and a busy
 lock, a gate or an unreachable release server leaves no note at all.
 """
@@ -68,24 +68,24 @@ RETRY_HOLD, LONG_HOLD, QUICK_RETRIES = timedelta(hours=1), timedelta(hours=24), 
 KILLED_WALKS = 2
 """Walks of one state that ended without a word (a kill) before it is held for a day."""
 Published = Callable[[str], tuple[str, bytes] | None]
-Edge = Callable[[str], CoreRelease | None]
-EDGE_TIMEOUT = 15.0
-"""Seconds for asking GitHub which digest the release wheel of an edge core has."""
+Wheel = Callable[[str], CoreRelease | None]
+WHEEL_TIMEOUT = 15.0
+"""Seconds for asking GitHub which digest the release wheel of a core from Dev or Beta has."""
 
 
-def edge_core(version: str) -> CoreRelease | None:
+def wheel_core(version: str) -> CoreRelease | None:
     """The release's own wheel of hz `version`, held to the digest GitHub names for it; None when there is none.
 
-    What the edge channel installed the core from (ADR 0114): no standard-app profile names a release candidate, so
+    What Dev and Beta installed the core from (ADR 0114): no standard-app profile names a release candidate, so
     the digest GitHub computed for the release asset is the one the proof holds the installed core to.
 
     Raises:
         AdoptionDeferredError: If GitHub or the release server can't be asked now (its rate limit, no network).
     """
-    from heinzel.modules.system._service import DEFAULT_REPOSITORY, GitHubReleases  # noqa: PLC0415 - only on edge
+    from heinzel.modules.system._service import DEFAULT_REPOSITORY, GitHubReleases  # noqa: PLC0415 - only for a release wheel
 
     try:
-        found = GitHubReleases(DEFAULT_REPOSITORY, signed=False).edge_wheel(version, EDGE_TIMEOUT)
+        found = GitHubReleases(DEFAULT_REPOSITORY, signed=False).release_wheel(version, WHEEL_TIMEOUT)
     except OSError as exc:
         msg = f"GitHub could not be asked for the release of hz {version} ({exc})"
         raise AdoptionDeferredError(msg) from exc
@@ -108,6 +108,8 @@ class Adoption:
     adopted: bool
     reason: str = ""
     receipt: Path | None = None
+    undecided: bool = False
+    """Nobody could say now (no network, a lock, a gate): a later look may. Else the refusal is about the tool."""
 
 
 def receipt_path(state: Path, fingerprint: str) -> Path:
@@ -170,21 +172,23 @@ def _history(path: Path) -> dict[str, str]:
     return recorded
 
 
-def trust(data: Path, version: str, published: Published = published_core, edge: Edge | None = None) -> StartupTrust:
+def trust(
+    data: Path, version: str, published: Published = published_core, release_core: Wheel | None = None
+) -> StartupTrust:
     """What this installation already trusts for a core of `version`: its profile, the release wheel, the history.
 
     The wheel is the verified one in `app-artifacts` when the installed profile names this version and it is there;
     otherwise the published one of exactly this release, which must carry the digest the installed profile names
-    when that names this version too. A core the edge channel installed from its release's own wheel (`edge`, given
+    when that names this version too. A core Dev or Beta installed from its release's own wheel (`release_core`, given
     only then) is held to that wheel instead.
 
     Raises:
         AdoptionDeferredError: If the release server can't be asked now.
     """
     profile = local_profile(data / PROFILE)
-    if edge is not None:
+    if release_core is not None:
         return StartupTrust(
-            core=edge(version), artifacts=data / ARTIFACTS, profile=profile, history=_history(data / HISTORY)
+            core=release_core(version), artifacts=data / ARTIFACTS, profile=profile, history=_history(data / HISTORY)
         )
     local = profile.get(CORE)
     digest = local[1] if local is not None and local[0] == version else None
@@ -217,16 +221,29 @@ def adopt(  # noqa: PLR0913 - the tool, its folders, and the proof's knobs, all 
     published: Published = published_core,
     now: Callable[[], datetime] = lambda: datetime.now(UTC),
     tolerated: frozenset[Path] = frozenset(),
-    edge: Edge = edge_core,
+    release_core: Wheel = wheel_core,
+    recorded: bool = False,
 ) -> Adoption:
     """Record the tool's startup state again if, and only if, the whole proof holds; never raises.
 
     The caller holds the update or repair it runs in (`adopt_locked` for one that holds nothing); this is never
     called from a web request. `tolerated` names gates the caller proved abandoned and holds the lock of (the
     pending marker of a change whose owner provably ended); every other gate still refuses.
+
+    `recorded` is for a caller that holds other evidence that hz had verified the tool in this folder: uv takes the
+    record along when it makes the folder anew, as `uv tool install --force` does.
     """
     try:
-        return _adopt(installation, state, data, published=published, now=now, tolerated=tolerated, edge=edge)
+        return _adopt(
+            installation,
+            state,
+            data,
+            published=published,
+            now=now,
+            tolerated=tolerated,
+            release_core=release_core,
+            recorded=recorded,
+        )
     except Exception as exc:  # noqa: BLE001 - whatever it is, nothing is adopted and the update goes on to refuse
         return _refused(f"the tool could not be checked ({type(exc).__name__}: {exc})")
 
@@ -243,27 +260,27 @@ def adopt_locked(
         with MaintenanceLocks((host_maintenance_lock(installation.prefix), state / "ui/lifecycle.lock")):
             return adopt(installation, state, data, tolerated=tolerated)
     except (HeinzelError, OSError) as exc:
-        return _refused(f"another installation change holds the tool ({exc})")
+        return _refused(f"another installation change holds the tool ({exc})", undecided=True)
 
 
-def _refused(reason: str) -> Adoption:
+def _refused(reason: str, *, undecided: bool = False) -> Adoption:
     log_event(logger, "install.startup.adoption_refused", level=logging.WARNING, reason=reason)
-    return Adoption(adopted=False, reason=f"{reason}. Run `{FIX}`.")
+    return Adoption(adopted=False, reason=f"{reason}. Run `{FIX}`.", undecided=undecided)
 
 
-def _blocked(installation: Installation, state: Path, tolerated: frozenset[Path]) -> Adoption | None:
+def _blocked(
+    installation: Installation, state: Path, tolerated: frozenset[Path], *, recorded: bool = False
+) -> Adoption | None:
     """Why no proof is attempted at all: no tool, a gate, or nothing to adopt; None when one may be."""
     if not installation.is_tool or not callable(getattr(installation, "prove_startup_state", None)):
         return _refused("hz does not run from a uv tool of this release")
     gate = _present(gates(installation, state), tolerated)
     if gate is not None:
-        return _refused(f"an installation change is unfinished ({gate.name})")
+        return _refused(f"an installation change is unfinished ({gate.name})", undecided=True)
     if installation.startup_state_matches():
         return Adoption(adopted=False, reason="The tool matches its verified record.")
-    try:
+    with suppress(FileNotFoundError):
         recorded = stat.S_ISREG((installation.prefix / RECORD).lstat().st_mode)
-    except FileNotFoundError:
-        recorded = False
     if not recorded:  # a record is only ever recorded again: a tool hz never verified is not enrolled by proof
         return _refused("hz never recorded this tool")
     return None
@@ -285,7 +302,7 @@ def _time(value: object) -> datetime | None:
         return None
 
 
-def _held(note: dict[str, object], moment: datetime, *, on_edge: bool) -> str | None:
+def _held(note: dict[str, object], moment: datetime, *, from_wheel: bool) -> str | None:
     """Why a state with this note is not walked now; None when it may be."""
     status, until, count = note.get("status"), _time(note.get("until")), note.get("count")
     if status == "walking":  # a walk that ended without a word: the process was stopped
@@ -296,7 +313,7 @@ def _held(note: dict[str, object], moment: datetime, *, on_edge: bool) -> str | 
     if status == "refused" and until is None:
         return "this state of the tool was checked before and is not proven"
     # An unlabelled timed miss can be from a doctor that looked only for a standard-app profile.
-    if status == "refused" and on_edge and "source" not in note and "reason" not in note:
+    if status == "refused" and from_wheel and "source" not in note and "reason" not in note:
         return None
     if status in {"refused", "deferred"} and until is not None and until > moment:
         return f"this state of the tool was checked before and is looked at again after {until.isoformat()}"
@@ -321,16 +338,16 @@ def _record(
     return "the record did not match after it was written", False
 
 
-def _on_edge(installation: Installation, version: str) -> bool:
+def _from_wheel(installation: Installation, version: str) -> bool:
     """Whether the installed core is pinned to its release's own wheel."""
     pin = installation.core_pin()
     return pin is not None and pin.kind == "url" and pin.ref == release_wheel_url(version)
 
 
-def _lookup(version: str, data: Path, published: Published, edge: Edge | None) -> StartupTrust | str:
+def _lookup(version: str, data: Path, published: Published, release_core: Wheel | None) -> StartupTrust | str:
     """What is trusted for the installed core, or why it can't be asked now."""
     try:
-        return trust(data, version, published, edge)
+        return trust(data, version, published, release_core)
     except AdoptionDeferredError as exc:
         return f"the tool could not be checked now ({exc})"
 
@@ -352,7 +369,7 @@ def _later(attempt: Path, facts: dict[str, object], reason: str, hold: timedelta
     """Note that nothing was learned about this state, and when it is looked at again."""
     until = datetime.fromisoformat(cast("str", facts["at"])) + hold
     _write(attempt, facts | {"reason": reason, "until": until.isoformat()}, "deferred")
-    return _refused(f"{reason}; hz looks again later")
+    return _refused(f"{reason}; hz looks again later", undecided=True)
 
 
 def _adopt(  # noqa: PLR0913 - what `adopt` takes
@@ -363,28 +380,29 @@ def _adopt(  # noqa: PLR0913 - what `adopt` takes
     published: Published,
     now: Callable[[], datetime],
     tolerated: frozenset[Path] = frozenset(),
-    edge: Edge = edge_core,
+    release_core: Wheel = wheel_core,
+    recorded: bool = False,
 ) -> Adoption:
-    blocked = _blocked(installation, state, tolerated)
+    blocked = _blocked(installation, state, tolerated, recorded=recorded)
     if blocked is not None:
         return blocked
     fingerprint = installation.startup_fingerprint()
     attempt = attempt_path(state, fingerprint)
     earlier, moment = _note(attempt), now()
     version = installation.installed_core_version()
-    on_edge = _on_edge(installation, version)
-    held = _held(earlier, moment, on_edge=on_edge)
+    from_wheel = _from_wheel(installation, version)
+    held = _held(earlier, moment, from_wheel=from_wheel)
     if held is not None:
-        return _refused(held)
+        return _refused(held, undecided=earlier.get("status") != "refused")
     facts = _facts(installation, fingerprint, earlier, moment)
-    trusted = _lookup(version, data, published, edge if on_edge else None)
+    trusted = _lookup(version, data, published, release_core if from_wheel else None)
     if isinstance(trusted, str):
-        return _refused(trusted)
+        return _refused(trusted, undecided=True)
     if trusted.core is None:
-        miss = {"source": "edge" if on_edge else "profile", "until": (moment + UNKNOWN_RELEASE_HOLD).isoformat()}
+        miss = {"source": "wheel" if from_wheel else "profile", "until": (moment + UNKNOWN_RELEASE_HOLD).isoformat()}
         _write(attempt, facts | miss, "refused")
-        if on_edge:
-            return _refused(f"no verified Edge wheel is available for heinzel {version}")
+        if from_wheel:
+            return _refused(f"no verified release wheel is available for heinzel {version}")
         return _refused("the installed heinzel is no release whose wheel a verified profile names")
     return _walk(installation, state, trusted, facts, tolerated)
 
@@ -408,7 +426,7 @@ def _walk(
         )
     except AdoptionDeferredError as exc:
         attempt.unlink()
-        return _refused(f"the tool could not be checked now ({exc})")
+        return _refused(f"the tool could not be checked now ({exc})", undecided=True)
     except (AdoptionRefusedError, ValueError) as exc:  # definite: these bytes are not a provable tool
         _write(attempt, facts | {"reason": str(exc)}, "refused")
         return _refused(f"the tool is not proven ({exc})")
@@ -432,4 +450,4 @@ def _walk(
     if not passing:
         return _later(attempt, facts, f"the proven tool could not be recorded ({reason})", RETRY_HOLD)
     attempt.unlink()
-    return _refused(f"the proven tool could not be recorded now ({reason})")
+    return _refused(f"the proven tool could not be recorded now ({reason})", undecided=True)

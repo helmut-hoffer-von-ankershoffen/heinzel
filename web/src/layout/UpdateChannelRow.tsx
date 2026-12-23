@@ -25,9 +25,9 @@ import { type JsonSchema, unwrap } from "./settingSchema";
 
 /** What updates by itself on the channels that take releases before Stable. */
 const updatesOf = (channel: Channel | null): string | null =>
-  channel === "edge" ? t("channel.edgeUpdates") : channel === "beta" ? t("channel.betaUpdates") : null;
+  channel === "dev" ? t("channel.devUpdates") : channel === "beta" ? t("channel.betaUpdates") : null;
 
-const ICONS = { stable: ShieldCheck, beta: FlaskConical, edge: Hammer, main: GitBranch } as const;
+const ICONS = { stable: ShieldCheck, beta: FlaskConical, dev: Hammer, main: GitBranch } as const;
 
 export function UpdateChannelRow({ setting }: { setting: SchemaSettingInfo }) {
   const save = useSetSetting();
@@ -45,7 +45,7 @@ export function UpdateChannelRow({ setting }: { setting: SchemaSettingInfo }) {
   const choose = (next: Channel) => {
     // Never send a value the row did not offer, whatever reached the handler.
     if (!offered.includes(next) || next === current || save.isPending || fromEnv) return;
-    if (next === "edge" || next === "beta") {
+    if (next === "dev" || next === "beta") {
       setAsking(next);
       return;
     }
@@ -72,7 +72,7 @@ export function UpdateChannelRow({ setting }: { setting: SchemaSettingInfo }) {
           </p>
           <p className="mt-0.5 text-sm text-muted-foreground">{t("channel.stableWhat")}</p>
           <p className="mt-0.5 text-sm text-muted-foreground">{t("channel.betaWhat")}</p>
-          <p className="mt-0.5 text-sm text-muted-foreground">{t("channel.edgeWhat")}</p>
+          <p className="mt-0.5 text-sm text-muted-foreground">{t("channel.devWhat")}</p>
           {channelsToday(report.data).map((line) => (
             <p key={line} className="mt-1 text-sm">
               {line}

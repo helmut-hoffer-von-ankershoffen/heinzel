@@ -20,9 +20,11 @@ for a tool that is not proven.
 
 __lazy_modules__ = [
     "heinzel.modules.system.daemon._service",
+    "heinzel.modules.system.doctor._repair_walk",
     "heinzel.modules.system.lifecycle._service",
 ]
 
+import logging
 import os
 import stat
 import sys
@@ -30,13 +32,16 @@ from collections.abc import Callable
 from pathlib import Path
 
 from heinzel import HeinzelError, Kernel, __version__
-from heinzel.kernel import Installation
+from heinzel.kernel import Installation, ScriptedPrompter
 from heinzel.kernel._lifecycle_repair import LifecycleRepair, PersonAction, RepairFinding
+from heinzel.kernel._logging import log_event
 from heinzel.modules.system._startup_adoption import Adoption, adopt_locked
 from heinzel.modules.system.daemon._service import DaemonService
+from heinzel.modules.system.doctor._repair_walk import DONE, Walk
 from heinzel.modules.system.lifecycle._service import WebService
 from heinzel.services.install._reinstall_advice import repair_command
 
+logger = logging.getLogger(__name__)
 CONTINUITY = "installation continuity"
 GATES = "daemon gates"
 DAEMON = "daemon"
@@ -281,7 +286,28 @@ def lifecycle_repair(kernel: Kernel) -> LifecycleRepair:
         checks=((GATES, gates), (CONTINUITY, continuity.finding), (DAEMON, load), (WEB, web)),
         needs={CONTINUITY: (GATES,), DAEMON: (GATES, CONTINUITY), WEB: (CONTINUITY,)},
         watch=watch,
+        left=lambda: kernel.resolve(DaemonService).change_left(),
     )
+
+
+def finish_left(kernel: Kernel, put_back: Callable[[], object]) -> bool | None:
+    """Finish a change that ended half way, as `hz system doctor fix` does; None when there is none, else if it worked.
+
+    First `put_back` settles the copy the change may have left: it is dropped when the installed hz is proven, for a
+    person may have installed one since, and else it goes back into its place. Then the tool is proven and recorded
+    again and the change's marker archived. The services are not restarted here: the daemon that asks runs already, and
+    the web server's launcher goes on by itself. Only automatic fixes run, as in the background repair: they remove
+    doubt and change no software, so nobody has to say yes to them.
+    """
+    repair = lifecycle_repair(kernel)
+    if repair.left is None or not repair.left():
+        return None
+    put_back()
+    walk = Walk(ScriptedPrompter(), dry_run=False, guided=False, automatic=True)
+    steps = [walk.check(name, look) for name, look in repair.checks if name in {GATES, CONTINUITY}]
+    for step in steps:
+        log_event(logger, "system.left.finish", check=step.check, outcome=step.outcome, detail=step.detail or None)
+    return all(step.outcome in DONE for step in steps)
 
 
 JOURNALS = ("ui/launcher-transition.json", "daemon/mutation-pending.json")

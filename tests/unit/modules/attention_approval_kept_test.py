@@ -6,8 +6,8 @@ from pathlib import Path
 
 import pytest
 
+from heinzel.modules.org import _attention_done, _attention_store
 from heinzel.modules.org import _attention_service as service
-from heinzel.modules.org import _attention_store
 from heinzel.modules.org._attention_drafts import Draft, Writes
 from heinzel.modules.org._reminder_service import Profile
 from heinzel.services.core._attention import CalendarEvents
@@ -63,7 +63,7 @@ WRITES = Writes(mail=True, calendar=True, notify=True)
 def desk(monkeypatch, failing) -> Desk:
     monkeypatch.setenv("HZ_FEATURES", service.FEATURE)
     monkeypatch.setattr(service, "clock", lambda: NOW)
-    monkeypatch.setattr(_attention_store, "SAVE_FOR", 0.05)
+    monkeypatch.setattr(_attention_done, "SAVE_FOR", 0.05)
     return Desk(failing)
 
 

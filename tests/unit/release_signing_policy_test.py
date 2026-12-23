@@ -251,7 +251,7 @@ def test_a_tag_run_that_breaks_any_rule_is_refused_before_a_condition_is_read(
         "refs/tags/v1.2.3-hotfix",
         "refs/tags/v1.2.3/x",
         "refs/tags/v1.2.3\n",
-        "refs/tags/edge-v1.2.3",
+        "refs/tags/nightly-v1.2.3",
         "refs/tags/1.2.3",
         "refs/heads/v1.2.3",
         "refs/heads/release/v1.2.3",  # the release branch itself never signs

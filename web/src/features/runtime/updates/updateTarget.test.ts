@@ -65,16 +65,16 @@ it("claims nothing about a release nobody asked about", () => {
   expect(target(plan("0.9.94"), { auto: { ...auto, core_checked: false } }).unchecked).toBeNull();
   expect(target(plan("0.9.94"), { auto: { ...auto, core_checked: null } }).unchecked).toBeNull();
   expect(target(plan("0.9.94")).unchecked).toBeNull();
-  expect(target(plan("0.9.94"), { auto, channel: "edge" }).unchecked).toBeNull();
+  expect(target(plan("0.9.94"), { auto, channel: "dev" }).unchecked).toBeNull();
   expect(target(plan("0.9.94"), { auto: off }).label).toBe("Update to 0.9.94");
 });
 
-it.each(["edge", "main"])("names the %s build, never the stable version the click does not install", (channel) => {
-  // On edge and main the plan's `latest` is the newest stable release; the install takes the channel's newest build.
+it.each(["dev", "main"])("names the %s build, never the stable version the click does not install", (channel) => {
+  // On Dev and main the plan's `latest` is the newest stable release; the install takes the channel's newest build.
   const aim = target(plan("0.9.94", [sm]), { auto, channel });
   expect(aim.core).toBeNull();
   expect(aim.build).toBe(channel);
-  const name = channel === "edge" ? "Dev" : channel;
+  const name = channel === "dev" ? "Dev" : channel;
   expect(aim.label).toBe(`Get the newest ${name} build`);
   expect(aim.line).toBe(`Installs the newest ${name} build of Heinzelmännchen and heinzel-sm 0.4.5, then restarts`);
   expect(`${aim.label} ${aim.line}`).not.toContain("0.9.94");
@@ -151,7 +151,7 @@ it("sorts the plugins once: what changes, what is already newest, what moves, wh
       plugin("heinzel-google", "0.9.17", { moves_to: "heinzel-google>=0.9.17", detail: "Installed from git; …" }),
       plugin("heinzel-acme", "0.2.0", { action: "kept", detail: "Kept by your choice." }),
       plugin("heinzel-gone", "0.1.0", { action: "unreadable", detail: "Can't read its repository." }),
-      plugin("heinzel-edge", "0.3.0", { action: "refresh" }),
+      plugin("heinzel-sample", "0.3.0", { action: "refresh" }),
     ]),
     { auto },
   );
@@ -161,5 +161,5 @@ it("sorts the plugins once: what changes, what is already newest, what moves, wh
   expect(names(aim.current)).toEqual(["heinzel-clock"]);
   expect(names(aim.migrating)).toEqual(["heinzel-google"]);
   expect(names(aim.staying)).toEqual(["heinzel-acme", "heinzel-gone"]);
-  expect(names(aim.refreshed)).toEqual(["heinzel-edge"]);
+  expect(names(aim.refreshed)).toEqual(["heinzel-sample"]);
 });

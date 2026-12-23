@@ -62,19 +62,19 @@ def test_wheel_source_checks_the_selected_hash(tmp_path):
 
 
 RELEASE = "https://github.com/helmut-hoffer-von-ankershoffen/heinzel/releases/download/v0.4.0rc1"
-EDGE_URL = f"{RELEASE}/heinzel-0.4.0rc1-py3-none-any.whl"
+DEV_URL = f"{RELEASE}/heinzel-0.4.0rc1-py3-none-any.whl"
 
 
 def test_a_release_wheel_url_as_uv_records_it_matches_only_once_its_installed_bytes_are_proven(tmp_path):
     """uv records `URL` with an empty `archive_info` for `URL#sha256=D`: the record alone can't bind the bytes."""
     digest = "a" * 64
-    distribution(tmp_path, "heinzel", "0.4.0rc1", {"url": EDGE_URL, "archive_info": {}})
-    selected = [f"heinzel @ {EDGE_URL}#sha256={digest}"]
+    distribution(tmp_path, "heinzel", "0.4.0rc1", {"url": DEV_URL, "archive_info": {}})
+    selected = [f"heinzel @ {DEV_URL}#sha256={digest}"]
     with pytest.raises(HeinzelError, match="does not match the selected sources"):
         inspect_requirements(tmp_path, selected, "0.4.0rc1")
-    proven = frozenset({(EDGE_URL, digest)})
+    proven = frozenset({(DEV_URL, digest)})
     assert inspect_requirements(tmp_path, selected, "0.4.0rc1", proven=proven) == {"heinzel": "0.4.0rc1"}
-    for other in (frozenset({(EDGE_URL, "b" * 64)}), frozenset({(EDGE_URL.replace("rc1", "rc2"), digest)})):
+    for other in (frozenset({(DEV_URL, "b" * 64)}), frozenset({(DEV_URL.replace("rc1", "rc2"), digest)})):
         with pytest.raises(HeinzelError, match="does not match the selected sources"):
             inspect_requirements(tmp_path, selected, "0.4.0rc1", proven=other)
 
@@ -82,10 +82,10 @@ def test_a_release_wheel_url_as_uv_records_it_matches_only_once_its_installed_by
 @pytest.mark.parametrize(
     "direct",
     [
-        {"url": EDGE_URL, "archive_info": {"hashes": {"sha256": "b" * 64}}},
-        {"url": EDGE_URL, "archive_info": {"hash": f"sha256={'b' * 64}"}},
-        {"url": f"{EDGE_URL}#sha256={'b' * 64}", "archive_info": {}},
-        {"url": EDGE_URL},
+        {"url": DEV_URL, "archive_info": {"hashes": {"sha256": "b" * 64}}},
+        {"url": DEV_URL, "archive_info": {"hash": f"sha256={'b' * 64}"}},
+        {"url": f"{DEV_URL}#sha256={'b' * 64}", "archive_info": {}},
+        {"url": DEV_URL},
     ],
     ids=["other-hashes", "other-hash", "other-fragment", "no-archive-info"],
 )
@@ -94,7 +94,7 @@ def test_a_proof_never_overrides_a_source_record_that_names_another_digest(tmp_p
     distribution(tmp_path, "heinzel", "0.4.0rc1", direct)
     with pytest.raises(HeinzelError, match="does not match the selected sources"):
         inspect_requirements(
-            tmp_path, [f"heinzel @ {EDGE_URL}#sha256={digest}"], "0.4.0rc1", proven=frozenset({(EDGE_URL, digest)})
+            tmp_path, [f"heinzel @ {DEV_URL}#sha256={digest}"], "0.4.0rc1", proven=frozenset({(DEV_URL, digest)})
         )
 
 

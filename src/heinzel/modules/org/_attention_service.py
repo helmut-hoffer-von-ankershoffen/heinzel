@@ -14,6 +14,7 @@ __lazy_modules__ = [
     "heinzel.modules.org._agenda",
     "heinzel.modules.org._attention_choosing",
     "heinzel.modules.org._attention_consent",
+    "heinzel.modules.org._attention_done",
     "heinzel.modules.org._attention_effects",
     "heinzel.modules.org._attention_notice",
     "heinzel.modules.org._attention_old",
@@ -58,6 +59,7 @@ from heinzel.modules.org._attention_consent import (
     no_calendar,
     unanswerable,
 )
+from heinzel.modules.org._attention_done import history, within_moments
 from heinzel.modules.org._attention_drafts import (
     Draft,
     Writes,
@@ -69,7 +71,7 @@ from heinzel.modules.org._attention_drafts import (
 from heinzel.modules.org._attention_effects import acted, approved
 from heinzel.modules.org._attention_notice import naming, notice_of
 from heinzel.modules.org._attention_old import asked_about, dated, from_old, plain, served
-from heinzel.modules.org._attention_store import Record, Store, history, opened, within_moments
+from heinzel.modules.org._attention_store import Record, Store, opened
 from heinzel.modules.org._attention_week import acted as week_acted
 from heinzel.modules.org._attention_week import note
 from heinzel.modules.org._extend_followup import Extension, Way

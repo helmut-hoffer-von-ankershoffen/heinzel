@@ -1,19 +1,11 @@
 """What an event of the calendar is for the meeting display: a meeting, a plan of mine, a block without others."""
 
-import re
 from datetime import timedelta
 
 from heinzel.spec._calendar import Event
 from heinzel.spec._text import clean_text
 
 TEXT_LIMIT = 120
-
-AS_OF = " \u00b7 as of "
-"""Between a title and the time its calendar was read, while that can't be read; the apps know it too."""
-_AGE = re.compile(r"as of (?:\w+ )?\d\d:\d\d")
-
-PRIVATE_TITLE = "Private meeting"
-"""What a notification calls a meeting the calendar marks private: it stands on a locked or shared screen."""
 
 COUNTED_KINDS = frozenset({"default", "from_gmail"})
 """Event kinds that are meetings; focus time, out of office, working location, tasks and birthdays are not."""
@@ -74,18 +66,6 @@ def line(text: str) -> str:
 
 def title_of(event: Event) -> str:
     return line(event.title) or "(no title)"
-
-
-def age_in(line: str | None) -> str | None:
-    """The "as of 09:40" a title ends with or a place line begins with; a title that says "as of March" has none."""
-    parts = (line or "").split(" \u00b7 ")
-    return next((part for part in (parts[0], parts[-1]) if _AGE.fullmatch(part)), None)
-
-
-def without_age(title: str) -> str:
-    """The title as the calendar has it."""
-    age = age_in(title)
-    return title if age is None else title.removesuffix(f" \u00b7 {age}")
 
 
 def link_of(event: Event) -> str | None:

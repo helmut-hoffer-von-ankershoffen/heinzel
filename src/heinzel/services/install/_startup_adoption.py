@@ -33,6 +33,7 @@ from packaging.requirements import InvalidRequirement, Requirement
 from packaging.utils import InvalidWheelFilename, canonicalize_name, parse_wheel_filename
 from packaging.version import InvalidVersion, Version
 
+from heinzel.services.install._bytecode import is_bytecode
 from heinzel.services.install._installation_continuity import (
     DIRECTORY,
     FLAGS,
@@ -97,7 +98,7 @@ class CoreRelease:
     origin: str
     """Where the wheel's bytes came from: `app-artifacts` or `release`."""
     url: str | None = None
-    """The release's own wheel URL when the bytes were read from it with the digest GitHub names (the edge channel,
+    """The release's own wheel URL when the bytes were read from it with the digest GitHub names (Dev and Beta,
     ADR 0114): the receipt and the core's source record may name it. None for a wheel a verified profile names."""
     targets: Mapping[str, str] = field(default_factory=lambda: cast("dict[str, str]", {}))
     """Each script's entry point as the wheel's `entry_points.txt` writes it: `module:function`."""
@@ -226,7 +227,8 @@ def _listed(
 ) -> dict[str, tuple[str, int] | None]:
     """Add what one distribution's `RECORD` lists, and return it: each path beneath the tool, its sha256 and size.
 
-    Only the `RECORD` itself and bytecode may be listed without a hash; a path listed twice is refused.
+    Only the `RECORD` itself and what lies in a `__pycache__` may be listed without a hash; a path listed twice is
+    refused.
 
     Raises:
         AdoptionRefusedError: If the `RECORD` is missing, malformed, or lists a path twice or outside the tool.
@@ -244,7 +246,7 @@ def _listed(
         if key in listed:
             _refuse(f"{key} is listed by more than one RECORD")
         if not digest:
-            if key != own and not key.endswith((".pyc", ".pyo")):
+            if key != own and not _compiled(key):
                 _refuse(f"the RECORD of {folder} lists {key} without a hash")
             listed[key] = mine[key] = None
         elif not _HASH.fullmatch(digest) or not size.isdecimal():
@@ -252,6 +254,12 @@ def _listed(
         else:
             listed[key] = mine[key] = (digest, int(size))
     return mine
+
+
+def _compiled(key: str) -> bool:
+    """Whether `key` is compiled code Python writes by itself, which no proof reads (ADR 0108)."""
+    folder, _, name = key.rpartition("/")
+    return is_bytecode(folder, name)
 
 
 class _Walk(Observation):
@@ -556,7 +564,7 @@ def _distributions(site: Path, budget: list[int]) -> dict[str, _Distribution]:
 
 _ENTRY_KEYS = frozenset({"name", "extras", "specifier", "git"})
 """What a requirement in the receipt may say: an index requirement, or a git source the source rules then check. The
-core may also name a URL, and `prove` holds it to its release's own wheel (the edge channel, ADR 0114)."""
+core may also name a URL, and `prove` holds it to its release's own wheel (Dev and Beta, ADR 0114)."""
 
 
 def _requirements(receipt: Mapping[str, object]) -> list[Requirement]:
@@ -592,7 +600,7 @@ def _walked(prefix: Path, listed: Mapping[str, tuple[str, int] | None], budget: 
         walk.visit(root, "")
     finally:
         os.close(root)
-    missing = sorted(key for key in listed if key not in walk.seen and not key.endswith((".pyc", ".pyo")))
+    missing = sorted(key for key in listed if key not in walk.seen and not _compiled(key))
     if missing:
         _refuse(f"{missing[0]} is listed by its package but missing")
     return len(walk.seen)
@@ -660,7 +668,7 @@ def prove(prefix: Path, receipt: Mapping[str, object], trust: StartupTrust) -> d
 def prove_release_wheel(prefix: Path, release: CoreRelease) -> None:
     """Prove the installed core is the bytes of `release`: its `RECORD` lists exactly the wheel's files, each hashes so.
 
-    The check after an install from the release's own wheel URL (the edge channel, ADR 0114), where neither uv's
+    The check after an install from the release's own wheel URL (Dev and Beta, ADR 0114), where neither uv's
     source record nor uv itself binds the bytes to the digest. Only the core is read; nothing is started or written.
 
     Raises:

@@ -17,7 +17,7 @@ from heinzel.services.install import _chosen_wheel
 
 pytestmark = pytest.mark.unit
 RELEASES = "https://github.com/helmut-hoffer-von-ankershoffen/heinzel/releases/download"
-EDGE_WHEEL = CorePin("url", "heinzel", ref=f"{RELEASES}/v0.9.99rc18/heinzel-0.9.99rc18-py3-none-any.whl")
+DEV_WHEEL = CorePin("url", "heinzel", ref=f"{RELEASES}/v0.9.99rc18/heinzel-0.9.99rc18-py3-none-any.whl")
 FOREIGN_WHEEL = CorePin("url", "heinzel", ref="https://example.test/heinzel-0.9.99rc18-py3-none-any.whl")
 
 
@@ -27,13 +27,13 @@ FOREIGN_WHEEL = CorePin("url", "heinzel", ref="https://example.test/heinzel-0.9.
         (Settings(auto_update=True, update_check=True), CorePin("index", "heinzel"), True),
         (Settings(auto_update=False, update_check=True), CorePin("index", "heinzel"), False),
         (Settings(auto_update=True, update_check=False), CorePin("index", "heinzel"), False),
-        # The channels the scheduler moves hz on: the app follows on both, on edge also from its own release wheel.
-        (Settings(auto_update=True, update_check=True, update_channel="edge"), CorePin("index", "heinzel"), True),
-        (Settings(auto_update=True, update_check=True, update_channel="edge"), EDGE_WHEEL, True),
-        (Settings(auto_update=False, update_check=True, update_channel="edge"), EDGE_WHEEL, False),
-        (Settings(auto_update=True, update_check=False, update_channel="edge"), EDGE_WHEEL, False),
-        (Settings(auto_update=True, update_check=True), EDGE_WHEEL, True),  # went back to Stable: hz's own wheel
-        (Settings(auto_update=True, update_check=True, update_channel="edge"), FOREIGN_WHEEL, False),
+        # The channels the scheduler moves hz on: the app follows on both, on Dev also from its own release wheel.
+        (Settings(auto_update=True, update_check=True, update_channel="dev"), CorePin("index", "heinzel"), True),
+        (Settings(auto_update=True, update_check=True, update_channel="dev"), DEV_WHEEL, True),
+        (Settings(auto_update=False, update_check=True, update_channel="dev"), DEV_WHEEL, False),
+        (Settings(auto_update=True, update_check=False, update_channel="dev"), DEV_WHEEL, False),
+        (Settings(auto_update=True, update_check=True), DEV_WHEEL, True),  # went back to Stable: hz's own wheel
+        (Settings(auto_update=True, update_check=True, update_channel="dev"), FOREIGN_WHEEL, False),
         (Settings(auto_update=True, update_check=True, update_channel="main"), CorePin("index", "heinzel"), False),
         (Settings(auto_update=True, update_check=True), CorePin("index", "heinzel==0.9.21", ref="==0.9.21"), False),
     ],
@@ -43,8 +43,8 @@ def test_exit_refresh_respects_current_settings_and_core_source(monkeypatch, tmp
     config = SimpleNamespace(
         reread=lambda: SimpleNamespace(settings=lambda *_args: settings.model_copy(update={"state_dir": tmp_path}))
     )
-    if pin == EDGE_WHEEL and settings.update_channel == "stable":
-        _chosen_wheel.note_own(tmp_path, EDGE_WHEEL.ref)
+    if pin == DEV_WHEEL and settings.update_channel == "stable":
+        _chosen_wheel.note_own(tmp_path, DEV_WHEEL.ref)
     installation = SimpleNamespace(core_pin=lambda: pin, tool_entrypoints=lambda: (executable,))
     kernel = SimpleNamespace(config=config, resolve=lambda _service: installation)
     install = Mock(side_effect=["deferred", "updated"])
