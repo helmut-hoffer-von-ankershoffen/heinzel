@@ -313,6 +313,13 @@ NOT_MAKE = {  # workflow: {start of the step's command: why}
         "uv run --no-build --frozen --script scripts/source_review.py": "the guard and the tool-free review",
         ': "source-review final identity"': "rechecks the pull request and the protected ref on a fresh runner",
     },
+    "moved-clock.yml": {
+        "python3 -I scripts/moved_clock.py": "says whether a dated sample changed, and keeps the one issue",
+        "uv run --frozen --no-sync --no-build python scripts/ci_node.py": "selects the locked Node, as ci.yml does",
+        "uv run --frozen --no-sync --no-build python scripts/moved_clock.py run": (
+            "moves the clock of a disposable machine, which no make target may do on a person's"
+        ),
+    },
     "channel-file.yml": {
         "mkdir work": "reads the newest Beta and Dev from the published releases and the file online now",
         'test -n "$CHANNEL_KEY"': "signs the content with the environment's key, which no make target may see",

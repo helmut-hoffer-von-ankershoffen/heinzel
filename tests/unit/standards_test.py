@@ -168,6 +168,8 @@ CORE_ONLY = {  # path: why plugins don't get it
     ".github/workflows/release-freeze.yml": "freezes Core's main for its release candidate; plugins have no candidate",
     "scripts/release_base.py": "chooses the base of Core's release candidates (ADR 0114), which plugins don't cut",
     "scripts/release_feed.py": "writes the signed file of Core's Beta and Dev (ADR 0114); plugins have no channels",
+    ".github/workflows/moved-clock.yml": "runs Core's own suite some days ahead; a plugin's suite is small",
+    "scripts/moved_clock.py": "moves the clock for that run of Core's suite",
     ".github/workflows/channel-file.yml": "signs and publishes that file for Core (ADR 0114); plugins have none",
     ".github/workflows/accept-build.yml": "accepts one Core build for the channel Dev; plugins have no channels",
     ".github/workflows/stable-update.yml": "updates a clean Mac from Core's Stable and back; plugins have none",

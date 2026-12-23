@@ -90,6 +90,7 @@ tests/unit/mac_runner_routing_test.py
 tests/unit/main_batch_test.py
 tests/unit/merge_gate_test.py
 tests/unit/mkdocs_hooks_test.py
+tests/unit/moved_clock_test.py
 tests/unit/plugin_tooling_test.py
 tests/unit/pypi_description_test.py
 tests/unit/quarantine_test.py
