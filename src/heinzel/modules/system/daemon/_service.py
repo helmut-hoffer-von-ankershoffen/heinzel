@@ -12,6 +12,7 @@ __lazy_modules__ = [
     "heinzel.modules.system.daemon._abandoned_mutation",
     "heinzel.modules.system.daemon._alarming",
     "heinzel.modules.system.daemon._handover_files",
+    "heinzel.modules.system.daemon._idle",
     "heinzel.modules.system.daemon._jobs",
     "heinzel.modules.system.daemon._ledger",
     "heinzel.modules.system.daemon._manager_commands",
@@ -90,6 +91,7 @@ from heinzel.modules.system.daemon._handover_request import (
 )
 from heinzel.modules.system.daemon._handover_request import HandoverRequests as _HandoverRequest
 from heinzel.modules.system.daemon._handover_request import heartbeat_covers as _heartbeat_covers
+from heinzel.modules.system.daemon._idle import idle, liveness_checks
 from heinzel.modules.system.daemon._jobs import Due, Job
 from heinzel.modules.system.daemon._ledger import Ledger
 from heinzel.modules.system.daemon._lifecycle_repair import LifecycleRepair as _LifecycleRepair
@@ -916,7 +918,12 @@ class DaemonService(_Quiescence, _HandoverRequest, _Removal, _Resident, _UnitPla
         except (OSError, ValueError, HeinzelError):
             owned = False
         resident = resident_view(heartbeat, self._clock()) if installed else ResidentView()
+        alive, pending = resident.supervisor is not None or self._mode() != "resident", self._handover_pending()
+        beat = self._state_timestamp(heartbeat, "last_tick")
+        still = idle(jobs, self._clock(), self._zone, pending=pending, alive=alive, beat=beat) if loaded else None
         return DaemonStatus(
+            idle=still.line if still else None,
+            idle_fix=still.fix if still else None,
             mode=self._mode() if installed else None,
             supervisor=resident.supervisor,
             tasks=resident.tasks,
@@ -929,7 +936,7 @@ class DaemonService(_Quiescence, _HandoverRequest, _Removal, _Resident, _UnitPla
             paused=self.paused,
             interval_minutes=int(recorded["interval_minutes"]) if "interval_minutes" in recorded else None,
             executable=Path(str(recorded["executable"])) if "executable" in recorded else None,
-            last_tick=self._state_timestamp(heartbeat, "last_tick"),
+            last_tick=beat,
             last_tick_interval_minutes=tick_interval,
             jobs=len(jobs),
             failing=[
@@ -1051,7 +1058,9 @@ class DaemonService(_Quiescence, _HandoverRequest, _Removal, _Resident, _UnitPla
             ]
         else:
             checks = [Check(name="daemon", status=Status.UP, detail=f"loaded, every {status.interval_minutes} minutes")]
-            checks.append(self._freshness(status))
+            since = status.last_tick or self._timestamp("install.json", "installed_at")
+            stale = STALE_TICKS * timedelta(minutes=status.interval_minutes or DEFAULT_INTERVAL)
+            checks += liveness_checks(status, since, self._clock(), stale)
         if status.paused:
             checks.append(
                 Check(name="paused", status=Status.DEGRADED, detail="ticks are paused", fix="hz system daemon resume")
@@ -1632,18 +1641,6 @@ class DaemonService(_Quiescence, _HandoverRequest, _Removal, _Resident, _UnitPla
 
     def _interval(self) -> int:
         return int(self._read_state("install.json").get("interval_minutes", DEFAULT_INTERVAL))
-
-    def _freshness(self, status: DaemonStatus) -> Check:
-        interval = timedelta(minutes=status.interval_minutes or DEFAULT_INTERVAL)
-        since = status.last_tick or self._timestamp("install.json", "installed_at")
-        if status.paused or since is None or self._clock() - since <= STALE_TICKS * interval:
-            return Check(name="last tick", status=Status.UP, detail=str(status.last_tick or "none yet"))
-        return Check(
-            name="last tick",
-            status=Status.DEGRADED,
-            detail=f"no tick since {status.last_tick or 'installation'}",
-            fix="See `hz system daemon logs`; on macOS check Login Items in System Settings",
-        )
 
     def _minutes(self, interval: timedelta) -> int:
         minutes, remainder = divmod(int(interval.total_seconds()), 60)
