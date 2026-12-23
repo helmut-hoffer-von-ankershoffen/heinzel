@@ -179,7 +179,7 @@ def read_events(  # noqa: PLR0913, PLR0917 - what is read, from where, and how f
         raise HeinzelError(msg) from None
     if read.warnings and not read.complete and not read.events and read.chosen:
         raise HeinzelError(read.warnings[0])
-    return read.found(provider=adapter, home=home, at=now)
+    return read.found(provider=adapter, home=home, at=now, until=window.until)
 
 
 class _Request(BaseModel):
