@@ -628,14 +628,6 @@ class DaemonService(_Quiescence, _HandoverRequest, _Removal, _Resident, _UnitPla
         except (OSError, ValueError, HeinzelError):
             return False
 
-    def _launchd_session(self) -> str | None:
-        """The launchd session this process runs in (`Aqua` on the desktop), or None when launchctl doesn't say."""
-        try:
-            result = self._quiescence_probe(["/bin/launchctl", "managername"])
-        except (HeinzelError, OSError):
-            return None
-        return result.stdout.strip() or None if result.returncode == 0 and not result.truncated else None
-
     def _require_desktop_session(self, phases: Phases) -> None:
         """A macOS login service can only be registered from the person's desktop session.
 

@@ -8,7 +8,7 @@ from it) says where the plugin came from. A skip and a keep differ by one marker
 the repository can be read.
 """
 
-__lazy_modules__ = ["heinzel.modules.system.updater._announced"]
+__lazy_modules__ = ["heinzel.modules.system.plugin._probe", "heinzel.modules.system.updater._announced"]
 
 import json
 import zipfile
@@ -22,6 +22,7 @@ from packaging.utils import canonicalize_name
 
 from heinzel.kernel import CorePin, Installation
 from heinzel.kernel._install_source import KEPT_FOLDER, KEPT_SOURCE, is_kept_copy
+from heinzel.modules.system.plugin._probe import SIGN_IN_UNREADABLE, keepable
 from heinzel.modules.system.updater._announced import installed_distribution
 
 ONCE = "once"
@@ -46,11 +47,6 @@ def unreadable(pins: list[CorePin], probe: Probe | None, skip: Collection[str] =
     return found
 
 
-def transient(reason: str) -> bool:
-    """Whether a reason is the network's, which passes by itself; never a ground to keep a plugin for good."""
-    return reason.endswith("(network error)")
-
-
 def refusal(found: dict[str, str], skipping: Collection[str] = ()) -> str:
     """Why an update that was not told to skip these plugins stops, and how to tell it."""
     lines = [f"Can't read the repository of {name}: {reason}." for name, reason in sorted(found.items())]
@@ -59,11 +55,13 @@ def refusal(found: dict[str, str], skipping: Collection[str] = ()) -> str:
         "Nothing was updated.",
         f"To update everything else and keep the installed version, this once: hz system update --skip {skip}",
     ]
-    if lasting := sorted(name for name, reason in found.items() if not transient(reason)):
+    if lasting := sorted(name for name, reason in found.items() if keepable(reason)):
         keep = " && ".join(f"{KEEP_COMMAND} {name}" for name in lasting)
         lines.append(f"To keep it for every update, automatic ones too, and before adding or removing plugins: {keep}")
-    else:
+    elif any(reason != SIGN_IN_UNREADABLE for reason in found.values()):
         lines.append("Or try again once the network is back.")
+    else:
+        return "\n".join(lines)  # nothing is wrong with the plugins: no Skip to offer in the app
     return "\n".join([*lines, "In the app: Updates, Review update details, then Skip."])
 
 

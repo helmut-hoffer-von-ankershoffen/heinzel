@@ -11,6 +11,7 @@ from packaging.utils import canonicalize_name
 from heinzel import HeinzelError
 from heinzel.kernel import Installation
 from heinzel.kernel._install_source import cut_short_change, missing_kept_copies
+from heinzel.modules.system.plugin._probe import keepable
 
 
 def distributions_in_spec(spec: str) -> set[str]:
@@ -90,7 +91,7 @@ def _keep_hint(installation: Installation, probe: Callable[[str], str | None], c
             continue
         name = str(canonicalize_name(pin.name.partition("[")[0]))
         lines.append(f"Can't read the repository of {name}: {reason}.")
-        if not reason.endswith("(network error)"):
+        if keepable(reason):
             names.append(name)
     if names:
         keep = " && ".join(f"hz system keep {name}" for name in names)

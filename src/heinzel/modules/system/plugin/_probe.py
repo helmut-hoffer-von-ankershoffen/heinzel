@@ -6,6 +6,7 @@ A repository that was public when a plugin was added can later be private, renam
 __lazy_modules__ = ["heinzel.modules.system.plugin._sources"]
 
 import subprocess
+import sys
 from urllib.parse import urlsplit
 
 from heinzel._adapter_system import SYSTEM_RUNNER
@@ -19,6 +20,16 @@ PROBE_SECONDS = 20.0
 _NETWORK = ("could not resolve host", "failed to connect", "couldn't connect", "timed out", "network is", "ssl", "tls")
 _MISSING = ("repository not found", "not found", "404", "does not appear to be a git repository")
 _REFUSED = ("authentication failed", "could not read username", "terminal prompts disabled", "403", "denied")
+_NO_CREDENTIAL = "could not read username"
+"""Git's words when no helper gave it a sign-in at all; a sign-in that is read and refused gets other words."""
+_KEYCHAIN_CLOSED = ("user interaction is not allowed", "-25308")
+
+SIGN_IN_UNREADABLE = "this session can't read the GitHub sign-in; run this in the hz app or in a terminal on that Mac"
+
+
+def keepable(reason: str) -> bool:
+    """Whether a reason lasts, so keeping the plugin helps: not the network's and not this session's."""
+    return not reason.endswith("(network error)") and reason != SIGN_IN_UNREADABLE
 
 
 def classify(output: str) -> str:
@@ -33,7 +44,24 @@ def classify(output: str) -> str:
     return "git couldn't read the repository"
 
 
-def probe_github(url: str, runner: ProcessRunner = SYSTEM_RUNNER) -> str | None:
+def _sign_in_closed(said: str, runner: ProcessRunner, environment: dict[str, str]) -> bool:
+    """Whether no sign-in was read because macOS keeps the login keychain closed to this session (SSH).
+
+    No token is asked for: git's own words tell that none came, launchctl which session this is.
+    """
+    text = said.lower()
+    if _NO_CREDENTIAL not in text:
+        return False
+    if any(sign in text for sign in _KEYCHAIN_CLOSED):
+        return True
+    try:
+        session = runner.run(["/bin/launchctl", "managername"], timeout=PROBE_SECONDS, env=environment)
+    except (OSError, subprocess.TimeoutExpired):
+        return False
+    return session.returncode == 0 and session.stdout.strip() not in ("", "Aqua")
+
+
+def probe_github(url: str, runner: ProcessRunner = SYSTEM_RUNNER, platform: str = sys.platform) -> str | None:
     """Why the github.com repository at `url` can't be read; None when it can. Other hosts are not asked."""
     if urlsplit(url).hostname != "github.com":
         return None
@@ -49,4 +77,8 @@ def probe_github(url: str, runner: ProcessRunner = SYSTEM_RUNNER) -> str | None:
         return "GitHub didn't answer in time (network error)"
     except OSError:
         return None  # no git here: the install says what is missing
-    return None if result.returncode == 0 else classify(result.stderr)
+    if result.returncode == 0:
+        return None
+    if platform == "darwin" and _sign_in_closed(result.stderr, runner, environment):
+        return SIGN_IN_UNREADABLE
+    return classify(result.stderr)
