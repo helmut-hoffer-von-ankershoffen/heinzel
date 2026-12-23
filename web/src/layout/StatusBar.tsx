@@ -205,10 +205,6 @@ function MeetingItem({ now, onOpen, panelOpen }: Readonly<{ now: Date; onOpen: (
   );
 }
 
-/** On a phone each item is as tall as the bar and wide enough for a thumb; fewer fit, the rest is under More. */
-const THUMB_SIZED =
-  "[&_[data-footer-content]_button]:min-h-11 [&_[data-footer-content]_button]:min-w-9 [&_[data-footer-content]_button]:justify-center";
-
 export function StatusBar({
   onOpenCalendar = () => {},
   calendarOpen = false,
@@ -230,9 +226,10 @@ export function StatusBar({
       <div className="flex h-12 shrink-0 items-center border-t-[0.5px] border-foreground/20">
         {navigation}
         <FooterLayout
+          thumb={navigation !== undefined}
           className={cn(
             "h-full flex-1 overflow-visible text-ui text-muted-foreground",
-            navigation ? cn("gap-0.5 pr-1", THUMB_SIZED) : "gap-2 px-4",
+            navigation ? "gap-0.5 pr-1" : "gap-2 px-4",
           )}
         >
           {/* On a phone the items stand at the right edge, whichever of them are there. */}
@@ -264,8 +261,9 @@ export function StatusBar({
             <HealthStatus />
           </FooterPart>
           {/* Even the generic error promotion keeps this contribution below the version priority. */}
-          {/* On a phone nothing comes before the countdown, whatever a plugin asks for its item. */}
-          <FooterPart id="@meeting" priority={navigation ? 2000 : 725}>
+          {/* On a phone the countdown has a fixed place, whatever a plugin asks for its item. The navigation leaves room
+              for it (phoneBar.ts); a footer that measured itself before the navigation gave way must not hide it. */}
+          <FooterPart id="@meeting" priority={725} pinned={navigation !== undefined}>
             <MeetingItem now={now} onOpen={onOpenCalendar} panelOpen={calendarOpen} />
           </FooterPart>
           <FooterMore />

@@ -172,6 +172,24 @@ describe("what the bar gives up with larger text", () => {
         }
   });
 
+  it("never puts the countdown under More, also while the footer has measured less room than it needs", async () => {
+    // Beside a navigation that has not given way yet: 50 px for items of 36.
+    vi.spyOn(Element.prototype, "getBoundingClientRect").mockImplementation(function (this: Element) {
+      const width = this.tagName === "FOOTER" ? 50 : this.hasAttribute("data-footer-content") ? 36 : 0;
+      return new DOMRect(0, 0, width, 24);
+    });
+    mockApi(answers);
+    renderAt("/doctor");
+    await quick();
+    const footer = await screen.findByRole("contentinfo");
+    const part = (id: string) => footer.querySelector(`[data-footer-part="${id}"]`);
+    await waitFor(() => expect(part("@health")).toHaveAttribute("data-footer-hidden", "overflow"));
+    expect(part("@meeting")).not.toHaveAttribute("inert");
+    expect(part("@meeting")).not.toHaveAttribute("data-footer-hidden");
+    expect(part("@more")).not.toHaveAttribute("inert");
+    vi.restoreAllMocks();
+  });
+
   it("measures its own button, and has in the drawer by name what left the bar", async () => {
     const measured = vi
       .spyOn(HTMLButtonElement.prototype, "getBoundingClientRect")

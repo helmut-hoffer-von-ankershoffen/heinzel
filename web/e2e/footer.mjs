@@ -2,11 +2,15 @@
 import assert from "node:assert/strict";
 import { mkdirSync } from "node:fs";
 import { join } from "node:path";
-import { chromium } from "playwright-core";
+import { chromium, webkit } from "playwright-core";
 import { fetchOnce } from "./fetch-once.mjs";
 import { verifyLayers } from "./layers.mjs";
 
+/** Under this width there is no rail: the navigation leads the bottom bar, and the footer has the rest of it. */
+const PHONE = 480;
+
 export function navigationFolded() {
+  if (innerWidth < 480) return document.querySelector("[data-phone-navigation]") !== null;
   const sidebar = document.querySelector("aside");
   // The final animated pixel can make a hidden clock fit again between the geometry snapshot and More's click.
   return (
@@ -168,7 +172,13 @@ export async function verifyFooter(page, shots, proofItems = false) {
         left: part.getBoundingClientRect().left,
         right: part.getBoundingClientRect().right,
       }));
+      const quick = document.querySelector("[data-phone-navigation]");
       return {
+        navigation: quick && {
+          left: quick.getBoundingClientRect().left,
+          right: quick.getBoundingClientRect().right,
+          paddingLeft: Number.parseFloat(getComputedStyle(quick).paddingLeft),
+        },
         left: bounds.left,
         right: bounds.right,
         paddingLeft: Number.parseFloat(style.paddingLeft),
@@ -179,24 +189,45 @@ export async function verifyFooter(page, shots, proofItems = false) {
     });
     assert.ok(!geometry.text.includes("🐻"));
     assert.ok(geometry.left >= 0 && geometry.right <= width + 1);
-    assert.ok(
-      Math.abs(geometry.paddingLeft - geometry.paddingRight) <= 1,
-      `Footer edge padding should be symmetrical at ${width}px: ${geometry.paddingLeft}px vs ${geometry.paddingRight}px`,
+    // The bar's two edges are alike. On a phone the bar begins with the navigation and only ends with the footer, so its
+    // left edge is the navigation's; the footer starts right beside it, never over it.
+    const phone = width < PHONE;
+    assert.equal(
+      geometry.navigation !== null,
+      phone,
+      `The navigation is in the bar only on a phone, not at ${width}px`,
     );
+    const leftEdge = phone ? geometry.navigation.left + geometry.navigation.paddingLeft : geometry.paddingLeft;
+    assert.ok(
+      Math.abs(leftEdge - geometry.paddingRight) <= 1,
+      `The bar's edges should be symmetrical at ${width}px: ${leftEdge}px vs ${geometry.paddingRight}px`,
+    );
+    if (phone)
+      assert.ok(geometry.navigation.right <= geometry.left + 1, `The footer covers the navigation at ${width}px`);
     const shown = geometry.parts.filter((part) => !part.hidden);
     for (let index = 1; index < shown.length; index++)
       assert.ok(shown[index - 1].right <= shown[index].left + 1, `Footer controls overlap at ${width}px`);
-    if (width > 240) assert.equal(shown[0]?.id, "@version", JSON.stringify({ width, geometry }));
     const hidden = geometry.parts.filter((part) => part.overflow);
-    if (proofItems) {
+    if (phone) {
+      // Beside the navigation the room is for the countdown to the next meeting, whatever a plugin asks for its item.
+      // The version is the first to give way, and everything that did is under More, which is opened below.
       assert.ok(
-        shown.some((part) => part.id === "probe:local-time"),
-        `Clock must stay visible at ${width}px: ${JSON.stringify(geometry)}`,
+        shown.some((part) => part.id === "@meeting"),
+        `The countdown must stay visible at ${width}px: ${JSON.stringify(geometry)}`,
       );
-      if (width === 390)
+      assert.ok(
+        hidden.some((part) => part.id === "@version"),
+        `The version is under More at ${width}px: ${JSON.stringify(geometry)}`,
+      );
+    } else assert.equal(shown[0]?.id, "@version", JSON.stringify({ width, geometry }));
+    if (proofItems) {
+      // A clock with the highest priority keeps its place in a whole footer; beside a phone's navigation it may be
+      // under More, like the item after it, but never nowhere.
+      const reachable = [...shown, ...hidden];
+      for (const id of phone ? ["probe:local-time", "probe:status-0"] : ["probe:local-time"])
         assert.ok(
-          shown.some((part) => part.id === "probe:status-0"),
-          "Declared priority also retains a non-clock item",
+          (phone ? reachable : shown).some((part) => part.id === id),
+          `${id} must ${phone ? "be in the bar or under More" : "stay visible"} at ${width}px: ${JSON.stringify(geometry)}`,
         );
       if (width <= 360) assert.ok(hidden.length > 0, `Another control must overflow at ${width}px`);
     }
@@ -409,18 +440,24 @@ export async function verifyFooter(page, shots, proofItems = false) {
 
 // Input stays in stdin so the session fragment is never a command argument or a printed diagnostic.
 if (process.argv[1]?.endsWith("/footer.mjs")) {
-  let input = "";
-  for await (const chunk of process.stdin) input += chunk;
-  const { url, shots } = JSON.parse(input);
+  // Or URL SCREENSHOT_DIR webkit, as the other drivers take them.
+  let given = { url: process.argv[2], shots: process.argv[3] };
+  if (!given.url) {
+    let input = "";
+    for await (const chunk of process.stdin) input += chunk;
+    given = JSON.parse(input);
+  }
+  const { url, shots } = given;
+  const inWebKit = process.argv[4] === "webkit";
   if (shots) mkdirSync(shots, { recursive: true });
   let browser;
   try {
-    browser = await chromium.launch();
+    browser = await (inWebKit ? webkit : chromium).launch();
   } catch {
     browser = await chromium.launch({ channel: "chrome" });
   }
   try {
-    const page = await browser.newPage({ viewport: { width: 1440, height: 900 } });
+    const page = await browser.newPage({ viewport: { width: 1440, height: 900 }, serviceWorkers: "block" });
     await addFooterProofItems(page);
     await page.goto(url);
     await page.locator('[data-footer-part="probe:status-0"]').waitFor();
@@ -429,7 +466,8 @@ if (process.argv[1]?.endsWith("/footer.mjs")) {
     await page.setViewportSize({ width: 1440, height: 900 });
     // Narrow-layout proof folds navigation by design; the existing layer probe starts with a docked player.
     await page.evaluate(() => localStorage.setItem("hz.nav.open", "true"));
-    const layers = await verifyLayers(page, shots, !!shots);
+    // The layer probe closes panes with Escape after a click; WebKit does not focus a clicked button, so it is Chromium's.
+    const layers = inWebKit ? null : await verifyLayers(page, shots, !!shots);
     console.log(JSON.stringify({ native, layers, browser: browser.version() }));
   } finally {
     await browser.close();
