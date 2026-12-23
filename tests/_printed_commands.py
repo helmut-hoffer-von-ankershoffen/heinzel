@@ -15,7 +15,8 @@ documents; `problem()` parses one against the real command tree, without running
 
 Read are the texts of hz, the web app, the Apple and desktop apps, the scripts, the documents, the plugin templates, the
 plugin catalog, the scenes of the documentation and the issue forms. Not covered: a command put together in any other
-way than `f"..."`, `+`, `.format` and `shlex.join`; one in a comment; the older `docs/adr` and `docs/research`.
+way than `f"..."`, `+`, `.format` and `shlex.join`; a wrong first word in the middle of a sentence without backticks,
+which nobody can tell from prose; one in a comment; the older `docs/adr` and `docs/research`.
 
 Typer vendors click, so its objects don't match `click.Group` and `click.UsageError`: they are told apart by name.
 """
@@ -50,7 +51,7 @@ PLUGINS = frozenset({"clock", "tailscale"})
 EXAMPLES = frozenset({"example", "greet", "harbor", "tool"})
 """Modules made up for a text about writing one."""
 LABELS = frozenset({"daemon", "heads.web", "kernel", "modules.system.daemon", "web"})
-"""What the activity page calls hz's own processes and areas: `hz web`."""
+"""What the activity page calls hz's own processes and areas: `hz web`. No groups: `hz web open` is wrong everywhere."""
 GONE = frozenset({"inbox", "receipts", "workflow"})
 """Commands that were planned or renamed: no prose, wherever they stand."""
 HELP_ONLY = frozenset({"ui"})
@@ -104,7 +105,7 @@ def _words(text: str) -> list[str]:
     return words[:end]
 
 
-def problem(command: Printed, root: Any) -> str | None:  # noqa: C901, PLR0911 - one answer per way to be wrong
+def problem(command: Printed, root: Any) -> str | None:  # noqa: C901, PLR0911, PLR0912 - one answer per way to be wrong
     """What is wrong with a command, or None: it parses, or it isn't one."""
     words = _words(command.text)
     group, path = root, ["hz"]
@@ -114,12 +115,14 @@ def problem(command: Printed, root: Any) -> str | None:  # noqa: C901, PLR0911 -
             word = words[0] if command.quoted else words[0].rstrip(".,;:!?)”\"'")
             if _open(word) and len(path) > 1 and (then := [w for w in words[1:2] if w in group.commands]):
                 return f"{' '.join(path)} has no command before {then[0]!r}"
-            if _open(word) or (len(path) == 1 and word in PLUGINS | EXAMPLES | LABELS):
+            if _open(word) or (len(path) == 1 and word in PLUGINS | EXAMPLES):
                 return None  # the program or the reader names the command, or it is none of this tree
+            if len(path) == 1 and word in LABELS and (not words[1:] or words[1] in PROSE or word != words[0]):
+                return None  # a name of the activity page; with a word after it, a command that doesn't exist
             if "/" in word and set(word.split("/")) <= set(group.commands):
                 return None  # several at once: `enable/disable`
             if word not in group.commands:
-                sure = command.quoted or word in GONE
+                sure = command.quoted or word in GONE | LABELS
                 if not sure and (not word or word in PROSE or (len(path) == 1 and not command.alone)):
                     return None
                 return f"{' '.join(path)} has no command {word!r}"
