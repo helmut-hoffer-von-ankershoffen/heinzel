@@ -195,13 +195,13 @@ def test_python_cells_and_apple_build_select_locked_node():
     )
     assert coverage["env"]["UV_NO_SYNC"] == "1"
     test = jobs["test"]
-    assert test["env"]["CI_NODE_GROUP_ARGUMENT"] == "${{ matrix.levels != 'integration' && '--group=build' || '' }}"
+    assert test["env"]["CI_NODE_GROUP_ARGUMENT"] == "${{ matrix.levels == 'unit' && '--group=build' || '' }}"
     selected = next(
         step
         for step in test["steps"]
         if step.get("run") == "uv run --frozen --no-sync --no-build python scripts/ci_node.py"
     )
-    assert selected["if"] == "needs.changes.outputs.affected != 'true' && (matrix.levels != 'integration')"
+    assert selected["if"] == "needs.changes.outputs.affected != 'true' && (matrix.levels == 'unit')"
     bootstrap = next(step for step in test["steps"] if "bootstrap-pyyaml.sh" in step.get("run", ""))
     assert bootstrap["if"] == "needs.changes.outputs.affected != 'true'"  # a focused run tests in the Coverage job
     for mac, run in (("macos-tests", "make test-parallel"), ("macos-apps", "make build-apple-ci")):

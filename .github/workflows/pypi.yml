@@ -46,6 +46,7 @@ jobs:
       - name: Download and independently verify the genuine signed release assets
         env:
           GH_TOKEN: ${{ github.token }}
+          RELEASE_OPERATORS: ${{ vars.RELEASE_OPERATORS }} # a promoted candidate needs the run of one of them
         run: |
           version="${TAG#v}"
           gh release download "$TAG" --repo "$GITHUB_REPOSITORY" --dir release-artifacts \
@@ -94,7 +95,9 @@ jobs:
               or set(manifest.get("files", {})) != expected):
               raise SystemExit("Artifact identity differs from the authorized release")
           dist = root / "dist"
-          upload = {name for name in expected if "rc" not in version or name.endswith(".whl")}  # a candidate: its wheel alone
+          # An rc, and a plain number built at its own tag (a candidate promoted to Stable), upload their wheel alone.
+          own_tag = manifest.get("producer", {}).get("source_ref") == "refs/tags/" + os.environ["RELEASE_TAG"]
+          upload = {name for name in expected if name.endswith(".whl") or not (own_tag or "rc" in version)}
           if {p.name for p in dist.iterdir()} != upload:
               raise SystemExit("Unexpected or missing publishing artifacts")
           for name in sorted(upload):

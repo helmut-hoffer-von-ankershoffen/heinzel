@@ -5,6 +5,8 @@ from pathlib import Path
 
 import pytest
 
+from heinzel.testing import scaled
+
 pytestmark = pytest.mark.unit
 
 spec = importlib.util.spec_from_file_location(
@@ -79,3 +81,93 @@ def test_the_exact_order_is_the_one_of_pep_440():
 def test_an_exact_version_is_canonical(wanted):
     with pytest.raises(ValueError, match="no exact version"):
         release_version.check_exact("0.9.98", wanted, "0.9.98")
+
+
+@pytest.mark.parametrize(
+    ("wanted", "used"),
+    [
+        ("0.9.100", []),
+        ("0.9.102", ["v0.9.100", "v0.9.101"]),  # two failed candidates used up their numbers
+        ("0.9.101", ["release/v0.9.100"]),
+        ("0.9.101rc1", ["v0.9.100"]),
+        ("0.10.0", []),
+    ],
+)
+def test_a_gap_is_allowed_for_numbers_that_failed_candidates_used_up(wanted, used):
+    assert release_version.check_exact("0.9.99", wanted, "0.9.99", used) == wanted
+
+
+@pytest.mark.parametrize(
+    ("wanted", "used"),
+    [
+        ("0.9.101", []),  # a slip of the finger is no gap
+        ("0.9.102", ["v0.9.101"]),
+        ("0.9.101", ["v0.9.100rc1", "app-v0.9.100", "v0.9.100-x"]),  # none of these is the plain number
+        ("0.10.1", ["v0.10.0"]),
+        ("0.11.0", []),
+    ],
+)
+def test_a_gap_over_a_free_number_is_refused(wanted, used):
+    with pytest.raises(ValueError, match="is not \\(a release candidate of\\) the next patch, minor or major"):
+        release_version.check_exact("0.9.99", wanted, "0.9.99", used)
+
+
+@pytest.mark.parametrize(
+    ("tags", "branches", "expected"),
+    [
+        (["v0.9.98", "v0.9.99rc27", "v0.9.99"], [], "0.9.100"),
+        (["v0.9.99", "v0.9.100"], [], "0.9.101"),  # 0.9.100 failed: its number is gone
+        (["v0.9.99"], ["release/v0.9.100", "release/topic"], "0.9.101"),  # a branch left without its tag
+        (["v0.9.99", "v0.9.100rc1-probe", "heinzel-clock/v3.0.0", "edge-v0.9.120.dev4"], [], "0.9.100"),
+        ([], [], "0.0.1"),
+    ],
+)
+def test_a_candidate_takes_the_next_plain_number(tags, branches, expected):
+    assert release_version.next_number(tags, branches) == expected
+
+
+def test_no_plain_candidate_before_the_last_rc_series_is_released():
+    with pytest.raises(ValueError, match=r"0\.9\.99 is still a release candidate"):
+        release_version.next_number(["v0.9.98", "v0.9.99rc27"], ["release/v0.9.99"])
+
+
+@pytest.mark.parametrize(
+    ("names", "count", "expected"),
+    [
+        (["v0.9.99", "v0.9.100"], 31, "0.9.101.dev31"),
+        (["v0.9.99"], 1, "0.9.100.dev1"),
+        (["v0.9.98", "v0.9.99rc27"], 7, "0.9.100.dev7"),
+        (["v0.9.99", "release/v0.9.100"], 2, "0.9.101.dev2"),
+    ],
+)
+def test_a_build_sorts_between_the_candidates_around_it(names, count, expected):
+    from packaging.version import Version
+
+    build = release_version.next_build(names, count)
+    assert build == expected
+    assert all(Version(name.removeprefix("release/v").removeprefix("v")) < Version(build) for name in names)
+    assert Version(build) < Version(build.partition(".dev")[0])
+
+
+def test_a_build_is_counted_from_one():
+    with pytest.raises(ValueError, match="counted from 1"):
+        release_version.next_build(["v0.9.99"], 0)
+
+
+def test_the_command_line_takes_the_used_numbers_beside_the_merged_tags():
+    import subprocess
+    import sys
+
+    def run(*arguments):
+        return subprocess.run(
+            [sys.executable, "-I", str(spec.origin), *arguments],
+            capture_output=True,
+            text=True,
+            check=False,
+            timeout=scaled(60),
+        )
+
+    done = run("exact", "0.9.99", "0.9.101", "v0.9.99", "v0.9.99\nv0.9.100")
+    assert (done.returncode, done.stdout.strip()) == (0, "0.9.101")
+    assert "0.9.100 is not used up" in run("exact", "0.9.99", "0.9.101", "v0.9.99", "v0.9.99").stderr
+    assert run("next", "v0.9.99\nv0.9.100").stdout.strip() == "0.9.101"

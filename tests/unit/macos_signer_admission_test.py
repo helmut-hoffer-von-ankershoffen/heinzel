@@ -24,7 +24,7 @@ POLICY = 'python3 -I scripts/release_signing_policy.py publish --reviewed "$GITH
 RC = "v1.2.3rc1"
 
 
-def _admit(tmp_path, case, tag=TAG):
+def _admit(tmp_path, case, tag=TAG, channels="edge"):
     """Run Publish's source guard and the admission on a fixture repository; the policy is a recording stub."""
     event, ref, workflow, defect = case
     jobs = yaml.safe_load((ROOT / ".github/workflows/publish.yml").read_text())["jobs"]
@@ -56,6 +56,7 @@ def _admit(tmp_path, case, tag=TAG):
         "GITHUB_OUTPUT": str(tmp_path / "output"),
         "POLICY_ANSWER": "refuse" if defect == "policy" else "admit",
         "TAG": tag,
+        "RELEASE_CHANNELS": channels,
     }
 
     def git(*args):
@@ -75,7 +76,10 @@ def _admit(tmp_path, case, tag=TAG):
         version = "1.2.4"
     (tmp_path / "pyproject.toml").write_text(f'[project]\nname="heinzel"\nversion="{version}"\n')
     (tmp_path / "scripts").mkdir()
-    shutil.copyfile(ROOT / "scripts/pypi_release.py", tmp_path / "scripts/pypi_release.py")
+    for name in ("pypi_release", "release_stage"):
+        shutil.copyfile(ROOT / f"scripts/{name}.py", tmp_path / f"scripts/{name}.py")
+    if channels == "beta":  # GitHub has no release of the tag; the reader is the only thing replaced
+        (tmp_path / "scripts/release_chain.py").write_text("def get(path):\n    return None\n")
     git("add", ".")
     git("commit", "-qm", "ordinary change" if defect == "title" else f"chore(release): {tag}")
     head = git("rev-parse", "HEAD")
@@ -139,7 +143,7 @@ def test_a_candidate_tag_run_is_admitted_by_the_source_check_and_the_signing_pol
     """A cut candidate runs Publish at its protected tag: no release PR, no candidate run, nothing promoted."""
     run, head, output, calls = _admit(tmp_path, ("push", RC_REF, "publish", ""), tag=RC)
     assert run.returncode == 0, run.stderr
-    assert output == f"commit={head}\n"  # no candidate_run: Publish builds both apps from the tag
+    assert output == f"commit={head}\nstage=candidate\n"  # no candidate_run: Publish builds both apps from the tag
     assert calls == [head]
 
 
@@ -164,6 +168,18 @@ def test_a_candidate_tag_run_that_breaks_any_rule_is_refused(tmp_path, event, re
     assert not output
 
 
+def test_a_plain_tag_on_main_is_never_signed_at_its_own_tag_also_with_plain_numbers_switched_on(tmp_path):
+    """The one new way in is the stamp of a release branch; a final cut on main stays with Release tag."""
+    for channels in ("", "edge", "beta"):
+        folder = tmp_path / (channels or "none")
+        folder.mkdir()
+        run, _, output, calls = _admit(folder, ("push", TAG_REF, "publish", ""), channels=channels)
+        assert run.returncode != 0
+        assert "signed from main, never at its own tag" in run.stderr
+        assert not output
+        assert calls == []
+
+
 def test_core_caller_passes_only_named_signing_inputs():
     caller = yaml.safe_load((ROOT / ".github/workflows/release-tag.yml").read_text())["jobs"]["publish"]
     assert caller["secrets"] == {
@@ -184,7 +200,7 @@ def _publish_jobs():
 
 
 CANDIDATE_TAG_PUSH = (
-    "github.event_name == 'push' && startsWith(github.ref, 'refs/tags/v') && contains(github.ref_name, 'rc')"
+    "github.event_name == 'push' && startsWith(github.ref, 'refs/tags/v') && needs.promote.outputs.stage == 'candidate'"
 )
 
 
@@ -194,11 +210,12 @@ def test_a_candidates_tag_run_skips_only_the_release_pr_binding_and_stays_a_pre_
     assert f"!({CANDIDATE_TAG_PUSH})" in latest["if"]
     assert "scripts/release_latest.py" in latest["run"]  # every other run still binds its release PR
     release = next(step for step in steps if step.get("name") == "Create the GitHub release")["run"]
-    assert "*rc*) latest=(--prerelease --latest=false) ;;" in release  # on create and on publish
+    assert "candidate:* | *rc*) latest=(--prerelease --latest=false) ;;" in release  # on create and on publish
+    assert _publish_jobs()["promote"]["outputs"]["stage"] == "${{ steps.signing-source.outputs.stage }}"
     assert release.count('"${latest[@]}"') == 2
 
 
-def _tail_guard(tmp_path, tag):
+def _tail_guard(tmp_path, tag, stage):
     guard = next(
         step["run"] for step in _publish_jobs()["tail"]["steps"] if step.get("name") == "Only a candidate's own tag run"
     )
@@ -215,19 +232,24 @@ def _tail_guard(tmp_path, tag):
     sha = subprocess.check_output(
         ["git", "rev-parse", "HEAD"], cwd=tmp_path, env=env, text=True, timeout=scaled(5)
     ).strip()
-    env |= {"GITHUB_SHA": sha, "GITHUB_REF": f"refs/tags/{tag}"}
+    env |= {"GITHUB_SHA": sha, "GITHUB_REF": f"refs/tags/{tag}", "STAGE": stage}
     return subprocess.run(["bash", "-eu", "-c", guard], cwd=tmp_path, env=env, check=False, timeout=scaled(5))
 
 
 def test_only_a_candidates_own_tag_run_starts_its_tail_from_publish(tmp_path):
     job = _publish_jobs()["tail"]
-    assert job["needs"] == "publish"
+    assert job["needs"] == ["promote", "publish"]
     assert CANDIDATE_TAG_PUSH in job["if"]
     assert "needs.publish.result == 'success'" in job["if"]
     assert job["permissions"] == {"contents": "read", "actions": "write", "statuses": "write"}
     runs = "\n".join(step.get("run", "") for step in job["steps"])
     assert 'gh workflow run release-tail.yml -R "$GITHUB_REPOSITORY" --ref main -f version="${TAG#v}"' in runs
     assert "secrets." not in str(job)
-    assert _tail_guard(tmp_path / "rc", "v1.2.3rc1").returncode == 0
-    for tag in ("v1.2.3", "v1.2.3rc0", "v1.2.3-rc1", "v0.0.0rc0-ruleset-probe"):  # a final keeps Release tag's tail
-        assert _tail_guard(tmp_path / tag, tag).returncode != 0, tag
+    assert _tail_guard(tmp_path / "rc", "v1.2.3rc1", "candidate").returncode == 0
+    assert _tail_guard(tmp_path / "plain", "v1.2.3", "candidate").returncode == 0
+    for tag, stage in (("v1.2.3", ""), ("v1.2.4", "release"), ("v1.2.3rc1", "")):  # a final keeps Release tag's tail
+        assert _tail_guard(tmp_path / f"{tag}-{stage}", tag, stage).returncode != 0, tag
+    names = [step.get("name") for step in job["steps"]]  # the shape of the tag is the source check's, which runs first
+    assert names.index("Bind the exact official core source before tooling") < names.index(
+        "Only a candidate's own tag run"
+    )

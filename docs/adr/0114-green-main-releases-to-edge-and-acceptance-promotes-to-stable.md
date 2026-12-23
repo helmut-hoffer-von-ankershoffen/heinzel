@@ -340,7 +340,8 @@ installation ids and private addresses, lives in the maintainers' private config
 **PyPI budget.** A candidate costs 5.7 MB, and a stable release 23.5 MB. About 10 merges a day, as
 measured, plus one stable release use about 80 MB a day. That leaves about 105 days of the 8.4 GB still free under a 10
 GB limit. With no spacing rule there is no daily ceiling; 24 candidates a day, about 160 MB a day, would leave about 53
-days. Candidates stop, and stable continues, once the project passes 80% of its limit. Ways to extend the runway, in
+days. Candidates stop, and stable continues, once the project passes 80% of its limit. From
+then on a promotion warns before it starts, and it refuses a wheel that no longer fits under the limit. Ways to extend the runway, in
 order:
 
 1. Ask PyPI for a larger limit.
@@ -467,7 +468,7 @@ stable release before the first release-branch release.
 
 ### Confirmation
 
-`tests/unit/release_channel_test.py` and `tests/unit/ci_test.py` pin the candidate trigger, the version and tag rules
+`tests/unit/dev_build_test.py` and `tests/unit/ci_test.py` pin the candidate trigger, the version and tag rules
 and the activation variable. `tests/unit/pypi_release_test.py` pins the wheel-only candidate and the final-only sdist.
 Update tests prove these rules: stable never selects a pre-release; edge never falls behind stable; automatic
 updates on edge take only an accepted candidate and hold the version during a soak; a hand-pinned wheel stays put;
@@ -531,6 +532,58 @@ heard of, and an update can roll back to the older one. `update_channel` therefo
 `stable`, so the other settings always load. Doctor says so (`update channel`, degraded), `hz-install` says so on
 stderr and installs stable, and `hz system config set` still refuses to write such a value. Files that cannot be read
 at all still stop the installation. A channel is only offered once the release before it has this rule.
+
+Amendment (22 December 2026), a candidate carries the plain number and its files become the release:
+
+After 0.9.99 a candidate is built once as `X.Y.Z` (first 0.9.100), goes to the channel Beta as a GitHub pre-release and
+is not on PyPI. The one that passes becomes the Stable release with the same files; a fix takes the next number, so a
+failed candidate leaves a gap (`scripts/release_version.py`). Builds are `X.Y.Z.devN`. Stable is then no longer cut and
+rebuilt from a candidate's base. "Build, candidate or release?" is answered by `scripts/release_stage.py` from the
+release branch and the release's record, because the name no longer says it. The repository variable
+`RELEASE_CHANNELS` switches this on with `beta`; until then candidates stay `X.Y.ZrcN` as described above.
+
+A plain tag used to be refused at signing in its own tag run. It is now admitted only with `beta` switched on, only as
+the stamp at the head of its release branch (never a commit of `main`), only before it is published, and then through
+the same source rule, base rule and protected-tag checks as a candidate `X.Y.ZrcN`.
+
+**Promotion** (`promote.yml`, `scripts/release_promote.py`): a release operator dispatches it, or `sm` does. It refuses
+and names whatever is missing of these, each about exactly this version: Publish's provenance for every file, the Mac
+apps like the wheel; the one complete CI run on the candidate's commit; the accepted `acceptance.json`; the standard app
+that was accepted with it; 24 hours on Beta since then (an urgent fix with a recorded reason: at least 60 minutes);
+a copy of a Stable installation updated to it and back, in a run of `.github/workflows/stable-update.yml` that an
+operator started; the fresh installs of that acceptance run; start, quiet CPU and memory not more than 10% worse than Stable's, measured beside it in that same run; no open P0 or P1 as the caller read it within the hour; and a number above Latest. Then it writes
+`promotion.json` with the proofs, who promoted it and every file's digest, clears the pre-release flag and sets Latest
+in one call, but never while Latest is newer. After that `pypi.yml` uploads the same wheel at the tag, without the
+source distribution, and the plugins repository makes the same `app-vX.Y.Z` its Latest. Nothing is rebuilt or signed. A
+stopped promotion goes on when it is started again. Unless a promotion that counts was made already, every proof is
+judged again: a record or a cleared flag that somebody put there by hand is never taken over.
+
+PyPI can not be undone, so `pypi.yml` does not believe the record because it lies on the release. It asks for the
+`promote.yml` run on `main` by a release operator whose judging and writing jobs passed and whose own artifact is this
+record, byte for byte (`promoted_by` in `scripts/release_stage.py`). That run is still going then: it waits for PyPI.
+
+A run counts only when it ran main's own code (`ran_on_main`): its commit is in the history of the protected `main` and
+not older than the commit the judged version was cut from. GitHub shows a tag called `main` like the branch, and an old
+run can be started again. The same rule holds for the release tail, the update from Stable and a build's acceptance.
+
+**Channel file, the writing side** (`channel-file.yml`, `scripts/release_feed.py`; the contract is
+`docs/CHANNEL_FILE.md`): written after an accepted verdict, after a promotion and daily, and signed with an Ed25519 key
+of its own in the GitHub environment `release-channel`, which admits `main` only. It names a version only when main's own
+run accepted it and the wheel carries our publishing workflow's provenance for the tag's commit. A channel never goes back while its
+release is public, and nothing is signed on top of a file this key did not sign. The repository variable `CHANNEL_FILE`
+switches it on. The first file is online before the release whose hz knows the key, because that hz no longer asks
+elsewhere.
+
+**Builds** get a small acceptance of their own (`accept-build.yml`, a few minutes): the published Stable updates in
+place to the build's published wheel on Linux and macOS, serves and answers. Its `acceptance.json` has the scope
+`build` and names no app, and the release tooling takes it for `X.Y.Z.devN` only. Without it no build is offered.
+
+`dev-build.yml` makes them from main's head, at most one an hour and only when something that ships changed, in place of
+`edge.yml` and its `edge-v` tags. A build has no Mac app: hz keeps the signed and notarized app of the last candidate or
+release. hz takes an app only from Publish or Release tag, a Dev install needs no notarization, and signing every hour
+would hand the Developer ID key to code that only focused tests have seen. Builds beyond the newest 10 are deleted once
+they are 3 days old, by their exact tag shape, and only while `DEV_CLEANUP` is `on`. The tag is pushed with the release deploy key: a build's tag is a `v*` tag,
+and every pattern that a signing environment admits must be created by that key alone.
 
 **Amendment, 22 Dec (owner decision): three channels, Dev, Beta and Stable.** What each takes is one function
 (`services/install/_channels.py`) that the updater, the installer and the release cache share:
