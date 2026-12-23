@@ -166,6 +166,20 @@ def test_opening_updates_does_not_restart_the_countdown_but_an_install_still_hol
     assert plan.apply_at is None
 
 
+@pytest.mark.parametrize(
+    ("method", "path", "changes"),
+    [
+        ("PUT", "/api/_web/device", [("POST", ""), ("DELETE", ""), ("DELETE", "whole=true"), ("PUT", "whole=true")]),
+        ("POST", "/api/system/channel", [("POST", "to=dev"), ("POST", "to=dev&yes=true"), ("POST", "yes=true")]),
+    ],
+)
+def test_what_a_page_says_as_it_opens_is_no_work_and_a_change_of_the_same_thing_is(method, path, changes):
+    assert not routes.counts_as_work(method, path)
+    for how, query in changes:
+        assert routes.counts_as_work(how, path, query), (how, query)
+    assert routes.counts_as_work(method, f"{path}/other")
+
+
 def test_only_requests_that_change_state_count_as_work():
     assert routes.counts_as_work("POST", "/api/heinzel/answer-chat")
     assert routes.counts_as_work("POST", "/mcp")  # an outside agent's write holds off an update like the app's own

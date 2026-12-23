@@ -6,6 +6,8 @@ and its operation's thread can run on after the browser left.
 
 import asyncio
 import threading
+from datetime import timedelta
+from types import SimpleNamespace
 
 import pytest
 from fastapi.testclient import TestClient
@@ -15,6 +17,7 @@ from heinzel.heads import web
 from heinzel.heads._stream import WORK, StreamProgress, streamed
 from heinzel.heads.web._auto_update import Activity, AutoUpdater
 from heinzel.kernel import OperationLet
+from heinzel.modules.system.client import Devices
 
 pytestmark = pytest.mark.integration
 
@@ -95,3 +98,38 @@ def test_a_turn_whose_browser_left_is_work_until_its_operation_ends(make_kernel)
         threading.Event().wait(0.05)
     assert not activity.busy
     loop.join(5)
+
+
+@pytest.mark.parametrize(("method", "counts_on"), [("PUT", True), ("POST", False)])
+def test_a_page_that_opens_leaves_the_countdown_and_pairing_a_device_still_holds_it(
+    make_kernel, monkeypatch, method, counts_on
+):
+    """main's Mac lane, 23 December: every page that opens says which device it is. A step of the updater that fell into
+    that took the countdown from every window, and a new one began at 30 seconds."""
+    client, updater, inside, answer = build(make_kernel)
+
+    def slowly(*_args):
+        inside.set()
+        assert answer.wait(10)
+        device = SimpleNamespace(id="d1", name="Mira's Mac")
+        return device if method == "PUT" else (device, "t" * 43)
+
+    monkeypatch.setattr(Devices, "check" if method == "PUT" else "pair", slowly)
+    monkeypatch.setattr(updater, "reason", lambda: None)
+    now = updater._clock()
+    updater._next_check = now + timedelta(hours=1)
+    due = now + timedelta(minutes=5)
+    with updater._editing() as plan:
+        plan.core, plan.window_at, plan.apply_at = "99.0.0", now, due
+    body = {"token": "t" * 43} if method == "PUT" else {"name": "Mira's Mac"}
+    opening = threading.Thread(
+        target=client.request, args=(method, "/api/_web/device"), kwargs={"json": body} | {"headers": AUTH}
+    )
+    opening.start()
+    try:
+        assert inside.wait(10)
+        updater.tick()
+        assert updater.status().apply_at == (due if counts_on else None)
+    finally:
+        answer.set()
+        opening.join(10)
