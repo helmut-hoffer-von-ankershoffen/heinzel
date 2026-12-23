@@ -45,6 +45,7 @@ TAG = re.compile(r"v(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)(?:rc[1-9][
 """A release tag: the final vX.Y.Z or its release candidate vX.Y.ZrcN (N from 1)."""
 SHA = re.compile(r"[0-9a-f]{40}")
 WORKFLOWS = ("release-tag.yml", "publish.yml")
+PAGE, RELEASE_PAGES = 100, 50
 MANIFEST = "artifact-manifest.json"
 
 
@@ -220,8 +221,11 @@ def gather(
     if not SHA.fullmatch(facts.tag_commit):
         msg = f"{tag} does not resolve to a commit"
         raise RetagError(msg)
-    releases = get(f"repos/{REPOSITORY}/releases?per_page=100") or []
-    facts.release = next((row for row in releases if row.get("tag_name") == tag), None)
+    for page in range(1, RELEASE_PAGES + 1):  # a draft of this tag counts too, and GitHub lists all drafts first
+        releases = get(f"repos/{REPOSITORY}/releases?per_page={PAGE}" + (f"&page={page}" if page > 1 else "")) or []
+        facts.release = next((row for row in releases if row.get("tag_name") == tag), None)
+        if facts.release is not None or len(releases) < PAGE:
+            break
     facts.pypi = pypi(tag[1:])
     facts.app = get(f"repos/{PLUGINS}/releases/tags/app-{tag}") is not None
 

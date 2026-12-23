@@ -8,16 +8,22 @@ hz 0.9.66 to 0.9.98 look for it on the first page of the public release list onl
 bytes. Thirty candidates before it, or long notes, and `hz system update` finds no release and changes nothing. These
 versions are out there, so the page has to fit them.
 
-After an accepted release (release-tail.yml, job `verdict`) this reads the page as they do. When the newest stable
-release stands behind place LAST_PLACE or the page has more than WANTED_BYTES, it turns superseded candidates into
-drafts, oldest first, until both hold. A draft is not on the public list; its tag, its files and its wheel on PyPI stay,
+After an accepted release (release-page.yml) this reads the page as they do. When the newest stable release stands
+behind place LAST_PLACE or the page has more than WANTED_BYTES, it turns superseded candidates into drafts, oldest
+first, until both hold. A draft is not on the public list and nobody can install it; its tag and its wheel on PyPI stay,
 and `gh release edit TAG --draft=false` brings it back. Nothing is ever deleted. These always stay public:
 
 - every release that is not a candidate: stable ones, and builds, which `dev_build.py tidy` looks after;
-- the newest KEEP candidates;
-- the newest two accepted ones, so that there is one to go back to, and the newest accepted one that is old enough to be
-  promoted (`release_promote.py`);
-- whatever the channel file online now names (`release_feed.py`): the next file would call it withdrawn.
+- the newest NEWEST candidates, and every one whose tail is not completed;
+- the newest ACCEPTED accepted ones, so that there is one to go back to;
+- of the accepted ones the first of each three hours for 30 hours and the first of each day for 8 days, by the UTC
+  clock; a plain X.Y.Z goes before an rcN of the same slot, so that one release serves Beta and Dev;
+- for each age in AGES the newest accepted one that is at least so old, as `release_feed.py` picks them;
+- whatever the channel file online now names.
+
+Someone with a minimum age and a promotion after a day need a release that *becomes* so old. The first of a slot stays
+the first, and the first of a day is also the first of its three hours: so a new candidate never pushes out one that is
+needed later, and at four candidates an hour at most 20 stay.
 
 Then it measures again, once GitHub's copy of the page is renewed, and fails when an installed version could still not
 read the stable release.
@@ -28,6 +34,7 @@ from __future__ import annotations
 import base64
 import importlib.util
 import json
+import os
 import sys
 import time
 import urllib.error
@@ -35,17 +42,22 @@ import urllib.request
 from datetime import UTC, datetime, timedelta
 from http import HTTPStatus
 from pathlib import Path
-from typing import Any
+from typing import TYPE_CHECKING, Any
+
+if TYPE_CHECKING:
+    from collections.abc import Callable
 
 PLACES = 30
-LAST_PLACE = 20
+LAST_PLACE = 26
 WANTED_BYTES = 850_000
 MOST_BYTES = 950_000
 """An installed hz refuses 1,000,000."""
-KEEP = 10
-ACCEPTED_KEPT = 2
-PROMOTED_AFTER = timedelta(hours=24)
-LISTED_PAGES, LISTED = 3, 100
+WORTH_BYTES = 1_000
+"""Another release moves up for each one hidden: for the bytes, one that frees less than this goes for nothing."""
+NEWEST, ACCEPTED = 3, 2
+SLOT_HOURS, SLOTS_FOR, DAYS_FOR = 3, timedelta(hours=30), timedelta(days=8)
+AGES = tuple(timedelta(hours=hours) for hours in (3, 6, 12, 24, 48, 96, 168))
+"""The ages of `release_feed.py`; a test compares them once it names them."""
 PAUSES = (75, 60, 60)
 """Seconds before each new look at the page: GitHub keeps its public copy for about a minute."""
 CHANNELS = "channels"
@@ -112,21 +124,8 @@ def place(releases: list[Release]) -> int:
 
 # ------------------------------------------------------------------------------------------------ reading
 def listing() -> list[Release]:
-    """The newest public releases, in GitHub's order: the signed-in answer without its drafts.
-
-    Raises:
-        TypeError: An answer is no list.
-    """
-    found: list[Release] = []
-    for page in range(1, LISTED_PAGES + 1):
-        rows = chain.get(f"releases?per_page={LISTED}&page={page}")
-        if not isinstance(rows, list):
-            msg = "cannot read the releases"
-            raise TypeError(msg)
-        found += [row for row in rows if row.get("draft") is False]
-        if len(rows) < LISTED:
-            break
-    return found
+    """The newest public releases, in GitHub's order: the signed-in answer without its drafts, which it lists first."""
+    return [row for row in chain.release_rows(chain.get, lambda _: True) if row.get("draft") is False]
 
 
 def public_page() -> tuple[list[Release], int]:
@@ -153,8 +152,15 @@ def public_page() -> tuple[list[Release], int]:
 
 
 def named_by_channel_file() -> set[str]:
-    """The tags that the channel file online now offers; none when there is no such file."""
+    """The tags that the channel file online now offers; none before the file is switched on.
+
+    Raises:
+        ChainError: It is switched on, but not there: nobody knows what it names.
+    """
     if chain.get(f"releases/tags/{CHANNELS}") is None:
+        if os.environ.get("CHANNEL_FILE") == "on":
+            msg = "the channel file is switched on, but its release is not there"
+            raise chain.ChainError(msg)
         return set()
     url = f"https://github.com/{chain.REPOSITORY}/releases/download/{CHANNELS}/channels.json"
     content = json.loads(base64.b64decode(json.loads(chain.fetch(url))["payload"], validate=True))
@@ -163,27 +169,63 @@ def named_by_channel_file() -> set[str]:
 
 
 # ------------------------------------------------------------------------------------------------ deciding
-def kept(public: list[Release], named: set[str], now: datetime) -> set[str]:
-    """The tags of the candidates that stay public; one whose marker cannot be read is among them."""
+def in_their_tail() -> set[str]:
+    """The tags whose release tail is queued, waiting or running."""
+    title = "Release tail "
+    runs = chain.get(f"actions/workflows/{chain.TAIL}/runs?per_page=100")["workflow_runs"]
+    return {str(run["display_title"]).removeprefix(title) for run in runs if run["status"] != "completed"}
+
+
+def moment(release: Release) -> datetime:
+    """When it was published, by the UTC clock."""
+    return datetime.fromisoformat(str(release["published_at"])).astimezone(UTC)
+
+
+def is_plain(release: Release) -> bool:
+    """A candidate under its plain number X.Y.Z, which Beta gets too."""
+    return chain.FINAL.fullmatch(version(release)) is not None
+
+
+def firsts(accepted: list[Release], slot: Callable[[datetime], object], since: datetime) -> list[Release]:
+    """The first release of each slot of the clock that is younger than `since`; a plain number goes before an rc."""
+    found: dict[object, Release] = {}
+    for row in sorted(accepted, key=lambda row: (not is_plain(row), moment(row))):
+        found.setdefault(slot(moment(row)), row)
+    return [row for row in found.values() if moment(row) > since]
+
+
+def by_age(accepted: list[Release], now: datetime) -> list[Release]:
+    """For each age the newest of `accepted` (newest first) that is at least so old, and the newest plain one."""
+    found = []
+    for age in AGES:
+        old = [row for row in accepted if moment(row) <= now - age]
+        found += old[:1] + [row for row in old if is_plain(row)][:1]
+    return found
+
+
+def kept(public: list[Release], needed: set[str], now: datetime) -> set[str]:
+    """The tags of the candidates that stay public: those `needed` elsewhere, and those the rules above name.
+
+    One whose marker cannot be read stays too, and counts for nothing.
+    """
     candidates = sorted((row for row in public if is_candidate(row)), key=order, reverse=True)
-    keep = named | {row["tag_name"] for row in candidates[:KEEP]}
-    accepted, promotable = 0, False
+    keep, accepted = needed | {row["tag_name"] for row in candidates[:NEWEST]}, list[Release]()
     for row in candidates:
-        if accepted >= ACCEPTED_KEPT and promotable:
-            break
         try:
             marker = chain.marker_of(row)
         except chain.ChainError as error:
             chain.say(f"note: {row['tag_name']} stays: {error}")
             keep.add(row["tag_name"])
-            continue
-        if not (marker and marker["accepted"]):
-            continue
-        old = now - datetime.fromisoformat(str(row["published_at"])) >= PROMOTED_AFTER
-        if accepted < ACCEPTED_KEPT or old:
-            keep.add(row["tag_name"])
-        accepted, promotable = accepted + 1, promotable or old
-    return keep
+        else:
+            accepted += [row] if marker and marker["accepted"] else []
+    stable = max((order(row) for row in public if is_stable(row)), default=None)
+    chosen = [
+        *accepted[:ACCEPTED],
+        *firsts(accepted, lambda at: (at.date(), at.hour // SLOT_HOURS), now - SLOTS_FOR),
+        *firsts(accepted, lambda at: at.date(), now - DAYS_FOR),
+        *by_age([row for row in accepted if stable is None or order(row) > stable], now),
+    ]
+    return keep | {row["tag_name"] for row in chosen}
 
 
 def superseded(public: list[Release], keep: set[str]) -> list[Release]:
@@ -192,7 +234,8 @@ def superseded(public: list[Release], keep: set[str]) -> list[Release]:
     while True:
         at = place(left)
         before = left[:at] if LAST_PLACE < at <= len(left) else []
-        page = left[:PLACES] if size(left[:PLACES]) > WANTED_BYTES else []
+        least = size(left[PLACES : PLACES + 1]) + WORTH_BYTES
+        page = [row for row in left[:PLACES] if size([row]) > least] if size(left[:PLACES]) > WANTED_BYTES else []
         free = [[row for row in rows if is_candidate(row) and row["tag_name"] not in keep] for rows in (before, page)]
         if not (choices := free[0] or free[1]):
             return hidden
@@ -239,7 +282,8 @@ def main() -> int:
             return 0
         chain.say(f"note: {wanted}")
         public = listing()
-        for release in superseded(public, kept(public, named_by_channel_file(), datetime.now(UTC))):
+        needed = named_by_channel_file() | in_their_tail()
+        for release in superseded(public, kept(public, needed, datetime.now(UTC))):
             try:
                 hide(release)
             except UNREADABLE as error:

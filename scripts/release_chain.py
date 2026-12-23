@@ -24,7 +24,8 @@ Order and rules (they are the rules the local driver kept):
 - snapshot: after the GitHub release, PyPI and the composed app exist: the wheel and profile digests, with the
   GitHub and PyPI wheel equal.
 - tail-retry: whether a failed tail starts again by itself: not after a rejection, and not when it failed at the same
-  step for the same reason as the tail before it. A failure whose reason nothing names is tried again, 3 runs in all.
+  step for the same reason as the tail before it. A failure whose reason nothing names, or that only the network or the
+  machine explains, is tried again, 3 runs in all.
 - wait-older: wait for older release tails before entering the shared writer queue. An older release whose tail
   failed out (3 failed first-attempt runs, or the last two for the same reason; none running) is absorbed: it keeps no
   marker and is never accepted.
@@ -116,6 +117,13 @@ ABSORB_AFTER = 3  # failed first-attempt tail runs of a version (the dispatch-ag
 AGAIN_JOB = "Dispatch the tail again after a failure"  # release-tail.yml, dispatch-again: never a tail's own failure
 NO_CAUSE = "no cause named"  # a failed job whose annotations say only that a command exited
 EXIT_NOTE = re.compile(r"Process completed with exit code \d+\.?")
+TRANSIENT = re.compile(
+    r"HTTP (?:Error )?(?:429|5\d\d)|\b(?:429|50[0-4]) [A-Z]|Server Error|Bad Gateway|Service Unavailable|"
+    r"Gateway Time-?out|rate limit|timed out|connection (?:reset|refused|closed|aborted)|could not resolve|"
+    r"TLS handshake|lost communication|shutdown signal|maximum execution time|operation was canceled",
+    re.IGNORECASE,
+)
+"""The network, or the machine: such a failure says nothing about the release, however often it comes."""
 RUN_NUMBER = re.compile(r"\d{6,}")  # run and job ids, which differ between two runs that failed for the same reason
 CAUSE_LIMIT = 600
 MAX_IN_FLIGHT = 2  # releases at once: one in its tail, one at its front (cut, candidate, merge, tag)
@@ -127,7 +135,8 @@ PAGE = 100
 POLL = 20
 COMPOSE_GRACE = 300  # seconds a successful compose run gets for its app release to become readable
 COMMAND_TIMEOUT = 300  # seconds for one gh, git or curl call
-RELEASE_PAGES = 3
+RELEASE_ROWS = 300  # public releases to look at; a token with write rights gets every draft before the first of them
+RELEASE_PAGES = 50
 READ_RETRY_PAUSES = (5, 20, 60)  # seconds between tries of a GitHub read answered with a server error
 SERVER_ERROR = re.compile(r"HTTP 50[0234]\b|Server Error", re.IGNORECASE)
 RUN_OUTPUT = "GITHUB_OUTPUT"
@@ -336,11 +345,19 @@ def bump_kind(current: str, wanted: str) -> str:
 # ------------------------------------------------------------------------------------------------ reading GitHub
 
 
-def releases(read: Callable[[str], Any]) -> list[dict[str, Any]]:
-    """The newest Core releases, without the builds X.Y.Z.devN: dozens of them may lie above the last release.
+def is_build(release: dict[str, Any]) -> bool:
+    """Whether it is a build X.Y.Z.devN of Dev."""
+    return BUILD.fullmatch(str(release.get("tag_name")).removeprefix("v")) is not None
+
+
+def release_rows(read: Callable[[str], Any], counts: Callable[[dict[str, Any]], bool]) -> list[dict[str, Any]]:
+    """The releases as GitHub lists them, until RELEASE_ROWS public ones that count were seen, or all of them.
+
+    To a token with write rights GitHub lists all drafts first, and superseded candidates are drafts
+    (`release_page.py`): a fixed number of pages would one day hold nothing else.
 
     Raises:
-        ChainError: The listing is unreadable.
+        ChainError: The listing is unreadable, or longer than RELEASE_PAGES.
     """
     found: list[dict[str, Any]] = []
     for page in range(1, RELEASE_PAGES + 1):
@@ -348,10 +365,16 @@ def releases(read: Callable[[str], Any]) -> list[dict[str, Any]]:
         if not isinstance(rows, list):
             msg = "cannot read the Core releases"
             raise ChainError(msg)
-        found += [row for row in rows if not BUILD.fullmatch(str(row.get("tag_name")).removeprefix("v"))]
-        if len(rows) < PAGE:
-            break
-    return found
+        found += rows
+        if len(rows) < PAGE or sum(row.get("draft") is False and counts(row) for row in found) >= RELEASE_ROWS:
+            return found
+    msg = f"the Core releases are not read to their end in {RELEASE_PAGES} pages"
+    raise ChainError(msg)
+
+
+def releases(read: Callable[[str], Any]) -> list[dict[str, Any]]:
+    """The newest Core releases, without the builds X.Y.Z.devN: dozens of them may lie above the last release."""
+    return [row for row in release_rows(read, lambda row: not is_build(row)) if not is_build(row)]
 
 
 def final_releases(read: Callable[[str], Any]) -> list[dict[str, Any]]:
@@ -940,14 +963,17 @@ def job_errors(read: Callable[[str], Any], job: dict[str, Any]) -> str:
 
 
 def tail_failure(read: Callable[[str], Any], run_id: int) -> str:
-    """Where and why one tail run failed: each failed job, its failed steps and its reason; "" when one names none."""
+    """Where and why one tail run failed: each failed job, its failed steps and its reason.
+
+    "" when a job names no reason, or one of the network or the machine: another tail may well pass then.
+    """
     data = read(f"actions/runs/{run_id}/jobs?filter=latest&per_page={PAGE}")
     found = []
     for job in (data.get("jobs") if isinstance(data, dict) else None) or []:
         if job.get("conclusion") not in {"failure", "timed_out"} or job.get("name") == AGAIN_JOB:
             continue
         errors = job_errors(read, job)
-        if not errors or NO_CAUSE in errors:
+        if not errors or NO_CAUSE in errors or TRANSIENT.search(errors):
             return ""
         steps = [str(s.get("name")) for s in job.get("steps") or [] if s.get("conclusion") == "failure"]
         found.append(f"{job.get('name')}: {', '.join(steps)}: {RUN_NUMBER.sub('N', errors)}")

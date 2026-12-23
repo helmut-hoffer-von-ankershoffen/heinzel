@@ -54,7 +54,6 @@ STAGES = frozenset(
         "control",
         "hold",
         "plugins",
-        "page",
     }
 )
 STATES = frozenset({"pending", "success", "failure"})

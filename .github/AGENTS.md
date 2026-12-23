@@ -118,6 +118,9 @@ browser, Electron, release acceptance) and its limits.
   **A verdict counts only from a run's first attempt: repeat acceptance by a new dispatch, never by a rerun.** A
   rejected marker is replaced only by a person's dispatch from a main that moved since and accepts the same wheel and
   profile; the rejection stays as `acceptance-run-RUN.json`.
+- `release-page.yml` ("Release page", core only, `scripts/release_page.py`): after an accepted release it turns
+  superseded candidates into drafts, so that installed versions, which read only the first page of the public list, find
+  Stable there. A dispatch by hand is safe: it hides nothing while the page fits.
 - `release-rerun.yml`: reruns failed jobs: on any branch, on attempts 1 and 2, a job no runner took or a failed fetch; on
   main, once, a stray failure of at most two jobs; on a release candidate, once, a known flake
   (`.github/known-flakes.toml`).

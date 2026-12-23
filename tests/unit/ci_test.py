@@ -202,9 +202,7 @@ NOT_MAKE = {  # workflow: {start of the step's command: why}
         "uv run --no-project --frozen --no-build --python 3.15 python -I scripts/release_status.py": (
             "writes the audit record release-record.json and attaches it to the release"
         ),
-        "uv run --no-project --frozen --no-build --python 3.15 python -I scripts/release_page.py": (
-            "hides superseded candidates from the release page that installed versions read"
-        ),
+        "gh workflow run release-page.yml": "starts the page's run, which may write releases, as a run of its own",
     },
     "release-ios.yml": {
         "python3 -I scripts/pypi_release.py checkout": (
@@ -322,6 +320,12 @@ NOT_MAKE = {  # workflow: {start of the step's command: why}
         "mkdir work": "reads the newest Beta and Dev from the published releases and the file online now",
         'test -n "$CHANNEL_KEY"': "signs the content with the environment's key, which no make target may see",
         "gh release view channels": "replaces the signed file at its fixed address",
+        "gh workflow run release-page.yml": "starts the page's run, which may write releases, as a run of its own",
+    },
+    "release-page.yml": {
+        "uv run --no-project --frozen --no-build --python 3.15 python -I scripts/release_page.py": (
+            "hides superseded candidates from the release page that installed versions read"
+        ),
     },
     "accept-build.yml": {
         'stage="$(python3 -I scripts/release_stage.py github': "names the build and verifies its wheel's provenance",

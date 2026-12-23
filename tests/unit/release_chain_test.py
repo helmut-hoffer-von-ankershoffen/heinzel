@@ -2221,6 +2221,21 @@ TRIED_AGAIN = [
         | failure(512576, compose_error(512570783, chain.NO_CAUSE)),
     ),
     ("unreadable", failure(512576, "same")),
+    *(
+        (f"transient {number}", failure(512570, reason) | failure(512576, reason))
+        for number, reason in enumerate(
+            (
+                compose_error(1, 'heinzel-clock: signing failed: POST "https://rekor.example/api": 502 Bad Gateway'),
+                "GitHub read releases/tags/v0.9.75rc1 failed: gh: Server Error (HTTP 502)",
+                "The hosted runner lost communication with the server. Anything in your workflow that terminates it",
+                "The runner has received a shutdown signal. This can happen when the runner service is stopped",
+                "The job has exceeded the maximum execution time of 1h30m0s",
+                "release bytes: timed out after 60 min (app-v0.9.75rc1 is not composed as a pre-release yet)",
+                "HTTP Error 429: Too Many Requests",
+                "connection reset by peer",
+            )
+        )
+    ),
 ]
 
 
@@ -3167,6 +3182,33 @@ def test_the_accepting_jobs_have_the_names_the_workflows_give_them():
     for name, job in (("release-tail.yml", chain.VERDICT_JOB), (chain.ACCEPT_BUILD, chain.ACCEPT_BUILD_JOB)):
         jobs = yaml.safe_load((ROOT / ".github/workflows" / name).read_text(encoding="utf-8"))["jobs"]
         assert [row["name"] for row in jobs.values()].count(job) == 1
+
+
+def test_drafts_never_push_a_release_off_the_list():
+    """GitHub lists all drafts first to a token with write rights: superseded candidates pile up there."""
+    drafts = [release(f"0.9.99rc{number}", prerelease=True) | {"draft": True} for number in range(320, 0, -1)]
+    listed = [*drafts, release("0.9.99rc321", prerelease=True), release("0.9.98", marker=False), release("0.9.97")]
+
+    def read(path):
+        page = int(path.partition("&page=")[2] or 1)
+        return listed[(page - 1) * 100 : page * 100] if path.startswith("releases?per_page=100") else None
+
+    assert chain.newest_final(read) == "0.9.98"
+    assert chain.final_below(read, "0.9.98") == "0.9.97"
+    assert chain.in_tail(read) == ["0.9.98"]
+    with pytest.raises(chain.Wait, match=r"v0\.9\.98 is still in its tail"):
+        chain.older_open(read, "0.9.99")
+
+
+def test_a_list_without_end_is_an_error_and_not_an_empty_one(monkeypatch):
+    monkeypatch.setattr(chain, "RELEASE_PAGES", 3)
+    endless = [release("0.9.99rc1", prerelease=True) | {"draft": True}] * 100
+    with pytest.raises(chain.ChainError, match="not read to their end in 3 pages"):
+        chain.releases(lambda _: endless)
+    monkeypatch.setattr(chain, "RELEASE_ROWS", 150)
+    asked = []
+    assert len(chain.releases(lambda path: asked.append(path) or [release("0.9.98")] * 100)) == 200
+    assert asked == ["releases?per_page=100", "releases?per_page=100&page=2"]
 
 
 def test_builds_never_push_a_release_off_the_list():
