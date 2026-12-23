@@ -47,7 +47,9 @@ class Looks(Protocol):
 LEAD = timedelta(minutes=5)
 MAX_POLL = timedelta(seconds=30)
 UNREAD_AFTER = timedelta(minutes=15)
-"""How long a calendar can't be read before that is said, once."""
+"""How long a calendar is asked in vain, awake and with a network, before that is said, once."""
+UNREAD_REST = timedelta(hours=1)
+"""How long after such a notice no other one comes, also for a calendar that comes and goes."""
 UNREAD = "calendar-unread:"
 """How the key of that notice begins: it makes no sound and is not pushed."""
 logger = logging.getLogger("heinzel.kernel._calendar_reminders")
@@ -152,7 +154,9 @@ def agenda_plan(agenda: "Agenda", now: datetime) -> list[Reminder]:
 def _unread(around: Around, now: datetime) -> list[Reminder]:
     """That a calendar can't be read for a while; in working hours, and never in a meeting."""
     blind = around.blind
-    if blind is None or not blind.working or any(titled(e) and has_others(e) for e in around.on(now)):
+    if blind is None or not blind.working or blind.asked < UNREAD_AFTER:
+        return []
+    if any(titled(e) and has_others(e) for e in around.on(now)):
         return []
     what = "Your calendar" if blind.every else "One of your calendars"
     since = blind.since.astimezone(UTC)
@@ -168,8 +172,9 @@ def say_unread(around: Around, notifications: "Notifications", now: datetime) ->
 
 
 def _say_once(reminder: Reminder, notifications: "Notifications", now: datetime) -> None:
-    due = reminder.due <= now.astimezone(UTC) < reminder.expires
-    if due and reminder.key not in {notice.key for notice in notifications.recent(200)}:
+    said = [notice for notice in notifications.recent(200) if notice.key.startswith(UNREAD)]
+    again = any(notice.key == reminder.key or timedelta(0) <= now - notice.at < UNREAD_REST for notice in said)
+    if not again and reminder.due <= now.astimezone(UTC) < reminder.expires:
         notifications.emit_once(
             NoticeKind.CALENDAR,
             reminder.title,

@@ -88,8 +88,9 @@ Chosen option: **hz serves what follows, the acts, the price of each stay-longer
   by one rule (`_reminder_look.GOOD_FOR`): each calendar that can't be read is known from its last good read for 12
   hours, and every line about such a meeting says so ("as of 09:54"). A meeting that moved or was cancelled meanwhile may
   remind once too much; after the first good read everything is right again and nothing is said twice. After 15 minutes
-  without a calendar, in working hours and in no meeting, one notice without a sound says it once per outage: "Your
-  calendar can't be read since 09:54. I go on with what I know." The card has the same line. What was kept is still never
+  of asking in vain, awake and with a network, in working hours and in no meeting, one notice without a sound says it once
+  per outage and at most once an hour, whichever process asks: "Your calendar can't be read since 09:54. I go on with
+  what I know." The card has the same line. What was kept is still never
   evidence: an approval or a message to others has a stricter rule of its own.
 - **Focus time** is started, never counted down to; only its end, once started here, is one soft line.
 - **Meetings of 15 minutes or less** show their end in the last 5.

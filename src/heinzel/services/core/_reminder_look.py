@@ -48,6 +48,8 @@ class Blind:
     """Whether none can be read, or only one of several."""
     working: bool = True
     """Whether the person works now."""
+    asked: timedelta = timedelta()
+    """How long it was asked in vain without a pause: the computer awake and the network up."""
 
 
 @dataclass(frozen=True)
@@ -88,6 +90,26 @@ class Look(BaseModel):
     calendars: dict[str, Seen] = Field(default_factory=dict[str, Seen])
     mine: dict[str, int] = Field(default_factory=dict[str, int])
     """The meetings the person is in or was reminded of, with their starts then."""
+
+
+class Outage(BaseModel):
+    """A calendar that can't be read, as every process of hz knows it."""
+
+    since: AwareDatetime
+    """When it was read last."""
+    at: AwareDatetime
+    """The last look in vain."""
+    asked: float = 0.0
+    """Seconds of such looks in a row; a sleep, or a while without a network, begins them anew."""
+
+
+def in_vain(last: Outage | None, since: datetime, now: datetime, *, online: bool) -> Outage:
+    """The outage after one more look in vain at `now`."""
+    if last is None or remembered(last.at, now) is None:
+        return Outage(since=since, at=now)
+    pause = now - last.at
+    asked = last.asked + max(0.0, pause.total_seconds()) if online and pause <= ABSENT else 0.0
+    return Outage(since=last.since, at=max(now, last.at), asked=asked)
 
 
 def look(around: Around, now: datetime, reminded: Iterable[Event], last: Look | None) -> Look:

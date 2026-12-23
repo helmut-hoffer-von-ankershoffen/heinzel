@@ -89,7 +89,7 @@ from heinzel.modules.org._meetings import MeetingCards, Now
 from heinzel.modules.org._meetings_cache import Loaders, MeetingsCache
 from heinzel.modules.org._models import ROLES, OrgSettings, Profile
 from heinzel.modules.org._profile import ProfileService, ask_profile
-from heinzel.modules.org._reminder_looks import LastLook
+from heinzel.modules.org._reminder_looks import LastLook, Outages
 from heinzel.modules.org._reminder_maintenance import CalendarMaintenance
 from heinzel.modules.org._reminder_reads import around
 from heinzel.modules.org._reminder_service import Profile as ReminderProfile
@@ -292,7 +292,7 @@ def reminder_agenda(  # noqa: PLR0913, PLR0917 - the injected lets
         view,
         now,
         choice,
-        lambda: around(kernel.call(attention_events), last, now, settings.working_hours),
+        lambda: around(kernel.call(attention_events), last, now, settings.working_hours, _outages()),
     )
 
 
@@ -305,11 +305,15 @@ def _going_on(kernel: Kernel) -> bool:
 
 def _counted(kernel: Kernel, settings: OrgSettings, last: LastGood) -> CalendarEvents:
     """The countdown's events (by `kernel.call`); a longer outage is said once, as the reminders say it."""
-    found = kernel.call(attention_events)
-    if found.unread is not None and kernel.provides(Notifications):
-        now = local_now(settings.timezone)
-        say_unread(around(found, last, now, settings.working_hours), kernel.resolve(Notifications), now)
+    found, now = kernel.call(attention_events), local_now(settings.timezone)
+    known = around(found, last, now, settings.working_hours, _outages())
+    if known.blind is not None and kernel.provides(Notifications):
+        say_unread(known, kernel.resolve(Notifications), now)
     return found
+
+
+def _outages() -> Outages:
+    return Outages(Path(ReminderProfile.selected().environment["HZ_STATE_DIR"]))
 
 
 @module.operation(

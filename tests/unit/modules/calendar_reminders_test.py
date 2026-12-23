@@ -5,7 +5,7 @@ from zoneinfo import ZoneInfo
 
 import pytest
 
-from heinzel import CalendarSource, Event, HeinzelError, Participant
+from heinzel import CalendarSource, Delivery, Event, HeinzelError, Participant
 from heinzel.kernel._calendar_reminders import plan
 
 pytestmark = pytest.mark.unit
@@ -230,7 +230,7 @@ class Reminded:
 
     def __init__(self, settings, *events, now):
         self.settings, self.events, self.now, self.enabled = settings, list(events), now, True
-        self.diary, self.zone = Diary(), UTC
+        self.diary, self.online = Diary(), True
         self.restart()
 
     def restart(self):
@@ -250,9 +250,9 @@ class Reminded:
     def agenda(self):
         from unittest.mock import Mock, patch
 
-        from heinzel.modules.org import _attention_service
+        from heinzel.modules.org import _attention_service, _reminder_reads
         from heinzel.modules.org._agenda import read_agenda
-        from heinzel.modules.org._reminder_reads import around
+        from heinzel.modules.org._reminder_looks import Outages
 
         self.diary.found = self.events
         bindings = Mock()
@@ -261,13 +261,13 @@ class Reminded:
         def known():
             with patch.object(_attention_service, "clock", lambda: self.now):
                 found = _attention_service.read_events(self.diary, bindings, None, "UTC", self.good)
-            return around(found, self.good, self.now, (9, 18))
+            with patch.object(_reminder_reads, "online", lambda: self.online):
+                return _reminder_reads.around(found, self.good, self.now, (9, 18), Outages(self.settings.state_dir))
 
         return read_agenda(self.diary, bindings, self.now, None, known)
 
     def looks(self, now):
         """The titles that pop up when hz looks at `now`, as the app claims them."""
-        from heinzel import Delivery
         from heinzel.kernel._calendar_reminders import cycle
 
         self.now = now
@@ -499,9 +499,45 @@ def test_three_hours_without_a_calendar_miss_nothing_and_are_said_once_outside_a
 def test_an_outage_is_said_from_a_quarter_of_an_hour_on_in_working_hours_only(settings):
     hz = outage(settings, failing={"team"})
     hz.diary.found = []
-    assert hz.awake(-6, 8) == []
-    assert hz.awake(8.5, 12) == ["One of your calendars can't be read since 09:53."]
+    assert hz.awake(-6, 8.5) == []
+    assert hz.awake(9, 12) == ["One of your calendars can't be read since 09:53."]
     evening = Reminded(settings, now=START)
     assert evening.awake(8 * 60 - 1, 8 * 60) == []
     evening.diary.failing = {"mine", "team"}
     assert evening.awake(8 * 60 + 14, 8 * 60 + 20) == []
+
+
+def test_neither_a_sleep_nor_a_missing_network_counts_as_an_outage(settings):
+    unread = "Your calendar can't be read since 09:53."
+    hz = outage(settings)
+    assert hz.awake(-6, 4) == []
+    assert hz.awake(64, 78) == [], "an hour asleep, and 14 minutes awake"
+    hz.online = False
+    assert hz.awake(78.5, 100) == []
+    hz.online = True
+    assert hz.awake(100.5, 114) == []
+    assert hz.awake(114.5, 130) == [unread]
+
+
+def test_two_processes_with_a_read_of_their_own_say_an_outage_once(settings):
+    from heinzel.services.core._calendar_reminders import say_unread
+
+    web, daemon = (Reminded(settings, now=START) for _ in range(2))
+    web.looks(START - minutes(1))
+    daemon.looks(START - timedelta(seconds=43))
+    said = []
+    for second in range(0, 90 * 60, 15):
+        hz = daemon if second % 30 else web
+        hz.diary.failing, hz.now = {"mine", "team"}, START + timedelta(seconds=second)
+        say_unread(hz.agenda().around, hz.service, hz.now)
+        said += [n.title for n in hz.service.deliver([n.id for n in hz.service.due()], Delivery.WEB)]
+    assert said == ["Your calendar can't be read since 09:59."]
+
+
+def test_a_calendar_that_comes_and_goes_is_said_at_most_once_an_hour(settings):
+    hz = Reminded(settings, now=START)
+    said = []
+    for half in range(2 * 110):
+        hz.diary.failing = {"mine", "team"} if half % 36 else set()
+        said += hz.awake(half / 2, half / 2)
+    assert len(said) == 2

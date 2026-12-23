@@ -8,7 +8,7 @@ import pytest
 from heinzel import Delivery, Notifications
 from heinzel.kernel._calendar_reminders import cycle
 from heinzel.modules import org
-from heinzel.modules.org import _meetings_cache
+from heinzel.modules.org import _meetings_cache, _reminder_reads
 from heinzel.modules.org._attention_service import FEATURE
 from heinzel.modules.system.notify import NotifyService, NotifySettings
 from heinzel.modules.system.notify._service import _calendar_keys
@@ -32,6 +32,7 @@ def outage(request, make_kernel, monkeypatch, settings) -> tuple[World, NotifySe
     for name in ("FRESH", "STALE_LIMIT"):
         monkeypatch.setattr(_meetings_cache, name, 0.0)
     monkeypatch.setattr(org, "local_now", lambda _: world.now)
+    monkeypatch.setattr(_reminder_reads, "online", lambda: True)
     world.events, world.held = [_meeting("next", 0, 60)], {"next": "team"}
     world.now = at(-40)
     cards(world)
