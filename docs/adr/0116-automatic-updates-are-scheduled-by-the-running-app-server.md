@@ -136,6 +136,15 @@ place (ADR 0047, 0083) and runs whether or not a window is open.
   When the window is in view as the page wakes, or someone moves the pointer, presses a key or focuses it, the full 30
   seconds with Cancel show again; behind a locked screen or in a hidden window it goes on. A refused restart is offered again after 10
   minutes, a cancelled one not before the next version.
+- **No open app stays behind, page or not** (amended 23 Dec). On the Pro an answer was lost while hz restarted; the
+  page waited for it without an end and never asked again, so the app stayed on its old version behind a locked
+  screen. A read of the update facts now ends after 8 seconds by the clock and is made once more at once, and all a
+  page needs for the restart fits into one wake. And there may be no such page: the window shows another computer's
+  workspace. So the server, which finds the app open and older at each look, restarts it itself once the page had 15
+  minutes: only behind a locked screen untouched for 2 minutes, or when nobody touched the Mac for 4 hours, and never
+  while hz works, near a meeting or after a cancel. The page says with every question what of the app is in use.
+  Typing and sound hold as long as they last; what was only left open (text in a field, an unsent message, a dialog, a
+  page in the built-in browser) holds for a day. The log names the reason why the app stays, once for each reason.
 - **The app is quit last.** The new app is downloaded and verified first, wherever the open one is. No countdown
   starts before it is here, or while it can't be had; the page says why. Then it is asked
   to quit, its processes must really have ended (for a moment they are closed by name but still in use), the bundle is

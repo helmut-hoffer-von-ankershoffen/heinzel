@@ -232,7 +232,7 @@ def _add_update_routes(
 ) -> None:
     """Register update checks and automatic-update controls behind the API's authentication."""
     meeting = updater.meeting = meeting_hold(kernel)  # one for the Mac app's update and this server's own restarts
-    add_updates(
+    restart = add_updates(
         endpoints,
         kernel,
         static,
@@ -241,7 +241,9 @@ def _add_update_routes(
         app_busy=_app_busy(updater),
         meeting=meeting,
         app_waits=updater.app_waits,
+        app_says=updater.app_says,
     )
+    updater.restart_app = restart.unseen
     add_auto_update(endpoints, updater)
 
 

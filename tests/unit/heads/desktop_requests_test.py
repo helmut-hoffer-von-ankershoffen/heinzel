@@ -119,11 +119,15 @@ class Server:
 
     def __init__(self):
         self.now, self._version, self._app_ahead = START, __version__, AppAhead()
+        self.looked_unseen = []
         entry = _app.desktop_executable(None)  # type: ignore[arg-type] - the fixture's
         self._kernel = SimpleNamespace(resolve=lambda _: SimpleNamespace(tool_entrypoints=lambda: [entry]))
 
     def _clock(self):
         return self.now
+
+    def _restart_unseen(self, version, _now):
+        self.looked_unseen.append(version)
 
     def check(self, minutes):
         for _ in range(minutes):
@@ -136,6 +140,7 @@ def test_two_hours_beside_an_open_app_cost_one_lookup_and_one_download(mac, gith
     server = Server()
     server.check(120)
     asked = len(github.api)
+    assert server.looked_unseen == ["0.0.1"] * 120  # each time whether nobody would see the restart
     assert asked == 2  # one lookup: the release's facts before and after the download, which must agree
     assert github.downloads.count(github.archive) == 1
     assert (mac.open, mac.happened) == (True, [])

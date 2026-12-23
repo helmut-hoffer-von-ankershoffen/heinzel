@@ -15,9 +15,9 @@ from functools import partial
 from html.parser import HTMLParser
 from importlib import metadata
 from pathlib import Path
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, Annotated
 
-from fastapi import FastAPI, HTTPException, Request, Response
+from fastapi import FastAPI, HTTPException, Query, Request, Response
 from packaging.version import InvalidVersion, Version
 from pydantic import BaseModel, Field
 
@@ -30,6 +30,7 @@ if TYPE_CHECKING:
     from heinzel.kernel import _head_view
 
 from heinzel.heads import _desktop_kept
+from heinzel.heads._desktop_unseen import AppWord
 from heinzel.kernel._desktop_update_failure import desktop_update_failure, desktop_update_started, may_replace_app
 from heinzel.kernel._logging import log_event
 from heinzel.services.core import _github_limit
@@ -320,19 +321,31 @@ def add_updates(  # noqa: PLR0913 - the server's parts and its two busy checks, 
     app_busy: Callable[[], bool] | None = None,
     meeting: Callable[[float], bool] = lambda _wait: False,
     app_waits: AppWaits = lambda _flavor: None,
-) -> None:
-    """Expose only authenticated transport facts; never refresh releases or run the updater during a read."""
+    app_says: Callable[[AppWord], None] = lambda _word: None,
+) -> "AppRestart":
+    """Expose only authenticated transport facts; never refresh releases or run the updater during a read.
+
+    `app_says` hears what the app's own page says of its use. Returns what restarts the app for its update.
+    """
     frontend = _frontend(static)
     installation = kernel.resolve(Installation)
     installed_at = _installed_at(installation)
     app_busy = app_busy or busy
-    _add_desktop_update(
-        app, kernel, restartable=restartable, busy=app_busy, meeting=meeting, status=partial(_desktop_status, app_waits)
+    restart = AppRestart(
+        kernel, restartable=restartable, busy=app_busy, meeting=meeting, status=partial(_desktop_status, app_waits)
     )
+    _add_desktop_update(app, restart)
 
     @app.get("/update-status", tags=["web"])
-    def status(response: Response) -> UpdateStatus:
+    def status(
+        response: Response,
+        app: Annotated[
+            AppWord | None, Query(description="What of this Mac's app is in use; only the app's own page says it.")
+        ] = None,
+    ) -> UpdateStatus:
         response.headers["Cache-Control"] = "no-store"
+        if app is not None:
+            app_says(app)
         cache = ReleaseCache(kernel.settings.cache_dir)
         # Read now, not as booted: Settings saves these two without a restart.
         current = kernel.fresh_settings()
@@ -379,48 +392,86 @@ def add_updates(  # noqa: PLR0913 - the server's parts and its two busy checks, 
         response.headers["Cache-Control"] = "no-store"
         return frontend
 
-
-def _refuse_automatic(
-    kernel: "_head_view.HeadKernel",
-    request: Request,
-    *,
-    restartable: bool,
-    busy: Callable[[], bool],
-    meeting: Callable[[float], bool],
-) -> None:
-    """Only this Mac's own page may restart the app unasked, while automatic updates are on and nothing runs here.
-
-    Raises:
-        HTTPException: 409 otherwise.
-    """
-    settings = kernel.fresh_settings()
-    if request.url.hostname not in {"127.0.0.1", "localhost", "::1"}:
-        raise HTTPException(status_code=409, detail="Only the local workspace can restart the Mac app.")
-    if not (
-        restartable
-        and settings.auto_update
-        and settings.update_check
-        and settings.update_channel in {"stable", "beta", "dev"}
-    ):
-        raise HTTPException(status_code=409, detail="Automatic desktop updates are off.")
-    if busy():
-        raise HTTPException(status_code=409, detail="Heinzel is busy. Restart the app when ready.")
-    if meeting(8.0):  # the page gives the whole request 15 seconds
-        raise HTTPException(status_code=409, detail="A meeting starts or ends soon. The app is updated after it.")
+    return restart
 
 
-def _add_desktop_update(  # noqa: PLR0913 - the server's parts and its checks, all by keyword
-    app: FastAPI,
-    kernel: "_head_view.HeadKernel",
-    *,
-    restartable: bool,
-    busy: Callable[[], bool],
-    meeting: Callable[[float], bool],
-    status: Callable[[], DesktopAppStatus | None],
-) -> None:
-    """Register the detached desktop installer and coalesce concurrent requests."""
-    desktop_update_lock = threading.Lock()
-    desktop_update_process: RunningProcess | None = None
+class AppRestart:
+    """Starts the detached desktop installer, which quits the app, replaces it and opens it again; one at a time."""
+
+    def __init__(
+        self,
+        kernel: "_head_view.HeadKernel",
+        *,
+        restartable: bool,
+        busy: Callable[[], bool],
+        meeting: Callable[[float], bool],
+        status: Callable[[], DesktopAppStatus | None],
+    ) -> None:
+        """`busy`, `meeting` and `status` say whether hz works, a meeting is near, and which app is here."""
+        self._kernel, self._restartable = kernel, restartable
+        self._busy, self._meeting, self._status = busy, meeting, status
+        self._lock = threading.Lock()
+        self._process: RunningProcess | None = None
+
+    def _refuse_automatic(self) -> None:
+        """Unasked only while automatic updates are on and nothing runs here.
+
+        Raises:
+            HTTPException: 409 otherwise.
+        """
+        settings = self._kernel.fresh_settings()
+        if not (
+            self._restartable
+            and settings.auto_update
+            and settings.update_check
+            and settings.update_channel in {"stable", "beta", "dev"}
+        ):
+            raise HTTPException(status_code=409, detail="Automatic desktop updates are off.")
+        if self._busy():
+            raise HTTPException(status_code=409, detail="Heinzel is busy. Restart the app when ready.")
+        if self._meeting(8.0):  # the page gives the whole request 15 seconds
+            raise HTTPException(status_code=409, detail="A meeting starts or ends soon. The app is updated after it.")
+
+    def start(self, *, automatic: bool) -> DesktopUpdateStarted:
+        """Start it, or join the one that runs.
+
+        Raises:
+            HTTPException: 409 without an out-of-date desktop app here, 500 if the update can't be started.
+        """
+        with self._lock:
+            desktop = self._status()
+            if platform.system() != "Darwin" or desktop is None:
+                raise HTTPException(status_code=409, detail="There is no desktop app here to update.")
+            if not desktop.behind and without_app(__version__):
+                raise HTTPException(status_code=409, detail=app_stays(desktop.version))
+            if not desktop.behind:
+                raise HTTPException(status_code=409, detail=f"The desktop app is already at {desktop.version}.")
+            if automatic:
+                self._refuse_automatic()
+            if self._process is None or self._process.poll() is not None:
+                # Counted before it starts: an installer that dies without a word must not restart the app for ever.
+                if automatic and (desktop.held or not desktop_update_started(Path.home(), __version__, time.time())):
+                    raise HTTPException(status_code=409, detail="The last update of the app failed. Update it by hand.")
+                try:
+                    self._process = _start_desktop_update()
+                    _report_end(self._process)
+                except OSError as exc:
+                    log_event(_log, "web.update.desktop", outcome="error", error=type(exc).__name__)
+                    raise HTTPException(status_code=500, detail="The desktop app update couldn't be started.") from exc
+        log_event(_log, "web.update.desktop", outcome="started", before=desktop.version, target=__version__)
+        return DesktopUpdateStarted(started=True, command=DESKTOP_COMMAND)
+
+    def unseen(self) -> str | None:
+        """Start it from the server itself, where no page can; why not, or None when it runs."""
+        try:
+            self.start(automatic=True)
+        except HTTPException as exc:
+            return str(exc.detail)
+        return None
+
+
+def _add_desktop_update(app: FastAPI, restart: AppRestart) -> None:
+    """Register the route of the page's own restart."""
 
     @app.post(DESKTOP_UPDATE_PATH, tags=["web"], status_code=202)
     def update_desktop(request: Request, automatic: bool = False) -> DesktopUpdateStarted:
@@ -431,26 +482,6 @@ def _add_desktop_update(  # noqa: PLR0913 - the server's parts and its checks, a
         Raises:
             HTTPException: 409 without an out-of-date desktop app here, 500 if the update can't be started.
         """  # noqa: D301 - FastAPI ends the description at a real form feed
-        nonlocal desktop_update_process
-        with desktop_update_lock:
-            desktop = status()
-            if platform.system() != "Darwin" or desktop is None:
-                raise HTTPException(status_code=409, detail="There is no desktop app here to update.")
-            if not desktop.behind and without_app(__version__):
-                raise HTTPException(status_code=409, detail=app_stays(desktop.version))
-            if not desktop.behind:
-                raise HTTPException(status_code=409, detail=f"The desktop app is already at {desktop.version}.")
-            if automatic:
-                _refuse_automatic(kernel, request, restartable=restartable, busy=busy, meeting=meeting)
-            if desktop_update_process is None or desktop_update_process.poll() is not None:
-                # Counted before it starts: an installer that dies without a word must not restart the app for ever.
-                if automatic and (desktop.held or not desktop_update_started(Path.home(), __version__, time.time())):
-                    raise HTTPException(status_code=409, detail="The last update of the app failed. Update it by hand.")
-                try:
-                    desktop_update_process = _start_desktop_update()
-                    _report_end(desktop_update_process)
-                except OSError as exc:
-                    log_event(_log, "web.update.desktop", outcome="error", error=type(exc).__name__)
-                    raise HTTPException(status_code=500, detail="The desktop app update couldn't be started.") from exc
-        log_event(_log, "web.update.desktop", outcome="started", before=desktop.version, target=__version__)
-        return DesktopUpdateStarted(started=True, command=DESKTOP_COMMAND)
+        if automatic and request.url.hostname not in {"127.0.0.1", "localhost", "::1"}:
+            raise HTTPException(status_code=409, detail="Only the local workspace can restart the Mac app.")
+        return restart.start(automatic=automatic)

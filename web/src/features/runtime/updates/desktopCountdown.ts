@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from "react";
-import { type DesktopUse, followDesktopUse, noticeTyping, pageInUse } from "./appUse";
+import { type DesktopUse, followDesktopUse, noticeTyping, pageInUse, pageUse } from "./appUse";
 import { noticeHiding, seenAgain, unseenFor, watchArrivals } from "./arrival";
 import type { UpdateStatus } from "./controller";
 import { reloadHeld, workOnScreen } from "./work";
@@ -68,11 +68,30 @@ export function restartRefused(target: string): void {
 
 const held = (): boolean => reloadHeld() || workOnScreen() || pageInUse();
 
+/** Whether the desktop's own surfaces were in use at the last answer. */
+let desktopUsed = false;
+/** Someone cancelled the restart for this version: hz must not do it either. */
+let cancelled = false;
+
+export type AppWord = "free" | "cancelled" | "typing" | "sound" | "text" | "draft" | "dialog" | "desktop";
+
+/**
+ * What of the app is in use, in one word for hz: its log says why the app stays, and where no page can restart the app
+ * hz does it itself. Only the page of this Mac's own app knows; null in every other window.
+ */
+export function appWord(): AppWord | null {
+  if (localMacClient() === null) return null;
+  if (cancelled) return "cancelled";
+  const used = pageUse() ?? (workOnScreen() ? "dialog" : null) ?? (reloadHeld() ? "draft" : null);
+  return used ?? (desktopUsed ? "desktop" : "free");
+}
+
 /** One countdown per app/backend pair, shared by same-origin windows and preserved across frontend reloads. */
 export function useDesktopCountdown(target: string | null, enabled: boolean, idle: boolean, restart: () => void) {
   const [seconds, setSeconds] = useState<number | null>(null);
   const [manual, setManual] = useState(false);
   const desktopUse = useRef<() => DesktopUse>(() => "unknown");
+  const lookAtDesktop = useRef(() => {});
   const askDesktop = useRef(false);
   const arrivals = useRef<ReturnType<typeof watchArrivals> | null>(null);
   const onMac = localMacClient() !== null;
@@ -85,10 +104,14 @@ export function useDesktopCountdown(target: string | null, enabled: boolean, idl
     askDesktop.current = false;
     const desktop = followDesktopUse(() => askDesktop.current);
     desktopUse.current = desktop.use;
+    lookAtDesktop.current = desktop.look;
     return () => {
       watch.stop();
       desktop.stop();
       desktopUse.current = () => "unknown";
+      lookAtDesktop.current = () => {};
+      desktopUsed = false;
+      cancelled = false;
     };
   }, [target]);
   useEffect(() => {
@@ -101,7 +124,9 @@ export function useDesktopCountdown(target: string | null, enabled: boolean, idl
       let decision = read(target);
       const arrival = arrivals.current?.look(Date.now()) ?? "none";
       askDesktop.current = enabled && idle && decision?.deadline !== null && !held();
+      lookAtDesktop.current();
       setManual(decision?.deadline === null);
+      cancelled = decision?.deadline === null && !decision.retry;
       if (!enabled || decision?.deadline === null) {
         if (decision && decision.deadline !== null) store(null);
         setSeconds(null);
@@ -112,6 +137,7 @@ export function useDesktopCountdown(target: string | null, enabled: boolean, idl
       looked = now;
       if (arrival !== "none") seenAgain(now);
       const use = desktopUse.current();
+      if (use !== "unknown") desktopUsed = use === "used";
       if (!idle || use === "used" || held()) {
         seenAgain(now); // whoever paused the music or waits for the answer may be right here: 30 seconds from its end
         if (decision) store(null);

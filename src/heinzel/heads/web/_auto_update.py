@@ -24,6 +24,7 @@ from packaging.version import InvalidVersion, Version
 from heinzel import HeinzelError
 from heinzel.heads import _desktop_kept
 from heinzel.heads._desktop_ahead import AppAhead
+from heinzel.heads._desktop_unseen import AppUse, AppWord
 from heinzel.heads._stream import WORK
 from heinzel.heads.web._updates import DESKTOP_UPDATE_PATH
 from heinzel.kernel import Installation
@@ -142,6 +143,28 @@ class AutoUpdater(Schedule):
         super().__init__(kernel, **kwargs)
         self.log_folder = folder
         self._app_ahead = AppAhead()
+        self._app_use = AppUse(folder)
+        self._app_stays: str | None = None
+        """Why the open app was not restarted at the last look: said once per reason."""
+        self.restart_app: Callable[[], str | None] | None = None
+        """Restarts the app for its update, or says why not (`AppRestart.unseen`); set once the routes are there."""
+
+    def app_says(self, word: AppWord) -> None:
+        """What of the app is in use, from its own page."""
+        self._app_use.say(word, self._clock())
+
+    def _restart_unseen(self, version: str, now: datetime) -> None:
+        """Restart the open app at `version` where nobody can see it, or log once why it stays."""
+        why = self._app_use.why_not(version, now)
+        reason = None if why is None else f"the app is open and {why.words}"
+        kind = None if why is None else why.kind
+        if why is None and self.restart_app is not None:
+            kind = reason = self.restart_app()
+        if kind is None:
+            log_event(log, "update.auto.desktop", status="restarting", before=version, reason="nobody can see it now")
+        elif kind != self._app_stays:
+            log_event(log, "update.auto.desktop", status="deferred", before=version, reason=reason)
+        self._app_stays = kind
 
     def app_waits(self, flavor: str) -> tuple[str, datetime | None] | None:
         """Why the open Mac app's countdown may not start yet, and when that is tried again; None when it may."""
@@ -166,6 +189,7 @@ class AutoUpdater(Schedule):
             if found is not None and found.version and Version(found.version) < Version(self._version):
                 with self._app_ahead.trying(self._version, now):
                     self._app_ahead.fetch(self._version, now)
+                self._restart_unseen(found.version, now)
         except (HeinzelError, OSError, SubprocessError, InvalidVersion) as exc:
             log_event(log, "update.auto.desktop", level=logging.WARNING, outcome="error", error=str(exc))
 
@@ -186,10 +210,12 @@ class AutoUpdater(Schedule):
                 if status in {"updated", "current", "installed-pending"}:
                     desktop_update_succeeded(Path.home())
                     _desktop_kept.forget()
-                if status in {"updated", "deferred", "installed-pending"}:
+                if status in {"updated", "installed-pending"}:
                     log_event(log, "update.auto.desktop", status=status)
-                if status == "deferred":  # open: have everything here, so the countdown's install needs no network
+                if status == "deferred":  # open: have everything here, so the restart's install needs no network
                     self._app_ahead.fetch(self._version, now)
+            if status == "deferred" and (found := desktop_app_here()) is not None:
+                self._restart_unseen(found.version or "", now)
         except (HeinzelError, OSError, SubprocessError) as exc:
             log_event(log, "update.auto.desktop", level=logging.WARNING, outcome="error", error=str(exc))
 
