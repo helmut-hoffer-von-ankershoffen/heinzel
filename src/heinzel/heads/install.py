@@ -328,7 +328,7 @@ def excluded_plugins(
             continue
         if not isinstance(event, dict):
             continue  # valid JSON that is no event
-        _apply(event, excluded)
+        _apply(cast("dict[str, object]", event), excluded)
     if cut or unreadable:
         doubtful = _doubtful(standard or set(), excluded, cut, installed, unreadable=unreadable)
         excluded |= doubtful

@@ -626,8 +626,9 @@ def _errors(
 
 def _choices(schema: dict[str, Any]) -> list[Any]:
     """The values a setting's schema lists, also where it may be left out (`anyOf`)."""
-    options = cast("list[dict[str, Any]]", schema.get("anyOf", []))
-    return next((cast("list[Any]", one["enum"]) for one in (schema, *options) if "enum" in one), [])
+    options = [schema, *cast("list[dict[str, Any]]", schema.get("anyOf", []))]
+    listed = next((one["enum"] for one in options if "enum" in one), None)
+    return [] if listed is None else cast("list[Any]", listed)
 
 
 def _variables() -> frozenset[str]:

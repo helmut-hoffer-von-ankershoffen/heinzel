@@ -145,13 +145,13 @@ def _decode_state(text: str | bytes, *, strict: bool, expiring: bool = False) ->
         ValueError: If the state or durable evidence cannot be verified.
         FormatError: If a newer hz wrote it (a higher `version`).
     """
-    value = json.loads(text)
+    value: object = json.loads(text)
     foreign: list[Any] = []
     if isinstance(value, list):
         if strict:
             msg = "a plain notification list holds no replay keys"
             raise ValueError(msg)
-        known = _judged(value, foreign)
+        known = _judged(cast("list[object]", value), foreign)
         return _State(notices=[_loaded_notice(notice) for notice in known], foreign=foreign)
     extras: dict[str, Any] = {}
     if isinstance(value, dict):
@@ -161,9 +161,9 @@ def _decode_state(text: str | bytes, *, strict: bool, expiring: bool = False) ->
             msg = "the notification list is in a newer format"
             raise FormatError(msg)
         extras = {key: item for key, item in table.items() if key not in _State.model_fields}
-        value = {key: item for key, item in table.items() if key in _State.model_fields}
-        if isinstance(value.get("notices"), list):
-            value["notices"] = _judged(value["notices"], foreign)
+        value = own = {key: item for key, item in table.items() if key in _State.model_fields}
+        if isinstance(own.get("notices"), list):
+            own["notices"] = _judged(own["notices"], foreign)
     state = _State.model_validate(value)
     if strict and not {"notices", "durable_keys"} <= state.model_fields_set:
         msg = "durable notification state lacks explicit notices or replay keys"
@@ -379,13 +379,13 @@ class Store:
             else _NOTICES.dump_json(stored.notices, indent=1).decode()
         )
         if state.foreign or state.extras:  # what a newer hz wrote and this build doesn't know goes back as it was
-            table: Any = json.loads(payload)
-            if isinstance(table, list):
-                table.extend(state.foreign)
+            saved: object = json.loads(payload)
+            if isinstance(saved, list):
+                saved = [*cast("list[object]", saved), *state.foreign]
             else:
-                table["notices"] = [*table.get("notices", []), *state.foreign]
-                table.update({key: item for key, item in state.extras.items() if key not in table})
-            payload = json.dumps(table, indent=1)
+                table = cast("dict[str, Any]", saved)
+                saved = {**table, "notices": [*table.get("notices", []), *state.foreign], **state.extras}
+            payload = json.dumps(saved, indent=1)
         _write_private(self.path, payload + "\n")
 
     def change[T](self, now: datetime, change: Callable[[list[Notice]], T]) -> T:
