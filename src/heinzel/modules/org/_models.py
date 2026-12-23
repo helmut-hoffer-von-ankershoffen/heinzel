@@ -162,6 +162,7 @@ class OrgSettings(ModuleSettings):
         default=DEFAULT_HOURS,
         title="Working hours",
         description="When your working day starts and ends. In the environment, write them as 09-18.",
+        examples=["09-18"],
         json_schema_extra={"x-unit": "hour-of-day"},
     )
     github: str | None = Field(

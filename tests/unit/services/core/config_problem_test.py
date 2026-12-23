@@ -4,7 +4,7 @@ import itertools
 import traceback
 
 import pytest
-from pydantic import BaseModel, ValidationError, model_validator
+from pydantic import BaseModel, ValidationError, field_validator, model_validator
 from pydantic_settings import SettingsError
 
 from heinzel import HeinzelError, ModuleSettings
@@ -19,7 +19,7 @@ from heinzel.services.core._config_problem import (
     tables_of,
     without_values,
 )
-from heinzel.services.core._refused_value import PLAIN, without_value
+from heinzel.services.core._refused_value import PLAIN, REFUSED, without_value
 
 pytestmark = pytest.mark.unit
 
@@ -129,6 +129,92 @@ def test_no_wrong_value_of_any_setting_is_ever_shown(make_kernel):
             assert f"{section}.{name}: " in wrong
     assert tried > 300
     assert {"org.email", "org.handle", "org.timezone", "team.repository", "system.state.personal"} <= own
+
+
+def reading_of(model, section, table):
+    """How the reader of settings refuses a table of `section`; None when it takes it."""
+    for part in reversed(section.split(".")):
+        table = {part: table}
+    try:
+        Config(files=(), data=table).settings(model, section)
+    except ValidationError as refused:
+        return refused
+    return None
+
+
+def test_no_wrong_value_is_shown_by_the_reader_of_settings_either(make_kernel):
+    """The reader keeps the words of a check that say the same for any value: never those that quote one."""
+    kept = set()
+    for model, section in tables_of(make_kernel(builtins=True)):
+        for name, value in itertools.product(model.model_fields, WRONG):
+            if (refused := reading_of(model, section, {name: value})) is None:
+                continue
+            assert MARK not in str(refused) + repr(refused.errors()), f"{section}.{name}"
+            kept |= {error["msg"] for error in refused.errors() if error["type"] == REFUSED}
+    assert "A team short name is 1 to 16 printable characters, e.g. DS." in kept  # the same for any value
+
+
+class RenamedSettings(ModuleSettings):
+    host: str = "x"
+    tokens: dict[str, str] = {}  # noqa: RUF012 - pydantic copies it
+    limit: int = 1
+
+    @model_validator(mode="before")
+    @classmethod
+    def _renamed(cls, data):
+        if "api_url" in data:
+            msg = "api_url was replaced by host: remove api_url and set renamed.host, e.g. ghe.example.com"
+            raise ValueError(msg)
+        return data
+
+    @field_validator("tokens")
+    @classmethod
+    def _listed(cls, tokens):
+        if any(len(key) > 3 for key in tokens):
+            msg = f"the name {next(iter(tokens))} is too long"
+            raise ValueError(msg)
+        return tokens
+
+    @field_validator("limit")
+    @classmethod
+    def _fits(cls, limit, info):
+        if limit > 5:
+            msg = f"the host {info.data['host'][:6]} allows 5"
+            raise ValueError(msg)
+        return limit
+
+
+def test_a_checks_own_words_are_told_when_they_hold_no_value(monkeypatch):
+    """GitHub's plugin says which setting replaced the old one; a value that is its own example hides nothing."""
+    config = Config(files=(), data={"renamed": {"api_url": "https://ghe.example.com/api/v3"}})
+    with pytest.raises(ValidationError) as refused:
+        config.settings(RenamedSettings, "renamed")
+    wrong, _ = of_setting(refused.value, [(RenamedSettings, "renamed")], {})
+    assert wrong.startswith("renamed: api_url was replaced by host: remove api_url and set renamed.host")
+
+
+@pytest.mark.parametrize("table", [{"tokens": {MARK: "x"}}, {"host": MARK, "limit": 9}], ids=["a key", "a neighbour"])
+def test_words_that_quote_a_key_or_a_part_of_another_setting_are_not_told(table):
+    with pytest.raises(ValidationError) as refused:
+        Config(files=(), data={"renamed": table}).settings(RenamedSettings, "renamed")
+    assert MARK[:6] not in str(refused.value)
+    assert "this value is not valid" in str(refused.value)
+
+
+def test_a_variable_is_replaced_like_a_value_of_a_file(monkeypatch):
+    monkeypatch.setenv(f"{env_prefix('renamed')}HOST", MARK)
+    with pytest.raises(ValidationError) as refused:
+        Config(files=(), data={"renamed": {"limit": 9}}).settings(RenamedSettings, "renamed")
+    assert MARK[:6] not in str(refused.value)
+
+
+def test_only_the_variables_that_set_a_setting_are_named(file):
+    environment = {"HZ_CACHE_DIR": "/x", "HZ_CLAUDE_HOME": "/y", f"{env_prefix('pair')}LOW": "9"}
+    _, then = of_setting(problem_of(PairSettings, low=9), [(PairSettings, "pair")], environment)
+    assert then == f"Look at [pair] in: {env_prefix('pair')}LOW."
+    _, then = of_setting(problem_of(TeamSettings, layer="No Layer"), [(TeamSettings, "team")], {"HZ_CACHE_DIR": "/x"})
+    assert "HZ_" not in then
+    assert "hz system config show" in then
 
 
 def test_an_example_of_the_setting_stands_where_its_own_check_said_more(file):

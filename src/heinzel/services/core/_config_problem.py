@@ -1,6 +1,6 @@
 """What a person reads about an invalid setting: which one, where it is set and what to do, never its value.
 
-What is told of a refused value is in `_refused_value`. No hz command is named: with an invalid `[hz]` setting none
+What is told of a refused value is in `_refused_value`. No hz command is named for an invalid `[hz]` setting: then none
 works (exit 78).
 """
 
@@ -49,7 +49,8 @@ def at_start(problem: Exception, environment: Mapping[str, str] = os.environ) ->
     if (found := of_setting(problem, AT_START, environment)) is not None:
         return found[0], f"{found[1]} {NO_START}"
     if isinstance(problem, ValidationError):
-        return without_values(problem), f"{_places(_config(), environment)} {NO_START}"
+        variables = [one for model, section in AT_START for one in _variables(model, section, environment)]
+        return without_values(problem), f"{_places(_config(), variables)} {NO_START}".lstrip()
     return str(problem), NO_START
 
 
@@ -67,7 +68,7 @@ def of_setting(
             continue
         errors, config = without_value(problem, model.model_fields).errors(), _config()
         if not names:
-            return f"{section}: {errors[0]['msg']}", _whole(config, section, environment)
+            return f"{section}: {errors[0]['msg']}", _whole(config, section, _variables(model, section, environment))
         said = [f"{section}.{error['loc'][0]}: {error['msg']}" for error in errors if error["loc"]]
         steps = [_step(config, section, name, environment, model.ignored_in_project) for name in names]
         return "; ".join(dict.fromkeys(said)), " ".join(dict.fromkeys(steps))
@@ -78,6 +79,12 @@ def sentence(problem: BaseException, kernel: HasSettings) -> str | None:
     """`of_setting` for a kernel's settings, in one text."""
     told = of_setting(problem, tables_of(kernel))
     return None if told is None else f"{told[0]}. {told[1]}"
+
+
+def wrong(problem: BaseException, kernel: HasSettings) -> str:
+    """What is wrong, for a row that has its own way out: `sentence` without where the setting stands."""
+    told = of_setting(problem, tables_of(kernel))
+    return in_words(problem, kernel) if told is None else told[0]
 
 
 def in_words(problem: BaseException, kernel: HasSettings) -> str:
@@ -128,19 +135,29 @@ def _step(config: Config, section: str, name: str, environment: Mapping[str, str
         table = Config(files=(), data=content).section(section)
         if key := next((key for key in table if key.replace("-", "_") == name), None):
             return f"Correct or delete {key} under [{section}] in {file.path}."
-    return _places(config, environment)
+    return _places(config) or _asking(section)
 
 
-def _whole(config: Config, section: str, environment: Mapping[str, str]) -> str:
+def _whole(config: Config, section: str, variables: Sequence[str]) -> str:
     """Where a table is set whose values only together are wrong."""
     files = [str(file.path) for file, content in config.layers if Config(files=(), data=content).section(section)]
-    names = sorted(key for key in environment if key.upper().startswith(env_prefix(section)))
-    places = ", ".join([*files, *names])
-    return f"Look at [{section}] in: {places}." if places else _places(config, environment)
+    places = ", ".join([*files, *variables])
+    return f"Look at [{section}] in: {places}." if places else _places(config) or _asking(section)
 
 
-def _places(config: Config, environment: Mapping[str, str]) -> str:
-    """Every place a value can come from here."""
-    names = sorted(key for key in environment if key.upper().startswith("HZ_"))
-    places = [*(str(file.path) for file, _ in config.layers), *names]
+def _variables(model: type[ModuleSettings], section: str, environment: Mapping[str, str]) -> list[str]:
+    """The variables that set a setting of `model`; most `HZ_*` ones of a process set something else."""
+    known = {f"{env_prefix(section)}{name}".upper() for name in model.model_fields}
+    return sorted(key for key in environment if key.upper() in known)
+
+
+def _places(config: Config, variables: Sequence[str] = ()) -> str:
+    """The files, and those of the variables that may be it, when nobody can say which one."""
+    places = [*(str(file.path) for file, _ in config.layers), *variables]
     return f"Look in: {', '.join(places)}." if places else ""
+
+
+def _asking(section: str) -> str:
+    """No file sets it, so an answer or a test does: hz can say where, except about what it needs itself to start."""
+    needed = {section for _, section in AT_START}
+    return "" if section in needed else "`hz system config show` lists where it comes from."

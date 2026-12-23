@@ -489,6 +489,7 @@ class HeinzelSettings(ModuleSettings):
         description="Team contracts your daemon runs on their schedule, by name; add @sha256: and "
         "a hash to run only the version you approved. The others run only when "
         "started by hand, so a team's contracts don't run on everyone's daemon.",
+        examples=[["weekly-report"]],
         json_schema_extra={"x-expert": True, "x-options": {"source": "provider", "free": True}},
     )
 

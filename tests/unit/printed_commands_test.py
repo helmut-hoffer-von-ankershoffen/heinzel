@@ -16,7 +16,8 @@ from heinzel.testing.heads import command_tree, typed
 from tests import _printed_commands
 from tests._printed_commands import Printed, in_code, in_markdown, in_python, printed, problem
 
-pytestmark = pytest.mark.unit
+# Reading every file takes seconds on a loaded runner, twice that with coverage: the integration limit, scaled by CI.
+pytestmark = [pytest.mark.unit, pytest.mark.timeout(15)]
 
 
 @pytest.fixture

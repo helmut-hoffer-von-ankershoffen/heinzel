@@ -31,7 +31,7 @@ import platformdirs
 from pydantic import ValidationError
 from pydantic_settings import EnvSettingsSource
 
-from heinzel.services.core._refused_value import without_value
+from heinzel.services.core._refused_value import other_values, without_value
 from heinzel.spec._config import (
     APP_NAME,
     FILENAME,
@@ -69,6 +69,18 @@ def settings_of[S: ModuleSettings](model: type[S], table: Mapping[str, Any], pre
         return model(_env_prefix=prefix)  # pyright: ignore[reportCallIssue] - pydantic-settings init option
     finally:
         section_values.reset(token)
+
+
+def _with_others(model: type[ModuleSettings], table: Mapping[str, Any], prefix: str) -> ValidationError | None:
+    """How `model` refuses the same settings with other values; what both refusals say holds none of the values."""
+    given = {field_name(key): value for key, value in table.items()} | EnvSettingsSource(model, env_prefix=prefix)()
+    try:
+        settings_of(model, cast("dict[str, Any]", other_values(given)), f"{prefix}OTHERS__")
+    except ValidationError as refused:
+        return refused
+    except Exception:  # noqa: BLE001 - a check that breaks on them says nothing, so its words are not told
+        return None
+    return None
 
 
 def env_prefix(section: str) -> str:
@@ -165,7 +177,7 @@ class Config:
         try:
             return settings_of(model, table, env_prefix(section))
         except ValidationError as problem:
-            refused = without_value(problem, model.model_fields)
+            refused = without_value(problem, model.model_fields, _with_others(model, table, env_prefix(section)))
         raise refused  # outside the handler, so that no traceback leads to the first one
 
     def renamed_keys(self, model: type[ModuleSettings], renamed_from: str) -> list[str]:
