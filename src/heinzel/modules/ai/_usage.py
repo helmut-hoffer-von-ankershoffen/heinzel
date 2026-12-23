@@ -9,11 +9,13 @@ __lazy_modules__ = [
 ]
 
 import contextlib
+import fcntl
+import json
 import logging
 import os
 import tempfile
 from collections import defaultdict
-from collections.abc import Iterable
+from collections.abc import Generator, Iterable
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from typing import ClassVar, Literal
@@ -23,6 +25,7 @@ from pydantic import BaseModel, Field, ValidationError
 from heinzel import Config, ModuleSettings, Settings, UsageEntry, UsageLog
 from heinzel.kernel._logging import log_event
 from heinzel.modules.ai.access._models import Bindings
+from heinzel.services.core._durable_state import StateUnreadableError, lock_exclusive, read_text, refused_once
 
 logger = logging.getLogger(__name__)
 
@@ -119,18 +122,34 @@ class UsageLedger(UsageLog):
                 entry = entry.model_copy(update={"access": self._access()})
             self.path.parent.mkdir(parents=True, exist_ok=True, mode=0o700)
             line = entry.model_dump_json() + "\n"
-            descriptor = os.open(self.path, os.O_WRONLY | os.O_APPEND | os.O_CREAT, 0o600)
-            with os.fdopen(descriptor, "a", encoding="utf-8") as file:
-                file.write(line)  # one short line per write: appends don't interleave
-            if self.path.stat().st_size > LIMIT:
-                self._prune()
+            with self._exclusive():  # a lock file of its own: the cut replaces the file itself
+                descriptor = os.open(self.path, os.O_WRONLY | os.O_APPEND | os.O_CREAT, 0o600)
+                with os.fdopen(descriptor, "a", encoding="utf-8") as file:
+                    file.write(line)
+                if self.path.stat().st_size > LIMIT:
+                    self._prune()
+        except StateUnreadableError as refused:  # the cut waits for the next record; said once
+            refused_once(refused, self.path)
         except Exception as exc:  # noqa: BLE001 - recording never fails the run it records
             log_event(logger, "ai.usage.record_failed", level=logging.WARNING, error=type(exc).__name__)
+
+    @contextlib.contextmanager
+    def _exclusive(self) -> Generator[None]:
+        """Hold `usage.lock` beside the file, across processes, while a line is added and the file maybe cut back."""
+        descriptor = os.open(self.path.with_name("usage.lock"), os.O_WRONLY | os.O_CREAT | os.O_APPEND, 0o600)
+        with os.fdopen(descriptor, "a") as handle:
+            lock_exclusive(handle, "The usage record")
+            try:
+                yield
+            finally:
+                fcntl.flock(handle, fcntl.LOCK_UN)
 
     def _prune(self) -> None:
         cutoff = datetime.now(UTC) - KEEP
         # The newest lines within KEEP, and never more than half the limit, so a busy ledger isn't rewritten each run.
-        kept = [e.model_dump_json() for e in self.entries() if e.at >= cutoff]
+        text = read_text(self.path, "The AI cost file")  # unreadable: no cut now, the file only grows until it is
+        kept = [e.model_dump_json() for e in self._parsed(text or "") if e.at >= cutoff]
+        kept += self._foreign(text or "")
         while kept and sum(len(line) + 1 for line in kept) > LIMIT // 2:
             kept = kept[len(kept) // 4 or 1 :]
         handle, temporary = tempfile.mkstemp(dir=self.path.parent, prefix=".usage-", suffix=".jsonl")  # 0600
@@ -145,11 +164,30 @@ class UsageLedger(UsageLog):
     def entries(self, since: datetime | None = None) -> list[UsageEntry]:
         """The entries since `since` (all when none); unreadable lines are skipped."""
         try:
-            lines = self.path.read_text(encoding="utf-8").splitlines()
+            text = self.path.read_text(encoding="utf-8")
         except OSError:
             return []
+        return self._parsed(text, since)
+
+    @staticmethod
+    def _foreign(text: str) -> list[str]:
+        """The lines that are JSON but don't fit this version (a cost line of a newer hz): they stay, as they are."""
+        found: list[str] = []
+        for line in text.splitlines():
+            try:
+                row = json.loads(line)
+            except ValueError:
+                continue  # a torn line is no entry
+            try:
+                UsageEntry.model_validate(row)
+            except ValidationError:
+                found.append(line)  # valid JSON, other fields: a newer hz wrote it
+        return found
+
+    @staticmethod
+    def _parsed(text: str, since: datetime | None = None) -> list[UsageEntry]:
         found: list[UsageEntry] = []
-        for line in lines:
+        for line in text.splitlines():
             with contextlib.suppress(ValidationError, ValueError):
                 entry = UsageEntry.model_validate_json(line)
                 if since is None or entry.at >= since:

@@ -14,7 +14,7 @@ from heinzel import Delivery, HeinzelError, NoticeKind, ResolveWhen, Status
 from heinzel.modules.system.notify import NotifyService, NotifySettings
 from heinzel.modules.system.notify._macos import NotifierApp
 from heinzel.modules.system.notify._native import ALLOW, HEINZEL, Native
-from heinzel.modules.system.notify._service import SETTINGS_URL, _with_command, event_route
+from heinzel.modules.system.notify._service import SETTINGS_URL, event_route, with_command
 from heinzel.modules.system.notify._upkeep import STRAY_EVERY, forget_strays
 from heinzel.modules.system.notify._upkeep import open_command as _open
 from heinzel.testing import scaled
@@ -144,19 +144,26 @@ def test_unreadable_consent_fails_closed_and_a_readable_one_refreshes_the_policy
     assert service.enabled(NoticeKind.DRAFT) is False
 
 
-def test_a_failing_store_is_reported_not_raised_by_every_writer(settings, clock, caplog):
+def test_a_failing_store_is_reported_not_raised_by_every_writer(settings, clock, caplog, monkeypatch):
+    from heinzel.modules.system.notify import _store
+
     service = service_for(settings, clock)
     break_store(service)
+
+    def disk_full(*args, **kwargs):
+        raise OSError(28, "No space left on device")
+
+    monkeypatch.setattr(_store, "_write_private", disk_full)  # the lost file is no reason to fail: a full disk is
     with caplog.at_level(logging.WARNING):
         assert service.withdraw("calendar:one") is False
-        assert service.forget_completed({"calendar:one"}) is False
-        assert service.forget_once("calendar:one") is False
+        assert service.forget_completed({"calendar:one"}) is True  # nothing in a lost file to forget
+        assert service.forget_once("calendar:one") is True  # nothing in a lost file to forget
         assert service.has_once("calendar:one") is None
         assert service.resolve() == 0
         assert service.emit_once(NoticeKind.HEINZEL, "t", "b", **{**CALENDAR, "key": "calendar:two"}) is False
         assert service.emit(NoticeKind.DRAFT, "t", route="/", command="c", key="k") is None
     events = " ".join(record.getMessage() for record in caplog.records)
-    for event in ("withdraw_failed", "compact_failed", "inspect_failed", "record_once_failed", "record_failed"):
+    for event in ("withdraw_failed", "inspect_failed", "record_once_failed", "record_failed"):
         assert event in events
 
 
@@ -483,9 +490,10 @@ def test_doctor_reports_a_plain_list_beside_the_durable_marker_as_damage(setting
     [check] = service.health()
     assert check.status is Status.DOWN
     assert "Preserve the store" in check.fix
-    assert not service.emit_once(NoticeKind.HEINZEL, "t2", "b", **(CALENDAR | {"key": "other"}))  # fails closed
-    assert service.store.path.read_text(encoding="utf-8") == "[]"
-    assert service.resolve_stale(apply=False).resolved == 0
+    # A damaged file never stops notices: it is set aside whole and the next notice starts a new one.
+    assert service.emit_once(NoticeKind.HEINZEL, "t2", "b", **(CALENDAR | {"key": "other"}))
+    assert any(service.store.directory.glob("notices.json.damaged-*"))
+    assert service.store.integrity_problem() is None
 
 
 def test_the_removed_recovery_stays_importable_for_a_running_older_process_and_only_refuses(settings, clock):
@@ -547,5 +555,5 @@ def test_a_route_gets_the_event_id_and_a_command_is_appended_where_clicks_open_n
     query = service.emit(NoticeKind.DRAFT, "t", route="/a?x=1", command="c", key="b")
     assert event_route(plain) == f"/a?event={plain.id}"
     assert event_route(query) == f"/a?x=1&event={query.id}"
-    assert _with_command("Body.", "hz x") == "Body. Run: hz x"
-    assert _with_command("", "hz x") == "Run: hz x"
+    assert with_command("Body.", "hz x") == "Body. Run: hz x"
+    assert with_command("", "hz x") == "Run: hz x"

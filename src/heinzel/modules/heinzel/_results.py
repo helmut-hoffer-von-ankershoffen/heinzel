@@ -159,7 +159,7 @@ class PublishStatus(BaseModel):
     action: str = Field(description="The operation, `<module>.<operation>`.")
     output: str = Field(description="The output it would publish.")
     provided: bool = Field(description="Whether an enabled module provides it as a publish operation.")
-    note: str = Field(description="What happens: drafts await `hz inbox`, which isn't built yet; nothing is published.")
+    note: str = Field(description="What happens: `hz heinzel drafts` shows the drafts; nothing is published.")
 
 
 class CompiledContract(BaseModel):
@@ -295,9 +295,7 @@ class Rendered(BaseModel):
     seconds: float | None = Field(
         default=None, description="Wall-clock seconds from fetching the inputs to saving the draft: drafting time."
     )
-    awaiting: list[str] = Field(
-        description="Publish operations the draft is meant for; it waits for `hz inbox`, nothing was published."
-    )
+    awaiting: list[str] = Field(description="Publish operations the draft is meant for; nothing was published.")
 
 
 class RunResult(BaseModel):

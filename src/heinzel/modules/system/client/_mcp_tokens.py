@@ -17,11 +17,12 @@ from collections.abc import Callable, Generator
 from contextlib import contextmanager
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
-from typing import Literal
+from typing import Literal, cast
 
 from pydantic import AwareDatetime, BaseModel, Field, TypeAdapter, ValidationError
 
 from heinzel.kernel import HeinzelError
+from heinzel.services.core._durable_state import StateUnreadableError, load
 
 PREFIX = "hzmcp_"
 """MCP tokens start with this, so they are told apart from other tokens at a glance (and in a secret scan)."""
@@ -53,6 +54,27 @@ class McpToken(BaseModel):
 
 
 _TOKENS = TypeAdapter(list[McpToken])
+_TOKEN = TypeAdapter(McpToken)
+
+
+def _judged(text: str) -> tuple[list[McpToken], list[object]]:
+    """The tokens this build knows, and the entries it doesn't (a scope a newer hz made), each judged alone.
+
+    Raises:
+        ValueError: If the text is no JSON list: that is damage.
+    """
+    rows: object = json.loads(text)
+    if not isinstance(rows, list):
+        msg = "not a list"
+        raise ValueError(msg)  # noqa: TRY004 - kept as damage by `load`
+    known: list[McpToken] = []
+    foreign: list[object] = []
+    for row in cast("list[object]", rows):
+        try:
+            known.append(_TOKEN.validate_python(row))
+        except ValidationError:
+            foreign.append(row)  # kept word for word, never used
+    return known, foreign
 
 
 def digest(token: str) -> str:
@@ -69,13 +91,20 @@ class McpTokens:
         self.path = directory / "mcp-tokens.json"
         self._lock = directory / "mcp-tokens.lock"
         self._clock = clock or (lambda: datetime.now(UTC))
+        self._foreign: list[object] = []
+        """Entries this build does not know: held while a change is under way, written back as they are."""
 
     def tokens(self) -> list[McpToken]:
         """Every token, oldest first; a missing or damaged file is none, so nothing is accepted."""
         try:
-            return _TOKENS.validate_json(self.path.read_text(encoding="utf-8"))
-        except (OSError, ValidationError):
+            return _judged(self.path.read_text(encoding="utf-8"))[0]
+        except (OSError, ValueError):
             return []
+
+    def _tokens_for_change(self) -> list[McpToken]:
+        """Every token for a change that writes the list back: a file that can't be read refuses the change."""
+        known, self._foreign = load(self.path, "The MCP token list", _judged, lambda: ([], []))
+        return known
 
     def active(self) -> list[McpToken]:
         """The tokens that have not expired."""
@@ -100,7 +129,7 @@ class McpTokens:
             id=secrets.token_hex(4), actor=actor, scope=scope, created=now, expires=now + lifetime, sha256=digest(token)
         )
         with self._locked():
-            existing = self.tokens()
+            existing = self._tokens_for_change()
             if len(existing) >= MAX_TOKENS:
                 msg = f"{MAX_TOKENS} MCP tokens exist already; revoke one with `hz system serve mcp-token revoke ID`"
                 raise HeinzelError(msg)
@@ -132,7 +161,7 @@ class McpTokens:
     def revoke(self, which: str) -> list[McpToken]:
         """Remove the token `which` (an id), or every one with `all`; the ones removed."""
         with self._locked():
-            existing = self.tokens()
+            existing = self._tokens_for_change()
             gone = [token for token in existing if which in {"all", token.id}]
             if gone:
                 self._write([token for token in existing if token not in gone])
@@ -142,15 +171,17 @@ class McpTokens:
         try:
             with self._locked():
                 now = self._clock()
-                self._write([t.model_copy(update={"last_used": now}) if t.id == which else t for t in self.tokens()])
-        except OSError:
+                found = self._tokens_for_change()
+                self._write([t.model_copy(update={"last_used": now}) if t.id == which else t for t in found])
+        except (OSError, StateUnreadableError):
             return  # only the hint of when it was used is lost
 
     def _write(self, tokens: list[McpToken]) -> None:
         partial = self.path.with_name(f".{self.path.name}.{os.getpid()}.{secrets.token_hex(4)}")
         descriptor = os.open(partial, os.O_WRONLY | os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW, PRIVATE_FILE)
         with os.fdopen(descriptor, "w", encoding="utf-8") as handle:
-            handle.write(json.dumps(_TOKENS.dump_python(tokens, mode="json"), indent=1) + "\n")
+            rows = [*_TOKENS.dump_python(tokens, mode="json"), *self._foreign]
+            handle.write(json.dumps(rows, indent=1) + "\n")
             handle.flush()
             os.fsync(handle.fileno())
         partial.replace(self.path)

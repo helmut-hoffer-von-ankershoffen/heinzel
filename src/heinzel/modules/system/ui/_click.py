@@ -6,6 +6,8 @@ allowed. An action they have not allowed asks once first, so a plugin that updat
 on click unseen.
 """
 
+__lazy_modules__ = ["heinzel.modules.system.ui._choices_lock"]
+
 import inspect
 from collections.abc import Mapping
 from typing import Literal
@@ -14,6 +16,7 @@ from pydantic import ValidationError
 
 from heinzel import Config, ConfigEditor, HeinzelError, Kernel, ModuleRecord, OperationLet
 from heinzel.kernel import OperationCall, operation_path
+from heinzel.modules.system.ui._choices_lock import choices_locked
 from heinzel.modules.system.ui._models import ClickAction, ClickSaving, SaveOnClick, UiSettings
 
 SECTION = "system.ui"
@@ -127,22 +130,23 @@ class SaveOnClickChoices:
         if operation is not None and operation not in ids:
             msg = f"{operation!r} isn't an action of {plugin} that saves on click; there are: {', '.join(ids)}"
             raise HeinzelError(msg)
-        chosen = self._in_user_file()
-        before = chosen.get(plugin)
-        if operation is not None and before is not None and not before.on:
-            # A page still offering the action must not undo the person's off.
-            msg = f"Saving on click is off for {plugin}; turn it on first: hz system ui save-on-click {plugin} on"
-            raise HeinzelError(msg)
-        if not on:
-            after = SaveOnClick(on=False)
-        elif operation is None:
-            after = SaveOnClick(on=True, allowed=ids)
-        else:
-            kept = before.allowed if before is not None else []
-            after = SaveOnClick(on=True, allowed=sorted({*kept, operation}))
-        if after != before:
-            chosen[plugin] = after
-            self._editor.write(KEY, {key: value.model_dump() for key, value in chosen.items()}, "user")
+        with choices_locked(self._kernel.settings.state_dir):  # read, change and write in one hold
+            chosen = self._in_user_file()
+            before = chosen.get(plugin)
+            if operation is not None and before is not None and not before.on:
+                # A page still offering the action must not undo the person's off.
+                msg = f"Saving on click is off for {plugin}; turn it on first: hz system ui save-on-click {plugin} on"
+                raise HeinzelError(msg)
+            if not on:
+                after = SaveOnClick(on=False)
+            elif operation is None:
+                after = SaveOnClick(on=True, allowed=ids)
+            else:
+                kept = before.allowed if before is not None else []
+                after = SaveOnClick(on=True, allowed=sorted({*kept, operation}))
+            if after != before:
+                chosen[plugin] = after
+                self._editor.write(KEY, {key: value.model_dump() for key, value in chosen.items()}, "user")
         return self.listing()
 
     def _in_user_file(self) -> dict[str, SaveOnClick]:

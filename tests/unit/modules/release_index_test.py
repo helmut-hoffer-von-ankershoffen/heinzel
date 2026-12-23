@@ -199,7 +199,8 @@ def test_another_repository_never_asks_pypi(api, pypi, web, tmp_path):
 
 
 def test_pypi_unreachable_falls_back_to_the_api(monkeypatch, web, tmp_path):
-    monkeypatch.setattr(_github, "get_json", lambda url, token, timeout: [{"tag_name": "v0.9.96"}])
+    release = {"tag_name": "v0.9.96", "draft": False, "prerelease": False}
+    monkeypatch.setattr(_github, "get_json", lambda url, token, timeout: [release])
     assert GitHubReleases(DEFAULT_REPOSITORY, cache_dir=tmp_path).highest_version(5) == "0.9.96"
 
 

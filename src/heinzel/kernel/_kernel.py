@@ -58,6 +58,7 @@ from heinzel.kernel.ai._playbooks import PlaybookLet
 from heinzel.kernel.install._installation import CORE_DISTRIBUTION
 from heinzel.kernel.session._self_chat import SelfChat
 from heinzel.services.core import _activity_recorder as activity
+from heinzel.services.core._config_problem import wrong
 from heinzel.services.core._live_settings import LiveSettings, merged_bindings
 from heinzel.services.core._operation_requester import operation_requester
 from heinzel.spec._signatures import parameter_signature
@@ -439,7 +440,7 @@ class Kernel:
         The seam for reads declared by data rather than code, made by the module that compiles jobs: workflow
         contracts' inputs (ADR 0021), playbooks' discovery hints and the approved version of an asset (ADR 0037). The
         module builds a `Requester` of kind `job` from what the data declares and asks here, getting only the read
-        modes it declared and the bound adapter serves. Writes come with approvals (`hz inbox`, ADR 0020), so a
+        modes it declared and the bound adapter serves. Writes come with approvals (ADR 0020), so a
         publishing requester is refused.
 
         Raises:
@@ -460,7 +461,7 @@ class Kernel:
         if requester.publishes:
             msg = (
                 f"{requester.label} publishes; handles for code acting on a requester's behalf are read-only until "
-                f"approvals exist (`hz inbox`, ADR 0020)."
+                f"approvals exist (ADR 0020)."
             )
             raise HeinzelError(msg)
         if pins := [str(r) for r in (*requester.requires, *requester.inherited) if r.adapter]:
@@ -505,15 +506,9 @@ class Kernel:
                 declared = self.resolve(OrgContext).layer()
             # An unreadable team repository or invalid team settings leave the stack to what is installed.
             except (HeinzelError, ValidationError) as exc:
-                reason = exc.errors()[0]["msg"] if isinstance(exc, ValidationError) else str(exc)
-                problems.append(
-                    LayerProblem(
-                        layer="",
-                        problem=LayerProblemKind.UNREADABLE,
-                        detail=f"your team's layer couldn't be read: {reason}",
-                        fix="hz team show",
-                    )
-                )
+                reason = str(exc) if isinstance(exc, HeinzelError) else wrong(exc, self)
+                said, kind = f"your team's layer couldn't be read: {reason}", LayerProblemKind.UNREADABLE
+                problems.append(LayerProblem(layer="", problem=kind, detail=said, fix="hz team show"))
         if declared is not None:
             stack = tree.stack(declared, source="your team")
         else:

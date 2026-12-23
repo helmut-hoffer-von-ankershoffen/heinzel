@@ -28,12 +28,17 @@ export function PluginsPending({
   const activation = usePluginActivation();
   const client = useQueryClient();
   const changing = useIsMutating({ mutationKey: pluginChangeKey }) > 0;
-  const staged = usePendingSettings().changes.length > 0;
+  const waiting = usePendingSettings();
+  const staged = waiting.changes.length > 0;
   const changes = pending.data?.changes ?? [];
+  // Settings kept for later wait here too, outside Settings, also after the page was loaded again (a restart by hz's own
+  // update): it says so and offers Restart and apply, which writes them first.
+  const kept = inline || waiting.saved ? 0 : waiting.changes.length;
   // In Settings the bottom bar is then the one banner: it names the plugins too and restarts once for both.
   if (inline && staged && !activation.pending && !activation.observation && !activation.blocked && !activation.error)
     return null;
-  if (changes.length === 0 && !activation.pending && !activation.observation && !activation.blocked) return null;
+  if (changes.length === 0 && kept === 0 && !activation.pending && !activation.observation && !activation.blocked)
+    return null;
   const receipt = pluginInstallReceiptExists();
   const busy = receipt || changing || activation.changing;
   const start = () => {
@@ -47,9 +52,18 @@ export function PluginsPending({
   );
   const themes = changes.flatMap((change) => change.themes ?? []);
   const ready = !activation.blocked && !busy && !activation.observation && !activation.pending;
+  const only = kept > 0 && changes.length === 0;
+  const waitingLabel = t(kept === 1 ? "settings.pending.waiting.one" : "settings.pending.waiting.many", {
+    count: kept,
+  });
   const details = (
     <>
-      <p>{t("pluginsPending.intro")}</p>
+      {kept > 0 && (
+        <p>
+          {t("settings.pending.waitingDetail", { names: waiting.changes.map((change) => change.title).join(", ") })}
+        </p>
+      )}
+      {changes.length > 0 && <p>{t("pluginsPending.intro")}</p>}
       <ul className="list-inside list-disc">
         {lines.map((line) => (
           <li key={line}>{line}</li>
@@ -105,7 +119,7 @@ export function PluginsPending({
   }
   return (
     <FooterItem
-      label={t("pluginsPending.title")}
+      label={only ? waitingLabel : t("pluginsPending.title")}
       state="warn"
       icon={RotateCw}
       className="animate-pulse text-warn"

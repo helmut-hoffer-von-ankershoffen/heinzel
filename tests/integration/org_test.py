@@ -65,8 +65,10 @@ def test_an_invalid_role_is_refused_naming_the_key_and_the_roles(hz, monkeypatch
     monkeypatch.setenv("HZ_ORG__ROLE", "ceo")
     result = hz("org", "show", json=False)
     assert result.exit_code == 1
-    assert "role\n" in result.output
-    assert "'ceo' is not a role; one of: engineer" in result.output
+    said = " ".join(result.output.split())
+    assert "org.role: this value is not valid; one of: engineer, engineering-manager, product-manager" in said
+    assert "The environment variable HZ_ORG__ROLE sets it: correct it, or run `unset HZ_ORG__ROLE`." in said
+    assert "ceo" not in said, "a value can be a secret, so none is shown"
 
 
 def test_working_hours_come_from_the_environment_as_text_or_a_list(hz, monkeypatch):
@@ -121,10 +123,14 @@ def test_setup_finds_your_identity_and_asks_role_and_hours_once(make_kernel, mon
 def test_setup_with_an_invalid_role_says_how_to_reset_it(make_kernel, monkeypatch, tmp_path):
     monkeypatch.setattr(_setup, "has_terminal", lambda: True)
     monkeypatch.chdir(tmp_path)
-    kernel = make_kernel(builtins=True, config=Config(files=(), data={"org": {"role": "ceo"}}))
+    monkeypatch.setenv("HZ_CONFIG_HOME", str(tmp_path))
+    (tmp_path / "config.toml").write_text('[org]\nrole = "ceo"\n', encoding="utf-8")
+    kernel = make_kernel(builtins=True, config=Config.load(tmp_path))
     prompter = ScriptedPrompter([])
     kernel.bind(Prompter, prompter)
     result = CliHarness(kernel).invoke(["setup"])
     assert result.exit_code == 1
     failed = next(line for line in prompter.transcript if line.startswith("org failed:"))
+    assert "one of: engineer" in failed
+    assert f"Correct or delete role under [org] in {tmp_path / 'config.toml'}." in failed
     assert failed.endswith("`hz system config unset org.role` resets it, then run setup again")

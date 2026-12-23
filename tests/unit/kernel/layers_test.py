@@ -501,7 +501,7 @@ def test_an_invalid_team_layer_setting_leaves_the_stack_to_what_is_installed(mak
     stack = acme_kernel(make_kernel, builtins=True, config=config).layer_stack()
     assert stack.layer == CHECKOUT
     (problem,) = stack.problems
-    assert problem.detail.startswith("your team's layer couldn't be read: Value error, 'Bad Name' isn't a layer name")
+    assert problem.detail.startswith("your team's layer couldn't be read: team.layer: this value is not valid;")
     assert "\n" not in problem.detail
 
 

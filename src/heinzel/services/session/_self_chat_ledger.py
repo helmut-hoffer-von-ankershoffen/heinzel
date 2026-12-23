@@ -9,6 +9,8 @@ from contextlib import contextmanager
 from pathlib import Path
 from typing import cast
 
+from heinzel.services.core._durable_state import StateUnreadableError, load, lock_exclusive
+
 MAX_LEDGER = 500
 """Most entries one part of a self-chat ledger keeps; the oldest go first."""
 
@@ -17,7 +19,8 @@ class SelfChatLedger:
     """A small private JSON file of string maps, changed under an exclusive lock across processes (ADR 0160).
 
     What went to chat and the thread of each Heinzel chat: the web app's process and the daemon's tick both use it.
-    Each part keeps at most `MAX_LEDGER` entries; a damaged file reads as empty.
+    Each part keeps at most `MAX_LEDGER` entries. A file that can't be read reads as empty but refuses every change
+    (`StateUnreadableError`, nothing is written); a damaged one is kept beside the new one (`_durable_state`).
     """
 
     __module__ = "heinzel.kernel.session._self_chat"
@@ -39,28 +42,42 @@ class SelfChatLedger:
         self.directory.mkdir(parents=True, exist_ok=True, mode=0o700)
         descriptor = os.open(self._lock, os.O_WRONLY | os.O_CREAT | os.O_APPEND, 0o600)
         with os.fdopen(descriptor, "a") as handle:
-            fcntl.flock(handle, fcntl.LOCK_EX)
+            lock_exclusive(handle, "The chat ledger")
             try:
-                state = self._read()
+                refused: StateUnreadableError | None = None
+                try:
+                    state = self._read()
+                except StateUnreadableError as error:  # a read still works (empty), a change is refused
+                    refused = error
+                    state = self._empty()
                 before = _entries(state)
                 yield state
+                if refused is not None and _entries(state) != before:
+                    raise refused
                 # A live ask checks the owner every poll: rewriting an unchanged file each time is needless I/O.
                 if _entries(state) != before:
                     self._write(state)
             finally:
                 fcntl.flock(handle, fcntl.LOCK_UN)
 
+    def _empty(self) -> dict[str, dict[str, str]]:
+        return {part: {} for part in self._parts}
+
     def _read(self) -> dict[str, dict[str, str]]:
-        try:
-            data: object = json.loads(self.path.read_text(encoding="utf-8"))
-        except (OSError, ValueError):
-            data = {}
+        return load(
+            self.path, f"The saved list {self.path.name}", self._parse, lambda: {part: {} for part in self._parts}
+        )
+
+    def _parse(self, text: str) -> dict[str, dict[str, str]]:
+        data: object = json.loads(text)
+        if not isinstance(data, dict):
+            msg = "not a table"
+            raise ValueError(msg)  # noqa: TRY004 - kept as damage by `load`
         state: dict[str, dict[str, str]] = {part: {} for part in self._parts}
-        if isinstance(data, dict):
-            for part in self._parts:
-                value: object = cast("dict[str, object]", data).get(part)
-                if isinstance(value, dict):
-                    state[part] = {str(k): str(v) for k, v in cast("dict[object, object]", value).items()}
+        for part in self._parts:
+            value: object = cast("dict[str, object]", data).get(part)
+            if isinstance(value, dict):
+                state[part] = {str(k): str(v) for k, v in cast("dict[object, object]", value).items()}
         return state
 
     def _write(self, state: dict[str, dict[str, str]]) -> None:

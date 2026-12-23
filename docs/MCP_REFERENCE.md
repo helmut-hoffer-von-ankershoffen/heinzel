@@ -2365,6 +2365,7 @@ Module `system`. Changes state. Result: `KeptReport {kept: list[KeptPlugin], mes
       ],
       "default": null,
       "description": "The plugin from git to keep as installed; without it, lists the kept ones.",
+      "positional": true,
       "title": "Plugin"
     },
     "undo": {
@@ -2438,11 +2439,18 @@ Module `system.agent`. Read-only. Result: `list[Skill] {name: string, descriptio
 
 Copy Heinzelmännchen's skills into each configured agent skill directory.
 
-Module `system.agent`. Changes state. Result: `list[InstalledSkill] {name: string, target: string}`.
+Module `system.agent`. Changes state. Result: `list[InstalledSkill] {name: string, target: string, kept: string \| null}`.
 
 ```json
 {
-  "properties": {},
+  "properties": {
+    "replace": {
+      "default": false,
+      "description": "Replace a folder of the same name that hz did not make.",
+      "title": "Replace",
+      "type": "boolean"
+    }
+  },
   "title": "system_agent_installArguments",
   "type": "object"
 }
@@ -2452,7 +2460,7 @@ Module `system.agent`. Changes state. Result: `list[InstalledSkill] {name: strin
 
 Remove Heinzelmännchen's skills from each configured agent skill directory.
 
-Module `system.agent`. Changes state. Result: `list[InstalledSkill] {name: string, target: string}`.
+Module `system.agent`. Changes state. Result: `list[InstalledSkill] {name: string, target: string, kept: string \| null}`.
 
 ```json
 {

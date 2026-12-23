@@ -112,8 +112,8 @@ def refused(spec: str, why: str) -> NoReturn:
         HeinzelError: Always.
     """
     msg = (
-        f"Can't add {spec!r}: {why}. `hz system plugin add` takes a catalog short name (`hz system plugin search`), "
-        f"a PyPI package named {PREFIX}<name>, a git URL over https "
+        f"Can't add {spec!r}: {why}. `hz system plugin add SOURCE` takes a catalog short name "
+        f"(`hz system plugin search`), a PyPI package named {PREFIX}<name>, a git URL over https "
         "(`git+https://github.com/acme-example/heinzel-acme@v1.0.0`), or a git repository on this machine "
         "(an absolute path such as `~/Code/heinzel-acme`, or `git+file:///abs/path@v1.0.0`); an editable checkout "
         "goes with `hz system plugin develop PATH`."

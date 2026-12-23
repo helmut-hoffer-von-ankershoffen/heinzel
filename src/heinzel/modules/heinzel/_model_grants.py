@@ -115,6 +115,8 @@ class ModelGrants:
             raise HeinzelError(msg)
         if (
             sum(item.data.get("consumed_nonce") == record.nonce for item in events) != 1
+            or not record.issued_at <= event.ts < record.expires_at
+            or matching[0].ts > event.ts
             or record.intent != self._intent(session, grant)
             or record.proof_hash != matching[0].key
             or record.nonce != event.data.get("consumed_nonce")

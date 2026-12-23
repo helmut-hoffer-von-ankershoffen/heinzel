@@ -2186,6 +2186,8 @@ export interface paths {
         /**
          * Copy Heinzelmännchen's skills into each configured agent skill directory.
          * @description Copy Heinzelmännchen's skills into each configured agent skill directory.
+         *
+         *     A folder of the same name that hz did not make is refused unless `replace` is set.
          */
         post: operations["system_agent_install"];
         delete?: never;
@@ -4449,8 +4451,10 @@ export interface paths {
          * Delete a chat session and everything it holds; returns the sessions left.
          * @description Delete a chat session and everything it holds; returns the sessions left.
          *
+         *     With `set_aside` nothing is deleted: the chat's folder is moved away, which works for a chat that can't be read.
+         *
          *     Raises:
-         *         HeinzelError: If there is no such session.
+         *         HeinzelError: If there is no such session, or it can't be moved.
          */
         post: operations["system_runner_chat_remove"];
         delete?: never;
@@ -9254,7 +9258,7 @@ export interface components {
         CredentialDoc: {
             /**
              * Command
-             * @description How to store it, e.g. `hz system credential set github token`.
+             * @description How to store it, e.g. `hz system credential set token --service github`.
              */
             command: string;
             /**
@@ -11488,6 +11492,11 @@ export interface components {
          * @description A skill copied into an agent's skill directory.
          */
         InstalledSkill: {
+            /**
+             * Kept
+             * @description Where your own version of the folder was moved, if it was not as hz made it.
+             */
+            kept?: string | null;
             /**
              * Name
              * @description Skill name.
@@ -15274,7 +15283,7 @@ export interface components {
             action: string;
             /**
              * Note
-             * @description What happens: drafts await `hz inbox`, which isn't built yet; nothing is published.
+             * @description What happens: `hz heinzel drafts` shows the drafts; nothing is published.
              */
             note: string;
             /**
@@ -25799,7 +25808,10 @@ export interface operations {
     };
     system_agent_install: {
         parameters: {
-            query?: never;
+            query?: {
+                /** @description Replace a folder of the same name that hz did not make. */
+                replace?: boolean;
+            };
             header?: never;
             path?: never;
             cookie?: never;
@@ -25813,6 +25825,15 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["InstalledSkill"][];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
                 };
             };
         };
@@ -28958,6 +28979,8 @@ export interface operations {
             query: {
                 /** @description The chat session's id, from `hz chat list`. */
                 session: string;
+                /** @description Move a chat that can't be read to `.ID.damaged-DATE` in the chat folder; deletes nothing. */
+                set_aside?: boolean;
             };
             header?: never;
             path?: never;

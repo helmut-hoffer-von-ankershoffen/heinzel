@@ -200,7 +200,7 @@ def test_the_name_must_equal_the_file_stem_and_the_suffix_is_required():
         ("schema: 1\ntitle: T\noutputs: {d: {}}\ncolour: blue\n", "hz.colour", "unknown key `colour`"),
         ("schema: 1\ntitle: T\nowner: '@mira'\noutputs: {d: {}}\n", "hz.owner", "people (ADR 0024)"),
         ("schema: 1\ntitle: T\nscope: team\noutputs: {d: {}}\n", "hz.scope", "leases in the state repository"),
-        ("schema: 1\ntitle: T\noutputs: {d: {target: 'state:x'}}\n", "hz.outputs.d.target", "hz inbox"),
+        ("schema: 1\ntitle: T\noutputs: {d: {target: 'state:x'}}\n", "hz.outputs.d.target", "until approvals exist"),
         ("schema: 1\ntitle: T\noutputs: {d: {}}\nagent: {model: deep}\n", "hz.agent.model", "configuration"),
         ("schema: 1\ntitle: T\noutputs: {d: {}, e: {}}\n", "hz.outputs", "exactly one output"),
         ("schema: 1\ntitle: T\noutputs: {}\n", "hz.outputs", "exactly one output"),

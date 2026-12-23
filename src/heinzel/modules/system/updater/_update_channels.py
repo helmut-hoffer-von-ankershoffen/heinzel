@@ -9,6 +9,8 @@ __lazy_modules__ = [
 
 import logging
 import shlex
+from contextlib import suppress
+from pathlib import Path
 
 from packaging.requirements import Requirement
 from packaging.version import Version
@@ -18,6 +20,7 @@ from heinzel.kernel import (
     CorePin,
 )
 from heinzel.kernel._logging import get_logger, log_event
+from heinzel.modules.system import _channel_file
 from heinzel.modules.system._github import RateLimitedError
 from heinzel.modules.system._models import UpdateResult
 from heinzel.modules.system._service import DEFAULT_REPOSITORY, RELEASE_TIMEOUT
@@ -32,6 +35,8 @@ from heinzel.modules.system.updater._update_rules import (
     rate_limited_lookup,
     stays_line,
 )
+from heinzel.modules.system.updater._update_steps import Steps
+from heinzel.services.core._durable_state import StateUnreadableError
 from heinzel.services.install import _chosen_wheel
 from heinzel.services.install._channels import (
     CANDIDATE_CHANNELS,
@@ -42,6 +47,8 @@ from heinzel.services.install._channels import (
 )
 
 log = get_logger("update")
+CHOICE, LOST, SIGNED = "Your choice", "Earlier choice", "Signed list"
+"""The rows that say what an update by hand replaces or starts again."""
 EDGE_TODAY_SECONDS = 300
 """How long the answer of `channel_today` is kept for one repository: a Settings page and an open Updates pane ask it
 again and again, and each ask is an unauthenticated GitHub request shared with the updater's own budget."""
@@ -73,6 +80,72 @@ class UpdateChannels(UpdateInstall):
         # Isolation boundary: whatever the package source raises, the plan says it couldn't be asked.
         except Exception:  # noqa: BLE001
             return None
+
+    def _again(self, current: str, channel: str) -> dict[str, str]:
+        """What an update by hand replaces or starts again, by its row's name; it decides on this one look.
+
+        Raises:
+            StateUnreadableError: If hz can't read now whether a person chose the installed release.
+        """
+        found: dict[str, str] = {}
+        shown, follows = shown_version(current), "Stable" if channel in {"stable", "release"} else label(channel)
+        pin = self._installation.core_pin()
+        choice = None if self._state is None else _chosen_wheel.choice(self._state.folder, pin)
+        if choice == "chosen":
+            found[CHOICE] = (
+                f"You chose hz {shown} yourself. This update replaces it if {follows} has a newer one, and hz then "
+                "updates itself; else your choice stays."
+            )
+        elif choice == "lost":
+            found[LOST] = (
+                f"Your earlier choice can't be read; hz {shown} may be one. This update follows {follows} from now on "
+                "and replaces it with what is newer there."
+            )
+        if (signed := self._signed_list()) is not None and signed.problem == "damaged":
+            found[SIGNED] = (
+                "hz can't read which signed release list it used last. This update starts again from today's."
+            )
+        return found
+
+    def _said_before(self, line: str, current: str, channel: str) -> str:
+        """The plan's `line` about hz, and what the update would say before it, also that it would be refused now."""
+        try:
+            return "\n".join([line, *self._again(current, channel).values()])
+        except StateUnreadableError as refused:
+            return f"{line}\n{refused}"
+
+    def _signed_list(self) -> _channel_file.ChannelFile | None:
+        repository, cache = getattr(self._releases, "repository", None), getattr(self._releases, "cache_dir", None)
+        if not isinstance(repository, str) or not isinstance(cache, Path):
+            return None
+        return _channel_file.ChannelFile(repository, cache)
+
+    def _looked_by_hand(self, current: str, channel: UpdateChannel) -> str | None:
+        """The newest release for a plan a person asks for: it sees what the update will, and changes no note."""
+        with _channel_file.by_hand("look"):
+            return self._asked_latest(current, channel)
+
+    def _by_hand(self, steps: Steps, source: str | None, current: str, channel: UpdateChannel) -> UpdateResult:
+        """The update a person started: it says what it replaces or starts again, then does.
+
+        Raises:
+            StateUnreadableError: If hz can't read now whether a person chose the installed release; nothing changed.
+        """
+        if source is not None:  # names its own release, and is noted as chosen
+            return self._update(source, current, channel)
+        for name, detail in (again := self._again(current, channel)).items():
+            steps.again(name.lower().replace(" ", "-"), name, detail)
+        if SIGNED in again and (signed := self._signed_list()) is not None:
+            with _channel_file.by_hand("start"), suppress(ChannelFileError, OSError):  # else the note stays as it is
+                signed.read(RELEASE_TIMEOUT)
+        result = self._update(source, current, channel)
+        if LOST in again and self._state is not None:
+            try:
+                _chosen_wheel.start_again(self._state.folder, self._installation.core_pin())
+            except (HeinzelError, OSError) as exc:  # the release still counts as chosen; the doctor says so
+                problem = type(exc).__name__
+                log_event(log, "update.own_wheel.unnoted", level=logging.WARNING, outcome="error", error=problem)
+        return result
 
     def _newest(self, channel: str, current: str) -> str:
         """The newest release on Beta or Dev, else on stable, asked now; the plan and `hz system channel` ask here.

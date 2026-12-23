@@ -11,6 +11,7 @@ one line, when one of them can't move. That never holds hz or an unrelated plugi
 """
 
 __lazy_modules__ = [
+    "heinzel.modules.system._release_index",
     "heinzel.modules.system.plugin._sources",
     "heinzel.modules.system.updater",
     "heinzel.modules.system.updater._announced",
@@ -42,6 +43,7 @@ from heinzel.kernel import (
 )
 from heinzel.modules.system._pypi import PYPI
 from heinzel.modules.system._pypi import fetch as _fetch
+from heinzel.modules.system._release_index import is_public
 from heinzel.modules.system.plugin._sources import JsonGetter, PluginSource, github_getter, github_project_at
 from heinzel.modules.system.updater import _adapter_tags, _github_kept, _named_plugins
 from heinzel.modules.system.updater._announced import plugin_requires
@@ -291,7 +293,7 @@ class PyPIPluginReleases(PluginReleases):
         """
         release: object = self._get()(f"{base}/releases/tags/{urllib.parse.quote(name)}/v{urllib.parse.quote(version)}")
         item = cast("dict[str, Any]", release) if isinstance(release, dict) else {}
-        if item.get("draft") or item.get("prerelease") or not isinstance(item.get("assets"), list):
+        if not is_public(item) or not isinstance(item.get("assets"), list):
             return set()
         digests: set[str] = set()
         for asset in cast("list[object]", item["assets"]):
@@ -441,12 +443,8 @@ class PyPIPluginReleases(PluginReleases):
             )
         except LookupError:
             return None
-        if not isinstance(release, dict):
-            return None
-        item = cast("dict[str, Any]", release)
-        if item.get("draft") or item.get("prerelease"):
-            return None
-        return _when(item.get("published_at"))
+        item = cast("dict[str, Any]", release) if isinstance(release, dict) else {}
+        return _when(item.get("published_at")) if is_public(item) else None
 
     def tag_commit(self, name: str, version: str, timeout: float) -> str | None:
         """The commit the tag `<name>/v<version>` of a plugin pinned to a GitHub commit names now.
