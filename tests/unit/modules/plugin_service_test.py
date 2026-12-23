@@ -24,6 +24,7 @@ from heinzel.modules.system.plugin._models import PluginCandidate, PluginInfo, P
 from heinzel.modules.system.plugin._receipts import PluginReceipts
 from heinzel.modules.system.plugin._service import PluginService, distributions_in_spec
 from heinzel.testing import scaled
+from tests._git import TEMPLATE
 
 pytestmark = pytest.mark.unit
 
@@ -2515,6 +2516,7 @@ def git_repository(root, files, tag=None):
         "GIT_COMMITTER_EMAIL": "ada@example.org",
         "GIT_CONFIG_GLOBAL": os.devnull,
         "GIT_CONFIG_SYSTEM": os.devnull,
+        **TEMPLATE,
         "PATH": os.environ["PATH"],
     }
     for name, text in files.items():

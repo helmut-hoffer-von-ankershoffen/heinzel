@@ -8,6 +8,7 @@ from pathlib import Path
 import pytest
 
 from heinzel.testing import scaled
+from tests._git import TEMPLATE
 
 pytestmark = pytest.mark.unit
 ROOT = Path(__file__).resolve().parents[2]
@@ -15,7 +16,7 @@ ROOT = Path(__file__).resolve().parents[2]
 
 def _git(folder: Path, *args: str) -> None:
     environment = {key: value for key, value in os.environ.items() if not key.startswith("GIT_")}
-    environment |= {"GIT_CONFIG_GLOBAL": os.devnull, "GIT_CONFIG_NOSYSTEM": "1"}
+    environment |= {"GIT_CONFIG_GLOBAL": os.devnull, "GIT_CONFIG_NOSYSTEM": "1", **TEMPLATE}
     identity = ["-c", "user.name=Ada Example", "-c", "user.email=ada@example.invalid"]
     subprocess.run(
         ["git", *identity, *args], cwd=folder, env=environment, check=True, capture_output=True, timeout=scaled(60)

@@ -12,6 +12,7 @@ import pytest
 import yaml
 
 from heinzel.testing import scaled
+from tests._git import TEMPLATE
 
 pytestmark = pytest.mark.unit
 
@@ -156,7 +157,7 @@ def test_a_dispatched_tier_may_not_be_below_the_needed_one(tmp_path):
 
 
 def git_in(directory, *args):
-    env = {**os.environ, "GIT_CONFIG_GLOBAL": "/dev/null", "GIT_CONFIG_NOSYSTEM": "1"}
+    env = {**os.environ, "GIT_CONFIG_GLOBAL": "/dev/null", "GIT_CONFIG_NOSYSTEM": "1", **TEMPLATE}
     return subprocess.run(
         ["git", "-C", str(directory), *args], check=True, capture_output=True, text=True, env=env, timeout=scaled(60)
     ).stdout.strip()

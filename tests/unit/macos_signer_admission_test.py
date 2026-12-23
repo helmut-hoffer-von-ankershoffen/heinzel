@@ -11,6 +11,7 @@ import pytest
 import yaml
 
 from heinzel.testing import scaled
+from tests._git import TEMPLATE
 
 pytestmark = pytest.mark.unit
 ROOT = Path(__file__).resolve().parents[2]
@@ -47,6 +48,7 @@ def _admit(tmp_path, case, tag=TAG, channels="edge"):
         "PATH": os.environ["PATH"],
         "GIT_CONFIG_NOSYSTEM": "1",
         "GIT_CONFIG_GLOBAL": os.devnull,
+        **TEMPLATE,
         "GITHUB_REF": ref,
         "GITHUB_REF_TYPE": "branch" if defect == "branch-type" else ref.split("/")[1].removesuffix("s"),
         "GITHUB_EVENT_NAME": event,
@@ -220,7 +222,7 @@ def _tail_guard(tmp_path, tag, stage):
         step["run"] for step in _publish_jobs()["tail"]["steps"] if step.get("name") == "Only a candidate's own tag run"
     )
     tmp_path.mkdir()
-    env = {"PATH": os.environ["PATH"], "HOME": str(tmp_path), "GIT_CONFIG_GLOBAL": os.devnull, "TAG": tag}
+    env = {"PATH": os.environ["PATH"], "HOME": str(tmp_path), "GIT_CONFIG_GLOBAL": os.devnull, "TAG": tag} | TEMPLATE
     subprocess.run(["git", "init", "-q"], cwd=tmp_path, env=env, check=True, timeout=scaled(5))
     subprocess.run(
         ["git", "-c", "user.name=F", "-c", "user.email=f@example.invalid", "commit", "--allow-empty", "-qm", "x"],

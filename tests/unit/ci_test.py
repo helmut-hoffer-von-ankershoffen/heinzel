@@ -25,7 +25,7 @@ import pytest
 import yaml
 
 from heinzel.testing import scaled
-from tests._git import git_environment
+from tests._git import TEMPLATE, git_environment
 from tests._mac_runner import HOSTED_OR_SELF_HOSTED
 
 _ISOLATED_GIT = ("git", "-c", "user.name=Test", "-c", "user.email=test@example.com", "-c", "core.hooksPath=/dev/null")
@@ -533,7 +533,7 @@ def test_plugin_only_changes_skip_core_work_and_keep_required_plugin_checks(
     monkeypatch.setenv("GIT_INDEX_FILE", str(foreign_index))
     monkeypatch.setenv("GIT_DIR", str(tmp_path / "foreign.git"))
     environment = {key: value for key, value in os.environ.items() if not key.startswith("GIT_")}
-    environment.update(GIT_CONFIG_GLOBAL=os.devnull, GIT_CONFIG_NOSYSTEM="1")
+    environment.update(GIT_CONFIG_GLOBAL=os.devnull, GIT_CONFIG_NOSYSTEM="1", **TEMPLATE)
 
     def git(*args):
         return subprocess.run(
@@ -1420,7 +1420,7 @@ def test_gate_prior_policy_is_read_from_the_pinned_base(tmp_path):
         root.mkdir()
 
         # A pre-push hook exports GIT_* for the enclosing repository; the fixture repository must not inherit it.
-        env = {key: value for key, value in os.environ.items() if not key.startswith("GIT_")}
+        env = {key: value for key, value in os.environ.items() if not key.startswith("GIT_")} | TEMPLATE
 
         def git(*args, cwd=root, env=env):
             subprocess.run(
@@ -3888,6 +3888,7 @@ def test_site_tests_guard_requires_site_and_workload_independent_of_maintenance(
             "site_only": site,
             "lane": lane,
             "scheduled_maintenance": maintenance,
+            **TEMPLATE,
         }
     }
     assert _evaluate_job_if(_ci_jobs()["site-tests"]["if"], event, outputs, lambda _: "success") is selected

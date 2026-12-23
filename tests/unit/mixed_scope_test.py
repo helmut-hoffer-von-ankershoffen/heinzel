@@ -12,6 +12,7 @@ from pathlib import Path
 import pytest
 
 from heinzel.testing import scaled
+from tests._git import TEMPLATE
 
 pytestmark = pytest.mark.unit
 REPO = Path(__file__).resolve().parents[2]
@@ -95,7 +96,8 @@ def inherited_git_selection(tmp_path, monkeypatch):
     """Simulate an invoking hook without ever exposing a real worktree or index to the fixture."""
     caller = tmp_path.parent / f"{tmp_path.name}-caller"
     caller.mkdir()
-    environment = {**mixed.local_check_environment(), "GIT_CONFIG_GLOBAL": os.devnull, "GIT_CONFIG_NOSYSTEM": "1"}
+    isolated = {"GIT_CONFIG_GLOBAL": os.devnull, "GIT_CONFIG_NOSYSTEM": "1", **TEMPLATE}
+    environment = {**mixed.local_check_environment(), **isolated}
 
     def git(*arguments):
         return subprocess.run(
@@ -138,8 +140,8 @@ def disposable_git_environment(monkeypatch, inherited_git_selection):
     for key in tuple(os.environ):
         if key.startswith("GIT_"):
             monkeypatch.delenv(key)
-    monkeypatch.setenv("GIT_CONFIG_GLOBAL", os.devnull)
-    monkeypatch.setenv("GIT_CONFIG_NOSYSTEM", "1")
+    for key, value in {"GIT_CONFIG_GLOBAL": os.devnull, "GIT_CONFIG_NOSYSTEM": "1", **TEMPLATE}.items():
+        monkeypatch.setenv(key, value)
 
 
 def test_preview_and_dispatch_match_and_leave_native_proof_pending(scope, monkeypatch, capsys):

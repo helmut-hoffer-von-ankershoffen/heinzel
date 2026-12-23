@@ -8,6 +8,7 @@ import os
 import re
 import shutil
 import socket
+import subprocess
 import sys
 import tempfile
 import time
@@ -34,6 +35,37 @@ def _strip_git_environment() -> None:
     """Drop GIT_* (GIT_DIR, GIT_INDEX_FILE, GIT_WORK_TREE, ...) that a git hook exported for the pushing repository."""
     for key in [key for key in os.environ if key.startswith("GIT_")]:
         del os.environ[key]
+    if (helper := _git_helper()) is not None:
+        os.environ.update(helper.TEMPLATE)
+
+
+@functools.cache
+def _git_helper() -> Any:
+    """tests/_git.py; None beside a copy of this file that has none (a test of the collection)."""
+    return _sibling("_git.py", "heinzel_tests_git") if Path(__file__).with_name("_git.py").is_file() else None
+
+
+def _refuse_restless_repositories() -> None:
+    """Fail a test whose git would go on in the background: its repository was made without tests/fixtures/git_template.
+
+    It judges what this process starts, just before it starts. A script's own git is not seen, but its repositories get
+    the template from the environment like all others.
+    """
+    helper, start = _git_helper(), subprocess.Popen.__init__
+    if helper is None or getattr(start, "judges_git", False):
+        return
+
+    @functools.wraps(start)
+    def judged(self: Any, args: Any, *rest: Any, **options: Any) -> None:
+        if (found := helper.restless(args, options.get("cwd"))) is not None:
+            pytest.fail(
+                f"git may tidy {found} in the background, while the test copies or deletes it: make the repository "
+                "with tests._git.git, or with tests._git.TEMPLATE in the environment of its `git init` or `git clone`"
+            )
+        start(self, args, *rest, **options)
+
+    judged.judges_git = True  # type: ignore[attr-defined]
+    subprocess.Popen.__init__ = judged  # type: ignore[method-assign]
 
 
 @pytest.hookimpl(specname="pytest_configure")
@@ -41,6 +73,7 @@ def pytest_configure_git_environment(config: pytest.Config) -> None:
     """Already during collection no child git can reach the repository a hook runs for (see tests/_git.py)."""
     del config
     _strip_git_environment()
+    _refuse_restless_repositories()
 
 
 @pytest.fixture(autouse=True, scope="session")

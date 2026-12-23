@@ -8,6 +8,7 @@ from types import ModuleType
 import pytest
 
 from heinzel.testing import scaled
+from tests._git import TEMPLATE
 
 pytestmark = pytest.mark.unit
 
@@ -185,7 +186,7 @@ def test_a_body_file_corrects_a_published_integration_entry(tmp_path):
 @pytest.mark.skipif(shutil.which("git") is None, reason="needs git")
 def test_the_script_reads_commit_bodies_from_the_repository(tmp_path, monkeypatch):
     # A git hook exports GIT_DIR and friends; they would point git at the repository the hook runs in.
-    for name in [n for n in os.environ if n.startswith("GIT_")]:
+    for name in [n for n in os.environ if n.startswith("GIT_") and n not in TEMPLATE]:
         monkeypatch.delenv(name)
     for name, value in {"GIT_AUTHOR_NAME": "a", "GIT_AUTHOR_EMAIL": "a@b", "GIT_COMMITTER_NAME": "a"}.items():
         monkeypatch.setenv(name, value)

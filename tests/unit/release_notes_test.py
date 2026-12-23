@@ -6,6 +6,7 @@ from pathlib import Path
 import pytest
 
 from heinzel.testing import scaled
+from tests._git import TEMPLATE
 
 pytestmark = pytest.mark.unit
 
@@ -76,9 +77,8 @@ def test_nothing_missing_leaves_the_notes_unchanged():
 def test_every_commit_between_the_previous_tag_and_the_tag_is_listed(tmp_path, monkeypatch):
     import subprocess
 
-    for name in [
-        n for n in os.environ if n.startswith("GIT_")
-    ]:  # a git hook sets GIT_DIR: the test repo must be its own
+    # A git hook sets GIT_DIR: the test repo must be its own.
+    for name in [n for n in os.environ if n.startswith("GIT_") and n not in TEMPLATE]:
         monkeypatch.delenv(name)
 
     def git(*args):
