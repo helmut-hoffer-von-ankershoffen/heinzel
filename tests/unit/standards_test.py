@@ -119,6 +119,7 @@ CORE_ONLY = {  # path: why plugins don't get it
     "scripts/apple_push_profiles.py": "provisions push for Core's Apple app (ADR 0176); plugins ship no Apple app",
     "scripts/ci_changed_paths.py": "compares Git endpoints for Core CI; plugin workflows omit the changed-path job",
     "scripts/ci_node.py": "selects Node for core's Python unit lanes; independent plugins own their CI runtime setup",
+    "scripts/plugins_browser.py": "tests Core's own wheel against the standard app's plugins before a merge",
     "scripts/browser_image.py": "chooses Core's browser-lane job container (bead 08jv0); plugins install on the runner",
     ".github/workflows/browser-image.yml": "builds Core's browser-lane job container on main; plugins have none",
     "scripts/bounded_attempt.py": "bounds the first apt attempt of Core's browser CI hosts; plugins omit that setup",

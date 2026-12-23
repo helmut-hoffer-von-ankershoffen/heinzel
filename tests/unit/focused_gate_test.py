@@ -923,6 +923,22 @@ def test_the_apple_build_follows_its_own_selector_and_defaults_to_macos_full(foc
         focused_gate.selected_pr_inventory({**SELECTED, "notifier": True, "full_matrix": True, "apple_build": False})
 
 
+def test_the_plugins_browser_tests_follow_the_consumers_unless_the_web_app_alone_selects_them(focused_gate):
+    # Printed only when it differs from contracts: a selector log without it reads as before.
+    browser, consumers = "Plugins in the browser", "Public contract consumers"
+    inventory = focused_gate.selected_pr_inventory(SELECTED)
+    assert (inventory[browser], inventory[consumers]) == ("success", "success")
+    quiet = {**SELECTED, "contracts": False}
+    inventory = focused_gate.selected_pr_inventory(quiet)
+    assert (inventory[browser], inventory[consumers]) == ("skipped", "skipped")
+    web = {**quiet, "plugins_browser": True}
+    assert focused_gate.selector_output(selector_log(web).encode()) == web
+    inventory = focused_gate.selected_pr_inventory(web)
+    assert (inventory[browser], inventory[consumers]) == ("success", "skipped")
+    with pytest.raises(focused_gate.CandidateError, match="selector output"):
+        focused_gate.selector_output(selector_log({**quiet, "plugins_browser": False}).encode())
+
+
 INTEGRATION_SELECTED = {**SELECTED, "notifier": True, "full_matrix": True}
 
 

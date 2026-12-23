@@ -24,10 +24,16 @@ ARTIFACTS = f"actions/runs/{RUN}/artifacts?per_page=100"
 OTHER = "f" * 40
 INTEGRATION = "Test (ubuntu-24.04, Python 3.15, integration)"
 """One job in the recorded run; four lanes side by side since then."""
+PLUGINS = "Plugins in the browser"
+"""No job of the recorded run; one that runs whenever its Public contract consumers did."""
 
 
-def in_lanes(listing):
-    """The recorded job listing as today's workflow makes it: the one integration job is four, each with its own ID."""
+def as_today(listing):
+    """The recorded job listing as today's workflow makes it, each added job with its own ID: the one integration job
+    is four, and the plugins' browser tests run beside the consumers."""
+    consumers = next(job for job in listing["jobs"] if job["name"] == "Public contract consumers")
+    listing["jobs"].append(deepcopy(consumers) | {"name": PLUGINS, "id": consumers["id"] * 10 + 1})
+    listing["total_count"] += 1
     whole = next(job for job in listing["jobs"] if job["name"] == INTEGRATION)
     at = listing["jobs"].index(whole)
     lanes = [
@@ -47,7 +53,7 @@ class Recorded:
         )
         self.pull = self.github["pulls/1475"]
         for attempt in (FIRST, SECOND):
-            in_lanes(self.github[attempt])
+            as_today(self.github[attempt])
         self.notes = []
 
     def job(self, name, attempt=2):

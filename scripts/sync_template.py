@@ -55,6 +55,12 @@ def _without_browser_image_targets(text: str) -> str:
     )
 
 
+def _without_plugins_browser(text: str) -> str:
+    """Core tests its own wheel against the standard app's plugins: a plugin has none of its own."""
+    text = text.replace(" test-plugins-browser", "")
+    return re.sub(r"\ntest-plugins-browser:.*?\n(?:\t.*\n)+", "\n", text)
+
+
 def _without_upgrade_lane(text: str) -> str:
     """Lane B updates the published Core in place to the built wheel: plugins have no published app of their own."""
     text = text.replace(" test-upgrade", "")
@@ -114,7 +120,11 @@ def makefile() -> str:
     text = (
         _without_split_coverage(
             _without_upgrade_lane(
-                _without_quarantine(_without_browser_image_targets((ROOT / "Makefile").read_text(encoding="utf-8")))
+                _without_quarantine(
+                    _without_plugins_browser(
+                        _without_browser_image_targets((ROOT / "Makefile").read_text(encoding="utf-8"))
+                    )
+                )
             )
         )
         # Core-only guards read core standards, CLI guides and E2E lane inventory.
@@ -592,7 +602,7 @@ def ci_workflow() -> str:
         ", macos-tests, macos-web, macos-supervised, macos-apps, macos-smoke, electron, build]", ", build]"
     )
     # Consumer compatibility belongs to core's public-contract release, never a plugin's own edit loop.
-    text = re.sub(r"\n  consumer-(?:plan|check):\n.*?(?=\n  [a-z-]+:)", "\n", text, flags=re.DOTALL)
+    text = re.sub(r"\n  (?:consumer-(?:plan|check)|plugins-browser):\n.*?(?=\n  [a-z-]+:)", "\n", text, flags=re.DOTALL)
     text = re.sub(r"\n  local-plugin-(?:plan|check):\n.*?(?=\n  [a-z-]+:)", "\n", text, flags=re.DOTALL)
     text = re.sub(r"\n  core-wheel:\n.*?(?=\n  [a-z-]+:)", "\n", text, flags=re.DOTALL)
     text = text.replace(", consumer-plan, consumer-check]", "]")
@@ -610,6 +620,7 @@ def ci_workflow() -> str:
         "electron",
         "consumer-plan",
         "consumer-check",
+        "plugins-browser",
         "coverage-tests",  # Core cuts its measured suite in three; a plugin keeps one Coverage job
         "local-plugin-plan",
         "local-plugin-check",

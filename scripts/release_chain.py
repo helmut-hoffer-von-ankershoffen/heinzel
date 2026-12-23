@@ -594,6 +594,7 @@ def main_workload(candidate: Any, runner: str) -> dict[str, tuple[str, ...]]:  #
         required["Public contract consumers"] = (
             'Run make plan CONTRACT=core:plugin-api@1 CORE="$(realpath candidate/*.whl)" > plan.json',
         )
+        required["Plugins in the browser"] = ("Test the standard app's plugins in the browser against this core",)
         required.update(
             dict.fromkeys(
                 (f"Consumer (heinzel-{name})" for name in candidate.CONSUMERS),
