@@ -30,7 +30,9 @@ REPO = Path(__file__).resolve().parents[2]
 SOURCE = REPO / "src"
 MANIFESTS = REPO / "tests/fixtures/published_resident"
 # What users update from.
-VERSIONS = ("0.9.66",)  # the oldest release users update from (ADR 0180)
+VERSIONS = ("0.9.66", "0.9.99rc33", "0.9.99rc33-web")
+"""The oldest release users update from (ADR 0180), and the last one with the channel Dev's earlier names: a command
+after boot, and its web server after a window opened, whose files another process replaces."""
 DEFINING = VERSIONS  # recorded with their `define` lines
 # Packages the kernel move (KERNEL-HARNESS-056) fills: loading a moved resident class here
 # after a swap bypasses its compatibility facade. Helper and package loads alone are harmless.
@@ -41,10 +43,10 @@ TEST_HARNESS = ("heinzel.testing",)
 
 # Imports inside functions of a published version that already failed after a swap to a newer tree before the
 # check existed (version skew of those heads and renderers, not of the update path). This list may only shrink.
-KNOWN_BROKEN: dict[str, set[str]] = {"0.9.66": set()}
+KNOWN_BROKEN: dict[str, set[str]] = {version: set() for version in VERSIONS}
 
 # Classes the published release holds that a fresh file of the current tree defines again. Only shrinks.
-KNOWN_SPLIT: dict[str, set[str]] = {"0.9.66": set()}
+KNOWN_SPLIT: dict[str, set[str]] = {version: set() for version in VERSIONS}
 
 # The pre-0.9.66 daemon recovery console, removed with its kernel ports (ADR 0180). No update runs it: only a person
 # did, in a fresh interpreter of the release they asked for.
@@ -58,8 +60,13 @@ RETIRED_MODULES = (
     # The cleanup of servers that apps before 0.9.54 left: only `hz ui attach` and a starting web service asked for
     # it, each in a fresh process of its own release.
     "heinzel.modules.system.lifecycle._strays",
+    # The updater's rules for Dev, now `_schedule_early`: the web server that updates itself holds them from its start,
+    # and `hz system update` reads the minimum age from them before anything is installed.
+    "heinzel.modules.system.updater._schedule_edge",
 )
 RETIRED_NAMES = {
+    "EDGE_WHEEL_PREFIX",  # Dev's names up to 0.9.99; no file of this tree asks a published kernel for them
+    "EdgeRelease",
     "DaemonLegacyRecovery",
     "DaemonPackageHandoverRecovery",
     "DaemonRecoveryPlan",
@@ -82,7 +89,7 @@ class Published:
 def published(version: str) -> Published:
     record = Published()
     header, *lines = gzip.decompress((MANIFESTS / f"{version}.txt.gz").read_bytes()).decode().splitlines()
-    assert header == f"version {version}", f"record {version} again with record.py"
+    assert header == f"version {version.removesuffix('-web')}", f"record {version} again with record.py"
     for line in lines:
         kind, *rest = line.split(" ")
         if kind == "resident":

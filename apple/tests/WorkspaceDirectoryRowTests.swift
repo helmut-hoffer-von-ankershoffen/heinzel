@@ -167,7 +167,7 @@ private let ink = Color(red: 0.149, green: 0.231, blue: 0.196)
         print("PASS: this Mac's row is marked after the machine name and says so to VoiceOver")
     }
 
-    /// The owner's report: a row said "v0.9.98" while the Mac ran 0.9.99rc7 on edge. The row names the exact release
+    /// The owner's report: a row said "v0.9.98" while the Mac ran 0.9.99rc7 on Dev. The row names the exact release
     /// with its pre-release suffix and the channel, the installed one when it waits for a restart, and "last seen"
     /// only for a recorded version.
     @MainActor static func verifyReleaseText() {
@@ -177,23 +177,25 @@ private let ink = Color(red: 0.149, green: 0.231, blue: 0.196)
                                   channel: channel, installed: installed, busy: false, open: ignoreOpen,
                                   perform: ignoreAction)
         }
-        let live = row("0.9.99rc7", channel: "edge", installed: "0.9.99rc7")
+        let live = row("0.9.99rc7", channel: "dev", installed: "0.9.99rc7")
         precondition(live.versionText == "v0.9.99rc7 · Dev", live.versionText)
         precondition(live.accessibilityValue.hasSuffix("Server version 0.9.99rc7, Dev channel"), live.accessibilityValue)
-        let build = row("0.9.100.dev31", channel: "edge", installed: "0.9.100.dev32")
+        let build = row("0.9.100.dev31", channel: "dev", installed: "0.9.100.dev32")
         precondition(build.versionText == "v0.9.100-dev.31 · Dev · v0.9.100-dev.32 installed", build.versionText)
         precondition(row("0.9.100", channel: "beta").versionText == "v0.9.100 · Beta")
         precondition(row("0.9.98", channel: "stable").versionText == "v0.9.98 · Stable")
         precondition(row("0.9.99", channel: "main").versionText == "v0.9.99 · Main")
-        let pending = row("0.9.98", channel: "edge", installed: "0.9.99rc7")
+        let pending = row("0.9.98", channel: "dev", installed: "0.9.99rc7")
         precondition(pending.versionText == "v0.9.98 · Dev · v0.9.99rc7 installed", pending.versionText)
         precondition(pending.accessibilityValue.hasSuffix("Server version 0.9.98, Dev channel, version 0.9.99rc7 installed"))
-        let recorded = row("0.9.99rc6", channel: "edge", note: "last seen 1 hour ago")
+        let recorded = row("0.9.99rc6", channel: "dev", note: "last seen 1 hour ago")
         precondition(recorded.versionText == "v0.9.99rc6 · Dev · last seen 1 hour ago", recorded.versionText)
         // An older Mac answers no channel: nothing is guessed.
         precondition(row("0.9.98").versionText == "v0.9.98")
         precondition(row("0.9.98", channel: "nightly").versionText == "v0.9.98")
-        precondition(row(nil, channel: "edge").versionText == "Version unknown")
+        // An hz up to 0.9.99 on another Mac still says Dev's earlier name.
+        precondition(row("0.9.99rc7", channel: "edge").versionText == "v0.9.99rc7 · Dev")
+        precondition(row(nil, channel: "dev").versionText == "Version unknown")
         precondition(render(live) != render(row("0.9.99rc7")), "The channel did not render")
         print("PASS: a row names the exact release with its rc suffix, the channel and a pending install")
     }

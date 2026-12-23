@@ -24,10 +24,12 @@ from heinzel.modules.org._attention_drafts import Does, Draft, arrival, compose,
 from heinzel.modules.org._attention_old import served
 from heinzel.modules.org._attention_store import Store
 from heinzel.modules.org._extend_preview import Longer, out_of, shown_again
-from heinzel.services.core._attention import AttentionAnswer, AttentionRead, Blind, CalendarEvents, Object
+from heinzel.services.core._attention import AttentionAnswer, AttentionRead, CalendarEvents, Object
 
 if TYPE_CHECKING:
     from pydantic import JsonValue
+
+    from heinzel.services.core._attention import Blind
 
 UNREAD = "Your calendar can't be read right now. Nothing was sent or changed. Try again."
 WITHOUT = "{calendars} can't be read right now. Nothing was sent or changed yet. Send it to go on without {them}."
@@ -92,7 +94,7 @@ def unread(found: CalendarEvents, kept: Draft) -> str | None:
     return UNREAD if kept.act != "extend" and kept.event in found.old else None
 
 
-def _blinded(calendars: list[Blind]) -> str | None:
+def _blinded(calendars: "list[Blind]") -> str | None:
     """The words for calendars that fail now and did not when the person was shown what goes out; None for none."""
     if not calendars:
         return None
@@ -133,7 +135,9 @@ def asked_again(  # noqa: PLR0913, PLR0917 - what was read, what it is about and
     knows this answer already: not sent, with the reason and the message to approve (the status of a refused write).
     """
     kept = kept_for(store, asked, item, event)
-    if kept is None:
+    # A message is for the meeting it was shown for. Offered again for the one that took its place, the second click
+    # would answer that one; staying longer is about the running meeting, whichever comes next.
+    if kept is None or (kept.act != "extend" and (event is None or kept.event != event.id)):
         return None
     if (error := unread(found, kept)) is None:
         mine = store.records[item.id].draft is kept

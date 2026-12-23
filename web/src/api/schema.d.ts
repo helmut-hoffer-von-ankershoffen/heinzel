@@ -2498,9 +2498,9 @@ export interface paths {
          * Show the update channel, or say what switching changes and, with `--yes`, switch.
          * @description Show the update channel, or say what switching changes and, with `--yes`, switch.
          *
-         *     The channels are stable (the default), beta (the next release, a day earlier) and dev (every new build; stored as
-         *     `edge`). Switching installs nothing until `hz system update`, and survives updates. Going back never downgrades:
-         *     what is installed stays until the chosen channel is as new. The report also names what Beta and Dev take today.
+         *     The channels are stable (the default), beta (the next release, a day earlier) and dev (every new build).
+         *     Switching installs nothing until `hz system update`, and survives updates. Going back never downgrades: what is
+         *     installed stays until the chosen channel is as new. The report also names what Beta and Dev take today.
          */
         post: operations["system_channel"];
         delete?: never;
@@ -7363,20 +7363,20 @@ export interface components {
             changed: boolean;
             /**
              * Channel
-             * @description The channel followed now: stable, beta, edge (shown as Dev) or main.
+             * @description The channel followed now: stable, beta, dev or main.
              */
             channel: string;
             /**
-             * Edge
+             * Dev
              * @description The release Dev takes today, as the updater asks for it; none when it can't be asked now.
              */
-            edge?: string | null;
+            dev?: string | null;
             /**
-             * Edge Candidate
+             * Dev Candidate
              * @description Whether Dev's release is a build or a release candidate by its number.
              * @default false
              */
-            edge_candidate: boolean;
+            dev_candidate: boolean;
             /**
              * Installed
              * @description The hz version running here.
@@ -9432,6 +9432,16 @@ export interface components {
              * @description Jobs whose last run failed, that can't run or that are quarantined.
              */
             failing: string[];
+            /**
+             * Idle
+             * @description That no job has run for some minutes though some are due, and why; none while they run.
+             */
+            idle?: string | null;
+            /**
+             * Idle Fix
+             * @description What to do about it: a command, or how long to wait.
+             */
+            idle_fix?: string | null;
             /**
              * Installed
              * @description Whether the unit files exist.
@@ -20831,12 +20841,12 @@ export interface components {
              * Channel
              * @description The update channel this installation follows; null if unknown.
              */
-            channel?: ("stable" | "beta" | "edge" | "main") | null;
+            channel?: ("stable" | "beta" | "dev" | "main") | null;
             /**
              * Source
              * @description Where the uv tool receipt installs Core from, without its ref; null if unknown.
              */
-            source?: ("pypi" | "release" | "edge" | "url" | "git" | "local") | null;
+            source?: ("pypi" | "release" | "url" | "git" | "local") | null;
             /**
              * Updated At
              * @description Unknown unless an installation event is verified.
@@ -26401,7 +26411,7 @@ export interface operations {
         parameters: {
             query?: {
                 /** @description The channel to move to; without it, shows the current one. */
-                to?: ("stable" | "beta" | "dev" | "edge" | "main") | null;
+                to?: ("stable" | "beta" | "dev" | "main") | null;
                 /** @description Make the change that was described; without it, nothing changes. */
                 yes?: boolean;
             };
@@ -29911,8 +29921,8 @@ export interface operations {
             query?: {
                 /** @description Install from here instead, e.g. git+https://github.com/org/heinzel@v1.2.0 or a wheel. */
                 source?: string | null;
-                /** @description Follow `stable` (the default, setting `update_channel`; `release` is its earlier name): the newest published stable release, also from the other channels once it is as new; `beta`: the newest accepted candidate, or stable once it is newer; `dev` (stored as `edge`, which works too): the newest build, candidate or stable release; or `main`: its newest commit. */
-                channel?: ("stable" | "beta" | "dev" | "edge" | "main" | "release") | null;
+                /** @description Follow `stable` (the default, setting `update_channel`; `release` is its earlier name): the newest published stable release, also from the other channels once it is as new; `beta`: the newest accepted candidate, or stable once it is newer; `dev`: the newest build, candidate or stable release; or `main`: its newest commit. */
+                channel?: ("stable" | "beta" | "dev" | "main" | "release") | null;
                 /** @description Accepted and ignored: the update never asks, so there is nothing to agree to. */
                 yes?: boolean;
                 /** @description The `token` of the plan that was shown (`--preview`). The update then installs exactly that plan; if a release appeared since, it changes nothing and answers with the new plan. */

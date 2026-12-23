@@ -4,6 +4,8 @@ __lazy_modules__ = [
     "heinzel.modules.system.daemon._heal_note",
 ]
 
+import os
+import sys
 from datetime import datetime
 from typing import Annotated, Literal
 
@@ -41,6 +43,7 @@ from heinzel.modules.system.daemon._resident import exit_code as _run_exit_code
 from heinzel.modules.system.daemon._service import DaemonService
 from heinzel.modules.system.daemon._status_item import status_item
 from heinzel.services.core._service_log import service_log
+from heinzel.services.install import _bytecode
 
 
 def render_installed(result: Installed) -> RenderableType:
@@ -103,6 +106,7 @@ def _installation_lifecycle(service: DaemonService) -> DaemonInstallationLifecyc
         mutation=service.mutation_guard,
         busy=service.lifecycle_busy,
         orphaned=lambda: service.orphaned_mutation() is not None,
+        working=service.work_left,
     )
 
 
@@ -209,12 +213,15 @@ def tick(
 # supervises processes until SIGTERM.
 @module.operation(read_only=False, heads={"cli"})
 def serve(
+    kernel: Kernel,
     service: DaemonService,
     foreground: Annotated[
         bool, Field(description="Run the background service in this terminal instead of under launchd or systemd.")
     ] = False,
 ) -> ServeReport:
     """Run the resident background service: start each due task as its own process until stopped."""
+    # It outlives a replacement of the tool it runs from: what it compiles was in the way of uv (qqnoi).
+    _bytecode.keep_bytecode_in_cache(kernel.settings.cache_dir, sys, os.environ)
     with service_log():
         return service.serve(foreground=foreground)
 

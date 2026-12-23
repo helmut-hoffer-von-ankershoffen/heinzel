@@ -2,12 +2,13 @@
 // names only start, check or stop; Start and Stop are confirmed first. A receipt never claims processes the server
 // started itself were stopped.
 import { Play, RefreshCw, Square, X } from "lucide-react";
-import { useState } from "react";
+import { useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import { type OwnedAnswer, useAskOwnedMcp, useOwnedMcp } from "@/api/mcp";
 import { PaneAction, PaneActions } from "@/components/PaneActions";
 import { t } from "@/i18n";
 import { useOverlayTarget } from "@/lib/overlayTarget";
+import { usePaneFocus } from "@/lib/paneFocus";
 
 type Confirmed = "start" | "stop";
 
@@ -35,13 +36,15 @@ function ConfirmDialog({
   onConfirm,
 }: Readonly<{ action: Confirmed; busy: boolean; onCancel: () => void; onConfirm: () => void }>) {
   const overlayTarget = useOverlayTarget();
+  const box = useRef<HTMLDivElement>(null);
+  usePaneFocus({ open: true, pane: box, onClose: onCancel });
   const start = action === "start";
   return createPortal(
     <div
+      ref={box}
       role="alertdialog"
       aria-modal="true"
       aria-labelledby="owned-mcp-confirm"
-      onKeyDown={(event) => event.key === "Escape" && onCancel()}
       className="confirmation-dialog fixed z-(--layer-modal) max-h-[calc(var(--hz-viewport-height,100dvh)-2rem)] w-[min(32rem,calc(var(--hz-viewport-width,100vw)-2rem))] overflow-y-auto rounded-xl border border-border bg-popover p-4 text-sm shadow-xl"
     >
       <p id="owned-mcp-confirm" className="font-medium">

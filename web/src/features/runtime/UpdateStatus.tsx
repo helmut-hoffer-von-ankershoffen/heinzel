@@ -33,14 +33,14 @@ import { PaneChannel } from "@/features/runtime/updates/PaneChannel";
 import { PluginKeep } from "@/features/runtime/updates/PluginKeep";
 import { PluginRefresh } from "@/features/runtime/updates/PluginRefresh";
 import { PluginUnpin } from "@/features/runtime/updates/PluginUnpin";
+import { updateStatusPoll } from "@/features/runtime/updates/statusQuery";
 import { UpdateLogs } from "@/features/runtime/updates/UpdateLogs";
 import { UpdatePlanDetails } from "@/features/runtime/updates/UpdatePlanDetails";
-import { type Checked, describe, partSegments } from "@/features/runtime/updates/updateState";
+import { type Checked, describe, partSegments, whenText } from "@/features/runtime/updates/updateState";
 import { type Mode, target } from "@/features/runtime/updates/updateTarget";
 import { reloadHeld, saveOpenWork, workOnScreen } from "@/features/runtime/updates/work";
 import { t } from "@/i18n";
 import { type Phase, requestDrivenOperation, startOperation, useOperationRun } from "@/lib/operationRun";
-import { HEARTBEAT } from "@/lib/refreshFeedback";
 import { cn } from "@/lib/utils";
 import { zoneDateTime } from "@/lib/zoneTime";
 
@@ -96,14 +96,7 @@ export function UpdateStatus() {
   const planQuery = useAutoUpdateStatus();
   const plan = planQuery.data;
   const watchDesktop = Boolean(plan?.enabled && localMacClient());
-  const query = useQuery({
-    queryKey: ["web", "update-status"],
-    queryFn: ({ signal }) => readUpdateStatus(signal),
-    refetchInterval: watchDesktop ? 2_000 : 60_000,
-    refetchIntervalInBackground: watchDesktop,
-    retry: false,
-    meta: HEARTBEAT,
-  });
+  const query = useQuery({ queryKey: ["web", "update-status"], ...updateStatusPoll(watchDesktop) });
   const queryClient = useQueryClient();
   const operation = useOperationRun();
   const updateDialogOpen = operation.stage !== "idle" && operation.call.path === "/system/update";
@@ -191,7 +184,7 @@ export function UpdateStatus() {
     mutationFn: () => readUpdatePlan(AbortSignal.timeout(PLAN_TIMEOUT_MS)),
     onSuccess: setPreviewPlan,
   });
-  // hz on the main channel is moved by a person, never by automatic updates; on edge they install candidates too.
+  // hz on the main channel is moved by a person, never by automatic updates; on Dev they install candidates too.
   const config = useConfig();
   const settings = config.data?.settings;
   // Until the settings answered, the channel is unknown, and with it what a click installs: nothing is offered.
@@ -588,10 +581,7 @@ export function UpdateStatus() {
                   {desktop.waits_for}
                   {desktop.next_try_at &&
                     ` ${t("updates.desktopNextTry", {
-                      time: new Date(desktop.next_try_at).toLocaleTimeString([], {
-                        hour: "2-digit",
-                        minute: "2-digit",
-                      }),
+                      time: whenText(new Date(desktop.next_try_at), new Date()),
                     })}`}
                 </p>
               )}

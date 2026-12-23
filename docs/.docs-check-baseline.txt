@@ -88,4 +88,4 @@ docs/guides/contribute.md:claims
 adr/index.html:pipes
 research/daemon-head/index.html:pipes
 CONTRIBUTING.md:paragraph
-docs/adr/0114-green-main-releases-to-edge-and-acceptance-promotes-to-stable.md:paragraph
+docs/adr/0114-green-main-releases-to-dev-and-acceptance-promotes-to-stable.md:paragraph

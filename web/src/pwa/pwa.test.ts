@@ -119,6 +119,13 @@ describe("pairing", () => {
       vi.advanceTimersByTime(LINK_AGAIN_MS);
       const full = async () => Response.json({ error: "no room for one more" }, { status: 409 });
       await expect(linkToken(full as unknown as typeof fetch)).rejects.toThrow("no room for one more");
+      localStorage.setItem(DEVICE_KEY, "hzd_mine");
+      const gone = async () => {
+        sessionStorage.removeItem("hz.token"); // the link ended while the page asked
+        throw new TypeError("not reachable");
+      };
+      expect(await linkToken(gone as unknown as typeof fetch)).not.toBe("hzd_mine");
+      expect(await linkToken(made as unknown as typeof fetch)).toBe(""); // a browser's own key makes no link
     } finally {
       vi.useRealTimers();
     }

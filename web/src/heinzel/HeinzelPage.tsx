@@ -14,6 +14,7 @@ import { IntelligenceSection } from "@/heinzel/IntelligenceSection";
 import { appearanceLook, stateLabel } from "@/heinzel/look";
 import { t } from "@/i18n";
 import { isDurableSession } from "@/lib/chatIntent";
+import { focusInPane } from "@/lib/paneFocus";
 import { LifecycleSection } from "../features/runtime/LifecycleSection";
 import { DoingSection } from "./page/DoingSection";
 import { LookSection } from "./page/LookSection";
@@ -46,7 +47,7 @@ export function HeinzelPage() {
   useEffect(() => {
     // Never out of a menu or dialog someone opened while the page loaded: losing the focus closes a menu.
     const menu = document.activeElement?.closest('[role="dialog"], [aria-haspopup][aria-expanded="true"]');
-    if (loaded && !menu) heading.current?.focus();
+    if (loaded && !menu && !focusInPane()) heading.current?.focus();
   }, [loaded, id]);
   if (!valid || (snapshot.isError && !data))
     return (

@@ -1,5 +1,5 @@
 // Fixed overlays follow the visible browser area, including keyboard and pinch-zoom changes on phones.
-import { useLayoutEffect } from "react";
+import { useLayoutEffect, useSyncExternalStore } from "react";
 
 function visibleBounds() {
   const viewport = window.visualViewport;
@@ -83,4 +83,15 @@ export function useVisualViewport(): void {
       delete root.dataset.keyboardOpen;
     };
   }, []);
+}
+
+const watchKeyboard = (listener: () => void) => {
+  const observer = new MutationObserver(listener);
+  observer.observe(document.documentElement, { attributes: true, attributeFilter: ["data-keyboard-open"] });
+  return () => observer.disconnect();
+};
+
+/** Whether the on-screen keyboard covers the page (`useVisualViewport` sets it): the visible height is then short. */
+export function useKeyboardOpen(): boolean {
+  return useSyncExternalStore(watchKeyboard, () => document.documentElement.dataset.keyboardOpen === "true");
 }

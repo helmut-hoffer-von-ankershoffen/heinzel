@@ -20,6 +20,7 @@ import { isLocalServer } from "@/lib/browser";
 import { DAEMON_INSTALL } from "@/lib/operationCalls";
 import { requestOperation } from "@/lib/operationRun";
 import { ownZone } from "@/lib/ownZone";
+import { usePaneFocus } from "@/lib/paneFocus";
 import { cn } from "@/lib/utils";
 import { nativeNotices, notificationStateKey, setDesktop, useDesktopState } from "@/notifications/desktop";
 import { NotificationTest } from "@/notifications/NotificationTest";
@@ -162,13 +163,8 @@ function OnboardingWizard({ progress, profile, profileError, checking, ready, on
   // Before the step is on screen: later it took the focus from a field someone, or a password manager, filled at once.
   // biome-ignore lint/correctness/useExhaustiveDependencies: the step changing is what moves the focus
   useLayoutEffect(() => heading.current?.focus(), [progress.step]);
-  // Closing gives the focus back to where it was before the wizard opened (the account menu, or the page).
-  useEffect(() => {
-    const before = document.activeElement;
-    return () => {
-      if (before instanceof HTMLElement && before.isConnected) before.focus();
-    };
-  }, []);
+  // Escape follows the same profile check as the close button; its heading takes the focus above.
+  usePaneFocus({ open: true, pane: dialog, onClose: () => onClose(), into: "none" });
   // Next marks a step done; Skip and the step list only move.
   const go = (step: StepId, done = false) =>
     onProgress({
@@ -179,12 +175,8 @@ function OnboardingWizard({ progress, profile, profileError, checking, ready, on
     });
   const next = () => (last ? onClose(true) : go(STEPS[index + 1] as StepId, true));
   const skip = () => go(STEPS[index + 1] as StepId);
-  // Escape follows the same profile check as the close button; Tab stays inside the dialog.
+  // Tab stays inside the dialog.
   const keys = (event: KeyboardEvent<HTMLDivElement>) => {
-    if (event.key === "Escape" && !event.defaultPrevented) {
-      event.preventDefault();
-      onClose();
-    }
     if (event.key !== "Tab" || !dialog.current) return;
     const items = [...dialog.current.querySelectorAll<HTMLElement>(FOCUSABLE)].filter(shown);
     const [first, end] = [items[0], items.at(-1)];
@@ -540,16 +532,13 @@ function Confirmed({
     // The question unmounts; the focus goes back to the button that asked it.
     window.setTimeout(() => trigger.current?.focus());
   };
+  const question = useRef<HTMLFieldSetElement>(null);
+  usePaneFocus({ open: asking !== null, pane: question, onClose: () => done(false) });
   if (asking !== null)
     return (
       <fieldset
+        ref={question}
         aria-label={label}
-        onKeyDown={(event) => {
-          if (event.key !== "Escape") return;
-          event.stopPropagation();
-          event.preventDefault();
-          done(false);
-        }}
         className="flex flex-col gap-1 rounded-lg border border-border bg-card p-2"
       >
         <p className="text-sm">

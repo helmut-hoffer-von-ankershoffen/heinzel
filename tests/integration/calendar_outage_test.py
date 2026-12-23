@@ -1,19 +1,23 @@
 """A calendar that can't be read, through the kernel: the reminders' own operation, the check before a pop-up, the
 countdown and the cards go by the same last good read."""
 
+import time
 from collections.abc import Callable
 from datetime import timedelta
+from types import SimpleNamespace
 from zoneinfo import ZoneInfo
 
 import pytest
 
 from heinzel import Delivery, Event, Notifications
+from heinzel.heads.web import _meeting_hold
 from heinzel.kernel._calendar_reminders import cycle
 from heinzel.modules import org
 from heinzel.modules.org import _meetings_cache, _reminder_reads
 from heinzel.modules.org._attention_service import FEATURE
 from heinzel.modules.system.notify import NotifyService, NotifySettings
 from heinzel.modules.system.notify._service import _calendar_keys
+from heinzel.testing import scaled
 from tests.integration.meeting_sequences_test import World, _rings, at
 from tests.integration.web_attention_test import TOKEN, _meeting
 
@@ -75,14 +79,39 @@ def test_the_outage_is_said_once_and_the_reminder_comes(outage: tuple[World, Not
     assert found == [outside, *([] if counting else [f"Meeting starts soon next (as of {since})"])]
 
 
+@pytest.mark.parametrize(("hours", "held"), [(3, True), (11, True), (13, False)])
+def test_a_restart_waits_for_a_meeting_that_only_an_old_read_knows(
+    make_kernel, monkeypatch, hours: int, held: bool
+) -> None:
+    """The updater asks the countdown itself, so it goes by the same twelve hours as the reminders."""
+    monkeypatch.setenv("HZ_FEATURES", FEATURE)
+    monkeypatch.setattr(_reminder_reads, "online", lambda: True)
+    world = World(make_kernel, monkeypatch, calendars=("work", "team"))
+    clock = SimpleNamespace(now=lambda: world.now, monotonic=time.monotonic)
+    monkeypatch.setattr(_meeting_hold, "SYSTEM_CLOCK", clock)
+    world.events, world.held = [_meeting("next", 0, 60)], {"next": "team"}
+    world.register()
+    world.now = at(-60 * hours)
+    world.read()
+    world.failing = {"team"}
+    world.now = at(-30)
+    assert not _meeting_hold.meeting_hold(world.kernel)(scaled(10))
+    world.now = at(-5)
+    assert _meeting_hold.meeting_hold(world.kernel)(scaled(10)) is held
+
+
 @pytest.fixture
 def old(make_kernel, monkeypatch) -> Callable[..., tuple[dict, list[str], str]]:
     """The countdown at minute -5, and what an iPhone is told until +1, once the calendar of the `old-` ones fails."""
     monkeypatch.setenv("HZ_FEATURES", FEATURE)
     monkeypatch.setattr(_reminder_reads, "online", lambda: False)  # also without any network
+    for name in ("FRESH", "STALE_LIMIT"):
+        monkeypatch.setattr(_meetings_cache, name, 0.0)
 
     def shown(*events: Event) -> tuple[dict, list[str], str]:
-        world = World(make_kernel, monkeypatch, writes=True, calendars=("work", "team"))
+        shown.world = world = World(make_kernel, monkeypatch, writes=True, calendars=("work", "team"))
+        for module in (org, _reminder_reads):
+            monkeypatch.setattr(module, "local_now", lambda _: world.now)
         world.register()
         world.events, world.held = list(events), {e.id: "team" for e in events if e.id.startswith("old")}
         world.now = at(-180)
@@ -119,6 +148,37 @@ def test_what_comes_later_says_how_old_it_is(old, later: int | None, kind: str) 
     item, _, read = old(_meeting("fresh now", -30, 0), *after)
     assert (item["after"]["kind"], item["after"]["as_of"]) == (kind, read)
     assert item["current"]["title"] == "fresh now"
+
+
+@pytest.mark.parametrize("name", ["old now", "old numbers \u00b7 as of March"])
+def test_the_card_of_the_running_meeting_keeps_its_acts_while_the_calendar_fails(old, name: str) -> None:
+    """Nothing follows and its end is near: End meeting and staying longer stand on the web card too."""
+    old(_meeting(name, -30, 0))
+    old.world.now = at(-5)
+    first = cards(old.world)["first"]
+    assert (first["kind"], first["event"]["title"]) == ("now", name)
+    assert [choice["act"] for choice in first["choices"]] == ["ended", "extend"]
+
+
+def test_a_meeting_that_just_ended_keeps_its_card_while_its_calendar_fails(old) -> None:
+    """The week holds nothing of that calendar then; the countdown does, and still offers both acts."""
+    old(_meeting("old now", -30, 0), _meeting("fresh next", 60, 90))
+    for minute, kind in ((-5, "now"), (3, "ended")):
+        old.world.now = at(minute)
+        first = cards(old.world)["first"]
+        assert (first["kind"], first["event"]["id"]) == (kind, "old now")
+        assert [choice["act"] for choice in first["choices"]] == ["ended", "extend"]
+
+
+def test_of_two_later_ones_at_the_same_time_the_fresh_one_is_not_called_old(old) -> None:
+    item, _, _ = old(_meeting("fresh now", -30, 0), _meeting("a fresh later", 60, 90), _meeting("old later", 60, 90))
+    assert (item["after"]["title"], item["after"]["as_of"]) == ("a fresh later", None)
+
+
+def test_a_title_that_speaks_of_an_age_itself_is_no_old_read(old) -> None:
+    item, rung, _ = old(_meeting("Numbers \u00b7 as of March", -30, 0), _meeting("fresh", 0, 30))
+    assert item["current"]["title"] == "Numbers \u00b7 as of March"
+    assert not any("(as of" in line for line in rung)
 
 
 def test_a_fresh_meeting_never_looks_old(old) -> None:

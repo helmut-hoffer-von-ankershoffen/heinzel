@@ -7,6 +7,7 @@ __lazy_modules__ = [
 from datetime import UTC, datetime
 from zoneinfo import ZoneInfo
 
+from heinzel import Event
 from heinzel.modules.org._attention_choosing import day_of, question
 from heinzel.modules.org._attention_drafts import Writes
 from heinzel.modules.org._attention_store import Store
@@ -22,7 +23,8 @@ from heinzel.services.core._attention import (
 )
 from heinzel.services.core._attention_next import After
 from heinzel.services.core._attention_overlap import Overlap
-from heinzel.services.core._meeting_events import AS_OF, title_of
+from heinzel.services.core._meeting_events import title_of
+from heinzel.services.core._meeting_words import AS_OF, age_in, without_age
 from heinzel.services.core._reminder_look import GOOD_FOR
 
 
@@ -104,16 +106,26 @@ def served(found: CalendarEvents, store: Store, item: Object, now: datetime) -> 
 
 def _later_is_old(found: CalendarEvents, after: After) -> bool:
     """Whether what follows is known only from an old read; that nothing does is as old as the oldest calendar."""
-    start = after.tomorrow.start if after.tomorrow is not None else after.start
-    if start is None:
+    later = after.tomorrow or after
+    if later.start is None:
         return True
-    return any(event.id in found.kept and int(event.start.timestamp()) == start for event in found.events)
+
+    def named(event: Event) -> bool:
+        if later.title is None:
+            return event.private
+        place = event.working_location
+        return later.title in {title_of(event), None if place is None else place.label}
+
+    return any(
+        event.id in found.kept and int(event.start.timestamp()) == later.start and named(event)
+        for event in found.events
+    )
 
 
 def plain(item: Object) -> Object:
     """`item` with its titles as the calendar has them, for lines that say it once at their end (`from_old`)."""
     parts = {name: part for name in ("current", "also") if (part := getattr(item, name)) is not None}
-    titles = {name: part.model_copy(update={"title": part.title.partition(AS_OF)[0]}) for name, part in parts.items()}
+    titles = {name: part.model_copy(update={"title": without_age(part.title)}) for name, part in parts.items()}
     return item.model_copy(update=titles)
 
 
@@ -122,8 +134,5 @@ def from_old(item: Object) -> str:
     lines = [item.next.where if item.next else None, item.current.title if item.current else None]
     if item.also is not None and (item.either is not None or item.also.own):  # else no push names it
         lines.append(item.also.title)
-    for line in lines:
-        for part in (line or "").split(" \u00b7 "):
-            if part.startswith("as of "):
-                return f" ({part})"
-    return ""
+    age = next((age for line in lines if (age := age_in(line)) is not None), None)
+    return "" if age is None else f" ({age})"

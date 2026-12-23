@@ -161,8 +161,7 @@ struct WorkspaceVersionObservation: Codable, Equatable {
     var installSourceLabel: String? {
         switch installedSource {
         case "pypi": "PyPI"
-        case "release": "GitHub release"
-        case "edge": "GitHub release"
+        case "release", "edge": "GitHub release"  // "edge": an hz up to 0.9.99 on another Mac
         case "url": "Wheel URL"
         case "git": "Git"
         case "local": "Local checkout"
@@ -269,7 +268,7 @@ extension WorkspaceVersionObservation {
     }
 
     /// The same for the whole public answer: the channel and installed release are kept with the sighting, so an
-    /// unreachable row later says "v0.9.99rc7 · Edge · last seen …".
+    /// unreachable row later says "v0.9.99rc7 · Dev · last seen …".
     static func seen(_ release: WorkspacePublicVersion, origin: String, at now: Date,
                      into values: inout [String: Self]) -> Bool {
         if let previous = values[origin], previous.release == release, now.timeIntervalSince(previous.observedAt) < 60,

@@ -17,7 +17,7 @@ from zoneinfo import ZoneInfo
 import pytest
 from pydantic import BaseModel, ConfigDict, TypeAdapter
 
-from heinzel import Event, HeinzelError, Notifications
+from heinzel import Config, Event, HeinzelError, Notifications
 from heinzel.kernel import CapabilityView
 from heinzel.modules import org
 from heinzel.modules.org import _agenda, _meetings_cache, _steady
@@ -1310,12 +1310,17 @@ def test_my_own_appointment_during_a_meeting_is_announced(day: World) -> None:
     assert [line.split()[0] for line in runs(day, -9, 3)] == ["-5", "-2", "-1", "0", "2"]
 
 
-def test_the_cards_and_the_week_show_the_same_choice(day: World, monkeypatch: pytest.MonkeyPatch) -> None:
-    session = {"Authorization": f"Bearer {TOKEN}"}
+def _read_at_once(day: World, monkeypatch: pytest.MonkeyPatch) -> None:
+    """The cards go by the day's clock, and read the calendar each time."""
     monkeypatch.setattr(_agenda, "local_now", lambda _: day.now)
     monkeypatch.setattr(org, "local_now", lambda _: day.now)
     monkeypatch.setattr(_meetings_cache, "FRESH", 0.0)
     monkeypatch.setattr(_meetings_cache, "STALE_LIMIT", 0.0)
+
+
+def test_the_cards_and_the_week_show_the_same_choice(day: World, monkeypatch: pytest.MonkeyPatch) -> None:
+    session = {"Authorization": f"Bearer {TOKEN}"}
+    _read_at_once(day, monkeypatch)
 
     def cards() -> dict:
         return day.client.get("/api/org/meetings", headers=session).json()
@@ -1388,3 +1393,98 @@ def test_ending_stands_first_on_the_card_of_the_running_meeting(day: World, monk
         assert first["choices"][-1]["act"] == "extend", number
     either = day.read()["either"]
     assert [choice["word"] for choice in either if not choice["more"]] == ["ended", "stay"]
+
+
+def _twins(first: str, second: str, answer: str) -> list[Event]:
+    """An accepted meeting, and one with the same title and time that was answered `answer`."""
+    one, two = _meeting(first, 0, 30), _meeting(second, 0, 30)
+    return [
+        one.model_copy(update={"title": "Weekly", "response": "accepted"}),
+        two.model_copy(update={"title": "Weekly", "response": answer}),
+    ]
+
+
+@pytest.mark.parametrize("answer", ["pending", "tentative"])
+@pytest.mark.parametrize("inside", [False, True])
+def test_a_card_never_offers_the_acts_of_a_meeting_with_the_same_title_and_time(
+    day: World, monkeypatch: pytest.MonkeyPatch, answer: str, inside: bool
+) -> None:
+    """Decline on the one sent anew declined the accepted one, by its preview too."""
+    _read_at_once(day, monkeypatch)
+    day.events = [*([_meeting("running", -30, 0)] if inside else []), *_twins("yes", "anew", answer)]
+    day.now = at(-5)
+    found = day.client.get("/api/org/meetings", headers={"Authorization": f"Bearer {TOKEN}"}).json()
+    shown = {card["event"]["id"]: card for card in (found["first"], found["then"], found["asked"]) if card}
+    assert (shown["anew"]["can"], shown["anew"]["choices"]) == ([], [])
+    assert "decline" in shown["yes"]["can"]
+
+
+@pytest.mark.parametrize("name", ["late", "decline", "onmyway"])
+def test_an_act_shown_for_one_meeting_is_refused_once_another_has_its_title_and_time(day: World, name: str) -> None:
+    """Nothing in sight changed: only the name of the next meeting tells them apart."""
+    before, after = _twins("before", "after", "accepted")
+    day.events, day.now = [_meeting("running", -30, 0), before], at(-5)
+    held = day.read()
+    assert name in held["can"]
+    day.events[1] = after
+    again = day.read()
+    assert (again["id"], again["next"]["title"]) == (held["id"], held["next"]["title"])
+    assert again["next"]["id"] != held["next"]["id"]
+    minutes = {"minutes": 5} if name == "late" else {}
+    assert day.act(held, name, **minutes).status_code == 409
+    assert (day.mailed, day.declined) == ([], [])
+
+
+def _me(event: Event, *, optional: bool) -> Event:
+    guests = [
+        Invitee(name="Me", email="me@example.com", response="accepted", optional=optional),
+        Invitee(name="Ada", email="ada@example.com", response="accepted"),
+    ]
+    return event.model_copy(update={"attendees": guests})
+
+
+@pytest.mark.parametrize("why", ["rooms in two cities", "optional in one of two"])
+@pytest.mark.parametrize("name", ["extend", "late", "decline", "ended"])
+def test_an_act_from_a_card_read_now_is_never_refused(
+    make_kernel, monkeypatch: pytest.MonkeyPatch, why: str, name: str
+) -> None:
+    """The cards know the person's zone and address as the countdown does: else its revision or its meeting differs."""
+    monkeypatch.setenv("HZ_FEATURES", FEATURE)
+
+    def with_me(*, config: Config, **modules: object):
+        return make_kernel(config=Config(files=(), data={**config.data, "org": {"email": "me@example.com"}}), **modules)
+
+    world = World(with_me, monkeypatch, writes=True)
+    world.register()
+    _read_at_once(world, monkeypatch)
+    monkeypatch.setattr(org, "local_now", lambda _: world.now.astimezone(ZoneInfo("Europe/Berlin")))
+    if why == "rooms in two cities":
+        rooms = {"location": "LHR-1 Thames (5), Berlin-Birke (12)"}
+        world.events = [_meeting("running", -30, 0), _meeting("next", 0, 30).model_copy(update=rooms)]
+    else:
+        world.events = [_me(elsewhere("a", 0, 30), optional=True), _me(elsewhere("b", 0, 30), optional=False)]
+        if name in {"extend", "ended"}:
+            world.events = [event.model_copy(update={"start": at(-30), "end": at(0)}) for event in world.events]
+    world.now = at(-5)
+    served = world.read()
+    found = world.client.get("/api/org/meetings", headers={"Authorization": f"Bearer {TOKEN}"}).json()
+    card = found["countdown"]
+    assert (card["id"], card["rev"]) == (served["id"], served["rev"])
+    assert name in served["can"]
+    minutes = {"minutes": 5} if name in {"extend", "late"} else {}
+    assert world.act({"id": card["id"], "rev": card["rev"]}, name, **minutes).status_code == 200
+
+
+def test_a_calendar_that_never_answered_does_not_hide_a_cancellation_in_a_healthy_one(two: World) -> None:
+    """With 503 an app counts on to the cancelled meeting."""
+    two.failing = {"team"}
+    two.events, two.held = [_meeting("only", 0, 30)], {}
+    two.now = at(-5)
+    assert two.read()["next"]["title"] == "only"
+    two.events = []
+    answer = two.client.get("/api/_web/attention", headers=two.widget)
+    assert (answer.status_code, answer.json()["object"]) == (200, None)
+    assert answer.json()["unread"] == {"since": None, "every": False}  # and it says that one can't be read
+    two.failing = {"team", "work"}
+    two.now = at(60 * 13)  # nothing known of either any more
+    assert two.client.get("/api/_web/attention", headers=two.widget).status_code == 503

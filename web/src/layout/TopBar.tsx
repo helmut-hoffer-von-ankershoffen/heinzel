@@ -126,18 +126,9 @@ export function TopBar({
     const close = (event: MouseEvent) => {
       if (!anchor.current?.contains(event.target as Node)) setMenu(null);
     };
-    const onKey = (event: KeyboardEvent) => {
-      if (event.key !== "Escape") return;
-      setMenu(null);
-      if (compact) anchor.current?.querySelector("button")?.focus({ preventScroll: true });
-    };
     window.addEventListener("mousedown", close);
-    window.addEventListener("keydown", onKey);
-    return () => {
-      window.removeEventListener("mousedown", close);
-      window.removeEventListener("keydown", onKey);
-    };
-  }, [menu, compact]);
+    return () => window.removeEventListener("mousedown", close);
+  }, [menu]);
   const closeTools = () => {
     setMenu(null);
     toolsRef.current?.querySelector("button")?.focus({ preventScroll: true });
@@ -148,9 +139,6 @@ export function TopBar({
     await navigator.clipboard.writeText(text);
     setCopied(what);
     setMenu((open) => (open === "screen" ? null : open));
-    if (compact && screenRef.current?.contains(document.activeElement)) {
-      screenRef.current.querySelector("button")?.focus({ preventScroll: true });
-    }
     window.setTimeout(() => setCopied(null), 1500);
   };
   // Reload refetches every query the screen shows, without a page reload that would drop open panels and drafts.
@@ -270,8 +258,9 @@ export function TopBar({
             role="menu"
             aria-label={screenTitle || undefined}
             className="w-64"
-            focusFirst={compact}
-            onKeyDown={compact ? moveMenuFocus : undefined}
+            into="first"
+            onClose={() => setMenu(null)}
+            onKeyDown={moveMenuFocus}
           >
             {screenActions}
           </AnchoredPopover>

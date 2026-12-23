@@ -3,10 +3,13 @@
 import base64
 import hashlib
 import importlib.util
+import io
 import json
 import shutil
 import subprocess
 import sys
+import urllib.error
+import urllib.request
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from types import SimpleNamespace
@@ -127,12 +130,52 @@ def test_each_channel_names_its_newest_accepted_release_above_stable(chain):
         release("v0.9.104", draft=True),  # withdrawn
         release("channels"),
         release("app-v0.9.109"),
-        release("edge-v0.9.110.dev1"),
+        release("nightly-v0.9.110.dev1"),
     ]
     assert newest(chain, *rows) == newest(chain, *reversed(rows)) == {"beta": "0.9.101", "dev": "0.9.103.dev31"}
     assert newest(chain, *rows[:3]) == {"beta": "0.9.101", "dev": "0.9.101"}
     assert newest(chain, *rows, stable="0.9.101") == {"beta": None, "dev": "0.9.103.dev31"}  # promoted
     assert newest(chain, *rows, stable="0.9.103") == {"beta": None, "dev": None}
+
+
+def test_an_earlier_release_is_named_for_whoever_waits_any_hours(chain, monkeypatch):
+    """One release an hour, and the file named the newest alone: a minimum age set by hand never came to its end."""
+    rows = [
+        release(f"v0.9.100rc{n}") | {"published_at": f"{NOW - timedelta(hours=40 - n):%FT%TZ}"} for n in range(1, 41)
+    ]
+    rows += [release("v0.9.99", prerelease=False), release("v0.9.101", draft=True) | {"published_at": None}]
+    rows += [release("v0.9.99rc1"), release("v0.9.100.dev7") | {"published_at": f"{NOW - timedelta(days=5):%FT%TZ}"}]
+    rows[30]["ok"] = False  # rc31, nine hours old
+    proven, real = [], feed.entry
+    monkeypatch.setattr(feed, "entry", lambda chain, row: proven.append(row["tag_name"]) or real(chain, row))
+    judged = {}
+    found = feed.channels(chain, rows, "0.9.99", judged)
+    offered = feed.earlier(chain, rows, "0.9.99", NOW, judged)
+    assert found["dev"]["version"] == "0.9.100rc40"
+    assert [offer["version"] for offer in offered] == [f"0.9.100rc{n}" for n in (37, 34, 28, 16)] + ["0.9.100.dev7"]
+    assert len(proven) == len(set(proven)) == 6  # each wheel is downloaded and proven once
+    ages = [(NOW - datetime.fromisoformat(offer["published_at"])) / timedelta(hours=1) for offer in offered]
+    for hours in range(3, 25):
+        assert hours <= min(age for age in ages if age >= hours) <= 2 * hours
+
+
+def test_plain_numbers_are_named_for_beta_as_well(chain):
+    old = {"published_at": "2026-12-29T00:00:00Z"}
+    rows = [release("v0.9.101") | old, release("v0.9.102rc1") | old, release("v0.9.100") | old]
+    assert [offer["version"] for offer in feed.earlier(chain, rows, "0.9.99", NOW)] == ["0.9.102rc1", "0.9.101"]
+
+
+def test_an_earlier_release_is_signed_remembered_and_dropped_once_withdrawn(chain):
+    row = {"version": "0.9.101", "published_at": "2026-12-29T00:00:00Z", "sha256": WHEEL}
+    new = offers(None, "0.9.102.dev3")
+    made = feed.content(new["channels"], None, "0.9.99", lambda _version: True, [row, new["channels"]["dev"]])
+    assert made["earlier"] == [row]  # the newest one is named already
+    signed = json.loads(feed.opened(feed.finish(made, KEY, None, NOW))[0])
+    assert signed["earlier"] == [row]
+    gone = feed.content(new["channels"], signed, "0.9.99", lambda version: version != "0.9.101", [row])
+    assert (gone["earlier"], gone["withdrawn"]) == ([], ["0.9.101"])
+    with pytest.raises(feed.FeedError, match="its wheel's sha256, nothing else"):
+        feed.finish(made | {"earlier": [row | {"url": "https://example.com/x.whl"}]}, KEY, None, NOW)
 
 
 def test_a_release_candidate_with_rc_in_its_name_is_named_for_dev(chain):
@@ -255,6 +298,90 @@ def test_a_withdrawn_version_is_remembered_and_never_offered_again():
     signed = feed.finish(before, KEY, None, NOW)
     with pytest.raises(feed.FeedError, match="forgets a withdrawn version"):
         feed.finish(offers(None, "0.9.102.dev4"), KEY, signed, NOW)
+
+
+def answers(*, status=200, yanked=False):
+    """What PyPI says about one version."""
+
+    def urlopen(url, timeout):
+        assert url.startswith("https://pypi.org/pypi/heinzel/0.9.")
+        if status != 200:
+            raise urllib.error.HTTPError(url, status, "no", None, None)
+        return io.BytesIO(json.dumps({"urls": [{"packagetype": "bdist_wheel", "yanked": yanked}]}).encode())
+
+    return urlopen
+
+
+@pytest.mark.parametrize(
+    ("version", "pypi"), [("0.9.101", {"status": 404}), ("0.9.101rc4", {}), ("0.9.101rc4", {"yanked": True})]
+)
+def test_a_draft_may_come_back_and_a_withdrawn_release_never(  # noqa: PLR0913, PLR0917 - one row each
+    work, chain, monkeypatch, capsys, version, pypi
+):
+    """24 superseded candidates were drafts on 23 December: each counted as withdrawn, and one that was published again,
+    for example to be promoted, would have stopped every later file (S28)."""
+    tag, listed, online = f"git/ref/tags/v{version}", [release(f"v{version}")], work / "previous.json"
+    seen = {"releases/latest": {"tag_name": "v0.9.99"}, tag: {"ref": f"refs/tags/v{version}"}}
+    monkeypatch.setattr(urllib.request, "urlopen", answers(**pypi))
+    monkeypatch.setattr(chain, "get", seen.get)
+    monkeypatch.setattr(chain, "releases", lambda _read: listed)
+    monkeypatch.setattr(chain, "release_of", lambda *_: None if listed[0]["draft"] else listed[0])
+    monkeypatch.setattr(feed, "load_chain", lambda: chain)
+    monkeypatch.setattr(feed, "load_builds", lambda: SimpleNamespace(builds=lambda _read: []))
+
+    def written(*, draft):
+        listed[0]["draft"] = draft
+        assert feed.main(["build"]) == 0, capsys.readouterr().err
+        data = json.loads((work / "content.json").read_text())
+        online.write_bytes(feed.finish(data, KEY, online.read_bytes() if online.exists() else None, NOW))
+        return data
+
+    first = written(draft=False)
+    before = online.read_bytes()
+    assert first["channels"]["dev"]["version"] == version
+    hidden = written(draft=True)
+    assert hidden["channels"] == {"beta": None, "dev": None}  # a draft is never named
+    if pypi.get("yanked"):
+        assert hidden["withdrawn"] == [version]
+        listed[0]["draft"] = False
+        assert feed.main(["build"]) == 1
+        assert "a withdrawn version never comes back" in capsys.readouterr().err
+        return
+    assert hidden["withdrawn"] == []
+    assert f"put aside, not withdrawn: v{version}" in capsys.readouterr().err
+    assert written(draft=False)["channels"] == first["channels"]
+    online.write_bytes(before)
+    del seen[tag]  # the tag is gone as well: that was a withdrawal
+    assert written(draft=True)["withdrawn"] == [version]
+
+
+def test_no_file_is_written_while_pypi_cannot_say_whether_a_release_was_withdrawn(chain, monkeypatch):
+    monkeypatch.setattr(urllib.request, "urlopen", answers(status=503))
+    monkeypatch.setattr(chain, "get", lambda path: {"ref": path})
+    monkeypatch.setattr(chain, "release_of", lambda *_: None)
+    with pytest.raises(OSError, match="503"):
+        feed.standing(chain, "0.9.101rc4")
+
+
+@pytest.mark.parametrize("fault", ["tag", "date", "no time zone", "download"])
+def test_one_earlier_release_that_cannot_be_read_is_left_out(chain, monkeypatch, capsys, fault):
+    """Up to 14 releases are judged for each file, and one bad one stopped it for all (S29)."""
+    dates = {n: f"{NOW - timedelta(hours=h):%FT%TZ}" for n, h in ((9, 0), (6, 4), (5, 7))}
+    rows = [release(f"v0.9.100rc{n}") | {"published_at": date} for n, date in dates.items()]
+    stages = chain.load_script("release_stage")
+    dateless = {"date": None, "no time zone": f"{NOW - timedelta(hours=4):%FT%T}"}
+
+    def verify_wheel(_chain, version, _digest):
+        if version == "0.9.100rc6" and fault in {"tag", "download"}:
+            message = "the commit of v0.9.100rc6 cannot be read"
+            raise stages.StageError(message) if fault == "tag" else FileNotFoundError(message)
+
+    monkeypatch.setattr(feed, "verify_wheel", verify_wheel)
+    if fault in dateless:
+        rows[1]["published_at"] = dateless[fault]
+    assert [offer["version"] for offer in feed.earlier(chain, rows, "0.9.99", NOW)] == ["0.9.100rc5"]
+    assert newest(chain, rows[1], rows[2]) == {"beta": None, "dev": "0.9.100rc5"}
+    assert "not named: v0.9.100rc6: " in capsys.readouterr().err
 
 
 def test_the_serial_rises_also_when_the_clock_stands_still_or_goes_back():

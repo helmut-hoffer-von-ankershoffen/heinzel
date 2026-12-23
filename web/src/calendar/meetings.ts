@@ -434,13 +434,16 @@ export function attentionHost(): AttentionHost | null {
 /** The acts the app's countdown window runs itself, in every version of the app: it shows the message to approve. */
 const HOSTED: readonly string[] = ["late", "extend", "ended"];
 
-/** What the page posts to the app: an act its window runs, `show` (the window), or `refresh` (an act was sent here). */
-export function runAttention(act: string): boolean {
+/** What the page posts to the app: an act its window runs, `show` (the window), or `refresh` (an act was sent here).
+ * An act names the countdown its card was drawn for, so the app never runs it on another one. */
+export function runAttention(act: string, target?: Target): boolean {
   const host = attentionHost();
   if (!host) return false;
   try {
     // The app answers with a promise in some windows; an older app refuses an act it does not know.
-    void Promise.resolve(host.postMessage({ type: "attention", act })).catch(() => undefined);
+    void Promise.resolve(host.postMessage({ type: "attention", act, ...(target ? named(target) : {}) })).catch(
+      () => undefined,
+    );
   } catch {
     return false;
   }
@@ -618,7 +621,7 @@ export function useCountdownActs(cards: MeetingCards | undefined) {
     setPending(null);
     setOn(where);
     if (host && HOSTED.includes(choice.act)) {
-      runAttention(choice.act);
+      runAttention(choice.act, countdown ?? undefined);
       window.setTimeout(() => void refresh(), 800);
       return;
     }

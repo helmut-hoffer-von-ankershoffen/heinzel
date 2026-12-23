@@ -77,8 +77,8 @@ Generated from the code by `make docs`; CI fails when it is out of date. Setting
 (`hz system config init` writes one), the nearest `hz.toml`, `$HZ_CONFIG` — and environment variables, which win.
 `hz system config show` prints the values in effect; `hz system config set KEY VALUE` changes them.
 Plugins add their own tables. A project's `hz.toml` sets only the settings that don't say it is never read; hz ignores
-anything else in it and names it. To keep a project's data or state in the project, set `HZ_DATA_DIR` and
-`HZ_STATE_DIR`, for example in the project's shell environment.
+anything else in it, and a value there that isn't valid, and names both. To keep a project's data or state in the
+project, set `HZ_DATA_DIR` and `HZ_STATE_DIR`, for example in the project's shell environment.
 
 One environment variable is not a setting, so no file can set it: `HZ_CLAUDE_SWITCH_DIR` names the folder that
 remembers which found MCP servers are switched off (`claude/servers.json` inside it). Without it the folder is the

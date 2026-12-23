@@ -677,8 +677,10 @@ private enum MacAppStartup {
             page.sections = { MenuBarSectionStore.shared.update(catalogue: $0, scope: menu.scope) }
             page.openCalendar = { menu.openCalendarFromWindow() }
             page.open = { menu.openFromPage($0) }
-            page.attention = { act in Task { await menu.countdown.run(act); page.send(["refresh": "meetings"]) } }
-            Navigation.attentionAct = { act in Task { await menu.countdown.run(act) } }
+            page.attention = { act, id, rev in
+                Task { await menu.countdown.run(act, id: id, rev: rev); page.send(["refresh": "meetings"]) }
+            }
+            Navigation.attentionAct = { act, id, rev in Task { await menu.countdown.run(act, id: id, rev: rev) } }
         }
         if let openWorkspace, !windowWired {
             windowWired = true

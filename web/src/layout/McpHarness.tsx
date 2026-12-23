@@ -1,6 +1,7 @@
 // Settings, MCP, Coding tools (ADR 0171): Heinzelmännchen in Claude Code, Codex and Cursor at user level. An add is
 // written only after the dialog showed the exact file and server entry; removal takes only the entry hz wrote.
 import { Plus, Trash2, X } from "lucide-react";
+import { useRef } from "react";
 import { createPortal } from "react-dom";
 import {
   type HarnessChange,
@@ -13,6 +14,7 @@ import {
 import { PaneAction, PaneActions } from "@/components/PaneActions";
 import { t } from "@/i18n";
 import { useOverlayTarget } from "@/lib/overlayTarget";
+import { usePaneFocus } from "@/lib/paneFocus";
 
 const NAMES: Record<HarnessClient, string> = { claude: "Claude Code", codex: "Codex", cursor: "Cursor" };
 
@@ -23,15 +25,17 @@ function AddDialog({
   onAdd,
 }: Readonly<{ change: HarnessChange; busy: boolean; onCancel: () => void; onAdd: () => void }>) {
   const overlayTarget = useOverlayTarget();
+  const box = useRef<HTMLDivElement>(null);
+  usePaneFocus({ open: true, pane: box, onClose: onCancel });
   const name = NAMES[change.client];
   const what =
     change.action === "create" ? "mcp.addCreates" : change.action === "add" ? "mcp.addKeeps" : "mcp.addNothing";
   return createPortal(
     <div
+      ref={box}
       role="alertdialog"
       aria-modal="true"
       aria-labelledby="harness-add-title"
-      onKeyDown={(event) => event.key === "Escape" && onCancel()}
       className="confirmation-dialog fixed z-(--layer-modal) max-h-[calc(var(--hz-viewport-height,100dvh)-2rem)] w-[min(32rem,calc(var(--hz-viewport-width,100vw)-2rem))] overflow-y-auto rounded-xl border border-border bg-popover p-4 text-sm shadow-xl"
     >
       <p id="harness-add-title" className="font-medium">

@@ -1,7 +1,7 @@
 import { act, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { createMemoryRouter, RouterProvider } from "react-router";
-import { afterEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { routes } from "@/App";
 import { daemonStatusKey } from "@/api/daemon";
 import { Providers, queryClient } from "@/app/providers";
@@ -11,6 +11,7 @@ import { preserveUpdateWork } from "@/features/runtime/updates/work";
 import { HeinzelPage } from "@/heinzel/HeinzelPage";
 import { frame } from "@/test/chat";
 import { config, shell } from "@/test/fixtures";
+import { ownComputer } from "@/test/ownComputer";
 import { expectAccessible, mockApi } from "@/test/render";
 import { renderAt } from "@/test/renderApp";
 
@@ -84,6 +85,7 @@ const approvedChat = {
   messages: [{ role: "action", text: "Ran `hz heinzel schedule-control`: schedule active" }],
 };
 
+beforeEach(ownComputer);
 afterEach(() => sessionStorage.clear());
 
 describe("personal conversation links", () => {
@@ -866,7 +868,7 @@ describe("personal conversation links", () => {
     await waitFor(() => expect(turns).toHaveLength(2));
     expect(turns[1]).toEqual(turns[0]);
     expect(accepted).toHaveLength(1);
-    await waitFor(() => expect(sessionStorage.getItem(`hz.durable.composer.${sessionId}`)).toBeNull());
+    await waitFor(() => expect(localStorage.getItem(`hz.durable.composer.${sessionId}`)).toBeNull());
   });
 
   it("keeps a reported usage limit across a reload, and leaves the turn though the acknowledgement gets lost", async () => {
@@ -1070,9 +1072,7 @@ describe("personal conversation links", () => {
     expect(await panel.findByText(/Not answered/)).toBeInTheDocument();
     expect(panel.queryByText("Foreign answer")).not.toBeInTheDocument();
     expect(calls.filter((request) => new URL(request.url).pathname === "/api/heinzel/answer-chat")).toHaveLength(1);
-    expect(JSON.parse(sessionStorage.getItem(`hz.durable.composer.${sessionId}`) ?? "null").pending.accepted).toBe(
-      true,
-    );
+    expect(JSON.parse(localStorage.getItem(`hz.durable.composer.${sessionId}`) ?? "null").pending.accepted).toBe(true);
   });
 
   it("queues a message and retries an uncertain acknowledgement with identical input", async () => {
@@ -1104,7 +1104,7 @@ describe("personal conversation links", () => {
     const first = renderAt(`/heinzel?chat=${sessionId}`);
     const box = await screen.findByLabelText(/^Message /);
     fireEvent.change(box, { target: { value: "Keep this unsent request" } });
-    expect(sessionStorage.getItem(`hz.durable.composer.${sessionId}`)).toContain("Keep this unsent request");
+    expect(localStorage.getItem(`hz.durable.composer.${sessionId}`)).toContain("Keep this unsent request");
     expect(preserveUpdateWork).not.toThrow();
     first.unmount();
 
@@ -1115,7 +1115,7 @@ describe("personal conversation links", () => {
   });
 
   it("blocks new work when saved composer state is unreadable until the person resolves it", async () => {
-    sessionStorage.setItem(`hz.durable.composer.${sessionId}`, "not valid saved state");
+    localStorage.setItem(`hz.durable.composer.${sessionId}`, "not valid saved state");
     mockApi({ ...shell, "/api/heinzel/session": snapshot });
     renderAt(`/heinzel?chat=${sessionId}`);
     const box = await screen.findByLabelText(/^Message /);
@@ -1127,7 +1127,7 @@ describe("personal conversation links", () => {
       screen.getByRole("button", { name: "I reviewed the conversation; clear unreadable composer work" }),
     );
     expect(box).toBeEnabled();
-    expect(sessionStorage.getItem(`hz.durable.composer.${sessionId}`)).toBeNull();
+    expect(localStorage.getItem(`hz.durable.composer.${sessionId}`)).toBeNull();
   });
 
   it("restores an uncertain request id after reload and retries the exact same request", async () => {
@@ -1144,7 +1144,7 @@ describe("personal conversation links", () => {
     fireEvent.change(await screen.findByLabelText(/^Message /), { target: { value: "A follow-up" } });
     fireEvent.click(screen.getByRole("button", { name: "Send" }));
     await screen.findByRole("button", { name: "Try again" });
-    const saved = JSON.parse(sessionStorage.getItem(`hz.durable.composer.${sessionId}`) ?? "null");
+    const saved = JSON.parse(localStorage.getItem(`hz.durable.composer.${sessionId}`) ?? "null");
     expect(saved.pending).toMatchObject({ message: "A follow-up" });
     expect(preserveUpdateWork).not.toThrow();
     first.unmount();
@@ -1173,7 +1173,7 @@ describe("personal conversation links", () => {
     fireEvent.click(retry);
     await waitFor(() => expect(retriedPayloads).toHaveLength(1));
     expect(retriedPayloads[0]).toEqual(firstPayloads[0]);
-    await waitFor(() => expect(sessionStorage.getItem(`hz.durable.composer.${sessionId}`)).toBeNull());
+    await waitFor(() => expect(localStorage.getItem(`hz.durable.composer.${sessionId}`)).toBeNull());
   });
 
   it.each([404, 422])(
@@ -1231,7 +1231,7 @@ describe("personal conversation links", () => {
       );
 
       const message = "Notify me every 5 minutes";
-      sessionStorage.setItem(
+      localStorage.setItem(
         `hz.durable.composer.${sessionId}`,
         JSON.stringify({
           version: 1,
@@ -1248,7 +1248,7 @@ describe("personal conversation links", () => {
       fireEvent.click(screen.getByRole("button", { name: "Retry the same message" }));
       await screen.findByText(/configured agent runner could not answer/i);
       expect(await screen.findByLabelText(/^Message /)).toHaveValue(message);
-      const saved = JSON.parse(sessionStorage.getItem(`hz.durable.composer.${sessionId}`) ?? "null");
+      const saved = JSON.parse(localStorage.getItem(`hz.durable.composer.${sessionId}`) ?? "null");
       expect(saved.agentPending.message).toBe(message);
       const requestId = saved.agentPending.request_id;
       first.unmount();
@@ -1260,7 +1260,7 @@ describe("personal conversation links", () => {
       fireEvent.click(retry);
       await waitFor(() => expect(requestIds).toHaveLength(2));
       expect(requestIds).toEqual([requestId, requestId]);
-      expect(sessionStorage.getItem(`hz.durable.composer.${sessionId}`)).toBeNull();
+      expect(localStorage.getItem(`hz.durable.composer.${sessionId}`)).toBeNull();
     },
   );
   it("opens the durable conversation from a check-in notice", async () => {

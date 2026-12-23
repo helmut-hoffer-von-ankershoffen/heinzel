@@ -3,7 +3,7 @@
 // validation is the server's; the row itself only ever sends a channel it offered. The setting is live: the next
 // update check reads it, nothing installs now.
 import { Check, FlaskConical, GitBranch, Hammer, ShieldCheck, X } from "lucide-react";
-import { useId, useState } from "react";
+import { useId, useRef, useState } from "react";
 import type { SchemaSettingInfo } from "@/api/client";
 import { useSetSetting } from "@/api/queries";
 import { PaneAction, PaneActions } from "@/components/PaneActions";
@@ -20,13 +20,14 @@ import {
   useChannelReport,
 } from "@/features/runtime/updates/channel";
 import { t } from "@/i18n";
+import { usePaneFocus } from "@/lib/paneFocus";
 import { type JsonSchema, unwrap } from "./settingSchema";
 
 /** What updates by itself on the channels that take releases before Stable. */
 const updatesOf = (channel: Channel | null): string | null =>
-  channel === "edge" ? t("channel.edgeUpdates") : channel === "beta" ? t("channel.betaUpdates") : null;
+  channel === "dev" ? t("channel.devUpdates") : channel === "beta" ? t("channel.betaUpdates") : null;
 
-const ICONS = { stable: ShieldCheck, beta: FlaskConical, edge: Hammer, main: GitBranch } as const;
+const ICONS = { stable: ShieldCheck, beta: FlaskConical, dev: Hammer, main: GitBranch } as const;
 
 export function UpdateChannelRow({ setting }: { setting: SchemaSettingInfo }) {
   const save = useSetSetting();
@@ -39,10 +40,12 @@ export function UpdateChannelRow({ setting }: { setting: SchemaSettingInfo }) {
   const report = useChannelReport(current);
   const [asking, setAsking] = useState<Channel | null>(null);
   const [saved, setSaved] = useState<Channel | null>(null);
+  const question = useRef<HTMLDivElement>(null);
+  usePaneFocus({ open: asking !== null, pane: question, onClose: () => setAsking(null) });
   const choose = (next: Channel) => {
     // Never send a value the row did not offer, whatever reached the handler.
     if (!offered.includes(next) || next === current || save.isPending || fromEnv) return;
-    if (next === "edge" || next === "beta") {
+    if (next === "dev" || next === "beta") {
       setAsking(next);
       return;
     }
@@ -69,7 +72,7 @@ export function UpdateChannelRow({ setting }: { setting: SchemaSettingInfo }) {
           </p>
           <p className="mt-0.5 text-sm text-muted-foreground">{t("channel.stableWhat")}</p>
           <p className="mt-0.5 text-sm text-muted-foreground">{t("channel.betaWhat")}</p>
-          <p className="mt-0.5 text-sm text-muted-foreground">{t("channel.edgeWhat")}</p>
+          <p className="mt-0.5 text-sm text-muted-foreground">{t("channel.devWhat")}</p>
           {channelsToday(report.data).map((line) => (
             <p key={line} className="mt-1 text-sm">
               {line}
@@ -102,15 +105,10 @@ export function UpdateChannelRow({ setting }: { setting: SchemaSettingInfo }) {
       </div>
       {asking && (
         <div
+          ref={question}
           role="alertdialog"
           aria-label={t("channel.confirmTitle", { channel: channelName(asking) })}
           className="mt-3 space-y-2 rounded-xl border border-border p-3"
-          onKeyDown={(event) => {
-            if (event.key === "Escape") {
-              event.stopPropagation();
-              setAsking(null);
-            }
-          }}
         >
           <p className="text-ui">{t("channel.confirmTitle", { channel: channelName(asking) })}</p>
           {/* What the channel is and takes today stands just above; the question says what changes for updating. */}

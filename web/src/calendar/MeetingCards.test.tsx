@@ -429,7 +429,15 @@ describe("the countdown's actions", () => {
     const { calls } = show("now-late-then-back-to-back");
     await user.click(await screen.findByRole("button", { name: "Running late…" }));
     expect(handler.postMessage).toHaveBeenCalledOnce();
-    expect(handler.postMessage).toHaveBeenCalledWith({ type: "attention", act: "late" });
+    // With the countdown the card was drawn for: the app runs it on no other one.
+    const drawn = FIXTURES["now-late-then-back-to-back"]?.countdown;
+    expect(drawn?.id).toBeTruthy();
+    expect(handler.postMessage).toHaveBeenCalledWith({
+      type: "attention",
+      act: "late",
+      id: drawn?.id,
+      rev: drawn?.rev,
+    });
     expect(calls.some((call) => call.method === "POST")).toBe(false);
   });
 

@@ -4,8 +4,8 @@ Generated from the code by `make docs`; CI fails when it is out of date. Setting
 (`hz system config init` writes one), the nearest `hz.toml`, `$HZ_CONFIG` — and environment variables, which win.
 `hz system config show` prints the values in effect; `hz system config set KEY VALUE` changes them.
 Plugins add their own tables. A project's `hz.toml` sets only the settings that don't say it is never read; hz ignores
-anything else in it and names it. To keep a project's data or state in the project, set `HZ_DATA_DIR` and
-`HZ_STATE_DIR`, for example in the project's shell environment.
+anything else in it, and a value there that isn't valid, and names both. To keep a project's data or state in the
+project, set `HZ_DATA_DIR` and `HZ_STATE_DIR`, for example in the project's shell environment.
 
 One environment variable is not a setting, so no file can set it: `HZ_CLAUDE_SWITCH_DIR` names the folder that
 remembers which found MCP servers are switched off (`claude/servers.json` inside it). Without it the folder is the
@@ -30,7 +30,7 @@ does not inherit it.
 | `auto_update` | `HZ_AUTO_UPDATE` | `True` | Installs new versions of hz and its plugins by itself, after a 30-second warning you can postpone; never during a chat answer or a running job. Never read from a project's hz.toml. |
 | `auto_update_min_age_hours` | `HZ_AUTO_UPDATE_MIN_AGE_HOURS` | `6` | How old a release of hz must be before automatic updates install it, so a broken release can be withdrawn first. On Dev and Beta it is 0 unless you set it: a new release installs at once. Never read from a project's hz.toml. |
 | `auto_update_plugin_min_age_hours` | `HZ_AUTO_UPDATE_PLUGIN_MIN_AGE_HOURS` | `24` | How old a plugin's release must be before automatic updates install it, so a broken or hijacked release can be withdrawn first. On Dev a plugin from Heinzel's own repositories installs at once. Never read from a project's hz.toml. |
-| `update_channel` | `HZ_UPDATE_CHANNEL` | `'stable'` | What updating moves to. Stable has passed every test. Beta gets the next release about a day earlier, Dev every new build with fewer tests; both take Stable when that is newer. Choosing installs nothing until you update. Going back never downgrades: what is installed stays until the channel is as new. Choices: stable, beta, edge, main. Never read from a project's hz.toml. |
+| `update_channel` | `HZ_UPDATE_CHANNEL` | `'stable'` | What updating moves to. Stable has passed every test. Beta gets the next release about a day earlier, Dev every new build with fewer tests; both take Stable when that is newer. Choosing installs nothing until you update. Going back never downgrades: what is installed stays until the channel is as new. Choices: stable, beta, dev, main. Never read from a project's hz.toml. |
 | `features` | `HZ_FEATURES` | `frozenset()` | Unfinished work to switch on by name; it may change or break. In the environment, separate them with commas. Never read from a project's hz.toml. |
 | `disabled_modules` | `HZ_DISABLED_MODULES` | `frozenset()` | Modules Heinzelmännchen doesn't load, with their submodules. In the environment, separate them with commas. Never read from a project's hz.toml. |
 | `activity_sampling` | `HZ_ACTIVITY_SAMPLING` | `True` | Keep a running count of what Heinzelmännchen spends its processor time on, by connector, job and request, for Doctor and Today. It slows down or pauses by itself if counting costs more than one percent. Turn it off only if you suspect the count itself. Takes effect when hz starts again. Never read from a project's hz.toml. |

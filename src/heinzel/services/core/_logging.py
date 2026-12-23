@@ -15,17 +15,16 @@ import json
 import logging
 import re
 import time
-import traceback
 import uuid
 from collections.abc import Callable, Generator, Mapping
 from contextlib import contextmanager
 from contextvars import ContextVar
 from dataclasses import dataclass, field
 from datetime import UTC, datetime
-from types import TracebackType
 from typing import Literal, cast
 
 from heinzel.services.core._error_kind import WordlessErrors, broke, wordless_errors
+from heinzel.services.core._log_text import MessageFormatter
 
 _PUBLISHED_MODULE = "heinzel.kernel._logging"
 
@@ -92,12 +91,6 @@ def correlate(identifier: str | None = None) -> Generator[str]:
         yield _correlation.get() or ""
     finally:
         _correlation.reset(token)
-
-
-def _trace(exc_info: tuple[type[BaseException], BaseException, TracebackType | None] | tuple[None, None, None]) -> str:
-    """The traceback without the exception's words, and without those of the ones it came from."""
-    error = exc_info[1]
-    return "" if error is None else "".join(traceback.format_tb(error.__traceback__)) + type(error).__name__
 
 
 def log_event(
@@ -212,7 +205,7 @@ def record_fields(record: logging.LogRecord) -> dict[str, object]:
     return redact({key: value for key, value in record.__dict__.items() if key not in _RECORD_ATTRIBUTES})
 
 
-class JsonFormatter(logging.Formatter):
+class JsonFormatter(MessageFormatter):
     """One JSON object per line: `at` (UTC), `level`, `logger`, `event` and the event's fields."""
 
     __module__ = _PUBLISHED_MODULE
@@ -228,11 +221,11 @@ class JsonFormatter(logging.Formatter):
         }
         line |= fields
         if record.exc_info:
-            line["traceback"] = _trace(record.exc_info)
+            line["traceback"] = self.formatException(record.exc_info)
         return json.dumps(line, default=str, ensure_ascii=False)
 
 
-class TextFormatter(logging.Formatter):
+class TextFormatter(MessageFormatter):
     """`event key=value ...` for a person reading a terminal or a plain log."""
 
     __module__ = _PUBLISHED_MODULE
@@ -243,7 +236,7 @@ class TextFormatter(logging.Formatter):
         event = fields.pop("event", None) or record.getMessage()
         text = " ".join([str(event), *(f"{key}={_text_value(value)}" for key, value in fields.items())])
         if record.exc_info:
-            text += "\n" + _trace(record.exc_info)
+            text += "\n" + self.formatException(record.exc_info)
         return text
 
 

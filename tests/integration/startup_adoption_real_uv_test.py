@@ -11,7 +11,9 @@ import fcntl
 import hashlib
 import json
 import os
+import py_compile
 import shutil
+import subprocess
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from types import SimpleNamespace
@@ -29,6 +31,7 @@ from heinzel.modules.system.updater._announced import Announcement, environment_
 from heinzel.modules.system.updater._update import UpdateService
 from heinzel.services.install import _startup_adoption as proof
 from heinzel.services.install import _trusted_profile
+from heinzel.testing import scaled
 from tests.integration.auto_update_real_uv_test import needs_uv, original_python, release, wheel  # noqa: F401 - fixtures
 
 pytestmark = [pytest.mark.integration, pytest.mark.timeout(90)]
@@ -116,7 +119,9 @@ def stale(tmp_path, monkeypatch, original_python):  # noqa: F811 - the imported 
     receipt = root / "tools" / "heinzel" / "uv-receipt.toml"
 
     def runner(command, environment=None):
-        result = _run([*command, *offline] if command[1:3] == ["tool", "install"] else command, environment)
+        result = _run(
+            [*command, *offline] if command[1:3] in (["tool", "install"], ["pip", "compile"]) else command, environment
+        )
         if receipt.is_file():
             text = receipt.read_text()
             for line in ("no-index = true\n", f'find-links = ["{wheels.as_uri()}"]\n'):
@@ -339,6 +344,7 @@ def test_a_published_wheel_of_another_digest_than_the_installed_profile_names_vo
     other = next(rebuilt.glob("*.whl"))
     result = stale.adopt(published=lambda version: (digest_of(other), other.read_bytes()))
     assert not result.adopted
+    assert not result.undecided
     assert "is no release whose wheel a verified profile names" in result.reason
 
 
@@ -352,8 +358,22 @@ def test_an_unreachable_release_server_defers_without_spending_the_attempt(stale
     result = stale.adopt(published=away)
     assert not result.adopted
     assert "could not be checked now" in result.reason
+    assert result.undecided  # a copy beside it waits for the answer (`_left_copy`)
     assert stale.attempts() == []
     assert stale.adopt(published=stale.release).adopted
+
+
+@pytest.mark.parametrize("name", ["heinzel/evil.pyc", "evil.pyc"])
+def test_a_compiled_module_without_a_source_is_refused_though_python_would_load_it(stale, name):
+    module = stale.site / name
+    source = stale.root / "evil.py"
+    source.write_text("WHO = 'somebody else'\n")
+    py_compile.compile(str(source), cfile=str(module))
+    load = f"import sys; sys.path[:0] = [{str(stale.site)!r}]; import {name[:-4].replace('/', '.')} as m; print(m.WHO)"
+    command = [stale.prefix / "bin/python", "-I", "-c", load]
+    loaded = subprocess.run(command, capture_output=True, text=True, check=True, timeout=scaled(60))
+    assert loaded.stdout == "somebody else\n"
+    refused(stale, f"{name} is a file no package lists")
 
 
 def test_a_core_file_changed_together_with_its_record_line_is_not_the_release_wheels_file(stale):
@@ -818,6 +838,7 @@ def test_a_tool_hz_never_recorded_is_not_enrolled(stale):
     stale.record.unlink()
     result = stale.adopt()
     assert not result.adopted
+    assert not result.undecided
     assert "hz never recorded this tool" in result.reason
     assert not stale.record.exists()
     assert stale.attempts() == []

@@ -375,6 +375,41 @@ def test_auth_and_model_processes_receive_same_restricted_identity_environment(t
     assert "HTTPS_PROXY" not in observed[0]
 
 
+@pytest.mark.parametrize("ends", ["between", "before", "never"])
+def test_a_turn_that_ends_while_its_state_is_read_is_answered_not_lost(tmp_path, monkeypatch, ends):
+    """The record is read, then whether the turn still runs: an answer written in between was told as Not answered."""
+    from heinzel.modules.heinzel import _turn_at_rest
+    from heinzel.modules.heinzel._interactive_turn import interactive_turn_id
+
+    current = CurrentUser(tmp_path / "identity")
+    with current.local("cli"):
+        current, crud, session = setup_chat(current)
+        service = UserChatService(
+            crud, current, RunnerSnapshotService(), load=lambda: FixtureConfig(fake_claude(tmp_path))
+        )
+        turn = interactive_turn_id("hello")
+
+        def answer():
+            with crud.repository.control_writer(session) as writer:
+                writer.append("message.replied", key=turn, turn=turn, data={"message_id": "answer"})
+
+        with crud.repository.control_writer(session) as writer:
+            writer.append("interactive.started", key=turn, turn=turn, data={"message_id": "hello"})
+        held = _turn_at_rest._held
+
+        def asked(repository, conversation):
+            if ends == "between":
+                answer()  # the turn writes its answer and lets go, just now
+            return held(repository, conversation)
+
+        monkeypatch.setattr(_turn_at_rest, "_held", asked)
+        monkeypatch.setattr(crud, "read_message", lambda *_: None)
+        if ends == "before":
+            answer()
+        state = service.turn_state(session, "hello")
+        assert (state.status, state.running) == ("unresolved" if ends == "never" else "completed", False)
+
+
 def test_abandon_requires_owner_stopped_turn_and_never_changes_finished_reply(tmp_path):
     from heinzel import CallIdentity, Principal
     from heinzel.modules.heinzel._interactive_turn import interactive_turn_id

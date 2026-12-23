@@ -388,7 +388,9 @@ def test_the_auto_updater_repairs_when_nothing_else_is_due_and_restarts_to_load(
             calls.append(kwargs) or types.SimpleNamespace(needs=[1], restart_required=True, message="Installed")
         ),
     )
-    updater = types.SimpleNamespace(_kernel=kernel, _restart=lambda: restarts.append(True))
+    updater = types.SimpleNamespace(
+        _kernel=kernel, _restart=lambda: restarts.append(True), _meeting_over=lambda: not restarts
+    )
     _auto_update.AutoUpdater._repair_plugins(updater)
     assert calls == [{"automatic": True}]
     assert restarts == [True]

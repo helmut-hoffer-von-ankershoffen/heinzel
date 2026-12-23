@@ -25,7 +25,7 @@ POLICY = 'python3 -I scripts/release_signing_policy.py publish --reviewed "$GITH
 RC = "v1.2.3rc1"
 
 
-def _admit(tmp_path, case, tag=TAG, channels="edge"):
+def _admit(tmp_path, case, tag=TAG, channels="rc"):
     """Run Publish's source guard and the admission on a fixture repository; the policy is a recording stub."""
     event, ref, workflow, defect = case
     jobs = yaml.safe_load((ROOT / ".github/workflows/publish.yml").read_text())["jobs"]
@@ -172,7 +172,7 @@ def test_a_candidate_tag_run_that_breaks_any_rule_is_refused(tmp_path, event, re
 
 def test_a_plain_tag_on_main_is_never_signed_at_its_own_tag_also_with_plain_numbers_switched_on(tmp_path):
     """The one new way in is the stamp of a release branch; a final cut on main stays with Release tag."""
-    for channels in ("", "edge", "beta"):
+    for channels in ("", "rc", "beta"):
         folder = tmp_path / (channels or "none")
         folder.mkdir()
         run, _, output, calls = _admit(folder, ("push", TAG_REF, "publish", ""), channels=channels)

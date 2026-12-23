@@ -33,7 +33,7 @@ inspection and never reused. Each full case downloads and installs about 300 MB.
 | 10 `update_with_stopped_unit` | An installed but stopped daemon unit (registration simulated, as in case 3) while the user updates; the unit and its markers must be byte-identical afterwards and not loaded. Linux: UNPROVABLE |
 | 11 `active_daemon_update` | Always UNPROVABLE. Records from the shipped Core that the daemon label and unit names are fixed constants, and what would be required |
 | 12 `private_plugin` | Always UNPROVABLE: a plugin from a private repository needs a sign-in and this harness holds no credentials |
-| 13 `default_is_stable` | The default never selects edge: the latest-app designation and its profile are final versions; literal `uvx heinzel@latest` and the curl installer each install a final Core (`X.Y.Z`, never a dev, pre, post or local version) with a final receipt and profile |
+| 13 `default_is_stable` | The default never selects a pre-release: the latest-app designation and its profile are final versions; literal `uvx heinzel@latest` and the curl installer each install a final Core (`X.Y.Z`, never a dev, pre, post or local version) with a final receipt and profile |
 
 Every app start verifies: installed files byte-identical to accepted wheels, receipt, cached wheels, managed Python
 inside the case, pending state, authenticated and unauthenticated HTTP on a reserved ephemeral port, plugin inventory

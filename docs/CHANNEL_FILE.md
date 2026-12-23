@@ -1,7 +1,7 @@
 # The channel file
 
 hz learns of a new release from one small signed file, before it asks PyPI or GitHub
-([ADR 0114](adr/0114-green-main-releases-to-edge-and-acceptance-promotes-to-stable.md)). The release side writes it; this
+([ADR 0114](adr/0114-green-main-releases-to-dev-and-acceptance-promotes-to-stable.md)). The release side writes it; this
 page is the contract between the two. Beta and Dev need it; Stable only learns faster from it. The reader is `src/heinzel/modules/system/_channel_file.py`.
 
 ## Two addresses
@@ -63,6 +63,7 @@ UTF-8 JSON:
     },
     "dev": null
   },
+  "earlier": [{ "version": "X.Y.ZrcN", "published_at": "2026-12-22T05:12:00Z", "sha256": "<64 lowercase hex digits>" }],
   "withdrawn": ["X.Y.Z.devN"]
 }
 ```
@@ -82,7 +83,11 @@ UTF-8 JSON:
 | `mac.source_ref` | `refs/heads/main` or `refs/tags/v<version>` |
 | `mac.archives` | each with exactly the name shown, its digest and a size from 1 byte to 256 MiB |
 | `plugins` | our own plugins only: the newest final version that works with this release, and its wheel on PyPI |
+| `earlier` | accepted releases before those of the channels and above Stable, for who set a minimum age; may be left out |
 | `withdrawn` | versions nobody may get any more; none of them may be offered in the same file |
+
+A draft alone is no withdrawal: a candidate that was put aside for newer ones is not in the file while it is a draft, and
+may be in it again once it is published again. It is withdrawn when its tag is gone or its wheel on PyPI is yanked.
 
 Withdrawn versions are also listed on `main` in `scripts/withdrawn_versions.json`; the workflow warns when one is missing
 there. `withdrawn` may be left out. A field that breaks its rule makes the whole file unusable. There is no address in the file: hz builds it from its own fixed repository and the release's

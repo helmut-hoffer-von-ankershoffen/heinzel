@@ -484,6 +484,7 @@ struct StaticPage: View {
             precondition(M.parse(["type": "open-url", "url": bad]) == nil, "bad url \(bad)")
         }
         for act in ["late", "extend", "ended", "gonext"] { precondition(M.parse(["type": "attention", "act": act]) == .attention(act: act), act) }
+        precondition(M.parse(["type": "attention", "act": "ended", "id": "a1", "rev": 3]) == .attention(act: "ended", id: "a1", rev: 3), "the countdown it was shown for")
         precondition(M.parse(["type": "attention", "act": "mute"]) == nil && M.parse(["type": "attention"]) == nil, "unknown acts")
         precondition(M.parse(["type": "height", "value": 480.0]) == .height(480) && M.parse(["type": "height", "value": Double.nan]) == nil, "height")
         let sections: [String: Any] = ["type": "sections", "items": [["id": "clock:zones", "title": "World clock", "plugin": "World Clock", "size": "medium", "order": 100]]]

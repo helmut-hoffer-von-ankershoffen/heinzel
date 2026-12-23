@@ -34,7 +34,7 @@ from packaging.version import InvalidVersion, Version
 from pydantic import AfterValidator, AwareDatetime, BaseModel, ConfigDict, Field, ValidationError, model_validator
 
 from heinzel._adapter_system import SYSTEM_CLOCK
-from heinzel.kernel import EdgeRelease
+from heinzel.kernel import WheelRelease
 from heinzel.modules.system import _channel_keys, _github
 from heinzel.services.core._durable_state import set_aside
 from heinzel.services.install._channels import ChannelFileError, NothingOfferedError, label
@@ -147,10 +147,10 @@ class SignedRelease(_Part):
                 raise ValueError(msg)
         return self
 
-    def wheel_release(self) -> EdgeRelease:
+    def wheel_release(self) -> WheelRelease:
         """The release as the updater installs it: only ever from the official repository."""
         url = f"{WHEELS}{self.version}/heinzel-{self.version}-py3-none-any.whl"
-        return EdgeRelease(self.version, url, self.sha256, self.published_at)
+        return WheelRelease(self.version, url, self.sha256, self.published_at)
 
 
 class SignedChannels(_Part):
@@ -170,6 +170,8 @@ class Channels(_Part):
     issued_at: AwareDatetime
     expires_at: AwareDatetime
     channels: SignedChannels
+    earlier: tuple[SignedRelease, ...] = ()
+    """Accepted releases before those, for who waits a minimum age: the newest one alone would start each wait anew."""
     withdrawn: frozenset[ExactVersion] = frozenset()
 
     @model_validator(mode="after")
@@ -178,7 +180,7 @@ class Channels(_Part):
         if any(release is not None and Version(release.version).is_prerelease for release in (beta, stable)):
             msg = "Beta and Stable take plain versions only"
             raise ValueError(msg)
-        if any(release is not None and release.version in self.withdrawn for release in (beta, dev, stable)):
+        if any(item is not None and item.version in self.withdrawn for item in (beta, dev, stable, *self.earlier)):
             msg = "a withdrawn version is offered"
             raise ValueError(msg)
         if not timedelta(0) < self.expires_at - self.issued_at <= LONGEST:
@@ -192,8 +194,16 @@ class Channels(_Part):
 
     def named(self, channel: str) -> list[SignedRelease]:
         """What the file names for `channel`: Dev also takes Beta's candidate, whichever is newer."""
-        found = (self.channels.beta, self.channels.dev) if channel == "edge" else (self.channels.beta,)
+        found = (self.channels.beta, self.channels.dev) if channel == "dev" else (self.channels.beta,)
         return [release for release in found if release is not None]
+
+    def older(self, channel: str, below: str, until: datetime) -> WheelRelease | None:
+        """The newest release before `below` that `channel` takes and that was published by `until`; None for none."""
+        plain = [item for item in self.earlier if channel == "dev" or not Version(item.version).is_prerelease]
+        named = [*self.named(channel), *plain, *([] if self.channels.stable is None else [self.channels.stable])]
+        found = [item for item in named if Version(item.version) < Version(below) and item.published_at <= until]
+        newest = max(found, key=lambda item: Version(item.version), default=None)
+        return None if newest is None else newest.wheel_release()
 
     def offered(self, channel: str) -> SignedRelease | None:
         """The newest release `channel` takes, Stable's included; None when the file names none for it."""
@@ -208,7 +218,7 @@ class Channels(_Part):
                 return None if Version(version).is_devrelease else getattr(release.mac.archives, flavor)
         return None
 
-    def newest(self, channel: str, stable: EdgeRelease | None, accepted: Accepted) -> EdgeRelease:
+    def newest(self, channel: str, stable: WheelRelease | None, accepted: Accepted) -> WheelRelease:
         """The newer of what the file names for `channel` and `stable`, Stable's release; never a withdrawn version.
 
         So a file that falls behind Stable never holds a Mac back.
@@ -225,7 +235,7 @@ class Channels(_Part):
         release = max(found, key=lambda item: Version(item.version))
         return release if release is stable else _agreed(release, accepted)
 
-    def wheel(self, version: str, accepted: Accepted) -> EdgeRelease | None:
+    def wheel(self, version: str, accepted: Accepted) -> WheelRelease | None:
         """Release `version` when the file names it now; None when it doesn't, as for a final version that is Stable.
 
         Raises:
@@ -234,14 +244,15 @@ class Channels(_Part):
         if version in self.withdrawn:
             msg = f"release {version} was withdrawn"
             raise ChannelFileError(msg)
-        found = next((item.wheel_release() for item in self.named("edge") if item.version == version), None)
+        named = (*self.named("dev"), *self.earlier)
+        found = next((item.wheel_release() for item in named if item.version == version), None)
         if found is None and Version(version).is_prerelease:
             msg = f"it does not name release {version} any more"
             raise ChannelFileError(msg)
         return None if found is None else _agreed(found, accepted)
 
 
-def _agreed(release: EdgeRelease, accepted: Accepted) -> EdgeRelease:
+def _agreed(release: WheelRelease, accepted: Accepted) -> WheelRelease:
     """`release`, once its own acceptance marker on GitHub names the digest the signed file does.
 
     Raises:
@@ -343,8 +354,8 @@ class ChannelFile:
         return usable[-1]
 
     def newest(
-        self, channel: str, timeout: float, indexed: Callable[[], EdgeRelease | None], accepted: Accepted
-    ) -> EdgeRelease | None:
+        self, channel: str, timeout: float, indexed: Callable[[], WheelRelease | None], accepted: Accepted
+    ) -> WheelRelease | None:
         """The release to follow on `channel`; None when this hz knows no key.
 
         `indexed` finds Stable on the package index: asked only when the file doesn't name it, or its marker disagrees.

@@ -15,9 +15,9 @@ from functools import partial
 from html.parser import HTMLParser
 from importlib import metadata
 from pathlib import Path
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, Annotated
 
-from fastapi import FastAPI, HTTPException, Request, Response
+from fastapi import FastAPI, HTTPException, Query, Request, Response
 from packaging.version import InvalidVersion, Version
 from pydantic import BaseModel, Field
 
@@ -30,10 +30,12 @@ if TYPE_CHECKING:
     from heinzel.kernel import _head_view
 
 from heinzel.heads import _desktop_kept
+from heinzel.heads._desktop_behind import AppWord
 from heinzel.kernel._desktop_update_failure import desktop_update_failure, desktop_update_started, may_replace_app
 from heinzel.kernel._logging import log_event
 from heinzel.services.core import _github_limit
 from heinzel.services.install._channels import app_stays, without_app
+from heinzel.services.install._own_python import isolated
 
 if TYPE_CHECKING:
     from heinzel.ports import RunningProcess
@@ -289,9 +291,8 @@ def _start_desktop_update() -> "RunningProcess":
 
     The installer asks the app to quit, waits, never forces it, replaces it and opens it again; it logs every step.
     """
-    flags = ["-I", "-B"] if sys.dont_write_bytecode else ["-I"]
     return SYSTEM_RUNNER.spawn(
-        [sys.executable, *flags, "-m", "heinzel", "app", "install", "--restart"],
+        [sys.executable, *isolated(), "-m", "heinzel", "app", "install", "--restart"],
         env=subprocess_environment() | {"HZ_UPDATE_CHECK": "false"},
         detached=True,
     )
@@ -320,8 +321,12 @@ def add_updates(  # noqa: PLR0913 - the server's parts and its two busy checks, 
     app_busy: Callable[[], bool] | None = None,
     meeting: Callable[[float], bool] = lambda _wait: False,
     app_waits: AppWaits = lambda _flavor: None,
+    app_says: Callable[[AppWord], None] = lambda _word: None,
 ) -> None:
-    """Expose only authenticated transport facts; never refresh releases or run the updater during a read."""
+    """Expose only authenticated transport facts; never refresh releases or run the updater during a read.
+
+    `app_says` hears what the app's own page says of its use, for the log.
+    """
     frontend = _frontend(static)
     installation = kernel.resolve(Installation)
     installed_at = _installed_at(installation)
@@ -331,15 +336,24 @@ def add_updates(  # noqa: PLR0913 - the server's parts and its two busy checks, 
     )
 
     @app.get("/update-status", tags=["web"])
-    def status(response: Response) -> UpdateStatus:
+    def status(
+        response: Response,
+        app: Annotated[
+            AppWord | None, Query(description="What of this Mac's app is in use; only the app's own page says it.")
+        ] = None,
+    ) -> UpdateStatus:
         response.headers["Cache-Control"] = "no-store"
+        if app is not None:
+            app_says(app)
         cache = ReleaseCache(kernel.settings.cache_dir)
         # Read now, not as booted: Settings saves these two without a restart.
         current = kernel.fresh_settings()
         enabled = current.update_check
         pin = installation.core_pin()
         source_allowed = pin is not None and (
-            pin.kind in {"release", "default", "index"} or pin.is_edge or (pin.kind == "ref" and pin.ref == "main")
+            pin.kind in {"release", "default", "index"}
+            or pin.is_release_wheel
+            or (pin.kind == "ref" and pin.ref == "main")
         )
         reason = (
             "Restart this UI with hz ui before updating."
@@ -352,6 +366,7 @@ def add_updates(  # noqa: PLR0913 - the server's parts and its two busy checks, 
             else None
         )
         desktop = _desktop_status(app_waits)
+        installed = _installed_core(installation) if restartable else None
         return UpdateStatus(
             current=__version__,
             latest=cache.latest if enabled else None,
@@ -363,8 +378,8 @@ def add_updates(  # noqa: PLR0913 - the server's parts and its two busy checks, 
             check_failed=enabled and cache.error is not None,
             check_error=" ".join(cache.error.split())[:300] if enabled and cache.error else None,
             reason=reason,
-            installed=_installed_core(installation) if restartable else None,
-            idle=not busy(),
+            installed=installed,
+            idle=not busy() and not (installed is not None and meeting(1.0)),  # idle, a window restarts this server
             app_idle=not app_busy() and not (desktop is not None and desktop.behind and meeting(1.0)),
             desktop=desktop,
         )
@@ -397,7 +412,7 @@ def _refuse_automatic(
         restartable
         and settings.auto_update
         and settings.update_check
-        and settings.update_channel in {"stable", "beta", "edge"}
+        and settings.update_channel in {"stable", "beta", "dev"}
     ):
         raise HTTPException(status_code=409, detail="Automatic desktop updates are off.")
     if busy():

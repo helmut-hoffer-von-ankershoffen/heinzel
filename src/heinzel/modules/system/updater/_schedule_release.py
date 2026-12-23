@@ -7,7 +7,7 @@ which tests replace.
 __lazy_modules__ = [
     "heinzel.modules.system.updater._announced",
     "heinzel.modules.system.updater._download",
-    "heinzel.modules.system.updater._plugin_releases",
+    "heinzel.modules.system.updater._plugin_closure",
     "heinzel.modules.system.updater._schedule_kernel",
     "heinzel.modules.system.updater._schedule_plan",
     "heinzel.modules.system.updater._schedule_policy",
@@ -21,6 +21,7 @@ from typing import Any, cast
 from packaging.requirements import Requirement
 from packaging.utils import canonicalize_name
 
+from heinzel import HeinzelError
 from heinzel.kernel import (
     CurrentUser,
     Installation,
@@ -33,7 +34,7 @@ from heinzel.kernel import (
 from heinzel.kernel._logging import log_event
 from heinzel.modules.system.updater._announced import plugin_requires
 from heinzel.modules.system.updater._download import DownloadFailedError, server_away
-from heinzel.modules.system.updater._plugin_releases import closure
+from heinzel.modules.system.updater._plugin_closure import closure
 from heinzel.modules.system.updater._schedule_kernel import UpdateKernel
 from heinzel.modules.system.updater._schedule_plan import (
     TIMEOUT,
@@ -43,30 +44,36 @@ from heinzel.modules.system.updater._schedule_plan import (
     failure_message,
 )
 from heinzel.modules.system.updater._schedule_policy import error_reason
+from heinzel.services.core._error_kind import broke
 
 log = logging.getLogger("heinzel.heads.web._auto_update")
 """The logger the web head's updater always had, shared with `_schedule`."""
 
 
-def core_tag_moved(
-    kernel: UpdateKernel, news: dict[str, Any], version: str, from_tag: Callable[[], bool], *, edge: bool = False
-) -> str | None:
-    """Why hz's tag or edge wheel can't be trusted now: it changed since it was announced, or can't be asked.
+def _said(error: Exception) -> str:
+    """What the log says of `error`: hz's own words, but of anybody else's error only its kind and place."""
+    return str(error) if isinstance(error, HeinzelError) else broke(error)
 
-    `edge` says whether this installation follows edge now; news with a wheel's digest is checked by that digest.
+
+def core_tag_moved(
+    kernel: UpdateKernel, news: dict[str, Any], version: str, from_tag: Callable[[], bool], *, early: bool = False
+) -> str | None:
+    """Why hz's tag or release wheel can't be trusted now: it changed since it was announced, or can't be asked.
+
+    `early` says whether this installation follows Dev or Beta now; news with a digest is checked by it.
 
     Raises:
         DownloadFailedError: If GitHub couldn't be reached.
     """
     if news.get("digest") is not None:
-        return core_wheel_changed(kernel, news, version, edge=edge)
+        return core_wheel_changed(kernel, news, version, early=early)
     core, commit = news["core"], news["commit"]
     if core is None or commit is None or not from_tag():  # from PyPI: no tag, GitHub isn't asked
         return None
     try:
         now = kernel.resolve(ReleaseSource).release_facts(core, TIMEOUT).commit
     except Exception as exc:
-        log_event(log, "updater.schedule.tag_unknown", package="hz", version=core, error=str(exc))
+        log_event(log, "updater.schedule.tag_unknown", package="hz", version=core, error=_said(exc))
         if server_away(exc):
             raise DownloadFailedError from exc
         return failure_message(version)
@@ -78,26 +85,26 @@ def core_tag_moved(
     )
 
 
-def core_wheel_changed(kernel: UpdateKernel, news: dict[str, Any], version: str, *, edge: bool) -> str | None:
-    """Why hz's edge wheel can't be trusted now: its digest changed, its release is gone, or it can't be asked.
+def core_wheel_changed(kernel: UpdateKernel, news: dict[str, Any], version: str, *, early: bool) -> str | None:
+    """Why hz's release wheel can't be trusted now: its digest changed, its release is gone, or it can't be asked.
 
     It is asked again by its version just before installing (ADR 0114): a release withdrawn since it was announced
-    (made a draft) is not found, and a wheel with another digest is never installed. A server no longer on edge
-    installs no wheel announced for edge.
+    (made a draft) is not found, and a wheel with another digest is never installed. A server no longer on Dev
+    or Beta installs no wheel announced there.
 
     Raises:
         DownloadFailedError: If GitHub couldn't be reached.
     """
     core, digest = news["core"], news["digest"]
-    if not edge:
+    if not early:
         return (
             f"hz {core} was found on Beta or Dev, which this installation no longer follows, so nothing was "
             f"installed and hz {version} keeps running."
         )
     try:
-        now = kernel.resolve(ReleaseSource).edge_wheel(core, TIMEOUT)
+        now = kernel.resolve(ReleaseSource).release_wheel(core, TIMEOUT)
     except Exception as exc:
-        log_event(log, "updater.schedule.wheel_unknown", package="hz", version=core, error=str(exc))
+        log_event(log, "updater.schedule.wheel_unknown", package="hz", version=core, error=_said(exc))
         if server_away(exc):
             raise DownloadFailedError from exc
         return failure_message(version)
@@ -110,7 +117,7 @@ def core_wheel_changed(kernel: UpdateKernel, news: dict[str, Any], version: str,
 
 
 def plan_news(plan: Plan) -> dict[str, Any]:
-    """What the plan announces: hz (on edge with its wheel's digest), the plugins, their commits and at-once cutoffs."""
+    """What the plan announces: hz (on Dev and Beta with its wheel's digest), plugins, commits and at-once cutoffs."""
     news: dict[str, Any] = {"core": plan.core, "plugins": dict(plan.plugins), "commit": plan.commit}
     if plan.core is not None and plan.digest is not None:
         news["digest"] = plan.digest
@@ -151,7 +158,7 @@ def plugin_tag_moved(kernel: UpdateKernel, news: dict[str, Any]) -> dict[str, tu
         try:
             now = kernel.resolve(PluginReleases).tag_commit(name, version, TIMEOUT)
         except Exception as exc:  # noqa: BLE001 - offline: not now, and say so
-            log_event(log, "updater.schedule.tag_unknown", package=name, version=version, error=str(exc))
+            log_event(log, "updater.schedule.tag_unknown", package=name, version=version, error=_said(exc))
             untrusted[name] = (f"{name} {version} waits: its tag couldn't be asked ({error_reason(exc)}).", False)
             continue
         if now != commit:
@@ -164,7 +171,7 @@ def plugin_tag_moved(kernel: UpdateKernel, news: dict[str, Any]) -> dict[str, tu
 
 
 def release_files_changed(kernel: UpdateKernel, news: dict[str, Any]) -> dict[str, tuple[str, bool]]:
-    """Each plugin installing at once from PyPI on edge whose files are not, now, the ones checked when announced.
+    """Each plugin installing at once from PyPI on Dev whose files are not, now, the ones checked when announced.
 
     Its PyPI files must still be exactly files of its first-party GitHub Release, the last uploaded at the cutoff the
     plan keeps (`PluginReleases.released_until`, asked again just before installing); else it waits, as a moved tag.

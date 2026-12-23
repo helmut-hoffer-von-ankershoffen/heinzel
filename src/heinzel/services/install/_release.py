@@ -22,8 +22,8 @@ _PUBLISHED_MODULE = "heinzel.kernel.install._release"
 
 
 @dataclass(frozen=True)
-class EdgeRelease:
-    """The edge channel's release (ADR 0114): the newest release candidate or stable, its wheel bound by its digest."""
+class WheelRelease:
+    """A release as Dev and Beta install it (ADR 0114): its own wheel, bound by its digest."""
 
     __module__ = _PUBLISHED_MODULE
 
@@ -60,7 +60,7 @@ class PluginRelease:
     commit: str | None = None
     """For a plugin pinned to a GitHub commit: the commit its release tag named when it was asked (ADR 0137)."""
     attested_until: datetime | None = None
-    """For a first-party index release that installs at once (edge): the upload time of the last file the check
+    """For a first-party index release that installs at once (Dev): the upload time of the last file the check
     verified against its GitHub Release. The install resolves nothing uploaded later, so a file added to the version
     after the check is never installed. The name is historical: no build attestation is asked since 18 Dec."""
 
@@ -77,6 +77,8 @@ class PluginNews:
     """One plain line per plugin release held back: still too new for the age gate, or another plugin can't move."""
     followed: list[str] = field(default_factory=list[str])
     """Plugins pinned to a GitHub commit whose repository tags their releases: no longer updated by hand."""
+    withdrawn: list[str] = field(default_factory=list[str])
+    """Plugins in `releases` whose installed version is no longer published: yanked, or its release is gone."""
 
 
 class ReleaseSource:
@@ -87,15 +89,15 @@ class ReleaseSource:
 
     __module__ = _PUBLISHED_MODULE
 
-    def edge_release(self, timeout: float) -> EdgeRelease:
-        """The newest edge release; asked only after someone chose the edge channel.
+    def dev_release(self, timeout: float) -> WheelRelease:
+        """The newest Dev release; asked only after someone chose Dev.
 
         Raises:
             NotImplementedError: Always; subclasses ask their package source.
         """
         raise NotImplementedError
 
-    def beta_release(self, timeout: float) -> EdgeRelease:
+    def beta_release(self, timeout: float) -> WheelRelease:
         """The newest release on Beta: an accepted candidate, or Stable; asked only after someone chose Beta.
 
         Raises:
@@ -103,10 +105,18 @@ class ReleaseSource:
         """
         raise NotImplementedError
 
-    def edge_wheel(self, version: str, timeout: float) -> EdgeRelease:
-        """Release `version` as the edge channel installs it: its wheel bound by its digest, asked again now.
+    def older_release(self, channel: str, below: str, until: datetime, timeout: float) -> WheelRelease | None:
+        """The newest release on Beta or Dev below version `below` that was published by `until`; None without one.
 
-        Automatic updates on edge ask this before they install the release they announced, so a wheel whose digest
+        Asked when the newest one has to wait, so that releases in quick succession never keep hz where it is.
+        """
+        del channel, below, until, timeout
+        return None
+
+    def release_wheel(self, version: str, timeout: float) -> WheelRelease:
+        """Release `version` as Dev and Beta install it: its wheel bound by its digest, asked again now.
+
+        Automatic updates there ask this before they install the release they announced, so a wheel whose digest
         changed, or a release withdrawn since, is never installed.
 
         Raises:
@@ -152,8 +162,8 @@ class ReleaseSource:
     def accepted_wheel(self, version: str, timeout: float) -> str | None:
         """The sha256 of the wheel release `version`'s acceptance marker accepted; None when it is not accepted.
 
-        Edge installs a release by itself only when this equals the digest of the wheel it installs (ADR 0114). This
-        base class can't tell, so none is accepted.
+        Dev and Beta install a release by themselves only when this equals the digest of the wheel they install
+        (ADR 0114). This base class can't tell, so none is accepted.
         """
         del version, timeout
         return None

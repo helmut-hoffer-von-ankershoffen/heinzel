@@ -197,6 +197,25 @@ export async function verifyLayers(page, shots, screenshot) {
     results.push(name);
     if (screenshot) await page.screenshot({ path: `${shots}/layers-${name}.png` });
   }
+  // What a click opens takes the focus, and Escape gives it back to the button: WebKit focuses no clicked button itself.
+  async function holds(name, element, what) {
+    await page
+      .waitForFunction((node) => node.contains(document.activeElement), await element.elementHandle(), {
+        timeout: 5000,
+      })
+      .catch(async () => {
+        const focus = await page.evaluate(() => document.activeElement?.outerHTML.slice(0, 160));
+        throw new Error(`${name}: ${what} must have the focus, not ${focus}`);
+      });
+  }
+  async function closes(name, trigger, pane) {
+    await holds(name, pane, "what the click opened");
+    await page.keyboard.press("Escape");
+    await pane.waitFor({ state: "hidden" });
+    await holds(name, trigger, "the button after Escape");
+    await page.mouse.move(0, 0);
+    await park();
+  }
   const aside = page.locator("aside").first();
   async function park() {
     await card.evaluate((element) => Object.assign(element.style, { left: "600px", top: "80px", bottom: "auto" }));
@@ -204,17 +223,15 @@ export async function verifyLayers(page, shots, screenshot) {
   for (const mode of ["docked", "floating"]) {
     if (mode === "floating") await page.getByRole("button", { name: "Pop the player out of the sidebar" }).click();
     await park();
-    await aside.locator('button[aria-haspopup="menu"]').click();
+    const profile = aside.locator('button[aria-haspopup="menu"]');
+    await profile.click();
     await front(`${mode}-account`, page.getByRole("menu"));
-    await page.keyboard.press("Escape");
-    await page.mouse.move(0, 0);
-    await park();
+    await closes(`${mode}-account`, profile, page.getByRole("menu"));
     // Open options through the visible speaker. The picker now owns Play/Pause, so the speaker always opens it.
-    await page.getByRole("button", { name: "Choose a soundscape", exact: true }).click();
+    const speaker = page.getByRole("button", { name: "Choose a soundscape", exact: true });
+    await speaker.click();
     await front(`${mode}-audio`, page.getByRole("dialog", { name: "Sound", exact: true }));
-    await page.keyboard.press("Escape");
-    await page.mouse.move(0, 0);
-    await park();
+    await closes(`${mode}-audio`, speaker, page.getByRole("dialog", { name: "Sound", exact: true }));
     const changelogResponse =
       mode === "docked"
         ? page.waitForResponse((response) => {
@@ -226,7 +243,8 @@ export async function verifyLayers(page, shots, screenshot) {
             );
           })
         : Promise.resolve();
-    await page.getByRole("contentinfo").locator("button").first().click();
+    const version = page.getByRole("contentinfo").locator("button").first();
+    await version.click();
     const versionPane = page.getByRole("region", { name: /^v\d/ });
     const response = await changelogResponse;
     await response?.finished();
@@ -258,20 +276,17 @@ export async function verifyLayers(page, shots, screenshot) {
     if (taglineLayout.lines !== 2)
       throw new Error(`Version tagline should occupy two lines, found ${JSON.stringify(taglineLayout)}`);
     await front(`${mode}-version`, versionPane);
-    await page.keyboard.press("Escape");
-    await versionPane.waitFor({ state: "hidden" });
-    await page.mouse.move(0, 0);
-    await park();
-    await page.getByRole("button", { name: "Background service running, OK" }).click();
-    await front(`${mode}-daemon`, page.getByRole("region", { name: "Background service running" }));
-    await page.keyboard.press("Escape");
-    await page.mouse.move(0, 0);
-    await park();
+    await tagline.click(); // on plain text, which can hold no focus: the pane keeps it
+    await closes(`${mode}-version`, version, versionPane);
+    const daemon = page.getByRole("button", { name: "Background service running, OK" });
+    const service = page.getByRole("region", { name: "Background service running" });
+    await daemon.click();
+    await front(`${mode}-daemon`, service);
+    await closes(`${mode}-daemon`, daemon, service);
+    const settings = page.getByRole("dialog", { name: "Settings", exact: true });
     await page.keyboard.press("ControlOrMeta+,");
-    await front(`${mode}-settings`, page.getByRole("dialog", { name: "Settings", exact: true }));
-    await page.keyboard.press("Escape");
-    await page.mouse.move(0, 0);
-    await park();
+    await front(`${mode}-settings`, settings);
+    await closes(`${mode}-settings`, daemon, settings);
   }
   // CI found the account anchor near the upper edge. A popup must flip/clamp rather than assume room above it;
   // also exercise a genuinely short viewport, keeping the same playing iframe under the menu.
@@ -318,7 +333,8 @@ export async function verifyLayers(page, shots, screenshot) {
   if (!layout.allBelowDivider || !layout.allInside || !layout.profileLast || !layout.initial)
     throw new Error(`Compact controls overflow: ${JSON.stringify(layout)}`);
   const compactLayouts = [{ width: 1440, ...layout }];
-  for (const width of [768, 390]) {
+  // Below 480 px phones have the bar at the bottom instead (phone-bar.mjs): this rail is taken away there.
+  for (const width of [768, 480]) {
     await page.setViewportSize({ width, height: 900 });
     const bounded = await account.evaluate((element) => {
       const cluster = element.parentElement,
@@ -338,6 +354,11 @@ export async function verifyLayers(page, shots, screenshot) {
     compactLayouts.push({ width, bounded });
     if (screenshot) await page.screenshot({ path: `${shots}/layers-collapsed-${width}.png` });
   }
+  // Narrower is a phone: no rail, and the picture plays on in the same frame.
+  await page.setViewportSize({ width: 390, height: 900 });
+  await account.waitFor({ state: "detached" });
+  compactLayouts.push({ width: 390, rail: false });
+  if (screenshot) await page.screenshot({ path: `${shots}/layers-phone-390.png` });
   await page.setViewportSize({ width: 1440, height: 900 });
   await page.getByRole("button", { name: "Expand navigation" }).click();
   await page.waitForFunction(() => window.layerProofFrame === document.querySelector("[data-dock] iframe"));

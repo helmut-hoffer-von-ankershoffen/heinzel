@@ -585,7 +585,7 @@ CHAIN = [
         ask=lambda e, _: chain.rc_release_pr_refusal("0.9.99rc3", e["channels"], reading(e["answers"])),
         good=lambda: Case(channels="", answers=Case(rulesets=[])),
         sources=[("answers", "rulesets")],
-        also={"the switch is on": (("channels",), "edge")},
+        also={"the switch is on": (("channels",), "rc")},
         refused=bool,
     ),
 ]
@@ -678,7 +678,7 @@ CUTS = [
     ),
     Gate(
         function=cut.ready,
-        ask=lambda e, _: cut.ready(reading(e), release_cut_test.TAG, "edge", ROOT),
+        ask=lambda e, _: cut.ready(reading(e), release_cut_test.TAG, "rc", ROOT),
         good=owner_settings,
         parts=[
             ("rulesets/1", "enforcement"),
@@ -1196,6 +1196,7 @@ SWALLOWING = {
     "release_cut.py:ready": "counts as missing",
     "release_cut.py:ruleset_gaps": "counts as missing",
     "release_feed.py:main": "exit 1: no channel file is written",
+    "release_feed.py:named": "this release is left out of the channel file, and the line says so",
     "release_latest.py:main": "exit 1",
     "release_promote.py:judge": "counts as a missing proof",
     "release_performance.py:main": "exit 1: not measured",

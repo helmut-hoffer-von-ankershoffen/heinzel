@@ -23,6 +23,7 @@ MAX_FILES = 100_000
 MAX_SDK_BYTES = 2_000_000_000
 MANAGER_COLUMNS = 3
 EXPECTED_AUTHORITY = ""
+COMPILED = re.compile(r".+\.py[co](\.\d+)?")  # in `__pycache__`, as `_bytecode.is_bytecode`: this file runs alone
 DAEMON = "io.github.helmut-hoffer-von-ankershoffen.heinzel.daemon"
 WEB = "io.github.helmut-hoffer-von-ankershoffen.heinzel.web"
 
@@ -67,10 +68,7 @@ def read(path: Path, limit: int = MAX_BYTES, *, private: bool = True) -> bytes:
             msg = "Recovery file ownership changed"
             raise ValueError(msg)
         data = bytearray()
-        while len(data) <= limit:
-            part = os.read(fd, min(1024 * 1024, limit + 1 - len(data)))
-            if not part:
-                break
+        while len(data) <= limit and (part := os.read(fd, min(1024 * 1024, limit + 1 - len(data)))):
             data.extend(part)
         if len(data) != info.st_size or identity(info) != identity(os.fstat(fd)):
             msg = "Recovery file changed during inspection"
@@ -103,14 +101,18 @@ class _Manifest:
         self.bytes = 0
 
     def visit(self, directory: int, relative: Path) -> None:
-        with os.scandir(directory) as entries:
-            names = sorted(entry.name for entry in entries)
-        for name in names:
-            info = os.stat(name, dir_fd=directory, follow_symlinks=False)
+        for name in sorted(os.listdir(directory)):
+            compiled = relative.name == "__pycache__" and COMPILED.fullmatch(name)
+            try:
+                info = os.stat(name, dir_fd=directory, follow_symlinks=False)
+            except FileNotFoundError:
+                if compiled:  # Python has moved it to its place
+                    continue
+                raise
             if info.st_uid != os.getuid() or (not stat.S_ISLNK(info.st_mode) and info.st_mode & 0o022):
                 msg = "SDK entry ownership changed"
                 raise ValueError(msg)
-            if name.endswith((".pyc", ".pyo")) and stat.S_ISREG(info.st_mode):
+            if compiled and stat.S_ISREG(info.st_mode):
                 continue
             self.entry(directory, name, relative / name, info)
             if len(self.result) > MAX_FILES:
@@ -124,7 +126,8 @@ class _Manifest:
         else:
             descriptor = os.open(name, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK, dir_fd=directory)
             try:
-                if identity(os.fstat(descriptor)) != identity(info):
+                same = 4 if stat.S_ISDIR(info.st_mode) else None  # new bytecode changes a folder's size and times
+                if identity(os.fstat(descriptor))[:same] != identity(info)[:same]:
                     msg = "SDK entry changed during capture"
                     raise ValueError(msg)
                 if stat.S_ISDIR(info.st_mode):
@@ -141,10 +144,7 @@ class _Manifest:
 
     def digest(self, descriptor: int, info: os.stat_result) -> str:
         digest = hashlib.sha256()
-        while True:
-            chunk = os.read(descriptor, 1024 * 1024)
-            if not chunk:
-                break
+        while chunk := os.read(descriptor, 1024 * 1024):
             self.bytes += len(chunk)
             if self.bytes > MAX_SDK_BYTES:
                 msg = "SDK recovery content exceeds its budget"

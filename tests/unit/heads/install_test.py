@@ -300,8 +300,8 @@ def test_package_failure_names_its_phase_without_leaking_sources(tmp_path, monke
 
 
 @pytest.mark.parametrize("version", ["0.9.10.dev57", "0.9.10rc1", "0.9.10a1"])
-def test_default_discovery_can_never_select_an_edge_or_prerelease_app(version):
-    """Every versionless install path resolves through here, and edge is an explicit choice (ADR 0114)."""
+def test_default_discovery_can_never_select_a_dev_or_prerelease_app(version):
+    """Every versionless install path resolves through here, and Dev is an explicit choice (ADR 0114)."""
     with pytest.raises(HeinzelError, match="canonical stable"):
         install._app_release_version(f"{install.PROFILE_TAG}{version}")
 
@@ -412,3 +412,29 @@ def test_prepare_refuses_an_artifact_directory_writable_by_other_users(tmp_path)
     with pytest.raises(OSError, match="artifact directory has unsafe ownership or permissions"):
         install.prepare(profile, directory, set())
     assert not list(directory.iterdir())
+
+
+@pytest.mark.parametrize(
+    ("receipt", "left_out"),
+    [
+        (["heinzel"], True),  # every standard plugin was removed: what a cut line may have removed stays out
+        (["heinzel", "heinzel-unforeseen==1.0"], False),
+        (None, False),  # no hz here: a new machine takes them all
+    ],
+)
+def test_a_cut_history_brings_no_removed_plugin_back(tmp_path, monkeypatch, capsys, receipt, left_out):
+    profile = profile_file(tmp_path)
+    history = tmp_path / "plugins.jsonl"
+    history.write_text('{"at":"2026","action":"remove","distribu', encoding="utf-8")
+    monkeypatch.setattr(install, "find_uv", lambda: "/fixture/uv")
+    monkeypatch.setattr(
+        install.subprocess, "run", lambda command, **_: subprocess.CompletedProcess(command, 0, f"{tmp_path}\n", "")
+    )
+    monkeypatch.setattr(
+        install, "Installation", lambda _progress, *, prefix: SimpleNamespace(requirements=lambda: receipt)
+    )
+    monkeypatch.setattr(install, "prepare_tools", lambda *_, **__: [])
+    assert install.main(["--profile", str(profile), "--history", str(history), "--dry-run"]) == 0
+    said = capsys.readouterr()
+    assert ("heinzel-unforeseen" not in said.out) is left_out
+    assert ("hz system plugin add heinzel-unforeseen" in said.err) is left_out

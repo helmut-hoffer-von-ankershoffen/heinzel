@@ -66,7 +66,6 @@ from heinzel.modules.org._agenda import (
     read_week,
     status_item,
 )
-from heinzel.modules.org._attention_answers import CalendarAnswered
 from heinzel.modules.org._attention_drafts import Draft, Writes
 from heinzel.modules.org._attention_service import (
     Via,
@@ -77,6 +76,7 @@ from heinzel.modules.org._attention_service import (
     serve_act,
     serve_read,
 )
+from heinzel.modules.org._calendar_answered import CalendarAnswered
 from heinzel.modules.org._contract_check import (
     CalendarContractReport,
     check_events,
@@ -558,7 +558,6 @@ def meetings(  # noqa: PLR0913, PLR0917 - the injected lets
     choice: CalendarChoice,
     kernel: Kernel,
     cache: MeetingsCache,
-    last: LastGood,
 ) -> MeetingCards:
     """Show the meeting cards: what runs now or comes next, what follows, and what may be done."""
     now = local_now(settings.timezone)
@@ -568,7 +567,8 @@ def meetings(  # noqa: PLR0913, PLR0917 - the injected lets
     loaders = Loaders(
         agenda=lambda: kernel.call(reminder_agenda if known else agenda),
         week=lambda: read_week(calendar, view, local_now(settings.timezone), 0, None, choice),
-        events=(lambda: read_events(calendar, view, choice, None, last)) if counting else None,
+        # The countdown's own read, with your zone and address: else a card's revision is not the one an act needs.
+        events=(lambda: kernel.call(attention_events)) if counting else None,
         speaker=lambda: speaker(kernel),
     )
     reads = cache.reads(key, loaders)
