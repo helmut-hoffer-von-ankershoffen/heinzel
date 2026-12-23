@@ -177,9 +177,7 @@ export const heinzel = {
   "durable.status.timeout": "Timed out",
   "durable.status.budget": "Stopped at its cost limit",
   "durable.send": "Send",
-  "durable.aiAccessHint": "This can happen when AI access is missing or has expired.",
   "durable.aiAccessLink": "Check AI access in Settings",
-  "durable.recovery": "What happened to my message?",
   "durable.retry": "Retry the same message",
   "durable.failed": "The message could not be confirmed. Retry the same message or reopen this conversation.",
   "durable.preservationFailed":

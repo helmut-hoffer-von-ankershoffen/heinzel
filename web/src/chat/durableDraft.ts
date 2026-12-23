@@ -9,7 +9,14 @@ export type DurableRequest = {
   message: string;
   accepted?: boolean;
   outcome?: "subscription_usage_limit";
+  /** Why it got no answer, in one sentence, so that the line under it still says so after a reload. */
+  reason?: string;
 };
+
+/** What the person types is at most this; what is put together from several texts may be longer and is never cut. */
+export const COMPOSER_LENGTH = 4000;
+/** The longest text kept in this tab: twice what hz accepts as one message, so that joining two never loses one. */
+const MAX_KEPT = 64_000;
 export type DurableComposerState = {
   text: string;
   pending: DurableRequest | null;
@@ -28,7 +35,8 @@ function isRequest(value: unknown): value is DurableRequest {
     REQUEST_ID.test(request.request_id) &&
     typeof request.message === "string" &&
     request.message.length > 0 &&
-    request.message.length <= 4000 &&
+    request.message.length <= MAX_KEPT &&
+    (request.reason === undefined || typeof request.reason === "string") &&
     (request.accepted === undefined || typeof request.accepted === "boolean") &&
     (request.outcome === undefined || (request.outcome === "subscription_usage_limit" && request.accepted === true))
   );
@@ -45,7 +53,7 @@ function read(key: string, sessionId: string): { state: DurableComposerState; er
       saved.version !== 1 ||
       saved.session_id !== sessionId ||
       typeof saved.text !== "string" ||
-      saved.text.length > 4000 ||
+      saved.text.length > MAX_KEPT ||
       (saved.pending !== null && !isRequest(saved.pending)) ||
       (saved.agentPending !== null && !isRequest(saved.agentPending)) ||
       (saved.checkInRequest !== null &&
@@ -84,6 +92,24 @@ function write(key: string, sessionId: string, state: DurableComposerState): voi
 
 const PREFILLED = "hz:durable-draft-prefilled";
 
+const BETWEEN = "\n\n";
+/** `draft` with `text` under it; nothing of either is lost. */
+const joined = (draft: string, text: string): string => (draft.trim() ? `${draft.trimEnd()}${BETWEEN}${text}` : text);
+
+/** A message hz never got goes back into the composer: above what stands there, unless it still stands there itself. */
+export const withWords = (draft: string, message: string): string =>
+  draft === message || draft.startsWith(message.trimEnd() + BETWEEN)
+    ? draft
+    : draft.trim()
+      ? joined(message, draft)
+      : message;
+
+/** The draft once `message` has left it: what was added under it meanwhile stays, as does a draft of its own. */
+export function withoutWords(draft: string, message: string): string {
+  const sent = message.trimEnd() + BETWEEN;
+  return draft === message ? "" : draft.startsWith(sent) ? draft.slice(sent.length) : draft;
+}
+
 /**
  * Put `text` in a Heinzel's composer without sending it ("Ask <Name>" on a card): after a draft already typed there,
  * never over a message on its way. False when the tab can't keep it or the saved draft is unreadable.
@@ -92,9 +118,8 @@ export function prefillDurableDraft(sessionId: string, text: string): boolean {
   const key = `${PREFIX}${sessionId}`;
   const { state, error } = read(key, sessionId);
   if (error) return false;
-  const joined = state.text.trim() ? `${state.text.trimEnd()}\n\n${text}` : text;
   try {
-    write(key, sessionId, { ...state, text: joined.slice(0, 4000) });
+    write(key, sessionId, { ...state, text: joined(state.text, text) });
   } catch {
     return false;
   }
@@ -156,8 +181,10 @@ export function useDurableDraft(sessionId: string) {
   }, []);
 
   const update = useCallback(
-    (patch: Partial<DurableComposerState>): boolean => {
+    (change: Partial<DurableComposerState> | ((now: DurableComposerState) => Partial<DurableComposerState>)) => {
       if (recoveryBlocked) return false;
+      // As a function it sees what is kept now, also what a card or a Shortcut added since this chat was drawn.
+      const patch = typeof change === "function" ? change(stateRef.current) : change;
       const next = { ...stateRef.current, ...patch };
       stateRef.current = next;
       setState(next);

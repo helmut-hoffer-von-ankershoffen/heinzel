@@ -277,6 +277,24 @@ function Popover({
   );
 }
 
+/** Play or Pause for what is chosen, with one tap and no player in sight; null while nothing is chosen. */
+export function usePlayToggle(): { playing: boolean; label: string; act: () => void } | null {
+  const sound = useSound();
+  const album = useAlbum();
+  const current = effective(useSoundscapes().data);
+  if (!sound.albumSelected && !current) return null;
+  const playing = sound.albumSelected ? Boolean(album?.playing) : sound.playing;
+  const title = sound.albumSelected ? ALBUM_TITLE : (current?.title ?? "");
+  return {
+    playing,
+    label: t(playing ? "sound.pause" : "sound.play", { title }),
+    act: () => {
+      if (sound.albumSelected) void albumAction("toggle");
+      else toggle(current?.name);
+    },
+  };
+}
+
 /** The speaker button and its popover, beside the light/dark toggle; `compact` in the collapsed rail. */
 export function SoundButton({ compact = false, closeNavigation }: { compact?: boolean; closeNavigation?: () => void }) {
   const { docked, phone } = useDockPref();
@@ -289,6 +307,7 @@ export function SoundButton({ compact = false, closeNavigation }: { compact?: bo
   const minimized = useMinimizedPlayer();
   const restores = minimized && !(compact && docked);
   const playing = sound.albumSelected ? Boolean(album?.playing) : sound.playing;
+  const toggling = usePlayToggle();
   // After a pick that reloaded the page the picker is open again, with the pick playing.
   const [open, setOpen] = useState(() => pendingResume() !== null);
   const ref = useRef<HTMLDivElement>(null);
@@ -386,19 +405,9 @@ export function SoundButton({ compact = false, closeNavigation }: { compact?: bo
           </PaneActions>
         </Popover>
       )}
-      {compact && (sound.albumSelected || current) && (
-        <PaneAction
-          ghost
-          icon={playing ? Pause : Play}
-          className="text-icon"
-          onClick={() => {
-            if (sound.albumSelected) void albumAction("toggle");
-            else toggle(current?.name);
-          }}
-        >
-          {t(playing ? "sound.pause" : "sound.play", {
-            title: sound.albumSelected ? ALBUM_TITLE : (current?.title ?? ""),
-          })}
+      {compact && toggling && (
+        <PaneAction ghost icon={toggling.playing ? Pause : Play} className="text-icon" onClick={toggling.act}>
+          {toggling.label}
         </PaneAction>
       )}
       <button

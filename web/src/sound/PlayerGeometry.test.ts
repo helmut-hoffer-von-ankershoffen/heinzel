@@ -72,6 +72,20 @@ describe("the floating player stays below the top bar", () => {
       bar.remove();
     }
   });
+  it("ends above a phone's bar at the bottom, which holds the navigation there", () => {
+    const row = document.createElement("nav");
+    row.dataset.phoneNavigation = "";
+    row.getBoundingClientRect = () => new DOMRect(0, 796, 300, 48);
+    document.body.append(row);
+    try {
+      const view = { left: 0, top: 0, width: 390, height: 844 };
+      expect(playerBand(view)).toEqual({ left: 0, top: 0, width: 390, height: 796 });
+      // A card dropped on the bar goes back up, whole.
+      expect(clampToWindow(12, 700, { width: 366, height: 300 }, playerBand(view)).y).toBe(496);
+    } finally {
+      row.remove();
+    }
+  });
   it("is the whole window without a top bar", () => {
     expect(playerBand({ left: 0, top: 0, width: 390, height: 844 })).toEqual({
       left: 0,

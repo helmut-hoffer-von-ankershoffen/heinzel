@@ -124,7 +124,9 @@ const RAW: Record<string, number> = {
   "../layout/PluginsSection.tsx": 4,
   "../layout/SettingControls.tsx": 1,
   "../layout/SettingsDialog.tsx": 2,
-  "../layout/Sidebar.tsx": 9,
+  // A plugin's entry in the navigation, moved out of Sidebar.tsx (9 there before): a phone's bar draws it too.
+  "../layout/ProviderNavigation.tsx": 1,
+  "../layout/Sidebar.tsx": 8,
   "../layout/TerminalPanel.tsx": 7,
   "../layout/ThemePreviews.tsx": 1,
   "../layout/TimeZonePicker.tsx": 1,

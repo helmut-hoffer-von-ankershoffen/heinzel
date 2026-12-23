@@ -353,6 +353,9 @@ class LookRegistrations:
         settings: NavSettings | None = None,
         sidebar: Navigate | OpenUrl | RunOperation | RunCommand | None = None,
         plugin_icon: str | None = None,
+        source: str | None = None,
+        waiting: View | None = None,
+        waiting_label: str | None = None,
     ) -> NavLet:
         """Declare checked Settings/sidebar metadata; no new page or plugin renderer is registered (ADR 0072).
 
@@ -360,9 +363,43 @@ class LookRegistrations:
         verifies them after discovery, resolves any sidebar operation through the same contribution effect gate,
         and omits unavailable providers. Existing Settings declarations retain a generic compatibility entry.
 
+        The sidebar entry may carry a small number: how many things wait for the person.
+
+        Example:
+            ```python
+            # `drafts` is an operation of this module that lists what its own folder keeps
+            module.nav(
+                title="Harbor",
+                icon="inbox",
+                sidebar=Navigate(path="/plugins/harbor/drafts"),
+                source="drafts",
+                waiting=len,
+                waiting_label="to read",
+            )
+            ```
+
+        Args:
+            name: Lowercase and dashed; `main` for the only entry.
+            title: What the entry says.
+            icon: One of `Icon`.
+            order: Where it sits, 0 to 1000, lower first.
+            settings: The module's own Settings sections and the heading they stand under.
+            sidebar: What a click on the sidebar entry does.
+            plugin_icon: An icon of your own, `icons/<name>.svg` in your package, drawn instead of `icon`.
+            source: A read-only operation of this module without required arguments or capabilities (`requires=`): it
+                is asked about once a minute, so it answers from state the plugin keeps, never from a service.
+            waiting: A pure function of `source`'s result returning how many things wait; 0 or None shows nothing, and
+                more than 99 shows as 99+.
+            waiting_label: What follows the number when a screen reader says it, e.g. `to read`; `waiting` if left out.
+
         Raises:
-            ValueError: If a value or target is invalid, the name is duplicated, or four entries already exist.
+            ValueError: If a value or target is invalid, the name is duplicated, only one of source and waiting is
+                given, a number has no sidebar entry, or four entries already exist.
         """
+        # A process updating in place may still hold the previous generation's NavLet.
+        number: dict[str, Any] = (
+            {"source": source, "waiting": waiting, "waiting_label": waiting_label} if hasattr(NavLet, "waiting") else {}
+        )
         let = NavLet(
             name=name,
             title=title,
@@ -371,6 +408,7 @@ class LookRegistrations:
             settings=settings,
             sidebar=sidebar,
             plugin_icon=plugin_icon,
+            **number,
         )
         self._contribute("nav", let)
         return let

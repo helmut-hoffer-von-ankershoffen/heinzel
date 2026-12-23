@@ -2,7 +2,7 @@
 // instead of a dialog. The server says which calls may (`consent: "click"`); the app checks here that a real press of a
 // control inside the visible view asked for this one write. Everything else, and anything in doubt, goes to the dialog.
 import { Check, CircleAlert, Loader2, RotateCw, X } from "lucide-react";
-import { type KeyboardEvent, type MouseEvent, useCallback, useEffect, useRef } from "react";
+import { type KeyboardEvent, type MouseEvent, useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import type { SchemaOperationCall } from "@/api/client";
 import { timedOut } from "@/api/deadline";
@@ -73,26 +73,40 @@ export function pressedControl(target: EventTarget | null, key?: string): boolea
   return control !== null && !control.matches(NATIVE);
 }
 
+/** The control a press landed on, for the toast to stand clear of. */
+const controlOf = (target: EventTarget | null) => (target instanceof Element ? target.closest(CONTROL) : null);
+
 /**
  * The person's last press of a control inside a view: only trusted events count, so the view's own code can't make one
- * up, and only a press on a control (never typing in a field). `take` uses it up: one press is one write.
- * `handlers` go on the element around the view.
+ * up, and only a press on a control (never typing in a field). `take` uses it up: one press is one write. `control` is
+ * what was pressed, for as long as it is on the page. `handlers` go on the element around the view.
  */
 export function useGesture() {
   const at = useRef<number | null>(null);
-  const onClickCapture = useCallback((event: MouseEvent) => {
-    if (event.nativeEvent.isTrusted && pressedControl(event.target)) at.current = performance.now();
+  const control = useRef<Element | null>(null);
+  const press = useCallback((target: EventTarget | null) => {
+    at.current = performance.now();
+    control.current = controlOf(target);
   }, []);
-  const onKeyDownCapture = useCallback((event: KeyboardEvent) => {
-    if (event.nativeEvent.isTrusted && pressedControl(event.target, event.key)) at.current = performance.now();
-  }, []);
+  const onClickCapture = useCallback(
+    (event: MouseEvent) => {
+      if (event.nativeEvent.isTrusted && pressedControl(event.target)) press(event.target);
+    },
+    [press],
+  );
+  const onKeyDownCapture = useCallback(
+    (event: KeyboardEvent) => {
+      if (event.nativeEvent.isTrusted && pressedControl(event.target, event.key)) press(event.target);
+    },
+    [press],
+  );
   /** Whether a genuine press asked for a write now; true at most once per press. */
   const take = useCallback((visible: boolean): boolean => {
     const genuine = genuineClick(at.current, visible);
     at.current = null;
     return genuine;
   }, []);
-  return { handlers: { onClickCapture, onKeyDownCapture }, at, take };
+  return { handlers: { onClickCapture, onKeyDownCapture }, at, control, take };
 }
 
 /** How long a click save waits for its answer; then the shared one-at-a-time hold is given back (ADR 0186). */
@@ -121,26 +135,99 @@ export async function runOnClick(call: SchemaOperationCall): Promise<unknown> {
   }
 }
 
-export type Saving =
-  | { stage: "saving"; label: string }
-  | { stage: "saved"; label: string }
-  | { stage: "failed"; label: string; error: string; retry: () => void };
+/** What an action calls its save, where "Saving", "Saved" and "Not saved" are the wrong words for it. */
+export type SaveWords = { saving?: string | null; saved?: string | null; notSaved?: string | null };
+/** `words` are the action's own; `by` is the control that was pressed. */
+export type Saving = { label: string; words?: SaveWords; by?: Element | null } & (
+  | { stage: "saving" }
+  | { stage: "saved" }
+  | { stage: "failed"; error: string; retry: () => void }
+);
 
-/** Saving…, Saved, or Not saved with the reason and Retry: small, at the bottom, never a modal. */
+/** The room kept between the toast and the control that was pressed, and to the window's edges. */
+const CLEAR = 8;
+type Box = Pick<DOMRect, "left" | "top" | "right" | "bottom">;
+
+/**
+ * Where the toast has to stand so that it does not cover the pressed control: null for its own place, else its top.
+ * Above the control if there is room under `top`, the lower edge of the app's bar, else below it if there is room above
+ * `end`, the window's lower edge or a phone's bar.
+ */
+export function clearOf(toast: Box, control: Box, top: number, end: number): number | null {
+  const covers =
+    toast.left < control.right + CLEAR &&
+    toast.right > control.left - CLEAR &&
+    toast.top < control.bottom + CLEAR &&
+    toast.bottom > control.top - CLEAR;
+  if (!covers) return null;
+  const tall = toast.bottom - toast.top;
+  const above = control.top - CLEAR - tall;
+  if (above >= top + CLEAR) return above;
+  const below = control.bottom + CLEAR;
+  return below + tall <= end - CLEAR ? below : null;
+}
+
+/** The toast's `top` while its own place would cover `control`; measured again when anything scrolls or changes size. */
+function useClearOf(toast: React.RefObject<HTMLElement | null>, control: Element | null | undefined, what: unknown) {
+  const [top, setTop] = useState<number | null>(null);
+  // biome-ignore lint/correctness/useExhaustiveDependencies: `what` the toast says changes its size
+  useLayoutEffect(() => {
+    if (!control) return setTop(null);
+    const place = () => {
+      const element = toast.current;
+      if (!element || !control.isConnected) return setTop(null);
+      // Its own place, not where an earlier measurement put it.
+      const { left, right, height } = element.getBoundingClientRect();
+      const { top: set, bottom } = element.style;
+      element.style.top = "";
+      element.style.bottom = "";
+      const { top: home } = element.getBoundingClientRect();
+      element.style.top = set;
+      element.style.bottom = bottom;
+      const bar = document.querySelector(".workspace-topbar")?.getBoundingClientRect().bottom ?? 0;
+      const end = document.querySelector("[data-phone-navigation]")?.getBoundingClientRect().top ?? innerHeight;
+      setTop(clearOf({ left, right, top: home, bottom: home + height }, control.getBoundingClientRect(), bar, end));
+    };
+    place();
+    // Its Retry and Close take their final size only after this: a toast that grows must not grow over the control.
+    const observer = typeof ResizeObserver === "undefined" ? null : new ResizeObserver(place);
+    if (toast.current) observer?.observe(toast.current);
+    observer?.observe(control);
+    window.addEventListener("scroll", place, true);
+    window.addEventListener("resize", place);
+    return () => {
+      observer?.disconnect();
+      window.removeEventListener("scroll", place, true);
+      window.removeEventListener("resize", place);
+    };
+  }, [toast, control, what]);
+  return top;
+}
+
+/**
+ * Saving…, Saved, or Not saved with the reason and Retry: small, at the bottom, never a modal. It is never in the way:
+ * until it offers a Retry, a press on it goes to the page below, and it stands clear of the control just pressed.
+ */
 export function SaveToast({ saving, onClose }: { saving: Saving | null; onClose: () => void }) {
-  const stage = saving?.stage;
+  const box = useRef<HTMLDivElement>(null);
+  const top = useClearOf(box, saving?.by, saving);
   useEffect(() => {
-    if (stage !== "saved") return;
+    if (saving?.stage !== "saved") return;
     const timer = window.setTimeout(onClose, SAVED_MS);
     return () => window.clearTimeout(timer);
-  }, [stage, onClose]);
+  }, [saving, onClose]);
   if (!saving) return null;
   const failed = saving.stage === "failed";
   const Icon = saving.stage === "saving" ? Loader2 : failed ? CircleAlert : Check;
   return createPortal(
     <div
+      ref={box}
       data-save-toast={saving.stage}
-      className="fixed bottom-[calc(4.75rem+var(--hz-viewport-safe-bottom,0px))] left-1/2 z-(--layer-popover) flex max-w-[calc(var(--hz-viewport-width,100vw)-2rem)] -translate-x-1/2 items-center gap-2 rounded-xl border border-border bg-popover p-1.5 pl-3 text-sm shadow-xl"
+      style={top === null ? undefined : { top, bottom: "auto" }}
+      className={cn(
+        "fixed bottom-[calc(4.75rem+var(--hz-viewport-safe-bottom,0px))] left-1/2 z-(--layer-popover) flex w-max max-w-[calc(var(--hz-viewport-width,100vw)-2rem)] -translate-x-1/2 items-center gap-2 rounded-xl border border-border bg-popover p-1.5 pl-3 text-sm shadow-xl",
+        !failed && "pointer-events-none",
+      )}
     >
       <Icon
         aria-hidden
@@ -154,10 +241,12 @@ export function SaveToast({ saving, onClose }: { saving: Saving | null; onClose:
         {/* The person just clicked it; a screen reader still hears which action it was. */}
         <span className="sr-only">{saving.label}: </span>
         {saving.stage === "saving"
-          ? t("save.saving")
+          ? saving.words?.saving
+            ? `${saving.words.saving}…`
+            : t("save.saving")
           : saving.stage === "saved"
-            ? t("save.saved")
-            : t("save.failed", { error: saving.error })}
+            ? (saving.words?.saved ?? t("save.saved"))
+            : t("save.failed", { word: saving.words?.notSaved ?? t("save.notSaved"), error: saving.error })}
       </span>
       {failed && (
         <PaneActions className="mt-0 border-t-0 p-0">

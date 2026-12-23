@@ -117,6 +117,8 @@ describe("phone workspace entry and closing", () => {
     mockApi(base);
     const user = userEvent.setup();
     renderAt("/doctor");
+    // A phone keeps the terminal in the top bar's More menu.
+    await user.click(await screen.findByRole("button", { name: "More workspace actions" }));
     await user.click(await screen.findByRole("button", { name: "Open a terminal" }));
     const terminal = screen.getByRole("region", { name: "Terminal" });
     const main = document.getElementById("content");

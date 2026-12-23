@@ -1,0 +1,139 @@
+"""A turn that was set aside: what its record says, whether it settles its message, and what the next turn hears.
+
+A file of its own, which no published hz has loaded: one that updates in place finishes on the new files beside its old
+modules, and these names are in none of those (ADR 0180).
+"""
+
+__lazy_modules__ = [
+    "heinzel.modules.heinzel._session_models",
+    "heinzel.modules.heinzel._turn_activity",
+]
+
+from collections import defaultdict
+from collections.abc import Callable, Iterable
+
+from pydantic import JsonValue
+
+from heinzel import HeinzelError, SessionEvent
+from heinzel.modules.heinzel._session_models import SessionMessage
+from heinzel.modules.heinzel._turn_activity import interactive_turn_id
+
+HEADS = frozenset({"cli", "api-bearer", "web-session", "web-device"})
+"""Where a person speaks for themselves; only from there a turn is set aside."""
+# These only ever read; running one again changes nothing.
+_READS = frozenset({"text.word_count", "hz.read", "connected_read", "connected_read_set", "unavailable"})
+
+
+def tools_called(events: Iterable[SessionEvent], turn: str) -> list[str]:
+    """The tools a turn had asked for, one name for each call, without those that only read."""
+    names: list[str] = []
+    for event in events:
+        name = event.data.get("tool")
+        asked = "requested" if event.kind == "interactive.tool" else "completed"
+        if (
+            event.turn == turn
+            and event.kind in {"interactive.tool", "interactive.skill-tool"}
+            and event.data.get("status") == asked
+            and isinstance(name, str)
+            and name not in _READS
+        ):
+            names.append(name)
+    return names
+
+
+def heard(event: SessionEvent, events: list[SessionEvent]) -> str:
+    """What the next turn is told about one that was left: whether it ran, and what it may already have done."""
+    if event.data.get("withdrawn") is True:
+        return "The prior message was left unanswered by the person; nothing was done for it."
+    tools = sorted(set(tools_called(events, event.key or "")))
+    done = f" It had already asked for these tools, which may have taken effect: {', '.join(tools)}." if tools else ""
+    return f"The prior turn was set aside with an uncertain outcome; it was not retried.{done}"
+
+
+def leaving(
+    request: str, accepted: SessionEvent, starts: list[SessionEvent], expired: Callable[[], bool]
+) -> tuple[dict[str, JsonValue], bool]:
+    """What the record of a turn being set aside says beside its owner, and whether the turn never started.
+
+    A person's own message that was never answered can be left as an expired one always could. It is recorded as one,
+    which every installed version reads, and as `withdrawn`, which tells the two apart.
+
+    Raises:
+        HeinzelError: If the request is neither an allowed unstarted turn nor a single recorded start.
+    """
+    origin = accepted.data.get("origin")
+    if starts:
+        if len(starts) != 1 or starts[0].data.get("message_id") != request:
+            msg = "Only one recorded start of a stopped turn can be set aside"
+            raise HeinzelError(msg)
+        return {}, False
+    if origin == "daemon":
+        return {"unstarted": True}, True
+    if origin not in HEADS:
+        msg = "Only a stopped turn, or an unanswered message of your own or of the background service, can be left"
+        raise HeinzelError(msg)
+    return {"unstarted": True, "expired_input": True, **({} if expired() else {"withdrawn": True})}, True
+
+
+def left_messages(events: Iterable[SessionEvent], messages: Iterable[SessionMessage]) -> list[str]:
+    """Those of a page's accepted messages that were left without an answer."""
+    resolved = [event.data.get("message_id") for event in events if event.kind == "interactive.abandoned"]
+    return [item.id for item in messages if item.role == "user" and item.id in resolved]
+
+
+def queue_head(events: list[SessionEvent], owner: str) -> SessionEvent | None:
+    """Find the earliest unfinished acceptance independently of the current message page.
+
+    Raises:
+        HeinzelError: If an accepted message has an invalid identity.
+    """
+    replies = {e.key for e in events if e.kind == "message.replied"}
+    starts: dict[str | None, list[SessionEvent]] = defaultdict(list)
+    resolutions: dict[str | None, list[SessionEvent]] = defaultdict(list)
+    for event in events:
+        if event.kind == "interactive.started":
+            starts[event.key].append(event)
+        elif event.kind == "interactive.abandoned":
+            resolutions[event.key].append(event)
+    for accepted in (e for e in events if e.kind == "message.accepted"):
+        message_id = accepted.data.get("message_id")
+        if not isinstance(message_id, str):
+            msg = "An accepted message has an invalid identity"
+            raise HeinzelError(msg)
+        turn = interactive_turn_id(message_id)
+        settled = _settles(accepted, message_id, owner, starts.get(turn, []), resolutions.get(turn, []))
+        if turn not in replies and not settled:
+            return accepted
+    return None
+
+
+def _settles(
+    accepted: SessionEvent,
+    message_id: str,
+    owner: str,
+    starts: list[SessionEvent],
+    resolutions: list[SessionEvent],
+) -> bool:
+    """Check that one owner-bound resolution can advance this accepted message."""
+    if len(resolutions) != 1:
+        return False
+    resolution = resolutions[0]
+    if (
+        resolution.data.get("message_id") != message_id
+        or resolution.data.get("owner") != owner
+        or resolution.data.get("origin") not in HEADS
+    ):
+        return False
+    if starts:
+        return (
+            len(starts) == 1
+            and resolution.data.get("unstarted") is not True
+            and starts[0].data.get("message_id") == message_id
+            and starts[0].seq < resolution.seq
+        )
+    origin = accepted.data.get("origin")
+    return (
+        (origin == "daemon" or (origin in HEADS and resolution.data.get("expired_input") is True))
+        and resolution.data.get("unstarted") is True
+        and accepted.seq < resolution.seq
+    )
