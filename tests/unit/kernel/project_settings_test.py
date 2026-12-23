@@ -1,7 +1,6 @@
 """A project `hz.toml` sets only what a settings model declares as allowed; everything else is ignored and named."""
 
 import json
-import subprocess
 import sys
 from pathlib import Path
 from typing import ClassVar
@@ -11,13 +10,13 @@ from pydantic import AliasChoices, Field
 from pydantic_settings import SettingsConfigDict
 
 from heinzel import Config, HeinzelError, Kernel, Module, ModuleSettings
+from heinzel.heads import cli
 from heinzel.kernel import CapabilitySettings, ConfigFile, Settings, boot, discover
 from heinzel.modules.system import doctor
 from heinzel.modules.system.config import ConfigService
 from heinzel.services.core._project_settings import ignored_project_settings
 from heinzel.services.core._settings import unknown_update_channel
 from heinzel.spec._config import FIRST_PARTY_ALLOWED
-from heinzel.testing import scaled
 
 pytestmark = pytest.mark.unit
 
@@ -192,22 +191,32 @@ def test_config_set_refuses_to_write_what_a_project_file_cant_set(make_kernel, p
     assert "state_dir" not in (project / "hz.toml").read_text(encoding="utf-8")
 
 
-def test_one_line_names_what_was_ignored_and_never_its_value(project):
+def test_one_line_names_what_was_ignored_and_never_its_value(project, monkeypatch, capsys):
+    """Through the entry of `hz` in this process: one start for both cases, and no interpreter of its own to pay for."""
     (project / "hz.toml").write_text(
         '[hz]\nstate_dir = "secret-place"\nlog_level = "ERROR"\n[system.agent]\nskill_dirs = ["secret-place"]\n',
         encoding="utf-8",
     )
-    command = [sys.executable, "-m", "heinzel", "system", "config", "get", "hz.log_level"]
-    done = subprocess.run(command, cwd=project, capture_output=True, text=True, check=True, timeout=scaled(60))
-    lines = [line for line in done.stderr.splitlines() if "ignored" in line]
-    assert len(lines) == 1, done.stderr
+    monkeypatch.chdir(project)
+    kernel = boot(builtin_only=True)
+    monkeypatch.setattr(cli, "boot", lambda: kernel)
+    monkeypatch.setattr(cli, "start_check", lambda _: None)
+
+    def run(*arguments: str) -> tuple[str, str]:
+        monkeypatch.setattr(sys, "argv", ["hz", "system", "config", "get", "hz.log_level", *arguments])
+        with pytest.raises(SystemExit) as done:
+            cli.main()
+        assert not done.value.code
+        said = capsys.readouterr()
+        return said.out, said.err
+
+    out, err = run()
+    lines = [line for line in err.splitlines() if "ignored" in line]
+    assert len(lines) == 1, err
     assert "hz.toml sets hz.state_dir, system.agent.skill_dirs: a project can't" in lines[0]
-    assert "secret-place" not in done.stderr
-    assert "ERROR" in done.stdout
-    quiet = subprocess.run(
-        [*command, "--json"], cwd=project, capture_output=True, text=True, check=True, timeout=scaled(60)
-    )
-    assert "ignored" not in quiet.stderr
+    assert "secret-place" not in err
+    assert "ERROR" in out
+    assert "ignored" not in run("--json")[1]
 
 
 def test_doctor_and_settings_say_what_no_longer_counts_and_where_to_put_it(project, monkeypatch):
