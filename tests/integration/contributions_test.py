@@ -147,6 +147,9 @@ def test_a_confirmed_call_reaches_the_operation_the_server_named(make_kernel):
         "confirm": "Sync the reviews now",
         "confirm_detail": None,
         "show_command": False,
+        "saving": None,
+        "saved": None,
+        "not_saved": None,
         # A status item's write always asks in the dialog (ADR 0186).
         "consent": None,
         "consent_operation": None,

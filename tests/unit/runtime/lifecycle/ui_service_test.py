@@ -139,6 +139,9 @@ def test_an_operation_effect_carries_the_call_the_server_built(service):
         "confirm": None,
         "confirm_detail": None,
         "show_command": True,
+        "saving": None,
+        "saved": None,
+        "not_saved": None,
         # A status item's write always asks in the dialog (ADR 0186).
         "consent": None,
         "consent_operation": None,
@@ -284,7 +287,14 @@ def test_a_view_form_types_only_a_private_mutation_s_declared_inputs(make_kernel
         return module
 
     ok = RunOperation(
-        operation="send", inputs=("text",), confirm="Send {text}", confirm_detail="One line.", show_command=False
+        operation="send",
+        inputs=("text",),
+        confirm="Send {text}",
+        confirm_detail="One line.",
+        show_command=False,
+        saving="Sending",
+        saved="Sent",
+        not_saved="Not sent",
     )
     query = RunOperation(operation="public", inputs=("text",))
     twice = RunOperation(operation="send", arguments={"text": "a"}, inputs=("text",))
@@ -302,6 +312,11 @@ def test_a_view_form_types_only_a_private_mutation_s_declared_inputs(make_kernel
         "Send {text}",
         "One line.",
         False,
+    )
+    assert (good.effect.call.saving, good.effect.call.saved, good.effect.call.not_saved) == (
+        "Sending",
+        "Sent",
+        "Not sent",
     )
     assert entries["epsilon:second"].problem == (
         "`public` takes what a person types only as a private mutation with a JSON body"

@@ -97,6 +97,19 @@ keeps the last word.
   `consent` only when `"consent" in inspect.signature(Module.operation).parameters`, so an older hz keeps every
   restriction.
 
+### Amendment: what the page hears, where the toast stands and what it says
+
+- **A retry settles the page's promise.** "Not saved" rejected the view's `submit` promise at once, so a page never
+  learned that the toast's Retry had worked and went on offering its own. The promise now stays open while the toast
+  offers Retry and ends with the retry's result, or with the error once nothing offers a retry any more: the toast is
+  closed, another save takes its place or the view goes. A view that only handles success and failure needs no change;
+  `sdk.features` includes `save-retry` for one that wants to know.
+- **The toast is never in the way.** "Saving" and "Saved" take no press, so a button under them works at once; only "Not
+  saved" with its Retry does. The toast stands above or below the control that was pressed when it would cover it.
+- **An action may name its words.** `saving`, `saved` and `not_saved` on `RunOperation`, optional, plain text of at most
+  40 characters, because "Saved" is wrong for a question that was asked. The operation's declaration still decides
+  everything else.
+
 ### Consequences
 
 - Good: saving a page of choices is one click with a quiet "Saved", and the person can turn it back into a dialog per

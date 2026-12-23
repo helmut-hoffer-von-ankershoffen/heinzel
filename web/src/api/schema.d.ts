@@ -13351,6 +13351,11 @@ export interface components {
              */
             method: "GET" | "POST";
             /**
+             * Not Saved
+             * @description From the effect: what the toast says before the reason when it failed.
+             */
+            not_saved?: string | null;
+            /**
              * Path
              * @description The operation's path under `/api`, e.g. `/clock`.
              */
@@ -13367,6 +13372,16 @@ export interface components {
              * @description Whether it only reads; the app asks before running one that doesn't.
              */
             read_only: boolean;
+            /**
+             * Saved
+             * @description From the effect: what the toast says once it is done.
+             */
+            saved?: string | null;
+            /**
+             * Saving
+             * @description From the effect: what the toast says while it runs.
+             */
+            saving?: string | null;
             /**
              * Show Command
              * @description From the effect: false folds the exact command behind *Show details*.
@@ -16258,10 +16273,25 @@ export interface components {
              */
             kind: "operation";
             /**
+             * Not Saved
+             * @description Like `saving`, before the reason when it failed, e.g. `Not asked`. Default: *Not saved*.
+             */
+            not_saved?: string | null;
+            /**
              * Operation
              * @description The operation's name in its module, e.g. `sync`.
              */
             operation: string;
+            /**
+             * Saved
+             * @description Like `saving`, once it is done, e.g. `Asked`. Default: *Saved*.
+             */
+            saved?: string | null;
+            /**
+             * Saving
+             * @description For an operation that saves on click: what its toast says while it runs, e.g. `Asking`, plain text of at most 40 characters; may use `{name}` like `confirm`. Default: *Saving*.
+             */
+            saving?: string | null;
             /**
              * Show Command
              * @description Whether the confirmation shows the exact `hz` command; false folds it and every long value behind *Show details*, so the dialog asks in words and the inputs stay out of sight.

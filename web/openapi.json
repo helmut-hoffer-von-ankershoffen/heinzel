@@ -14486,6 +14486,18 @@
             "title": "Method",
             "type": "string"
           },
+          "not_saved": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "From the effect: what the toast says before the reason when it failed.",
+            "title": "Not Saved"
+          },
           "path": {
             "description": "The operation's path under `/api`, e.g. `/clock`.",
             "title": "Path",
@@ -14517,6 +14529,30 @@
             "description": "Whether it only reads; the app asks before running one that doesn't.",
             "title": "Read Only",
             "type": "boolean"
+          },
+          "saved": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "From the effect: what the toast says once it is done.",
+            "title": "Saved"
+          },
+          "saving": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "From the effect: what the toast says while it runs.",
+            "title": "Saving"
           },
           "show_command": {
             "default": true,
@@ -19381,11 +19417,53 @@
             "title": "Kind",
             "type": "string"
           },
+          "not_saved": {
+            "anyOf": [
+              {
+                "maxLength": 40,
+                "minLength": 1,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Like `saving`, before the reason when it failed, e.g. `Not asked`. Default: *Not saved*.",
+            "title": "Not Saved"
+          },
           "operation": {
             "description": "The operation's name in its module, e.g. `sync`.",
             "pattern": "^[a-z][a-z0-9-]*$",
             "title": "Operation",
             "type": "string"
+          },
+          "saved": {
+            "anyOf": [
+              {
+                "maxLength": 40,
+                "minLength": 1,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Like `saving`, once it is done, e.g. `Asked`. Default: *Saved*.",
+            "title": "Saved"
+          },
+          "saving": {
+            "anyOf": [
+              {
+                "maxLength": 40,
+                "minLength": 1,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "For an operation that saves on click: what its toast says while it runs, e.g. `Asking`, plain text of at most 40 characters; may use `{name}` like `confirm`. Default: *Saving*.",
+            "title": "Saving"
           },
           "show_command": {
             "default": true,

@@ -682,6 +682,12 @@ class UiService:
             confirm=effect.confirm,
             confirm_detail=effect.confirm_detail,
             show_command=effect.show_command,
+            # A process whose files were replaced under it may still hold the classes without these.
+            **{
+                word: getattr(effect, word, None)
+                for word in ("saving", "saved", "not_saved")
+                if word in OperationCall.model_fields
+            },
         )
 
     def _operation(self, record: ModuleRecord, name: str) -> OperationLet:

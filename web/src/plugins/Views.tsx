@@ -77,6 +77,8 @@ export type RunOptions = { summary?: string };
 /** The longest page summary the confirmation shows; a longer one ends in an ellipsis. */
 export const SUMMARY_LENGTH = 160;
 const PLACEHOLDER_LENGTH = 60;
+/** The longest words an action's own toast shows; the server's limit for them before anything is filled in. */
+const TOAST_LENGTH = 40;
 
 /** One line of plain text: control and invisible characters gone, spaces collapsed, at most `limit` characters. */
 function oneLine(value: unknown, limit: number): string {
@@ -132,6 +134,9 @@ export function formCall(effect: Effect | undefined, values: Record<string, Form
       command: [effect.call.command, ...words].join(" "),
       confirm: filled(effect.call.confirm, values),
       confirm_detail: filled(effect.call.confirm_detail, values),
+      saving: filled(effect.call.saving, values),
+      saved: filled(effect.call.saved, values),
+      not_saved: filled(effect.call.not_saved, values),
     },
     options,
   );
@@ -145,12 +150,14 @@ export const viewSDK = {
   // `open-link`: `openLink(url)` opens an http(s) link in the app's built-in browser, else a new browser tab.
   // `confirm-summary`: `run` and `submit` take `{ summary }`, the confirmation's line under its headline.
   // `save-on-click`: a write declared `consent="click"` saves on the person's click with a toast (ADR 0186).
+  // `save-retry`: `submit` settles as the toast's Retry ends, instead of failing before the person pressed it.
   features: [
     "form-long-values",
     "settings-diagnostics",
     "open-link",
     "confirm-summary",
     "save-on-click",
+    "save-retry",
   ] as readonly string[],
   React,
   ReactDOM,
@@ -301,39 +308,80 @@ export function InstalledView({
   });
   const gesture = useGesture();
   const [saving, setSaving] = React.useState<Saving | null>(null);
-  const closeToast = React.useCallback(() => setSaving(null), []);
+  /** Ends the wait of whoever asked for a save that failed; set while the toast offers its Retry. */
+  const giveUp = React.useRef<(() => void) | null>(null);
+  const settleOpen = React.useCallback(() => {
+    const end = giveUp.current;
+    giveUp.current = null;
+    end?.();
+  }, []);
+  const closeToast = React.useCallback(() => {
+    settleOpen();
+    setSaving(null);
+  }, [settleOpen]);
+  const here = React.useRef(true);
+  React.useEffect(() => {
+    here.current = true;
+    return () => {
+      here.current = false;
+      settleOpen(); // the toast goes with the view, and with it the Retry
+    };
+  }, [settleOpen]);
   const visibleRef = React.useRef(visible);
   visibleRef.current = visible;
+  /** What the toast says about `call`: which action it is, in the action's own words, and what was pressed for it. */
+  const told = (call: SchemaOperationCall) => ({
+    label: oneLine(call.confirm ?? call.summary, SUMMARY_LENGTH),
+    words: {
+      saving: call.saving && oneLine(call.saving, TOAST_LENGTH),
+      saved: call.saved && oneLine(call.saved, TOAST_LENGTH),
+      notSaved: call.not_saved && oneLine(call.not_saved, TOAST_LENGTH),
+    },
+    by: gesture.control.current,
+  });
+  /**
+   * "Not saved" with a Retry that tries `again`. The view that asked goes on waiting: it hears how the retry ends, or
+   * `error` once nothing offers one any more (the toast is closed, another save takes its place, the view goes).
+   */
+  const offerRetry = (about: ReturnType<typeof told>, error: unknown, again: () => Promise<unknown>) =>
+    new Promise<unknown>((resolve, reject) => {
+      if (!here.current) return reject(error);
+      settleOpen();
+      const end = () => reject(error);
+      giveUp.current = end;
+      setSaving({
+        ...about,
+        stage: "failed",
+        error: error instanceof Error ? error.message : String(error),
+        retry: () => {
+          if (giveUp.current !== end) return; // pressed twice, or no longer the one on offer
+          giveUp.current = null;
+          again().then(resolve, reject);
+        },
+      });
+    });
   /**
    * Run a write without the dialog: the server allowed it and a real press in this view asked for it now. One click
    * save at a time across all views; Retry waits its turn too, and never runs while the dialog asks or runs a write.
    */
-  const save = (call: SchemaOperationCall): Promise<unknown> => {
-    const label = oneLine(call.confirm ?? call.summary, SUMMARY_LENGTH);
-    const attempt = async (): Promise<unknown> => {
-      if (!holdClickSave()) return held(call, attempt);
-      setSaving({ stage: "saving", label });
-      try {
-        const result = await runOnClick(call);
-        setSaving({ stage: "saved", label });
-        void queries.invalidateQueries({ queryKey: keys["view-data"](entry.id) });
-        void queries.invalidateQueries({ queryKey: keys.ui.waiting }); // the save may have settled something waiting
-        return result;
-      } catch (error) {
-        const message = error instanceof Error ? error.message : String(error);
-        setSaving({ stage: "failed", label, error: message, retry: () => void attempt().catch(() => undefined) });
-        throw error;
-      } finally {
-        releaseClickSave();
-      }
-    };
-    return attempt();
-  };
-  /** A click save that can't start now says so in the toast, with a Retry that tries `again`, instead of nothing. */
-  const held = (call: SchemaOperationCall, again: () => Promise<unknown>): Promise<never> => {
-    const label = oneLine(call.confirm ?? call.summary, SUMMARY_LENGTH);
-    setSaving({ stage: "failed", label, error: CLICK_SAVE_BUSY, retry: () => void again().catch(() => undefined) });
-    return Promise.reject(new Error(CLICK_SAVE_BUSY));
+  const save = async (call: SchemaOperationCall, about = told(call)): Promise<unknown> => {
+    const again = () => save(call, about);
+    if (!holdClickSave()) return offerRetry(about, new Error(CLICK_SAVE_BUSY), again);
+    settleOpen(); // the toast is this save's now
+    setSaving({ ...about, stage: "saving" });
+    let failure: unknown;
+    try {
+      const result = await runOnClick(call);
+      setSaving({ ...about, stage: "saved" });
+      void queries.invalidateQueries({ queryKey: keys["view-data"](entry.id) });
+      void queries.invalidateQueries({ queryKey: keys.ui.waiting }); // the save may have settled something waiting
+      return result;
+    } catch (error) {
+      failure = error;
+    } finally {
+      releaseClickSave();
+    }
+    return offerRetry(about, failure, again);
   };
   /**
    * Save on the click when the server allows it and one press asked for this one write; else ask in the dialog. Only
@@ -343,7 +391,8 @@ export function InstalledView({
    */
   const start = async (call: SchemaOperationCall, pressed: boolean): Promise<unknown> => {
     if (call.consent === "click" && pressed && clickSaveFree()) return save(call);
-    if (call.consent === "click" && writeRunning()) return held(call, () => start(call, pressed));
+    if (call.consent === "click" && writeRunning())
+      return offerRetry(told(call), new Error(CLICK_SAVE_BUSY), () => start(call, pressed));
     if (!call.consent_operation) return confirmOperation(call);
     // A copy: the mark and the person's choice belong to this question, not to the call the server listed.
     const shown = plainCall({ ...call });

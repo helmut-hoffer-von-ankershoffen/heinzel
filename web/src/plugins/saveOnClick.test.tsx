@@ -8,6 +8,7 @@ import { expectAccessible } from "@/test/render";
 import {
   CLICK_SAVE_BUSY,
   CLICK_SAVE_UNKNOWN,
+  clearOf,
   clickSaveFree,
   GESTURE_MS,
   genuineClick,
@@ -23,20 +24,24 @@ vi.mock("./saveOnClick", async (original) => {
   const real = await original<typeof import("./saveOnClick")>();
   // jsdom can't make a trusted event: in the view a click is one genuine press while `gesture.genuine`, used up by the
   // first write as the real `take` does. The real `useGesture`, `pressedControl` and `genuineClick` are tested below.
-  const useMockGesture = () => ({
-    ...real.useGesture(),
-    handlers: {
-      onClickCapture: () => {
-        gesture.pressed = gesture.genuine;
+  const useMockGesture = () => {
+    const own = real.useGesture();
+    return {
+      ...own,
+      handlers: {
+        onClickCapture: (event: { target: EventTarget }) => {
+          gesture.pressed = gesture.genuine;
+          own.control.current = event.target as Element;
+        },
+        onKeyDownCapture: () => undefined,
       },
-      onKeyDownCapture: () => undefined,
-    },
-    take: () => {
-      const pressed = gesture.pressed;
-      gesture.pressed = false;
-      return pressed;
-    },
-  });
+      take: () => {
+        const pressed = gesture.pressed;
+        gesture.pressed = false;
+        return pressed;
+      },
+    };
+  };
   return { ...real, useGesture: useMockGesture, realUseGesture: real.useGesture };
 });
 
@@ -97,9 +102,11 @@ describe("a genuine click", () => {
     onKeyDownCapture(event(true, area, " "));
     expect(result.current.take(true)).toBe(false);
     onClickCapture(event(true, button));
+    expect(result.current.control.current).toBe(button);
     expect(result.current.take(true)).toBe(true);
     expect(result.current.take(true)).toBe(false);
     onKeyDownCapture(event(true, pick, "Enter"));
+    expect(result.current.control.current).toBe(pick);
     expect(result.current.take(false)).toBe(false);
     expect(result.current.take(true)).toBe(false);
     // Space on a button: its key down is no press, the browser's click after it is the one press.
@@ -130,6 +137,97 @@ describe("the save toast", () => {
     await userEvent.click(screen.getByRole("button", { name: "Try again" }));
     expect(retry).toHaveBeenCalledOnce();
     await expectAccessible(container.ownerDocument.body);
+  });
+
+  it("takes no press until it offers a Retry: what lies under it works at once", () => {
+    const toast = () => document.querySelector("[data-save-toast]");
+    const { rerender } = render(<SaveToast saving={{ stage: "saving", label: "Save" }} onClose={vi.fn()} />);
+    expect(toast()).toHaveClass("pointer-events-none");
+    rerender(<SaveToast saving={{ stage: "saved", label: "Save" }} onClose={vi.fn()} />);
+    expect(toast()).toHaveClass("pointer-events-none");
+    rerender(<SaveToast saving={{ stage: "failed", label: "Save", error: "x", retry: vi.fn() }} onClose={vi.fn()} />);
+    expect(toast()).not.toHaveClass("pointer-events-none");
+  });
+
+  it("says the action's own words, and hz's where it names none", () => {
+    const words = { saving: "Asking", saved: "Asked", notSaved: "Not asked" };
+    const { rerender } = render(<SaveToast saving={{ stage: "saving", label: "Ask", words }} onClose={vi.fn()} />);
+    expect(screen.getByRole("status")).toHaveTextContent("Ask: Asking…");
+    rerender(<SaveToast saving={{ stage: "saved", label: "Ask", words }} onClose={vi.fn()} />);
+    expect(screen.getByRole("status")).toHaveTextContent("Ask: Asked");
+    const failed = { stage: "failed", label: "Ask", error: "Offline", retry: vi.fn() } as const;
+    rerender(<SaveToast saving={{ ...failed, words }} onClose={vi.fn()} />);
+    expect(screen.getByRole("alert")).toHaveTextContent("Ask: Not asked: Offline");
+    rerender(<SaveToast saving={{ ...failed, words: { saved: "Asked" } }} onClose={vi.fn()} />);
+    expect(screen.getByRole("alert")).toHaveTextContent("Ask: Not saved: Offline");
+  });
+
+  it("stands above or below the control that was pressed when it would cover it", () => {
+    const toast = { left: 130, right: 260, top: 728, bottom: 768 }; // its own place at 390 x 844
+    const wide = (top: number) => ({ left: 16, right: 374, top, bottom: top + 44 });
+    expect(clearOf(toast, wide(100), 48, 796)).toBeNull();
+    expect(clearOf(toast, { left: 300, right: 374, top: 730, bottom: 774 }, 48, 796)).toBeNull();
+    expect(clearOf(toast, wide(740), 48, 796)).toBe(740 - 8 - 40);
+    // Touching counts: the finger that pressed is there too.
+    expect(clearOf(toast, wide(680), 48, 796)).toBe(680 - 8 - 40);
+    // A low window: no room above it under the app's bar, but some below.
+    expect(clearOf({ ...toast, top: 60, bottom: 100 }, wide(60), 48, 300)).toBe(60 + 44 + 8);
+    // None either way: it stays, and lets the press through.
+    expect(clearOf({ ...toast, top: 60, bottom: 100 }, wide(60), 48, 140)).toBeNull();
+  });
+
+  it("moves up when it grows after it was placed, as a failure's buttons make it", () => {
+    let height = 36;
+    // The buttons in the toast watch their own size too: only what watches the toast itself is told.
+    const watching: Array<{ element: Element; told: () => void }> = [];
+    vi.stubGlobal(
+      "ResizeObserver",
+      class {
+        constructor(private readonly told: () => void) {}
+        observe(element: Element) {
+          watching.push({ element, told: this.told });
+        }
+        disconnect() {}
+      },
+    );
+    const button = document.body.appendChild(document.createElement("button"));
+    button.getBoundingClientRect = () => new DOMRect(16, 740, 358, 44);
+    vi.spyOn(HTMLDivElement.prototype, "getBoundingClientRect").mockImplementation(
+      () => new DOMRect(60, 768 - height, 270, height),
+    );
+    const failed = { stage: "failed", label: "Ask", error: "Offline", retry: vi.fn(), by: button } as const;
+    render(<SaveToast saving={failed} onClose={vi.fn()} />);
+    const toast = document.querySelector<HTMLElement>("[data-save-toast]");
+    expect(toast?.style.top).toBe(`${740 - 8 - 36}px`);
+    height = 58;
+    act(() => {
+      for (const { element, told } of watching) if (element === toast) told();
+    });
+    expect(toast?.style.top).toBe(`${740 - 8 - 58}px`);
+    button.remove();
+    vi.restoreAllMocks();
+    vi.unstubAllGlobals();
+  });
+
+  it("measures the pressed control on the page, and goes back once it is gone", () => {
+    const button = document.body.appendChild(document.createElement("button"));
+    button.getBoundingClientRect = () => new DOMRect(16, 740, 358, 44);
+    // Its own place is what the stylesheet says; anything set on the element itself moves it.
+    vi.spyOn(HTMLDivElement.prototype, "getBoundingClientRect").mockImplementation(function (this: HTMLElement) {
+      return new DOMRect(130, this.style.top || this.style.bottom ? 0 : 728, 130, 40);
+    });
+    const { rerender } = render(
+      <SaveToast saving={{ stage: "saving", label: "Save", by: button }} onClose={vi.fn()} />,
+    );
+    const toast = document.querySelector<HTMLElement>("[data-save-toast]");
+    expect(toast?.style.top).toBe(`${740 - 8 - 40}px`);
+    // Still clear of it at the next stage, measured from its own place and not from where it was moved to.
+    rerender(<SaveToast saving={{ stage: "saved", label: "Save", by: button }} onClose={vi.fn()} />);
+    expect(toast?.style.top).toBe(`${740 - 8 - 40}px`);
+    button.remove();
+    act(() => void window.dispatchEvent(new Event("resize")));
+    expect(toast?.style.top).toBe("");
+    vi.restoreAllMocks();
   });
 });
 
@@ -194,6 +292,15 @@ const Toggle = ({ run }: ViewProps) => (
   <button type="button" onClick={() => run("save", { summary: "Keep the box ticked." })}>
     Tick
   </button>
+);
+/** Two saves on one page: the second takes the toast over from the first. */
+const Pair = (props: ViewProps) => (
+  <>
+    <Desk {...props} />
+    <button type="button" onClick={() => void props.submit("save", { note: "other" })}>
+      Save other
+    </button>
+  </>
 );
 const Desk = ({ submit }: ViewProps) => (
   <button
@@ -278,10 +385,55 @@ describe("a view's write that saves on click", () => {
     mount(entryWith("click"));
     await userEvent.click(await screen.findByRole("button", { name: "Save note" }));
     expect(await screen.findByRole("alert")).toHaveTextContent("Not saved: The disk is full");
-    expect((settled.error as Error).message).toBe("The disk is full");
     await userEvent.click(screen.getByRole("button", { name: "Try again" }));
     expect(await screen.findByRole("status")).toHaveTextContent("Saved");
     expect(streams()).toHaveLength(2);
+    expect(settled).toEqual({ result: "saved" });
+  });
+
+  it("tells the page how the Retry ended, instead of a failure it could not take back", async () => {
+    const { streams } = server(["The disk is full", "Still full"]);
+    mount(entryWith("click"));
+    await userEvent.click(await screen.findByRole("button", { name: "Save note" }));
+    expect(await screen.findByRole("alert")).toHaveTextContent("Not saved: The disk is full");
+    // Open while a Retry is on offer, also through a second failure.
+    expect(settled).toEqual({});
+    await userEvent.dblClick(screen.getByRole("button", { name: "Try again" }));
+    await waitFor(() => expect(screen.getByRole("alert")).toHaveTextContent("Not saved: Still full"));
+    expect(settled).toEqual({});
+    expect(streams()).toHaveLength(2);
+    await userEvent.click(screen.getByRole("button", { name: "Try again" }));
+    await waitFor(() => expect(settled).toEqual({ result: "saved" }));
+    expect(streams()).toHaveLength(3);
+  });
+
+  it.each(["the toast is closed", "the view goes", "another save takes its place"])(
+    "fails for the page once nothing offers a Retry any more: %s",
+    async (how) => {
+      server(["The disk is full"]);
+      const view = mount(entryWith("click"), how === "another save takes its place" ? Pair : Desk);
+      await userEvent.click(await screen.findByRole("button", { name: "Save note" }));
+      await screen.findByRole("alert");
+      expect(settled).toEqual({});
+      if (how === "the toast is closed") await userEvent.click(screen.getByRole("button", { name: "Close" }));
+      else if (how === "the view goes") view.unmount();
+      else await userEvent.click(screen.getByRole("button", { name: "Save other" }));
+      await waitFor(() => expect((settled.error as Error | undefined)?.message).toBe("The disk is full"));
+      expect(settled.result).toBeUndefined();
+      expect(screen.queryByRole("alert")).not.toBeInTheDocument();
+    },
+  );
+
+  it("says the declared words with what was typed, one short line, and stands clear of the button", async () => {
+    server();
+    const entry = entryWith("click");
+    const effect = entry.actions?.save as { call: Record<string, unknown> };
+    effect.call = { ...effect.call, saving: "Asking", saved: "Asked: {note} and more than fits in", not_saved: null };
+    mount(entry);
+    await userEvent.click(await screen.findByRole("button", { name: "Save note" }));
+    const said = await screen.findByText(/Asked: hi/);
+    expect(said).toHaveTextContent("Asked: hi and more than fits in");
+    expect(screen.queryByText("Saved")).not.toBeInTheDocument();
   });
 
   it("asks in the dialog when no genuine click asked for it", async () => {
@@ -361,13 +513,14 @@ describe("a view's write that saves on click", () => {
     mount(entryWith("click"));
     requestOperation({ ...call, consent: null });
     await userEvent.click(await screen.findByRole("button", { name: "Save note" }));
-    expect((await waitFor(() => settled.error as Error)).message).toBe(CLICK_SAVE_BUSY);
     expect(await screen.findByRole("alert")).toHaveTextContent(`Not saved: ${CLICK_SAVE_BUSY}`);
     expect(streams()).toHaveLength(0);
+    expect(settled).toEqual({});
     act(() => dismissOperation());
     await userEvent.click(screen.getByRole("button", { name: "Try again" }));
     expect(await screen.findByRole("status")).toHaveTextContent("Saved");
     expect(streams()).toHaveLength(1);
+    expect(settled).toEqual({ result: "saved" });
   });
 
   it("says so when a run-style click action is held, instead of dropping the press", async () => {
@@ -388,8 +541,9 @@ describe("a view's write that saves on click", () => {
     mount(entryWith("click"));
     await userEvent.click(await screen.findByRole("button", { name: "Save note" }));
     expect(await screen.findByRole("alert")).toHaveTextContent(`Not saved: ${CLICK_SAVE_UNKNOWN}`);
-    expect((settled.error as Error).message).toBe(CLICK_SAVE_UNKNOWN);
     expect(clickSaveFree()).toBe(true);
+    await userEvent.click(screen.getByRole("button", { name: "Close" }));
+    await waitFor(() => expect((settled.error as Error).message).toBe(CLICK_SAVE_UNKNOWN));
     expect(streams()).toHaveLength(0);
     vi.restoreAllMocks();
   });

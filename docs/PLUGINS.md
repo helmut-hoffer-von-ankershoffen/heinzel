@@ -337,6 +337,24 @@ goes to the same endpoint as a confirmed one. Status items, header actions and w
 app, not on the server: it keeps a view from saving by mistake, not a hostile view, which is trusted installed code
 either way.
 
+The toast says "Saving", "Saved" or "Not saved" with the reason. An action that saves nothing, such as asking a
+question, names its own words beside `confirm`: `saving`, `saved` and `not_saved`, each optional, one line of plain text
+of at most 40 characters, with `{name}` for what the person typed into the input `name`. An hz up to 0.9.99rc33 does not
+know them and refuses the action, so a plugin that also runs there adds them only when they are known:
+
+```python
+words = {"saving": "Asking", "saved": "Asked", "not_saved": "Not asked"}
+known = words if "saving" in RunOperation.model_fields else {}
+module.view(..., actions={"ask": RunOperation(operation="ask", inputs=("question",), confirm="Ask", **known)})
+```
+
+`submit` settles once the save is over. While the toast offers Retry it is not: the promise stays open, and ends with the
+result of the retry, or with the error once the person closes the toast, saves something else or leaves the view. So a
+page shows its control as busy until the promise settles and offers no second "Try again" of its own; where
+`sdk.features` lacks `save-retry` (up to 0.9.99rc33) the promise is rejected at the first failure and never hears of the
+retry. "Saving" and "Saved" take no press: what lies under the toast can be pressed at once. The toast also moves away
+from the control that was pressed.
+
 The person decides: the plugin's page in Settings lists which actions save on click and which ask once first, and its
 switch turns saving on click off (`hz system ui saves-on-click`, `hz system ui save-on-click PLUGIN on|off`). Adding or
 enabling a plugin says that such actions ask once first. When such an action asks, the dialog shows its headline, the
