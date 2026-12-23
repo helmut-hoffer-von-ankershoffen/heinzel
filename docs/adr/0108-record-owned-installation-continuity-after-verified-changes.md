@@ -118,10 +118,14 @@ respect the person's current installation without inventing publisher trust or e
   one is refused as before, and nothing of it is started (amended 23 Dec).
   A change that did end half way (its process was killed, the computer went down, or an hz up to 0.9.99rc34 gave up after
   uv) leaves the token, and with it no job starts. Nobody has to ask for the repair: the background service does what
-  `hz system doctor fix` does for its gates, at its start and every five minutes, a copy of the old files first. Its unit
+  `hz system doctor fix` does for its gates, at its start and every five minutes, a copy of the old files first, which
+  goes back unless the installed hz is proven (ADR 0116). Its unit
   starts it beside the token, unlike the web server, whose launcher waits until the token is gone. A web server
   started another way asks the doctor as soon as it answers, instead of after a minute. Both take a change for
-  left only when its process has provably ended, or its scope has for 30 minutes (amended 23 Dec). Selections read before the lifecycle lock are compared again inside the lock before uv; a
+  left only when its process has provably ended, or its scope has for 30 minutes. When hz alone is killed, its uv works
+  on and replaces files: so the token names the process group as well, and when its process was born, and the change goes
+  on as long as anything that process started does. What else is in the group, such as a script that called hz, or a
+  later group with the same number holds nothing (amended 23 Dec). Selections read before the lifecycle lock are compared again inside the lock before uv; a
   changed receipt is reported for explicit review rather than retried with stale requirements.
   Automatic release decisions first compare host-inspected installed core version with the version in the running
   process; a mismatch requires a reload. The generation is checked again under the lifecycle lock before uv,

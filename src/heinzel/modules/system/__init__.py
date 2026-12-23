@@ -581,8 +581,13 @@ def recover_announced(service: UpdateService, kernel: Kernel) -> bool:
     """Finish putting back an automatic update that stopped half way (ADR 0116); whether there was one.
 
     The web app's server asks once when it starts, holding the apply lock. The tool folder goes back to the copy
-    and its pre-update continuity is verified before the recovery gate is removed.
+    and its pre-update continuity is verified before the recovery gate is removed. Not while uv of that update is
+    still at work: the daemon, or this server at its next check, finishes it then.
     """
+    from heinzel.modules.system.daemon._abandoned_mutation import Evidence, host_boot, work_left  # noqa: PLC0415 - at a start
+
+    if work_left(kernel.settings.state_dir, lambda: Evidence(*host_boot())):
+        return False
     return service.recover_announced(kernel.settings.state_dir / "auto-update")
 
 

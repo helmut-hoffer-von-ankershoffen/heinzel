@@ -8,7 +8,8 @@ A marker is recovered only while the caller holds the daemon lifecycle lock (so 
 only with all of this evidence:
 
 - the marker is an exact, owner-private record this code wrote: the `{"token", "pid", "boot"}` form, which every
-  release that can still update writes (0.9.66 or later, ADR 0180);
+  release that can still update writes (0.9.66 or later, ADR 0180), since 0.9.99 with the owner's process group and
+  birth (`_left_at_work`);
 - its owner provably ended: it was written in an earlier boot (a different recorded boot identity, or, when no
   identity was recorded, a modification time before the current boot), or in this boot by a recorded process id that
   no longer exists or now belongs to a process that started after the marker was written (a reused id); or its
@@ -17,6 +18,7 @@ only with all of this evidence:
   the marker is older than `SCOPE_RELEASED_AFTER`. That is a scope that raised and left its marker in a process that
   still runs (the web server whose automatic update failed), which otherwise fences every later update for as long as
   the server lives;
+- nothing that an owner which is gone had started is still at work: uv lives on when hz alone is killed;
 - no other installation gate or rollback copy remains, and any new handover request belongs to the verified mutation;
 - the installed tool matches its durable startup checkpoint, which updates write only for a verified generation; or
   the mutation was a keep, skip or undo of a plugin on an installation that had no matching checkpoint to begin with,
@@ -34,6 +36,7 @@ No profile, ownership, authentication, notification or session data is read or c
 """
 
 __lazy_modules__ = [
+    "heinzel.modules.system.daemon._left_at_work",
     "heinzel.modules.system.daemon._mutation_scope",
     "heinzel.modules.system.daemon._recovery_files",
 ]
@@ -56,6 +59,7 @@ from typing import TYPE_CHECKING, cast
 from heinzel import HeinzelError
 from heinzel.kernel import Installation, installation_mutation_paths
 from heinzel.kernel._install_source import unrecorded_change
+from heinzel.modules.system.daemon._left_at_work import Process, at_work, born, members
 from heinzel.modules.system.daemon._mutation_scope import MutationHandover
 from heinzel.modules.system.daemon._recovery_files import RecoveryFile, path_absent, recovery_file, rename_exclusive
 
@@ -70,7 +74,8 @@ MUTATION = "mutation-pending.json"
 _STARTUP_PENDING = ".heinzel-startup-pending"
 _TOKEN = re.compile(r"[a-f0-9]{64}")
 _BOOT = re.compile(r"[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}")
-_MAX_PID = 2**31 - 1
+_MAX_PID, _MAX_BIRTH = 2**31 - 1, 2**63 - 1
+_OWNED = frozenset({"process_group", "born"})
 _PROC_STAT = Path("/proc/stat")
 _LINUX_BOOT_ID = Path("/proc/sys/kernel/random/boot_id")
 _TIMEVAL = struct.Struct("=qi")  # struct timeval on 64-bit Darwin: time_t seconds, suseconds_t microseconds
@@ -88,14 +93,31 @@ class MutationOwner:
     token: str
     pid: int
     boot: str | None
+    group: int | None = None
+    """Its process group, which uv is in as well; None in a marker of an older hz, like the next."""
+    born: int | None = None
+    """When it was born (`_left_at_work.born`): no process that gets its id later has that."""
 
 
-def mutation_record(token: str, pid: int, boot: str | None) -> dict[str, str | int]:
-    """The marker a mutation scope writes: its token, and the process and boot that own it."""
+def mutation_record(
+    token: str, pid: int, boot: str | None, group: int | None = None, birth: int | None = None
+) -> dict[str, str | int]:
+    """The marker a mutation scope writes: its token, the process, group and boot that own it, and when it was born."""
     record: dict[str, str | int] = {"token": token, "pid": pid}
     if boot is not None and _BOOT.fullmatch(boot):
         record["boot"] = boot
+    if group is not None and birth is not None:
+        record |= {"process_group": group, "born": birth}
     return record
+
+
+def own_record(token: str, boot: str | None) -> dict[str, str | int]:
+    """The marker of a change that this process makes."""
+    return mutation_record(token, os.getpid(), boot, os.getpgrp(), born(os.getpid()))
+
+
+def _counted(value: object, most: int = _MAX_PID) -> int | None:
+    return value if type(value) is int and 0 < value <= most else None
 
 
 def parse_marker(content: bytes) -> MutationOwner | None:
@@ -107,18 +129,14 @@ def parse_marker(content: bytes) -> MutationOwner | None:
     if not isinstance(parsed, dict) or content != (json.dumps(parsed, indent=2) + "\n").encode():
         return None
     value = cast("dict[str, object]", parsed)
-    token, pid, boot = value.get("token"), value.get("pid"), value.get("boot")
-    if not isinstance(token, str) or _TOKEN.fullmatch(token) is None:
+    token, pid, boot = value.get("token"), _counted(value.get("pid")), value.get("boot")
+    if not isinstance(token, str) or _TOKEN.fullmatch(token) is None or pid is None:
         return None
-    if (
-        set(value) - {"token", "pid", "boot"}
-        or not isinstance(pid, int)
-        or type(pid) is not int
-        or not 0 < pid <= _MAX_PID
-        or (boot is not None and not (isinstance(boot, str) and _BOOT.fullmatch(boot) is not None))
-    ):
+    if boot is not None and not (isinstance(boot, str) and _BOOT.fullmatch(boot) is not None):
         return None
-    return MutationOwner(token, pid, boot if isinstance(boot, str) else None)
+    group, birth = _counted(value.get("process_group")), _counted(value.get("born"), _MAX_BIRTH)
+    known = {"token", "pid", "boot"} if group is None or birth is None else {*_OWNED, "token", "pid", "boot"}
+    return None if set(value) - known else MutationOwner(token, pid, boot, group, birth)
 
 
 def marker_token_matches(content: bytes, token: str) -> bool:
@@ -205,6 +223,9 @@ class Evidence:
     exists: Callable[[int], bool] = process_exists
     started_ns: Callable[[int], int | None] = lambda pid: process_started_ns(pid)  # noqa: PLW0108 - read at call time
     """When a process that has the recorded id started: a later start than the marker proves the id was reused."""
+    born: Callable[[int], int | None] = lambda pid: born(pid)  # noqa: PLW0108 - as above
+    members: Callable[[int], list[Process] | None] = lambda group: members(group)  # noqa: PLW0108 - as above
+    """The processes of the owner's group: what it started may be among them when it is gone."""
     lifecycle_held_at_ns: int | None = None
     """Set only by a caller that holds the lifecycle lock: the wall clock then, in nanoseconds. No live mutation scope
     exists while it is held, so an older marker of a still-running owner is one its scope left behind."""
@@ -212,6 +233,8 @@ class Evidence:
 
 def _process_gone(owner: MutationOwner, marker: RecoveryFile, evidence: Evidence) -> str | None:
     """Why the recorded process in this boot is not the owner any more: it exited, or its id now names a later one."""
+    if owner.born is not None and (birth := evidence.born(owner.pid)) is not None:
+        return None if birth == owner.born else "owner-pid-reused"
     if owner.pid == os.getpid():
         return None
     if not evidence.exists(owner.pid):
@@ -220,6 +243,12 @@ def _process_gone(owner: MutationOwner, marker: RecoveryFile, evidence: Evidence
     if started is not None and started - marker.modified_ns >= PID_REUSE_MARGIN_NS:
         return "owner-pid-reused"
     return None
+
+
+def _left_at_work(owner: MutationOwner, evidence: Evidence) -> bool:
+    if owner.born is None or owner.group is None:
+        return False  # an older hz wrote the marker: nobody can say, and it counted as ended
+    return at_work(owner.born, owner.group, evidence.members)
 
 
 def owner_ended(owner: MutationOwner, marker: RecoveryFile, evidence: Evidence) -> str | None:
@@ -239,7 +268,7 @@ def owner_ended(owner: MutationOwner, marker: RecoveryFile, evidence: Evidence) 
         return None
     gone = _process_gone(owner, marker, evidence)
     if gone is not None:
-        return gone
+        return None if _left_at_work(owner, evidence) else gone
     held_at = evidence.lifecycle_held_at_ns
     if held_at is not None and held_at - marker.modified_ns >= _SCOPE_RELEASED_AFTER_NS:
         return "scope-released"
@@ -297,6 +326,21 @@ def ended_half_way(state: Path, observe: Callable[[], Evidence]) -> bool:
         return _orphan(state / "daemon", observe) is not None
     except (OSError, HeinzelError):
         return False
+
+
+def work_left(state: Path, observe: Callable[[], Evidence]) -> bool:
+    """Whether the process of a change is gone and what it started still changes the tool: nobody else may then."""
+    try:
+        marker = recovery_file(state / "daemon" / MUTATION)
+    except (OSError, HeinzelError):
+        return False
+    owner = parse_marker(marker.content)
+    if owner is None or owner.boot is None:
+        return False
+    evidence = observe()
+    if evidence.current_boot is None or evidence.current_boot.lower() != owner.boot.lower():
+        return False
+    return _process_gone(owner, marker, evidence) is not None and _left_at_work(owner, evidence)
 
 
 def find_orphan(
@@ -364,6 +408,7 @@ def _facts(
         "marker_form": "owner",
         "recorded_pid": found.owner.pid,
         "recorded_boot": found.owner.boot,
+        "recorded_group": found.owner.group,
         "current_boot": found.evidence.current_boot,
         "boot_started_ns": found.evidence.boot_started_ns,
         "recovering_pid": os.getpid(),

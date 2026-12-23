@@ -75,7 +75,7 @@ from heinzel.kernel import (
 from heinzel.kernel._logging import log_event
 from heinzel.modules.system.daemon import _process_birth
 from heinzel.modules.system.daemon import _schedule as schedule
-from heinzel.modules.system.daemon._abandoned_mutation import host_boot, mutation_record
+from heinzel.modules.system.daemon._abandoned_mutation import host_boot, own_record
 from heinzel.modules.system.daemon._alarming import alarming_jobs, job_checks
 from heinzel.modules.system.daemon._handover_files import handover_absolute_path as _handover_absolute_path
 from heinzel.modules.system.daemon._handover_files import handover_pending as _files_pending
@@ -777,9 +777,7 @@ class DaemonService(_Quiescence, _HandoverRequest, _Removal, _Resident, _UnitPla
                 msg = "The existing installation checkpoint cannot be verified; explicit recovery is required."
                 raise HeinzelError(msg)
             token = secrets.token_hex(32)
-            self._write_state(
-                "mutation-pending.json", mutation_record(token, os.getpid(), self._host_boot_evidence()[0])
-            )
+            self._write_state("mutation-pending.json", own_record(token, self._host_boot_evidence()[0]))
             authority = _MutationAuthority(
                 self.state_dir / "mutation-pending.json",
                 self._mutation_token_matches,
