@@ -2,6 +2,8 @@
 // both read the same agenda query and draw the same Now, Next and Then. Only where it sits differs.
 
 import { useEffect, useMemo } from "react";
+import { standing } from "@/api/standing";
+import { AsOf } from "@/calendar/AsOf";
 import { MeetingCards } from "@/calendar/MeetingCards";
 import { t } from "@/i18n";
 import { zoneTime } from "@/lib/zoneTime";
@@ -22,6 +24,10 @@ export type CalendarPaneState = {
   zone: string | null | undefined;
   /** True when the pane has the summary (not loading, failed or waiting for a sign-in). */
   full: boolean;
+  /** Since when it is not fresh, in milliseconds; null while it is. */
+  since: number | null;
+  /** The meetings are fresh: one can be joined from here. */
+  act: boolean;
 };
 
 /** The agenda at `now`, refetched once a meeting ends or the next one starts. */
@@ -34,7 +40,9 @@ export function useCalendarPane(now: number): CalendarPaneState {
   useEffect(() => {
     if (boundary.length) void agenda.refetch();
   }, [agenda.refetch, boundary.length]);
-  const model = glyphModel({ agenda: agenda.data, failed: agenda.isError, pending: agenda.isPending, now });
+  const { shown, act, since } = standing(agenda);
+  const failed = !agenda.isPending && !shown;
+  const model = glyphModel({ agenda: agenda.data, failed, pending: agenda.isPending, now });
   // Each meeting with its place line, built once per read so a render keeps the same objects.
   const placed = useMemo(() => {
     const data = agenda.data;
@@ -49,8 +57,8 @@ export function useCalendarPane(now: number): CalendarPaneState {
       .sort((a, b) => Date.parse(b.start) - Date.parse(a.start))[0] ?? null;
   const next = placed.next;
   const upcoming = next && Date.parse(next.start) > now ? next : null;
-  const full = !agenda.isPending && !agenda.isError && !agenda.data?.problem;
-  return { agenda, model, active, upcoming, zone: agenda.data?.timezone, full };
+  const full = shown && !agenda.data?.problem;
+  return { agenda, model, active, upcoming, zone: agenda.data?.timezone, full, since, act };
 }
 
 /** Loading, unavailable, a connector sign-in, or the summary itself. */
@@ -67,7 +75,7 @@ export function CalendarPaneBody({
 }) {
   const { agenda, model, active, upcoming, zone } = pane;
   if (agenda.isPending) return <p className="p-3">Loading calendar…</p>;
-  if (agenda.isError) return <p className="p-3">Calendar unavailable. Try again later.</p>;
+  if (!standing(agenda).shown) return <p className="p-3">{t("calendar.unavailable")}</p>;
   if (agenda.data?.problem)
     return (
       <div className="space-y-2 p-3">
@@ -76,16 +84,19 @@ export function CalendarPaneBody({
       </div>
     );
   return (
-    <CalendarSummary
-      model={model}
-      active={active}
-      upcoming={upcoming}
-      now={now}
-      heading={heading}
-      selection={selection}
-      zone={zone}
-      clock={(iso) => zoneTime(new Date(iso), zone ?? undefined)}
-    />
+    <>
+      <AsOf since={pane.since} zone={zone ?? null} className="px-3 pt-3" />
+      <CalendarSummary
+        model={model}
+        active={active}
+        upcoming={upcoming}
+        now={now}
+        heading={heading}
+        selection={selection}
+        zone={zone}
+        clock={(iso) => zoneTime(new Date(iso), zone ?? undefined)}
+      />
+    </>
   );
 }
 
@@ -93,7 +104,7 @@ export function CalendarPaneBody({
 export function CalendarFooterBody({ pane, now }: { pane: CalendarPaneState; now: number }) {
   // The popover floats over the screen: for a sign-in it only points at the calendar, which holds the one fix.
   if (isExpiredSignIn(pane.agenda.data?.problem)) return <p className="p-3">{t("calendar.signInExpiredShort")}</p>;
-  if (!pane.full) return <CalendarPaneBody pane={pane} now={now} />;
+  if (!pane.full || !pane.act) return <CalendarPaneBody pane={pane} now={now} />;
   return (
     <div className="p-3">
       <MeetingCards variant="compact" />

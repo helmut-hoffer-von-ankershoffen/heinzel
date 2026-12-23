@@ -136,7 +136,13 @@ export function HeinzelAvatar({ view = "full", label, className, alive = false, 
       data-shirt={look.shirt}
       data-build={look.build}
       data-accessories={accessories.length ? accessories.join(" ") : undefined}
-      className={cn(view !== "full" ? "size-[1.25em]" : "h-[2.1em] w-[1.25em]", "shrink-0 overflow-visible", className)}
+      // A head or bust ends at its lower edge: the hat may tilt and hop out of the box, the body below never shows.
+      className={cn(
+        view !== "full" ? "size-[1.25em]" : "h-[2.1em] w-[1.25em]",
+        "shrink-0 overflow-visible",
+        view !== "full" && "[clip-path:inset(-60%_-60%_0_-60%)]",
+        className,
+      )}
     >
       <g
         className={

@@ -14,6 +14,7 @@ import {
   type SchemaUserChatAnswer,
 } from "@/api/client";
 import { useDaemonStatus } from "@/api/daemon";
+import { standing } from "@/api/standing";
 import { type StreamEvent, stream } from "@/api/stream";
 import { authorityEpoch, subscribeAuthority } from "@/api/token";
 import { ActionCard } from "@/chat/ActionCard";
@@ -30,6 +31,7 @@ import { ModelPolicyReviewCard, supportedPolicy } from "@/chat/ModelPolicyReview
 import { ReleaseDraftReviewDetails, releaseDraftReview } from "@/chat/ReleaseDraftActivity";
 import { ToolEvents } from "@/chat/ToolEvents";
 import { UncertainTurnRecovery, useTurnAction, useTurnState } from "@/chat/UncertainTurnRecovery";
+import { NotFresh } from "@/components/common";
 import { HeinzelAvatar } from "@/components/HeinzelAvatar";
 import { PaneAction } from "@/components/PaneActions";
 import { Prose } from "@/components/Prose";
@@ -333,6 +335,7 @@ function DurableSessionView({
     // until its reply lands, so opening the chat mid-turn shows it without a manual check.
     refetchInterval: (current) => answeringElsewhere(current.state.data?.queue_head, pending?.request_id),
   });
+  const reading = standing(query);
   useEffect(() => {
     if (
       searchJump &&
@@ -438,6 +441,11 @@ function DurableSessionView({
   // The server's turn state decides, not the error kind: unresolved (crashed, still running) or abandoned turns have
   // unknown effects, so they never get Try again. Only a turn known not to have started may be tried again.
   const turnState = useTurnState(sessionId, pending?.request_id ?? "", !!pending?.accepted);
+  // The record keeps an answered message as it was sent, so what still waits is what came after the newest reply.
+  const lastReply = Math.max(
+    0,
+    ...(query.data?.messages ?? []).filter((message) => message.role === "assistant").map((message) => message.seq),
+  );
   const uncertain =
     pending?.outcome === "subscription_usage_limit" ||
     (!!pending?.accepted && (turnState.data?.status === "unresolved" || turnState.data?.status === "abandoned"));
@@ -1011,7 +1019,12 @@ function DurableSessionView({
       {diagnosticsOpen && <ChatDiagnostics turns={diagnostics} onClose={closeDiagnostics} />}
       <div ref={list} className="min-h-0 flex-1 space-y-3 overflow-y-auto p-3">
         {query.isPending && <p role="status">{t("state.loading")}</p>}
-        {query.isError && <p role="alert">{t("durable.unavailable")}</p>}
+        {query.isError &&
+          (reading.since === null ? (
+            <p role="alert">{t("durable.unavailable")}</p>
+          ) : (
+            <NotFresh since={reading.since} />
+          ))}
         {searchOpen && query.data?.session_id === sessionId && (
           <ChatSearch key={`search:${sessionId}`} sessionId={sessionId} onClose={closeSearch} onJump={jumpTo} />
         )}
@@ -1140,9 +1153,14 @@ function DurableSessionView({
                     retryDisabled={retryBlocked}
                   />
                 ) : own &&
+                  message.seq > lastReply &&
                   message.status === "pending" &&
                   (query.data?.messages ?? []).some(
-                    (other) => other.seq < message.seq && other.role === "user" && other.status === "pending",
+                    (other) =>
+                      other.seq > lastReply &&
+                      other.seq < message.seq &&
+                      other.role === "user" &&
+                      other.status === "pending",
                   ) ? (
                   <MessageState kind="queued" />
                 ) : null}

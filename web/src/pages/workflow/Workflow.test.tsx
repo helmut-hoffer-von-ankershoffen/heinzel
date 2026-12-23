@@ -106,6 +106,15 @@ describe("the workflow model", () => {
 });
 
 describe("the Workflow screen", () => {
+  it("keeps the graph's height where it stands above the details instead of beside them", async () => {
+    mockApi({ ...shell, "/api/heinzel/graph": graph, "/api/system/capability/list": capabilities });
+    renderAt("/contracts");
+    // A flex item in a column with a zero basis has no height at all: only the row (lg) may flex.
+    const canvas = await screen.findByRole("region", { name: "Workflow graph" });
+    expect(canvas).toHaveClass("shrink-0", "lg:flex-1");
+    expect(canvas).not.toHaveClass("flex-1");
+  });
+
   it("explains the next step when hz knows of nothing yet", async () => {
     mockApi({ ...shell, "/api/heinzel/list": noContracts, "/api/heinzel/graph": emptyGraph });
     const { container } = renderAt("/contracts");

@@ -10,6 +10,7 @@ import { Button } from "@/components/ui/button";
 import { t } from "@/i18n";
 import { conferenceLink } from "@/lib/conferenceLink";
 import { cn } from "@/lib/utils";
+import { AsOf } from "./AsOf";
 import { AnswerButtons, AnswerMark, lookOf } from "./answer";
 import {
   type Field,
@@ -23,9 +24,16 @@ import {
 } from "./eventDetailModel";
 import { type CardEvent, httpsOnly, joinText, openUrl } from "./meetings";
 
-/** The open event and the element to give the focus back to when it closes. */
-export function useEventDetail<E extends CardEvent>() {
-  const [event, setEvent] = useState<E | null>(null);
+/**
+ * The open event and the element to give the focus back to when it closes. `shown`: the calendar it came from is still
+ * there to see; once a sign-in is refused the event goes with it, and never comes back from here.
+ */
+export function useEventDetail<E extends CardEvent>(shown = true) {
+  const [held, setEvent] = useState<E | null>(null);
+  const event = shown ? held : null;
+  useEffect(() => {
+    if (!shown) setEvent(null);
+  }, [shown]);
   const opener = useRef<HTMLElement | null>(null);
   // The row that opened it when it says so: WebKit does not focus a clicked button, so the focused element is the body.
   const open = useCallback((next: E, row?: HTMLElement) => {
@@ -56,8 +64,11 @@ export function EventDetail({
   onClose,
   inline = false,
   answerable = false,
+  since = null,
   onAnswered,
 }: Readonly<{
+  /** Since when the calendar it was read from is not fresh; then it is only read, not joined or answered. */
+  since?: number | null;
   /** Whether an invitation can be answered here (the calendar takes writes). */
   answerable?: boolean;
   onAnswered?: (event: CardEvent) => void;
@@ -100,7 +111,7 @@ export function EventDetail({
   const withheld = withheldFields(event);
   const hidden = (field: Field) => withheld.includes(field);
   const title = event.title || t("calendar.noTitle");
-  const join = hidden("conference") ? null : conferenceLink(event.conference_url);
+  const join = hidden("conference") || since !== null ? null : conferenceLink(event.conference_url);
   const link = httpsOnly(event.url);
   const rooms = hidden("rooms") ? [] : (event.rooms ?? []).filter(Boolean);
   const location = hidden("location") ? null : event.location?.trim() || null;
@@ -110,7 +121,7 @@ export function EventDetail({
   const groups = hidden("attendees") ? [] : guestGroups(event);
   const kind = event.kind && event.kind !== "default" ? kindLabel(event.kind) : null;
   const span = timeSpan(event, zone);
-  const answering = answerable && Boolean(event.response) && !event.organized_by_user;
+  const answering = answerable && since === null && Boolean(event.response) && !event.organized_by_user;
   return (
     <div
       ref={sheet}
@@ -169,6 +180,7 @@ export function EventDetail({
             </Row>
           ))}
         </dl>
+        <AsOf since={since} zone={zone} />
         {answering && <AnswerButtons event={event} onAnswered={onAnswered} />}
         {join && (
           <Button

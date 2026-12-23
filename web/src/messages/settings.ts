@@ -226,6 +226,7 @@ export const settings = {
   "settings.filesTitle": "Configuration files",
   "settings.results": "Matching settings",
   "settings.none": "No setting matches.",
+  "settings.nothingHere": "Nothing to set here yet.",
   "settings.featureOverride": "Set by a higher-priority configuration file. Change it there.",
   "settings.fromEnv": "Set by {env}; change it there.",
   "settings.reset": "Reset",

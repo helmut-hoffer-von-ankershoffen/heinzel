@@ -3,6 +3,7 @@ import { MutationCache, QueryCache, QueryClient, QueryClientProvider } from "@ta
 import { type ReactNode, useEffect } from "react";
 import { ApiError, failedWorkspaceRead } from "@/api/client";
 import { timedOut } from "@/api/deadline";
+import { forgetRefused } from "@/api/standing";
 import { nativeWorkspaces } from "@/layout/titlebar";
 import { splash, unreachableError } from "@/splash/store";
 
@@ -13,7 +14,12 @@ const suspect = (error: unknown) => {
 
 export function queryClient(): QueryClient {
   return new QueryClient({
-    queryCache: new QueryCache({ onError: suspect }),
+    queryCache: new QueryCache({
+      onError: (error, query) => {
+        forgetRefused(error, query);
+        suspect(error);
+      },
+    }),
     mutationCache: new MutationCache({ onError: suspect }),
     defaultOptions: {
       queries: {

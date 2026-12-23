@@ -48,7 +48,7 @@ export const onboarding = {
   "onboarding.look.title": "Look",
   "onboarding.look.intro": "Pick a theme; you can change it any time in Settings.",
   "onboarding.ai.title": "AI access",
-  "onboarding.ai.intro": "Heinzelmännchen draft with an AI model. Choose how hz reaches one in Settings, General.",
+  "onboarding.ai.intro": "Heinzelmännchen draft with an AI model. Choose how hz reaches one in Settings, AI.",
   "onboarding.ai.open": "Configure model access",
   "onboarding.connectors.title": "Connectors",
   "onboarding.connectors.intro":

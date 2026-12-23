@@ -1,9 +1,9 @@
 // The sound's data (ADR 0058): `hz system sound list` and `use`, and the signals layers and muting follow.
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { api, type SchemaSoundList, type SchemaSoundscapeView, unwrap } from "@/api/client";
-import { readDeadline } from "@/api/deadline";
 import { useSetSetting } from "@/api/queries";
-import { token } from "@/api/token";
+import { standing } from "@/api/standing";
+import { useAgenda } from "@/layout/agenda";
 import type { Signals } from "./machine";
 import { play, stop } from "./store";
 
@@ -165,26 +165,11 @@ export const useSoundSetting = () => {
   };
 };
 
-type Agenda = { current: unknown | null; problem?: string | null };
-
 /** Whether a meeting is in progress, from `hz org agenda` (the footer reads the same); null when nobody knows. */
 export function useMeeting(enabled: boolean): boolean | null {
-  const agenda = useQuery({
-    queryKey: ["org", "agenda"],
-    queryFn: async ({ signal }): Promise<Agenda | null> => {
-      const request = new Request(new URL("/api/org/agenda", window.location.origin), {
-        signal: readDeadline(signal),
-        cache: "no-store",
-        headers: { Authorization: `Bearer ${token() ?? ""}` },
-      });
-      const response = await fetch(request);
-      return response.ok ? ((await response.json()) as Agenda) : null;
-    },
-    refetchInterval: 60_000,
-    retry: false,
-    enabled,
-  });
-  if (!enabled || !agenda.data || agenda.data.problem) return null;
+  // The one reader of the agenda: a second one with its own answer to a failure would write over the footer's.
+  const agenda = useAgenda(enabled);
+  if (!enabled || !standing(agenda).act || !agenda.data || agenda.data.problem) return null;
   return agenda.data.current !== null && agenda.data.current !== undefined;
 }
 
