@@ -1,12 +1,13 @@
 // A message without an answer has one line (ADR 0157): what happened, "Try again" and "Leave it". The chat goes on
 // either way and nothing is sent twice. The server here keeps a small journal, as the real one does, so each test asks
 // what was really accepted, begun and set aside, not which button was pressed.
-import { act, render, screen, waitFor, within } from "@testing-library/react";
+import { act, cleanup, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { createMemoryRouter, RouterProvider } from "react-router";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { routes } from "@/App";
 import { Providers, queryClient } from "@/app/providers";
+import { queueDurableSend, withoutWords, withWords } from "@/chat/durableDraft";
 import { base } from "@/test/chat";
 import { expectAccessible, mockApi } from "@/test/render";
 import { renderAt } from "@/test/renderApp";
@@ -342,6 +343,39 @@ describe("after a reload", () => {
     expect([...launched, ...left]).toHaveLength(0);
   });
 
+  it("waits a moment for a turn hz is about to begin, then shows its answer without a tap", async () => {
+    remember(sent);
+    const { turns } = journal([
+      { id: "req-1", text: "Check my notes", status: "pending", at: new Date().toISOString() },
+    ]);
+    renderAt("/doctor");
+    const panel = await chat();
+    expect(await panel.findByText("Still answering…")).toBeInTheDocument();
+    expect(panel.queryByRole("button", { name: "Try again" })).not.toBeInTheDocument();
+    Object.assign(turns[0] as Turn, { status: "completed" });
+    expect(await panel.findByText("Answer to Check my notes", {}, { timeout: 5000 })).toBeInTheDocument();
+  });
+
+  it("calls it unanswered once the moment is over, and sees an answer that comes even later", async () => {
+    remember(sent);
+    const { turns } = journal([
+      { id: "req-1", text: "Check my notes", status: "pending", at: new Date(Date.now() - 18_500).toISOString() },
+    ]);
+    renderAt("/doctor");
+    const panel = await chat();
+    expect(await panel.findByText("Still answering…")).toBeInTheDocument();
+    expect(await panel.findByRole("button", { name: "Try again" }, { timeout: 8000 })).toBeInTheDocument();
+    Object.assign(turns[0] as Turn, { status: "completed" });
+    expect(await panel.findByText("Answer to Check my notes", {}, { timeout: 5000 })).toBeInTheDocument();
+  }, 20_000);
+
+  it("does not wait for one that is known to have failed", async () => {
+    remember({ ...sent, reason: "Sign in to Claude first." });
+    journal([{ id: "req-1", text: "Check my notes", status: "pending", at: new Date().toISOString() }]);
+    renderAt("/doctor");
+    expect(await (await chat()).findByText(/Sign in to Claude first\./)).toBeInTheDocument();
+  });
+
   it("sends a turn that was set aside elsewhere as a new message", async () => {
     remember(sent);
     const { turns, launched } = journal([{ id: "req-1", text: "Check my notes", status: "abandoned" }]);
@@ -517,5 +551,89 @@ describe("a message another window sent", () => {
     await userEvent.click(within(place).getByRole("button", { name: "Leave it" }));
     await waitFor(() => expect(panel.getByLabelText("Message Helmi")).toBeEnabled());
     expect(left).toEqual([{ id: "old", expected: "pending" }]);
+  });
+});
+
+const composer = (panel: Awaited<ReturnType<typeof chat>>) =>
+  panel.getByLabelText("Message Helmi") as HTMLTextAreaElement;
+const refuses = { "/api/heinzel/chat": { status: 400, body: { error: "Too much at once" } } };
+
+/** A message of another window that broke, tried again here while hz refuses it, then left. */
+async function retriedHereAndLeft(message: string, draft: string) {
+  const { turns } = journal([{ id: "done", text: "Hi", status: "completed" }], undefined, refuses);
+  const view = renderAt("/doctor");
+  const panel = await chat();
+  const user = userEvent.setup();
+  await waitFor(() => expect(composer(panel)).toBeEnabled());
+  if (draft) await user.type(composer(panel), draft);
+  turns.push({ id: "elsewhere", text: message, status: "unresolved" });
+  await act(async () => view.client.invalidateQueries({ queryKey: ["heinzel", "session", helmi] }));
+  await user.click(await panel.findByRole("button", { name: "Try again" }));
+  await panel.findByText(/Not sent/);
+  await user.click(await panel.findByRole("button", { name: "Leave it" }));
+  await waitFor(() => expect(composer(panel)).toBeEnabled());
+  return panel;
+}
+
+describe("Leave it on a message hz never got keeps every other word", () => {
+  it("keeps what a Shortcut or Ask Helmi added to the draft meanwhile", async () => {
+    journal([], undefined, refuses);
+    renderAt("/doctor");
+    const { panel, user } = await send("Good morning");
+    const leave = await panel.findByRole("button", { name: "Leave it" });
+    act(() => {
+      expect(queueDurableSend(helmi, "Remind me of the tax papers")).toBe("busy");
+    });
+    await user.click(leave);
+    await waitFor(() => expect(composer(panel)).toBeEnabled());
+    expect(composer(panel).value).toContain("Good morning");
+    expect(composer(panel).value).toContain("Remind me of the tax papers");
+  });
+  it("keeps a draft typed here before another window's message was tried again", async () => {
+    const panel = await retriedHereAndLeft("From my phone", "My long draft");
+    expect(composer(panel).value).toContain("My long draft");
+  });
+  it("can still read the draft after a reload when the message was longer than the composer takes", async () => {
+    await retriedHereAndLeft("x".repeat(4500), "");
+    cleanup(); // the same tab, opened again
+    renderAt("/doctor");
+    const again = await chat();
+    await waitFor(() => expect(composer(again)).toBeEnabled());
+    expect(composer(again).value).toHaveLength(4500);
+  });
+
+  it("takes only the sent words out once they are answered: what was added meanwhile stays", async () => {
+    let release: (() => void) | undefined;
+    const { turns } = journal([], undefined, {
+      "/api/heinzel/answer-chat": async (request: Request) => {
+        const { request_id } = await request.clone().json();
+        await new Promise<void>((resolve) => {
+          release = resolve;
+        });
+        Object.assign(turns[0] as Turn, { status: "completed" });
+        return { session_id: helmi, request_id, message: { id: "r", seq: 9, role: "assistant", text: "Done" } };
+      },
+    });
+    renderAt("/doctor");
+    const { panel } = await send("Good morning");
+    await waitFor(() => expect(release).toBeDefined());
+    act(() => void queueDurableSend(helmi, "Remind me of the tax papers"));
+    act(() => release?.());
+    expect(await panel.findByText("Answer to Good morning")).toBeInTheDocument();
+    await waitFor(() => expect(composer(panel)).toBeEnabled());
+    expect(composer(panel).value).toBe("Remind me of the tax papers");
+  });
+
+  it("never loses or doubles a word, whichever way the texts meet", () => {
+    expect(withWords("", "A")).toBe("A");
+    expect(withWords("A", "A")).toBe("A");
+    expect(withWords("A\n\nB", "A")).toBe("A\n\nB");
+    expect(withWords("B", "A")).toBe("A\n\nB");
+    expect(withWords("Abc", "A")).toBe("A\n\nAbc");
+    expect(withoutWords("A", "A")).toBe("");
+    expect(withoutWords("A\n\nB", "A")).toBe("B");
+    // A draft of its own stays, also one that only begins like the message.
+    expect(withoutWords("B", "A")).toBe("B");
+    expect(withoutWords("Abc", "A")).toBe("Abc");
   });
 });

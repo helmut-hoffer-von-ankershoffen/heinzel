@@ -23,7 +23,15 @@ import { ChatDiagnostics, type Diagnostics, diagnosticsEvent } from "@/chat/Chat
 import { ChatSearch } from "@/chat/ChatSearch";
 import { setConversationBusy } from "@/chat/conversationBusy";
 import { rememberHeinzel } from "@/chat/defaultHeinzel";
-import { type DurableRequest, SEND_REQUESTED, takeDurableSend, useDurableDraft } from "@/chat/durableDraft";
+import {
+  COMPOSER_LENGTH,
+  type DurableRequest,
+  SEND_REQUESTED,
+  takeDurableSend,
+  useDurableDraft,
+  withoutWords,
+  withWords,
+} from "@/chat/durableDraft";
 import { FailureLine } from "@/chat/FailureLine";
 import { aboutAccess, type Ended, leaveTurn, reasonOf } from "@/chat/failedTurn";
 import { HeinzelActions } from "@/chat/HeinzelActions";
@@ -192,7 +200,7 @@ export const ANSWERING_WINDOW_MS = 5 * 60_000;
 
 /** How long a message sent elsewhere may take until its answer starts, before it counts as not answered. */
 const START_MS = 20_000;
-const justSent = (head: { at: string }) => Date.now() - Date.parse(head.at) < START_MS;
+const justSent = (head: { at: string }, now = Date.now()) => now - Date.parse(head.at) < START_MS;
 
 /** What the line under an unanswered message says: nothing yet, that it is being answered, or that it failed. */
 function waitsFor(
@@ -463,9 +471,17 @@ function DurableSessionView({
   const agentChatUnavailable = agentChatId !== null && !agentChat;
   // The server's turn state decides, never the kind of error: a turn that started may have done something, so it is set
   // aside before its words are sent anew; one that still runs is waited for; one that finished only has to be read.
-  const turnState = useTurnState(sessionId, pending?.request_id ?? "", !!pending?.accepted && !busy);
-  // The earliest message without an answer, when this tab did not send it: another window did, or an earlier visit.
   const queued = query.data?.queue_head;
+  // This tab's own message after a reload: hz may be about to begin it, or answer it while nobody here listens. One
+  // that is known to have failed has a reason, and is not waited for.
+  const ownHead = !error && !pending?.reason && queued && queued.id === pending?.request_id ? queued : null;
+  const turnState = useTurnState(
+    sessionId,
+    pending?.request_id ?? "",
+    !!pending?.accepted && !busy,
+    answeringElsewhere(ownHead, undefined) !== false,
+  );
+  // The earliest message without an answer, when this tab did not send it: another window did, or an earlier visit.
   const foreignHead = queued && queued.id !== pending?.request_id ? queued : null;
   const headState = useTurnState(
     sessionId,
@@ -481,7 +497,12 @@ function DurableSessionView({
     ...(query.data?.messages ?? []).filter((message) => message.role === "assistant").map((message) => message.seq),
   );
   const left = new Set(query.data?.set_aside ?? []);
-  const ownWaits = !pending || sending ? null : pending.accepted ? waitsFor(turnState, error) : "failed";
+  const ownWaits =
+    !pending || sending
+      ? null
+      : pending.accepted
+        ? waitsFor(turnState, error, ownHead !== null && justSent(ownHead, turnState.dataUpdatedAt))
+        : "failed";
   const headWaits = !foreignHead || busy ? null : waitsFor(headState, false, justSent(foreignHead));
   const headShown = !!foreignHead && !!query.data?.messages?.some((message) => message.id === foreignHead.id);
   const approvalQuery = useQuery({
@@ -820,9 +841,9 @@ function DurableSessionView({
     }
   };
 
-  /** The message is settled: it leaves the composer's memory, and a different draft typed meanwhile stays. */
+  /** The message is settled: its words leave the composer's memory, and everything else in there stays. */
   function dropPending(message: string) {
-    updateComposer({ pending: null, ...(text === message ? { text: "" } : {}) });
+    updateComposer((now) => ({ pending: null, text: withoutWords(now.text, message) }));
   }
   /**
    * Ends a turn that got no answer, then does what `done` says: a request it returns is sent. Nothing goes out while
@@ -870,7 +891,7 @@ function DurableSessionView({
     void settle(pending.request_id, pending.accepted === true, beginOwn, (ended) => {
       setError(false);
       // Words that hz never got are not lost: they are in the composer again.
-      if (ended === "unsent") updateComposer({ pending: null, text: pending.message });
+      if (ended === "unsent") updateComposer((now) => ({ pending: null, text: withWords(now.text, pending.message) }));
       else dropPending(pending.message);
       return null;
     });
@@ -1843,7 +1864,8 @@ function DurableSessionView({
                 // A message on its way is shown in the conversation, not twice; it returns here if the turn fails.
                 // A message that did not go through waits in its bubble, not here as well.
                 value={sending || pending !== null ? "" : text}
-                maxLength={4000}
+                // Two texts put together may be longer than one that is typed; they can still be edited.
+                maxLength={Math.max(COMPOSER_LENGTH, text.length)}
                 placeholder={t("durable.placeholder", { name: heinzelName })}
                 disabled={composerDisabled}
                 onValue={(typedText) => {
