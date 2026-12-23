@@ -12,11 +12,11 @@ from fastapi.testclient import TestClient
 import heinzel
 from heinzel import HeinzelError, Module
 from heinzel.heads._files_replaced import answer_replaced_files
-from heinzel.heads.api import build
 from heinzel.kernel import OperationLet
 from heinzel.modules.system.updater import _announced
 from heinzel.modules.system.updater._announced import ToolSnapshot
 from heinzel.services.install import _replaced_files
+from heinzel.testing.heads import operate
 
 pytestmark = pytest.mark.unit
 
@@ -165,7 +165,8 @@ def test_a_checkout_never_counts_as_replaced(tool, monkeypatch):
         raise AttributeError(LATE)
 
 
-def test_an_operation_that_needs_a_missing_file_answers_on_every_head(swapped, make_kernel):
+@pytest.mark.parametrize("head", ["api", "mcp"])
+def test_an_operation_that_needs_a_missing_file_answers_on_every_head(swapped, make_kernel, head):
     module = Module("probe", "A test module.")
 
     @module.operation
@@ -179,9 +180,9 @@ def test_an_operation_that_needs_a_missing_file_answers_on_every_head(swapped, m
     operation = next(let for _, let in kernel.lets(OperationLet) if let.name == "first-use")
     with pytest.raises(HeinzelError, match="was updated while"):
         kernel.invoke(operation)
-    answer = TestClient(build(kernel), base_url="http://127.0.0.1").get("/probe/first-use")
-    assert answer.status_code == 503
-    assert answer.json() == {"error": _replaced_files.UPDATED}
+    answer = operate(head, kernel, "probe.first-use")
+    assert _replaced_files.UPDATED in answer.detail
+    assert answer.status == (503 if head == "api" else 1)
 
 
 def test_a_route_of_the_web_app_answers_too_and_other_import_errors_stay_bugs(swapped, monkeypatch):

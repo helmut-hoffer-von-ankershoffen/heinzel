@@ -148,6 +148,7 @@ class Looks:
     def __init__(self) -> None:
         """Nothing is waiting."""
         self.began: datetime | None = None
+        self._paused: datetime | None = None
         self._next: datetime | None = None
 
     def due(self, now: datetime) -> bool:
@@ -155,8 +156,9 @@ class Looks:
         return self._next is None or now >= self._next
 
     def pause(self, now: datetime) -> None:
-        """Something holds it off at `now`; nothing is wrong."""
-        self._next = now + LATER
+        """Something holds it off at `now`, a moment maybe; nothing is wrong."""
+        self._paused = self._paused or now
+        self._next = now + (SOON if now - self._paused < LATER else LATER)
 
     def later(self, now: datetime) -> None:
         """It could not happen at `now`."""
@@ -165,7 +167,8 @@ class Looks:
 
     def ahead(self, now: datetime) -> bool:
         """Whether a clock that was ahead wrote these times: at `now` they lie further off than they can."""
-        return remembered(self.began, now) != self.began or remembered(self._next, now, LATER) != self._next
+        written = (self.began, timedelta()), (self._paused, timedelta()), (self._next, LATER)
+        return any(remembered(at, now, longest) != at for at, longest in written)
 
     def overdue(self, now: datetime) -> bool:
         """Whether a person has to know."""

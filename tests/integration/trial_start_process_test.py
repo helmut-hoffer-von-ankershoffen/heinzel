@@ -78,7 +78,10 @@ def test_one_that_never_gets_ready_is_slow_and_gone_afterwards(tmp_path):
     assert found.cpu_seconds > 0
     assert found.load is not None
     assert found.error is None  # the KeyboardInterrupt that ended it is ours
-    assert subprocess.run(["ps", "-p", seen.read_text()], capture_output=True, check=False).returncode != 0
+    assert (
+        subprocess.run(["ps", "-p", seen.read_text()], capture_output=True, check=False, timeout=scaled(10)).returncode
+        != 0
+    )
 
 
 def test_one_that_waits_for_nothing_has_stalled(tmp_path):
@@ -182,4 +185,4 @@ def test_the_trial_ends_with_the_updater_that_started_it(tmp_path):
 
 
 def alive(pid):
-    return subprocess.run(["ps", "-p", pid], capture_output=True, check=False).returncode == 0
+    return subprocess.run(["ps", "-p", pid], capture_output=True, check=False, timeout=scaled(10)).returncode == 0

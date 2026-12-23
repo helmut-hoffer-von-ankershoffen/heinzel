@@ -108,7 +108,7 @@ def test_a_loop_asks_beside_its_work_and_hears_each_answer_once(changed, new_hz)
     while len(heard) < 2 and time.monotonic() < deadline:
         if (start := beside.ask()) is not None:
             heard.append(start)
-        time.sleep(0.01)
+        time.sleep(scaled(0.01))
     assert heard == [_start_check.Start(None, broken=True), _start_check.Start("2.0.0")]
 
 

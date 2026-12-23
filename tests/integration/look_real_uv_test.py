@@ -9,7 +9,7 @@ import json
 import shutil
 import subprocess
 import threading
-from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from http.server import BaseHTTPRequestHandler
 from types import SimpleNamespace
 
 import pytest
@@ -18,9 +18,10 @@ from heinzel.modules.system.updater._announced import Announcement
 from heinzel.modules.system.updater._download import NotThereYetError
 from heinzel.modules.system.updater._there import require_there
 from heinzel.testing import scaled
+from tests.fixtures.local_http import LoopbackThreadingHTTPServer
 from tests.integration.auto_update_real_uv_test import needs_uv, wheel  # noqa: F401 - the autouse fixture
 
-pytestmark = [pytest.mark.integration, pytest.mark.real_system]
+pytestmark = pytest.mark.integration
 
 
 @pytest.fixture
@@ -57,7 +58,7 @@ def indexes(tmp_path):
         def log_message(self, *_args):
             pass
 
-    server = ThreadingHTTPServer(("127.0.0.1", 0), Index)
+    server = LoopbackThreadingHTTPServer(("127.0.0.1", 0), Index)
     threading.Thread(target=server.serve_forever, daemon=True).start()
 
     def offer(name, version):

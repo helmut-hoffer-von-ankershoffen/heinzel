@@ -1975,7 +1975,7 @@ def test_an_hz_that_is_only_slow_to_start_is_tried_again_and_nobody_is_told_to_r
     replaced.made._restart = slow
     _replaced_files._noticed.set()
     replaced.run(15 * 60)
-    assert len(tries) in {15, 16}  # once a minute; each can take ten itself
+    assert 20 < len(tries) < 30  # every few seconds, then once a minute; each takes its time itself
     assert (replaced.made.status().message, replaced.made.status().last_failure) == (None, None)
     assert replaced.answer() == _replaced_files.UPDATING
 
@@ -2025,6 +2025,15 @@ def test_no_restart_in_front_of_a_meeting_countdown(replaced):
     assert "restarts after the meeting countdown" in replaced.answer()
     replaced.made.meeting = lambda _wait: False
     replaced.run(60)
+    assert replaced.calls["restart"] == 1
+
+
+def test_a_calendar_that_is_slow_to_answer_first_costs_seconds_not_a_minute(replaced):
+    """Until its first answer nobody knows whether a meeting is on, so the restart waits (`MeetingHold`)."""
+    answers = iter([True, True])
+    replaced.made.meeting = lambda _wait: next(answers, False)
+    _replaced_files._noticed.set()
+    replaced.run(15)
     assert replaced.calls["restart"] == 1
 
 

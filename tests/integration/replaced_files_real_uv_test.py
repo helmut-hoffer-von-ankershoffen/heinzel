@@ -23,7 +23,7 @@ from heinzel.services.install._replaced_files import UPDATING
 from heinzel.testing import scaled
 from tests.integration.auto_update_real_uv_test import needs_uv, private_python  # noqa: F401 - fixture
 
-pytestmark = [pytest.mark.integration, pytest.mark.real_system, pytest.mark.timeout(120)]
+pytestmark = [pytest.mark.integration, pytest.mark.timeout(120)]
 
 ROOT = Path(__file__).resolve().parents[2]
 RECORDER = ROOT / "tests/fixtures/after_swap.py"
@@ -178,20 +178,26 @@ def until(done, told, *, seconds: float = 30) -> None:
     deadline = time.monotonic() + scaled(seconds)
     while not done():
         assert time.monotonic() < deadline, told()
-        time.sleep(0.1)
+        time.sleep(scaled(0.1))
+
+
+@pytest.fixture
+def told(tmp_path):
+    """What the server's updater wrote, for a test that waits in vain."""
+    return lambda: "\n".join(log.read_text() for log in (tmp_path / "home").rglob("auto-update.log"))
 
 
 def test_a_server_that_misses_a_file_of_the_new_version_says_so_and_restarts_into_it(
-    server, tmp_path, environment, python
+    server, told, tmp_path, environment, python
 ):
     assert server("/api/lifecycle")[1]["version"] == "1.0.0"
     lacking = tree_wheel(tmp_path, "2.0.0", ROOT / "src", without="heinzel/modules/graph/_build.py")
     install(environment, python, lacking)
     assert server("/api/graph") == (503, {"error": UPDATING})  # the first use of the file that is gone
-    until(lambda: server("/api/lifecycle")[1]["version"] == "2.0.0", lambda: "the server did not restart")
+    until(lambda: server("/api/lifecycle")[1]["version"] == "2.0.0", told)
 
 
-def test_a_server_never_restarts_into_a_half_replaced_tool(server, tmp_path, environment, python):
+def test_a_server_never_restarts_into_a_half_replaced_tool(server, told, tmp_path):
     """uv was stopped once the new version was recorded, and before its package was there."""
     before = server("/api/lifecycle")[1]
     new = tree_wheel(tmp_path, "2.0.0", ROOT / "src")
@@ -203,10 +209,10 @@ def test_a_server_never_restarts_into_a_half_replaced_tool(server, tmp_path, env
     for _ in range(12):  # a restart into this came within two seconds
         assert server("/api/graph") == (503, {"error": UPDATING})
         assert server("/api/lifecycle")[1] == before
-        time.sleep(1)
+        time.sleep(scaled(1))
     with zipfile.ZipFile(new) as archive:
         archive.extractall(site)
-    until(lambda: server("/api/lifecycle")[1]["version"] == "2.0.0", lambda: "the server did not restart")
+    until(lambda: server("/api/lifecycle")[1]["version"] == "2.0.0", told)
 
 
 # The daemon, whose files another process replaces ---------------------------------------------------------------------

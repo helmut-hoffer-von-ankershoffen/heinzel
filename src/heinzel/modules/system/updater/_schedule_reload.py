@@ -5,7 +5,7 @@ A part of `_schedule.Schedule`, which it extends.
 - It restarts only into an hz that starts: the server's own restart starts the new one once in a process of its own
   (`_start_check`). While that fails the server stays, works from memory, and looks again every few seconds, then
   every minute. After ten minutes the log and Settings name the command that repairs the installation. An hz that is
-  only slow to start, on a busy computer, is tried again a minute later, and nobody is told to repair it.
+  only slow to start, on a busy computer, is tried again with more time, and nobody is told to repair it.
 - Someone else's installation is loaded at once: the 12 hours between two restarts on Stable (`_schedule_calm`) are for
   what automatic updates install.
 - It restarts in front of nothing: running work holds it off, and so does a meeting countdown that is on screen or
@@ -109,7 +109,7 @@ class ScheduleReload(ScheduleRetry):
                 log, "update.auto.reload", level=logging.WARNING, outcome="error", installed=installed, error=str(exc)
             )
             if isinstance(exc, StillStartingError):
-                _replaced_files.notice()  # asked again in a minute, not at the next check
+                _replaced_files.notice()  # asked again soon, not at the next check
                 self._looks.pause(self._clock())
             else:
                 self._not_yet(self._clock(), installed)
