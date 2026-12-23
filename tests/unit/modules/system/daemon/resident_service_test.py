@@ -287,7 +287,7 @@ def test_a_change_that_ended_half_way_is_finished_at_the_start_and_then_the_jobs
     def sleep(seconds):
         slept.append(seconds)
         clock.now += timedelta(seconds=30)
-        time.sleep(0.02)
+        time.sleep(scaled(0.02))
 
     def spawner(task, _slot):
         started.append(task)
@@ -313,8 +313,8 @@ def test_the_jobs_start_as_soon_as_the_change_is_finished(service, clock, monkey
         if clock.now == T0 + timedelta(seconds=9):
             over.set()
             while threading.active_count() > 1 and marker.exists():
-                time.sleep(0.01)
-            time.sleep(0.05)  # its thread ends
+                time.sleep(scaled(0.01))
+            time.sleep(scaled(0.05))  # its thread ends
 
     def spawner(task, _slot):
         begun.setdefault(task, clock.now)

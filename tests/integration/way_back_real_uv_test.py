@@ -28,7 +28,7 @@ from tests.integration.auto_update_real_uv_test import (  # noqa: F401 - fixture
     tool,
 )
 
-pytestmark = [pytest.mark.integration, pytest.mark.real_system, pytest.mark.timeout(120)]
+pytestmark = [pytest.mark.integration, pytest.mark.timeout(120)]
 
 
 class Lifecycle:
@@ -114,7 +114,8 @@ class ByHand:
 
     def starts(self) -> str:
         """What the installed `hz` command says, as a person runs it."""
-        done = subprocess.run([self.folder / "bin/hz"], capture_output=True, text=True, check=False)
+        command = [self.folder / "bin/hz"]
+        done = subprocess.run(command, capture_output=True, text=True, check=False, timeout=scaled(60))
         return done.stdout.strip() or done.stderr
 
     def nothing_left(self) -> None:

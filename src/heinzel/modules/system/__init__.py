@@ -578,11 +578,12 @@ def recover_announced(service: UpdateService, kernel: Kernel) -> bool:
 
 @module.operation(private=True, read_only=False, heads={"auto-update"}, audience="everyday")
 def prove_left(service: UpdateService, kernel: Kernel) -> bool | None:
-    """Finish what an update left undone (ADR 0108): a change half way, a proof still owed; null when nothing is due.
+    """Finish what an update left undone (ADR 0108); null when nothing is due, true when it is done.
 
-    True when it is done. The daemon asks from its loop, the web app's server at its automatic check. A change whose
-    process ended is finished as `hz system doctor fix` does it. A proof is owed when `hz system update` noted that
-    something kept writing into its files while they were compared: they are in place and run, only the record is new.
+    That is a change half way, or a proof still owed. The daemon asks from its loop, the web app's server at its
+    automatic check. A change whose process ended is finished as `hz system doctor fix` does it. A proof is owed when
+    `hz system update` noted that something kept writing into its files while they were compared: they are in place
+    and run, only the record is new.
     """
     finished = finish_left(kernel, lambda: recover_announced(service, kernel))
     proven = service.prove_left(datetime.now(UTC))

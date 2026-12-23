@@ -203,6 +203,7 @@
 "integration/ui_test.py" = 2.0
 "integration/unit_time_limit_test.py" = 16.6
 "integration/unrecorded_constraint_route_real_uv_test.py" = 8.0
+"integration/way_back_real_uv_test.py" = 27.0
 "integration/update_heads_real_uv_test.py" = 3.9
 "integration/update_lock_process_test.py" = 2.9
 "integration/update_notice_test.py" = 6.3
@@ -434,6 +435,7 @@
 "integration/ui_test.py" = 2.0
 "integration/unit_time_limit_test.py" = 16.6
 "integration/unrecorded_constraint_route_real_uv_test.py" = 8.0
+"integration/way_back_real_uv_test.py" = 27.0
 "integration/update_heads_real_uv_test.py" = 3.9
 "integration/update_lock_process_test.py" = 2.9
 "integration/update_notice_test.py" = 6.3

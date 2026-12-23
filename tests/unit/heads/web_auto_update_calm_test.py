@@ -44,7 +44,7 @@ HZ = {
     "0.9.98": "2026-12-16T07:17:28",
 }
 """hz's own stable releases in those days, as PyPI has them."""
-HZ_UPLOADED = {version: datetime.fromisoformat(f"{at}+00:00") for version, at in HZ.items()}
+CORE_UPLOADED = {version: datetime.fromisoformat(f"{at}+00:00") for version, at in HZ.items()}
 
 
 class Core(ReleaseSource):
@@ -232,13 +232,13 @@ def test_a_new_hz_waits_for_the_same_pause_and_takes_the_plugins_along(make_kern
 def test_hzs_own_quick_releases_restart_stable_at_most_twice_a_day(make_kernel, tmp_path):
     """They restarted it 5, 3 and 5 times on 13, 14 and 15 December."""
     start = datetime(2026, 12, 12, 9, tzinfo=UTC)
-    mac = Mac(make_kernel, tmp_path, core=HZ_UPLOADED, version="0.9.83", now=start)
+    mac = Mac(make_kernel, tmp_path, core=CORE_UPLOADED, version="0.9.83", now=start)
     mac.run(datetime(2026, 12, 17, 12, tzinfo=UTC))
     times = [at for at, _, _ in mac.restarts]
     assert all(later - earlier >= 12 * HOUR for earlier, later in pairwise(times))
     assert max(sum(first <= at < first + 24 * HOUR for at in times) for first in times) <= 2
     for at, version, _ in mac.restarts:  # each time the newest that was six hours old at that moment
-        assert version == [v for v, uploaded in HZ_UPLOADED.items() if uploaded + 6 * HOUR <= at][-1]
+        assert version == [v for v, uploaded in CORE_UPLOADED.items() if uploaded + 6 * HOUR <= at][-1]
     assert mac.version == "0.9.98"
 
 

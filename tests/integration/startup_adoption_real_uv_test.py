@@ -31,6 +31,7 @@ from heinzel.modules.system.updater._announced import Announcement, environment_
 from heinzel.modules.system.updater._update import UpdateService
 from heinzel.services.install import _startup_adoption as proof
 from heinzel.services.install import _trusted_profile
+from heinzel.testing import scaled
 from tests.integration.auto_update_real_uv_test import needs_uv, original_python, release, wheel  # noqa: F401 - fixtures
 
 pytestmark = [pytest.mark.integration, pytest.mark.timeout(90)]
@@ -367,7 +368,8 @@ def test_a_compiled_module_without_a_source_is_refused_though_python_would_load_
     source.write_text("WHO = 'somebody else'\n")
     py_compile.compile(str(source), cfile=str(module))
     load = f"import sys; sys.path[:0] = [{str(stale.site)!r}]; import {name[:-4].replace('/', '.')} as m; print(m.WHO)"
-    loaded = subprocess.run([stale.prefix / "bin/python", "-I", "-c", load], capture_output=True, text=True, check=True)
+    command = [stale.prefix / "bin/python", "-I", "-c", load]
+    loaded = subprocess.run(command, capture_output=True, text=True, check=True, timeout=scaled(60))
     assert loaded.stdout == "somebody else\n"
     refused(stale, f"{name} is a file no package lists")
 
