@@ -45,8 +45,12 @@ export function useEventDetail<E extends CardEvent>(shown = true) {
     setEvent(null);
     const back = opener.current;
     opener.current = null;
-    // After the sheet is gone; a row that left the list (another week) has nothing to take it.
-    if (back) requestAnimationFrame(() => back.isConnected && back.focus());
+    // After the sheet is gone, and only while nobody has the focus: `usePaneFocus` may have given it back already, and
+    // the person may be on the next row. A row that left the list (another week) has nothing to take it.
+    if (back)
+      requestAnimationFrame(() => {
+        if (back.isConnected && document.activeElement === document.body) back.focus();
+      });
   }, []);
   /** The same event with what just changed, while it is open. */
   const replace = useCallback(
