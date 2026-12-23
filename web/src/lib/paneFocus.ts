@@ -143,10 +143,10 @@ export function usePaneFocus(options: Options): void {
         // Only a focus that went with the pane. Whoever moved on, to a field or the next dialog, keeps it.
         if (page.activeElement && page.activeElement !== page.body) return;
         returning = true;
-        layer.openers().find((opener) => {
+        for (const opener of layer.openers()) {
           opener?.focus({ preventScroll: true });
-          return opener !== null && page.activeElement === opener;
-        });
+          if (opener !== null && page.activeElement === opener) break;
+        }
         returning = false;
       };
       // Anything but Escape: after the event that closed it. While a field is taking the focus, nobody has it.
