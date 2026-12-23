@@ -507,7 +507,7 @@ class ToolCommands:
                     self.own_wheel,
                     self.prefix,
                     lambda given: undisturbed(
-                        lambda: self._runner(given, environment) if environment else self._runner(given)
+                        lambda: self._runner(given, environment) if environment else self._runner(given), self.prefix
                     ),
                 )
             except BaseException as exc:

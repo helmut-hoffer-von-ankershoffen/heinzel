@@ -3,6 +3,7 @@
 import importlib.util
 import shutil
 import subprocess
+from pathlib import Path
 
 import pytest
 
@@ -154,12 +155,15 @@ error: failed to remove directory
     [
         ([STUMBLED, STUMBLED, ""], 3),
         ([STUMBLED] * 9, 4),  # then it is said
+        ([STUMBLED.replace("/python3.15/site-packages/heinzel_clock/__pycache__", ""), ""], 2),  # as a daemon ran
+        ([STUMBLED.replace("__pycache__", "a long\n       name"), ""], 2),
         (["error: No solution found"], 1),
-        ([STUMBLED.replace("__pycache__", "templates")], 1),
+        ([STUMBLED.replace("/tools/heinzel/", "/tools/another/")], 1),
+        ([STUMBLED.replace("Directory not empty", "Permission denied")], 1),
         ([""], 1),
     ],
 )
-def test_uv_goes_on_when_only_bytecode_was_in_its_way(monkeypatch, answers, runs):
+def test_uv_goes_on_when_a_folder_of_the_tool_was_filled_while_it_removed_it(monkeypatch, answers, runs):
     waits, left = [], list(answers)
     monkeypatch.setattr(_bytecode.time, "sleep", waits.append)
 
@@ -167,7 +171,7 @@ def test_uv_goes_on_when_only_bytecode_was_in_its_way(monkeypatch, answers, runs
         said = left.pop(0)
         return subprocess.CompletedProcess(["uv"], int(bool(said)), "", said)
 
-    result = undisturbed(run)
+    result = undisturbed(run, Path("/tools/heinzel"))
     assert len(answers) - len(left) == runs
     assert len(waits) == runs - 1
     assert result.stderr == answers[runs - 1]

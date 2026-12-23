@@ -25,8 +25,8 @@ def web_cache(cache_dir: Path) -> Path:
 _COMPILED = (".pyc", ".pyo")
 _WRITTEN = re.compile(r".+\.py[co](\.\d+)?")
 AGAIN = (0.2, 1.0, 3.0)
-"""Seconds before each further run of a uv command that stumbled over bytecode."""
-_IN_THE_WAY = re.compile(r"failed to remove directory\s+`[^`]*__pycache__`:\s+Directory not empty")
+"""Seconds before each further run of a uv command that stumbled over a folder which was filled meanwhile."""
+_IN_THE_WAY = re.compile(r"failed to remove directory\s+`([^`]+)`:\s+Directory not empty")
 
 
 def is_bytecode(folder: str, name: str) -> bool:
@@ -82,19 +82,29 @@ def without_bytecode(folder: str, names: Iterable[str]) -> set[str]:
     return {name for name in names if name == CACHE or name.endswith(_COMPILED)}
 
 
-def undisturbed(run: Callable[[], subprocess.CompletedProcess[str]]) -> subprocess.CompletedProcess[str]:
-    """`run`, a uv command; again, a few times, when only bytecode was in its way.
+def undisturbed(run: Callable[[], subprocess.CompletedProcess[str]], tool: Path) -> subprocess.CompletedProcess[str]:
+    """`run`, a uv command that changes the folder `tool`; again, a few times, when a folder in it was filled again.
 
-    uv empties a `__pycache__` and then removes it. A process that imports from it between the two makes uv give up
-    half way ("Directory not empty"), and the same command finishes what is left.
+    uv empties a folder and then removes it. A process that imports from it between the two makes uv give up half way
+    ("Directory not empty"): it writes compiled code into a `__pycache__`, and makes the folders above anew if they
+    are gone already. The same command finishes what is left.
     """
     result = run()
     for wait in AGAIN:
-        if result.returncode == 0 or _IN_THE_WAY.search(result.stderr or "") is None:
+        if result.returncode == 0 or not _filled_again(result.stderr or "", tool):
             break
         time.sleep(wait)
         result = run()
     return result
+
+
+def _filled_again(said: str, tool: Path) -> bool:
+    """Whether uv gave up over a folder of the tool that wasn't empty; nobody but hz's own processes fills one."""
+    found = _IN_THE_WAY.search(said)
+    if found is None:
+        return False
+    folder = " ".join(line.strip() for line in found[1].splitlines())  # uv wraps a long path at its spaces
+    return Path(os.path.realpath(folder)).is_relative_to(os.path.realpath(tool))
 
 
 def clear_bytecode_only(folder: Path) -> bool:
