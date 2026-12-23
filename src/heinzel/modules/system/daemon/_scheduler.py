@@ -218,7 +218,7 @@ class Scheduler:
             return {}
         try:
             text = read_text(self.state_path, "The daemon's schedule")
-            data = json.loads(text) if text is not None else {}
+            data: object = json.loads(text) if text is not None else {}
         except StateUnreadableError as refused:
             refused_once(refused, self.state_path)
             self._unread = True
@@ -237,7 +237,7 @@ class Scheduler:
             return False
         for task in self.tasks:
             if isinstance(item := stored.get(task.id), dict):
-                self.states[task.id] = self._state_from(task, item)
+                self.states[task.id] = self._state_from(task, cast("dict[str, object]", item))
         return True
 
     # The loop ---------------------------------------------------------------------------------------------------------

@@ -185,6 +185,51 @@ def test_a_file_that_is_missing_invalid_or_expired_is_refused_and_leaves_no_trac
     assert reader(tmp_path).read(1) is not None  # a refused file never raises the serial number
 
 
+DAMAGE = {
+    "half a file": '{"serial": 5, "sha',
+    "another shape": "[5]",
+    "no number": '{"serial": "5", "sha256": "a"}',
+    "nested too deeply": "[" * 100_000,
+}
+
+
+@pytest.mark.parametrize("damage", [*DAMAGE.values(), None], ids=[*DAMAGE, "closed"])
+def test_an_unreadable_number_refuses_every_file_until_a_person_starts_again(served, tmp_path, damage):
+    """It counted as nothing seen, so an older file passed for new."""
+    served["body"] = signed(content(serial=6))
+    assert reader(tmp_path).read(1).serial == 6
+    note = tmp_path / "release-index" / _channel_file.SEEN
+    if damage is None:
+        note.unlink()
+        note.mkdir()  # no file that can be read, for every user
+    else:
+        note.write_text(damage)
+    served["body"] = signed(content(serial=5))
+    assert reader(tmp_path).unread
+    with pytest.raises(ChannelFileError, match="can't read which signed release list it used last"):
+        reader(tmp_path).read(1)
+    with _channel_file.by_hand("look"):
+        assert reader(tmp_path).read(1).serial == 5  # the plan of a person's update
+    assert reader(tmp_path).unread  # changed nothing
+    with _channel_file.by_hand("start"):
+        assert reader(tmp_path).read(1).serial == 5
+    assert not reader(tmp_path).unread
+    assert len(list(note.parent.glob(f"{_channel_file.SEEN}.damaged-*"))) == 1  # the old note stays beside it
+    served["body"] = signed(content(serial=4))
+    with pytest.raises(ChannelFileError, match="serial number 4 is lower than 5"):
+        reader(tmp_path).read(1)
+
+
+def test_a_new_start_without_a_usable_file_changes_nothing(served, tmp_path):
+    note = tmp_path / "release-index" / _channel_file.SEEN
+    note.parent.mkdir()
+    note.write_text("damaged")
+    served["body"] = tampered()
+    with _channel_file.by_hand("start"), pytest.raises(ChannelFileError):
+        reader(tmp_path).read(1)
+    assert note.read_text() == "damaged"
+
+
 def test_an_older_file_or_a_second_one_with_the_same_number_is_refused(served, tmp_path):
     first = served["body"]
     assert reader(tmp_path).read(1) is not None

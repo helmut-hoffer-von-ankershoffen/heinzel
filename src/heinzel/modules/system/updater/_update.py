@@ -607,7 +607,7 @@ class UpdateService(UpdateChannels):
         try:
             steps.start("check")
             try:
-                result = self._update(source, current, channel)
+                result = self._by_hand(steps, source, current, channel)
             except HeinzelError as exc:
                 steps.fail(str(exc).splitlines()[0])
                 raise
@@ -651,7 +651,7 @@ class UpdateService(UpdateChannels):
         """
         pins = self._installation.plugin_pins()
         with step(log, "update.plan", operation="system.update") as outcome:
-            latest = self._asked_latest(current, channel)
+            latest = self._looked_by_hand(current, channel)
             found, newer = self._asked_plugins(pins)
             try:
                 installed = self._installation.installed_versions([self.plugin_name(pin) for pin in pins])
@@ -670,7 +670,7 @@ class UpdateService(UpdateChannels):
             current=current,
             latest=latest,
             target=latest if latest is not None and channel != "main" and is_newer(latest, current) else None,
-            core=core_line(current, latest, channel, self._lookup_failure),
+            core="\n".join([core_line(current, latest, channel, self._lookup_failure), *self._again(current).values()]),
             plugins=plans,
             desktop=self._app_comes_along(latest or current),
             desktop_running=self._app_comes_along(latest or current) and self._running(),

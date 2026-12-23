@@ -8,13 +8,14 @@ import pytest
 
 from heinzel.modules.system.daemon import _children
 from heinzel.modules.system.daemon._children import ProcessSpawner
+from heinzel.testing import scaled
 
 pytestmark = pytest.mark.unit
 
 
 def _spawn(log):
     child = ProcessSpawner(command=(sys.executable, "-c", QUICK), stderr=log)("example:job", None)
-    child._process.wait(timeout=30)  # reaped: no process is left behind
+    child._process.wait(timeout=scaled(30))  # reaped: no process is left behind
     return child
 
 

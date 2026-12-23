@@ -102,15 +102,24 @@ def _drain(reader: int) -> "tuple[str | None, str | None, list[Handed]]":
     )
 
 
+def _listed(value: object) -> list[object]:
+    return cast("list[object]", value) if isinstance(value, list) else []
+
+
+def _texts(value: object) -> tuple[str, ...] | None:
+    """A list of texts; None for anything else, also when one of its items is no text."""
+    items = _listed(value)
+    texts = tuple(item for item in items if isinstance(item, str))
+    return texts if isinstance(value, list) and len(texts) == len(items) else None
+
+
 def _links(value: object) -> "list[Handed]":
     """The links as they were handed on; anything else in their place is none."""
-    if not isinstance(value, list):
-        return []
     found: list[Handed] = []
-    for entry in cast("list[object]", value):
-        match entry:
-            case [str() as key, [*devices]] if all(isinstance(device, str) for device in devices):
-                found.append((key, tuple(cast("list[str]", devices))))
+    for entry in _listed(value):
+        match _listed(entry):
+            case [str() as key, listed] if (devices := _texts(listed)) is not None:
+                found.append((key, devices))
             case _:
                 continue
     return found

@@ -34,7 +34,6 @@ CACHE = "a cache or a note made again: lost, it is fetched or made again"
 WHOLE = "a record its writer replaces whole, never read, changed and written back"
 RUNTIME = "not a saved list: a process, the network, a pipe, the system's time zone or an app's own file"
 SETTINGS = "a switch read from the user's settings file, which this code never writes; unreadable means off"
-OPEN_SERIAL = "OPEN, older than this fix: a failed read forgets the highest serial seen, so an older file is accepted"
 OPEN_PLAN = (
     "OPEN: a failed read keeps this process's own plan, which it saved last; another server's newer change may go"
 )
@@ -160,7 +159,7 @@ ALLOWED: dict[tuple[str, str], str] = {
     ("services/core/_desktop_update_promise.py", "promise_update_on_quit"): WHOLE,
     ("services/core/_github_limit.py", "waits_until"): CACHE,
     ("services/install/_chosen_wheel.py", "_followed_dev"): RUNTIME,
-    ("services/install/_chosen_wheel.py", "_read"): PURE_READ,
+    ("services/install/_chosen_wheel.py", "_read"): GATE,
     ("services/install/_installation_continuity.py", "_metadata"): RUNTIME,
     ("services/install/_installation_continuity.py", "matches"): RUNTIME,
     ("services/install/_release.py", "ReleaseCache._read"): CACHE,
@@ -173,7 +172,8 @@ ALLOWED: dict[tuple[str, str], str] = {
     ("modules/system/lifecycle/_service.py", "WebService.restart_job"): RUNTIME,
     ("services/core/_durable_state.py", "read_text"): "the helper itself: its handler refuses through `_refuse`",
     ("services/core/_durable_state.py", "keep_damaged"): "the helper itself: a copy that can't be made refuses",
-    ("modules/system/_channel_file.py", "ChannelFile._never_back"): OPEN_SERIAL,
+    ("modules/system/_channel_file.py", "ChannelFile._last"): GATE,
+    ("modules/system/updater/_update_channels.py", "UpdateChannels._by_hand"): GATE,
     ("modules/system/updater/_schedule.py", "Schedule._read"): OPEN_PLAN,
 }  # fmt: skip
 

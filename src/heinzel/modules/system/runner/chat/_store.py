@@ -23,6 +23,7 @@ import shutil
 import stat
 import time
 from collections.abc import Generator
+from dataclasses import replace
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
 
@@ -201,7 +202,8 @@ class ChatStore(McpChatSessions):
         path = self.directory(session)
         try:
             chat = ChatSession.model_validate_json((path / SESSION).read_text(encoding="utf-8"))
-        except (OSError, ValidationError) as exc:
+            proposed = self.proposals(session)
+        except (OSError, ValueError) as exc:  # bytes that are no text too
             msg = (
                 f"Chat session {session} can't be read ({type(exc).__name__}); `hz chat remove {session} --set-aside`."
             )
@@ -225,7 +227,7 @@ class ChatStore(McpChatSessions):
                 msg = "This personal chat has an inconsistent session binding"
                 raise HeinzelError(msg)
         known = {action.id for action in chat.actions}
-        chat.actions += [action for action in self.proposals(session) if action.id not in known]
+        chat.actions += [action for action in proposed if action.id not in known]
         for action in chat.actions:  # what the person reads is derived from what runs, never stored text
             self._check_personal_action(chat, action.module, action.operation, action.arguments)
             if action.module == "heinzel" and action.operation in {
@@ -782,14 +784,8 @@ class StoreGate(ActionGate):
             ):
                 msg = "This check-in already has an action awaiting a decision or recovery"
                 raise HeinzelError(msg)
-            call = ProposedCall(
-                session=call.session,
-                module=call.module,
-                operation=call.operation,
-                tool=call.tool,
-                arguments=arguments,
-                command=describe(self._kernel, call.module, call.operation, arguments),
-            )
+            shown = describe(self._kernel, call.module, call.operation, arguments)
+            call = replace(call, arguments=arguments, command=shown)
         if reason := refusal(call.module, call.operation, call.arguments, SettingNames.of(self._kernel)):
             raise PersonOnlyError(reason)
         return self._store.propose(call)

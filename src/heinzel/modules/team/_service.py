@@ -515,9 +515,8 @@ class TeamService:
     def draft(self, directory: Directory, *, person: str | None = None, yes: bool = False) -> TeamPlan:
         """Draft the roster from the directory: your direct reports, for you to review; a pull request with `yes`.
 
-        The seam for the `directory` capability: no operation declares `directory:read` yet, because doing so makes
-        the core's `one-on-ones` adapter's own `calendar:read` an unmet requirement on every installation without a
-        calendar. Whatever step first needs the directory (the setup journey's roster step) passes its handle here.
+        The seam for the `directory` capability, for the step that first needs it (the setup journey's roster step). No
+        operation declares `directory:read` yet: `one-on-ones` would then lack its `calendar:read` without a calendar.
 
         The roster is what you confirmed: it goes back to the draft as `ConfirmedLines`, so a guess you accepted
         stays, and only people the roster lacks are drafted. Guesses are marked with what they rest on.
@@ -559,7 +558,7 @@ class TeamService:
         write_step = self._local(f"add {', '.join(m.handle for m, _ in new)} to {ROSTER}", write)
         recovery = "if you may not push to the team, send the drafted entries to one of its owners"
         steps = self._change_steps(checkout, manifest, write_step, [ROSTER], message, "hz/draft-roster", recovery)
-        self._carry_out(plan, steps, yes=yes, again=_again(["hz", "team", "draft"], person=person))
+        self._carry_out(plan, steps, yes=yes, again=None)
         return plan
 
     # Showing and adopting --------------------------------------------------------------------------------------------
@@ -793,11 +792,12 @@ class TeamService:
         if step.keep is not None and output is not None:
             step.keep(plan, output)
 
-    def _carry_out(self, plan: TeamPlan, steps: list[_Step], *, yes: bool, again: list[str]) -> None:
-        """Run `steps`, or only add them to the plan when one waits for a yes and `yes` wasn't given."""
+    def _carry_out(self, plan: TeamPlan, steps: list[_Step], *, yes: bool, again: list[str] | None) -> None:
+        """Run `steps`, or only plan them when one waits for a yes and `yes` wasn't given (`again` gives it)."""
         plan.actions += [step.action for step in steps]
         if any(step.action.remote or step.action.confirm for step in steps) and not yes:
-            plan.next = [f"The rest waits for your yes; to go ahead: {_shown([*again, '--yes'])}"]
+            ahead = f"; to go ahead: {_shown([*again, '--yes'])}" if again else ""
+            plan.next = [f"The rest waits for your yes{ahead}"]
             return
         for step in steps:
             self._do(step, plan)

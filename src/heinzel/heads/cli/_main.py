@@ -11,6 +11,8 @@ import os
 import sys as host
 from typing import TYPE_CHECKING
 
+from pydantic_settings import SettingsError
+
 from heinzel.kernel._logging import log_event
 
 if TYPE_CHECKING:
@@ -76,7 +78,7 @@ def main() -> None:
     run_job = sys.argv[1:4] == RUN_JOB
     try:
         kernel = _boot_run() if run_job else cli.boot()
-    except (cli.HeinzelError, cli.ValidationError) as exc:
+    except (cli.HeinzelError, cli.ValidationError, SettingsError) as exc:
         from heinzel.services.core._config_problem import at_start  # noqa: PLC0415 - only when hz can't start
 
         wrong, then = at_start(exc)

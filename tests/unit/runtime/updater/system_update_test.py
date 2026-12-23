@@ -14,7 +14,7 @@ import pytest
 
 from heinzel import HeinzelError, Progress
 from heinzel.kernel import CorePin, EdgeRelease, Installation, ReleaseCache, ReleaseSource, Settings
-from heinzel.modules.system import _github, _release_index
+from heinzel.modules.system import _channel_file, _github, _release_index
 from heinzel.modules.system._github import RateLimitedError, asset_host
 from heinzel.modules.system._models import UpdateResult
 from heinzel.modules.system._service import DEFAULT_REPOSITORY, GitHubReleases, _edge_release, _published_version
@@ -22,6 +22,7 @@ from heinzel.modules.system.updater import _update_install
 from heinzel.modules.system.updater._adapter_state import FileInstallationState
 from heinzel.modules.system.updater._update import UpdateService
 from heinzel.modules.system.updater._update_rules import blocking_plugins, core_line
+from heinzel.modules.system.updater._update_steps import Steps
 from heinzel.services.install import _chosen_wheel
 
 pytestmark = pytest.mark.unit
@@ -2754,6 +2755,92 @@ def test_a_wheel_hz_takes_on_beta_is_noted_as_its_own(tmp_path):
     service._state = FileInstallationState(tmp_path)
     service.update(current="0.4.0", channel="beta")
     assert _chosen_wheel.follows(tmp_path, _edge_pin(), "stable")
+
+
+class Rows(Progress):
+    def __init__(self):
+        self.rows = []
+
+    def emitter(self):
+        return lambda _kind, data: self.rows.append((data["id"], data["state"], data.get("detail", "")))
+
+
+NEXT_WHEEL = EDGE_WHEEL.replace("0.5.0", "0.6.0")
+
+
+class NextOnDev(FakeChannels):
+    """Dev has a newer release than the installed one."""
+
+    def edge_release(self, timeout):
+        return EdgeRelease("0.6.0", NEXT_WHEEL, "a" * 64)
+
+
+def by_hand(service):
+    """The update of a person, after the look for an interrupted update, which needs a real tool."""
+    return service._by_hand(Steps(service._progress, [], 0, desktop=None, daemon=False), None, "0.5.0", "edge")
+
+
+def test_an_update_by_hand_says_which_choice_it_replaces_and_then_hz_goes_on(tmp_path, monkeypatch):
+    service = _channels(_edge_pin(), NextOnDev())
+    service._state = FileInstallationState(tmp_path)
+    service._progress = Rows()
+    _chosen_wheel.note_chosen(tmp_path, EDGE_WHEEL)
+    (tmp_path / _chosen_wheel.NOTE).write_text("damaged")
+    said_before, record = [], service._install
+
+    def install(*args, **kwargs):
+        said_before.extend(service._progress.rows)
+        return record(*args, **kwargs)
+
+    monkeypatch.setattr(service, "_install", install)
+    by_hand(service)
+    [row] = [detail for id_, _, detail in said_before if id_ == "again:your-choice"]
+    assert "can't read whether you chose hz 0.5.0 yourself. This update replaces it" in row
+    assert _chosen_wheel.follows(tmp_path, _edge_pin(), "edge")
+
+    service._progress.rows.clear()
+    by_hand(service)
+    assert not [id_ for id_, *_ in service._progress.rows if id_.startswith("again:")]
+
+
+def test_only_an_update_by_hand_takes_todays_signed_list_as_a_new_start(tmp_path, monkeypatch):
+    """Whatever the channel, and also when the plan already asked: the note is what a person starts again."""
+    asked = []
+
+    class List:
+        unread = True
+
+        def __init__(self, repository, cache):
+            assert (repository, cache) == ("owner/name", tmp_path)
+
+        def read(self, _timeout):
+            asked.append(_channel_file._BY_HAND.get())
+            List.unread = False
+
+    monkeypatch.setattr(_channel_file, "ChannelFile", List)
+    releases = FakeChannels()
+    releases.repository, releases.cache_dir = "owner/name", tmp_path
+    service = _channels(CorePin("index", "heinzel"), releases)
+    service._progress = Rows()
+    service.update(current="0.4.0", channel="stable")
+    service.update(current="0.4.0", channel="stable")
+    assert asked == ["start"]
+    assert [id_ for id_, *_ in service._progress.rows if id_.startswith("again:")] == ["again:signed-list"]
+
+
+def test_an_update_by_hand_that_fails_leaves_the_choice(tmp_path, monkeypatch):
+    service = _channels(_edge_pin(), NextOnDev())
+    service._state = FileInstallationState(tmp_path)
+    _chosen_wheel.note_chosen(tmp_path, EDGE_WHEEL)
+    (tmp_path / _chosen_wheel.NOTE).write_text("damaged")
+
+    def fails(*_args, **_kwargs):
+        raise HeinzelError
+
+    monkeypatch.setattr(service, "_install", fails)
+    with pytest.raises(HeinzelError):
+        by_hand(service)
+    assert _chosen_wheel.unsure(tmp_path, _edge_pin())
 
 
 @pytest.mark.parametrize("channel", ["beta", "edge"])

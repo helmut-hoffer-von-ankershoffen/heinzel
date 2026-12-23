@@ -50,6 +50,10 @@ class Steps:
     def _note(self, id_: str, state: State, detail: str | None = None) -> None:
         self._phases.note(id_, self._labels[id_], state, detail)
 
+    def again(self, id_: str, label: str, detail: str) -> None:
+        """Say, before it happens, what this update starts again because hz can't read its own note of it."""
+        self._phases.note(f"again:{id_}", label, "warn", detail, numbered=False)
+
     def start(self, id_: str) -> None:
         """Run `id_`; the step that ran before it is done (a step this update doesn't show changes nothing)."""
         if id_ not in self._labels or self._running == id_:

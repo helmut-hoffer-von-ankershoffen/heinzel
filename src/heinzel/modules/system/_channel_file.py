@@ -22,8 +22,9 @@ import json
 import os
 import re
 import urllib.error
-from collections.abc import Callable
-from contextlib import suppress
+from collections.abc import Callable, Generator
+from contextlib import contextmanager, suppress
+from contextvars import ContextVar
 from datetime import UTC, datetime, timedelta
 from http import HTTPStatus
 from pathlib import Path
@@ -35,6 +36,7 @@ from pydantic import AfterValidator, AwareDatetime, BaseModel, ConfigDict, Field
 from heinzel._adapter_system import SYSTEM_CLOCK
 from heinzel.kernel import EdgeRelease
 from heinzel.modules.system import _channel_keys, _github
+from heinzel.services.core._durable_state import set_aside
 from heinzel.services.install._channels import ChannelFileError, NothingOfferedError, label
 
 REPOSITORY = "helmut-hoffer-von-ankershoffen/heinzel"
@@ -68,6 +70,11 @@ def _exact(version: str) -> str:
         msg = f"{version} is not written as a published version"
         raise ValueError(msg)
     return version
+
+
+type ByHand = Literal["look", "start"]
+_BY_HAND: ContextVar[ByHand | None] = ContextVar("hz_channel_file_by_hand", default=None)
+WHAT = "The note of the last signed release list"
 
 
 type ExactVersion = Annotated[str, AfterValidator(_exact)]
@@ -282,6 +289,19 @@ _ACCEPTED: dict[str, str] = {}
 Services are made anew for each check, so this process keeps them here."""
 
 
+@contextmanager
+def by_hand(how: ByHand) -> Generator[None]:
+    """While a person updates by hand and the note of the serial number can't be read: look at today's file, or start.
+
+    The plan looks and changes no note; the update takes today's file as the new start. Nothing else does either.
+    """
+    held = _BY_HAND.set(how)
+    try:
+        yield
+    finally:
+        _BY_HAND.reset(held)
+
+
 class ChannelFile:
     """Reads the file and remembers the highest serial number seen, so an older file is never used again."""
 
@@ -425,14 +445,23 @@ class ChannelFile:
         would let that file pass as the other key's.
 
         Raises:
-            ChannelFileError: If the file is older than one this computer used, or a second one with its number.
+            ChannelFileError: If the file is older than one this computer used, or a second one with its number, or the
+                number can't be read and no person updates by hand (`by_hand`).
         """
         if self._seen is None:
             return
-        highest, known = 0, None
-        with suppress(OSError, ValueError, TypeError, KeyError, RecursionError):  # missing or corrupt: nothing seen
-            kept = json.loads(self._seen.read_text(encoding="utf-8"))
-            highest, known = int(kept["serial"]), kept["sha256"]
+        if (last := self._last()) is None:
+            how = _BY_HAND.get()
+            if how == "look":
+                return
+            if how is None or set_aside(self._seen, WHAT) is None:
+                msg = (
+                    "hz can't read which signed release list it used last, so it uses none; `hz system update` starts "
+                    "again from today's"
+                )
+                raise ChannelFileError(msg)
+            last = (0, None)
+        highest, known = last
         if serial < highest:
             msg = f"its serial number {serial} is lower than {highest}, seen before"
             raise ChannelFileError(msg)
@@ -446,6 +475,24 @@ class ChannelFile:
             self._seen.parent.mkdir(parents=True, exist_ok=True)
             partial.write_text(json.dumps({"serial": serial, "sha256": digest}), encoding="utf-8")
             partial.replace(self._seen)
+
+    def _last(self) -> tuple[int, str | None] | None:
+        """The highest serial number seen and its file's digest: zero without a note, None when it can't be read."""
+        if self._seen is None:
+            return 0, None
+        try:
+            kept = json.loads(self._seen.read_text(encoding="utf-8"))
+            serial, digest = kept["serial"], kept["sha256"]
+            return (serial, digest) if type(serial) is int and isinstance(digest, str) else None
+        except FileNotFoundError:
+            return 0, None
+        except (OSError, ValueError, TypeError, KeyError, RecursionError):
+            return None
+
+    @property
+    def unread(self) -> bool:
+        """Whether the note of the last file can't be read, so none is used until a person updates by hand."""
+        return bool(self._keys) and self._last() is None
 
 
 def _own_address(timeout: float) -> bytes:

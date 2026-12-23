@@ -973,7 +973,7 @@ class HeinzelService:
         for problem in discovery.problems:
             prompter.say(f"  {problem.asset}: {problem.hint} couldn't run: {problem.problem}")
         if discovery.problems and applied:  # settings written now count from the next command on
-            prompter.say(f"Settings just applied count from the next command: `hz {qualname} setup` again finds more.")
+            prompter.say(f"Settings just applied count from the next command: `hz setup {qualname}` again finds more.")
         later = "none of these: fill it in later"
         assets: dict[str, str] = {}
         for asset in playbook.assets:

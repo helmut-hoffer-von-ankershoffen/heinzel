@@ -153,7 +153,10 @@ class OrgSettings(ModuleSettings):
         json_schema_extra={"x-labels": ROLE_LABELS},
     )
     timezone: TimeZoneName | None = Field(
-        default=None, title="Time zone", description="Your time zone. The agenda and your default working hours use it."
+        default=None,
+        title="Time zone",
+        description="Your time zone. The agenda and your default working hours use it.",
+        examples=["Europe/Berlin"],
     )
     working_hours: Annotated[tuple[Hour, Hour], NoDecode] = Field(
         default=DEFAULT_HOURS,
@@ -206,7 +209,7 @@ class OrgSettings(ModuleSettings):
         retired: str | None = None
         if isinstance(data, dict):
             table = cast("dict[str, Any]", data)
-            if table.get("role") in REMOVED_ROLES:
+            if isinstance(role := table.get("role"), str) and role in REMOVED_ROLES:
                 retired = table["role"]
                 data = {**table, "role": None}
         settings = handler(data)
