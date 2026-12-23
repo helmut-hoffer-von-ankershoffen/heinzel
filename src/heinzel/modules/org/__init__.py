@@ -7,7 +7,6 @@ for `ProfileService` by type to learn who is acting.
 
 __lazy_modules__ = [
     "heinzel.modules.org._attention_service",
-    "heinzel.modules.org._attention_store",
     "heinzel.modules.org._extend_followup",
     "heinzel.modules.org._extend_run",
     "heinzel.modules.org._extend_settings",
@@ -73,7 +72,6 @@ from heinzel.modules.org._attention_service import (
     serve_act,
     serve_read,
 )
-from heinzel.modules.org._attention_store import forget as forget_facts
 from heinzel.modules.org._contract_check import (
     CalendarContractReport,
     check_events,
@@ -500,10 +498,9 @@ def calendar_reminders(
 
     With the meeting countdown and pushes to an iPhone on, it pushes the countdown's steps instead.
     """
-    going_on = countdown_enabled() or notifications.enabled(NoticeKind.CALENDAR)
-    last.look_after(local_now(None), needed=going_on and view.serves(CALENDAR)[0] is not None)
-    if not countdown_enabled():
-        forget_facts()
+    counting = countdown_enabled()
+    going_on = counting or notifications.enabled(NoticeKind.CALENDAR)
+    last.look_after(local_now(None), needed=going_on and view.serves(CALENDAR)[0] is not None, counting=counting)
     pushing = countdown_enabled() and notifications.countdown_push_ready()
     selected = ReminderProfile.selected()
     looks = LastLook(Path(selected.environment["HZ_STATE_DIR"]))

@@ -208,12 +208,14 @@ class LastGood:
                 return
             self._write(entries)
 
-    def look_after(self, now: datetime, *, needed: bool) -> None:
-        """Drop what is too old, or everything once nothing needs it."""
-        if needed:
-            self.tidy(now)
-        else:
+    def look_after(self, now: datetime, *, needed: bool, counting: bool = True) -> None:
+        """Drop what is too old, or everything once nothing needs it; the countdown's facts unless it is `counting`."""
+        if not needed:
             self.forget()
+            return
+        self.tidy(now)
+        if not counting:
+            forget()
 
     def forget(self) -> None:
         """Nothing is kept any more: no calendar is connected, it is signed out, or the countdown is off."""
