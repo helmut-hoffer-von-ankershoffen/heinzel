@@ -18,6 +18,7 @@ from heinzel import Config, Module, Progress, Settings
 from heinzel.heads import api, web
 from heinzel.heads._exposure import exposed
 from heinzel.heads.cli import build as cli_app
+from heinzel.heads.web import _resume
 from heinzel.kernel import Installation, user_config_dir
 from heinzel.modules.system.plugin import PluginService, _sources
 from heinzel.modules.system.plugin._models import PluginInfo
@@ -346,7 +347,8 @@ def test_a_server_that_cannot_restart_says_so(client):
     assert "can't restart itself" in answer.json()["error"]
 
 
-def test_a_restart_hands_the_port_and_the_token_to_the_process_it_becomes(make_kernel, monkeypatch):
+@pytest.mark.parametrize("names_holders", [True, False], ids=["this-version", "an-older-one"])
+def test_a_restart_hands_the_port_and_the_token_to_the_process_it_becomes(make_kernel, monkeypatch, names_holders):
     executed: list[tuple[str, list[str], dict[str, str]]] = []
     urls: list[str] = []
     started = threading.Event()
@@ -376,6 +378,9 @@ def test_a_restart_hands_the_port_and_the_token_to_the_process_it_becomes(make_k
     token = urls[0].rsplit("#token=", 1)[1]
     port = int(urls[0].split(":")[2].split("/")[0])
     auth = {"Authorization": f"Bearer {token}"}
+    paired = httpx.post(
+        f"http://127.0.0.1:{port}/api/_web/device", headers=auth, json={"name": "Chrome on macOS"}, timeout=scaled(10)
+    ).json()["token"]
     assert httpx.post(f"http://127.0.0.1:{port}/api/restart", headers=auth, timeout=scaled(10)).status_code == 202
     first.join(scaled(10))
     assert web.BROWSER_BRIDGE not in os.environ  # read and removed: nothing the service starts inherits it
@@ -385,21 +390,29 @@ def test_a_restart_hands_the_port_and_the_token_to_the_process_it_becomes(make_k
     assert not any(secret in value for value in environment.values() for secret in (token, "b" * 43))
     assert web.BROWSER_BRIDGE not in environment
 
-    # The process it becomes: the same port, the same token, no new browser tab.
+    # The process it becomes: the same port, no new browser tab, and the same token when it learns who holds it. An
+    # older hz doesn't say: its token is refused, a paired page goes on with its own key, this Mac asks for the link.
     started.clear()
-    monkeypatch.setenv(web.RESUME, environment[web.RESUME])
+    resume = environment[web.RESUME]
+    monkeypatch.setenv(web.RESUME, resume if names_holders else str(_resume.accept(resume, None)[0]))
     opened = []
     monkeypatch.setattr(web.webbrowser, "open", opened.append)
     second = threading.Thread(target=web.serve, args=(kernel,), kwargs={"announce": announce, "static": None})
     second.start()
     try:
         assert started.wait(scaled(10))
-        assert urls[1] == urls[0]
+        assert (urls[1] == urls[0]) is names_holders
+        assert urls[1].split("#")[0] == urls[0].split("#")[0]
         assert web.RESUME not in os.environ
-        assert (
-            httpx.get(f"http://127.0.0.1:{port}/api/system/plugin/list", headers=auth, timeout=scaled(10)).status_code
-            == 200
-        )
+        answers = [
+            httpx.get(
+                f"http://127.0.0.1:{port}/api/system/plugin/list",
+                headers={"Authorization": f"Bearer {key}"},
+                timeout=scaled(10),
+            ).status_code
+            for key in (token, paired, urls[1].rsplit("#token=", 1)[1])
+        ]
+        assert answers == [200 if names_holders else 401, 200, 200]
         assert opened == []
     finally:
         servers[-1].should_exit = True

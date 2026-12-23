@@ -105,6 +105,14 @@ def _status(
     return {**_schedule(check_schedule), **_origins(web_origins)}
 
 
+def _link(make: Callable[[], str]) -> dict[str, JsonValue]:
+    """The sign-in link for the answer, or why there is none, in words."""
+    try:
+        return {"url": make()}
+    except HeinzelError as exc:
+        return {"error": "no-link", "problem": str(exc)}
+
+
 class SupervisedWeb:
     """The live server's control lifetime, bound to its installed service generation and actual lifecycle."""
 
@@ -116,14 +124,17 @@ class SupervisedWeb:
         port: int,
         instance: str,
         version: str,
-        url: str,
+        url: Callable[[], str],
         restart: Callable[[], None],
+        new_url: Callable[[], str] | None = None,
         register_bridge: Callable[[str], bool] | None = None,
         check_schedule: Callable[[], dict[str, JsonValue]] | None = None,
         web_origins: Callable[[], list[str]] | None = None,
     ) -> None:
         """Publish only after the server starts and only for its exact owned installation.
 
+        `url` is the sign-in link this computer's own app and commands use, asked each time; `new_url` makes one to
+        hand on, with a token of its own.
         `check_schedule` adds the automatic updates' next check and holds to `status` (`AutoUpdater.check_schedule`),
         `web_origins` the origins this server's policy has loaded now (`LocalWebRuntime.loaded_origins`).
 
@@ -153,20 +164,22 @@ class SupervisedWeb:
         }
         self.record = json.dumps({"socket": name, **self.identity})
 
+        links = {"open": url, "link": new_url or url}
+
         def handle(command: str) -> dict[str, JsonValue]:
             verb, _, argument = command.partition(" ")
             if verb == "bridge" and register_bridge is not None:
                 # `hz ui attach` hands over the desktop app's browser-bridge token; the reply never echoes it.
                 return {**self.identity, "version": version, "bridge": register_bridge(argument)}
-            if command not in {"status", "open", "restart"}:
+            if command not in {"status", "restart", *links}:
                 return {"error": "Unknown local web command."}
             response = {
                 **self.identity,
                 "version": version,
                 **(_status(check_schedule, web_origins) if command == "status" else {}),
             }
-            if command == "open":
-                response["url"] = url
+            if command in links:
+                response |= _link(links[command])
             if command == "restart":
                 if installation_mutation_pending(self.prefix, directory.parent):
                     response["error"] = "mutation-pending"
@@ -201,13 +214,14 @@ class WebPublication:
     port: int
     instance: str
     version: str
-    url: str
+    url: Callable[[], str]
     restart: Callable[[], None]
     failed: Callable[[], None]
     control: SupervisedWeb | None = None
     register_bridge: Callable[[str], bool] | None = None
     check_schedule: Callable[[], dict[str, JsonValue]] | None = None
     web_origins: Callable[[], list[str]] | None = None
+    new_url: Callable[[], str] | None = None
 
     def publish(
         self, announce: Callable[[str], None], *, browser: bool, opener: Callable[[str], object] | None = None
@@ -217,9 +231,10 @@ class WebPublication:
         `opener` opens the URL in a browser when `browser` is asked for (the head passes `webbrowser.open`).
         """
         if self.generation is None:
-            announce(self.url)
+            url = self.url()
+            announce(url)
             if browser and opener is not None:
-                opener(self.url)
+                opener(url)
             return
         try:
             self.control = SupervisedWeb(
@@ -230,6 +245,7 @@ class WebPublication:
                 version=self.version,
                 url=self.url,
                 restart=self.restart,
+                new_url=self.new_url,
                 register_bridge=self.register_bridge,
                 check_schedule=self.check_schedule,
                 web_origins=self.web_origins,

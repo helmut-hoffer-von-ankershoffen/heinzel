@@ -30,7 +30,9 @@ def test_a_bug_in_a_streamed_operation_logs_an_event_and_streams_a_plain_error(m
     assert "secret detail" not in body
     (event,) = [r for r in caplog.records if getattr(r, "event", "") == "stream.operation.failed"]
     assert event.operation == "demo"
-    assert event.exc_info is not None
+    assert not event.exc_info
+    assert event.error.startswith("RuntimeError at heinzel.heads._stream:")
+    assert "secret detail" not in repr(event.__dict__)
 
 
 @pytest.mark.parametrize(("private", "code"), [(True, "subscription_usage_limit"), (False, None)])

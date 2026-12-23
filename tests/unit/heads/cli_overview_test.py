@@ -8,7 +8,7 @@ import typer
 from rich.console import Console
 
 from heinzel.heads.cli._overview import show
-from heinzel.kernel import DaemonOverview, HeinzelError, LocalObservation, WebOverview
+from heinzel.kernel import Config, DaemonOverview, HeinzelError, LocalObservation, WebOverview
 
 pytestmark = pytest.mark.unit
 
@@ -31,7 +31,7 @@ def test_show_keeps_optional_providers_unknown():
 def test_interactive_bare_invocation_adds_status_to_banner_and_help(monkeypatch: pytest.MonkeyPatch):
     from heinzel.heads import cli
 
-    kernel = Mock()
+    kernel = Mock(config=Config.empty())
     show_screen = Mock()
     banner = Mock()
     start_check = Mock(return_value=None)
@@ -71,7 +71,7 @@ def test_interactive_bare_invocation_adds_status_to_banner_and_help(monkeypatch:
 def test_noninteractive_bare_keeps_existing_help_path(monkeypatch: pytest.MonkeyPatch):
     from heinzel.heads import cli
 
-    kernel = Mock()
+    kernel = Mock(config=Config.empty())
     build = Mock(return_value=Mock())
     monkeypatch.setattr(cli, "boot", lambda: kernel)
     monkeypatch.setattr(cli, "console", Mock(is_terminal=False))
@@ -87,7 +87,7 @@ def test_noninteractive_bare_keeps_existing_help_path(monkeypatch: pytest.Monkey
 def test_redirected_stdin_keeps_existing_help_path(monkeypatch: pytest.MonkeyPatch):
     from heinzel.heads import cli
 
-    kernel = Mock()
+    kernel = Mock(config=Config.empty())
     build = Mock(return_value=Mock())
     monkeypatch.setattr(cli, "boot", lambda: kernel)
     monkeypatch.setattr(cli, "console", Mock(is_terminal=True))
@@ -174,7 +174,7 @@ def test_plugin_cannot_supply_a_builtin_observer_contract(make_kernel, contract)
 def test_forced_color_does_not_make_redirected_output_interactive(monkeypatch):
     from heinzel.heads import cli
 
-    kernel = Mock()
+    kernel = Mock(config=Config.empty())
     build = Mock(return_value=Mock())
     show_screen = Mock()
     monkeypatch.setattr(cli, "boot", lambda: kernel)

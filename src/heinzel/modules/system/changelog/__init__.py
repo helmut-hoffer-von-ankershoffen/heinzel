@@ -35,6 +35,7 @@ class ChangelogSettings(ModuleSettings):
     # The aliases are environment variable names; the field name still works in the TOML table and in code.
     model_config = SettingsConfigDict(populate_by_name=True)
     section_title: ClassVar[str | None] = "Release notes"  # the heading in Settings
+    ignored_in_project: ClassVar[frozenset[str]] = frozenset({"github_token"})
 
     github_token: SecretStr | None = Field(
         default=None,

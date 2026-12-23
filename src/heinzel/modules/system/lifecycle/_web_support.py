@@ -5,6 +5,7 @@ import plistlib
 import re
 import subprocess
 from collections.abc import Callable, Sequence
+from contextlib import suppress
 from pathlib import Path
 from typing import Any, Protocol
 
@@ -38,6 +39,23 @@ class BridgeRefusedError(HeinzelError):
         """Carry the session link the attach already has."""
         super().__init__(BRIDGE_REFUSED)
         self.url = url
+
+
+def sign_in_link(control: Callable[[str], dict[str, JsonValue]], *, new: bool) -> JsonValue:
+    """The live service's sign-in link; with `new` one whose token only its receiver holds.
+
+    So removing that device signs nobody else out. A running service of an older hz has no such link and gives its one.
+
+    Raises:
+        HeinzelError: If the service says why there can't be another one.
+    """
+    answer: dict[str, JsonValue] = {}
+    if new:
+        with suppress(HeinzelError):
+            answer = control("link")
+        if answer.get("error") == "no-link":
+            raise HeinzelError(str(answer.get("problem")))
+    return answer.get("url") or control("open").get("url")
 
 
 def register_bridge(

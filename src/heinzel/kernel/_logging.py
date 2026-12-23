@@ -8,6 +8,8 @@ from heinzel.services.core._logging import (
     Outcome,
     Step,
     TextFormatter,
+    WordlessErrors,
+    broke,
     correlate,
     correlation_id,
     formatter,
@@ -16,6 +18,7 @@ from heinzel.services.core._logging import (
     record_fields,
     redact,
     step,
+    wordless_errors,
 )
 from heinzel.services.core._logging import ROOT as _ROOT
 
@@ -29,6 +32,8 @@ __all__ = [
     "Outcome",
     "Step",
     "TextFormatter",
+    "WordlessErrors",
+    "broke",
     "correlate",
     "correlation_id",
     "formatter",
@@ -37,4 +42,5 @@ __all__ = [
     "record_fields",
     "redact",
     "step",
+    "wordless_errors",
 ]

@@ -27,7 +27,6 @@ const ALLOWED: Record<string, string> = {
   "help.stuckBody": "the help page's last resort; follow-up: a Run doctor button",
   "token.missingTitle": "no session yet: the app cannot run anything for a page without its token",
   "token.missing": "no session yet: the app cannot run anything for a page without its token",
-  "token.refused": "no session yet: the app cannot run anything for a page without its token",
   "splash.unreachableCommand": "hz is not running, so no button can start it",
   "splash.pasteLabel": "hz is not running in this page yet; it names the link the server printed",
   "splash.pasteProblem": "hz is not running in this page yet; it names the link the server printed",
@@ -38,6 +37,7 @@ const ALLOWED: Record<string, string> = {
   "run.dialogTitle": "the terminal panel's own controls",
   "run.review": "the terminal panel's own controls",
   "run.aria": "the terminal panel's own controls",
+  "run.putAria": "the terminal panel's own controls",
   "device.paired": "names the server whose link paired this browser",
   "device.forgetHint": "names the server whose link pairs this browser again",
 };

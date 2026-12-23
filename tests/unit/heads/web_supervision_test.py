@@ -7,8 +7,10 @@ from pathlib import Path
 import pytest
 
 from heinzel.heads.web import _supervision
+from heinzel.heads.web._sign_ins import FULL
 from heinzel.kernel import HeinzelError
 from heinzel.modules.system.lifecycle import _supervision as lifecycle_supervision
+from heinzel.modules.system.lifecycle import _web_support
 
 pytestmark = pytest.mark.unit
 
@@ -35,7 +37,7 @@ def test_publication_failure_keeps_shutdown_and_sanitizes_error(caplog, monkeypa
         12345,
         "b" * 32,
         "0.9.14",
-        "#token=secret",
+        lambda: "#token=secret",
         lambda: None,
         lambda: stopped.append(True),
     )
@@ -50,6 +52,28 @@ def test_publication_failure_keeps_shutdown_and_sanitizes_error(caplog, monkeypa
     assert "private-error-body" not in caplog.text
     assert "/private/example" not in caplog.text
     assert "#token=" not in caplog.text
+
+
+def test_a_link_to_hand_on_comes_from_the_service_or_with_its_reason():
+    def service(answers):
+        def control(command):
+            if command not in answers:  # an older hz answers without its identity, which is refused
+                raise HeinzelError(command)
+            return answers[command]
+
+        return control
+
+    own = {"open": {"url": "own"}}
+    assert _web_support.sign_in_link(service(own | {"link": {"url": "new"}}), new=True) == "new"
+    assert _web_support.sign_in_link(service(own | {"link": {"url": "new"}}), new=False) == "own"
+    assert _web_support.sign_in_link(service(own), new=True) == "own"
+
+    def full():
+        raise HeinzelError(FULL)
+
+    with pytest.raises(HeinzelError, match="hz ui serve --devices"):
+        _web_support.sign_in_link(service(own | {"link": lifecycle_supervision._link(full)}), new=True)
+    assert lifecycle_supervision._link(lambda: "new") == {"url": "new"}
 
 
 def _write_stderr(log_dir: Path) -> None:

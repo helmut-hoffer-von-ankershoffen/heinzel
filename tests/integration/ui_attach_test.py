@@ -57,7 +57,7 @@ def test_attach_registers_the_desktop_bridge_token_with_the_live_server(service)
         port=port,
         instance=INSTANCE,
         version="1.2.3",
-        url=f"http://127.0.0.1:{port}/#token={TOKEN}",
+        url=lambda: f"http://127.0.0.1:{port}/#token={TOKEN}",
         restart=lambda: None,
         register_bridge=slot.register,
     )

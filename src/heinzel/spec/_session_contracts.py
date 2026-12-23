@@ -65,7 +65,8 @@ class ActionGate:
         """Record `call` as waiting for the person's confirmation and return its id; nothing runs.
 
         Raises:
-            NotImplementedError: Always; the providing module stores proposals with its sessions.
+            NotImplementedError: Always; the providing module stores proposals with its sessions, and refuses with
+                `PersonOnlyError` what no chat may do.
         """
         raise NotImplementedError
 

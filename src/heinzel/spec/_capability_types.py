@@ -204,6 +204,12 @@ def _calendar_location(protocol: object) -> dict[str, Mode]:
     return {"set_working_location": "write"} if callable(getattr(protocol, "set_working_location", None)) else {}
 
 
+def _calendar_event(sources: object) -> dict[str, Callable[..., object]]:
+    """The read of one event, when the `CalendarSources` the process holds has it; an older one doesn't."""
+    read = getattr(sources, "event", None)
+    return {"event": read} if callable(read) else {}
+
+
 def _chat_person(protocol: object) -> dict[str, Mode]:
     """`message_person` as a write, when the `Chat` the process holds has it.
 
@@ -270,6 +276,7 @@ def _capabilities(held: Mapping[str, Any]) -> Mapping[str, Capability]:
                         {
                             "calendars": held["CalendarSources"].calendars,
                             "events_for": held["CalendarSources"].events_for,
+                            **_calendar_event(held["CalendarSources"]),
                         }
                     ),
                     checks=MappingProxyType({("free_busy", "people"): held["free_busy_people"]}),

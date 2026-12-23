@@ -7,12 +7,20 @@ A Decline makes hz quiet: it holds the same way while its calendar fails, but a 
 still says after `BRIDGE` what it said before, or a meeting that has moved. When in doubt, announce.
 """
 
+__lazy_modules__ = [
+    "heinzel.modules.org._attention_clock",
+]
+
 from datetime import datetime, timedelta
 from typing import Literal
 
+from pydantic import BaseModel, Field
+
 from heinzel import Event
+from heinzel.modules.org._attention_clock import set_right
 from heinzel.modules.org._attention_store import Store
 from heinzel.services.core._attention import MOVED_FAR, UNKNOWN, CalendarEvents, Given, anchor_of
+from heinzel.services.core._remembered import remembered
 
 BRIDGE = timedelta(minutes=2)
 """How long a Decline given here holds against a calendar that still says what it said before."""
@@ -21,6 +29,27 @@ CLAIM = timedelta(minutes=3)
 FORGOTTEN = timedelta(days=400)
 """An answer to a meeting that never came into view is dropped after this long."""
 Answer = Literal["accepted", "tentative", "declined"]
+
+
+class CalendarAnswered(BaseModel):
+    """The answer an invitation has now."""
+
+    event: str = Field(description="The invitation's id.")
+    response: Literal["accepted", "tentative", "declined"] = Field(description="Your answer.")
+    written: bool = Field(description="Whether the calendar was written; false when it had this answer already.")
+    moved: "MovedTo | None" = Field(
+        default=None, description="Its times now, when they are not the ones you saw: nothing was answered."
+    )
+    checked: bool = Field(
+        default=True, description="Whether its time was read again before the answer; false when it couldn't be."
+    )
+
+
+class MovedTo(BaseModel):
+    """When an invitation is now."""
+
+    start: int = Field(description="Its start, in epoch seconds.")
+    end: int = Field(description="Its end, in epoch seconds.")
 
 
 type Said = tuple[str | None, int]
@@ -65,6 +94,7 @@ def settle(store: Store, meeting: str, *, done: bool, now: datetime) -> None:
 
 def believe(store: Store, found: CalendarEvents, now: datetime) -> None:
     """Let the calendar speak: drop each answer that a fresh read of its meeting confirms or contradicts."""
+    set_right(store, now)
     for meeting, held in list(store.answers.items()):
         if held.sending and _age(held, now) >= CLAIM:
             _put(store, meeting, held.before)
@@ -109,4 +139,6 @@ def _put(store: Store, meeting: str, held: Given | None) -> None:
 
 
 def _age(held: Given, now: datetime) -> timedelta:
-    return timedelta(seconds=now.timestamp() - held.at)
+    """How long ago it was given; one from a clock that was ahead holds nothing back."""
+    at = remembered(held.at, now.timestamp())
+    return FORGOTTEN if at is None else timedelta(seconds=now.timestamp() - at)

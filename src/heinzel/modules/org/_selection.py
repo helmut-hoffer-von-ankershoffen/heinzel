@@ -29,6 +29,13 @@ class Excluded(BaseModel):
     adapters: dict[str, list[Annotated[str, Field(min_length=1, max_length=MAX_ID)]]] = Field(default_factory=dict)
 
 
+class CalendarChosen(BaseModel):
+    """The calendars switched off for one adapter, as now kept."""
+
+    adapter: str = Field(description="The adapter whose calendar ids these are.")
+    excluded: list[str] = Field(description="Ids of the calendars that are not read; all others are.")
+
+
 class CalendarChoice:
     """The calendars switched off, in `org/calendar-selection.json` of the state directory."""
 

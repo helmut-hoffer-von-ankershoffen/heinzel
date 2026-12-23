@@ -57,7 +57,7 @@ from heinzel.kernel._browser import BROWSER_MODULE, BrowserCaller, PageImage, br
 from heinzel.kernel._logging import log_event
 from heinzel.kernel.ai._agent_writes import caller_or_none
 from heinzel.modules.system.runner.chat._models import ChatAction, ChatContext, ChatMessage, ChatSession, ChatSettings
-from heinzel.modules.system.runner.chat._policy import guarded_settings, refusal
+from heinzel.modules.system.runner.chat._policy import SettingNames, limited, refusal
 from heinzel.modules.system.runner.chat._retry import completed_retry, guard_check_in_retry
 from heinzel.modules.system.runner.chat._store import MAX_MESSAGES, ChatStore, dumps, now
 
@@ -903,7 +903,7 @@ class ChatService:
         """
         session, action = chat.id, found.id
         operation = self._operation(chat, found)
-        if reason := refusal(found.module, found.operation, found.arguments, guarded_settings(self._kernel)):
+        if reason := refusal(found.module, found.operation, found.arguments, SettingNames.of(self._kernel)):
             msg = f"Not run: {reason}"
             raise HeinzelError(msg)
         # Only the operation's own parameters: a key naming an injected service would replace it.
@@ -941,7 +941,7 @@ class ChatService:
         self._store.save(chat)
         self._store.remove_mcp_approval(session, action)
         try:
-            value = self._invoke_confirmed(session, found, operation, arguments, confirmation)
+            value = limited(self._kernel, self._invoke_confirmed, session, found, operation, arguments, confirmation)
             text = (
                 "The notification was queued; it may be held by local policy and is not confirmed shown."
                 if found.module == "heinzel" and found.operation == "queue-agent-notification" and value == "recorded"

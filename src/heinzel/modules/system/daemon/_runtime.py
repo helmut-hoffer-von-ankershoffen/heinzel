@@ -31,6 +31,7 @@ from pydantic import ValidationError
 
 from heinzel import HeinzelError
 from heinzel.modules.system.daemon._models import LogLine
+from heinzel.services.core._error_kind import broke
 
 COMMAND_TIMEOUT = 60
 """Seconds launchctl, systemctl and uv may take; they answer in milliseconds unless something is broken."""
@@ -50,6 +51,8 @@ class Outcome:
     """What the job returned."""
     error: str | None = None
     """What went wrong, or None."""
+    logged: str | None = None
+    """What the log says of the exception behind `error`: its kind and where."""
     abandoned: threading.Thread | None = None
     """The thread of a job that overran its timeout and may still be running."""
 
@@ -67,8 +70,13 @@ def run(command: Sequence[str]) -> subprocess.CompletedProcess[str]:
 
 
 def describe(exc: BaseException) -> str:
-    """One line for a receipt: a HeinzelError's message, anything else with its type, since it is a bug."""
-    return str(exc) if isinstance(exc, HeinzelError) else f"{type(exc).__name__}: {exc}"
+    """One line for a receipt: a HeinzelError's message; of anything else, a bug, its kind and where, no words.
+
+    Except of a module that can't be loaded: those words name the module.
+    """
+    if isinstance(exc, ImportError):
+        return f"{type(exc).__name__}: {exc}"
+    return str(exc) if isinstance(exc, HeinzelError) else broke(exc)
 
 
 def within(func: Callable[[], object], seconds: float) -> Outcome:
@@ -84,7 +92,7 @@ def within(func: Callable[[], object], seconds: float) -> Outcome:
         try:
             results.append(Outcome(value=func()))
         except BaseException as exc:  # noqa: BLE001 - a job's failure is recorded in its receipt, never raised
-            results.append(Outcome(error=describe(exc)))
+            results.append(Outcome(error=describe(exc), logged=broke(exc)))
 
     context = contextvars.copy_context()
     thread = threading.Thread(target=context.run, args=(target,), name="hz-job", daemon=True)

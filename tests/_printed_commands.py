@@ -41,8 +41,8 @@ HOLE = "{}"
 COMING = "coming in the next release"
 _NOUN = """
 after again and answered answers app application are at backend before but came can cannot cant could did didnt does
-doesnt exited for from grants has here in installs instead is isnt it itself keeps may must needs never no now of on
-only or owns printed refused reports repository restarts right runs says service set shows so that then through to
+doesnt exited for from grants has here in installs instead is isnt it itself keeps may must names needs never no now of
+on only or owns printed refused reports repository restarts right runs says service set shows so that then through to
 tries until uses was went when which while will with without
 """
 PROSE = frozenset(_NOUN.split())
@@ -395,6 +395,8 @@ def _in_shell(text: str, file: str, line: int) -> Iterator[Printed]:
 
 PAST = ("CHANGELOG.md", "docs/adr/", "docs/research/", "research/", "docs/CLI_REFERENCE.md")
 """What was true when it was written (changes, decisions, research), and the reference, which is made from the tree."""
+NAMES = frozenset({"web/src/lib/readOnlyCommands.ts"})
+"""Lists of commands by name: nobody is told to run them as they stand there."""
 MADE_UP = ("tests/", "desktop/e2e/", "web/e2e/", "web/src/test/", "apple/tests/", "src/heinzel/heads/web/static/")
 
 
@@ -464,7 +466,8 @@ def read(name: str) -> Iterator[Printed]:
         source = source.replace('"$hz" ', "hz ")
     if re.search(r"\bhz\b|COMMAND", source):
         found = READERS[kind](source, name)
-        yield from (replace(one, told=False) for one in found) if name.startswith("scripts/") else found
+        named = name.startswith("scripts/") or name in NAMES
+        yield from (replace(one, told=False) for one in found) if named else found
 
 
 @cache

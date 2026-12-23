@@ -12,6 +12,7 @@ from fastapi.responses import JSONResponse, PlainTextResponse, RedirectResponse
 from pydantic import BaseModel
 
 from heinzel import CurrentUser
+from heinzel.heads import _kit
 from heinzel.kernel import AiAccessWebAttempt, AiAccessWebSignIn
 
 if TYPE_CHECKING:
@@ -23,7 +24,6 @@ START = "/ai/access/chatgpt-sign-in"
 CALLBACK = "/auth/callback"
 FINISHED = "/auth/chatgpt-finished"
 _CALLBACK_QUERY_LIMIT = 8192
-_PROXY_HEADERS = ("forwarded", "x-forwarded-for", "x-forwarded-host", "x-forwarded-proto", "x-forwarded-port")
 SIGN_IN_TIMEOUT = 300.0
 _NO_STORE = {"Cache-Control": "no-store"}
 logger = logging.getLogger(__name__)
@@ -44,7 +44,7 @@ def _local(request: Request, port: int | None) -> bool:
         and request.client.host == "127.0.0.1"
         and request.url.scheme == "http"
         and request.headers.getlist("host") == [f"127.0.0.1:{port}"]
-        and not any(name in request.headers for name in _PROXY_HEADERS)
+        and not any(name in request.headers for name in _kit.PROXY_HEADERS)
     )
 
 

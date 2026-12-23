@@ -20,11 +20,12 @@ from heinzel import HeinzelError
 from heinzel.modules.ai import _usage as usage
 from heinzel.modules.heinzel._input_cursor import InputCursors, Row
 from heinzel.modules.org._selection import CalendarChoice
+from heinzel.modules.system.client._access import DeviceAccess
 from heinzel.modules.system.client._mcp_tokens import McpTokens
 from heinzel.modules.system.notify._store import Store
 from heinzel.modules.system.skill._export import Exporter
 from heinzel.modules.system.write import _service as write
-from heinzel.services.core._durable_state import load
+from heinzel.services.core._durable_state import StateUnreadableError, load
 from heinzel.services.session._self_chat_ledger import SelfChatLedger
 
 pytestmark = pytest.mark.unit
@@ -204,6 +205,45 @@ def test_a_damaged_file_is_kept_beside_the_new_one_once_with_its_date(tmp_path: 
     tokens.create("three", "read")  # whole again: nothing more is copied
     assert len(list(tmp_path.glob("mcp-tokens.json.damaged-*"))) == 1
     assert len(_json(tokens.path)) == 2
+
+
+def test_removing_a_device_never_costs_anybody_elses_tokens(tmp_path: Path, monkeypatch: pytest.MonkeyPatch):
+    """Its tokens go; the others and an entry of a newer hz stay, also when the list can't be read right then."""
+    tokens = McpTokens(tmp_path)
+    tokens.create("phone", "read", made_on="device:1")
+    tokens.create("mac", "write", made_on="cli")
+    newer = {"id": "x", "scope": "admin"}
+    tokens.path.write_text(json.dumps([*_json(tokens.path), newer]), encoding="utf-8")
+    whole = tokens.path.read_bytes()
+    seen = tokens.tokens()
+    monkeypatch.setattr(McpTokens, "tokens", lambda _self: seen)  # the look before the change succeeds
+    _arm(monkeypatch, tokens.path)
+    tokens.revoke_all_of({"1"})
+    assert tokens.path.read_bytes() == whole
+    tokens.revoke_all_of({"1"})
+    assert [row.get("actor") or row for row in _json(tokens.path)] == ["mac", newer]
+
+
+def test_a_device_that_went_unused_stays_known_while_its_tokens_cannot_be_read(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+):
+    """The look said "no tokens there": hz forgot the device, which ended the tokens it promised to keep."""
+    tokens = McpTokens(tmp_path)
+    tokens.create("phone", "read", made_on="device:1")
+    tokens.create("mac", "write", made_on="cli")
+    newer = {"id": "x", "scope": "admin"}
+    tokens.path.write_text(json.dumps([*_json(tokens.path), newer]), encoding="utf-8")
+    whole = tokens.path.read_bytes()
+    forgotten: list[set[str]] = []
+    devices = SimpleNamespace(unused=lambda: [SimpleNamespace(id="1")], forget=forgotten.append)
+    access = DeviceAccess(devices, tokens)  # type: ignore[arg-type]
+    _arm(monkeypatch, tokens.path)
+    with pytest.raises(StateUnreadableError):
+        access.let_unused_go(lambda _due: None)
+    assert (tokens.path.read_bytes(), forgotten) == (whole, [])
+    _, kept = access.let_unused_go(lambda _due: None)
+    assert (kept, forgotten) == (["phone (read)"], [{"1"}])
+    assert [row.get("made_on", row) for row in _json(tokens.path)] == [None, "cli", newer]
 
 
 def test_a_list_nested_too_deeply_is_damaged_like_any_other(tmp_path: Path):

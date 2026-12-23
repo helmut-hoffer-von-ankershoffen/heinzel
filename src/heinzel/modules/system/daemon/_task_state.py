@@ -10,6 +10,7 @@ from datetime import datetime, timedelta
 from typing import Literal
 
 from heinzel import CatchUp
+from heinzel.services.core._remembered import SLIP, remembered
 
 TRIAL_AFTER = timedelta(hours=1)
 """How long after its last run a task that was quarantined only for running too long may get one trial run.
@@ -64,6 +65,16 @@ class TaskState:
         if self.last_end is None or self.last_end > now:  # a clock that was ahead must not hold it for days
             return now
         return max(now, self.last_end + TRIAL_AFTER)
+
+    def set_right(self, now: datetime, longest: timedelta) -> None:
+        """Drop the waits a clock that was ahead set: the calendar reminders would not start before that time comes.
+
+        Every wait begins as a run ends, and none is longer than `longest`.
+        """
+        if self.last_end is not None and remembered(self.last_end, now, -SLIP) is None:
+            self.restart_at = self.backoff_until = None
+        self.restart_at = remembered(self.restart_at, now, longest)
+        self.backoff_until = remembered(self.backoff_until, now, longest)
 
     def lift(self) -> None:
         """End the quarantine and the backoff."""

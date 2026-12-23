@@ -404,7 +404,8 @@ final class CountdownModel {
     }
 
     private var hiddenUntilNextStep: Bool {
-        guard let hiddenAt, object != nil else { return false }
+        // Put away at a time still to come: the clock was ahead then, and is right again. The steps come back.
+        guard let hiddenAt, object != nil, hiddenAt.timeIntervalSince(now) < 30 else { return false }
         return !stepped(since: hiddenAt)
     }
 
@@ -517,7 +518,10 @@ final class CountdownModel {
         case .stale(let response):
             invitations = response.invitation
             words = response.error ?? Self.changed
-        case .notSent(let response): words = response.error ?? "Not answered. It stays in your calendar."
+        case .notSent(let response):
+            words = response.error ?? "Not answered. It stays in your calendar."
+            // Its preview stays open, to try again; not when it may have gone out.
+            if act == .decline, response.unsure != true { declining = invitation }
         case .unknown: words = "That invitation is gone. Nothing was answered."
         default: words = "Not confirmed. Look in your calendar."
         }
@@ -667,7 +671,7 @@ final class CountdownModel {
     func toggleTitles() {
         let meeting = running ?? coming
         let end = meeting?.end ?? (object?.target ?? Int(now.timeIntervalSince1970)) + 3600
-        titlesFor = (!titlesHidden, meeting?.title ?? object?.current?.title, meeting?.start, Date(timeIntervalSince1970: TimeInterval(end)))
+        titlesFor = (!titlesHidden, meeting?.title ?? (object?.current?.title).map(AttentionPresentation.plain), meeting?.start, Date(timeIntervalSince1970: TimeInterval(end)))
         dismiss()
     }
 
@@ -675,7 +679,7 @@ final class CountdownModel {
     private func followTitles() {
         guard var held = titlesFor else { return }
         if let running, running.start == held.start { held.until = Date(timeIntervalSince1970: TimeInterval(running.end)) }
-        if let served, let title = served.current?.title, title == held.title, served.extended ?? 0 > 0 {
+        if let served, let title = served.current?.title, AttentionPresentation.plain(title) == held.title, served.extended ?? 0 > 0 {
             held.until = max(held.until, Date(timeIntervalSince1970: TimeInterval(served.target)))
         }
         titlesFor = held
@@ -904,7 +908,8 @@ final class CountdownModel {
     var tells: Bool {
         switch choice {
         case .late, .decline, .onmyway, .tell: true
-        case .extend: object?.choice(.extend)?.tells == true
+        // One that was to go out at once has a draft when it would do something else than it said.
+        case .extend: draft != nil || object?.choice(.extend)?.tells == true
         case .hide, .more, nil: false
         }
     }
@@ -927,8 +932,9 @@ final class CountdownModel {
     func send() async {
         guard let object, choice != nil else { return }
         if !tells {
-            if choice == .extend { await act(.extend(object, minutes: minutes)) }
-            if problem == nil { dismiss() }
+            let response = choice == .extend ? await act(.extend(object, minutes: minutes)) : nil
+            // It would do something else than the line said: that is shown first (`act` has said why).
+            if problem == nil, response?.draft == nil { dismiss() } else if let shown = response?.draft { draft = shown }
             return
         }
         guard let draft, !busy else { return }
@@ -991,9 +997,23 @@ final class CountdownModel {
             dismiss()
             say("It changed. Choose again.")
         case .notSent(let response):
+            let open = (choice, minutes)
             await take(response, to: action.id, refused: true)
-            // hz keeps the draft: it stays on screen, to be sent again or cancelled.
-            if optionDraft == nil { draft = response.draft ?? draft }
+            if response.unsure == true {
+                // It may have gone out: the button that sends it does not stay, the words say where to look.
+                optionDraft = nil
+                dismiss()
+                say(response.error ?? Self.unconfirmed)
+                return nil
+            }
+            // The draft to approve now stays on screen, to be sent or cancelled: hz's old one or, when it would do
+            // something else than was shown, a new one, also for a meeting that moved and is another object now.
+            if let held = optionDraft {
+                optionDraft = (response.object?.id ?? held.id, held.act, response.draft ?? held.draft)
+            } else {
+                draft = response.draft ?? draft
+                if choice == nil, response.draft != nil { (choice, minutes) = open }
+            }
             say(veilsMessage ? "Not sent." : response.error ?? "Not sent.")
         case .unknown:
             // hz answers 404 when this meeting is no longer the current one, e.g. after Ended.
@@ -1011,6 +1031,7 @@ final class CountdownModel {
             default: say("That didn't work (hz answered \(status)).")
             }
             await refresh()
+        case .unread(let words): say(words)
         case .unreachable:
             // Approving may have reached hz: only there it is not known.
             say(action.act == .approve ? Self.unconfirmed : "Can't reach hz right now. Nothing was sent.")
@@ -1718,7 +1739,8 @@ struct CountdownView: View {
         HStack(spacing: 6) {
             let title = object.current?.title ?? ""
             Text(model.unnamed ? "" : "Join or On my way ends "
-                 + (title == AttentionObject.thisMeeting ? "this meeting" : AttentionPresentation.short(title)))
+                 + (AttentionPresentation.plain(title) == AttentionObject.thisMeeting
+                    ? "this meeting" + AttentionPresentation.age(title) : AttentionPresentation.short(title)))
                 .font(.system(size: 12)).foregroundStyle(palette.sub).lineLimit(2)
                 .fixedSize(horizontal: false, vertical: true)
             Spacer(minLength: 0)
@@ -1903,8 +1925,8 @@ struct CountdownView: View {
                 } else if model.tells {
                     message(model.draft.map { Self.heading($0) } ?? "Preview", model.draft?.text ?? waiting)
                 } else {
-                    let end = max(Double(object.target), model.now.timeIntervalSince1970) + Double(model.minutes * 60)
-                    let told = object.aside(longer: model.minutes, end: Date(timeIntervalSince1970: end).formatted(date: .omitted, time: .shortened))
+                    let end = object.end(longer: model.minutes, now: model.now)
+                    let told = object.aside(longer: model.minutes, end: end.formatted(date: .omitted, time: .shortened))
                     message(told.heading, told.line)
                 }
                 if choice == .extend, let price = object.prices?.first(where: { $0.minutes == model.minutes }) {

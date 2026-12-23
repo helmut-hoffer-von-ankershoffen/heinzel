@@ -123,6 +123,15 @@ def test_a_request_without_a_token_or_with_a_wrong_one_is_refused_with_401(kerne
     assert status(kernel, tokens, {"Authorization": "Basic Zm9vOmJhcg=="}) == 401
 
 
+def test_the_server_of_its_own_says_503_too_while_the_list_of_devices_cant_be_read(kernel, tokens, tmp_path):
+    _, token = tokens.create("codex", "read", made_on="device:0a1b2c3d")
+    given = {"Authorization": f"Bearer {token}"}
+    assert status(kernel, tokens, given) == 401  # nobody is paired: the device was removed
+    (tmp_path / "web").mkdir()
+    (tmp_path / "web/devices.json").write_text("damaged", encoding="utf-8")
+    assert status(kernel, tokens, given) == 503
+
+
 def test_a_read_token_runs_a_read_only_tool(kernel, tokens, ran):
     _, token = tokens.create("codex", "read")
     assert call(kernel, tokens, token, "notes_show") == (False, "the notes")
@@ -169,6 +178,22 @@ def test_each_call_logs_its_actor_and_outcome_but_never_the_token(kernel, tokens
     logged = repr([r.__dict__ for r in audit.records])
     assert token not in logged
     assert record.sha256 not in logged
+
+
+def test_a_call_that_fails_leaves_no_words_in_the_audit(kernel, tokens, audit, monkeypatch):
+    _, token = tokens.create("codex", "read")
+
+    def failing(*_: object, **__: object) -> None:
+        msg = "No user ada@example.com"
+        raise HeinzelError(msg)
+
+    monkeypatch.setattr(mcp, "_run_for_agent", failing)
+    is_error, said = call(kernel, tokens, token, "notes_show")
+    assert is_error
+    assert "No user" in said, "an expected failure tells the agent why"
+    end = record_fields([r for r in audit.records if r.getMessage() == "mcp.http.call"][-1])
+    assert end["error"].startswith("HeinzelError at heinzel.")
+    assert "ada@example.com" not in repr([r.__dict__ for r in audit.records])
 
 
 def test_only_the_digest_is_stored_in_an_owner_only_file(tokens):

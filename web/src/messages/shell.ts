@@ -182,6 +182,8 @@ export const shell = {
   "run.openTerminal": "Open the terminal",
   "run.review": "Type into the terminal; press Enter there to run it",
   "run.aria": "Run {command} in the terminal",
+  "run.put": "Put into terminal",
+  "run.putAria": "Put into the terminal, without running it: {command}",
   "terminal.open": "Open a terminal",
   "terminal.show": "Show terminal",
   "terminal.close": "Close the terminal",
