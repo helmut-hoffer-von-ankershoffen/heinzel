@@ -135,6 +135,7 @@ async function pinnedInMore() {
   const trigger = within(popup).getByRole("button", { name: "Computer resources" });
   await user.click(trigger);
   expect(trigger).toHaveAttribute("aria-expanded", "true");
+  expect(screen.getByRole("region", { name: "Computer resources" })).toHaveFocus();
   return { user, resize, popup, trigger };
 }
 afterEach(() => vi.restoreAllMocks());
@@ -310,8 +311,19 @@ describe("single-instance overflow", () => {
     expect(action).toHaveFocus();
   });
 
+  it("keeps the focus in the pinned pane when the last items move out of More", async () => {
+    const { user, resize, popup, trigger } = await pinnedInMore();
+    await resize(500);
+    await waitFor(() => expect(popup).not.toBeInTheDocument());
+    expect(screen.getByRole("region", { name: "Computer resources" })).toHaveFocus();
+    await user.keyboard("{Escape}");
+    expect(trigger).toHaveAttribute("aria-expanded", "false");
+    expect(trigger).toHaveFocus();
+  });
+
   it("keeps the pinned trigger focused when the last items move out of More", async () => {
     const { user, resize, popup, trigger } = await pinnedInMore();
+    act(() => trigger.focus());
     await resize(500);
     await waitFor(() => expect(popup).not.toBeInTheDocument());
     expect(trigger).toHaveFocus();
@@ -321,6 +333,7 @@ describe("single-instance overflow", () => {
 
   it("returns focus to the pinned trigger when the footer was not shown yet during the move", async () => {
     const { user, resize, popup, trigger } = await pinnedInMore();
+    act(() => trigger.focus());
     // Between the phone and the desktop layout the footer has no box for a moment, and a browser refuses the focus.
     const refused = vi.spyOn(trigger, "focus").mockImplementationOnce(() => {});
     await resize(500);

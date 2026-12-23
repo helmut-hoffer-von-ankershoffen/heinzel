@@ -91,6 +91,8 @@ who calls it asks for `caller: Caller`; hz fills it in, and no argument can.
 A plugin's `direct` write is still proposed until the person allowed your plugin with
 `hz system write allow <plugin>`; `hz system write plugins` and `hz system doctor` show what waits. The yes names
 the operations of the installed version, so a later version that marks another operation `direct` waits again.
+What a chat may not do, none of your operations may when a chat calls it, a read neither: set what a project's `hz.toml`
+may not, or install code.
 
 ## Ask the person in words before a write
 

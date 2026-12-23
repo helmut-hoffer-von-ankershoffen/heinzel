@@ -486,6 +486,59 @@ private struct SyncedWorkspace: Codable {
     let token: String
 }
 
+/// A device signed in through iCloud shares that one sign-in with all the others, and widgets need one of their own.
+enum WorkspaceWidgetsNotice {
+    static func shows(source: RecentWorkspace.Source?, available: Bool, signedIn: Bool) -> Bool {
+        source == .iCloud && available && !signedIn
+    }
+
+    static func text(device: String) -> String {
+        "Widgets stay empty: this \(device) is signed in through iCloud only. To fill them, copy a sign-in link on your Mac and add it here with +."
+    }
+}
+
+/// When a listed workspace was removed on this device: an older sign-in from iCloud no longer counts here.
+enum WorkspaceForgotten {
+    static let key = "forgottenWorkspaces"
+
+    static func dates(_ stored: Data) -> [String: Date] {
+        (try? JSONDecoder().decode([String: Date].self, from: stored)) ?? [:]
+    }
+
+    static func dates(_ defaults: UserDefaults) -> [String: Date] { dates(defaults.data(forKey: key) ?? Data()) }
+}
+
+/// The workspace somebody signed out of or removed, until another one is opened: the list then says why it is there.
+struct WorkspaceLeft: Codable, Equatable {
+    enum Reason: String, Codable { case signedOut, removed }
+    static let key = "workspaceLeft"
+
+    let address: String
+    let name: String
+    let reason: Reason
+
+    var note: String {
+        switch reason {
+        case .signedOut: "You signed out of \(name)."
+        case .removed: "You removed \(name) from this list."
+        }
+    }
+
+    /// Its host refused what this device signed in with: removed there, or the sign-in ran out.
+    static func refused(_ name: String) -> String { "\(name) signed this device out. Open it again with a new sign-in link." }
+}
+
+/// What the iPhone and iPad app opens as it starts: the workspace a notification names, else the one used last. The list
+/// only when there is no such one: nothing known yet, several and none used, or the last one left by the person.
+enum WorkspaceStart {
+    /// `known`: every address; `rows`: one for each machine, as the list shows them.
+    static func opens(asked: String?, last: String, left: WorkspaceLeft?, known: [String], rows: [String]) -> String? {
+        if let asked, known.contains(asked) { return asked }
+        if known.contains(last) { return last }
+        return left == nil && rows.count == 1 ? rows[0] : nil
+    }
+}
+
 enum WorkspaceKeychain {
     private static let service = "team.heinzel.apple.workspace-sign-in.v1"
 
@@ -500,6 +553,15 @@ enum WorkspaceKeychain {
         #endif
         if let address { query[kSecAttrAccount as String] = address }
         return query
+    }
+
+    /// Whether a sign-in for `address` is there; nil while the Keychain can't say, as before the first unlock.
+    static func has(address: String) -> Bool? {
+        switch SecItemCopyMatching(query(address: address) as CFDictionary, nil) {
+        case errSecSuccess: true
+        case errSecItemNotFound: false
+        default: nil
+        }
     }
 
     private static func entry(address: String) -> SyncedWorkspace? {
@@ -919,6 +981,39 @@ enum WorkspaceRecoveryToggle {
         guard recovery.issue.canReconnectAutomatically else { return .none }
         if !recovery.paused { return .pause }
         return confirmed ? .resume : .reload
+    }
+}
+
+/// The open workspace cannot be reached: what becomes of its page.
+enum WorkspaceLoss {
+    /// Out of reach, the page stays with its last data and with whatever is being written in it. Only a host that
+    /// refuses this device, or is another one, takes its page away.
+    static func keepsPage(_ recovery: WorkspaceRemoteRecovery?) -> Bool {
+        recovery.map { !$0.issue.blocksSession && $0.issue != .interrupted } ?? false
+    }
+
+    /// Whether the list takes the page's place now: once, when the host first says no.
+    static func showsList(_ lost: WorkspaceRemoteRecovery, after before: WorkspaceRemoteRecovery?) -> Bool {
+        !keepsPage(lost) && (before == nil || keepsPage(before))
+    }
+
+    /// The line under a page that was kept: how old it is, and whether it comes back by itself.
+    static func notice(_ recovery: WorkspaceRemoteRecovery?, lastAnswer: Date?, now: Date,
+                       clock: (Date, Bool) -> String = { at, today in
+                           at.formatted(date: today ? .omitted : .abbreviated, time: .shortened)
+                       }) -> String? {
+        guard let recovery, keepsPage(recovery) else { return nil }
+        let age = lastAnswer.map { " · as of " + clock($0, Calendar.current.isDate($0, inSameDayAs: now)) } ?? ""
+        return "Offline" + age + (recovery.paused ? " · paused" : " · reconnecting…")
+    }
+
+    enum Return: Equatable { case ask, reload }
+
+    /// The host answers again, or the person wants to try. The kept page is asked; it is loaded again only when it is
+    /// dead (`unsentText` nil), or when asking did not help for a while and nothing written would be lost.
+    static func comeBack(asked: Bool, unsentText: Bool?) -> Return {
+        guard let unsentText else { return .reload }
+        return asked && !unsentText ? .reload : .ask
     }
 }
 

@@ -100,6 +100,7 @@ import { contributionPath } from "@/lib/navigation";
 import { openLink } from "@/lib/openLink";
 import { appCallFor } from "@/lib/operationCalls";
 import { requestOperation } from "@/lib/operationRun";
+import { usePaneFocus } from "@/lib/paneFocus";
 import { cn } from "@/lib/utils";
 import { knownZone, zoneClock, zoneTime } from "@/lib/zoneTime";
 
@@ -567,6 +568,9 @@ function SidebarStatusItem({
   const [open, setOpen] = useState(false);
   const closing = useRef<number | undefined>(undefined);
   const detailId = useId();
+  const box = useRef<HTMLDivElement>(null);
+  // It stands right after its button and describes it, so the focus stays there.
+  usePaneFocus({ open, pane: box, onClose: () => setOpen(false), into: "none" });
   // Closed a moment after the pointer leaves, so it can cross the gap up to the detail and its buttons.
   const show = () => {
     window.clearTimeout(closing.current);
@@ -592,12 +596,7 @@ function SidebarStatusItem({
   const more = detail.length > 0 || actions.length > 0;
   return (
     // biome-ignore lint/a11y/noStaticElementInteractions: hover only previews what the focusable button shows
-    <span
-      className={cn("relative min-w-0", compact ? "block" : "shrink")}
-      onMouseEnter={show}
-      onMouseLeave={hide}
-      onKeyDown={(event) => event.key === "Escape" && setOpen(false)}
-    >
+    <span className={cn("relative min-w-0", compact ? "block" : "shrink")} onMouseEnter={show} onMouseLeave={hide}>
       <button
         type="button"
         title={!more ? label : undefined}
@@ -617,6 +616,7 @@ function SidebarStatusItem({
       </button>
       {more && open && (
         <div
+          ref={box}
           id={detailId}
           role="tooltip"
           className={cn(
@@ -869,7 +869,14 @@ export function HeaderActions({ menu }: { menu?: HeaderMenu } = {}) {
     return (
       <>
         {menu.open && (
-          <AnchoredPopover anchor={menu.anchor} role="region" aria-label={t("top.more")} className="w-64" focusFirst>
+          <AnchoredPopover
+            anchor={menu.anchor}
+            role="region"
+            aria-label={t("top.more")}
+            className="w-64"
+            into="first"
+            onClose={menu.onSelect}
+          >
             {menu.children}
             {actions}
           </AnchoredPopover>

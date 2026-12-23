@@ -279,8 +279,9 @@ def _doubtful(
 ) -> set[str]:
     """The standard plugins to leave out because a damaged line may have removed them.
 
-    What is installed now decides: one that is not installed stays out. On a machine with no installation, only a
-    plugin named in a damaged line stays out (a history that can't be read at all names none).
+    What is installed now decides: one that is not installed stays out, also when hz stands there alone because every
+    plugin was removed. On a machine with no installation, `installed` names nothing, not even hz: then only a plugin
+    named in a damaged line stays out (a history that can't be read at all names none).
     """
     here = installed()
     if here:
@@ -461,6 +462,16 @@ def uv_executable() -> str:
 
 def existing_requirements(prefix: Path | None = None) -> list[str]:
     """Preserve independently added plugins when refreshing the standard app composition."""
+    return _tool_requirements(prefix)[1:]
+
+
+def installed_names() -> set[str]:
+    """What the standard tool holds now, hz itself included; nothing only where hz is not installed."""
+    return {canonicalize_name(Requirement(requirement).name) for requirement in _tool_requirements(None)}
+
+
+def _tool_requirements(prefix: Path | None) -> list[str]:
+    """The requirements of the uv tool, hz itself first; none where it is not installed."""
     if prefix is None:
         result = subprocess.run(  # noqa: S603 - fixed uv tool query, no shell
             [uv_executable(), "tool", "dir"],
@@ -473,8 +484,7 @@ def existing_requirements(prefix: Path | None = None) -> list[str]:
         if result.returncode:
             return []
         prefix = Path(result.stdout.strip()) / "heinzel"
-    requirements = Installation(Progress(), prefix=prefix).requirements()
-    return requirements[1:] if requirements else []
+    return Installation(Progress(), prefix=prefix).requirements() or []
 
 
 ARTIFACTS = "app-artifacts"
@@ -712,7 +722,7 @@ def main(argv: list[str] | None = None, *, newer_profile: AppProfile | None = No
         exclusions = excluded_plugins(
             history,
             {item.name for item in profile.artifacts},
-            lambda: {canonicalize_name(Requirement(r).name) for r in existing_requirements()},
+            installed_names,
         )
         selected = [item for item in profile.artifacts if item.name == "heinzel" or item.name not in exclusions]
         (sys.stdout if args.dry_run else sys.stderr).write(

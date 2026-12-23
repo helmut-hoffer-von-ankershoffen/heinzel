@@ -11,6 +11,7 @@
       "kind": "meeting"
     },
     "next": {
+      "id": "f507185d58e88666",
       "title": "Supplier review",
       "private": false,
       "place": null,
@@ -192,6 +193,7 @@
       "kind": "meeting"
     },
     "next": {
+      "id": "6167ac93f1833a99",
       "title": "Supplier review",
       "private": false,
       "place": "Room Linde (7) [Video Room]",
@@ -374,6 +376,7 @@
       "kind": "meeting"
     },
     "next": {
+      "id": "9f13c82e23649fa2",
       "title": "Supplier review",
       "private": false,
       "place": null,
@@ -1492,6 +1495,7 @@
       "kind": "meeting"
     },
     "next": {
+      "id": "6167ac93f1833a99",
       "title": "Supplier review",
       "private": false,
       "place": "Room Linde (7) [Video Room]",
@@ -2066,6 +2070,7 @@
     "next_start": 1796638200,
     "current": null,
     "next": {
+      "id": "6167ac93f1833a99",
       "title": "Supplier review",
       "private": false,
       "place": "Room Linde (7) [Video Room]",
@@ -2176,6 +2181,7 @@
     "next_start": 1796638200,
     "current": null,
     "next": {
+      "id": "6167ac93f1833a99",
       "title": "Supplier review",
       "private": false,
       "place": "Room Linde (7) [Video Room]",
@@ -2404,6 +2410,7 @@
     "next_start": 1796638200,
     "current": null,
     "next": {
+      "id": "6167ac93f1833a99",
       "title": "Supplier review",
       "private": false,
       "place": "Room Linde (7) [Video Room]",
@@ -2653,6 +2660,7 @@
       "kind": "meeting"
     },
     "next": {
+      "id": "f507185d58e88666",
       "title": "Supplier review",
       "private": false,
       "place": null,
@@ -2834,6 +2842,7 @@
       "kind": "meeting"
     },
     "next": {
+      "id": "f507185d58e88666",
       "title": "Supplier review",
       "private": false,
       "place": null,
@@ -3273,6 +3282,7 @@
     "next_start": 1796637600,
     "current": null,
     "next": {
+      "id": "f507185d58e88666",
       "title": "Supplier review",
       "private": false,
       "place": "1 Example Street, Exampleton",

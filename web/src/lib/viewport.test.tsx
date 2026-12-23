@@ -98,3 +98,28 @@ it("keeps a height-limited footer pane clear of its trigger even when the trigge
   expect(at.top + height).toBeLessThan(target.top);
   expect(popoverHeight({ ...target, top: 800, bottom: 824 })).toBeLessThanOrEqual(384);
 });
+
+it("shows the field being written in once the keyboard has taken its room, and only then", async () => {
+  const viewport = visible();
+  const field = document.body.appendChild(document.createElement("input"));
+  const shown = vi.fn();
+  field.scrollIntoView = shown;
+  field.focus();
+  const { unmount } = renderHook(() => useVisualViewport());
+  const settle = () => act(async () => new Promise((resolve) => requestAnimationFrame(() => resolve(undefined))));
+  // A browser's own bar slides away or back: the page stays where the person scrolled it.
+  viewport.height = 340;
+  viewport.dispatchEvent(new Event("resize"));
+  await settle();
+  expect(shown).not.toHaveBeenCalled();
+  viewport.height = 180;
+  viewport.dispatchEvent(new Event("resize"));
+  await settle();
+  expect(shown).toHaveBeenCalledExactlyOnceWith({ block: "nearest" });
+  viewport.height = 400;
+  viewport.dispatchEvent(new Event("resize"));
+  await settle();
+  expect(shown).toHaveBeenCalledTimes(1);
+  unmount();
+  field.remove();
+});

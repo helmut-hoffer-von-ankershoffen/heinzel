@@ -66,18 +66,23 @@ def test_a_value_a_project_file_may_not_set_comes_from_the_layer_below(make_kern
     assert (settings["command"].value, settings["command"].source) == ("mine", "user")
 
 
-def test_the_report_reads_the_files_afresh_so_a_change_shows_at_once(make_kernel, tmp_path):
+@pytest.mark.parametrize("scope", ["user", "project"])
+def test_the_report_reads_the_files_afresh_so_a_change_shows_at_once(make_kernel, tmp_path, monkeypatch, scope):
+    monkeypatch.setenv("HZ_CONFIG_HOME", str(tmp_path / "user"))
     module = Module("example", "x")
     module.settings(ExampleSettings)
-    project = tmp_path / "hz.toml"
-    project.write_text('[example]\ngreeting = "Hi"\n', encoding="utf-8")
+    path = tmp_path / ("hz.toml" if scope == "project" else "user/config.toml")
+    path.parent.mkdir(exist_ok=True)
+    path.write_text('[example]\ngreeting = "Hi"\n', encoding="utf-8")
     service = ConfigService(make_kernel(example=module, config=Config.load(tmp_path)))
-    project.write_text('[example]\ngreeting = "Moin"\nretries = "many"\n', encoding="utf-8")
+    path.write_text('[example]\ngreeting = "Moin"\nretries = "many"\n', encoding="utf-8")
     settings = {s.key: s for s in service.report().settings if s.section == "example"}
-    assert settings["greeting"].value == "Hi"  # a value the settings refuse keeps what was booted
-    project.write_text('[example]\ngreeting = "Moin"\n', encoding="utf-8")
+    # A value of the person's that the settings refuse keeps what was booted; a project's alone is ignored.
+    assert settings["greeting"].value == ("Hi" if scope == "user" else "Moin")
+    assert (settings["retries"].value, settings["retries"].source) == (3, "default" if scope == "project" else "user")
+    path.write_text('[example]\ngreeting = "Moin"\n', encoding="utf-8")
     settings = {s.key: s for s in service.report().settings if s.section == "example"}
-    assert (settings["greeting"].value, settings["greeting"].source) == ("Moin", "project")
+    assert (settings["greeting"].value, settings["greeting"].source) == ("Moin", scope)
 
 
 def test_a_value_with_no_json_form_is_refused_not_written_as_text(make_kernel, tmp_path):

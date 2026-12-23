@@ -1,4 +1,5 @@
 import { useOverlayTarget } from "@/lib/overlayTarget";
+import { usePaneFocus } from "@/lib/paneFocus";
 import { viewportBounds, watchViewport } from "@/lib/viewport";
 // The left sidebar: home and search on top, the navigation tree in the middle, profile and settings at the bottom.
 // Collapsed, it becomes a rail of icons with the same screens in the same order.
@@ -553,20 +554,11 @@ function Footer({
     const close = (event: MouseEvent) => {
       if (!ref.current?.contains(event.target as Node) && !menu.current?.contains(event.target as Node)) setOpen(false);
     };
-    const onKey = (event: KeyboardEvent) => {
-      if (event.key === "Escape") {
-        setOpen(false);
-        trigger.current?.focus();
-      }
-    };
     window.addEventListener("mousedown", close);
-    window.addEventListener("keydown", onKey);
-    return () => {
-      window.removeEventListener("mousedown", close);
-      window.removeEventListener("keydown", onKey);
-    };
+    return () => window.removeEventListener("mousedown", close);
   }, [open]);
   const close = () => setOpen(false);
+  usePaneFocus({ open, shown: at !== null, pane: menu, opener: trigger, onClose: close, into: "first" });
   return (
     <div
       ref={ref}

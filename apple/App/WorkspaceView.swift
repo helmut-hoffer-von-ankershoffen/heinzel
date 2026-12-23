@@ -25,6 +25,9 @@ struct WorkspaceView: WebRepresentable {
 
     let endpoint: Endpoint
     let isObscured: Bool
+    #if os(iOS)
+    var surroundings = PageSurroundings()
+    #endif
     var registerPage: (WKWebView) -> Void = { _ in }
     var reportsWidgetActivity = false
     var isSelected: () -> Bool = { true }
@@ -33,6 +36,7 @@ struct WorkspaceView: WebRepresentable {
     var isMenuWorkspaceCurrent: () -> Bool = { false }
     var openWorkspaceChooser: () -> Bool = { false }
     var selectedWorkspaceName: () -> String? = { nil }
+    var severalWorkspaces: () -> Bool = { false }
     var machineWorkspaces: () -> [MachineWorkspace] = { [] }
     var isEnrollmentViewCurrent: () -> Bool = { false }
     var chatRequest: HeinzelChatRequest?
@@ -56,7 +60,8 @@ struct WorkspaceView: WebRepresentable {
         Navigation(endpoint: endpoint, isSelected: isSelected, requiresVerification: requiresVerification, ready: ready, reportHostName: reportHostName, reportBackendVersion: reportBackendVersion,
                    reportWidgetBackendUnsupported: reportWidgetBackendUnsupported, reportError: reportError,
                    isWidgetWorkspaceCurrent: isWidgetWorkspaceCurrent, isMenuWorkspaceCurrent: isMenuWorkspaceCurrent,
-                   selectedWorkspaceName: selectedWorkspaceName, openWorkspaceChooser: openWorkspaceChooser,
+                   selectedWorkspaceName: selectedWorkspaceName, severalWorkspaces: severalWorkspaces,
+                   openWorkspaceChooser: openWorkspaceChooser,
                    machineWorkspaces: machineWorkspaces,
                    isEnrollmentViewCurrent: isEnrollmentViewCurrent)
     }
@@ -66,7 +71,9 @@ struct WorkspaceView: WebRepresentable {
         configuration.allowsInlineMediaPlaybackIfSupported()
         // The player's Full screen button takes the artwork or video element itself full screen (myc3g).
         configuration.preferences.isElementFullscreenEnabled = true
-        #if os(macOS)
+        #if os(iOS)
+        PageSurroundings.prepare(configuration)
+        #else
         // The page itself starts sound only on a click, or on start for what the person chose before (5325r): the
         // restored soundscape and the system audio analyser must not wait for another click.
         configuration.mediaTypesRequiringUserActionForPlayback = []
@@ -175,6 +182,7 @@ struct WorkspaceView: WebRepresentable {
                 const workspaces = Object.freeze({
                     currentName: () => window.webkit.messageHandlers.heinzelWorkspaces.postMessage('workspace-name'),
                     open: () => window.webkit.messageHandlers.heinzelWorkspaces.postMessage('workspaces'),
+                    several: () => window.webkit.messageHandlers.heinzelWorkspaces.postMessage('workspace-several'),
                     machines: () => window.webkit.messageHandlers.heinzelWorkspaces.postMessage('machines'),
                     machine: (id, kind) => window.webkit.messageHandlers.heinzelWorkspaces.postMessage({ action: 'machine', id, kind })
                 });
@@ -217,6 +225,10 @@ struct WorkspaceView: WebRepresentable {
         view.uiDelegate = context.coordinator
         view.allowsBackForwardNavigationGestures = true
         #if os(iOS)
+        configuration.userContentController.addUserScript(WKUserScript(
+            source: PageSurroundings.rules, injectionTime: .atDocumentStart, forMainFrameOnly: true, in: .defaultClient
+        ))
+        context.coordinator.surroundings = surroundings
         context.coordinator.observeBackground(of: view, onChange: appearance)
         #endif
         view.load(URLRequest(url: endpoint.url))
@@ -343,6 +355,7 @@ struct WorkspaceView: WebRepresentable {
     func updateUIView(_ view: WKWebView, context: Context) {
         view.accessibilityElementsHidden = isObscured
         view.isUserInteractionEnabled = !isObscured
+        context.coordinator.surroundings = surroundings
         updateWidgetActivity(context.coordinator)
     }
     static func dismantleUIView(_ view: WKWebView, coordinator: Navigation) { coordinator.close(view) }

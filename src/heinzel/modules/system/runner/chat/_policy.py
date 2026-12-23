@@ -5,19 +5,27 @@ install or run code of someone else's choosing, or that change what runs, what a
 spend, are refused when the agent proposes them and again at confirm; the person runs them in a terminal, where they
 type what they mean (ADR 0045).
 
-The names here refuse early, with a sentence. What holds is checked at the act itself: while a confirmed action runs,
-the configuration writer and the installer ask `setting_refusal` (`heinzel.services.core._chat_limits`), so an operation
-that is not listed, a plugin's too, can't write a guarded setting or install code either.
+The names here refuse early, with a sentence. What holds is checked at the act itself: while a confirmed action runs, or
+any operation of a plugin, in their threads too, the configuration writer and the installer ask `setting_refusal`
+(`heinzel.services.core._guarded_settings`), so an operation that is not listed can't write a guarded setting or install
+code either.
 """
-
-from collections.abc import Callable
-from dataclasses import dataclass
 
 from pydantic import JsonValue
 
-from heinzel import HeinzelError, Kernel
-from heinzel.services.core._chat_limits import confirmed_in_chat
-from heinzel.services.core._config_problem import tables_of
+from heinzel import HeinzelError
+from heinzel.services.core._guarded_settings import SettingNames, canonical, limited, setting_refusal
+
+__all__ = [
+    "NEVER",
+    "NOT_FROM_A_CHAT",
+    "SettingNames",
+    "guarded_settings",
+    "limited",
+    "refusal",
+    "setting_refusal",
+    "written_keys",
+]
 
 NOT_FROM_A_CHAT = frozenset(
     {
@@ -54,73 +62,10 @@ NOT_FROM_A_CHAT = frozenset(
 )
 """Operations that install code, store secrets, schedule runs or write a guarded setting under another name. A new write
 an agent head offers is either here or reviewed as harmless in `tests/unit/modules/runner_chat_limits_test.py`."""
-GUARDED_SETTINGS = (
-    "hz.",
-    "capabilities.",
-    "system.runner.",
-    "system.credential.",
-    "system.daemon.",
-    "heinzel.",
-    "workflow.",
-    "team.",
-    "system.agent.",
-    "system.changelog.",
-    "system.plugin.",
-)
-"""Settings a chat may not change, by any operation: what runs, where it comes from, with which tools, bindings, caps.
-Of the others it may change only what a project `hz.toml` may (`allowed_in_project`, plugins' too): what a repository
-someone else controls may not decide, an agent may not either, and what nobody said anything about counts as that."""
-
-
-def canonical(name: str) -> str:
-    """The one form modules, operations and settings are compared in: names differ in dash, underscore and case."""
-    return name.strip().lower().replace("-", "_")
-
-
 NEVER = frozenset((canonical(module), canonical(operation)) for module, operation in NOT_FROM_A_CHAT)
-
-
-@dataclass(frozen=True, slots=True)
-class SettingNames:
-    """The settings this hz has, and those of them a chat may change, in `canonical` form."""
-
-    known: frozenset[str]
-    harmless: frozenset[str]
-
-    @classmethod
-    def of(cls, kernel: Kernel) -> "SettingNames":
-        """Of every module and plugin installed."""
-        known: set[str] = set()
-        harmless: set[str] = set()
-        for model, section in tables_of(kernel):  # the models only: one wrong value stops no chat
-            known |= {canonical(f"{section}.{name}") for name in model.model_fields}
-            harmless |= {
-                canonical(f"{section}.{name}") for name in frozenset(model.model_fields) - model.user_only_fields()
-            }
-        return cls(frozenset(known), frozenset(harmless))
-
 
 guarded_settings = SettingNames.of
 """The name under which a chat of an hz that has just replaced its own files asks for them."""
-
-
-def setting_refusal(key: str, names: SettingNames | None = None) -> str | None:
-    """Why a chat may not write or remove the setting `key`, or None when it may."""
-    name = canonical(key)
-    if name.startswith(GUARDED_SETTINGS) or (names is not None and name not in names.harmless):
-        return (
-            f"The setting {key.strip()} decides what runs, where it comes from, what it may spend or who you are, so a "
-            "chat can't change it; the person can change it in a terminal with `hz system config set KEY VALUE` or "
-            "`hz system config unset KEY`."
-        )
-    return None
-
-
-def limited[**P, T](kernel: Kernel, run: Callable[P, T], *args: P.args, **kwargs: P.kwargs) -> T:
-    """Run what a person confirmed in a chat: whatever it does, it writes no guarded setting and installs nothing."""
-    names = SettingNames.of(kernel)
-    with confirmed_in_chat(lambda key: setting_refusal(key, names)):
-        return run(*args, **kwargs)
 
 
 def written_keys(arguments: dict[str, JsonValue]) -> list[str]:

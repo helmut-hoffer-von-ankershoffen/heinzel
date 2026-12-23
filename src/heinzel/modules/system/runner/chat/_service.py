@@ -27,8 +27,6 @@ from pathlib import Path
 from typing import TYPE_CHECKING, Any, Literal
 from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
-from pydantic_core import to_jsonable_python
-
 from heinzel import (
     AgentResult,
     AgentRunner,
@@ -956,7 +954,7 @@ class ChatService:
                 if found.module == "heinzel" and found.operation == "approve-agent-schedule"
                 else "The contract acceptance was recorded. No schedule or access was activated."
                 if found.module == "heinzel" and found.operation == "accept-agent-contract"
-                else redact_emails(dumps(to_jsonable_python(value, fallback=str)))
+                else redact_emails(dumps(value))
             )  # The resulting action message may later be sent to a model.
             found.status, found.result = (
                 ("uncertain" if found.operation == "queue-agent-notification" and value == "uncertain" else "done"),

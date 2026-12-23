@@ -31,7 +31,7 @@ import platformdirs
 from pydantic import ValidationError
 from pydantic_settings import EnvSettingsSource
 
-from heinzel.services.core._refused_value import other_values, without_value
+from heinzel.services.core._refused_value import NOT_VALID, other_values, without_value
 from heinzel.spec._config import (
     APP_NAME,
     FILENAME,
@@ -160,26 +160,102 @@ class Config:
     def settings[S: ModuleSettings](self, model: type[S], section: str, *, renamed_from: str | None = None) -> S:
         """Build `model` from this configuration's `section` and the section's environment variables.
 
-        A project file sets only the fields in `model.allowed_in_project`; the others keep the other files' values. With
-        `renamed_from`, the section's old name, the old table and its `HZ_<OLD>__*` variables fill in every key the
-        new ones don't set, for the one release a renamed module reads both (ADR 0051).
+        A project file sets only the fields in `model.allowed_in_project`, and those only to values that fit
+        (`refused_in_project`); the others keep the other files' values. With `renamed_from`, the section's old name,
+        the old table and its `HZ_<OLD>__*` variables fill in every key the new ones don't set, for the one release a
+        renamed module reads both (ADR 0051).
 
         Raises:
             ValidationError: If a value is wrong; it says which and why, never the value (`_refused_value`).
         """
-        table = self.trusted_section(model, section)
-        if renamed_from is not None:
-            legacy = (
-                self.trusted_section(model, renamed_from)
-                | EnvSettingsSource(model, env_prefix=env_prefix(renamed_from))()
-            )
-            # Keyed by field, so `retention-days` in the new table overrides `retention_days` from the old one.
-            table = {field_name(k): v for k, v in legacy.items()} | {field_name(k): v for k, v in table.items()}
+        return self._built(model, section, renamed_from)[0]
+
+    def refused_in_project(
+        self, model: type[ModuleSettings], section: str, *, renamed_from: str | None = None
+    ) -> dict[str, str]:
+        """The project file's values that don't fit and so don't count: `section.key` with what is wrong, no value.
+
+        Empty when the settings can't be built without them either: then the person's own are to be corrected.
+        """
+        if not self._set_by_project(model, section, renamed_from):
+            return {}
         try:
-            return settings_of(model, table, env_prefix(section))
-        except ValidationError as problem:
-            refused = without_value(problem, model.model_fields, _with_others(model, table, env_prefix(section)))
-        raise refused  # outside the handler, so that no traceback leads to the first one
+            refused = self._built(model, section, renamed_from)[1]
+        except Exception:  # noqa: BLE001 - whoever needs these settings is told; a list of the project's stops nothing
+            return {}
+        return {
+            f"{name}.{key}": why
+            for name in (section, renamed_from)
+            if name is not None
+            for field, why in refused.items()
+            for key in self.project_keys(name, frozenset({field}))
+        }
+
+    def _built[S: ModuleSettings](
+        self, model: type[S], section: str, renamed_from: str | None
+    ) -> tuple[S, dict[str, str]]:
+        """The settings, and the fields a project sets to what doesn't fit, with what is wrong with each.
+
+        A repository someone else controls must not stop hz: without its wrong values, it goes by the others.
+
+        Raises:
+            ValidationError: If the other files, or a variable, hold a wrong value.
+        """
+        prefix, refused = env_prefix(section), dict[str, str]()
+        while True:
+            table = self._table(model, section, renamed_from, frozenset(refused))
+            try:
+                return settings_of(model, table, prefix), refused
+            except Exception as problem:
+                # A check of a plugin's own may break in any way; only a project's value may cause that unseen.
+                theirs = self._set_by_project(model, section, renamed_from) - frozenset(refused)
+                told = (
+                    without_value(problem, model.model_fields, _with_others(model, table, prefix))
+                    if isinstance(problem, ValidationError)
+                    else None
+                )
+                if told is None and not theirs:
+                    raise
+            if not theirs and told is not None:
+                raise told  # outside the handler, so that no traceback leads to the first one
+            said = {} if told is None else {str(e["loc"][0]): e["msg"] for e in reversed(told.errors()) if e["loc"]}
+            wrong = theirs & frozenset(said) or self._wrong_alone(model, section, renamed_from, theirs) or theirs
+            refused |= {name: said.get(name, NOT_VALID) for name in sorted(wrong)}
+
+    def _set_by_project(self, model: type[ModuleSettings], section: str, renamed_from: str | None) -> frozenset[str]:
+        """The fields the project's file sets and may set."""
+        allowed = frozenset(model.model_fields) - model.user_only_fields()
+        names = [section] if renamed_from is None else [section, renamed_from]
+        return frozenset(field_name(key) for name in names for key in self.project_keys(name, allowed))
+
+    def _wrong_alone(
+        self, model: type[ModuleSettings], section: str, renamed_from: str | None, theirs: frozenset[str]
+    ) -> frozenset[str]:
+        """Those of `theirs` that don't fit even as the only one the project sets, when the refusal names none."""
+        every = self._set_by_project(model, section, renamed_from)
+
+        def fits(name: str) -> bool:
+            try:
+                settings_of(model, self._table(model, section, renamed_from, every - {name}), env_prefix(section))
+            except Exception:  # noqa: BLE001 - as in `_built`
+                return False
+            return True
+
+        return frozenset(name for name in theirs if not fits(name))
+
+    def _table(
+        self, model: type[ModuleSettings], section: str, renamed_from: str | None, left_out: frozenset[str]
+    ) -> dict[str, Any]:
+        """The trusted table under the section's names, without the fields `left_out` of the project's file."""
+        table = self.trusted_section(model, section, left_out)
+        if renamed_from is None:
+            return table
+        legacy = (
+            self.trusted_section(model, renamed_from, left_out)
+            | EnvSettingsSource(model, env_prefix=env_prefix(renamed_from))()
+        )
+        # Keyed by field, so `retention-days` in the new table overrides `retention_days` from the old one.
+        return {field_name(k): v for k, v in legacy.items()} | {field_name(k): v for k, v in table.items()}
 
     def renamed_keys(self, model: type[ModuleSettings], renamed_from: str) -> list[str]:
         """What still sets `model`'s settings under a renamed section: `old.key` in a file, `HZ_OLD__KEY` variables."""
@@ -188,14 +264,17 @@ class Config:
         names = {f"{prefix}{name}".upper() for name in model.model_fields}
         return sorted(keys) + sorted(name for name in os.environ if name.upper() in names)
 
-    def trusted_section(self, model: type[ModuleSettings], section: str) -> dict[str, Any]:
+    def trusted_section(
+        self, model: type[ModuleSettings], section: str, left_out: frozenset[str] = frozenset()
+    ) -> dict[str, Any]:
         """`section`'s table, where the project's file decides only what `model` allows a project to set.
 
-        Whatever else that file holds is left out, not only the names of fields: a field may have other names.
+        Whatever else that file holds is left out, not only the names of fields: a field may have other names. So are
+        the fields `left_out`, whose values there don't fit.
         """
         table = self.section(section)
         if any(file.scope == "project" for file, _ in self.layers):
-            allowed = frozenset(model.model_fields) - model.user_only_fields()
+            allowed = frozenset(model.model_fields) - model.user_only_fields() - left_out
             trusted: dict[str, Any] = {}
             for file, content in self.layers:
                 if file.scope != "project":

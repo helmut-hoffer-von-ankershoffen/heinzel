@@ -4,7 +4,7 @@ import { Check, ChevronRight, Copy, ExternalLink, RefreshCw, RotateCw, Share2 } 
 import { type ReactNode, useEffect, useId, useRef, useState } from "react";
 import { problem, type SchemaOperationCall } from "@/api/client";
 import { LINK_AGAIN_MS, linkToken } from "@/api/device";
-import { token } from "@/api/token";
+import { linkSession, token } from "@/api/token";
 import { PaneAction, PaneActions } from "@/components/PaneActions";
 import { t } from "@/i18n";
 import { cn } from "@/lib/utils";
@@ -101,7 +101,7 @@ function approvedOrigin(control: ContributionToggleControl): string | null {
 }
 
 function authenticatedUrl(origin: string | null, own: string | null): string | null {
-  const bearer = own ?? token();
+  const bearer = own ?? linkSession();
   if (!origin || !bearer || /\s/.test(bearer)) return null;
   const link = new URL(origin);
   link.hash = new URLSearchParams({ token: bearer }).toString();
@@ -111,7 +111,7 @@ function authenticatedUrl(origin: string | null, own: string | null): string | n
 /**
  * The token for the link to `origin`: one of its own, asked for as soon as there is a link to show, since Copy and Share
  * act on the press. Asked again while it is shown and when the window comes back, because a link nobody opened ends after
- * an hour. "" when the host says why there can't be one; that goes to `say`.
+ * an hour. "" when there is none: in a browser that only has its own key, or when the host says why; that goes to `say`.
  */
 function useLinkToken(origin: string | null, say: (problem: string) => void): string | null {
   const [own, setOwn] = useState<string | null>(null);
@@ -415,6 +415,7 @@ export function ContributionToggle({ control, refresh, applySettings, actions, p
         {note}
       </p>
       {url && <p className="break-all font-mono text-xs">{masked(displayUrl)}</p>}
+      {origin && !linkSession() && <p className="text-xs text-muted-foreground">{t("contrib.toggle.linkPaired")}</p>}
       {error && (
         <p role="alert" className="text-xs text-bad">
           {errorLine}

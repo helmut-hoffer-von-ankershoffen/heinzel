@@ -29,6 +29,7 @@ from heinzel.heads.web._widget_fence_routes import paired_token
 from heinzel.kernel import HeinzelError, NoticeKind, Notifications
 from heinzel.kernel._logging import log_event
 from heinzel.modules.system.client import McpToken
+from heinzel.services.core._paired_devices import DevicesUnavailableError
 
 if TYPE_CHECKING:
     from heinzel.kernel import _head_view
@@ -98,6 +99,13 @@ def _refused(problem: str) -> JSONResponse:
     return JSONResponse(status_code=FORBIDDEN, content={"error": f"Refused: {problem}"})
 
 
+def _not_paired(problem: HeinzelError) -> JSONResponse:
+    """Why the page can't be paired; a list that can't be read now refuses nobody: every route answers that alike."""
+    if isinstance(problem, DevicesUnavailableError):
+        raise problem
+    return JSONResponse(status_code=CONFLICT, content={"error": str(problem)})
+
+
 def _for_session(app: FastAPI, access: "DeviceAccess", sessions: SignIns) -> None:
     """`POST` pairs, `PUT` says which paired device this page is already; `/_web/link` makes a link to hand on."""
 
@@ -106,11 +114,15 @@ def _for_session(app: FastAPI, access: "DeviceAccess", sessions: SignIns) -> Non
         # Only the token `hz ui serve` opened this tab with may pair.
         if (session := _session(request)) is None:
             return _refused("pair with the link `hz ui serve` opened, not with a device token.")
-        if _for_others(request, body.name):
-            device, token = access.devices.pair_shared()
-        else:
-            device, token = access.devices.pair(body.name)
-            sessions.holds(session, device.id)  # whoever pairs with a session ends with the device, that session too
+        try:
+            if _for_others(request, body.name):
+                device, token = access.devices.pair_shared()
+            else:
+                device, token = access.devices.pair(body.name)
+                # whoever pairs with a session ends with the device, that session too
+                sessions.holds(session, device.id)
+        except HeinzelError as full:  # 100 devices, or the list can't be saved: the page says why instead of nothing
+            return _not_paired(full)
         return JSONResponse({"id": device.id, "name": device.name, "token": token})
 
     @app.put("/_web/device", include_in_schema=False)

@@ -2,13 +2,14 @@
 // undo per site. The API refuses everyone but the signed-in person; values never reach this page, only sites and counts.
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { Download, Trash2, X } from "lucide-react";
-import { useId, useMemo, useState } from "react";
+import { useId, useMemo, useRef, useState } from "react";
 import { api, unwrap } from "@/api/client";
 import { keys } from "@/api/keys";
 import type { components } from "@/api/schema";
 import { PaneAction, PaneActions } from "@/components/PaneActions";
 import { Button } from "@/components/ui/button";
 import { type MessageKey, t } from "@/i18n";
+import { usePaneFocus } from "@/lib/paneFocus";
 import { compareCodeUnits } from "@/lib/sort";
 
 type Site = components["schemas"]["CookieSite"];
@@ -151,6 +152,8 @@ function ImportDialog({
       setRunning(false);
     }
   };
+  const box = useRef<HTMLDivElement>(null);
+  usePaneFocus({ open: true, pane: box, onClose: () => !running && onClose() });
   return (
     // biome-ignore lint/a11y/noStaticElementInteractions: a click on the backdrop closes it; Escape and Cancel do for keyboards
     <div
@@ -158,10 +161,10 @@ function ImportDialog({
       onMouseDown={() => !running && onClose()}
     >
       <div
+        ref={box}
         role="dialog"
         aria-modal="true"
         aria-labelledby={titleId}
-        onKeyDown={(event) => event.key === "Escape" && !running && onClose()}
         onMouseDown={(event) => event.stopPropagation()}
         className="flex max-h-[min(40rem,100%)] w-[min(32rem,100%)] flex-col overflow-hidden rounded-xl border border-border bg-popover shadow-2xl"
       >

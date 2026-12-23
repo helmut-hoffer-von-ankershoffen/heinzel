@@ -8,8 +8,14 @@ struct LiveActivityTests {
     final class Center: AttentionNoticeCenter, @unchecked Sendable {
         var pending: [String: AttentionNotice] = ["other.notice": AttentionNotice(
             identifier: "other.notice", date: .now, title: "", body: "", sound: .none, category: nil, object: "o")]
+        /// Shown ones: the name the system has for each, and what it carries.
+        var shown: [String: [String: String]] = [:]
         func pendingNotices() async -> [String] { Array(pending.keys) }
-        func removeNotices(_ identifiers: [String], delivered: Bool) { identifiers.forEach { pending[$0] = nil } }
+        func shownNotices() async -> [String] { shown.filter { AttentionNotifications.isOurs($0.key, $0.value) }.map(\.key) }
+        func removeNotices(_ identifiers: [String], delivered: Bool) {
+            identifiers.forEach { pending[$0] = nil }
+            if delivered { identifiers.forEach { shown[$0] = nil } }
+        }
         func schedule(_ notice: AttentionNotice, after seconds: TimeInterval) async throws {
             precondition(seconds >= 1)
             pending[notice.identifier] = notice
@@ -59,6 +65,21 @@ struct LiveActivityTests {
         }
     }
 
+    /// Signed out or removed: nothing rings any more and no title stays in the notification centre, pushed ones included.
+    static func signedOutLeavesNothing() async {
+        let center = Center(), claims = Claims()
+        await AttentionNotifications.sync(object(.free), center: center, now: at(-3), claims: claims)
+        precondition(center.pending.count == 5 && claims.held.count == 4)
+        center.shown = ["heinzel.attention.a1.-5": ["attention": "a1"], "0f8c4f5e": ["notice": "countdown-a1--5", "path": "/"],
+                        "11aa22bb": ["notice": "note-7", "path": "/"]]
+        await AttentionNotifications.forget(center: center, now: at(-3), claims: claims)
+        precondition(Set(center.pending.keys) == ["other.notice"], "still planned: \(center.pending.keys)")
+        precondition(Set(center.shown.keys) == ["11aa22bb"], "still shown: \(center.shown.keys)")
+        precondition(claims.held.isEmpty, "signed in again, the steps ring as before")
+        await AttentionNotifications.sync(object(.free), center: center, now: at(-3), claims: claims)
+        precondition(center.pending.count == 5 && claims.held.count == 4, "read again, everything is planned at once")
+    }
+
     /// A step rings once, whether the push or the scheduled notification comes to it first.
     static func countdownRingsOnce() async {
         func push(_ offset: Int, due: Int? = nil) -> PushCountdown {
@@ -106,7 +127,7 @@ struct LiveActivityTests {
         AttentionObject(
             id: "a1", rev: 1, mode: mode, target: target, nextStart: mode == .meetNone ? nil : target,
             current: mode == .free || mode == .going ? nil : .init(title: "Roadmap sync"),
-            next: mode == .meetNone ? nil : .init(title: "Supplier review", join: "https://meet.example.com/x"),
+            next: mode == .meetNone ? nil : .init(id: "supplier", title: "Supplier review", join: "https://meet.example.com/x"),
             speaker: .init(name: "Mina", hat: "#0f766e"), told: false, muted: muted, skip: skip, done: done,
             can: can ?? (mode == .free ? ["join", "late", "decline", "mute", "skip"]
                 : mode == .meetNone ? ["ended", "extend", "mute", "skip"]
@@ -148,6 +169,16 @@ struct LiveActivityTests {
             }
         }
         precondition(AttentionNotifications.plan(secret, now: at(-10)).allSatisfy { !$0.body.contains("Roadmap") && !$0.body.contains("Supplier") })
+        // Every step names its meeting, a private one as that; its card has the time and Join all the same.
+        var next = overlaps["chosen"]!.object!
+        for (hidden, name) in [(false, AttentionPresentation.short(next.next!.title)), (true, "Private meeting")] {
+            next.next?.private = hidden
+            let start = Date(timeIntervalSince1970: TimeInterval(next.target))
+            let plan = AttentionNotifications.plan(next, now: start - 600)
+            precondition(plan.count == 5 && plan.allSatisfy { $0.body.contains(name) }, "\(plan.map(\.body))")
+            let card = CountdownPresentation(next, now: start - 240, time: { _ in "11:00" })
+            precondition(card.detail == "\(name) · 11:00" && card.buttons.first?.act == .join, "\(card.detail ?? "") \(card.buttons)")
+        }
 
         for item in [object(.free), object(.meetFollow)] {
             precondition(AttentionNotifications.plan(item, now: at(-10)).filter(\.urgent).map(\.date) == [at(-1)])
@@ -198,6 +229,25 @@ struct LiveActivityTests {
         precondition(step(object(.meetNone), now, started: .init(id: "countdown-a1", dismissal: at(2))) == .keep, "dismissed by the person")
     }
 
+    /// The Lock Screen's second line is short: a long title gives way to the time and to "maybe", never the other way.
+    static func theEndOfTheLineStays() {
+        let clock: (Date) -> String = { _ in "11:00" }
+        func line(_ mode: AttentionMode, _ title: String) -> CountdownPresentation {
+            CountdownPresentation(AttentionObject(
+                id: "a1", rev: 1, mode: mode, target: target, nextStart: target, current: .init(title: "Roadmap sync"), next: .init(title: title),
+                speaker: .init(name: "Mina", hat: "#0f766e"), told: false, muted: false, skip: false, can: []), now: at(-4), time: clock)
+        }
+        let long = "Rindfleischetikettierungsüberwachung · 11:00 und Folgen"
+        for shown in [line(.meetFollow, long), line(.free, long), line(.free, "Supplier review")] {
+            precondition(shown.detailEnd.hasPrefix(" · 11:00") && shown.detail!.hasSuffix(shown.detailEnd), shown.detailEnd)
+            precondition(!shown.detailEnd.contains("Folgen"), "the last one is the time, not what the title says")
+        }
+        precondition(line(.meetNone, "x").detailEnd.isEmpty, "nothing after: no time")
+        let maybe = CountdownPresentation(situations["maybe"]!, now: at(-4), time: clock)
+        precondition(maybe.detailEnd == " · 11:00 · maybe", maybe.detailEnd)
+        precondition(CountdownPresentation.named("Mina") == "Mina" && CountdownPresentation.named("Donaudampfschiff Ada") == "Donaudampfschif…")
+    }
+
     /// What a tap does without hz, after a choice on another device, and while another meeting's message is shown.
     static func taps() throws {
         // (a) hz can't be reached: both links are on the phone, also in the copy kept for an app that was not running.
@@ -210,7 +260,7 @@ struct LiveActivityTests {
         var alpha = object(.meetFollow), beta = object(.meetFollow)
         alpha.next?.join = "https://meet.example.com/alpha"
         beta = AttentionObject(id: beta.id, rev: 2, mode: beta.mode, target: beta.target, nextStart: beta.nextStart, current: beta.current,
-                               next: .init(title: "Budget round", join: "https://meet.example.com/beta"), speaker: beta.speaker,
+                               next: .init(id: "budget", title: "Budget round", join: "https://meet.example.com/beta"), speaker: beta.speaker,
                                told: false, muted: false, skip: false, can: beta.can)
         precondition(AttentionHeld.newest([alpha, beta], id: "a1") == beta && AttentionHeld.newest([beta, nil, alpha], id: "a1") == beta)
         precondition(AttentionHeld.newest([alpha, beta], id: "b2") == nil)
@@ -226,12 +276,33 @@ struct LiveActivityTests {
         moved.next?.join = nil
         hall.next?.join = nil
         moved.nextStart = target + 900
+        moved.next?.id = "supplier-later"
         for (old, new) in [(alpha, beta), (room, hall), (room, moved)] {
             for act in [AttentionAct.onmyway, .gonext, .arrived, .accept, .tentative, .stay, .break] {
                 precondition(!new.means(act, mark: old.mark) && old.means(act, mark: old.mark), "\(act)")
             }
             precondition(new.means(.ended, mark: old.mark) && new.means(.mute, mark: old.mark), "about the running one")
         }
+        // One sent anew has the same title, time and link, and another name: an old button never means it.
+        var first = alpha
+        first.next?.id = "one"
+        var anew = first
+        anew.next?.id = "two"
+        precondition(!anew.means(.onmyway, mark: first.mark) && AttentionObject.tapped(anew, mark: first.mark) == .choose)
+        precondition(first.means(.onmyway, mark: first.packed.mark), "the Lock Screen's copy names it too")
+        // Every act of the Lock Screen that opens the app carries its meeting, and opens nothing for another one.
+        for act in [AttentionAct.late, .decline, .tell, .directions] {
+            let route = LiveRoute.attentionAct(LiveRoute.attention(id: first.id, act: act, meeting: first.mark)!)!
+            precondition(route.meeting == "one" && first.means(act, mark: route.meeting) && !anew.means(act, mark: route.meeting), "\(act)")
+            precondition(!first.means(act, mark: nil), "a button from before names none")
+        }
+        precondition(anew.means(.extend, mark: "one"), "about the running one")
+        // An older hz names no meeting: nothing is guessed from its start and link.
+        var (unnamed, twin) = (first, anew)
+        unnamed.next?.id = nil
+        twin.next?.id = nil
+        precondition(unnamed.mark == twin.mark && !twin.means(.onmyway, mark: unnamed.mark) && !unnamed.means(.late, mark: unnamed.mark))
+        precondition(object(.meetNone).means(.focus, mark: nil), "nothing comes next")
         // A private one in a room: its title is hidden in the notification, and its button still means it.
         var secret = room
         secret.next?.private = true
@@ -349,6 +420,11 @@ struct LiveActivityTests {
             && shown(object(.going, can: ["join"]), -5).waiting == nil)
         precondition(CountdownPresentation.redraw(object(.going)) == at(-10))
         precondition(CountdownPresentation.redraw(object(.free)) == at(0))
+        // The system never shows an activity that is stale from its first moment: a redraw that is past is not asked for.
+        precondition(CountdownPresentation.staleDate(object(.going), now: at(-20)) == at(-10))
+        precondition(CountdownPresentation.staleDate(object(.going), now: at(-4)) == nil, "On my way, minutes before the start")
+        precondition(CountdownPresentation.staleDate(object(.free), now: at(-4)) == at(0))
+        precondition(CountdownPresentation.staleDate(object(.free), now: at(1)) == nil)
         precondition(CountdownPresentation.dismissal(object(.free), now: at(0)) == at(2), "gone two minutes after the target")
         precondition(CountdownPresentation.dismissal(object(.free), now: at(0), grace: 60) == at(1))
         var gap = object(.meetFollow)
@@ -397,12 +473,15 @@ struct LiveActivityTests {
         precondition(LiveSeal.open(MeetingContent.self, state, for: identity, key: key) == content)
         precondition(!state.e.contains("Supplier"))
         for act in [AttentionAct.join, .late, .extend, .decline, .tell, .directions, .choose] {
-            let route = LiveRoute.attentionAct(LiveRoute.attention(id: "a1", act: act)!)
-            precondition(route?.id == "a1" && route?.act == act)
+            for meeting in [nil, "f507185d58e88666"] {
+                let route = LiveRoute.attentionAct(LiveRoute.attention(id: "a1", act: act, meeting: meeting)!)
+                precondition(route?.id == "a1" && route?.act == act && route?.meeting == meeting)
+            }
+            precondition(LiveRoute.attentionAct(URL(string: "heinzel://app/attention/a1/\(act.rawValue)/one/two")!) == nil)
         }
         // No link ever acts by itself.
         for act in [AttentionAct.mute, .skip, .gonext, .ended, .onmyway, .arrived, .back, .accept, .tentative] {
-            precondition(LiveRoute.attention(id: "a1", act: act) == nil)
+            precondition(LiveRoute.attention(id: "a1", act: act, meeting: nil) == nil)
             precondition(LiveRoute.attentionAct(URL(string: "heinzel://app/attention/a1/\(act.rawValue)")!) == nil)
         }
     }
@@ -410,8 +489,9 @@ struct LiveActivityTests {
     static func countdownNotices() async {
         let plan = AttentionNotifications.plan(object(.free), now: at(-10), time: { _ in "11:00" })
         precondition(plan.map(\.date) == [-5, -2, -1, 0, 2].map(at))
-        precondition(plan.map(\.body) == ["Supplier review in 5 minutes.", "2 minutes. Time to get up.",
-                                         "One minute. They are waiting.", "Now.", "2 min late."])
+        precondition(plan.map(\.body) == ["Supplier review in 5 minutes.", "2 minutes. Time to get up for Supplier review.",
+                                         "One minute to Supplier review. They are waiting.", "Supplier review now.",
+                                         "2 min late for Supplier review."])
         precondition(plan.map(\.sound) == [.standard, .standard, .standard, .tap, .standard])
         precondition(plan.allSatisfy { $0.category == "heinzel.attention.row.join-late" || $0.category == nil })
         let follow = AttentionNotifications.plan(object(.meetFollow), now: at(-3), time: { _ in "11:00" })
@@ -487,8 +567,10 @@ struct LiveActivityTests {
         try whichOne()
         try taps()
         answers()
+        theEndOfTheLineStays()
         await countdownNotices()
         await countdownRingsOnce()
+        await signedOutLeavesNothing()
         let alerts = URL(fileURLWithPath: path).deletingLastPathComponent().appendingPathComponent("attention-alerts.json")
         try countdownPushesMatch(Data(contentsOf: alerts))
         if CommandLine.arguments.count > 2 { try countdownFits(Data(contentsOf: URL(fileURLWithPath: CommandLine.arguments[2]))) }

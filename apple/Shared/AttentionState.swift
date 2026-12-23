@@ -149,6 +149,8 @@ struct AttentionObject: Codable, Equatable, Sendable {
     }
 
     struct Next: Codable, Equatable, Sendable {
+        /// hz's name for this meeting's start: another one with the same title and time has another. Nil from an older hz.
+        var id: String? = nil
         var title: String
         var `private`: Bool? = nil
         /// The location in full, as the calendar has it: the tooltip and the accessibility label.
@@ -159,7 +161,7 @@ struct AttentionObject: Codable, Equatable, Sendable {
         /// `place` when it is somewhere to travel to (directions, "On my way"); nil from an hz before "On my way".
         var address: String? = nil
 
-        enum CodingKeys: String, CodingKey { case title, `private`, place, placeLine = "where", join, address }
+        enum CodingKeys: String, CodingKey { case id, title, `private`, place, placeLine = "where", join, address }
 
         /// The line under the title: hz's short line; from an older hz its full place, or "Video call" for a link.
         var shownPlace: String? {
@@ -809,8 +811,8 @@ struct AttentionPresentation: Equatable, Sendable {
                 line = "\(next) in \(Self.plural(minutes))."
             } else {
                 line = ["\(next) at \(clock(object.target)).", "\(next) in \(Self.plural(minutes)).",
-                        "\(Self.plural(minutes)). Time to get up.", "One minute. They are waiting.", "Now.",
-                        "\(-minutes) min late."][stage]
+                        "\(Self.plural(minutes)). Time to get up for \(next).", "One minute to \(next). They are waiting.",
+                        "\(next) now.", "\(-minutes) min late for \(next)."][stage]
             }
         } else if object.mode == .meetNone {
             line = ["\(current) ends at \(clock(object.target)).", "\(Self.plural(minutes)) left. Decide, and who does what.",
@@ -827,7 +829,7 @@ struct AttentionPresentation: Equatable, Sendable {
                     "\(Self.plural(minutes)). Wrap up, then \(next).",
                     "One minute, then \(next).",
                     object.gap > 0 ? "Time is up. \(next) in \(Self.plural(object.gap))."
-                        : object.told ? "Time is up. They expect you now." : "\(next) now. \(current) is over time.",
+                        : object.told ? "Time is up. They expect you in \(next) now." : "\(next) now. \(current) is over time.",
                     "\(-minutes) min late for \(next)."][stage]
         }
 
@@ -940,7 +942,7 @@ struct AttentionPresentation: Equatable, Sendable {
 
     /// The title without " · as of 09:40", which hz adds while the meeting's calendar can't be read.
     static func plain(_ title: String) -> String {
-        title.range(of: " · as of ").map { String(title[..<$0.lowerBound]) } ?? title
+        title.range(of: " · \(ageForm)$", options: .regularExpression).map { String(title[..<$0.lowerBound]) } ?? title
     }
 
     /// That " · as of 09:40" behind a title; empty while its calendar can be read.
@@ -948,8 +950,11 @@ struct AttentionPresentation: Equatable, Sendable {
 
     /// The "as of 09:40" in a place line, without the place.
     static func age(place line: String?) -> String? {
-        line?.components(separatedBy: " · ").first { $0.hasPrefix("as of ") }
+        line?.components(separatedBy: " · ").first.flatMap { $0.range(of: "^\(ageForm)$", options: .regularExpression) == nil ? nil : $0 }
     }
+
+    /// A time, and the day before it when it was not today: a title that says "as of March" speaks of something else.
+    private static let ageForm = #"as of (\w+ )?\d\d:\d\d"#
 
     private static func plural(_ minutes: Int) -> String { "\(minutes) minute\(minutes == 1 ? "" : "s")" }
 

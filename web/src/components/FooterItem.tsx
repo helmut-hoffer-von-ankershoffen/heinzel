@@ -5,6 +5,7 @@ import { type PointerEvent, type ReactNode, useEffect, useId, useLayoutEffect, u
 import { createPortal } from "react-dom";
 import type { AppIcon } from "@/components/PluginIcon";
 import { t } from "@/i18n";
+import { focusReturns, usePaneFocus } from "@/lib/paneFocus";
 import { placePopover, popoverHeight } from "@/lib/placement";
 import { cn } from "@/lib/utils";
 import { watchViewport } from "@/lib/viewport";
@@ -108,7 +109,7 @@ export function FooterItem({
   const pane = useRef<HTMLDivElement>(null);
   const [positioned, setPositioned] = useState(false);
   const position = useRef<(() => void) | null>(null);
-  const returningFocus = useRef(false);
+  const section = useRef<HTMLElement>(null);
   const visible = useFooterVisibility();
   const id = useId();
   const openOverflow = useOpenFooterOverflow();
@@ -217,6 +218,15 @@ export function FooterItem({
     setFocused(false);
     setPinned(false);
   };
+  // Hover and focus only preview it: the focus goes in with the click that pins it.
+  usePaneFocus({
+    open,
+    shown: positioned,
+    pane: section,
+    opener: wrapper,
+    onClose: close,
+    into: pinned ? "pane" : "none",
+  });
   // Only a mouse that moves here hovers. When something above closes, the browser reports the resting mouse as entering
   // what appears under it, and a touch never leaves: either way the pane would open, or stay, over the panel tabs.
   const hover = (event: PointerEvent) => {
@@ -240,7 +250,7 @@ export function FooterItem({
         timer.current = window.setTimeout(() => setHovered(false), CLOSE_DELAY);
       }}
       onFocus={() => {
-        if (!returningFocus.current) setFocused(true);
+        if (!focusReturns()) setFocused(true);
       }}
       onBlur={(event) => {
         if (
@@ -248,15 +258,6 @@ export function FooterItem({
           !pane.current?.contains(event.relatedTarget as Node | null)
         )
           setFocused(false);
-      }}
-      onKeyDown={(event) => {
-        if (event.key === "Escape" && open) {
-          event.stopPropagation();
-          close();
-          returningFocus.current = true;
-          wrapper.current?.querySelector("button")?.focus();
-          returningFocus.current = false;
-        }
       }}
     >
       <button
@@ -317,6 +318,8 @@ export function FooterItem({
             id={id}
             className={cn(
               "viewport-popover fixed overflow-y-auto rounded-xl",
+              // Its section takes the focus; this box, which would cut the ring off, draws it.
+              "has-[>section:focus-visible]:outline-2 has-[>section:focus-visible]:outline-offset-2 has-[>section:focus-visible]:outline-ring",
               pinned ? "z-[calc(var(--layer-popover,40)+1)]" : "z-[var(--layer-popover,40)]",
             )}
             style={{ visibility: positioned ? undefined : "hidden" }}
@@ -329,10 +332,12 @@ export function FooterItem({
           >
             <PaneLeave.Provider value={leave}>
               <section
+                ref={section}
                 data-footer-pane=""
+                data-focus-ring="parent"
                 aria-label={paneName ?? label}
                 className={cn(
-                  "w-72 max-w-full rounded-xl border border-border bg-popover p-2 text-sm text-foreground shadow-xl",
+                  "w-72 max-w-full rounded-xl border border-border bg-popover p-2 text-sm text-foreground shadow-xl outline-none",
                   popoverClassName,
                 )}
               >

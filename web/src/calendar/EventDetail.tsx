@@ -9,6 +9,7 @@ import { Prose } from "@/components/Prose";
 import { Button } from "@/components/ui/button";
 import { t } from "@/i18n";
 import { conferenceLink } from "@/lib/conferenceLink";
+import { usePaneFocus } from "@/lib/paneFocus";
 import { cn } from "@/lib/utils";
 import { AsOf } from "./AsOf";
 import { AnswerButtons, AnswerMark, lookOf } from "./answer";
@@ -44,8 +45,12 @@ export function useEventDetail<E extends CardEvent>(shown = true) {
     setEvent(null);
     const back = opener.current;
     opener.current = null;
-    // After the sheet is gone; a row that left the list (another week) has nothing to take it.
-    if (back) requestAnimationFrame(() => back.isConnected && back.focus());
+    // After the sheet is gone, and only while nobody has the focus: `usePaneFocus` may have given it back already, and
+    // the person may be on the next row. A row that left the list (another week) has nothing to take it.
+    if (back)
+      requestAnimationFrame(() => {
+        if (back.isConnected && document.activeElement === document.body) back.focus();
+      });
   }, []);
   /** The same event with what just changed, while it is open. */
   const replace = useCallback(
@@ -86,15 +91,10 @@ export function EventDetail({
   useEffect(() => {
     sheet.current?.querySelector<HTMLElement>("[data-detail-close]")?.focus();
   }, []);
+  // Escape closes this alone: neither the panel nor the menu bar window under it.
+  usePaneFocus({ open: true, pane: sheet, onClose, into: "none" });
   // Focus stays in the sheet: Tab from the last control goes to the first and back.
   const onKeyDown = (key: KeyboardEvent<HTMLDivElement>) => {
-    if (key.key.toLowerCase() === "escape") {
-      // Handled here: neither the panel nor the menu bar window closes with it.
-      key.preventDefault();
-      key.stopPropagation();
-      onClose();
-      return;
-    }
     if (inline || key.key.toLowerCase() !== "tab" || !sheet.current) return;
     const items = [...sheet.current.querySelectorAll<HTMLElement>(FOCUSABLE)];
     const first = items[0];

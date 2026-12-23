@@ -21,6 +21,16 @@ def test_a_list_that_stays_unreadable_is_named_with_the_command(tmp_path):
     assert f"mv {path}" in checks["unreadable lists"].fix
 
 
+def test_closed_notes_of_what_was_done_are_named_as_they_stop_every_wake(tmp_path):
+    from heinzel.modules.system.doctor._saved_state import saved_state_checks
+
+    notes = tmp_path / "input-cursors.done"
+    notes.touch()
+    notes.chmod(0o400)
+    checks = {check.name: check for check in saved_state_checks([tmp_path])}
+    assert "input-cursors.done" in checks["saved files"].detail
+
+
 def test_the_top_folder_of_root_is_named_with_its_name_and_a_chown(tmp_path, monkeypatch):
     from heinzel.modules.system.doctor._saved_state import saved_state_checks
 

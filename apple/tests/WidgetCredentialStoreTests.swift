@@ -147,6 +147,13 @@ private final class NotificationCapture: @unchecked Sendable {
         let reservation = issuedEnrollment.prepare(expected: replacement)!
         precondition(ActivityCatalog.pendingEnrollment(url: issuedURL) == reservation)
         precondition(issuedStore.capture(now: now) == nil)
+        // A renewal without an answer: the widgets wait, the countdown goes on being read with the old credential.
+        let replaced = issuedStore.replaced(now: now)
+        precondition(replaced?.credential == oldCapture.credential && replaced?.scope == replacement.scope)
+        precondition(issuedStore.replaced(now: now.addingTimeInterval(3601)) == nil, "run out")
+        issuedKeychain.canRead = false
+        precondition(issuedStore.replaced(now: now) == nil, "locked")
+        issuedKeychain.canRead = true
         precondition(issuedStore.beginEnrollment(expected: replacement) == nil)
         precondition(issuedStore.invalidate(replacement).stale)
         let issuedCatalog = ActivityCatalog(url: issuedURL)!
@@ -155,6 +162,7 @@ private final class NotificationCapture: @unchecked Sendable {
         guard case .ready = issuedEnrollment.bind(fixtureStatus, reservation: reservation) else { fatalError() }
         guard case .installed(let rotated) = issuedEnrollment.complete(fixtureReceipt(reservation), reservation: reservation, now: now, clock: { now }) else { fatalError() }
         precondition(rotated.id != replacement.id && issuedStore.capture(now: now)?.activation == rotated)
+        precondition(issuedStore.replaced(now: now) == nil, "renewed")
         precondition(issuedStore.invalidate(replacement).stale)
         let pendingAgain = issuedEnrollment.prepare(expected: rotated)!
         precondition(ActivityCatalog.clear(url: issuedURL).complete)

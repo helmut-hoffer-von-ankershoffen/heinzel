@@ -1196,6 +1196,7 @@ SWALLOWING = {
     "release_cut.py:ready": "counts as missing",
     "release_cut.py:ruleset_gaps": "counts as missing",
     "release_feed.py:main": "exit 1: no channel file is written",
+    "release_feed.py:named": "this release is left out of the channel file, and the line says so",
     "release_latest.py:main": "exit 1",
     "release_page.py:main": "exit 1: a change was refused, or the page could not be read",
     "release_promote.py:judge": "counts as a missing proof",
