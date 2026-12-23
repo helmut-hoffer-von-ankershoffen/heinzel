@@ -328,6 +328,9 @@ endif
 # The integration level is four pytest sessions (--integration-half 1 to 4 of four lanes cut by each file's measured cost,
 # tests/integration/lane_costs.toml), each under its own cap: one per Linux job (TEST_LEVELS=integration-1 to
 # integration-4), all four in turn in the one Mac job. INTEGRATION_SESSIONS picks some of them.
+# The unit level is one session, or two halves cut the same way on Linux (TEST_LEVELS=unit-1 and unit-2,
+# tests/unit/lane_costs.toml).
+UNIT_HALF := $(filter 1 2,$(patsubst unit-%,%,$(TEST_LEVELS)))
 INTEGRATION_LANE := $(filter 1 2 3 4,$(patsubst integration-%,%,$(TEST_LEVELS)))
 INTEGRATION_SESSIONS ?= $(or $(INTEGRATION_LANE),1 2 3 4)
 INTEGRATION_SHARDS ?= 4
@@ -336,7 +339,7 @@ INTEGRATION_SHARDS ?= 4
 INTEGRATION_BATCH := 8
 test-parallel: ## Unit and integration tests on adaptive workers (PARALLEL_WORKERS), stopping after 25 failures; no coverage (the CI test matrix)
 	@echo "Runner: $$(getconf _NPROCESSORS_ONLN) CPUs"
-	$(PARALLEL_STEPS) $(if $(filter-out integration $(INTEGRATION_LANE:%=integration-%),$(TEST_LEVELS)),"tests=uv run pytest -m '($(TEST_LEVELS)) and not perf' -n $(PARALLEL_WORKERS) --maxfail=25 -q --session-timeout=$(UNIT_SESSION_TIMEOUT) --durations=20",$(foreach half,$(INTEGRATION_SESSIONS),"integration-$(half)=uv run pytest -m '(integration) and not perf' --integration-half=$(half) $(if $(filter-out 2,$(INTEGRATION_SHARDS)),--integration-shards=$(INTEGRATION_SHARDS) )-n $(PARALLEL_WORKERS) --maxschedchunk=$(INTEGRATION_BATCH) --maxfail=25 -q --session-timeout=420 --durations=20"))
+	$(PARALLEL_STEPS) $(if $(filter-out integration $(INTEGRATION_LANE:%=integration-%),$(TEST_LEVELS)),"tests=uv run pytest -m '($(if $(UNIT_HALF),unit,$(TEST_LEVELS))) and not perf' $(if $(UNIT_HALF),--unit-half=$(UNIT_HALF) )-n $(PARALLEL_WORKERS) --maxfail=25 -q --session-timeout=$(UNIT_SESSION_TIMEOUT) --durations=20",$(foreach half,$(INTEGRATION_SESSIONS),"integration-$(half)=uv run pytest -m '(integration) and not perf' --integration-half=$(half) $(if $(filter-out 2,$(INTEGRATION_SHARDS)),--integration-shards=$(INTEGRATION_SHARDS) )-n $(PARALLEL_WORKERS) --maxschedchunk=$(INTEGRATION_BATCH) --maxfail=25 -q --session-timeout=420 --durations=20"))
 
 commits: ## Commit messages since BASE, and $$TITLE and $$BRANCH when set: conventional, no confidential terms
 	$(STEPS) \

@@ -556,7 +556,7 @@ jobs:
     if: needs.changes.outputs.full_ci == 'true' && (needs.changes.outputs.core == 'true' && needs.changes.outputs.site_only != 'true') && needs.changes.outputs.lane != 'macos' # Core candidate-only
     name: Test (${{ matrix.os }}, Python ${{ matrix.python }}${{ matrix.levels && format(', {0}', matrix.levels) || '' }})
     runs-on: ${{ matrix.os == 'macos-latest' && vars.SELF_HOSTED_MAC != 'off' && (github.event_name == 'push' || github.event_name == 'schedule' || github.event_name == 'workflow_run' || (github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository) || (github.event_name == 'workflow_dispatch' && (github.triggering_actor == github.repository_owner || github.triggering_actor == 'github-actions[bot]'))) && fromJSON('["self-hosted","heinzel-mac-ci"]') || matrix.os }} # heinzel-mac: trusted events only, fork PRs stay hosted
-    timeout-minutes: 10 # setup (1 min), then one session of at most 420 s: the unit level or one integration lane
+    timeout-minutes: 10 # setup (1 min), then one session of at most 420 s: one unit half or one integration lane
     strategy:
       fail-fast: false # every red cell shows in one run, so one fix covers them all
       matrix:
@@ -565,14 +565,15 @@ jobs:
         # Linux: oldest and newest Python on a pull request, every supported one on main, schedule and dispatch.
         python: ${{ fromJSON('["3.15"]') }}
         # One shard per level on Linux too: the whole suite ran 4m42-6m50 against the 420 s cap on 4 vCPU and hit it
-        # under runner contention with every test passing (#585). The integration level is four lanes of equal measured
+        # under runner contention with every test passing (#585). The unit level alone then took 4 to 6.5 minutes and was
+        # cut off on a slow runner, so it is two halves. The integration level is four lanes of equal measured
         # cost (tests/integration_lanes.py), side by side: in one job they took 8 to 15 minutes and were cut off at 15
         # with every test passing. Each shard keeps that same cap; CI OK needs all of them.
-        levels: [unit, integration-1, integration-2, integration-3, integration-4]
+        levels: [unit-1, unit-2, integration-1, integration-2, integration-3, integration-4]
     env:
       HZ_TEST_TIMEOUT_SCALE: "${{ contains(matrix.os, 'macos') && '3' || '1' }}" # hosted macOS runners are slower; Linux stays at 1
       # Unit-bearing cells need locked Node; integration-only dependency groups stay unchanged.
-      CI_NODE_GROUP_ARGUMENT: ${{ matrix.levels == 'unit' && '--group=build' || '' }}
+      CI_NODE_GROUP_ARGUMENT: ${{ startsWith(matrix.levels, 'unit') && '--group=build' || '' }}
     steps:
       # focused PR: begin
       - name: Covered by the Coverage job in a focused run
@@ -596,10 +597,10 @@ jobs:
           uv sync --frozen --no-build --no-dev --group test ${CI_NODE_GROUP_ARGUMENT:+"$CI_NODE_GROUP_ARGUMENT"} --no-install-package pyyaml
           bash scripts/bootstrap-pyyaml.sh
       - name: Select the locked wheel Node without executing it
-        if: needs.changes.outputs.affected != 'true' && (matrix.levels == 'unit')
+        if: needs.changes.outputs.affected != 'true' && (startsWith(matrix.levels, 'unit'))
         run: uv run --frozen --no-sync --no-build python scripts/ci_node.py
       - name: Inspect the Linux user manager without starting services
-        if: needs.changes.outputs.affected != 'true' && (matrix.os == 'ubuntu-24.04' && matrix.python == '3.15' && matrix.levels == 'unit') # a cell every pull request runs
+        if: needs.changes.outputs.affected != 'true' && (matrix.os == 'ubuntu-24.04' && matrix.python == '3.15' && matrix.levels == 'unit-1') # a cell every pull request runs
         env:
           UV_NO_SYNC: "1"
           PROBE_PREFIX: heinzel-probe-${{ github.run_id }}
@@ -610,7 +611,7 @@ jobs:
           UV_NO_SYNC: "1" # use the test group just installed
           TEST_LEVELS: ${{ matrix.levels || 'unit or integration' }}
           # Reduce contention with subprocesses and test I/O on four-CPU Linux unit runners.
-          MAKEFLAGS: ${{ matrix.os == 'ubuntu-24.04' && matrix.levels == 'unit' && 'PARALLEL_WORKERS=3' || '' }}
+          MAKEFLAGS: ${{ matrix.os == 'ubuntu-24.04' && startsWith(matrix.levels, 'unit') && 'PARALLEL_WORKERS=3' || '' }}
           VERBOSE: "1" # a worker's INTERNALERROR trace comes first, above what the step wrapper's tail keeps
         run: make test-parallel
 

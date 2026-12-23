@@ -1050,7 +1050,7 @@ def test_selected_inventory_follows_each_selector(focused_gate):
     assert ordinary["Upgrade in place (published to candidate, Linux)"] == "success"
     assert {name: result for name, result in ordinary.items() if name.startswith("Test (")} == {
         f"Test (ubuntu-24.04, Python 3.15, {level})": "success"
-        for level in ("unit", "integration-1", "integration-2", "integration-3", "integration-4")
+        for level in ("unit-1", "unit-2", "integration-1", "integration-2", "integration-3", "integration-4")
     }
     release = focused_gate.selected_pr_inventory({**SELECTED, "release": True, "upgrade": False})
     assert release == {**focused_gate.expected_jobs("pull_request"), "Release candidate source": "skipped"}

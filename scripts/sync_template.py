@@ -302,13 +302,13 @@ def _without_release_candidate(text: str) -> str:
     """Keep owner-Core candidate selection and source proof out of independent plugin CI."""
     # A plugin's suite fits one Linux cell; only the core outgrew it and shards by level.
     text = re.sub(
-        r"\n {8}# One shard per level on Linux too:.*?\n {8}levels: \[unit, integration-1[^\n]*\]",
+        r"\n {8}# One shard per level on Linux too:.*?\n {8}levels: \[unit-1, [^\n]*\]",
         "",
         text,
         flags=re.DOTALL,
     )
     text = text.replace(
-        " && matrix.levels == 'unit' # a cell every pull request runs", " # a cell every pull request runs"
+        " && matrix.levels == 'unit-1' # a cell every pull request runs", " # a cell every pull request runs"
     )
     text = re.sub(
         r"(?m)^ {10}# Reduce contention with subprocesses and test I/O on four-CPU Linux unit runners.\n"
@@ -317,7 +317,7 @@ def _without_release_candidate(text: str) -> str:
         text,
     )
     text = text.replace(
-        "    timeout-minutes: 10 # setup (1 min), then one session of at most 420 s: the unit level or one integration "
+        "    timeout-minutes: 10 # setup (1 min), then one session of at most 420 s: one unit half or one integration "
         "lane",
         "    timeout-minutes: 10",
     )
@@ -341,7 +341,7 @@ def _without_core_node_selection(text: str) -> str:
     """Keep independent plugin Python lanes and their existing dependency groups unchanged."""
     text = text.replace(
         "      # Unit-bearing cells need locked Node; integration-only dependency groups stay unchanged.\n"
-        "      CI_NODE_GROUP_ARGUMENT: ${{ matrix.levels == 'unit' && '--group=build' || '' }}\n",
+        "      CI_NODE_GROUP_ARGUMENT: ${{ startsWith(matrix.levels, 'unit') && '--group=build' || '' }}\n",
         "",
     )
     text = text.replace(' ${CI_NODE_GROUP_ARGUMENT:+"$CI_NODE_GROUP_ARGUMENT"}', "")

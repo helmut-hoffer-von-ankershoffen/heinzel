@@ -65,7 +65,8 @@
         "Test (ubuntu-24.04, Python 3.15, integration-2)",
         "Test (ubuntu-24.04, Python 3.15, integration-3)",
         "Test (ubuntu-24.04, Python 3.15, integration-4)",
-        "Test (ubuntu-24.04, Python 3.15, unit)",
+        "Test (ubuntu-24.04, Python 3.15, unit-1)",
+        "Test (ubuntu-24.04, Python 3.15, unit-2)",
         "Upgrade in place (published to candidate, Linux)",
         "macOS apps and CLI end-to-end",
         "macOS supervised and web end-to-end",
@@ -139,7 +140,8 @@
         "Test (ubuntu-24.04, Python 3.15, integration-2)",
         "Test (ubuntu-24.04, Python 3.15, integration-3)",
         "Test (ubuntu-24.04, Python 3.15, integration-4)",
-        "Test (ubuntu-24.04, Python 3.15, unit)",
+        "Test (ubuntu-24.04, Python 3.15, unit-1)",
+        "Test (ubuntu-24.04, Python 3.15, unit-2)",
         "Upgrade in place (published to candidate, Linux)",
         "macOS apps and CLI end-to-end",
         "macOS supervised and web end-to-end",
@@ -176,7 +178,8 @@
     "Test (ubuntu-24.04, Python 3.15, integration-2)",
     "Test (ubuntu-24.04, Python 3.15, integration-3)",
     "Test (ubuntu-24.04, Python 3.15, integration-4)",
-    "Test (ubuntu-24.04, Python 3.15, unit)",
+    "Test (ubuntu-24.04, Python 3.15, unit-1)",
+    "Test (ubuntu-24.04, Python 3.15, unit-2)",
     "make setup (ubuntu-24.04)",
     "make setup (ubuntu-24.04-arm)"
   ],
@@ -227,7 +230,8 @@
         "Secret scan",
         "Sonar ratings",
         "Sonar scan",
-        "Test (ubuntu-24.04, Python 3.15, unit)",
+        "Test (ubuntu-24.04, Python 3.15, unit-1)",
+        "Test (ubuntu-24.04, Python 3.15, unit-2)",
         "Upgrade in place (published to candidate, Linux)",
         "macOS apps and CLI end-to-end"
       ]
@@ -277,7 +281,8 @@
         "Plugin SDK candidate",
         "Release candidate source",
         "Secret scan",
-        "Test (ubuntu-24.04, Python 3.15, unit)",
+        "Test (ubuntu-24.04, Python 3.15, unit-1)",
+        "Test (ubuntu-24.04, Python 3.15, unit-2)",
         "Upgrade in place (published to candidate, Linux)",
         "macOS apps and CLI end-to-end"
       ]
@@ -438,7 +443,8 @@
     "Test (ubuntu-24.04, Python 3.15, integration-2)",
     "Test (ubuntu-24.04, Python 3.15, integration-3)",
     "Test (ubuntu-24.04, Python 3.15, integration-4)",
-    "Test (ubuntu-24.04, Python 3.15, unit)"
+    "Test (ubuntu-24.04, Python 3.15, unit-1)",
+    "Test (ubuntu-24.04, Python 3.15, unit-2)"
   ],
   "workflow": ".github/workflows/ci.yml"
 }

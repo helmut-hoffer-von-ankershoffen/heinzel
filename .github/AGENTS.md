@@ -72,9 +72,9 @@ browser, Electron, release acceptance) and its limits.
 - Required to merge: `CI OK` from GitHub Actions and `SonarCloud Code Analysis` from the Sonar integration.
 - An ordinary full pull request run counts by its latest attempt, up to the third: every job passed in it or is kept from
   the attempt it passed in, `CI OK` ran last, and the coverage comes from the executions that count.
-- `ci.yml` tests on Linux in five `Test` jobs side by side: unit and the four integration lanes (`integration-1` to
-  `integration-4`, `make test-parallel TEST_LEVELS=integration-1`), cut by each file's measured cost
-  (`tests/integration/lane_costs.toml`), each one session of at most 7 minutes. A lane that fails, is cancelled or hits
+- `ci.yml` tests on Linux in six `Test` jobs side by side: two unit halves (`unit-1`, `unit-2`) and the four integration
+  lanes (`integration-1` to `integration-4`, `make test-parallel TEST_LEVELS=integration-1`), cut by each file's measured
+  cost (`lane_costs.toml` of the level), each one session of at most 7 minutes. A lane that fails, is cancelled or hits
   its limit makes `CI OK` red. A lane near 7 minutes needs cheaper tests or new costs, not a higher limit.
 - `ci.yml`: three `Coverage tests` jobs (`make test-cover`) measure a full run; the `Coverage` job combines them
   (`make coverage-combine`), fails unless all three passed and alone judges 90 percent. `Coverage floor`

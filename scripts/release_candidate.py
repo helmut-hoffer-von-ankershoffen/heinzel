@@ -106,9 +106,10 @@ ACCEPTANCE_ENTRY = re.compile(r'(\s*)"([^"]+)": (.+)')
 RELEASE_BUMP = frozenset({"pyproject.toml", "uv.lock"})
 """The version and the lock: every release diff changes both."""
 RC_VERSION = re.compile(r"(?:0|[1-9][0-9]*)\.(?:0|[1-9][0-9]*)\.(?:0|[1-9][0-9]*)rc[1-9][0-9]*")
-TEST_LEVELS = ("unit", "integration-1", "integration-2", "integration-3", "integration-4")
-"""The Linux test cells (ci.yml `test`): the unit level and the integration level's four lanes, side by side."""
-UNIT_CELL = "Test (ubuntu-24.04, Python 3.15, unit)"
+UNIT_LEVELS = ("unit-1", "unit-2")
+TEST_LEVELS = (*UNIT_LEVELS, "integration-1", "integration-2", "integration-3", "integration-4")
+"""The Linux test cells (ci.yml `test`): the unit level's two halves and the integration level's four lanes."""
+UNIT_CELLS = frozenset(f"Test (ubuntu-24.04, Python 3.15, {level})" for level in UNIT_LEVELS)
 FOCUSED_SUCCESS = frozenset(
     {
         "Main batch admission",
@@ -116,7 +117,7 @@ FOCUSED_SUCCESS = frozenset(
         "Secret scan",
         "Dependency audit",
         "Lint, contracts and types",
-        UNIT_CELL,
+        *UNIT_CELLS,
         MAC_APPS,
         "Build",
         "Plugin SDK candidate",
@@ -125,7 +126,7 @@ FOCUSED_SUCCESS = frozenset(
         "CI OK",
     }
 )
-"""What a focused release candidate runs (ci.yml `release_only`): the policy checks, the Linux unit cell, the Mac apps
+"""What a focused release candidate runs (ci.yml `release_only`): the policy checks, the Linux unit cells, the Mac apps
 build with the CLI end-to-end suite, the wheel, the in-place upgrade and the source record. A pull request event adds
 its commit, dependency and Sonar checks, as the full inventory does."""
 SKIPPED_MATRICES = {
@@ -458,7 +459,7 @@ COVERAGE_PARTS = ("unit", "integration-1", "integration-2")
 
 
 def expected_jobs(event: str) -> dict[str, str]:
-    """Name the complete reviewed full-candidate workload: five test cells, six E2E cells and four Mac jobs."""
+    """Name the complete reviewed full-candidate workload: six test cells, six E2E cells and four Mac jobs."""
     require(event in ("pull_request", "workflow_dispatch"), "unsupported candidate event")
     success = {
         "Main batch admission",
@@ -521,7 +522,7 @@ def focused_jobs(event: str) -> dict[str, str]:
     require(success <= set(full), "a focused job is not in the full inventory")
     inventory = dict.fromkeys(success, "success")
     for name in full:
-        if name in success or name.startswith("Test ("):  # the unit cell runs, the integration cells are excluded
+        if name in success or name.startswith("Test ("):  # the unit cells run, the integration cells are excluded
             continue
         template = next((value for prefix, value in SKIPPED_MATRICES.items() if name.startswith(prefix)), name)
         inventory[template] = "skipped"
