@@ -342,12 +342,15 @@ class UpdateCore:
             log_event(log, "update.unproven", level=logging.WARNING, outcome="error", error=str(exc))
             while retire:  # the new hz runs: put back at the next start it would undo a finished update
                 retire.pop()()
+            owed = recorded or self._owes_proof()
             if recorded:
                 self._installation.drop_startup_pending()
+            if owed:
                 self._owe_proof(result.after)
             self._handover = (plan, scope.finish_unproven(plan, restart=self._restart_daemon))
-            return result.model_copy(update={"message": f"{result.message}\n{unproven_line(recorded=recorded)}"})
-        self._owe_proof(None)
+            return result.model_copy(update={"message": f"{result.message}\n{unproven_line(recorded=owed)}"})
+        if recorded:  # else the record is still the one from before the update that owes the proof
+            self._owe_proof(None)
         return result
 
     def _held_still[T](self, read: Callable[[], T]) -> T | None:
@@ -389,6 +392,10 @@ class UpdateCore:
             write_left_proof(folder, None if version is None else LeftProof(version))
         except OSError as exc:  # the doctor still finds the unmatched record
             log_event(log, "update.unproven.not_noted", level=logging.WARNING, outcome="error", error=str(exc))
+
+    def _owes_proof(self) -> bool:
+        """Whether an earlier update still owes its proof; this one has then nothing recorded to compare with."""
+        return (folder := self._proof_folder()) is not None and left_proof(folder) is not None
 
     def _proof_folder(self) -> Path | None:
         return self._state.folder if isinstance(self._state, FileInstallationState) else None

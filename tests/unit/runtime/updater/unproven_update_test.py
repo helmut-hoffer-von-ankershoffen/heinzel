@@ -191,6 +191,18 @@ def test_an_update_that_was_proven_owes_nothing_any_more(tmp_path):
     assert left_proof(state) is None
 
 
+@pytest.mark.parametrize("settled", [True, False])
+def test_a_second_change_forgets_no_proof_it_did_not_bring(tmp_path, settled):
+    """The record is still the one from before the first update: nothing the second one compares it with."""
+    service, _, web, events, state = world(tmp_path, recorded=False, unsettled=lambda *_: not settled)
+    write_left_proof(state, LeftProof("0.3.0", 2, NOW))
+    result = service.update(current="0.2.0")
+    assert (result.updated, web.asked) == (True, ["0.4.0"])
+    assert not any(event.startswith("recorded") for event in events)
+    assert left_proof(state) == (LeftProof("0.3.0", 2, NOW) if settled else LeftProof("0.4.0"))
+    assert ("background service does that" in result.message) is not settled
+
+
 @pytest.mark.parametrize("text", ["", "[]", "{", '{"due": "soon"}', '{"tries": "many"}'])
 def test_an_unreadable_note_is_tried_and_written_afresh(tmp_path, text):
     (tmp_path / UNPROVEN).write_text(text)
