@@ -15,7 +15,7 @@ import pytest
 from heinzel import HeinzelError
 from heinzel.kernel import ProcessOutcome
 from heinzel.modules.system.daemon import DaemonService, DaemonSettings
-from heinzel.testing import scaled
+from heinzel.testing import process_hang
 from tests.fixtures.daemon_manager import RecordedManager, record_tool
 
 pytestmark = pytest.mark.unit
@@ -196,7 +196,7 @@ def test_an_unanswered_request_without_a_daemon_names_the_command_that_clears_it
     with pytest.raises(HeinzelError, match="No daemon is installed that could answer") as refused:
         daemon.quiescence_guard(binary).__enter__()
     (command,) = re.findall(r"`(mv [^`]*)`", str(refused.value))
-    subprocess.run(["/bin/sh", "-c", command], check=True, timeout=scaled(10))
+    subprocess.run(["/bin/sh", "-c", command], check=True, timeout=process_hang())
     with daemon.quiescence_guard(binary):
         _fresh_tool(prefix, binary)
         tool = daemon._quiescence_installation

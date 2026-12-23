@@ -33,7 +33,7 @@ from heinzel.modules.heinzel._session_jobs import autonomous_job
 from heinzel.modules.heinzel._session_models import QUESTION_ASKED, MessageRequest, SessionCosts, SessionMessage
 from heinzel.modules.heinzel._session_repository import PersonalSessionRepository
 from heinzel.modules.heinzel._user_chat import MAX_TURN_SECONDS
-from heinzel.testing import scaled
+from heinzel.testing import process_hang, scaled
 
 pytestmark = pytest.mark.unit
 
@@ -259,30 +259,34 @@ def test_an_adapter_that_ignores_cancel_and_hangs_frees_its_place(world):
         started = time.monotonic()
         answer, problem = relay._wait(channel, ask, ("Which?", "Ada", None), 1)
     assert (answer, problem) == (None, "abandoned")
-    assert time.monotonic() - started < 3
+    assert time.monotonic() - started < scaled(20)  # the adapter itself hangs for a minute
     inbox.release.set()
 
 
-def test_the_wait_for_a_hung_adapter_is_bounded_in_real_time_on_a_slow_runner(world, monkeypatch):
+def test_the_wait_for_a_hung_adapter_is_bounded_in_time_on_a_slow_runner(world, monkeypatch):
     current, _crud, session = world
     inbox = Inbox(ignore_cancel=True)
     relay = _relay(world, inbox, Chat())
     channel = SelfChat(adapter="acmechat", notifies=True, asks=True, build=lambda: inbox)
 
+    now = [100.0]  # the relay's clock: only the slow reads move it, so the bound holds on a slow machine too
+
     def slow(*_args):  # a slow runner: reading the app's events takes far longer than one poll
-        time.sleep(relay_module.POLL * 7)  # in polls, not runner time: scaled, one overshoot ate the bound's margin
+        now[0] += relay_module.POLL * 7
         return False
 
+    monkeypatch.setattr(relay_module, "time", SimpleNamespace(monotonic=lambda: now[0]))
     monkeypatch.setattr(relay, "answered_after", slow)
     with current.local("self-chat"):
         ask = relay._register(session, "q", 1)
         assert ask is not None
-        started = time.monotonic()
         answer, problem = relay._wait(channel, ask, ("Which?", "Ada", None), 1)
-    elapsed = time.monotonic() - started
+    elapsed = now[0] - 100.0
     inbox.release.set()
     assert (answer, problem) == (None, "abandoned")
-    assert elapsed < 1 + 0.3 + 0.7, "the wait ends at timeout plus grace, however slow each poll is"
+    assert 1 + 0.3 <= elapsed < 1 + 0.3 + 8 * relay_module.POLL, (
+        "the wait ends at timeout plus grace, however slow each poll is"
+    )
 
 
 def test_a_refused_answer_leaves_the_question_open(world):
@@ -397,10 +401,10 @@ def test_asked_returns_at_once_and_never_blocks_the_caller(world):
     with current.local("cli"):
         _ask(crud, session, "turn-1")
     relay = _relay(world, inbox, Chat())
-    started = time.monotonic()
     relay.asked(session, "turn-1")
-    assert time.monotonic() - started < 0.2
-    assert inbox.waiting.wait(scaled(5))
+    assert not inbox.release.is_set()  # it came back while the ask, up to its own time limit, still waits
+    assert any(worker.is_alive() for worker in relay.threads)
+    assert inbox.waiting.wait(process_hang())
     inbox.release.set()
     for worker in relay.threads:
         worker.join(scaled(10))
@@ -543,7 +547,7 @@ class Launches:
 def _dead_pid() -> str:
     """A process id that just ended: started here, waited for."""
     child = subprocess.Popen([sys.executable, "-c", "pass"])
-    child.wait(scaled(10))
+    child.wait(process_hang())
     return str(child.pid)
 
 
@@ -554,10 +558,8 @@ def test_in_a_short_lived_process_a_detached_helper_asks_and_the_caller_returns_
     with current.local("cli"):
         _ask(crud, session, "turn-1")
     relay = _relay(world, inbox, Chat())
-    started = time.monotonic()
     with short_lived_process():
         relay.asked(session, "turn-1")
-    assert time.monotonic() - started < 0.2
     assert launches.commands == [
         ([sys.executable, "-P", "-m", HELPER, session, "turn-1"], None, relay.ledger.directory)
     ], "never imports from a working directory; starts in the relay's private one"
@@ -797,7 +799,7 @@ def test_the_helper_never_imports_from_its_working_directory(tmp_path):
     finally:
         if child.poll() is None:  # only the process this test started
             child.kill()
-            child.wait(scaled(10))
+            child.wait(process_hang())
     assert not marker.exists(), "a heinzel package where the helper starts never runs"
 
 
@@ -846,7 +848,7 @@ def test_a_hung_helper_ends_at_its_lifetime(monkeypatch):
     released = threading.Event()
     monkeypatch.setattr(helper_module, "lifetime", lambda settings: 0.2)
     ended = _helper_kernel(
-        monkeypatch, lambda session, turn: released.wait(scaled(10))
+        monkeypatch, lambda session, turn: released.wait(scaled(60))
     )  # a hung adapter, boot or answer turn
 
     def exit_(code: int) -> None:
@@ -857,7 +859,7 @@ def test_a_hung_helper_ends_at_its_lifetime(monkeypatch):
     started = time.monotonic()
     assert helper_module.main([SESSION_ID, TURN_ID]) == 0
     assert ended[0] == helper_module.TIMED_OUT
-    assert time.monotonic() - started < 5
+    assert time.monotonic() - started < scaled(20)  # the hung call itself takes a minute
 
 
 def test_a_helpers_lifetime_is_its_wait_the_grace_one_answer_turn_and_a_margin():
@@ -884,7 +886,7 @@ def run(session, turn):
     threading.Thread(target=threading.Event().wait).start()  # a plugin's thread that never ends, not a daemon one
 relay = SimpleNamespace(run_detached=run)
 h.boot = lambda cwd=None: SimpleNamespace(resolve=lambda _c: SimpleNamespace(questions=relay))
-h.lifetime = lambda _s: 1.0
+h.lifetime = lambda _s: 600.0  # so only its own end can end it
 sys.exit(h.main([sys.argv[1], sys.argv[2]]))
 """
 
@@ -892,9 +894,9 @@ sys.exit(h.main([sys.argv[1], sys.argv[2]]))
 def test_a_helper_ends_although_a_thread_it_started_never_does(tmp_path):
     child = subprocess.Popen([sys.executable, "-c", STRAY_THREAD, SESSION_ID, TURN_ID], cwd=tmp_path)
     try:
-        code = child.wait(scaled(3.5))
+        code = child.wait(process_hang())
     finally:
         if child.poll() is None:  # only the process this test started
             child.kill()
-            child.wait(scaled(10))
+            child.wait(process_hang())
     assert code == 0

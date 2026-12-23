@@ -13,7 +13,7 @@ import pytest
 from heinzel.modules.system import _desktop_opener
 from heinzel.modules.system.config._reveal import launch
 from heinzel.modules.system.notify._upkeep import open_command
-from heinzel.testing import scaled
+from heinzel.testing import process_hang, scaled
 
 pytestmark = pytest.mark.unit
 
@@ -50,7 +50,7 @@ def pool(monkeypatch):
     for child in children:
         child.exited.set()
     for thread in workers:
-        thread.join(timeout=scaled(1))
+        thread.join(timeout=scaled(30))
         assert not thread.is_alive()
 
 
@@ -79,7 +79,7 @@ def test_a_later_exit_is_reaped_while_the_first_child_stays_open(pool):
 
     children[1].exited.set()
 
-    assert children[1].reaped.wait(scaled(1))
+    assert children[1].reaped.wait(scaled(30))
     assert not children[0].reaped.is_set()
     reaper.launch(COMMAND, detached=False)
     assert popen.call_count == 3
@@ -124,7 +124,7 @@ def test_in_flight_spawn_also_reserves_capacity(pool):
         if command == COMMAND:
             return children[0]
         entered.set()
-        assert finish.wait(scaled(2))
+        assert finish.wait(scaled(30))
         return children[1]
 
     popen.side_effect = spawn
@@ -132,13 +132,13 @@ def test_in_flight_spawn_also_reserves_capacity(pool):
     with ThreadPoolExecutor(max_workers=1) as callers:
         pending = callers.submit(reaper.launch, ["/fixture/in-flight"], detached=False)
         try:
-            assert entered.wait(scaled(1))
+            assert entered.wait(scaled(30))
             with pytest.raises(OSError, match="Too many desktop openers"):
                 reaper.launch(COMMAND, detached=False)
             assert popen.call_count == 2
         finally:
             finish.set()
-        pending.result(timeout=scaled(1))
+        pending.result(timeout=scaled(30))
 
 
 @pytest.mark.skipif(sys.platform == "win32", reason="zombies are a POSIX state")
@@ -159,7 +159,7 @@ def test_a_real_opener_child_does_not_stay_a_zombie(monkeypatch, opener):
     opener([shutil.which("true")])
 
     [child] = started
-    deadline = time.monotonic() + scaled(5)
+    deadline = time.monotonic() + process_hang()
     while child.returncode is None and time.monotonic() < deadline:
         time.sleep(scaled(0.01))
     assert child.returncode == 0  # collected by the reaper: nothing here waits or polls the child

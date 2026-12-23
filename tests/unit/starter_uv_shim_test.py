@@ -12,7 +12,7 @@ from pathlib import Path
 
 import pytest
 
-from heinzel.testing import scaled
+from heinzel.testing import process_hang, scaled
 
 pytestmark = pytest.mark.unit
 
@@ -126,6 +126,8 @@ def test_interrupted_starter_command_terminates_its_process_group(starter, tmp_p
         "import importlib.util, sys\n"
         f"spec = importlib.util.spec_from_file_location('starter_for_signal', {str(starter.__file__)!r})\n"
         "module = importlib.util.module_from_spec(spec); spec.loader.exec_module(module)\n"
+        # The stop itself is tested, not how fast a busy machine runs the child's handler.
+        f"module._stop_process_group.__defaults__ = ({0.5 if resists_term else process_hang()},)\n"
         "module.install_signal_handlers()\n"
         f"module.run_process([sys.executable, {str(command)!r}], {str(tmp_path)!r}, "
         "dict(__import__('os').environ), sys.stdout)\n",
@@ -133,14 +135,14 @@ def test_interrupted_starter_command_terminates_its_process_group(starter, tmp_p
     )
     process = subprocess.Popen([sys.executable, str(runner)], start_new_session=True, stdout=subprocess.PIPE)
     try:
-        deadline = time.monotonic() + 5
+        deadline = time.monotonic() + process_hang()
         while not child_ready.exists() and time.monotonic() < deadline:
             time.sleep(scaled(0.01))
         assert parent_ready.exists()
         assert child_ready.exists()
         process.send_signal(signal.SIGTERM)
         # EOF also requires the child to release its inherited output pipe.
-        process.communicate(timeout=3 if resists_term else 5)
+        process.communicate(timeout=process_hang())
         assert process.returncode == 143
         if resists_term:
             assert not child_stopped.exists()
@@ -149,7 +151,7 @@ def test_interrupted_starter_command_terminates_its_process_group(starter, tmp_p
     finally:
         if process.poll() is None:
             process.kill()
-            process.wait(timeout=scaled(5))
+            process.wait(timeout=process_hang())
         if parent_ready.exists():
             with contextlib.suppress(ProcessLookupError, PermissionError):  # macOS: EPERM once all have ended
                 os.killpg(int(parent_ready.read_text()), signal.SIGKILL)
@@ -182,7 +184,7 @@ def test_completed_starter_command_reaps_background_descendants(starter, tmp_pat
         "import pathlib, subprocess, sys, time\n"
         f"subprocess.Popen([sys.executable, {str(child)!r}])\n"
         f"ready = pathlib.Path({str(child_ready)!r})\n"
-        "deadline = time.monotonic() + 5\n"
+        f"deadline = time.monotonic() + {process_hang()}\n"
         "while not ready.exists() and time.monotonic() < deadline: time.sleep(.01)\n"
         f"raise SystemExit({returncode})\n",
         encoding="utf-8",
@@ -192,18 +194,19 @@ def test_completed_starter_command_reaps_background_descendants(starter, tmp_pat
         "import importlib.util, signal, sys\n"
         f"spec = importlib.util.spec_from_file_location('starter_for_return', {str(starter.__file__)!r})\n"
         "module = importlib.util.module_from_spec(spec); spec.loader.exec_module(module)\n"
+        f"module._stop_process_group.__defaults__ = ({process_hang()},)\n"
         f"raise SystemExit(module.run_process([sys.executable, {str(command)!r}], {str(tmp_path)!r}, "
         "dict(__import__('os').environ), sys.stdout))\n",
         encoding="utf-8",
     )
     process = subprocess.Popen([sys.executable, str(runner)], start_new_session=True, stdout=subprocess.DEVNULL)
     try:
-        assert process.wait(timeout=scaled(8)) == returncode
+        assert process.wait(timeout=process_hang()) == returncode
         assert child_stopped.read_text() == "stopped"
     finally:
         if process.poll() is None:
             process.kill()
-            process.wait(timeout=scaled(5))
+            process.wait(timeout=process_hang())
         if child_ready.exists():
             with contextlib.suppress(ProcessLookupError, PermissionError):
                 os.killpg(int(child_ready.read_text()), signal.SIGKILL)

@@ -9,7 +9,7 @@ import pytest
 
 from heinzel.heads import _desktop_release
 from heinzel.modules.system import _github
-from heinzel.testing import scaled
+from heinzel.testing import process_hang, scaled
 from tests.unit.conftest import no_real_gh
 
 pytestmark = pytest.mark.unit
@@ -45,10 +45,17 @@ def test_a_process_with_the_fixture_on_its_path_is_refused():
     assert "the suite stays offline: an hz started by a test asked api.github.com" in done.stderr
 
 
+@pytest.mark.parametrize("_again", [1, 2])
+def test_the_refusing_gh_is_on_the_path_once_also_after_a_test_that_set_its_own(monkeypatch, tmp_path, _again):
+    folders = [folder for folder in os.environ["PATH"].split(os.pathsep) if "hz-no-real-gh-" in folder]
+    assert folders == os.environ["PATH"].split(os.pathsep)[:1]
+    monkeypatch.setenv("PATH", str(tmp_path), prepend=os.pathsep)
+
+
 def test_a_unit_test_that_starts_the_machines_gh_fails_and_names_the_call(tmp_path):
     def ask(path):
         command = ["sh", "-c", "gh api user"]  # as a script of the repository would, without a HOME
-        return subprocess.run(command, env={"PATH": path}, cwd=tmp_path, check=False, timeout=scaled(10)).returncode
+        return subprocess.run(command, env={"PATH": path}, cwd=tmp_path, check=False, timeout=process_hang()).returncode
 
     refused = pytest.raises(pytest.fail.Exception, match=r"put a stub first on its PATH:\ngh api user\n")
     with refused, no_real_gh(tmp_path):

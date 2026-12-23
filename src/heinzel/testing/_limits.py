@@ -6,7 +6,8 @@ A stalled machine adds wall time to whichever test runs at that moment, so a wal
 - It fails when it used more CPU time than its budget, its own process and the children it waited for together.
 - When only its wall time is over the budget, it waited or the machine stalled. It runs once more, with every fixture
   set up anew: over the budget again and it fails. Otherwise it passes, and the summary names it. The same holds for
-  CPU time that a thread or child from before the test may have used.
+  CPU time that a thread or child from before the test may have used. On a person's machine that is busy (`BUSY`) the
+  second time proves no wait either: the test is named, and CI, where the machine is its own, refuses it.
 - pytest-timeout ends a hang, with the stacks, at the budget or `UNIT_HANG` seconds, whichever is longer.
 
 An integration test has the same rules with one difference (`PARALLEL`): it may start processes that work side by side,
@@ -42,6 +43,7 @@ if TYPE_CHECKING:
 
 __all__ = [
     "BUDGET",
+    "BUSY",
     "CLOSE",
     "PARALLEL",
     "REFUSED",
@@ -72,6 +74,10 @@ the Mac a test is written on: two tests at 33 and 38 percent there were over the
 REFUSED = 0.4
 """The share of its budget a new or changed test may use where it is written. A busy Mac takes half as much CPU time
 again for the same test, so this is about `CLOSE` there."""
+
+BUSY = 1.5
+"""Runnable processes per CPU above which a machine is busy. At a load of 45 on 18 CPUs a `make -n` that needs 0.2 s of
+CPU time took 9 s (22 December 2026)."""
 
 NEAR = "close_to_its_limit"
 """The report property (also in the JUnit file) of a test that used more than `CLOSE` of its budget."""
@@ -140,9 +146,17 @@ def _hosted() -> bool:
     return bool(os.environ.get("CI"))
 
 
-def _close() -> float:
-    """The share of its budget above which a test is named: on a runner nothing slower comes after it."""
-    return 2 * CLOSE if _hosted() else CLOSE
+def _here(share: float) -> float:
+    """`share` as measured on a Mac; twice that on a runner or a person's Linux: nothing much slower comes after it."""
+    return 2 * share if _hosted() or sys.platform == "linux" else share
+
+
+def _busy() -> str:
+    """How busy a person's machine is when a wait can't be told from it; empty on a runner and on a calm machine."""
+    if _hosted() or not hasattr(os, "getloadavg"):
+        return ""
+    load, cpus = os.getloadavg()[0], os.cpu_count() or 1
+    return f"load {load:.0f} on {cpus} CPUs" if load > BUSY * cpus else ""
 
 
 def _git(folder: Path, *arguments: str) -> str | None:
@@ -243,7 +257,7 @@ def pytest_runtest_makereport(item: pytest.Item) -> Generator[None, pytest.TestR
         run.judged = True  # before the repeat, whose reports come through here too
         if _over(item, run.clock.wall, run.clock.cpu) > budget:
             _repeat(item, run, report)
-        elif (counted := _counted(item, run.clock.wall, used)) > _close() * budget:
+        elif (counted := _counted(item, run.clock.wall, used)) > _here(CLOSE) * budget:
             _warn(item, run, report, counted)
     return report
 
@@ -288,15 +302,15 @@ def _warn(item: pytest.Item, run: _Run, report: pytest.TestReport, used: float) 
     """Name a test that came close to its budget; a new or changed one fails, when a repeat needs as much."""
     budget = item.stash[BUDGET]
     said = f"{used:.1f} s of CPU time, {used / budget:.0%} of its limit of {budget:g} s"
-    most = REFUSED * budget
+    most = _here(REFUSED) * budget
     if used > most and _must_be_cheap(item) and (second := _again(item, run)) is not None:
         needed = _counted(item, second.wall, second.cpu)
         if needed > most:
             _fail(
                 report,
                 f"Too close to its limit: {said}, and {needed:.1f} s when repeated. GitHub's Linux takes up to three "
-                f"times as long, so a test that origin/main does not have like this may use {REFUSED:.0%}: let it do "
-                "less for the same proof. If the change is not yours, fetch origin/main first.",
+                f"times as long, so a test that origin/main does not have like this may use {_here(REFUSED):.0%}. "
+                "Let it do less for the same proof. If the change is not yours, fetch origin/main first.",
             )
             return
     report.user_properties.append((NEAR, said))
@@ -313,12 +327,16 @@ def _repeat(item: pytest.Item, run: _Run, report: pytest.TestReport) -> None:
     if (again := _again(item, run)) is None:
         _fail(report, f"Over the limit of {budget:g} s: {first}; this kind of test can't be repeated to tell a stall")
         return
-    if _over(item, again.wall, again.cpu) > budget:
-        kind = "Too slow" if again.cpu > budget else "Waits too long"
+    over, by_itself = _over(item, again.wall, again.cpu) > budget, again.cpu > budget
+    busy = _busy() if over and not by_itself else ""
+    if over and not busy:
+        kind = "Too slow" if by_itself else "Waits too long"
         _fail(report, f"{kind}: {first}, and {again.said} when repeated; the limit is {budget:g} s")
         return
     error = _error(again.reports)
     outcome = f"failed when repeated: {error}" if error else f"{again.wall:.1f} s when repeated"
+    if busy:
+        outcome += f"; the machine is too busy to tell ({busy}), CI will"
     report.user_properties.append((WAITED, f"{first}, {outcome}"))
 
 
@@ -336,8 +354,8 @@ def _fail(report: pytest.TestReport, message: str) -> None:
 def pytest_terminal_summary(terminalreporter: "TerminalReporter") -> None:
     """Name the tests that were over their budget once and passed, and those close to it, so that none goes unseen."""
     titles = {
-        WAITED: "over the time limit once, not when repeated (a stalled machine, or a leftover)",
-        NEAR: f"above {_close():.0%} of their CPU limit: they may fail on a slower machine",
+        WAITED: "over the time limit once, not when repeated (a stalled or busy machine, or a leftover)",
+        NEAR: f"above {_here(CLOSE):.0%} of their CPU limit: they may fail on a slower machine",
     }
     lines: dict[str, list[str]] = {title: [] for title in titles}
     for reports in terminalreporter.stats.values():

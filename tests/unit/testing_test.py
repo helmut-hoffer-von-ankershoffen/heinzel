@@ -239,7 +239,7 @@ def test_a_test_class_counts_as_one_and_what_is_not_there_as_nothing():
 
 def test_a_test_from_main_stays_known_when_its_file_is_edited_or_moved(tmp_path, monkeypatch):
     def git(*arguments):
-        subprocess.run([*GIT, *arguments], cwd=tmp_path, check=True, capture_output=True, timeout=scaled(10))
+        subprocess.run([*GIT, *arguments], cwd=tmp_path, check=True, capture_output=True, timeout=process_hang())
 
     file, other = tmp_path / "a_test.py", tmp_path / "folder" / "b_test.py"
     file.write_text(COSTLY)
@@ -262,11 +262,44 @@ def test_a_test_from_main_stays_known_when_its_file_is_edited_or_moved(tmp_path,
     assert (moved, edited, without_git) == (False, True, False)
 
 
-def test_a_runner_names_the_tests_that_are_close_on_its_own_speed(monkeypatch):
+def test_a_runner_and_a_linux_machine_judge_what_is_close_by_their_own_speed(monkeypatch):
     monkeypatch.delenv("CI", raising=False)
-    assert _limits._close() == CLOSE
+    monkeypatch.setattr(_limits.sys, "platform", "darwin")
+    assert (_limits._here(CLOSE), _limits._here(REFUSED)) == (CLOSE, REFUSED)
+    monkeypatch.setattr(_limits.sys, "platform", "linux")  # as slow as GitHub's already
+    assert (_limits._here(CLOSE), _limits._here(REFUSED)) == (2 * CLOSE, 2 * REFUSED)
+    monkeypatch.setattr(_limits.sys, "platform", "darwin")
     monkeypatch.setenv("CI", "true")
-    assert _limits._close() == 2 * CLOSE
+    assert _limits._here(CLOSE) == 2 * CLOSE
+
+
+@pytest.mark.parametrize(
+    ("load", "hosted", "cpu", "outcome"),
+    [
+        (45.0, "", 0.2, "passed"),  # a busy machine: named, CI judges
+        (10.0, "", 0.2, "Waits too long"),
+        (45.0, "true", 0.2, "Waits too long"),  # a runner is never too busy to tell
+        (45.0, "", 6.0, "Too slow"),  # its own CPU time counts everywhere
+    ],
+)
+def test_a_wait_on_a_busy_machine_is_named_and_left_to_ci(monkeypatch, load, hosted, cpu, outcome):
+    monkeypatch.setenv("CI", hosted)
+    monkeypatch.setattr(_limits.os, "getloadavg", lambda: (load, 0.0, 0.0))
+    monkeypatch.setattr(_limits.os, "cpu_count", lambda: 18)
+    again = _limits._Second(f"9.2 s of wall time with {cpu} s of CPU time", 9.2, cpu, [])
+    monkeypatch.setattr(_limits, "_again", lambda *_: again)
+    item = SimpleNamespace(stash=pytest.Stash())
+    item.stash[BUDGET] = 5.0
+    report = SimpleNamespace(outcome="passed", longrepr="passed", user_properties=[])
+    _limits._repeat(item, SimpleNamespace(clock="8.5 s of wall time"), report)  # type: ignore[arg-type]
+    assert outcome in report.longrepr
+    assert (report.outcome == "passed") is (outcome == "passed")
+    named = [value for _, value in report.user_properties]
+    assert named == (
+        ["8.5 s of wall time, 9.2 s when repeated; the machine is too busy to tell (load 45 on 18 CPUs), CI will"]
+        if outcome == "passed"
+        else []
+    )
 
 
 def test_core_refuses_expensive_new_tests_and_says_so(pytestconfig):

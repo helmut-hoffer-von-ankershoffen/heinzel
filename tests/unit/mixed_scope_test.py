@@ -11,7 +11,7 @@ from pathlib import Path
 
 import pytest
 
-from heinzel.testing import scaled
+from heinzel.testing import process_hang, scaled
 from tests._git import TEMPLATE
 
 pytestmark = pytest.mark.unit
@@ -107,7 +107,7 @@ def inherited_git_selection(tmp_path, monkeypatch):
             check=True,
             capture_output=True,
             text=True,
-            timeout=scaled(10),
+            timeout=process_hang(),
         ).stdout.strip()
 
     git("init", "--initial-branch=caller")
@@ -792,7 +792,7 @@ def test_preserved_push_input_is_bound_to_real_git_head_and_branch(tmp_path, mon
             check=True,
             capture_output=True,
             text=True,
-            timeout=scaled(10),
+            timeout=process_hang(),
         ).stdout.strip()
 
     git("init", "--initial-branch=topic")
@@ -1046,7 +1046,7 @@ def test_actual_make_invokes_real_nested_selector_with_the_bound_guard_plan(
             check=True,
             capture_output=True,
             text=True,
-            timeout=scaled(10),
+            timeout=process_hang(),
         ).stdout.strip()
 
     git("init", "--initial-branch=topic")

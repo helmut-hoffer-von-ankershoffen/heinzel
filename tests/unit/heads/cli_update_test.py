@@ -76,12 +76,12 @@ def test_the_cache_is_stamped_before_asking_so_a_check_cut_short_still_waits():
 @pytest.mark.perf
 def test_a_slow_source_never_holds_the_command_longer_than_the_budget(monkeypatch):
     monkeypatch.setattr(_update, "BUDGET", 0.1)
-    hz = kernel(Source(delay=2))
+    hz = kernel(Source(delay=60))
     check = _update.start_check(hz)
     assert check is not None
     started = time.monotonic()
     check.wait()
-    assert time.monotonic() - started < 1
+    assert time.monotonic() - started < scaled(20)
     assert check.thread.is_alive()  # abandoned: a daemon thread dies with the command
 
 

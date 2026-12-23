@@ -9,7 +9,7 @@ from pathlib import Path
 
 import pytest
 
-from heinzel.testing import scaled
+from heinzel.testing import process_hang, scaled
 
 pytestmark = pytest.mark.unit
 
@@ -67,7 +67,7 @@ def test_real_launcher_child_preserves_only_explicit_no_bytecode_mode(tmp_path, 
         capture_output=True,
         text=True,
         check=True,
-        timeout=scaled(10),
+        timeout=process_hang(),
     )
     assert json.loads(result.stdout) == {
         "isolated": True,
@@ -95,7 +95,7 @@ def test_a_deleted_current_folder_is_left_for_home_with_one_plain_sentence(tmp_p
         capture_output=True,
         text=True,
         check=True,
-        timeout=scaled(10),
+        timeout=process_hang(),
         env={**os.environ, "HOME": str(home)},
     )
     assert Path(result.stdout.strip()).resolve() == home.resolve()

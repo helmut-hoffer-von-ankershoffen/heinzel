@@ -5,7 +5,7 @@ from pathlib import Path
 
 import pytest
 
-from heinzel.testing import scaled
+from heinzel.testing import process_hang, scaled
 from tests._git import TEMPLATE
 
 pytestmark = pytest.mark.unit
@@ -130,7 +130,7 @@ def test_a_build_of_dev_is_no_previous_release(tmp_path, monkeypatch):
 
     def git(*arguments):
         names = ("-c", "user.name=F", "-c", "user.email=f@example.invalid", "-c", "tag.gpgSign=false")
-        subprocess.run(["git", *names, "-c", "commit.gpgSign=false", *arguments], check=True, timeout=scaled(10))
+        subprocess.run(["git", *names, "-c", "commit.gpgSign=false", *arguments], check=True, timeout=process_hang())
 
     git("init", "--quiet")
     for subject, tag in (("a", "v0.9.99"), ("fix: b (#2)", "v0.9.100.dev7"), ("chore(release): v0.9.100", "v0.9.100")):

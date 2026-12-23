@@ -22,6 +22,7 @@ import pytest
 
 heinzel.testing.TIMEOUTS["unit"] = heinzel.testing.TIMEOUTS["integration"] = 1
 heinzel.testing.UNIT_HANG = 5
+heinzel.testing._limits._busy = lambda: ""  # the machine that runs this may be busy
 
 
 @pytest.fixture(autouse=True)
@@ -250,6 +251,7 @@ import heinzel.testing
 heinzel.testing.TIMEOUTS["unit"] = 1
 # A busy machine takes far longer than the CPU time; the wall-time rule has its own test above.
 heinzel.testing._limits._Clock.wall = property(lambda clock: clock.cpu)
+heinzel.testing._limits._here = lambda share: share  # as on a Mac
 """
 
 CLOSE_PROBE = """

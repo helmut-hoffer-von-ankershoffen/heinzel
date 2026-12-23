@@ -9,7 +9,7 @@ from pathlib import Path
 
 import pytest
 
-from heinzel.testing import scaled
+from heinzel.testing import process_hang, scaled
 
 pytestmark = pytest.mark.unit
 
@@ -73,7 +73,7 @@ def test_the_wall_hides_other_tools_and_the_network_from_the_variant(bench, tmp_
     for tool in (tools / "gh", elsewhere / "claude"):
         tool.write_text("#!/bin/sh\nexit 0\n")
         tool.chmod(0o755)
-        assert subprocess.run([tool], check=False, timeout=scaled(10)).returncode == 0  # it runs without the wall
+        assert subprocess.run([tool], check=False, timeout=process_hang()).returncode == 0  # it runs without the wall
     monkeypatch.setattr(bench, "TOOL_FOLDERS", (str(tools),))
     home = tmp_path.resolve() / "home"
     mine = home / "variant"
