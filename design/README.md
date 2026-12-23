@@ -115,7 +115,9 @@ checked in review like the brand rules:
 5. **Content takes all remaining space** on desktop, tablet and phone: no fixed widths that leave the rest empty, no
    chrome that stays when it has nothing to say. Under 480 px a page has the whole width: no rail beside it. The
    navigation is at the thumb, in the bottom bar (the menu, Today, Notifications, Search and what the person opens most)
-   and in the drawer the menu opens, whose list ends at the bottom. Nothing floats over that bar.
+   and in the drawer the menu opens, whose list ends at the bottom. Nothing floats over that bar. With larger text or
+   page zoom less fits, counted in the button's real size: what the person opens most goes first, then Search,
+   Notifications and Today move into the drawer; the countdown to the meeting and More never lose their place.
 6. **Scrollbars overlay and hide** when not scrolling.
 7. **Toasts and banners are dismissible and never stack**; a newer one replaces the older one of the same kind.
 8. **A date is said once:** group headers carry dates, rows carry times.

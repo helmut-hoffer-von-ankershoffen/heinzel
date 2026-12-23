@@ -26,7 +26,7 @@ const LINKS: Record<string, { count: number; reason: string }> = {
   "../layout/PhoneNavigation.tsx": { count: 2, reason: "KEEP: navigation, the whole button is the target" },
   "../layout/ProviderNavigation.tsx": { count: 1, reason: "KEEP: navigation row or icon, the whole row is the target" },
   "../layout/Shell.tsx": { count: 1, reason: "KEEP: the skip link to #content, visually hidden (accessibility)" },
-  "../layout/Sidebar.tsx": { count: 9, reason: "KEEP: navigation and account-menu rows, the whole row is the target" },
+  "../layout/Sidebar.tsx": { count: 10, reason: "KEEP: navigation and account-menu rows, the whole row is the target" },
   "../pages/graph/TeamNodes.tsx": { count: 2, reason: "KEEP: the whole graph card is the hit target, no underline" },
   "../notifications/TodayNotifications.tsx": {
     count: 1,

@@ -264,7 +264,8 @@ export function StatusBar({
             <HealthStatus />
           </FooterPart>
           {/* Even the generic error promotion keeps this contribution below the version priority. */}
-          <FooterPart id="@meeting" priority={725}>
+          {/* On a phone nothing comes before the countdown, whatever a plugin asks for its item. */}
+          <FooterPart id="@meeting" priority={navigation ? 2000 : 725}>
             <MeetingItem now={now} onOpen={onOpenCalendar} panelOpen={calendarOpen} />
           </FooterPart>
           <FooterMore />

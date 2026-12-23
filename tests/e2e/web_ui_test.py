@@ -1369,6 +1369,16 @@ def test_local_chatgpt_sign_in_fits_phone_viewports(environment, tmp_path):
 
 
 @pytest.mark.timeout(600)
+@pytest.mark.parametrize("engine", ["chromium", "webkit"])
+def test_phone_bar_keeps_the_countdown_and_more_at_every_text_size(environment, tmp_path, engine):
+    """At 320, 390 and 430 px, up to 200 % and with 24 px text, both stay in the window and nothing is out of reach."""
+    env, _recorded = environment
+    result = drive_ui_script(env, tmp_path, "phone-bar.mjs", engine=engine, args=(engine,))
+    # Three widths at five zooms and two text sizes, with and without a chosen sound.
+    assert result == {"engine": engine, "cases": 42}
+
+
+@pytest.mark.timeout(600)
 def test_phone_pages_never_pan_sideways(environment, tmp_path):
     """On 375 and 390 px touch viewports no main page, panel or dialog scrolls or pans horizontally."""
     env, _recorded = environment

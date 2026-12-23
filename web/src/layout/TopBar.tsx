@@ -71,6 +71,8 @@ type Props = {
   onOpenNavigation?: () => void;
   /** The menu button stands in the bottom bar (a phone): its place here goes to the calendar. */
   navigationBelow?: boolean;
+  /** Larger text on a phone: the calendar gives up its place to the title and is under More. */
+  tight?: boolean;
   audioSlot?: (element: HTMLDivElement | null) => void;
 };
 
@@ -87,6 +89,7 @@ export function TopBar({
   navigationMode = false,
   onOpenNavigation,
   navigationBelow = false,
+  tight = false,
   audioSlot,
 }: Props) {
   const { title, command } = useScreen();
@@ -330,7 +333,7 @@ export function TopBar({
             </Button>
           </>
         )}
-        {compact && navigationBelow && (
+        {compact && navigationBelow && !tight && (
           <Button
             variant="ghost"
             size="icon"
@@ -398,7 +401,7 @@ export function TopBar({
                       >
                         {t(terminalOpen ? "terminal.show" : "terminal.open")}
                       </HeaderShortcut>
-                      {!navigationBelow && (
+                      {(!navigationBelow || tight) && (
                         <HeaderShortcut
                           icon={<Calendar aria-hidden />}
                           aria-pressed={calendarOpen}

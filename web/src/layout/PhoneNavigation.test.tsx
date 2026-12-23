@@ -7,7 +7,7 @@ import { everyday, shell } from "@/test/fixtures";
 import { expectAccessible, mockApi } from "@/test/render";
 import { renderAt } from "@/test/renderApp";
 import { mostUsed, noteUse } from "./navUse";
-import { roomFor } from "./PhoneNavigation";
+import { fitBar, noteButton, tightTop } from "./phoneBar";
 
 const plugin = (name: string, title: string, order: number, waiting_label: string | null = null): SchemaNavEntry => ({
   id: `${name}:main`,
@@ -98,8 +98,7 @@ describe("the phone's navigation", () => {
     expect(bar.queryByRole("link", { name: "Alpha" })).not.toBeInTheDocument();
     // The number stands on the entry itself, so the menu button does not repeat it.
     expect(bar.getByRole("button", { name: "Open navigation" })).toBeInTheDocument();
-    expect([360, 390, 430, 479].map((width) => roomFor(width))).toEqual([2, 2, 3, 4]);
-    expect(roomFor(320)).toBe(1);
+    expect([320, 360, 390, 430, 479].map((width) => fitBar(width, false).entries)).toEqual([1, 2, 2, 3, 4]);
   });
 
   it("plays and pauses a chosen sound with one tap, as the rail did; its player is in the drawer", async () => {
@@ -127,8 +126,7 @@ describe("the phone's navigation", () => {
     // It takes the place of one entry, so the bar never grows beyond its screen.
     expect(bar.getByRole("link", { name: "Alpha" })).toBeInTheDocument();
     expect(bar.queryByRole("link", { name: "Beta" })).not.toBeInTheDocument();
-    expect(roomFor(390, true)).toBe(1);
-    expect(roomFor(320, true)).toBe(0);
+    expect([320, 390].map((width) => fitBar(width, true).entries)).toEqual([0, 1]);
   });
 
   it("learns from every way an entry is opened", async () => {
@@ -136,6 +134,68 @@ describe("the phone's navigation", () => {
     renderAt("/team");
     await quick();
     await waitFor(() => expect(JSON.parse(localStorage.getItem("hz.nav.used") ?? "{}")).toEqual({ "/team": 1 }));
+  });
+});
+
+describe("what the bar gives up with larger text", () => {
+  const shown = (width: number, sound: boolean, button?: number) => {
+    const { entries, ...bar } = fitBar(width, sound, button);
+    return [...Object.entries(bar).flatMap(([name, there]) => (there ? [name] : [])), ...(entries ? [entries] : [])];
+  };
+
+  it("keeps the countdown and More: entries go first, then Search, Notifications, Today, and Pause last", () => {
+    const all = ["today", "notifications", "search"];
+    // Page zoom makes the screen narrower: 390 px at 100, 125, 150, 175 and 200 %.
+    expect([390, 312, 260, 223, 195].map((width) => shown(width, false))).toEqual([
+      [...all, 2],
+      all,
+      all,
+      ["today", "notifications"],
+      ["today"],
+    ]);
+    expect([390, 312, 260, 223, 195, 160].map((width) => shown(width, true))).toEqual([
+      ["sound", ...all, 1],
+      ["sound", ...all],
+      ["sound", "today", "notifications"],
+      ["sound", "today"],
+      ["sound"],
+      [],
+    ]);
+    // Larger text makes the buttons larger: 24 px instead of 16 is a button of 66.
+    expect(shown(390, false, 66)).toEqual(all);
+    expect(shown(320, false, 66)).toEqual(["today"]);
+    // Whatever stands there leaves room for two items and the edges.
+    for (const button of [44, 55, 66, 88])
+      for (let width = 150; width < 480; width++)
+        for (const sound of [false, true]) {
+          const { entries, ...bar } = fitBar(width, sound, button);
+          const taken = (1 + entries + Object.values(bar).filter(Boolean).length) * button;
+          if (width >= (84 / 44) * button + button)
+            expect(width - taken).toBeGreaterThanOrEqual((84 / 44) * button - 0.01);
+        }
+  });
+
+  it("measures its own button, and has in the drawer by name what left the bar", async () => {
+    const measured = vi
+      .spyOn(HTMLButtonElement.prototype, "getBoundingClientRect")
+      .mockReturnValue(new DOMRect(0, 0, 88, 88));
+    mockApi(answers);
+    const user = userEvent.setup();
+    renderAt("/doctor");
+    const bar = await quick();
+    await waitFor(() => expect(bar.queryByRole("button", { name: /^Search/ })).not.toBeInTheDocument());
+    expect(bar.queryByRole("button", { name: /^Notifications/ })).not.toBeInTheDocument();
+    // The calendar has given up its place in the top bar too, and is under its More.
+    expect(tightTop(390, 88)).toBe(true);
+    expect(tightTop(390, 44)).toBe(false);
+    expect(screen.queryByRole("button", { name: "Open calendar" })).not.toBeInTheDocument();
+    await user.click(await bar.findByRole("button", { name: /^Open navigation/ }));
+    const drawer = within(await screen.findByRole("dialog", { name: "Main" }));
+    for (const name of [/^Notifications/, /^Search/]) expect(drawer.getByRole("button", { name })).toBeInTheDocument();
+    await user.click(drawer.getByRole("button", { name: /^Search/ }));
+    expect(await screen.findByRole("dialog", { name: /^Search navigation/ })).toBeInTheDocument();
+    measured.mockRestore();
+    noteButton(44);
   });
 });
 

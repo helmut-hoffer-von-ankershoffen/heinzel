@@ -1,9 +1,10 @@
 // A phone's navigation, under the thumb: the left part of the bottom bar. The menu button opens every entry with its
 // name (the drawer); Today, Notifications and Search stand beside it, then the entries this person opens most, as many
 // as fit, and Play or Pause for a chosen sound, whose player is in the drawer. So the page keeps the whole width, and
-// what the rail offered with one tap for most uses still takes one.
+// what the rail offered with one tap for most uses still takes one. With larger text less fits (phoneBar.ts); what the
+// bar gives up is in the drawer.
 import { Home, Menu, Pause, Play, Search } from "lucide-react";
-import { useEffect, useMemo } from "react";
+import { useEffect, useLayoutEffect, useMemo, useRef } from "react";
 import { matchPath, NavLink, useLocation } from "react-router";
 import { useExpert } from "@/api/queries";
 import { useEffectRunner } from "@/components/Contributions";
@@ -12,22 +13,11 @@ import { Button } from "@/components/ui/button";
 import { t } from "@/i18n";
 import { cn } from "@/lib/utils";
 import { usePlayToggle } from "@/sound/SoundControls";
-import { BellButton } from "./NotificationCenter";
+import { BellButton, useUnread } from "./NotificationCenter";
 import { railItems, sections, visibleSections } from "./navigation";
 import { mostUsed, noteUse } from "./navUse";
 import { ProviderLink, useProviderEntries } from "./ProviderNavigation";
-
-/** Under this width a page needs the whole screen: no rail beside it, the navigation in the bottom bar. */
-export const PHONE_WIDTH = 480;
-/** A thumb's target; the bar's buttons stand side by side without gaps. */
-const TARGET = 44;
-/** The menu button, Today, Notifications and Search; and the room the meeting and More need on the right. */
-const FIXED = 4;
-const STATUS = 2 * TARGET;
-
-/** How many of the most used entries fit beside the fixed buttons on a screen this wide; `sound`: Play stands there too. */
-export const roomFor = (width: number, sound = false) =>
-  Math.max(0, Math.min(4, Math.floor((width - 8 - FIXED * TARGET - STATUS) / TARGET) - Number(sound)));
+import { noteButton, usePhoneBar } from "./phoneBar";
 
 const target = ({ isActive }: { isActive: boolean }) =>
   cn(
@@ -59,7 +49,8 @@ export function PhoneNavigation({
   const key = known.join("\n");
   // Chosen once for as long as the app is open: a button never moves away from under the thumb.
   const sound = usePlayToggle();
-  const room = roomFor(width, sound !== null);
+  const bar = usePhoneBar(width);
+  const room = bar.entries;
   const picked = useMemo(() => new Set(mostUsed(key ? key.split("\n") : [], room)), [key, room]);
   const open =
     providers.find((entry) => entry.active)?.id ??
@@ -67,11 +58,26 @@ export function PhoneNavigation({
   useEffect(() => {
     if (open) noteUse(open);
   }, [open]);
-  const elsewhere = providers.filter((entry) => !picked.has(entry.id)).reduce((sum, entry) => sum + entry.count, 0);
+  const unread = useUnread();
+  // What waits behind the menu button: entries, and the notices once their bell is in there too.
+  const elsewhere = providers
+    .filter((entry) => !picked.has(entry.id))
+    .reduce((sum, entry) => sum + entry.count, bar.notifications ? 0 : unread);
+  const first = useRef<HTMLButtonElement>(null);
+  useLayoutEffect(() => {
+    const element = first.current;
+    if (!element) return;
+    const measure = () => noteButton(element.getBoundingClientRect().width);
+    measure();
+    const observer = typeof ResizeObserver === "undefined" ? null : new ResizeObserver(measure);
+    observer?.observe(element);
+    return () => observer?.disconnect();
+  }, []);
   const menu = namedCount(t("nav.openMenu"), elsewhere, t("nav.waitingWord"));
   return (
     <nav aria-label={t("nav.quick")} data-phone-navigation="" className="flex shrink-0 items-center pl-1">
       <Button
+        ref={first}
         type="button"
         variant="ghost"
         size="icon"
@@ -87,21 +93,25 @@ export function PhoneNavigation({
         <Menu aria-hidden />
         <CountBadge count={elsewhere} className={cn("absolute", BADGE)} />
       </Button>
-      <NavLink to="/" end className={target} aria-label={t("nav.home")} title={t("nav.home")}>
-        <Home aria-hidden />
-      </NavLink>
-      <BellButton onOpen={onNotifications} className={target({ isActive: false })} />
-      <Button
-        type="button"
-        variant="ghost"
-        size="icon"
-        onClick={onSearch}
-        aria-label={t("search.open")}
-        title={t("search.open")}
-        className={target({ isActive: false })}
-      >
-        <Search aria-hidden />
-      </Button>
+      {bar.today && (
+        <NavLink to="/" end className={target} aria-label={t("nav.home")} title={t("nav.home")}>
+          <Home aria-hidden />
+        </NavLink>
+      )}
+      {bar.notifications && <BellButton onOpen={onNotifications} className={target({ isActive: false })} />}
+      {bar.search && (
+        <Button
+          type="button"
+          variant="ghost"
+          size="icon"
+          onClick={onSearch}
+          aria-label={t("search.open")}
+          title={t("search.open")}
+          className={target({ isActive: false })}
+        >
+          <Search aria-hidden />
+        </Button>
+      )}
       {providers
         .filter((entry) => picked.has(entry.id))
         .map((entry) => (
@@ -114,7 +124,7 @@ export function PhoneNavigation({
             <item.icon aria-hidden />
           </NavLink>
         ))}
-      {sound && (
+      {sound && bar.sound && (
         <Button
           type="button"
           variant="ghost"

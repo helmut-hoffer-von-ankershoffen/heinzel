@@ -43,7 +43,8 @@ import { CalendarPanel } from "./CalendarPanel";
 import { ChatPanel } from "./ChatPanel";
 import { InfoDialog, type Panel } from "./InfoDialog";
 import { NotificationPanel } from "./NotificationCenter";
-import { PHONE_WIDTH, PhoneNavigation } from "./PhoneNavigation";
+import { PhoneNavigation } from "./PhoneNavigation";
+import { PHONE_WIDTH, tightTop, useBarButton } from "./phoneBar";
 import { SearchPalette } from "./SearchPalette";
 import { SettingsDialog } from "./SettingsDialog";
 import { Sidebar, VizStageSlot } from "./Sidebar";
@@ -231,6 +232,7 @@ function Layout() {
   // On a phone the page takes the whole width, in every browser as in the iPhone app: no rail, the navigation in the
   // bottom bar and its drawer (6p5cv).
   const phone = windowWidth > 0 && windowWidth < PHONE_WIDTH;
+  const barButton = useBarButton();
   const compact = phone || (mobile && windowWidth < 960);
   // A phone browser has no width to spare for the visualiser rail either: it moves into the top bar (8h41).
   const audioInBar = compact || windowWidth < 640;
@@ -732,6 +734,7 @@ function Layout() {
       collapsed={!compact && !navOpen}
       drawer={compact}
       phone={phone}
+      width={windowWidth}
       titlebar={titlebar.bar !== null}
       onToggle={compact ? closeNavigation : () => setNavOpen((open) => !open)}
       onSearch={openSearch}
@@ -975,6 +978,7 @@ function Layout() {
             navigationMode={!beside}
             onOpenNavigation={compact ? openNavigation : undefined}
             navigationBelow={phone}
+            tight={phone && tightTop(windowWidth, barButton)}
             audioSlot={audioInBar && showAudioVisualizer ? audioSlot : undefined}
             calendarOpen={calendarOpen && selectedPanel === "calendar"}
             onOpenCalendar={openCalendar}
