@@ -18,12 +18,17 @@ struct PageSurroundings: Equatable {
         return CGSize(width: corner.width.rounded(.up), height: max(0, corner.height - below).rounded(.up))
     }
 
-    /// `body`: the size of body text now, 17 points at the usual setting. The page grows as a whole, so in effect it gets
+    /// `body`: the size of body text now, 17 points at the usual setting. All text of the page grows, so in effect it gets
     /// narrower: never under the 320 points its layouts are made for, where buttons of the top bar would leave the screen.
-    /// For an iPhone: WebKit on an iPad takes no `text-size-adjust`, and `pageZoom` there tears the layout apart.
+    /// One and a half is the most: larger text is higher than the 36 points of a row in the page's lists.
     static func textScale(body: CGFloat, width: CGFloat) -> CGFloat {
-        let most = min(2, max(1, width / 320))
+        let most = min(1.5, max(1, width / 320))
         return (min(most, max(1, body / 17)) * 100).rounded(.down) / 100
+    }
+
+    /// Before the web view is made. WebKit on an iPad shows pages as a Mac does, and ignores `text-size-adjust` then.
+    static func prepare(_ configuration: WKWebViewConfiguration) {
+        configuration.defaultWebpagePreferences.preferredContentMode = .mobile
     }
 
     /// Once per document, before the page draws. A tapped control keeps no focus ring: WebKit shows one whenever the

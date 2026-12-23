@@ -69,7 +69,9 @@ struct WorkspaceView: WebRepresentable {
         configuration.allowsInlineMediaPlaybackIfSupported()
         // The player's Full screen button takes the artwork or video element itself full screen (myc3g).
         configuration.preferences.isElementFullscreenEnabled = true
-        #if os(macOS)
+        #if os(iOS)
+        PageSurroundings.prepare(configuration)
+        #else
         // The page itself starts sound only on a click, or on start for what the person chose before (5325r): the
         // restored soundscape and the system audio analyser must not wait for another click.
         configuration.mediaTypesRequiringUserActionForPlayback = []

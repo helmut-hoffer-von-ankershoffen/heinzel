@@ -26,7 +26,8 @@ import WebKit
         precondition(PageSurroundings.textScale(body: 17, width: 402) == 1 && PageSurroundings.textScale(body: 14, width: 402) == 1)
         precondition(PageSurroundings.textScale(body: 19, width: 402) == 1.11 && PageSurroundings.textScale(body: 23, width: 1024) == 1.35)
         precondition(PageSurroundings.textScale(body: 53, width: 402) == 1.25, "a phone's page stays 320 points wide")
-        precondition(PageSurroundings.textScale(body: 53, width: 1024) == 2 && PageSurroundings.textScale(body: 53, width: 0) == 1)
+        precondition(PageSurroundings.textScale(body: 53, width: 1024) == 1.5 && PageSurroundings.textScale(body: 53, width: 0) == 1)
+        precondition(PageSurroundings.textScale(body: 53, width: 390) == 1.21 && PageSurroundings.textScale(body: 53, width: 440) == 1.37)
 
         let configuration = WKWebViewConfiguration()
         // Nothing has the focus in a view without a window in front: a class stands for `:focus-visible` here.

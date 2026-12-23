@@ -2481,10 +2481,9 @@ struct ConnectionView: View {
         )
         #if os(iOS)
         var view = workspaceView(page, obscured: obscured, appBuild: appBuild, scope: scope)
-        let phone = UIDevice.current.userInterfaceIdiom == .phone
         view.surroundings = PageSurroundings(
             windowControls: windowControls,
-            textScale: phone ? PageSurroundings.textScale(body: bodyText, width: soundDockAvailableSize.width) : 1)
+            textScale: PageSurroundings.textScale(body: bodyText, width: soundDockAvailableSize.width))
         return view.id(endpoint.url).id(revision)
         #else
         return workspaceView(page, obscured: obscured, appBuild: appBuild, scope: scope).id(endpoint.url).id(revision)

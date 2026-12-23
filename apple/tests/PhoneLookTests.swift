@@ -1,5 +1,6 @@
 import SwiftUI
 import UIKit
+import WebKit
 
 /// Lays the phone's own screens out at the largest text size and measures where things stand: nothing cut, nothing
 /// covered, every button as high as a finger. Whole screens need a simulator (see README.md); Mac Catalyst, which CI
@@ -107,3 +108,25 @@ import UIKit
         #endif
     }
 }
+    /// The page's text follows the size chosen on the device, on an iPad too: WebKit there ignores it unless asked.
+    @MainActor static func thePageFollowsTheTextSize() async {
+        func width(_ scale: CGFloat) async -> Double {
+            let configuration = WKWebViewConfiguration()
+            PageSurroundings.prepare(configuration)
+            configuration.userContentController.addUserScript(WKUserScript(
+                source: PageSurroundings.rules, injectionTime: .atDocumentStart, forMainFrameOnly: true, in: .defaultClient))
+            let view = WKWebView(frame: CGRect(x: 0, y: 0, width: 834, height: 1194), configuration: configuration)
+            view.loadHTMLString("<meta name=viewport content='width=device-width, initial-scale=1'><span style='font-size:15px'>Workspace</span>", baseURL: nil)
+            repeat { try? await Task.sleep(for: .milliseconds(20)) } while view.isLoading
+            PageSurroundings(textScale: scale).apply(to: view)
+            let found = try? await view.callAsyncJavaScript(
+                "return document.querySelector('span').getBoundingClientRect().width / (innerWidth / 834)",
+                arguments: [:], in: nil, contentWorld: .defaultClient)
+            return found as? Double ?? 0
+        }
+        let usual = await width(1), large = await width(1.5)
+        precondition(usual > 0 && abs(large / usual - 1.5) < 0.05, "the page's text is \(usual) points wide, and \(large) at one and a half")
+        print("PASS: the page follows the text size")
+    }
+
+        await thePageFollowsTheTextSize()

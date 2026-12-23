@@ -45,11 +45,13 @@ def test_quiet_buttons_take_a_finger_and_a_sheet_says_what_is_true(tmp_path: Pat
         "-Fsystem",
         f"{sdk}/System/iOSSupport/System/Library/Frameworks",
         "apple/App/AttentionSheet.swift",
+        "apple/App/PageSurroundings.swift",
         "apple/App/WorkspaceDirectoryRow.swift",
         "apple/App/WorkspaceInformationSurface.swift",
         "apple/tests/PhoneLookTests.swift",
     )
     assert "PASS: quiet buttons take a finger, and the sheet says only what is true" in said
+    assert "PASS: the page follows the text size" in said
 
 
 def test_the_page_leaves_room_for_window_buttons_and_follows_the_text_size(tmp_path: Path) -> None:
