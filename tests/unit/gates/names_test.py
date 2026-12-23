@@ -70,7 +70,16 @@ from heinzel.modules.system.runner.chat import _policy as _chat_rules
 from heinzel.modules.system.runner.chat._service import ChatService
 from heinzel.modules.system.skill import _service as _skills
 from heinzel.modules.system.ui._click import SaveOnClickChoices
-from heinzel.modules.system.updater import _schedule_edge, _schedule_policy, _schedule_retry, _unreadable
+from heinzel.modules.system.updater import (
+    _schedule_early,
+    _schedule_plan,
+    _schedule_policy,
+    _schedule_retry,
+    _there,
+    _trial,
+    _unreadable,
+)
+from heinzel.modules.system.updater._plugin_choice import PluginChoice
 from heinzel.modules.system.updater._update_core import UpdateCore
 from heinzel.modules.system.write import _service as _writes
 from heinzel.modules.team import _service as _team
@@ -175,6 +184,9 @@ SAYS: dict[str, tuple[Callable[..., Any], ...]] = {
     "hands the same question to a gate in a table": (
         api.authorization_allowed,
         UpdateCore._verify_automatic_generation,
+        UpdateCore._verified,
+        PluginChoice._ready,
+        _trial.ready_trial,
         DeviceActionCheck._verify,
         SaveOnClickChoices.consent,
         _uv_locate._trusted_directory,
@@ -192,14 +204,17 @@ SAYS: dict[str, tuple[Callable[..., Any], ...]] = {
         inner(_read_operations.register_connected_read_set_operations, "approve_connected_read_set"),
         inner(_model_policy_operations.register_model_policy_operations, "approve_model_grant"),
         inner(_session_operations._register_autonomous_schedule_operations, "approve_agent_schedule"),
-        inner(_schedule_edge.check_edge_core, "accepted"),
+        inner(_schedule_early.check_early_core, "accepted"),
         inner(vars(_factory)["build"], "accept"),  # only looked at: this file builds no head
     ),
     "the base class of a release source, which always answers no": (
         ReleaseSource.accepted,
         ReleaseSource.accepted_wheel,
     ),
+    "a look before the change: uv itself and the check of what it installed decide after it": (_there.require_there,),
     "writes down what was decided": (
+        _schedule_plan.refuse,
+        _schedule_plan.forget_refusal,
         _desktop_kept.accept,
         _action_port.DeviceActionPort.trust_paired,
         Notifications.trust_paired,
@@ -260,6 +275,7 @@ OTHER: dict[str, tuple[Callable[..., Any], ...]] = {
         _claude.ClaudeService._require_store,
     ),
     "a lock or a state this process holds itself": (
+        _scheduler.Scheduler.admit_again,
         _mutation_scope.MutationScope._require_active,
         _launcher_transition.LauncherTransition._require_locks,
         _store.LifecycleStore._require_lock,

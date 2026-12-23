@@ -273,6 +273,22 @@ class ConfigService(ConfigEditor):
         with _serialized(self._scope_file(scope)):
             return self._write(key, value, scope)
 
+    def replace(self, key: str, stored: str, value: str) -> bool:
+        """Write `value` to the user's file only where the file still has `stored`, both under its lock; whether it did.
+
+        What a person chose at the same moment therefore stays.
+
+        Raises:
+            HeinzelError: If the key or value is invalid or the configuration lock is unsafe.
+        """
+        path = self._scope_file("user")
+        with _serialized(path):
+            section, name, _ = self._locate(key)
+            if _table(_load(path), section).get(name) != stored:
+                return False
+            self._write(key, value)
+            return True
+
     def set_many(self, assign: Iterable[str], unset: Iterable[str] = (), scope: Scope = "user") -> Path:
         """Write several settings as one change: validated together, then saved in one write or not at all.
 

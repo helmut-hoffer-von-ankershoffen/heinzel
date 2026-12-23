@@ -1,32 +1,53 @@
-"""hz itself on Dev (stored as `edge`) and Beta: which release automatic updates take or hold, and why (ADR 0114).
+"""hz itself on Dev and Beta: which release automatic updates take or hold, and why (ADR 0114).
 
 Dev follows the newest published release, a build, a candidate or stable, and Beta the newest accepted candidate or
-stable (`services.install._channels`). Below, edge means either. Automatic
-updates install it at the first check after it is published (18 Dec: no wait on edge) when it is newer than the running
-hz, accepted (its acceptance marker says so, for exactly the wheel's digest GitHub names), and its wheel is the one
-first seen for that version: a wheel replaced under the same tag holds that version for good. Only a minimum age set
-by hand (`auto_update_min_age_hours` in a settings file or variable; on edge its default is 0) makes it wait; nothing
-soaks after an install. Anything unknown holds it; `hz system update` installs it by hand without asking.
+stable (`services.install._channels`). Below, an early channel means either.
+Automatic updates install it at the first check after it is published (18 Dec: no wait on either) when it is newer than
+the running hz, accepted (its acceptance marker says so, for exactly the wheel's digest GitHub names), and its wheel is
+the one first seen for that version: a wheel replaced under the same tag holds that version for good. Only a minimum age
+set by hand (`auto_update_min_age_hours` in a settings file or variable; there its default is 0) makes it wait; nothing
+soaks after an install. Anything unknown holds it; `hz system update` installs it by hand without asking. While the
+newest one waits, the newest older one that may install now goes first, so quick releases never keep hz where it is.
 
 Residual: whoever can write the releases can replace a wheel and its marker together before any Mac saw either; only
 verifying the wheel's attestation closes that, on stable too.
 """
 
+__lazy_modules__ = ["heinzel.modules.system.updater._schedule_policy"]
+
 import logging
 from collections.abc import Callable
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from datetime import UTC, datetime, timedelta
+from functools import partial
+from typing import Protocol
 
 from packaging.version import InvalidVersion, Version
 
-from heinzel.kernel import EdgeRelease, ReleaseCache, ReleaseSource, Settings
+from heinzel.kernel import PluginRelease, ReleaseCache, ReleaseSource, Settings
+from heinzel.kernel._logging import log_event
 from heinzel.kernel._logging import step as log_step
 from heinzel.modules.system.updater._schedule_kernel import UpdateKernel
 from heinzel.modules.system.updater._schedule_plan import ACCEPTANCE_EVENT, TIMEOUT, Plan, found, success_message
 from heinzel.modules.system.updater._schedule_plan import done as _done
+from heinzel.modules.system.updater._schedule_policy import CORE_FALLBACKS
 from heinzel.services.install._channels import CANDIDATE_CHANNELS, channel_release, shown_version
 
 _SHA256_LENGTH = 64
+
+
+class _Release(Protocol):
+    """What is read of a `WheelRelease`.
+
+    An earlier hz loads this file once its files were replaced, beside its own kernel, which has no such name.
+    """
+
+    @property
+    def version(self) -> str: ...
+    @property
+    def sha256(self) -> str: ...
+    @property
+    def published_at(self) -> datetime | None: ...
 
 
 @dataclass(frozen=True)
@@ -40,11 +61,15 @@ class CoreCheck:
     held: str | None = None
     """A newer release held back."""
     digest: str | None = None
-    """On edge: the sha256 of the announced release's wheel, as GitHub names it."""
+    """On Dev and Beta: the sha256 of the announced release's wheel, as GitHub names it."""
     reason: str | None = None
-    """On edge: why `held` waits, in plain words."""
+    """Why `held` waits, in plain words."""
+    due: datetime | None = None
+    """On stable: when the first release that is still too new will be old enough."""
+    withdrawn: bool = False
+    """On stable: whether the running hz is no longer published, so what replaces it doesn't wait for a calm moment."""
     seen: tuple[str, str] | None = None
-    """On edge: edge's newest release and the digest its wheel had when this installation first saw it."""
+    """On Dev and Beta: the channel's newest release and the digest its wheel had when first seen here."""
 
     @classmethod
     def of(cls, plan: Plan) -> "CoreCheck":
@@ -58,14 +83,14 @@ class CoreCheck:
             return None
         return self.reason or f"automatic update holds hz {self.held} back: its release is not accepted yet"
 
-    def retry_new_edge(self, plan: Plan, now: datetime) -> None:
-        """A fresh, accepted Edge wheel gets its own attempt. Never shorten a postponement or retry a refusal."""
+    def retry_new_release(self, plan: Plan, now: datetime) -> None:
+        """A fresh, accepted release wheel gets its own attempt. Never shorten a postponement or retry a refusal."""
         if plan.retry_at is None or plan.postponements or plan.refused or plan.blocked or plan.applying:
             return
         if self.seen is None or self.core is None or self.digest is None:
             return
         # Older state files only knew the last seen version and any still-pending core.
-        target = plan.failed_target or plan.core or plan.edge_seen
+        target = plan.failed_target or plan.core or plan.seen_version
         if target is None or plan.failed_on is None:
             return
         try:
@@ -78,39 +103,40 @@ class CoreCheck:
 
     def record(self, plan: Plan, plugins: dict[str, str], now: datetime) -> None:
         """Record eligible news with its retry window, commit or digest, and any held release."""
-        self.retry_new_edge(plan, now)
+        self.retry_new_release(plan, now)
         found(plan, self.core, plugins, now)
         if plan.core == self.core:
             plan.commit, plan.digest = self.commit, self.digest
         plan.core_held, plan.core_held_reason = self.held, self.reason
-        if self.seen is not None:  # `edge_core` keeps the first digest of the same release
-            plan.edge_seen, plan.edge_seen_digest = self.seen
+        if self.seen is not None:  # `early_core` keeps the first digest of the same release
+            plan.seen_version, plan.seen_digest = self.seen
 
 
-def restarted(plan: Plan, version: str, kernel: UpdateKernel) -> None:
+def restarted(plan: Plan, version: str, kernel: UpdateKernel, now: datetime) -> None:
     """Finish a Core upgrade even when the previous updater could not refresh the notifier."""
     from heinzel.kernel import NotifierHeadRefresh  # noqa: PLC0415 - old kernels import this file during replacement
 
     if plan.core == version and kernel.provides(NotifierHeadRefresh):
         kernel.resolve(NotifierHeadRefresh).refresh(None)
     done(plan, success_message(version))
+    plan.updated_at = now
 
 
 def done(plan: Plan, message: str) -> None:
-    """Forget what an update that worked brought (`done`), keeping edge's first digest of its newest release.
+    """Forget what an update that worked brought (`done`), keeping the first digest of the channel's newest release.
 
-    Nothing soaks after an install on edge (18 Dec): the next release installs at the next check.
+    Nothing soaks after an install there (18 Dec): the next release installs at the next check.
     """
-    seen = (plan.edge_seen, plan.edge_seen_digest)
+    seen = (plan.seen_version, plan.seen_digest)
     _done(plan, message)
-    plan.edge_seen, plan.edge_seen_digest = seen
+    plan.seen_version, plan.seen_digest = seen
 
 
 def core_min_age_hours(settings: Settings) -> int:
-    """The minimum age of a new hz automatic updates wait for: on edge 0, unless a file or variable sets one.
+    """The minimum age of a new hz automatic updates wait for: on Dev and Beta 0, unless a file or variable sets one.
 
-    Stable always waits `auto_update_min_age_hours` (default 6). Edge installs a release at the first check after it is
-    published (owner, 18 Dec); a value set by hand still holds it, so a person can choose a wait on edge too.
+    Stable always waits `auto_update_min_age_hours` (default 6). Dev and Beta install a release at the first check
+    after it is published (owner, 18 Dec); a value set by hand still holds it, so a person can choose a wait there too.
     """
     if settings.update_channel in CANDIDATE_CHANNELS and "auto_update_min_age_hours" not in settings.model_fields_set:
         return 0
@@ -126,8 +152,8 @@ def _at(moment: datetime) -> str:
     return f"{moment.astimezone(UTC):%Y-%m-%d %H:%M} UTC"
 
 
-def edge_core(  # noqa: PLR0913 - each fact the decision rests on, by keyword
-    release: EdgeRelease,
+def early_core(  # noqa: PLR0913 - each fact the decision rests on, by keyword
+    release: _Release,
     *,
     running: str,
     hours: int,
@@ -135,9 +161,9 @@ def edge_core(  # noqa: PLR0913 - each fact the decision rests on, by keyword
     seen: tuple[str | None, str | None],
     accepted: Callable[[str], str | None],
 ) -> CoreCheck:
-    """Whether edge's `release` installs itself now; otherwise the release held, with why.
+    """Whether the channel's `release` installs itself now; otherwise the release held, with why.
 
-    `seen` is the release and digest this installation first saw as edge's newest: the same release with another
+    `seen` is the release and digest this installation first saw as the channel's newest: the same release with another
     digest never installs by itself. `accepted` answers the wheel digest the release's acceptance marker accepted
     (None: not accepted), asked only once the release is old enough; whatever it raises is a failed look.
     """
@@ -153,14 +179,14 @@ def edge_core(  # noqa: PLR0913 - each fact the decision rests on, by keyword
     return CoreCheck(core=version, digest=release.sha256, seen=(version, first))
 
 
-def _replaced(release: EdgeRelease, first: str) -> str | None:
+def _replaced(release: _Release, first: str) -> str | None:
     """Why `release` never installs by itself: its wheel changed after this installation first saw it."""
     if release.sha256 == first:
         return None
     return "its wheel was replaced after it was published, so it never installs by itself; a newer one will."
 
 
-def _too_soon(release: EdgeRelease, hours: int, now: datetime) -> str | None:
+def _too_soon(release: _Release, hours: int, now: datetime) -> str | None:
     """Why `release` waits for time to pass: it is younger than a minimum age set by hand."""
     if hours <= 0:
         return None
@@ -170,7 +196,22 @@ def _too_soon(release: EdgeRelease, hours: int, now: datetime) -> str | None:
     return f"it is under {hours} hours old; it installs itself from {_at(due)}." if now < due else None
 
 
-def _untrusted(release: EdgeRelease, accepted: Callable[[str], str | None]) -> str | None:
+def with_young(check: CoreCheck, young: list[PluginRelease], hours: int) -> CoreCheck:
+    """On Stable: `check` with the newest release still too new held, and when it and the one before it install.
+
+    `young` are the releases passed over for their age, newest first; one of unknown age is not named.
+    """
+    due = [(item.version, item.uploaded_at + timedelta(hours=hours)) for item in young if item.uploaded_at is not None]
+    if not due or due[0][0] != young[0].version:
+        return check
+    (newest, last), (following, first) = due[0], min(due, key=lambda item: item[1])
+    reason = f"{_what(newest)} {newest} waits: it is under {hours} hours old; it installs itself from {_at(last)}."
+    if following != newest:
+        reason += f" Before it, {following} installs itself from {_at(first)}."
+    return replace(check, held=newest, reason=reason, due=first)
+
+
+def _untrusted(release: _Release, accepted: Callable[[str], str | None]) -> str | None:
     """Why `release` is not trusted to install itself: not accepted, no checkable digest, or not the accepted wheel."""
     wheel = accepted(release.version)
     if wheel is None:
@@ -183,10 +224,13 @@ def _untrusted(release: EdgeRelease, accepted: Callable[[str], str | None]) -> s
     return None
 
 
-def check_edge_core(  # noqa: PLR0913, PLR0917 - the kernel, the plan and the facts of this look
+def check_early_core(  # noqa: PLR0913, PLR0917 - the kernel, the plan and the facts of this look
     kernel: UpdateKernel, settings: Settings, now: datetime, running: str, plan: Plan, events: logging.Logger
 ) -> CoreCheck:
-    """Edge's newest release, a release candidate or stable, once it may install itself; else the one held, and why.
+    """The newest release on Beta or Dev once it may install itself; else it is held, with why.
+
+    Then the newest older one that may install now is announced all the same: it was published at least the minimum age
+    ago and is accepted. Releases in quick succession would otherwise keep hz where it is.
 
     Whatever the release source raises (no published release, no wheel with a digest, offline, an unreadable
     acceptance marker) fails the look: nothing new is announced.
@@ -202,11 +246,21 @@ def check_edge_core(  # noqa: PLR0913, PLR0917 - the kernel, the plan and the fa
             s.skip("not accepted")
             return None
 
-    return edge_core(
-        release,
-        running=running,
-        hours=core_min_age_hours(settings),
-        now=now,
-        seen=(plan.edge_seen, plan.edge_seen_digest),
-        accepted=accepted,
-    )
+    hours = core_min_age_hours(settings)
+    seen = plan.seen_version, plan.seen_digest
+    judged = partial(early_core, running=running, hours=hours, now=now, seen=seen, accepted=accepted)
+    newest = judged(release)
+    if newest.held is None:
+        return newest
+    try:  # the newest one waits: an older one that may install now goes first
+        below, until = newest.held, now - timedelta(hours=hours)
+        for _ in range(CORE_FALLBACKS):
+            older = source.older_release(settings.update_channel, below, until, TIMEOUT)
+            if older is None or Version(older.version) <= Version(running):
+                break
+            if (first := judged(older)).core is not None:
+                return replace(newest, core=first.core, digest=first.digest)
+            below = older.version
+    except (OSError, ValueError, TypeError) as exc:  # the newest one's answer stands
+        log_event(events, "update.auto.older", level=logging.DEBUG, outcome="error", error=str(exc))
+    return newest

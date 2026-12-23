@@ -124,6 +124,12 @@ def render_update(result: UpdateResult) -> RenderableType:
 
 
 CHECK, WARN, CROSS = "✓", "!", "✗"
+NOT_COMPARED, MADE_UP_FOR = "hz could not compare its files yet", "Its background service does that"
+"""How the message of an update says that its proof is missing, and who makes up for it (`unproven_line`).
+
+Kept here, not imported, and no field of its own: see `render_update`."""
+NO_WAY_BACK = "This update had no copy to go back to"
+"""How it says that it went on without one (`updater/_update_back.WITHOUT_COPY`)."""
 SETTLED = frozenset({"verified", "not-installed", "self"})
 
 
@@ -156,7 +162,7 @@ def update_rows(result: UpdateResult) -> list[tuple[str, str, str]]:
         rows.append((CHECK, count, "already newest" if len(rows) > 1 else "all newest"))
     services = [head for head in heads if head.head in {"daemon", "web"} and head.status != "not-installed"]
     app = next((head for head in heads if head.head == "desktop"), None)
-    ends = [_services_row(services, result.after)] if services else []
+    ends = [*([_services_row(services, result.after)] if services else []), *_proof_rows(result.message)]
     if app is not None:  # checked first when nothing was installed; after the services restarted when something was
         ends = [*ends, _app_row(app, result.after)] if result.updated else [_app_row(app, result.after), *ends]
     return [*rows, *ends]
@@ -192,6 +198,15 @@ def _services_row(services: "list[HeadRefresh]", after: str) -> tuple[str, str, 
     ran = f"run {services[0].version or after}"
     restarted = any(head.restarted for head in services)
     return CHECK, label, f"restarted, {ran}" if restarted else ran
+
+
+def _proof_rows(message: str) -> list[tuple[str, str, str]]:
+    """A row while the installed files still have to be compared, with who does it; none when nothing is missing."""
+    rows = [(WARN, "Way back", "none, hz's state folder is on another disk than hz")] if NO_WAY_BACK in message else []
+    if NOT_COMPARED not in message:
+        return rows
+    later = "; the background service does it within an hour" if MADE_UP_FOR in message else ""
+    return [*rows, (WARN, "File check", f"still missing, something kept writing there{later}")]
 
 
 def _app_row(head: "HeadRefresh", after: str) -> tuple[str, str, str]:

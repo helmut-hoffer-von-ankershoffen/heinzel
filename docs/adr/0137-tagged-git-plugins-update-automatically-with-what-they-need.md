@@ -101,8 +101,8 @@ with one line each in `plugins_held`; hz and the other plugins apply. Only a mov
 and so does a plugin tag when nothing else is left to apply. This replaces "nothing is installed and one message says
 so" under Apply for plugins.
 
-**Amendment, 13 Dec (owner decision 12-13): on edge, our own attested plugin releases install at once.** Plugins
-should not wait a day on the maintainers' edge installations. On the `edge` channel, a release of a plugin from the
+**Amendment, 13 Dec (owner decision 12-13): on Dev, our own attested plugin releases install at once.** Plugins
+should not wait a day on the maintainers' Dev installations. On Dev, a release of a plugin from the
 package index counts as old enough at once (minimum age 0) when all of these hold: the first-party plugin repository
 `heinzel-plugins` has a published GitHub Release (no draft, no pre-release) on its tag `<distribution>/v<version>`;
 every file PyPI has of that version is one of that Release's files (the same SHA-256, none yanked); and every such
@@ -123,16 +123,16 @@ keeps the minimum age's cutoff, as on stable. What they need still resolves with
 uploaded in the same second as the last verified one; pinning the attested SHA-256 values into the install, or
 verifying the downloaded file, closes it and is planned with the Sigstore step.
 
-Automatic updates now run on `edge` for plugins:
-hz itself on edge moves too since ADR 0114 step 8: an accepted release, old enough, after the soak, from its own wheel
-bound by its digest; an announcement without hz keeps an installation on edge's release wheel that wheel.
+Automatic updates now run on `dev` for plugins:
+hz itself on Dev moves too since ADR 0114 step 8: an accepted release, old enough, after the soak, from its own wheel
+bound by its digest; an announcement without hz keeps an installation on Dev's release wheel that wheel.
 
-On edge the server looks every 5 minutes (plus up to 1 minute at random) instead of every 30;
+On Dev the server looks every 5 minutes (plus up to 1 minute at random) instead of every 30;
 it asks PyPI per plugin, GitHub only for tagged plugins (cached 10 minutes by `gh api`) and for a release new enough to
 need its attestation, so the GitHub request budget is not at risk. A release is noticed within about 6 minutes of its
 PyPI upload and installs after the 30-second countdown once nothing is busy.
 
-Built: the statement check against GitHub's attestation API, the edge gate, the edge cadence and the apply options.
+Built: the statement check against GitHub's attestation API, the Dev gate, the Dev cadence and the apply options.
 **What the check proves, plainly:** the statement's fields (workflow, ref, runner, repository, builder) are read from
 the statement body, which whoever stores it chooses; GitHub's API does not vouch for them, because anyone with write
 access to the repository can store an attestation, and an unsigned hand-written statement passes today's check. The
@@ -144,22 +144,53 @@ Only the Sigstore
 signature and certificate check (`gh attestation verify` with the repository, signer workflow, `main` and
 hosted-runner requirements) makes the fields authenticated. It is planned and must come before the path is offered on
 `stable` or to any installation that is not the owner's own, and before a second repository is trusted. Until then
-the path stays on `edge` on the owner's Macs. GitHub's answers are cached 10 minutes (`gh api`), so a withdrawn
+the path stays on `dev` on the owner's Macs. GitHub's answers are cached 10 minutes (`gh api`), so a withdrawn
 Release may be trusted that long.
 
 Also planned, an owner setting that is not applied here: immutable releases for
 `heinzel-plugins`, because a Release's assets can be changed today, which would let a changed asset pass the
-"PyPI's files are the Release's files" check. Planned besides: automatic updates of hz itself on edge (ADR 0114 step 8). The `stable` channel is unchanged.
+"PyPI's files are the Release's files" check. Planned besides: automatic updates of hz itself on Dev (ADR 0114 step 8). The `stable` channel is unchanged.
 
-**Amendment, 18 Dec (owner decision): on edge, no wait for a new first-party plugin release and no attestation.** On
-`edge` a new release of a followed plugin (pinned to a GitHub commit whose repository tags its releases) installs at the
+**Amendment, 18 Dec (owner decision): on Dev, no wait for a new first-party plugin release and no attestation.** On
+`dev` a new release of a followed plugin (pinned to a GitHub commit whose repository tags its releases) installs at the
 next check, from the commit its tag names, only when that repository is one of the maintainer's, matched whole by owner
 and name: `heinzel`, `heinzel-plugins`, `heinzel-media` and `heinzel-acme`. It still needs its published GitHub
 Release, a commit whose project says the tag's version, the tag asked again before installing, the metadata check after
-it and the rollback. A followed plugin from any other repository waits the minimum age on edge too. A first-party
+it and the rollback. A followed plugin from any other repository waits the minimum age on Dev too. A first-party
 release from PyPI installs at once when PyPI's files are exactly files of the published GitHub Release of
 `heinzel-plugins` on its tag, asked at the check and again before installing; the build attestation is no longer asked.
 
 Its statement was never signature-checked, so it proved only write access to the repository, which the Release's own
 digests prove as well. Every other release, and every release on `stable`, waits `auto_update_plugin_min_age_hours` (24) as before. The check
-runs every minute on edge (ADR 0114, amended 18 Dec).
+runs every minute on Dev (ADR 0114, amended 18 Dec).
+
+**Amendment, 22 Dec: the newest release that is old enough and fits, not only the newest one.** A plugin with eight
+releases in 25 hours stayed where it was on `stable` for four days, because the minimum age was measured for its newest
+release alone. Automatic updates now look from the newest release back to the installed one, on PyPI and at release
+tags, and take the first that is old enough, that hz allows (the hz installed with it, `Requires-Dist: heinzel`) and
+that can move with what it needs of other plugins. The next one follows once it is old enough. They never step back.
+
+- **Withdrawn while it waited:** a release that is yanked, or whose tag or GitHub Release is gone, a draft or a
+  pre-release, is passed over. Whoever replaces a faulty release has to withdraw it: a newer version alone says nothing
+  against the one before, for every quick release would look the same.
+- **Requests:** PyPI's one answer lists all releases. Of a tag that waits, GitHub is asked once for its Release and
+  again when it is due; at most 12 tags of a plugin are new at one check. What a release needs is read once.
+- **What the status says:** the release that comes next and the newest one, each with its time, and why the newest
+  release that is old enough but doesn't fit waits. A release hz doesn't allow is no longer left to uv, which undid
+  the whole update for it.
+- **hz itself** follows the same rule on `beta` and `dev` when a person set a minimum age, or while the newest release
+  has no verdict; `stable` did already. Once a signed channel file is used, only the releases it names count.
+
+**Amendment, 22 Dec: `stable` stays calm.** Each automatic update restarts hz, so following a plugin with eight
+releases a day would restart it eight times a day, and hz's own releases restarted it five times on 13 December. On
+`stable` what is new, hz and plugins together, waits until 12 hours have passed since the last automatic update that
+worked. hz checks again when they are over, and what installs is the newest release of each that is old enough then,
+so nothing is lost. A new hz goes at that moment and takes the plugins along. Plugins without one wait at most 12 more
+hours for a good moment: with an hz release that will be old enough by then, or once nobody has asked hz to do anything
+for 15 minutes (requests that change something count, an open page that only reads doesn't).
+
+- **Never held:** hz and all plugins when the installed version of what moves was withdrawn (yanked or deleted on PyPI;
+  a tagged plugin's GitHub Release gone or a draft); `beta` and `dev`; a person who clicks Update or runs
+  `hz system update`. If PyPI or GitHub can't say whether a version was withdrawn, the update waits.
+- **What the status says:** from when hz or plugin updates install, and that Update in the footer installs them now.
+- The time of the last update is kept in the state file, so a restart does not start or end the wait.

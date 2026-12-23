@@ -34,7 +34,7 @@ from packaging.version import InvalidVersion, Version
 from pydantic import AfterValidator, AwareDatetime, BaseModel, ConfigDict, Field, ValidationError, model_validator
 
 from heinzel._adapter_system import SYSTEM_CLOCK
-from heinzel.kernel import EdgeRelease
+from heinzel.kernel import WheelRelease
 from heinzel.modules.system import _channel_keys, _github
 from heinzel.services.core._durable_state import set_aside
 from heinzel.services.install._channels import ChannelFileError, NothingOfferedError, label
@@ -147,10 +147,10 @@ class SignedRelease(_Part):
                 raise ValueError(msg)
         return self
 
-    def wheel_release(self) -> EdgeRelease:
+    def wheel_release(self) -> WheelRelease:
         """The release as the updater installs it: only ever from the official repository."""
         url = f"{WHEELS}{self.version}/heinzel-{self.version}-py3-none-any.whl"
-        return EdgeRelease(self.version, url, self.sha256, self.published_at)
+        return WheelRelease(self.version, url, self.sha256, self.published_at)
 
 
 class SignedChannels(_Part):
@@ -192,7 +192,7 @@ class Channels(_Part):
 
     def named(self, channel: str) -> list[SignedRelease]:
         """What the file names for `channel`: Dev also takes Beta's candidate, whichever is newer."""
-        found = (self.channels.beta, self.channels.dev) if channel == "edge" else (self.channels.beta,)
+        found = (self.channels.beta, self.channels.dev) if channel == "dev" else (self.channels.beta,)
         return [release for release in found if release is not None]
 
     def offered(self, channel: str) -> SignedRelease | None:
@@ -208,7 +208,7 @@ class Channels(_Part):
                 return None if Version(version).is_devrelease else getattr(release.mac.archives, flavor)
         return None
 
-    def newest(self, channel: str, stable: EdgeRelease | None, accepted: Accepted) -> EdgeRelease:
+    def newest(self, channel: str, stable: WheelRelease | None, accepted: Accepted) -> WheelRelease:
         """The newer of what the file names for `channel` and `stable`, Stable's release; never a withdrawn version.
 
         So a file that falls behind Stable never holds a Mac back.
@@ -225,7 +225,7 @@ class Channels(_Part):
         release = max(found, key=lambda item: Version(item.version))
         return release if release is stable else _agreed(release, accepted)
 
-    def wheel(self, version: str, accepted: Accepted) -> EdgeRelease | None:
+    def wheel(self, version: str, accepted: Accepted) -> WheelRelease | None:
         """Release `version` when the file names it now; None when it doesn't, as for a final version that is Stable.
 
         Raises:
@@ -234,14 +234,14 @@ class Channels(_Part):
         if version in self.withdrawn:
             msg = f"release {version} was withdrawn"
             raise ChannelFileError(msg)
-        found = next((item.wheel_release() for item in self.named("edge") if item.version == version), None)
+        found = next((item.wheel_release() for item in self.named("dev") if item.version == version), None)
         if found is None and Version(version).is_prerelease:
             msg = f"it does not name release {version} any more"
             raise ChannelFileError(msg)
         return None if found is None else _agreed(found, accepted)
 
 
-def _agreed(release: EdgeRelease, accepted: Accepted) -> EdgeRelease:
+def _agreed(release: WheelRelease, accepted: Accepted) -> WheelRelease:
     """`release`, once its own acceptance marker on GitHub names the digest the signed file does.
 
     Raises:
@@ -343,8 +343,8 @@ class ChannelFile:
         return usable[-1]
 
     def newest(
-        self, channel: str, timeout: float, indexed: Callable[[], EdgeRelease | None], accepted: Accepted
-    ) -> EdgeRelease | None:
+        self, channel: str, timeout: float, indexed: Callable[[], WheelRelease | None], accepted: Accepted
+    ) -> WheelRelease | None:
         """The release to follow on `channel`; None when this hz knows no key.
 
         `indexed` finds Stable on the package index: asked only when the file doesn't name it, or its marker disagrees.

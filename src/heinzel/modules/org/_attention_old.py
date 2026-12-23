@@ -22,7 +22,8 @@ from heinzel.services.core._attention import (
 )
 from heinzel.services.core._attention_next import After
 from heinzel.services.core._attention_overlap import Overlap
-from heinzel.services.core._meeting_events import AS_OF, title_of
+from heinzel.services.core._meeting_events import title_of
+from heinzel.services.core._meeting_words import AS_OF
 from heinzel.services.core._reminder_look import GOOD_FOR
 
 

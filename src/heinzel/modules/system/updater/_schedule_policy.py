@@ -176,20 +176,35 @@ def core_candidates(index: PluginReleases, latest: Version, running: Version) ->
             yield release
 
 
+def core_withdrawn(index: PluginReleases, running: Version) -> bool:
+    """Whether the `running` hz was withdrawn from PyPI: yanked or deleted, while other releases are there."""
+    if running.is_prerelease or running.local is not None:
+        return False  # it never was a release of Stable
+    try:
+        published = {Version(release.version) for release in index.releases("heinzel", TIMEOUT)}
+    except (OSError, ValueError):  # not known: the update only waits for its time
+        return False
+    return bool(published) and running not in published
+
+
 @dataclass(frozen=True, slots=True)
 class AgeGate:
     """The minimum age automatic updates wait for before they install a plugin release (`old_enough` of one check).
 
     It is the `old_enough` callable `PluginReleases.announceable` takes. An implementation that also asks `waiting`
-    lists each release that is still too new, with when automatic updates accept it. On the edge channel (`edge`), a
+    lists each release that is still too new, with when automatic updates accept it. On Dev (`dev`), a
     release of a plugin pinned to a commit of one of the maintainer's repositories or a first-party release from PyPI
     installs at once (ADR 0137, amended 18 Dec); every other release, and every release on stable, waits `hours`.
     """
 
     hours: int
     now: datetime
-    edge: bool = False
-    """Whether this installation follows edge: `announceable` installs followed and first-party releases at once."""
+    dev: bool = False
+    """Whether this installation follows Dev: `announceable` installs followed and first-party releases at once."""
+    core: str | None = None
+    """The hz the plugins install beside: the release announced with them, or the one that runs. None: not judged."""
+    ask_withdrawn: bool = False
+    """Whether to look if the installed version of a plugin that moves was withdrawn: that one doesn't wait."""
 
     def __call__(self, release: PluginRelease) -> bool:
         """Whether `release` is old enough to install now."""

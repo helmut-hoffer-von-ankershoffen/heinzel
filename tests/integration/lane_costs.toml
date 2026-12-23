@@ -73,6 +73,7 @@
 "integration/clock_was_ahead_test.py" = 7.2
 "integration/codex_test.py" = 1.0
 "integration/collection_lanes_test.py" = 15.0
+"integration/compile_ahead_real_uv_test.py" = 19.6
 "integration/confidentiality_cli_test.py" = 1.6
 "integration/confidentiality_hooks_test.py" = 10.4
 "integration/config_list_test.py" = 0.3
@@ -102,7 +103,7 @@
 "integration/e2e_diagnostics_test.py" = 5.3
 "integration/e2e_early_schedule_test.py" = 1.4
 "integration/e2e_lane_partition_test.py" = 0.1
-"integration/edge_release_wheel_real_uv_test.py" = 18.2
+"integration/earlier_channel_real_uv_test.py" = 28.3
 "integration/engine_runner_chat_test.py" = 7.3
 "integration/expert_test.py" = 1.2
 "integration/fake_notice_producer_test.py" = 0.1
@@ -123,12 +124,14 @@
 "integration/journey_test.py" = 12.4
 "integration/kept_plugin_real_uv_test.py" = 142.7
 "integration/layer_test.py" = 6.2
+"integration/left_copy_real_uv_test.py" = 16.7
 "integration/levels_claude_test.py" = 1.9
 "integration/lifecycle_commands_test.py" = 1.4
 "integration/lifecycle_prepare_test.py" = 4.2
 "integration/lifecycle_store_test.py" = 0.2
 "integration/lifecycle_uninstall_test.py" = 6.3
 "integration/local_web_import_test.py" = 0.7
+"integration/look_real_uv_test.py" = 2.4
 "integration/managed_backend_broker_test.py" = 4.8
 "integration/mcp_endpoint_test.py" = 7.1
 "integration/mcp_http_check_test.py" = 7.7
@@ -163,7 +166,9 @@
 "integration/read_set_adversarial_test.py" = 5.0
 "integration/read_set_interactive_prototype_test.py" = 2.9
 "integration/readme_process_test.py" = 5.8
+"integration/release_wheel_real_uv_test.py" = 18.2
 "integration/renamed_module_test.py" = 2.3
+"integration/replaced_files_real_uv_test.py" = 41.6
 "integration/resources_heads_test.py" = 0.1
 "integration/rest_security_test.py" = 2.6
 "integration/runner_process_test.py" = 3.3
@@ -197,6 +202,7 @@
 "integration/team_test.py" = 11.2
 "integration/theme_test.py" = 20.8
 "integration/tracker_test.py" = 2.4
+"integration/trial_start_process_test.py" = 18.5
 "integration/ui_attach_test.py" = 2.0
 "integration/ui_navigation_test.py" = 0.7
 "integration/ui_service_fixture_test.py" = 0.1
@@ -212,6 +218,7 @@
 "integration/update_test.py" = 10.7
 "integration/update_uv_minimal_path_test.py" = 0.2
 "integration/user_chat_test.py" = 7.5
+"integration/way_back_real_uv_test.py" = 44.2
 "integration/web_attention_test.py" = 27.1
 "integration/web_auto_update_stream_test.py" = 1.0
 "integration/web_chatgpt_signin_test.py" = 5.5
@@ -309,6 +316,7 @@
 "integration/clock_was_ahead_test.py" = 7.2
 "integration/codex_test.py" = 1.0
 "integration/collection_lanes_test.py" = 15.0
+"integration/compile_ahead_real_uv_test.py" = 19.6
 "integration/confidentiality_cli_test.py" = 1.6
 "integration/confidentiality_hooks_test.py" = 10.4
 "integration/config_list_test.py" = 0.3
@@ -338,7 +346,7 @@
 "integration/e2e_diagnostics_test.py" = 5.3
 "integration/e2e_early_schedule_test.py" = 1.4
 "integration/e2e_lane_partition_test.py" = 0.1
-"integration/edge_release_wheel_real_uv_test.py" = 18.2
+"integration/earlier_channel_real_uv_test.py" = 28.3
 "integration/engine_runner_chat_test.py" = 7.3
 "integration/expert_test.py" = 1.2
 "integration/fake_notice_producer_test.py" = 0.1
@@ -359,12 +367,14 @@
 "integration/journey_test.py" = 12.4
 "integration/kept_plugin_real_uv_test.py" = 142.7
 "integration/layer_test.py" = 6.2
+"integration/left_copy_real_uv_test.py" = 16.7
 "integration/levels_claude_test.py" = 1.9
 "integration/lifecycle_commands_test.py" = 1.4
 "integration/lifecycle_prepare_test.py" = 4.2
 "integration/lifecycle_store_test.py" = 0.2
 "integration/lifecycle_uninstall_test.py" = 6.3
 "integration/local_web_import_test.py" = 0.7
+"integration/look_real_uv_test.py" = 2.4
 "integration/managed_backend_broker_test.py" = 4.8
 "integration/mcp_endpoint_test.py" = 7.1
 "integration/mcp_http_check_test.py" = 7.7
@@ -399,7 +409,9 @@
 "integration/read_set_adversarial_test.py" = 5.0
 "integration/read_set_interactive_prototype_test.py" = 2.9
 "integration/readme_process_test.py" = 5.8
+"integration/release_wheel_real_uv_test.py" = 18.2
 "integration/renamed_module_test.py" = 2.3
+"integration/replaced_files_real_uv_test.py" = 41.6
 "integration/resources_heads_test.py" = 0.1
 "integration/rest_security_test.py" = 2.6
 "integration/runner_process_test.py" = 3.3
@@ -433,6 +445,7 @@
 "integration/team_test.py" = 11.2
 "integration/theme_test.py" = 20.8
 "integration/tracker_test.py" = 2.4
+"integration/trial_start_process_test.py" = 18.5
 "integration/ui_attach_test.py" = 2.0
 "integration/ui_navigation_test.py" = 0.7
 "integration/ui_service_fixture_test.py" = 0.1
@@ -448,6 +461,7 @@
 "integration/update_test.py" = 10.7
 "integration/update_uv_minimal_path_test.py" = 0.2
 "integration/user_chat_test.py" = 7.5
+"integration/way_back_real_uv_test.py" = 44.2
 "integration/web_attention_test.py" = 27.1
 "integration/web_auto_update_stream_test.py" = 1.0
 "integration/web_chatgpt_signin_test.py" = 5.5

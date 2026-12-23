@@ -69,13 +69,13 @@ Dated owner decisions: the policy the gates must allow. What each workflow does 
   not the full suite; main and release candidates keep everything. Selection and coverage rules:
   [.github/AGENTS.md](.github/AGENTS.md). This supersedes "every PR still runs the full Linux suite" above.
 
-- 2026-12-13, owner: two channels, `stable` (default) and `edge`, which follows the newest release candidate. A release
+- 2026-12-13, owner: two channels, `stable` (default) and Dev, which follows the newest release candidate. A release
   candidate `vX.Y.ZrcN` is a real release (GitHub pre-release never Latest, PyPI wheel, TestFlight, same signing), on
   demand, no minimum spacing, from a merged commit with a tested tree (ADR 0114). It runs focused tests only, always
   including install and update on macOS. Once a day, a dispatched stable release runs the full suite on Linux and macOS
-  on one of those candidates, after the maintainers' edge installations installed it by hz's own automatic update and
+  on one of those candidates, after the maintainers' Dev installations installed it by hz's own automatic update and
   ran it healthy (fleet receipt). No scheduled releases (`AUTO_CUT` stays off). Design:
-  [ADR 0114](docs/adr/0114-green-main-releases-to-edge-and-acceptance-promotes-to-stable.md). This supersedes
+  [ADR 0114](docs/adr/0114-green-main-releases-to-dev-and-acceptance-promotes-to-stable.md). This supersedes
   "release candidates run everything on both OSes" above for candidates; stable still does.
   **Superseded by 2026-12-22 below.**
 
@@ -85,7 +85,7 @@ Dated owner decisions: the policy the gates must allow. What each workflow does 
   Stable gets a release almost daily, only when a candidate passed. Plugins the same. Until then candidates are
   numbered `X.Y.ZrcN` and reach Dev only, and 0.9.99 gets a final of its own. Still from 2026-12-13: candidates on
   demand and with focused tests only, the full suite for a release, no scheduled releases (`AUTO_CUT` stays off).
-  `edge` is only the stored name of Dev, because released versions of hz know no other. This supersedes 2026-12-13.
+  This supersedes 2026-12-13.
 
 - Repeat a hosted-only failure in one focused job on the failing runner. This Linux example uses stress to reproduce
   a timing failure. `--throwaway` dispatches on a new validation commit with the same tree as `BRANCH`.
