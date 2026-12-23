@@ -319,7 +319,7 @@ class UpdateCore:
 
         uv has replaced the files, their versions are checked and hz starts. So nothing that goes wrong from here on
         may leave the services on code that is gone: they are restarted all the same, the message says what could not
-        be done, and the next automatic check makes up for it.
+        be done, and the background service makes up for it.
         """
         retire = [before_handover] if before_handover is not None else []
         recorded = scope.checkpoint_matched
@@ -400,6 +400,8 @@ class UpdateCore:
         if folder is None or owed is None or not owed.open(now):
             return None
         with self._across_processes("automatic"):
+            if left_proof(folder) is None:  # the web server and the daemon both ask: the other one has just done it
+                return True
             proven = self._installation.startup_state_matches()
             if not proven:
                 from heinzel.modules.system._startup_adoption import adopt  # noqa: PLC0415 - only when one is owed

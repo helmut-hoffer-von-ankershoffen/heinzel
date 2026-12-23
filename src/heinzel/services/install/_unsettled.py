@@ -2,6 +2,9 @@
 
 from heinzel.spec._errors import HeinzelError
 
+UNPROVEN = "update-unproven.json"
+"""The note in the state folder of an update that runs but could not be compared yet."""
+
 
 class UnsettledError(HeinzelError):
     """Something wrote into the installation while it was compared: nothing is known to be wrong with it.

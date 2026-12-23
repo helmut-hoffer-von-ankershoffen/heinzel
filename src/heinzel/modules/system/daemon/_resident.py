@@ -11,6 +11,7 @@ __lazy_modules__ = [
     "heinzel.modules.system.daemon._jobs",
     "heinzel.modules.system.daemon._ledger",
     "heinzel.modules.system.daemon._models",
+    "heinzel.modules.system.daemon._owed_proof",
     "heinzel.modules.system.daemon._runtime",
     "heinzel.modules.system.daemon._wakeups",
 ]
@@ -48,6 +49,7 @@ from heinzel.modules.system.daemon._models import (
     TaskInfo,
     Wake,
 )
+from heinzel.modules.system.daemon._owed_proof import OwedProof
 from heinzel.modules.system.daemon._runtime import TickLog, acquire, describe, lock, release, write_private
 from heinzel.modules.system.daemon._scheduler import (
     DRAIN_SECONDS,
@@ -328,11 +330,13 @@ class ResidentService:
             stop.set()
 
         proof = StartProof(self, held) if manager_bound else None
+        owed = OwedProof(self._kernel, self.state_dir.parent, self._clock)
         count = 0
         with Wakeups(drain) as wakeups:
             try:
                 while not stop.is_set() and (loops is None or count < loops):
                     delay = self._loop_once(scheduler, started, manager_bound=manager_bound)
+                    owed.look()
                     if proof is not None:  # beside the jobs, never before the first one
                         proof, delay = (None, 0.0) if proof.settled() else (proof, min(delay, PROOF_LOOK))
                     count += 1

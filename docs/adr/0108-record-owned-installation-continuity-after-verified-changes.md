@@ -110,8 +110,9 @@ respect the person's current installation without inventing publisher trust or e
   tool never held still while it was compared, the record or the handover could not be written) no longer leaves the
   token: that held web server, daemon and app on a version whose files were gone. The token is closed, the record
   stays as it was, so it doesn't match and nothing takes the tool for proven, and everything is restarted. The update
-  says so and notes what it owes (`update-unproven.json`); the web server's next automatic check makes up for it with
-  the proof below item 5, every hour, from the fifth time on once a day. A version or source that is not the selected
+  says so and notes what it owes (`update-unproven.json`). The background service makes up for it with the proof below
+  item 5, in its own loop, once an hour until it holds, also with automatic updates off; the web server's automatic
+  check asks for it as well. A version or source that is not the selected
   one is refused as before, and nothing of it is started (amended 23 Dec). Selections read before the lifecycle lock are compared again inside the lock before uv; a
   changed receipt is reported for explicit review rather than retried with stale requirements.
   Automatic release decisions first compare host-inspected installed core version with the version in the running

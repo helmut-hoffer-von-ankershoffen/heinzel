@@ -14,9 +14,9 @@ from heinzel.kernel import HeadRefresh
 from heinzel.modules.system._startup_adoption import Adoption
 from heinzel.modules.system.updater import _update_core
 from heinzel.modules.system.updater._adapter_state import FileInstallationState
-from heinzel.modules.system.updater._left_proof import NAME, LeftProof, left_proof, write_left_proof
+from heinzel.modules.system.updater._left_proof import LeftProof, left_proof, write_left_proof
 from heinzel.modules.system.updater._update import UpdateService
-from heinzel.services.install._unsettled import UnsettledError
+from heinzel.services.install._unsettled import UNPROVEN, UnsettledError
 from tests.unit.runtime.updater.system_update_test import (
     REPO,
     FakeMutationLifecycle,
@@ -86,8 +86,8 @@ def test_an_update_whose_files_never_hold_still_restarts_everything_and_says_so(
     assert not any(event.startswith("recorded") for event in events)  # and nothing takes it for proven
     assert web.asked == ["0.4.0"]
     assert (
-        "The update is installed and everything was restarted, but hz could not compare the files yet. It does that by "
-        "itself at the next automatic check; `hz system doctor fix` does it now." in result.message
+        "The update is installed, but hz could not compare its files yet, because something kept writing there. Its "
+        "background service does that within an hour of running; `hz system doctor fix` does it now." in result.message
     )
     assert left_proof(state) == LeftProof("0.4.0")
 
@@ -126,7 +126,8 @@ def test_a_tool_that_never_had_a_record_owes_none(tmp_path):
     result = service.update(current="0.2.0")
     assert web.asked == ["0.4.0"]
     assert left_proof(state) is None
-    assert "by itself at the next automatic check" not in result.message
+    assert "could not compare its files yet" in result.message
+    assert "background service" not in result.message
 
 
 def test_no_daemon_restarts_nothing_then_either(tmp_path):
@@ -159,7 +160,7 @@ def test_an_update_of_plugins_alone_leaves_nothing_undone_either(tmp_path):
 
 
 @pytest.mark.parametrize("proven", [True, False])
-def test_the_automatic_check_makes_up_for_the_proof_or_tries_again_in_an_hour(tmp_path, monkeypatch, proven):
+def test_what_is_owed_is_made_up_for_or_tried_again_in_an_hour(tmp_path, monkeypatch, proven):
     service, _, _, _, state = world(tmp_path)
     service.update(current="0.2.0")
     holds = [False]
@@ -178,9 +179,9 @@ def test_the_automatic_check_makes_up_for_the_proof_or_tries_again_in_an_hour(tm
         return
     assert left_proof(state) == LeftProof("0.4.0", 1, NOW + timedelta(hours=1))
     assert service.prove_left(NOW + timedelta(minutes=59)) is None
-    for tries in range(2, 7):
-        assert service.prove_left(NOW + tries * timedelta(days=2)) is False
-    assert left_proof(state).due == NOW + 12 * timedelta(days=1) + timedelta(days=1)  # then once a day
+    for hours in range(1, 40):  # every hour until it holds
+        assert service.prove_left(NOW + hours * timedelta(hours=1)) is False
+    assert left_proof(state) == LeftProof("0.4.0", 40, NOW + timedelta(hours=40))
 
 
 def test_an_update_that_was_proven_owes_nothing_any_more(tmp_path):
@@ -192,10 +193,10 @@ def test_an_update_that_was_proven_owes_nothing_any_more(tmp_path):
 
 @pytest.mark.parametrize("text", ["", "[]", "{", '{"due": "soon"}', '{"tries": "many"}'])
 def test_an_unreadable_note_is_tried_and_written_afresh(tmp_path, text):
-    (tmp_path / NAME).write_text(text)
+    (tmp_path / UNPROVEN).write_text(text)
     assert left_proof(tmp_path).open(NOW)
     write_left_proof(tmp_path, left_proof(tmp_path).later(NOW))
-    assert json.loads((tmp_path / NAME).read_text())["tries"] == 1
+    assert json.loads((tmp_path / UNPROVEN).read_text())["tries"] == 1
 
 
 def test_a_note_from_a_clock_that_was_ahead_holds_nothing():

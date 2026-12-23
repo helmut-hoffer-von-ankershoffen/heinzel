@@ -403,10 +403,10 @@ UNSETTLED = "Something kept writing into the installation while it was compared.
 
 def unproven_line(*, recorded: bool) -> str:
     """After an update that runs but could not be compared: what that means, and what finishes it."""
-    line = "The update is installed and everything was restarted, but hz could not compare the files yet."
+    line = "The update is installed, but hz could not compare its files yet, because something kept writing there."
     if not recorded:
         return line
-    return f"{line} It does that by itself at the next automatic check; `hz system doctor fix` does it now."
+    return f"{line} Its background service does that within an hour of running; `hz system doctor fix` does it now."
 
 
 def with_heads(message: str, heads: list[HeadRefresh]) -> str:
