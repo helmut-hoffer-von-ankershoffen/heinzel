@@ -848,16 +848,16 @@ def test_of_the_calendars_only_what_the_countdown_needs_is_kept_for_the_owner(tw
     assert (item["next"]["title"], item["level"], item["also"]) == ("next", "full", None)
 
 
-def test_what_is_kept_is_gone_after_a_day_and_at_once_without_a_calendar(
+def test_what_is_kept_is_gone_after_twelve_hours_and_at_once_without_a_calendar(
     two: World, settings, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     path = _kept_file(settings)
     _read_and_kept(two)
     two.failing = {"work", "team"}
-    two.now = at(-31 + 24 * 60)
+    two.now = at(-31 + 12 * 60)
     two.read()
     assert path.exists()
-    two.now = at(-30 + 24 * 60)
+    two.now = at(-30 + 12 * 60)
     assert two.read() is None
     assert not path.exists()
     two.failing = set()

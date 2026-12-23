@@ -23,14 +23,19 @@ from heinzel.services.core._attention_overlap import Overlap
 from heinzel.services.core._meeting_events import title_of
 
 
-def _as_of(found: CalendarEvents) -> str | None:
+def read_at(found: CalendarEvents) -> str | None:
     """When a failing calendar was last read, in the person's zone; with the day when that was not today."""
     if found.unread is None or found.unread.since is None:
         return None
     zone = ZoneInfo(found.home) if found.home else None
     at = datetime.fromtimestamp(found.unread.since, UTC).astimezone(zone)
     today = (found.at or datetime.now(UTC)).astimezone(zone)
-    return f"as of {at:%H:%M}" if at.date() == today.date() else f"as of {at:%a %H:%M}"
+    return f"{at:%H:%M}" if at.date() == today.date() else f"{at:%a %H:%M}"
+
+
+def _as_of(found: CalendarEvents) -> str | None:
+    at = read_at(found)
+    return None if at is None else f"as of {at}"
 
 
 def dated[R: Running](found: CalendarEvents, shown: R | None) -> R | None:

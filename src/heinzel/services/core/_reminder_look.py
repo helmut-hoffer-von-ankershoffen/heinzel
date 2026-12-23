@@ -1,21 +1,26 @@
-"""What hz saw when it last looked at the calendar, and which starts went by since without a look.
+"""What hz knows of the calendars, when it last looked, and which starts went by since without a look.
 
-A meeting is said late only if hz itself was away at its start: the computer slept, or hz was not running. While hz
-looks every half minute no start is missed; a corrected start, a meeting added at the last moment and a late
-invitation have their own ways. Whoever is in a meeting is told of no other one.
+One rule for the countdown and the reminders: a calendar that can't be read is judged from its last good read, for
+`GOOD_FOR`. A meeting is said late only if hz itself was away at its start: the computer slept, hz was not running, or
+it knew nothing of that calendar any more. A corrected start, a meeting added at the last moment and a late invitation
+have their own ways.
 """
 
-from collections.abc import Iterable, Sequence
-from dataclasses import dataclass
-from datetime import UTC, datetime, timedelta
+from collections.abc import Iterable, Mapping, Sequence
+from dataclasses import dataclass, field
+from datetime import datetime, timedelta
 
 from pydantic import AwareDatetime, BaseModel, Field
 
 from heinzel.services.core._meeting_events import has_others, titled
-from heinzel.services.core._meeting_names import anchor_of
+from heinzel.services.core._meeting_names import anchor_name, anchor_of
 from heinzel.services.core._remembered import remembered
 from heinzel.spec._calendar import Event
 
+GOOD_FOR = timedelta(hours=12)
+"""How long the last good read of a calendar that fails is used."""
+REACH = timedelta(hours=24)
+"""How far ahead of it such a read is kept."""
 ABSENT = timedelta(seconds=90)
 """A pause between two looks longer than this: hz was away. Awake it looks every 30 seconds."""
 LATE = timedelta(minutes=10)
@@ -25,60 +30,131 @@ MOVED = timedelta(minutes=15)
 
 
 @dataclass(frozen=True)
+class Source:
+    """One calendar as it was read well last: when, and the starts of what it held, by event id."""
+
+    at: datetime
+    starts: Mapping[str, datetime]
+
+
+@dataclass(frozen=True)
+class Blind:
+    """That a calendar can't be read now."""
+
+    since: datetime
+    clock: str
+    """That time as every line says it, with the day when it was not today."""
+    every: bool
+    """Whether none can be read, or only one of several."""
+    working: bool = True
+    """Whether the person works now."""
+
+
+@dataclass(frozen=True)
 class Around:
     """The meetings one look found, each one there is and not only the current and the next one."""
 
     provider: str
     events: Sequence[Event]
-    until: datetime | None = None
-    """How far ahead they were read; None when a calendar is missing in them."""
+    sources: Mapping[str, Source] = field(default_factory=dict[str, Source])
+    complete: bool = True
+    """Whether each selected calendar is among `sources`."""
+    old: frozenset[str] = frozenset()
+    """The ids of the events known only from an old read."""
+    blind: Blind | None = None
+    everything: Sequence[Event] = ()
+    """The meetings and what else the calendars hold, such as where the person works that day."""
 
     def on(self, now: datetime) -> list[Event]:
         """The meetings running at `now`, the one that began first in front."""
         return sorted((e for e in self.events if e.start <= now < e.end), key=lambda e: (e.start, e.id))
 
+    def note(self, event: Event) -> str:
+        """What a line about `event` ends with when it is known only from an old read."""
+        return "" if self.blind is None or event.id not in self.old else f" (as of {self.blind.clock})"
 
-class Look(BaseModel):
-    """One look, as it is kept: digests and times, no titles."""
+
+class Seen(BaseModel):
+    """What one calendar held at its last good read: digests and starts in epoch seconds, no titles."""
 
     at: AwareDatetime
-    until: AwareDatetime | None = None
-    known: list[str] = Field(default_factory=list[str])
-    """The meetings the calendar held up to `until`."""
-    mine: dict[str, AwareDatetime] = Field(default_factory=dict[str, AwareDatetime])
+    starts: dict[str, int] = Field(default_factory=dict[str, int])
+
+
+class Look(BaseModel):
+    """One look, as it is kept."""
+
+    at: AwareDatetime
+    calendars: dict[str, Seen] = Field(default_factory=dict[str, Seen])
+    mine: dict[str, int] = Field(default_factory=dict[str, int])
     """The meetings the person is in or was reminded of, with their starts then."""
 
 
-def look(around: Around, now: datetime, reminded: Iterable[Event]) -> Look:
-    """What to keep of a look at `now`; `reminded` are the meetings about to begin that were said."""
+def look(around: Around, now: datetime, reminded: Iterable[Event], last: Look | None) -> Look:
+    """What to keep of a look at `now`; `reminded` are the meetings about to begin that were said.
+
+    What it did not see is carried over from the `last` one: a calendar that gives nothing now forgets nothing.
+    """
+    calendars = {
+        name: Seen(
+            at=source.at, starts={anchor_name(id_, around.provider): _epoch(s) for id_, s in source.starts.items()}
+        )
+        for name, source in around.sources.items()
+        if now - source.at < GOOD_FOR
+    }
     inside = [event for event in around.on(now) if titled(event)]
-    return Look(
-        at=now.astimezone(UTC),
-        until=around.until,
-        known=sorted({anchor_of(event, around.provider) for event in around.events}),
-        mine={anchor_of(event, around.provider): event.start for event in [*inside, *reminded]},
-    )
+    mine = {anchor_of(event, around.provider): _epoch(event.start) for event in [*inside, *reminded]}
+    if last is not None and remembered(last.at, now) is not None:
+        there = around.sources.keys() if around.complete else last.calendars.keys()
+        blank = {name: seen for name, seen in last.calendars.items() if name in there and name not in calendars}
+        if blank:
+            calendars |= blank
+            today = _epoch(now - REACH)
+            mine = {name: start for name, start in last.mine.items() if start > today} | mine
+    return Look(at=now, calendars=calendars, mine=mine)
 
 
 def missed(around: Around, now: datetime, last: Look | None) -> list[Event]:
-    """The meetings that began a moment ago while hz was away; none for whoever is in one, or before the first look."""
+    """The meetings that began a moment ago while hz was away, the first one in front; none before the first look.
+
+    Whoever is in a meeting hears of no invitation that is not accepted.
+    """
     if last is None:
         return []
-    at = remembered(last.at, now)
-    if at is not None and now - at <= ABSENT:
-        return []
+    on, own = around.on(now), remembered(last.at, now)
     # A look at a time still to come was made by a wrong clock: it saw no true start, nor what the person is in.
-    seen = Look(at=now) if at is None else last
-    began = [event for event in around.on(now) if now - event.start < LATE and (at is None or at < event.start)]
-    names = {event.id: anchor_of(event, around.provider) for event in around.events}
+    mine = {} if own is None else last.mine
 
     def inside(event: Event) -> bool:
-        start = seen.mine.get(names[event.id])
-        return start is not None and abs(event.start - start) <= MOVED
+        start = mine.get(anchor_of(event, around.provider))
+        return start is not None and abs(_epoch(event.start) - start) <= MOVED.total_seconds()
 
-    def added(event: Event) -> bool:
-        return seen.until is not None and event.start < seen.until and names[event.id] not in seen.known
+    began = [
+        event
+        for event in on
+        if now - event.start < LATE and not inside(event) and (own is None or _unseen(event, around, now, last))
+    ]
+    if any(inside(event) and has_others(event) for event in on):
+        began = [event for event in began if titled(event)]
+    return began
 
-    if any(inside(event) and has_others(event) for event in around.on(now)):
-        return []
-    return [event for event in began if not inside(event) and not added(event)]
+
+def _unseen(event: Event, around: Around, now: datetime, last: Look) -> bool:
+    """Whether hz was away when `event` began, as far as it knew of it then."""
+    names = [name for name, source in around.sources.items() if event.id in source.starts]
+    before = [last.calendars[name] for name in names if name in last.calendars]
+    if not before:  # its calendar was never read before
+        return False
+    anchor, start = anchor_of(event, around.provider), _epoch(event.start)
+    known = [seen for seen in before if anchor in seen.starts]
+    if any(seen.starts[anchor] == start and event.start - seen.at < GOOD_FOR for seen in known):
+        at = last.at  # each look since then knew this start, also one that could not read the calendar
+    elif known or all(event.start - seen.at >= REACH for seen in before):
+        at = max(seen.at for seen in before)
+    else:  # added since, or an invitation that came late
+        return False
+    return at < event.start and now - at > ABSENT
+
+
+def _epoch(moment: datetime) -> int:
+    return int(moment.timestamp())

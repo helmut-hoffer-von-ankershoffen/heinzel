@@ -152,11 +152,11 @@ class Agenda(BaseModel):
 
     @property
     def around(self) -> Around | None:
-        """Every meeting this read found, for the reminders alone: never served."""
+        """What is known of the calendars, where the read went by it; for the reminders and the cards, never served."""
         return self._around
 
-    def beside(self, around: Around) -> Self:
-        """This agenda, with every meeting its read found."""
+    def beside(self, around: Around | None) -> Self:
+        """This agenda, with what `read_agenda` was told is known."""
         self._around = around
         return self
 
@@ -476,11 +476,17 @@ def local_now(timezone: str | None) -> datetime:
     return datetime.now(ZoneInfo(name)) if name else datetime.now().astimezone()
 
 
-def read_agenda(calendar: Calendar, bindings: Bindings, now: datetime, choice: Chosen | None = None) -> Agenda:
+def read_agenda(
+    calendar: Calendar,
+    bindings: Bindings,
+    now: datetime,
+    choice: Chosen | None = None,
+    known: Callable[[], Around] | None = None,
+) -> Agenda:
     """The event in progress at `now` and the next one, read from the selected calendars if an adapter serves them.
 
     Every calendar is read unless `choice` switched it off, so the footer, the menu bar and the reminders agree with
-    the sidebar.
+    the sidebar. With `known` it goes by what that says of the calendars, also of one that can't be read now.
     """
     adapter, problem = bindings.serves(CALENDAR)
     if adapter is None or problem is not None:
@@ -503,8 +509,13 @@ def read_agenda(calendar: Calendar, bindings: Bindings, now: datetime, choice: C
     writable = bindings.serves(CALENDAR_WRITE)[1] is None
     midnight = datetime.combine(now.date() + timedelta(days=LOOKAHEAD_DAYS), time(), tzinfo=now.tzinfo)
     try:
-        events, warnings, chosen = read_selected(
-            calendar, Window(since=now, until=midnight), adapter, effective_selection(adapter, None, choice)
+        around = None if known is None else known()
+        events, warnings, chosen = (
+            read_selected(
+                calendar, Window(since=now, until=midnight), adapter, effective_selection(adapter, None, choice)
+            )
+            if around is None
+            else ([e for e in around.everything if e.end > now and e.start < midnight], [], True)
         )
         if warnings and not events and chosen:
             return Agenda(
@@ -553,7 +564,7 @@ def read_agenda(calendar: Calendar, bindings: Bindings, now: datetime, choice: C
         timezone=zone,
         calendar=adapter,
         writable=writable,
-    ).beside(Around(adapter, meetings, None if warnings else midnight))
+    ).beside(around)
 
 
 MAX_TITLE = 60

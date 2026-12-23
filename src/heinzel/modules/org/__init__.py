@@ -7,11 +7,13 @@ for `ProfileService` by type to learn who is acting.
 
 __lazy_modules__ = [
     "heinzel.modules.org._attention_service",
+    "heinzel.modules.org._attention_store",
     "heinzel.modules.org._extend_followup",
     "heinzel.modules.org._extend_run",
     "heinzel.modules.org._extend_settings",
     "heinzel.modules.org._meeting_beside",
     "heinzel.modules.org._reminder_looks",
+    "heinzel.modules.org._reminder_reads",
     "heinzel.modules.org._reminder_service",
     "heinzel.modules.org._reminder_worker",
 ]
@@ -71,6 +73,7 @@ from heinzel.modules.org._attention_service import (
     serve_act,
     serve_read,
 )
+from heinzel.modules.org._attention_store import forget as forget_facts
 from heinzel.modules.org._contract_check import (
     CalendarContractReport,
     check_events,
@@ -90,6 +93,7 @@ from heinzel.modules.org._models import ROLES, OrgSettings, Profile
 from heinzel.modules.org._profile import ProfileService, ask_profile
 from heinzel.modules.org._reminder_looks import LastLook
 from heinzel.modules.org._reminder_maintenance import CalendarMaintenance
+from heinzel.modules.org._reminder_reads import around
 from heinzel.modules.org._reminder_service import Profile as ReminderProfile
 from heinzel.modules.org._reminder_service import (
     home_relative,
@@ -114,6 +118,7 @@ from heinzel.services.core._attention import (
     Speaker,
     speaker_of,
 )
+from heinzel.services.core._calendar_reminders import say_unread
 
 
 def render_agenda(agenda: Agenda) -> RenderableType:
@@ -258,12 +263,55 @@ def attention_events(  # noqa: PLR0913, PLR0917 - the injected lets
     """The events of your selected calendars around now, for the meeting countdown.
 
     Raises:
-        HeinzelError: If no calendar can be read and none was read in the last day.
+        HeinzelError: If no calendar can be read and none was read in the last 12 hours.
     """
     # The zone set in your profile, else this computer's: its city places a room on a day without a working location.
     home = getattr(local_now(settings.timezone).tzinfo, "key", None)
     found = unless_signed_out(kernel, view, last, lambda: read_events(calendar, view, choice, home, last))
     return found.model_copy(update={"me": settings.email or ""})
+
+
+@module.operation(
+    name="reminder-agenda",
+    private=True,
+    heads=set(),
+    requires=["calendar:read"],
+    optional=True,
+    health_feature="attention_countdown",
+)
+def reminder_agenda(  # noqa: PLR0913, PLR0917 - the injected lets
+    calendar: Calendar,
+    kernel: Kernel,
+    view: CapabilityView,
+    settings: OrgSettings,
+    choice: CalendarChoice,
+    last: LastGood,
+) -> Agenda:
+    """The agenda the reminders and the cards go by: a calendar that can't be read is known from its last good read."""
+    now = local_now(settings.timezone)
+    return read_agenda(
+        calendar,
+        view,
+        now,
+        choice,
+        lambda: around(kernel.call(attention_events), last, now, settings.working_hours),
+    )
+
+
+def _going_on(kernel: Kernel) -> bool:
+    """Whether last good reads are kept: while the countdown or the reminders are on."""
+    if countdown_enabled():
+        return True
+    return kernel.provides(Notifications) and kernel.resolve(Notifications).enabled(NoticeKind.CALENDAR)
+
+
+def _counted(kernel: Kernel, settings: OrgSettings, last: LastGood) -> CalendarEvents:
+    """The countdown's events (by `kernel.call`); a longer outage is said once, as the reminders say it."""
+    found = kernel.call(attention_events)
+    if found.unread is not None and kernel.provides(Notifications):
+        now = local_now(settings.timezone)
+        say_unread(around(found, last, now, settings.working_hours), kernel.resolve(Notifications), now)
+    return found
 
 
 @module.operation(
@@ -308,9 +356,9 @@ def _speaker(kernel: Kernel) -> Speaker | None:
 @module.operation(private=True, heads=set())
 def attention(kernel: Kernel, view: CapabilityView, last: LastGood) -> AttentionRead:
     """The meeting countdown to show now, if any."""
-    if not countdown_enabled():
+    if not _going_on(kernel):
         last.forget()
-    read = serve_read(lambda: kernel.call(attention_events), _writes(kernel, view), _speaker(kernel))
+    read = serve_read(lambda: kernel.call(_counted), _writes(kernel, view), _speaker(kernel))
     shown = meeting_settings()[0]
     counting = read.object is not None or (read.overlap is not None and read.overlap.ask == "now")
     asks = pops_up(*_invited(kernel, view, counting=counting)) if shown.invitations == "pop-up" else None
@@ -452,7 +500,10 @@ def calendar_reminders(
 
     With the meeting countdown and pushes to an iPhone on, it pushes the countdown's steps instead.
     """
-    last.look_after(local_now(None), needed=countdown_enabled() and view.serves(CALENDAR)[0] is not None)
+    going_on = countdown_enabled() or notifications.enabled(NoticeKind.CALENDAR)
+    last.look_after(local_now(None), needed=going_on and view.serves(CALENDAR)[0] is not None)
+    if not countdown_enabled():
+        forget_facts()
     pushing = countdown_enabled() and notifications.countdown_push_ready()
     selected = ReminderProfile.selected()
     looks = LastLook(Path(selected.environment["HZ_STATE_DIR"]))
@@ -466,10 +517,10 @@ def calendar_reminders(
             reason="The separate reminder service was changed outside Heinzel and still runs; doctor names it."
         )
     reads = WorkerReads(
-        lambda: kernel.call(agenda),
+        lambda: kernel.call(reminder_agenda),
         lambda: lifecycle(selected),
         countdown_enabled,
-        lambda: push_due(lambda: kernel.call(attention_events), notifications, _writes(kernel, view), _speaker(kernel)),
+        lambda: push_due(lambda: kernel.call(_counted), notifications, _writes(kernel, view), _speaker(kernel)),
         looks,
     )
     run_reminders(reads, notifications)
@@ -485,7 +536,7 @@ def calendar_reminder_worker(kernel: Kernel) -> None:
         notifications = kernel.resolve(Notifications)
     looks = LastLook(Path(selected.environment["HZ_STATE_DIR"]))
     run_reminders(
-        WorkerReads(lambda: kernel.call(agenda), lambda: lifecycle(selected), countdown_enabled, looks=looks),
+        WorkerReads(lambda: kernel.call(reminder_agenda), lambda: lifecycle(selected), countdown_enabled, looks=looks),
         notifications,
     )
 
@@ -542,11 +593,15 @@ def meetings(  # noqa: PLR0913, PLR0917 - the injected lets
 ) -> MeetingCards:
     """Show the meeting cards: what runs now or comes next, what follows, and what may be done."""
     now = local_now(settings.timezone)
-    counting = countdown_enabled()
+    counting, going_on = countdown_enabled(), _going_on(kernel)
     adapter = view.serves(CALENDAR)[0]
-    key = (settings.timezone, adapter, tuple(choice.excluded(adapter)) if adapter else (), counting)
+    key = (settings.timezone, adapter, tuple(choice.excluded(adapter)) if adapter else (), counting, going_on)
     loaders = Loaders(
-        agenda=lambda: read_agenda(calendar, view, local_now(settings.timezone), choice),
+        agenda=(
+            (lambda: kernel.call(reminder_agenda))
+            if going_on
+            else (lambda: read_agenda(calendar, view, local_now(settings.timezone), choice))
+        ),
         week=lambda: read_week(calendar, view, local_now(settings.timezone), 0, None, choice),
         events=(lambda: read_events(calendar, view, choice, None, last)) if counting else None,
         speaker=lambda: _speaker(kernel),

@@ -5,7 +5,7 @@ from zoneinfo import ZoneInfo
 
 import pytest
 
-from heinzel import Event, Participant
+from heinzel import CalendarSource, Event, HeinzelError, Participant
 from heinzel.kernel._calendar_reminders import plan
 
 pytestmark = pytest.mark.unit
@@ -205,16 +205,38 @@ def test_worker_hands_one_valid_reminder_to_the_native_notifier(settings, monkey
     assert native.post.call_args.args[0] == "Meeting starts soon"
 
 
+class Diary:
+    """Two calendars, `mine` and `team`, each of which can fail."""
+
+    def __init__(self):
+        self.held, self.failing, self.found = {}, set(), []
+
+    def calendars(self):
+        return [CalendarSource(id=name, title=name, primary=name == "mine") for name in ("mine", "team")]
+
+    def events_for(self, calendar, window):
+        if calendar in self.failing:
+            msg = "this calendar does not answer"
+            raise HeinzelError(msg)
+        return [
+            e
+            for e in self.found
+            if self.held.get(e.id, "mine") == calendar and e.end > window.since and e.start < window.until
+        ]
+
+
 class Reminded:
-    """The real store, planner and last look with a clock to set, and one look every time it is asked."""
+    """The real reads, store, planner and last look with a clock to set, and one look every time it is asked."""
 
     def __init__(self, settings, *events, now):
         self.settings, self.events, self.now, self.enabled = settings, list(events), now, True
+        self.diary, self.zone = Diary(), UTC
         self.restart()
 
     def restart(self):
         from heinzel.kernel._calendar_reminders import agenda_plan
         from heinzel.modules.org._reminder_looks import LastLook
+        from heinzel.modules.org._steady import LastGood
         from heinzel.modules.system.notify import NotifyService, NotifySettings
 
         chosen = NotifySettings(calendar=True, native=False, working_hours=False)
@@ -223,20 +245,25 @@ class Reminded:
             item.key for item in agenda_plan(self.agenda(), now) if item.due <= now < item.expires
         }
         self.last = LastLook(self.settings.state_dir)
+        self.good = LastGood(lambda: self.settings.state_dir / "kept")
 
     def agenda(self):
-        from unittest.mock import Mock
+        from unittest.mock import Mock, patch
 
-        from heinzel import Calendar
+        from heinzel.modules.org import _attention_service
         from heinzel.modules.org._agenda import read_agenda
+        from heinzel.modules.org._reminder_reads import around
 
-        calendar = Mock(spec=Calendar)
-        calendar.events.side_effect = lambda window: [
-            e for e in self.events if e.end > window.since and e.start < window.until
-        ]
+        self.diary.found = self.events
         bindings = Mock()
         bindings.serves.return_value = ("fixture", None)
-        return read_agenda(calendar, bindings, self.now)
+
+        def known():
+            with patch.object(_attention_service, "clock", lambda: self.now):
+                found = _attention_service.read_events(self.diary, bindings, None, "UTC", self.good)
+            return around(found, self.good, self.now, (9, 18))
+
+        return read_agenda(self.diary, bindings, self.now, None, known)
 
     def looks(self, now):
         """The titles that pop up when hz looks at `now`, as the app claims them."""
@@ -246,14 +273,16 @@ class Reminded:
         self.now = now
         cycle(self.agenda, self.service, now, enabled=self.enabled, clock=lambda: self.now, looks=self.last)
         shown = self.service.deliver([notice.id for notice in self.service.due()], Delivery.WEB)
-        self.said = [f"{notice.title} {notice.body}" for notice in shown]
+        self.said = [f"{notice.title} | {notice.body}" for notice in shown]
         return [notice.title for notice in shown]
 
-    def awake(self, start, end):
-        """What pops up while hz looks every half minute from minute `start` to `end`."""
-        return [
-            title for half in range(int(start * 2), int(end * 2) + 1) for title in self.looks(START + minutes(half / 2))
-        ]
+    def awake(self, start, end, *, lines=False):
+        """What pops up while hz looks every half minute from minute `start` to `end`; with `lines`, all of it."""
+        found = []
+        for half in range(int(start * 2), int(end * 2) + 1):
+            titles = self.looks(START + minutes(half / 2))
+            found += self.said if lines else titles
+        return found
 
 
 START = datetime(2026, 12, 23, 10, tzinfo=UTC)
@@ -351,11 +380,21 @@ def test_awake_no_start_is_missed_whatever_the_calendar_says_later(settings):
     assert corrected.awake(64.5, 70) == []
 
 
-def test_nobody_in_a_meeting_is_told_of_one_beside_it_after_a_nap(settings):
-    mine, beside = at_minutes("mine", -30, 60), at_minutes("beside", 0, 30)
-    hz = Reminded(settings, mine, beside, now=START)
+@pytest.mark.parametrize(
+    ("response", "said"),
+    [("accepted", ["A meeting started 3 minutes ago"]), ("pending", []), ("tentative", [])],
+)
+def test_in_a_meeting_only_an_accepted_one_slept_through_is_said(settings, response, said):
+    hz = Reminded(settings, at_minutes("mine", -30, 60), at_minutes("beside", 0, 30, response=response), now=START)
     assert hz.awake(-20, -6) == []
-    assert hz.awake(3, 9) == []
+    assert hz.awake(3, 9) == said
+    hz.settings.state_dir.joinpath("calendar-reminders/last-look.json").unlink()
+    both = Reminded(settings, at_minutes("one", 180, 240), at_minutes("two", 183, 240, response=response), now=START)
+    assert both.awake(170, 176)[:1] == [SOON]
+    assert both.awake(185, 190) == [title.replace("3", "2") for title in said]
+
+
+def test_a_start_corrected_on_the_way_there_is_not_said_again(settings):
     walked = Reminded(settings, at_minutes("told", 100, 160), now=START)
     assert walked.awake(90, 96) == [SOON]
     walked.events = [at_minutes("told", 105, 160), at_minutes("other", 103, 130, response="pending")]
@@ -394,5 +433,75 @@ def test_a_private_title_stands_in_no_reminder(settings, response):
         hz.looks(START + minutes(minute))
         said += hz.said
     prefix = "Not answered: " if response == "pending" else ""
-    assert said[0] == f"{SOON} {prefix}Private meeting"
+    assert said[0] == f"{SOON} | {prefix}Private meeting"
     assert "lawyer" not in "".join(said)
+
+
+def outage(settings, *events, failing=("mine", "team"), **held):
+    hz = Reminded(settings, *events, now=START)
+    hz.diary.held = held
+    assert hz.awake(-12, -6.5) == []
+    hz.diary.failing = set(failing)
+    return hz
+
+
+@pytest.mark.parametrize("failing", [{"mine", "team"}, {"team"}], ids=["every calendar", "one of two"])
+@pytest.mark.parametrize("back", [4, 11])
+def test_awake_a_reminder_goes_on_from_the_last_good_read_and_says_so(settings, failing, back):
+    hz = outage(settings, at_minutes("next", 0, 60), failing=failing, next="team")
+    assert hz.awake(-6, back - 0.5, lines=True) == [f"{SOON} | next (as of 09:53)"]
+    hz.restart()
+    hz.diary.failing = set()
+    assert hz.awake(back, 30) == []
+
+
+@pytest.mark.parametrize("known", [True, False], ids=["read in the evening", "last read 13 hours ago"])
+def test_asleep_a_start_is_said_also_while_its_calendar_fails_after_the_wake(settings, known):
+    hz = Reminded(settings, at_minutes("next", 0, 60), now=START)
+    hz.diary.held = {"next": "team"}
+    slept = -20 if known else -13 * 60
+    assert hz.awake(slept - 1, slept) == []
+    hz.diary.failing = {"team"}
+    said = hz.awake(3, 4.5, lines=True)
+    hz.restart()
+    hz.diary.failing = set()
+    later = hz.awake(5, 12, lines=True)
+    if known:
+        assert (said, later) == (["A meeting started 3 minutes ago | Open Today to see it (as of 09:40)."], [])
+    else:  # nothing is known of it any more, and the other calendar's answer forgets nothing
+        assert (said, later) == ([], ["A meeting started 5 minutes ago | Open Today to see it."])
+
+
+def test_one_moved_during_an_outage_reminds_once_too_much_and_then_right(settings):
+    hz = outage(settings, at_minutes("moved", 0, 60), at_minutes("closer", 90, 120))
+    hz.events = [at_minutes("moved", 40, 100), at_minutes("closer", 8, 30)]
+    assert hz.awake(-6, 9.5) == [SOON]
+    hz.diary.failing = set()
+    assert hz.awake(10, 13) == ["A meeting started 2 minutes ago"]
+    assert hz.awake(31, 45) == [SOON]
+
+
+def test_three_hours_without_a_calendar_miss_nothing_and_are_said_once_outside_a_meeting(settings):
+    first, second = at_minutes("first", 0, 30), at_minutes("second", 120, 150)
+    hz = outage(settings, first, second, second="team")
+    assert hz.awake(-6, 174, lines=True) == [
+        f"{SOON} | first (as of 09:53)",
+        "Meeting ends soon | first (as of 09:53)",
+        "Your calendar can't be read since 09:53. | I go on with what I know.",
+        f"{SOON} | second (as of 09:53)",
+        "Meeting ends soon | second (as of 09:53)",
+    ]
+    hz.diary.failing = set()
+    hz.restart()
+    assert hz.awake(175, 200) == []
+
+
+def test_an_outage_is_said_from_a_quarter_of_an_hour_on_in_working_hours_only(settings):
+    hz = outage(settings, failing={"team"})
+    hz.diary.found = []
+    assert hz.awake(-6, 8) == []
+    assert hz.awake(8.5, 12) == ["One of your calendars can't be read since 09:53."]
+    evening = Reminded(settings, now=START)
+    assert evening.awake(8 * 60 - 1, 8 * 60) == []
+    evening.diary.failing = {"mine", "team"}
+    assert evening.awake(8 * 60 + 1, 8 * 60 + 60) == []
