@@ -142,6 +142,7 @@ from heinzel.modules.system.daemon._units import (
     SYSTEMD_NAME,
     check_interval,
 )
+from heinzel.services.core._config_problem import in_words
 
 if TYPE_CHECKING:
     import threading
@@ -1592,7 +1593,7 @@ class DaemonService(_Quiescence, _HandoverRequest, _Removal, _Resident, _UnitPla
         try:
             compiled = self._kernel.compiled_jobs()
         except Exception as exc:
-            self.compile_error = describe(exc)
+            self.compile_error = str(exc) if isinstance(exc, HeinzelError) else in_words(exc, self._kernel)
             logger.exception("compiling jobs failed; running the declared jobs only")
             compiled = []
         return [

@@ -25,7 +25,7 @@ from heinzel.modules.system.doctor import _repair_walk as fixing
 from heinzel.modules.system.doctor._saved_state import saved_state_checks
 from heinzel.modules.system.doctor._self_heal import Healer, HealReport
 from heinzel.services.core import _github_limit
-from heinzel.services.core._config_problem import of_setting, tables_of
+from heinzel.services.core._config_problem import in_words, of_setting, tables_of
 from heinzel.services.core._settings import unknown_update_channel
 from heinzel.services.install._channels import shown_version
 from heinzel.spec._activity import WINDOWS, ActivityReport
@@ -87,7 +87,7 @@ def doctor(kernel: Kernel) -> HealthReport:
         try:
             checks[record.qualname] = kernel.call(let.provider)
         except Exception as exc:  # noqa: BLE001 - a broken check is a finding, not a crash
-            wrong, then = of_setting(exc, tables_of(kernel)) or (f"{type(exc).__name__}: {exc}", "")
+            wrong, then = of_setting(exc, tables_of(kernel)) or (in_words(exc, kernel), "")
             checks[record.qualname] = [Check(name="checks", status=Status.DOWN, detail=wrong, fix=then)]
     statuses = [check.status for group in checks.values() for check in group]
     return HealthReport(status=max(statuses, key=ORDER.index, default=Status.UP), checks=checks)

@@ -148,6 +148,35 @@ def test_a_modules_wrong_setting_is_named_shown_and_corrected_with_hz(home):
     assert home.hz("org", "show")[0] == 0
 
 
+MARK = "ghp_marker0123"
+
+
+@pytest.mark.parametrize(
+    ("setting", "commands"),
+    [
+        (f'[team]\nrepository = "http://me:{MARK}@github.com/me/x"\n', [["team", "show"], ["team", "show", "--json"]]),
+        (f'[heinzel]\nschedule_team = ["{MARK} x"]\n', [["heinzel", "list"], ["system", "daemon", "status"]]),
+        (f'[hz]\nui_port = "{MARK}"\n', [["system", "info"], ["system", "uninstall", "--dry-run"]]),
+    ],
+    ids=["a token", "a list the jobs are made from", "hz's own"],
+)
+def test_no_command_shows_the_value_of_a_wrong_setting(home, setting, commands):
+    """It can be a token, and what a person reads goes into issues. `hz system config show` alone shows it, as asked."""
+    wrote(setting)(home)
+    for words in [*commands, ["system", "doctor"], ["system", "doctor", "--json"]]:
+        code, said = home.hz(*words)
+        assert MARK not in said, f"hz {shlex.join(words)} (exit {code})"
+
+
+def test_a_variable_that_is_no_json_is_named_and_unset(home):
+    home.more["HZ_HEINZEL__SCHEDULE_TEAM"] = "x"
+    code, said = home.hz("heinzel", "list")
+    assert (code, "This is a bug" in said) == (1, False), said
+    assert "the environment variable HZ_HEINZEL__SCHEDULE_TEAM holds no JSON" in said
+    unsets_the_named_variable(home, said)
+    assert home.hz("heinzel", "list")[0] == 0
+
+
 @pytest.mark.skipif(os.geteuid() == 0, reason="root writes every folder")
 def test_a_state_folder_hz_may_not_write_is_named(home):
     state = home.folder / "state"
