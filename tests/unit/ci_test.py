@@ -314,7 +314,7 @@ NOT_MAKE = {  # workflow: {start of the step's command: why}
         ': "source-review final identity"': "rechecks the pull request and the protected ref on a fresh runner",
     },
     "moved-clock.yml": {
-        "python3 -I scripts/moved_clock.py": "says whether a dated sample changed, and keeps the one issue",
+        "python3 -I scripts/moved_clock.py": "keeps the one issue",
         "uv run --frozen --no-sync --no-build python scripts/ci_node.py": "selects the locked Node, as ci.yml does",
         "uv run --frozen --no-sync --no-build python scripts/moved_clock.py run": (
             "moves the clock of a disposable machine, which no make target may do on a person's"

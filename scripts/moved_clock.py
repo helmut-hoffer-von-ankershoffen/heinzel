@@ -4,7 +4,6 @@
 # ///
 """Find the tests that will fail on another day, before that day comes (.github/workflows/moved-clock.yml).
 
-    python scripts/moved_clock.py dated BASE          does a pull request change a dated sample of the tests?
     python scripts/moved_clock.py run DAYS LEVEL      run the unit or integration level with the clock moved on by DAYS
     python scripts/moved_clock.py report FILE...      put the findings of several runs into one GitHub issue
 
@@ -30,7 +29,6 @@ import contextlib
 import json
 import os
 import platform
-import re
 import shutil
 import subprocess
 import sys
@@ -45,12 +43,13 @@ ROOT = Path(__file__).resolve().parents[1]
 REPORTS = ROOT / "reports" / "moved-clock"
 PRELOAD, SETTINGS = Path("/etc/ld.so.preload"), Path("/etc/heinzel-moved-clock")
 LIBRARY = Path("/usr/local/lib/heinzel-moved-clock.so")
+DAYS = (2, 40, 400)
 LEVELS = ("unit", "integration")
-OWN = ("scripts/moved_clock.py", ".github/workflows/moved-clock.yml")
 REPOSITORY = "helmut-hoffer-von-ankershoffen/heinzel"
-DATE = re.compile(rb"(?<!\d)20\d\d-[01]\d-[0-3]\d(?!\d)")
 SLACK = 600
 """Seconds by which the moved clock may miss its day: the time between two looks at it."""
+LONGEST = 60_000
+"""Characters of the issue's list: GitHub takes 65,536 for the whole text."""
 TITLE = "Tests that will fail on another day"
 WHY = "These tests pass today and fail with the clock moved on. On that day they turn every head red at once."
 WHAT_TO_DO = (
@@ -67,26 +66,12 @@ KNOWN = {
     "tests/unit/modules/daemon_abandoned_mutation_test.py::"
     "test_the_start_of_a_process_is_read_and_a_missing_one_is_unknown": BIRTH,
 }
-"""Test files (or `file::test`) that compare the clock with something the moved clock cannot reach, and what that is."""
+"""Each `file::test` that compares the clock with something the moved clock cannot reach, and what that is. Never a
+whole file: a new test in it would never be reported."""
 
 
 class ClockError(Exception):
     """The clock cannot be moved, or the tests did not run: nothing is known then."""
-
-
-# ------------------------------------------------------------------------------------------------ dated samples
-def dated(base: str, root: Path = ROOT) -> list[str]:
-    """The changed data files below tests/ with a date in them, since the merge base with `base`, and this check."""
-    changed = subprocess.run(  # noqa: S603
-        ["git", "diff", "--name-only", "--diff-filter=d", "-z", f"{base}...HEAD", "--", "tests", *OWN],  # noqa: S607
-        cwd=root,
-        capture_output=True,
-        text=True,
-        check=True,
-        timeout=60,
-    ).stdout.split("\0")
-    data = [name for name in changed if name and (name in OWN or not name.endswith(".py"))]
-    return [name for name in data if name in OWN or DATE.search((root / name).read_bytes())]
 
 
 # ------------------------------------------------------------------------------------------------ the moved clock
@@ -310,7 +295,7 @@ def pytest(level: str, name: str, tests: list[str] | None = None) -> list[str]:
 
 def known(test: str) -> bool:
     """Whether KNOWN explains this test."""
-    return any(test == name or test.startswith((f"{name}::", f"{name}[")) for name in KNOWN)
+    return any(test == name or test.startswith(f"{name}[") for name in KNOWN)
 
 
 def run(days: int, level: str) -> dict[str, object]:
@@ -333,13 +318,20 @@ def run(days: int, level: str) -> dict[str, object]:
 
 # ------------------------------------------------------------------------------------------------ reporting
 def body(results: list[dict[str, object]]) -> str:
-    """The issue: each test that fails only on another day, and after how many days."""
+    """The issue: each test that fails only on another day, and after how many days; as many as GitHub takes."""
     when: dict[str, list[int]] = {}
     for result in results:
         for test in result["found"]:  # type: ignore[attr-defined]
             when.setdefault(test, []).append(result["days"])  # type: ignore[arg-type]
     lines = [f"- `{test}`: in {', '.join(map(str, sorted(days)))} days" for test, days in sorted(when.items())]
-    return f"{WHY}\n\n" + "\n".join(lines) + f"\n\n{WHAT_TO_DO}\n"
+    size, shown = 0, []
+    for line in lines:
+        size += len(line) + 1
+        if size > LONGEST:
+            shown.append(f"- and {len(lines) - len(shown)} more, {len(lines)} in all")
+            break
+        shown.append(line)
+    return f"{WHY}\n\n" + "\n".join(shown) + f"\n\n{WHAT_TO_DO}\n"
 
 
 def gh(*arguments: str, text: str | None = None) -> str:
@@ -348,7 +340,17 @@ def gh(*arguments: str, text: str | None = None) -> str:
 
 
 def report(results: list[dict[str, object]], repository: str = REPOSITORY) -> str:
-    """One open issue while there is a finding, none otherwise; what was done."""
+    """One open issue while there is a finding, none otherwise; what was done.
+
+    Raises:
+        ClockError: A run is missing or there twice, so nobody knows whether nothing was found.
+    """
+    there = sorted((result["days"], result["level"]) for result in results)
+    if there != sorted((days, level) for days in DAYS for level in LEVELS):
+        msg = (
+            f"the issue stays as it is: one result of each of the {len(DAYS) * len(LEVELS)} runs is needed, not {there}"
+        )
+        raise ClockError(msg)
     listed = gh("issue", "list", "-R", repository, "--state", "open", "-L", "200", "--json", "number,title,author")
     mine = [row["number"] for row in json.loads(listed) if row["title"] == TITLE and row["author"].get("is_bot")]
     if any(result["found"] for result in results):
@@ -363,21 +365,16 @@ def report(results: list[dict[str, object]], repository: str = REPOSITORY) -> st
 
 
 def main(argv: list[str] | None = None) -> int:
-    """The command line. A finding is no failure: 1 only when nothing is known, and never on a pull request."""
+    """The command line. A finding is no failure: 1 only when nothing is known."""
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     commands = parser.add_subparsers(dest="command", required=True)
-    commands.add_parser("dated").add_argument("base")
     one = commands.add_parser("run")
     one.add_argument("days", type=int)
     one.add_argument("level", choices=LEVELS)
     commands.add_parser("report").add_argument("files", nargs="+", type=Path)
     args = parser.parse_args(argv)
     try:
-        if args.command == "dated":
-            found = dated(args.base) if args.base else ["everything: no pull request"]
-            print("\n".join(found) or "no dated sample changed", file=sys.stderr)
-            print(f"dated={str(bool(found)).lower()}")
-        elif args.command == "run":
+        if args.command == "run":
             result = run(args.days, args.level)
             (REPORTS / f"{args.days}-{args.level}.json").write_text(
                 json.dumps(result, indent=2) + "\n", encoding="utf-8"
@@ -388,9 +385,8 @@ def main(argv: list[str] | None = None) -> int:
         else:
             print(report([json.loads(file.read_text(encoding="utf-8")) for file in args.files]))
     except (ClockError, OSError, ValueError, subprocess.SubprocessError) as error:
-        asked_for = os.environ.get("GITHUB_EVENT_NAME") == "pull_request"
-        print(f"::{'warning' if asked_for else 'error'}::{error}", file=sys.stderr)
-        return 0 if asked_for else 1
+        print(f"::error::{error}", file=sys.stderr)
+        return 1
     return 0
 
 

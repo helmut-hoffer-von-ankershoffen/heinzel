@@ -2,50 +2,24 @@ name: Moved clock
 
 # Which tests pass today and will fail in 2, 40 or 400 days (scripts/moved_clock.py)? A sample file with a date in it
 # turned every head red one afternoon, though nobody had changed anything (23 December 2026).
-# Once a day, and on a pull request that changes a dated sample of the tests. It is not part of `CI OK` and never blocks:
-# a finding is a warning, and after the daily run it is one issue, which closes itself when nothing is left.
+# Once a day, never on a pull request: the merge queue waits for every check it finds on a head, required or not. A new
+# sample is found the same night, two days ahead. A finding is a warning, and one issue, which closes itself when
+# nothing is left.
 
 on:
   schedule:
     - cron: "53 1 * * *"
   workflow_dispatch:
-  pull_request:
-    paths:
-      - "tests/**"
-      - "!tests/**/*.py"
-      - "scripts/moved_clock*"
-      - ".github/workflows/moved-clock.yml"
 
 permissions: {}
 
 concurrency:
-  group: moved-clock-${{ github.event.pull_request.number || github.ref }}
-  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+  group: moved-clock-${{ github.ref }}
+  cancel-in-progress: false
 
 jobs:
-  select:
-    name: Is a dated sample involved?
-    runs-on: ubuntu-24.04
-    timeout-minutes: 5
-    permissions:
-      contents: read
-    outputs:
-      dated: ${{ steps.dated.outputs.dated }}
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          fetch-depth: 0 # the merge base of a pull request
-          persist-credentials: false
-      - id: dated
-        name: Look for a changed sample with a date; the daily run needs none
-        env:
-          BASE: ${{ github.event.pull_request.base.sha }}
-        run: python3 -I scripts/moved_clock.py dated "$BASE" >> "$GITHUB_OUTPUT"
-
   clock:
     name: ${{ matrix.days }} days later (${{ matrix.level }})
-    needs: select
-    if: needs.select.outputs.dated == 'true'
     runs-on: ubuntu-24.04
     timeout-minutes: 75
     permissions:
@@ -84,13 +58,13 @@ jobs:
         with:
           name: moved-clock-${{ matrix.days }}-${{ matrix.level }}
           path: reports/moved-clock/${{ matrix.days }}-${{ matrix.level }}.json
-          if-no-files-found: warn
+          if-no-files-found: error
           retention-days: 14
 
   report:
     name: Keep the one issue
     needs: clock # all six runs, or nothing is known
-    if: github.repository == 'helmut-hoffer-von-ankershoffen/heinzel' && github.ref == 'refs/heads/main' && github.event_name != 'pull_request'
+    if: github.repository == 'helmut-hoffer-von-ankershoffen/heinzel' && github.ref == 'refs/heads/main'
     runs-on: ubuntu-24.04
     timeout-minutes: 5
     permissions:

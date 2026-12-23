@@ -4,7 +4,6 @@ import contextlib
 import json
 import platform
 from pathlib import Path
-from types import SimpleNamespace
 
 import pytest
 import yaml
@@ -95,28 +94,13 @@ def test_a_clock_that_did_not_move_is_no_answer_and_is_always_put_back(clock, mo
     assert done[-1] == ("rm", None)
 
 
-def test_only_a_changed_data_file_with_a_date_is_a_dated_sample(clock, monkeypatch, tmp_path):
-    files = {
-        "tests/fixtures/file.json": '{"now": "2026-12-22T13:00:00Z"}',
-        "tests/fixtures/plain.json": '{"version": "0.9.99", "id": "2026-1"}',
-        "tests/unit/a_test.py": "2026-12-22",
-        "scripts/moved_clock.py": "the check itself",
-    }
-    for name, text in files.items():
-        (tmp_path / name).parent.mkdir(parents=True, exist_ok=True)
-        (tmp_path / name).write_text(text, encoding="utf-8")
-    asked = []
-
-    def run(command, **_):
-        asked.append(command)
-        return SimpleNamespace(stdout="\0".join([*files, ""]))
-
-    monkeypatch.setattr(clock.subprocess, "run", run)
-    assert clock.dated("abc", tmp_path) == ["tests/fixtures/file.json", "scripts/moved_clock.py"]
-    assert "abc...HEAD" in asked[0]
+def _six(found=None):
+    """One result of each daily run; `found` names what a run found."""
+    pairs = [(days, level) for days in (2, 40, 400) for level in ("unit", "integration")]
+    return [{"days": days, "level": level, "found": (found or {}).get((days, level), [])} for days, level in pairs]
 
 
-FOUND = [{"days": days, "level": "unit", "found": found} for days, found in ((400, ["a::x", "b::y"]), (2, ["a::x"]))]
+FOUND = _six({(400, "unit"): ["a::x", "b::y"], (2, "unit"): ["a::x"]})
 
 
 @pytest.mark.parametrize(
@@ -125,8 +109,8 @@ FOUND = [{"days": days, "level": "unit", "found": found} for days, found in ((40
         (FOUND, [], ["list", "create"]),
         (FOUND, [("mine", True, 7)], ["list", "edit 7"]),
         (FOUND, [("mine", False, 8)], ["list", "create"]),  # a person's issue of that name is theirs
-        ([{"days": 2, "level": "unit", "found": []}], [("mine", True, 7), ("other", True, 9)], ["list", "close 7"]),
-        ([{"days": 2, "level": "unit", "found": []}], [], ["list"]),
+        (_six(), [("mine", True, 7), ("other", True, 9)], ["list", "close 7"]),
+        (_six(), [], ["list"]),
     ],
 )
 def test_there_is_one_issue_while_a_test_is_found_and_none_otherwise(clock, monkeypatch, results, open_, done):
@@ -148,23 +132,50 @@ def test_there_is_one_issue_while_a_test_is_found_and_none_otherwise(clock, monk
         assert "- `a::x`: in 2, 400 days\n- `b::y`: in 400 days\n" in texts[-1]
 
 
-@pytest.mark.parametrize(("event", "code"), [("pull_request", 0), ("schedule", 1)])
-def test_a_broken_check_is_red_only_where_nothing_waits_for_it(clock, monkeypatch, capsys, event, code):
+@pytest.mark.parametrize("results", [_six()[:5], _six()[1:], [*_six()[:5], _six()[0]], [*_six(), _six()[0]], []])
+def test_a_missing_run_never_closes_or_changes_the_issue(clock, monkeypatch, results):
+    monkeypatch.setattr(clock, "gh", lambda *_a, **_k: pytest.fail("GitHub may not be asked"))
+    with pytest.raises(clock.ClockError, match="one result of each of the 6 runs is needed"):
+        clock.report(results)
+
+
+def test_a_long_list_fits_into_an_issue_and_says_how_many_are_left_out(clock):
+    many = [f"tests/unit/some/folder/some_test.py::test_{number:04}_{'x' * 90}" for number in range(2000)]
+    text = clock.body(_six({(2, "unit"): many}))
+    assert len(text) < 65_536
+    shown = text.count("- `")
+    assert shown > 100
+    assert f"- and {2000 - shown} more, 2000 in all\n" in text
+    assert text.endswith(f"{clock.WHAT_TO_DO}\n")
+
+
+def test_what_is_known_is_one_test_that_exists_never_a_whole_file(clock):
+    for name in clock.KNOWN:
+        file, _, test = name.partition("::")
+        assert f"def {test}(" in (ROOT / file).read_text(encoding="utf-8"), name
+    file = next(iter(clock.KNOWN)).partition("::")[0]
+    assert not clock.known(f"{file}::test_a_new_one")
+    assert not clock.known(f"{next(iter(clock.KNOWN))}_and_more")
+
+
+def test_a_broken_check_is_red_and_says_why(clock, monkeypatch, capsys):
     def broken(*_):
         raise clock.ClockError("no clock")  # noqa: EM101, TRY003
 
     monkeypatch.setattr(clock, "run", broken)
-    monkeypatch.setenv("GITHUB_EVENT_NAME", event)
-    assert clock.main(["run", "2", "unit"]) == code
-    assert "no clock" in capsys.readouterr().err
+    assert clock.main(["run", "2", "unit"]) == 1
+    assert "::error::no clock" in capsys.readouterr().err
 
 
-def test_the_daily_run_covers_both_levels_and_three_distances_and_only_it_writes_the_issue():
+def test_the_daily_run_covers_both_levels_and_three_distances_and_never_runs_on_a_pull_request(clock):
     triggers = WORKFLOW[True]  # YAML reads the key `on` as a truth value
-    assert set(triggers) == {"schedule", "workflow_dispatch", "pull_request"}
-    assert triggers["pull_request"]["paths"][:2] == ["tests/**", "!tests/**/*.py"]
-    assert JOBS["clock"]["strategy"]["matrix"] == {"days": [2, 40, 400], "level": ["unit", "integration"]}
-    assert "github.event_name != 'pull_request'" in JOBS["report"]["if"]
+    assert set(triggers) == {"schedule", "workflow_dispatch"}  # the queue waits for every check on a pull request
+    assert set(JOBS) == {"clock", "report"}
+    assert JOBS["clock"]["strategy"]["matrix"] == {"days": list(clock.DAYS), "level": list(clock.LEVELS)}
+    upload = next(step for step in JOBS["clock"]["steps"] if "upload-artifact" in step.get("uses", ""))
+    assert upload["with"]["if-no-files-found"] == "error"
+    assert JOBS["report"]["needs"] == "clock"
+    assert "always()" not in JOBS["report"]["if"]
     assert "github.ref == 'refs/heads/main'" in JOBS["report"]["if"]
     writers = [name for name, job in JOBS.items() if "write" in job["permissions"].values()]
     assert writers == ["report"]

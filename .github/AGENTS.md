@@ -95,9 +95,9 @@ browser, Electron, release acceptance) and its limits.
   - SonarCloud down or slow: red, and nothing goes around it. Wait, then rerun the failed jobs. A final is cut only
     from a main commit whose first attempt was green: cut from the next main commit.
   - A pull request opened with the workflow's own token starts no run and has no scan: close and reopen it as a person.
-- `moved-clock.yml` (`scripts/moved_clock.py`): once a day, and on a pull request that changes a dated sample, runs the
-  unit and integration level 2, 40 and 400 days ahead and names the tests that fail only then. It never blocks: a
-  finding is a warning, and after the daily run the one issue "Tests that will fail on another day".
+- `moved-clock.yml` (`scripts/moved_clock.py`): once a day runs the unit and integration level 2, 40 and 400 days
+  ahead and names the tests that fail only then, as warnings and in the one issue "Tests that will fail on another day".
+  Never on a pull request: the merge queue waits for every check on a head, also one that nothing requires.
 - `update-prs.yml`: core keeps tested PR heads for the merge queue; plugin repositories update behind branches and
   approve the resulting CI runs. Closed code-scanning threads are resolved in both.
 - `acceptance.yml`: `contents: read`, no secrets, publishes nothing; uploads `result.json`, which promotion reads. A
