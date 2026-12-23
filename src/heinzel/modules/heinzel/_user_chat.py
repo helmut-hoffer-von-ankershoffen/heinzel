@@ -19,6 +19,7 @@ __lazy_modules__ = [
     "heinzel.modules.heinzel._session_models",
     "heinzel.modules.heinzel._subscription_slots",
     "heinzel.modules.heinzel._turn_activity",
+    "heinzel.modules.heinzel._turn_at_rest",
 ]
 
 import asyncio
@@ -60,6 +61,7 @@ from heinzel.modules.heinzel._session_models import (
 )
 from heinzel.modules.heinzel._subscription_slots import SubscriptionSlots
 from heinzel.modules.heinzel._turn_activity import TurnActivityProjection, interactive_turn_id
+from heinzel.modules.heinzel._turn_at_rest import record_and_running
 from heinzel.modules.heinzel._user_chat_models import (
     UserChatAnswer,
     UserToolActivity,
@@ -708,7 +710,7 @@ class UserChatService:
         self._owner(session, request, allow_daemon_origin=True)
         repo = self._crud.repository
         turn = interactive_turn_id(request)
-        events = repo.control_read(session).events
+        events, running = record_and_running(repo, session, turn)
         starts = [e for e in events if e.kind == "interactive.started" and e.key == turn]
         replies = [e for e in events if e.kind == "message.replied" and e.key == turn]
         resolutions = [e for e in events if e.kind == "interactive.abandoned" and e.key == turn]
@@ -755,17 +757,9 @@ class UserChatService:
             session_id=session,
             request_id=request,
             status=status,
-            running=status == "unresolved" and self._held(session),
+            running=status == "unresolved" and running,
             tools=len(tools_called(events, turn)),
         )
-
-    def _held(self, session: str) -> bool:
-        """Whether a turn of this conversation still runs: it holds the main writer, which a stopped one has let go."""
-        try:
-            with self._crud.repository.main_writer(session):
-                return False
-        except HeinzelError:
-            return True
 
     def abandon(
         self, session: str, request: str, *, expected_status: Literal["pending", "unresolved"] = "unresolved"
