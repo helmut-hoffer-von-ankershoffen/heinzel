@@ -35,8 +35,8 @@ from heinzel.kernel import (
 )
 from heinzel.modules.system.updater import _busy as busy_rules
 from heinzel.modules.system.updater import _schedule as auto
+from heinzel.modules.system.updater import _schedule_early, _schedule_policy, _schedule_release, _update_core
 from heinzel.modules.system.updater import _schedule_plan as auto_plan
-from heinzel.modules.system.updater import _schedule_policy, _update_core
 from heinzel.modules.system.updater._room import NoRoomError
 from heinzel.modules.system.updater._schedule import Plan
 from heinzel.modules.system.updater._schedule_plugins import ScheduledPlugins
@@ -2081,6 +2081,30 @@ def test_the_updaters_log_never_quotes_somebody_elses_error(make_kernel, tmp_pat
     said = [(r.event, r.error) for r in caplog.records if getattr(r, "event", None) in named and hasattr(r, "error")]
     assert {event for event, _ in said} == named
     assert all(error.startswith("ValueError at ") or error == "ValueError" for _, error in said), said
+
+
+def test_the_release_side_of_the_log_never_quotes_somebody_elses_error_either(tmp_path, caplog):
+    """The four lines that S26 left (S30)."""
+    caplog.set_level(logging.DEBUG)
+    now = datetime(2026, 12, 23, 9, tzinfo=UTC)
+
+    def fails(*_args, **_kwargs):
+        raise ValueError(FOREIGN)
+
+    young = SimpleNamespace(version="9.9.9rc2", sha256="a" * 64, published_at=now)
+    source = SimpleNamespace(release_facts=fails, release_wheel=fails, tag_commit=fails, older_release=fails)
+    source.dev_release = lambda _timeout: young
+    settings = Settings(cache_dir=tmp_path, update_channel="dev", auto_update_min_age_hours=6)
+    kernel = SimpleNamespace(resolve=lambda _port: source, settings=settings)
+    news = {"core": "9.9.9", "commit": "b" * 40, "plugins": {"heinzel-clock": "2.0.0"}}
+    _schedule_release.core_tag_moved(kernel, news, "1.0.0", lambda: True)
+    _schedule_release.core_wheel_changed(kernel, news | {"digest": "a" * 64}, "1.0.0", early=True)
+    _schedule_release.plugin_tag_moved(kernel, news | {"plugin_commits": {"heinzel-clock": "c" * 40}})
+    _schedule_early.check_early_core(kernel, settings, now, "1.0.0", Plan(), logging.getLogger("heinzel.web"))
+    names = ("updater.schedule.tag_unknown", "updater.schedule.wheel_unknown", "update.auto.older")
+    said = [(r.event, r.error) for r in caplog.records if getattr(r, "event", None) in names]
+    assert [event for event, _ in said] == [names[0], names[1], names[0], names[2]]
+    assert all(error.startswith("ValueError at ") for _, error in said), said
 
 
 def test_the_updaters_log_keeps_hzs_own_words(make_kernel, tmp_path, caplog):

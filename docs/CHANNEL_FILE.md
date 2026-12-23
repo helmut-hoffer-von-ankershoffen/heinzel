@@ -86,6 +86,9 @@ UTF-8 JSON:
 | `earlier` | accepted releases before those of the channels and above Stable, for who set a minimum age; may be left out |
 | `withdrawn` | versions nobody may get any more; none of them may be offered in the same file |
 
+A draft alone is no withdrawal: a candidate that was put aside for newer ones is not in the file while it is a draft, and
+may be in it again once it is published again. It is withdrawn when its tag is gone or its wheel on PyPI is yanked.
+
 Withdrawn versions are also listed on `main` in `scripts/withdrawn_versions.json`; the workflow warns when one is missing
 there. `withdrawn` may be left out. A field that breaks its rule makes the whole file unusable. There is no address in the file: hz builds it from its own fixed repository and the release's
 tag `v<version>`. hz ignores fields it does not know, so later files can say more.
