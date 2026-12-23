@@ -9,6 +9,9 @@ interface Place {
   atPanel: boolean;
 }
 
+/** A page moved by a finger or the wheel has come to rest once nothing has moved it for so long. */
+const REST_MS = 200;
+
 /**
  * Put the page back where it stood once the keyboard on the screen is gone.
  *
@@ -19,6 +22,7 @@ interface Place {
  *
  * So the place counts as it was when the room got smaller while somebody writes. A later scroll in a room at rest is
  * the person's own, or a link's, and is the new place. Scrolled to the panel means so in any room, also after a turn.
+ * While a finger or the wheel moves the page, or it still runs on after that, it is left alone in any room.
  * `below`: the page and the panel under it, where both are in this box.
  */
 export function keepPlace(box: HTMLElement, below?: { page: HTMLElement; panel: HTMLElement }): () => void {
@@ -45,9 +49,22 @@ export function keepPlace(box: HTMLElement, below?: { page: HTMLElement; panel: 
       });
     });
   };
+  // A drag in the chat's own list reaches this box too, but does not move it: only its own scroll says that.
+  let touched = Number.NEGATIVE_INFINITY;
+  let moved = Number.NEGATIVE_INFINITY;
+  let written = -1;
+  const recent = (time: number) => performance.now() - time < REST_MS;
+  const touch = () => {
+    touched = performance.now();
+  };
+  // Whoever goes into a field is done with scrolling: what follows is the keyboard's.
+  const focused = () => {
+    touched = moved = Number.NEGATIVE_INFINITY;
+  };
   const changed = () => box.clientWidth !== room.width || box.clientHeight !== room.height;
   const scrolled = () => {
-    if (!changed() && !settling) place = read();
+    if (box.scrollTop !== written && (recent(touched) || recent(moved))) moved = performance.now();
+    if (recent(moved) || (!changed() && !settling)) place = read();
   };
   const resized = () => {
     if (!changed()) {
@@ -67,9 +84,11 @@ export function keepPlace(box: HTMLElement, below?: { page: HTMLElement; panel: 
     const show = turned
       ? (place.atPanel || before?.inPanel) && panel && panel.offsetHeight <= room.height
       : place.atPanel;
-    if (panel && show) box.scrollTop = panel.offsetTop;
+    if (recent(moved)) place = read();
+    else if (panel && show) box.scrollTop = panel.offsetTop;
     else if (before && !turned)
       box.scrollTop = panel && place.fromPanel !== null ? panel.offsetTop + place.fromPanel : place.top;
+    written = box.scrollTop;
     // The room of the iPhone app comes back in two steps, and in landscape the bars leave theirs before the keyboard
     // takes it: the place holds from the first step to the last.
     if (before && !turned && (field || room.height < before.height)) return;
@@ -80,12 +99,18 @@ export function keepPlace(box: HTMLElement, below?: { page: HTMLElement; panel: 
   observer.observe(box);
   if (below) observer.observe(below.page);
   box.addEventListener("scroll", scrolled, { passive: true });
+  box.addEventListener("touchmove", touch, { passive: true });
+  box.addEventListener("wheel", touch, { passive: true });
+  box.addEventListener("focusin", focused);
   window.addEventListener("resize", settle);
   window.visualViewport?.addEventListener("resize", settle);
   return () => {
     observer.disconnect();
     cancelAnimationFrame(settling);
     box.removeEventListener("scroll", scrolled);
+    box.removeEventListener("touchmove", touch);
+    box.removeEventListener("wheel", touch);
+    box.removeEventListener("focusin", focused);
     window.removeEventListener("resize", settle);
     window.visualViewport?.removeEventListener("resize", settle);
   };

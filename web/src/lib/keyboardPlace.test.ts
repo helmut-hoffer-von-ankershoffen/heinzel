@@ -23,6 +23,7 @@ beforeEach(() => {
 afterEach(() => {
   document.body.replaceChildren();
   vi.unstubAllGlobals();
+  vi.restoreAllMocks();
 });
 
 /** The phone workspace: the page fills the room or is as tall as what is on it, and the panel stands under it. */
@@ -167,6 +168,40 @@ it("stays where the person scrolled to while the keyboard was open", () => {
   view.field.blur();
   view.room({ height: 286 });
   expect(view.box.scrollTop).toBe(0);
+  view.stop();
+});
+
+it.each(["touchmove", "wheel"])("leaves the page to the person who moves it while the keyboard goes: %s", (hand) => {
+  let now = 1000;
+  vi.spyOn(performance, "now").mockImplementation(() => now);
+  const view = workspace({ height: 682, width: 402, page: 410, panel: 618 });
+  const move = (to: number) => {
+    now += 16;
+    view.box.firstElementChild?.dispatchEvent(new Event(hand, { bubbles: true }));
+    view.scroll(to);
+  };
+  view.scroll(618);
+  view.field.focus();
+  view.room({ height: 320 }, 410);
+  view.field.blur();
+  move(350);
+  view.room({ height: 648 });
+  expect(view.box.scrollTop).toBe(350);
+  for (const to of [290, 230]) {
+    now += 150; // the finger is gone, and the page runs on
+    view.scroll(to);
+  }
+  view.room({ height: 682 });
+  expect(view.box.scrollTop).toBe(230);
+  // Into the field right after a scroll: the next keyboard changes nothing.
+  move(500);
+  view.field.focus();
+  view.room({ height: 320 }, 398);
+  view.field.blur();
+  view.box.firstElementChild?.dispatchEvent(new Event(hand, { bubbles: true })); // moves the chat's own list only
+  view.room({ height: 648 });
+  view.room({ height: 682 });
+  expect(view.box.scrollTop).toBe(500);
   view.stop();
 });
 
