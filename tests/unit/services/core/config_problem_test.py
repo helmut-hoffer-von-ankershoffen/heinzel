@@ -53,15 +53,17 @@ def test_a_variable_wins_over_the_files_and_is_unset(file):
     assert "run `unset HZ_LOG_LEVEL`" in then
 
 
-def test_a_problem_nobody_can_place_names_every_place(file):
+def test_a_problem_nobody_can_place_names_the_files_and_no_variable_of_another_setting(file):
     file.write_text("[hz]\n")
     _, then = at_start(problem_of(Settings, log_level=SECRET), {"HZ_UI_PORT": "1", "PATH": "/bin"})
-    assert then == f"Look in: {file}, HZ_UI_PORT. {NO_START}"
+    assert then == f"Look in: {file}. {NO_START}"
 
 
 def test_a_file_that_is_damaged_never_hides_the_problem(file):
     file.write_text("[hz")
-    assert "Look in: HZ_UI_PORT." in at_start(problem_of(Settings, log_level=SECRET), {"HZ_UI_PORT": "1"})[1]
+    wrong, then = at_start(problem_of(Settings, log_level=SECRET), {"HZ_UI_PORT": "1"})
+    assert wrong.startswith("hz.log_level: Input should be ")
+    assert then == NO_START
     with pytest.raises(HeinzelError, match="is not valid TOML") as caught:
         Config.load()
     assert at_start(caught.value, {}) == (str(caught.value), NO_START)

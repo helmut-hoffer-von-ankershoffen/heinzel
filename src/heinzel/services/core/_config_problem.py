@@ -47,7 +47,7 @@ def tables_of(kernel: HasSettings) -> list[tuple[type[ModuleSettings], str]]:
 def at_start(problem: Exception, environment: Mapping[str, str] = os.environ) -> tuple[str, str]:
     """What stops hz itself, and what to do. A file that can't be read or parsed says both in its own message."""
     if (found := of_setting(problem, AT_START, environment)) is not None:
-        return found[0], f"{found[1]} {NO_START}"
+        return found[0], f"{found[1]} {NO_START}".lstrip()
     if isinstance(problem, ValidationError):
         variables = [one for model, section in AT_START for one in _variables(model, section, environment)]
         return without_values(problem), f"{_places(_config(), variables)} {NO_START}".lstrip()
