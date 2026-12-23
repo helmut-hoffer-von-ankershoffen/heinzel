@@ -1,6 +1,7 @@
 // The Heinzel's page at /heinzel/:id: every section in its order, focus on the heading, and the reviews the chat's old
 // Details held, now here.
-import { screen, waitFor } from "@testing-library/react";
+import { act, screen, waitFor } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
 import { afterEach, describe, expect, it } from "vitest";
 import { renderPage, sessionId, snapshot } from "@/test/heinzelPage";
 import { expectAccessible, mockApi } from "@/test/render";
@@ -65,6 +66,23 @@ describe("the Heinzel's page", () => {
     mockApi({ "/api/heinzel/session": { ...snapshot, state: "paused" } });
     renderPage(<HeinzelPage />);
     expect(await screen.findByText("Paused", { selector: "h1 + p" })).toBeInTheDocument();
+  });
+
+  it("keeps the page, and a name half typed in it, while the Heinzel cannot be read", async () => {
+    let there = true;
+    mockApi({
+      "/api/heinzel/session": () => (there ? snapshot : { status: 503, body: { error: "away" } }),
+      "/api/heinzel/sessions": sessions,
+    });
+    const { client } = renderPage(<HeinzelPage />);
+    const name = await screen.findByRole("textbox", { name: "Name" });
+    await userEvent.type(name, " half writ");
+    there = false;
+    const read = ["heinzel", "session", sessionId];
+    await act(async () => client.refetchQueries({ queryKey: read }));
+    await waitFor(() => expect(client.getQueryState(read)?.status).toBe("error"));
+    expect(screen.getByRole("textbox", { name: "Name" })).toBe(name);
+    expect(name).toHaveValue("Helmi half writ");
   });
 
   it("says when the Heinzel cannot be loaded", async () => {

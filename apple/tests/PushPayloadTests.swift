@@ -243,7 +243,75 @@ struct PushPayloadTests {
         if case .done = await decide(nil) { preconditionFailure("unreachable") }
     }
 
+    /// What this device still has to tell the hz it signed out of, in memory.
+    final class Farewells: PushFarewellStore, @unchecked Sendable {
+        var held: [PushFarewell] = []
+        func farewells() -> [PushFarewell] { held }
+        func keep(_ farewell: PushFarewell) { held.append(farewell) }
+        func drop(_ farewell: PushFarewell) { held.removeAll { $0 == farewell } }
+    }
+
+    /// Signed out without a network: hz hears it later, signed with the key that registered the device, and only once.
+    static func testHzIsToldOfASignOutAlsoLater() async {
+        let device = "0f8c4f5e-1d2b-4c3a-9e8f-7a6b5c4d3e2f", signing = Curve25519.Signing.PrivateKey(), now = Date.now
+        func farewell(_ age: TimeInterval = 0) -> PushFarewell {
+            PushFarewell(origin: URL(string: "https://a.example")!, device: device, key: signing.rawRepresentation, since: now - age)
+        }
+        func tell(_ store: Farewells, _ code: Int?) async -> [URLRequest] {
+            let seen = Seen()
+            await store.tell(now: now, perform: { request in
+                _ = seen.add(request)
+                guard let code else { throw URLError(.notConnectedToInternet) }
+                return (Data("{}".utf8), HTTPURLResponse(url: request.url!, statusCode: code, httpVersion: nil, headerFields: nil)!)
+            })
+            return seen.all
+        }
+        let store = Farewells()
+        store.keep(farewell())
+        for silent in [nil, 503, 404, 429] {
+            _ = await tell(store, silent)
+            precondition(store.held.count == 1, "\(silent ?? 0): hz has not heard it")
+        }
+        let sent = await tell(store, 200)
+        precondition(store.held.isEmpty && sent.count == 1 && sent[0].url?.absoluteString == "https://a.example/api/_web/device-action/push-off")
+        let field = { (name: String) in sent[0].value(forHTTPHeaderField: name)! }
+        let message = DeviceActionSigner.canonical(device: device, method: "POST", path: "/api/_web/device-action/push-off",
+                                                   timestamp: Int(field("Heinzel-Timestamp"))!, nonce: field("Heinzel-Nonce"),
+                                                   body: sent[0].httpBody!)
+        precondition(signing.publicKey.isValidSignature(Data(base64URL: field("Heinzel-Signature"))!, for: message))
+        precondition(field("Heinzel-Device") == device && sent[0].value(forHTTPHeaderField: "Authorization") == nil)
+        let again = await tell(store, 200)
+        precondition(again.isEmpty, "told once")
+        for refused in [401, 403] {  // removed there already
+            store.keep(farewell())
+            _ = await tell(store, refused)
+            precondition(store.held.isEmpty, "\(refused)")
+        }
+        // The iCloud sign-in alone: the page registered without a key, so hz takes the sign-in itself, and only from there.
+        for key in [nil, signing.rawRepresentation] {
+            store.keep(PushFarewell(origin: URL(string: "https://a.example")!, device: device, key: key, since: now))
+            let seen = Seen()
+            await store.tell(now: now, signIn: { $0.host() == "a.example" ? "hzd_shared" : nil }, perform: { request in
+                _ = seen.add(request)
+                let bearer = request.value(forHTTPHeaderField: "Authorization") != nil
+                return (Data("{}".utf8), HTTPURLResponse(url: request.url!, statusCode: bearer ? 200 : 401, httpVersion: nil, headerFields: nil)!)
+            })
+            let last = seen.all.last!
+            precondition(store.held.isEmpty && seen.all.count == (key == nil ? 1 : 2) && last.httpMethod == "POST")
+            precondition(last.url?.absoluteString == "https://a.example/api/system/notify/push-unregister?device=\(device)&own=true")
+            precondition(last.value(forHTTPHeaderField: "Authorization") == "Bearer hzd_shared")
+        }
+        store.keep(PushFarewell(origin: URL(string: "https://a.example")!, device: device, key: nil, since: now))
+        await store.tell(now: now, signIn: { _ in "hzd_shared" }, perform: { _ in throw URLError(.timedOut) })
+        precondition(store.held.count == 1, "not heard: asked again")
+        store.held = []
+        store.keep(farewell(31 * 24 * 3600))
+        let late = await tell(store, nil)
+        precondition(late.isEmpty && store.held.isEmpty, "hz forgot that key by itself")
+    }
+
     static func main() async {
+        await testHzIsToldOfASignOutAlsoLater()
         testTheGrantChoosesTheCategory()
         testResponsesActOnlyAsAllowed()
         await testAReplyIsRetriedWithTheSameIdAndSucceedsOnlyWhenHzSaysSo()

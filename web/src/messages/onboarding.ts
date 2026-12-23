@@ -155,6 +155,8 @@ export const onboarding = {
   "install.ios": "To install hz, tap Share → Add to Home Screen, then open hz from that icon.",
   "install.unsupported": "To install it, open this page in Chrome, Edge or Safari.",
   "device.paired": "This browser is paired: it opens the app without a new link while `hz ui serve` runs.",
+  "device.notPaired": "This page isn't paired, so it is signed out after an hour.",
+  "device.notPairedWhy": "This page isn't paired, so it is signed out after an hour: {reason}",
   "device.forget": "Unpair",
   "device.forgetHint": "Sign this browser out and forget it; the next link from `hz ui serve` pairs it again.",
   "device.ask": "Unpair this browser?",

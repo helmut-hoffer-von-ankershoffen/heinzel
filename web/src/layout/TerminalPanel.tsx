@@ -647,13 +647,8 @@ function OptionsMenu({
     const close = (event: MouseEvent) => {
       if (!ref.current?.contains(event.target as Node)) setOpen(false);
     };
-    const onKey = (event: KeyboardEvent) => event.key === "Escape" && setOpen(false);
     window.addEventListener("mousedown", close);
-    window.addEventListener("keydown", onKey);
-    return () => {
-      window.removeEventListener("mousedown", close);
-      window.removeEventListener("keydown", onKey);
-    };
+    return () => window.removeEventListener("mousedown", close);
   }, [open]);
   const row =
     "flex w-full items-center gap-3 rounded-lg px-2.5 py-1.5 text-left text-sm text-foreground/90 hover:bg-accent [&_svg]:size-4";
@@ -675,7 +670,7 @@ function OptionsMenu({
         <Ellipsis aria-hidden />
       </Button>
       {open && (
-        <AnchoredPopover anchor={ref} role="menu" className="w-60">
+        <AnchoredPopover anchor={ref} into="first" onClose={() => setOpen(false)} role="menu" className="w-60">
           <Button
             type="button"
             variant="ghost"

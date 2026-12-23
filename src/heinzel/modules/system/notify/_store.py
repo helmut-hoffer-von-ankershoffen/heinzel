@@ -272,7 +272,7 @@ class Store:
         self._durable = directory / "durable-notices"
         self._expiring = directory / "expiring-notices"
 
-    def _read_state(self, *, strict: bool = False, for_change: bool = True) -> _State:
+    def _read_state(self, *, strict: bool = False, for_change: bool = True, refuse: bool = False) -> _State:
         expiring = self._expiring.exists()
         strict = strict or expiring
         if expiring and not self._durable.exists():
@@ -281,7 +281,7 @@ class Store:
         try:
             text = read_text(self.path, "The notice list")
         except StateUnreadableError as refused:  # not read: nothing is judged, set aside or written over
-            if for_change:
+            if for_change or refuse:
                 raise UnreadableError(str(refused)) from refused
             return _State()
         try:
@@ -289,7 +289,7 @@ class Store:
                 raise FileNotFoundError
             return _decode_state(text, strict=strict, expiring=expiring)
         except FormatError as newer:  # written by a newer hz: left alone, nothing set aside, changes refused
-            if for_change:
+            if for_change or refuse:
                 raise UnreadableError(str(newer)) from newer
             return _State()
         except (OSError, ValueError) as exc:
@@ -364,6 +364,17 @@ class Store:
     def read(self) -> list[Notice]:
         """Every notice kept, oldest first; a missing or damaged file is no notices (and is logged)."""
         return self._read_state(for_change=False).notices
+
+    def read_listed(self) -> list[Notice]:
+        """Every notice kept, oldest first, like `read`; a list that can't be read now is no empty list.
+
+        Raises:
+            HeinzelError: If the file is closed to you, can't be read now or comes from a newer hz.
+        """
+        try:
+            return self._read_state(for_change=False, refuse=True).notices
+        except UnreadableError as refused:  # the page keeps what it showed and says so
+            raise HeinzelError(str(refused)) from refused
 
     def _write_state(self, now: datetime, state: _State, *, durable: bool = False) -> None:
         state.notices = [notice for notice in state.notices if now - notice.at <= MAX_AGE][-MAX_NOTICES:]

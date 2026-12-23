@@ -146,9 +146,10 @@ def isolated_by_hand() -> set[str]:
     """Every command in the sources with a `-I` of its own that can compile: `-B` writes nothing, `-S` loads nothing."""
     found = set()
     for path in (ROOT / "src").rglob("*.py"):
-        if "static" in path.parts:
+        source = path.read_text(encoding="utf-8")
+        if "static" in path.parts or "-I" not in source:  # a file without it is not worth parsing
             continue
-        for function in ast.walk(ast.parse(path.read_text(encoding="utf-8"))):
+        for function in ast.walk(ast.parse(source)):
             if not isinstance(function, ast.FunctionDef | ast.AsyncFunctionDef):
                 continue
             for node in ast.walk(function):

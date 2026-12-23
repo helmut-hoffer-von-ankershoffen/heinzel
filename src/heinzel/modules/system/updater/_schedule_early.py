@@ -24,6 +24,7 @@ from typing import Protocol
 
 from packaging.version import InvalidVersion, Version
 
+from heinzel import HeinzelError
 from heinzel.kernel import PluginRelease, ReleaseCache, ReleaseSource, Settings
 from heinzel.kernel._logging import log_event
 from heinzel.kernel._logging import step as log_step
@@ -31,6 +32,7 @@ from heinzel.modules.system.updater._schedule_kernel import UpdateKernel
 from heinzel.modules.system.updater._schedule_plan import ACCEPTANCE_EVENT, TIMEOUT, Plan, found, success_message
 from heinzel.modules.system.updater._schedule_plan import done as _done
 from heinzel.modules.system.updater._schedule_policy import CORE_FALLBACKS
+from heinzel.services.core._error_kind import broke
 from heinzel.services.install._channels import CANDIDATE_CHANNELS, channel_release, shown_version
 
 _SHA256_LENGTH = 64
@@ -262,5 +264,6 @@ def check_early_core(  # noqa: PLR0913, PLR0917 - the kernel, the plan and the f
                 return replace(newest, core=first.core, digest=first.digest)
             below = older.version
     except (OSError, ValueError, TypeError) as exc:  # the newest one's answer stands
-        log_event(events, "update.auto.older", level=logging.DEBUG, outcome="error", error=str(exc))
+        said = str(exc) if isinstance(exc, HeinzelError) else broke(exc)
+        log_event(events, "update.auto.older", level=logging.DEBUG, outcome="error", error=said)
     return newest

@@ -27,6 +27,7 @@ MAYBE: dict[Service, str] = {
     "your mail": "It may have been sent. Look in Sent before you send it again.",
     "your calendar": "Your answer may have gone out. Look in your calendar before you answer again.",
 }
+NOT_KEPT = "Not done: hz could not save it, and nothing was sent. Try again in a moment."
 _WARNS = re.compile(r"\b(may have|look in|look before)\b", re.IGNORECASE)
 _PRIVATE = re.compile(r"[@\"“”„()<>]|://|(?<!\w)'|'(?!\w)")
 """What a sentence of hz's or a connector's own never needs, and a title, an address or a quoted answer brings along."""

@@ -10,6 +10,8 @@ struct PushKeyStore {
     static let service = "team.heinzel.push"
     /// The action keys (ADR 0181) go by their own service, so `all()` stays the push identities only.
     static let actionService = "team.heinzel.action-key"
+    /// The registrations this device left and hz still has to forget (`PushFarewell`).
+    static let farewellService = "team.heinzel.push-off"
     let accessGroup: String
 
     /// The store of this build, from `HeinzelPushKeychainGroup`; nil when the build has no push keychain group.
@@ -54,7 +56,7 @@ struct PushKeyStore {
         "identity:" + SHA256.hash(data: Data(workspace.utf8)).map { String(format: "%02x", $0) }.joined()
     }
 
-    private func query(_ account: String? = nil, service: String = PushKeyStore.service) -> [String: Any] {
+    func query(_ account: String? = nil, service: String = PushKeyStore.service) -> [String: Any] {
         var query: [String: Any] = [
             kSecClass as String: kSecClassGenericPassword, kSecAttrService as String: service,
             kSecAttrAccessGroup as String: accessGroup, kSecAttrSynchronizable as String: false,
@@ -148,6 +150,7 @@ struct PushKeyStore {
     func deleteAll() {
         SecItemDelete(query() as CFDictionary)
         SecItemDelete(query(service: Self.actionService) as CFDictionary)
+        SecItemDelete(query(service: Self.farewellService) as CFDictionary)
     }
 }
 

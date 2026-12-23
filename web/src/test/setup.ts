@@ -2,6 +2,7 @@ import "@testing-library/jest-dom/vitest";
 import { cleanup, configure } from "@testing-library/react";
 import { afterEach, beforeEach, vi } from "vitest";
 import { pendingSettings } from "@/layout/pendingSettings";
+import { noteSignIn } from "@/lib/keptDrafts";
 import { resetOperationRun } from "@/lib/operationRun";
 import { splash } from "@/splash/store";
 import { startBudget } from "./budget";
@@ -21,6 +22,8 @@ afterEach(() => {
   vi.unstubAllGlobals();
   sessionStorage.clear();
   localStorage.clear();
+  delete (window as Window & { heinzelDesktop?: object }).heinzelDesktop;
+  noteSignIn(true); // the page signed out in one test is not signed out in the next
   resetOperationRun();
   pendingSettings.reset(); // the settings that wait for a restart, kept across the Settings dialog
   splash.reset(); // the page's splash store, which the query cache, the theme and a restart report to

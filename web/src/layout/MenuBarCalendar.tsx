@@ -6,6 +6,7 @@ import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { MemoryRouter } from "react-router";
 import { Providers, queryClient } from "@/app/providers";
 import { PaneActions } from "@/components/PaneActions";
+import { usePaneFocus } from "@/lib/paneFocus";
 import { CalendarPaneBody, useCalendarPane } from "./CalendarPane";
 import { calendarActions } from "./CalendarSummary";
 import { MenuBarBoundary } from "./MenuBarBoundary";
@@ -88,14 +89,8 @@ export function MenuBarPanel() {
   const root = useRef<HTMLDivElement>(null);
   useEffect(() => postToHost({ type: "ready" }), []);
   useReportedHeight(root);
-  // Escape closes the panel from anywhere in it; the quick entry handles its own first.
-  useEffect(() => {
-    const close = (event: KeyboardEvent) => {
-      if (event.key === "Escape" && !event.defaultPrevented) postToHost({ type: "close" });
-    };
-    window.addEventListener("keydown", close);
-    return () => window.removeEventListener("keydown", close);
-  }, []);
+  // Escape closes the panel from anywhere in it; the quick entry handles its own first, an event's details theirs.
+  usePaneFocus({ open: true, pane: root, onClose: () => postToHost({ type: "close" }), into: "none" });
   return (
     <div ref={root} className="space-y-3 p-3">
       <QuickEntry

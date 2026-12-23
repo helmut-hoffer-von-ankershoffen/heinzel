@@ -150,10 +150,10 @@ def _before(item: Object, offset: int, title: str) -> str:
         return f"Time to leave for {title}."
     return {
         -5: f"{title} in 5 minutes.",
-        -2: "2 minutes. Time to get up.",
-        -1: "One minute. They are waiting.",
-        0: "Now.",
-        2: "2 min late.",
+        -2: f"2 minutes. Time to get up for {title}.",
+        -1: f"One minute to {title}. They are waiting.",
+        0: f"{title} now.",
+        2: f"2 min late for {title}.",
     }[offset]
 
 
@@ -170,7 +170,9 @@ def _spoken(item: Object, offset: int) -> str:
     if item.runs_until is not None and not item.told:
         return _leaving_early(offset, following_title, current)
     gap = _gap(item)
-    up = "Time is up. They expect you now." if item.told else f"{following_title} now. {current} is over time."
+    up = f"{following_title} now. {current} is over time."
+    if item.told:
+        up = f"Time is up. They expect you in {following_title} now."
     if gap:
         up = f"Time is up. {following_title} in {_minutes(gap)}."
     return {

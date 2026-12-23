@@ -115,11 +115,67 @@ enum AttentionActOutcome: Equatable, Sendable {
     case unreachable
 }
 
-/// Reads the countdown with the widget credential and writes signed device actions.
+/// Where the countdown is read from and which workspace it belongs to.
+struct AttentionLink: Sendable {
+    let client: AttentionClient
+    let token: String
+    let workspaceID: String
+    /// The widgets' scope of the workspace, for its display key.
+    let scope: String
+    /// `token` is the workspace's sign-in itself, not the widgets' credential: it answers too.
+    var signedIn = false
+    /// It is being replaced, and hz may have taken the new one already: that hz refuses this one says nothing.
+    var renewing = false
+    /// hz refused `token`: what else on this phone was read with it goes too.
+    var refused: @MainActor @Sendable () -> Void = {}
+}
+
+/// What a read means for the countdown this phone shows and has planned.
+enum AttentionStanding {
+    /// hz answered; nil: it serves none.
+    case served(AttentionResponse?, AttentionLink)
+    /// hz was not reached, or can't read who is paired right now: everything stays.
+    case unknown
+    /// This phone may not know it any more: signed out, or removed here or on the Mac. Nothing of it stays.
+    case ended
+
+    /// `find`: the sign-ins this phone has, the best first. Refused, they are looked for once more, since a renewed one
+    /// may have arrived. `gone`: none is left on this phone, for sure.
+    @MainActor static func read(limit: TimeInterval? = nil, gone: () -> Bool, find: () async -> [AttentionLink]) async -> Self {
+        var tried: Set<String> = [], refused = false
+        for _ in 0..<2 {
+            for link in await find() where tried.insert(link.token).inserted {
+                switch await link.client.read(token: link.token, workspaceID: link.workspaceID, limit: limit) {
+                case .received(let response): return .served(response, link)
+                case .off: return .served(nil, link)
+                case .unavailable: return .unknown
+                case .rejected where link.renewing: break
+                case .rejected:
+                    refused = true
+                    link.refused()
+                }
+            }
+        }
+        return refused || gone() ? .ended : .unknown
+    }
+
+    /// Whether no sign-in is left, for sure. A paired phone never knows that by itself: a credential that is missing may be
+    /// one that is being renewed, and an answer that does not come is no answer. Only the person or a refusal of hz ends
+    /// its countdown. A phone that reads with the iCloud sign-in alone (`shared`) sees the Mac take it out of the Keychain.
+    static func gone(workspace: String?, shared: Bool, inKeychain: Bool?, renewing: Bool) -> Bool {
+        guard let workspace, !workspace.isEmpty else { return true }
+        return shared && inKeychain == false && !renewing
+    }
+}
+
+/// Reads the countdown with the widget credential and writes signed device actions. A phone signed in only through
+/// iCloud never paired: it has neither, and reads and answers with that sign-in (a paired device's own token), as the web
+/// app does.
 struct AttentionClient: Sendable {
     typealias Perform = @Sendable (URLRequest) async throws -> (Data, URLResponse)
     static let readPath = "/api/_web/attention"
     static let actPath = DeviceActionSigner.prefix + "attention"
+    static let webActPath = "/api/org/attention-web-act"
     static let maxBody = 65_536
 
     let origin: URL
@@ -158,17 +214,30 @@ struct AttentionClient: Sendable {
         return try encoder.encode(action)
     }
 
-    func actRequest(_ action: AttentionAction, signer: DeviceActionSigner, now: Date = .now) throws -> URLRequest {
-        let body = try Self.body(action)
-        var request = request(Self.actPath)
+    private func post(_ path: String, _ body: Data, for action: AttentionAction) -> URLRequest {
+        var request = request(path)
         // Approving waits for the mail or calendar service.
         if [.approve, .accept, .tentative].contains(action.act) || action.accept == true || action.confirmed == true { request.timeoutInterval = 30 }
         request.httpMethod = "POST"
         request.httpBody = body
         request.setValue("application/json", forHTTPHeaderField: "Content-Type")
+        return request
+    }
+
+    func actRequest(_ action: AttentionAction, signer: DeviceActionSigner, now: Date = .now) throws -> URLRequest {
+        let body = try Self.body(action)
+        var request = post(Self.actPath, body, for: action)
         for (name, value) in try signer.headers(path: Self.actPath, body: body, now: now) {
             request.setValue(value, forHTTPHeaderField: name)
         }
+        return request
+    }
+
+    /// The same act with the workspace's sign-in, for a phone without an action key.
+    func actRequest(_ action: AttentionAction, signIn token: String) throws -> URLRequest {
+        let act = String(decoding: try Self.body(action), as: UTF8.self)
+        var request = post(Self.webActPath, try JSONEncoder().encode(["body": act]), for: action)
+        request.setValue("Bearer \(token)", forHTTPHeaderField: "Authorization")
         return request
     }
 
@@ -196,6 +265,16 @@ struct AttentionClient: Sendable {
         guard let request = try? actRequest(action, signer: signer, now: now) else { return .unconfirmed }
         guard let (status, data) = await send(request) else { return .unreachable }
         return Self.outcome(action.act, status: status, data: data)
+    }
+
+    func act(_ action: AttentionAction, signIn token: String) async -> AttentionActOutcome {
+        guard let request = try? actRequest(action, signIn: token) else { return .unconfirmed }
+        guard let (status, data) = await send(request) else { return .unreachable }
+        guard status == 200 else { return .refused(status) }
+        // The answer of the signed route, wrapped: its status and its body.
+        guard let answer = (try? JSONSerialization.jsonObject(with: data)) as? [String: Any], let served = answer["status"] as? Int,
+              let body = try? JSONSerialization.data(withJSONObject: answer["body"] as? [String: Any] ?? [:]) else { return .unconfirmed }
+        return Self.outcome(action.act, status: served, data: body)
     }
 
     /// What an answer of the signed route means; `attention-web-act` answers with the same status and body.

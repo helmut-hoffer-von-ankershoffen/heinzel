@@ -18,7 +18,7 @@ function Example() {
         Choose
       </button>
       {open && (
-        <AnchoredPopover anchor={anchor} role="dialog" aria-label="Choices" focusFirst>
+        <AnchoredPopover anchor={anchor} role="dialog" aria-label="Choices" into="first" onClose={() => show(false)}>
           <input aria-label="Find a choice" />
         </AnchoredPopover>
       )}

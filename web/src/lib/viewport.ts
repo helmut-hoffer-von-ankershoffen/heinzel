@@ -1,5 +1,5 @@
 // Fixed overlays follow the visible browser area, including keyboard and pinch-zoom changes on phones.
-import { useLayoutEffect } from "react";
+import { useLayoutEffect, useSyncExternalStore } from "react";
 
 function visibleBounds() {
   const viewport = window.visualViewport;
@@ -44,10 +44,19 @@ export function watchViewport(update: () => void): () => void {
   };
 }
 
+/** The field being written in, moved into view: the keyboard took the room below it after it got the focus. */
+function showField() {
+  const field = document.activeElement;
+  if (field instanceof HTMLElement && (field.matches("input, textarea, select") || field.isContentEditable))
+    field.scrollIntoView({ block: "nearest" });
+}
+
 /** Share the visible bounds with CSS-sized dialogs and popovers. */
 export function useVisualViewport(): void {
   useLayoutEffect(() => {
     const root = document.documentElement;
+    let height = Number.POSITIVE_INFINITY;
+    let frame = 0;
     const update = () => {
       for (const [key, value] of Object.entries(visibleBounds()))
         root.style.setProperty(`--hz-viewport-${key}`, `${value}px`);
@@ -55,15 +64,34 @@ export function useVisualViewport(): void {
         visibleBounds().height * (window.visualViewport?.scale ?? 1) < window.innerHeight - 100,
       );
       // Keyboard changes reduce available layout height; pinch zoom alone must not reflow the workspace.
-      root.style.setProperty("--hz-layout-height", `${visibleBounds().height * (window.visualViewport?.scale ?? 1)}px`);
+      const before = height;
+      height = visibleBounds().height * (window.visualViewport?.scale ?? 1);
+      root.style.setProperty("--hz-layout-height", `${height}px`);
+      // Only a keyboard takes this much at once; the new height has to be laid out first.
+      if (Number.isFinite(before) && height < before - 100) {
+        cancelAnimationFrame(frame);
+        frame = requestAnimationFrame(showField);
+      }
     };
     update();
     const unwatch = watchViewport(update);
     return () => {
       unwatch();
+      cancelAnimationFrame(frame);
       for (const key of ["left", "top", "width", "height"]) root.style.removeProperty(`--hz-viewport-${key}`);
       root.style.removeProperty("--hz-layout-height");
       delete root.dataset.keyboardOpen;
     };
   }, []);
+}
+
+const watchKeyboard = (listener: () => void) => {
+  const observer = new MutationObserver(listener);
+  observer.observe(document.documentElement, { attributes: true, attributeFilter: ["data-keyboard-open"] });
+  return () => observer.disconnect();
+};
+
+/** Whether the on-screen keyboard covers the page (`useVisualViewport` sets it): the visible height is then short. */
+export function useKeyboardOpen(): boolean {
+  return useSyncExternalStore(watchKeyboard, () => document.documentElement.dataset.keyboardOpen === "true");
 }
