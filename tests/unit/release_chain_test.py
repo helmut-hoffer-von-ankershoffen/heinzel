@@ -395,6 +395,7 @@ def test_a_macos_lane_without_suites_counts_only_with_the_candidate_proof(monkey
             'Run make plan CONTRACT=core:plugin-api@1 CORE="$(realpath candidate/*.whl)" > plan.json',
         ),
         (7, "Consumer (heinzel-resource)", "Test one consumer against the built public contract"),
+        (7, "Plugins in the browser", "Test the standard app's plugins in the browser against this core"),
     ],
 )
 def test_required_workload_cannot_pass_on_setup_alone(run_id, job_name, step_name, damage):
