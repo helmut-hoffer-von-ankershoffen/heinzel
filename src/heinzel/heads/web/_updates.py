@@ -35,6 +35,7 @@ from heinzel.kernel._desktop_update_failure import desktop_update_failure, deskt
 from heinzel.kernel._logging import log_event
 from heinzel.services.core import _github_limit
 from heinzel.services.install._channels import app_stays, without_app
+from heinzel.services.install._own_python import isolated
 
 if TYPE_CHECKING:
     from heinzel.ports import RunningProcess
@@ -290,9 +291,8 @@ def _start_desktop_update() -> "RunningProcess":
 
     The installer asks the app to quit, waits, never forces it, replaces it and opens it again; it logs every step.
     """
-    flags = ["-I", "-B"] if sys.dont_write_bytecode else ["-I"]
     return SYSTEM_RUNNER.spawn(
-        [sys.executable, *flags, "-m", "heinzel", "app", "install", "--restart"],
+        [sys.executable, *isolated(), "-m", "heinzel", "app", "install", "--restart"],
         env=subprocess_environment() | {"HZ_UPDATE_CHECK": "false"},
         detached=True,
     )

@@ -12,6 +12,7 @@ from heinzel import HeinzelError
 from heinzel.heads import mcp
 from heinzel.heads.cli import build
 from heinzel.heads.mcp._http_check import _PROBE, check_http
+from heinzel.services.install._own_python import isolated
 from heinzel.testing import scaled
 
 pytestmark = pytest.mark.unit
@@ -90,7 +91,7 @@ def test_probe_child_runs_isolated_without_importing_the_heinzel_package(monkeyp
 
     monkeypatch.setattr(subprocess, "run", fake_probe)
     assert check_http("http://127.0.0.1:1234/mcp", "hzmcp_fictional") == 3
-    assert launched == [[sys.executable, "-I", _PROBE, "http://127.0.0.1:1234/mcp"]]
+    assert launched == [[sys.executable, *isolated(), _PROBE, "http://127.0.0.1:1234/mcp"]]
     monkeypatch.undo()
     # The real child, stopped at its argument check: its module-level imports ran, the heinzel package did not.
     observe = (

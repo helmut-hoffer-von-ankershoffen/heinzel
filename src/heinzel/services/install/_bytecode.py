@@ -11,15 +11,41 @@ import re
 import shutil
 import subprocess
 import time
-from collections.abc import Callable, Iterable
+from collections.abc import Callable, Iterable, MutableMapping
 from pathlib import Path, PurePosixPath
+from typing import Protocol
 
 CACHE = "__pycache__"
 
 
 def web_cache(cache_dir: Path) -> Path:
-    """Where the supervised web server keeps its compiled modules: never in the tool it outlives (qqnoi)."""
+    """Where the web server and the daemon keep their compiled modules: never in the tool they outlive (qqnoi)."""
     return cache_dir.expanduser().absolute() / "pycache"
+
+
+class Interpreter(Protocol):
+    """Where an interpreter writes compiled modules: `sys` itself, or a fake in tests."""
+
+    pycache_prefix: str | None
+
+
+PYCACHE = "PYTHONPYCACHEPREFIX"
+"""Where Python keeps compiled modules; a service's restart exec and the children it starts inherit it."""
+
+
+def keep_bytecode_in_cache(cache_dir: Path, process: Interpreter, environ: MutableMapping[str, str]) -> Path:
+    """Write this process's compiled modules under `cache_dir`, never into the installed tool (qqnoi).
+
+    The web server and the daemon keep running while the tool is replaced. Their first import of a module writes that
+    module's `__pycache__` into the tool's `lib`, and makes the folders above anew; `uv tool install --force`, typed by
+    a person, then fails to remove the folder ("Directory not empty") and leaves half a tool. From here on this process
+    writes its bytecode under the cache folder; the restart exec and every child take the folder from the environment
+    (the launcher's isolated `-I` start ignores it, so this sets it itself).
+    """
+    folder = web_cache(cache_dir)
+    process.pycache_prefix = str(folder)
+    environ[PYCACHE] = str(folder)
+    return folder
 
 
 _COMPILED = (".pyc", ".pyo")

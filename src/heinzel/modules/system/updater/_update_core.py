@@ -63,6 +63,7 @@ from heinzel.modules.system.updater._update_rules import (
     unproven_line,
 )
 from heinzel.ports import Clock, InstallationState, ProcessRunner, ReleaseSource
+from heinzel.services.install._own_python import isolated
 from heinzel.services.install._trusted_profile import trusted_release
 from heinzel.services.install._unsettled import UnsettledError
 
@@ -556,9 +557,8 @@ class UpdateCore:
         """Run `hz app install` in a fresh interpreter, which is the new hz; its exit code and what it printed."""
         if desktop_isolated():
             return 1, "The desktop app is disabled by HZ_DESKTOP_ISOLATED=1."
-        flags = ["-I", "-B"] if sys.dont_write_bytecode else ["-I"]
         result = self._runner.run(
-            [sys.executable, *flags, "-m", "heinzel", "app", "install", *(["--restart"] if restart else [])],
+            [sys.executable, *isolated(), "-m", "heinzel", "app", "install", *(["--restart"] if restart else [])],
             timeout=DESKTOP_SECONDS,
             env=subprocess_environment() | {"HZ_UPDATE_CHECK": "false"},
         )
@@ -566,9 +566,8 @@ class UpdateCore:
 
     def _new_daemon_restart(self) -> tuple[int, str]:
         """Run `hz system daemon restart` in a fresh interpreter, the new hz; its exit code and what it printed."""
-        flags = ["-I", "-B"] if sys.dont_write_bytecode else ["-I"]
         result = self._runner.run(
-            [sys.executable, *flags, "-m", "heinzel", "system", "daemon", "restart"],
+            [sys.executable, *isolated(), "-m", "heinzel", "system", "daemon", "restart"],
             timeout=DAEMON_RESTART_SECONDS,
             env=subprocess_environment() | {"HZ_UPDATE_CHECK": "false"},
         )
