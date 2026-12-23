@@ -8,7 +8,7 @@ import pytest
 from heinzel._adapter_system import SYSTEM_CLOCK
 from heinzel.heads.web import _meeting_hold
 from heinzel.heads.web._meeting_hold import MeetingHold, counts, on_screen
-from heinzel.services.core._attention_models import AttentionRead, Done, Object, Speaker
+from heinzel.services.core._attention_models import AttentionRead, Done, Object, Running, Speaker
 from heinzel.services.core._invitations import Card
 from heinzel.testing import scaled
 
@@ -204,3 +204,90 @@ def test_a_first_look_that_hangs_counts_as_failed_after_two_minutes(clock):
         assert reads == [1]  # the one that hangs is not joined by more
     finally:
         never.set()
+
+
+def beside(minutes, **changes):
+    """A meeting named as the next one, `minutes` from now, too far away for a countdown."""
+    start = NOW + minutes * MINUTE
+    return AttentionRead(coming=Running(title="next", start=start, end=start + 30 * MINUTE), **changes)
+
+
+class Asleep(Clock):
+    """The monotonic clock stands still while the Mac sleeps, the other one goes on."""
+
+    def __init__(self):
+        super().__init__()
+        self.slept = 0.0
+
+    def now(self):
+        return SimpleNamespace(timestamp=lambda: NOW + self.seconds + self.slept)
+
+
+@pytest.fixture
+def asleep(monkeypatch):
+    made = Asleep()
+    monkeypatch.setattr(_meeting_hold, "SYSTEM_CLOCK", made)
+    return made
+
+
+def test_who_comes_back_minutes_before_a_meeting_keeps_the_app(asleep):
+    """Seconds on the Mac's own clock after the last look, and a night later."""
+    answers = [AttentionRead(), countdown(NOW + 8 * 60 * MINUTE + 5 * MINUTE)]
+    hold = MeetingHold(lambda: answers.pop(0))
+    assert not hold(scaled(5))
+    asleep.slept = 8 * 60 * MINUTE
+    asleep.seconds = 3
+    assert hold(scaled(5))
+    assert answers == []
+
+
+def test_after_a_night_the_app_stays_until_the_calendar_was_read_again(asleep):
+    go, reads = threading.Event(), []
+
+    def slow():
+        reads.append(1)
+        if len(reads) > 1:
+            assert go.wait(scaled(5))
+        return AttentionRead()
+
+    hold = MeetingHold(slow)
+    assert not hold(scaled(5))
+    asleep.slept = 8 * 60 * MINUTE
+    assert [hold(0.01) for _ in range(3)] == [True] * 3
+    asleep.seconds = _meeting_hold.GIVE_UP
+    assert not hold(0.01)  # and no longer than for a first look
+    go.set()
+    assert reads == [1, 1]
+
+
+@pytest.mark.parametrize(("minutes", "held"), [(20, False), (14, True)])
+def test_a_page_that_wakes_every_few_minutes_goes_by_what_the_last_look_named(asleep, minutes, held):
+    """Behind a locked screen it asks for seconds every five minutes; a slow calendar must not hold it for good."""
+    go, reads = threading.Event(), []
+
+    def slow():
+        reads.append(1)
+        if len(reads) > 1:
+            assert go.wait(scaled(5))
+        return beside(minutes)
+
+    hold = MeetingHold(slow)
+    assert not hold(scaled(5))
+    asleep.slept = 5 * MINUTE
+    assert hold(0.01) is held
+    go.set()
+
+
+def test_a_running_meeting_named_a_while_ago_ends_soon():
+    running = AttentionRead(running=Running(title="now", start=NOW - 30 * MINUTE, end=NOW + 9 * MINUTE))
+    assert on_screen(running, NOW, NOW - 5 * MINUTE)
+    assert not on_screen(running, NOW, NOW)  # just looked: there is no countdown for its end
+    skipped = countdown(NOW + 9 * MINUTE, skip=True).model_copy(update={"coming": beside(9).coming})
+    assert not on_screen(skipped, NOW, NOW - 5 * MINUTE)
+
+
+def test_a_long_way_keeps_the_app_from_the_time_to_leave():
+    start = NOW + 40 * MINUTE
+    assert on_screen(countdown(start, next_start=start, go_at=NOW + 5 * MINUTE), NOW)
+    assert on_screen(countdown(start, next_start=start, go_at=NOW - 20 * MINUTE), NOW)
+    assert not on_screen(countdown(start, next_start=start, go_at=NOW + 11 * MINUTE), NOW)

@@ -43,7 +43,10 @@ export function desktopRestartTarget(status: UpdateStatus | undefined): string |
 function read(target: string): Decision | null {
   try {
     const saved = localOnly ? inThisWindow : (JSON.parse(localStorage.getItem(KEY) ?? "null") as Decision | null);
-    if (saved?.deadline === null && saved.retry && saved.retry <= Date.now()) return null;
+    // Further ahead than either can be: a clock that was ahead wrote it, and waiting for that time could take a year.
+    if (saved?.deadline && saved.deadline - Date.now() > COUNTDOWN_MS) return null;
+    const retryIn = saved?.retry ? saved.retry - Date.now() : null;
+    if (saved?.deadline === null && retryIn !== null && (retryIn <= 0 || retryIn > RETRY_MS)) return null;
     return saved?.target === target && (saved.deadline === null || Number.isFinite(saved.deadline)) ? saved : null;
   } catch {
     return inThisWindow?.target === target ? inThisWindow : null;

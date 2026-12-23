@@ -301,7 +301,9 @@ function FirstCard({
         small={compact}
         barred={variant === "sidebar" && barCard(state) === card}
       />
-      {card.kind === "asked" && !row.length && cards.answerable && !state.offline && <AnswerButtons event={event} />}
+      {card.kind === "asked" && !row.length && cards.answerable && !state.offline && (
+        <AnswerButtons event={event} zone={cards.timezone ?? null} />
+      )}
       {!compact && <Guests card={card} running={running} />}
       {compact && <CompactGuests card={card} />}
       {!compact && !running && <NotesAndOrganizer event={event} />}

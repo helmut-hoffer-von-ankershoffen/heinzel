@@ -29,7 +29,7 @@ from heinzel.heads import (
     install,
 )
 from heinzel.heads.cli import _playful, _setup, factory_playful_allowed
-from heinzel.heads.web import _device_action, _resume
+from heinzel.heads.web import _device_action, _factory, _removed, _resume, _sign_ins
 from heinzel.kernel import Module
 from heinzel.kernel._source_loading import SealedRuntime
 from heinzel.modules import org, telemetry
@@ -66,6 +66,7 @@ from heinzel.modules.system.notify import _action_port, _push
 from heinzel.modules.system.notify._device_action import DeviceActionCheck
 from heinzel.modules.system.plugin import _service as _plugins
 from heinzel.modules.system.runner import chat
+from heinzel.modules.system.runner.chat import _policy as _chat_rules
 from heinzel.modules.system.runner.chat._service import ChatService
 from heinzel.modules.system.skill import _service as _skills
 from heinzel.modules.system.ui._click import SaveOnClickChoices
@@ -204,6 +205,7 @@ SAYS: dict[str, tuple[Callable[..., Any], ...]] = {
         inner(_model_policy_operations.register_model_policy_operations, "approve_model_grant"),
         inner(_session_operations._register_autonomous_schedule_operations, "approve_agent_schedule"),
         inner(_schedule_early.check_early_core, "accepted"),
+        inner(vars(_factory)["build"], "accept"),  # only looked at: this file builds no head
     ),
     "the base class of a release source, which always answers no": (
         ReleaseSource.accepted,
@@ -292,6 +294,22 @@ class Shown(NamedTuple):
 
 
 WHOLE = (
+    Shown(
+        _sign_ins.SignIns.accept,
+        "unit/heads/web_sign_ins_test.py::test_a_session_stands_until_one_of_the_devices_that_hold_it_is_removed",
+        yes="return SessionKey(key_of(presented))",
+    ),
+    Shown(
+        _removed.while_allowed,
+        "integration/web_removed_device_test.py::test_a_removed_devices_event_stream_ends_at_once",
+        yes="await app(scope, receive, send)",
+    ),
+    Shown(
+        _chat_rules.setting_refusal,
+        "unit/modules/runner_chat_limits_test.py"
+        "::test_a_batch_with_one_guarded_setting_is_refused_as_a_single_change_is",
+        yes="return None",
+    ),
     Shown(focused.verify, "unit/focused_gate_test.py::test_protected_reader_only_excludes_authentic_neutral_advisory"),
     Shown(
         focused.verify_main,
@@ -357,7 +375,7 @@ WHOLE = (
         yes="return None",
     ),
     Shown(
-        Config._trusted,
+        Config.trusted_section,
         "unit/kernel/config_test.py::test_a_project_file_cant_set_a_trusted_key_through_the_old_section",
         yes="return self.section(section)",
     ),

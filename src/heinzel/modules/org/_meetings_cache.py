@@ -70,6 +70,7 @@ class _Kept:
     key: Hashable
     reads: Reads
     at: float
+    wall: float
 
 
 class MeetingsCache:
@@ -79,6 +80,8 @@ class MeetingsCache:
         """Start empty."""
         self.clock: Callable[[], float] = time.monotonic
         """Monotonic seconds; tests replace it."""
+        self.wall: Callable[[], float] = time.time
+        """Wall-clock seconds, which also pass while the computer sleeps; tests replace it."""
         self._lock = threading.Lock()
         self._kept: _Kept | None = None
         self._refreshing: threading.Thread | None = None
@@ -91,7 +94,8 @@ class MeetingsCache:
         with self._lock:
             kept = self._kept
             if kept is not None and kept.key == key:
-                age = self.clock() - kept.at
+                # The monotonic clock stands still in a sleep: whoever comes back must not see yesterday's calendar.
+                age = max(self.clock() - kept.at, abs(self.wall() - kept.wall))
                 if age < FRESH:
                     return kept.reads
                 if age < STALE_LIMIT:
@@ -127,10 +131,10 @@ class MeetingsCache:
             self._read(key, loaders)
 
     def _read(self, key: Hashable, loaders: Loaders) -> Reads:
-        started = self.clock()
+        started, wall = self.clock(), self.wall()
         reads = read_all(loaders)
         with self._lock:
             # A newer read (started later) that finished first wins; this one is still the caller's answer.
             if self._kept is None or self._kept.key != key or self._kept.at <= started:
-                self._kept = _Kept(key=key, reads=reads, at=started)
+                self._kept = _Kept(key=key, reads=reads, at=started, wall=wall)
         return reads

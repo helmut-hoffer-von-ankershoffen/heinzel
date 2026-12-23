@@ -4,13 +4,12 @@ import math
 from typing import Literal
 
 from heinzel.services.core._attention import CountdownAlert, Object
+from heinzel.services.core._meeting_words import PRIVATE_TITLE
 
 ALERT_OFFSETS = (-5, -2, -1, 0, 2)
 """Minutes from the target at which a step alerts, as the apps schedule them."""
 SHORT_TITLE = 40
 """A title as a line shows it."""
-PRIVATE_TITLE = "Private meeting"
-"""What a notification calls a meeting the calendar marks private: it stands on a locked screen."""
 
 
 def alerts(item: Object) -> list[CountdownAlert]:

@@ -40,6 +40,7 @@ from heinzel.modules.system.daemon._overview import DaemonOverviewService
 from heinzel.modules.system.daemon._resident import exit_code as _run_exit_code
 from heinzel.modules.system.daemon._service import DaemonService
 from heinzel.modules.system.daemon._status_item import status_item
+from heinzel.services.core._service_log import service_log
 
 
 def render_installed(result: Installed) -> RenderableType:
@@ -215,7 +216,8 @@ def serve(
     ] = False,
 ) -> ServeReport:
     """Run the resident background service: start each due task as its own process until stopped."""
-    return service.serve(foreground=foreground)
+    with service_log():
+        return service.serve(foreground=foreground)
 
 
 # One run of one job, as the resident service's child (ADR 0169). The CLI only, like the tick.
@@ -240,7 +242,8 @@ def run_job(
     if moment is not None and moment.tzinfo is None:
         msg = f"The slot {slot!r} needs a time zone offset."
         raise HeinzelError(msg)
-    return service.run_job(job, moment)
+    with service_log():
+        return service.run_job(job, moment)
 
 
 @module.operation(name="resume-job", read_only=False, agents="approve")

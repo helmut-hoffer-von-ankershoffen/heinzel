@@ -163,7 +163,8 @@ def test_a_redirected_state_dir_does_not_switch_a_server_back_on(
     monkeypatch.delenv("HZ_STATE_DIR")  # the environment would override either route
     config = Config.load(project)
     redirected = make_kernel(builtins=True, config=config, settings_=config.settings(Settings, "hz"))
-    assert redirected.settings.state_dir == elsewhere  # the setting did move: the route is live
+    # The person's own setting moves it, so that route is live; a project can't move it at all.
+    assert (redirected.settings.state_dir == elsewhere) is (route == "config-set")
     monkeypatch.setenv("HZ_STATE_DIR", str(elsewhere))  # what a daemon installed after the change is started with
     listed = json.loads(hz(redirected, "system", "claude", "list")[1])
     assert [(s["name"], s["enabled"]) for s in listed["servers"]] == [("tickets", False)]

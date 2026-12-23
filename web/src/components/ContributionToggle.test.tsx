@@ -504,6 +504,9 @@ describe("generic provider toggle", () => {
   });
 });
 
+/** The paths asked for so far. */
+const asked = () => vi.mocked(fetch).mock.calls.map(([request]) => new URL((request as Request).url).pathname);
+
 describe("authenticated URL copy", () => {
   it.each([
     ["https", "https://heinzel.team/open/#server="],
@@ -547,7 +550,7 @@ describe("authenticated URL copy", () => {
     expect(screen.queryByRole("button", { name: "Copy link" })).not.toBeInTheDocument();
     await user.click(screen.getByRole("button", { name: "Share" }));
     expect(share).toHaveBeenCalledWith({ url: `${ORIGIN}/#token=session-for-tests` });
-    expect(fetch).not.toHaveBeenCalled();
+    expect(asked()).toEqual(["/api/_web/link"]); // a token for the link, before the press; nothing on it
   });
 
   it("shares only the public URL when the sign-in origin is not approved", async () => {
@@ -599,7 +602,28 @@ describe("authenticated URL copy", () => {
     expect(screen.getByRole("button", { name: "Copy link" }).closest("[data-pane-actions]")).toBe(row);
     const url = screen.getByText(`${ORIGIN}/#token=••••••••`);
     expect(url.compareDocumentPosition(row as Node) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
-    expect(fetch).not.toHaveBeenCalled();
+    expect(asked()).toEqual(["/api/_web/link"]);
+  });
+
+  it("copies a link with a token of its own, so removing the device that uses it signs nobody else out", async () => {
+    vi.mocked(fetch).mockImplementation(async () => Response.json({ token: "a-link-of-its-own" }));
+    const user = userEvent.setup();
+    const clipboard = vi.spyOn(navigator.clipboard, "writeText");
+    show(control({ checked: true, url: ORIGIN, sign_in_url: ORIGIN }));
+    const open = screen.getByRole("link", { name: "Open" });
+    await waitFor(() => expect(open).toHaveAttribute("href", `${ORIGIN}/#token=a-link-of-its-own`));
+    await user.click(screen.getByRole("button", { name: "Copy link" }));
+    expect(clipboard).toHaveBeenLastCalledWith(`${ORIGIN}/#token=a-link-of-its-own`);
+  });
+
+  it("says why there can't be another link, and offers the address without a sign-in", async () => {
+    sessionStorage.setItem("hz.token", "another-session"); // the link of the one before is remembered for a while
+    vi.mocked(fetch).mockImplementation(async () =>
+      Response.json({ error: "50 devices are signed in with links of their own." }, { status: 409 }),
+    );
+    show(control({ checked: true, url: ORIGIN, sign_in_url: ORIGIN }));
+    expect(await screen.findByRole("alert")).toHaveTextContent("50 devices are signed in with links of their own.");
+    expect(screen.getByRole("link", { name: "Open" })).toHaveAttribute("href", `${ORIGIN}/`);
   });
 
   it("joins the surrounding pane's actions to Share and Open in one bottom row", () => {

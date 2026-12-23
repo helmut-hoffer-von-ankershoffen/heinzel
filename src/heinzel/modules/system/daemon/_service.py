@@ -72,7 +72,7 @@ from heinzel.kernel import (
     private_write,
     tick_interval,
 )
-from heinzel.kernel._logging import log_event
+from heinzel.kernel._logging import broke, log_event
 from heinzel.modules.system.daemon import _process_birth
 from heinzel.modules.system.daemon import _schedule as schedule
 from heinzel.modules.system.daemon._abandoned_mutation import host_boot, own_record
@@ -144,7 +144,7 @@ from heinzel.modules.system.daemon._units import (
     SYSTEMD_NAME,
     check_interval,
 )
-from heinzel.services.core._config_problem import in_words
+from heinzel.services.core._config_problem import sentence
 
 if TYPE_CHECKING:
     import threading
@@ -1433,7 +1433,7 @@ class DaemonService(_Quiescence, _HandoverRequest, _Removal, _Resident, _UnitPla
         try:
             posted = self._kernel.resolve(Notifications).post_native()
         except Exception as exc:  # noqa: BLE001 - isolation boundary: notices never fail a tick
-            log.write(logging.WARNING, f"posting notices failed: {describe(exc)}")
+            log.write(logging.WARNING, f"posting notices failed: {broke(exc)}")
             return
         if posted:
             log.write(logging.INFO, f"posted {posted} notice(s)")
@@ -1474,9 +1474,8 @@ class DaemonService(_Quiescence, _HandoverRequest, _Removal, _Resident, _UnitPla
             try:
                 runs.extend(self._handle(ledger, job, due, log) for due in self._due(ledger, job, manual, now, log))
             except Exception as exc:  # noqa: BLE001 - one job's damage (its ledger, its idempotency function) is its own
-                error = describe(exc)
-                log.write(logging.ERROR, f"{job.id} failed: {error}", job=job.id, error=error)
-                runs.append(_failed(job, now, error))
+                log.write(logging.ERROR, f"{job.id} failed: {broke(exc)}", job=job.id, error=broke(exc))
+                runs.append(_failed(job, now, describe(exc)))
         return runs
 
     def _handle(self, ledger: Ledger, job: Job, due: Due, log: TickLog) -> JobRun:
@@ -1509,7 +1508,8 @@ class DaemonService(_Quiescence, _HandoverRequest, _Removal, _Resident, _UnitPla
             result=_json(outcome.value) if disposition is Disposition.RENDERED else None,
         )
         level = logging.ERROR if disposition is Disposition.FAILED else logging.INFO
-        log.write(level, f"{job.id} {disposition.value}", job=job.id, receipt=receipt.id, error=outcome.error)
+        said = outcome.logged or outcome.error
+        log.write(level, f"{job.id} {disposition.value}", job=job.id, receipt=receipt.id, error=said)
         return JobRun(
             job=job.id,
             as_of=due.slot,
@@ -1594,9 +1594,9 @@ class DaemonService(_Quiescence, _HandoverRequest, _Removal, _Resident, _UnitPla
         self.compile_error, compiled = None, list[tuple[str, JobLet]]()
         try:
             compiled = self._kernel.compiled_jobs()
-        except Exception as exc:
-            self.compile_error = str(exc) if isinstance(exc, HeinzelError) else in_words(exc, self._kernel)
-            logger.exception("compiling jobs failed; running the declared jobs only")
+        except Exception as exc:  # noqa: BLE001 - the declared jobs run all the same
+            self.compile_error = sentence(exc, self._kernel) or describe(exc)
+            log_event(logger, "daemon.jobs.uncompiled", level=logging.ERROR, error=broke(exc))
         return [
             Job(id=f"{module}:{let.name}", let=let)
             for module, let in (*declared, *compiled)

@@ -49,8 +49,10 @@ from heinzel.modules.system.config._models import (
 from heinzel.modules.system.config._options import apply, lookup
 from heinzel.modules.system.config._reveal import Revealer
 from heinzel.modules.system.config._schema import reference_hints, setting_schemas
+from heinzel.services.core._chat_limits import check_setting_write
 from heinzel.services.core._config import field_name, settings_of
 from heinzel.services.core._config_problem import tables_of
+from heinzel.services.core._project_settings import ignored_project_settings
 from heinzel.spec._capability_bindings import CAPABILITIES_SECTION
 
 MASKED = "**********"
@@ -107,6 +109,7 @@ class ConfigService(ConfigEditor):
         environment = _variables()
         return ConfigReport(
             files=[self._file(file) for file in config.files],
+            ignored_in_project=ignored_project_settings(self._kernel, config),
             can_reveal=self.revealer.unsupported() is None,
             file_manager=self.revealer.file_manager,
             settings=[
@@ -118,7 +121,7 @@ class ConfigService(ConfigEditor):
                     description=field.description or "",
                     section_title=type(settings).section_title,
                     default=_default(field),
-                    source=self._source(config, section, key, type(settings).ignored_in_project, environment),
+                    source=self._source(config, section, key, type(settings).user_only_fields(), environment),
                     json_schema=schemas[type(settings)].get(key),
                 )
                 for section, settings in sections
@@ -143,7 +146,7 @@ class ConfigService(ConfigEditor):
             read_first = {KERNEL_SECTION: self._kernel.settings, CAPABILITIES_SECTION: self._kernel.capability_settings}
             return read_first.get(section) or self._kernel.resolve(model), {}
         except ValidationError:  # it was wrong when hz started
-            table = {field_name(key): value for key, value in config.section(section).items()}
+            table = {field_name(key): value for key, value in config.trusted_section(model, section).items()}
         good = {key: value for key, value in table.items() if key not in bad}
         try:
             settings = Config(files=(), data=_nest(section, good)).settings(model, section)
@@ -157,14 +160,12 @@ class ConfigService(ConfigEditor):
         }
 
     @staticmethod
-    def _source(
-        config: Config, section: str, key: str, ignored_in_project: frozenset[str], environment: frozenset[str]
-    ) -> str:
+    def _source(config: Config, section: str, key: str, user_only: frozenset[str], environment: frozenset[str]) -> str:
         """Which layer the value in effect comes from: the environment, the last file that sets it, or the default."""
         if f"{env_prefix(section)}{key}".upper() in environment:
             return "env"
         for file, content in reversed(config.layers):
-            if file.scope == "project" and key in ignored_in_project:
+            if file.scope == "project" and key in user_only:
                 continue  # ignored there (ADR 0028), so another layer decides
             table = Config(files=(), data=content).section(section)
             if key in table or key.replace("_", "-") in table:
@@ -225,6 +226,7 @@ class ConfigService(ConfigEditor):
         Raises:
             HeinzelError: If the file exists and `force` is not set.
         """
+        check_setting_write(f"{KERNEL_SECTION}.*")  # a new file replaces every setting
         target = path or user_config_dir() / FILENAME
         if target.exists() and not force:
             msg = f"{target} already exists; pass --force to overwrite it."
@@ -305,9 +307,9 @@ class ConfigService(ConfigEditor):
             writes: list[tuple[str, str, object | None]] = []
             for key, value in changes:
                 section, name, model = self._locate(key, old=value is None)
-                self._require(model.model_fields[name], write=True)
+                self._writable(section, name, model, None if value is None else scope)
                 parsed = None if value is None else self._checked_value(key, section, name, model, value)
-                _, table = tables.setdefault(section, (model, dict(config.section(section))))
+                _, table = tables.setdefault(section, (model, config.trusted_section(model, section)))
                 if parsed is None:
                     table.pop(name, None)
                 else:
@@ -337,7 +339,7 @@ class ConfigService(ConfigEditor):
             HeinzelError: Naming the setting (or the section, for a rule across settings) and what fits.
         """
         after = _errors(section, model, table)
-        before = _errors(section, model, self._kernel.config.reread().section(section))
+        before = _errors(section, model, self._kernel.config.reread().trusted_section(model, section))
         typed = _errors(section, model, {name: table[name] for name in names if name in table}, alone=True)
         where = next((name for name in after if not name or name in typed or name not in before), None)
         if where is None:
@@ -370,9 +372,9 @@ class ConfigService(ConfigEditor):
         """
         with _serialized(self._scope_file(scope)):
             section, name, model = self._locate(key)
-            self._require(model.model_fields[name], write=True)
+            self._writable(section, name, model, scope)
             config = self._kernel.config.reread()
-            source = self._source(config, section, name, model.ignored_in_project, _variables())
+            source = self._source(config, section, name, model.user_only_fields(), _variables())
             if source in {"env", "explicit"} or (scope == "user" and source == "project"):
                 msg = (
                     f"{key} is controlled by {source}; inspect it with `hz system config get {key}` before changing it."
@@ -405,9 +407,9 @@ class ConfigService(ConfigEditor):
             HeinzelError: If the key is unknown or the value is invalid for it.
         """
         section, name, model = self._locate(key)
-        self._require(model.model_fields[name], write=True)
+        self._writable(section, name, model, scope)
         parsed = self._checked_value(key, section, name, model, value)
-        table = {**self._kernel.config.reread().section(section), name: parsed}
+        table = {**self._kernel.config.reread().trusted_section(model, section), name: parsed}
         self._validate_together(section, model, table, {name})
         path = self._scope_file(scope)
         document = _load(path)
@@ -453,7 +455,7 @@ class ConfigService(ConfigEditor):
             HeinzelError: If the key is unknown or not set in that file.
         """
         section, name, model = self._locate(key, old=True)
-        self._require(model.model_fields[name], write=True)
+        self._writable(section, name, model)
         path = self._scope_file(scope)
         document = _load(path)
         table = _table(document, section)
@@ -478,6 +480,24 @@ class ConfigService(ConfigEditor):
         if not self._permitted(field, write=write):
             msg = "This setting requires an authenticated private API, local CLI or stdio MCP connection"
             raise HeinzelError(msg)
+
+    def _writable(self, section: str, name: str, model: type[ModuleSettings], scope: Scope | None = None) -> None:
+        """Refuse a write this caller may not make: a private setting, or a guarded one asked for by a chat's action.
+
+        Every write and removal of a setting passes here, whichever operation it comes from. A new value also names its
+        `scope`: a project's file takes only what a project may set, because anything else there is ignored.
+
+        Raises:
+            HeinzelError: If the setting can't be written there.
+        """
+        if scope == "project" and name in model.user_only_fields():
+            msg = (
+                f"A project's {PROJECT_FILENAME} can't set {section}.{name}, so it would be ignored there. Set it for "
+                f"yourself: hz system config set {section}.{name} VALUE"
+            )
+            raise HeinzelError(msg)
+        self._require(model.model_fields[name], write=True)
+        check_setting_write(f"{section}.{name}")
 
     def _locate(self, key: str, *, old: bool = False) -> tuple[str, str, type[ModuleSettings]]:
         """The section, field and model of `key`; with `old`, also a key under a renamed module's old table.

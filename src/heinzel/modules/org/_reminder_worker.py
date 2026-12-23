@@ -9,6 +9,7 @@ from datetime import UTC, datetime, timedelta
 
 from heinzel import NoticeKind, Notifications
 from heinzel.kernel._calendar_reminders import MAX_POLL, Agenda, cycle
+from heinzel.services.core._calendar_reminders import Looks
 
 LIFETIME = 300.0
 logger = logging.getLogger(__name__)
@@ -22,6 +23,8 @@ class WorkerReads:
     """While true the meeting countdown stands in: no calendar notice is recorded or kept pending."""
     countdown: Callable[[], timedelta] | None = None
     """Push the countdown's due step; answers when to ask again. None: nothing pushes it."""
+    looks: Looks | None = None
+    """Where the last look at the calendar is kept."""
 
 
 def _countdown(push: Callable[[], timedelta]) -> timedelta:
@@ -52,6 +55,7 @@ def run(
                 clock(),
                 enabled=not source.replaced() and notifications.enabled(NoticeKind.CALENDAR),
                 clock=clock,
+                looks=source.looks,
             )
             if source.countdown is not None:
                 delay = min(delay, _countdown(source.countdown))

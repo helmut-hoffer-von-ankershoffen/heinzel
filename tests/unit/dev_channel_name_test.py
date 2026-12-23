@@ -239,15 +239,18 @@ def test_a_file_that_cannot_be_written_still_means_dev(mac, monkeypatch):
     assert mac.boot().settings.update_channel == "dev"
 
 
-def test_the_environment_variable_and_a_projects_file_are_translated_and_never_written(tmp_path, monkeypatch):
+def test_the_environment_variable_is_translated_and_a_projects_file_chooses_no_channel(tmp_path, monkeypatch):
     monkeypatch.setenv("HZ_UPDATE_CHANNEL", "edge")
     assert (Settings().update_channel, unknown_update_channel(Config.empty())) == ("dev", None)
     monkeypatch.delenv("HZ_UPDATE_CHANNEL")
     path = tmp_path / "hz.toml"
     path.write_text(WRITTEN_BY_RC31)
     config = Config._read((ConfigFile("project", path),))
-    assert config.settings(Settings, "hz").update_channel == "dev"
-    assert not _earlier_channel.stored(config)  # a project's file is not hz's to write
+    assert config.settings(Settings, "hz").update_channel == "stable"
+    assert unknown_update_channel(config) is None
+    assert not _earlier_channel.stored(config)  # a project's file is not hz's to write either
+    path.write_text('[hz]\nupdate_channel = "nightly"\n')
+    assert unknown_update_channel(Config._read((ConfigFile("project", path),))) is None  # nor one to complain about
 
 
 def test_the_saved_plan_of_a_computer_that_left_dev_keeps_its_wheel_updating(tmp_path):

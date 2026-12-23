@@ -1,12 +1,13 @@
 """Calendar reads for the meeting countdown that survive a glitch, an outage and a restart (ADR 0181).
 
 Each calendar's last good read of the next day is kept, in memory and beside the countdown's state. A calendar that
-fails is judged from it, however long it fails, for a day at most: its meetings are said at their start and end as they
-were known, and the answer says since when it can't be read.
+fails is judged from it for `GOOD_FOR`, the same for the countdown and the reminders: its meetings are said at their
+start and end as they were known, and the answer says since when it can't be read.
 """
 
 __lazy_modules__ = [
     "heinzel.modules.org._attention_store",
+    "heinzel.modules.org._read_age",
     "heinzel.modules.org._reminder_service",
 ]
 
@@ -29,9 +30,13 @@ from heinzel.kernel import CapabilityView, SignInLet
 from heinzel.modules.org._agenda import CALENDAR, CalendarSelection, SourceRead, week_sources
 from heinzel.modules.org._attention_store import forget
 from heinzel.modules.org._calendar_merge import Copy, copy_key, merge_copies
+from heinzel.modules.org._read_age import FRESH
 from heinzel.modules.org._reminder_service import Profile
-from heinzel.services.core._attention import CalendarEvents, Unread
+from heinzel.services.core._attention import Blind, CalendarEvents, Unread
 from heinzel.services.core._meeting_events import has_others
+from heinzel.services.core._remembered import remembered
+from heinzel.services.core._reminder_look import GOOD_FOR, REACH, Source
+from heinzel.spec._text import clean_text
 
 HELD_FIELDS = frozenset(
     {
@@ -42,10 +47,10 @@ HELD_FIELDS = frozenset(
 """What the countdown needs of an event, as the calendar has it; its notes, colours and web address are not kept. Of
 the people only how many take part and, while the invitation is unanswered, the name of who asks: the countdown serves
 it (`organizer`). No address is kept."""
-GOOD_FOR = timedelta(hours=24)
-"""How far ahead a read reaches, and how long it is used."""
 AFTER = timedelta(minutes=15)
 """A meeting is kept this long after its end."""
+NAME_LIMIT = 40
+"""Longest name of a calendar a line says."""
 WRITE_EVERY = timedelta(minutes=1)
 """An unchanged calendar is written again after this long, for the time it was read."""
 
@@ -150,23 +155,34 @@ class LastGood:
             held, name = self._all(), _name(adapter, calendar)
             before = held.get(name)
             if before is None or not now < before.at <= now + CLOCK_OFF:
-                # The read may reach further ahead; what is kept lasts a day, and so does what is in it.
-                held[name] = _Read(now, [copy for copy in copies if copy[2].start < now + GOOD_FOR])
+                # The read may reach further ahead than what is kept of it.
+                held[name] = _Read(now, [copy for copy in copies if copy[2].start < now + REACH])
 
     def of(self, adapter: str, calendar: str, now: datetime) -> tuple[datetime, list[Copy]] | None:
         """When it was read last and what it held then that is not long over; None when it was never read."""
         with self._lock:
             held = self._all().get(_name(adapter, calendar))
-        return None if held is None else (held.at, _still(held, calendar or None, now))
+        # Read while the clock was ahead, it may lack today's meetings: then nothing is known.
+        known = held is not None and remembered(held.at, now) is not None
+        return (held.at, _still(held, calendar or None, now)) if held is not None and known else None
 
     def whole(self, adapter: str, ignored: set[str], now: datetime) -> tuple[datetime, list[Copy]] | None:
         """What all its calendars but the `ignored` ones held, when not even their list can be read."""
         left_out = {_name(adapter, calendar) for calendar in ignored}
         with self._lock:
-            held = [read for name, read in self._all().items() if name not in left_out]
+            reads = [read for name, read in self._all().items() if name not in left_out]
+        held = [read for read in reads if remembered(read.at, now) is not None]
         if not held:
             return None
         return min(read.at for read in held), [copy for read in held for copy in _still(read, None, now)]
+
+    def sources(self) -> dict[str, Source]:
+        """Each calendar as it was read well last, by its digest."""
+        with self._lock:
+            return {
+                name: Source(read.at, {event.id: event.start for _, _, event in read.copies})
+                for name, read in self._all().items()
+            }
 
     def tidy(self, now: datetime, only: set[tuple[str, str]] | None = None) -> None:
         """Write what is kept, without calendars other than `only` and anything older than `GOOD_FOR`.
@@ -197,12 +213,14 @@ class LastGood:
                 return
             self._write(entries)
 
-    def look_after(self, now: datetime, *, needed: bool) -> None:
-        """Drop what is too old, or everything once nothing needs it."""
-        if needed:
-            self.tidy(now)
-        else:
+    def look_after(self, now: datetime, *, needed: bool, counting: bool = True) -> None:
+        """Drop what is too old, or everything once nothing needs it; the countdown's facts unless it is `counting`."""
+        if not needed:
             self.forget()
+            return
+        self.tidy(now)
+        if not counting:
+            forget()
 
     def forget(self) -> None:
         """Nothing is kept any more: no calendar is connected, it is signed out, or the countdown is off."""
@@ -235,9 +253,46 @@ def _still(read: _Read, calendar: str | None, now: datetime) -> list[Copy]:
     return [(calendar, primary, event) for _, primary, event in read.copies if event.end + AFTER > now]
 
 
-type Steady = tuple[list[Event], list[str], bool, bool, frozenset[str], Unread | None]
-"""The events, the warnings, whether any calendar is selected, whether none is missing, the ids of the kept events, and
-since when a calendar can't be read."""
+@dataclass(frozen=True)
+class Steady:
+    """What a read of the selected calendars gave."""
+
+    events: list[Event]
+    warnings: list[str]
+    chosen: bool
+    """Whether any calendar is selected."""
+    complete: bool
+    """Whether none is missing: read now, or kept from before."""
+    kept: frozenset[str] = frozenset()
+    """Ids of the events kept from before."""
+    old: frozenset[str] = frozenset()
+    """Those of them last read longer than `FRESH` ago."""
+    blind: tuple[Blind, ...] = ()
+    """The calendars that can't be read now."""
+
+    none_read: bool = False
+    """Whether no calendar could be read now."""
+
+    @property
+    def unread(self) -> Unread | None:
+        """Since when a calendar can't be read; None while all can."""
+        times = [one.since for one in self.blind if one.since is not None]
+        return Unread(since=min(times, default=None), every=self.none_read) if self.blind else None
+
+    def found(self, *, provider: str, home: str | None, at: datetime, until: datetime) -> CalendarEvents:
+        """The read as the countdown takes it."""
+        return CalendarEvents(
+            provider=provider,
+            events=self.events,
+            home=home,
+            at=at,
+            until=until,
+            complete=self.complete,
+            kept=self.kept,
+            old=self.old,
+            unread=self.unread,
+            blind=list(self.blind),
+        )
 
 
 def read_steady(  # noqa: PLR0913, PLR0917 - what is read, from where, and what is known
@@ -255,8 +310,8 @@ def read_steady(  # noqa: PLR0913, PLR0917 - what is read, from where, and what 
     """
     holder = last or LastGood(None)
     ignored: set[str] = set(selection.excluded) if adapter == selection.adapter else set()
-    failing: set[str | None] = set()
-    since: list[datetime | None] = []
+    failing: dict[str | None, Blind] = {}
+    stale: set[str | None] = set()
 
     def steady(read: list[SourceRead]) -> list[Copy]:
         fresh: list[Copy] = []
@@ -266,9 +321,12 @@ def read_steady(  # noqa: PLR0913, PLR0917 - what is read, from where, and what 
                 holder.keep(adapter, source.id, held, now)
                 fresh += held
                 continue
-            failing.add(source.id)
             before = holder.of(adapter, source.id, now)
-            since.append(None if before is None else before[0])
+            since = None if before is None else int(before[0].timestamp())
+            title = " ".join(clean_text(source.title).split())[:NAME_LIMIT]
+            failing[source.id] = Blind(id=_name(adapter, source.id)[:8], title=title, since=since)
+            if before is not None and now - before[0] > FRESH:
+                stale.add(source.id)
             kept += held if before is None else before[1]
         # The answer a calendar gives now is never overruled by what a failing one held before.
         answered = {copy_key(event) for _, _, event in fresh if event.response is not None}
@@ -283,7 +341,9 @@ def read_steady(  # noqa: PLR0913, PLR0917 - what is read, from where, and what 
             raise
         merged = [event for _, event in merge_copies(whole[1])]
         kept = frozenset(event.id for event in merged)
-        return merged, [], True, True, kept, Unread(since=int(whole[0].timestamp()))
+        old = kept if now - whole[0] > FRESH else frozenset[str]()
+        every = (Blind(id=_name(adapter, "")[:8], since=int(whole[0].timestamp())),)
+        return Steady(merged, [], chosen=True, complete=True, kept=kept, old=old, blind=every, none_read=True)
     plain = [
         # The two that name a date of a series are never dumped; an invitation says by them what an answer is for.
         Event.model_validate(
@@ -298,12 +358,13 @@ def read_steady(  # noqa: PLR0913, PLR0917 - what is read, from where, and what 
     named = [""] if sources is None else [source.id for source in sources if source.id not in ignored]
     holder.tidy(now, {(adapter, name) for name in named})
     ids = frozenset(event.id for event in events if event.calendar_id in failing)
-    unread = None
-    if since:
-        times = [int(at.timestamp()) for at in since if at is not None]
-        read_now = [source for source in sources or [] if source.id not in ignored and source.id not in failing]
-        unread = Unread(since=min(times, default=None), every=not read_now)
-    return plain, warnings, chosen, None not in since, ids, unread
+    old = frozenset(event.id for event in events if event.calendar_id in stale)
+    none_read = not any(source.id not in ignored and source.id not in failing for source in sources or [])
+    blind = tuple(failing.values())
+    whole_day = all(one.since is not None for one in blind)
+    return Steady(
+        plain, warnings, chosen, complete=whole_day, kept=ids, old=old, blind=blind, none_read=none_read and bool(blind)
+    )
 
 
 def unless_signed_out(

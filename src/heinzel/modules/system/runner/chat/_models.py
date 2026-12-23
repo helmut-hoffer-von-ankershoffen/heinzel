@@ -54,7 +54,7 @@ class ChatSettings(ModuleSettings):
         json_schema_extra={"x-expert": True},
     )
 
-    ignored_in_project: ClassVar[frozenset[str]] = frozenset({"session_max_usd", "tools"})
+    ignored_in_project: ClassVar[frozenset[str]] = frozenset({"keep_days", "keep_sessions", "session_max_usd", "tools"})
 
 
 class ChatContext(BaseModel):

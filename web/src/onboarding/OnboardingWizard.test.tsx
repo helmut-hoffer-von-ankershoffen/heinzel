@@ -315,7 +315,7 @@ describe("runInTerminal", () => {
     runInTerminal("hz team join https://github.com/acme/team");
     runInTerminal("hz heinzel new x\nrm -rf ~");
     connectTerminal(null);
-    expect(sent).toEqual(["hz team join https://github.com/acme/team\r", "hz heinzel new x rm -rf ~"]);
+    expect(sent).toEqual(["hz team join https://github.com/acme/team\r", "\u0005\u0015hz heinzel new x rm -rf ~"]);
   });
 });
 

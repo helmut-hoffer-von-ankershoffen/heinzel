@@ -164,7 +164,9 @@ def test_a_projects_file_never_decides_the_channel(mac, monkeypatch, tmp_path, c
 
 
 @pytest.mark.parametrize("origin", ["home", "environment"])
-def test_the_home_folder_and_the_environment_count_as_for_the_updater(mac, monkeypatch, tmp_path, capsys, origin):
+def test_only_the_environment_counts_beside_the_persons_file_as_for_the_updater(
+    mac, monkeypatch, tmp_path, capsys, origin
+):
     home = tmp_path / "home"
     home.mkdir()
     monkeypatch.setattr(channel.Path, "home", lambda: home)
@@ -174,8 +176,9 @@ def test_the_home_folder_and_the_environment_count_as_for_the_updater(mac, monke
     else:
         monkeypatch.setenv("HZ_UPDATE_CHANNEL", "dev")
     updater = Config.load(home).settings(Settings, "hz").update_channel  # as the daemon loads it
-    assert updater == channel.installer_settings().update_channel == "dev"
-    assert "Heinzelmännchen 0.9.99rc21: " in dry_run(capsys)[1]
+    expected = "dev" if origin == "environment" else "stable"  # an hz.toml, also at home, can't choose the channel
+    assert updater == channel.installer_settings().update_channel == expected
+    assert ("Heinzelmännchen 0.9.99rc21: " in dry_run(capsys)[1]) is (origin == "environment")
 
 
 @pytest.mark.parametrize("content", ['[hz]\nui_port = "nightly"\n', "[hz\n", b"\xff"])

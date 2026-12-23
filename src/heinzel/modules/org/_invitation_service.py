@@ -7,9 +7,12 @@ the countdown's store. An answer goes the way every answer goes (`_attention_ser
 
 __lazy_modules__ = [
     "heinzel.modules.org._agenda",
+    "heinzel.modules.org._attention_consent",
     "heinzel.modules.org._attention_service",
     "heinzel.modules.org._extend_settings",
     "heinzel.modules.org._models",
+    "heinzel.modules.org._outside_errors",
+    "heinzel.modules.org._read_age",
     "heinzel.modules.org._selection",
 ]
 
@@ -24,15 +27,20 @@ from typing import Literal
 
 from pydantic import BaseModel, ConfigDict, Field, JsonValue, ValidationError
 
-from heinzel import Event, HeinzelError, Kernel
+from heinzel import Calendar, Event, HeinzelError, Kernel, NotSupportedError
 from heinzel.kernel import CapabilityView
 from heinzel.modules.org._agenda import CALENDAR, local_now
+from heinzel.modules.org._attention_consent import MOVED, UNREAD, unanswerable
+from heinzel.modules.org._attention_service import AHEAD as NEAR
 from heinzel.modules.org._attention_service import answer_invitation, clock, countdown_enabled
 from heinzel.modules.org._attention_store import Store, forget, opened
+from heinzel.modules.org._calendar_answered import CalendarAnswered, MovedTo
 from heinzel.modules.org._extend_settings import meeting_settings
 from heinzel.modules.org._models import OrgSettings
+from heinzel.modules.org._outside_errors import UnsureError
+from heinzel.modules.org._read_age import FRESH as ANSWERABLE
 from heinzel.modules.org._selection import CalendarChoice
-from heinzel.services.core._attention import AttentionAnswer, CalendarEvents, anchor_of
+from heinzel.services.core._attention import AttentionAnswer, CalendarEvents, Unread, anchor_of
 from heinzel.services.core._invitations import FAR, Card, Invitation, card, key, listed, remember
 
 AHEAD = FAR + timedelta(days=2)
@@ -41,6 +49,9 @@ FRESH = timedelta(minutes=2)
 """How old a read may be before the next one starts."""
 GOOD_FOR = timedelta(minutes=30)
 """A read older than this shows nothing: the calendar may say something else by now."""
+
+CONFIRM = "Confirm first that you decline."
+GONE = "That invitation is gone. Nothing was answered."
 
 type Response = Literal["accepted", "tentative", "declined"]
 ANSWERS: dict[str, Response] = {
@@ -213,23 +224,149 @@ def _answer(
         return _later(found, request.id, around)
     with opened(clock()) as store:
         shown, events = _plan(found, store, around)
+        known = request.id in (store.invitations or {})
     event = next((event for event in events if key(event, provider) == request.id), None)
-    if event is None:
+    if event is None and not known:
         return None
-    if request.act == "decline" and request.confirmed is not True:
-        return AttentionAnswer(status=HTTPStatus.BAD_REQUEST, body={"error": "Confirm first that you decline."})
-    seen, held = (request.start, request.end), (int(event.start.timestamp()), int(event.end.timestamp()))
-    if any(was is not None and was != at for was, at in zip(seen, held, strict=True)):
-        error = "It moved meanwhile. Nothing was answered."
-        return AttentionAnswer(status=HTTPStatus.CONFLICT, body={**_body(shown), "error": error})
+    read = _again(found, source, None if event is None else event.id, around.now)
+    if event is None and read is not None:  # not in the read before, and there again
+        event = next((one for one in read.events if key(one, provider) == request.id), None)
+    if read is None or event is None or not _holds(read, event.id):
+        gone = read is not None and read.unread is None
+        return _not_answered(shown, GONE if gone else UNREAD)
     response = ANSWERS[request.act]
+    seen = None if request.start is None or request.end is None else (request.start, request.end)
+    why = unanswerable(read, event.id, response, seen)
+    if request.act == "decline" and request.confirmed is not True:
+        why = CONFIRM
+    if why is not None:
+        return _not_answered(shown, why)
     try:
-        answer_invitation(source, provider, event.id, response, lambda: respond(event.id, response))
+        answer_invitation(lambda: read, provider, event.id, response, lambda: respond(event.id, response), seen)
     except HeinzelError as exc:
-        return AttentionAnswer(status=HTTPStatus.BAD_GATEWAY, body={**_body(shown), "error": f"Not done: {exc}"})
+        refused = _not_answered(shown, str(exc))
+        return refused.model_copy(update={"body": {**refused.body, "unsure": isinstance(exc, UnsureError)}})
     with opened(clock()) as store:
         shown = _plan(found, store, around)[0]
     return AttentionAnswer(status=HTTPStatus.OK, body={**_body(shown), "answered": True})
+
+
+def _not_answered(shown: Card | None, why: str) -> AttentionAnswer:
+    """Nothing went to the calendar: `why` in words, and the card as it is, to try again where that can help."""
+    status = {MOVED: HTTPStatus.CONFLICT, GONE: HTTPStatus.NOT_FOUND, CONFIRM: HTTPStatus.BAD_REQUEST}.get(
+        why, HTTPStatus.BAD_GATEWAY
+    )
+    return AttentionAnswer(status=status, body={**_body(shown), "error": why})
+
+
+def _holds(read: CalendarEvents, event_id: str | None) -> bool:
+    return any(event.id == event_id for event in read.events)
+
+
+@dataclass(frozen=True)
+class Reads:
+    """The reads an answer beside the cards may need: around now, the invitations' days, and one event by its id."""
+
+    near: Callable[[], CalendarEvents]
+    ahead: Callable[[], CalendarEvents]
+    one: Callable[[str], Event | None]
+
+
+def one_event(calendar: Calendar, event_id: str) -> Event | None:
+    """One event as `calendar` has it now; None when nothing of it is left.
+
+    Raises:
+        NotSupportedError: If its connector reads no event by its id.
+        HeinzelError: If the read fails.
+    """
+    read: Callable[[str], Event | None] | None = getattr(calendar, "event", None)
+    if not callable(read):
+        raise NotSupportedError(CALENDAR.capability, "event")
+    try:
+        return read(event_id)
+    except HeinzelError:
+        raise
+    except Exception as exc:  # noqa: BLE001 - a broken adapter is a refusal, and its words are its own
+        msg = f"Reading that event failed: {type(exc).__name__}"
+        raise HeinzelError(msg) from None
+
+
+def _one(reads: Reads, provider: str, event_id: str) -> CalendarEvents:
+    """That one event as a read; of a connector that reads none by its id, the invitations' days as before.
+
+    Raises:
+        HeinzelError: If the calendar can't be read, or nothing of the event is left.
+    """
+    try:
+        event = reads.one(event_id)
+    except NotSupportedError:
+        return reads.ahead()
+    if event is None or event.status == "cancelled":
+        raise HeinzelError(GONE)
+    return CalendarEvents(provider=provider, events=[event], at=clock(), complete=False)
+
+
+def _fresh(found: CalendarEvents, event_id: str) -> Event | None:
+    """The event as a read of now has it, not as an old one had."""
+    return next((event for event in found.events if event.id == event_id and event_id not in found.old), None)
+
+
+def answer_one(  # noqa: PLR0913, PLR0917 - which one, the answer and how it was seen
+    reads: Reads,
+    provider: str,
+    event_id: str,
+    response: Response,
+    respond: Callable[[], str | None],
+    seen: tuple[int, int] | None,
+) -> CalendarAnswered:
+    """Answer one invitation, read again first; `seen` are its times on the screen, None where it has none to compare.
+
+    One that isn't in the countdown's read is asked for by itself: it is further ahead, or it moved there since it was
+    shown. One that moved is not answered: its times now come back, to be shown first.
+
+    Raises:
+        HeinzelError: If it is gone, a Decline can't be checked, another answer is on its way, or the calendar refused.
+    """
+    far = seen is not None and seen[0] > (clock() + NEAR).timestamp()
+    found: CalendarEvents | None = None
+    try:
+        found = None if far else reads.near()
+        if far or (seen is not None and found is not None and _fresh(found, event_id) is None):
+            found = _one(reads, provider, event_id)
+    except HeinzelError as exc:  # an unreadable calendar can still take an Accept or a Maybe (ADR 0181)
+        if str(exc) == GONE:
+            raise
+
+    def again() -> CalendarEvents:
+        if found is None:
+            raise HeinzelError(UNREAD)
+        return found
+
+    event = None if found is None else _fresh(found, event_id)
+    if event is not None and seen is not None and not event.all_day:
+        now = (int(event.start.timestamp()), int(event.end.timestamp()))
+        if now != seen:
+            return CalendarAnswered(
+                event=event_id, response=response, written=False, moved=MovedTo(start=now[0], end=now[1])
+            )
+    written = answer_invitation(again, provider, event_id, response, respond, seen)
+    return CalendarAnswered(event=event_id, response=response, written=written, checked=event is not None)
+
+
+def _again(
+    found: CalendarEvents, source: Callable[[], CalendarEvents], event_id: str | None, now: datetime
+) -> CalendarEvents | None:
+    """The calendar read again for the click; while it can't be, the last read counts for two minutes, else nothing."""
+    try:
+        read = source()
+    except HeinzelError:
+        read = None
+    if read is not None and read.provider is not None and (read.unread is None or _holds(read, event_id)):
+        return read
+    if found.at is None or now - found.at > ANSWERABLE:
+        return read
+    ids = frozenset(event.id for event in found.events)
+    return found.model_copy(update={"kept": ids, "unread": Unread(since=int(found.at.timestamp()))})
 
 
 def _later(found: CalendarEvents, name: str, around: Around) -> AttentionAnswer | None:

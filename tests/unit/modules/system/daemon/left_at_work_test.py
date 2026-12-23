@@ -12,7 +12,7 @@ import pytest
 
 from heinzel.modules.system.daemon import DaemonService, DaemonSettings, _installation_lifecycle
 from heinzel.modules.system.daemon import _abandoned_mutation as abandoned
-from heinzel.modules.system.daemon._left_at_work import Process, at_work, born, members
+from heinzel.modules.system.daemon._left_at_work import Process, born, left_by, members
 from heinzel.testing import scaled
 
 pytestmark = pytest.mark.unit
@@ -76,12 +76,13 @@ def test_a_change_goes_on_as_long_as_its_uv_does(service, started):
     assert not lifecycle.working()
 
 
-UP_FOR = 3_600 * 10**9
-"""An hour: a runner that started minutes ago has no change that began a quarter of an hour ago."""
+UP_FOR = 2 * 3_600 * 10**9
+"""Two hours: a runner that started minutes ago has no change that began an hour ago."""
 
 
 @pytest.mark.parametrize("began", ["a moment", "too long", "tomorrow, by a wrong clock"])
-def test_what_hangs_holds_the_jobs_for_a_quarter_of_an_hour_at_most(service, started, began, monkeypatch):
+def test_what_hangs_holds_the_jobs_for_a_quarter_of_an_hour_at_most(service, started, monkeypatch, began):
+    """The youngest process counts, not the change: its uv can be on the third try, an hour after the change began."""
     boot = abandoned.host_boot()[0]
     monkeypatch.setattr(service, "_host_boot", lambda: (boot, time.time_ns() - UP_FOR))
     marker = service.state_dir / "mutation-pending.json"
@@ -89,9 +90,13 @@ def test_what_hangs_holds_the_jobs_for_a_quarter_of_an_hour_at_most(service, sta
     hz.stdout.readline()
     hz.kill()
     hz.wait(timeout=scaled(10))
-    ago = {"a moment": -60, "too long": 0, "tomorrow, by a wrong clock": -86400}[began]
-    at = time.time() - abandoned.WORK_LEFT_FOR.total_seconds() - ago
-    os.utime(marker, (at, at))
+    hour = time.time() - 3600
+    os.utime(marker, (hour, hour))
+    later = {"a moment": 0.0, "too long": -abandoned.WORK_LEFT_FOR.total_seconds(), "tomorrow, by a wrong clock": 9e4}
+    look = members
+    monkeypatch.setattr(
+        abandoned, "members", lambda group: [p._replace(since=p.since + later[began]) for p in look(group)]
+    )
     assert service.change_left() is (began != "a moment")
     assert service.work_left() is (began == "a moment")
     left = abandoned._orphan(service.state_dir, service._held_evidence)
@@ -154,7 +159,8 @@ SHELL, NEXT, UV, WORKER = (Process(5, 1, 90), Process(8, 5, 130), Process(7, 1, 
     ],
 )
 def test_where_the_system_does_not_say_who_started_a_process(found, expected):
-    assert at_work(OWNER_BORN, 5, lambda _group: found) is expected
+    left = left_by(OWNER_BORN, 5, lambda _group: found)
+    assert (left is None or bool(left)) is expected
 
 
 @pytest.mark.parametrize(
@@ -167,4 +173,4 @@ def test_where_the_system_does_not_say_who_started_a_process(found, expected):
     ],
 )
 def test_where_it_does_only_what_hz_started_counts(found, expected):
-    assert at_work(OWNER_BORN, 5, lambda _group: found) is expected
+    assert bool(left_by(OWNER_BORN, 5, lambda _group: found)) is expected

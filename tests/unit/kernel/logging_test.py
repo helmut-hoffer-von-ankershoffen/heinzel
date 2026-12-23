@@ -1,9 +1,11 @@
 import importlib
 import json
 import logging
+import re
 import shutil
 import sys
-from collections.abc import Iterator
+import types
+from collections.abc import Callable, Iterator
 
 import pytest
 
@@ -11,6 +13,7 @@ from heinzel.kernel._logging import (
     REDACTED,
     JsonFormatter,
     TextFormatter,
+    broke,
     correlate,
     correlation_id,
     formatter,
@@ -19,6 +22,7 @@ from heinzel.kernel._logging import (
     record_fields,
     redact,
     step,
+    wordless_errors,
 )
 from heinzel.services.core._log_text import MessageFormatter
 
@@ -201,7 +205,100 @@ def test_the_json_formatter_keeps_plain_records_and_tracebacks(logger):
     line = json.loads(JsonFormatter().format(records.records[0]))
     assert line["event"] == "plain message x"
     assert line["secret"] == REDACTED
-    assert "ValueError: boom" in line["traceback"]
+    assert line["traceback"].splitlines()[-1] == "ValueError"
+    assert "logging_test.py" in line["traceback"], "where it happened"
+    assert "boom" not in line["traceback"], "an error's words may be somebody else's"
+    assert "boom" not in TextFormatter().format(records.records[0])
+
+
+OUTSIDE = 'No user ada@example.com for "Salary round"'
+
+
+def _raised() -> ValueError:
+    """An error hz raised about somebody else's words."""
+    with pytest.raises(ValueError, match=r"ada@example\.com") as raised:
+        get_logger(OUTSIDE)
+    return raised.value
+
+
+def test_an_error_is_logged_by_its_kind_and_where_in_hz_it_broke():
+    assert re.fullmatch(r"ValueError at heinzel\.services\.core\._logging:\d+", broke(_raised()))
+    assert broke(ValueError(OUTSIDE)) == "ValueError", "never raised: nowhere"
+
+
+def _module(monkeypatch, name: str, source: str = "", *, line: int = 1) -> types.ModuleType:
+    """A module `name` whose `source` begins at `line`."""
+    made = types.ModuleType(name)
+    monkeypatch.setitem(sys.modules, name, made)
+    exec(compile("\n" * (line - 1) + source, f"{name}.py", "exec"), made.__dict__)  # noqa: S102 - a module for this test
+    return made
+
+
+def _caught(call: Callable[[], object]) -> BaseException:
+    try:
+        call()
+    except BaseException as exc:  # noqa: BLE001 - the error is what is tested
+        return exc
+    pytest.fail("nothing was raised")
+
+
+@pytest.fixture
+def plugin(monkeypatch) -> types.ModuleType:
+    """A plugin `heinzel_x` that uses its own package `y`, as in this Mac's logs."""
+    package = _module(monkeypatch, "y")
+    package.__path__ = []
+    _module(monkeypatch, "y.render", "def head(card):\n    return card.get('host')\n", line=27)
+    _module(monkeypatch, "y.page", "def show():\n    from y.render import markup\n", line=11)
+    return _module(
+        monkeypatch,
+        "heinzel_x._service",
+        "import sys\n"
+        "def ask(): return sys.modules['y.render'].head('ada@example.com')\n"
+        "def show(): return sys.modules['y.page'].show()\n"
+        "def gone(): import y.colours\n",
+        line=146,
+    )
+
+
+def test_an_error_in_the_package_behind_a_plugin_names_both_places(plugin):
+    assert broke(_caught(plugin.ask)) == "AttributeError at heinzel_x._service:147, in y.render:28"
+
+
+def test_an_import_that_fails_names_what_is_missing(plugin):
+    assert broke(_caught(plugin.show)) == "ImportError (y.render.markup) at heinzel_x._service:148, in y.page:12"
+    assert broke(_caught(plugin.gone)) == "ModuleNotFoundError (y.colours) at heinzel_x._service:149"
+    assert broke(ImportError("ada@example.com", name="No user ada@example.com")) == "ImportError"
+
+
+def test_a_group_of_errors_is_its_first_one(plugin):
+    group = ExceptionGroup("ada@example.com", [_caught(plugin.ask), ValueError("x")])
+    assert broke(ExceptionGroup("all", [group])) == (
+        "AttributeError at heinzel_x._service:147, in y.render:28 (first of 2) (first of 1)"
+    )
+
+
+def test_what_another_library_logs_of_an_error_loses_its_words(logger):
+    log, records = logger
+    records.addFilter(wordless_errors)
+    records.addFilter(wordless_errors)
+    try:
+        raise _raised()
+    except ValueError:
+        log.exception("Exception in ASGI application\n")
+    log.info("fine %s", 1)
+    first, second = records.records
+    assert re.fullmatch(r"Exception in ASGI application \(ValueError at heinzel[\w.]+:\d+\)", first.getMessage())
+    assert (first.exc_info, first.exc_text, second.getMessage()) == (None, None, "fine 1")
+
+
+def test_a_step_without_words_names_the_error_it_came_from(logger):
+    log, records = logger
+    with pytest.raises(RuntimeError), step(log, "mcp.http.call", words=False):
+        raise RuntimeError(OUTSIDE) from _raised()
+    end = record_fields(records.records[-1])
+    assert end["error_type"] == "RuntimeError"
+    assert str(end["error"]).startswith("ValueError at heinzel.")
+    assert "ada@" not in repr([record.__dict__ for record in records.records])
 
 
 def test_the_text_formatter_writes_the_event_and_its_fields(logger):
@@ -214,7 +311,7 @@ def test_the_text_formatter_writes_the_event_and_its_fields(logger):
         _fail(RuntimeError)
     except RuntimeError:
         log_event(log, "plugin.install.deps", level=logging.ERROR, exc_info=True)
-    assert "RuntimeError: boom" in TextFormatter().format(records.records[-1])
+    assert TextFormatter().format(records.records[-1]).endswith("\nRuntimeError")
 
 
 def test_the_log_format_setting_picks_the_formatter():
@@ -239,5 +336,6 @@ def test_an_error_about_a_package_that_is_gone_can_always_be_logged(tmp_path, mo
         sys.modules.pop("gone_package", None)
     text = made().format(record)
     assert "a step failed" in text
-    assert "ModuleNotFoundError: No module named 'gone_package.later'" in text
+    assert "ModuleNotFoundError (gone_package.later)" in text  # the kind and the module, not the error's words
+    assert "No module named" not in text
     assert "logging_test.py" in text  # where it came from

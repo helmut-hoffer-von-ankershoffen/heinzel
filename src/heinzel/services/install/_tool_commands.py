@@ -20,6 +20,7 @@ from typing import TYPE_CHECKING, Any
 
 from packaging.requirements import InvalidRequirement, Requirement
 
+from heinzel.services.core._chat_limits import check_install
 from heinzel.services.core._environment import subprocess_environment
 from heinzel.services.core._progress import Progress
 from heinzel.services.install import (
@@ -476,8 +477,9 @@ class ToolCommands:
         """Run a command with a progress indicator and return how it ended, for callers that explain a failure.
 
         Raises:
-            HeinzelError: If the selected interpreter cannot be verified.
+            HeinzelError: If the selected interpreter cannot be verified, or a chat's action asks for the change.
         """
+        check_install()
         if command[1:3] == ["tool", "install"]:
             environment = dict(environment or {}) | self._current_tool_target(recovery=recovery)
             scope = self._tool_scope.get()

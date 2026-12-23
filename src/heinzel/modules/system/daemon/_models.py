@@ -23,6 +23,9 @@ class DaemonSettings(ModuleSettings):
     """Settings of the daemon module: the `[system.daemon]` table or `HZ_SYSTEM_DAEMON__*` variables."""
 
     section_title: ClassVar[str | None] = "Background service"  # the heading in Settings
+    ignored_in_project: ClassVar[frozenset[str]] = frozenset(
+        {"load_all_plugins", "load_all_plugins_for", "max_children", "mode", "unit_dir"}
+    )
 
     unit_dir: Path = Field(
         default_factory=lambda: unit_dir(sys.platform),

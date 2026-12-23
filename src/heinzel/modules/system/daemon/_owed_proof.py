@@ -17,6 +17,7 @@ from pathlib import Path
 
 from heinzel.kernel import CurrentUser, Kernel, OperationLet
 from heinzel.kernel._logging import log_event
+from heinzel.services.core._error_kind import broke
 from heinzel.services.core._remembered import remembered
 from heinzel.services.install._unsettled import UNPROVEN
 
@@ -73,4 +74,4 @@ class OwedProof:
                     with self._kernel.resolve(CurrentUser).local("daemon"):
                         self._kernel.invoke(operation)
         except Exception as exc:  # noqa: BLE001 - jobs go on; it is asked again in an hour
-            log_event(logger, "daemon.owed_proof.failed", level=logging.WARNING, outcome="error", error=str(exc))
+            log_event(logger, "daemon.owed_proof.failed", level=logging.WARNING, outcome="error", error=broke(exc))

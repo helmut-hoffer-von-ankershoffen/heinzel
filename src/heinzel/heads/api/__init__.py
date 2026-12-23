@@ -62,6 +62,7 @@ from heinzel.kernel import CallIdentity, CurrentUser, HeinzelError, Kernel, boot
 from heinzel.kernel._errors import NotSupportedError, SubscriptionUsageLimitError
 from heinzel.kernel._identity import LOCAL_PERMISSIONS
 from heinzel.kernel.ai._agent_writes import calling
+from heinzel.services.core._paired_devices import DevicesUnavailableError
 
 __all__ = [
     "API_HOST_HELP",
@@ -190,6 +191,10 @@ def bind_authentication(  # noqa: PLR0913 - the build options governing request 
 def bind_error_handlers(app: FastAPI, *, private: bool) -> None:
     """Bind historical response hooks to FastAPI's validation and operation errors."""
     app.exception_handler(RequestValidationError)(_invalid_request)
+
+    @app.exception_handler(DevicesUnavailableError)
+    async def devices_unavailable(request: object, exc: DevicesUnavailableError) -> JSONResponse:  # noqa: ARG001 - as below
+        return _auth.devices_unavailable()
 
     @app.exception_handler(HeinzelError)
     async def heinzel_error(request: object, exc: HeinzelError) -> JSONResponse:  # noqa: ARG001 - FastAPI signature

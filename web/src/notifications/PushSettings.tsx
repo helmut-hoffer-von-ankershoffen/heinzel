@@ -50,12 +50,12 @@ export const askPush = (bridge: PushBridge, action: "enable" | "status") =>
 export const tellShares = (bridge: PushBridge, share: boolean) => bridge({ action: "status", share });
 
 /**
- * Register this device. An action key goes with this browser's paired device token, never the session token: hz
- * takes a key only from a paired device (ADR 0181), also while this tab was opened with `hz ui`'s link.
+ * Register this device with this browser's paired device token whenever it has one, also while this tab was opened
+ * with `hz ui`'s link: the registration belongs to that paired device, so unpairing it ends its pushes (ADR 0176), and
+ * hz takes an action key only from a paired device (ADR 0181).
  */
 export function registerPush(body: Registration | KeyRegistration) {
-  // Decided by what the app gave: removing a key hz holds needs the paired token that registered it, too.
-  const device = body.action_key ? deviceToken() : null;
+  const device = deviceToken();
   const asPaired = {
     onRequest({ request }: { request: Request }) {
       request.headers.set("Authorization", `Bearer ${device}`);
@@ -268,6 +268,9 @@ export function PushSettings() {
             >
               <span className="min-w-0 flex-1 break-words text-ui">
                 {device.name}
+                {device.linked === false && (
+                  <span className="block text-sm text-muted-foreground">{t("push.unlinked")}</span>
+                )}
                 {device.actions?.some(isNoticeScope) && (
                   <span className="block text-sm text-muted-foreground">{t("push.answers")}</span>
                 )}

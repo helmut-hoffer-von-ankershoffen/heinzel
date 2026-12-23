@@ -9,7 +9,8 @@ __lazy_modules__ = [
 from datetime import datetime
 
 from heinzel import HeinzelError
-from heinzel.modules.org._agenda import CalendarWeek
+from heinzel.kernel import CapabilityView
+from heinzel.modules.org._agenda import CALENDAR_WRITE, Agenda, CalendarWeek, location_editable
 from heinzel.modules.org._attention_drafts import Writes
 from heinzel.modules.org._attention_service import countdown_enabled, serve_read
 from heinzel.modules.org._attention_store import opened
@@ -17,7 +18,15 @@ from heinzel.modules.org._attention_week import WeekLine, week_line
 from heinzel.modules.org._extend_settings import meeting_settings
 from heinzel.modules.org._meetings import MeetingCards, Now, read_meetings
 from heinzel.modules.org._meetings_cache import Reads
-from heinzel.services.core._attention import AttentionRead, CalendarEvents, Known, anchor_of, aside_of, counted
+from heinzel.services.core._attention import (
+    AttentionRead,
+    CalendarEvents,
+    Known,
+    Unread,
+    anchor_of,
+    aside_of,
+    counted,
+)
 from heinzel.services.core._attention_overlap import undecided
 
 
@@ -33,14 +42,22 @@ def cards(reads: Reads, now: Now, writes: Writes) -> MeetingCards:
             read = AttentionRead()
     agenda = reads.agenda
     week = reads.week if agenda.problem is None and reads.week is not None and reads.week.problem is None else None
+    said = _unread(agenda)
+    unread = None if said is None else Unread(since=said[0], every=said[1])
     beside: dict[str, object] = {
-        "unread": None if found is None else found.unread,
+        "unread": unread if found is None else found.unread,
         "overlap": read.overlap,
         "long_run": read.long_run,
         "notice": read.notice,
         "week": line,
     }
     return read_meetings(agenda, week, read.object, now.at, now.me, aside=aside).model_copy(update=beside)
+
+
+def _unread(agenda: Agenda) -> tuple[int | None, bool] | None:
+    """Since when which calendars can't be read. The `Agenda` a running rc38 holds after an update has no `around`."""
+    around = agenda.around if hasattr(agenda, "around") else None
+    return None if around is None else around.unread
 
 
 def _week(now: datetime) -> WeekLine | None:
@@ -77,3 +94,15 @@ def marked(week: CalendarWeek, now: datetime) -> CalendarWeek:
         for event in week.events
     ]
     return week.model_copy(update={"events": events})
+
+
+def editable(week: CalendarWeek, view: CapabilityView) -> CalendarWeek:
+    """`week`, saying whether its working locations can be set here (the adapter's optional `set_working_location`)."""
+    if week.problem is not None:
+        return week
+    return week.model_copy(
+        update={
+            "working_location_editable": location_editable(view, week.adapter),
+            "answerable": view.serves(CALENDAR_WRITE)[1] is None,
+        }
+    )

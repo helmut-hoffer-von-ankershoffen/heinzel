@@ -25,6 +25,8 @@ class Process(NamedTuple):
     """Higher for every later process of this boot."""
     origin: int | None = None
     """When the process that started it was born; None where the system doesn't keep that."""
+    since: float = 0.0
+    """When it began by the clock, in seconds since 1970: how long it works, not which one it is."""
 
 
 def birth(pid: int, platform: str = sys.platform) -> tuple[int, int | None] | None:
@@ -75,6 +77,7 @@ def _process(pid: int) -> Process | None:
     try:
         process = psutil.Process(pid)
         over, parent, times = process.status() == psutil.STATUS_ZOMBIE, process.ppid(), birth(pid)
+        since = process.create_time()
         over = over or not process.is_running()
     except psutil.NoSuchProcess:
         return None
@@ -82,17 +85,17 @@ def _process(pid: int) -> Process | None:
         return None
     if times is None:
         raise ValueError(pid)
-    return Process(pid, parent, *times)
+    return Process(pid, parent, *times, since)
 
 
-def at_work(owner: int, group: int, look: Callable[[int], list[Process] | None] = members) -> bool:
-    """Whether something that the process born at `owner` started in `group` is still there; doubt says yes."""
+def left_by(owner: int, group: int, look: Callable[[int], list[Process] | None] = members) -> list[Process] | None:
+    """What the process born at `owner` started in `group` and is still there; None when nobody can say."""
     found = look(group)
     if found is None:
-        return True
+        return None
     if any(process.pid == group and process.born > owner for process in found):
-        return False  # a later process leads it: the group had ended, and its number was given away again
-    ours, others = {owner}, set[int]()
+        return []  # a later process leads it: the group had ended, and its number was given away again
+    ours, others, left = {owner}, set[int](), list[Process]()
     for process in sorted(found, key=lambda process: process.born):  # whoever starts one was born before it
         if process.origin is not None:
             mine = process.origin in ours
@@ -100,6 +103,7 @@ def at_work(owner: int, group: int, look: Callable[[int], list[Process] | None] 
             mine = process.born > owner and (process.parent == 1 or process.parent not in others)
         if mine:
             ours.add(process.born)
+            left.append(process)
         else:
             others.add(process.pid)
-    return len(ours) > 1
+    return left

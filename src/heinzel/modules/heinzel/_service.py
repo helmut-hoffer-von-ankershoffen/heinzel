@@ -125,6 +125,7 @@ from heinzel.modules.heinzel._retention import Sweep, expired
 from heinzel.modules.heinzel._session_crud import SessionCrud
 from heinzel.modules.heinzel._session_jobs import session_jobs
 from heinzel.modules.heinzel._starter import from_template, is_name, slug, starter
+from heinzel.spec._untrusted import framed_json
 
 logger = logging.getLogger(__name__)
 MODULE = "heinzel"
@@ -1552,7 +1553,5 @@ def _prompt(  # noqa: PLR0913, PLR0917 - everything the prompt states
             "",
         ]
     for name, fetched in inputs.items():
-        # `</` is escaped as `<\/`, valid JSON, so no input can close its own element and pose as instructions.
-        data = json.dumps(fetched.data, indent=2, ensure_ascii=False).replace("</", "<\\/")
-        lines += [f'<input name="{name}" read="{fetched.read}">', data, "</input>", ""]
+        lines += [framed_json(fetched.data, "input", f'name="{name}" read="{fetched.read}"'), ""]
     return "\n".join(lines).rstrip() + "\n"

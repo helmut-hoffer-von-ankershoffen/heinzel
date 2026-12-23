@@ -202,7 +202,7 @@ def server(config: "uvicorn.Config", stopping: Stopping) -> "uvicorn.Server":
         def run(self, sockets: "list[socket.socket] | None" = None) -> None:
             # Around the whole event loop: after a second Ctrl-C, the loop cancels what is left only as it closes.
             logger = logging.getLogger(UVICORN_LOGGER)
-            logger.addFilter(quiet)
+            logger.filters.insert(0, quiet)  # before the one that takes the exception off a record
             try:
                 super().run(sockets)
             finally:

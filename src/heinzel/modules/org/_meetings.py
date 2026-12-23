@@ -24,6 +24,7 @@ from heinzel.services.core._attention_next import After, Price
 from heinzel.services.core._attention_overlap import Chain, LongRun, Overlap
 from heinzel.services.core._meeting_events import COUNTED_KINDS, is_meeting, titled
 from heinzel.services.core._meeting_place import meeting_place, near_places
+from heinzel.services.core._meeting_words import AS_OF
 
 LATE_WINDOW = timedelta(minutes=15)
 """A meeting that started less than this long ago, with its join still offered, is one the person is late for."""
@@ -245,7 +246,7 @@ def _offer(item: Object | None, event: Event) -> list[Choice]:
     if item is None or item.done is not None:
         return []
     # A meeting known only from an old read says so behind its title.
-    running = "" if item.current is None else item.current.title.partition(" \u00b7 as of ")[0]
+    running = "" if item.current is None else item.current.title.partition(AS_OF)[0]
     if item.current is not None and running == _title(event):
         # Stay longer and Meeting ended stand on the running meeting's own card, both in sight.
         mine = [choice for choice in item.choices if choice.act in RUNNING_ONLY or choice.word in STILL_ON]

@@ -2809,7 +2809,7 @@ Module `system.claude`. Read-only. Result: `ClaudeSummary {servers: dict[string,
 
 Show the configuration files Heinzelmännchen reads and every setting in effect.
 
-Module `system.config`. Read-only. Result: `ConfigReport {files: list[ConfigFileInfo], settings: list[SettingInfo], can_reveal: boolean, file_manager: string}`.
+Module `system.config`. Read-only. Result: `ConfigReport {files: list[ConfigFileInfo], settings: list[SettingInfo], ignored_in_project: list[string], can_reveal: boolean, file_manager: string}`.
 
 ```json
 {

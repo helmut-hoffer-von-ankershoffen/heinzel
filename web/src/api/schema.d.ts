@@ -5944,6 +5944,11 @@ export interface components {
          */
         After: {
             /**
+             * As Of
+             * @description When its calendar was last read, such as 09:40, if that can't be read now: it may have changed.
+             */
+            as_of?: string | null;
+            /**
              * End
              * @description When it ends, in epoch seconds.
              */
@@ -6581,10 +6586,18 @@ export interface components {
          */
         CalendarAnswered: {
             /**
+             * Checked
+             * @description Whether its time was read again before the answer; false when it couldn't be.
+             * @default true
+             */
+            checked: boolean;
+            /**
              * Event
              * @description The invitation's id.
              */
             event: string;
+            /** @description Its times now, when they are not the ones you saw: nothing was answered. */
+            moved?: components["schemas"]["MovedTo"] | null;
             /**
              * Response
              * @description Your answer.
@@ -8548,6 +8561,11 @@ export interface components {
              * @description Lowest precedence first; environment variables override all.
              */
             files: components["schemas"]["ConfigFileInfo"][];
+            /**
+             * Ignored In Project
+             * @description What the project's `hz.toml` sets though a project can't, as section.key: it doesn't count.
+             */
+            ignored_in_project?: string[];
             /**
              * Settings
              * @description Every setting in effect.
@@ -12790,6 +12808,22 @@ export interface components {
             version: string;
         };
         /**
+         * MovedTo
+         * @description When an invitation is now.
+         */
+        MovedTo: {
+            /**
+             * End
+             * @description Its end, in epoch seconds.
+             */
+            end: number;
+            /**
+             * Start
+             * @description Its start, in epoch seconds.
+             */
+            start: number;
+        };
+        /**
          * NavEntry
          * @description Checked navigation metadata from one active provider, without running an operation.
          */
@@ -15044,6 +15078,12 @@ export interface components {
              */
             costs: "nothing" | "waits" | "focus" | "own" | "away";
             /**
+             * Key
+             * @description A digest of what goes out and moves with it. A stay-longer without a preview sends it back with `until`, and is made only while it would still do the same.
+             * @default
+             */
+            key: string;
+            /**
              * Late
              * @description How many meetings become late, the ones after the first included.
              * @default 0
@@ -15077,6 +15117,18 @@ export interface components {
              * @description What it costs, by title.
              */
             title?: string | null;
+            /**
+             * Until
+             * @description The new end, in epoch seconds, as it is shown; 0 where a preview comes.
+             * @default 0
+             */
+            until: number;
+            /**
+             * Without
+             * @description Which calendars can't be read, and what a stay-longer leaves alone for that.
+             * @default
+             */
+            without: string;
         };
         /**
          * ProcessActivity
@@ -15362,6 +15414,12 @@ export interface components {
              * @description The device's own id, random, made by the app.
              */
             device: string;
+            /**
+             * Linked
+             * @description Whether it belongs to a paired device, so that unpairing ends its pushes. False: remove it here if you no longer have it; it links itself when the app is next opened on it.
+             * @default true
+             */
+            linked: boolean;
             /**
              * Name
              * @description What the app calls the device, such as `iPhone`.
@@ -21802,6 +21860,11 @@ export interface components {
              */
             confirmed: boolean;
             /**
+             * End
+             * @description Its end as you saw it: one that moved is shown first.
+             */
+            end?: number | null;
+            /**
              * Event
              * @description The invitation's id, one occurrence.
              */
@@ -21812,6 +21875,11 @@ export interface components {
              * @enum {string}
              */
             response: "accepted" | "tentative" | "declined";
+            /**
+             * Start
+             * @description Its start as you saw it, in epoch seconds.
+             */
+            start?: number | null;
         };
         /** org_calendar_choose_Input */
         org_calendar_choose_Input: {
@@ -22247,6 +22315,7 @@ export type SchemaModelPolicyReview = components['schemas']['ModelPolicyReview']
 export type SchemaModelTestResult = components['schemas']['ModelTestResult'];
 export type SchemaModuleDoc = components['schemas']['ModuleDoc'];
 export type SchemaModuleInfo = components['schemas']['ModuleInfo'];
+export type SchemaMovedTo = components['schemas']['MovedTo'];
 export type SchemaNavEntry = components['schemas']['NavEntry'];
 export type SchemaNavSettings = components['schemas']['NavSettings'];
 export type SchemaNavigate = components['schemas']['Navigate'];

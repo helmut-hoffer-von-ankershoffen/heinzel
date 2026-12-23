@@ -4,6 +4,7 @@
     "asked": null,
     "countdown": {
       "after": {
+        "as_of": null,
         "end": 1796657100,
         "join": null,
         "kind": "focus",
@@ -21,30 +22,39 @@
       "prices": [
         {
           "costs": "focus",
+          "key": "",
           "late": 0,
           "minutes": 5,
           "people": 0,
           "says": "",
           "takes": 10,
-          "title": "Deep work"
+          "title": "Deep work",
+          "until": 0,
+          "without": ""
         },
         {
           "costs": "focus",
+          "key": "",
           "late": 0,
           "minutes": 10,
           "people": 0,
           "says": "",
           "takes": 15,
-          "title": "Deep work"
+          "title": "Deep work",
+          "until": 0,
+          "without": ""
         },
         {
           "costs": "focus",
+          "key": "",
           "late": 0,
           "minutes": 15,
           "people": 0,
           "says": "",
           "takes": 20,
-          "title": "Deep work"
+          "title": "Deep work",
+          "until": 0,
+          "without": ""
         }
       ],
       "rev": 0,
@@ -426,6 +436,7 @@
     },
     "attention": {
       "after": {
+        "as_of": null,
         "end": 1796657100,
         "join": null,
         "kind": "focus",
@@ -515,30 +526,39 @@
       "prices": [
         {
           "costs": "focus",
+          "key": "",
           "late": 0,
           "minutes": 5,
           "people": 0,
           "says": "",
           "takes": 10,
-          "title": "Deep work"
+          "title": "Deep work",
+          "until": 0,
+          "without": ""
         },
         {
           "costs": "focus",
+          "key": "",
           "late": 0,
           "minutes": 10,
           "people": 0,
           "says": "",
           "takes": 15,
-          "title": "Deep work"
+          "title": "Deep work",
+          "until": 0,
+          "without": ""
         },
         {
           "costs": "focus",
+          "key": "",
           "late": 0,
           "minutes": 15,
           "people": 0,
           "says": "",
           "takes": 20,
-          "title": "Deep work"
+          "title": "Deep work",
+          "until": 0,
+          "without": ""
         }
       ],
       "quiet": false,

@@ -14,6 +14,7 @@ from heinzel import __version__
 from heinzel.heads import mcp
 from heinzel.heads._exposure import MCP_HTTP, Exposed, exposed
 from heinzel.heads._served_tools import bind_served_tools
+from heinzel.heads.mcp._auth import with_readable_devices
 from heinzel.heads.mcp._skills import add_skills
 from heinzel.kernel import HeinzelError
 from heinzel.kernel.ai import _agents
@@ -149,6 +150,8 @@ def build(
     auth = None if verifier is None else http_auth(AuthSettings, AnyHttpUrl(mcp.NO_ISSUER), mcp.READ)
     instructions = mcp.INSTRUCTIONS if chat is None else mcp.CHAT_INSTRUCTIONS
     server = make_server(instructions, verifier, auth=auth, server_type=mcp.MCPServer)
+    if verifier is not None and tokens is not None:
+        with_readable_devices(server, tokens)
     if chat is not None:
         # The private pipe of one chat turn: a thin adapter over the turn's direct toolset and its one policy.
         selected = chat_toolset(kernel, chat, chat_tools)

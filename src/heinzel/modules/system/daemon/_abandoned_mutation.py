@@ -61,7 +61,7 @@ from typing import TYPE_CHECKING, cast
 from heinzel import HeinzelError
 from heinzel.kernel import Installation, installation_mutation_paths
 from heinzel.kernel._install_source import unrecorded_change
-from heinzel.modules.system.daemon._left_at_work import Process, at_work, born, members
+from heinzel.modules.system.daemon._left_at_work import Process, born, left_by, members
 from heinzel.modules.system.daemon._mutation_scope import MutationHandover
 from heinzel.modules.system.daemon._recovery_files import RecoveryFile, path_absent, recovery_file, rename_exclusive
 from heinzel.services.core._remembered import remembered
@@ -87,8 +87,8 @@ SCOPE_RELEASED_AFTER = timedelta(minutes=30)
 """A marker in this boot whose live owner no longer holds the lifecycle lock is abandoned only after this long, so a
 change that just failed has finished whatever it does after its scope (a rollback leaves its own gates) first."""
 WORK_LEFT_FOR = timedelta(minutes=15)
-"""How long after its beginning a change goes on without its hz, because of what that hz had started: as long as hz
-itself lets uv run (`COMMAND_TIMEOUT`). What is there after that hangs, and no job starts meanwhile."""
+"""How long a change goes on without its hz because of what that hz had started, from the beginning of the youngest of
+it: as long as hz itself lets uv run (`COMMAND_TIMEOUT`). What works longer hangs, and no job starts meanwhile."""
 OVERDUE = "owner-exited-work-overdue"
 """The evidence for that, in the receipt and in the log, once: the marker is archived."""
 _SCOPE_RELEASED_AFTER_NS = SCOPE_RELEASED_AFTER // timedelta(microseconds=1) * 1000
@@ -253,17 +253,22 @@ def _process_gone(owner: MutationOwner, marker: RecoveryFile, evidence: Evidence
     return None
 
 
-def _left_at_work(owner: MutationOwner, evidence: Evidence) -> bool:
+def _at_work_since(owner: MutationOwner, marker: RecoveryFile, evidence: Evidence) -> float | None:
+    """Since when the youngest process works that the owner had started, by the clock; None when none is left.
+
+    uv may be on its third try, long after the change began. While nobody can say what is left, that beginning counts.
+    """
     if owner.born is None or owner.group is None:
-        return False  # an older hz wrote the marker: nobody can say, and it counted as ended
-    return at_work(owner.born, owner.group, evidence.members)
+        return None  # an older hz wrote the marker: nobody can say, and it counted as ended
+    left = left_by(owner.born, owner.group, evidence.members)
+    return marker.modified_ns / 1e9 if left is None else max((process.since for process in left), default=None)
 
 
-def _overdue(marker: RecoveryFile, evidence: Evidence) -> bool:
-    """Whether the change began longer ago than what it left may take; so is one that a wrong clock began later."""
-    now = evidence.lifecycle_held_at_ns or time.time_ns()
-    began = remembered(marker.modified_ns / 1e9, now / 1e9)
-    return began is None or now / 1e9 - began >= WORK_LEFT_FOR.total_seconds()
+def _overdue(since: float, evidence: Evidence) -> bool:
+    """Whether what is left works longer than it may; so does what a wrong clock let begin later than now."""
+    now = (evidence.lifecycle_held_at_ns or time.time_ns()) / 1e9
+    began = remembered(since, now)
+    return began is None or now - began >= WORK_LEFT_FOR.total_seconds()
 
 
 def owner_ended(owner: MutationOwner, marker: RecoveryFile, evidence: Evidence) -> str | None:
@@ -283,9 +288,10 @@ def owner_ended(owner: MutationOwner, marker: RecoveryFile, evidence: Evidence) 
         return None
     gone = _process_gone(owner, marker, evidence)
     if gone is not None:
-        if not _left_at_work(owner, evidence):
+        since = _at_work_since(owner, marker, evidence)
+        if since is None:
             return gone
-        return OVERDUE if _overdue(marker, evidence) else None
+        return OVERDUE if _overdue(since, evidence) else None
     held_at = evidence.lifecycle_held_at_ns
     released = held_at is not None and held_at - marker.modified_ns >= _SCOPE_RELEASED_AFTER_NS
     return "scope-released" if released else None
@@ -356,8 +362,8 @@ def work_left(state: Path, observe: Callable[[], Evidence]) -> bool:
     evidence = observe()
     if evidence.current_boot is None or evidence.current_boot.lower() != owner.boot.lower():
         return False
-    gone = _process_gone(owner, marker, evidence) is not None
-    return gone and not _overdue(marker, evidence) and _left_at_work(owner, evidence)
+    since = _at_work_since(owner, marker, evidence) if _process_gone(owner, marker, evidence) is not None else None
+    return since is not None and not _overdue(since, evidence)
 
 
 def find_orphan(
