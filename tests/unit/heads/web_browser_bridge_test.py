@@ -104,6 +104,7 @@ def test_an_origin_shared_for_the_web_app_is_not_the_desktop(bridge, monkeypatch
         {**HELLO, "token": "wrong"},
         {**HELLO, "token": SESSION},
         {**HELLO, "token": TOKEN + "x"},
+        {**HELLO, "token": "\ud800" * 40},  # half a character: no bytes to compare
         {**HELLO, "token": None},
         {"token": TOKEN},
         {**HELLO, "version": 2},
@@ -557,6 +558,21 @@ def test_a_wrong_proof_opens_nothing(two, token, where):
     with connect(client) as mac:
         assert proven(mac, token, where) == {}
     assert not cookies.available
+
+
+@pytest.mark.parametrize(
+    "given", ["\ud800" * 64, "\u00e9" * 64, "0" * 64], ids=["half a character", "accents", "zeros"]
+)
+def test_what_is_no_proof_is_refused_without_an_error(two, given):
+    slots, cookies, client = two
+    slots.register(f"cookies:{COOKIES}")
+    with connect(client) as mac:
+        mac.send_text(json.dumps({"hello": "hz-browser-bridge", "version": 1, "nonce": NONCE}))
+        mac.receive_text()
+        mac.send_text(json.dumps({"proof": given}))
+        with pytest.raises(WebSocketDisconnect) as closed:
+            mac.receive_text()
+    assert (closed.value.code, cookies.available) == (1008, False)
 
 
 def test_nobody_proves_anything_while_no_app_has_registered(two):

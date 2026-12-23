@@ -36,7 +36,16 @@ OPEN_FIRST: Final = (
 NAMED_LIMIT: Final = 5000
 """Entries of a refused answer kept for the undo at most: 25 sites of Chrome's 180 cookies each, and some room."""
 
+NO_VALUES: Final = "The signed Mac app imports these cookies itself; a hand-over with cookie values is refused."
+"""Only a published hz that still runs after its files were replaced says this: it takes the name from here."""
+
 Send = Callable[[str, dict[str, JsonValue]], dict[str, JsonValue]]
+
+
+def app_decrypts(settings: object) -> bool:
+    """Always: hz has no way of its own any more. A published hz that still runs after its files were replaced asks."""
+    del settings
+    return True
 
 
 class AnswerRefusedError(HeinzelError):

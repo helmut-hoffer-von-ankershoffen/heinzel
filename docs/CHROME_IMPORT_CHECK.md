@@ -24,8 +24,8 @@ Not where your own Chrome is. Take one of these, on a Mac with Apple silicon and
 1. Install Google Chrome from its website and open it once.
 2. Install [uv](https://docs.astral.sh/uv/getting-started/installation/), the program that installs Heinzel.
 3. Open the app Terminal and enter these lines one after the other. Put the version you were asked to check in place
-   of `VERSION`, for example `0.9.99rc40`; version 0.9.99rc39 and older ones don't have this import. It must be a
-   published version, because only its signed app imports.
+   of `VERSION`; version 0.9.99rc41 and older ones don't have this import. It must be a published version, because only
+   its signed app imports.
 
     ```sh
     uv tool install heinzel==VERSION

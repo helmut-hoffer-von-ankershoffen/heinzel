@@ -72,7 +72,8 @@ test("both ends make the same proof", () => {
 
 test("whoever listens on hz's port gets nothing it could use, whatever it answers", async () => {
   const wrong = { nonce: THEIRS, proof: "0".repeat(64) };
-  for (const first of [{ ready: true, version: 1 }, wrong, { ...wrong, proof: "" }, { ...wrong, proof: 1 }, { nonce: THEIRS },
+  for (const first of [{ ready: true, version: 1 }, wrong, { ...wrong, proof: "" }, { ...wrong, proof: 1 }, { ...wrong, proof: "\u00e9".repeat(64) },
+    { nonce: THEIRS },
     { id: "1", command: "tabs", agent: AGENT, args: {} }, [], "not json"]) {
     const f = fixture();
     f.bridge.start();

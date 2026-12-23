@@ -36,7 +36,8 @@ export const PATIENCE_MS = 5000;
 /** That `side` (`hz` or `app`) knows `token`, for one connection at `where`; the same as `proof` in `_browser_bridge.py`. */
 export const bridgeProof = (token, side, where, nonce, theirs) => createHmac("sha256", token)
   .update(["heinzel-cookie-bridge-v1", side, where, nonce, theirs].join("\n")).digest("hex");
-const equal = (a, b) => typeof a === "string" && a.length === b.length && timingSafeEqual(Buffer.from(a), Buffer.from(b));
+// Only 64 hex digits are a proof: anything else could be as long in characters and not in bytes, which throws below.
+const equal = (a, b) => typeof a === "string" && /^[0-9a-f]{64}$/.test(a) && timingSafeEqual(Buffer.from(a), Buffer.from(b));
 const MAX_FRAME = 2 * 1024 * 1024;
 const MAX_RUNNING = 64;
 const KNOWN = new Set([...COMMANDS, ...COOKIE_COMMANDS]);

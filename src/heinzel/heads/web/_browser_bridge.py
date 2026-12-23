@@ -116,6 +116,7 @@ CODES: Final = frozenset(
 )
 _AGENT_ID: Final = re.compile(r"[A-Za-z0-9_.:-]{1,80}")
 _TOKEN: Final = re.compile(r"[A-Za-z0-9_-]{32,256}")
+_PROOF: Final = re.compile(r"[0-9a-f]{64}")
 _CONTROL: Final = re.compile(r"[\x00-\x1f\x7f]")
 _NAME_LENGTH: Final = 60
 _MESSAGE_LENGTH: Final = 500
@@ -495,7 +496,7 @@ async def _place_of(websocket: WebSocket, places: "dict[str, _Place]", where: st
     if hello.get("hello") != HELLO or hello.get("version") != VERSION or isinstance(hello.get("version"), bool):
         return None
     token, nonce = hello.get("token"), hello.get("nonce")
-    if set(hello) == {"hello", "version", "token"} and isinstance(token, str):
+    if set(hello) == {"hello", "version", "token"} and isinstance(token, str) and _TOKEN.fullmatch(token):
         old = places.get("tabs")
         return old if old is not None and not old.proven and old.admits(token) else None
     if set(hello) - {"place"} != {"hello", "version", "nonce"}:
@@ -528,6 +529,7 @@ async def _proven(websocket: WebSocket, place: "_Place", nonce: str, where: str)
     return (
         set(answer) == {"proof"}
         and isinstance(given, str)
+        and _PROOF.fullmatch(given) is not None
         and hmac.compare_digest(given.encode(), proof(token, "app", where, nonce, ours).encode())
         and place.admits(token)
     )
