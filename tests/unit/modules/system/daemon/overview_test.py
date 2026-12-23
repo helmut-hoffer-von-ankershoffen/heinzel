@@ -9,6 +9,7 @@ import pytest
 from heinzel.kernel import ProcessOutcome
 from heinzel.modules.system.daemon import _overview
 from heinzel.modules.system.daemon._units import systemd_paths
+from heinzel.testing import scaled
 
 pytestmark = pytest.mark.unit
 
@@ -68,7 +69,7 @@ def test_builtin_registration_exposes_local_observer(make_kernel):
 
     kernel = make_kernel(builtins=True)
     assert (
-        kernel.resolve_builtin_service(DaemonOverview, "system.daemon").observe(time.monotonic() + 0.2).state
+        kernel.resolve_builtin_service(DaemonOverview, "system.daemon").observe(time.monotonic() + scaled(30)).state
         == "not installed"
     )
 

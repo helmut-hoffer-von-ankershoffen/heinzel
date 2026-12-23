@@ -66,7 +66,7 @@ class Stuck(Models):
     """Its own `test` blocks the thread it runs on, as a careless plugin's synchronous call does."""
 
     def test(self, model_id: str) -> AccessTest:
-        RELEASE.wait(scaled(30))
+        RELEASE.wait(scaled(60))
         return AccessTest(ok=True, detail="late")
 
 
@@ -96,7 +96,7 @@ def test_each_model_answers_fails_or_times_out_and_is_kept_for_the_picker(tmp_pa
     hung = option(tmp_path, adapter, timeout=0.3)[0].test_model(
         "slow"
     )  # unscaled: the product limit, named in the answer
-    assert time.monotonic() - started < 2.5, "bounded by its timeout"
+    assert time.monotonic() - started < scaled(20), "bounded by its timeout"
     assert (hung.ok, hung.model) == (False, "slow")
     assert hung.detail == "no answer within 0.3s"
     assert marked(found) == {"ok": True, "boom": False, "slow": False, "gone": False}
@@ -135,7 +135,7 @@ def test_a_plugins_own_test_that_blocks_its_thread_is_cut_off(tmp_path):
     try:
         started = time.monotonic()
         result = access.test_model("ok")
-        assert time.monotonic() - started < 2.5
+        assert time.monotonic() - started < scaled(20)
         assert (result.ok, result.detail) == (False, "no answer within 0.2s")
         assert marked(found)["ok"] is False
     finally:

@@ -11,7 +11,7 @@ from pathlib import Path
 import pytest
 import yaml
 
-from heinzel.testing import scaled
+from heinzel.testing import process_hang
 
 pytestmark = pytest.mark.unit
 REPO = Path(__file__).resolve().parents[2]
@@ -43,7 +43,7 @@ def test_browser_setup_installs_both_engines_and_only_linux_system_packages(tmp_
         capture_output=True,
         text=True,
         check=True,
-        timeout=scaled(10),
+        timeout=process_hang(),
     )
     expected = ["exec", "playwright-core", "install"]
     if platform == "Linux":
@@ -148,7 +148,7 @@ def test_docs_browser_dependencies_use_primary_archive_without_changing_signed_p
     mirrored.write_text(mirror_sources)
     for fixture in (mirrors, mirrored):
         result = subprocess.run(
-            ["sed", command[3], str(fixture)], check=True, capture_output=True, text=True, timeout=scaled(5)
+            ["sed", command[3], str(fixture)], check=True, capture_output=True, text=True, timeout=process_hang()
         )
         fixture.write_text(result.stdout)
     assert mirrors.read_text() == "https://archive.ubuntu.com/ubuntu/\nhttp://archive.ubuntu.com/ubuntu/\n"
@@ -157,14 +157,14 @@ def test_docs_browser_dependencies_use_primary_archive_without_changing_signed_p
     sources.write_text(source)
     # Execute the actual workflow substitution against a private fixture, without sudo or host changes.
     result = subprocess.run(
-        ["sed", command[3], str(sources)], check=True, capture_output=True, text=True, timeout=scaled(5)
+        ["sed", command[3], str(sources)], check=True, capture_output=True, text=True, timeout=process_hang()
     )
     sources.write_text(result.stdout)
     assert sources.read_text() == source.replace(
         "http://azure.archive.ubuntu.com/ubuntu", "https://archive.ubuntu.com/ubuntu"
     )
     result = subprocess.run(
-        ["sed", command[3], str(sources)], check=True, capture_output=True, text=True, timeout=scaled(5)
+        ["sed", command[3], str(sources)], check=True, capture_output=True, text=True, timeout=process_hang()
     )
     sources.write_text(result.stdout)
     assert sources.read_text().count("https://archive.ubuntu.com/ubuntu") == 1
@@ -250,10 +250,9 @@ def _browser_setup(tmp_path, *, fail_first, mirrors, hang_first=False, first_att
     calls = tmp_path / "calls"
     recorder = tmp_path / "record.py"
     # The bounded first attempt runs scripts/bounded_attempt.py's fixed `uv run --quiet --script scripts/web_build.py
-    # exec ...`; this uv hands what follows the script to the same recorder.
-    (commands / "uv").write_text(
-        f'#!/bin/sh\nshift 4\nexec {shlex.quote(sys.executable)} {shlex.quote(str(recorder))} "$@"\n'
-    )
+    # exec ...`; this uv hands what follows the script to the same recorder, or trickles until it is stopped.
+    record = f'shift 4\nexec {shlex.quote(sys.executable)} {shlex.quote(str(recorder))} "$@"'
+    (commands / "uv").write_text(f"#!/bin/sh\n{'exec sleep 600' if hang_first else record}\n")
     (commands / "uv").chmod(0o700)
     recorder.write_text(
         "import os, sys\n"
@@ -262,8 +261,6 @@ def _browser_setup(tmp_path, *, fail_first, mirrors, hang_first=False, first_att
         "before = calls.read_text() if calls.exists() else ''\n"
         "count = len(before.splitlines())\n"
         "calls.write_text(before + ' '.join(sys.argv[1:]) + '\\n')\n"
-        f"if count == 0 and {hang_first!r}:\n"
-        "    import time; time.sleep(60)\n"
         f"sys.exit(100 if count == 0 and {fail_first!r} else 0)\n"
     )
     return subprocess.run(
@@ -280,7 +277,7 @@ def _browser_setup(tmp_path, *, fail_first, mirrors, hang_first=False, first_att
         capture_output=True,
         text=True,
         check=False,
-        timeout=scaled(20),
+        timeout=process_hang(),
     ), calls
 
 
@@ -313,9 +310,8 @@ def test_a_ci_install_that_trickles_is_stopped_and_tried_again_with_the_azure_mi
     mirrors.write_text("https://archive.ubuntu.com/ubuntu/\tpriority:1\n")
     result, calls = _browser_setup(tmp_path, fail_first=False, hang_first=True, mirrors=mirrors, first_attempt=1)
     assert result.returncode == 0, result.stderr
-    assert "no result after 1 s" in result.stderr
+    assert "no result after 1 s" in result.stderr  # the first attempt, the only one that goes through uv
     assert calls.read_text().splitlines() == [
-        "exec playwright-core install --with-deps chromium webkit",
         "dpkg --configure -a",
         "exec playwright-core install --with-deps chromium webkit",
     ]

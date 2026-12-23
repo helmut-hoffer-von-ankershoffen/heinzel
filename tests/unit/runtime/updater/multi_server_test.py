@@ -19,8 +19,13 @@ from tests.unit.runtime.lifecycle.ui_refresh_test import _restartable
 pytestmark = [pytest.mark.unit, pytest.mark.timeout(10)]
 
 
+@pytest.fixture(autouse=True)
+def _nothing_really_waits(monkeypatch):
+    """Days pass on these clocks and none on the machine's."""
+    monkeypatch.setattr(time, "sleep", lambda seconds: pytest.fail(f"really waited {seconds} s"))
+
+
 def test_v2oga_servers_older_than_the_installation_restart_into_it_and_hold_nobody_back(make_kernel, tmp_path):
-    began = time.monotonic()
     world = installation(
         tmp_path / "world",
         servers=[
@@ -38,11 +43,9 @@ def test_v2oga_servers_older_than_the_installation_restart_into_it_and_hold_nobo
     for kind, calls, status in runs:
         assert calls == {"restart": 1, "update": 0}, kind  # restarts into the installed hz; never applies
         assert (status.message, status.core) == (None, None), kind  # no failure for the others to wait on
-    assert time.monotonic() - began < 1
 
 
 def test_5fmt6_a_restart_without_the_control_channel_restarts_the_job_through_its_manager(tmp_path):
-    began = time.monotonic()
     world = installation(
         tmp_path / "world",
         servers=[
@@ -70,4 +73,3 @@ def test_5fmt6_a_restart_without_the_control_channel_restarts_the_job_through_it
     assert fresh.pid not in {None, stale.pid}
     assert world.running(web_server) == "0.9.52"
     assert world.running(desktop_server) == "0.9.52"  # another server on the state folder is not touched
-    assert time.monotonic() - began < 1

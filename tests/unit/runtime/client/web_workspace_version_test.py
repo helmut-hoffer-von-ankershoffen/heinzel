@@ -446,7 +446,7 @@ def test_unreadable_receipt_or_settings_leave_source_and_channel_unknown():
     assert (result.version, result.source, result.channel) == ("0.9.58", None, None)
 
 
-def _until(read, done, *, seconds=5.0):
+def _until(read, done, *, seconds=30.0):
     deadline = time.monotonic() + seconds
     while True:
         value = read()

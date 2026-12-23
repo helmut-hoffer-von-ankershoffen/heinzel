@@ -10,7 +10,7 @@ from types import SimpleNamespace
 import pytest
 import yaml
 
-from heinzel.testing import scaled
+from heinzel.testing import process_hang
 
 pytestmark = pytest.mark.unit
 ROOT = Path(__file__).resolve().parents[2]
@@ -131,7 +131,7 @@ def test_hosted_coverage_allows_twenty_minutes_for_each_measured_part(monkeypatc
         ["make", "-n", "test-cover", "PARALLEL_WORKERS=4", "COVERAGE_SESSION_TIMEOUT=1200"],
         cwd=ROOT,
         text=True,
-        timeout=scaled(10),
+        timeout=process_hang(),
     )
     assert f"{selected} -q --session-timeout=1200" in plan
     assert f"mv .coverage .coverage.{part}" in plan
@@ -155,7 +155,7 @@ def test_the_coverage_job_judges_the_combined_data_of_every_part():
         < order.index("Require every measured part to have passed")
         < order.index("Enforce coverage and record the measured total")
     )
-    plan = subprocess.check_output(["make", "-n", "coverage-combine"], cwd=ROOT, text=True, timeout=scaled(10))
+    plan = subprocess.check_output(["make", "-n", "coverage-combine"], cwd=ROOT, text=True, timeout=process_hang())
     assert "coverage combine" in plan
     assert "coverage erase" not in plan
 
@@ -171,7 +171,7 @@ def test_coverage_fails_unless_every_measuring_job_passed(result, code):
         env={"PATH": os.environ["PATH"], "PARTS": result},
         check=False,
         capture_output=True,
-        timeout=scaled(10),
+        timeout=process_hang(),
     )
     assert run.returncode == code
 
@@ -238,7 +238,7 @@ def test_python_sync_adds_only_existing_build_group_for_unit_bearing_cells(tmp_p
         ["/bin/bash", "-eu", "-c", command],
         env={"PATH": str(tmp_path), "CI_NODE_GROUP_ARGUMENT": "" if level == "integration" else "--group=build"},
         check=True,
-        timeout=scaled(2),
+        timeout=process_hang(),
     )
     expected = ["sync", "--frozen", "--no-build", "--no-dev", "--group", "test"]
     if level != "integration":
@@ -292,7 +292,7 @@ def _workers(cpus, *arguments):
     outer = {"MAKEFLAGS", "MFLAGS", "MAKELEVEL", "PARALLEL_WORKERS", "WORKER_CAP"}
     env = {name: value for name, value in os.environ.items() if name not in outer}
     return subprocess.check_output(
-        ["make", "-f", "-", *arguments], input=probe, cwd=ROOT, env=env, text=True, timeout=scaled(10)
+        ["make", "-f", "-", *arguments], input=probe, cwd=ROOT, env=env, text=True, timeout=process_hang()
     ).strip()
 
 

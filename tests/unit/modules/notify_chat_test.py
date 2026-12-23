@@ -86,7 +86,7 @@ def _emit(service: NotifyService, key: str = "draft:1", **values: object):
     )
 
 
-def _wait_for(predicate, seconds: float = 5.0) -> None:
+def _wait_for(predicate, seconds: float = 30.0) -> None:
     deadline = time.monotonic() + seconds
     while not predicate():
         if time.monotonic() > deadline:

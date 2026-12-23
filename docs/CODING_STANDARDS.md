@@ -126,12 +126,21 @@ The `heinzel.testing` pytest plugin enforces the markers and the timeouts below,
 | `e2e` | Complete workflows as a user runs them (`uv tool install`, `hz system plugin add`) | Everything real | Yes | 120 s, or longer set on the test; ≥ 5 min ⇒ also `long_running` |
 
 A unit test is judged by the CPU time it used, with the child processes it waited for, so a stalled machine turns none
-red. When only its wall time is over 5 s, it runs once more with fresh fixtures: over 5 s again and it fails, for it sleeps or waits;
-otherwise it passes and the summary names it. `@pytest.mark.timeout(N)` on a unit test sets N in place of the 5 s.
+red. When only its wall time is over 5 s, it runs once more with fresh fixtures: over 5 s again and it fails, for it
+sleeps or waits; otherwise it passes and the summary names it. On your own machine, at a load of more than 1.5 per CPU,
+it is only named: there CI tells. `@pytest.mark.timeout(N)` on a unit test sets N in place of the 5 s.
 
 An integration test is judged the same way, with its 15 s or its own N. It may run processes side by side, so it is too
-slow only when both its CPU time and its wall time are over the limit. A process it runs to its end gets
-`timeout=process_hang()` from `heinzel.testing`: that limit ends a hang and never judges speed.
+slow only when both its CPU time and its wall time are over the limit.
+
+A process that a unit or integration test runs to its end gets `timeout=process_hang()` from `heinzel.testing`: that limit
+ends a hang and never judges speed. A short limit belongs only to the code under test. Then nothing may have to win a race
+against it: let the limit pass when the test says so, with a clock of its own.
+
+GitHub's Linux takes up to three times the CPU time of a Mac. So the end of every run names the tests above 30 % of their
+limit, and in Core, whose `pyproject.toml` sets `hz_cheap_tests`, a new or changed one above 40 % fails on your machine.
+A test that `origin/main` has like this, in any file, is only named. Simulate fewer hours, take larger steps or share one
+fixture, and keep what the test proves. Never raise its limit for that.
 
 - File names end in `_test.py` and mirror `src/`: `tests/unit/kernel/kernel_test.py` tests `src/heinzel/kernel/_kernel.py`.
 - Arrange–act–assert, one behaviour per test, names that state the behaviour:

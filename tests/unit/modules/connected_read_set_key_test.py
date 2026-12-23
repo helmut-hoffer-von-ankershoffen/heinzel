@@ -87,7 +87,7 @@ def test_concurrent_initialization_yields_one_owner_key(connected):
 
     def run():
         with current.local("cli"):
-            barrier.wait(timeout=scaled(3))
+            barrier.wait(timeout=scaled(30))
             return input_receipt_key(current, create=True)
 
     with ThreadPoolExecutor(max_workers=2) as pool:

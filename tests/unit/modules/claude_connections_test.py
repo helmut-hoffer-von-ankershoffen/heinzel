@@ -33,7 +33,7 @@ from heinzel.modules.system.claude._models import FoundServer
 from heinzel.modules.system.claude._switch import SwitchStore
 from heinzel.modules.system.runner.chat._service import ChatService
 from heinzel.modules.system.runner.chat._store import ChatStore
-from heinzel.testing import scaled
+from heinzel.testing import process_hang, scaled
 from tests.fixtures.local_http import LoopbackThreadingHTTPServer
 
 pytestmark = pytest.mark.unit
@@ -349,7 +349,7 @@ class _Http(BaseHTTPRequestHandler):
             self.send_header("Content-Type", "text/event-stream")
             self.end_headers()
             with contextlib.suppress(BrokenPipeError, ConnectionResetError):  # hz closes it at the deadline
-                for _ in range(20):  # a comment line every 0.3 s, never an answer
+                for _ in range(400):  # a comment line every 0.3 s, never an answer
                     self.wfile.write(b": still here\n")
                     self.wfile.flush()
                     time.sleep(0.3)  # unscaled: the keep-alive interval must stay under the read timeout
@@ -357,7 +357,7 @@ class _Http(BaseHTTPRequestHandler):
         if method == "tools/call" and body["params"]["name"] == "slow-headers":
             with contextlib.suppress(BrokenPipeError, ConnectionResetError):  # hz closes it at the deadline
                 self.wfile.write(b"HTTP/1.1 200 OK\r\n")
-                for index in range(20):  # a header line every 0.3 s, never the blank line that ends them
+                for index in range(400):  # a header line every 0.3 s, never the blank line that ends them
                     self.wfile.write(f"X-Still-Here-{index}: yes\r\n".encode())
                     self.wfile.flush()
                     time.sleep(0.3)  # unscaled: each line must arrive within the per-read timeout
@@ -427,8 +427,8 @@ def started(log: Path) -> list[dict[str, object]]:
     return [e for e in entries(log) if "start" in e]
 
 
-def gone(pid: int, seconds: float = 5.0) -> bool:
-    deadline = time.monotonic() + seconds
+def gone(pid: int) -> bool:
+    deadline = time.monotonic() + process_hang()
     while time.monotonic() < deadline:
         try:
             os.kill(pid, 0)
@@ -524,7 +524,7 @@ def test_a_chatty_server_is_stopped_at_one_deadline(tmp_path, store, log, monkey
     try:
         began = time.monotonic()
         assert found.tools() == []
-        assert time.monotonic() - began < 4  # notifications every 0.3 s never extend the deadline
+        assert time.monotonic() - began < scaled(30)  # notifications, which never end, never extend the deadline
         (row,) = found.status()
         assert row.problem is not None
         assert "did not answer" in row.problem
@@ -540,7 +540,7 @@ def test_a_flooding_server_is_stopped(tmp_path, store, log, monkeypatch):
     found = FoundConnections(home, store, environ={"FAKE_TOKEN": SECRET})
     try:
         assert found.tools()
-        deadline = time.monotonic() + 3
+        deadline = time.monotonic() + process_hang()
         while any(row.running for row in found.status()) and time.monotonic() < deadline:
             time.sleep(scaled(0.05))
         assert not any(row.running for row in found.status())  # stopped by hz, its output never read past the cap
@@ -575,7 +575,7 @@ def test_a_trickling_http_stream_is_cut_at_one_deadline(tmp_path, store, http_ur
         began = time.monotonic()
         with pytest.raises(HeinzelError, match="did not answer"):
             found.call("code-user:remote", "trickle", {})
-        assert time.monotonic() - began < 3
+        assert time.monotonic() - began < scaled(30)  # the server goes on for two minutes
     finally:
         found.stop_all()
 
@@ -591,7 +591,7 @@ def test_trickling_http_headers_are_cut_at_the_same_deadline(tmp_path, store, ht
         began = time.monotonic()
         with pytest.raises(HeinzelError, match="did not answer"):
             found.call("code-user:remote", "slow-headers", {})
-        assert time.monotonic() - began < 3
+        assert time.monotonic() - began < scaled(30)  # the server goes on for two minutes
     finally:
         found.stop_all()
 
