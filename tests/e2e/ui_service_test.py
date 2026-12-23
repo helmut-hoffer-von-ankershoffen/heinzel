@@ -93,7 +93,8 @@ if interrupt == 'snapshot':
 
 def runner(command, environment=None):
     install = command[1:3] == ['tool', 'install']
-    result = _run([*command, '--no-index', '--find-links', str(wheels)] if install else command, environment)
+    asks = install or command[1:3] == ['pip', 'compile']  # the look for the announced versions before it
+    result = _run([*command, '--no-index', '--find-links', str(wheels)] if asks else command, environment)
     if install and result.returncode == 0:
         os.kill(os.getpid(), signal.SIGKILL)
     return result

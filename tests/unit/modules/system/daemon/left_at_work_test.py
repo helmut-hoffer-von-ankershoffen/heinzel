@@ -76,8 +76,14 @@ def test_a_change_goes_on_as_long_as_its_uv_does(service, started):
     assert not lifecycle.working()
 
 
+UP_FOR = 3_600 * 10**9
+"""An hour: a runner that started minutes ago has no change that began a quarter of an hour ago."""
+
+
 @pytest.mark.parametrize("began", ["a moment", "too long", "tomorrow, by a wrong clock"])
-def test_what_hangs_holds_the_jobs_for_a_quarter_of_an_hour_at_most(service, started, began):
+def test_what_hangs_holds_the_jobs_for_a_quarter_of_an_hour_at_most(service, started, began, monkeypatch):
+    boot = abandoned.host_boot()[0]
+    monkeypatch.setattr(service, "_host_boot", lambda: (boot, time.time_ns() - UP_FOR))
     marker = service.state_dir / "mutation-pending.json"
     hz = started([sys.executable, "-c", HZ, str(marker)])
     hz.stdout.readline()
