@@ -5736,6 +5736,7 @@ $ hz ui attach [OPTIONS]
 
 * `--json`: Print JSON.
 * `--bridge-token-stdin`: Read the desktop app&#x27;s browser-bridge token from standard input and register it.
+* `--cookie-bridge-token-stdin`: Read the Mac app&#x27;s bridge token from standard input; registered only while the feature app_cookie_import is on, else ignored. The Mac app&#x27;s bridge serves the Chrome cookie import alone.
 * `--help`: Show this message and exit.
 
 ### `hz ui browser`

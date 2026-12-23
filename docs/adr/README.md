@@ -173,6 +173,7 @@ Status says whether we agreed. The second line of the Status column says whether
 | [0186](0186-a-small-private-write-may-save-on-the-click-that-asked-for-it.md) A small private write may save on the click that asked for it | proposed · 17 Dec<br>built | [#1302](https://github.com/helmut-hoffer-von-ankershoffen/heinzel/pull/1302) |
 | [0187](0187-a-plugin-view-may-ask-a-read-by-key.md) A plugin view may ask a declared read by key | proposed · 17 Dec<br>planned |  |
 | [0188](0188-a-view-refetches-when-its-source-says-it-changed.md) A view refetches when its source says it changed | proposed · 17 Dec<br>planned |  |
+| [0189](0189-the-signed-mac-app-reads-chromes-key-and-imports-the-cookies-itself.md) The signed Mac app reads Chrome's key and imports the cookies itself | proposed · 20 Dec<br>partial |  |
 | [0190](0190-an-invitation-asks-once-and-waits-in-the-calendar.md) An invitation asks once and then waits in the calendar | proposed · 22 Dec<br>partial |  |
 | [0191](0191-ending-is-easy-and-what-comes-next-decides-the-choices.md) Ending is easy, and what comes next decides the choices | proposed · 22 Dec<br>partial |  |
 
