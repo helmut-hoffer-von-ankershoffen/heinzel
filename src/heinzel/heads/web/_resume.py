@@ -109,8 +109,8 @@ def _links(value: object) -> "list[Handed]":
     found: list[Handed] = []
     for entry in cast("list[object]", value):
         match entry:
-            case [str() as key, [*devices]] if all(isinstance(device, str) for device in devices):
-                found.append((key, tuple(cast("list[str]", devices))))
+            case [str() as key, [*held], [*makers]] if all(isinstance(device, str) for device in held + makers):
+                found.append((key, tuple(cast("list[str]", held)), tuple(cast("list[str]", makers))))
             case _:
                 continue
     return found

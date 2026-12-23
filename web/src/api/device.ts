@@ -97,36 +97,38 @@ export async function deviceHoldings(
   }
 }
 
-let linkMade: { session: string; token: string } | undefined;
+let linkMade: { session: string; token: string; at: number } | undefined;
+/** A link nobody opened ends after an hour, so one that is still on screen is made again halfway. */
+export const LINK_AGAIN_MS = 30 * 60_000;
 
 /**
  * The token for a sign-in link this person hands on: one of its own, so removing the device that uses it signs nobody
- * else out. Made once per page and session; this page's own token when the host can't make one.
+ * else out. The same one for a while; this page's own token when an older host can't make one. Throws the host's words
+ * when it says why there can't be another.
  */
 export async function linkToken(
   fetcher: typeof fetch = (request) => globalThis.fetch(request),
 ): Promise<string | null> {
   const session = sessionToken();
-  if (session && linkMade?.session === session) return linkMade.token;
-  if (session) {
-    try {
-      const answer = await fetcher(
-        new Request(`${window.location.origin}/api/_web/link`, {
-          method: "POST",
-          headers: { Authorization: `Bearer ${session}` },
-          signal: AbortSignal.timeout(5000),
-        }),
-      );
-      const made = answer.ok ? ((await answer.json()) as { token?: unknown }).token : null;
-      if (typeof made === "string" && made) {
-        linkMade = { session, token: made };
-        return made;
-      }
-    } catch {
-      // An older or unreachable host: this page's own token works as it always did.
-    }
+  if (!session) return token();
+  if (linkMade?.session === session && Date.now() - linkMade.at < LINK_AGAIN_MS) return linkMade.token;
+  let answer: Response;
+  try {
+    answer = await fetcher(
+      new Request(`${window.location.origin}/api/_web/link`, {
+        method: "POST",
+        headers: { Authorization: `Bearer ${session}` },
+        signal: AbortSignal.timeout(5000),
+      }),
+    );
+  } catch {
+    return token(); // unreachable: this page's own token works as it always did
   }
-  return token();
+  const said = (await answer.json().catch(() => null)) as { token?: unknown; error?: unknown } | null;
+  if (answer.status === 409 && typeof said?.error === "string") throw new Error(said.error);
+  if (!answer.ok || typeof said?.token !== "string" || !said.token) return token();
+  linkMade = { session, token: said.token, at: Date.now() };
+  return said.token;
 }
 
 /**

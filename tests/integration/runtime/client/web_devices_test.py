@@ -144,7 +144,8 @@ def test_a_device_unused_for_a_month_stops_working(tmp_path):
     assert devices.check(token) is not None
     now[0] += timedelta(days=31)
     assert devices.check(token) is None
-    assert devices.standing(devices.paired()[0].id) == "unused"
+    [old] = devices.paired()
+    assert devices.standing([old.id, "removed"]) == {old.id: "unused", "removed": "gone"}
     assert devices.unused() == []  # one look is not enough
     now[0] += timedelta(hours=23)
     assert devices.unused() == []
@@ -349,7 +350,7 @@ def test_assembled_app_uses_live_origin_and_device_hooks(make_kernel, monkeypatc
         assert result.status_code == 200
         device_headers = {"Authorization": f"Bearer {result.json()['token']}"}
         assert client.get("/api/lifecycle", headers=device_headers).status_code == 200
-        assert paired.revoke("all")
+        assert paired.revoke(result.json()["id"])
         assert client.get("/api/lifecycle", headers=device_headers).status_code == 401
         assert client.get("/api/lifecycle", headers=headers).status_code == 401  # the session it paired with goes too
         headers = {"Authorization": f"Bearer {other}"}

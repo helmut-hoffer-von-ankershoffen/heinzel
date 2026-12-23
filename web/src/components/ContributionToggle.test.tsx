@@ -616,6 +616,15 @@ describe("authenticated URL copy", () => {
     expect(clipboard).toHaveBeenLastCalledWith(`${ORIGIN}/#token=a-link-of-its-own`);
   });
 
+  it("says why there can't be another link, and offers the address without a sign-in", async () => {
+    vi.mocked(fetch).mockImplementation(async () =>
+      Response.json({ error: "50 devices are signed in with links of their own." }, { status: 409 }),
+    );
+    show(control({ checked: true, url: ORIGIN, sign_in_url: ORIGIN }));
+    expect(await screen.findByRole("alert")).toHaveTextContent("50 devices are signed in with links of their own.");
+    expect(screen.getByRole("link", { name: "Open" })).toHaveAttribute("href", `${ORIGIN}/`);
+  });
+
   it("joins the surrounding pane's actions to Share and Open in one bottom row", () => {
     const value = control({ checked: true, url: ORIGIN, sign_in_url: ORIGIN });
     const { container } = render(

@@ -307,6 +307,33 @@ def test_the_command_line_asks_first_and_names_what_goes_and_what_stays(make_ker
     assert len(devices.paired()) == (0 if answer == "y" else 1)
 
 
+@pytest.mark.parametrize("others", [False, True])
+def test_removing_all_ends_a_link_nobody_opened_also_when_nothing_is_paired(world, make_kernel, monkeypatch, others):
+    app, devices, _, _ = world
+    monkeypatch.setattr(web, "devices_for_user", lambda: devices)
+    monkeypatch.setattr(web, "tokens_for_user", lambda: McpTokens(devices.directory))
+    client = TestClient(app)
+    idle = client.post("/api/_web/link", headers=bearer(TOKEN)).json()["token"]
+    phone = signed_in(client, "Phone")[0] if others else TOKEN
+    done = CliHarness(make_kernel(builtins=True)).invoke(["ui", "serve", "--revoke", "all"])
+    assert done.exit_code == 0, done.output
+    assert "Every sign-in link made so far has ended too" in done.output
+    for token in (idle, phone, TOKEN):
+        assert client.get("/api/system/info", headers=bearer(token)).status_code == 401
+    assert devices.paired() == []
+
+
+def test_the_sixty_first_link_still_signs_a_new_phone_in(world):
+    app, _, _, _ = world
+    client = TestClient(app)
+    _, _, browser = signed_in(client, "Safari on macOS")
+    for _ in range(60):
+        link = client.post("/api/_web/link", headers=bearer(TOKEN)).json()["token"]
+        assert client.put("/api/_web/device", headers=bearer(link), json={"token": browser}).status_code == 200
+    phone, _, _ = signed_in(client, "New iPhone")
+    assert client.get("/api/system/info", headers=bearer(phone)).status_code == 200
+
+
 def test_a_script_is_not_asked_and_still_told(make_kernel, monkeypatch, tmp_path):
     devices, tokens = Devices(tmp_path / "web"), McpTokens(tmp_path / "mcp")
     monkeypatch.setattr(web, "devices_for_user", lambda: devices)

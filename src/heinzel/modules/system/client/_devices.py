@@ -26,7 +26,7 @@ import json
 import os
 import re
 import secrets
-from collections.abc import Callable, Generator
+from collections.abc import Callable, Generator, Iterable
 from contextlib import contextmanager
 from dataclasses import asdict
 from datetime import UTC, datetime, timedelta
@@ -53,6 +53,7 @@ PRIVATE_FILE = 0o600
 HEX_64_PATTERN = r"^[0-9a-f]{64}$"
 HEX_32_PATTERN = r"^[0-9a-f]{32}$"
 DEVICES_FILENAME = "devices.json"
+LINKS_FILENAME = "links-ended"
 MAX_EARLIER = 2
 SHARED_SIGN_IN = "iCloud sign-in"
 """What the Mac app calls the sign-in it shares with the person's other devices (`CloudSignInPlan.deviceName`)."""
@@ -531,8 +532,8 @@ class Devices:
             devices = self._read(folder)
         return stands(devices, device_id, since, self._clock())
 
-    def standing(self, device_id: str) -> Standing:
-        """What became of `device_id`; read strictly, as `still_paired`.
+    def standing(self, device_ids: Iterable[str]) -> dict[str, Standing]:
+        """What became of each of these devices, in one look; read strictly, as `still_paired`.
 
         Raises:
             HeinzelError: If the store is damaged or unsafe.
@@ -540,16 +541,37 @@ class Devices:
         """
         with self._folder() as folder:
             devices = self._read(folder)
-        return standing(devices, device_id, self._clock())
+        now = self._clock()
+        return {device_id: standing(devices, device_id, now) for device_id in device_ids}
 
     def revoke(self, which: str) -> list[Device]:
-        """Remove the device `which` (an id), or every one with `all`; the ones removed."""
+        """Remove the device `which` (an id), or every one with `all`; the ones removed.
+
+        `all` also ends the sign-in links nobody paired with, in the server that made them.
+        """
         with self._locked() as folder:
             devices = self._read(folder)
+            if which == "all":
+                self._replace(folder, LINKS_FILENAME, secrets.token_hex(16).encode())
             gone = [d for d in devices if which in {"all", d.id}]
             if gone:
                 self._write(folder, [d for d in devices if d not in gone])
         return gone
+
+    def links_ended(self) -> str:
+        """Something that differs after every `revoke("all")`; empty before the first. Read strictly.
+
+        Raises:
+            HeinzelError: If the file is unsafe.
+            OSError: If it can't be read.
+        """
+        with self._folder() as folder:
+            try:
+                descriptor = CurrentUser.open_private(folder, LINKS_FILENAME, os.O_RDONLY)
+            except FileNotFoundError:
+                return ""
+            with os.fdopen(descriptor, "rb") as handle:
+                return handle.read(64).hex()
 
     def unused(self) -> list[Device]:
         """The devices whose pairing went unused too long, once two looks a day apart found it so.
@@ -612,6 +634,10 @@ class Devices:
         if len(data) > MAX_STORE_BYTES:
             msg = "The paired device store exceeds its safe size; no change was saved"
             raise HeinzelError(msg)
+        self._replace(folder, DEVICES_FILENAME, data)
+
+    @staticmethod
+    def _replace(folder: int, name: str, data: bytes) -> None:
         partial = f".devices-{secrets.token_hex(12)}"
         descriptor = CurrentUser.open_private(folder, partial, os.O_WRONLY | os.O_CREAT | os.O_EXCL)
         try:
@@ -619,7 +645,7 @@ class Devices:
                 handle.write(data)
                 handle.flush()
                 os.fsync(handle.fileno())
-            os.replace(partial, DEVICES_FILENAME, src_dir_fd=folder, dst_dir_fd=folder)
+            os.replace(partial, name, src_dir_fd=folder, dst_dir_fd=folder)
             os.fsync(folder)
         finally:
             with contextlib.suppress(FileNotFoundError):

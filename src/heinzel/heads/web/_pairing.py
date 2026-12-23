@@ -26,7 +26,7 @@ from starlette.background import BackgroundTask
 from heinzel.heads import _kit
 from heinzel.heads.web._sign_ins import SignIns
 from heinzel.heads.web._widget_fence_routes import paired_token
-from heinzel.kernel import NoticeKind, Notifications
+from heinzel.kernel import HeinzelError, NoticeKind, Notifications
 from heinzel.kernel._logging import log_event
 from heinzel.modules.system.client import SHARED_SIGN_IN, DeviceAccess, McpToken
 
@@ -37,6 +37,7 @@ if TYPE_CHECKING:
 log = logging.getLogger(__name__)
 
 FORBIDDEN = 403
+CONFLICT = 409
 EVERY_SECONDS = 3600.0
 FIRST_SECONDS = 60.0
 """How long after its start the server looks first: a start has more urgent work."""
@@ -110,7 +111,10 @@ def _for_session(app: FastAPI, access: DeviceAccess, sessions: SignIns) -> None:
     async def link(request: Request) -> JSONResponse:
         if (session := _session(request)) is None:
             return _refused("make a link where you signed in with one.")
-        return JSONResponse({"token": sessions.new(by=session)})
+        try:
+            return JSONResponse({"token": sessions.new(by=session)})
+        except HeinzelError as full:
+            return JSONResponse(status_code=CONFLICT, content={"error": str(full)})
 
 
 def _for_device(app: FastAPI, access: DeviceAccess, unpaired: Callable[[bool], object]) -> None:
