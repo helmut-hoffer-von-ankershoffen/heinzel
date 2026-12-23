@@ -45,7 +45,7 @@ from heinzel import (
     Settings,
     clean_text,
 )
-from heinzel.kernel import KERNEL_SECTION, feature_enabled
+from heinzel.kernel import KERNEL_SECTION, feature_enabled, user_config_dir
 from heinzel.kernel._logging import broke, get_logger, log_event
 from heinzel.kernel.session._self_chat import STATE, SelfChat
 from heinzel.modules.system.notify import _chat, _push, _push_support, _resolve
@@ -121,7 +121,7 @@ class NotifyService(DeviceActionPort):
         """
         self.settings = notify
         self.store = Store(settings.state_dir / "notify")
-        self._damaged = DamagedNotices()
+        self._damaged = DamagedNotices(settings.data_dir, user_config_dir())
         self._clock = clock or (lambda: datetime.now(UTC))
         self.hours = policy.working_hours(org, policy.local_zone())
         self._notifier = notifier

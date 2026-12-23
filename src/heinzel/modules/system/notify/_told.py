@@ -38,20 +38,22 @@ class DamagedNotices:
     process at least, and once for good when its name could be written to the small file.
     """
 
-    def __init__(self) -> None:
-        """Nothing told yet, no look made yet."""
+    def __init__(self, *beside: Path) -> None:
+        """Nothing told yet, no look made yet; `beside` are more folders, such as the data and config ones."""
+        self._beside = beside
         self._looking = False
         self._told: set[str] = set()
         self._looked = float("-inf")
 
     def report(self, emit_once: Callable[..., bool], directory: Path) -> None:
-        """Tell each copy below the state folder (the parent of `directory`) that was not told yet."""
+        """Tell each copy below the state folder (the parent of `directory`) and the other folders not told yet."""
         if self._looking or time.monotonic() - self._looked < COPIES_EVERY:
             return
         self._looking, self._looked = True, time.monotonic()
         try:
             told = self._told | told_names(directory)
-            for copy in kept_copies(directory.parent):
+            copies = {copy for root in (directory.parent, *self._beside) for copy in kept_copies(root)}
+            for copy in sorted(copies):
                 name = f"{copy.parent.name}/{copy.name}"
                 if name in told:
                     continue
