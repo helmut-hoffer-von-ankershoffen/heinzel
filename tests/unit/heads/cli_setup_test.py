@@ -319,9 +319,12 @@ def test_invalid_settings_of_the_module_name_the_way_to_correct_them(monkeypatch
     kernel = kernel_of(invalid, greet=(greet_module(), PLUGIN))
     result = Runner(kernel, ScriptedPrompter()).run(steps(kernel), offer_skip=True)[-1]
     assert result.outcome is Outcome.FAILED
-    assert "its configuration is invalid: greet.greeting: Input should be a valid string." in result.detail
+    assert (
+        "its configuration is invalid: GreetSettings greeting. greet.greeting: Input should be a valid string."
+        in result.detail
+    )
     assert f"Correct or delete greeting under [greet] in {file}." in result.detail
-    assert result.detail.endswith("`hz system config unset greet.greeting` resets it; then run setup again")
+    assert result.detail.endswith("`hz system config unset greet.greeting` resets it, then run setup again")
 
 
 def test_invalid_settings_of_another_module_name_no_reset_command(make_kernel):
