@@ -1,6 +1,7 @@
 """An explicitly selected dummy model exercises the authenticated chat path."""
 
 import json
+import re
 import time
 from pathlib import Path
 
@@ -57,6 +58,11 @@ def instrument(monkeypatch, timings):
     monkeypatch.setattr(dummy, "_answer", measure("dummy_model", dummy._answer))
 
 
+def unmarked(text):
+    """`text` without the mark of its own that each frame around foreign text ends at."""
+    return re.sub(r"(marker with |untrusted-data-)[A-Za-z0-9_-]{43}", r"\1MARK", text)
+
+
 def check_discovery(box, connections, tmp_path, server_kind, server_count):
     assert box.external is not None
     assert len(connections.names()) == server_count
@@ -68,7 +74,7 @@ def check_discovery(box, connections, tmp_path, server_kind, server_count):
     listed = box.external.tools("example")
     print(f"Selected server cold discovery: {time.monotonic() - started:.3f}s")  # noqa: T201
     started = time.monotonic()
-    assert box.external.tools("example") == listed
+    assert unmarked(box.external.tools("example")) == unmarked(listed)
     print(f"Selected server warm discovery: {time.monotonic() - started:.3f}s")  # noqa: T201
     assert not list(tmp_path.glob("unused-*.log")), "discovery must open only the selected server"
     if server_kind == "broken":

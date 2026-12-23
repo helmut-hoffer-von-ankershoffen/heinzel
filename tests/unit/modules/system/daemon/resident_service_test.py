@@ -26,7 +26,7 @@ from heinzel.modules.system.daemon._units import plist_path
 from heinzel.services.core._job_start import VARIABLE, JobStart
 from heinzel.testing import scaled
 
-pytestmark = pytest.mark.unit
+pytestmark = [pytest.mark.unit, pytest.mark.usefixtures("no_disk_waits")]
 
 BERLIN = ZoneInfo("Europe/Berlin")
 T0 = datetime(2026, 10, 5, 10, 0, 30, tzinfo=BERLIN)

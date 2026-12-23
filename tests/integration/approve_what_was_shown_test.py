@@ -22,6 +22,13 @@ SESSION = {"Authorization": f"Bearer {TOKEN}"}
 
 
 @pytest.fixture
+def zone(request, monkeypatch) -> str:
+    """The time zone in the person's profile, whatever zone the computer is in; asked for before `world`."""
+    monkeypatch.setenv("HZ_ORG__TIMEZONE", request.param)
+    return request.param
+
+
+@pytest.fixture
 def world(make_kernel, monkeypatch) -> World:
     """The running meeting in the person's own calendar `work`, the next one in a shared one, `team`."""
     monkeypatch.setenv("HZ_FEATURES", FEATURE)
@@ -288,9 +295,11 @@ def test_a_guest_without_a_name_who_is_somebody_else_now_gets_nothing_unseen(wor
     assert moved == ["current", "next"]
 
 
+@pytest.mark.parametrize("zone", ["UTC", "Europe/Berlin"], indirect=True)
 @pytest.mark.parametrize(("failing", "moves"), [("work", ["next"]), ("team", ["current"])])
-def test_a_calendar_that_fails_first_at_the_click_is_left_out_by_the_second_one(world, longer, failing, moves):
+def test_a_calendar_that_fails_first_at_the_click_is_left_out_by_the_second_one(zone, world, longer, failing, moves):
     """Nothing is sent or moved by an old read, and nobody is kept from staying longer by it."""
+    read, moved = {"UTC": ("09:56", "10:05"), "Europe/Berlin": ("10:56", "11:05")}[zone]
     world.events[1] = swapped(world.events[1], "bo@example.com")
     item, draft = ask(world, "extend")
     world.failing = {failing}
@@ -298,10 +307,12 @@ def test_a_calendar_that_fails_first_at_the_click_is_left_out_by_the_second_one(
     asked = approve(world, item, draft).json()
     assert (asked["error"], asked["object"]["target"], longer()) == (without(failing), item["target"], ([], []))
     alone = "current keeps its time in the calendar" if failing == "work" else "next isn't told"
-    assert f'Without the calendar "{failing}": it can\'t be read since 10:56.\nSo {alone}.' in asked["draft"]["text"]
+    assert f'Without the calendar "{failing}": it can\'t be read since {read}.\nSo {alone}.' in asked["draft"]["text"]
+    verb = "starts" if failing == "work" else "ends"
+    assert f"{moves[0]} {verb} at {moved} in the calendar" in asked["draft"]["text"]
     assert approve(world, asked["object"], asked["draft"]).json()["object"]["target"] > item["target"]
-    told, moved = longer()
-    assert (len(told), moved) == (1 if failing == "work" else 0, moves)
+    told, changed = longer()
+    assert (len(told), changed) == (1 if failing == "work" else 0, moves)
 
 
 # ------------------------------------------------------------------------ a stay-longer that goes out without a preview
