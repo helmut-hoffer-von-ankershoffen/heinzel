@@ -52,9 +52,15 @@ on stdin with the option `--cookie-bridge-token-stdin`; the service keeps it in 
 agents open tabs in while the Mac app is open, and neither can take the other's place. A service that restarts itself
 hands both tokens on, and the app opens its socket again.
 
-The option is no authentication: any program of the same user can register a token while the app is not connected, and
-then learns site names, no value. An hz from before the option refuses it as unknown (a usage error); the app then
-attaches without it. `HZ_CALLER`, the label the desktop apps may set on their own commands, is no longer refused when an
+The token goes over the owner-only control socket and never over hz's port, since another program may listen there while
+hz is down. hz shows first that it knows the token, by a keyed hash (HMAC-SHA256) over a random value of each side and
+the port; then the app shows the same, and only then it answers. Each attach has a new token.
+
+The option is no authentication: any program of the same user can register a token while the app is not connected. It then
+learns which sites the person chose, the profile and the counts, at a removal also the names and paths of the imported
+cookies, and no value. For five seconds after a restart only the app that had the place gets it.
+
+An hz from before the option refuses it as unknown (a usage error); the app then attaches without it. `HZ_CALLER`, the label the desktop apps may set on their own commands, is no longer refused when an
 attach has to install the service.
 
 Connected, the app answers `cookies_probe`, `cookies_consent`, `cookies_import`, `cookies_ack`, `cookies_remove` and
@@ -75,8 +81,8 @@ grant for `amazonaws.com` never covers `bucket.s3.amazonaws.com`, and `co.uk` or
 when what talks to the app is not hz.
 
 **Reading and decrypting** happen in the app: a private copy of the profile's `Cookies` file (0700 folder, read-only,
-deleted afterwards, a symlink refused), `SecItemCopyMatching` for `Chrome Safe Storage`, PBKDF2-HMAC-SHA1 and
-AES-128-CBC through CommonCrypto, the SHA-256 of the host checked on every value. Cookie files older than version 24
+deleted afterwards; a link refused, as the file and as its folder), `SecItemCopyMatching` for `Chrome Safe Storage`, PBKDF2-HMAC-SHA1 and
+AES-128-CBC through CommonCrypto, the SHA-256 of the host checked on every value, and a value Chrome did not encrypt left out. Cookie files older than version 24
 (Chrome before 130) are refused: without that hash only "it is text" would tell a wrong key. macOS's prompt names
 Heinzel, and "Always Allow" binds to the app's designated requirement (bundle identifier and team). So only a build
 that is Developer ID signed by Heinzel's own team, with hardened runtime and none of `get-task-allow`, `disable-library-validation`,
@@ -86,7 +92,7 @@ ad-hoc build refuses, because macOS would bind such a build to its code hash onl
 **Writing and the undo.** The app writes into the built-in browser's website store
 (`WKWebsiteDataStore(forIdentifier:)`, ADR 0140) and nowhere else, then answers counts and the ledger (url, name,
 domain, path). hz checks the answer strictly (any other field, a cookie outside the asked sites, counts that do not
-match: refused whole). Three rules keep every written cookie undoable:
+match: refused whole). Five rules keep every written cookie undoable:
 
 1. The app writes a cookie only if hz's ledger can name it: host in `[a-z0-9.-]`, inside the site, a path that
    starts with `/` and is at most 1024 long, name and value at most 4096. Others count as skipped.
@@ -95,11 +101,14 @@ match: refused whole). Three rules keep every written cookie undoable:
    `cookies_end` comes without that acknowledgement (hz refused the answer or stopped waiting), when none comes
    within 15 seconds (the terminal command was ended), and at its next start if it ended in between: the names of
    what an import writes are in a private file (0600, names and places, never a value) from before the first
-   cookie is written until the acknowledgement. Without that file nothing is imported, and a running import is never
-   taken for a left-over.
-3. hz waits 60 seconds for an answer. An import whose Keychain question took more than 45 seconds writes nothing,
+   cookie is written until the acknowledgement. Without that file nothing is imported. A lock beside it
+   keeps a second copy of the app from taking a running import for a left-over, or from importing meanwhile.
+3. Taking an import back gives the browser back as it was: what the import brought goes, and a cookie it replaced is put
+   back, so a person who was signed in there stays so. Such a cookie is not in the file, so a start after a crash leaves
+   it alone; if the app ended while it wrote, Chrome's sign-in stays there in place of the person's own.
+4. hz waits 60 seconds for an answer. An import whose Keychain question took more than 45 seconds writes nothing,
    and one still writing after 50 seconds stops and takes back what it wrote.
-4. hz believes nothing of a refused answer and does not acknowledge it, but keeps the entries of it that name a
+5. hz believes nothing of a refused answer and does not acknowledge it, but keeps the entries of it that name a
    cookie of an asked site, so the person can remove them if the app could not.
 
 **Two browsers.** The Mac app and the desktop app each have a built-in browser, and each has a list of its own:
@@ -153,10 +162,9 @@ open, hz names it and removes nothing yet. An older hz never sees the new list.
 - Each release: `apple/scripts/verify-macos-developer-id.py` checks the signature, the team, the hardened runtime and that
   no entitlement lets other code in, before the notary and again on the app taken out of the archive; `package-macos` then
   has Apple's ticket and Gatekeeper's verdict checked.
-- Not confirmed by a test: the alert, the WebKit cookie store and the bridge socket in the running app. One manual run on
-  a Mac of its own with a throwaway Chrome profile shows them: import one site, and macOS's prompt names Heinzel; Deny
-  reads nothing; "Always Allow" survives an update of the app; Remove signs out; agents still open tabs in the desktop
-  app meanwhile.
+- Not confirmed by a test: the alert, macOS's question and the WebKit cookie store in the running app.
+  [Check the Chrome import by hand](../CHROME_IMPORT_CHECK.md) lists what to click and what must be seen, on another Mac
+  with a throwaway Chrome profile and a made-up cookie. A candidate that changes the import does not ship before that.
 
 ## More Information
 

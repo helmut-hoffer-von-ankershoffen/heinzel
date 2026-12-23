@@ -7,14 +7,24 @@ The probe also runs the app's refusals (the grant bound to purpose, profile and 
 with a fake dialog, Keychain and browser) and compares its site rules with Core's on the whole Public Suffix List.
 """
 
+import contextlib
 import json
+import socket
+import sqlite3
 import subprocess
 import sys
+import threading
+import time
 from pathlib import Path
 
 import pytest
+import uvicorn
+from fastapi import FastAPI, WebSocket
 
-from heinzel.modules.ui.browser.cookie import _sites
+from heinzel.heads.web import _browser_bridge
+from heinzel.kernel import HeinzelError
+from heinzel.kernel._browser import BrowserBridge, BrowserCommand
+from heinzel.modules.ui.browser.cookie import _chrome, _sites
 from heinzel.modules.ui.browser.cookie._app_import import app_import
 from heinzel.testing import process_hang, scaled
 from tests._fake_chrome import EXPIRES, FUTURE, NOW, PASSWORD, make_chrome
@@ -145,3 +155,100 @@ def test_the_app_and_core_name_the_same_site_for_every_host(probe: Path) -> None
     expected = {host: site if host.isascii() else None for host, site in expected.items()}
     assert len(answered) == len(hosts) > 20_000
     assert {host: site for host, site in answered.items() if expected[host] != site} == {}
+
+
+def test_a_linked_folder_and_a_value_without_its_host_are_no_cookies_of_chrome(probe: Path, tmp_path: Path) -> None:
+    chrome = make_chrome(tmp_path)
+    with contextlib.closing(sqlite3.connect(chrome / "Default/Network/Cookies")) as database:
+        database.execute("UPDATE cookies SET value = 'planted', encrypted_value = x'' WHERE name = 'sid'")
+        database.commit()
+    result = _import(probe, chrome, ["example.org"])
+    assert "sid" not in {cookie["name"] for cookies in result["written"].values() for cookie in cookies}
+    assert "planted" not in json.dumps(result)
+    (chrome / "Default/Network").rename(tmp_path / "elsewhere")
+    (chrome / "Default/Network").symlink_to(tmp_path / "elsewhere")
+    with pytest.raises(subprocess.CalledProcessError) as refused:
+        _import(probe, chrome, ["example.org"])
+    assert "noDatabase" in refused.value.stderr
+    with pytest.raises(HeinzelError, match="no cookies to import"):
+        _chrome.read(chrome / "Default")
+
+
+@contextlib.contextmanager
+def _listening(app: FastAPI):
+    server = uvicorn.Server(uvicorn.Config(app, host="127.0.0.1", port=0, log_level="error"))
+    thread = threading.Thread(target=server.run, daemon=True)
+    thread.start()
+    end = time.monotonic() + scaled(10)
+    while not server.started and time.monotonic() < end:
+        time.sleep(0.02)
+    try:
+        yield server.servers[0].sockets[0].getsockname()[1]
+    finally:
+        server.should_exit = True
+        thread.join(scaled(10))
+
+
+@contextlib.contextmanager
+def _app(probe: Path, port: int):
+    """The app's end of the socket; its first line is the token of its attach."""
+    app = subprocess.Popen(
+        [str(probe), "socket", f"http://127.0.0.1:{port}", str(LIST)],
+        stdin=subprocess.PIPE, stdout=subprocess.PIPE, text=True,
+    )  # fmt: skip
+    assert app.stdin is not None
+    assert app.stdout is not None
+    try:
+        yield app, app.stdout.readline().strip()
+    finally:
+        app.stdin.close()
+        app.wait(scaled(10))
+        app.stdout.close()
+
+
+def _went(app: subprocess.Popen) -> str:
+    app.stdin.write("\n")
+    app.stdin.flush()
+    return app.stdout.readline().strip()
+
+
+@pytest.mark.parametrize("answer", [{"ready": True, "version": 1}, {"nonce": "n" * 43, "proof": "0" * 64}, {}])
+def test_whoever_listens_on_hzs_port_hears_nothing_of_the_apps_token(probe: Path, answer: dict) -> None:
+    heard: list[dict] = []
+    squatter = FastAPI()
+
+    @squatter.websocket(_browser_bridge.PATH)
+    async def take(websocket: WebSocket) -> None:
+        await websocket.accept()
+        with contextlib.suppress(Exception):
+            heard.append(json.loads(await websocket.receive_text()))
+            await websocket.send_text(json.dumps(answer))
+            heard.append(json.loads(await websocket.receive_text()))
+
+    with _listening(squatter) as port, _app(probe, port) as (app, token):
+        assert _went(app) == "refused"
+    assert heard
+    assert {frozenset(frame) for frame in heard} == {frozenset({"hello", "version", "nonce"})}
+    assert token not in json.dumps(heard)
+    assert len({frame["nonce"] for frame in heard}) == len(heard), "a value that was used once is worth nothing"
+
+
+def test_the_app_and_hz_prove_to_each_other_that_they_know_the_token(probe: Path) -> None:
+    slots, cookies, real = _browser_bridge.BridgeSlots("s" * 43, None), BrowserBridge(), FastAPI()
+    port = [0]
+    with contextlib.closing(socket.socket()) as free:
+        free.bind(("127.0.0.1", 0))
+        port[0] = free.getsockname()[1]
+    _browser_bridge.add_route(real, token=slots, port=port[0], bridge=lambda: None, cookies=lambda: cookies)
+    server = uvicorn.Server(uvicorn.Config(real, host="127.0.0.1", port=port[0], log_level="error"))
+    thread = threading.Thread(target=server.run, daemon=True)
+    thread.start()
+    try:
+        with _app(probe, port[0]) as (app, token):
+            assert slots.register(f"cookies:{token}") is True
+            assert _went(app) == "open"
+            command = BrowserCommand(actor="cookie-import", kind="person", action="cookies_probe", arguments={})
+            assert cookies.request(command) == {"imports": True}
+    finally:
+        server.should_exit = True
+        thread.join(scaled(10))

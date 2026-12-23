@@ -1,4 +1,5 @@
 #if os(macOS)
+import CryptoKit
 import Foundation
 
 /// The signed Mac app's end of the browser bridge for the person's Chrome cookie import (bead ei58y, ADR 0173).
@@ -73,9 +74,15 @@ actor ChromeCookieTaker {
         let confirm: String
     }
 
-    struct Removal: Sendable, Equatable {
+    struct Removal: Sendable, Equatable, Hashable {
         let url: String
         let name: String
+    }
+
+    /// Cookies of the browser that an import would replace: their names, and how to put them back as they were.
+    struct Held: Sendable {
+        var names: Set<Removal> = []
+        var restore: @Sendable () async -> Void = {}
     }
 
     /// Everything outside this type: the dialog, the Keychain, the browser's cookie store, the clock, and whether
@@ -85,6 +92,10 @@ actor ChromeCookieTaker {
         var password: @Sendable () throws -> Data
         var write: @Sendable (_ site: String, _ cookies: [ChromeCookieImport.Cookie]) async -> Set<Int>
         var remove: @Sendable ([Removal]) async -> Int
+        /// Those of these cookies the browser has already: the person's own sign-ins, or an earlier import's.
+        var held: @Sendable ([Removal]) async -> Held
+        /// Take the names' file for this app alone and answer how to let it go; nil while another copy of the app has it.
+        var claim: @Sendable () -> (@Sendable () -> Void)?
         var now: @Sendable () -> Date
         var released: @Sendable () -> Bool
         /// Wait this many seconds (the acknowledgement's time).
@@ -105,7 +116,9 @@ actor ChromeCookieTaker {
     private var importing = false
     private var quietUntil = Date.distantPast
     /// The import Core has not acknowledged yet: the frame it answered, its grant, and what it wrote.
-    private var unacknowledged: (id: String, grant: String, cookies: [Removal])?
+    private var unacknowledged: (id: String, grant: String, cookies: [Removal], held: Held)?
+    /// Lets the file of the names go; set from the start of an import until it stays or is taken back.
+    private var letGo: (@Sendable () -> Void)?
 
     init(rules: ChromeCookieSites?, chrome: URL, grants: ChromeCookieGrants = ChromeCookieGrants(), effects: Effects) {
         self.rules = rules
@@ -152,9 +165,9 @@ actor ChromeCookieTaker {
     /// At the start: an import the app did not see acknowledged before it ended is taken out again. Never the one this
     /// app is writing or waits for: that has its own ways out (`undo`).
     func recover() async {
-        guard !importing, unacknowledged == nil else { return }
-        let left = effects.loadPending()
-        guard !left.isEmpty else { return }
+        guard !importing, unacknowledged == nil, !effects.loadPending().isEmpty, let done = effects.claim() else { return }
+        defer { done() }
+        let left = effects.loadPending()  // read again: only now nobody else writes it
         _ = await effects.remove(left)
         guard !importing, unacknowledged == nil else { return }  // one began meanwhile and keeps its own names there
         _ = effects.savePending([])
@@ -163,8 +176,19 @@ actor ChromeCookieTaker {
     private func undo() async {
         guard let last = unacknowledged else { return }
         unacknowledged = nil
-        if !last.cookies.isEmpty { _ = await effects.remove(last.cookies) }
+        // What the import brought goes; what it replaced is as it was, so the person stays signed in there.
+        let brought = last.cookies.filter { !last.held.names.contains($0) }
+        if !brought.isEmpty { _ = await effects.remove(brought) }
+        await last.held.restore()
         _ = effects.savePending([])
+        settled()
+    }
+
+    /// Let the file of the names go once nothing waits for it any more.
+    private func settled() {
+        guard !importing, unacknowledged == nil else { return }
+        letGo?()
+        letGo = nil
     }
 
     static func failure(_ error: Error) -> Failure {
@@ -199,6 +223,7 @@ actor ChromeCookieTaker {
             guard unacknowledged?.grant == grant else { throw Failure.noGrant }
             unacknowledged = nil
             _ = effects.savePending([])
+            settled()
             return [:]
         case "cookies_end":
             guard Set(args.keys) == ["grant"], let grant = args["grant"] as? String else { throw Failure.invalid }
@@ -244,8 +269,17 @@ actor ChromeCookieTaker {
 
     private func importCookies(_ args: [String: Any], id: String) async throws -> [String: Any] {
         guard let rules, effects.released(), !importing else { throw Failure.noGrant }
+        if letGo == nil {
+            guard let claimed = effects.claim() else {
+                throw Failure(code: "rate", message: "Another copy of the Heinzel app is importing. Try again in a minute.")
+            }
+            letGo = claimed
+        }
         importing = true
-        defer { importing = false }
+        defer {
+            importing = false
+            settled()
+        }
         let started = effects.now()
         let late = Failure(code: "timeout", message: "The import took too long, so nothing was imported. Try again.")
         let (request, outcome) = try ChromeCookieImport.prepare(
@@ -253,9 +287,11 @@ actor ChromeCookieTaker {
         )
         guard effects.now().timeIntervalSince(started) <= Self.importDeadline else { throw late }
         await undo()  // an earlier import nobody acknowledged does not stay once a granted one follows
-        // The names of everything this import may write are on disk before the first cookie is.
+        // The names of everything this import may bring are on disk before the first cookie is; what is there already is
+        // not among them, so a start after a crash never signs the person out of a site they were signed in to.
         let planned = request.sites.flatMap { outcome.cookies[$0] ?? [] }.map { Removal(url: $0.url, name: $0.name) }
-        guard effects.savePending(planned) else {
+        let held = await effects.held(planned)
+        guard effects.savePending(planned.filter { !held.names.contains($0) }) else {
             throw Failure(code: "failed", message: "The app could not note what to undo, so nothing was imported.")
         }
         var refused: [String: Set<Int>] = [:]
@@ -267,13 +303,14 @@ actor ChromeCookieTaker {
             written += cookies.enumerated().filter { !failed.contains($0.offset) }
                 .map { Removal(url: $0.element.url, name: $0.element.name) }
             guard effects.now().timeIntervalSince(started) <= Self.writeDeadline else {
-                unacknowledged = (id, request.grant, written)
+                unacknowledged = (id, request.grant, written, held)
                 await undo()
                 throw late
             }
         }
-        unacknowledged = (id, request.grant, written)
-        _ = effects.savePending(written)  // not on disk: the planned names are, and they cover these
+        unacknowledged = (id, request.grant, written, held)
+        // Not on disk: the planned names are, and they cover these.
+        _ = effects.savePending(written.filter { !held.names.contains($0) })
         let grant = request.grant, wait = effects.wait
         Task { [weak self] in
             await wait(Self.ackWait)
@@ -395,6 +432,130 @@ actor ChromeCookieTaker {
     }
 }
 
+/// The app's end of the socket to Core: a token for each attach, the proof that both sides know it, and dialling again.
+///
+/// The token goes to Core over `hz ui attach`, whose control socket only this person can reach, and never over the port:
+/// whoever listens there while hz is down sees random values. Core proves first that it knows the token, for this one
+/// connection and this port; only then does the app prove the same, and only then does it answer anything.
+@MainActor
+final class ChromeCookieSocket {
+    nonisolated static let path = "api/browser-bridge"
+    nonisolated static let hello = "hz-browser-bridge"
+    nonisolated static let version = 1
+    /// How often in a row, and how many seconds apart, a socket that is refused or finds no service is tried again: a
+    /// restart of the service takes less than a minute, and Core keeps the app's place for the first seconds.
+    nonisolated static let attempts = 60
+    nonisolated static let pause = 1.0
+
+    private let taker: () -> ChromeCookieTaker
+    private var token = ""
+    /// The token and the service of the socket that is open now.
+    private var live: (token: String, origin: URL)?
+    private var session: Task<Void, Never>?
+
+    /// `taker` is made at the first connection, not before: it reads the site list and this app's signature.
+    init(taker: @escaping () -> ChromeCookieTaker) { self.taker = taker }
+
+    nonisolated static func random() -> String {
+        SymmetricKey(size: .bits256).withUnsafeBytes { Data($0) }.base64EncodedString()
+            .replacingOccurrences(of: "+", with: "-").replacingOccurrences(of: "/", with: "_")
+            .replacingOccurrences(of: "=", with: "")
+    }
+
+    /// The token for the next attach: a new one, so an earlier one is worth nothing afterwards; the one in use while the
+    /// socket is open, since Core takes no other then.
+    func offer() -> String {
+        token = live?.token ?? Self.random()
+        return token
+    }
+
+    /// Serve the service at `origin`, which knows the token last offered; a newer call replaces an older one. When its
+    /// socket ends it is opened again, since a service that restarts itself hands the token on.
+    func connect(origin: URL) {
+        if let live, live.token == token, live.origin == origin { return }
+        session?.cancel()
+        live = nil
+        guard var parts = URLComponents(url: origin.appending(path: Self.path), resolvingAgainstBaseURL: false),
+              parts.host == "127.0.0.1", parts.scheme == "http", let port = parts.port else { return }
+        parts.scheme = "ws"
+        guard let url = parts.url else { return }
+        var request = URLRequest(url: url)
+        request.setValue("http://127.0.0.1:\(port)", forHTTPHeaderField: "Origin")
+        let token = token, taker = taker()
+        let opened: @MainActor @Sendable () -> Void = { [weak self] in self?.opened(token, origin) }
+        let ended: @MainActor @Sendable () -> Void = { [weak self] in self?.live = nil }
+        session = Task {
+            await taker.recover()
+            var refused = 0
+            while !Task.isCancelled, refused < Self.attempts {
+                let served = await Self.serve(
+                    request, token: token, at: "127.0.0.1:\(port)", taker: taker, opened: opened
+                )
+                if !Task.isCancelled { ended() }
+                refused = served ? 0 : refused + 1
+                try? await Task.sleep(for: .seconds(Self.pause))
+            }
+        }
+    }
+
+    private func opened(_ token: String, _ origin: URL) {
+        if !Task.isCancelled { live = (token, origin) }
+    }
+
+    /// That `side` (`hz` or `app`) knows `token`, for this one connection; the same as `proof` in `_browser_bridge.py`.
+    nonisolated static func proof(_ token: String, _ side: String, _ place: String, _ theirs: String, _ ours: String) -> String {
+        let said = ["heinzel-cookie-bridge-v1", side, place, theirs, ours].joined(separator: "\n")
+        return HMAC<SHA256>.authenticationCode(for: Data(said.utf8), using: SymmetricKey(data: Data(token.utf8)))
+            .map { String(format: "%02x", $0) }.joined()
+    }
+
+    /// Serve one socket until it ends; whether Core proved itself and took this app.
+    nonisolated static func serve(
+        _ request: URLRequest, token: String, at place: String, taker: ChromeCookieTaker,
+        opened: @MainActor @Sendable () -> Void
+    ) async -> Bool {
+        let socket = URLSession(configuration: .ephemeral).webSocketTask(with: request)
+        socket.maximumMessageSize = 1 << 20
+        socket.resume()
+        defer { socket.cancel(with: .goingAway, reason: nil) }
+        func say(_ frame: [String: Any]) async -> Bool {
+            guard let data = try? JSONSerialization.data(withJSONObject: frame) else { return false }
+            return (try? await socket.send(.string(String(decoding: data, as: UTF8.self)))) != nil
+        }
+        func hear() async -> [String: Any] {
+            guard case let .string(text)? = try? await socket.receive() else { return [:] }
+            return (try? JSONSerialization.jsonObject(with: Data(text.utf8))) as? [String: Any] ?? [:]
+        }
+        let nonce = random()
+        guard await say(["hello": hello, "version": version, "nonce": nonce]) else { return false }
+        let answer = await hear()
+        guard Set(answer.keys) == ["nonce", "proof"], let theirs = answer["nonce"] as? String,
+              let shown = answer["proof"] as? String, shown == proof(token, "hz", place, nonce, theirs),
+              await say(["proof": proof(token, "app", place, nonce, theirs)]) else { return false }
+        let ready = await hear()
+        guard ready["ready"] as? Bool == true, ready["version"] as? Int == version else { return false }
+        await opened()
+        await withTaskGroup(of: Void.self) { commands in
+            // Each command answers on its own, so a probe is not held up by an open dialog.
+            while !Task.isCancelled, case let .string(text)? = try? await socket.receive() {
+                let frame = Data(text.utf8)
+                commands.addTask {
+                    guard let reply = await taker.answer(frame: frame) else { return }
+                    do {
+                        try await socket.send(.string(String(decoding: reply, as: UTF8.self)))
+                    } catch {
+                        // Core never saw this answer, so it has no undo record: take an import out again.
+                        let id = ((try? JSONSerialization.jsonObject(with: reply)) as? [String: Any])?["id"] as? String
+                        if let id { await taker.undelivered(id: id) }
+                    }
+                }
+            }
+            commands.cancelAll()
+        }
+        return true
+    }
+}
+
 /// The names of an import nobody acknowledged yet, in a private file: names and places, never a value.
 enum ChromeCookiePending {
     /// Where the names of an unacknowledged import wait across a restart: this person's Application Support, 0600.
@@ -434,6 +595,21 @@ enum ChromeCookiePending {
         guard (try? handle.write(contentsOf: data)) != nil, (try? handle.synchronize()) != nil,
               (try? handle.close()) != nil else { return false }
         return rename(fresh.path, file.path) == 0
+    }
+
+    /// Take the file for this process alone, by a lock beside it that ends with the process; nil while another copy of
+    /// the app has it. The answer lets it go.
+    static func claim(_ place: URL? = pendingFile()) -> (@Sendable () -> Void)? {
+        guard let file = place else { return nil }
+        let folder = file.deletingLastPathComponent()
+        try? FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        let lock = open(folder.appending(path: "\(file.lastPathComponent).lock").path, O_CREAT | O_RDWR | O_CLOEXEC | O_NOFOLLOW, 0o600)
+        guard lock >= 0 else { return nil }
+        guard flock(lock, LOCK_EX | LOCK_NB) == 0 else {
+            close(lock)
+            return nil
+        }
+        return { close(lock) }
     }
 }
 #endif

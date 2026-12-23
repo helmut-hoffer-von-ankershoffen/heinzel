@@ -75,9 +75,9 @@ final class LocalService: NSObject, NSApplicationDelegate, ObservableObject {
     /// app's own: an hz from before it refuses it as unknown, and the app then attaches without it, so it never takes
     /// the browser from a desktop app at an hz that has one place for both.
     static let bridgeArgument = "--cookie-bridge-token-stdin"
-    /// The app's end of Core's browser bridge (`ChromeCookieBridge`): its token, and how to serve the service at an
-    /// origin once an attach offered it. The app sets it at launch; nil offers no bridge.
-    var browserBridge: (token: String, connect: (URL) -> Void)?
+    /// The app's end of Core's browser bridge (`ChromeCookieSocket`): the token for one attach, and how to serve the
+    /// service at an origin once that attach offered it. The app sets it at launch; nil offers no bridge.
+    var browserBridge: (offer: () -> String, connect: (URL) -> Void)?
     /// This hz refused the bridge option as unknown: it is not offered again while the app runs.
     private var bridgeUnknown = false
     private struct BridgeOptionUnknown: Error {}
@@ -216,7 +216,7 @@ final class LocalService: NSObject, NSApplicationDelegate, ObservableObject {
         return try await attach(offering: nil)
     }
 
-    private func attach(offering bridge: (token: String, connect: (URL) -> Void)?) async throws -> Endpoint {
+    private func attach(offering bridge: (offer: () -> String, connect: (URL) -> Void)?) async throws -> Endpoint {
         let home = FileManager.default.homeDirectoryForCurrentUser
         let executable = try resolveExecutable(home: home)
 
@@ -247,7 +247,7 @@ final class LocalService: NSObject, NSApplicationDelegate, ObservableObject {
         if let bridge {
             // A command that ended before it read must not end the app with SIGPIPE.
             _ = fcntl(stdin.fileHandleForWriting.fileDescriptor, F_SETNOSIGPIPE, 1)
-            try? stdin.fileHandleForWriting.write(contentsOf: Data((bridge.token + "\n").utf8))
+            try? stdin.fileHandleForWriting.write(contentsOf: Data((bridge.offer() + "\n").utf8))
         }
         try? stdin.fileHandleForWriting.close()
         let output = startupLine(from: stdout.fileHandleForReading)

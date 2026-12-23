@@ -94,7 +94,7 @@ def profile_folder(chrome: Path, profile: str) -> Path:
 
 def _database(folder: Path) -> Path:
     for candidate in (folder / "Network" / "Cookies", folder / "Cookies"):
-        if candidate.is_file() and not candidate.is_symlink():
+        if candidate.is_file() and not candidate.is_symlink() and not candidate.parent.is_symlink():
             return candidate
     msg = "This Chrome profile has no cookies to import."
     raise HeinzelError(msg)

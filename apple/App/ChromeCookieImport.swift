@@ -273,7 +273,9 @@ enum ChromeCookieImport {
     ) throws -> (version: Int, rows: [(site: String, row: Row)]) {
         let manager = FileManager.default
         guard let source = [folder.appending(path: "Network/Cookies"), folder.appending(path: "Cookies")].first(where: {
-            (try? $0.resourceValues(forKeys: [.isRegularFileKey, .isSymbolicLinkKey])).map {
+            // Neither the file nor the folder it is in may be a link to somewhere else.
+            let folder = try? $0.deletingLastPathComponent().resourceValues(forKeys: [.isSymbolicLinkKey])
+            return folder?.isSymbolicLink == false && (try? $0.resourceValues(forKeys: [.isRegularFileKey, .isSymbolicLinkKey])).map {
                 $0.isRegularFile == true && $0.isSymbolicLink != true
             } ?? false
         }) else { throw Refusal.noDatabase }
@@ -347,6 +349,12 @@ enum ChromeCookieImport {
 
     // MARK: the import
 
+    /// The value of a row. Chrome on a Mac encrypts every value together with its host, so a plain one is not Chrome's:
+    /// nothing says for which host it is, and it is skipped.
+    private static func opened(_ row: Row, key: Data) -> String? {
+        row.encrypted.isEmpty ? (row.value.isEmpty ? "" : nil) : decrypt(row.encrypted, key: key, host: row.host)
+    }
+
     /// Ask the Keychain once and decrypt the sites' usable cookies. The derived key and this function's copy of the
     /// password are zeroed afterwards (best effort: Foundation may hold other copies until it frees them); the
     /// values live on in the returned cookies until the caller drops them.
@@ -362,7 +370,7 @@ enum ChromeCookieImport {
         var outcome = Outcome(cookies: [:], skipped: [:])
         for (site, row) in rows {
             let usable = !row.partitioned && (row.expires.map { $0 > now.timeIntervalSince1970 } ?? true)
-            let value = usable ? (row.encrypted.isEmpty ? row.value : decrypt(row.encrypted, key: key, host: row.host)) : nil
+            let value = usable ? opened(row, key: key) : nil
             guard let value, let cookie = nameable(row, value: value, site: site, rules: rules) else {
                 outcome.skipped[site, default: 0] += 1
                 continue

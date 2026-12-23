@@ -3,6 +3,7 @@
 // says yes to its dialog, answers the names of a made-up profile and keeps them in memory; no Chrome, no Keychain.
 // Usage: BRIDGE_TOKEN=... LEDGER='{"site": [...]}' node e2e/chrome-cookies.mjs URL SCREENSHOT_DIR
 import assert from "node:assert/strict";
+import { createHmac, randomBytes } from "node:crypto";
 import { mkdirSync } from "node:fs";
 import { join } from "node:path";
 import { chromium } from "playwright-core";
@@ -42,13 +43,24 @@ const answers = {
   },
   cookies_end: () => ({}),
 };
+// Neither side sends the token: each proves for this one connection that it knows it (`proof` in _browser_bridge.py).
+const nonce = randomBytes(32).toString("base64url");
+const proof = (side, theirs) =>
+  createHmac("sha256", token)
+    .update(["heinzel-cookie-bridge-v1", side, `127.0.0.1:${new URL(url).port}`, nonce, theirs].join("\n"))
+    .digest("hex");
 const socket = new WebSocket(`${origin.replace(/^http/, "ws")}/api/browser-bridge`, { headers: { Origin: origin } });
 await new Promise((resolve, reject) => {
   const late = setTimeout(() => reject(new Error("The app's bridge did not connect.")), 15_000);
-  socket.onopen = () => socket.send(JSON.stringify({ hello: "hz-browser-bridge", version: 1, token }));
+  socket.onopen = () => socket.send(JSON.stringify({ hello: "hz-browser-bridge", version: 1, nonce }));
   socket.onclose = ({ reason }) => reject(new Error(`The app's bridge was refused: ${reason}`));
   socket.onmessage = ({ data }) => {
     const frame = JSON.parse(data);
+    if (frame.proof) {
+      assert.equal(frame.proof, proof("hz", frame.nonce));
+      socket.send(JSON.stringify({ proof: proof("app", frame.nonce) }));
+      return;
+    }
     if (frame.ready) {
       clearTimeout(late);
       resolve();

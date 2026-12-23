@@ -8,7 +8,9 @@ Who may connect: whoever holds the one registered bridge token, which is meant t
 attached to this service. The handshake passes the same checks as every API
 request (a loopback Host on our port, our own Origin, no cross-site `Sec-Fetch-Site`), and an origin shared for the
 web app (ADR 0084) is not enough here. The first frame must be exactly
-`{"hello": "hz-browser-bridge", "version": 1, "token": <the bridge token>}`.
+`{"hello": "hz-browser-bridge", "version": 1, "token": <the bridge token>}`. The Mac app, which has a place of its own
+for the cookie import (`BridgeSlots`, ADR 0189), sends a random `nonce` instead of its token, and both sides prove that
+they know it (`_proven`).
 
 The bridge token is not the session token. The desktop app's main process makes it and registers it over the owner-only
 control socket (`hz ui attach --bridge-token-stdin`); a service that restarts itself passes it on through a pipe
@@ -45,6 +47,7 @@ import logging
 import re
 import secrets
 import threading
+import time
 from collections.abc import Callable
 from dataclasses import dataclass
 from typing import TYPE_CHECKING, Final, cast
@@ -75,6 +78,8 @@ PROTOCOL_ERROR: Final = 1002
 GOING_AWAY: Final = 1001
 COOKIES: Final = "cookies:"
 """Before the token that `hz ui attach` registers for the Mac app's end of the cookie import (`BridgeSlots`)."""
+COMES_BACK: Final = 5.0
+"""How long after a restart nobody takes the Mac app's place: it tries again every second (`ChromeCookieSocket`)."""
 HELLO_SECONDS: Final = 5.0
 ANSWER_SECONDS: Final = 60.0
 """How long one command may take in the desktop; a navigation waits for its page for 15 seconds at most."""
@@ -140,12 +145,13 @@ class BridgeSlot:
     old one: the desktop app restarted with a new token. Every replacement and refusal is logged, never a token.
     """
 
-    def __init__(self, session_token: str, given: str | None) -> None:
-        """Start with the token handed over at the start, if valid."""
+    def __init__(self, session_token: str, given: str | None, *, waits: float = 0.0) -> None:
+        """Start with the token handed over at the start, if valid; its app has `waits` seconds to come back first."""
         self._session = session_token
         self._token = bridge_token(given, session_token)
         self._connected = 0
         self._lock = threading.Lock()
+        self._until = time.monotonic() + waits if self._token is not None else 0.0
 
     def current(self) -> str | None:
         """The token a bridge socket must present now; None refuses every one."""
@@ -160,7 +166,7 @@ class BridgeSlot:
         with self._lock:
             if self._token is not None and hmac.compare_digest(valid.encode(), self._token.encode()):
                 return True
-            refused = self._connected > 0
+            refused = self._connected > 0 or time.monotonic() < self._until
             replaced = self._token is not None
             if not refused:
                 self._token = valid
@@ -207,7 +213,7 @@ class BridgeSlots:
         """Start with what `current` of the process before handed on, if anything."""
         tabs, _, cookies = (given or "").partition(" ")
         self.tabs = BridgeSlot(session_token, tabs or None)
-        self.cookies = BridgeSlot(session_token, cookies or None)
+        self.cookies = BridgeSlot(session_token, cookies or None, waits=COMES_BACK)
 
     def current(self) -> str | None:
         """What a restart hands on; an hz from before the second slot takes neither token when there are two."""
@@ -372,7 +378,7 @@ def add_route(  # noqa: PLR0913 - the address, who may connect, and the two brid
         given = read() if callable(read) else read
         places = [_Place(link, current, slot, given)] if given is not None and (link := bridge()) is not None else []
         if isinstance(token, BridgeSlots) and token.cookies.current() is not None and (link := cookies()) is not None:
-            places.append(_Place(link, importing, token.cookies))
+            places.append(_Place(link, importing, token.cookies, proven=True))
         await session(websocket, places, port=port, stopping=stopping)
 
 
@@ -384,6 +390,8 @@ class _Place:
     holder: list["_Desktop"]
     slot: BridgeSlot | None = None
     token: str | None = None
+    proven: bool = False
+    """Whether the app proves that it knows the token instead of sending it."""
 
     def admits(self, given: str) -> bool:
         """Whether `given` is this place's token; a slot's may have changed since the socket opened."""
@@ -406,8 +414,8 @@ async def session(
         await websocket.close(code=POLICY_VIOLATION, reason="Refused: only the desktop app on this computer connects.")
         return
     await websocket.accept()
-    given = await _hello(websocket)
-    place = None if given is None else next((one for one in places if one.admits(given)), None)
+    where = f"127.0.0.1:{port}" if port is not None else headers.get("host", "")
+    place = await _place_of(websocket, places, where)
     if place is None:
         await websocket.close(code=POLICY_VIOLATION, reason="Refused: the hello frame or the bridge token is wrong.")
         return
@@ -432,23 +440,58 @@ async def session(
             holder.remove(desktop)
 
 
-async def _hello(websocket: WebSocket) -> str | None:
-    """The token of an exact hello frame within `HELLO_SECONDS`; None for any other first frame."""
+async def _first(websocket: WebSocket) -> dict[str, object]:
+    """The next frame within `HELLO_SECONDS`; empty for none and for anything that is no object."""
     try:
-        first: object = json.loads(await asyncio.wait_for(websocket.receive_text(), HELLO_SECONDS))
+        frame: object = json.loads(await asyncio.wait_for(websocket.receive_text(), HELLO_SECONDS))
     except (TimeoutError, WebSocketDisconnect, ValueError, KeyError, RuntimeError):
+        return {}
+    return cast("dict[str, object]", frame) if isinstance(frame, dict) else {}
+
+
+async def _place_of(websocket: WebSocket, places: "list[_Place]", where: str) -> "_Place | None":
+    """Which of `places` the socket is the end of, by an exact hello; None for any other first frame.
+
+    The desktop app's hello holds its token. The Mac app's holds a random value: see `_proven`.
+    """
+    hello = await _first(websocket)
+    if hello.get("hello") != HELLO or hello.get("version") != VERSION or isinstance(hello.get("version"), bool):
         return None
-    if not isinstance(first, dict):
-        return None
-    hello = cast("dict[str, object]", first)
-    given = hello.get("token")
-    exact = (
-        set(hello) == {"hello", "version", "token"}
-        and hello["hello"] == HELLO
-        and hello["version"] == VERSION
-        and not isinstance(hello["version"], bool)
+    token, nonce = hello.get("token"), hello.get("nonce")
+    if set(hello) == {"hello", "version", "token"} and isinstance(token, str):
+        return next((one for one in places if not one.proven and one.admits(token)), None)
+    if set(hello) == {"hello", "version", "nonce"} and isinstance(nonce, str) and _TOKEN.fullmatch(nonce):
+        for one in places:
+            if one.proven and await _proven(websocket, one, nonce, where):
+                return one
+    return None
+
+
+def proof(token: str, side: str, where: str, theirs: str, ours: str) -> str:
+    """That `side` (`hz` or `app`) knows `token`, for this one connection at `where`; it tells nothing of the token."""
+    said = f"heinzel-cookie-bridge-v1\n{side}\n{where}\n{theirs}\n{ours}"
+    return hmac.new(token.encode(), said.encode(), hashlib.sha256).hexdigest()
+
+
+async def _proven(websocket: WebSocket, place: "_Place", nonce: str, where: str) -> bool:
+    """Whether the app knows this place's token, once this hz has shown it that it does; neither sends it (ADR 0189).
+
+    So a program that listens on hz's port while hz is down learns nothing it could use later. `where` is in the proof,
+    so one that listens elsewhere can't pass the frames on either.
+    """
+    token = None if place.slot is None else place.slot.current()
+    if token is None:
+        return False
+    ours = secrets.token_urlsafe(32)
+    await websocket.send_text(json.dumps({"nonce": ours, "proof": proof(token, "hz", where, nonce, ours)}))
+    answer = await _first(websocket)
+    given = answer.get("proof")
+    return (
+        set(answer) == {"proof"}
+        and isinstance(given, str)
+        and hmac.compare_digest(given.encode(), proof(token, "app", where, nonce, ours).encode())
+        and place.admits(token)
     )
-    return given if exact and isinstance(given, str) else None
 
 
 async def _serve(desktop: _Desktop, stopped: asyncio.Event) -> None:

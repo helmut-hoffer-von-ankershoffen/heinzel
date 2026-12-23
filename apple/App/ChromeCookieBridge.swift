@@ -11,28 +11,21 @@ import WebKit
 /// own alert, the Keychain question names this app, and the cookies go into the built-in browser's website store only.
 @MainActor
 final class ChromeCookieBridge {
-    nonisolated static let path = "api/browser-bridge"
-    nonisolated static let hello = "hz-browser-bridge"
-    nonisolated static let version = 1
-    /// How often in a row, and how many seconds apart, a socket that is refused or finds no service is tried again: a
-    /// restart of the service takes less than that.
-    nonisolated static let attempts = 12
-    nonisolated static let pause = 5.0
     nonisolated static let chrome = "Library/Application Support/Google/Chrome"
 
-    /// This launch's bridge token: 32 random bytes, in no file, URL or page; `hz ui attach` reads it from stdin.
-    let token: String
-    private let store: @MainActor @Sendable () -> WKWebsiteDataStore
-    /// Made at the first attach that offers the bridge, not at launch: it reads the site list and this app's signature.
-    private lazy var taker = Self.makeTaker(store: store)
-    private var session: Task<Void, Never>?
+    let socket: ChromeCookieSocket
+    private let taker: () -> ChromeCookieTaker
 
     init(store: @escaping @MainActor @Sendable () -> WKWebsiteDataStore) {
-        var bytes = [UInt8](repeating: 0, count: 32)
-        precondition(SecRandomCopyBytes(kSecRandomDefault, bytes.count, &bytes) == errSecSuccess)
-        token = Data(bytes).base64EncodedString().replacingOccurrences(of: "+", with: "-")
-            .replacingOccurrences(of: "/", with: "_").replacingOccurrences(of: "=", with: "")
-        self.store = store
+        var made: ChromeCookieTaker?
+        let taker = {
+            if let made { return made }
+            let fresh = Self.makeTaker(store: store)
+            made = fresh
+            return fresh
+        }
+        self.taker = taker
+        socket = ChromeCookieSocket(taker: taker)
     }
 
     private static func makeTaker(store: @escaping @MainActor @Sendable () -> WKWebsiteDataStore) -> ChromeCookieTaker {
@@ -45,6 +38,8 @@ final class ChromeCookieBridge {
                 password: { try ChromeCookieImport.keychainPassword() },
                 write: { _, cookies in await Self.write(cookies, store: store) },
                 remove: { removals in await Self.remove(removals, store: store) },
+                held: { names in await Self.held(names, store: store) },
+                claim: { ChromeCookiePending.claim() },
                 now: { Date() },
                 released: { released },
                 wait: { seconds in try? await Task.sleep(for: .seconds(seconds)) },
@@ -59,71 +54,8 @@ final class ChromeCookieBridge {
     /// At launch, before any attach: take out what an import wrote that nobody acknowledged before the app ended.
     func recoverAtLaunch() {
         guard !ChromeCookiePending.load().isEmpty else { return }  // the usual start makes no taker and reads one missing file
-        let taker = taker
+        let taker = taker()
         Task.detached { await taker.recover() }
-    }
-
-    /// Serve the bridge of the service at `origin`; a newer call replaces an older one. When its socket ends it is
-    /// opened again, since a service that restarts itself hands this app's token on. One that does not know the token
-    /// refuses the hello, and the next attach registers it.
-    func connect(origin: URL) {
-        session?.cancel()
-        guard var parts = URLComponents(url: origin.appending(path: Self.path), resolvingAgainstBaseURL: false),
-              parts.host == "127.0.0.1", parts.scheme == "http" else { return }
-        parts.scheme = "ws"
-        guard let url = parts.url else { return }
-        var request = URLRequest(url: url)
-        request.setValue(Self.origin(of: origin), forHTTPHeaderField: "Origin")
-        let token = token, taker = taker
-        session = Task.detached {
-            await taker.recover()
-            var refused = 0
-            while !Task.isCancelled, refused < Self.attempts {
-                refused = await Self.serve(request, token: token, taker: taker) ? 0 : refused + 1
-                try? await Task.sleep(for: .seconds(Self.pause))
-            }
-        }
-    }
-
-    func disconnect() {
-        session?.cancel()
-        session = nil
-    }
-
-    static func origin(of url: URL) -> String {
-        "\(url.scheme ?? "http")://\(url.host() ?? "127.0.0.1")" + (url.port.map { ":\($0)" } ?? "")
-    }
-
-    /// Serve one socket until it ends; whether Core took this app's token.
-    private nonisolated static func serve(_ request: URLRequest, token: String, taker: ChromeCookieTaker) async -> Bool {
-        let socket = URLSession(configuration: .ephemeral).webSocketTask(with: request)
-        socket.maximumMessageSize = 1 << 20
-        socket.resume()
-        defer { socket.cancel(with: .goingAway, reason: nil) }
-        let greeting: [String: Any] = ["hello": hello, "version": version, "token": token]
-        guard let first = try? JSONSerialization.data(withJSONObject: greeting),
-              (try? await socket.send(.string(String(decoding: first, as: UTF8.self)))) != nil,
-              case let .string(ready)? = try? await socket.receive(),
-              let answer = (try? JSONSerialization.jsonObject(with: Data(ready.utf8))) as? [String: Any],
-              answer["ready"] as? Bool == true, answer["version"] as? Int == version else { return false }
-        await withTaskGroup(of: Void.self) { commands in
-            // Each command answers on its own, so a probe is not held up by an open dialog.
-            while !Task.isCancelled, case let .string(text)? = try? await socket.receive() {
-                let frame = Data(text.utf8)
-                commands.addTask {
-                    guard let reply = await taker.answer(frame: frame) else { return }
-                    do {
-                        try await socket.send(.string(String(decoding: reply, as: UTF8.self)))
-                    } catch {
-                        // Core never saw this answer, so it has no undo record: take an import out again.
-                        let id = ((try? JSONSerialization.jsonObject(with: reply)) as? [String: Any])?["id"] as? String
-                        if let id { await taker.undelivered(id: id) }
-                    }
-                }
-            }
-            commands.cancelAll()
-        }
-        return true
     }
 
     // MARK: the dialog
@@ -162,6 +94,24 @@ final class ChromeCookieBridge {
             let item = cookies[index]
             return !stored.contains { ChromeCookieImport.same($0, host: item.host, name: item.name, path: item.path) }
         })
+    }
+
+    /// Those of the named cookies the store has now, whole, so that they can be put back.
+    static func held(
+        _ names: [ChromeCookieTaker.Removal], store: @escaping @MainActor @Sendable () -> WKWebsiteDataStore
+    ) async -> ChromeCookieTaker.Held {
+        let stored = await store().httpCookieStore.allCookies()
+        var found: [ChromeCookieTaker.Removal: [HTTPCookie]] = [:]
+        for name in names {
+            guard let host = ChromeCookieTaker.host(ofURL: name.url) else { continue }
+            let path = ChromeCookieTaker.path(ofURL: name.url)
+            let same = stored.filter { ChromeCookieImport.same($0, host: host, name: name.name, path: path) }
+            if !same.isEmpty { found[name] = same }
+        }
+        let cookies = found.values.flatMap(\.self)
+        return .init(names: Set(found.keys)) { @MainActor in
+            for cookie in cookies { await store().httpCookieStore.setCookie(cookie) }
+        }
     }
 
     /// Take the named cookies out of the store; how many of the names had one.
