@@ -37,6 +37,10 @@ def require_there(installation: Installation, announced: Announcement, core: str
     `uv pip compile` reads no environment. A dry run of an install does, and leaves a lock file in the tool folder that
     anybody may write, which the folder's own check then refuses. Any other answer is the install's to judge.
 
+    It asks from a folder of its own. `uv pip` takes the index from a `pyproject.toml` or `uv.toml` around the folder it
+    runs in, `uv tool install` doesn't: in a project with its own index the look then asked another one than the install
+    and never found hz. An index in the person's or the computer's uv settings counts for both, so those are read.
+
     Raises:
         DownloadFailedError: If the index wasn't reached, or doesn't list one of them yet (`NotThereYetError`).
     """
@@ -47,7 +51,7 @@ def require_there(installation: Installation, announced: Announcement, core: str
         wanted = Path(folder, "announced.txt")
         wanted.write_text("\n".join(releases) + "\n", encoding="utf-8")
         command = [installation.uv, "pip", "compile", str(wanted), "--no-deps", "--no-header", "--no-build"]
-        command += ["--python", sys.executable, *cut_offs(announced)]
+        command += ["--directory", folder, "--python", sys.executable, *cut_offs(announced)]
         for release in releases:
             command += ["--refresh-package", release.split("==", 1)[0]]
         try:

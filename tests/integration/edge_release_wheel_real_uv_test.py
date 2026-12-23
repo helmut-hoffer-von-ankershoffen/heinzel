@@ -321,6 +321,9 @@ def test_from_beta_back_to_stable_waits_and_then_the_newer_stable_installs_by_it
     after = Web(make_kernel, installed, tmp_path, running="2.1.0")
     after.published.stable = "2.2.0"
     after.pass_time()
+    assert (after.installs, after.updater.status().phase) == ([], "waiting")  # Stable restarts once in twelve hours
+    for _ in range(12):
+        after.pass_time()
     assert environment_versions(installed.prefix)["heinzel"] == "2.2.0"
 
 
