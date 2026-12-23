@@ -11,6 +11,7 @@ __lazy_modules__ = [
     "heinzel.modules.system.runner.chat._find",
     "heinzel.modules.system.runner.chat._models",
     "heinzel.modules.system.runner.chat._policy",
+    "heinzel.services.core._guarded_settings",
 ]
 
 import contextlib
@@ -44,7 +45,8 @@ from heinzel.modules.system.runner.chat._models import (
     ChatSettings,
     ChatSummary,
 )
-from heinzel.modules.system.runner.chat._policy import SettingNames, refusal
+from heinzel.modules.system.runner.chat._policy import refusal
+from heinzel.services.core._guarded_settings import SettingNames
 from heinzel.spec._errors import PersonOnlyError
 
 PRIVATE_DIR = 0o700

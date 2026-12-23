@@ -92,7 +92,9 @@ hide outside expert mode (`audience="expert"`, ADR 0041) is still a tool. In cha
   case, and a name nobody knows counts as one that writes. They are refused
   when proposed and again at confirm; the person runs them in a terminal. The list goes by name; what holds goes by the
   act: while a confirmed action runs, the configuration writer refuses a guarded setting and the installer refuses to
-  run (`heinzel.services.core._chat_limits`), so an operation nobody listed, a plugin's too, can't do it either. A test
+  run (`heinzel.services.core._guarded_settings`), so an operation nobody listed, a plugin's too, can't do it either.
+  The same holds for a plugin's direct write (ADR 0162), and in every thread either of them starts. Core's own direct
+  writes are reviewed one by one instead. A test
   fails on a write an agent head offers that is neither refused nor reviewed. The refusal hands over
   one finished command, as the CLI takes it, for the person to run themselves. Daemon install and uninstall may also be
   initiated from the daemon Settings page, which has its own explicit confirmation and is not a chat action (ADR 0039).

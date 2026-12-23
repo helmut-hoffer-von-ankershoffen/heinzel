@@ -11,16 +11,14 @@ one, and whenever the kill switch `[hz] activity_sampling` is off, the recorder 
 """
 
 import inspect
-import threading
 from collections.abc import AsyncIterator, Callable, Iterator
-from concurrent.futures import ThreadPoolExecutor
 from contextlib import AbstractContextManager, nullcontext
 from contextvars import ContextVar
-from functools import partial
-from typing import TYPE_CHECKING, Any
+from typing import TYPE_CHECKING
 
 from pydantic_core import to_jsonable_python
 
+from heinzel.services.core._followed_marks import follow
 from heinzel.services.install._receipt_pins import CORE_DISTRIBUTION
 from heinzel.spec._activity import ActivityRecorder, BucketKey, BucketKind, HeadName
 from heinzel.spec._errors import HeinzelError
@@ -90,8 +88,7 @@ _click: ContextVar[str | None] = globals().get("_click") or ContextVar("hz_click
 
 Kept across a reload of this module, so a thread marked before it resets the variable it set.
 """
-_submitting: ContextVar[bool] = globals().get("_submitting") or ContextVar("hz_pool_submitting", default=False)
-"""True while a thread pool takes a task in this context: the worker it may start then is not marked."""
+follow(_click)
 
 
 def clicked() -> str | None:
@@ -99,7 +96,7 @@ def clicked() -> str | None:
 
     The mark lives in the context alone, so work that descends from no click is never refused, whatever else runs.
     A thread started from a marked context and a task submitted to a thread pool from one carry it for good, also
-    after the click returned (`_inherit`).
+    after the click returned (`_followed_marks`).
     """
     mark = _click.get()
     return f"{mark} runs on a click, so it" if mark else None
@@ -113,54 +110,6 @@ def operation(owner: str | None) -> AbstractContextManager[None]:
     touches the click mark: a run inside a click, or on a thread a click started, stays a click's.
     """
     return _label(owner)
-
-
-def _carried[**P, R](mark: str | None, call: Callable[P, R], /, *args: P.args, **kwargs: P.kwargs) -> R:
-    """Run `call` under the mark of the context that handed it over, whatever the running thread carries itself."""
-    token = _click.set(mark)
-    try:
-        return call(*args, **kwargs)
-    finally:
-        _click.reset(token)
-
-
-def _inherit() -> None:
-    """Make the click mark follow the work a click starts: new threads and thread pool tasks, once per process.
-
-    A new thread starts with an empty context and a pool worker runs whatever is submitted, so without this a click
-    would lose its mark by starting a thread. `Thread.start` from a marked context marks the new thread for its whole
-    life (a `Timer` is a thread); `ThreadPoolExecutor.submit` gives each task the mark of the context that submitted
-    it, None included. A pool's worker thread itself is never marked, so its initializer and the callbacks of its
-    futures run unmarked, whoever started it. A pool that does not run its tasks as plain calls on its threads (an
-    `InterpreterPoolExecutor`) is left alone: its work runs in another interpreter. A caller with no mark pays one
-    context variable read per thread start and one small call per task.
-    """
-    start, submit = threading.Thread.start, ThreadPoolExecutor.submit
-    if getattr(start, "hz_click_inherits", False):
-        return
-
-    plain = ThreadPoolExecutor.prepare_context.__func__  # type: ignore[attr-defined]  # a classmethod's function
-
-    def marked_start(thread: threading.Thread) -> None:
-        if (mark := _click.get()) is not None and not _submitting.get():
-            setattr(thread, "run", partial(_carried, mark, thread.run))  # noqa: B010 - the instance, not the class
-        start(thread)
-
-    def marked_submit(pool: ThreadPoolExecutor, fn: Callable[..., Any], /, *args: Any, **kwargs: Any) -> Any:  # noqa: ANN401 - forwards a task
-        token = _submitting.set(True)  # the only thread a pool starts in here is its own worker
-        try:
-            if getattr(type(pool).prepare_context, "__func__", None) is not plain:
-                return submit(pool, fn, *args, **kwargs)
-            return submit(pool, _carried, _click.get(), fn, *args, **kwargs)
-        finally:
-            _submitting.reset(token)
-
-    setattr(marked_start, "hz_click_inherits", True)  # noqa: B010 - a marker on the function
-    setattr(threading.Thread, "start", marked_start)  # noqa: B010 - replaces the method for every thread
-    setattr(ThreadPoolExecutor, "submit", marked_submit)  # noqa: B010 - replaces the method for every pool
-
-
-_inherit()
 
 
 def _label(owner: str | None) -> AbstractContextManager[None]:

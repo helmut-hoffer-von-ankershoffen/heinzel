@@ -15,6 +15,7 @@ __lazy_modules__ = [
     "heinzel.modules.system.runner.chat._policy",
     "heinzel.modules.system.runner.chat._retry",
     "heinzel.modules.system.runner.chat._store",
+    "heinzel.services.core._guarded_settings",
 ]
 
 import contextlib
@@ -57,9 +58,10 @@ from heinzel.kernel._browser import BROWSER_MODULE, BrowserCaller, PageImage, br
 from heinzel.kernel._logging import log_event
 from heinzel.kernel.ai._agent_writes import caller_or_none
 from heinzel.modules.system.runner.chat._models import ChatAction, ChatContext, ChatMessage, ChatSession, ChatSettings
-from heinzel.modules.system.runner.chat._policy import SettingNames, limited, refusal
+from heinzel.modules.system.runner.chat._policy import refusal
 from heinzel.modules.system.runner.chat._retry import completed_retry, guard_check_in_retry
 from heinzel.modules.system.runner.chat._store import MAX_MESSAGES, ChatStore, dumps, now
+from heinzel.services.core._guarded_settings import SettingNames, limited
 
 log = logging.getLogger(__name__)
 

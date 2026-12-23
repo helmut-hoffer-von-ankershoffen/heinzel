@@ -12,8 +12,9 @@ from heinzel.kernel import ChatToolError, CurrentUser, Installation, exposed, us
 from heinzel.kernel.session._chat_tools import chat_tools
 from heinzel.modules.system.runner._models import RunnerSettings
 from heinzel.modules.system.runner.chat import ChatService, ChatSettings, ChatStore
-from heinzel.modules.system.runner.chat._policy import NOT_FROM_A_CHAT, SettingNames, refusal, setting_refusal
+from heinzel.modules.system.runner.chat._policy import NOT_FROM_A_CHAT, refusal
 from heinzel.modules.system.runner.chat._store import StoreGate
+from heinzel.services.core._guarded_settings import SettingNames, setting_refusal
 from heinzel.services.session._tool_presentation import runnable_command
 from heinzel.spec._errors import PersonOnlyError
 from heinzel.testing.transports import CliHarness
