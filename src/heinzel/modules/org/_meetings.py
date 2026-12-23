@@ -22,7 +22,8 @@ from heinzel.services.core._attention import Changed, Object, Saved, Unread
 from heinzel.services.core._attention_choices import Act, Choice, permitted
 from heinzel.services.core._attention_next import After, Price
 from heinzel.services.core._attention_overlap import Chain, LongRun, Overlap
-from heinzel.services.core._meeting_events import AS_OF, COUNTED_KINDS, is_meeting, titled
+from heinzel.services.core._meeting_events import COUNTED_KINDS, is_meeting, titled
+from heinzel.services.core._meeting_names import end_key
 from heinzel.services.core._meeting_place import meeting_place, near_places
 
 LATE_WINDOW = timedelta(minutes=15)
@@ -236,17 +237,16 @@ def _pool(agenda: Agenda, week: CalendarWeek | None) -> list[Event]:
 
 
 def _title(event: Event) -> str:
-    """How the countdown names the meeting, so its object can be matched to an event."""
+    """How the countdown names the next meeting, which its object does not name by an id."""
     return " ".join(clean_text(event.title).split())[:120] or "(no title)"
 
 
-def _offer(item: Object | None, event: Event) -> list[Choice]:
+def _offer(item: Object | None, event: Event, provider: str) -> list[Choice]:
     """The part of the countdown's row that is about `event`; empty when its object is about other meetings."""
     if item is None or item.done is not None:
         return []
-    # A meeting known only from an old read says so behind its title.
-    running = "" if item.current is None else item.current.title.partition(AS_OF)[0]
-    if item.current is not None and running == _title(event):
+    # An object that counts to a meeting's end is named after it, whatever stands behind its title.
+    if item.current is not None and item.id == end_key(event, provider):
         # Stay longer and Meeting ended stand on the running meeting's own card, both in sight.
         mine = [choice for choice in item.choices if choice.act in RUNNING_ONLY or choice.word in STILL_ON]
         # Ending is the easiest click, staying longer the last.
@@ -262,8 +262,8 @@ def _acts(row: list[Choice]) -> list[Act]:
     return [act for act in permitted(row) if act not in WINDOW_ONLY]
 
 
-def _card(kind: Kind, event: Event, owner_email: str | None, item: Object | None) -> MeetingCard:
-    row = _offer(item, event)
+def _card(kind: Kind, event: Event, owner_email: str | None, item: Object | None, provider: str) -> MeetingCard:
+    row = _offer(item, event, provider)
     return MeetingCard(kind=kind, event=event, guests=guest_groups(event, owner_email), can=_acts(row), choices=row)
 
 
@@ -275,14 +275,14 @@ def _is_late(event: Event, now: datetime, item: Object | None, row: list[Choice]
     return timedelta() <= elapsed < LATE_WINDOW and any(choice.act == "join" and choice.enabled for choice in row)
 
 
-def _ended(pool: list[Event], now: datetime, item: Object | None) -> Event | None:
+def _ended(pool: list[Event], now: datetime, item: Object | None, provider: str) -> Event | None:
     """The latest meeting that ended under ten minutes ago, while the countdown offers to extend or end it."""
     instant = now.astimezone(UTC)
     gone = [e for e in pool if instant - ENDED_WINDOW < e.end.astimezone(UTC) <= instant]
     if not gone or item is None or item.done is not None:
         return None
     found = max(gone, key=lambda e: (e.end.astimezone(UTC), e.start.astimezone(UTC), e.id))
-    return found if any(choice.act in RUNNING_ONLY for choice in _offer(item, found)) else None
+    return found if any(choice.act in RUNNING_ONLY for choice in _offer(item, found, provider)) else None
 
 
 def _then(pool: list[Event], first: Event, now: datetime, cutoff: datetime) -> Event | None:
@@ -367,24 +367,24 @@ def read_meetings(  # noqa: PLR0913 - the reads, the person and what they set as
     )
     if agenda.problem is not None:
         return empty
-    pool = _pool(agenda, week)
+    pool, provider = _pool(agenda, week), agenda.calendar or ""
     cutoff = datetime.combine(now.date() + timedelta(days=LOOKAHEAD_DAYS), time(), tzinfo=now.tzinfo).astimezone(UTC)
     first: MeetingCard | None
     current, coming = (e if e is not None and e.kind in COUNTED_KINDS else None for e in (agenda.current, agenda.next))
     pool, current, coming = _going(pool, (current, coming), aside, now)
     if current is not None:
-        card = _card("now", current, owner_email, attention)
+        card = _card("now", current, owner_email, attention, provider)
         first = card.model_copy(update={"late": _is_late(current, now, attention, card.choices)})
-    elif (gone := _ended(pool, now, attention)) is not None:
-        first = _card("ended", gone, owner_email, attention)
+    elif (gone := _ended(pool, now, attention, provider)) is not None:
+        first = _card("ended", gone, owner_email, attention, provider)
     elif coming is not None:
-        first = _card("next", coming, owner_email, attention)
+        first = _card("next", coming, owner_email, attention, provider)
     else:
         first = None
-    asked = None if agenda.asked is None else _card("asked", agenda.asked, owner_email, attention)
+    asked = None if agenda.asked is None else _card("asked", agenda.asked, owner_email, attention, provider)
     then: MeetingCard | None = None
     if first is not None and (follow := _then(pool, first.event, now, cutoff)) is not None:
-        then = _card("then", follow, owner_email, attention).model_copy(
+        then = _card("then", follow, owner_email, attention, provider).model_copy(
             update={"relation": _relation(first.event, follow)}
         )
     events: list[Event] = list(week.events) if week is not None else []

@@ -8,7 +8,7 @@ import pytest
 
 from heinzel import Event
 from heinzel.modules.org._agenda import Agenda, CalendarWeek
-from heinzel.modules.org._meetings import guest_groups, read_meetings
+from heinzel.modules.org._meetings import MeetingCards, guest_groups, read_meetings
 from heinzel.services.core._attention import Object, State, plan
 
 pytestmark = pytest.mark.unit
@@ -21,16 +21,19 @@ OWNER = "me@example.com"
 
 def run(name: str):
     case = json.loads((FIXTURES / f"{name}.json").read_text(encoding="utf-8"))
+    return read(case), case["expected"]
+
+
+def read(case) -> MeetingCards:
     given = case["inputs"]
     attention = None if given["attention"] is None else Object.model_validate(given["attention"])
-    cards = read_meetings(
+    return read_meetings(
         Agenda.model_validate(given["agenda"]),
         CalendarWeek.model_validate(given["week"]),
         attention,
         datetime.fromisoformat(given["now"]),
         given["owner_email"],
     )
-    return cards, case["expected"]
 
 
 def test_the_fixtures_cover_every_case_of_the_design() -> None:
@@ -96,9 +99,8 @@ def cards_for(*events: Event, now: datetime, countdown: bool = True):
     meetings = list(events)
     running = [e for e in meetings if e.start <= now < e.end]
     coming = sorted((e for e in meetings if e.start > now), key=lambda e: e.start)
-    agenda = Agenda(
-        now=now, timezone="UTC", current=running[-1] if running else None, next=coming[0] if coming else None
-    )
+    current, following = running[-1] if running else None, coming[0] if coming else None
+    agenda = Agenda(now=now, timezone="UTC", calendar="p", current=current, next=following)
     week = CalendarWeek(
         since=NOW - timedelta(days=1), until=NOW + timedelta(days=6), events=[e.model_dump() for e in meetings]
     )
@@ -235,7 +237,7 @@ def test_on_the_way_no_card_says_late() -> None:
     first = plan([begun], NOW, provider="p")
     assert first is not None
     going = plan([begun], NOW, State(id=first.id, mode="going"), provider="p")
-    agenda = Agenda(now=NOW, timezone="UTC", current=begun, next=None)
+    agenda = Agenda(now=NOW, timezone="UTC", calendar="p", current=begun, next=None)
     cards = read_meetings(agenda, None, going, NOW, OWNER)
     assert cards.first is not None
     assert cards.countdown is not None
@@ -251,3 +253,19 @@ def test_a_card_and_the_week_name_the_place_as_the_countdown_does() -> None:
     bare = cards_for(event("a", NOW + timedelta(hours=1), NOW + timedelta(hours=2)), now=NOW)
     assert bare.first is not None
     assert bare.first.where is None, "a link alone is no place"
+
+
+@pytest.mark.parametrize("title", ["Quarterly planning \u00b7 as of 09:40", "Something else"])
+def test_the_running_meeting_keeps_its_acts_whatever_the_countdown_calls_it(title: str) -> None:
+    """Matched by its id: behind an old read's title stands when it was read."""
+    case = json.loads((FIXTURES / "now-on-time-then.json").read_text(encoding="utf-8"))
+    shown = [choice["act"] for choice in case["expected"]["first"]["choices"]]
+    assert {"ended", "extend"} <= set(shown)
+    case["inputs"]["attention"]["current"]["title"] = title
+    assert [choice.act for choice in read(case).first.choices] == shown  # type: ignore[union-attr]
+
+
+def test_of_two_meetings_with_one_title_only_the_counted_one_can_be_ended() -> None:
+    case = json.loads((FIXTURES / "now-on-time-then.json").read_text(encoding="utf-8"))
+    case["inputs"]["agenda"]["current"]["id"] = "its-double"
+    assert not {"ended", "extend"} & {choice.act for choice in read(case).first.choices}  # type: ignore[union-attr]
