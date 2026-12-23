@@ -115,7 +115,7 @@ try {
             assert.ok(item.free || row === facts.top, `${item.name} can be pressed, ${told}`);
             if (index) assert.ok(item.left >= row[index - 1].right - 0.5, `${item.name} covers another, ${told}`);
           }
-        const wanted = [/^Today$/, /^Notifications/, /^Search$/];
+        const wanted = [/^Today$/, /^Notifications/, /^Search$/, ...(chosen ? [/^(Play|Pause) Rain$/] : [])];
         const missing = wanted.filter((name) => !facts.bar.some((item) => name.test(item.name)));
         if (missing.length > 0) {
           await openNavigation(page);

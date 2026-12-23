@@ -43,6 +43,17 @@ const answers = {
   "/api/system/ui/navigation": plugins,
   "/api/system/ui/waiting": [{ id: "gamma:main", count: 5, problem: null }],
 };
+const stream = { provider: "youtube", video: "x", embed_url: "about:blank", watch_url: "https://example.com/" };
+const raining = {
+  selected: "rain",
+  effective: "rain",
+  soundscapes: [{ name: "rain", title: "Rain", kind: "stream", stream, selected: true, effective: true }],
+  signals: {},
+  volume: 50,
+  follow_theme: false,
+  mute_in_meetings: false,
+  duck_while_typing: false,
+};
 const quick = async () => within(await screen.findByRole("navigation", { name: "Quick navigation" }));
 
 describe("the phone's navigation", () => {
@@ -102,21 +113,7 @@ describe("the phone's navigation", () => {
   });
 
   it("plays and pauses a chosen sound with one tap, as the rail did; its player is in the drawer", async () => {
-    const stream = { provider: "youtube", video: "x", embed_url: "about:blank", watch_url: "https://example.com/" };
-    const rain = { name: "rain", title: "Rain", kind: "stream", stream, selected: true, effective: true };
-    mockApi({
-      ...answers,
-      "/api/system/sound/list": {
-        selected: "rain",
-        effective: "rain",
-        soundscapes: [rain],
-        signals: {},
-        volume: 50,
-        follow_theme: false,
-        mute_in_meetings: false,
-        duck_while_typing: false,
-      },
-    });
+    mockApi({ ...answers, "/api/system/sound/list": raining });
     const user = userEvent.setup();
     renderAt("/doctor");
     const bar = await quick();
@@ -196,6 +193,23 @@ describe("what the bar gives up with larger text", () => {
     expect(await screen.findByRole("dialog", { name: /^Search navigation/ })).toBeInTheDocument();
     measured.mockRestore();
     noteButton(44);
+  });
+
+  it("has Pause by its name first in the drawer once the bar has no room for it", async () => {
+    widthOf(160); // 320 px at 200 %
+    mockApi({ ...answers, "/api/system/sound/list": raining });
+    const user = userEvent.setup();
+    renderAt("/doctor");
+    const bar = await quick();
+    await user.click(await bar.findByRole("button", { name: /^Open navigation/ }));
+    const drawer = within(await screen.findByRole("dialog", { name: "Main" }));
+    await user.click(await drawer.findByRole("button", { name: "Play Rain" }));
+    const pause = await drawer.findByRole("button", { name: "Pause Rain" });
+    expect(bar.queryByRole("button", { name: /Rain$/ })).not.toBeInTheDocument();
+    const rows = within(drawer.getByRole("navigation", { name: "Main" })).getAllByRole("listitem");
+    expect(rows[0]).toContainElement(pause);
+    await user.click(pause);
+    expect(await drawer.findByRole("button", { name: "Play Rain" })).toBeInTheDocument();
   });
 });
 

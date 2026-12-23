@@ -17,6 +17,8 @@ import {
   Network,
   PanelLeftClose,
   PanelLeftOpen,
+  Pause,
+  Play,
   Search,
   Settings,
   Sparkles,
@@ -40,7 +42,7 @@ import { cn } from "@/lib/utils";
 import { ViewSlot } from "@/plugins/Views";
 import { InstallApp } from "@/pwa/InstallApp";
 import { registerDrawerSlot, registerSlot } from "@/sound/dock";
-import { SoundButton } from "@/sound/SoundControls";
+import { SoundButton, usePlayToggle } from "@/sound/SoundControls";
 import { Branding } from "./Branding";
 import { BellButton, useUnread } from "./NotificationCenter";
 import { CONTRACTS_SECTION, contractPath, railItems, sections, visibleSections } from "./navigation";
@@ -108,11 +110,22 @@ export function Sidebar({
 /** On a phone with larger text: what its bottom bar has no room for, by its name and first in the drawer. */
 function OutOfBar({ bar, onSearch, onNotifications }: { bar: PhoneBar } & Pick<Props, "onSearch" | "onNotifications">) {
   const unread = useUnread();
-  if (bar.today && bar.notifications && bar.search) return null;
+  const sound = usePlayToggle();
+  const pause = bar.sound ? null : sound;
+  if (bar.today && bar.notifications && bar.search && !pause) return null;
   // The size again as a length: the shared button brings its own, and beside a colour `text-ui` does not replace it.
   const row = cn(link({ isActive: false }), "w-full justify-start gap-3 text-(length:--text-ui) font-normal");
   return (
     <ul className={NAV_LIST}>
+      {/* First, because a sound that has to stop has to stop now. */}
+      {pause && (
+        <li>
+          <Button type="button" variant="ghost" className={row} onClick={pause.act}>
+            {pause.playing ? <Pause aria-hidden /> : <Play aria-hidden />}
+            <span className="truncate">{pause.label}</span>
+          </Button>
+        </li>
+      )}
       {!bar.today && (
         <li>
           <NavLink to="/" end className={link}>
