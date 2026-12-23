@@ -248,6 +248,7 @@ class ToolSnapshot:
             if os.path.lexists(self.prefix / MOVED_ASIDE):
                 msg = "The installed tool contains the reserved automatic update phase name."
                 raise HeinzelError(msg)
+            self.prefix.mkdir(exist_ok=True)  # uv deletes the whole folder when it can't finish a new environment
             for entry in sorted(self.prefix.iterdir()):
                 if entry.name not in KEPT:
                     entry.rename(self.aside / entry.name)

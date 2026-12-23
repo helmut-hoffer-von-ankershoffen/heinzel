@@ -14,7 +14,7 @@ import importlib.metadata
 import re
 import tempfile
 from collections.abc import Callable, Collection, Generator, Mapping
-from contextlib import contextmanager, suppress
+from contextlib import contextmanager
 from pathlib import Path
 from urllib.parse import urlsplit
 
@@ -25,7 +25,6 @@ from packaging.version import Version
 from heinzel import HeinzelError
 from heinzel.kernel import (
     CorePin,
-    DaemonHandoverPlan,
     DaemonMutationScope,
     subprocess_environment,
 )
@@ -41,11 +40,11 @@ from heinzel.modules.system.updater._announced import (
 )
 from heinzel.modules.system.updater._there import cut_offs
 from heinzel.modules.system.updater._update_agreed import Held, attempt_constraints, guards
+from heinzel.modules.system.updater._update_back import UNCHANGED, Lifecycle, UpdateWayBack
 from heinzel.modules.system.updater._update_report import NEEDS
 from heinzel.modules.system.updater._update_rules import (
     AGREED,
     DISAGREED,
-    Before,
     Installed,
     Mode,
     blocking_plugins,
@@ -56,11 +55,10 @@ from heinzel.modules.system.updater._update_rules import (
     verify_core_selection,
     with_summary,
 )
-from heinzel.modules.system.updater._update_skip import UpdateSkip
 from heinzel.services.install._trusted_profile import bound_release, release_wheel
 
 
-class UpdateInstall(UpdateSkip):
+class UpdateInstall(UpdateWayBack):
     """Installs hz and its plugins in one resolver step and verifies the result."""
 
     _lookup_failure: str | None = None
@@ -206,22 +204,23 @@ class UpdateInstall(UpdateSkip):
                 self._verify_selection(pin, plugins, scope)
                 if automatic:
                     self._verify_automatic_generation(current, generation, scope)
-                result, candidate = self._install_scoped(
-                    core,
-                    pin,
-                    plugins,
-                    current=current,
-                    latest=latest,
-                    target=target,
-                    channel=channel,
-                    scope=scope,
-                    explicit_source=not automatic,
-                    exact_core=exact_core,
-                )
-                self._settle_own_wheel()
-                if scope is not None and plan is not None:
-                    result = self._finish_mutation(scope, plan, candidate, result)
-                return result
+                with self._way_back((scope, plan), current) as retire:
+                    result, candidate = self._install_scoped(
+                        core,
+                        pin,
+                        plugins,
+                        current=current,
+                        latest=latest,
+                        target=target,
+                        channel=channel,
+                        scope=scope,
+                        explicit_source=not automatic,
+                        exact_core=exact_core,
+                    )
+                    self._settle_own_wheel()
+                    if scope is not None and plan is not None:
+                        result = self._finish_mutation(scope, plan, candidate, result, before_handover=retire)
+                    return result
 
     def _install_scoped(  # noqa: PLR0913 - what is installed, from where, with which plugins, and what for
         self,
@@ -278,7 +277,6 @@ class UpdateInstall(UpdateSkip):
                 held,
                 modes,
                 (core, plugins, before),
-                current,
                 lambda: self._still_working(pin, plugins, current, environment, original),
             )
         if modes is None:
@@ -288,13 +286,7 @@ class UpdateInstall(UpdateSkip):
                 else ""
             )
             if scope is not None:
-                unchanged = self._abort_or_leave_pending(scope)
-                detail = (
-                    "The original installation remains unchanged."
-                    if unchanged
-                    else "The installation is uncertain; explicit recovery is required."
-                )
-                msg = f"Could not update hz {current}: {failure}\n{detail}{constraint_hint}"
+                msg = f"Could not update hz {current}: {failure}\n{self._left_as(scope)}{constraint_hint}".rstrip()
                 raise HeinzelError(msg)
             failure_message = self._failure(
                 pin, plugins, current, target, failure, environment=environment, original=original
@@ -317,11 +309,11 @@ class UpdateInstall(UpdateSkip):
         except HeinzelError as exc:
             installed = f"uv installed {target}" if target else "uv upgraded hz"
             recovery = (
-                "The installation is uncertain; explicit recovery is required."
+                self._left_as(scope)
                 if scope is not None
                 else self._still_working(pin, plugins, current, environment, original)
             )
-            msg = f"{installed}, but hz doesn't start.\n{recovery}"
+            msg = f"{installed}, but hz doesn't start.\n{recovery}".rstrip()
             raise HeinzelError(msg) from exc
         if Version(after) != Version(metadata["heinzel"]):
             msg = "The running hz version does not match its inspected metadata."
@@ -379,7 +371,7 @@ class UpdateInstall(UpdateSkip):
         result: UpdateResult,
         pin: CorePin,
         plugins: list[CorePin],
-        lifecycle: tuple[DaemonMutationScope | None, DaemonHandoverPlan | None],
+        lifecycle: Lifecycle,
         generation: str | None,
     ) -> UpdateResult:
         scope, plan = lifecycle
@@ -388,85 +380,87 @@ class UpdateInstall(UpdateSkip):
         with self._installation.tool_transaction():
             self._verify_selection(pin, plugins, scope)
             self._verify_automatic_generation(result.before, generation, scope)
-            before = self._plugin_versions()
-            original = self._original_generation()
-            candidates = self._constraint_candidates(pin.requirement, plugins, before)
-            with (
-                self._install_constraints(
-                    pin.requirement,
-                    result.before,
-                    candidates,
-                    enabled=False,
-                    scope=scope,
-                    exact=AGREED.get().exact(None),
-                ) as (constraints, captured_constraints, exact),
-                self._held(exact, scope) as held,
-            ):
-                modes, reasons, failure, _ = self._converge(
-                    pin.requirement,
-                    plugins,
-                    before,
-                    "Updating the plugins",
-                    environment=environment,
-                    may_drop=False,
-                    constraints=constraints,
-                    exact=exact,
+            with self._way_back(lifecycle, result.before) as retire:
+                before = self._plugin_versions()
+                original = self._original_generation()
+                candidates = self._constraint_candidates(pin.requirement, plugins, before)
+                with (
+                    self._install_constraints(
+                        pin.requirement,
+                        result.before,
+                        candidates,
+                        enabled=False,
+                        scope=scope,
+                        exact=AGREED.get().exact(None),
+                    ) as (constraints, captured_constraints, exact),
+                    self._held(exact, scope) as held,
+                ):
+                    modes, reasons, failure, _ = self._converge(
+                        pin.requirement,
+                        plugins,
+                        before,
+                        "Updating the plugins",
+                        environment=environment,
+                        may_drop=False,
+                        constraints=constraints,
+                        exact=exact,
+                    )
+                    self._settle(
+                        held,
+                        modes,
+                        (pin.requirement, plugins, before),
+                        lambda: self._still_working(pin, plugins, result.before, environment, original),
+                    )
+                if modes is None:
+                    if scope is not None:
+                        recovery = self._left_as(scope)
+                        if not recovery:  # uv had begun: the old version goes back
+                            msg = f"Could not update the plugins: {failure}"
+                            raise HeinzelError(msg)
+                        if recovery != UNCHANGED:
+                            msg = "The plugin update was uncertain; explicit recovery is required."
+                            raise HeinzelError(msg)
+                    else:
+                        recovery = self._still_working(pin, plugins, result.before, environment, original)
+                    names = blocking_plugins([p.requirement for p in plugins], failure) or [
+                        self.plugin_name(p) for p in plugins
+                    ]
+                    reason = f"Not updated: {uv_reason(failure)}"
+                    updates = [
+                        self._unchanged(p, before, reason if self.plugin_name(p) in names else None) for p in plugins
+                    ]
+                    return result.model_copy(
+                        update={"plugins": updates, "message": f"{with_summary(result.message, updates)}\n{recovery}"}
+                    )
+                candidate = self._held_still(self._installation.startup_fingerprint) if scope is not None else None
+                selected = self._selected_requirements(pin.requirement, plugins, modes, before)
+                metadata = self._verified(selected, expected_version=pin.version, constraints=captured_constraints)
+                if Version(metadata["heinzel"]) < Version(result.before):
+                    msg = (
+                        "The resolved automatic update is older than the installed core; "
+                        "no changed code was started and explicit recovery is required."
+                    )
+                    raise HeinzelError(msg)
+                if Version(self._version()) != Version(metadata["heinzel"]):
+                    msg = "The running hz version does not match its inspected metadata."
+                    raise HeinzelError(msg)
+                after = self._plugin_versions(strict=True)
+                self._verify_plugin_versions(metadata, after)
+                updates = self._plugin_updates(plugins, modes, reasons, before, after, self.held_names(plugins))
+                refreshed = result.model_copy(
+                    update={
+                        "plugins": updates,
+                        "message": with_summary(result.message, updates),
+                        "updated": result.updated or any(u.status == "upgraded" for u in updates),
+                    }
                 )
-                self._settle(
-                    held,
-                    modes,
-                    (pin.requirement, plugins, before),
-                    result.before,
-                    lambda: self._still_working(pin, plugins, result.before, environment, original),
-                )
-            if modes is None:
-                if scope is not None:
-                    unchanged = self._abort_or_leave_pending(scope)
-                    if not unchanged:
-                        msg = "The plugin update was uncertain; explicit recovery is required."
-                        raise HeinzelError(msg)
-                    recovery = "The original installation remains unchanged."
-                else:
-                    recovery = self._still_working(pin, plugins, result.before, environment, original)
-                names = blocking_plugins([p.requirement for p in plugins], failure) or [
-                    self.plugin_name(p) for p in plugins
-                ]
-                reason = f"Not updated: {uv_reason(failure)}"
-                updates = [
-                    self._unchanged(p, before, reason if self.plugin_name(p) in names else None) for p in plugins
-                ]
-                return result.model_copy(
-                    update={"plugins": updates, "message": f"{with_summary(result.message, updates)}\n{recovery}"}
-                )
-            candidate = self._held_still(self._installation.startup_fingerprint) if scope is not None else None
-            selected = self._selected_requirements(pin.requirement, plugins, modes, before)
-            metadata = self._verified(selected, expected_version=pin.version, constraints=captured_constraints)
-            if Version(metadata["heinzel"]) < Version(result.before):
-                msg = (
-                    "The resolved automatic update is older than the installed core; "
-                    "no changed code was started and explicit recovery is required."
-                )
-                raise HeinzelError(msg)
-            if Version(self._version()) != Version(metadata["heinzel"]):
-                msg = "The running hz version does not match its inspected metadata."
-                raise HeinzelError(msg)
-            after = self._plugin_versions(strict=True)
-            self._verify_plugin_versions(metadata, after)
-            updates = self._plugin_updates(plugins, modes, reasons, before, after, self.held_names(plugins))
-            refreshed = result.model_copy(
-                update={
-                    "plugins": updates,
-                    "message": with_summary(result.message, updates),
-                    "updated": result.updated or any(u.status == "upgraded" for u in updates),
-                }
-            )
-            if scope is not None and plan is not None:
-                if self._held_still(self._installation.startup_fingerprint) != candidate:
-                    candidate = None
-                if not refreshed.updated and self._abort_or_leave_pending(scope):
-                    return refreshed  # nothing changed, so the daemon is not handed over
-                refreshed = self._finish_mutation(scope, plan, candidate, refreshed)
-            return refreshed
+                if scope is not None and plan is not None:
+                    if self._held_still(self._installation.startup_fingerprint) != candidate:
+                        candidate = None
+                    if not refreshed.updated and self._abort_or_leave_pending(scope):
+                        return refreshed  # nothing changed, so the daemon is not handed over
+                    refreshed = self._finish_mutation(scope, plan, candidate, refreshed, before_handover=retire)
+                return refreshed
 
     def _selected_requirements(
         self, core: str, plugins: list[CorePin], modes: dict[str, Mode], before: dict[str, Installed]
@@ -536,14 +530,13 @@ class UpdateInstall(UpdateSkip):
 
     @contextmanager
     def _held(self, exact: Mapping[str, str], scope: DaemonMutationScope | None) -> Generator[Held]:
-        """What an agreed install holds exactly, with the receipt's policy and, with a state folder, a copy to put back.
+        """What an agreed install holds exactly, with the receipt's policy.
 
         Yields:
-            The holding; its copy is discarded afterwards unless it was put back.
+            The holding.
 
         Raises:
-            HeinzelError: If the policy can't be captured or the copy can't be taken; nothing was installed.
-            OSError: If the copy can't be taken; nothing was installed.
+            HeinzelError: If the policy can't be captured; nothing was installed.
         """
         receipt = self._installation.receipt()
         if not exact:
@@ -553,86 +546,32 @@ class UpdateInstall(UpdateSkip):
         if scope is not None:  # every guard an attempt may add: hz, and each plugin at its new version
             added = guards(exact, dict.fromkeys(exact, "new"))
             scope.record_added(self._installation.added_constraint_entries(policy, added), {})
-        snapshot = before = None
-        if self._state is not None:
-            before = self._fingerprints(include_content=True)
-            prefix = self._installation.prefix.resolve(strict=True)
-            snapshot = ToolSnapshot.take(
-                prefix, self._state_folder(), content=before.content if before.matched else None
-            )
-        held = Held(exact, receipt, policy, snapshot, before)
-        try:
-            yield held
-        finally:
-            if held.snapshot is not None:
-                held.snapshot.discard()
+        yield Held(exact, receipt, policy)
 
     def _settle(
         self,
         held: Held,
         modes: dict[str, Mode] | None,
         selection: tuple[str, list[CorePin], dict[str, Installed]],
-        current: str,
         fallback: Callable[[], str],
     ) -> None:
         """Verify agreed versions and take temporary guards and fallback requirements out of the receipt.
 
         Raises:
-            HeinzelError: If the metadata names another version than the plan (everything was put back first), or the
-                receipt can't be verified.
+            HeinzelError: If the metadata names another version than the plan, or the receipt can't be verified.
             OSError: If the receipt can't be written.
         """
         if modes is None:
             return
         core, plugins, before = selection
-        try:
-            selected = self._selected_requirements(core, plugins, modes, before)
-            differ = held.settle_guards(self._installation, modes, selected)
-            if not differ:
-                held.restore_index_requirements(self._installation, plugins, modes, before)
-                return
-        except (HeinzelError, OSError):
-            if held.snapshot is not None and held.before is not None:
-                snapshot, held.snapshot = held.snapshot, None
-                self._restore_copy(snapshot, held.before, current)
-            raise
-        if held.snapshot is not None and held.before is not None:
-            snapshot, held.snapshot = held.snapshot, None
-            self._restore_copy(snapshot, held.before, current)
-            recovery = f"hz {current} and its plugins were put back as they were."
-        else:
-            recovery = fallback()
-        msg = f"{DISAGREED} uv installed {', '.join(differ)}, not the planned versions.\n{recovery}"
+        selected = self._selected_requirements(core, plugins, modes, before)
+        differ = held.settle_guards(self._installation, modes, selected)
+        if not differ:
+            held.restore_index_requirements(self._installation, plugins, modes, before)
+            return
+        recovery = "" if self._copy is not None else fallback()  # the copy goes back, and says so itself
+        msg = f"{DISAGREED} uv installed {', '.join(differ)}, not the planned versions.\n{recovery}".rstrip()
         raise HeinzelError(msg)
-
-    def _restore_copy(self, snapshot: ToolSnapshot, before: Before, current: str) -> str:
-        """Put the tool folder back from `snapshot`, so its continuity matches again; the generation it has then.
-
-        Raises:
-            HeinzelError: If it can't be put back, or isn't as it was afterwards; explicit recovery is required.
-        """
-        try:
-            snapshot.restore(discard=False)
-        except OSError as exc:
-            msg = (
-                f"The update didn't work and hz {current} couldn't be put back ({exc}). It keeps running until you "
-                "restart it; reinstall it before that: uv tool install --reinstall heinzel"
-            )
-            raise HeinzelError(msg) from exc
-        generation = self._installation.startup_fingerprint()
-        if generation != before.generation and (
-            before.content is None or self._installation.content_fingerprint() != before.content
-        ):
-            msg = "The installation isn't as it was after putting it back; explicit recovery is required."
-            raise HeinzelError(msg)
-        # A change that failed half way left the marker; the folder matches its record again. If it can't go, it stays
-        # and says so: the next update or `hz ui restart` tries again.
-        with suppress(OSError, HeinzelError):
-            self._installation.clear_stale_startup_pending()
-        if before.matched and not self._installation.startup_state_matches():
-            self._installation.record_startup_state(expected=generation)
-        snapshot.discard()
-        return generation
 
     def _constraint_wheel_hashes(self, core: Requirement, candidates: list[str], constraints: list[str]) -> list[str]:
         """Retain hash identities when uv's receipt-derived local constraints would erase them.
@@ -714,7 +653,7 @@ class UpdateInstall(UpdateSkip):
                 held = attempt_constraints(constraints, guards(exact or {}, modes), Path(scratch))
                 command = self._converge_command(core, specs, held, preferred)
                 try:
-                    result = self._installation.attempt(command, activity, environment)
+                    result = self._attempt(command, activity, environment)
                 except HeinzelError as exc:
                     return None, reasons, str(exc), None
                 if result.returncode == 0:
