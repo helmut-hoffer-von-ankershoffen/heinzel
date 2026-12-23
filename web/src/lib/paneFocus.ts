@@ -40,7 +40,8 @@ let escaping = false;
 
 function onKeyDown(event: KeyboardEvent) {
   // A field that keeps Escape for itself (it brings the old value back) has already said so.
-  if (event.key !== "Escape" || event.defaultPrevented || event.isComposing) return;
+  // A held key repeats: it closes the layer on top once, not the one under it as well.
+  if (event.key !== "Escape" || event.defaultPrevented || event.isComposing || event.repeat) return;
   const top = layers.findLast((layer) => layer.pane.current);
   if (!top || covered(top.pane.current)) return;
   event.preventDefault();

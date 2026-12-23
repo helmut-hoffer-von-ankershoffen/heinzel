@@ -71,6 +71,22 @@ describe("The list of hidden widgets", () => {
     expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
     expect(screen.queryByRole("button")).not.toBeInTheDocument();
   });
+
+  it("keeps the focus on the page when restoring the last widget removes its button", async () => {
+    const user = userEvent.setup();
+    const none = { restore: async () => {}, restoreAll: async () => {} };
+    const page = (items: typeof hidden) => (
+      <>
+        <main id="content" tabIndex={-1} />
+        <HiddenWidgets hidden={items} {...none} />
+      </>
+    );
+    const { rerender } = render(page(hidden.slice(0, 1)));
+    await user.click(screen.getByRole("button", { name: "Hidden widgets (1)" }));
+    await user.click(screen.getByRole("button", { name: /Restore Weather/ }));
+    rerender(page([]));
+    await waitFor(() => expect(document.getElementById("content")).toHaveFocus());
+  });
 });
 
 describe("The toast after hiding a widget", () => {

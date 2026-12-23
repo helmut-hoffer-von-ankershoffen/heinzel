@@ -171,6 +171,7 @@ it("stops checking at once and leaves no waiting status behind", async () => {
   expect(screen.queryByRole("status")).toBeNull();
   expect(screen.getByRole("alert")).toHaveTextContent("Stopped checking");
   expect(screen.getByRole("button", { name: "Check again" })).toBeVisible();
+  await act(async () => vi.advanceTimersByTimeAsync(0)); // the question's focus goes back to its button after the click
   expect(vi.getTimerCount()).toBe(0);
 });
 

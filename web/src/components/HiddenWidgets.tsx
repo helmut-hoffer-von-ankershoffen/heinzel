@@ -104,8 +104,12 @@ export function HiddenWidgets({
     return () => document.removeEventListener("pointerdown", close);
   }, [open]);
   useEffect(() => {
-    if (!hidden.length) setOpen(false);
-  }, [hidden.length]);
+    if (hidden.length) return;
+    setOpen(false);
+    // The last one came back and took its button with it: the focus goes to the page, not to nowhere.
+    const lost = document.activeElement === null || document.activeElement === document.body;
+    if (open && lost) document.getElementById("content")?.focus();
+  }, [hidden.length, open]);
   if (!hidden.length) return null;
   return (
     <span ref={anchor} className="relative ml-auto inline-flex">
