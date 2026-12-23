@@ -128,6 +128,8 @@ NOT_COMPARED, MADE_UP_FOR = "hz could not compare its files yet", "Its backgroun
 """How the message of an update says that its proof is missing, and who makes up for it (`unproven_line`).
 
 Kept here, not imported, and no field of its own: see `render_update`."""
+NO_WAY_BACK = "This update had no copy to go back to"
+"""How it says that it went on without one (`updater/_update_back.WITHOUT_COPY`)."""
 SETTLED = frozenset({"verified", "not-installed", "self"})
 
 
@@ -200,10 +202,11 @@ def _services_row(services: "list[HeadRefresh]", after: str) -> tuple[str, str, 
 
 def _proof_rows(message: str) -> list[tuple[str, str, str]]:
     """A row while the installed files still have to be compared, with who does it; none when nothing is missing."""
+    rows = [(WARN, "Way back", "none, hz's state folder is on another disk than hz")] if NO_WAY_BACK in message else []
     if NOT_COMPARED not in message:
-        return []
+        return rows
     later = "; the background service does it within an hour" if MADE_UP_FOR in message else ""
-    return [(WARN, "File check", f"still missing, something kept writing there{later}")]
+    return [*rows, (WARN, "File check", f"still missing, something kept writing there{later}")]
 
 
 def _app_row(head: "HeadRefresh", after: str) -> tuple[str, str, str]:

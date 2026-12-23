@@ -185,7 +185,9 @@ place (ADR 0047, 0083) and runs whether or not a window is open.
   reason, the old version is put back and uv tries again from there, after 1 and 5 seconds. If that fails too, or
   what it installed is not what was asked for or doesn't start, the old version goes back for good, the change is
   closed and the message says so: the services run on, and nothing is left to repair. A failure that changed nothing
-  (versions that don't go together, no network) is reported as before and not repeated.
+  (versions that don't go together, no network) is reported as before and not repeated. With the state folder on
+  another disk than hz there is no copy to put back by a rename: an update by hand then runs as it did before there
+  was one, and says so; an automatic one changes nothing and gives that reason.
 - **The next job does not wait for the compiler** (amended 23 Dec). uv installs sources only, and the daemon, its jobs
   and the web server each compiled them again at background priority: two minutes without a job on a busy Mac. So
   every change through uv, by hand or automatic, forward or back, compiles right afterwards what was compiled before

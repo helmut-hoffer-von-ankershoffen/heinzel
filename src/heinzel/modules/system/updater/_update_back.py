@@ -24,6 +24,7 @@ from heinzel._adapter_system import SYSTEM_CLOCK
 from heinzel.kernel import DaemonHandoverPlan, DaemonMutationScope
 from heinzel.kernel._logging import log_event
 from heinzel.modules.system.updater._announced import ToolSnapshot
+from heinzel.modules.system.updater._room import OtherDiskError
 from heinzel.modules.system.updater._update_skip import UpdateSkip
 
 if TYPE_CHECKING:
@@ -32,6 +33,10 @@ if TYPE_CHECKING:
 log = logging.getLogger(__name__)
 AGAIN = (1.0, 5.0)
 """Seconds before each further try of a uv run that gave up half way."""
+WITHOUT_COPY = (
+    "This update had no copy to go back to, because hz's state folder (HZ_STATE_DIR) is on another disk than hz."
+)
+"""The terminal knows it by its first words (`_render.NO_WAY_BACK`)."""
 UNCHANGED = "The original installation remains unchanged."
 UNCERTAIN = "The installation is uncertain; explicit recovery is required."
 type Lifecycle = tuple[DaemonMutationScope | None, DaemonHandoverPlan | None]
@@ -90,6 +95,8 @@ class UpdateWayBack(UpdateSkip):
 
     _copy: Copy | None = None
     """While an update by hand runs: what it goes back to."""
+    _without_copy = False
+    """Whether the update by hand in progress had to go on without one."""
 
     @contextmanager
     def _way_back(
@@ -104,20 +111,12 @@ class UpdateWayBack(UpdateSkip):
             HeinzelError: What the block raised, with what became of hz; or that the copy can't be taken.
             OSError: If the copy can't be taken; nothing was installed.
         """
-        if self._state is None:  # no folder to keep a copy in
+        scope = lifecycle[0]
+        copy = None if self._state is None else self._taken_copy(scope, expected)
+        if copy is None:  # no folder to keep one in, or it is on another disk: uv alone, as before there was a copy
             yield lambda: None
             return
-        scope = lifecycle[0]
-        try:
-            before = self._fingerprints(include_content=True)
-            prefix = self._installation.prefix.resolve(strict=True)
-            copy = Copy(prefix, self._state_folder() / "auto-update", before, expected)
-            copy.take()
-        except (HeinzelError, OSError):
-            if scope is not None:
-                self._abort_or_leave_pending(scope)
-            raise
-        self._copy = copy
+        self._copy, before = copy, copy.before
         try:
             yield copy.retire
         except BaseException as exc:
@@ -140,6 +139,32 @@ class UpdateWayBack(UpdateSkip):
         finally:
             self._copy = None
             copy.discard()
+
+    def _taken_copy(self, scope: DaemonMutationScope | None, expected: str | None) -> Copy | None:
+        """The copy an update by hand goes back to; None where none can be put back, which the person then reads.
+
+        Raises:
+            HeinzelError: If it can't be taken; nothing was installed, and the change is closed.
+            OSError: As above.
+        """
+        try:
+            before = self._fingerprints(include_content=True)
+            prefix = self._installation.prefix.resolve(strict=True)
+            copy = Copy(prefix, self._state_folder() / "auto-update", before, expected)
+            copy.take()
+        except OtherDiskError:
+            log_event(log, "update.without_copy", level=logging.WARNING, reason="other_disk")
+            self._without_copy = True
+            return None
+        except (HeinzelError, OSError):
+            if scope is not None:
+                self._abort_or_leave_pending(scope)
+            raise
+        return copy
+
+    def _with_way_back(self, message: str) -> str:
+        """`message` of an update by hand, with one line more when it had no copy to go back to."""
+        return f"{message}\n{WITHOUT_COPY}" if self._without_copy else message
 
     def _back(self, copy: Copy, scope: DaemonMutationScope | None, current: str) -> str:
         """Put the old version back and close the change, so the services go on; what to say of it.

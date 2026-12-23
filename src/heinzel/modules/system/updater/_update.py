@@ -586,6 +586,7 @@ class UpdateService(UpdateChannels):
         self.prepare(SKIP.get())  # under the update lock, like all of this: it may change the tool folder
         started = self._clock()
         self._handover = self._unsettled = None
+        self._without_copy = False
         pins = self._installation.plugin_pins()
         names = [self.plugin_name(pin) for pin in pins]
         app = self._desktop_state()
@@ -616,7 +617,7 @@ class UpdateService(UpdateChannels):
                 heads.append(head)
                 steps.desktop(head)
             seconds = round(self._clock() - started, 1)
-            message = with_heads(result.message, heads) if result.updated else result.message
+            message = self._with_way_back(with_heads(result.message, heads) if result.updated else result.message)
             return result.model_copy(update={"heads": heads, "message": message, "seconds": seconds})
         finally:
             self._steps = None

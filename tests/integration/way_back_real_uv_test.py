@@ -12,12 +12,14 @@ import shutil
 import subprocess
 import sys
 from contextlib import contextmanager
+from pathlib import Path
 from types import SimpleNamespace
 
 import pytest
 
 from heinzel import HeinzelError
 from heinzel.kernel import DaemonHandoverPlan, DaemonHandoverRequest, ReleaseSource
+from heinzel.modules.system import _render
 from heinzel.modules.system.updater import _room, _update_back
 from heinzel.modules.system.updater._adapter_state import FileInstallationState
 from heinzel.modules.system.updater._announced import ToolSnapshot, environment_versions
@@ -283,6 +285,43 @@ def test_an_automatic_update_without_space_leaves_nothing_either(tool, tmp_path,
         assert environment_versions(tool.prefix)["heinzel"] == "1.0.0"
         assert tool.startup_state_matches()
     assert apply(tool, tmp_path, starts=True).updated  # once there is room
+
+
+def on_another_disk(monkeypatch, name: str) -> None:
+    """The folder `name` for the copy is on another disk than hz, as with a state folder of one's own."""
+    real = Path.stat
+
+    def stat(self, **options):
+        info = real(self, **options)
+        return os.stat_result((*info[:2], info.st_dev + 1, *info[3:])) if self.name == name else info
+
+    monkeypatch.setattr(Path, "stat", stat)
+
+
+def test_with_the_state_folder_on_another_disk_an_update_by_hand_goes_on_without_a_copy(by_hand, monkeypatch):
+    with monkeypatch.context() as patch:
+        on_another_disk(patch, "auto-update")
+        by_hand.uv()
+        result = by_hand.update()
+    assert result.updated
+    assert result.message.splitlines()[-1] == (
+        "This update had no copy to go back to, because hz's state folder (HZ_STATE_DIR) is on another disk than hz."
+    )
+    assert ("Way back", "none, hz's state folder is on another disk than hz") in [
+        row[1:] for row in _render.update_rows(result)
+    ]
+    assert by_hand.starts() == "heinzel 2.0.0"
+    by_hand.nothing_left()
+
+
+def test_by_itself_an_update_waits_there_and_names_the_true_reason(tool, tmp_path, monkeypatch):  # noqa: F811
+    on_another_disk(monkeypatch, "state")
+    with pytest.raises(_room.OtherDiskError) as failed:
+        apply(tool, tmp_path, starts=lambda _version: pytest.fail("nothing was installed to try"))
+    assert "(HZ_STATE_DIR) is on another disk than hz" in str(failed.value)
+    assert "plugin" not in str(failed.value)
+    assert environment_versions(tool.prefix)["heinzel"] == "1.0.0"
+    assert tool.startup_state_matches()
 
 
 def test_a_new_version_that_does_not_start_is_put_back(by_hand, monkeypatch):
