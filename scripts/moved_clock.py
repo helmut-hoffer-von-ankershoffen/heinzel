@@ -324,7 +324,8 @@ def body(results: list[dict[str, object]]) -> str:
         for test in result["found"]:  # type: ignore[attr-defined]
             when.setdefault(test, []).append(result["days"])  # type: ignore[arg-type]
     lines = [f"- `{test}`: in {', '.join(map(str, sorted(days)))} days" for test, days in sorted(when.items())]
-    size, shown = 0, []
+    size = 0
+    shown: list[str] = []
     for line in lines:
         size += len(line) + 1
         if size > LONGEST:
