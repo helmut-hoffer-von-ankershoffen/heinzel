@@ -60,7 +60,7 @@ def gone(pid: int) -> None:
     os.kill(pid, signal.SIGKILL)
     end = time.monotonic() + scaled(10)
     while abandoned.process_exists(pid) and time.monotonic() < end:
-        time.sleep(0.01)
+        time.sleep(scaled(0.01))
 
 
 def test_a_change_goes_on_as_long_as_its_uv_does(service, started):
@@ -119,7 +119,7 @@ def test_a_marker_with_anything_else_in_it_is_nobodys(service, change):
     assert abandoned.parse_marker((json.dumps(record, indent=2) + "\n").encode()) is None
 
 
-HZ_BORN = 100
+OWNER_BORN = 100
 SHELL, NEXT, UV, WORKER = (Process(5, 1, 90), Process(8, 5, 130), Process(7, 1, 110), Process(9, 7, 120))
 """The script that ran hz in group 5, its next command, and uv with a process of its own, after hz (pid 6) is gone."""
 
@@ -138,17 +138,17 @@ SHELL, NEXT, UV, WORKER = (Process(5, 1, 90), Process(8, 5, 130), Process(7, 1, 
     ],
 )
 def test_where_the_system_does_not_say_who_started_a_process(found, expected):
-    assert at_work(HZ_BORN, 5, lambda _group: found) is expected
+    assert at_work(OWNER_BORN, 5, lambda _group: found) is expected
 
 
 @pytest.mark.parametrize(
     ("found", "expected"),
     [
-        ([UV._replace(origin=HZ_BORN)], True),
-        ([UV._replace(origin=HZ_BORN), WORKER._replace(origin=UV.born)], True),
+        ([UV._replace(origin=OWNER_BORN)], True),
+        ([UV._replace(origin=OWNER_BORN), WORKER._replace(origin=UV.born)], True),
         ([SHELL._replace(origin=2), NEXT._replace(origin=SHELL.born)], False),
         ([UV._replace(origin=99)], False),  # born later and an orphan as well, but somebody else's
     ],
 )
 def test_where_it_does_only_what_hz_started_counts(found, expected):
-    assert at_work(HZ_BORN, 5, lambda _group: found) is expected
+    assert at_work(OWNER_BORN, 5, lambda _group: found) is expected

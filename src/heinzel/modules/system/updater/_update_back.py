@@ -9,6 +9,7 @@ is copied back and nothing is tried again.
 
 __lazy_modules__ = [
     "heinzel.modules.system.updater._announced",
+    "heinzel.modules.system.updater._room",
 ]
 
 import logging

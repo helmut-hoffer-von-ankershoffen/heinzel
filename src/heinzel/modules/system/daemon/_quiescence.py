@@ -3,6 +3,7 @@
 __lazy_modules__ = [
     "heinzel.modules.system.daemon._abandoned_mutation",
     "heinzel.modules.system.daemon._handover_files",
+    "heinzel.modules.system.daemon._left_copy",
     "heinzel.modules.system.daemon._manager_commands",
     "heinzel.modules.system.daemon._mutation_scope",
     "heinzel.modules.system.daemon._ownership",

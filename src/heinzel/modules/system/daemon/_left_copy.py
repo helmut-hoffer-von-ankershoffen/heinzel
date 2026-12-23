@@ -4,6 +4,10 @@ When the update died while hz was out of the tool, nobody is left to put the cop
 installer. So the copy doesn't stop it, and goes together with the dead update's marker, once the new hz is verified.
 """
 
+__lazy_modules__ = [
+    "heinzel.modules.system.daemon._recovery_files",
+]
+
 import logging
 import shutil
 from pathlib import Path

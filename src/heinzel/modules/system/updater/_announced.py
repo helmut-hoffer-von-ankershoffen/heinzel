@@ -6,6 +6,10 @@ longer matches its identity. For a previously verified installation, the content
 update proves the put-back restored its files, and continuity can be recorded for the new directory (ADR 0108).
 """
 
+__lazy_modules__ = [
+    "heinzel.modules.system.updater._room",
+]
+
 import contextlib
 import importlib.metadata
 import json

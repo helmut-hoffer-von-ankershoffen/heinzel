@@ -7,6 +7,7 @@ starts and every one of its files is proven (ADR 0108). The copy goes back only 
 
 __lazy_modules__ = [
     "heinzel.modules.system.updater._announced",
+    "heinzel.modules.system.updater._busy",
 ]
 
 import logging
@@ -15,6 +16,7 @@ from pathlib import Path
 from typing import Any
 
 from heinzel import HeinzelError
+from heinzel._adapter_system import SYSTEM_CLOCK
 from heinzel.kernel import Installation
 from heinzel.kernel._install_source import PLUGIN_CHANGE
 from heinzel.kernel._logging import log_event
@@ -54,7 +56,7 @@ def settle_left_copy(installation: Installation, folder: Path, data: Path, now: 
         snapshot.discard()
         log_event(log, "update.copy.dropped", level=logging.WARNING, **versions)
         return False
-    if proven is None and installed not in {before, expected} and _recent(copy, now or datetime.now(UTC)):
+    if proven is None and installed not in {before, expected} and _recent(copy, now or SYSTEM_CLOCK.now()):
         msg = (
             f"An update that ended half way left a copy of hz {before}, and nobody can say yet whether the installed "
             f"hz {installed} is whole ({reason}). Nothing was changed; hz looks again by itself."
