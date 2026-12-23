@@ -12,6 +12,7 @@ import { openDetails } from "./chat-ready.mjs";
 import { contributePanel } from "./contributed-panel.mjs";
 import { dismissFooterPanes } from "./dismiss-panes.mjs";
 import { fetchOnce, ONE_CONNECTION } from "./fetch-once.mjs";
+import { openFooterPane } from "./footer-pane.mjs";
 import { reportMediaFailure, watchMedia } from "./media-diagnostics.mjs";
 import { exerciseNativeAudio } from "./native-audio.mjs";
 import { closeNavigation, hasDrawer, openNavigation, openTerminal, pressHeaderAction } from "./open-navigation.mjs";
@@ -457,24 +458,6 @@ async function footerPane(page, id, label, ready) {
   const pane = await openFooterPane(page, id, label, "tap");
   await assertOneActionRow(pane, `${id} pane`);
   return pane.locator("..");
-}
-
-async function openFooterPane(page, id, label, activate) {
-  const trigger = page.locator(`[data-footer-content="${id}"] button`).first();
-  // A missing status item is still loading, not necessarily in More. Its hidden measurement host and More's
-  // retained button are not actionable. Wait for either the item or its actual overflow path to be visible.
-  const direct = trigger.filter({ visible: true });
-  const more = page
-    .locator(
-      `footer:has([data-footer-part="${id}"][data-footer-hidden="overflow"]) [data-footer-content="@more"] button[aria-expanded="false"]`,
-    )
-    .filter({ visible: true });
-  // A snapshot of direct visibility can become obsolete when a provider changes footer capacity before activation.
-  await direct.or(more).first()[activate]();
-  if ((await trigger.getAttribute("aria-expanded")) !== "true") await direct[activate]();
-  const pane = page.getByRole("region", { name: label, exact: true });
-  await pane.waitFor();
-  return pane;
 }
 
 /**
