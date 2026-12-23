@@ -13,6 +13,14 @@ vi.mock("@/features/runtime/lifecycle/RestartAndApply", () => ({
   ),
 }));
 
+describe("An address without a page", () => {
+  it("has a title in the top bar, not only its arrow", async () => {
+    mockApi({ ...shell, "/api/system/ui/views": [] });
+    renderAt("/no-such-page");
+    expect(await screen.findByRole("button", { name: "Nothing here" })).toBeInTheDocument();
+  });
+});
+
 describe("Organisation", () => {
   it("says why there is no org chart yet and what to look at", async () => {
     mockApi(shell);

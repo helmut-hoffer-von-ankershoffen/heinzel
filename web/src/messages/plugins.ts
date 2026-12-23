@@ -4,6 +4,7 @@ export const plugins = {
   "view.openingPage": "Opening installed views…",
   "view.stillOpening": "Still opening. This is taking longer than usual.",
   "view.retry": "Retry",
+  "view.notFresh": "Not up to date · as of {time}",
   "view.failed.title": "This view could not open",
   "view.failed.body": "Heinzel could not load it. Check the connection and try again.",
   "contrib.toggle.turningOn": "Turning on…",

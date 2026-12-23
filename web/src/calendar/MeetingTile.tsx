@@ -7,27 +7,49 @@ import { t } from "@/i18n";
 import { MeetingCards } from "./MeetingCards";
 import { useMeetings } from "./meetings";
 
-export function MeetingTile({ onOpen }: { onOpen?: () => void }) {
-  const cards = useMeetings();
-  if (
-    !cards.data ||
-    cards.data.problem ||
-    !(cards.data.first || cards.data.asked || cards.data.overlap || cards.data.unread)
-  )
-    return null;
+/** What the server says while no calendar is connected: nothing to show here, setup offers it. */
+const NOT_CONNECTED = /^No calendar connected/;
+/** The label of the first card, or the one line before it, as tall as the button beside it. */
+const FIRST_LINE =
+  "[&>[data-variant]>:first-child>p:first-child]:flex [&>[data-variant]>:first-child>p:first-child]:min-h-9 [&>[data-variant]>:first-child>p:first-child]:items-center [&>[data-variant]>:first-child>p:first-child]:pr-10 [&>[data-variant]>p:first-child]:min-h-9 [&>[data-variant]>p:first-child]:pr-10 pointer-coarse:[&>[data-variant]>:first-child>p:first-child]:pr-12 pointer-coarse:[&>[data-variant]>p:first-child]:pr-12";
+
+function OpenCalendar({ onOpen }: { onOpen: () => void }) {
+  return (
+    <PaneChrome>
+      <PaneAction ghost icon={ArrowUpRight} data-widget-open="" onClick={onOpen}>
+        {t("calendar.openCalendar")}
+      </PaneAction>
+    </PaneChrome>
+  );
+}
+
+/** A connected calendar that could not be read: an empty Today would say that there are no meetings. */
+function UnreadTile({ onOpen }: { onOpen?: () => void }) {
   return (
     <li
       data-widget="meeting-tile"
-      className="relative flex min-w-0 flex-col gap-2 rounded-lg border-l-4 border-l-border bg-card p-1 text-sm shadow-sm"
+      className="relative flex min-w-0 flex-col gap-2 self-start rounded-lg border-l-4 border-l-warn bg-card p-3 text-sm shadow-sm"
     >
-      {onOpen && (
-        <PaneChrome>
-          <PaneAction ghost icon={ArrowUpRight} data-widget-open="" onClick={onOpen}>
-            {t("calendar.openCalendar")}
-          </PaneAction>
-        </PaneChrome>
-      )}
-      <div className={onOpen ? "pr-9 pointer-coarse:pr-12" : undefined}>
+      {onOpen && <OpenCalendar onOpen={onOpen} />}
+      <h3 className="pr-10 font-semibold">{t("calendar.tile.unread")}</h3>
+      <p className="text-xs text-muted-foreground">{t("calendar.tile.unreadHint")}</p>
+    </li>
+  );
+}
+
+export function MeetingTile({ onOpen }: { onOpen?: () => void }) {
+  const cards = useMeetings();
+  if (cards.data?.problem) return NOT_CONNECTED.test(cards.data.problem) ? null : <UnreadTile onOpen={onOpen} />;
+  if (!cards.data || !(cards.data.first || cards.data.asked || cards.data.overlap || cards.data.unread)) return null;
+  return (
+    <li
+      data-widget="meeting-tile"
+      // It is taller than most cards: they stack beside it instead of growing with it.
+      className="relative row-span-2 flex min-w-0 flex-col gap-2 self-start rounded-lg border-l-4 border-l-border bg-card p-2 pt-1 text-sm shadow-sm"
+    >
+      {onOpen && <OpenCalendar onOpen={onOpen} />}
+      {/* Only the first line leaves room for the button in the corner; the cards below take the whole width. */}
+      <div className={onOpen ? FIRST_LINE : undefined}>
         <MeetingCards variant="tile" />
       </div>
     </li>

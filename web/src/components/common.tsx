@@ -1,9 +1,11 @@
 // Building blocks every screen uses: a page header, loading and error states, empty states, copyable commands.
 import { Check, Copy } from "lucide-react";
-import { Activity, type ReactNode, useState } from "react";
+import { Activity, type ReactNode, useRef, useState } from "react";
 import { ApiError } from "@/api/client";
+import { standing } from "@/api/standing";
 import { RunCommandButton } from "@/components/CommandActions";
 import { t } from "@/i18n";
+import { clock } from "@/layout/agendaModel";
 import { nativeWorkspaces } from "@/layout/titlebar";
 import { ErrorScreen } from "./ErrorScreen";
 import { Gnome } from "./Gnome";
@@ -23,7 +25,7 @@ export function Page({
   children: ReactNode;
 }) {
   return (
-    <div className="mx-auto flex w-full max-w-4xl flex-col gap-6 px-8 pt-4 pb-16">
+    <div className="mx-auto flex w-full max-w-4xl flex-col gap-6 px-4 pt-4 pb-16 sm:px-8">
       <header className="flex flex-wrap items-start justify-between gap-2">
         <div>
           <h1 className="sr-only">{title}</h1>
@@ -41,28 +43,51 @@ export function Loaded<T>({
   query,
   children,
 }: {
-  query: { data?: T; error: Error | null; isPending: boolean; refetch?: () => unknown };
+  query: { data?: T; error: Error | null; isPending: boolean; dataUpdatedAt?: number; refetch?: () => unknown };
   children: (data: T) => ReactNode;
 }) {
+  const { shown, since } = standing(query);
+  // What was shown last, for the one place that conceals instead of unmounting; a refused read keeps no data itself.
+  const last = useRef(query.data);
+  if (query.data !== undefined) last.current = query.data;
   const error = query.error && <QueryFailure error={query.error} retry={query.refetch} />;
-  if (query.data !== undefined && nativeWorkspaces()) {
+  if (last.current !== undefined && nativeWorkspaces()) {
     // A failed background read must not unmount the editor. Conceal cached content until the read succeeds.
     return (
       <>
-        <Activity mode={query.error ? "hidden" : "visible"}>{children(query.data)}</Activity>
+        <Activity mode={query.error || !shown ? "hidden" : "visible"}>{children(last.current)}</Activity>
         {error}
       </>
     );
   }
-  if (error) return error;
-  if (query.isPending || query.data === undefined) {
+  // Elsewhere one failed refresh keeps the page with its last data and says since when.
+  if (shown && query.data !== undefined)
     return (
-      <p role="status" className="text-sm text-muted-foreground">
-        {t("state.loading")}
-      </p>
+      <>
+        {since !== null && <NotFresh since={since} />}
+        {children(query.data)}
+      </>
     );
-  }
-  return <>{children(query.data)}</>;
+  if (error) return error;
+  return (
+    <p role="status" className="text-sm text-muted-foreground">
+      {t("state.loading")}
+    </p>
+  );
+}
+
+/** Over the content's corner and without a height of its own, so nothing jumps when a refresh fails or works again. */
+export function NotFresh({ since }: { since: number }) {
+  return (
+    <div className="pointer-events-none sticky top-2 z-10 flex h-0 justify-center px-3">
+      <p
+        role="status"
+        className="h-fit rounded-full border border-border bg-popover px-2.5 py-1 text-xs text-muted-foreground shadow-sm"
+      >
+        {t("view.notFresh", { time: clock(since, null) })}
+      </p>
+    </div>
+  );
 }
 
 function QueryFailure({ error, retry }: { error: Error; retry?: () => unknown }) {

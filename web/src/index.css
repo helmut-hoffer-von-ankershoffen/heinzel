@@ -228,6 +228,10 @@ body {
   }
 }
 
+/* A swipe up or down over a graph scrolls the page (GraphCanvas.tsx); sideways and with two fingers it moves the graph. */
+.react-flow .react-flow__pane {
+  touch-action: pan-y;
+}
 .react-flow {
   --xy-background-color: var(--color-background);
   --xy-node-background-color: var(--color-card);

@@ -18,8 +18,8 @@ to another. The account menu at the bottom of the navigation brings together **S
 
 1. Open the account menu and choose **Set up hz**. Add your name, role and time zone; you can leave the team
    repository empty to start alone.
-2. Pick a theme. You can change it later in **Settings**.
-3. If you want to use a heinzel to draft work, choose AI access in **Settings → General**. Connectors have their
+2. Pick a theme. You can change it later in **Settings → Appearance**.
+3. If you want a Heinzel to draft work, choose AI access in **Settings → AI**. Connectors have their
    own setup and may need you to sign in.
 4. Choose how you want to receive notifications, and use the test buttons in setup to check them.
 
@@ -41,6 +41,9 @@ stuck.
 | Your goal | Start here |
 | --- | --- |
 | Explore the screens | [Product tour](tour.md). |
+| Reach meetings and end them on time | [Calendar and meetings](calendar-and-meetings.md). |
+| Use the phone | [iPhone and iPad](iphone-and-ipad.md). |
+| Fix a problem | [Troubleshooting](troubleshooting.md). |
 | Connect a tool | [Plugin catalog](../CATALOG.md): inspect the owning source and setup requirements. |
 | Coordinate a team | [Manager guide](manager.md) or [joining guide](joining.md). |
 | Model repeatable work | [Your Heinzelmännchen](../HEINZELMAENNCHEN.md) and [playbooks](../PLAYBOOKS.md). |

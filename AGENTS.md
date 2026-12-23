@@ -45,8 +45,9 @@ every operation takes `--json`; options in [docs/CLI_REFERENCE.md](docs/CLI_REFE
 
 ## Release and CI policy (owner decisions)
 
-Dated owner decisions: the policy the gates must allow. Implemented by #907 (release chain, `AUTO_CUT`) and #933 (PR
-upgrade lane and macOS selection); until they merge, the current workflows apply.
+Dated owner decisions: the policy the gates must allow. What each workflow does today:
+[.github/AGENTS.md](.github/AGENTS.md). The release chain of 2026-11-22 is not live: its workflow does only dry runs, and
+`sm release VERSION`, which starts it, fails. A final goes through the local driver, `sm release drive X.Y.Z`.
 
 - 2026-11-22, owner: after a PR merges, CI does the release. A release chain cuts, merges the release PR, tags,
   publishes to PyPI, composes, runs acceptance and marks Latest without a person, behind the same gates: required
@@ -54,10 +55,11 @@ upgrade lane and macOS selection); until they merge, the current workflows apply
   only after acceptance, and the release freeze. Manual dispatch (`sm release VERSION`) is the default; scheduled cuts
   are enabled by the owner's word only. The maintainer reviews the change PRs and through Gate review, not the release
   PR.
-- 2026-11-22, owner/SDLC (packets 055-ACTIONS item 9): a PR runs macOS unit and integration only when an upgrade
-  selector picks update, lifecycle, kernel/spec or upgrade paths. Every PR still runs the full Linux suite and an
-  in-place upgrade job; main's coalesced macOS lane runs on every main commit; release candidates run everything on
-  both OSes.
+  Since then: Gate review is switched off (2026-11-27), no review is required to merge (2026-11-28), and merges never
+  pause for a release (2026-12-22), though the local driver of a final still freezes them.
+- 2026-11-22, owner/SDLC: a PR runs macOS unit and integration only when an upgrade selector picks update, lifecycle,
+  kernel/spec or upgrade paths. Every PR still runs the full Linux suite and an in-place upgrade job; main's coalesced
+  macOS lane runs on every main commit; release candidates run everything on both OSes.
 
 - 2026-11-23, owner: the in-place upgrade job, like the macOS unit and integration cells, runs on a PR only when the
   upgrade selector picks it; it always runs on main and on release commits. This supersedes the "in-place upgrade job
@@ -75,6 +77,15 @@ upgrade lane and macOS selection); until they merge, the current workflows apply
   ran it healthy (fleet receipt). No scheduled releases (`AUTO_CUT` stays off). Design:
   [ADR 0114](docs/adr/0114-green-main-releases-to-dev-and-acceptance-promotes-to-stable.md). This supersedes
   "release candidates run everything on both OSes" above for candidates; stable still does.
+  **Superseded by 2026-12-22 below.**
+
+- 2026-12-22, owner: three channels, Dev, Beta and Stable (the default). Dev takes every build and candidate. From the
+  first 0.9.100 on, a candidate is built once under the plain next number and goes to Beta; a fix takes the next
+  number; the candidate that passes goes to Stable as the very same files, nothing is rebuilt. 0.9.100 follows 0.9.99.
+  Stable gets a release almost daily, only when a candidate passed. Plugins the same. Until then candidates are
+  numbered `X.Y.ZrcN` and reach Dev only, and 0.9.99 gets a final of its own. Still from 2026-12-13: candidates on
+  demand and with focused tests only, the full suite for a release, no scheduled releases (`AUTO_CUT` stays off).
+  `edge` is only the stored name of Dev, because released versions of hz know no other. This supersedes 2026-12-13.
 
 - Repeat a hosted-only failure in one focused job on the failing runner. This Linux example uses stress to reproduce
   a timing failure. `--throwaway` dispatches on a new validation commit with the same tree as `BRANCH`.
@@ -119,6 +130,7 @@ src/heinzel/heads/    cli/ (Typer), mcp/, api/ (FastAPI), web/ (serves the app a
 src/heinzel/modules/  built-in modules: a package declaring `module = Module(name, summary)`; nested ones are
                       submodules; nothing to register; commands are `@module.operation` functions
 web/                  the web head's React app; `make web-dev`, `make web-build`
+apple/, desktop/      the native iPhone, iPad and Mac apps; the Electron app
 plugins/              optional local plugin sources. Public plugins live in heinzel-plugins (ADR 0094); core never
                       imports, installs or tests concrete plugins
 starter/              plugin templates; docs/PLUGIN_AUTHORING.md. Test against installed SDK/toolkit artifacts
@@ -127,7 +139,7 @@ template/             copier template. Shared files are symlinks into this repo;
 agent-skills/         the user-facing Claude Code plugin (skills hz-init, hz, hz-uninstall)
 ```
 
-Never hand-edit generated files: `docs/MODULES.md`, `CLI_REFERENCE.md`, `CONFIGURATION.md`, `docs/plugins/`,
+Never hand-edit generated files: `docs/MODULES.md`, `CLI_REFERENCE.md`, `MCP_REFERENCE.md`, `CONFIGURATION.md`,
 `web/src/api/schema.d.ts` (`make fix` regenerates them).
 
 Scoped instructions: [tests/](tests/AGENTS.md), [.github/](.github/AGENTS.md),
