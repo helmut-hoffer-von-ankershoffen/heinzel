@@ -1,7 +1,10 @@
 """Whether what the person clicked may go out: it does exactly what was shown, by a calendar read just now (ADR 0191).
 
 The calendar is read again for every approval. What a failing calendar held before is good enough to show a preview; for
-an approval it counts for `FRESH` only. Whom a message goes to, its text, the times and what moves are bound by a digest
+an approval it counts for `FRESH` only. A stay-longer goes without such a calendar, once the person was shown that: one
+that fails for good never keeps anybody from staying longer.
+
+Whom a message goes to, its text, the times and what moves are bound by a digest
 (`Draft.key`), never by the words of the preview: "a guest" can be somebody else by now. Where anything differs, the new
 preview is shown instead, and where the calendar can't be read, the old one stays for another try. A stay-longer that
 goes out without a preview is bound the same way to the line it was announced with (`Price.key`). Nothing here writes a
@@ -12,7 +15,7 @@ __lazy_modules__ = [
     "heinzel.modules.org._attention_old",
 ]
 
-from datetime import datetime, timedelta
+from datetime import datetime
 from http import HTTPStatus
 from typing import TYPE_CHECKING, Protocol
 
@@ -20,18 +23,14 @@ from heinzel import Event
 from heinzel.modules.org._attention_drafts import Does, Draft, arrival, compose, longer, needs_draft
 from heinzel.modules.org._attention_old import served
 from heinzel.modules.org._attention_store import Store
-from heinzel.services.core._attention import AttentionAnswer, AttentionRead, CalendarEvents, Object
+from heinzel.modules.org._extend_preview import Longer, out_of, shown_again
+from heinzel.services.core._attention import AttentionAnswer, AttentionRead, Blind, CalendarEvents, Object
 
 if TYPE_CHECKING:
     from pydantic import JsonValue
 
-FRESH = timedelta(minutes=2)
-"""How old the last good read of a calendar may be for an approval while that calendar can't be read."""
 UNREAD = "Your calendar can't be read right now. Nothing was sent or changed. Try again."
-ONE_UNREAD = (
-    "One of your calendars can't be read right now. Nothing was sent or changed. "
-    "Try again, or switch that calendar off."
-)
+WITHOUT = "{calendars} can't be read right now. Nothing was sent or changed yet. Send it to go on without {them}."
 CHANGED = "This changed since you saw it. Nothing was sent yet. Look again."
 MOVED = "It moved meanwhile. Nothing was answered."
 OUTCOME = {"decline": "declined", "answer": "answered", "message": "sent"}
@@ -84,18 +83,21 @@ def as_shown(kept: Draft, item: Object, event: Event | None, now: datetime, does
     return fresh is not None and bool(kept.key) and fresh.key == kept.key
 
 
-def unread(found: CalendarEvents, kept: Draft, now: datetime) -> str | None:
-    """Why `kept` can't go out by what was read, in words; None when the read is good enough.
+def unread(found: CalendarEvents, kept: Draft) -> str | None:
+    """Why the message `kept` can't go out by what was read, in words; None when the read is good enough.
 
-    A stay-longer runs into time any of the calendars may have taken since; the rest is about one meeting.
+    Only the calendar of its own meeting counts. A stay-longer goes without a calendar that fails, see `_blinded`.
     """
-    if found.unread is None:
+    return UNREAD if kept.act != "extend" and kept.event in found.old else None
+
+
+def _blinded(calendars: list[Blind]) -> str | None:
+    """The words for calendars that fail now and did not when the person was shown what goes out; None for none."""
+    if not calendars:
         return None
-    old = found.unread.since is None or now.timestamp() - found.unread.since > FRESH.total_seconds()
-    if kept.act == "extend":
-        blind = old or not found.complete
-        return None if not blind else UNREAD if found.unread.every else ONE_UNREAD
-    return UNREAD if old and kept.event in found.kept else None
+    names = [f'The calendar "{one.title}"' if one.title else "Your calendar" for one in calendars]
+    named = names[0] if len(names) == 1 else f"{len(names)} of your calendars"
+    return WITHOUT.format(calendars=named, them="it" if len(names) == 1 else "them")
 
 
 def kept_for(store: Store, asked: Asked, item: Object, event: Event | None) -> Draft | None:
@@ -109,6 +111,12 @@ def kept_for(store: Store, asked: Asked, item: Object, event: Event | None) -> D
     return kept if same else None
 
 
+def left_by(store: Store, draft: str | None) -> list[str]:
+    """The ids of the meetings the draft of that id leaves alone."""
+    drafts = (record.draft for record in store.records.values() if record.draft is not None)
+    return next((one.left for one in drafts if one.id == draft), list[str]())
+
+
 def asked_again(  # noqa: PLR0913, PLR0917 - what was read, what it is about and who asked
     found: CalendarEvents,
     store: Store,
@@ -116,7 +124,7 @@ def asked_again(  # noqa: PLR0913, PLR0917 - what was read, what it is about and
     event: Event | None,
     asked: Asked,
     now: datetime,
-    does: Does,
+    does: Longer,
 ) -> AttentionAnswer | None:
     """The answer that keeps the message on screen instead of sending it; None when nothing speaks against it.
 
@@ -126,15 +134,19 @@ def asked_again(  # noqa: PLR0913, PLR0917 - what was read, what it is about and
     kept = kept_for(store, asked, item, event)
     if kept is None:
         return None
-    if (error := unread(found, kept, now)) is None:
+    if (error := unread(found, kept)) is None:
         mine = store.records[item.id].draft is kept
-        if mine and kept.rev == item.rev == asked.rev and as_shown(kept, item, event, now, does):
+        # A calendar read a moment ago may fail now; one that has failed for longer must be on the card.
+        stale = out_of(found) if kept.act == "extend" else frozenset[str]()
+        failed = _blinded([one for one in found.blind if one.id in stale and one.id not in kept.without])
+        if mine and kept.rev == item.rev == asked.rev and failed is None and as_shown(kept, item, event, now, does):
             return None
-        offered = item.done is None and kept.act in item.can and _tells(kept.act, item)
+        does = shown_again(does, found, failed=failed is not None)
+        offered = approvable(kept.act, item) and (failed is not None or _tells(kept.act, item))
         draft = drafted(kept.act, kept.minutes, item, event, now, does) if offered else None
         if draft is None:
             return None
-        kept, error = draft, CHANGED
+        kept, error = draft, failed or CHANGED
         store.records[item.id] = store.records[item.id].model_copy(update={"draft": kept})
     return _shown(found, store, item, kept, error, now)
 
@@ -154,7 +166,7 @@ def at_once(  # noqa: PLR0913, PLR0917 - what was read, what it is about and who
     event: Event | None,
     asked: Asked,
     now: datetime,
-    does: Does,
+    does: Longer,
 ) -> AttentionAnswer | None:
     """The preview a stay-longer without one shows instead of being made; None when it does just what it said.
 
@@ -165,17 +177,17 @@ def at_once(  # noqa: PLR0913, PLR0917 - what was read, what it is about and who
     moved = item.id != asked.id
     if moved and (theirs is None or not mine.anchor or mine.anchor != theirs.anchor):
         return None
-    until = asked.until or 0
+    until, (digest, *shown) = asked.until or 0, (asked.key or "").split(":")
+    failed = _blinded([one for one in found.blind if one.id not in shown])
     if not moved and max(item.target, now.timestamp()) < until <= arrival("extend", asked.minutes, item, now):
-        same = longer(asked.minutes or 0, item, event, now, does, until).key == asked.key
-        if same and not needs_draft("extend", item):
+        same = longer(asked.minutes or 0, item, event, now, does, until).key == digest
+        if same and (failed is None or not does.tells(now)) and not needs_draft("extend", item):
             return None
     if not approvable("extend", item):
         return None
-    draft = longer(asked.minutes or 0, item, event, now, does)
+    draft = longer(asked.minutes or 0, item, event, now, shown_again(does, found, failed=failed is not None))
     store.records[item.id] = mine.model_copy(update={"draft": draft})
-    error = CHANGED if found.unread is None else UNREAD if found.unread.every else ONE_UNREAD
-    return _shown(found, store, item, draft, error, now)
+    return _shown(found, store, item, draft, failed or CHANGED, now)
 
 
 def no_calendar() -> AttentionAnswer:
@@ -184,7 +196,7 @@ def no_calendar() -> AttentionAnswer:
 
 
 def unanswerable(
-    found: CalendarEvents | None, event_id: str, response: str, seen: tuple[int, int] | None, now: datetime
+    found: CalendarEvents | None, event_id: str, response: str, seen: tuple[int, int] | None
 ) -> str | None:
     """Why an invitation is not answered beside the countdown, in words; None when it may be.
 
@@ -192,9 +204,7 @@ def unanswerable(
     Accept or Maybe goes to the calendar all the same (ADR 0181).
     """
     event = None if found is None else next((event for event in found.events if event.id == event_id), None)
-    since = None if found is None or found.unread is None else found.unread.since
-    old = since is None or now.timestamp() - since > FRESH.total_seconds()
-    blind = found is None or (event is not None and event.id in found.kept and old)
+    blind = found is None or (event is not None and event.id in found.old)
     if response == "declined" and blind:
         return UNREAD
     if event is None or event.all_day or seen is None:

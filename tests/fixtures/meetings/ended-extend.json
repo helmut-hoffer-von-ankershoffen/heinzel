@@ -28,7 +28,8 @@
           "says": "",
           "takes": 0,
           "title": null,
-          "until": 0
+          "until": 0,
+          "without": ""
         },
         {
           "costs": "nothing",
@@ -39,7 +40,8 @@
           "says": "",
           "takes": 0,
           "title": null,
-          "until": 0
+          "until": 0,
+          "without": ""
         },
         {
           "costs": "nothing",
@@ -50,7 +52,8 @@
           "says": "",
           "takes": 0,
           "title": null,
-          "until": 0
+          "until": 0,
+          "without": ""
         }
       ],
       "rev": 0,
@@ -293,7 +296,8 @@
           "says": "",
           "takes": 0,
           "title": null,
-          "until": 0
+          "until": 0,
+          "without": ""
         },
         {
           "costs": "nothing",
@@ -304,7 +308,8 @@
           "says": "",
           "takes": 0,
           "title": null,
-          "until": 0
+          "until": 0,
+          "without": ""
         },
         {
           "costs": "nothing",
@@ -315,7 +320,8 @@
           "says": "",
           "takes": 0,
           "title": null,
-          "until": 0
+          "until": 0,
+          "without": ""
         }
       ],
       "quiet": false,

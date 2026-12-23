@@ -650,6 +650,8 @@ struct AttentionChoiceSheet: View {
         case .done(let response): return response
         case .stale: (draft, problem) = (nil, "It changed. Choose again.")
         case .notSent(let response):
+            // What may have gone out is not offered to be sent again.
+            if response.unsure == true { draft = nil }
             if let held = draft { draft = (response.object?.id ?? held.id, held.act, response.draft ?? held.draft) }
             problem = response.error ?? "Not sent."
         case .unread(let words): problem = words
@@ -675,6 +677,8 @@ struct AttentionPreviewSheet: View {
     @State private var draft: AttentionDraft?
     @State private var problem: String?
     @State private var busy = false
+    /// It may have gone out: the sheet says where to look and sends nothing more.
+    @State private var unsure = false
 
     init(phone: AttentionPhone, preview: AttentionPhone.Preview) {
         (self.phone, self.preview) = (phone, preview)
@@ -723,7 +727,7 @@ struct AttentionPreviewSheet: View {
                 Text("To \(draft.to)").font(.caption).foregroundStyle(.secondary)
                 if let subject = draft.subject, !subject.isEmpty { Text(subject).bold() }
                 Text(draft.text)
-            } else if tellsNobody {
+            } else if tellsNobody, !unsure {
                 let end = object.end(longer: minutes, now: .now)
                 let told = object.aside(longer: minutes, end: end.formatted(date: .omitted, time: .shortened))
                 Text(told.heading).bold()
@@ -731,12 +735,12 @@ struct AttentionPreviewSheet: View {
             }
             if let problem { Text(problem).foregroundStyle(.red) }
             HStack {
-                if followed == nil {
+                if followed == nil, !unsure {
                     Button(confirm) { Task { await proceed() } }
                         .prominentButtonStyle()
                         .disabled(busy)
                 }
-                Button(followed != nil ? "Done" : preview.act == .decline ? "Keep" : "Cancel", role: .cancel) { dismiss() }
+                Button(followed != nil || unsure ? "Done" : preview.act == .decline ? "Keep" : "Cancel", role: .cancel) { dismiss() }
             }
         }
         .padding(20)
@@ -776,7 +780,8 @@ struct AttentionPreviewSheet: View {
         case .notSent(let response):
             // The draft to approve now, the old one or what it would say instead: here to be sent or cancelled.
             latest = response.object ?? latest
-            draft = response.draft ?? draft
+            unsure = response.unsure == true
+            draft = unsure ? nil : response.draft ?? draft
             problem = response.error ?? "Not sent."
         case .stale(let response):
             latest = response.object ?? latest

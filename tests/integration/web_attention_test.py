@@ -92,6 +92,8 @@ class World:
         self.mailed: list[tuple[list[str], str, str]] = []
         self.refuse: str | None = None
         self.raises: type[Exception] = HeinzelError
+        self.undrafted = False  # the mail refuses before anything is handed over
+        self.late: Exception | None = None  # the mail goes out, and this is all hz hears of it
         self.drafted = None
         self.answered: str | None = None
         self.now = BOUNDARY - timedelta(minutes=4)
@@ -146,6 +148,8 @@ class World:
             read = thread = draft = relabel = messages
 
             def create_draft(self, draft):
+                if world.undrafted:
+                    raise HeinzelError(OUTSIDE)
                 world.drafted = draft
                 content = MailContent(
                     message=MailMessage(
@@ -163,6 +167,8 @@ class World:
                     raise world.raises(world.refuse)
                 assert (draft, seen) == ("draft-1", "m-1")
                 world.mailed.append((world.drafted.to, world.drafted.subject, world.drafted.text))
+                if world.late is not None:
+                    raise world.late
                 return SentMail(id="sent-1")
 
         modes = {"read", "write"} if writes else {"read"}
@@ -656,19 +662,19 @@ def test_the_preview_names_the_organiser_and_never_an_address(writable, name, sh
     assert [to for to, _, _ in writable.mailed] == [["other@example.com"]]
 
 
-def test_a_refused_send_claims_nothing_and_keeps_the_draft(writable):
+def test_a_send_that_failed_before_it_went_out_claims_nothing_and_keeps_the_draft(writable):
     writable.events = [_meeting("next", 3, 30)]
     item = writable.read()
     draft = _drafted(writable, item, "late", minutes=2)
-    writable.refuse = "the sign-in lacks the write scope"
+    writable.undrafted = True
     answer = writable.act(item, "approve", draft=draft["id"])
     assert answer.status_code == 502
     body = answer.json()
     assert body["sent"] is False
-    assert body["error"] == "Not done: your mail refused it or did not answer. Check its connection, then try again."
+    assert body["error"] == "Not done: your mail could not take it. Check its connection, then try again."
     assert (body["draft"], body["object"]) == (draft, item)
     assert writable.mailed == []
-    writable.refuse = None
+    writable.undrafted = False
     assert writable.act(item, "approve", draft=draft["id"]).json()["sent"] is True
 
 
@@ -779,8 +785,9 @@ def test_an_unconfirmed_decline_is_not_claimed(writable):
     answer = writable.act(item, "approve", draft=draft["id"])
     assert answer.status_code == 502
     body = answer.json()
-    assert (body["declined"], body["object"]["done"], body["draft"]) == (False, None, draft)
-    assert "confirm" in body["error"]
+    assert (body["declined"], body["object"]["done"], body["unsure"]) == (None, None, True)
+    assert "draft" not in body, "it may have gone out: nothing sends it again by itself"
+    assert body["error"] == "Your answer may have gone out. Look in your calendar before you answer again."
 
 
 def _attention_health(make_kernel, **modules) -> dict[str, tuple[str, str]]:
@@ -899,7 +906,7 @@ def test_a_refused_answer_claims_nothing(writable):
     item = writable.read()
     writable.refuse = "the sign-in lacks the write scope"
     answer = writable.act(item, "accept")
-    assert (answer.status_code, answer.json()["answered"]) == (502, False)
+    assert (answer.status_code, answer.json()["answered"], answer.json()["unsure"]) == (502, None, True)
     assert {**answer.json()["object"], "rev": 0} == {**item, "rev": 0}, "and it can be answered again"
     writable.refuse = None
     assert writable.act(answer.json()["object"], "accept").json()["answered"] is True

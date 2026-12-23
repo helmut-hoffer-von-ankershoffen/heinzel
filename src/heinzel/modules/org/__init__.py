@@ -11,6 +11,7 @@ __lazy_modules__ = [
     "heinzel.modules.org._extend_run",
     "heinzel.modules.org._extend_settings",
     "heinzel.modules.org._meeting_beside",
+    "heinzel.modules.org._outside_errors",
     "heinzel.modules.org._reminder_service",
     "heinzel.modules.org._reminder_worker",
 ]
@@ -87,6 +88,7 @@ from heinzel.modules.org._meeting_beside import cards, marked
 from heinzel.modules.org._meetings import MeetingCards, Now
 from heinzel.modules.org._meetings_cache import Loaders, MeetingsCache
 from heinzel.modules.org._models import ROLES, OrgSettings, Profile
+from heinzel.modules.org._outside_errors import posted
 from heinzel.modules.org._profile import ProfileService, ask_profile
 from heinzel.modules.org._reminder_maintenance import CalendarMaintenance
 from heinzel.modules.org._reminder_service import Profile as ReminderProfile
@@ -336,8 +338,6 @@ def _answer(kernel: Kernel, view: CapabilityView, body: str, via: Via) -> Attent
             return kernel.call(attention_respond, event=draft.event, response=response).response == response
         if not draft.mail:
             return True  # a stay-longer that mails nobody: what it does for others follows once it stands
-        if not draft.addresses:
-            return False
         sent = kernel.call(attention_send, to=draft.addresses, subject=draft.subject, text=draft.text)
         return bool(sent)
 
@@ -407,8 +407,7 @@ def attention_web_act(
 )
 def attention_send(mail: Mail, to: list[str], subject: str, text: str) -> str:
     """Send the approved countdown message to the meeting's organiser or guests; the sent message's id."""
-    drafted = mail.create_draft(MailDraft(to=to, subject=subject, text=text))
-    return mail.send_draft(drafted.id, drafted.content.message.id).id
+    return posted(mail, to, subject, text)
 
 
 # What an extend does to the calendar when `org.countdown.extend_updates_calendar` is on (ADR 0185): only the follow-up
@@ -788,6 +787,7 @@ __all__ = [
     "ROLES",
     "Agenda",
     "Config",
+    "MailDraft",
     "OrgSettings",
     "Profile",
     "ProfileService",

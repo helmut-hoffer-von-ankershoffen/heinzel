@@ -39,6 +39,8 @@ final class Host: @unchecked Sendable {
     var refuses = false
     /// No calendar can be read: what hz says to every act then.
     var unread: String?
+    /// The approved message was handed over and nobody knows whether it went out.
+    var unsure = false
     var inCall = false
     var callChecks = 0
     var other: AttentionObject?
@@ -120,12 +122,13 @@ final class Host: @unchecked Sendable {
         let approving = act == "approve"
         let status = approving ? approval.status : actStatus
         let asks = ["late", "decline"].contains(act) || (act == "onmyway" && tellsOnMyWay)
-            || (act == "extend" && (status == 502 || object?.choice(.extend)?.tells == true)) || (approving && status != 200)
+            || (act == "extend" && (status == 502 || object?.choice(.extend)?.tells == true)) || (approving && status != 200 && !unsure)
         // hz answers a message about one of several meetings with that meeting, not with the countdown.
         let about = asks && acts.last?["id"] as? String != object?.id ? other ?? object : object
         let data = try JSONEncoder().encode(AttentionResponse(
-            v: 1, object: about, running: running, coming: coming, asked: asked, overlap: overlap, hideTitles: hideTitles, invitation: request.httpBody == nil ? invitation : nil, draft: asks ? draft : nil, sent: approving ? approval.sent : nil,
-            error: status == 502 ? "Not done: invented refusal." : nil))
+            v: 1, object: about, running: running, coming: coming, asked: asked, overlap: overlap, hideTitles: hideTitles, invitation: request.httpBody == nil ? invitation : nil, draft: asks ? draft : nil, sent: approving && !unsure ? approval.sent : nil,
+            error: status == 502 ? unsure ? "It may have been sent. Look in Sent." : "Not done: invented refusal." : nil,
+            unsure: status == 502 ? unsure : nil))
         return (data, HTTPURLResponse(url: request.url!, statusCode: status, httpVersion: nil, headerFields: nil)!)
     }
 }
@@ -1077,6 +1080,17 @@ struct CountdownPanelTests {
         await longer.preview(.extend)
         await longer.pick(5)
         precondition(!longer.tells, "another number of minutes is a new line")
+        // A calendar that can't be read is named before the click.
+        plain.prices![0].without = "Without the calendar \"Team\": it can't be read."
+        precondition(plain.aside(longer: 5, end: "11:10").line.hasSuffix("New end 11:10.\nWithout the calendar \"Team\": it can't be read."))
+        precondition(!plain.veiled(.shared, opened: false).aside(longer: 5, end: "11:10").line.contains("Team"))
+        // It may have gone out: the words say where to look, and no button sends it again.
+        let maybe = model(Fixture.object(.free), at: -2)
+        await maybe.preview(.late)
+        (host.approval, host.unsure) = ((502, false), true)
+        await maybe.send()
+        precondition(maybe.draft == nil && maybe.choice == nil && maybe.problem == "It may have been sent. Look in Sent.")
+        (host.approval, host.unsure) = ((200, true), false)
         // The same for one of several.
         let which = await asked("chosen")
         let aside = which.question!.options.first(where: \.unsettled)!

@@ -56,6 +56,7 @@ from heinzel.modules.org._attention_consent import (
     asked_again,
     at_once,
     drafted,
+    left_by,
     no_calendar,
     unanswerable,
 )
@@ -76,7 +77,7 @@ from heinzel.modules.org._attention_week import note
 from heinzel.modules.org._extend_followup import Extension, Way
 from heinzel.modules.org._extend_preview import Longer, longer_by
 from heinzel.modules.org._extend_settings import meeting_settings
-from heinzel.modules.org._outside_errors import not_done
+from heinzel.modules.org._outside_errors import Outcome, Service, UnsureError, tried
 from heinzel.modules.org._steady import LastGood, read_steady
 from heinzel.services.core._attention import (
     AttentionAnswer,
@@ -170,17 +171,15 @@ def read_events(  # noqa: PLR0913, PLR0917 - what is read, from where, and how f
         now = clock()
         window = Window(since=now - AROUND, until=now + ahead)
         selection = effective_selection(adapter, None, choice)
-        events, warnings, chosen, complete, kept, unread = read_steady(calendar, window, adapter, selection, last, now)
+        read = read_steady(calendar, window, adapter, selection, last, now)
     except HeinzelError:
         raise
     except Exception as exc:  # noqa: BLE001 - a broken adapter is a refusal, never a free calendar
         msg = f"Reading your {adapter} calendar failed: {type(exc).__name__}"
         raise HeinzelError(msg) from None
-    if warnings and not complete and not events and chosen:
-        raise HeinzelError(warnings[0])
-    return CalendarEvents(
-        provider=adapter, events=events, home=home, at=now, complete=complete, kept=kept, unread=unread
-    )
+    if read.warnings and not read.complete and not read.events and read.chosen:
+        raise HeinzelError(read.warnings[0])
+    return read.found(provider=adapter, home=home, at=now)
 
 
 class _Request(BaseModel):
@@ -200,7 +199,7 @@ class _Request(BaseModel):
     about: int | None = Field(default=None, ge=0)
     """With choose: the start the person was asked about (`overlap.start`), so that no other one is set aside."""
     until: int | None = Field(default=None, ge=0)
-    key: str | None = Field(default=None, pattern=r"^[0-9a-f]{32}$")
+    key: str | None = Field(default=None, pattern=r"^[0-9a-f]{32}(:[0-9a-f]{8})*$", max_length=1024)
     """With extend: what its price announced (`prices`), so that nothing else is done without a preview."""
 
     @model_validator(mode="after")
@@ -407,7 +406,7 @@ def answer_invitation(  # noqa: PLR0913, PLR0917 - which one, the answer and how
     found: CalendarEvents | None = None
     with contextlib.suppress(HeinzelError):  # an unreadable calendar can still take an answer
         found = source()
-    if (why := unanswerable(found, event_id, response, seen, now)) is not None:
+    if (why := unanswerable(found, event_id, response, seen)) is not None:
         raise HeinzelError(why)
     with opened(now) as store:
         if found is not None:
@@ -418,19 +417,13 @@ def answer_invitation(  # noqa: PLR0913, PLR0917 - which one, the answer and how
         raise HeinzelError(msg)
     if held == "same":
         return False
-    done = False
-    try:
-        done = respond() == response
-    except Exception as exc:  # noqa: BLE001 - its own words may name the meeting or a guest
-        raise HeinzelError(not_done("your calendar", exc)) from None
-    finally:
-        with contextlib.suppress(HeinzelError), opened(clock()) as store:
-            settle(store, meeting, done=done, now=clock())
-            if done:
-                _undecline(store, meeting, response)
-    if not done:
-        msg = "The calendar didn't confirm the answer. Look in the calendar before you try again."
-        raise HeinzelError(msg)
+    outcome = tried("your calendar", lambda: respond() == response)
+    with contextlib.suppress(HeinzelError), opened(clock()) as store:
+        settle(store, meeting, done=bool(outcome.done), now=clock())
+        if outcome.done:
+            _undecline(store, meeting, response)
+    if not outcome.done:
+        raise (HeinzelError if outcome.done is False else UnsureError)(outcome.said)
     return True
 
 
@@ -479,7 +472,8 @@ def _decide(  # noqa: PLR0913, PLR0917 - the request's parts and who speaks
             request = request.model_copy(update={"id": item.id, "rev": item.rev})
     if about[0] is not None and (request.act == "approve" or request.key is not None):
         check = asked_again if request.act == "approve" else at_once
-        again = check(found, store, about[0], about[1], request, now, longer_by(found, store, about[0], writes))
+        plans = longer_by(found, store, about[0], writes, left_by(store, request.draft))
+        again = check(found, store, about[0], about[1], request, now, plans)
         if again is not None:
             return again
     if item is None:
@@ -529,7 +523,7 @@ def _on(  # noqa: PLR0913, PLR0917 - the request's parts and who speaks
 ) -> AttentionAnswer | tuple[Object, Draft]:
     """Carry out `request` on the object it names, or refuse it; what an answer tells goes out after this."""
     item, event = about
-    plans = longer_by(found, store, item, writes)
+    plans = longer_by(found, store, item, writes, left_by(store, request.draft))
     taken = _approved(store, item, event, plans, now) if request.act == "approve" else None
     answer = _answer_of(request, taken)
     allowed = _allowed(item, event, request, taken)
@@ -653,20 +647,17 @@ def _carry(  # noqa: PLR0913, PLR0917 - the approved draft's parts and who speak
 ) -> AttentionAnswer:
     """Carry out an approved draft, then record what became of it; claim it done only when the adapter said so.
 
-    An approved stay-longer that was carried out adds the meeting it lengthened to `made`.
+    An approved stay-longer that was carried out adds the meeting it lengthened to `made`; so does one whose message
+    nobody knows about, since asking again would send a second one. What may have gone out is not kept to be sent again.
 
     Raises:
         HeinzelError: If the stored state can't be read or written, and nothing went out.
     """
-    done, error = False, "Not done: this machine can't carry out the draft."
+    service: Service = "your mail" if draft.effect == "message" else "your calendar"
+    became = Outcome(done=False, said="Not done: this machine can't carry out the draft.")
     if deliver is not None:
-        try:
-            done = deliver(draft)
-        except Exception as exc:  # noqa: BLE001 - a write that broke off holds back no second one
-            error = not_done("your mail" if draft.effect == "message" else "your calendar", exc)
-        else:
-            error = "Not confirmed: the adapter didn't confirm it was done."
-    outcome = OUTCOME[draft.effect]
+        became = tried(service, lambda: deliver(draft))
+    done, outcome = became.done, OUTCOME[draft.effect]
     body: dict[str, JsonValue] = AttentionRead().model_dump(mode="json")
     try:
         with opened(clock()) as store:
@@ -679,8 +670,8 @@ def _carry(  # noqa: PLR0913, PLR0917 - the approved draft's parts and who speak
     body[outcome] = done
     if done:
         return AttentionAnswer(status=HTTPStatus.OK, body=body)
-    body["error"] = error
-    if draft.effect != "answer":
+    body |= {"error": became.said, "unsure": done is None}
+    if draft.effect != "answer" and done is False:
         body["draft"] = draft.shown()
     return AttentionAnswer(status=HTTPStatus.BAD_GATEWAY, body=body)
 
@@ -690,36 +681,40 @@ def _settled(  # noqa: PLR0913, PLR0917 - the draft, what it was about and what 
     store: Store,
     item: Object,
     draft: Draft,
-    done: bool,
+    done: bool | None,
     via: Via,
     made: list[Extension] | None,
     writes: Writes,
 ) -> None:
-    """Record what became of a draft: its answer bridges until the calendar speaks, a failed one can go out again."""
+    """Record what became of a draft: its answer bridges until the calendar speaks, a failed one can go out again.
+
+    One nobody knows about (None) is gone; a stay-longer stands all the same.
+    """
     now, day = clock(), day_of(found, store)
     event = next((event for event in found.events if event.id == draft.event), None)
     if done:
         settled(day, store, draft.event)
     if draft.effect != "message":
-        settle(store, anchor_name(draft.event, day.provider), done=done, now=now)
+        settle(store, anchor_name(draft.event, day.provider), done=bool(done), now=now)
     record = store.records.get(item.id)
     if record is None:
         return
-    if not done:
-        if record.draft is None and draft.effect != "answer":
+    if not done and (done is False or draft.act != "extend"):
+        if done is False and record.draft is None and draft.effect != "answer":
             # For the revision it is shown with now, so that sending it again works.
             again = draft.model_copy(update={"rev": record.state.rev})
             store.records[item.id] = record.model_copy(update={"draft": again})
         return
     state = resolved(day_of(found, store), now, record.state)
     after = towards(approved(item, state, draft, now), event, day.provider)
+    after = after if done else after.model_copy(update={"told": state.told})
     if draft.also:
         after = after.model_copy(update={"followed": int(now.timestamp()), "way": None})
     _change(store, item, after, via)
     if draft.act == "extend":
         week_acted(store, day, item.id, "extend", None, now)
     if draft.act == "extend" and made is not None and after.target is not None:
-        extension = Longer(day, item, writes, found.kept).until(after.target, now)
+        extension = longer_by(found, store, item, writes, draft.left).until(after.target, now)
         if extension is not None:
             made.append(extension)
 

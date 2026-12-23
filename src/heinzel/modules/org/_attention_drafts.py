@@ -68,6 +68,14 @@ class Draft(BaseModel):
         description="The time it promises, in epoch seconds, as it was shown: a stay-longer's new end, or when a late "
         "person joins.",
     )
+    gap: str = Field(default="", description="Which calendars can't be read, in words, shown with it.")
+    without: list[str] = Field(
+        default_factory=list[str], description="Those calendars, by digest: known to be missing. Never served."
+    )
+    left: list[str] = Field(
+        default_factory=list[str],
+        description="Ids of meetings a stay-longer leaves alone, since their calendar can't be read. Never served.",
+    )
     key: str = Field(
         default="",
         description="A digest of all it does: to whom, the text, the times and what moves. Never served; an approval "
@@ -81,7 +89,7 @@ class Draft(BaseModel):
 
     def shown(self) -> dict[str, JsonValue]:
         """What the client shows before the person approves."""
-        text = "\n\n".join(part for part in (self.text if self.mail else "", self.also) if part)
+        text = "\n\n".join(part for part in (self.text if self.mail else "", self.also, self.gap) if part)
         return {"id": self.id, "to": self.to, "subject": self.subject, "text": text, "effect": self.effect}
 
 
@@ -211,6 +219,8 @@ class Does(Protocol):
     def writes(self) -> Writes: ...
     def says(self, seconds: int, now: datetime) -> str: ...
     def binds(self, seconds: int, now: datetime) -> list[str]: ...
+    def leaves(self, event: Event) -> bool: ...
+    def gaps(self, seconds: int, now: datetime) -> dict[str, object]: ...
 
 
 def _at(seconds: int) -> datetime:
@@ -222,13 +232,15 @@ def longer(  # noqa: PLR0913, PLR0917 - how long, what it is about and what it d
 ) -> Draft:
     """The draft of a stay-longer: the mail to the next meeting, if it makes one late, and what else it does.
 
-    `until` is the new end an earlier draft named; without it, `minutes` from now on.
+    `until` is the new end an earlier draft named; without it, `minutes` from now on. A next meeting whose calendar
+    can't be read hears nothing.
     """
     until = until or arrival("extend", minutes, item, now)
     also = does.says(until, now)
-    base = {"act": "extend", "minutes": minutes, "rev": item.rev, "until": until, "also": also}
+    base = {"act": "extend", "minutes": minutes, "rev": item.rev, "until": until, "also": also, **does.gaps(until, now)}
     if (
         event is not None
+        and not does.leaves(event)
         and does.writes.mail
         and not does.writes.notify
         and _organiser(event) is not None

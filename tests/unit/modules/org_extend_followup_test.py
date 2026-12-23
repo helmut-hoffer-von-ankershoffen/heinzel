@@ -159,8 +159,11 @@ def test_a_failed_send_or_move_is_a_notice_and_never_raises(caplog):
     carry_out(work, refuse, broken, lambda title, line: told.append((title, line)))
 
     assert told == [
-        ("Slack message not sent", "Your next meeting wasn't told you're late: Slack refused it or did not answer."),
-        ("Calendar not updated", "The end wasn't moved: your calendar broke off."),
+        (
+            "Slack message not confirmed",
+            "To your next meeting, that you're late. It may have been sent. Look in Slack before you send it again.",
+        ),
+        ("Calendar not updated", "The end may not have moved. Look in your calendar."),
     ]
     logged = caplog.text + "".join(str(record.__dict__) for record in caplog.records)
     assert ("HeinzelError" in logged, "RuntimeError" in logged) == (True, True), "the kind, to look into it"

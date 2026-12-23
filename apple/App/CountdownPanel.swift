@@ -519,7 +519,8 @@ final class CountdownModel {
             words = response.error ?? Self.changed
         case .notSent(let response):
             words = response.error ?? "Not answered. It stays in your calendar."
-            if act == .decline { declining = invitation }  // its preview stays open, to try again
+            // Its preview stays open, to try again; not when it may have gone out.
+            if act == .decline, response.unsure != true { declining = invitation }
         case .unknown: words = "That invitation is gone. Nothing was answered."
         default: words = "Not confirmed. Look in your calendar."
         }
@@ -997,6 +998,13 @@ final class CountdownModel {
         case .notSent(let response):
             let open = (choice, minutes)
             await take(response, to: action.id, refused: true)
+            if response.unsure == true {
+                // It may have gone out: the button that sends it does not stay, the words say where to look.
+                optionDraft = nil
+                dismiss()
+                say(response.error ?? Self.unconfirmed)
+                return nil
+            }
             // The draft to approve now stays on screen, to be sent or cancelled: hz's old one or, when it would do
             // something else than was shown, a new one, also for a meeting that moved and is another object now.
             if let held = optionDraft {

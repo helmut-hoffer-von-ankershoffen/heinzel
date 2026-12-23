@@ -50,7 +50,7 @@ from heinzel.modules.system.runner.chat import _service as _chat_service
 from heinzel.modules.system.ui import _click
 from heinzel.modules.system.ui._models import SaveOnClick
 from heinzel.services.core import _approval, _claude_code
-from heinzel.services.core._attention_models import CalendarEvents, Unread
+from heinzel.services.core._attention_models import Blind, CalendarEvents, Unread
 from heinzel.services.core._identity import CurrentUser, Principal
 from heinzel.services.core._local_web import LocalWebRuntime
 from tests._fail_closed import GONE, Case, Gate, assert_fails_closed, give, holes, ids, inner
@@ -1237,7 +1237,10 @@ def kept_since(seconds, *, every=True, complete=True):
     """The same two meetings while a calendar can't be read, last read so many seconds ago; None: never."""
     since = None if seconds is None else int(AT.timestamp()) - seconds
     ids = frozenset({"Standup", "Review"}) if every else frozenset()
-    return calendar_of(RUNNING, REVIEW, kept=ids, unread=Unread(since=since, every=every), complete=complete)
+    old = ids if seconds is not None and seconds > 120 else frozenset()
+    blind = [Blind(id="0" * 8, title="Team", since=since if complete else None)]
+    evidence = {"kept": ids, "old": old, "blind": blind, "unread": Unread(since=since, every=every)}
+    return calendar_of(RUNNING, REVIEW, complete=complete, **evidence)
 
 
 RUNNING, REVIEW = meeting("Standup", -27, 3), meeting("Review", 5, 35)
@@ -1340,8 +1343,8 @@ def test_the_case_of_a_stay_longer_notices_a_gate_that_always_says_yes(monkeypat
 
 
 def test_the_case_of_a_stay_longer_notices_an_old_read(monkeypatch):
-    monkeypatch.setattr(_attention_consent, "unread", lambda *_: None)
-    assert noticed()[:3] == [OLD, ONE_OLD, ONE_NEVER]
+    monkeypatch.setattr(_attention_consent, "out_of", lambda *_: frozenset())
+    assert noticed()[:2] == [ONE_OLD, ONE_NEVER], "an old next meeting is told nothing, so its message is another one"
 
 
 @pytest.mark.parametrize("calendar", [kept_since(120), kept_since(5, every=False)])

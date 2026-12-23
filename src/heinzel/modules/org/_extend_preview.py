@@ -2,9 +2,11 @@
 
 __lazy_modules__ = [
     "heinzel.modules.org._attention_choosing",
+    "heinzel.modules.org._steady",
 ]
 
-from dataclasses import dataclass
+from collections.abc import Collection, Sequence
+from dataclasses import dataclass, replace
 from datetime import UTC, datetime
 from zoneinfo import ZoneInfo
 
@@ -13,7 +15,8 @@ from heinzel.modules.org._attention_choosing import day_of
 from heinzel.modules.org._attention_drafts import LONGEST, Writes, arrival, longer
 from heinzel.modules.org._attention_store import Store
 from heinzel.modules.org._extend_followup import Extension, Plan, Way, plan, selves
-from heinzel.services.core._attention import CalendarEvents, Known, Object, ending, told_late
+from heinzel.modules.org._steady import FRESH
+from heinzel.services.core._attention import Blind, CalendarEvents, Known, Object, ending, told_late
 from heinzel.services.core._attention_next import Price
 from heinzel.services.core._meeting_events import title_of
 
@@ -27,17 +30,19 @@ class Longer:
     day: Known
     item: Object
     writes: Writes
-    kept: frozenset[str] = frozenset()
-    """Ids of the events known only from an old read."""
-    whole: bool = True
-    """Whether every selected calendar was read just now."""
+    left: frozenset[str] = frozenset()
+    """Ids of the events nothing is sent or moved by: their calendar can't be read."""
+    blind: Sequence[Blind] = ()
+    """The calendars that can't be read now."""
+    out: frozenset[str] = frozenset()
+    """Those of them, by id, that `left` leaves out; what the others said a moment ago still counts."""
 
     def until(self, seconds: int, now: datetime) -> Extension | None:
         """The extension to the epoch second `seconds`; None when the object is no meeting's end."""
         running = ending(self.day, now, self.item.id)
         if running is None:
             return None
-        following = next(iter(told_late(self.day, now, running)), None)
+        following = next(iter(self._late(now, running)), None)
         return Extension(
             running=running,
             until=datetime.fromtimestamp(seconds, UTC),
@@ -47,7 +52,43 @@ class Longer:
             move=self.writes.move and self.writes.calendar,
             me=self.day.me,
             following=following,
+            left=self.left,
         )
+
+    def leaves(self, event: Event) -> bool:
+        """Whether `event` hears nothing and stays as it is."""
+        return event.id in self.left
+
+    def _late(self, now: datetime, running: Event) -> list[Event]:
+        """What a longer `running` makes the person late for, by what may be told and moved."""
+        if not self.left:
+            return told_late(self.day, now, running)
+        known = [event for event in self.day.events if event.id not in self.left or event.id == running.id]
+        return told_late(replace(self.day, events=known), now, running)
+
+    def gaps(self, seconds: int, now: datetime) -> dict[str, object]:
+        """What a draft says and remembers of the calendars that can't be read."""
+        left = [event.id for event in self.day.events if event.id in self.left and event.start.timestamp() < seconds]
+        return {"gap": self.missing(seconds, now), "without": [one.id for one in self.blind], "left": left}
+
+    def missing(self, seconds: int, now: datetime) -> str:
+        """Which calendars can't be read, and what a stay-longer leaves alone for that; empty while all can."""
+        zone = ZoneInfo(self.day.home) if self.day.home else None
+        lines: list[str] = []
+        for one in self.blind:
+            name = f'the calendar "{one.title}"' if one.title else "your calendar"
+            at = "" if one.since is None else f"{datetime.fromtimestamp(one.since, UTC).astimezone(zone):%H:%M}"
+            if one.id in self.out:
+                lines.append(f"Without {name}: it can't be read{f' since {at}' if at else ''}.")
+            else:
+                lines.append(f"{name[0].upper()}{name[1:]} can't be read right now; what it said at {at} counts.")
+        running = ending(self.day, now, self.item.id)
+        first = None if running is None else next(iter(told_late(self.day, now, running)), None)
+        late = first is not None and first.id in self.left and first.start.timestamp() < seconds
+        alone = [f"{title_of(first)} isn't told"] if first is not None and late else []
+        if running is not None and running.id in self.left and running.organized_by_user and self.writes.move:
+            alone.append(f"{title_of(running)} keeps its time in the calendar")
+        return "\n".join([*lines, *([f"So {' and '.join(alone)}."] if alone else [])])
 
     def says(self, seconds: int, now: datetime, way: Way | None = None) -> str:
         """In words, what others get and what moves at that end; empty when nothing does.
@@ -81,8 +122,8 @@ class Longer:
         for price in self.item.prices:
             until = arrival("extend", price.minutes, self.item, now)
             shown = longer(price.minutes, self.item, event, now, self, until)
-            changes = {"says": self.says(until, now) if plain else "", "until": until, "key": shown.key}
-            found.append(price.model_copy(update=changes))
+            changes = {"says": self.says(until, now) if plain else "", "until": until, "without": shown.gap}
+            found.append(price.model_copy(update={**changes, "key": ":".join([shown.key, *shown.without])}))
         return found
 
     def _work(self, seconds: int, now: datetime) -> Plan | None:
@@ -114,21 +155,45 @@ class Longer:
     def plain(self, now: datetime) -> bool:
         """Whether it goes out without a preview: the switches of ADR 0185 are the person's standing yes to one case.
 
-        That is the one next meeting, someone else's, and the person's own running one, with every selected calendar
-        read just now. Several that begin together, one the person organizes, or a calendar that can't be read is shown
-        first.
+        That is the one next meeting, someone else's, and the person's own running one. Several that begin together or
+        one the person organizes is shown first. A calendar that can't be read is left out, and the line says so.
         """
         running = ending(self.day, now, self.item.id)
-        if running is None or not self.whole or not self.tells(now) or running.id in self.kept:
+        if running is None or not self.tells(now):
             return False
-        following = told_late(self.day, now, running)
-        alone = len(following) == 1 and not following[0].organized_by_user and following[0].id not in self.kept
-        return alone or not following
+        following = self._late(now, running)
+        return not following or (len(following) == 1 and not following[0].organized_by_user)
 
 
-def longer_by(found: CalendarEvents, store: Store, item: Object, writes: Writes) -> Longer:
-    """What making `item` longer may do, by what was read and chosen."""
-    return Longer(day_of(found, store), item, writes, found.kept, whole=found.unread is None)
+def longer_by(
+    found: CalendarEvents,
+    store: Store,
+    item: Object,
+    writes: Writes,
+    left: Collection[str] | None = None,
+) -> Longer:
+    """What making `item` longer may do, by what was read and chosen.
+
+    A calendar that can't be read is left out once its last read is old. With `left`, for a click, so are the meetings
+    of these ids: what the person was shown without them is done without them.
+    """
+    day, blind = day_of(found, store), tuple(found.blind)
+    return Longer(day, item, writes, found.old | frozenset(left or ()), blind, out_of(found))
+
+
+def shown_again(plans: Longer, found: CalendarEvents, *, failed: bool) -> Longer:
+    """`plans` for a new preview: by what was read now, and once a calendar `failed`, without any that does."""
+    if not failed:
+        return replace(plans, left=found.old)
+    return replace(plans, left=found.kept, out=frozenset(one.id for one in found.blind))
+
+
+def out_of(found: CalendarEvents) -> frozenset[str]:
+    """The calendars whose last read is too old to send or move something by it."""
+    at = None if found.at is None else found.at.timestamp()
+    return frozenset(
+        one.id for one in found.blind if one.since is None or at is None or at - one.since > FRESH.total_seconds()
+    )
 
 
 def _whom(event: Event, address: str) -> str:

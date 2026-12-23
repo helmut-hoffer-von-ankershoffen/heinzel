@@ -164,6 +164,21 @@ describe("answering", () => {
     );
   });
 
+  it("never calls an answer that may have gone out not answered, and closes its Decline", async () => {
+    const user = userEvent.setup();
+    const maybe = "Your answer may have gone out. Look in your calendar before you answer again.";
+    const failed = `event: error\ndata: ${JSON.stringify({ error: maybe, code: "unsure" })}\n\n`;
+    mockApi({
+      "/api/stream/org/calendar-answer": () =>
+        new Response(failed, { headers: { "Content-Type": "text/event-stream" } }),
+    });
+    wrap(<AnswerButtons event={event("Open question", 11, "pending")} />);
+    await user.click(screen.getByRole("button", { name: "Decline…" }));
+    await user.click(screen.getByRole("button", { name: "Decline" }));
+    expect(await screen.findByText(maybe)).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Decline" })).not.toBeInTheDocument();
+  });
+
   it("offers no answer where the calendar takes none, and says when one failed", async () => {
     const { unmount } = wrap(
       <EventDetail event={event("Open question", 11, "pending")} zone="UTC" onClose={() => undefined} />,

@@ -510,7 +510,8 @@ export const savedText = (saved: SchemaSaved) =>
     : t("calendar.saved.alone", { minutes: saved.minutes });
 type AttentionAnswer = {
   status: number;
-  body: { error?: string; draft?: Draft; object?: { id: string; rev: number } | null };
+  /** `unsure`: it was handed over and nobody knows whether it went out, so no button sends it again. */
+  body: { error?: string; draft?: Draft; object?: { id: string; rev: number } | null; unsure?: boolean };
 };
 /** What went wrong with an act: a word of ours, or why nothing was sent, in the server's own words. */
 export type Problem = "failed" | "changed" | { said: string };
@@ -595,7 +596,8 @@ export function useCountdownActs(cards: MeetingCards | undefined) {
 
   /** Not sent, and here is what to approve now: the same message to try again, or what it would say and do instead. */
   const reshow = (answer: AttentionAnswer | null, asked: Pending) => {
-    const { draft, object } = answer?.body ?? {};
+    const { draft, object, unsure } = answer?.body ?? {};
+    if (unsure) return setPending(null);
     if (!draft || !object) return;
     const on = asked.on === asked.target.id ? object.id : asked.on;
     setOn(on);

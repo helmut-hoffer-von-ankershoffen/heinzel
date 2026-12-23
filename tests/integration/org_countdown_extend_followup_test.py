@@ -429,9 +429,9 @@ def test_no_log_and_no_notice_repeats_what_a_vendor_said(client, started, monkey
     assert extend(client, started)["status"] == 200
 
     assert [line.partition(":")[0] for line in notices] == [
-        "Slack message not sent",
+        "Slack message not confirmed",
         "Calendar not updated",
-        "Message not sent",
+        "Message not confirmed",
         "Calendar not updated",
     ]
     logged = caplog.text + "".join(str(record.__dict__) for record in caplog.records)

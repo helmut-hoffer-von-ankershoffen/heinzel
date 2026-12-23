@@ -11,7 +11,9 @@ __lazy_modules__ = [
     "heinzel.modules.org._attention_service",
     "heinzel.modules.org._extend_settings",
     "heinzel.modules.org._models",
+    "heinzel.modules.org._outside_errors",
     "heinzel.modules.org._selection",
+    "heinzel.modules.org._steady",
 ]
 
 import contextlib
@@ -28,13 +30,14 @@ from pydantic import BaseModel, ConfigDict, Field, JsonValue, ValidationError
 from heinzel import Event, HeinzelError, Kernel
 from heinzel.kernel import CapabilityView
 from heinzel.modules.org._agenda import CALENDAR, local_now
-from heinzel.modules.org._attention_consent import FRESH as ANSWERABLE
 from heinzel.modules.org._attention_consent import MOVED, UNREAD, unanswerable
 from heinzel.modules.org._attention_service import answer_invitation, clock, countdown_enabled
 from heinzel.modules.org._attention_store import Store, forget, opened
 from heinzel.modules.org._extend_settings import meeting_settings
 from heinzel.modules.org._models import OrgSettings
+from heinzel.modules.org._outside_errors import UnsureError
 from heinzel.modules.org._selection import CalendarChoice
+from heinzel.modules.org._steady import FRESH as ANSWERABLE
 from heinzel.services.core._attention import AttentionAnswer, CalendarEvents, Unread, anchor_of
 from heinzel.services.core._invitations import FAR, Card, Invitation, card, key, listed, remember
 
@@ -231,7 +234,7 @@ def _answer(
         return _not_answered(shown, GONE if gone else UNREAD)
     response = ANSWERS[request.act]
     seen = None if request.start is None or request.end is None else (request.start, request.end)
-    why = unanswerable(read, event.id, response, seen, around.now)
+    why = unanswerable(read, event.id, response, seen)
     if request.act == "decline" and request.confirmed is not True:
         why = CONFIRM
     if why is not None:
@@ -239,7 +242,8 @@ def _answer(
     try:
         answer_invitation(lambda: read, provider, event.id, response, lambda: respond(event.id, response), seen)
     except HeinzelError as exc:
-        return _not_answered(shown, str(exc))
+        refused = _not_answered(shown, str(exc))
+        return refused.model_copy(update={"body": {**refused.body, "unsure": isinstance(exc, UnsureError)}})
     with opened(clock()) as store:
         shown = _plan(found, store, around)[0]
     return AttentionAnswer(status=HTTPStatus.OK, body={**_body(shown), "answered": True})

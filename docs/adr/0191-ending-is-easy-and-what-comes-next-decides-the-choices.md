@@ -46,21 +46,29 @@ Chosen option: **hz serves what follows, the acts, the price of each stay-longer
 - **Longer tells only who it concerns, after a preview**: a stay-longer writes to or moves (ADR 0185) one meeting at
   most, the next one the person goes to and that has not begun, and only when it makes them late. Every line that goes
   out and every time that moves is shown first; if it would be another one by the approval, it is shown again. The
-  switches of ADR 0185 are the owner's standing yes to the plain case: the one next meeting, someone else's, with every
-  selected calendar read just now. That goes out at once, and the display says for a minute what went to whom and which
-  way (`followed`). Several that begin together, one the person organizes, or a calendar that can't be read is shown
-  first there too.
+  switches of ADR 0185 are the owner's standing yes to the plain case: the one next meeting, someone else's. That goes
+  out at once, and the display says for a minute what went to whom and which way (`followed`). Several that begin
+  together, or one the person organizes, is shown first there too.
 - **The yes is to the line above the button.** `prices` serves that line with the new end (`until`) and a digest (`key`)
-  of all it does; the app sends both back. If the calendar, read again for the click, gives another digest, another end
-  or no whole answer, nothing goes out and the card shows the preview with the reason. The new end is the one shown, and
+  of all it does; the app sends both back. If the calendar, read again for the click, gives another digest or another
+  end, or a calendar fails that did not when the line was made, nothing goes out and the card shows the preview with the
+  reason. The new end is the one shown, and
   a second device with the same line sends nothing twice. An app from before this sends no `key`: its click counts at the
   revision it saw, as before.
 - **An approval does what was shown, or it is asked again.** The calendar is read again for it. While it can't be read,
   its last good read counts for 2 minutes; after that nothing goes out, the card says so in plain words and keeps the
-  message for another try. A stay-longer needs every selected calendar, since any of them may have taken that time;
-  a message or a Decline needs the one its meeting is in. Whom it goes to, its text, its times and what moves are bound
+  message for another try. A message or a Decline needs the calendar its meeting is in; a stay-longer needs none. Whom it goes to, its text, its times and what moves are bound
   by a digest, never by the words of the preview: "a guest" may be somebody else by now. If one of them differs, the
   card shows the new preview instead of sending. The time a message names is the time the countdown then runs to.
+- **A calendar that fails keeps nobody in a meeting from staying longer.** One that can't be read is left out: what it
+  held more than 2 minutes ago is told nothing and not moved. The line before the click names it (`without`: "Without the
+  calendar "Team": it can't be read since 09:40. So Review isn't told."), and the click does exactly that. Only one that
+  fails for the first time at the click shows the preview first; the second click goes through without it, whatever else
+  fails by then. So two clicks are always enough.
+- **"Not done" is said only of what certainly did not go out.** From the moment a message or an answer is handed over, no
+  error and no silence says whether it went out. Then the card says "It may have been sent. Look in Sent before you send
+  it again.", with the connector's own warning to look first, and the button that sends it is gone (`unsure`). Another
+  message needs another preview. A stay-longer stands all the same, so that asking for it again writes to nobody twice.
 - **One person gets one message** of a stay-longer: Slack where that switch is on and Slack knows them, else a mail,
   never both. After a Slack that failed there is no mail either, since it may have arrived; a notice says so. Which way is
   decided once, at the click; without a connected Slack it is the mail, with its preview.

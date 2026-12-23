@@ -8,8 +8,8 @@ import pytest
 
 from heinzel import Event, HeinzelError, Participant
 from heinzel.modules import org
-from heinzel.modules.org import _attention_consent, _extend_run
-from heinzel.modules.org._attention_consent import CHANGED, MOVED, ONE_UNREAD, UNREAD
+from heinzel.modules.org import _extend_run, _steady
+from heinzel.modules.org._attention_consent import CHANGED, MOVED, UNREAD, WITHOUT
 from heinzel.modules.org._attention_service import FEATURE
 from heinzel.modules.org._steady import LastGood
 from heinzel.spec._calendar import Invitee
@@ -57,7 +57,11 @@ def went(world: World) -> int:
 ACTS = ["late", "tell", "decline", "extend"]
 
 
-@pytest.mark.parametrize("act", ACTS)
+def without(name: str) -> str:
+    return WITHOUT.format(calendars=f'The calendar "{name}"', them="it")
+
+
+@pytest.mark.parametrize("act", ["late", "tell", "decline"])
 def test_while_the_calendar_cannot_be_read_only_a_read_of_two_minutes_counts(world, act):
     item, draft = ask(world, act)
     world.failing = {"team"}
@@ -67,7 +71,7 @@ def test_while_the_calendar_cannot_be_read_only_a_read_of_two_minutes_counts(wor
 
     body = refused.json()
     assert refused.status_code == 502, "an app keeps the message on screen for this one"
-    assert body["error"] == (ONE_UNREAD if act == "extend" else UNREAD)
+    assert body["error"] == UNREAD
     assert body["draft"] == draft, "the same message, to try again"
     assert (body["object"]["id"], body["object"]["rev"]) == (item["id"], item["rev"])
     assert went(world) == 0
@@ -85,8 +89,8 @@ def test_a_read_of_a_moment_ago_is_good_enough(world, act):
     assert went(world) == 1
 
 
-def test_another_calendar_that_fails_holds_back_only_the_longer_meeting(world):
-    """It may hold a new meeting in the time a stay-longer takes; a message about the next one needs only its own."""
+def test_another_calendar_that_fails_holds_back_no_message(world):
+    """A message about the next meeting needs only that one's calendar."""
     item, draft = ask(world, "late")
     world.failing = {"work"}
     world.events[0] = _meeting("current", -30, 0)
@@ -224,8 +228,8 @@ def test_no_card_and_no_log_repeats_what_a_vendor_said(world, caplog, act, raise
     else:
         body = {"event": "next", "response": "declined", "confirmed": True}
         answer = world.client.post("/api/stream/org/calendar-answer", headers=SESSION, json=body).text
-    who = "your mail" if act == "late" else "your calendar"
-    assert f"{who} {'broke off' if raises is RuntimeError else 'refused it or did not answer'}" in answer
+    assert ("It may have been sent. Look in Sent" if act == "late" else "Your answer may have gone out.") in answer
+    assert act != "details" or '"code": "unsure"' in answer
     logged = caplog.text + "".join(str(record.__dict__) for record in caplog.records)
     assert raises.__name__ in logged
     for secret in ("ada@example.com", "Salary round", "Room Birke"):
@@ -283,19 +287,20 @@ def test_a_guest_without_a_name_who_is_somebody_else_now_gets_nothing_unseen(wor
     assert moved == ["current", "next"]
 
 
-@pytest.mark.parametrize("failing", [{"work"}, {"team"}, {"work", "team"}])
-def test_a_meeting_is_not_made_longer_by_an_old_read(world, longer, failing):
+@pytest.mark.parametrize(("failing", "moves"), [("work", ["next"]), ("team", ["current"])])
+def test_a_calendar_that_fails_first_at_the_click_is_left_out_by_the_second_one(world, longer, failing, moves):
+    """Nothing is sent or moved by an old read, and nobody is kept from staying longer by it."""
     world.events[1] = swapped(world.events[1], "bo@example.com")
     item, draft = ask(world, "extend")
-    world.failing = failing
+    world.failing = {failing}
     later(world, 3)
-    refused = approve(world, item, draft)
-    assert refused.json()["error"] == (UNREAD if len(failing) == 2 else ONE_UNREAD)
-    assert refused.json()["object"]["target"] == item["target"]
-    assert longer() == ([], [])
-    world.failing = set()
-    assert approve(world, item, draft).status_code == 200
-    assert len(longer()[0]) == 1
+    asked = approve(world, item, draft).json()
+    assert (asked["error"], asked["object"]["target"], longer()) == (without(failing), item["target"], ([], []))
+    alone = "current keeps its time in the calendar" if failing == "work" else "next isn't told"
+    assert f'Without the calendar "{failing}": it can\'t be read since 10:56.\nSo {alone}.' in asked["draft"]["text"]
+    assert approve(world, asked["object"], asked["draft"]).json()["object"]["target"] > item["target"]
+    told, moved = longer()
+    assert (len(told), moved) == (1 if failing == "work" else 0, moves)
 
 
 # ------------------------------------------------------------------------ a stay-longer that goes out without a preview
@@ -380,24 +385,16 @@ def test_a_line_that_is_no_longer_true_becomes_a_preview(world, plain, change):
     assert len(told) + len(moved) > 0
 
 
-@pytest.mark.parametrize("failing", [{"work"}, {"team"}, {"work", "team"}])
-def test_it_needs_every_calendar_just_now(world, plain, failing):
+@pytest.mark.parametrize("failing", ["work", "team"])
+def test_a_calendar_that_fails_first_at_the_click_shows_the_preview(world, plain, failing):
     """Also right after a good read: an approval may use that one, a click that shows nothing may not."""
     item, price = line(world)
-    world.failing = failing
-    now, draft = shown_instead(press(world, item, price), UNREAD if len(failing) == 2 else ONE_UNREAD)
+    world.failing = {failing}
+    now, draft = shown_instead(press(world, item, price), without(failing))
     assert plain() == ([], [])
-    world.failing = set()
-    assert approve(world, now, draft).status_code == 200
-    assert len(plain()[0]) == 1
-
-
-def test_while_a_calendar_cannot_be_read_the_button_says_that_it_shows_a_preview(world, plain):
-    world.read()
-    world.failing = {"work"}
-    item = world.read()
-    assert [choice["tells"] for choice in item["choices"] if choice["act"] == "extend"] == [True]
-    assert {(price["says"], price["until"], price["key"]) for price in item["prices"]} == {("", 0, "")}
+    assert approve(world, now, draft).status_code == 200, "the second click goes through without it"
+    told, moved = plain()
+    assert (len(told), moved) == ((1, []) if failing == "work" else (0, ["current"]))
 
 
 def test_the_same_line_on_two_devices_tells_one_time(world, plain):
@@ -475,6 +472,126 @@ def test_the_line_belongs_to_a_stay_longer_and_never_reaches_further(world, plai
     assert plain() == ([], [])
 
 
+# ------------------------------------------------------------------------------------ a calendar that always fails
+
+
+@pytest.fixture
+def three(make_kernel, monkeypatch) -> World:
+    """The running and the next meeting in two calendars that work, and a third one, `dead`, that never answered."""
+    monkeypatch.setenv("HZ_FEATURES", FEATURE)
+    found = World(make_kernel, monkeypatch, writes=True, calendars=("work", "team", "dead"))
+    found.register()
+    found.events = [_meeting("current", -30, 0), _meeting("next", 0, 30)]
+    found.held, found.failing = {"next": "team"}, {"dead"}
+    return found
+
+
+def test_a_calendar_that_always_fails_keeps_nobody_from_staying_longer(three):
+    item, draft = ask(three, "extend")
+    assert draft["text"].endswith('Without the calendar "dead": it can\'t be read.')
+    later(three, 2.5)
+    sent = approve(three, item, draft)
+    assert (sent.status_code, sent.json()["sent"], len(three.mailed)) == (200, True, 1)
+    assert sent.json()["object"]["target"] == item["target"] + 300
+
+
+def test_the_line_before_the_click_names_it_and_one_click_is_enough(three, monkeypatch):
+    monkeypatch.setenv("HZ_ORG_COUNTDOWN__EXTEND_NOTIFY_SLACK", "true")
+    told: list[str] = []
+    for module in (org, _extend_run):
+        monkeypatch.setattr(module, "sender", lambda _: lambda to, _text: told.append(to) or True)
+    monkeypatch.setattr(org, "in_background", lambda work: work())
+    item, price = line(three)
+    assert price["says"].startswith("Slack, else mail, to the organiser")
+    assert price["without"] == 'Without the calendar "dead": it can\'t be read.'
+    done = press(three, item, price)
+    assert (done.status_code, done.json()["object"]["target"], len(told)) == (200, price["until"], 1)
+
+
+SETS = [set(), {"dead"}, {"team"}, {"work", "team", "dead"}]
+
+
+@pytest.mark.parametrize("slack", [False, True], ids=["mail", "slack"])
+@pytest.mark.parametrize("second", SETS, ids=lambda s: "-".join(sorted(s)) or "none")
+@pytest.mark.parametrize("first", SETS, ids=lambda s: "-".join(sorted(s)) or "none")
+@pytest.mark.parametrize("card", SETS, ids=lambda s: "-".join(sorted(s)) or "none")
+def test_whatever_fails_two_clicks_are_enough(three, monkeypatch, card, first, second, slack):  # noqa: PLR0913, PLR0917
+    """The card, a click three minutes later, and a second one on what it shows then."""
+    monkeypatch.setattr(org, "in_background", lambda work: work())
+    if slack:
+        monkeypatch.setenv("HZ_ORG_COUNTDOWN__EXTEND_NOTIFY_SLACK", "true")
+        for module in (org, _extend_run):
+            monkeypatch.setattr(module, "sender", lambda _: lambda *_: True)
+    three.failing = set()
+    three.read()
+    three.failing = card
+    item = three.read()
+    if next(choice["tells"] for choice in item["choices"] if choice["act"] == "extend"):
+        item, draft = ask(three, "extend")
+        later(three, 3)
+        three.failing = first
+        answer = approve(three, item, draft)
+    else:
+        price = next(price for price in item["prices"] if price["minutes"] == 5)
+        later(three, 3)
+        three.failing = first
+        answer = press(three, item, price)
+    if answer.status_code != 200:
+        body = answer.json()
+        later(three, 0.3)
+        three.failing = second
+        answer = approve(three, body["object"], body["draft"])
+    assert answer.status_code == 200, answer.text
+    assert answer.json()["object"]["target"] == item["target"] + 300
+    assert len(three.mailed) <= 1
+
+
+# ------------------------------------------------------------------------------------ nobody knows whether it went out
+
+WARNED = (
+    "gws did not answer draft d-1 for 'Salary round' within 30 seconds; it may have happened: look in Google first."
+)
+MAYBE = "It may have been sent. Look in Sent before you send it again."
+
+
+@pytest.mark.parametrize(
+    ("late", "warning"),
+    [(HeinzelError(WARNED), " It may have happened: look in Google first."), (TimeoutError(OUTSIDE), "")],
+    ids=["the-connector-warns", "it-breaks"],
+)
+@pytest.mark.parametrize("act", ["late", "tell", "extend"])
+def test_a_message_that_may_be_out_says_where_to_look_and_is_not_sent_again(world, act, late, warning):
+    item, draft = ask(world, act)
+    world.late = late
+    body = approve(world, item, draft).json()
+    assert (body["error"], body["sent"], body["unsure"]) == (MAYBE + warning, None, True)
+    assert "draft" not in body, "no Send comes back by itself"
+    world.late = None
+    assert approve(world, body["object"], draft).status_code == 409, "nor does the old button send a second one"
+    assert len(world.mailed) == 1
+    longer = body["object"]["target"] - item["target"]
+    assert longer == (300 if act == "extend" else 0), "the meeting is longer: asking for it again would write again"
+
+
+def test_not_done_is_said_only_of_what_certainly_did_not_go_out(world):
+    item, draft = ask(world, "late")
+    world.undrafted = True
+    body = approve(world, item, draft).json()
+    assert body["error"].startswith("Not done: your mail could not take it.")
+    assert (body["sent"], body["unsure"], body["draft"], world.mailed) == (False, False, draft, [])
+    world.undrafted = False
+    assert approve(world, body["object"], draft).json()["sent"] is True
+
+
+def test_a_decline_that_may_be_out_says_where_to_look(world):
+    item, draft = ask(world, "decline")
+    world.refuse = WARNED
+    body = approve(world, item, draft).json()
+    assert body["error"].startswith("Your answer may have gone out. Look in your calendar before you answer again.")
+    assert (body["declined"], body["unsure"], "draft" in body) == (None, True, False)
+    assert "Salary" not in body["error"]
+
+
 # ------------------------------------------------------------------------------------- an answer to an invitation
 
 
@@ -510,7 +627,7 @@ def test_a_decline_on_a_card_needs_a_calendar_read_just_now(world):
 
 
 def test_the_sentences_are_plain() -> None:
-    for words in (UNREAD, ONE_UNREAD, CHANGED, MOVED):
+    for words in (UNREAD, without("Team"), CHANGED, MOVED):
         assert words.endswith(".")
         assert "Nothing was" in words
-    assert timedelta(minutes=2) == _attention_consent.FRESH
+    assert timedelta(minutes=2) == _steady.FRESH

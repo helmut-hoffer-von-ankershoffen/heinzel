@@ -140,6 +140,7 @@
         "people": 1,
         "late": 1,
         "says": "",
+        "without": "",
         "until": 0,
         "key": ""
       },
@@ -151,6 +152,7 @@
         "people": 1,
         "late": 1,
         "says": "",
+        "without": "",
         "until": 0,
         "key": ""
       },
@@ -162,6 +164,7 @@
         "people": 1,
         "late": 1,
         "says": "",
+        "without": "",
         "until": 0,
         "key": ""
       }
@@ -319,6 +322,7 @@
         "people": 0,
         "late": 0,
         "says": "",
+        "without": "",
         "until": 0,
         "key": ""
       },
@@ -330,6 +334,7 @@
         "people": 0,
         "late": 0,
         "says": "",
+        "without": "",
         "until": 0,
         "key": ""
       },
@@ -341,6 +346,7 @@
         "people": 1,
         "late": 1,
         "says": "",
+        "without": "",
         "until": 0,
         "key": ""
       }
@@ -507,6 +513,7 @@
         "people": 1,
         "late": 1,
         "says": "",
+        "without": "",
         "until": 0,
         "key": ""
       },
@@ -518,6 +525,7 @@
         "people": 1,
         "late": 1,
         "says": "",
+        "without": "",
         "until": 0,
         "key": ""
       },
@@ -529,6 +537,7 @@
         "people": 1,
         "late": 1,
         "says": "",
+        "without": "",
         "until": 0,
         "key": ""
       }
@@ -634,6 +643,7 @@
         "people": 0,
         "late": 0,
         "says": "",
+        "without": "",
         "until": 0,
         "key": ""
       },
@@ -645,6 +655,7 @@
         "people": 0,
         "late": 0,
         "says": "",
+        "without": "",
         "until": 0,
         "key": ""
       },
@@ -656,6 +667,7 @@
         "people": 0,
         "late": 0,
         "says": "",
+        "without": "",
         "until": 0,
         "key": ""
       }
@@ -771,6 +783,7 @@
         "people": 0,
         "late": 0,
         "says": "",
+        "without": "",
         "until": 0,
         "key": ""
       },
@@ -782,6 +795,7 @@
         "people": 0,
         "late": 0,
         "says": "",
+        "without": "",
         "until": 0,
         "key": ""
       },
@@ -793,6 +807,7 @@
         "people": 0,
         "late": 0,
         "says": "",
+        "without": "",
         "until": 0,
         "key": ""
       }
@@ -898,6 +913,7 @@
         "people": 0,
         "late": 0,
         "says": "",
+        "without": "",
         "until": 0,
         "key": ""
       },
@@ -909,6 +925,7 @@
         "people": 0,
         "late": 0,
         "says": "",
+        "without": "",
         "until": 0,
         "key": ""
       },
@@ -920,6 +937,7 @@
         "people": 0,
         "late": 0,
         "says": "",
+        "without": "",
         "until": 0,
         "key": ""
       }
@@ -1025,6 +1043,7 @@
         "people": 0,
         "late": 0,
         "says": "",
+        "without": "",
         "until": 0,
         "key": ""
       },
@@ -1036,6 +1055,7 @@
         "people": 0,
         "late": 0,
         "says": "",
+        "without": "",
         "until": 0,
         "key": ""
       },
@@ -1047,6 +1067,7 @@
         "people": 0,
         "late": 0,
         "says": "",
+        "without": "",
         "until": 0,
         "key": ""
       }
@@ -1152,6 +1173,7 @@
         "people": 0,
         "late": 0,
         "says": "",
+        "without": "",
         "until": 0,
         "key": ""
       },
@@ -1163,6 +1185,7 @@
         "people": 0,
         "late": 0,
         "says": "",
+        "without": "",
         "until": 0,
         "key": ""
       },
@@ -1174,6 +1197,7 @@
         "people": 0,
         "late": 0,
         "says": "",
+        "without": "",
         "until": 0,
         "key": ""
       }
@@ -1279,6 +1303,7 @@
         "people": 0,
         "late": 0,
         "says": "",
+        "without": "",
         "until": 0,
         "key": ""
       },
@@ -1290,6 +1315,7 @@
         "people": 0,
         "late": 0,
         "says": "",
+        "without": "",
         "until": 0,
         "key": ""
       },
@@ -1301,6 +1327,7 @@
         "people": 0,
         "late": 0,
         "says": "",
+        "without": "",
         "until": 0,
         "key": ""
       }
@@ -1406,6 +1433,7 @@
         "people": 0,
         "late": 0,
         "says": "",
+        "without": "",
         "until": 0,
         "key": ""
       },
@@ -1417,6 +1445,7 @@
         "people": 0,
         "late": 0,
         "says": "",
+        "without": "",
         "until": 0,
         "key": ""
       },
@@ -1428,6 +1457,7 @@
         "people": 0,
         "late": 0,
         "says": "",
+        "without": "",
         "until": 0,
         "key": ""
       }
@@ -1585,6 +1615,7 @@
         "people": 0,
         "late": 0,
         "says": "",
+        "without": "",
         "until": 0,
         "key": ""
       },
@@ -1596,6 +1627,7 @@
         "people": 0,
         "late": 0,
         "says": "",
+        "without": "",
         "until": 0,
         "key": ""
       },
@@ -1607,6 +1639,7 @@
         "people": 1,
         "late": 1,
         "says": "",
+        "without": "",
         "until": 0,
         "key": ""
       }
@@ -1712,6 +1745,7 @@
         "people": 0,
         "late": 0,
         "says": "",
+        "without": "",
         "until": 0,
         "key": ""
       },
@@ -1723,6 +1757,7 @@
         "people": 0,
         "late": 0,
         "says": "",
+        "without": "",
         "until": 0,
         "key": ""
       },
@@ -1734,6 +1769,7 @@
         "people": 0,
         "late": 0,
         "says": "",
+        "without": "",
         "until": 0,
         "key": ""
       }
@@ -1839,6 +1875,7 @@
         "people": 0,
         "late": 0,
         "says": "",
+        "without": "",
         "until": 0,
         "key": ""
       },
@@ -1850,6 +1887,7 @@
         "people": 0,
         "late": 0,
         "says": "",
+        "without": "",
         "until": 0,
         "key": ""
       },
@@ -1861,6 +1899,7 @@
         "people": 0,
         "late": 0,
         "says": "",
+        "without": "",
         "until": 0,
         "key": ""
       }
@@ -1969,6 +2008,7 @@
         "people": 0,
         "late": 0,
         "says": "",
+        "without": "",
         "until": 0,
         "key": ""
       },
@@ -1980,6 +2020,7 @@
         "people": 0,
         "late": 0,
         "says": "",
+        "without": "",
         "until": 0,
         "key": ""
       },
@@ -1991,6 +2032,7 @@
         "people": 0,
         "late": 0,
         "says": "",
+        "without": "",
         "until": 0,
         "key": ""
       }
@@ -2546,6 +2588,7 @@
         "people": 0,
         "late": 0,
         "says": "",
+        "without": "",
         "until": 0,
         "key": ""
       },
@@ -2557,6 +2600,7 @@
         "people": 0,
         "late": 0,
         "says": "",
+        "without": "",
         "until": 0,
         "key": ""
       },
@@ -2568,6 +2612,7 @@
         "people": 0,
         "late": 0,
         "says": "",
+        "without": "",
         "until": 0,
         "key": ""
       }
@@ -2724,6 +2769,7 @@
         "people": 4,
         "late": 1,
         "says": "",
+        "without": "",
         "until": 0,
         "key": ""
       },
@@ -2735,6 +2781,7 @@
         "people": 4,
         "late": 1,
         "says": "",
+        "without": "",
         "until": 0,
         "key": ""
       },
@@ -2746,6 +2793,7 @@
         "people": 4,
         "late": 1,
         "says": "",
+        "without": "",
         "until": 0,
         "key": ""
       }
@@ -2902,6 +2950,7 @@
         "people": 1,
         "late": 1,
         "says": "",
+        "without": "",
         "until": 0,
         "key": ""
       },
@@ -2913,6 +2962,7 @@
         "people": 1,
         "late": 1,
         "says": "",
+        "without": "",
         "until": 0,
         "key": ""
       },
@@ -2924,6 +2974,7 @@
         "people": 1,
         "late": 1,
         "says": "",
+        "without": "",
         "until": 0,
         "key": ""
       }
@@ -3029,6 +3080,7 @@
         "people": 0,
         "late": 0,
         "says": "",
+        "without": "",
         "until": 0,
         "key": ""
       },
@@ -3040,6 +3092,7 @@
         "people": 0,
         "late": 0,
         "says": "",
+        "without": "",
         "until": 0,
         "key": ""
       },
@@ -3051,6 +3104,7 @@
         "people": 0,
         "late": 0,
         "says": "",
+        "without": "",
         "until": 0,
         "key": ""
       }
@@ -3156,6 +3210,7 @@
         "people": 0,
         "late": 0,
         "says": "",
+        "without": "",
         "until": 0,
         "key": ""
       },
@@ -3167,6 +3222,7 @@
         "people": 0,
         "late": 0,
         "says": "",
+        "without": "",
         "until": 0,
         "key": ""
       },
@@ -3178,6 +3234,7 @@
         "people": 0,
         "late": 0,
         "says": "",
+        "without": "",
         "until": 0,
         "key": ""
       }

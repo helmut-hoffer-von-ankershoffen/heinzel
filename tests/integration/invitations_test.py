@@ -102,7 +102,8 @@ def test_a_refused_answer_claims_nothing_and_keeps_the_card(fresh, caplog, raise
     answer = fresh.act({"id": shown["invitations"][0]["id"], "rev": 0}, "accept")
     assert answer.status_code == 502
     error = answer.json()["error"]
-    assert error.startswith(("Not done: your calendar refused it", "Not confirmed: your calendar broke off"))
+    assert error == "Your answer may have gone out. Look in your calendar before you answer again."
+    assert answer.json()["unsure"] is True
     logged = caplog.text + "".join(str(record.__dict__) for record in caplog.records)
     assert raises.__name__ in logged
     assert "Salary round" not in logged + error

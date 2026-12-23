@@ -684,16 +684,18 @@ def decline_twice(day: World) -> list[int]:
     item = day.read()
     draft = _drafted(day, item, "decline")
     first = day.act(item, "approve", draft=draft["id"])
-    again = first.json()
     day.refuse = None
-    second = day.act(again["object"], "approve", draft=again["draft"]["id"])
-    return [first.status_code, second.status_code]
+    again = day.act(first.json()["object"], "approve", draft=draft["id"])
+    item = day.read()
+    second = day.act(item, "approve", draft=_drafted(day, item, "decline")["id"])
+    return [first.status_code, again.status_code, second.status_code]
 
 
-def test_a_decline_the_calendar_refused_can_be_sent_again_at_once(day: World) -> None:
+def test_a_decline_the_calendar_refused_is_shown_again_before_it_goes_out(day: World) -> None:
+    """Nobody knows whether the calendar took it: the same button sends nothing more, a new preview does."""
     day.events = [_meeting("next", 0, 60)]
     day.now = at(-9)
-    assert decline_twice(day) == [502, 200]
+    assert decline_twice(day) == [502, 409, 200]
     assert day.declined == ["next"]
 
 

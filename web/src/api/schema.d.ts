@@ -15030,6 +15030,12 @@ export interface components {
              * @default 0
              */
             until: number;
+            /**
+             * Without
+             * @description Which calendars can't be read, and what a stay-longer leaves alone for that.
+             * @default
+             */
+            without: string;
         };
         /**
          * ProcessActivity

@@ -30,7 +30,7 @@ from typing import Literal
 
 from heinzel import Event, EventChange, NoticeKind, Notifications
 from heinzel.kernel import Kernel
-from heinzel.modules.org._outside_errors import kind, why
+from heinzel.modules.org._outside_errors import certain, kind, maybe
 from heinzel.services.core._logging import get_logger, log_event
 from heinzel.spec._text import clean_text
 
@@ -57,6 +57,8 @@ class Extension:
     me: str = ""
     following: Event | None = None
     """The one meeting it makes the person late for, as the countdown has it; none: nobody is told."""
+    left: frozenset[str] = frozenset()
+    """Ids of the meetings that stay as they are, since their calendar can't be read."""
 
 
 @dataclass(frozen=True)
@@ -153,7 +155,9 @@ def _moves(extension: Extension, upcoming: Event | None) -> tuple[list[Move], li
     running, until = extension.running, extension.until
     moves: list[Move] = []
     why: list[str] = []
-    if not running.organized_by_user:
+    if running.id in extension.left:
+        why.append("the running meeting's calendar can't be read")
+    elif not running.organized_by_user:
         why.append("you don't organize the running meeting")
     elif until <= running.end:
         why.append("the running meeting already ends at or after the new end")
@@ -209,7 +213,10 @@ def _send(notice: LateNotice, send: Send | None, tell: Tell, mail: Mail | None) 
     except Exception as exc:  # noqa: BLE001 - a message never fails the extend
         log_event(_EVENTS, "org.countdown.extend.slack", level=logging.WARNING, outcome="failed", problem=kind(exc))
         # Slack may have it all the same: no mail beside it, so that nobody gets it twice.
-        _tell(tell, "Slack message not sent", f"Your next meeting wasn't told you're late: {why('Slack', exc)}.")
+        if certain(exc):
+            _tell(tell, "Slack message not sent", "Your next meeting wasn't told you're late: Slack can't do that.")
+        else:
+            _tell(tell, "Slack message not confirmed", f"To your next meeting, that you're late. {maybe('Slack', exc)}")
         return "none"
     if sent is None:
         log_event(_EVENTS, "org.countdown.extend.slack", outcome="skipped", reason="the person isn't found in Slack")
@@ -220,17 +227,21 @@ def _send(notice: LateNotice, send: Send | None, tell: Tell, mail: Mail | None) 
 
 def _mail(notice: LateNotice, tell: Tell, mail: Mail | None) -> Way:
     """The message as a mail, to someone Slack does not reach."""
-    problem = said = "no mail connector can send"
+    problem, unsure = "no mail connector can send", ""
     if mail is not None:
         try:
             if mail(notice):
                 log_event(_EVENTS, "org.countdown.extend.mail", outcome="sent")
                 return "mail"
-            problem = said = "the mail wasn't confirmed"
+            problem, unsure = "the mail wasn't confirmed", maybe("your mail")
         except Exception as exc:  # noqa: BLE001 - a message never fails the extend
-            problem, said = kind(exc), why("your mail", exc)
+            problem, unsure = kind(exc), "" if certain(exc) else maybe("your mail", exc)
     log_event(_EVENTS, "org.countdown.extend.mail", level=logging.WARNING, outcome="failed", problem=problem)
-    _tell(tell, "Message not sent", f"Your next meeting wasn't told you're late: not found in Slack, and {said}.")
+    if unsure:
+        _tell(tell, "Message not confirmed", f"To your next meeting, that you're late. {unsure}")
+    else:
+        said = "not found in Slack, and your mail could not take it"
+        _tell(tell, "Message not sent", f"Your next meeting wasn't told you're late: {said}.")
     return "none"
 
 
@@ -250,7 +261,7 @@ def _move(move: Move, update: Update | None, tell: Tell) -> None:
             problem=kind(exc),
         )
         what = "end" if move.which == "running" else "next meeting's start"
-        _tell(tell, "Calendar not updated", f"The {what} wasn't moved: {why('your calendar', exc)}.")
+        _tell(tell, "Calendar not updated", f"The {what} may not have moved. Look in your calendar.")
         return
     log_event(_EVENTS, "org.countdown.extend.calendar", outcome="moved", meeting=move.which)
 

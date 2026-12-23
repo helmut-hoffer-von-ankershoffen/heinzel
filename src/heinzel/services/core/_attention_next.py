@@ -71,6 +71,9 @@ class Price(_Record):
         description="What goes to whom and what moves at once with it, by your standing yes; empty when nobody is told "
         "or a preview comes first.",
     )
+    without: str = Field(
+        default="", description="Which calendars can't be read, and what a stay-longer leaves alone for that."
+    )
     until: int = Field(default=0, description="The new end, in epoch seconds, as it is shown; 0 where a preview comes.")
     key: str = Field(
         default="",

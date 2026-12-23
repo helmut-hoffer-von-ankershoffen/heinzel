@@ -261,6 +261,8 @@ struct AttentionObject: Codable, Equatable, Sendable {
         var late: Int? = nil
         /// What goes to whom at once, by the person's standing yes; empty: nobody is told. Nil from an hz before it.
         var says: String? = nil
+        /// Which calendars can't be read, and what stays as it is for that. Nil from an older hz.
+        var without: String? = nil
         /// The new end and hz's digest of what goes out and moves with it: sent back with a stay-longer that shows no
         /// preview, so that it does nothing else. Nil, or 0 and empty, where a preview comes and from an older hz.
         var until: Int? = nil
@@ -330,9 +332,10 @@ struct AttentionObject: Codable, Equatable, Sendable {
     /// What a stay-longer without a preview does for others: a heading and a line. Never "nobody" when hz does not say.
     func aside(longer minutes: Int, end: String) -> (heading: String, line: String) {
         let price = prices?.first { $0.minutes == minutes }
-        if let says = price?.says, !says.isEmpty { return ("Goes out at once", "\(says)\nNew end \(end).") }
+        let without = price?.without.flatMap { $0.isEmpty ? nil : "\n\($0)" } ?? ""
+        if let says = price?.says, !says.isEmpty { return ("Goes out at once", "\(says)\nNew end \(end).\(without)") }
         let known = price.map { $0.says != nil || $0.costs != "waits" } ?? (mode == .meetNone)
-        return (known ? "Nobody is told" : "Stay longer", "New end \(end). The countdown starts again.")
+        return (known ? "Nobody is told" : "Stay longer", "New end \(end). The countdown starts again.\(without)")
     }
 
     /// The row to draw: hz's, without what this app does not know.
@@ -445,6 +448,7 @@ extension AttentionObject {
                 price.title = price.title.map { _ in name(Self.nextMeeting) }
                 price.people = 0
                 price.says = price.says.map { $0.isEmpty ? "" : "The next meeting is told." }
+                price.without = price.without.map { $0.isEmpty ? "" : "Without a calendar that can't be read." }
                 return price
             }
         }
@@ -681,9 +685,11 @@ struct AttentionResponse: Codable, Equatable, Sendable {
     var declined: Bool? = nil
     /// Why an approved draft was not carried out.
     var error: String? = nil
+    /// It was handed over, and nobody knows whether it went out: no button sends it again by itself. Nil from an older hz.
+    var unsure: Bool? = nil
 
     enum CodingKeys: String, CodingKey {
-        case v, object, running, coming, asked, overlap, hideTitles = "hide_titles", invitation, answered, draft, sent, declined, error
+        case v, object, running, coming, asked, overlap, hideTitles = "hide_titles", invitation, answered, draft, sent, declined, error, unsure
     }
 
     /// Whether this answer says `draft` was carried out. Nothing else may be shown as sent.

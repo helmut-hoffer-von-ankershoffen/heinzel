@@ -223,6 +223,9 @@ export function Draft({ state, title }: { state: MeetingState; title: string }) 
       {!pending.draft && price?.says && (
         <p className="text-sm whitespace-pre-line break-words">{t("calendar.card.atOnce", { what: price.says })}</p>
       )}
+      {!pending.draft && price?.without && (
+        <p className="text-sm whitespace-pre-line break-words text-warn">{price.without}</p>
+      )}
       <div className="flex flex-wrap gap-2">
         <Button
           type="button"

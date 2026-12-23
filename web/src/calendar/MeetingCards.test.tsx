@@ -337,6 +337,43 @@ describe("the countdown's actions", () => {
     ]);
   });
 
+  it("names the calendar it goes without, and offers no Send for a message that may be out", async () => {
+    const user = userEvent.setup();
+    vi.useFakeTimers({ toFake: ["Date"] });
+    const cards = structuredClone(FIXTURES["ended-extend"]) as unknown as {
+      now: string;
+      first: { choices: { act: string; tells: boolean }[] };
+      countdown: { prices: Record<string, unknown>[] };
+    };
+    vi.setSystemTime(new Date(cards.now));
+    const longer = cards.first.choices.find((choice) => choice.act === "extend");
+    if (longer) longer.tells = false;
+    const gap = 'Without the calendar "Team": it can\'t be read.';
+    cards.countdown.prices = [{ ...cards.countdown.prices[0], minutes: 5, without: gap, until: 1005, key: "k" }];
+    const maybe = "It may have been sent. Look in Sent before you send it again.";
+    const draft = { id: "d-1", to: "others", text: "Slack, to Bo: 5 min late" };
+    const answers = [
+      { status: 502, body: { draft, object: { id: "one", rev: 4 }, error: "Changed.", sent: false } },
+      { status: 502, body: { object: { id: "one", rev: 5 }, error: maybe, sent: null, unsure: true } },
+    ];
+    let asked = 0;
+    mockApi({
+      "/api/org/meetings": cards,
+      "/api/org/attention-web-act": () => Response.json(answers[asked++]),
+    });
+    render(
+      <QueryClientProvider client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}>
+        <MeetingCards variant="sidebar" />
+      </QueryClientProvider>,
+    );
+    await user.click(await screen.findByRole("button", { name: /Extend|Stay longer/ }));
+    expect(await screen.findByText(gap)).toBeInTheDocument();
+    await user.click(screen.getByRole("button", { name: "Extend" }));
+    await user.click(await screen.findByRole("button", { name: "Send" }));
+    expect(await screen.findByText(maybe)).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Send" })).not.toBeInTheDocument();
+  });
+
   it("goes with one click: no message, no question", async () => {
     const user = userEvent.setup();
     vi.useFakeTimers({ toFake: ["Date"] });

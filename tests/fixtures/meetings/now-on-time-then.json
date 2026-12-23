@@ -28,7 +28,8 @@
           "says": "",
           "takes": 10,
           "title": "Deep work",
-          "until": 0
+          "until": 0,
+          "without": ""
         },
         {
           "costs": "focus",
@@ -39,7 +40,8 @@
           "says": "",
           "takes": 15,
           "title": "Deep work",
-          "until": 0
+          "until": 0,
+          "without": ""
         },
         {
           "costs": "focus",
@@ -50,7 +52,8 @@
           "says": "",
           "takes": 20,
           "title": "Deep work",
-          "until": 0
+          "until": 0,
+          "without": ""
         }
       ],
       "rev": 0,
@@ -528,7 +531,8 @@
           "says": "",
           "takes": 10,
           "title": "Deep work",
-          "until": 0
+          "until": 0,
+          "without": ""
         },
         {
           "costs": "focus",
@@ -539,7 +543,8 @@
           "says": "",
           "takes": 15,
           "title": "Deep work",
-          "until": 0
+          "until": 0,
+          "without": ""
         },
         {
           "costs": "focus",
@@ -550,7 +555,8 @@
           "says": "",
           "takes": 20,
           "title": "Deep work",
-          "until": 0
+          "until": 0,
+          "without": ""
         }
       ],
       "quiet": false,

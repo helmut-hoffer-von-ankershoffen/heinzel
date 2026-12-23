@@ -4,6 +4,7 @@
 import { useQueryClient } from "@tanstack/react-query";
 import { Check, CircleHelp, X } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
+import { ApiError } from "@/api/client";
 import { keys } from "@/api/keys";
 import { stream } from "@/api/stream";
 import { Button } from "@/components/ui/button";
@@ -109,7 +110,11 @@ export function AnswerButtons({ event, onAnswered, undo = false }: Answered) {
       onAnswered?.({ ...event, response });
       runAttention("refresh");
     } catch (error) {
-      setFailed(error instanceof Error ? error.message : String(error));
+      const said = error instanceof Error ? error.message : String(error);
+      // It may have gone out: the words say where to look, and the open Decline does not wait to be pressed again.
+      const unsure = error instanceof ApiError && error.code === "unsure";
+      if (unsure) setDeclining(false);
+      setFailed(unsure ? said : t("calendar.answer.failed", { error: said }));
     } finally {
       setBusy(null);
       await queries.invalidateQueries({ queryKey: keys.org.all });
@@ -219,7 +224,7 @@ export function AnswerButtons({ event, onAnswered, undo = false }: Answered) {
       )}
       {(busy || failed) && (
         <p role="status" className={cn("text-sm", failed ? "text-warn" : "text-muted-foreground")}>
-          {failed ? t("calendar.answer.failed", { error: failed }) : t("calendar.card.acting")}
+          {failed ?? t("calendar.card.acting")}
         </p>
       )}
     </div>
