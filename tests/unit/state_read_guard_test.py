@@ -103,7 +103,6 @@ ALLOWED: dict[tuple[str, str], str] = {
     ("modules/ai/access/_service.py", "ResultStore.load"): CACHE,
     ("modules/graph/_schedule.py", "local_zone"): RUNTIME,
     ("modules/heinzel/_calendar_heinzel.py", "ChosenCalendarHeinzel._chosen"): WHOLE,
-    ("modules/org/_attention_service.py", "countdown_enabled"): SETTINGS,
     ("modules/org/_attention_store.py", "forget"): "removes the newer facts; nothing is read back from what is removed",
     ("modules/org/_reminder_service.py", "_written_for"): RUNTIME,
     ("modules/org/_selection.py", "CalendarChoice.excluded"): PURE_READ,
