@@ -1739,7 +1739,8 @@ struct CountdownView: View {
         HStack(spacing: 6) {
             let title = object.current?.title ?? ""
             Text(model.unnamed ? "" : "Join or On my way ends "
-                 + (title == AttentionObject.thisMeeting ? "this meeting" : AttentionPresentation.short(title)))
+                 + (AttentionPresentation.plain(title) == AttentionObject.thisMeeting
+                    ? "this meeting" + AttentionPresentation.age(title) : AttentionPresentation.short(title)))
                 .font(.system(size: 12)).foregroundStyle(palette.sub).lineLimit(2)
                 .fixedSize(horizontal: false, vertical: true)
             Spacer(minLength: 0)

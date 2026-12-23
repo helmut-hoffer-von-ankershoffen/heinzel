@@ -191,6 +191,21 @@ struct AttentionStateTests {
         // The time an old read was made stays in view behind a long title.
         let old = " · as of 09:40"
         precondition(AttentionPresentation.short(String(cut.dropLast()) + " more words" + old) == cut + old)
+        // Hidden titles and places hide no age: that is no secret.
+        let aged = AttentionObject(
+            id: "a1", rev: 1, mode: .meetFollow, target: boundary, nextStart: boundary,
+            current: .init(title: "Doctor" + old, private: true),
+            next: .init(title: "Lawyer", private: true, place: "Room 1", placeLine: "as of 09:40 · Room 1"),
+            speaker: .init(name: "Mina", hat: "#0f766e"), told: false, muted: false, skip: false, can: [],
+            also: .init(title: "Bank" + old, private: true, start: boundary))
+        for (audience, names) in [(AttentionAudience.alone, ["Private meeting", "Private meeting", "Private meeting"]),
+                                  (.shared, ["This meeting", "Next meeting", "Another meeting"])] {
+            let hidden = aged.veiled(audience, opened: false)
+            precondition(hidden.current?.title == names[0] + old && hidden.also?.title == names[2] + old)
+            precondition(hidden.next?.title == names[1] && hidden.next?.shownPlace == "as of 09:40" && hidden.next?.place == nil)
+            let shown = at(-2, hidden)
+            precondition(shown.also?.contains(names[2] + old) == true && shown.place == "as of 09:40", shown.also ?? "nil")
+        }
         precondition(AttentionPresentation.short("Standup" + old) == "Standup" + old && AttentionPresentation.plain("Standup" + old) == "Standup")
         let wordy = AttentionObject(
             id: "a1", rev: 1, mode: .meetFollow, target: boundary, nextStart: boundary, current: .init(title: long),

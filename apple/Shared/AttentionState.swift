@@ -416,6 +416,7 @@ enum AttentionAudience: Sendable {
 
 /// What a window that opens by itself may say while others could see it. A private meeting has no title in it until the
 /// person opened it with a click; before an audience nothing has a title, a place or people, and a click changes nothing.
+/// How old it is ("as of 09:40", while its calendar can't be read) is no secret: that stays.
 extension AttentionObject {
     static let nextMeeting = String(localized: "ATTENTION_VEIL_NEXT", defaultValue: "Next meeting")
     static let thisMeeting = String(localized: "ATTENTION_VEIL_THIS", defaultValue: "This meeting")
@@ -426,15 +427,17 @@ extension AttentionObject {
         func hides(_ isPrivate: Bool?) -> Bool { audience.hides(isPrivate, opened: opened) }
         func name(_ neutral: String) -> String { audience == .shared ? neutral : Self.privateMeeting }
         var veiled = self
-        if hides(current?.private) { veiled.current?.title = name(Self.thisMeeting) }
+        if hides(current?.private) {
+            veiled.current?.title = name(Self.thisMeeting) + AttentionPresentation.age(current?.title ?? "")
+        }
         if hides(next?.private) {
             veiled.next?.title = name(Self.nextMeeting)
             veiled.next?.place = nil
-            veiled.next?.placeLine = ""
+            veiled.next?.placeLine = AttentionPresentation.age(place: next?.placeLine) ?? ""
             veiled.organizer = nil
         }
         if hides(also?.private) {
-            veiled.also?.title = name(Self.otherMeeting)
+            veiled.also?.title = name(Self.otherMeeting) + AttentionPresentation.age(also?.title ?? "")
             veiled.also?.placeLine = nil
         }
         if audience == .shared {
@@ -461,7 +464,7 @@ extension AttentionOverlap {
         var veiled = self
         for index in options.indices where audience.hides(options[index].private, opened: opened) {
             veiled.options[index].title = audience == .shared ? AttentionObject.otherMeeting : AttentionObject.privateMeeting
-            veiled.options[index].placeLine = nil
+            veiled.options[index].placeLine = AttentionPresentation.age(place: options[index].placeLine)
             (veiled.options[index].people, veiled.options[index].role, veiled.options[index].why) = (0, nil, nil)
         }
         return veiled
@@ -932,12 +935,20 @@ struct AttentionPresentation: Equatable, Sendable {
     static func short(_ title: String) -> String {
         let name = plain(title)
         guard name.count > titleLimit else { return title }
-        return name.prefix(titleLimit - 1).trimmingCharacters(in: .whitespaces) + "…" + title.dropFirst(name.count)
+        return name.prefix(titleLimit - 1).trimmingCharacters(in: .whitespaces) + "…" + age(title)
     }
 
     /// The title without " · as of 09:40", which hz adds while the meeting's calendar can't be read.
     static func plain(_ title: String) -> String {
         title.range(of: " · as of ").map { String(title[..<$0.lowerBound]) } ?? title
+    }
+
+    /// That " · as of 09:40" behind a title; empty while its calendar can be read.
+    static func age(_ title: String) -> String { String(title.dropFirst(plain(title).count)) }
+
+    /// The "as of 09:40" in a place line, without the place.
+    static func age(place line: String?) -> String? {
+        line?.components(separatedBy: " · ").first { $0.hasPrefix("as of ") }
     }
 
     private static func plural(_ minutes: Int) -> String { "\(minutes) minute\(minutes == 1 ? "" : "s")" }

@@ -96,11 +96,14 @@ def old(make_kernel, monkeypatch) -> Callable[..., tuple[dict, list[str], str]]:
     return shown
 
 
-def test_the_running_meeting_says_how_old_it_is_when_another_follows(old) -> None:
-    item, rung, read = old(_meeting("old now", -30, 0), _meeting("fresh", 0, 30))
+@pytest.mark.parametrize("private", [False, True])
+def test_the_running_meeting_says_how_old_it_is_when_another_follows(old, private: bool) -> None:
+    running = _meeting("old now", -30, 0).model_copy(update={"private": private})
+    item, rung, read = old(running, _meeting("fresh", 0, 30))
     assert (item["current"]["title"], item["next"]["where"]) == (f"old now \u00b7 as of {read}", "Video call")
     assert rung, "the time counted to is the old meeting's"
     assert all(line.count("as of") == 1 and line.endswith(f" (as of {read})") for line in rung)
+    assert any("old now" in line for line in rung) is not private, "its title is a secret, its age is none"
 
 
 def test_the_second_meeting_at_the_same_time_says_how_old_it_is(old) -> None:
