@@ -1072,6 +1072,25 @@ def test_compose_wheel_output_requires_matching_pypi_publication(monkeypatch, tm
         assert not output.exists()
 
 
+def test_an_rcs_wheel_is_verified_on_github_alone_only_while_its_upload_runs(monkeypatch, tmp_path):
+    monkeypatch.setattr(chain, "pypi_wheel_digest", lambda _: pytest.fail("the upload may still run"))
+    output = tmp_path / "step-output"
+    monkeypatch.setenv(chain.RUN_OUTPUT, str(output))
+    given = {f"releases/tags/v{RC}": release(RC, marker=False, prerelease=True)}
+    monkeypatch.setattr(chain, "get", reader(given))
+    assert chain.main(["core-published", "--version", RC, "--wait=-1", "--github-only"]) == 0
+    assert output.read_text().endswith(f"/releases/download/v{RC}/heinzel-{RC}-py3-none-any.whl\n")
+    output.unlink()
+    given[f"releases/tags/v{RC}"]["prerelease"] = False
+    assert chain.main(["core-published", "--version", RC, "--wait=-1", "--github-only"]) == 1
+    monkeypatch.setattr(chain, "get", reader({"releases/tags/v0.9.54": release("0.9.54", marker=False)}))
+    assert chain.main(["core-published", "--version", "0.9.54", "--wait=-1", "--github-only"]) == 1
+    assert not output.exists()
+    monkeypatch.setattr(chain, "get", reader({f"releases/tags/v{RC}": release(RC, marker=False, prerelease=True)}))
+    monkeypatch.setattr(chain, "pypi_wheel_digest", lambda _: "0" * 64)
+    assert chain.main(["core-published", "--version", RC, "--wait=-1"]) == 1  # the proof after the upload
+
+
 @pytest.mark.parametrize(
     ("version", "yanked", "expected"),
     [("0.9.54", False, WHEEL), ("0.9.53", False, None), ("0.9.54", True, None)],
@@ -1747,6 +1766,80 @@ def test_compose_runs_only_after_core_publication_is_proven_and_snapshot_waits_f
     assert "scripts/release_chain.py core-published" in publish[proof:compose]
     assert "steps.core-published.outputs.wheel_url" in publish[compose:]
     assert "curl -fsSIL" in publish[compose : publish.index("gh workflow run compose.yml")]
+
+
+def _applies(step, **commit):
+    """Whether a step of the tail's publish job runs, by the outputs of its step `commit`."""
+    condition = step.get("if", "'true' == 'true'")
+    for name, value in commit.items():
+        condition = condition.replace(f"steps.commit.outputs.{name}", repr(value))
+    return eval(condition.replace("&&", " and "), {"__builtins__": {}})  # noqa: S307 - the workflow's own text
+
+
+@pytest.mark.parametrize(
+    ("candidate", "pypi", "proofs"),
+    [
+        ("false", "true", ["before compose"]),  # a final's app becomes Latest: only from a wheel PyPI serves
+        ("true", "true", ["after compose"]),  # an rc
+        ("true", "false", []),  # a candidate under its plain number: PyPI must have nothing
+    ],
+)
+def test_only_an_rc_is_composed_beside_its_upload_and_every_upload_is_verified_before_the_snapshot(
+    candidate, pypi, proofs
+):
+    import yaml
+
+    workflow = yaml.safe_load((ROOT / ".github/workflows/release-tail.yml").read_text())
+    steps = [s for s in workflow["jobs"]["publish"]["steps"] if _applies(s, candidate=candidate, pypi=pypi)]
+    index = {step["id"]: number for number, step in enumerate(steps) if "id" in step}
+    recorded = [n for n, step in enumerate(steps) if "status pypi success" in step.get("run", "")]
+    assert ["before compose" if n < index["compose"] else "after compose" for n in recorded] == proofs
+    assert all(n < index["snapshot"] for n in recorded)
+    assert ("pypi" in index) == (pypi == "true")
+    if proofs == ["after compose"]:
+        (number,) = recorded
+        proof = steps[number]["run"]
+        watched, verified, done = (proof.index(t) for t in ("gh run watch", " core-published ", "status pypi success"))
+        assert watched < verified < done
+        assert steps[number]["name"].startswith("Verify PyPI serves ")
+        assert "--exit-status" in proof
+        assert "--github-only" not in proof
+        assert steps[number]["env"]["PYPI_RUN"] == "${{ steps.pypi.outputs.run }}"
+    rc = "steps.commit.outputs.candidate == 'true' && steps.commit.outputs.pypi == 'true'"
+    assert steps[index["core-published"]]["env"]["GITHUB_ONLY"] == f"${{{{ {rc} && '--github-only' || '' }}}}"
+    assert steps[index["core-published"]]["name"].startswith(f"Verify ${{{{ {rc} && 'GitHub' || 'PyPI' }}}} serves ")
+    assert '${GITHUB_ONLY:+"$GITHUB_ONLY"}' in steps[index["core-published"]]["run"]
+
+
+@pytest.mark.parametrize(("rc", "watched"), [("true", False), ("false", True)])
+def test_the_upload_of_an_rc_is_started_and_named_and_a_finals_is_awaited(tmp_path, rc, watched):
+    import yaml
+
+    workflow = yaml.safe_load((ROOT / ".github/workflows/release-tail.yml").read_text())
+    (step,) = [s for s in workflow["jobs"]["publish"]["steps"] if s.get("id") == "pypi"]
+    assert step["env"]["RC"] == "${{ steps.commit.outputs.candidate }}"
+    calls, output = tmp_path / "calls", tmp_path / "output"
+    (tmp_path / "curl").write_text("#!/bin/sh\nexit 22\n")  # PyPI does not have the version yet
+    (tmp_path / "gh").write_text(
+        f'#!/bin/sh\necho "$*" >> "{calls}"\n'
+        f'case "$1 $2" in "run list") if grep -q "^workflow run" "{calls}"; then echo 42; else echo 41; fi ;; esac\n'
+    )
+    for name in ("curl", "gh"):
+        (tmp_path / name).chmod(0o755)
+    subprocess.run(
+        ["/bin/bash", "-e", "-o", "pipefail", "-c", step["run"]],
+        env={
+            "PATH": f"{tmp_path}:/usr/bin:/bin",
+            "VERSION": "0.9.99rc1" if rc == "true" else "0.9.99",
+            "GITHUB_REPOSITORY": "o/r",
+            "GITHUB_OUTPUT": str(output),
+            "RC": rc,
+        },
+        check=True,
+        timeout=scaled(60),
+    )
+    assert output.read_text() == "run=42\n"
+    assert ("run watch 42 -R o/r --exit-status --interval 30" in calls.read_text().splitlines()) is watched
 
 
 def test_the_token_reaches_the_probe_only_on_a_dispatched_dry_run_from_main():

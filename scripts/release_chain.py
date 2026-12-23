@@ -19,7 +19,8 @@ Order and rules (they are the rules the local driver kept):
   red before and green on the same run, head and tree (scripts/release_candidate.py).
 - merge: only when main has not moved since the candidate base and every check main's rules require has passed on
   the head (the merge state is never read); squash, pinned to the verified head.
-- compose: dispatched once PyPI and the tag agree on the published Core wheel.
+- compose: dispatched once PyPI and the tag agree on the published Core wheel; for an rc beside its upload to PyPI,
+  once the tag's wheel is verified on GitHub. The plugins publish an rc's app only after PyPI serves that wheel.
 - snapshot: after the GitHub release, PyPI and the composed app exist: the wheel and profile digests, with the
   GitHub and PyPI wheel equal.
 - wait-older: wait for older release tails before entering the shared writer queue. An older release whose tail
@@ -1863,8 +1864,10 @@ def snapshot(
     return {"version": version, "commit": commit, "wheel_sha256": wheel, "profile_sha256": profile}
 
 
-def published_core_wheel(read: Callable[[str], Any], version: str) -> str:
+def published_core_wheel(read: Callable[[str], Any], version: str, *, github_only: bool = False) -> str:
     """Return the Core wheel digest shared by the GitHub release and PyPI.
+
+    `github_only` leaves PyPI out: an rc's app is composed while its upload runs, and PyPI is verified after it.
 
     Raises:
         Wait: The release or wheel evidence is pending.
@@ -1889,6 +1892,11 @@ def published_core_wheel(read: Callable[[str], Any], version: str) -> str:
     if not wheel or not asset_digest(release, "artifact-manifest.json"):
         msg = f"v{version} has no wheel or producer manifest with a provider digest yet"
         raise Wait(msg)
+    if github_only:
+        if not is_rc(version):
+            msg = f"only a release candidate X.Y.ZrcN is composed beside its PyPI upload, not {version}"
+            raise ChainError(msg)
+        return wheel
     check_pypi(version, wheel, absent=candidate and not is_rc(version))
     return wheel
 
@@ -2581,7 +2589,11 @@ def parser() -> argparse.ArgumentParser:
             ("--wait", {"type": float, "default": 1800}),
         ),
         "probe": (("--repo", {"type": Path, "default": Path()}),),
-        "core-published": (("--version", {"required": True}), ("--wait", {"type": float, "default": 300})),
+        "core-published": (
+            ("--version", {"required": True}),
+            ("--wait", {"type": float, "default": 300}),
+            ("--github-only", {"action": "store_true"}),
+        ),
         "snapshot": (
             ("--version", {"required": True}),
             ("--wait", {"type": float, "default": 3600}),
@@ -2815,9 +2827,9 @@ def cmd_probe(args: argparse.Namespace) -> int:
 
 
 def cmd_core_published(args: argparse.Namespace) -> int:
-    """Supply the exact tag wheel URL after PyPI publication has been verified."""
+    """Supply the exact tag wheel URL after PyPI publication (for `--github-only` the GitHub release) is verified."""
     version = args.version
-    poll("Core publication", lambda: published_core_wheel(get, version), args.wait)
+    poll("Core publication", lambda: published_core_wheel(get, version, github_only=args.github_only), args.wait)
     output(
         {
             "wheel_url": f"https://github.com/{REPOSITORY}/releases/download/v{version}/heinzel-{version}-py3-none-any.whl"

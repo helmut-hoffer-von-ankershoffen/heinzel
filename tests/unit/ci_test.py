@@ -189,6 +189,7 @@ NOT_MAKE = {  # workflow: {start of the step's command: why}
         'runs="$(gh run list': "dispatches a failed tail again, up to three runs a version",
         'if curl -fsS -o /dev/null "https://pypi.org': "dispatches PyPI on the tag unless the version is there",
         'if gh release view "app-v': "dispatches the standard app composition unless it exists",
+        'if [ -n "$PYPI_RUN" ]': "awaits an rc's upload, then proves PyPI serves its wheel, by the two scripts below",
         "uv run --no-project --frozen --no-build --python 3.15 python scripts/release_chain.py": (
             "one tail step of the release chain, reading GitHub first"
         ),

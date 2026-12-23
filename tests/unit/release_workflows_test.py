@@ -483,7 +483,7 @@ def test_a_plain_candidate_stays_off_pypi_and_its_app_is_asked_for_as_a_pre_rele
     pypi = [step for step in steps if "pypi" in str(step.get("run", "")) and "release_chain" not in step["run"]]
     pypi = [step for step in pypi if step.get("id") != "commit"]
     assert len(pypi) == 4  # the gate, the two records and the upload
-    assert all(step["if"] == "steps.commit.outputs.pypi == 'true'" for step in pypi)
+    assert all(step["if"].startswith("steps.commit.outputs.pypi == 'true'") for step in pypi)
     (compose,) = [step for step in steps if step.get("id") == "compose"]
     assert compose["env"]["PRERELEASE"] == "${{ steps.commit.outputs.pypi == 'false' && '-fprerelease=true' || '' }}"
     assert '${PRERELEASE:+"$PRERELEASE"}' in compose["run"]
