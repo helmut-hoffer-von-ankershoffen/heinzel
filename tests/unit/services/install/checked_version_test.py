@@ -3,6 +3,7 @@
 import mmap
 import os
 import shutil
+import threading
 from pathlib import Path
 
 import pytest
@@ -10,6 +11,7 @@ import pytest
 from heinzel import HeinzelError, Progress
 from heinzel.services.install import _installation_continuity, _polled
 from heinzel.services.install._installation import Installation
+from heinzel.testing import scaled
 
 pytestmark = pytest.mark.unit
 
@@ -84,8 +86,30 @@ def test_the_files_are_read_at_the_first_question_and_not_again_in_a_week(tool, 
     assert len(reads) == 2
 
 
+def test_a_status_that_is_shown_for_a_week_reads_the_files_once(tool, reads, monkeypatch):
+    shown = tool.polled_fingerprint()
+    assert len(reads) == 2
+    for _ in range(3):
+        later(monkeypatch, WEEK)
+        assert tool.polled_fingerprint() == shown
+    assert len(reads) == 2
+
+
+def test_windows_that_look_at_the_same_time_read_the_files_once(tool, reads):
+    shown: list[str] = []
+    windows = [threading.Thread(target=lambda: shown.append(tool.polled_fingerprint())) for _ in range(4)]
+    for window in windows:
+        window.start()
+    for window in windows:
+        window.join(scaled(5))
+    assert len(shown) == 4
+    assert len(set(shown)) == 1
+    assert len(reads) == 2
+
+
 def test_whoever_changes_or_starts_something_reads_the_files_as_ever(tool, reads, monkeypatch):
     tool.checked_core_version()
+    tool.polled_fingerprint()
     for ask in (tool.installed_core_version, tool.startup_fingerprint):
         later(monkeypatch, 61)
         reads.clear()
@@ -149,16 +173,24 @@ CHANGES = {
 
 
 @pytest.mark.parametrize("change", CHANGES.values(), ids=CHANGES)
-def test_every_change_is_found_by_the_next_question_as_a_whole_read_finds_it(tool, reads, change):
+@pytest.mark.parametrize(
+    ("asked", "whole"),
+    [("checked_core_version", "installed_core_version"), ("polled_fingerprint", "startup_fingerprint")],
+    ids=["version", "fingerprint"],
+)
+def test_every_change_is_found_by_the_next_question_as_a_whole_read_finds_it(tool, reads, change, asked, whole):
     """The same answer or the same refusal as of a process that knows nothing yet, and never from what was kept."""
-    assert tool.checked_core_version() == "1.0.0"
+    before = getattr(tool, whole)()
+    assert getattr(tool, asked)() == before
     reads.clear()
+    assert getattr(tool, asked)() == before
+    assert reads == []
     change(tool.prefix)
-    found = answer(tool.checked_core_version)
+    found = answer(getattr(tool, asked))
     assert reads or found.startswith("refused")
     _installation_continuity.settled.pop(tool.prefix, None)
     _installation_continuity.seen.discard(tool.prefix)
-    assert found == answer(tool.installed_core_version)
+    assert found == answer(getattr(tool, whole))
 
 
 def test_a_refusal_lasts_as_long_as_its_cause(tool):

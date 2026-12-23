@@ -145,8 +145,10 @@ respect the person's current installation without inventing publisher trust or e
   an open page. It reads every file for that when it asks for the first time, and again once the same walk finds a
   file whose size, timestamps or inode differ from those at that read, however long ago it was; time alone neither
   ends nor extends it. The walk and its refusals run at each question, and the version is read from its metadata file
-  each time, before the walk. This answer keeps a server running or tells a page which hz is installed. A restart, an
-  installation and every record of the state read content as above.
+  each time, before the walk. This answer keeps a server running or tells a page which hz is installed. The daemon
+  status a page shows compares the fingerprint of that same read in the same way, at each look; a write through an
+  open memory mapping shows there once it is flushed. A restart, an installation, a check-in and every record of the
+  state read content as above.
 - This is local continuity evidence. It is not publisher attestation, a Python sandbox, a human approval, or a
   provider/model/schedule grant. An actor controlling the same user's files can replace both state and evidence.
 - Initial verified composition installation can seed the record. Legacy exact composition inspection may remain

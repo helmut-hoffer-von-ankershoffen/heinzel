@@ -12,6 +12,7 @@ import time
 from contextlib import contextmanager
 from datetime import UTC, datetime, timedelta, timezone
 from pathlib import Path
+from types import SimpleNamespace
 from zoneinfo import ZoneInfo
 
 import pytest
@@ -33,6 +34,7 @@ from heinzel.modules.system.daemon._ledger import Ledger
 from heinzel.modules.system.daemon._models import Disposition, Wake, unit_dir
 from heinzel.modules.system.daemon._runtime import Outcome, lock, within
 from heinzel.modules.system.daemon._units import LABEL, launchd_plist
+from heinzel.services.install import _installation_continuity
 from heinzel.testing import process_hang, scaled
 from tests.fixtures.daemon_manager import RecordedManager as Runner
 from tests.fixtures.daemon_manager import record_tool as _record_quiescent_tool
@@ -1444,12 +1446,22 @@ class Fingerprints:
 @pytest.fixture
 def handed_over(make, jobs, bin_dir, monkeypatch):
     """A completed handover whose continuity fingerprint is the installation's own, counted."""
+    counted = Fingerprints()
+
+    def count(service):
+        monkeypatch.setattr(service._quiescence_installation, "startup_fingerprint", counted)
+
+    service = _hand_over(make, jobs, bin_dir, monkeypatch, count)
+    counted.times = 0
+    return service, counted
+
+
+def _hand_over(make, jobs, bin_dir, monkeypatch, prepare=lambda _service: None):
+    """A daemon whose handover is complete."""
     service = make(jobs, runner=Runner(bin_dir))
     service.install(timedelta(minutes=5))
-    tool = service._quiescence_installation
-    counted = Fingerprints()
-    monkeypatch.setattr(tool, "startup_fingerprint", counted)
-    service._continuity_fingerprint = tool.startup_fingerprint
+    prepare(service)
+    service._continuity_fingerprint = service._quiescence_installation.startup_fingerprint
     service._boot_identity = lambda: "fixture-boot"
     fence = {"ticks": 100, "hz": 100, "ns_dev": 1, "ns_ino": 2}
     service._birth_fence = lambda: fence
@@ -1458,29 +1470,54 @@ def handed_over(make, jobs, bin_dir, monkeypatch):
     service._process_birth = lambda: {**fence, "ticks": 101}
     service.tick()
     assert service.handover_observation(result.request_id) is not None
-    counted.times = 0
-    return service, counted
+    return service
 
 
-def test_only_the_polled_status_reads_the_kept_fingerprint(handed_over):
+def test_the_shown_status_reads_the_files_once_and_a_check_in_reads_all_of_them(
+    make, jobs, bin_dir, monkeypatch, tmp_path
+):
+    """The files are real here; what counts is each read of all of them."""
+    module = tmp_path / "tool-store/heinzel/lib/python3.15/site-packages/module.py"
     from heinzel.modules.system.daemon import _attestation
     from heinzel.modules.system.daemon import status as status_operation
 
-    service, counted = handed_over
+    now, whole, reads = [0], _installation_continuity._snapshot, []
+    monkeypatch.setattr(_installation_continuity, "_SETTLE_NS", 0)
+    monkeypatch.setattr(
+        _installation_continuity, "time", SimpleNamespace(**vars(time) | {"monotonic_ns": lambda: now[0]})
+    )
+    monkeypatch.setattr(_installation_continuity, "_snapshot", lambda *a, **o: reads.append(1) or whole(*a, **o))
+
+    def with_a_module(service):
+        """A file no quick look at the tool's folder sees."""
+        module.parent.mkdir(parents=True)
+        module.write_text("module")
+        service._quiescence_installation.record_startup_state(
+            expected=service._quiescence_installation.startup_fingerprint()
+        )
+
+    service = _hand_over(make, jobs, bin_dir, monkeypatch, with_a_module)
+    attestation = _attestation(service)  # what the check-in gate reads
+    assert not service.status(polled=True).version_mismatch
     for _ in range(3):
+        now[0] += 61 * 10**9  # a fingerprint is used again for a minute at most
+        reads.clear()
         assert not service.status(polled=True).version_mismatch
         assert not status_operation(service).version_mismatch
-    assert counted.times == 1  # the status item's poll: one verification per change
-    attestation = _attestation(service)  # what the check-in gate reads
-    for _ in range(3):
-        assert not service.status().version_mismatch
-        assert not attestation.status().version_mismatch
-    assert counted.times == 7  # every other caller verifies anew
+        assert reads == []  # however long ago the files were read
+        for check_in in (service, attestation):
+            now[0] += 10**9  # right after the look, which is no read for a check-in
+            assert not check_in.status().version_mismatch
+            assert len(reads) == 2  # two that agree
+            reads.clear()
+            now[0] += 61 * 10**9
 
-    counted.answer = "b" * 64  # changed in a way the signature does not see
-    assert not service.status(polled=True).version_mismatch  # display only, until the lifetime ends
+    before = module.stat()
+    module.write_bytes(module.read_bytes()[::-1])
+    os.utime(module, ns=(before.st_atime_ns, before.st_mtime_ns))
+    assert service.status(polled=True).version_mismatch  # its next look
     assert service.status().version_mismatch
-    assert attestation.status().version_mismatch  # the gate blocks check-ins at once
+    assert attestation.status().version_mismatch  # and no check-in passes
 
 
 def test_admission_paths_verify_the_marker_anew_every_time(handed_over):
