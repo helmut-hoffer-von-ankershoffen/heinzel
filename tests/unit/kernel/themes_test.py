@@ -537,9 +537,10 @@ def test_an_unreadable_font_file_is_reported(tmp_path, monkeypatch):
         msg = "denied"
         raise PermissionError(msg)
 
-    monkeypatch.setattr(themes.os, "open", denied)
-    with pytest.raises(ValueError, match="can't be read: denied"):
-        read_font(directory, entry)
+    with monkeypatch.context() as patched:  # back before the test's folder is deleted
+        patched.setattr(themes.os, "open", denied)
+        with pytest.raises(ValueError, match="can't be read: denied"):
+            read_font(directory, entry)
 
 
 def test_a_font_file_swapped_for_a_symlink_or_a_fifo_after_the_check_is_refused(tmp_path, monkeypatch):
