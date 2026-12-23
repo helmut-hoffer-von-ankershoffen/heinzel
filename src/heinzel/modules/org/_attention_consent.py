@@ -212,7 +212,8 @@ def unanswerable(
     calendar read just now, as an approval does; an Accept or Maybe goes to the calendar all the same (ADR 0181).
     """
     event = None if found is None else next((event for event in found.events if event.id == event_id), None)
-    blind = found is None or (event is not None and event.id in found.old)
+    # Not found is not read either: a calendar that failed, or can't be asked for one event, leaves its own out.
+    blind = found is None or (bool(found.blind) if event is None else event.id in found.old)
     if response == "declined" and blind:
         return UNREAD
     if event is None and seen is not None and _covers(found, seen):
