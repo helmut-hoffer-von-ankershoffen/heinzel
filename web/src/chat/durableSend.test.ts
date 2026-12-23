@@ -6,7 +6,7 @@ afterEach(() => sessionStorage.clear());
 
 it("queues text to send at once in an empty composer, taken once when the chat shows that text (ADR 0170)", () => {
   expect(queueDurableSend(id, "Status?")).toBe("queued");
-  expect(JSON.parse(sessionStorage.getItem(`hz.durable.composer.${id}`) ?? "{}").text).toBe("Status?");
+  expect(JSON.parse(localStorage.getItem(`hz.durable.composer.${id}`) ?? "{}").text).toBe("Status?");
   expect(takeDurableSend(id, "Something else")).toBe(false);
   expect(takeDurableSend(id, "Status?")).toBe(true);
   expect(takeDurableSend(id, "Status?")).toBe(false);
@@ -15,7 +15,7 @@ it("queues text to send at once in an empty composer, taken once when the chat s
 it("never sends over a draft: the text joins it and waits for the person", () => {
   expect(prefillDurableDraft(id, "My own words")).toBe(true);
   expect(queueDurableSend(id, "Status?")).toBe("busy");
-  expect(JSON.parse(sessionStorage.getItem(`hz.durable.composer.${id}`) ?? "{}").text).toBe("My own words\n\nStatus?");
+  expect(JSON.parse(localStorage.getItem(`hz.durable.composer.${id}`) ?? "{}").text).toBe("My own words\n\nStatus?");
   expect(takeDurableSend(id, "My own words\n\nStatus?")).toBe(false);
 });
 

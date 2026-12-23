@@ -142,7 +142,7 @@ async function send(text: string) {
 }
 /** What this tab remembers of a message it sent before a reload. */
 const remember = (pending: object) =>
-  sessionStorage.setItem(
+  localStorage.setItem(
     `hz.durable.composer.${helmi}`,
     JSON.stringify({ version: 1, session_id: helmi, text: "", pending, agentPending: null, checkInRequest: null }),
   );
@@ -339,7 +339,7 @@ describe("after a reload", () => {
     Object.assign(turns[0] as Turn, { status: "completed", running: false });
     expect(await panel.findByText("Answer to Check my notes", {}, { timeout: 5000 })).toBeInTheDocument();
     await waitFor(() => expect(panel.getByLabelText("Message Helmi")).toBeEnabled());
-    expect(sessionStorage.getItem(`hz.durable.composer.${helmi}`)).toBeNull();
+    expect(localStorage.getItem(`hz.durable.composer.${helmi}`)).toBeNull();
     expect([...launched, ...left]).toHaveLength(0);
   });
 

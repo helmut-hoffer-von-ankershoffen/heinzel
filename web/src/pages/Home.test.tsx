@@ -228,7 +228,7 @@ describe("Home", () => {
     const asked = () => chat.getByLabelText("Message Helmi") as HTMLTextAreaElement;
     await waitFor(() => expect(asked().value).toMatch(/^Earlier words\n\nDoctor: 2 checks need attention/));
     await waitFor(() => expect(asked()).toHaveFocus());
-    const saved = JSON.parse(sessionStorage.getItem(`hz.durable.composer.${helmi}`) ?? "{}");
+    const saved = JSON.parse(localStorage.getItem(`hz.durable.composer.${helmi}`) ?? "{}");
     expect(saved.text).toBe(asked().value);
     // Typed, not sent: no message goes to the Heinzel.
     expect(calls.some((request) => request.method === "POST" && /\/heinzel\/(chat|message)/.test(request.url))).toBe(
