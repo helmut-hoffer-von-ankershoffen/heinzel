@@ -9,7 +9,8 @@ __lazy_modules__ = [
 from datetime import datetime
 
 from heinzel import HeinzelError
-from heinzel.modules.org._agenda import CalendarWeek
+from heinzel.kernel import CapabilityView
+from heinzel.modules.org._agenda import CALENDAR_WRITE, CalendarWeek, location_editable
 from heinzel.modules.org._attention_drafts import Writes
 from heinzel.modules.org._attention_service import countdown_enabled, serve_read
 from heinzel.modules.org._attention_store import opened
@@ -87,3 +88,15 @@ def marked(week: CalendarWeek, now: datetime) -> CalendarWeek:
         for event in week.events
     ]
     return week.model_copy(update={"events": events})
+
+
+def editable(week: CalendarWeek, view: CapabilityView) -> CalendarWeek:
+    """`week`, saying whether its working locations can be set here (the adapter's optional `set_working_location`)."""
+    if week.problem is not None:
+        return week
+    return week.model_copy(
+        update={
+            "working_location_editable": location_editable(view, week.adapter),
+            "answerable": view.serves(CALENDAR_WRITE)[1] is None,
+        }
+    )

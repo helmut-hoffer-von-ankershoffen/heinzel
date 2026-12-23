@@ -31,7 +31,8 @@ def outage(request, make_kernel, monkeypatch, settings) -> tuple[World, NotifySe
         monkeypatch.setenv("HZ_FEATURES", "")
     for name in ("FRESH", "STALE_LIMIT"):
         monkeypatch.setattr(_meetings_cache, name, 0.0)
-    monkeypatch.setattr(org, "local_now", lambda _: world.now)
+    for module in (org, _reminder_reads):
+        monkeypatch.setattr(module, "local_now", lambda _: world.now)
     monkeypatch.setattr(_reminder_reads, "online", lambda: True)
     world.events, world.held = [_meeting("next", 0, 60)], {"next": "team"}
     world.now = at(-40)

@@ -2,15 +2,27 @@
 
 __lazy_modules__ = [
     "heinzel.modules.org._attention_old",
+    "heinzel.modules.org._attention_service",
+    "heinzel.modules.org._reminder_service",
 ]
 
 import socket
+from collections.abc import Callable
 from datetime import UTC, datetime, timedelta
+from pathlib import Path
 
+from heinzel import Calendar, Kernel, NoticeKind, Notifications
+from heinzel.kernel import CapabilityView
+from heinzel.modules.org._agenda import Agenda, local_now, read_agenda
 from heinzel.modules.org._attention_old import read_at, read_since
+from heinzel.modules.org._attention_service import countdown_enabled
+from heinzel.modules.org._models import OrgSettings
 from heinzel.modules.org._reminder_looks import Outages
+from heinzel.modules.org._reminder_service import Profile
+from heinzel.modules.org._selection import CalendarChoice
 from heinzel.modules.org._steady import LastGood
 from heinzel.services.core._attention import CalendarEvents
+from heinzel.services.core._calendar_reminders import say_unread
 from heinzel.services.core._meeting_events import is_meeting
 from heinzel.services.core._reminder_look import Around, Blind
 
@@ -48,3 +60,43 @@ def around(found: CalendarEvents, last: LastGood, now: datetime, hours: tuple[in
         unread=None if unread is None else (unread.since, unread.every),
         everything=found.events,
     )
+
+
+def going_on(kernel: Kernel) -> bool:
+    """Whether last good reads are kept: while the countdown or the reminders are on."""
+    if countdown_enabled():
+        return True
+    return kernel.provides(Notifications) and kernel.resolve(Notifications).enabled(NoticeKind.CALENDAR)
+
+
+def known_agenda(  # noqa: PLR0913, PLR0917 - the injected lets
+    calendar: Calendar,
+    kernel: Kernel,
+    view: CapabilityView,
+    settings: OrgSettings,
+    choice: CalendarChoice,
+    last: LastGood,
+    events: Callable[..., CalendarEvents],
+    now: datetime,
+) -> Agenda:
+    """The agenda by the countdown's `events`: a calendar that can't be read is known from its last good read."""
+    return read_agenda(
+        calendar, view, now, choice, lambda: around(kernel.call(events), last, now, settings.working_hours, _outages())
+    )
+
+
+def counted(kernel: Kernel, events: Callable[..., CalendarEvents]) -> CalendarEvents:
+    """The countdown's `events`; a longer outage is said once, as the reminders say it."""
+    return kernel.call(_said, found=kernel.call(events))
+
+
+def _said(kernel: Kernel, settings: OrgSettings, last: LastGood, found: CalendarEvents) -> CalendarEvents:
+    now = local_now(settings.timezone)
+    known = around(found, last, now, settings.working_hours, _outages())
+    if known.blind is not None and kernel.provides(Notifications):
+        say_unread(known, kernel.resolve(Notifications), now)
+    return found
+
+
+def _outages() -> Outages:
+    return Outages(Path(Profile.selected().environment["HZ_STATE_DIR"]))

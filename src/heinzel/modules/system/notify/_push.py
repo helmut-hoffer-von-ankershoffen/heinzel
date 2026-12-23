@@ -28,6 +28,7 @@ record, so forgetting the device forgets the key.
 
 __lazy_modules__ = [
     "heinzel.modules.system.notify._push_seal",
+    "heinzel.modules.system.notify._text",
 ]
 
 import hashlib
@@ -56,7 +57,7 @@ from heinzel.modules.system.notify._push_payload import (
 )
 from heinzel.modules.system.notify._push_relay import HttpRelay, Relay, RelayAnswer, Signer, signed_headers
 from heinzel.modules.system.notify._push_seal import b64, load_cipher, open_sealed, seal, unb64
-from heinzel.services.core._calendar_reminders import UNREAD
+from heinzel.modules.system.notify._text import silent
 from heinzel.services.core._paired_devices import StillPaired, paired_in, recorded_in
 from heinzel.services.core._remembered import remembered
 
@@ -611,7 +612,7 @@ class Pusher:
                 and now - WINDOW <= notice.due <= now
                 and (notice.expires is None or now < notice.expires)
                 and wanted(notice.kind)
-                and not notice.key.startswith(UNREAD)  # a phone would ring
+                and not silent(notice)  # a phone would ring
             ):
                 continue
             with self.ledger.locked() as state:

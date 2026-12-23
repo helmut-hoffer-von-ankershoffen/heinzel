@@ -25,7 +25,7 @@ from http import HTTPStatus
 from pathlib import Path
 from typing import Annotated, Any, Literal
 
-from pydantic import BaseModel, Field, ValidationError
+from pydantic import Field, ValidationError
 from rich.console import RenderableType
 
 from heinzel import (
@@ -98,17 +98,17 @@ from heinzel.modules.org._invitation_service import (
     waiting,
 )
 from heinzel.modules.org._invitation_service import answer as answer_invited
-from heinzel.modules.org._meeting_beside import cards, marked
+from heinzel.modules.org._meeting_beside import cards, editable, marked
 from heinzel.modules.org._meetings import MeetingCards, Now
 from heinzel.modules.org._meetings_cache import Loaders, MeetingsCache
 from heinzel.modules.org._models import ROLES, OrgSettings, Profile
 from heinzel.modules.org._outside_errors import posted
 from heinzel.modules.org._profile import ProfileService, ask_profile
-from heinzel.modules.org._reminder_looks import LastLook, Outages
+from heinzel.modules.org._reminder_looks import LastLook
 from heinzel.modules.org._reminder_maintenance import CalendarMaintenance
-from heinzel.modules.org._reminder_reads import around
-from heinzel.modules.org._reminder_service import Profile as ReminderProfile
+from heinzel.modules.org._reminder_reads import counted, going_on, known_agenda
 from heinzel.modules.org._reminder_service import (
+    CalendarReminderStatus,
     home_relative,
     lifecycle,
     retire,
@@ -116,6 +116,7 @@ from heinzel.modules.org._reminder_service import (
     unit_state,
     verify_binding,
 )
+from heinzel.modules.org._reminder_service import Profile as ReminderProfile
 from heinzel.modules.org._reminder_service import install as install_reminders
 from heinzel.modules.org._reminder_service import status as reminder_service_status
 from heinzel.modules.org._reminder_service import uninstall as uninstall_reminders
@@ -130,7 +131,6 @@ from heinzel.services.core._attention import (
     AttentionRead,
     CalendarEvents,
 )
-from heinzel.services.core._calendar_reminders import say_unread
 
 
 def render_agenda(agenda: Agenda) -> RenderableType:
@@ -213,22 +213,6 @@ def calendar_reminders_uninstall(
     return uninstall_reminders()
 
 
-class CalendarReminderStatus(BaseModel):
-    """Whether calendar reads are enabled and what the supervisor reports."""
-
-    enabled: bool = Field(description="Whether this profile permits background calendar reads and reminders.")
-    service: str = Field(
-        description="running, paused (the background service is paused), not installed, loaded, unknown, changed "
-        "(the separate reminder service was changed outside Heinzel) or unverified (it runs another hz)."
-    )
-    owner: str | None = Field(
-        default=None, description="Who runs them: daemon (the background service) or worker (the separate service)."
-    )
-    unit: str | None = Field(
-        default=None, description="The changed or unverified separate reminder service file, home as ~."
-    )
-
-
 REMINDER_TASK = "org:calendar-reminders"
 
 
@@ -289,43 +273,9 @@ def attention_events(  # noqa: PLR0913, PLR0917 - the injected lets
     optional=True,
     health_feature="attention_countdown",
 )
-def reminder_agenda(  # noqa: PLR0913, PLR0917 - the injected lets
-    calendar: Calendar,
-    kernel: Kernel,
-    view: CapabilityView,
-    settings: OrgSettings,
-    choice: CalendarChoice,
-    last: LastGood,
-) -> Agenda:
-    """The agenda the reminders and the cards go by: a calendar that can't be read is known from its last good read."""
-    now = local_now(settings.timezone)
-    return read_agenda(
-        calendar,
-        view,
-        now,
-        choice,
-        lambda: around(kernel.call(attention_events), last, now, settings.working_hours, _outages()),
-    )
-
-
-def _going_on(kernel: Kernel) -> bool:
-    """Whether last good reads are kept: while the countdown or the reminders are on."""
-    if countdown_enabled():
-        return True
-    return kernel.provides(Notifications) and kernel.resolve(Notifications).enabled(NoticeKind.CALENDAR)
-
-
-def _counted(kernel: Kernel, settings: OrgSettings, last: LastGood) -> CalendarEvents:
-    """The countdown's events (by `kernel.call`); a longer outage is said once, as the reminders say it."""
-    found, now = kernel.call(attention_events), local_now(settings.timezone)
-    known = around(found, last, now, settings.working_hours, _outages())
-    if known.blind is not None and kernel.provides(Notifications):
-        say_unread(known, kernel.resolve(Notifications), now)
-    return found
-
-
-def _outages() -> Outages:
-    return Outages(Path(ReminderProfile.selected().environment["HZ_STATE_DIR"]))
+def reminder_agenda(kernel: Kernel, settings: OrgSettings) -> Agenda:
+    """The agenda the reminders and the cards go by, also while a calendar can't be read."""
+    return kernel.call(known_agenda, events=attention_events, now=local_now(settings.timezone))
 
 
 @module.operation(
@@ -373,9 +323,9 @@ def _writes(kernel: Kernel, view: CapabilityView) -> Writes:
 @module.operation(private=True, heads=set())
 def attention(kernel: Kernel, view: CapabilityView, last: LastGood) -> AttentionRead:
     """The meeting countdown to show now, if any."""
-    if not _going_on(kernel):
+    if not going_on(kernel):
         last.forget()
-    read = serve_read(lambda: kernel.call(_counted), _writes(kernel, view), speaker(kernel))
+    read = serve_read(lambda: counted(kernel, attention_events), _writes(kernel, view), speaker(kernel))
     shown = meeting_settings()[0]
     counting = read.object is not None or (read.overlap is not None and read.overlap.ask == "now")
     asks = pops_up(*_invited(kernel, view, counting=counting)) if shown.invitations == "pop-up" else None
@@ -514,16 +464,16 @@ def calendar_reminders(
 
     With the meeting countdown and pushes to an iPhone on, it pushes the countdown's steps instead.
     """
-    counting = countdown_enabled()
-    going_on = counting or notifications.enabled(NoticeKind.CALENDAR)
-    last.look_after(local_now(None), needed=going_on and view.serves(CALENDAR)[0] is not None, counting=counting)
-    pushing = countdown_enabled() and notifications.countdown_push_ready()
+    counting, connected = countdown_enabled(), view.serves(CALENDAR)[0] is not None
+    needed = connected and (counting or notifications.enabled(NoticeKind.CALENDAR))
+    last.look_after(local_now(None), needed=needed, counting=counting)
+    pushing = counting and notifications.countdown_push_ready()
     selected = ReminderProfile.selected()
     looks = LastLook(Path(selected.environment["HZ_STATE_DIR"]))
     if not pushing and not notifications.enabled(NoticeKind.CALENDAR):
         looks.forget()
         return JobInactive(reason="Calendar reminders are off.")
-    if view.serves(CALENDAR)[0] is None:
+    if not connected:
         return JobInactive(reason="No calendar is connected.")
     if retire(selected) in {"changed", "unverified", "kept"}:
         return JobInactive(
@@ -533,7 +483,9 @@ def calendar_reminders(
         lambda: kernel.call(reminder_agenda),
         lambda: lifecycle(selected),
         countdown_enabled,
-        lambda: push_due(lambda: kernel.call(_counted), notifications, _writes(kernel, view), speaker(kernel)),
+        lambda: push_due(
+            lambda: counted(kernel, attention_events), notifications, _writes(kernel, view), speaker(kernel)
+        ),
         looks,
     )
     run_reminders(reads, notifications)
@@ -576,19 +528,7 @@ def calendar(  # noqa: PLR0913, PLR0917 - the injected lets and the two request 
         msg = "The calendar selection is invalid."
         raise HeinzelError(msg) from None
     now = local_now(settings.timezone)
-    return _editable(marked(read_week(calendar, view, now, offset, chosen, choice), now), view)
-
-
-def _editable(week: CalendarWeek, view: CapabilityView) -> CalendarWeek:
-    """`week`, saying whether its working locations can be set here (the adapter's optional `set_working_location`)."""
-    if week.problem is not None:
-        return week
-    return week.model_copy(
-        update={
-            "working_location_editable": location_editable(view, week.adapter),
-            "answerable": view.serves(CALENDAR_WRITE)[1] is None,
-        }
-    )
+    return editable(marked(read_week(calendar, view, now, offset, chosen, choice), now), view)
 
 
 # The one answer every surface draws its meeting cards from (the menu bar window, the app's calendar sidebar, the footer
@@ -606,15 +546,11 @@ def meetings(  # noqa: PLR0913, PLR0917 - the injected lets
 ) -> MeetingCards:
     """Show the meeting cards: what runs now or comes next, what follows, and what may be done."""
     now = local_now(settings.timezone)
-    counting, going_on = countdown_enabled(), _going_on(kernel)
+    counting, known = countdown_enabled(), going_on(kernel)
     adapter = view.serves(CALENDAR)[0]
-    key = (settings.timezone, adapter, tuple(choice.excluded(adapter)) if adapter else (), counting, going_on)
+    key = (settings.timezone, adapter, tuple(choice.excluded(adapter)) if adapter else (), counting, known)
     loaders = Loaders(
-        agenda=(
-            (lambda: kernel.call(reminder_agenda))
-            if going_on
-            else (lambda: read_agenda(calendar, view, local_now(settings.timezone), choice))
-        ),
+        agenda=lambda: kernel.call(reminder_agenda if known else agenda),
         week=lambda: read_week(calendar, view, local_now(settings.timezone), 0, None, choice),
         events=(lambda: read_events(calendar, view, choice, None, last)) if counting else None,
         speaker=lambda: speaker(kernel),
@@ -668,7 +604,7 @@ def calendar_selection(
 ) -> CalendarWeek:
     """Read a calendar week; exclusions in the request win, else the selection kept on the server applies."""
     now = local_now(settings.timezone)
-    return _editable(marked(read_week(calendar, view, now, selection.offset, selection, choice), now), view)
+    return editable(marked(read_week(calendar, view, now, selection.offset, selection, choice), now), view)
 
 
 # The person picks the place in the calendar sidebar and saves it; that choice is the confirmation. Your colleagues
@@ -857,5 +793,6 @@ __all__ = [
     "SyncReport",
     "SyncService",
     "answer_invitation",
+    "location_editable",
     "module",
 ]

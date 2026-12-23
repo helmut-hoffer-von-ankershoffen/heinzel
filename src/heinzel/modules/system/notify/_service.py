@@ -74,12 +74,11 @@ from heinzel.modules.system.notify._models import (
 )
 from heinzel.modules.system.notify._native import ALLOW, HEINZEL, ICON_CACHE, Native, native
 from heinzel.modules.system.notify._store import Store
-from heinzel.modules.system.notify._text import event_route, no_url, with_command
+from heinzel.modules.system.notify._text import event_route, no_url, silent, with_command
 from heinzel.modules.system.notify._told import DamagedNotices
 from heinzel.modules.system.notify._upkeep import clean, install_app, look_after, open_command
 from heinzel.modules.system.notify._watch import calendar_keys as _calendar_keys
 from heinzel.modules.system.notify._watch import daemon_state, doctor_problems, watch
-from heinzel.services.core._calendar_reminders import UNREAD
 
 logger = logging.getLogger(__name__)
 _EVENTS = get_logger("system.notify")
@@ -636,7 +635,7 @@ class NotifyService(DeviceActionPort):
                     body,
                     url=url,
                     helper=notice.helper,
-                    sound=self.settings.sound and not notice.key.startswith(UNREAD),
+                    sound=self.settings.sound and not silent(notice),
                     ident=notice.id,
                     thread=notice.route,
                 )

@@ -20,6 +20,8 @@ from pathlib import Path
 from typing import cast
 from xml.parsers.expat import ExpatError
 
+from pydantic import BaseModel, Field
+
 from heinzel import Config, HeinzelError, Settings
 from heinzel.kernel import (
     HostServiceManager,
@@ -47,6 +49,22 @@ def profile_environment() -> dict[str, str]:
     for field in ("state_dir", "data_dir", "cache_dir", "log_dir"):
         environment[f"HZ_{field.upper()}"] = str(getattr(settings, field).expanduser().resolve())
     return environment
+
+
+class CalendarReminderStatus(BaseModel):
+    """Whether calendar reads are enabled and what the supervisor reports."""
+
+    enabled: bool = Field(description="Whether this profile permits background calendar reads and reminders.")
+    service: str = Field(
+        description="running, paused (the background service is paused), not installed, loaded, unknown, changed "
+        "(the separate reminder service was changed outside Heinzel) or unverified (it runs another hz)."
+    )
+    owner: str | None = Field(
+        default=None, description="Who runs them: daemon (the background service) or worker (the separate service)."
+    )
+    unit: str | None = Field(
+        default=None, description="The changed or unverified separate reminder service file, home as ~."
+    )
 
 
 @dataclass(frozen=True)
