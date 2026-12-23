@@ -261,6 +261,21 @@ def _holds(read: CalendarEvents, event_id: str | None) -> bool:
     return any(event.id == event_id for event in read.events)
 
 
+def looked_up(near: Callable[[], CalendarEvents], ahead: Callable[[], CalendarEvents], event_id: str) -> CalendarEvents:
+    """The read around now, or the one further ahead when that event isn't in it: it may have moved there.
+
+    Raises:
+        HeinzelError: If the calendar can't be read.
+    """
+    found = near()
+    if found.provider is None or _holds(found, event_id):
+        return found
+    try:
+        return ahead()
+    except HeinzelError:
+        return found
+
+
 def _again(
     found: CalendarEvents, source: Callable[[], CalendarEvents], event_id: str | None, now: datetime
 ) -> CalendarEvents | None:

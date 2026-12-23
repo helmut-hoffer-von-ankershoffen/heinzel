@@ -361,6 +361,7 @@ class CalendarEvents(BaseModel):
     me: str = Field(default="", description="Your own address, to tell whether you are required or optional.")
     events: list[Event] = Field(default_factory=list[Event], description="The events around now.")
     at: datetime | None = Field(default=None, description="When reading began; null when nobody knows.")
+    until: datetime | None = Field(default=None, description="How far ahead it was read; null when nobody knows.")
     complete: bool = Field(
         default=True,
         description="Whether every selected calendar is in it: read now, or its last good read where it failed.",

@@ -33,6 +33,7 @@ UNREAD = "Your calendar can't be read right now. Nothing was sent or changed. Tr
 WITHOUT = "{calendars} can't be read right now. Nothing was sent or changed yet. Send it to go on without {them}."
 CHANGED = "This changed since you saw it. Nothing was sent yet. Look again."
 MOVED = "It moved meanwhile. Nothing was answered."
+ELSEWHERE = "It moved or is gone. Nothing was answered. Look in your calendar."
 OUTCOME = {"decline": "declined", "answer": "answered", "message": "sent"}
 
 
@@ -195,18 +196,27 @@ def no_calendar() -> AttentionAnswer:
     return AttentionAnswer(status=HTTPStatus.SERVICE_UNAVAILABLE, body={"v": 1, "error": UNREAD})
 
 
+def _covers(found: CalendarEvents | None, seen: tuple[int, int]) -> bool:
+    """Whether a meeting at that time would be in `found`: every calendar was read just now, and that far."""
+    if found is None or found.at is None or found.until is None or found.blind:
+        return False
+    return seen[0] < found.until.timestamp() and seen[1] > found.at.timestamp()
+
+
 def unanswerable(
     found: CalendarEvents | None, event_id: str, response: str, seen: tuple[int, int] | None
 ) -> str | None:
     """Why an invitation is not answered beside the countdown, in words; None when it may be.
 
-    `seen` are its times as the person saw them. A Decline needs a calendar read just now, as an approval does; an
-    Accept or Maybe goes to the calendar all the same (ADR 0181).
+    `seen` are its times as the person saw them; one that isn't there any more is not answered. A Decline needs a
+    calendar read just now, as an approval does; an Accept or Maybe goes to the calendar all the same (ADR 0181).
     """
     event = None if found is None else next((event for event in found.events if event.id == event_id), None)
     blind = found is None or (event is not None and event.id in found.old)
     if response == "declined" and blind:
         return UNREAD
+    if event is None and seen is not None and _covers(found, seen):
+        return ELSEWHERE
     if event is None or event.all_day or seen is None:
         return None
     return None if seen == (int(event.start.timestamp()), int(event.end.timestamp())) else MOVED

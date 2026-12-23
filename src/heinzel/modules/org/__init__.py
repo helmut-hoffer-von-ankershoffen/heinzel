@@ -82,7 +82,7 @@ from heinzel.modules.org._extend_followup import Extension, LateNotice, in_backg
 from heinzel.modules.org._extend_run import Ways, follow
 from heinzel.modules.org._extend_settings import meeting_settings
 from heinzel.modules.org._invitation_service import AHEAD as INVITED_AHEAD
-from heinzel.modules.org._invitation_service import Around, InvitationReads, invited, pops_up, waiting
+from heinzel.modules.org._invitation_service import Around, InvitationReads, invited, looked_up, pops_up, waiting
 from heinzel.modules.org._invitation_service import answer as answer_invited
 from heinzel.modules.org._meeting_beside import cards, marked
 from heinzel.modules.org._meetings import MeetingCards, Now
@@ -671,8 +671,9 @@ def calendar_answer(  # noqa: PLR0913, PLR0917 - the injected lets and the answe
         raise HeinzelError(msg)
     provider = view.serves(CALENDAR)[0] or ""
     far = start is not None and start > (datetime.now(UTC) + READ_AHEAD).timestamp()
+    near, ahead = (lambda: kernel.call(attention_events)), (lambda: kernel.call(invitation_events))
     written = answer_invitation(
-        lambda: kernel.call(invitation_events if far else attention_events),
+        ahead if far else lambda: looked_up(near, ahead, event),
         provider,
         event,
         response,
