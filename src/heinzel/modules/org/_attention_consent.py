@@ -133,7 +133,9 @@ def asked_again(  # noqa: PLR0913, PLR0917 - what was read, what it is about and
     knows this answer already: not sent, with the reason and the message to approve (the status of a refused write).
     """
     kept = kept_for(store, asked, item, event)
-    if kept is None:
+    # A message is for the meeting it was shown for. Offered again for the one that took its place, the second click
+    # would answer that one; staying longer is about the running meeting, whichever comes next.
+    if kept is None or (kept.act != "extend" and (event is None or kept.event != event.id)):
         return None
     if (error := unread(found, kept)) is None:
         mine = store.records[item.id].draft is kept
