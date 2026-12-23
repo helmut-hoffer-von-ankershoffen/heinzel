@@ -2,11 +2,13 @@
 
 import importlib.util
 import json
+import os
 import re
 import shutil
 import subprocess
 import sys
 from pathlib import Path
+from types import SimpleNamespace
 
 import pytest
 import yaml
@@ -753,6 +755,97 @@ def test_plan_fetches_main_and_the_release_branches_after_the_wait(repo, tmp_pat
     assert cut.main(["--root", str(root), "plan"]) == 0
     assert json.loads(capsys.readouterr().out)["version"] == "0.9.99rc18"
     assert git("rev-parse", "refs/remotes/origin/main") == head
+
+
+def reader_sleeps(monkeypatch, sleep):
+    """One reader of GitHub for every call, which pauses with `sleep`."""
+    rules = cut.script("release_base")
+    reader = rules.candidate_module()
+    reader.time = SimpleNamespace(sleep=sleep)
+    monkeypatch.setattr(rules, "candidate_module", lambda: reader)
+
+
+@pytest.fixture
+def gh(monkeypatch, tmp_path):
+    """A `gh` that fails with the given words the first `times` times, and the pauses before it was asked again."""
+
+    def failing(words, times):
+        stub = tmp_path / "bin" / "gh"
+        stub.parent.mkdir()
+        calls = tmp_path / "gh-calls"
+        stub.write_text(
+            f'#!/bin/sh\necho "$*" >> {calls}\n'
+            f'if [ "$(($(wc -l < {calls})))" -le {times} ]; then echo "{words}" >&2; exit 1; fi\nprintf "[]"\n'
+        )
+        stub.chmod(0o755)
+        monkeypatch.setenv("PATH", str(stub.parent), prepend=os.pathsep)
+
+    pauses = []
+    reader_sleeps(monkeypatch, pauses.append)
+    return SimpleNamespace(failing=failing, pauses=pauses)
+
+
+@pytest.mark.parametrize(
+    ("words", "times", "code", "pauses"),
+    [
+        ("gh: Server Error (HTTP 502)", 1, 0, [5]),  # rc42 was lost to one failure
+        ("unexpected EOF", 9, cut.TOOL_ERROR, [5, 20, 60]),
+        ("gh: Not Found (HTTP 404)", 1, cut.TOOL_ERROR, []),
+    ],
+    ids=["once", "lasting", "clear-no"],
+)
+def test_plan_asks_github_again_for_a_commits_pull_requests(  # noqa: PLR0913, PLR0917 - one row per ending
+    repo, gh, monkeypatch, capsys, words, times, code, pauses
+):
+    root, git = repo
+    head = git("rev-parse", "HEAD")
+    rules = cut.script("release_base")
+
+    def decide(read, _download, sha, _contains):
+        assert read(f"commits/{sha}/pulls") == []
+        return SimpleNamespace(sha=sha)
+
+    monkeypatch.setattr(rules, "decide", decide)
+    monkeypatch.setattr(rules, "main_head", lambda _read: head)
+    monkeypatch.setattr(cut, "fetch", lambda *_: None)
+    gh.failing(words, times)
+    assert cut.main(["--root", str(root), "plan"]) == code
+    out, err = capsys.readouterr()
+    assert gh.pauses == pauses
+    assert words in err
+    assert ("tool error: " in err) is bool(code)
+    assert not code or f"commits/{head}/pulls" in err.splitlines()[-1]
+    assert code or json.loads(out)["base"] == head
+
+
+@pytest.mark.parametrize("comes_back", [True, False])
+def test_the_fetch_after_the_wait_is_repeated_too(repo, tmp_path, monkeypatch, capsys, comes_back):
+    root, git = repo
+    head = git("rev-parse", "HEAD")
+    away, origin = tmp_path / "away.git", tmp_path / "core.git"
+    git("init", "--bare", "--quiet", str(away))
+    git("push", "--quiet", str(away), f"{head}:refs/heads/main")
+    git("remote", "add", "origin", str(origin))
+    pauses = []
+
+    def sleep(seconds):
+        pauses.append(seconds)
+        if comes_back:
+            away.rename(origin)
+
+    reader_sleeps(monkeypatch, sleep)
+    plan_with(monkeypatch, lambda sha: SimpleNamespace(sha=head), head=head)
+    assert cut.main(["--root", str(root), "plan"]) == (0 if comes_back else cut.TOOL_ERROR)
+    assert pauses == ([5] if comes_back else [5, 20, 60])
+    assert "does not appear to be a git repository" in capsys.readouterr().err
+
+
+def test_a_setting_that_github_refuses_to_show_is_named_with_its_words(signs_rc, gh):
+    gh.failing("gh: Resource not accessible by integration (HTTP 403)", 99)
+    missing = cut.ready(cut.github()[0], TAG, "rc", signs_rc)
+    assert len(missing) == 3
+    assert all("Resource not accessible by integration (HTTP 403)" in line for line in missing)
+    assert gh.pauses == []
 
 
 def test_the_command_line_stamps_release_candidates_only(tmp_path, capsys):
