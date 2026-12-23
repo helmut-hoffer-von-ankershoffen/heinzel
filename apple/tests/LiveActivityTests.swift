@@ -106,7 +106,7 @@ struct LiveActivityTests {
         AttentionObject(
             id: "a1", rev: 1, mode: mode, target: target, nextStart: mode == .meetNone ? nil : target,
             current: mode == .free || mode == .going ? nil : .init(title: "Roadmap sync"),
-            next: mode == .meetNone ? nil : .init(title: "Supplier review", join: "https://meet.example.com/x"),
+            next: mode == .meetNone ? nil : .init(id: "supplier", title: "Supplier review", join: "https://meet.example.com/x"),
             speaker: .init(name: "Mina", hat: "#0f766e"), told: false, muted: muted, skip: skip, done: done,
             can: can ?? (mode == .free ? ["join", "late", "decline", "mute", "skip"]
                 : mode == .meetNone ? ["ended", "extend", "mute", "skip"]
@@ -210,7 +210,7 @@ struct LiveActivityTests {
         var alpha = object(.meetFollow), beta = object(.meetFollow)
         alpha.next?.join = "https://meet.example.com/alpha"
         beta = AttentionObject(id: beta.id, rev: 2, mode: beta.mode, target: beta.target, nextStart: beta.nextStart, current: beta.current,
-                               next: .init(title: "Budget round", join: "https://meet.example.com/beta"), speaker: beta.speaker,
+                               next: .init(id: "budget", title: "Budget round", join: "https://meet.example.com/beta"), speaker: beta.speaker,
                                told: false, muted: false, skip: false, can: beta.can)
         precondition(AttentionHeld.newest([alpha, beta], id: "a1") == beta && AttentionHeld.newest([beta, nil, alpha], id: "a1") == beta)
         precondition(AttentionHeld.newest([alpha, beta], id: "b2") == nil)
@@ -226,6 +226,7 @@ struct LiveActivityTests {
         moved.next?.join = nil
         hall.next?.join = nil
         moved.nextStart = target + 900
+        moved.next?.id = "supplier-later"
         for (old, new) in [(alpha, beta), (room, hall), (room, moved)] {
             for act in [AttentionAct.onmyway, .gonext, .arrived, .accept, .tentative, .stay, .break] {
                 precondition(!new.means(act, mark: old.mark) && old.means(act, mark: old.mark), "\(act)")
@@ -239,6 +240,19 @@ struct LiveActivityTests {
         anew.next?.id = "two"
         precondition(!anew.means(.onmyway, mark: first.mark) && AttentionObject.tapped(anew, mark: first.mark) == .choose)
         precondition(first.means(.onmyway, mark: first.packed.mark), "the Lock Screen's copy names it too")
+        // Every act of the Lock Screen that opens the app carries its meeting, and opens nothing for another one.
+        for act in [AttentionAct.late, .decline, .tell, .directions] {
+            let route = LiveRoute.attentionAct(LiveRoute.attention(id: first.id, act: act, meeting: first.mark)!)!
+            precondition(route.meeting == "one" && first.means(act, mark: route.meeting) && !anew.means(act, mark: route.meeting), "\(act)")
+            precondition(!first.means(act, mark: nil), "a button from before names none")
+        }
+        precondition(anew.means(.extend, mark: "one"), "about the running one")
+        // An older hz names no meeting: nothing is guessed from its start and link.
+        var (unnamed, twin) = (first, anew)
+        unnamed.next?.id = nil
+        twin.next?.id = nil
+        precondition(unnamed.mark == twin.mark && !twin.means(.onmyway, mark: unnamed.mark) && !unnamed.means(.late, mark: unnamed.mark))
+        precondition(object(.meetNone).means(.focus, mark: nil), "nothing comes next")
         // A private one in a room: its title is hidden in the notification, and its button still means it.
         var secret = room
         secret.next?.private = true
@@ -404,12 +418,15 @@ struct LiveActivityTests {
         precondition(LiveSeal.open(MeetingContent.self, state, for: identity, key: key) == content)
         precondition(!state.e.contains("Supplier"))
         for act in [AttentionAct.join, .late, .extend, .decline, .tell, .directions, .choose] {
-            let route = LiveRoute.attentionAct(LiveRoute.attention(id: "a1", act: act)!)
-            precondition(route?.id == "a1" && route?.act == act)
+            for meeting in [nil, "f507185d58e88666"] {
+                let route = LiveRoute.attentionAct(LiveRoute.attention(id: "a1", act: act, meeting: meeting)!)
+                precondition(route?.id == "a1" && route?.act == act && route?.meeting == meeting)
+            }
+            precondition(LiveRoute.attentionAct(URL(string: "heinzel://app/attention/a1/\(act.rawValue)/one/two")!) == nil)
         }
         // No link ever acts by itself.
         for act in [AttentionAct.mute, .skip, .gonext, .ended, .onmyway, .arrived, .back, .accept, .tentative] {
-            precondition(LiveRoute.attention(id: "a1", act: act) == nil)
+            precondition(LiveRoute.attention(id: "a1", act: act, meeting: nil) == nil)
             precondition(LiveRoute.attentionAct(URL(string: "heinzel://app/attention/a1/\(act.rawValue)")!) == nil)
         }
     }

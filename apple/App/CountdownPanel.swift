@@ -631,9 +631,14 @@ final class CountdownModel {
 
     /// A button on a meeting card of the menu bar window or the app's calendar sidebar. `late` and `extend` open a
     /// preview and send nothing; `ended` and `gonext` act at once. Anything else is ignored. `id` and `rev` are the
-    /// countdown the card was drawn for: the act was for that meeting, never for one that took its place.
+    /// countdown the card was drawn for: the act was for that meeting, never for one that took its place. A page from
+    /// before names none: then the window opens, and the person chooses there.
     func run(_ act: String, id: String? = nil, rev: Int? = nil) async {
-        if let id, ["late", "extend", "ended", "gonext"].contains(act) {
+        if ["late", "extend", "ended", "gonext"].contains(act) {
+            guard let id else {
+                await show()
+                return say("That page is older than this app. Choose here.")
+            }
             func same() -> Bool { object?.id == id && (rev == nil || object?.rev == rev) }
             if !same() { await refresh() }
             guard same() else { return say("It changed. Choose again.") }

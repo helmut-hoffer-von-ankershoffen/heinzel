@@ -302,6 +302,12 @@ def test_of_two_accepted_meetings_at_one_time_the_card_shows_the_counted_one() -
         assert item is not None
         assert item.id == end_key(cards.first.event, "p")
         assert [choice.act for choice in cards.first.choices] == ["ended", "extend"]
+        over = end + timedelta(minutes=3)
+        gone = read_meetings(
+            Agenda(now=over, timezone="UTC", calendar="p", current=None, next=None), None, item, over, known=pair
+        )
+        assert gone.first is not None  # and just after both ended, with its acts
+        assert (gone.first.kind, gone.first.event.id) == ("ended", cards.first.event.id)
     later = [e.model_copy(update={"start": end, "end": end + timedelta(minutes=30)}) for e in (small, big)]
     for pair in (later, later[::-1]):
         cards = cards_for(*pair, now=NOW)

@@ -279,7 +279,8 @@ def _ended(pool: list[Event], now: datetime, item: Object | None, provider: str)
     gone = [e for e in pool if instant - ENDED_WINDOW < e.end.astimezone(UTC) <= instant]
     if not gone or item is None or item.done is not None:
         return None
-    found = max(gone, key=lambda e: (e.end.astimezone(UTC), e.start.astimezone(UTC), e.id))
+    last = max(gone, key=lambda e: (e.end.astimezone(UTC), e.start.astimezone(UTC), e.id))
+    found = _counted(last, gone, item, provider) or last
     return found if any(choice.act in RUNNING_ONLY for choice in _offer(item, found, provider)) else None
 
 

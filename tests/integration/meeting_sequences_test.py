@@ -17,7 +17,7 @@ from zoneinfo import ZoneInfo
 import pytest
 from pydantic import BaseModel, ConfigDict, TypeAdapter
 
-from heinzel import Event, HeinzelError, Notifications
+from heinzel import Config, Event, HeinzelError, Notifications
 from heinzel.kernel import CapabilityView
 from heinzel.modules import org
 from heinzel.modules.org import _agenda, _meetings_cache, _steady
@@ -1433,3 +1433,43 @@ def test_an_act_shown_for_one_meeting_is_refused_once_another_has_its_title_and_
     minutes = {"minutes": 5} if name == "late" else {}
     assert day.act(held, name, **minutes).status_code == 409
     assert (day.mailed, day.declined) == ([], [])
+
+
+def _me(event: Event, *, optional: bool) -> Event:
+    guests = [
+        Invitee(name="Me", email="me@example.com", response="accepted", optional=optional),
+        Invitee(name="Ada", email="ada@example.com", response="accepted"),
+    ]
+    return event.model_copy(update={"attendees": guests})
+
+
+@pytest.mark.parametrize("why", ["rooms in two cities", "optional in one of two"])
+@pytest.mark.parametrize("name", ["extend", "late", "decline", "ended"])
+def test_an_act_from_a_card_read_now_is_never_refused(
+    make_kernel, monkeypatch: pytest.MonkeyPatch, why: str, name: str
+) -> None:
+    """The cards know the person's zone and address as the countdown does: else its revision or its meeting differs."""
+    monkeypatch.setenv("HZ_FEATURES", FEATURE)
+
+    def with_me(*, config: Config, **modules: object):
+        return make_kernel(config=Config(files=(), data={**config.data, "org": {"email": "me@example.com"}}), **modules)
+
+    world = World(with_me, monkeypatch, writes=True)
+    world.register()
+    _read_at_once(world, monkeypatch)
+    monkeypatch.setattr(org, "local_now", lambda _: world.now.astimezone(ZoneInfo("Europe/Berlin")))
+    if why == "rooms in two cities":
+        rooms = {"location": "LHR-1 Thames (5), Berlin-Birke (12)"}
+        world.events = [_meeting("running", -30, 0), _meeting("next", 0, 30).model_copy(update=rooms)]
+    else:
+        world.events = [_me(elsewhere("a", 0, 30), optional=True), _me(elsewhere("b", 0, 30), optional=False)]
+        if name in {"extend", "ended"}:
+            world.events = [event.model_copy(update={"start": at(-30), "end": at(0)}) for event in world.events]
+    world.now = at(-5)
+    served = world.read()
+    found = world.client.get("/api/org/meetings", headers={"Authorization": f"Bearer {TOKEN}"}).json()
+    card = found["countdown"]
+    assert (card["id"], card["rev"]) == (served["id"], served["rev"])
+    assert name in served["can"]
+    minutes = {"minutes": 5} if name in {"extend", "late"} else {}
+    assert world.act({"id": card["id"], "rev": card["rev"]}, name, **minutes).status_code == 200

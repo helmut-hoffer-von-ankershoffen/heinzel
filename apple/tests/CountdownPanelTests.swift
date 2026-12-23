@@ -501,14 +501,14 @@ struct CountdownPanelTests {
         host.draft = AttentionDraft(id: "d-run", to: "organiser", text: "Invented message.", effect: .message)
         let sentBefore = host.approved.count
         let card = model(Fixture.object(.free), at: -2)
-        await card.run("late")
+        let drawn = Fixture.object(.free)
+        await card.run("late", id: drawn.id, rev: drawn.rev)
         precondition(card.choice == .late && card.draft?.id == "d-run" && host.approved.count == sentBefore, "run(late) previews only")
         card.dismiss()
         let before = host.acts.count
         await card.run("nonsense")
         precondition(host.acts.count == before && card.choice == nil, "An unknown act does nothing")
         // A card names the countdown it was drawn for: nothing runs on the one that took its place.
-        let drawn = Fixture.object(.free)
         for (id, rev) in [("another", drawn.rev), (drawn.id, drawn.rev - 1)] {
             for act in ["late", "extend", "ended", "gonext"] { await card.run(act, id: id, rev: rev) }
         }
@@ -516,6 +516,12 @@ struct CountdownPanelTests {
         await card.run("late", id: drawn.id, rev: drawn.rev)
         precondition(card.choice == .late, "The one it was shown for")
         card.dismiss()
+        // A page from before names no countdown: nothing is guessed, the window says to choose there.
+        for act in ["late", "extend", "ended", "gonext"] {
+            let sent = host.acts.count
+            await card.run(act)
+            precondition(host.acts.count == sent && card.choice == nil && card.problem?.contains("Choose here") == true, act)
+        }
         await skipped.show()
 
         let muted = model(Fixture.object(.free), at: -1)
