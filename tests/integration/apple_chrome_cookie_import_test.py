@@ -175,13 +175,13 @@ def test_a_linked_folder_and_a_value_without_its_host_are_no_cookies_of_chrome(p
 
 
 @contextlib.contextmanager
-def _listening(app: FastAPI):
-    server = uvicorn.Server(uvicorn.Config(app, host="127.0.0.1", port=0, log_level="error"))
+def _listening(app: FastAPI, port: int = 0):
+    server = uvicorn.Server(uvicorn.Config(app, host="127.0.0.1", port=port, log_level="error"))
     thread = threading.Thread(target=server.run, daemon=True)
     thread.start()
     end = time.monotonic() + scaled(10)
     while not server.started and time.monotonic() < end:
-        time.sleep(0.02)
+        time.sleep(scaled(0.02))
     try:
         yield server.servers[0].sockets[0].getsockname()[1]
     finally:
@@ -235,20 +235,12 @@ def test_whoever_listens_on_hzs_port_hears_nothing_of_the_apps_token(probe: Path
 
 def test_the_app_and_hz_prove_to_each_other_that_they_know_the_token(probe: Path) -> None:
     slots, cookies, real = _browser_bridge.BridgeSlots("s" * 43, None), BrowserBridge(), FastAPI()
-    port = [0]
     with contextlib.closing(socket.socket()) as free:
         free.bind(("127.0.0.1", 0))
-        port[0] = free.getsockname()[1]
-    _browser_bridge.add_route(real, token=slots, port=port[0], bridge=lambda: None, cookies=lambda: cookies)
-    server = uvicorn.Server(uvicorn.Config(real, host="127.0.0.1", port=port[0], log_level="error"))
-    thread = threading.Thread(target=server.run, daemon=True)
-    thread.start()
-    try:
-        with _app(probe, port[0]) as (app, token):
-            assert slots.register(f"cookies:{token}") is True
-            assert _went(app) == "open"
-            command = BrowserCommand(actor="cookie-import", kind="person", action="cookies_probe", arguments={})
-            assert cookies.request(command) == {"imports": True}
-    finally:
-        server.should_exit = True
-        thread.join(scaled(10))
+        port = free.getsockname()[1]
+    _browser_bridge.add_route(real, token=slots, port=port, bridge=lambda: None, cookies=lambda: cookies)
+    with _listening(real, port), _app(probe, port) as (app, token):
+        assert slots.register(f"cookies:{token}") is True
+        assert _went(app) == "open"
+        command = BrowserCommand(actor="cookie-import", kind="person", action="cookies_probe", arguments={})
+        assert cookies.request(command) == {"imports": True}
