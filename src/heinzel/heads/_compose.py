@@ -337,6 +337,9 @@ def attach_command(kernel: "_head_view.HeadKernel", err_console: Console) -> Cal
         bridge: str | None = None
         if bridge_token_stdin:
             bridge = sys.stdin.readline(_BRIDGE_TOKEN_LIMIT + 2).rstrip("\r\n") or None
+            # A second line `proven`: the app never sends the token over the port. An older hz reads only the first.
+            if bridge and sys.stdin.readline(_BRIDGE_TOKEN_LIMIT + 2).rstrip("\r\n") == "proven":
+                bridge = f"proven:{bridge}"
         elif cookie_bridge_token_stdin:
             # An hz from before this option refuses it as unknown, so the Mac app never takes the bridge there.
             offered = sys.stdin.readline(_BRIDGE_TOKEN_LIMIT + 2).rstrip("\r\n")

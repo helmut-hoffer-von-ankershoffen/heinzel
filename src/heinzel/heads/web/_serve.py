@@ -201,7 +201,11 @@ def serve(  # noqa: PLR0913 - the options of `hz ui serve`, one lifecycle
     devices, tokens = web.devices_for_user(), web.tokens_for_user()
     sign_ins = SignIns(token, devices, handed=handed if handed or not resumed else None)
     token = sign_ins.token  # another one when an older hz handed its own on
-    bridge = web._browser_bridge.BridgeSlots(token, bridge_token, same_port=resumed)  # noqa: SLF001
+    bridge = web._browser_bridge.BridgeSlots(  # noqa: SLF001
+        token,
+        bridge_token,
+        same_port=resumed or resume is None,  # without a handover, whoever starts this server made the token for it
+    )
     browser = browser and not resumed
     bound = int(sock.getsockname()[1])
     handover = _Handover(

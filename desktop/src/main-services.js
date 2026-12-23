@@ -2,7 +2,7 @@
 import path from "node:path";
 import { BrowserWindow, ShareMenu, WebContentsView, app, dialog, nativeImage, session, shell } from "electron";
 import { createBrowserAgent } from "./browser-agent.js";
-import { createBrowserBridge, newBridgeToken } from "./browser-bridge.js";
+import { createBrowserBridge } from "./browser-bridge.js";
 import { askConsent, createCookieImport, websiteCookies, withCookieImport } from "./cookie-import.js";
 import { lifecycle } from "./connection.js";
 import { createMediaPlayer } from "./media-player.js";
@@ -73,11 +73,10 @@ export function createServices() {
   // Agents drive their own tabs through the daemon (ADR 0162): one socket to the local service, and an engine that only
   // ever gets guests of the browser's tab table.
   const ownedWindows = () => BrowserWindow.getAllWindows().filter((window) => windows.has(window) && !window.isDestroyed());
-  // Known to this process and to the service it starts, and to no window: the product page holds the session token only.
-  ctx.bridgeToken = newBridgeToken();
+  // Its token is known to this process and to the service it attaches to, and to no window: the product page holds the
+  // session token only.
   ctx.browserBridge = createBrowserBridge({
     connection: () => (ctx.stopping || ctx.quitting ? null : ctx.instance.currentConnection()),
-    token: ctx.bridgeToken,
     engine: withCookieImport(createBrowserAgent({
       tabs: ctx.miniBrowser.agents,
       window: () => {
@@ -101,7 +100,7 @@ export function createServices() {
   // The background repair (`hz system doctor heal`) at start and every 5 minutes: only the packaged Mac app watches.
   ctx.selfHeal = createSelfHeal({ executable: installedCli });
   if (ctx.managedMac) ctx.selfHeal.start();
-  ctx.ownedCli = createOwnedCli({ executable: app.isPackaged ? installedCli : () => developmentCli(), bridgeToken: ctx.bridgeToken, probe: (connection) => ctx.probeLocal ? ctx.probeLocal(connection) : lifecycle(connection), probeContext: () => ctx.foreground === false ? null : ctx.probeEpoch ?? 0, env: { HZ_CALLER: "desktop-app" } });
+  ctx.ownedCli = createOwnedCli({ executable: app.isPackaged ? installedCli : () => developmentCli(), bridge: ctx.browserBridge, probe: (connection) => ctx.probeLocal ? ctx.probeLocal(connection) : lifecycle(connection), probeContext: () => ctx.foreground === false ? null : ctx.probeEpoch ?? 0, env: { HZ_CALLER: "desktop-app" } });
   // The one owner of the app's MCP server (ADR 0175): the CLI it runs is the app's choice, never a page's.
   ctx.mcpOwner = createMcpOwner({
     profileRoot: () => path.join(app.getPath("userData"), "mcp-owner"),

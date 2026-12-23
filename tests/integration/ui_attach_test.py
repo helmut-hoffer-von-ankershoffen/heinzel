@@ -90,10 +90,16 @@ def test_cli_attach_prints_one_link_and_never_serves(make_kernel, monkeypatch):
 
 
 @pytest.mark.parametrize(
-    ("option", "registered"),
-    [("--cookie-bridge-token-stdin", f"cookies:{BRIDGE}"), ("--bridge-token-stdin", BRIDGE)],
+    ("option", "given", "registered"),
+    [
+        ("--cookie-bridge-token-stdin", f"{BRIDGE}\n", f"cookies:{BRIDGE}"),
+        ("--bridge-token-stdin", f"{BRIDGE}\nproven\n", f"proven:{BRIDGE}"),
+        ("--bridge-token-stdin", f"{BRIDGE}\n", BRIDGE),  # an app from before the proof
+        ("--bridge-token-stdin", "\nproven\n", None),
+    ],
+    ids=["Mac app", "desktop app", "older desktop app", "no token"],
 )
-def test_cli_attach_registers_each_apps_token_for_its_own_slot(make_kernel, monkeypatch, option, registered):
+def test_cli_attach_registers_each_apps_token_for_its_own_slot(make_kernel, monkeypatch, option, given, registered):
     # The Mac app's bridge serves the person's cookie import alone (ADR 0189), so the desktop app keeps the browser. The
     # option is its own: an hz from before it refuses the Mac app's attach as a usage error and registers nothing.
     kernel = make_kernel(builtins=True)
@@ -106,7 +112,7 @@ def test_cli_attach_registers_each_apps_token_for_its_own_slot(make_kernel, monk
         ),
     )
     monkeypatch.setenv("HZ_CALLER", "desktop-app")
-    result = CliRunner().invoke(build(kernel), ["ui", "attach", option], input=BRIDGE + "\n")
+    result = CliRunner().invoke(build(kernel), ["ui", "attach", option], input=given)
     assert result.exit_code == 0, result.output
     assert calls == [registered]
 

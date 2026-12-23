@@ -503,9 +503,9 @@ WHERE = "testserver"
 NONCE = "n" * 43
 
 
-def proven(socket, token: str = COOKIES, where: str = WHERE) -> dict:
-    """The Mac app's end: it proves that it knows `token` and hears what hz says then, `{}` for a closed socket."""
-    socket.send_text(json.dumps({"hello": "hz-browser-bridge", "version": 1, "nonce": NONCE}))
+def proven(socket, token: str = COOKIES, where: str = WHERE, **place: str) -> dict:
+    """An app's end: it proves that it knows `token` and hears what hz says then, `{}` for a closed socket."""
+    socket.send_text(json.dumps({"hello": "hz-browser-bridge", "version": 1, "nonce": NONCE, **place}))
     try:
         theirs = json.loads(socket.receive_text())
         assert set(theirs) == {"nonce", "proof"}
@@ -624,6 +624,56 @@ def test_the_mac_apps_token_never_moves_to_a_newly_taken_port():
     after = _browser_bridge.BridgeSlots(SESSION, before.current(), same_port=False)
     assert (after.tabs.current(), after.cookies.current()) == (TOKEN, None)
     assert after.register(f"cookies:{OTHER}") is True, "the app's next attach brings a new one at once"
+
+
+def test_both_ends_make_the_same_proof():
+    # The same values are in desktop/test/browser-bridge.test.js.
+    assert _browser_bridge.proof("t" * 43, "hz", "127.0.0.1:8737", "a" * 43, "b" * 43) == (
+        "d99e24745141e62b71e5d90f60518b302379bb2a9a74594c282b50a3afd0cae3"
+    )
+
+
+def test_a_desktop_app_that_proves_its_token_gets_in_with_nothing_else(two, bridge):
+    slots, cookies, client = two
+    assert slots.register(f"proven:{TOKEN}") is True
+    assert slots.register(f"cookies:{COOKIES}") is True
+    with connect(client) as old:
+        old.send_text(json.dumps(HELLO))  # the token itself, as somebody has it who listened on the port
+        with pytest.raises(WebSocketDisconnect) as closed:
+            old.receive_text()
+    assert (closed.value.code, bridge.available) == (1008, False)
+    for token, place in [(OTHER, "tabs"), (COOKIES, "tabs"), (TOKEN, "cookies"), (TOKEN, "elsewhere")]:
+        with connect(client) as wrong:
+            assert proven(wrong, token, place=place) == {}
+    assert not cookies.available
+    with connect(client) as app:
+        assert proven(app, TOKEN, place="tabs")["ready"] is True
+        assert (bridge.available, cookies.available) == (True, False)
+        assert slots.register(f"proven:{OTHER}") is False, "while it is connected nobody takes its place"
+
+
+def test_an_older_desktop_app_goes_on_until_it_has_updated_itself(two, bridge):
+    slots, _, client = two
+    assert slots.register(TOKEN) is True
+    with connect(client) as old:
+        old.send_text(json.dumps(HELLO))
+        assert json.loads(old.receive_text()) == READY
+    wait_until(lambda: not slots.tabs.connected and not bridge.available)
+    assert slots.register(f"proven:{TOKEN}") is True, "the same app, updated"
+    with connect(client) as old:
+        old.send_text(json.dumps(HELLO))
+        with pytest.raises(WebSocketDisconnect):
+            old.receive_text()
+
+
+@pytest.mark.parametrize("mark", ["", "proven:"])
+@pytest.mark.parametrize("same_port", [True, False])
+def test_a_restart_keeps_how_the_desktop_app_connects(mark, same_port):
+    before = _browser_bridge.BridgeSlots(SESSION, None)
+    assert before.register(mark + TOKEN) is True
+    after = _browser_bridge.BridgeSlots(SESSION, before.current(), same_port=same_port)
+    assert after.proven is bool(mark)
+    assert after.tabs.current() == (TOKEN if same_port or not mark else None), "a proven token stays with its socket"
 
 
 @pytest.mark.parametrize("held", [(TOKEN, None), (None, COOKIES), (TOKEN, COOKIES), (None, None)])

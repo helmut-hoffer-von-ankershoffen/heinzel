@@ -619,7 +619,7 @@ def test_web_serve_resolves_every_lifecycle_hook_and_hands_over_on_restart(monke
         def close(self):
             seen.append("publication-close")
 
-    monkeypatch.delenv(web.RESUME, raising=False)
+    monkeypatch.setenv(web.RESUME, "7:")  # a handover whose socket can't be used
     monkeypatch.setenv(web.BROWSER_BRIDGE, f"{'d' * 43} {'c' * 43}")  # the desktop app's token and the Mac app's
     monkeypatch.setattr(web, "_session", lambda handed, port, waiting: (listener, "t" * 32, False))
     monkeypatch.setattr(

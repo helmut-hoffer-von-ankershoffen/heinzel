@@ -8,9 +8,10 @@ Who may connect: whoever holds the one registered bridge token, which is meant t
 attached to this service. The handshake passes the same checks as every API
 request (a loopback Host on our port, our own Origin, no cross-site `Sec-Fetch-Site`), and an origin shared for the
 web app (ADR 0084) is not enough here. The first frame must be exactly
-`{"hello": "hz-browser-bridge", "version": 1, "token": <the bridge token>}`. The Mac app, which has a place of its own
-for the cookie import (`BridgeSlots`, ADR 0189), sends a random `nonce` instead of its token, and both sides prove that
-they know it (`_proven`).
+`{"hello": "hz-browser-bridge", "version": 1, "place": "tabs", "nonce": <a random value>}`, and then both sides prove
+that they know the bridge token, which neither sends (`_proven`). The Mac app, which has a place of its own for the
+cookie import (`BridgeSlots`, ADR 0189), does the same without `place`. A desktop app from before that sends
+`"token": <the bridge token>` instead; `PROVEN` says how long that goes on.
 
 The bridge token is not the session token. The desktop app's main process makes it and registers it over the owner-only
 control socket (`hz ui attach --bridge-token-stdin`); a service that restarts itself passes it on through a pipe
@@ -80,6 +81,13 @@ COOKIES: Final = "cookies:"
 """Before the token that `hz ui attach` registers for the Mac app's end of the cookie import (`BridgeSlots`)."""
 COMES_BACK: Final = 5.0
 """How long after a restart nobody takes the Mac app's place: it tries again every second (`ChromeCookieSocket`)."""
+PROVEN: Final = "proven:"
+"""Before the token of a desktop app that proves it instead of sending it (`_proven`); hz takes nothing else for it.
+
+An app from before this registers its token without the mark and sends it over the port, so whoever listened there while
+hz was down can use it. It goes on working until it is quit once after hz's update: it then fetches the app of this hz
+(`hz app refresh`). Remove the old way in the first version after 0.9.99: let `BridgeSlots.register` refuse a token
+without the mark, and `hz ui attach` say that the app must be quit once for the built-in browser."""
 HELLO_SECONDS: Final = 5.0
 ANSWER_SECONDS: Final = 60.0
 """How long one command may take in the desktop; a navigation waits for its page for 15 seconds at most."""
@@ -212,25 +220,33 @@ class BridgeSlots:
     def __init__(self, session_token: str, given: str | None, *, same_port: bool = True) -> None:
         """Start with what `current` of the process before handed on, if anything.
 
-        The Mac app's token stays with the socket it was made for. On a port that was free for a moment (not
+        A token that is proven stays with the socket it was made for. On a port that was free for a moment (not
         `same_port`), another program may have listened and held the app's call back; an hz that still knew the token
         would then prove itself to the app through that program. The app's next attach brings a new one.
         """
         tabs, _, cookies = (given or "").partition(" ")
-        cookies = cookies if same_port else ""
+        self.proven = tabs.startswith(PROVEN)
+        """Whether the desktop app proves its token."""
+        if not same_port:
+            tabs, cookies = "" if self.proven else tabs, ""
+        tabs = tabs.removeprefix(PROVEN)
         self.tabs = BridgeSlot(session_token, tabs or None)
         self.cookies = BridgeSlot(session_token, cookies or None, waits=COMES_BACK)
 
     def current(self) -> str | None:
         """What a restart hands on; an hz from before the second slot takes neither token when there are two."""
         tabs, cookies = self.tabs.current(), self.cookies.current()
+        tabs = f"{PROVEN}{tabs}" if tabs and self.proven else tabs
         return f"{tabs or ''} {cookies}" if cookies else tabs
 
     def register(self, given: str) -> bool:
         """Take a token for the slot it names: the Mac app's begins with `COOKIES`."""
         if given.startswith(COOKIES):
             return self.cookies.register(given.removeprefix(COOKIES))
-        return self.tabs.register(given)
+        taken = self.tabs.register(given.removeprefix(PROVEN))
+        if taken:
+            self.proven = given.startswith(PROVEN)
+        return taken
 
 
 def wire_agent(actor: str, kind: str) -> dict[str, JsonValue]:
@@ -382,9 +398,12 @@ def add_route(  # noqa: PLR0913 - the address, who may connect, and the two brid
     @app.websocket(PATH)
     async def browser_bridge(websocket: WebSocket) -> None:
         given = read() if callable(read) else read
-        places = [_Place(link, current, slot, given)] if given is not None and (link := bridge()) is not None else []
+        places: dict[str, _Place] = {}
+        if given is not None and (link := bridge()) is not None:
+            proven = isinstance(token, BridgeSlots) and token.proven
+            places["tabs"] = _Place(link, current, slot, given, proven=proven)
         if isinstance(token, BridgeSlots) and token.cookies.current() is not None and (link := cookies()) is not None:
-            places.append(_Place(link, importing, token.cookies, proven=True))
+            places["cookies"] = _Place(link, importing, token.cookies, proven=True)
         await session(websocket, places, port=port, stopping=stopping)
 
 
@@ -397,7 +416,7 @@ class _Place:
     slot: BridgeSlot | None = None
     token: str | None = None
     proven: bool = False
-    """Whether the app proves that it knows the token instead of sending it."""
+    """Whether the app proves that it knows the token instead of sending it; then hz takes it in no other way."""
 
     def admits(self, given: str) -> bool:
         """Whether `given` is this place's token; a slot's may have changed since the socket opened."""
@@ -407,7 +426,7 @@ class _Place:
 
 
 async def session(
-    websocket: WebSocket, places: "list[_Place]", *, port: int | None, stopping: Stopping | None = None
+    websocket: WebSocket, places: "dict[str, _Place]", *, port: int | None, stopping: Stopping | None = None
 ) -> None:
     """Serve one desktop app on `websocket` until either side closes it, a newer one connects or the server stops.
 
@@ -467,22 +486,23 @@ async def _first(websocket: WebSocket) -> dict[str, object]:
     return cast("dict[str, object]", frame) if isinstance(frame, dict) else {}
 
 
-async def _place_of(websocket: WebSocket, places: "list[_Place]", where: str) -> "_Place | None":
+async def _place_of(websocket: WebSocket, places: "dict[str, _Place]", where: str) -> "_Place | None":
     """Which of `places` the socket is the end of, by an exact hello; None for any other first frame.
 
-    The desktop app's hello holds its token. The Mac app's holds a random value: see `_proven`.
+    It holds a random value (`_proven`), and `place` for the desktop app's; an older desktop app's holds its token.
     """
     hello = await _first(websocket)
     if hello.get("hello") != HELLO or hello.get("version") != VERSION or isinstance(hello.get("version"), bool):
         return None
     token, nonce = hello.get("token"), hello.get("nonce")
     if set(hello) == {"hello", "version", "token"} and isinstance(token, str):
-        return next((one for one in places if not one.proven and one.admits(token)), None)
-    if set(hello) == {"hello", "version", "nonce"} and isinstance(nonce, str) and _TOKEN.fullmatch(nonce):
-        for one in places:
-            if one.proven and await _proven(websocket, one, nonce, where):
-                return one
-    return None
+        old = places.get("tabs")
+        return old if old is not None and not old.proven and old.admits(token) else None
+    if set(hello) - {"place"} != {"hello", "version", "nonce"}:
+        return None
+    one = places.get(str(hello.get("place", "cookies")))
+    known = one is not None and one.proven and isinstance(nonce, str) and _TOKEN.fullmatch(nonce)
+    return one if known and await _proven(websocket, cast("_Place", one), cast("str", nonce), where) else None
 
 
 def proof(token: str, side: str, where: str, theirs: str, ours: str) -> str:
