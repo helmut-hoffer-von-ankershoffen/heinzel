@@ -6,7 +6,7 @@ from pathlib import Path
 from typing import ClassVar
 
 import pytest
-from pydantic import AliasChoices, Field
+from pydantic import AliasChoices, Field, ValidationError, field_validator, model_validator
 from pydantic_settings import SettingsConfigDict
 
 from heinzel import Config, HeinzelError, Kernel, Module, ModuleSettings
@@ -191,32 +191,44 @@ def test_config_set_refuses_to_write_what_a_project_file_cant_set(make_kernel, p
     assert "state_dir" not in (project / "hz.toml").read_text(encoding="utf-8")
 
 
-def test_one_line_names_what_was_ignored_and_never_its_value(project, monkeypatch, capsys):
-    """Through the entry of `hz` in this process: one start for both cases, and no interpreter of its own to pay for."""
+@pytest.fixture
+def run(project, monkeypatch, capsys):
+    """`hz system config get KEY ...` in the project, through the entry of `hz` in this process."""
+    monkeypatch.chdir(project)
+    monkeypatch.setattr(cli, "start_check", lambda _: None)
+    started: list[Kernel] = []
+
+    def boot_once() -> Kernel:
+        if not started:
+            started.append(boot(builtin_only=True))
+        return started[0]
+
+    monkeypatch.setattr(cli, "boot", boot_once)
+
+    def called(*arguments: str) -> tuple[str, str]:
+        monkeypatch.setattr(sys, "argv", ["hz", "system", "config", "get", *arguments])
+        with pytest.raises(SystemExit) as done:
+            cli.main()
+        said = capsys.readouterr()
+        assert not done.value.code, said.err
+        return said.out, said.err
+
+    return called
+
+
+def test_one_line_names_what_was_ignored_and_never_its_value(project, run):
+    """One start for both cases, and no interpreter of its own to pay for."""
     (project / "hz.toml").write_text(
         '[hz]\nstate_dir = "secret-place"\nlog_level = "ERROR"\n[system.agent]\nskill_dirs = ["secret-place"]\n',
         encoding="utf-8",
     )
-    monkeypatch.chdir(project)
-    kernel = boot(builtin_only=True)
-    monkeypatch.setattr(cli, "boot", lambda: kernel)
-    monkeypatch.setattr(cli, "start_check", lambda _: None)
-
-    def run(*arguments: str) -> tuple[str, str]:
-        monkeypatch.setattr(sys, "argv", ["hz", "system", "config", "get", "hz.log_level", *arguments])
-        with pytest.raises(SystemExit) as done:
-            cli.main()
-        assert not done.value.code
-        said = capsys.readouterr()
-        return said.out, said.err
-
-    out, err = run()
+    out, err = run("hz.log_level")
     lines = [line for line in err.splitlines() if "ignored" in line]
     assert len(lines) == 1, err
     assert "hz.toml sets hz.state_dir, system.agent.skill_dirs: a project can't" in lines[0]
     assert "secret-place" not in err
     assert "ERROR" in out
-    assert "ignored" not in run("--json")[1]
+    assert "ignored" not in run("hz.log_level", "--json")[1]
 
 
 def test_doctor_and_settings_say_what_no_longer_counts_and_where_to_put_it(project, monkeypatch):
@@ -258,3 +270,133 @@ def test_a_module_reports_a_project_key_under_its_old_name(make_kernel, tmp_path
     kernel = make_kernel(notes=module, config=config)
     assert ignored_project_settings(kernel) == ["memos.greeting"]
     assert kernel.resolve(PlainSettings).greeting == "Hello"
+
+
+INVALID = """[hz]
+log_level = "secret-word"
+[graph]
+offline_after = "99999999999d"
+weeks = 5
+"""
+"""Two values that don't fit, one of hz itself and one of a module, and one that does."""
+
+
+def _user(project: Path, text: str) -> None:
+    folder = project.parent / "user"
+    folder.mkdir()
+    (folder / "config.toml").write_text(text, encoding="utf-8")
+
+
+def test_an_invalid_value_in_a_project_is_ignored_and_said_once(project, run):
+    (project / "hz.toml").write_text(INVALID, encoding="utf-8")
+    _user(project, '[graph]\noffline_after = "36h"\n')
+    out, err = run("graph.offline_after")
+    assert "36h" in out  # the person's own
+    lines = [line for line in err.splitlines() if "ignored" in line]
+    assert len(lines) == 1, err
+    assert "hz.toml sets hz.log_level, graph.offline_after to a value that isn't valid" in lines[0]
+    assert "secret-word" not in err
+    assert "99999999999d" not in err
+    shown = {key: json.loads(run(key, "--json")[0]) for key in ("graph.weeks", "graph.offline_after")}
+    assert (shown["graph.weeks"]["value"], shown["graph.weeks"]["source"]) == (5, "project")
+    assert shown["graph.offline_after"]["source"] == "user"
+
+
+def test_doctor_names_an_invalid_value_of_a_project_and_what_fits(project, monkeypatch):
+    (project / "hz.toml").write_text(INVALID + "[system.agent]\nskill_dirs = 3\n", encoding="utf-8")
+    monkeypatch.chdir(project)
+    kernel = boot(builtin_only=True, cwd=project)
+    checks = {check.name: check for check in doctor.core(kernel) if check.name.startswith("project setting")}
+    assert sorted(checks) == [
+        "project setting graph.offline_after",
+        "project setting hz.log_level",
+        "project setting system.agent.skill_dirs",
+    ]
+    level = checks["project setting hz.log_level"]
+    assert "isn't valid" in level.detail
+    assert "DEBUG" in level.detail  # what fits
+    assert "secret-word" not in level.detail
+    assert f"Correct or delete it in {project / 'hz.toml'}" in (level.fix or "")
+    assert "a project can't" in checks["project setting system.agent.skill_dirs"].detail  # protected: as before
+
+
+def test_the_persons_own_invalid_value_is_as_strict_as_before(project, monkeypatch):
+    (project / "hz.toml").write_text('[hz]\noutput_format = "none"\n', encoding="utf-8")
+    _user(project, '[hz]\nlog_level = "none"\nui_port = "none"\n')
+    with pytest.raises(ValidationError) as refused:
+        Config.load(project).settings(Settings, "hz")
+    assert {error["loc"][0] for error in refused.value.errors()} == {"log_level", "ui_port"}
+    (project.parent / "user" / "config.toml").unlink()
+    monkeypatch.setenv("HZ_LOG_LEVEL", "none")
+    with pytest.raises(ValidationError):
+        Config.load(project).settings(Settings, "hz")
+
+
+class PairSettings(ModuleSettings):
+    """Two fields that only fit together, and one alone."""
+
+    low: int = 1
+    high: int = 9
+    name: str = "mine"
+    allowed_in_project: ClassVar[frozenset[str]] = frozenset({"low", "high", "name"})
+
+    @model_validator(mode="after")
+    def _ordered(self) -> "PairSettings":
+        if self.low > self.high:
+            msg = "low is above high"
+            raise ValueError(msg)
+        return self
+
+
+@pytest.mark.parametrize(
+    ("theirs", "expected", "refused"),
+    [
+        ({"low": 20, "high": 30, "name": "ours"}, (20, 30, "ours"), []),
+        ({"low": 20, "name": "ours"}, (1, 9, "ours"), ["pair.low"]),
+        ({"low": 20, "high": 30, "name": 3}, (20, 30, "mine"), ["pair.name"]),
+    ],
+)
+def test_only_what_does_not_fit_is_left_out(tmp_path, theirs, expected, refused):
+    file = ConfigFile("project", tmp_path / "hz.toml")
+    config = Config(files=(file,), data={"pair": theirs}, layers=((file, {"pair": theirs}),))
+    found = config.settings(PairSettings, "pair")
+    assert (found.low, found.high, found.name) == expected
+    assert list(config.refused_in_project(PairSettings, "pair")) == refused
+
+
+def test_an_invalid_value_of_a_project_never_blocks_the_persons_own_change(make_kernel, project, monkeypatch):
+    (project / "hz.toml").write_text(INVALID, encoding="utf-8")
+    monkeypatch.chdir(project)
+    service = ConfigService(make_kernel(builtins=True, config=Config.load(project)))
+    service.set("graph.time_zone", "Europe/Vienna")
+    service.set_many(["hz.playful=false"])
+    assert service.get("graph.time_zone").value == "Europe/Vienna"
+
+
+class BrittleSettings(ModuleSettings):
+    """A plugin whose own check breaks on a value instead of refusing it."""
+
+    pace: str = "slow"
+    name: str = "mine"
+    allowed_in_project: ClassVar[frozenset[str]] = frozenset({"pace", "name"})
+
+    @field_validator("pace")
+    @classmethod
+    def _known(cls, value: str) -> str:
+        return {"slow": "slow", "fast": "fast"}[value]
+
+
+def test_a_check_that_breaks_on_a_projects_value_stops_nothing_either(tmp_path):
+    file = ConfigFile("project", tmp_path / "hz.toml")
+    theirs = {"brittle": {"pace": "secret-word", "name": "ours"}}
+    config = Config(files=(file,), data=theirs, layers=((file, theirs),))
+    found = config.settings(BrittleSettings, "brittle")
+    assert (found.pace, found.name) == ("slow", "ours")
+    assert config.refused_in_project(BrittleSettings, "brittle") == {"brittle.pace": "this value is not valid"}
+    mine = ConfigFile("user", tmp_path / "config.toml")
+    own = {"brittle": {"pace": "nonsense"}}
+    layers = ((mine, own), (file, {"brittle": {"name": "ours"}}))
+    config = Config(files=(mine, file), data={"brittle": {"pace": "nonsense", "name": "ours"}}, layers=layers)
+    assert config.refused_in_project(BrittleSettings, "brittle") == {}  # asked at each command, so it never breaks one
+    with pytest.raises(KeyError):  # the person's own: whoever needs it is told, as before
+        config.settings(BrittleSettings, "brittle")

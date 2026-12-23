@@ -48,20 +48,32 @@ def _boot_run() -> "HeadKernel":
 
 
 def _name_ignored_settings(kernel: "HeadKernel", arguments: list[str]) -> None:
-    """One line on stderr that names the settings the project's file sets though a project can't; none under JSON."""
+    """On stderr, what the project's file sets in vain: a line for what a project can't, one for what isn't valid.
+
+    None under JSON.
+    """
     from heinzel.heads import cli  # noqa: PLC0415 - as in `main`
-    from heinzel.services.core._project_settings import ignored_project_settings  # noqa: PLC0415 - only with such a file
+    from heinzel.services.core._project_settings import (  # noqa: PLC0415 - only with such a file
+        ignored_project_settings,
+        invalid_project_settings,
+    )
 
     asks_json = {"--json", "json"} & set(arguments) or kernel.settings.output_format == "json"
     if asks_json or "_HZ_COMPLETE" in os.environ:  # a shell completing a word shows no line
         return
+    path = next(file.path for file in kernel.config.files if file.scope == "project")
     if ignored := ignored_project_settings(kernel):
-        path = next(file.path for file in kernel.config.files if file.scope == "project")
         text = (
             f"{path} sets {', '.join(ignored)}: a project can't, so that is ignored. "
             "If you want it, set it for yourself with hz system config set KEY VALUE, or for this project in its "
             "environment; "
             "hz system doctor names each."
+        )
+        cli.err_console.print(cli.message("Ignored:", text), highlight=False, soft_wrap=True)
+    if invalid := invalid_project_settings(kernel):
+        text = (
+            f"{path} sets {', '.join(invalid)} to a value that isn't valid, so that is ignored. Correct or delete it "
+            "there; hz system doctor says what fits."
         )
         cli.err_console.print(cli.message("Ignored:", text), highlight=False, soft_wrap=True)
 

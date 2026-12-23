@@ -4,6 +4,8 @@
 show no countdown at all, so going back to such a version must find only what it wrote itself. Everything newer is in
 `attention-more.json`: the rest of each object's state, and the answers given here that the calendar may not say yet.
 The two belong together by the object's revision; where an older hz went on alone, the newer facts are dropped.
+
+What a newer hz put into the second file and this one does not know is not used, and stays there word for word.
 """
 
 __lazy_modules__ = [
@@ -95,6 +97,29 @@ class _Facts(BaseModel):
 
 
 @dataclass
+class _Newer:
+    """What a newer hz wrote into the second file and this one does not know, as it stands there."""
+
+    parts: dict[str, JsonValue] = field(default_factory=dict[str, JsonValue])
+    """Whole parts, by name."""
+    entries: dict[str, dict[str, JsonValue]] = field(default_factory=dict[str, dict[str, JsonValue]])
+    """By part, the entries this version can't read."""
+    fuller: dict[str, dict[str, tuple[JsonValue, JsonValue]]] = field(
+        default_factory=dict[str, dict[str, tuple[JsonValue, JsonValue]]]
+    )
+    """By part, the entries that say more than this version reads, each with what it reads: kept while that stays."""
+
+    def beside(self, own: dict[str, Any]) -> dict[str, Any]:
+        """This version's facts with these; what was said here of the same thing wins."""
+        for part, entries in self.entries.items():
+            own[part] = entries | own.get(part, {})
+        for part, more in self.fuller.items():
+            here = own.get(part, {})
+            here.update({name: full for name, (full, read) in more.items() if here.get(name) == read})
+        return self.parts | own
+
+
+@dataclass
 class Store:
     """The records by object id and the answers by meeting, as one request changes them."""
 
@@ -109,6 +134,12 @@ class Store:
     """What is known of invitations, by occurrence; None before the first read ever, which makes nothing new."""
     reviewed: str = ""
     """The day whose morning review was put away or answered."""
+    newer: _Newer = field(default_factory=_Newer)
+
+    def forget_week(self) -> None:
+        """Nothing is kept of how the meetings ended, whoever wrote it."""
+        self.week.clear()
+        self.newer.entries.pop("week", None)
 
 
 _RECORDS = TypeAdapter(dict[str, Record])
@@ -123,56 +154,69 @@ _SECTIONS: dict[str, TypeAdapter[Any]] = {
 }
 
 
-def _facts_of(more: Path) -> _Facts:
-    """The newer facts, each entry judged alone: one this build does not know drops that entry and no other.
+def _facts_of(more: Path) -> tuple[_Facts, _Newer]:
+    """The newer facts, each entry judged alone, and beside them what this build does not know, for the next save.
 
-    A file that does not fit (an entry dropped, or no JSON at all) is kept beside it once, with its date, before the
-    next save makes the loss final.
+    A file that is no table (half of one, or no JSON at all) is kept beside it once, with its date, before that save
+    makes the loss final.
     """
     raw = read_text(more, "The meeting countdown's newer facts")
     if raw is None:
-        return _Facts()
-    try:
-        return _Facts.model_validate_json(raw)
-    except ValidationError:
-        pass  # written by a newer hz, or half a file: judge each entry
-    keep_damaged(more, "The meeting countdown's newer facts")
+        return _Facts(), _Newer()
     try:
         data: object = json.loads(raw)
     except ValueError:
-        return _Facts()
+        data = None
     if not isinstance(data, dict):
-        return _Facts()
-    table = cast("dict[str, object]", data)
+        keep_damaged(more, "The meeting countdown's newer facts")
+        return _Facts(), _Newer()
+    table = cast("dict[str, JsonValue]", data)
+    newer = _Newer(parts={name: part for name, part in table.items() if name not in _Facts.model_fields})
     found: dict[str, Any] = {}
     for section, adapter in _SECTIONS.items():
         entries = table.get(section)
-        if not isinstance(entries, dict):
+        if entries is None:
             continue
-        kept: dict[str, Any] = {}
-        for name, entry in cast("dict[str, object]", entries).items():
-            try:
-                kept[name] = adapter.validate_python(entry)
-            except ValidationError:
-                continue  # one answer, state or word this build does not know
-        found[section] = kept
+        if not isinstance(entries, dict):
+            keep_damaged(more, "The meeting countdown's newer facts")
+            continue
+        found[section] = _judged(section, adapter, entries, newer)
     reviewed = table.get("reviewed")
     if isinstance(reviewed, str):
         found["reviewed"] = reviewed
-    return _Facts(**found)
+    return _Facts(**found), newer
+
+
+def _judged(section: str, adapter: TypeAdapter[Any], entries: dict[str, JsonValue], newer: _Newer) -> dict[str, Any]:
+    """The entries this build can read; the others, and what more they say, go to `newer`."""
+    kept: dict[str, Any] = {}
+    for name, entry in entries.items():
+        try:
+            kept[name] = adapter.validate_python(entry)
+        except ValidationError:  # an answer, state or word this build does not know
+            newer.entries.setdefault(section, {})[name] = entry
+            continue
+        found: BaseModel = kept[name]
+        if isinstance(entry, dict) and not entry.keys() <= type(found).model_fields.keys():
+            read: JsonValue = found.model_dump(mode="json", exclude_defaults=True)
+            newer.fuller.setdefault(section, {})[name] = (entry, read)
+    return kept
 
 
 def _loaded(path: Path, more: Path, now: datetime) -> Store:
     records: dict[str, Record] = load(  # damaged: kept beside, and the countdown starts new
         path, "The meeting countdown's state", _RECORDS.validate_json, dict
     )
-    facts = _facts_of(more)
+    facts, newer = _facts_of(more)
     for name, record in records.items():
         held = facts.records.get(name)
         if held is not None and held.rev == record.state.rev:
             try:
                 state = State.model_validate(record.state.model_dump() | held.state)
-            except ValidationError:
+            except ValidationError:  # its state says what this build does not know
+                full = newer.fuller.get("records", {}).pop(name, None)
+                whole = held.model_dump(mode="json", exclude_unset=True) if full is None else full[0]
+                newer.entries.setdefault("records", {})[name] = whole
                 continue
             records[name] = record.model_copy(update={"state": state, "draft": held.draft or record.draft})
     fresh = {name: record for name, record in records.items() if now - record.touched <= KEEP}
@@ -186,6 +230,7 @@ def _loaded(path: Path, more: Path, now: datetime) -> Store:
         week=week,
         invitations=facts.invitations,
         reviewed=facts.reviewed,
+        newer=newer,
     )
 
 
@@ -213,7 +258,19 @@ def _split(store: Store) -> tuple[bytes, bytes]:
         old[name] = shown
         if newer or not known:
             facts.records[name] = _More(rev=record.state.rev, state=newer, draft=None if known else draft)
-    return json.dumps(old).encode(), facts.model_dump_json(exclude_defaults=True).encode()
+    held = store.newer.entries
+    if "records" in held:  # they belong to a record as it was
+        held["records"] = {name: more for name, more in held["records"].items() if _of(more, store.records.get(name))}
+    if store.invitations is None:
+        held.pop("invitations", None)
+    both = store.newer.beside(facts.model_dump(mode="json", exclude_defaults=True))
+    kept = {part: entries for part, entries in both.items() if entries or part not in held}
+    return json.dumps(old).encode(), json.dumps(kept, ensure_ascii=False, separators=(",", ":")).encode()
+
+
+def _of(more: JsonValue, record: Record | None) -> bool:
+    """Whether a newer hz's facts are about `record` as it stands."""
+    return record is not None and isinstance(more, dict) and more.get("rev") == record.state.rev
 
 
 def _write(path: Path, data: bytes) -> None:
@@ -298,4 +355,4 @@ def forget(*, week: bool = True) -> None:
             with opened(datetime.now(UTC)) as store:
                 store.invitations = None
                 if week:
-                    store.week.clear()
+                    store.forget_week()

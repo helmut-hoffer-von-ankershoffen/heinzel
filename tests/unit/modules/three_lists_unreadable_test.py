@@ -12,6 +12,7 @@ from heinzel.kernel.ai._ai_models import list_offers, mark_answered
 from heinzel.modules.system.daemon._scheduler import Scheduler
 from heinzel.modules.system.daemon._task_state import Task
 from heinzel.services.core._durable_state import StateUnreadableError, reset_refusals
+from heinzel.services.session._self_chat_ledger import SelfChatLedger
 
 pytestmark = pytest.mark.unit
 
@@ -123,3 +124,37 @@ def test_a_quarantine_of_another_version_is_lifted_after_a_late_read_too(tmp_pat
     failing.clear()
     scheduler._adopt_stored()
     assert scheduler.states[task.id].quarantined is None  # base: it stayed, and the task never started again
+
+
+def test_a_schedule_of_a_newer_format_is_left_alone(tmp_path, caplog):
+    path = tmp_path / "scheduler.json"
+    task = Task(id="example:minutely", trigger="cron", schedule="* * * * *")
+    written = json.dumps({"version": 2, "tasks": {task.id: {"failures": "many"}}, "lanes": [1]})
+    path.write_text(written, encoding="utf-8")
+    reset_refusals()
+    scheduler = Scheduler(
+        tasks=(task,), spawner=None, clock=None, monotonic=None, zone=None, version="1.0", state_path=path
+    )  # type: ignore[arg-type]
+    assert scheduler.states[task.id].failures == 0  # not used
+    scheduler.save()
+    scheduler.save()
+    assert path.read_text(encoding="utf-8") == written
+    assert [entry.name for entry in tmp_path.iterdir()] == ["scheduler.json"]
+    assert len([record for record in caplog.records if "newer hz" in getattr(record, "reason", "")]) == 1
+
+
+def test_a_saved_list_keeps_the_parts_and_entries_of_a_newer_hz(tmp_path):
+    ledger = SelfChatLedger(tmp_path, "push", ("devices", "sent"))
+    with ledger.locked() as state:
+        state["devices"]["phone"] = "a"
+    data = json.loads(ledger.path.read_text(encoding="utf-8"))
+    data["watches"] = {"w": {"face": [1, None]}}
+    data["devices"]["glasses"] = {"token": "b"}
+    ledger.path.write_text(json.dumps(data), encoding="utf-8")
+    with ledger.locked() as state:
+        assert state == {"devices": {"phone": "a"}, "sent": {}}  # not used
+        state["sent"]["n1"] = "1"
+    assert json.loads(ledger.path.read_text(encoding="utf-8")) == {**data, "sent": {"n1": "1"}}
+    with ledger.locked() as state:
+        state["devices"]["glasses"] = "c"  # said here: it counts
+    assert json.loads(ledger.path.read_text(encoding="utf-8"))["devices"] == {"phone": "a", "glasses": "c"}

@@ -31,6 +31,8 @@ def test_workspace_alert_access(tmp_path: Path) -> None:
             "apple/App/WorkspaceNotifications.swift",
             # Notices answer pushes too (ADR 0176): the push registration and the payload it opens.
             "apple/App/PushNotifications.swift",
+            "apple/Shared/AttentionClient.swift",
+            "apple/Shared/AttentionState.swift",
             "apple/Shared/PushContent.swift",
             "apple/Shared/PushKeyStore.swift",
             "apple/Shared/PushPayload.swift",
@@ -45,4 +47,6 @@ def test_workspace_alert_access(tmp_path: Path) -> None:
         check=True,
         timeout=scaled(90),
     )
-    subprocess.run([str(binary)], check=True, timeout=process_hang())
+    said = subprocess.run([str(binary)], check=True, capture_output=True, text=True, timeout=process_hang()).stdout
+    assert "PASS: a page made anew keeps its place" in said
+    assert "PASS: a refusal ends the countdown, whoever hears it first" in said

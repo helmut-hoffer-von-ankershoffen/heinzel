@@ -5,7 +5,8 @@ into that is gone, and nothing brings it back. So the new hz starts once in a pr
 
 As in an update's trial start (ADR 0116), slow is not broken: only one that ended by itself, or lacks files, proves
 that it doesn't start. One that needed longer than it had gets twice the time at the next look, and nobody is asked to
-repair anything for it. The server and the daemon ask here, so there is one answer.
+repair anything for it, until it took the longest time there is `FULL_LOOKS` times in a row: that one hangs. The server
+and the daemon ask here, so there is one answer.
 """
 
 import errno
@@ -37,6 +38,8 @@ TIME_LIMIT = 60.0
 """Seconds the first look gives it: a start takes about one, on a busy Mac minutes."""
 LONGEST = 900.0
 """A look that ended for lack of time gives the next one twice as long, up to this."""
+FULL_LOOKS = 2
+"""So many looks in a row that ended after `LONGEST` are no busy computer any more: the installed hz hangs."""
 SOON = timedelta(seconds=5)
 LATER = timedelta(minutes=1)
 """How soon it is asked again: at first every few seconds, after a minute every minute."""
@@ -49,6 +52,8 @@ _SCARCE = {errno.EAGAIN, errno.EDQUOT, errno.EMFILE, errno.ENFILE, errno.ENOMEM,
 _one = threading.Lock()
 _started: object = None
 _limit = TIME_LIMIT
+_full: tuple[object, int] = (None, 0)
+"""The installed files, and how often in a row they were still starting after `LONGEST`."""
 
 
 class StillStartingError(_replaced_files.RestartingError):
@@ -69,7 +74,7 @@ def look(python: str | None = None) -> Start:
 
     `python` is the interpreter of the tool to start; without it, the one this process runs from.
     """
-    global _started, _limit  # noqa: PLW0603 - the files that started, and the time a start may take; one per process
+    global _started, _limit, _full  # noqa: PLW0603 - the files that started, and the time a start may take or took
     with _one:
         files = _replaced_files.files()
         try:
@@ -83,9 +88,12 @@ def look(python: str | None = None) -> Start:
             )
         except subprocess.TimeoutExpired:
             given, _limit = _limit, min(2 * _limit, LONGEST)
+            if python is None and given >= LONGEST:
+                _full = (files, 1 + (_full[1] if _full[0] == files else 0))
             return _not_started(f"still starting after {given:g} s", broken=False)
         except OSError as exc:
             return _not_started(type(exc).__name__, broken=exc.errno not in _SCARCE)
+        _full = (None, 0) if python is None else _full
         version, told = done.stdout.strip(), (done.stderr.strip().splitlines() or ["files are missing"])[-1]
         if done.returncode == 0 and version:
             _started = files
@@ -107,14 +115,15 @@ def require() -> None:
     """Refuse a restart into files that were replaced and from which no hz started.
 
     Raises:
-        RestartingError: If the installed hz doesn't start; this process has to stay.
+        RestartingError: If the installed hz doesn't start, or hangs; this process has to stay.
         StillStartingError: If that is not known yet; this process stays and asks again.
     """
     if not _replaced_files.changed():
         return
     start = look()
     if start.version is None:
-        raise _replaced_files.RestartingError if start.broken else StillStartingError
+        hangs = _full[1] >= FULL_LOOKS
+        raise _replaced_files.RestartingError if start.broken or hangs else StillStartingError
 
 
 def hold_until_it_starts() -> None:

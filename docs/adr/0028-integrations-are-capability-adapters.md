@@ -323,7 +323,8 @@ contract-test suite are not built yet. Built, with the choices made while buildi
 - **Binding is configuration, never discovery, and never the project's.** `[capabilities] tracker = "github"` in the
   site, user or `HZ_CONFIG` file, or `HZ_CAPABILITIES__TRACKER`; keys take `_` or `-`. A project `hz.toml` can't
   bind: it sets only the fields a settings class lists in `allowed_in_project`, because a repository someone else
-  controls must not decide where data goes; the CLI and doctor name any other key it sets, never the value. A sole
+  controls must not decide where data goes; the CLI and doctor name any other key it sets, never the value. Nor may it
+  stop hz: a value there that isn't valid is ignored and named too, and the person's own counts. A sole
   installed adapter is not bound automatically (principle 1: declared beats discovered); doctor names the binding to
   write and the installed candidates. The
   defaults are `agent_runner = "claude-code"`, because the other core runner, `command`, needs a command line first

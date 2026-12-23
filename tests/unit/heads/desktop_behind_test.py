@@ -201,3 +201,28 @@ def test_a_message_read_while_the_log_is_kept_stays_read(tmp_path, monkeypatch):
     Mac.awake += LONG.total_seconds()
     assert not behind.overdue(APP)
     assert '"told":true' in (tmp_path / _desktop_behind.KEPT).read_text()
+
+
+def test_ok_in_one_of_two_servers_holds_for_both_and_after_a_restart(tmp_path):
+    """Each kept a copy of its own: the other's next line in the log wrote the message back (S18)."""
+    one, other = Updater(tmp_path), Updater(tmp_path)
+    assert not one.look()
+    assert not other.look()
+    assert one.look(LONG)
+    assert other.look()
+    one.dismiss()
+    assert other._app_behind.news(NIGHT + DAY) is not None  # it writes the note, and has not heard of the OK
+    assert not other.look(HOUR)
+    assert not Updater(tmp_path).look(HOUR)
+    Mac.app = "0.9.99rc36"  # another version that stays behind is news again, once
+    assert not one.look()
+    assert not other.look()
+    assert one.look(LONG)
+
+
+def test_two_servers_do_not_count_the_same_hours_twice(tmp_path):
+    one, other = Updater(tmp_path), Updater(tmp_path)
+    for _ in range(int(LONG / HOUR) - 1):
+        assert not one.look(30 * MINUTE)
+        assert not other.look(30 * MINUTE)
+    assert one.look(HOUR + 30 * MINUTE)

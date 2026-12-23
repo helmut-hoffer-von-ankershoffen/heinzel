@@ -71,6 +71,11 @@ class Saved(_Record):
 
 
 class Next(_Record):
+    id: str = Field(
+        default="",
+        description="A digest naming this meeting's start, never the provider's event id. Another meeting with the "
+        "same title and time has another one.",
+    )
     title: str = Field(description="The next meeting's title.")
     private: bool = Field(
         default=False, description="Whether the calendar marks it private: a window shows no title of it."
@@ -93,6 +98,7 @@ class Next(_Record):
 class Also(_Record):
     """One more meeting at the same time, or one not settled after the running one: one quiet line."""
 
+    id: str = Field(default="", description="A digest naming this meeting's start, as `next.id`.")
     title: str = Field(description="Its title.")
     private: bool = Field(
         default=False, description="Whether the calendar marks it private: a window shows no title of it."

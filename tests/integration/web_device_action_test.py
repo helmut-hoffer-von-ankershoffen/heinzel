@@ -1,6 +1,7 @@
 """The web head: only a paired device registers an action key, and only its signature reaches a device action."""
 
 import hashlib
+import secrets
 import time
 
 import pytest
@@ -86,3 +87,26 @@ def test_without_the_feature_the_route_is_not_there(make_kernel, monkeypatch):
     monkeypatch.delenv("HZ_FEATURES", raising=False)
     client = WebHarness(make_kernel(builtins=True), token=TOKEN, port=8000).client()
     assert client.post(PATH, content=b"{}").status_code == 404
+
+
+def test_a_phone_that_signed_out_takes_its_address_away_with_its_signature_alone(make_kernel, monkeypatch):
+    monkeypatch.setenv("HZ_FEATURES", FEATURE)
+    monkeypatch.setattr(_push, "HttpRelay", Relay)
+    client = WebHarness(make_kernel(builtins=True), token=TOKEN, port=8000).client()
+    session = {"Authorization": f"Bearer {TOKEN}"}
+    key = ed25519.Ed25519PrivateKey.generate()
+    paired = client.post("/api/_web/device", headers=session, json={"name": "phone"}).json()
+    device = {"Authorization": f"Bearer {paired['token']}"}
+    registration = _registration(b64(key.public_key().public_bytes_raw()))
+    assert client.post("/api/system/notify/push-register", headers=device, json=registration).status_code == 200
+    path = "/api/_web/device-action/push-off"
+
+    def leave(signer: ed25519.Ed25519PrivateKey) -> int:
+        signed = signed_headers(signer, DEVICE, "POST", path, b"{}", int(time.time()), secrets.token_urlsafe(16))
+        return client.post(path, content=b"{}", headers=signed).status_code
+
+    assert leave(ed25519.Ed25519PrivateKey.generate()) == 401
+    assert client.get("/api/system/notify/push", headers=session).json()["devices"]
+    assert leave(key) == 200
+    assert client.get("/api/system/notify/push", headers=session).json()["devices"] == []
+    assert client.get("/api/lifecycle", headers=device).status_code == 200, "the pairing itself stays: one tap signs in"

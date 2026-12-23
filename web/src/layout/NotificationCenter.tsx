@@ -13,7 +13,7 @@ import {
   Stethoscope,
   X,
 } from "lucide-react";
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { useNavigate } from "react-router";
 import type { SchemaNotice } from "@/api/client";
 import { useNotices } from "@/api/queries";
@@ -26,6 +26,7 @@ import { PaneAction, PaneTitle } from "@/components/PaneActions";
 import { useNoticeLook } from "@/heinzel/useNoticeLook";
 import { t } from "@/i18n";
 import { isLocalServer } from "@/lib/browser";
+import { usePaneFocus } from "@/lib/paneFocus";
 import { cn } from "@/lib/utils";
 import { zoneTime } from "@/lib/zoneTime";
 import { useDesktopState } from "@/notifications/desktop";
@@ -120,6 +121,8 @@ export function NotificationPanel({ onClose, navOpen }: { onClose: () => void; n
   const [seen, markSeen] = useSeen();
   const [kind, setKind] = useState<SchemaNotice["kind"] | "all">("all");
   const navigate = useNavigate();
+  const box = useRef<HTMLElement>(null);
+  usePaneFocus({ open: true, pane: box, onClose });
   const list = (notices.data?.notices ?? []).filter((notice) => kind === "all" || notice.kind === kind);
   const lookOf = useNoticeLook(notices.data?.notices ?? []);
   // Ids are strings that sort by time; the last one sorted is the newest.
@@ -148,9 +151,9 @@ export function NotificationPanel({ onClose, navOpen }: { onClose: () => void; n
     // A pane over the window, so in the desktop app it starts under the title bar row (0 in a browser): its header
     // never meets the traffic lights or the row's drag region, and it claims no-drag (data-pane, index.css).
     <section
+      ref={box}
       aria-label={t("notify.title")}
       data-pane
-      onKeyDown={(event) => event.key === "Escape" && onClose()}
       className={cn(
         "absolute top-[calc(var(--hz-safe-area-top,env(safe-area-inset-top,0px))+var(--titlebar-height,0px))] bottom-[var(--hz-safe-area-bottom,env(safe-area-inset-bottom,0px))] z-(--layer-popover) flex w-[min(26rem,calc(100%-3.5rem))] flex-col border-r border-border bg-popover shadow-2xl",
         navOpen

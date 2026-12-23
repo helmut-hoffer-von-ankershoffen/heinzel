@@ -30,6 +30,7 @@ from heinzel.modules.system.notify._device_action import (
 from heinzel.modules.system.notify._native import Native
 from heinzel.modules.system.notify._push import FEATURE, PushDevice, Pusher, RelayAnswer, b64
 from heinzel.modules.system.notify._push import signed_headers as relay_headers
+from heinzel.services.core._attention import CountdownAlert
 
 pytestmark = pytest.mark.unit
 
@@ -305,6 +306,45 @@ def test_stop_pushing_to_this_device_revokes_the_key(world):
     world.register()
     world.service.push_unregister(DEVICE)
     assert _refused(world, world.headers()).reason == "unknown device"
+
+
+@pytest.mark.parametrize("scopes", [("notice.reply",), ("attention",)])
+def test_a_phone_that_signed_out_is_forgotten_and_gets_no_reminder(world, scopes):
+    """The app asks once it can, maybe days later: whatever its key may do, it may take its own address away."""
+    asked: list[str] = []
+
+    class Watched(Relay):
+        def push(self, *args: object, **values: object) -> RelayAnswer:
+            asked.append("push")
+            return RelayAnswer.SENT
+
+        def delete_route(self, route: str) -> RelayAnswer:
+            asked.append("delete")
+            return RelayAnswer.SENT
+
+    def step(offset: int) -> CountdownAlert:
+        due = world.clock.stamp + offset * 60
+        return CountdownAlert(object="a1b2c3d4", offset=offset, due=due, title="Mina", body="Review now.", sound="tap")
+
+    def leave(body: bytes = b"{}") -> Answer:
+        path = PATH.replace("reply", "push-off")
+        return world.service.device_action("push-off", world.headers(path=path, body=body), b"{}")
+
+    world.service.pusher.relay = Watched
+    world.register(scopes)
+    assert world.service.push_countdown(step(-5)) == 1
+    world.service.push_feature = lambda: False  # switched off meanwhile: leaving works all the same
+    assert leave(b"{ }")[0] == 401, "only what its key signed"
+    assert leave() == (200, {"status": "off"})
+    world.service.push_feature = lambda: True
+    assert asked == ["push", "delete"]
+    assert world.service.push_countdown(step(-2)) == 0
+    assert asked == ["push", "delete"]
+    assert world.service.pusher.devices() == []
+    assert world.service.pusher.removed() == [], "signed in again, it may register"
+    assert leave()[0] == 401, "said twice: nothing left to forget"
+    world.register(scopes)
+    assert world.service.push_countdown(step(-1)) == 1
 
 
 def test_a_key_unused_for_thirty_days_is_dropped(world):

@@ -38,10 +38,7 @@ class SignedSource(ReleaseSource):
         """From the signed file when this hz knows a key: only the releases it names now. Else from GitHub's list."""
         signed = self._signed.read(timeout)
         if signed is not None:
-            named = [*signed.named(channel), *([] if signed.channels.stable is None else [signed.channels.stable])]
-            older = [item for item in named if Version(item.version) < Version(below) and item.published_at <= until]
-            newest = max(older, key=lambda item: Version(item.version), default=None)
-            return None if newest is None else newest.wheel_release()
+            return signed.older(channel, below, until)
 
         def fits(item: object) -> bool:
             release = cast("dict[str, object]", item) if isinstance(item, dict) else {}

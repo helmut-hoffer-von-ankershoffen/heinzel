@@ -9,10 +9,10 @@ import logging
 import socket
 import sys
 import threading
-from collections.abc import Callable, MutableMapping
+from collections.abc import Callable
 from pathlib import Path
 from types import ModuleType
-from typing import TYPE_CHECKING, Protocol, cast
+from typing import TYPE_CHECKING, cast
 
 from heinzel.heads.web._resume import accept, offer
 from heinzel.heads.web._self_heal import change_left, heal_command, healing
@@ -23,7 +23,6 @@ from heinzel.kernel._logging import log_event
 from heinzel.services.core._activity import sampling
 from heinzel.services.core._error_kind import broke
 from heinzel.services.install import _replaced_files, _start_check
-from heinzel.services.install._bytecode import web_cache
 
 if TYPE_CHECKING:
     from heinzel.heads.web._auto_update import AutoUpdater
@@ -175,30 +174,6 @@ class _Handover:
         except BaseException:
             web.os.close(reader)
             raise
-
-
-class _Bytecode(Protocol):
-    """Where an interpreter writes compiled modules: `sys` itself, or a fake in tests."""
-
-    pycache_prefix: str | None
-
-
-PYCACHE = "PYTHONPYCACHEPREFIX"
-"""Where Python keeps compiled modules; the service's restart exec and the children it starts inherit it."""
-
-
-def keep_bytecode_in_cache(cache_dir: Path, process: _Bytecode, environ: MutableMapping[str, str]) -> Path:
-    """Write this process's compiled modules under `cache_dir`, never into the installed tool (qqnoi).
-
-    The supervised server keeps running while the tool is replaced. Its first import of a module writes that module's
-    `__pycache__` into the tool's `lib`, and `uv tool install --force` then failed to remove the folder ("Directory not
-    empty"). From here on this process writes its bytecode under the cache folder; the restart exec and every child
-    take the folder from the environment (the launcher's isolated `-I` start ignores it, so this sets it itself).
-    """
-    folder = web_cache(cache_dir)
-    process.pycache_prefix = str(folder)
-    environ[PYCACHE] = str(folder)
-    return folder
 
 
 def serve(  # noqa: PLR0913 - the options of `hz ui serve`, one lifecycle

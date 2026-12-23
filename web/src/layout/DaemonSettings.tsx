@@ -1,5 +1,5 @@
 import { Check, Download, Pause, Play, RefreshCw, RotateCw, Trash2, X } from "lucide-react";
-import { useState } from "react";
+import { useRef, useState } from "react";
 import { type DaemonAction, useChangeDaemon, useDaemonStatus } from "@/api/daemon";
 import { useExpert } from "@/api/queries";
 import { Loaded } from "@/components/common";
@@ -8,6 +8,7 @@ import { PaneAction, PaneActions } from "@/components/PaneActions";
 import { t } from "@/i18n";
 import { DAEMON_RESTART } from "@/lib/operationCalls";
 import { requestOperation, restartOutcomeUnconfirmed, useOperationRun } from "@/lib/operationRun";
+import { usePaneFocus } from "@/lib/paneFocus";
 
 type Action = DaemonAction;
 
@@ -20,6 +21,8 @@ export function DaemonSettings() {
   const restartUnconfirmed = restartOutcomeUnconfirmed(operation);
   const expert = useExpert();
   const [pending, setPending] = useState<Action | null>(null);
+  const question = useRef<HTMLDivElement>(null);
+  usePaneFocus({ open: pending !== null, pane: question, onClose: () => setPending(null) });
   const label = (action: Action) => t(`daemon.${action}`);
   const ask = (action: Action) => {
     change.reset();
@@ -136,15 +139,10 @@ export function DaemonSettings() {
       <OperationDialog />
       {pending && (
         <div
+          ref={question}
           role="alertdialog"
           aria-label={t("daemon.confirm", { action: label(pending) })}
           className="space-y-3 rounded-xl border border-border p-3"
-          onKeyDown={(event) => {
-            if (event.key === "Escape") {
-              event.stopPropagation();
-              setPending(null);
-            }
-          }}
         >
           <p>{t("daemon.confirm", { action: label(pending) })}</p>
           {(pending === "install" || pending === "uninstall") && <p>{t("daemon.persistenceHint")}</p>}

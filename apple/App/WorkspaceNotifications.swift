@@ -147,6 +147,18 @@ final class WorkspaceNotifications: NSObject, UNUserNotificationCenterDelegate {
         return endpoint.owns(destination)
     }
 
+    /// The page is about to be made anew: it goes back to where it was, as to the place of a tapped notification.
+    func keepPlace(_ url: URL, for endpoint: Endpoint) {
+        guard openedRoute == nil, endpoint.owns(url), var parts = URLComponents(url: url, resolvingAgainstBaseURL: true)
+        else { return }
+        (parts.scheme, parts.host, parts.port, parts.fragment) = (nil, nil, nil, nil)
+        guard let path = parts.string, path.hasPrefix("/"), path != "/" else { return }
+        openedRoute = (scope(for: endpoint), path)
+    }
+
+    /// The workspace a tapped notification belongs to, until its page took the path.
+    var openedScope: String? { openedRoute?.scope }
+
     func takeOpenedPath(for endpoint: Endpoint) -> String? {
         guard let selection = openedRoute, selection.scope == scope(for: endpoint) else { return nil }
         openedRoute = nil

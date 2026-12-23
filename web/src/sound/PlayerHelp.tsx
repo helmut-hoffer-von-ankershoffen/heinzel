@@ -7,6 +7,7 @@ import { createPortal } from "react-dom";
 import { AnchoredPopover } from "@/components/AnchoredPopover";
 import { PaneActions } from "@/components/PaneActions";
 import { t } from "@/i18n";
+import { focusReturns } from "@/lib/paneFocus";
 import { cn } from "@/lib/utils";
 
 const CLOSE_DELAY = 200;
@@ -21,7 +22,6 @@ export function PlayerHelp({ attention, children, actions, inHeader = false, ope
   const wrapper = useRef<HTMLSpanElement>(null);
   const trigger = useRef<HTMLButtonElement>(null);
   const pane = useRef<HTMLDivElement>(null);
-  const returning = useRef(false);
   const id = useId();
   const open = hovered || focused || pinned;
   useEffect(() => {
@@ -51,6 +51,11 @@ export function PlayerHelp({ attention, children, actions, inHeader = false, ope
     window.clearTimeout(timer.current);
     timer.current = window.setTimeout(() => setHovered(false), CLOSE_DELAY);
   };
+  const close = () => {
+    setHovered(false);
+    setFocused(false);
+    setPinned(false);
+  };
   const label = t("sound.playbackHelp");
   return (
     // biome-ignore lint/a11y/noStaticElementInteractions: hover and focus only preview what the button opens on click
@@ -60,7 +65,7 @@ export function PlayerHelp({ attention, children, actions, inHeader = false, ope
       onMouseEnter={enter}
       onMouseLeave={leave}
       onFocus={() => {
-        if (!returning.current) setFocused(true);
+        if (!focusReturns()) setFocused(true);
       }}
       onBlur={(event) => {
         const next = event.relatedTarget as Node | null;
@@ -79,17 +84,7 @@ export function PlayerHelp({ attention, children, actions, inHeader = false, ope
             event.preventDefault();
             trigger.current?.focus();
           }
-          return;
         }
-        if (event.key !== "Escape") return;
-        event.stopPropagation();
-        setHovered(false);
-        setFocused(false);
-        setPinned(false);
-        // Focus goes back to the button without reopening the pane it just closed.
-        returning.current = true;
-        trigger.current?.focus();
-        returning.current = false;
       }}
     >
       <button
@@ -97,11 +92,8 @@ export function PlayerHelp({ attention, children, actions, inHeader = false, ope
         type="button"
         onClick={() => {
           // Hover (or a touch's emulated hover) has already opened it: a click pins it, a second click closes it.
-          if (pinned) {
-            setPinned(false);
-            setHovered(false);
-            setFocused(false);
-          } else setPinned(true);
+          if (pinned) close();
+          else setPinned(true);
         }}
         aria-expanded={open}
         aria-controls={open ? id : undefined}
@@ -133,6 +125,9 @@ export function PlayerHelp({ attention, children, actions, inHeader = false, ope
             <AnchoredPopover
               anchor={trigger}
               contentRef={pane}
+              // Hover and focus only preview it: the focus goes in with the click that pins it.
+              onClose={close}
+              into={pinned ? "pane" : "none"}
               id={id}
               role="region"
               aria-label={label}

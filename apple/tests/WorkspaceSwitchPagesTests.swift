@@ -243,6 +243,11 @@ import WebKit
             precondition(restored == true)
             let draft = try await view.evaluateJavaScript("location.pathname + ' ' + document.querySelector('textarea').value") as? String
             precondition(fixture.tabs[0] === view && draft == "/draft An unsent note")
+            let written = await WorkspaceWebSession.unsentText(in: view)
+            precondition(written == true, "the page has a text nobody sent")
+            _ = try await view.evaluateJavaScript("document.querySelector('textarea').value = ' '")
+            let blank = await WorkspaceWebSession.unsentText(in: view)
+            precondition(blank == false, "nothing written")
             return
         }
         host.layoutSubtreeIfNeeded()

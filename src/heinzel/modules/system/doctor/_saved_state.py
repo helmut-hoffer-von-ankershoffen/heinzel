@@ -15,7 +15,7 @@ NAMED = 3
 """How many files a message names before it says "and more"."""
 LIMIT = 20_000
 """How many entries one look walks at most."""
-LIST_SUFFIXES = (".json", ".jsonl", ".txt")
+LIST_SUFFIXES = (".json", ".jsonl", ".txt", ".done")
 """The files that are read once to see that they can be: hz's lists. Caches and wheels are not."""
 MAX_LIST = 8 * 1024 * 1024
 """A list larger than this is not read; only its rights are looked at."""

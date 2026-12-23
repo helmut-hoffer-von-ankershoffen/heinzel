@@ -121,6 +121,22 @@ def by(name: str | None, address: str) -> Participant:
 
 
 @pytest.mark.parametrize("act", ["late", "tell", "decline"])
+@pytest.mark.parametrize("title", ["the same", "Budget"])
+def test_a_message_is_never_offered_for_the_meeting_that_took_the_place_of_the_one_shown(world, act, title):
+    """The first click sent nothing, but offered the same words for the other meeting, and the second one sent them."""
+    item, draft = ask(world, act)
+    changed = {"id": "in-its-place"} | ({} if title == "the same" else {"title": title})
+    world.events[1] = world.events[1].model_copy(update=changed)
+
+    refused = approve(world, item, draft)
+
+    body = refused.json()
+    assert (refused.status_code, body.get("draft")) == (409, None)
+    assert approve(world, body.get("object") or item, draft).status_code == 409
+    assert went(world) == 0
+
+
+@pytest.mark.parametrize("act", ["late", "tell", "decline"])
 @pytest.mark.parametrize("name", [None, "Jonas Example"])
 def test_another_organiser_behind_the_same_words_is_asked_again(world, act, name):
     first, second = by(name, "one@example.com"), by(name, "two@example.com")

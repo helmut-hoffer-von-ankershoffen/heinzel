@@ -466,8 +466,7 @@ if (process.argv[1]?.endsWith("/footer.mjs")) {
     await page.setViewportSize({ width: 1440, height: 900 });
     // Narrow-layout proof folds navigation by design; the existing layer probe starts with a docked player.
     await page.evaluate(() => localStorage.setItem("hz.nav.open", "true"));
-    // The layer probe closes panes with Escape after a click; WebKit does not focus a clicked button, so it is Chromium's.
-    const layers = inWebKit ? null : await verifyLayers(page, shots, !!shots);
+    const layers = await verifyLayers(page, shots, !!shots);
     console.log(JSON.stringify({ native, layers, browser: browser.version() }));
   } finally {
     await browser.close();

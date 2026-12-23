@@ -1,5 +1,5 @@
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
-import { act, render, screen, waitFor, within } from "@testing-library/react";
+import { act, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { MemoryRouter, useLocation } from "react-router";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
@@ -688,6 +688,40 @@ it("scrolls notices, events and actions together on a short screen, under the ti
   expect(area.querySelector(".overflow-y-auto")).toBeNull(); // no second scroller inside it
   expect(area).toContainElement(await screen.findByRole("link", { name: "Notification settings" }));
   expect(area).not.toContainElement(screen.getByRole("button", { name: "Close calendar" }));
+});
+
+it("scrolls the whole panel as one while the keyboard is open, so that no action ends outside it", async () => {
+  document.documentElement.dataset.keyboardOpen = "true";
+  try {
+    agenda(agendaEvents, { enabled: false });
+    const event = (await screen.findByText("Standup")) as HTMLElement;
+    const area = event.closest("[data-calendar-scroll]") as HTMLElement;
+    expect(document.querySelectorAll("[data-calendar-scroll]")).toHaveLength(1);
+    expect(area).toHaveClass("overflow-y-auto", "min-h-0", "flex-1");
+    expect(area).toContainElement(await screen.findByRole("link", { name: "Notification settings" }));
+  } finally {
+    delete document.documentElement.dataset.keyboardOpen;
+  }
+});
+
+it("keeps the field being typed in within sight while the keyboard is open", async () => {
+  document.documentElement.dataset.keyboardOpen = "true";
+  const scroll = vi.fn();
+  const original = Element.prototype.scrollIntoView;
+  Element.prototype.scrollIntoView = scroll;
+  try {
+    agenda(agendaEvents, { enabled: false });
+    const area = (await screen.findByText("Standup")).closest("section[aria-label]") as HTMLElement;
+    const field = document.createElement("input");
+    area.append(field);
+    scroll.mockClear();
+    fireEvent.input(field, { target: { value: "Berlin" } });
+    expect(scroll).toHaveBeenCalledWith({ block: "nearest" });
+    expect(scroll.mock.contexts.at(-1)).toBe(field);
+  } finally {
+    Element.prototype.scrollIntoView = original;
+    delete document.documentElement.dataset.keyboardOpen;
+  }
 });
 
 it("pages weeks in the sidebar, and returns to this week and scrolls Today to the top", async () => {

@@ -181,6 +181,9 @@ struct WidgetCredentialStore {
     static let activationChanged = Notification.Name("HeinzelWidgetActivationChanged")
     static let preparationRecovered = Notification.Name("HeinzelWidgetPreparationRecovered")
     static let receiptRetired = Notification.Name("HeinzelWidgetReceiptRetired")
+    /// A renewal that got no answer is taken up again by the open page: the connection or the person is back, or the
+    /// countdown cannot be read without it.
+    static let resumeRenewal = Notification.Name("HeinzelWidgetResumeRenewal")
     let catalogURL: URL
     let keychain: any WidgetCredentialKeychain
 
@@ -209,6 +212,18 @@ struct WidgetCredentialStore {
               let writerToken = ActivityCatalog.refreshToken(url: catalogURL),
               ActivityCatalog.activation(url: catalogURL) == activation else { return nil }
         return WidgetCredentialCapture(activation: activation, credential: credential, writerToken: writerToken)
+    }
+
+    /// The credential a renewal is about to replace, while the renewal is under way: `capture` is nil then, and the
+    /// countdown still has to be read. Nothing is published for the widgets with it.
+    func replaced(now: Date = .now) -> (credential: WidgetCredential, scope: String?)? {
+        guard let pending = ActivityCatalog.pendingEnrollment(url: catalogURL),
+              case .data(let data) = keychain.readStatus(),
+              let credential = try? JSONDecoder().decode(WidgetCredential.self, from: data),
+              credential.valid(at: now), credential.endpoint == pending.previous.endpoint,
+              credential.workspaceID == pending.previous.workspaceID,
+              credential.generation == pending.previous.credentialGeneration else { return nil }
+        return (credential, pending.previous.scope)
     }
 
     /// Metadata for renewal only; never authorizes a widget request.
