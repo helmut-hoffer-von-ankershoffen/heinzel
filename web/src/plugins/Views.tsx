@@ -7,11 +7,15 @@ import { useLocation } from "react-router";
 import { api, type SchemaOperationCall, unwrap } from "@/api/client";
 import { readDeadline, timedOut } from "@/api/deadline";
 import { keys } from "@/api/keys";
+import { ReadError, standing } from "@/api/standing";
 import { token } from "@/api/token";
 import { type Effect, useEffectRunner } from "@/components/Contributions";
+import { NotFresh } from "@/components/common";
 import { PaneAction, PaneActions, PaneTitle } from "@/components/PaneActions";
 import { SettingsShortcut } from "@/components/SettingsShortcut";
 import { Button } from "@/components/ui/button";
+import { t } from "@/i18n";
+import { clock } from "@/layout/agendaModel";
 import { openLink } from "@/lib/openLink";
 import { confirmOperation, LONG_FORM_VALUE, plainCall, saveOnClickChosen, writeRunning } from "@/lib/operationRun";
 import { NotFound } from "@/pages/Profile";
@@ -289,7 +293,7 @@ export function InstalledView({
       for (const [name, value] of Object.entries(entry.source.query)) url.searchParams.set(name, String(value));
       const headers = { Authorization: `Bearer ${token() ?? ""}` };
       const response = await fetch(new Request(url, { headers, signal: readDeadline(signal) }));
-      if (!response.ok) throw new Error("View source is unavailable");
+      if (!response.ok) throw new ReadError(response.status, "View source is unavailable");
       return response.json();
     },
     refetchInterval: entry.refresh * 1000,
@@ -354,7 +358,10 @@ export function InstalledView({
   };
   const ask = (call: SchemaOperationCall): Promise<unknown> => start(call, gesture.take(visibleRef.current));
   const Component = component.data;
-  if (entry.problem || component.error || data.error)
+  // One failed refresh never takes the page away: it stays with its last data, says since when, and asks again at the
+  // next refresh. Only a view that never had any data shows its fallback, or one whose sign-in is refused.
+  const { shown, since } = standing(data);
+  if (entry.problem || component.error || (data.error && !shown))
     return (
       <ViewPlaceholder
         failed
@@ -373,6 +380,7 @@ export function InstalledView({
   if (!Component) return <ViewPlaceholder title={entry.title} onRetry={() => void component.refetch()} />;
   return (
     <ViewBoundary key={entry.bundle} fallback={entry.fallback}>
+      {since !== null && ["page", "panel", "settings"].includes(entry.slot) && <NotFresh since={since} />}
       {/* Only the person's own press of a control in the view counts as asking for one write (ADR 0186). */}
       <div className="contents" {...gesture.handlers}>
         <Component
@@ -399,6 +407,12 @@ export function InstalledView({
           }}
         />
       </div>
+      {/* A sidebar entry is a line or two: a mark over it would cover it, so its line stands below. */}
+      {since !== null && entry.slot === "sidebar" && !compact && (
+        <p role="status" className="px-2.5 text-xs text-muted-foreground">
+          {t("view.notFresh", { time: clock(since, null) })}
+        </p>
+      )}
       {effects.dialog}
       <SaveToast saving={saving} onClose={closeToast} />
     </ViewBoundary>

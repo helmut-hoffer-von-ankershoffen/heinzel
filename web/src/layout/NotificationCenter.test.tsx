@@ -40,6 +40,13 @@ describe("The notification center", () => {
     expect(screen.queryByText("Meeting starts soon")).not.toBeInTheDocument();
   });
 
+  it("says that the list could not be read instead of that there is nothing", async () => {
+    mockApi({ ...shell, "/api/system/doctor": doctor, "/api/system/daemon/jobs": [] });
+    renderAt("/doctor?panel=notifications");
+    expect(await screen.findByText(/Your notifications could not be read/, undefined, { timeout: 5000 })).toBeVisible();
+    expect(screen.queryByText(/Nothing yet/)).not.toBeInTheDocument();
+  });
+
   it("labels and filters scheduled Heinzel check-ins", async () => {
     mockApi({
       ...shell,

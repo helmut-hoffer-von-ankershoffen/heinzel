@@ -4,6 +4,7 @@ import importlib.util
 import inspect
 import re
 import tomllib
+import unicodedata
 from pathlib import Path
 from typing import Annotated, get_args, get_origin
 from urllib.parse import quote
@@ -55,6 +56,36 @@ def test_relative_links_resolve(document):
     links = [target for target in _relative_links(document) if "[[" not in target and target not in GITHUB_ROUTES]
     broken = [target for target in links if not exists(target)]
     assert not broken, f"{document.relative_to(REPO)} links to missing files: {broken}"
+
+
+def _slug(heading: str) -> str:
+    """The id a renderer gives a heading: lowercase words joined by hyphens, without code marks, links or symbols."""
+    text = re.sub(r"\[([^\]]*)\]\([^)]*\)", r"\1", heading.replace("`", ""))
+    text = re.sub(r"<[^>]+>", "", text).replace("*", "")
+    text = unicodedata.normalize("NFKD", text).encode("ascii", "ignore").decode().lower()
+    return re.sub(r"[-\s]+", "-", re.sub(r"[^\w\s-]", "", text).strip())
+
+
+def _anchors(path: Path) -> set[str]:
+    text = re.sub(r"```.*?```", "", path.read_text(encoding="utf-8"), flags=re.DOTALL)
+    found = {_slug(heading) for heading in re.findall(r"^#{1,6}\s+(.*?)\s*#*$", text, flags=re.MULTILINE)}
+    return found | set(re.findall(r'\bid="([^"]+)"', text))
+
+
+@pytest.mark.parametrize("document", MARKDOWN, ids=lambda p: str(p.relative_to(REPO)))
+def test_link_anchors_resolve(document):
+    """A link such as `PAGE.md#heading` needs that heading in the page, or the reader lands at its top."""
+    text = re.sub(r"```.*?```", "", document.read_text(encoding="utf-8"), flags=re.DOTALL)
+    text = re.sub(r"`[^`\n]*`", "", text)
+    broken = []
+    for target in LINK.findall(text):
+        path, _, anchor = target.partition("#")
+        if not anchor or "[[" in target or re.match(r"^[a-z]+:", path):
+            continue
+        page = document.parent / path if path else document
+        if page.suffix == ".md" and page.is_file() and anchor not in _anchors(page):
+            broken.append(target)
+    assert not broken, f"{document.relative_to(REPO)} links to missing headings: {broken}"
 
 
 @pytest.mark.parametrize("root", [REPO, REPO / "template"], ids=["heinzel", "template"])

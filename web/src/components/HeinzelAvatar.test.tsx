@@ -203,6 +203,13 @@ describe("HeinzelAvatar", () => {
     expect(getByRole("img", { name: "Pip, working, wearing sunglasses, wearing a scarf" })).toBeInTheDocument();
   });
 
+  it("ends a small figure at its lower edge, so no body hangs over the text below", () => {
+    const { container, rerender } = render(<HeinzelAvatar view="bust" />);
+    expect(container.querySelector("svg")).toHaveClass("[clip-path:inset(-60%_-60%_0_-60%)]");
+    rerender(<HeinzelAvatar />);
+    expect(container.querySelector("svg")).not.toHaveClass("[clip-path:inset(-60%_-60%_0_-60%)]");
+  });
+
   it("shows the whole figure by default and the same drawing's bust for small slots", () => {
     const { container, rerender } = render(<HeinzelAvatar age="young" />);
     expect(container.querySelector("svg")).toHaveAttribute("viewBox", viewBox("young", "full"));
