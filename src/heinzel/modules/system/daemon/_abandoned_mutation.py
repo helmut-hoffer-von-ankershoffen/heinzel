@@ -291,6 +291,14 @@ def _orphan(daemon: Path, observe: Callable[[], Evidence]) -> Orphan | None:
     return None if reason is None else Orphan(marker, owner, evidence, reason, _handover_request(daemon))
 
 
+def ended_half_way(state: Path, observe: Callable[[], Evidence]) -> bool:
+    """Whether a change left its marker and provably runs no more, whatever else it left."""
+    try:
+        return _orphan(state / "daemon", observe) is not None
+    except (OSError, HeinzelError):
+        return False
+
+
 def find_orphan(state: Path, installation: Installation, observe: Callable[[], Evidence]) -> Orphan | None:
     """The marker a standard reinstall may retire: its owner ended and no rollback copy or other change is pending.
 

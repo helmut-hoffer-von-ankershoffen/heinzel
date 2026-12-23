@@ -157,6 +157,12 @@ def load_everything() -> None:
         _loaded = True
 
 
+def load_before_change(prefix: Path) -> None:
+    """Load all of hz when this process runs from the tool in `prefix`, whose files are about to be replaced."""
+    if runs_from(prefix):
+        load_everything()
+
+
 def _load(name: str) -> None:
     try:
         importlib.import_module(name)
@@ -171,6 +177,7 @@ __all__ = [
     "changed",
     "files",
     "forget",
+    "load_before_change",
     "load_everything",
     "notice",
     "noticed",

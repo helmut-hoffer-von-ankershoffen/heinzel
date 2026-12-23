@@ -39,7 +39,9 @@ respect the person's current installation without inventing publisher trust or e
   that changed by it. Whoever imports a module for the first time writes it, for minutes after an update, so no
   reading counts it: neither the plain one, nor the strict one that compares inodes, nor a copy or a put-back. Of a
   folder the strict one compares device, inode, mode and owner; its entries, and every file with its times, still
-  count. As before, compiled code is not proven: this is evidence against accidents (amended 23 Dec).
+  count. As before, compiled code in a `__pycache__` is not proven: this is evidence against accidents. A compiled file
+  anywhere else counts like every other file, here and in the later proof: Python loads it as a module without a
+  source and never writes one there (amended 23 Dec).
 - The record is bound to the verified prefix and written atomically as a private regular file. Reading or checking
   it never creates or refreshes it. A missing record is never adopted. A changed one is adopted only from the proof
   below, never silently: with a receipt, and otherwise it stays as it is.
@@ -113,7 +115,13 @@ respect the person's current installation without inventing publisher trust or e
   says so and notes what it owes (`update-unproven.json`). The background service makes up for it with the proof below
   item 5, in its own loop, once an hour until it holds, also with automatic updates off; the web server's automatic
   check asks for it as well. A version or source that is not the selected
-  one is refused as before, and nothing of it is started (amended 23 Dec). Selections read before the lifecycle lock are compared again inside the lock before uv; a
+  one is refused as before, and nothing of it is started (amended 23 Dec).
+  A change that did end half way (its process was killed, the computer went down, or an hz up to 0.9.99rc34 gave up after
+  uv) leaves the token, and with it no job starts. Nobody has to ask for the repair: the background service does what
+  `hz system doctor fix` does for its gates, at its start and every five minutes, a copy of the old files first. Its unit
+  starts it beside the token, unlike the web server, whose launcher waits until the token is gone. A web server
+  started another way asks the doctor as soon as it answers, instead of after a minute. Both take a change for
+  left only when its process has provably ended, or its scope has for 30 minutes (amended 23 Dec). Selections read before the lifecycle lock are compared again inside the lock before uv; a
   changed receipt is reported for explicit review rather than retried with stale requirements.
   Automatic release decisions first compare host-inspected installed core version with the version in the running
   process; a mismatch requires a reload. The generation is checked again under the lifecycle lock before uv,

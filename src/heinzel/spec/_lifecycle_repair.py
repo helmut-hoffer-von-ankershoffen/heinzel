@@ -62,6 +62,8 @@ class LifecycleRepair:
     watch: Callable[[], list[str]] | None = None
     """What the background watcher looks at every few minutes (`hz system doctor heal`): the problems, in plain words,
     that warrant the automatic repairs; empty when the background services are healthy. None: nothing to watch."""
+    left: Callable[[], bool] | None = None
+    """Whether an installation change ended half way, its process provably gone: then the repair need not wait."""
 
 
 # The kernel path stays the home of every class and function (pickles, resident processes).

@@ -15,12 +15,13 @@ from types import ModuleType
 from typing import TYPE_CHECKING, Protocol, cast
 
 from heinzel.heads.web._resume import accept, offer
-from heinzel.heads.web._self_heal import heal_command, healing
+from heinzel.heads.web._self_heal import change_left, heal_command, healing
 from heinzel.heads.web._shutdown import Stopping, restart_deadline
 from heinzel.kernel import HeinzelError, installation_mutation_pending
 from heinzel.kernel._logging import log_event
 from heinzel.services.core._activity import sampling
 from heinzel.services.install import _replaced_files, _start_check
+from heinzel.services.install._bytecode import web_cache
 
 if TYPE_CHECKING:
     from heinzel.heads.web._auto_update import AutoUpdater
@@ -186,7 +187,7 @@ def keep_bytecode_in_cache(cache_dir: Path, process: _Bytecode, environ: Mutable
     empty"). From here on this process writes its bytecode under the cache folder; the restart exec and every child
     take the folder from the environment (the launcher's isolated `-I` start ignores it, so this sets it itself).
     """
-    folder = cache_dir.expanduser().absolute() / "pycache"
+    folder = web_cache(cache_dir)
     process.pycache_prefix = str(folder)
     environ[PYCACHE] = str(folder)
     return folder
@@ -295,7 +296,7 @@ def serve(  # noqa: PLR0913 - the options of `hz ui serve`, one lifecycle
         # A long-lived process: it shows where its CPU time goes, unless that is switched off (ADR 0184).
         with (
             sampling("web", kernel.settings.state_dir, enabled=kernel.settings.activity_sampling),
-            healing(lambda: heal_command(kernel), lambda: bool(server.started)),
+            healing(lambda: heal_command(kernel), lambda: bool(server.started), lambda: change_left(kernel)),
         ):
             server.run(sockets=[sock])
     finally:

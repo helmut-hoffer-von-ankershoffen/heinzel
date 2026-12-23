@@ -402,7 +402,10 @@ UNSETTLED = "Something kept writing into the installation while it was compared.
 
 
 def unproven_line(*, recorded: bool) -> str:
-    """After an update that runs but could not be compared: what that means, and what finishes it."""
+    """After an update that runs but could not be compared: what that means, and what finishes it.
+
+    The terminal knows it by these words (`_render.NOT_COMPARED`).
+    """
     line = "The update is installed, but hz could not compare its files yet, because something kept writing there."
     if not recorded:
         return line

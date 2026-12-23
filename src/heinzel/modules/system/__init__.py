@@ -59,7 +59,7 @@ from heinzel.modules.system._models import (
     UpdatePlan,
     UpdateResult,
 )
-from heinzel.modules.system._repair import lifecycle_repair
+from heinzel.modules.system._repair import finish_left, lifecycle_repair
 from heinzel.modules.system._service import GitHubReleases, SystemService, github_releases
 from heinzel.modules.system._startup_adoption import HISTORY
 from heinzel.modules.system._tools import render as render_tools_text
@@ -77,6 +77,7 @@ from heinzel.modules.system.updater._schedule_plugins import ScheduledPlugins
 from heinzel.modules.system.updater._trial import ready_trial
 from heinzel.modules.system.updater._trial_check import update_trial_checks
 from heinzel.modules.system.updater._update import UpdateService
+from heinzel.services.install._bytecode import web_cache
 from heinzel.services.install._channels import CANDIDATE_CHANNELS
 from heinzel.services.install._own_wheel import OwnWheel
 
@@ -130,6 +131,7 @@ def _update_service(installation: Installation, releases: ReleaseSource, kernel:
     plugins = kernel.resolve(PluginReleases) if kernel.provides(PluginReleases) else None
     daemon = kernel.resolve(DaemonAttestation) if kernel.provides(DaemonAttestation) else None
     installation.own_wheel = OwnWheel(kernel.settings.cache_dir)
+    installation.web_bytecode = web_cache(kernel.settings.cache_dir)
     return UpdateService(
         installation,
         releases,
@@ -585,14 +587,17 @@ def recover_announced(service: UpdateService, kernel: Kernel) -> bool:
 
 
 @module.operation(private=True, read_only=False, heads={"auto-update"}, audience="everyday")
-def prove_left(service: UpdateService) -> bool | None:
-    """Make up for the proof an update still owes (ADR 0108); null when none is due.
+def prove_left(service: UpdateService, kernel: Kernel) -> bool | None:
+    """Finish what an update left undone (ADR 0108); null when nothing is due, true when it is done.
 
-    True when it holds now. The web app's server asks at its automatic check while `hz system update` noted one: its
-    files are in place and run, but something kept writing into them while they were compared. Nothing is started or
-    changed but the record.
+    That is a change half way, or a proof still owed. The daemon asks from its loop, the web app's server at its
+    automatic check. A change whose process ended is finished as `hz system doctor fix` does it. A proof is owed when
+    `hz system update` noted that something kept writing into its files while they were compared: they are in place
+    and run, only the record is new.
     """
-    return service.prove_left(datetime.now(UTC))
+    finished = finish_left(kernel, lambda: recover_announced(service, kernel))
+    proven = service.prove_left(datetime.now(UTC))
+    return finished if proven is None else proven and finished is not False
 
 
 @module.health

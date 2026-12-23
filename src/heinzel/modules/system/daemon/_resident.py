@@ -105,6 +105,9 @@ class ResidentService:
     _starting_alone: Sequence[str] = ()
     _proof: "StartProof | None" = None
     """What this version's start still owes; the other question, whether a newer hz starts, is `_new_hz`'s."""
+    _owed: OwedProof | None = None
+    _finishing: bool = False
+    """Whether the jobs wait for a change that ended half way (`_owed`)."""
 
     if TYPE_CHECKING:
         _clock: Callable[[], datetime]
@@ -125,6 +128,7 @@ class ResidentService:
         def _begin_handover_observation(self) -> tuple[str, str, dict[str, int]] | None: ...
         def _settle_handover_locked(self, observed: tuple[str, str, dict[str, int]] | None, now: datetime) -> None: ...
         def _handover_pending(self) -> bool: ...
+        def change_left(self) -> bool: ...
         def _read_state(self, name: str) -> dict[str, str | int]: ...
         def _mode(self) -> str: ...
         def _unit_paths(self) -> list[Path]: ...
@@ -345,13 +349,12 @@ class ResidentService:
             stop.set()
 
         self._proof = StartProof(self, held) if manager_bound else None
-        owed = OwedProof(self._kernel, self.state_dir.parent, self._clock)
+        self._owed = OwedProof(self._kernel, self.state_dir.parent, self._clock, self.change_left)
         count = 0
         with Wakeups(drain) as wakeups:
             try:
                 while not stop.is_set() and (loops is None or count < loops):
                     delay = self._loop_once(scheduler, started, manager_bound=manager_bound)
-                    owed.look()
                     count += 1
                     if loops is not None and count >= loops:
                         break
@@ -456,7 +459,7 @@ class ResidentService:
             partial(self._consume_resume_requests, scheduler),
             partial(self._step, scheduler),
             partial(self._write_heartbeat, scheduler, started, manager_bound=manager_bound),
-            self._prove,  # beside the jobs, never before the first one
+            partial(self._beside, scheduler),  # never before the first job
         )
         waits: list[float] = []
         lacking: _replaced_files.RestartingError | None = None
@@ -475,8 +478,14 @@ class ResidentService:
         again = _start_check.SOON if start is None else _start_check.LATER
         return min([*waits, again.total_seconds()])
 
-    def _prove(self) -> float | None:
-        """Look whether the proof of this version's start is done; the seconds until the next look, None without one."""
+    def _beside(self, scheduler: Scheduler) -> float | None:
+        """Look at what an update left and at the proof of this version's start; the seconds until the next look."""
+        waited, self._finishing = self._finishing, self._owed is not None and self._owed.look()
+        if self._finishing:  # a change that ended half way: the jobs wait for it, and the proof as well
+            return PROOF_LOOK
+        if waited:
+            scheduler.admit_again()
+            return 0.0
         if self._proof is None:
             return None
         if not self._proof.settled():

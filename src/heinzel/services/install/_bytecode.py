@@ -15,16 +15,27 @@ from collections.abc import Callable, Iterable
 from pathlib import Path, PurePosixPath
 
 CACHE = "__pycache__"
+
+
+def web_cache(cache_dir: Path) -> Path:
+    """Where the supervised web server keeps its compiled modules: never in the tool it outlives (qqnoi)."""
+    return cache_dir.expanduser().absolute() / "pycache"
+
+
 _COMPILED = (".pyc", ".pyo")
+_WRITTEN = re.compile(r".+\.py[co](\.\d+)?")
 AGAIN = (0.2, 1.0, 3.0)
 """Seconds before each further run of a uv command that stumbled over bytecode."""
 _IN_THE_WAY = re.compile(r"failed to remove directory\s+`[^`]*__pycache__`:\s+Directory not empty")
-_WRITING = re.compile(r".+\.py[co]\.\d+")
 
 
 def is_bytecode(folder: str, name: str) -> bool:
-    """Whether `name` in `folder` is compiled code, or in `__pycache__` the file Python is writing it into."""
-    return name.endswith(_COMPILED) or (PurePosixPath(folder).name == CACHE and _WRITING.fullmatch(name) is not None)
+    """Whether `name` in `folder` is what Python writes by itself: compiled code, or the file it writes it into first.
+
+    Only in a `__pycache__`. Python loads a compiled file anywhere else as a module of its own, without a source, and
+    never writes one there: it counts like every other file.
+    """
+    return PurePosixPath(folder).name == CACHE and _WRITTEN.fullmatch(name) is not None
 
 
 def same_entries(directory: int, names: Iterable[str], ignored: Callable[[str], bool]) -> bool:
@@ -66,8 +77,9 @@ def _gone_bytecode(source: str, _target: str, why: str) -> bool:
 
 
 def without_bytecode(folder: str, names: Iterable[str]) -> set[str]:
-    """For `shutil.copytree`: every trace of compiled code."""
-    return {name for name in names if name == CACHE or is_bytecode(folder, name)}
+    """For `shutil.copytree`: every trace of compiled code, wherever it lies."""
+    del folder
+    return {name for name in names if name == CACHE or name.endswith(_COMPILED)}
 
 
 def undisturbed(run: Callable[[], subprocess.CompletedProcess[str]]) -> subprocess.CompletedProcess[str]:

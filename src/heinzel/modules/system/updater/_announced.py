@@ -248,8 +248,7 @@ class ToolSnapshot:
         if discard and os.path.lexists(self._proof):
             msg = "An unfinished automatic update needs verified recovery."
             raise HeinzelError(msg)
-        if _replaced_files.runs_from(self.prefix):
-            _replaced_files.load_everything()  # another hz comes back beneath this process
+        _replaced_files.load_before_change(self.prefix)  # another hz comes back beneath this process
         self.aside.mkdir(mode=0o700, exist_ok=True)
         sync_directory(self.aside.parent)
         moved_in = self.aside / MOVED_ASIDE
@@ -257,6 +256,7 @@ class ToolSnapshot:
             if os.path.lexists(self.prefix / MOVED_ASIDE):
                 msg = "The installed tool contains the reserved automatic update phase name."
                 raise HeinzelError(msg)
+            self.prefix.mkdir(exist_ok=True)  # uv deletes the whole folder when it can't finish a new environment
             for entry in sorted(self.prefix.iterdir()):
                 if entry.name not in KEPT:
                     entry.rename(self.aside / entry.name)

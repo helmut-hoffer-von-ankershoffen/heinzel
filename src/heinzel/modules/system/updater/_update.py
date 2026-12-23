@@ -307,13 +307,6 @@ class UpdateService(UpdateChannels):
         except AdoptionDeferredError as exc:
             raise DownloadFailedError from exc
 
-    def _is_still(self, before: "Before") -> bool:
-        """Whether the tool folder is untouched since `before`; doubt counts as changed."""
-        try:
-            return self._installation.startup_fingerprint() == before.generation
-        except (HeinzelError, OSError):
-            return False
-
     def _chosen(self, announced: Announcement, current: str) -> "tuple[Announcement, Selection] | AnnouncedUpdate":
         """The news to install and what goes into uv for it, or why nothing is installed."""
         rest = self._without_released(announced, current)

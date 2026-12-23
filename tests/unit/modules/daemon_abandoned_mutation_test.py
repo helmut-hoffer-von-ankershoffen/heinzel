@@ -1028,3 +1028,50 @@ def test_retry_after_moving_completed_request_preserves_its_evidence(service, mo
         assert service._recover_abandoned_mutation() is not None
         assert not _marker(service).exists()
         assert _receipts(service) == [receipt | {"status": "archived"}]
+
+
+# The daemon and the web server finish it by themselves ----------------------------------------------------------------
+
+
+def test_only_a_change_that_provably_runs_no_more_is_left(service, monkeypatch):
+    monkeypatch.setattr(abandoned, "process_started_ns", lambda pid: None)
+    assert not service.change_left()  # no change at all
+    service._write_state("mutation-pending.json", {"token": TOKEN, "pid": _dead_pid(), "boot": BOOT_BEFORE})
+    assert service.change_left()
+    with lock(service.state_dir / "lifecycle.lock") as acquired:
+        assert acquired
+        assert not service.change_left()  # somebody is at it
+    service._write_state("mutation-pending.json", {"token": TOKEN, "pid": os.getppid(), "boot": BOOT_BEFORE})
+    _age(service, abandoned.SCOPE_RELEASED_AFTER - timedelta(seconds=1))
+    assert not service.change_left()  # its process lives
+    _age(service, abandoned.SCOPE_RELEASED_AFTER)
+    assert service.change_left()  # and holds nothing any more, as after a failed update in a running web server
+    _marker(service).write_text("{}")
+    assert not service.change_left()  # not ours
+
+
+@pytest.mark.parametrize("proven", [True, False])
+def test_what_the_doctor_would_do_is_done_without_being_asked(service, monkeypatch, tmp_path, proven):
+    from heinzel.kernel._lifecycle_repair import LifecycleRepair
+    from heinzel.modules.system import _repair
+
+    calls = []
+    orphan = _orphan_proof(service, monkeypatch, tmp_path, proven=proven)
+
+    def gates():
+        return orphan.finding(None) if service.replaceable_mutation() else service.gate_finding()
+
+    def never():
+        pytest.fail("no service is restarted from here")
+
+    looks = {_repair.GATES: gates, _repair.CONTINUITY: lambda: None, _repair.DAEMON: never, _repair.WEB: never}
+    checks = tuple(looks.items())
+    repair = LifecycleRepair(checks, left=service.change_left)
+    monkeypatch.setattr(_repair, "lifecycle_repair", lambda _kernel: repair)
+    assert _repair.finish_left(None, lambda: calls.append("put back")) is None  # nothing is left
+    assert calls == []
+    tool = _plugin_install_interrupted(service)
+    assert _repair.finish_left(None, lambda: calls.append("put back")) is proven
+    assert calls == ["put back"]  # a copy goes first: what is proven is what then lies there
+    assert _marker(service).exists() is not proven
+    assert tool.startup_state_matches() is proven

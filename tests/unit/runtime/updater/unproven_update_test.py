@@ -11,6 +11,7 @@ import pytest
 
 from heinzel import HeinzelError
 from heinzel.kernel import HeadRefresh
+from heinzel.modules.system._render import render_update
 from heinzel.modules.system._startup_adoption import Adoption
 from heinzel.modules.system.updater import _update_core
 from heinzel.modules.system.updater._adapter_state import FileInstallationState
@@ -90,6 +91,21 @@ def test_an_update_whose_files_never_hold_still_restarts_everything_and_says_so(
         "background service does that within an hour of running; `hz system doctor fix` does it now." in result.message
     )
     assert left_proof(state) == LeftProof("0.4.0")
+
+
+@pytest.mark.parametrize("recorded", [True, False])
+def test_the_terminal_says_that_the_proof_is_missing_and_who_makes_up_for_it(tmp_path, recorded):
+    service, *_ = world(tmp_path, recorded=recorded)
+    shown = str(render_update(service.update(current="0.2.0")))
+    later = "; the background service does it within an hour" if recorded else ""
+    row = f" ! {'File check':<27}still missing, something kept writing there{later}"
+    assert row in shown.splitlines()
+    assert "Finished with warnings: the lines marked ! or ✗ say what finishes the job." in shown
+
+
+def test_the_terminal_says_nothing_of_a_proof_that_is_there(tmp_path):
+    service, *_ = world(tmp_path, unsettled=lambda *_: False)
+    assert "File check" not in str(render_update(service.update(current="0.2.0")))
 
 
 @pytest.mark.parametrize("disturbed", range(2, 9))
@@ -189,6 +205,18 @@ def test_an_update_that_was_proven_owes_nothing_any_more(tmp_path):
     write_left_proof(state, LeftProof("0.3.0"))
     service.update(current="0.2.0")
     assert left_proof(state) is None
+
+
+@pytest.mark.parametrize("settled", [True, False])
+def test_a_second_change_forgets_no_proof_it_did_not_bring(tmp_path, settled):
+    """The record is still the one from before the first update: nothing the second one compares it with."""
+    service, _, web, events, state = world(tmp_path, recorded=False, unsettled=lambda *_: not settled)
+    write_left_proof(state, LeftProof("0.3.0", 2, NOW))
+    result = service.update(current="0.2.0")
+    assert (result.updated, web.asked) == (True, ["0.4.0"])
+    assert not any(event.startswith("recorded") for event in events)
+    assert left_proof(state) == (LeftProof("0.3.0", 2, NOW) if settled else LeftProof("0.4.0"))
+    assert ("background service does that" in result.message) is not settled
 
 
 @pytest.mark.parametrize("text", ["", "[]", "{", '{"due": "soon"}', '{"tries": "many"}'])

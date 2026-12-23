@@ -175,6 +175,20 @@ place (ADR 0047, 0083) and runs whether or not a window is open.
   taking it, during the install, or half way through putting it back, the next `hz ui` start puts it back
   (`system.recover-announced`, only while no other server holds the apply lock), as does the next apply. If a crash
   leaves hz unable to start at all, `uv tool install --reinstall heinzel` repairs it.
+- **An update by hand has the same way back** (amended 23 Dec). It takes the same copy, in the same place, before uv
+  runs; before, uv that gave up half way left no hz at all. When uv fails after it changed something, for whatever
+  reason, the old version is put back and uv tries again from there, after 1 and 5 seconds. If that fails too, or
+  what it installed is not what was asked for or doesn't start, the old version goes back for good, the change is
+  closed and the message says so: the services run on, and nothing is left to repair. A failure that changed nothing
+  (versions that don't go together, no network) is reported as before and not repeated.
+- **The next job does not wait for the compiler** (amended 23 Dec). uv installs sources only, and the daemon, its jobs
+  and the web server each compiled them again at background priority: two minutes without a job on a busy Mac. So
+  every change through uv, by hand or automatic, forward or back, compiles right afterwards what was compiled before
+  it, and the modules that are new: beside the sources, and in the cache folder of the supervised web server where it
+  keeps its own. Four processes do it before the comparison and the trial start, isolated and without
+  site-packages, so nothing of the tool runs. It is a head start and no condition: after 30 seconds, or on any
+  failure, the update goes on and Python compiles the rest. uv's own `--compile-bytecode` would compile everything
+  and leave an option in the receipt. A put-back from the copy needs none of it, for the copy has the compiled files.
 - The plan (what is pending, the apply time, postponements, the last failure and its message, a refused update)
   lives in the server and is saved under the state folder, so it survives a restart.
 - **Two servers on one state folder.** Every change to the plan reads the state file, changes it and writes it back

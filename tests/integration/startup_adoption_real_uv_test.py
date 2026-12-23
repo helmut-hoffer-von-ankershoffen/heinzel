@@ -11,7 +11,9 @@ import fcntl
 import hashlib
 import json
 import os
+import py_compile
 import shutil
+import subprocess
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from types import SimpleNamespace
@@ -29,6 +31,7 @@ from heinzel.modules.system.updater._announced import Announcement, environment_
 from heinzel.modules.system.updater._update import UpdateService
 from heinzel.services.install import _startup_adoption as proof
 from heinzel.services.install import _trusted_profile
+from heinzel.testing import scaled
 from tests.integration.auto_update_real_uv_test import needs_uv, original_python, release, wheel  # noqa: F401 - fixtures
 
 pytestmark = [pytest.mark.integration, pytest.mark.timeout(90)]
@@ -356,6 +359,19 @@ def test_an_unreachable_release_server_defers_without_spending_the_attempt(stale
     assert "could not be checked now" in result.reason
     assert stale.attempts() == []
     assert stale.adopt(published=stale.release).adopted
+
+
+@pytest.mark.parametrize("name", ["heinzel/evil.pyc", "evil.pyc"])
+def test_a_compiled_module_without_a_source_is_refused_though_python_would_load_it(stale, name):
+    module = stale.site / name
+    source = stale.root / "evil.py"
+    source.write_text("WHO = 'somebody else'\n")
+    py_compile.compile(str(source), cfile=str(module))
+    load = f"import sys; sys.path[:0] = [{str(stale.site)!r}]; import {name[:-4].replace('/', '.')} as m; print(m.WHO)"
+    command = [stale.prefix / "bin/python", "-I", "-c", load]
+    loaded = subprocess.run(command, capture_output=True, text=True, check=True, timeout=scaled(60))
+    assert loaded.stdout == "somebody else\n"
+    refused(stale, f"{name} is a file no package lists")
 
 
 def test_a_core_file_changed_together_with_its_record_line_is_not_the_release_wheels_file(stale):
