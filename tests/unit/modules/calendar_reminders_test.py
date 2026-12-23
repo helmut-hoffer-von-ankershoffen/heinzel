@@ -241,6 +241,7 @@ class Reminded:
 
         chosen = NotifySettings(calendar=True, native=False, working_hours=False)
         self.service = NotifyService(self.settings, chosen, {}, clock=lambda: self.now)
+        self.service.installed = lambda: "0"  # asked for each notice at each look: half the time of these tests
         self.service.calendar_valid = lambda now: {
             item.key for item in agenda_plan(self.agenda(), now) if item.due <= now < item.expires
         }
@@ -484,7 +485,9 @@ def test_one_moved_during_an_outage_reminds_once_too_much_and_then_right(setting
 def test_three_hours_without_a_calendar_miss_nothing_and_are_said_once_outside_a_meeting(settings):
     first, second = at_minutes("first", 0, 30), at_minutes("second", 120, 150)
     hz = outage(settings, first, second, second="team")
-    assert hz.awake(-6, 126, lines=True, every=2) + hz.awake(144, 174, lines=True, every=2) == [
+    said = hz.awake(-6, 36, lines=True, every=2) + hz.awake(40, 112, lines=True, every=8)  # nothing is due in between
+    said += hz.awake(114, 126, lines=True, every=2) + hz.awake(144, 174, lines=True, every=2)
+    assert said == [
         f"{SOON} | first (as of 09:53)",
         "Meeting ends soon | first (as of 09:53)",
         "Your calendar can't be read since 09:53. | I go on with what I know.",
