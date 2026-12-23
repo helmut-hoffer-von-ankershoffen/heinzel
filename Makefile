@@ -470,18 +470,21 @@ E2E_PYTEST := uv run pytest -m e2e -n $(E2E_WORKERS) -q --session-timeout=$(E2E_
 E2E_STEP_TIMEOUT := $(shell expr $(E2E_SESSION_TIMEOUT) + 60)
 # Keep the mounted app sweep in its existing lane when a supervised journey uses a browser helper.
 # Classifying installed-server journeys first keeps their cold starts apart from unrelated browser builds.
-# The browser lanes follow the measured hosted macOS time per file (tests/fixtures/ci/macos_e2e_files.toml, from the
-# 0.9.78 candidate's logs): each lane's estimate stays at or below 70% of its macOS session budget
-# (tests/unit/ci_e2e_lanes_test.py). web-2 takes every file no other lane names, so a new browser file lands there.
-E2E_WEB_1_FILES := tests/e2e/web_ui_test.py tests/e2e/scheduled_notification_review_test.py tests/e2e/calendar_event_detail_test.py tests/e2e/widget_detail_test.py tests/e2e/activity_share_test.py tests/e2e/settings_unlisted_test.py
-E2E_WEB_3_FILES := tests/e2e/generic_agent_chat_test.py tests/e2e/plugin_view_style_test.py
-E2E_WEB_3_NODE := tests/e2e/web_ui_test.py::test_mobile_touch_viewports_keep_navigation_settings_and_chat_reachable
-E2E_WEB_4_FILES := tests/e2e/scheduled_connected_test.py tests/e2e/activity_doctor_test.py tests/e2e/daemon_browser_proof_test.py tests/e2e/connector_bindings_test.py tests/e2e/onboarding_team_name_test.py tests/e2e/audio_visualizer_test.py tests/e2e/from_claude_switch_test.py
+# The four browser lanes cost the same on Linux, by the measured time of each file (tests/fixtures/ci/linux_e2e_files.toml),
+# and each stays at or below 70% of its macOS session budget (macos_e2e_files.toml, from the 0.9.78 candidate's logs);
+# tests/unit/ci_e2e_lanes_test.py holds both. web-2 takes every file no other lane names, so a new browser file lands
+# there. web_ui_test.py is nearly half of all: web-1 runs it but for the tests that the other lanes name as nodes.
+E2E_WEB_1_FILES := tests/e2e/channel_choice_browser_test.py tests/e2e/chrome_cookie_import_test.py tests/e2e/doctor_notice_recovery_test.py tests/e2e/footer_panes_mobile_test.py tests/e2e/plugin_view_style_test.py tests/e2e/private_skill_mobile_test.py tests/e2e/read_set_approval_prototype_test.py tests/e2e/web_ui_test.py
+E2E_WEB_2_NODES := tests/e2e/web_ui_test.py::test_plugin_gallery_is_lazy_accessible_and_responsive_in_both_engines
+E2E_WEB_3_FILES := tests/e2e/chat_profile_color_test.py tests/e2e/connected_read_test.py tests/e2e/connector_bindings_test.py tests/e2e/from_claude_switch_test.py tests/e2e/source_suggestion_test.py tests/e2e/template_scheduled_test.py
+E2E_WEB_3_NODES := tests/e2e/web_ui_test.py::test_mobile_touch_viewports_keep_navigation_settings_and_chat_reachable
+E2E_WEB_4_FILES := tests/e2e/about_plugins_test.py tests/e2e/activity_doctor_test.py tests/e2e/ai_access_install_ownership_test.py tests/e2e/generic_agent_chat_test.py tests/e2e/onboarding_team_name_test.py tests/e2e/scheduled_connected_test.py tests/e2e/view_form_submit_test.py
+E2E_WEB_4_NODES := tests/e2e/web_ui_test.py::test_a_paired_browser_reopens_signed_in_without_a_link_after_hz_ui_restarts
 E2E_WEB_1 := $(filter $(E2E_WEB_1_FILES),$(E2E_WEB))
 E2E_WEB_3 := $(filter $(E2E_WEB_3_FILES),$(E2E_WEB))
 E2E_WEB_4 := $(filter $(E2E_WEB_4_FILES),$(E2E_WEB))
 E2E_WEB_2 := $(filter-out $(E2E_WEB_1) $(E2E_WEB_3) $(E2E_WEB_4),$(E2E_WEB))
-E2E_SELECT := $(if $(filter cli,$(SUITE)),$(foreach f,$(E2E_WEB) $(E2E_SUPERVISED), --ignore=$(f)))$(if $(filter supervised,$(SUITE)), $(E2E_SUPERVISED))$(if $(filter web-1,$(SUITE)),$(foreach f,$(E2E_WEB_1), $(f)) --deselect=$(E2E_WEB_3_NODE))$(if $(filter web-2,$(SUITE)),$(foreach f,$(E2E_WEB_2), $(f)))$(if $(filter web-3,$(SUITE)),$(foreach f,$(E2E_WEB_3), $(f)) $(E2E_WEB_3_NODE))$(if $(filter web-4,$(SUITE)),$(foreach f,$(E2E_WEB_4), $(f)))
+E2E_SELECT := $(if $(filter cli,$(SUITE)),$(foreach f,$(E2E_WEB) $(E2E_SUPERVISED), --ignore=$(f)))$(if $(filter supervised,$(SUITE)), $(E2E_SUPERVISED))$(if $(filter web-1,$(SUITE)),$(foreach f,$(E2E_WEB_1), $(f))$(foreach n,$(E2E_WEB_2_NODES) $(E2E_WEB_3_NODES) $(E2E_WEB_4_NODES), --deselect=$(n)))$(if $(filter web-2,$(SUITE)), $(E2E_WEB_2) $(E2E_WEB_2_NODES))$(if $(filter web-3,$(SUITE)), $(E2E_WEB_3) $(E2E_WEB_3_NODES))$(if $(filter web-4,$(SUITE)), $(E2E_WEB_4) $(E2E_WEB_4_NODES))
 
 UPGRADE_RECEIPT := reports/acceptance/upgrade.json
 test-upgrade: ## Lane B: the published release updates itself in place to dist's wheel (network, private home; CI job upgrade)

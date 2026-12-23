@@ -241,9 +241,15 @@ class Repo:
                 owners.setdefault(f"web/e2e/{name}", []).append(str(f.relative_to(self.root)))
         return owners
 
-    def lane_of(self, test_file: str) -> str | None:
-        """The E2E lane that runs TEST_FILE, if any."""
-        return next((lane for lane, files in self.lanes.items() if test_file in files), None)
+    def lanes_of(self, test_file: str) -> list[str]:
+        """The E2E lanes that run TEST_FILE or one of its tests (the Makefile's E2E_WEB_*_NODES); none if unknown."""
+        text = (self.root / "Makefile").read_text(encoding="utf-8")
+        nodes = {lane: (make_variable(text, f"E2E_{lane.upper().replace('-', '_')}_NODES") or "") for lane in WEB_LANES}
+        return [
+            lane
+            for lane, files in self.lanes.items()
+            if test_file in files or any(node.startswith(f"{test_file}::") for node in nodes.get(lane, "").split())
+        ]
 
     # -- Vitest ---------------------------------------------------------------------------------------------------
     @functools.cached_property
@@ -362,10 +368,8 @@ def _select_python_tests(repo: Repo, sel: Selection, py_tests: list[str], py_sup
     for test in py_tests:
         if not test.startswith(f"{E2E_DIR}/"):
             sel.pytest.add(test)
-        elif lane := repo.lane_of(test):
-            sel.lanes.add(lane)
-            if test == "tests/e2e/web_ui_test.py":
-                sel.lanes.add("web-3")
+        elif lanes := repo.lanes_of(test):
+            sel.lanes.update(lanes)
         else:
             sel.lanes.update(ALL_LANES)
             sel.reasons.append(f"{test}: not in a known E2E lane, all lanes")
@@ -409,9 +413,7 @@ def _select_web_e2e(repo: Repo, sel: Selection, web_e2e: list[str]) -> None:
     for path in web_e2e:
         owners = repo.script_owners.get(path, [])
         if owners:
-            sel.lanes.update(repo.lane_of(owner) or "web-2" for owner in owners)
-            if "tests/e2e/web_ui_test.py" in owners:
-                sel.lanes.add("web-3")
+            sel.lanes.update(lane for owner in owners for lane in repo.lanes_of(owner) or ["web-2"])
         elif path.endswith(".test.mjs"):
             sel.vitest = None if sel.vitest is None else sel.vitest | {path}
         else:
