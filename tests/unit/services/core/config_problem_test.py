@@ -11,6 +11,7 @@ from heinzel import HeinzelError, ModuleSettings
 from heinzel.kernel import Config, Settings, user_config_dir
 from heinzel.modules.team._models import TeamSettings
 from heinzel.services.core import _config_problem
+from heinzel.services.core._config import env_prefix
 from heinzel.services.core._config_problem import (
     NO_START,
     at_start,
@@ -144,12 +145,13 @@ def test_values_that_only_together_are_wrong_name_the_table(file):
 
 
 def test_a_variable_that_is_no_json_is_named(monkeypatch):
-    monkeypatch.setenv("HZ_PAIR__NAMES", MARK)
+    variable = f"{env_prefix('pair')}NAMES"
+    monkeypatch.setenv(variable, MARK)
     with pytest.raises(SettingsError) as caught:
         Config.empty().settings(PairSettings, "pair")
-    wrong, then = of_setting(caught.value, [(PairSettings, "pair")], {"HZ_PAIR__NAMES": MARK})
-    assert wrong == "pair.names: the environment variable HZ_PAIR__NAMES holds no JSON"
-    assert then == "Correct it, or run `unset HZ_PAIR__NAMES`."
+    wrong, then = of_setting(caught.value, [(PairSettings, "pair")], {variable: MARK})
+    assert wrong == f"pair.names: the environment variable {variable} holds no JSON"
+    assert then == f"Correct it, or run `unset {variable}`."
 
 
 def test_what_a_project_may_not_set_is_not_corrected_in_its_file(file, tmp_path, monkeypatch):

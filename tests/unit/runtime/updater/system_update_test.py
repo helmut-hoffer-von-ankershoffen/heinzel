@@ -22,6 +22,7 @@ from heinzel.modules.system.updater import _update_install
 from heinzel.modules.system.updater._adapter_state import FileInstallationState
 from heinzel.modules.system.updater._update import UpdateService
 from heinzel.modules.system.updater._update_rules import blocking_plugins, core_line
+from heinzel.modules.system.updater._update_steps import Steps
 from heinzel.services.install import _chosen_wheel
 
 pytestmark = pytest.mark.unit
@@ -2764,8 +2765,23 @@ class Rows(Progress):
         return lambda _kind, data: self.rows.append((data["id"], data["state"], data.get("detail", "")))
 
 
+NEXT_WHEEL = EDGE_WHEEL.replace("0.5.0", "0.6.0")
+
+
+class NextOnDev(FakeChannels):
+    """Dev has a newer release than the installed one."""
+
+    def edge_release(self, timeout):
+        return EdgeRelease("0.6.0", NEXT_WHEEL, "a" * 64)
+
+
+def by_hand(service):
+    """The update of a person, after the look for an interrupted update, which needs a real tool."""
+    return service._by_hand(Steps(service._progress, [], 0, desktop=None, daemon=False), None, "0.5.0", "edge")
+
+
 def test_an_update_by_hand_says_which_choice_it_replaces_and_then_hz_goes_on(tmp_path, monkeypatch):
-    service = _channels(_edge_pin(), FakeChannels(edge="0.6.0"))
+    service = _channels(_edge_pin(), NextOnDev())
     service._state = FileInstallationState(tmp_path)
     service._progress = Rows()
     _chosen_wheel.note_chosen(tmp_path, EDGE_WHEEL)
@@ -2777,13 +2793,13 @@ def test_an_update_by_hand_says_which_choice_it_replaces_and_then_hz_goes_on(tmp
         return record(*args, **kwargs)
 
     monkeypatch.setattr(service, "_install", install)
-    service.update(current="0.5.0", channel="edge")
+    by_hand(service)
     [row] = [detail for id_, _, detail in said_before if id_ == "again:your-choice"]
     assert "can't read whether you chose hz 0.5.0 yourself. This update replaces it" in row
     assert _chosen_wheel.follows(tmp_path, _edge_pin(), "edge")
 
     service._progress.rows.clear()
-    service.update(current="0.5.0", channel="edge")
+    by_hand(service)
     assert not [id_ for id_, *_ in service._progress.rows if id_.startswith("again:")]
 
 
@@ -2813,7 +2829,7 @@ def test_only_an_update_by_hand_takes_todays_signed_list_as_a_new_start(tmp_path
 
 
 def test_an_update_by_hand_that_fails_leaves_the_choice(tmp_path, monkeypatch):
-    service = _channels(_edge_pin(), FakeChannels(edge="0.6.0"))
+    service = _channels(_edge_pin(), NextOnDev())
     service._state = FileInstallationState(tmp_path)
     _chosen_wheel.note_chosen(tmp_path, EDGE_WHEEL)
     (tmp_path / _chosen_wheel.NOTE).write_text("damaged")
@@ -2823,7 +2839,7 @@ def test_an_update_by_hand_that_fails_leaves_the_choice(tmp_path, monkeypatch):
 
     monkeypatch.setattr(service, "_install", fails)
     with pytest.raises(HeinzelError):
-        service.update(current="0.5.0", channel="edge")
+        by_hand(service)
     assert _chosen_wheel.unsure(tmp_path, _edge_pin())
 
 

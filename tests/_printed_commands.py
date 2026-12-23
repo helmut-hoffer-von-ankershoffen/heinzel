@@ -29,6 +29,7 @@ import tomllib
 from collections.abc import Iterator, Mapping, Sequence
 from dataclasses import dataclass, replace
 from functools import cache
+from itertools import accumulate
 from pathlib import Path
 from typing import Any
 
@@ -217,14 +218,14 @@ def _flat(node: ast.AST, known: Mapping[str, str]) -> str | None:
         return node.value if isinstance(node.value, str) else None
     if isinstance(node, ast.JoinedStr):
         return "".join(
-            str(one.value) if isinstance(one, ast.Constant) else known.get(ast.unparse(one.value), HOLE)
+            str(one.value) if isinstance(one, ast.Constant) else known.get(_dotted(one.value), HOLE)
             for one in node.values
             if isinstance(one, (ast.Constant, ast.FormattedValue))
         )
     if isinstance(node, ast.Call):
         return _composed(node, known)
     if isinstance(node, ast.BinOp) and isinstance(node.op, ast.Add):
-        sides = [_flat(side, known) or known.get(ast.unparse(side)) for side in (node.left, node.right)]
+        sides = [_flat(side, known) or known.get(_dotted(side)) for side in (node.left, node.right)]
         return None if sides == [None, None] else "".join(HOLE if side is None else side for side in sides)
     return None
 
@@ -232,7 +233,7 @@ def _flat(node: ast.AST, known: Mapping[str, str]) -> str | None:
 def _composed(node: ast.Call, known: Mapping[str, str]) -> str | None:
     """`shlex.join(["hz", ...])` and `"hz ... {}".format(...)`."""
     func = node.func
-    if ast.unparse(func) == "shlex.join" and node.args and isinstance(node.args[0], ast.List) and node.args[0].elts:
+    if _dotted(func) == "shlex.join" and node.args and isinstance(node.args[0], ast.List) and node.args[0].elts:
         words = ["..." if isinstance(one, ast.Starred) else _flat(one, known) or HOLE for one in node.args[0].elts]
         return " ".join(words) if words[0] == "hz" else None
     if isinstance(func, ast.Attribute) and func.attr == "format" and (text := _flat(func.value, known)) is not None:
@@ -241,12 +242,25 @@ def _composed(node: ast.Call, known: Mapping[str, str]) -> str | None:
 
 
 @cache
+def _parsed(source: str) -> ast.Module:
+    return ast.parse(source)
+
+
+def _dotted(node: ast.AST) -> str:
+    """The name an expression is: `name` or `module.name`; empty for any other."""
+    if isinstance(node, ast.Attribute):
+        base = _dotted(node.value)
+        return f"{base}.{node.attr}" if base else ""
+    return node.id if isinstance(node, ast.Name) else ""
+
+
+@cache
 def _constants() -> Constants:
     """The texts each module of hz names at its top: `FIX_COMMAND = "hz system doctor fix"`."""
     found: Constants = {}
     for path in SOURCE.rglob("*.py"):
         name = ".".join(path.relative_to(SOURCE.parent).with_suffix("").parts).removesuffix(".__init__")
-        found[name] = _named(ast.parse(path.read_text(encoding="utf-8")))
+        found[name] = _named(_parsed(path.read_text(encoding="utf-8")))
     return found
 
 
@@ -260,11 +274,19 @@ def _named(tree: ast.Module) -> dict[str, str]:
     return texts
 
 
+def _statements(node: ast.AST) -> Iterator[ast.AST]:
+    """Every statement below a node, without looking into the expressions."""
+    for part in ("body", "orelse", "finalbody", "handlers", "cases"):
+        for one in getattr(node, part, ()):
+            yield one
+            yield from _statements(one)
+
+
 def _known(tree: ast.Module) -> dict[str, str]:
     """What a name in a module's texts stands for, also one it imports."""
     constants = _constants()
     known = _named(tree)
-    for node in ast.walk(tree):
+    for node in _statements(tree):
         if isinstance(node, ast.ImportFrom) and node.module and not node.level:
             for alias in node.names:
                 name = alias.asname or alias.name
@@ -284,13 +306,23 @@ NAMED = frozenset({"description", "help", "title", "doc", "epilog"})
 
 def in_python(source: str, file: str = "text.py") -> Iterator[Printed]:
     """The commands in the texts of a Python file; comments are no texts."""
-    tree = ast.parse(source)
+    tree = _parsed(source)
     known = _known(tree)
+    names = {re.escape(name.rpartition(".")[2]) for name, text in known.items() if "hz" in text}
+    telling = re.compile(rf"\b(?:{'|'.join(['hz', *sorted(names)])})\b")
+    before = [0, *accumulate(bool(telling.search(line)) for line in source.split("\n"))]
+
+    def silent(node: ast.stmt) -> bool:
+        """Whether no line of a statement can tell a command: most of them, so the walk leaves them out."""
+        first = min((one.lineno for one in getattr(node, "decorator_list", [])), default=node.lineno)
+        return before[node.end_lineno or node.lineno] == before[min(first, node.lineno) - 1]
 
     def walk(node: ast.AST, *, told: bool) -> Iterator[Printed]:
-        if isinstance(node, ast.Compare) or (isinstance(node, ast.Call) and ast.unparse(node.func) in ASKS):
+        if isinstance(node, ast.stmt) and silent(node):
             return
-        text = known.get(ast.unparse(node)) if isinstance(node, (ast.Name, ast.Attribute)) else _flat(node, known)
+        if isinstance(node, ast.Compare) or (isinstance(node, ast.Call) and _dotted(node.func) in ASKS):
+            return
+        text = known.get(_dotted(node)) if isinstance(node, (ast.Name, ast.Attribute)) else _flat(node, known)
         if text is not None:
             yield from _in(text, file, getattr(node, "lineno", 1), told=told)
             if isinstance(node, ast.JoinedStr):
@@ -300,7 +332,7 @@ def in_python(source: str, file: str = "text.py") -> Iterator[Printed]:
             return
         for child in ast.iter_child_nodes(node):
             named = isinstance(child, ast.Expr) and isinstance(child.value, ast.Constant)
-            named |= isinstance(node, ast.Call) and ast.unparse(node.func) == "Module"
+            named |= isinstance(node, ast.Call) and _dotted(node.func) == "Module"
             named |= isinstance(child, ast.keyword) and child.arg in NAMED
             named |= node in tree.body and isinstance(node, ast.Assign)  # told where the constant is used
             yield from walk(child, told=told and not named)
