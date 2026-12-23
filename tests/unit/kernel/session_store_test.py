@@ -633,10 +633,11 @@ def test_directory_permission_failure_fallback_does_not_hide_private_or_replaced
             raise PermissionError(msg)
         return original(name, flags, *args, **kwargs)
 
-    monkeypatch.setattr(os, "open", blocked)
     try:
-        with pytest.raises(PermissionError, match="fixture directory open failure"):
-            sessions.heads()
+        with monkeypatch.context() as patched:  # back before the test's folder is deleted
+            patched.setattr(os, "open", blocked)
+            with pytest.raises(PermissionError, match="fixture directory open failure"):
+                sessions.heads()
     finally:
         if replacement != "private-directory":
             path.unlink()
