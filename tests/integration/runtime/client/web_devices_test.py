@@ -144,10 +144,38 @@ def test_a_device_unused_for_a_month_stops_working(tmp_path):
     assert devices.check(token) is not None
     now[0] += timedelta(days=31)
     assert devices.check(token) is None
-    # Its record goes with everything it holds, by the one who says so (`DeviceAccess.remove_unused`).
-    assert [device.name for device in devices.revoke_unused()] == ["Chrome on macOS"]
+    assert devices.standing(devices.paired()[0].id) == "unused"
+    assert devices.unused() == []  # one look is not enough
+    now[0] += timedelta(hours=23)
+    assert devices.unused() == []
+    now[0] += timedelta(hours=1)
+    [due] = devices.unused()
+    assert [device.name for device in devices.forget({due.id})] == ["Chrome on macOS"]
     assert devices.paired() == []
-    assert devices.revoke_unused() == []
+    assert devices.unused() == []
+
+
+def test_a_clock_that_is_wrong_for_one_look_removes_nobody(tmp_path):
+    now = [datetime(2026, 12, 23, tzinfo=UTC)]
+    devices = Devices(tmp_path / "web", clock=lambda: now[0])
+    phone, token = devices.pair("Phone")
+    now[0] += timedelta(days=40)
+    assert devices.unused() == []
+    now[0] -= timedelta(days=40)
+    assert devices.unused() == []
+    assert devices.check(token) is not None
+    assert devices.paired()[0].unused_since is None
+    now[0] += timedelta(days=2)
+    assert devices.forget({phone.id}) == []  # it is in use: nobody takes it away
+
+
+def test_a_phone_paired_while_the_clock_was_ahead_keeps_what_it_registers(tmp_path):
+    now = [datetime(2026, 12, 23, 15, tzinfo=UTC)]
+    devices = Devices(tmp_path / "web", clock=lambda: now[0])
+    phone, _ = devices.pair("Phone")
+    now[0] -= timedelta(hours=3)
+    assert devices.still_paired(phone.id, now[0])
+    assert not devices.still_paired(phone.id, now[0] - timedelta(days=3))  # registered long before: not this one
 
 
 def test_pairing_reclaims_expired_pool_but_not_the_exact_ttl_boundary(tmp_path):
@@ -173,8 +201,10 @@ def test_pairing_reclaims_expired_pool_but_not_the_exact_ttl_boundary(tmp_path):
     assert any(device.sha256 == digest(token) for device in devices.paired())
     now[0] += timedelta(microseconds=1)
     new, new_token = devices.pair("new")
-    assert len(devices.paired()) == MAX_DEVICES  # the unused ones make room, no more than needed
-    assert len(devices.revoke_unused()) == MAX_DEVICES - 1
+    assert len(devices.paired()) == MAX_DEVICES + 1  # unused ones take no place, and go in their own time
+    assert devices.unused() == []
+    now[0] += timedelta(days=1)
+    assert len(devices.forget({device.id for device in devices.unused()})) == MAX_DEVICES
     assert [device.id for device in devices.paired()] == [new.id]
     assert devices.check(token) is None
     assert devices.check(new_token) is not None

@@ -64,7 +64,8 @@ credential, each device can be revoked on its own, and nothing new crosses the m
     asks again every second while one is open and closes it; when the store can't be read, after 30 seconds
     (`heads/web/_removed.py`). A browser on another computer or phone lets go of the link's session token once it is
     paired, so its tab ends with the device too. The native apps and browsers on hz's own computer keep it.
-  - A device token unused for 30 days stops working and is removed; pairing again takes a link from `hz ui`.
+  - A device token unused for 30 days stops working, and its record goes a day later; pairing again takes a link from
+    `hz ui`.
   - Trade-off, accepted: a device token lives until it is revoked or goes unused, in the browser profile's storage,
     where any script of this origin could read it, which the CSP limits to the app's own. Someone with the person's
     browser profile can use the app while `hz ui` runs, as they could with the person's terminal. And because the
@@ -181,6 +182,10 @@ with went on working, in the native apps for good.
   pages share one. It also ends with the devices of the page that made it.
 - **The one exception** is the sign-in this Mac's app shares through iCloud: it is not the app's own device, so the app's
   session stays. Only a request that comes to a loopback name and through no proxy may ask for that one.
+- **Only a person removes.** A pairing that went unused for 30 days ends its own sign-in and its own push notices, and
+  nothing others use: it is taken off the links it shares, and an access token made there keeps working to its own end,
+  with its origin unknown from then on. Its record goes once two looks a day apart found it unused, so a clock that is
+  wrong for a moment removes nobody, and one notice names all that went. So a device without a record was removed.
 - **A new key is no removal.** The Mac app renews that shared sign-in every two weeks: it asks for a new one, then deletes
   the old. The record stays and gets the new key, so the pushes, shells, streams and access tokens of the devices that
   use it go on; the delete with the old key only ends that key. A delete that means the device says `?whole=true`, and

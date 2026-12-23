@@ -627,7 +627,9 @@ def test_web_serve_resolves_every_lifecycle_hook_and_hands_over_on_restart(monke
     )
     monkeypatch.setattr(web, "build", lambda kernel, **kwargs: seen.append(("build", kwargs["restart"])) or app)
     monkeypatch.setattr(web, "stopping_server", lambda config, stopping: Server())
-    monkeypatch.setattr(web, "ending_unused", lambda kernel, access: contextlib.nullcontext())  # it looks every hour
+    monkeypatch.setattr(
+        web, "ending_unused", lambda kernel, access, sessions: contextlib.nullcontext()
+    )  # it looks every hour
     monkeypatch.setattr(web, "session_url", lambda port, token, base: f"fixture-url:{base}")
     monkeypatch.setattr(
         web,

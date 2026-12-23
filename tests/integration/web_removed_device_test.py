@@ -14,6 +14,7 @@ from starlette.testclient import TestClient
 
 from heinzel import HeinzelError, Kernel, Module, Notifications
 from heinzel.heads import web
+from heinzel.heads.web import _pairing
 from heinzel.heads.web._pairing import end_unused
 from heinzel.heads.web._sign_ins import SignIns
 from heinzel.modules.system.client import Devices, McpTokens
@@ -318,26 +319,61 @@ def test_a_script_is_not_asked_and_still_told(make_kernel, monkeypatch, tmp_path
     assert "1 access token made there is revoked with it: codex (write)." in done.output
 
 
-def test_a_pairing_that_ended_unused_takes_everything_along_and_is_said_once(make_kernel, monkeypatch, tmp_path):
+def test_a_browser_that_went_unused_ends_nobody_elses_shell_or_agent(make_kernel, monkeypatch, tmp_path):
     monkeypatch.setenv("HZ_SYSTEM_NOTIFY__DOCTOR", "true")  # the suite's isolation switches this kind off
     now = [datetime(2026, 12, 1, tzinfo=UTC)]
     devices = Devices(tmp_path / "web", clock=lambda: now[0])
     tokens = McpTokens(tmp_path / "mcp", clock=lambda: now[0])
-    phone, token = devices.pair("Old phone")
-    _, access = tokens.create("codex", "write", made_on=f"device:{phone.id}")
+    (old, old_token), _, (mac, _) = (devices.pair(name) for name in ("Chrome", "Firefox", "Heinzel on macOS"))
+    _, agent = tokens.create("codex", "write", made_on=f"device:{old.id}")
     _, other = tokens.create("terminal", "read", made_on="cli")
+    links = SignIns(TOKEN, devices, handed=None)  # an older hz: anybody may hold it
+    session = links.accept(TOKEN)
+    assert session is not None
     kernel = make_kernel(builtins=True)
     everything = web.DeviceAccess(devices, tokens)
-    assert end_unused(kernel, everything).devices == []
+    for _ in range(33):
+        now[0] += timedelta(days=1)
+        devices.used(mac.id)
+        assert links.still(session)
+        assert tokens.verify(agent)[1] == "ok"
+        end_unused(kernel, everything, links)
+    assert devices.check(old_token) is None
+    assert [device.id for device in devices.paired()] == [mac.id]
+    [said] = [n for n in kernel.resolve(Notifications).recent(20) if "not used for 30 days" in n.title]  # one for both
+    assert "Chrome, Firefox" in said.body
+    assert "codex (write)" in said.body
+    plan = everything.plan(mac.id)
+    assert ([t.actor for t in plan.tokens], [t.actor for t in plan.unknown]) == ([], ["codex"])  # listed from now on
+    everything.remove(mac.id)  # a person's removal still ends what it holds
+    assert not links.still(session)
+    assert [tokens.verify(token)[1] for token in (agent, other)] == ["ok", "ok"]
+
+
+def test_a_person_removing_an_unused_device_ends_what_it_holds(tmp_path):
+    now = [datetime(2026, 12, 1, tzinfo=UTC)]
+    devices = Devices(tmp_path / "web", clock=lambda: now[0])
+    tokens = McpTokens(tmp_path / "mcp", clock=lambda: now[0])
+    old, _ = devices.pair("Chrome")
+    _, agent = tokens.create("codex", "write", made_on=f"device:{old.id}")
     now[0] += timedelta(days=31)
-    assert devices.check(token) is None  # refused at once, before anybody looked
-    assert tokens.verify(access)[1] == "unknown"
-    assert [device.name for device in end_unused(kernel, everything).devices] == ["Old phone"]
-    assert end_unused(kernel, everything).devices == []
-    [said] = [notice for notice in kernel.resolve(Notifications).recent(20) if "Old phone" in notice.title]
-    assert "unused for 30 days" in said.title
-    assert "1 access token made there is revoked with it: codex (write)." in said.body
-    assert tokens.verify(other)[1] == "ok"
+    assert tokens.verify(agent)[1] == "ok"
+    web.DeviceAccess(devices, tokens).remove(old.id)
+    assert tokens.verify(agent)[1] == "unknown"
+
+
+def test_a_look_that_fails_is_not_the_last_one(monkeypatch):
+    looks = threading.Semaphore(0)
+
+    def failing(*_: object) -> None:
+        looks.release()
+        raise ValueError
+
+    monkeypatch.setattr(_pairing, "end_unused", failing)
+    monkeypatch.setattr(_pairing, "FIRST_SECONDS", 0.01)
+    monkeypatch.setattr(_pairing, "EVERY_SECONDS", 0.01)
+    with _pairing.ending_unused(None, None, None):  # type: ignore[arg-type]
+        assert all(looks.acquire(timeout=AT_ONCE) for _ in range(3))
 
 
 @pytest.fixture

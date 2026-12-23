@@ -1,10 +1,12 @@
-"""The sign-in links this server takes, each until a device it signed in is removed (ADR 0046).
+"""The sign-in links this server takes, each until a person removes a device it signed in (ADR 0046).
 
 `hz ui serve` makes one session token per process, and whoever opens its link signs in with it. A page keeps that token
 beside the device token it pairs for, so removing the device alone left the page signed in. Here a token knows the
 devices whose pages hold it: the page that pairs, or is paired already, says so. Once one of them is removed the token
 is refused at once, and what was opened with it ends (`_removed`). The other pages that shared it fall back to their own
 device token, as after a restart; the next link has a new token.
+
+A device that merely went unused is taken off its links. The others on them go on; a link nobody else is on ends.
 
 So that few share one, a link made to be handed on (`hz ui open`, Copy sign-in link) gets a token of its own. It also
 ends with the devices of the page that made it.
@@ -26,7 +28,7 @@ from typing import Protocol
 from heinzel.heads._kit import SessionKey
 from heinzel.heads.web._removed import TRUST_SECONDS
 from heinzel.kernel import HeinzelError
-from heinzel.services.core._paired_devices import PairedRecord
+from heinzel.services.core._paired_devices import PairedRecord, Standing
 
 type Handed = tuple[str, tuple[str, ...]]
 """A link as a restart hands it on: its token's digest and the devices whose pages hold it."""
@@ -48,7 +50,7 @@ def key_of(token: str) -> str:
 class Paired(Protocol):
     """What the links ask of the paired devices (`Devices`)."""
 
-    def still_paired(self, device_id: str, /) -> bool: ...
+    def standing(self, device_id: str, /) -> Standing: ...
 
     def used(self, device_id: str, /) -> None: ...
 
@@ -86,7 +88,14 @@ class SignIns:
         self._links: dict[str, _Link] = {key: _Link(set(devices), clock()) for key, devices in handed or ()}
         self._links.setdefault(key_of(token), _Link(seen=clock()))
         if handed is None:
-            self._links[key_of(token)].devices |= {device.id for device in devices.paired()}
+            self._links[key_of(token)].devices |= self._paired_now()
+
+    def _paired_now(self) -> set[str]:
+        """Every device whose pairing stands; one that went unused before holds nothing."""
+        ids = {device.id for device in self._devices.paired()}
+        with contextlib.suppress(HeinzelError, OSError):
+            return {device for device in ids if self._devices.standing(device) == "paired"}
+        return ids
 
     def current(self) -> str:
         """The token this computer's own app and commands sign in with; a new one once a device's removal ended it."""
@@ -148,12 +157,29 @@ class SignIns:
             devices = tuple(link.devices) if link is not None else ()
         if link is None:
             return False
-        if all(self._devices.still_paired(device) for device in devices):
-            link.seen = self._clock()
-            return True
+        found = {device: self._devices.standing(device) for device in devices}
+        if "gone" in found.values():
+            with self._lock:
+                self._links.pop(key, None)
+            return False
+        link.seen = self._clock()
+        return self._leave(key, {device for device, standing in found.items() if standing == "unused"})
+
+    def _leave(self, key: str, unused: set[str]) -> bool:
+        """Take devices that went unused off the link `key`; whether it still stands, for the others on it."""
         with self._lock:
-            self._links.pop(key, None)
-        return False
+            link = self._links.get(key)
+            if link is None or not unused & link.devices:
+                return link is not None
+            link.devices -= unused
+            if not link.devices:
+                del self._links[key]
+            return bool(link.devices)
+
+    def untie(self, unused: set[str]) -> None:
+        """Take devices off every link, before their records go: a missing one means that a person removed it."""
+        for key in list(self._links):
+            self._leave(key, unused)
 
     def _stands(self, key: str, *, default: bool) -> bool:
         """As `still`, for a request: a store that can't be read counts as before for `TRUST_SECONDS`, then as no."""

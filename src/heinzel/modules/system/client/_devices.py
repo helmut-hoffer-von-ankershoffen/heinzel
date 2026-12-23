@@ -38,13 +38,14 @@ from pydantic import AwareDatetime, BaseModel, ConfigDict, Field, TypeAdapter, V
 from heinzel.kernel import CurrentUser, HeinzelError, clean_text
 from heinzel.modules.system.client._state_directory import private_directory
 from heinzel.modules.system.client._widget_fence import FenceState, Receipt, Request, transition
-from heinzel.services.core._paired_devices import UNUSED_FOR, stands
+from heinzel.services.core._paired_devices import UNUSED_FOR, Standing, standing, stands
 
 PREFIX = "hzd_"
 """Device tokens start with this, so they are told apart from session tokens at a glance (and in a secret scan)."""
 MAX_DEVICES = 100
 MAX_STORE_BYTES = 256 * 1024
 NAME_LIMIT = 60
+LOOK_AGAIN = timedelta(days=1)
 TOUCH_EVERY = timedelta(hours=1)
 """`last_used` is written at most this often, so every request doesn't rewrite the file."""
 PRIVATE_DIR = 0o700
@@ -71,6 +72,10 @@ class Device(BaseModel):
         default_factory=list,
         max_length=MAX_EARLIER,
         description="SHA-256 of the keys it had before its last renewal, until whoever renewed it lets them go.",
+    )
+
+    unused_since: AwareDatetime | None = Field(
+        default=None, description="When a look first found its pairing ended unused; it goes at one a day later."
     )
 
     def opened_by(self, sha256: str) -> bool:
@@ -199,10 +204,7 @@ class Devices:
                 msg = "Could not allocate a unique device identifier"
                 raise HeinzelError(msg)
             device = Device(id=identifier, name=label, created=now, last_used=now, sha256=digest(token))
-            # An unused one goes with all it holds (`revoke_unused`), or here when the store has no room for it.
-            unused = [other for other in previous if now - other.last_used > UNUSED_FOR]
-            dropped = unused[: max(0, len(previous) + 1 - MAX_DEVICES)]
-            self._write(folder, [*(other for other in previous if other not in dropped), device])
+            self._write(folder, [*previous, device])  # an unused one takes no place, and goes in its own time
         return device, token
 
     def pair_shared(self, name: str) -> tuple[Device, str]:
@@ -529,6 +531,17 @@ class Devices:
             devices = self._read(folder)
         return stands(devices, device_id, since, self._clock())
 
+    def standing(self, device_id: str) -> Standing:
+        """What became of `device_id`; read strictly, as `still_paired`.
+
+        Raises:
+            HeinzelError: If the store is damaged or unsafe.
+            OSError: If it can't be read.
+        """
+        with self._folder() as folder:
+            devices = self._read(folder)
+        return standing(devices, device_id, self._clock())
+
     def revoke(self, which: str) -> list[Device]:
         """Remove the device `which` (an id), or every one with `all`; the ones removed."""
         with self._locked() as folder:
@@ -538,16 +551,39 @@ class Devices:
                 self._write(folder, [d for d in devices if d not in gone])
         return gone
 
-    def revoke_unused(self) -> list[Device]:
-        """Remove every device whose pairing went unused too long; the ones removed."""
+    def unused(self) -> list[Device]:
+        """The devices whose pairing went unused too long, once two looks a day apart found it so.
+
+        One look is not enough: a clock that is wrong for a moment would remove everybody for good.
+        """
         now = self._clock()
-        if not any(now - device.last_used > UNUSED_FOR for device in self.paired()):
+
+        def looked(device: Device) -> Device:
+            since = device.unused_since
+            if now - device.last_used <= UNUSED_FOR:
+                since = None
+            elif since is None or since > now:
+                since = now
+            return device if since == device.unused_since else device.model_copy(update={"unused_since": since})
+
+        if not any(d.unused_since is not None or looked(d) is not d for d in self.paired()):
             return []
         with self._locked() as folder:
+            before = self._read(folder)
+            after = [looked(device) for device in before]
+            if after != before:
+                self._write(folder, after)
+        return [d for d in after if d.unused_since is not None and now - d.unused_since >= LOOK_AGAIN]
+
+    def forget(self, gone: set[str]) -> list[Device]:
+        """Take the records of these devices away, if their pairing is still unused; the ones taken."""
+        now = self._clock()
+        with self._locked() as folder:
             devices = self._read(folder)
-            gone = [device for device in devices if now - device.last_used > UNUSED_FOR]
-            self._write(folder, [device for device in devices if device not in gone])
-        return gone
+            taken = [d for d in devices if d.id in gone and now - d.last_used > UNUSED_FOR]
+            if taken:
+                self._write(folder, [device for device in devices if device not in taken])
+        return taken
 
     def _read(self, folder: int) -> list[Device]:
         try:

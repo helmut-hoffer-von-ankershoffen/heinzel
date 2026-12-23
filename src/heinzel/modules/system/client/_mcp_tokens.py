@@ -3,8 +3,8 @@
 `hz system serve mcp-token create` makes a token for a named actor and shows it once; only its SHA-256 is kept, in the
 state directory (0700, the file 0600), with the actor, the scope, when it was made, when it expires and when it was
 last used. A token is 32 random bytes, so a plain SHA-256 makes the stored file useless to whoever reads it; lookups
-compare digests with `hmac.compare_digest`. A token made in the web app on a paired device ends with that device
-(`_access`), also when only its pairing went unused. This module imports no MCP code, so the CLI stays fast.
+compare digests with `hmac.compare_digest`. A token made in the web app on a paired device ends when a person removes
+that device (`_access`), not when only its pairing went unused. This module imports no MCP code, so the CLI stays fast.
 """
 
 import fcntl
@@ -23,7 +23,7 @@ from typing import Literal
 from pydantic import AwareDatetime, BaseModel, Field, TypeAdapter, ValidationError
 
 from heinzel.kernel import HeinzelError
-from heinzel.services.core._paired_devices import StillPaired, paired_in
+from heinzel.services.core._paired_devices import recorded_in
 
 PREFIX = "hzmcp_"
 """MCP tokens start with this, so they are told apart from other tokens at a glance (and in a secret scan)."""
@@ -76,15 +76,13 @@ def digest(token: str) -> str:
 class McpTokens:
     """The MCP tokens of this machine, in `directory`/mcp-tokens.json."""
 
-    def __init__(
-        self, directory: Path, clock: Callable[[], datetime] | None = None, paired: StillPaired | None = None
-    ) -> None:
-        """Keep tokens in `directory`; perform no I/O yet. `paired` says whether a device is; by default beside it."""
+    def __init__(self, directory: Path, clock: Callable[[], datetime] | None = None) -> None:
+        """Keep tokens in `directory`; perform no I/O yet."""
         self.directory = directory
         self.path = directory / "mcp-tokens.json"
         self._lock = directory / "mcp-tokens.lock"
         self._clock = clock or (lambda: datetime.now(UTC))
-        self._paired = paired or paired_in(directory.parent, self._clock)
+        self._recorded = recorded_in(directory.parent)
 
     def tokens(self) -> list[McpToken]:
         """Every token, oldest first; a missing or damaged file is none, so nothing is accepted."""
@@ -170,12 +168,24 @@ class McpTokens:
             with self._locked():
                 self._write([token for token in self.tokens() if token.device not in devices])
 
+    def untie(self, devices: set[str]) -> list[McpToken]:
+        """Keep the tokens made on these `devices` without them, to their own end: nobody removed the device.
+
+        Their origin is unknown from then on, so whoever removes a device later is told of them.
+        """
+        if not any(token.device in devices for token in self.tokens()):
+            return []
+        with self._locked():
+            tokens = self.tokens()
+            self._write([t.model_copy(update={"made_on": None}) if t.device in devices else t for t in tokens])
+        return [token for token in tokens if token.device in devices]
+
     def _device_stands(self, token: McpToken) -> bool:
-        """Whether the paired device it was made on is still there; not when that can't be told."""
+        """Whether nobody removed the device it was made on; not when that can't be told."""
         if token.device is None:
             return True
         try:
-            return self._paired(token.device, None)
+            return self._recorded(token.device)
         except (HeinzelError, OSError):
             return False
 

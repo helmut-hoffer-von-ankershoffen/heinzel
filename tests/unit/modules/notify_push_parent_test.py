@@ -207,14 +207,20 @@ def test_pushes_that_end_without_the_person_are_said(world):
     assert "pair it again" in said.body
 
 
-def test_pushes_of_a_pairing_that_went_unused_end_and_the_web_head_says_it_once_with_all_the_rest(world):
+def test_a_pairing_that_went_unused_gets_nothing_and_is_not_said_twice(world):
     phone, _ = world.paired.pair("Phone")
     world.register(sender=phone.id)
     world.clock.now += timedelta(days=31)
-    assert world.push(world.process()) == 0  # the daemon, and it adds no notice of its own
+    daemon = world.process()
+    assert world.push(daemon) == 0
+    assert [d.name for d in daemon.pusher.devices()] == ["iPhone"]  # nobody removed it: a clock put right goes on
+    world.paired.unused()
+    world.clock.now += timedelta(days=1)
+    world.paired.forget({device.id for device in world.paired.unused()})
+    world.service.device_unpaired()  # the web head, which says it with everything else
     assert world.service.pusher.devices() == []
+    assert world.push(daemon) == 0
     assert not [n for n in world.service.recent(20) if n.key.startswith("push-ended:")]
-    assert [device.id for device in world.paired.revoke_unused()] == [phone.id]
 
 
 def test_a_pusher_finds_the_paired_devices_beside_it(tmp_path):

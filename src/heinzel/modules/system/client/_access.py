@@ -3,9 +3,12 @@
 Its own token and its sign-in link stop counting with its record; the head ends what they have open. The access tokens
 for MCP made on it are revoked with it here. A token whose origin isn't known, made before hz kept it, stays: whoever
 asks the person first lists those too, by `words`.
+
+Only a person removes. A pairing that went unused for 30 days ends by itself, and ends nothing but its own sign-in and
+its own pushes: `let_unused_go` first unties what others may still use, then takes the record away.
 """
 
-from collections.abc import Iterable
+from collections.abc import Callable, Iterable
 from dataclasses import dataclass, field
 
 from heinzel.modules.system.client._devices import SHARED_SIGN_IN, Device, Devices
@@ -70,9 +73,18 @@ class DeviceAccess:
         """Remove the device `which` (an id, or `all`) and everything of it."""
         return self._ended(self.devices.revoke(which))
 
-    def remove_unused(self) -> Removal:
-        """Remove the devices whose pairing ended unused, and everything of them; each is told once, here."""
-        return self._ended(self.devices.revoke_unused())
+    def let_unused_go(self, untie: Callable[[set[str]], object]) -> tuple[list[Device], list[str]]:
+        """Take the records of the devices whose pairing ended unused away; which, and the tokens made there, by name.
+
+        `untie` takes them off the sign-in links they share. That and their access tokens come first: afterwards a
+        missing record means that a person removed the device.
+        """
+        due = {device.id for device in self.devices.unused()}
+        if not due:
+            return [], []
+        untie(due)
+        kept = self.tokens.untie(due)
+        return self.devices.forget(due), [f"{token.actor} ({token.scope})" for token in kept]
 
     def _of(self, devices: list[Device]) -> Removal:
         ids = {device.id for device in devices}

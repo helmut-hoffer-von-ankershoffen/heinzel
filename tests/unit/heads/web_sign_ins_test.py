@@ -11,6 +11,7 @@ from heinzel.heads.web._removed import TRUST_SECONDS
 from heinzel.heads.web._sign_ins import MAX_LINKS, NOTE_SECONDS, SignIns, key_of
 from heinzel.kernel import HeinzelError
 from heinzel.modules.system.client._devices import Device
+from heinzel.services.core._paired_devices import Standing
 
 pytestmark = pytest.mark.unit
 
@@ -22,6 +23,7 @@ class Store:
 
     def __init__(self, *devices: str) -> None:
         self.devices = set(devices)
+        self.unused: set[str] = set()
         self.damaged = False
         self.now = 0.0
         self.noted: list[str] = []
@@ -33,11 +35,11 @@ class Store:
     def used(self, device: str) -> None:
         self.noted.append(device)
 
-    def still_paired(self, device: str) -> bool:
+    def standing(self, device: str) -> Standing:
         if self.damaged:
             msg = "The paired device store is damaged"
             raise HeinzelError(msg)
-        return device in self.devices
+        return "unused" if device in self.unused else "paired" if device in self.devices else "gone"
 
 
 @pytest.fixture
@@ -62,6 +64,43 @@ def test_a_session_stands_until_one_of_the_devices_that_hold_it_is_removed(links
     assert not links.still(phone)
     assert links.accept(FIRST) == mac
     assert links.current() == FIRST
+
+
+def test_a_device_that_went_unused_leaves_its_links_to_the_others(links, store):
+    key = links.accept(FIRST)
+    assert key is not None
+    links.holds(key, "mac")
+    links.holds(key, "phone")
+    alone = links.accept(links.new())
+    assert alone is not None
+    links.holds(alone, "phone")
+    store.unused.add("phone")
+    assert links.still(key)  # nobody removed anything
+    assert not links.still(alone)  # its own sign-in ends
+    store.unused.clear()
+    store.devices.remove("phone")  # its record goes a day later
+    assert links.still(key)
+    store.devices.remove("mac")  # this one a person removes
+    assert not links.still(key)
+
+
+def test_untying_comes_before_the_record_goes(links, store):
+    key = links.accept(FIRST)
+    assert key is not None
+    links.holds(key, "mac")
+    links.holds(key, "phone")
+    links.untie({"phone"})  # nobody asked for the link since the phone went unused
+    store.devices.remove("phone")
+    assert links.still(key)
+
+
+def test_an_older_versions_link_is_not_tied_to_what_went_unused_before(store):
+    store.unused.add("phone")
+    after = SignIns(FIRST, store, handed=None)
+    store.devices.remove("phone")
+    assert after.accept(FIRST) is not None
+    store.unused.add("mac")
+    assert SignIns(FIRST, store, handed=None).accept(FIRST) is not None  # an app that never showed its device token
 
 
 def test_the_next_link_is_new_once_the_shared_one_ended(links, store):
