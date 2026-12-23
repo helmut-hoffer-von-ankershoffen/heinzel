@@ -15,7 +15,7 @@ import {
   TriangleAlert,
   X,
 } from "lucide-react";
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { useNavigate } from "react-router";
 import { readDeadline } from "@/api/deadline";
 import { keys } from "@/api/keys";
@@ -144,8 +144,22 @@ function Panel({ onClose }: { onClose: () => void }) {
   const keyboard = useKeyboardOpen();
   const short = useMediaQuery("(max-height: 480px)") || keyboard;
   const fallbackLink = httpsOnly(state?.cards?.web_today);
+  // The field being typed in (the place of a day) stays in the part the keyboard leaves, at each letter.
+  const panel = useRef<HTMLElement>(null);
+  useEffect(() => {
+    const area = panel.current;
+    if (!keyboard || !area) return;
+    const keep = (event: { target: EventTarget | null }) => {
+      if (event.target instanceof HTMLElement && event.target.matches("input, textarea, select"))
+        event.target.scrollIntoView?.({ block: "nearest" });
+    };
+    for (const type of ["focusin", "input"]) area.addEventListener(type, keep);
+    return () => {
+      for (const type of ["focusin", "input"]) area.removeEventListener(type, keep);
+    };
+  }, [keyboard]);
   return (
-    <section aria-label={t("calendar.title")} className="relative flex h-full min-h-0 flex-col">
+    <section ref={panel} aria-label={t("calendar.title")} className="relative flex h-full min-h-0 flex-col">
       <OperationDialog />
       <header className={cn("flex items-center border-b border-border", short ? "px-3 py-1" : "p-3")}>
         <PaneTitle
