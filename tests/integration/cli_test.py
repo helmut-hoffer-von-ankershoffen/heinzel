@@ -609,7 +609,7 @@ def test_doctor_is_down_when_a_check_fails(make_kernel):
     assert result.exit_code == 1
     assert "down" in result.output
     report = json.loads(runner.invoke(app, ["system", "doctor", "--json"]).output)
-    assert report["checks"]["exploding"][0]["detail"] == "RuntimeError: no"
+    assert report["checks"]["exploding"][0]["detail"].startswith("RuntimeError at heinzel.")
 
 
 def test_commands_are_sorted(app):

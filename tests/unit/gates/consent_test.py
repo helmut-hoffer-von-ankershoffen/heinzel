@@ -696,13 +696,21 @@ def mcp_tokens(evidence):
         last_used=NOW,
         sha256=evidence["digest"],
     )
-    tokens = SimpleNamespace(tokens=lambda: give(evidence["store"]) or [record], _clock=lambda: NOW)
+    tokens = SimpleNamespace(
+        tokens=lambda: give(evidence["store"]) or [record],
+        _clock=lambda: NOW,
+        _device_stands=lambda _record: evidence["stands"],
+    )
     tokens.verify = lambda token: _mcp_tokens.McpTokens.verify(tokens, token)
     return tokens
 
 
+SETTINGS = _policy.SettingNames(known=frozenset({"ui.theme", "ui.guarded"}), harmless=frozenset({"ui.theme"}))
+"""The settings of an hz with two of them, one of which only the person sets."""
+
+
 def one_token():
-    return Case(token=TOKEN, digest=_mcp_tokens.digest(TOKEN), expires=NOW + timedelta(days=1), store=None)
+    return Case(token=TOKEN, digest=_mcp_tokens.digest(TOKEN), expires=NOW + timedelta(days=1), store=None, stands=True)
 
 
 TOKENS_ODD = {
@@ -710,6 +718,7 @@ TOKENS_ODD = {
     "no token": (("token",), ""),
     "a token of another kind": (("token",), "x" * 43),
     "an expired one": (("expires",), NOW),
+    "one made on a device that was removed": (("stands",), False),
     "a store that can't be read": (("store",), OSError("denied")),
 }
 
@@ -1004,7 +1013,7 @@ QUESTIONS = [
     ),
     Gate(
         function=_policy.refusal,
-        ask=lambda e, _: _policy.refusal(e["module"], e["operation"], {"key": e["key"]}, frozenset({"ui.guarded"})),
+        ask=lambda e, _: _policy.refusal(e["module"], e["operation"], {"key": e["key"]}, SETTINGS),
         good=lambda: Case(module="system.config", operation="set", key="ui.theme"),
         also={
             "a guarded setting": (("key",), "system.plugin.catalog"),
