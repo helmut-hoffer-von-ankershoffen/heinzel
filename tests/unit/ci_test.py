@@ -187,7 +187,9 @@ NOT_MAKE = {  # workflow: {start of the step's command: why}
         "gh workflow run channel-file.yml": "starts the signed channel file, which has the key, as a run of its own",
         '[[ "$VERSION" =~': "refuses a tail off main, of no X.Y.Z, or of a release that is not published",
         'runs="$(gh run list': "dispatches a failed tail again, up to three runs a version",
-        'if curl -fsS -o /dev/null "https://pypi.org': "dispatches PyPI on the tag unless the version is there",
+        'read -r before status < <(gh run list -R "$GITHUB_REPOSITORY" -w pypi.yml': (
+            "dispatches PyPI on the tag unless the version is there or its upload still runs"
+        ),
         'if gh release view "app-v': "dispatches the standard app composition unless it exists",
         'if [ -n "$PYPI_RUN" ]': "awaits an rc's upload, then proves PyPI serves its wheel, by the two scripts below",
         "uv run --no-project --frozen --no-build --python 3.15 python scripts/release_chain.py": (

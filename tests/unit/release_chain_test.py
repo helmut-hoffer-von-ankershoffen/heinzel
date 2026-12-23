@@ -128,6 +128,22 @@ def tail_run(version, status="in_progress"):
     return {"id": 3, "status": status, "display_title": f"Release tail v{version}"}
 
 
+def failed_tail(version, run_id, **change):
+    row = {
+        "id": run_id,
+        "display_title": f"Release tail v{version}",
+        "status": "completed",
+        "conclusion": "failure",
+        "run_attempt": 1,
+        "event": "workflow_dispatch",
+        "head_branch": "main",
+        "path": ".github/workflows/release-tail.yml",
+        "repository": {"full_name": chain.REPOSITORY},
+        "head_repository": {"full_name": chain.REPOSITORY},
+    }
+    return {**row, **change}
+
+
 def routes(*, prs=(), rels=None, runs=None, commits=None, tails=()):
     rels = rels if rels is not None else [release("0.9.53"), release("0.9.52")]
     runs = runs if runs is not None else [run_row(), macos_run()]
@@ -1811,8 +1827,12 @@ def test_only_an_rc_is_composed_beside_its_upload_and_every_upload_is_verified_b
     assert '${GITHUB_ONLY:+"$GITHUB_ONLY"}' in steps[index["core-published"]]["run"]
 
 
+@pytest.mark.parametrize(
+    ("before", "used"), [("41 completed", 42), ("0 completed", 42), ("41 in_progress", 41), ("41 queued", 41)]
+)
 @pytest.mark.parametrize(("rc", "watched"), [("true", False), ("false", True)])
-def test_the_upload_of_an_rc_is_started_and_named_and_a_finals_is_awaited(tmp_path, rc, watched):
+def test_the_upload_of_an_rc_is_started_and_named_and_a_finals_is_awaited(tmp_path, rc, watched, before, used):
+    """An upload that a failed tail left running is taken over: two uploads of one version never run."""
     import yaml
 
     workflow = yaml.safe_load((ROOT / ".github/workflows/release-tail.yml").read_text())
@@ -1822,7 +1842,7 @@ def test_the_upload_of_an_rc_is_started_and_named_and_a_finals_is_awaited(tmp_pa
     (tmp_path / "curl").write_text("#!/bin/sh\nexit 22\n")  # PyPI does not have the version yet
     (tmp_path / "gh").write_text(
         f'#!/bin/sh\necho "$*" >> "{calls}"\n'
-        f'case "$1 $2" in "run list") if grep -q "^workflow run" "{calls}"; then echo 42; else echo 41; fi ;; esac\n'
+        f'if [ "$1 $2" = "run list" ]; then grep -q "^workflow run" "{calls}" && echo 42 || echo {before}; fi\n'
     )
     for name in ("curl", "gh"):
         (tmp_path / name).chmod(0o755)
@@ -1838,8 +1858,10 @@ def test_the_upload_of_an_rc_is_started_and_named_and_a_finals_is_awaited(tmp_pa
         check=True,
         timeout=scaled(60),
     )
-    assert output.read_text() == "run=42\n"
-    assert ("run watch 42 -R o/r --exit-status --interval 30" in calls.read_text().splitlines()) is watched
+    assert output.read_text() == f"run={used}\n"
+    made = calls.read_text().splitlines()
+    assert (f"run watch {used} -R o/r --exit-status --interval 30" in made) is watched
+    assert sum(call.startswith("workflow run pypi.yml") for call in made) == (used == 42)
 
 
 def test_the_token_reaches_the_probe_only_on_a_dispatched_dry_run_from_main():
@@ -2040,7 +2062,12 @@ def test_a_failed_tail_dispatches_a_fresh_run_and_stops_after_three():
     jobs = yaml.safe_load((ROOT / ".github/workflows/release-tail.yml").read_text())["jobs"]
     again = jobs["dispatch-again"]
     close = jobs["close-tail"]
-    assert close["permissions"] == {"contents": "read", "statuses": "write"}
+    assert close["permissions"] == {"contents": "read", "actions": "read", "checks": "read", "statuses": "write"}
+    said = next(step for step in close["steps"] if "STOPPED" in step.get("env", {}))
+    assert close["steps"].index(said) > [step.get("id") for step in close["steps"]].index("retry")
+    assert "steps.retry.outputs.stopped != ''" in said["if"]
+    assert said["env"]["STOPPED"] == "${{ steps.retry.outputs.stopped }}"
+    assert 'status tail failure --commit "$COMMIT" --description "$STOPPED"' in said["run"]
     assert close["outputs"]["retry"] == "${{ steps.retry.outputs.retry }}"
     status = next(step for step in close["steps"] if "status tail" in step.get("run", ""))
     assert status["if"] == "needs.publish.outputs.commit != ''"
@@ -2053,6 +2080,7 @@ def test_a_failed_tail_dispatches_a_fresh_run_and_stops_after_three():
         " && needs.close-tail.outputs.retry == 'true' }}"
     )
     assert {"publish", "acceptance", "verdict", "close-tail"} <= set(again["needs"])
+    assert again["name"] == chain.AGAIN_JOB  # left out when two failures are compared
     assert again["permissions"] == {"actions": "write"}
     script = again["steps"][0]["run"]
     assert "-ge 3 ]" in script
@@ -2125,6 +2153,116 @@ def test_tail_retry_requires_a_readable_release(monkeypatch, tmp_path, rel):
     monkeypatch.setattr(chain, "get", reader({"releases/tags/v0.9.75": rel}))
     assert chain.main(["tail-retry", "--version", "0.9.75"]) == 1
     assert not output.exists()
+
+
+BIND = "Bind the bytes acceptance proves (GitHub wheel equal to PyPI, composed profile)"
+PUBLISH_JOB = "Publish Core and compose v0.9.75rc1"
+
+
+def failure(run_id, *errors, job=PUBLISH_JOB, step=BIND):
+    """The routes of one failed tail run: its jobs, and the annotations of the failed one."""
+    steps = [{"name": "Set up job", "conclusion": "success"}, {"name": step, "conclusion": "failure"}]
+    again = {"id": run_id * 10 + 1, "name": chain.AGAIN_JOB, "conclusion": "failure", "steps": []}
+    jobs = [
+        {"id": run_id * 10, "name": job, "conclusion": "failure", "steps": steps},
+        {"id": run_id * 10 + 2, "name": "Record release/tail", "conclusion": "success", "steps": []},
+        again,
+    ]
+    notes = [*errors, "Process completed with exit code 1."]
+    return {
+        f"actions/runs/{run_id}/jobs": {"jobs": jobs},
+        f"check-runs/{run_id * 10}/annotations": [{"annotation_level": "failure", "message": m} for m in notes],
+    }
+
+
+def compose_error(run_id, reason):
+    return (
+        f"compose of v0.9.75rc1 ended failure (compose: Build [{reason}]): app-v0.9.75rc1 will not be published by "
+        f"this tail. Read https://github.com/{chain.PLUGINS}/actions/runs/{run_id}, fix the composition"
+    )
+
+
+CLOCK = "heinzel-clock: tests/browser/mobile_test.py::test_contract[contrast.mjs]"
+
+
+def retry_of(monkeypatch, tmp_path, tails, found, current=512576):
+    output = tmp_path / "output"
+    monkeypatch.setenv(chain.RUN_OUTPUT, str(output))
+    monkeypatch.setenv("GITHUB_RUN_ID", str(current))
+    monkeypatch.setenv("GITHUB_ACTIONS", "true")
+    data = routes(rels=[release("0.9.75rc1", marker=False, prerelease=True)], tails=tails)
+    monkeypatch.setattr(chain, "get", reader(data | found))
+    assert chain.main(["tail-retry", "--version", "0.9.75rc1"]) == 0
+    return dict(line.split("=", 1) for line in output.read_text().splitlines())
+
+
+def test_a_tail_that_failed_like_the_one_before_it_starts_no_further_tail_and_says_so(monkeypatch, tmp_path, capsys):
+    """v0.9.99rc38: the same two browser tests failed the composition three times in eleven minutes."""
+    tails = [failed_tail("0.9.75rc1", 512570), tail_run("0.9.75rc1") | {"id": 512576}]
+    found = failure(512570, compose_error(512564839, CLOCK)) | failure(512576, compose_error(512570783, CLOCK))
+    said = retry_of(monkeypatch, tmp_path, tails, found)
+    assert said["retry"] == "false"
+    assert said["stopped"].startswith(f"stopped, the same failure twice: {PUBLISH_JOB}: {BIND}: compose of")
+    assert CLOCK in said["stopped"]
+    assert "::error::v0.9.75rc1: two tails in a row failed for the same reason" in capsys.readouterr().out
+
+
+TRIED_AGAIN = [
+    ("another reason", failure(512570, compose_error(1, "HTTP Error 404")) | failure(512576, compose_error(2, CLOCK))),
+    ("another step", failure(512570, "same", step="PyPI") | failure(512576, "same")),
+    ("another job", failure(512570, "same", job="Acceptance") | failure(512576, "same")),
+    ("no reason named", failure(512570) | failure(512576)),
+    (
+        "the composition names no reason",
+        failure(512570, compose_error(1, chain.NO_CAUSE)) | failure(512576, compose_error(2, chain.NO_CAUSE)),
+    ),
+    ("unreadable", failure(512576, "same")),
+]
+
+
+@pytest.mark.parametrize("found", [pytest.param(found, id=name) for name, found in TRIED_AGAIN])
+def test_any_other_or_unnamed_failure_is_tried_again(monkeypatch, tmp_path, found):
+    tails = [failed_tail("0.9.75rc1", 512570), tail_run("0.9.75rc1") | {"id": 512576}]
+    assert retry_of(monkeypatch, tmp_path, tails, found) == {"retry": "true"}
+
+
+@pytest.mark.parametrize(
+    "tails",
+    [
+        pytest.param([], id="the-first-tail"),
+        pytest.param([failed_tail("0.9.75rc1", 512570, conclusion="cancelled")], id="cancelled-before"),
+        pytest.param([failed_tail("0.9.75", 512570)], id="another-version"),
+        pytest.param([failed_tail("0.9.75rc1", 512580)], id="a-later-tail"),
+        pytest.param(
+            [failed_tail("0.9.75rc1", 512570), failed_tail("0.9.75rc1", 512573, conclusion="cancelled")],
+            id="not-the-one-before",
+        ),
+    ],
+)
+def test_only_the_tail_right_before_is_compared(monkeypatch, tmp_path, tails):
+    found = failure(512570, "same") | failure(512576, "same") | failure(512580, "same") | failure(512573, "same")
+    assert retry_of(monkeypatch, tmp_path, tails, found) == {"retry": "true"}
+
+
+def test_a_read_error_while_comparing_never_stops_the_repeat(monkeypatch, tmp_path):
+    def refuse(*_):
+        msg = "GitHub read failed"
+        raise chain.ChainError(msg)
+
+    monkeypatch.setattr(chain, "tail_failure", refuse)
+    tails = [failed_tail("0.9.75rc1", 512570)]
+    assert retry_of(monkeypatch, tmp_path, tails, {}) == {"retry": "true"}
+    monkeypatch.undo()
+    assert chain.job_errors(refuse, {"id": 5}) == ""
+
+
+def test_an_error_becomes_an_annotation_only_in_actions(monkeypatch, capsys):
+    monkeypatch.delenv("GITHUB_ACTIONS", raising=False)
+    chain.annotate("50% of\nthem")
+    assert capsys.readouterr().out == "error: 50% of\nthem\n"
+    monkeypatch.setenv("GITHUB_ACTIONS", "true")
+    chain.annotate("50% of\nthem")
+    assert capsys.readouterr().out.splitlines()[-1] == "::error::50%25 of%0Athem"
 
 
 def test_tail_retry_never_assumes_a_corrupt_marker_is_absent(monkeypatch, tmp_path):
@@ -2270,22 +2408,6 @@ def test_the_dry_tail_job_reads_the_newest_accepted_release_not_latest():
     assert jobs["dry-tail"]["permissions"] == {"contents": "read", "actions": "read"}
 
 
-def failed_tail(version, run_id, **change):
-    row = {
-        "id": run_id,
-        "display_title": f"Release tail v{version}",
-        "status": "completed",
-        "conclusion": "failure",
-        "run_attempt": 1,
-        "event": "workflow_dispatch",
-        "head_branch": "main",
-        "path": ".github/workflows/release-tail.yml",
-        "repository": {"full_name": chain.REPOSITORY},
-        "head_repository": {"full_name": chain.REPOSITORY},
-    }
-    return {**row, **change}
-
-
 STUCK = [release("0.9.94", marker=False), release("0.9.93", marker=False), release("0.9.92")]
 
 
@@ -2297,7 +2419,7 @@ def test_a_newer_tail_absorbs_an_older_release_whose_tail_failed_out(capsys):
     """0.9.93's tail failed three times before acceptance: 0.9.94 goes ahead; 0.9.93 is never accepted or Latest."""
     tails = [failed_tail("0.9.93", n) for n in (1, 2, 3)] + [tail_run("0.9.94") | {"id": 4}]
     chain.older_open(stuck(tails), "0.9.94")
-    assert "v0.9.93: 3+ failed tail runs and none running; absorbed by v0.9.94" in capsys.readouterr().out
+    assert "v0.9.93: its tail failed out and none is running; absorbed by v0.9.94" in capsys.readouterr().out
     # absorbing writes nothing: 0.9.93 has no marker, so it stays pending and is never the newest accepted release
     assert chain.in_tail(stuck(tails)) == ["0.9.93", "0.9.94"]
     with pytest.raises(chain.ChainError, match="no acceptance marker"):
@@ -2334,6 +2456,18 @@ def test_a_newer_tail_absorbs_an_older_release_whose_tail_failed_out(capsys):
 def test_an_older_tail_is_absorbed_only_when_it_failed_out(tails):
     with pytest.raises(chain.Wait, match=r"v0\.9\.93 is still in its tail"):
         chain.older_open(stuck(tails), "0.9.94")
+
+
+def test_a_tail_that_stopped_after_the_same_failure_twice_failed_out_too():
+    """No third run starts by itself then, so a newer final must not wait hours for one."""
+    tails = [failed_tail("0.9.93", n) for n in (1, 2)]
+    same = failure(1, "the same reason") | failure(2, "the same reason")
+    newer = reader(routes(rels=STUCK, tails=tails) | same)
+    assert chain.absorbed(newer, ["0.9.93"], "0.9.94") == {"0.9.93"}
+    for found in (failure(1, "one") | failure(2, "other"), failure(1) | failure(2)):
+        assert chain.absorbed(reader(routes(rels=STUCK, tails=tails) | found), ["0.9.93"], "0.9.94") == set()
+    running = [*tails, tail_run("0.9.93") | {"id": 3}]
+    assert chain.absorbed(reader(routes(rels=STUCK, tails=running) | same), ["0.9.93"], "0.9.94") == set()
 
 
 def test_absorbing_refuses_on_any_doubt_about_the_reads():
@@ -2634,7 +2768,7 @@ def test_a_failed_compose_run_fails_the_snapshot_at_once_with_its_job_and_step(m
         step()
     assert not isinstance(caught.value, chain.Wait)
     text = str(caught.value)
-    assert "ended failure (compose: Build and verify the locally enrolled standard profile)" in text
+    assert "ended failure (compose: Build and verify the locally enrolled standard profile [no cause named])" in text
     assert f"https://github.com/{chain.PLUGINS}/actions/runs/77" in text
     assert f"app-v{RC} will not be published" in text
 
@@ -2684,7 +2818,7 @@ def test_the_snapshot_command_refuses_a_failed_compose_without_the_full_wait(mon
     monkeypatch.setattr(chain, "get", lambda path, repo=chain.REPOSITORY: runs(path) if repo == chain.PLUGINS else None)
     monkeypatch.setattr(chain.time, "sleep", lambda _: pytest.fail("a failed compose must not be waited for"))
     assert chain.main(["snapshot", "--version", RC, "--compose-run", "77", "--wait", "3600"]) == 1
-    assert "ended cancelled (no failed step named)" in capsys.readouterr().out
+    assert "ended cancelled (no cause named)" in capsys.readouterr().out
 
 
 def test_the_tail_hands_the_dispatched_compose_run_to_the_snapshot():

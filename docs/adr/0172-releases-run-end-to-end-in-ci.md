@@ -90,7 +90,10 @@ Chosen option: **CI chain with bounded self-healing and policy-approved signing*
    cost 38.5 of 68 minutes. A build of a release that is then not accepted stays in the internal group until the
    next release supersedes it. An external group, beta review or an App Store submission is not built; when it is,
    it starts only from an accepted release.
-   A failed tail dispatches a fresh run of itself, up to 3 runs per version; a rerun of failed jobs cannot count.
+   A failed tail dispatches a fresh run of itself, up to 3 runs per version; a rerun of failed jobs cannot count. When
+   it failed at the same step for the same reason as the run before it, it starts none and says so on the release commit
+   (`release/tail`); the reason is what the failed jobs' error annotations say, and a failure that names none is tried
+   again.
 5. **Signing approval by policy.** `macos-developer-id` and `app-store-connect` have no required reviewer; their
    deployment policy admits only the protected `main` branch. Before secrets are used, each signing job runs
    `scripts/release_signing_policy.py`: core repository, protected `refs/heads/main`, caller

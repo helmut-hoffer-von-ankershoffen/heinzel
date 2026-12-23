@@ -11,7 +11,7 @@ run-name: "Release tail v${{ inputs.version }}"
 # is open and the next release can be cut and run its candidate CI. At most two releases are in flight (the plan
 # refuses a third). A newer tail waits until every older release is terminal before entering the shared queue for
 # verdict writes. A rerun of failed jobs never counts as acceptance: a failed run
-# dispatches a fresh one unless rejected, up to 3 per version.
+# dispatches a fresh one unless rejected or failed like the one before it, up to 3 per version.
 
 on:
   workflow_dispatch:
@@ -102,15 +102,21 @@ jobs:
           # Here only an rc is a candidate. Its app is composed beside the upload, which is awaited after that dispatch.
           RC: ${{ steps.commit.outputs.candidate }}
         run: |
+          # The run first, then PyPI: an upload that ends between the two reads is on PyPI by the second.
+          read -r before status < <(gh run list -R "$GITHUB_REPOSITORY" -w pypi.yml -b "v$VERSION" -L 1 --json databaseId,status \
+            --jq '.[0] // {databaseId: 0, status: "completed"} | "\(.databaseId) \(.status)"')
           if curl -fsS -o /dev/null "https://pypi.org/pypi/heinzel/$VERSION/json"; then echo "ok   PyPI has $VERSION"; exit 0; fi
-          before="$(gh run list -R "$GITHUB_REPOSITORY" -w pypi.yml -b "v$VERSION" -L 1 --json databaseId --jq '.[0].databaseId // 0')"
-          gh workflow run pypi.yml -R "$GITHUB_REPOSITORY" --ref "v$VERSION"
           run=""
-          for _ in $(seq 1 18); do
-            id="$(gh run list -R "$GITHUB_REPOSITORY" -w pypi.yml -b "v$VERSION" -L 1 --json databaseId --jq '.[0].databaseId // 0')"
-            if [ "$id" -gt "$before" ]; then run="$id"; break; fi
-            sleep 10
-          done
+          if [ "$status" != completed ]; then
+            run="$before" # the tail before this one failed while its upload went on: never a second upload beside it
+          else
+            gh workflow run pypi.yml -R "$GITHUB_REPOSITORY" --ref "v$VERSION"
+            for _ in $(seq 1 18); do
+              id="$(gh run list -R "$GITHUB_REPOSITORY" -w pypi.yml -b "v$VERSION" -L 1 --json databaseId --jq '.[0].databaseId // 0')"
+              if [ "$id" -gt "$before" ]; then run="$id"; break; fi
+              sleep 10
+            done
+          fi
           test -n "$run" || { echo "error: the PyPI dispatch created no new run" >&2; exit 1; }
           echo "run=$run" >> "$GITHUB_OUTPUT"
           if [ "$RC" = true ]; then exit 0; fi
@@ -410,6 +416,8 @@ jobs:
     timeout-minutes: 5
     permissions:
       contents: read
+      actions: read # the tail before this one, and the failed steps of both
+      checks: read # why they failed: the jobs' error annotations
       statuses: write # the release/<stage> ledger
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -432,7 +440,7 @@ jobs:
         with:
           enable-cache: false
       - id: retry
-        name: Check for a rejection before retrying (ADR 0172)
+        name: Check for a rejection or the same failure twice before retrying (ADR 0172)
         if: ${{ !cancelled() && (needs.verdict.result != 'success' || failure()) }}
         env:
           GH_TOKEN: ${{ github.token }}
@@ -440,9 +448,17 @@ jobs:
         run: >-
           uv run --no-project --frozen --no-build --python 3.15 python scripts/release_chain.py tail-retry
           --version "$VERSION"
+      - name: Say on the release commit why no further tail starts
+        if: ${{ !cancelled() && steps.retry.outputs.stopped != '' && needs.publish.outputs.commit != '' }}
+        env:
+          GH_TOKEN: ${{ github.token }}
+          COMMIT: ${{ needs.publish.outputs.commit }}
+          STOPPED: ${{ steps.retry.outputs.stopped }}
+        run: python3 -I scripts/release_control.py status tail failure --commit "$COMMIT" --description "$STOPPED"
 
-  # A rerun of failed jobs cannot count. Retry transient failures with a fresh run, at most 3 runs per version, then
-  # a person reads why. A cancelled run is a person's decision and starts nothing.
+  # A rerun of failed jobs cannot count. Retry transient failures with a fresh run, at most 3 runs per version and never
+  # after two in a row that failed for the same reason (close-tail), then a person reads why. A cancelled run is a
+  # person's decision and starts nothing.
   dispatch-again:
     name: Dispatch the tail again after a failure
     needs: [publish, gate-acceptance, acceptance, wait-for-older, verdict, close-tail]
