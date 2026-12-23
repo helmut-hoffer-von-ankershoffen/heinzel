@@ -7,6 +7,7 @@ import pytest
 from pydantic import model_validator
 
 from heinzel import Config, HeinzelError, Module, ModuleSettings
+from heinzel.kernel import ConfigFile
 from heinzel.modules.system.config import ConfigService
 from heinzel.services.core._config import env_prefix
 
@@ -132,11 +133,11 @@ def test_a_rule_across_settings_never_shows_the_other_value(make_kernel, tmp_pat
     monkeypatch.setenv("HZ_CONFIG_HOME", str(tmp_path))
     module = Module("told", "x")
     module.settings(Told)
-    if source == "file":
-        (tmp_path / "config.toml").write_text('[told]\ntoken = "tok_marker"\n', encoding="utf-8")
-    else:
+    file = tmp_path / "config.toml"
+    file.write_text('[told]\ntoken = "tok_marker"\n' if source == "file" else "", encoding="utf-8")
+    if source == "variable":
         monkeypatch.setenv(f"{env_prefix('told')}TOKEN", "tok_marker")
-    service = ConfigService(make_kernel(told=module, config=Config(files=(), data={})))
+    service = ConfigService(make_kernel(told=module, config=Config._read((ConfigFile("user", file),))))
     with pytest.raises(HeinzelError, match="told would not be valid any more") as caught:
         service.set("told.limit", "9")
     assert "tok_marker" not in str(caught.value)
