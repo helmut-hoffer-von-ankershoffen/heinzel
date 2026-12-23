@@ -68,7 +68,7 @@ class Inbox:
         answer = self.answers.pop(0) if self.answers else "wait"
         if answer == "wait":  # the owner looks elsewhere until cancelled, released or out of time
             self.waiting.set()
-            deadline = time.monotonic() + (60 if self.ignore_cancel else timeout)  # a hung adapter overruns
+            deadline = time.monotonic() + (scaled(60) if self.ignore_cancel else timeout)  # a hung adapter overruns
             while time.monotonic() < deadline and not self.release.is_set():
                 if cancel is not None and cancel.is_set() and not self.ignore_cancel:
                     return SelfAnswer(timed_out=True, thread="t-1")

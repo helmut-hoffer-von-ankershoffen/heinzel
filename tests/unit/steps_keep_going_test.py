@@ -72,8 +72,8 @@ def test_a_streamed_step_reports_its_duration_and_warns_near_its_cap(command, st
 def test_a_step_near_step_timeout_is_warned_about(monkeypatch, capsys, seconds, warned):
     """How long the step took is given here: a real `sleep 2` under a cap of 2.2 s ran out of time on a busy machine."""
     monkeypatch.delenv("GITHUB_ACTIONS", raising=False)
-    step = runpy.run_path(str(_RUNNER), run_name="steps_under_test")["Step"]("half", "true", process=object())
-    step.seconds = seconds
-    step.warn_near_cap(2.2)
+    steps = runpy.run_path(str(_RUNNER), run_name="steps_under_test")
+    step = steps["Step"]("half", "true", process=object(), seconds=seconds, code=0)
+    assert steps["report_finished"]([step], 0, 2.2) == 1  # it hands the step limit on
     step.output.close()
     assert ("WARNING: half took 2s, over 85% of its 2s cap" in capsys.readouterr().out) is warned

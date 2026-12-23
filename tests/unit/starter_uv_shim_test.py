@@ -99,6 +99,7 @@ def test_journey_uses_private_uv_and_state_directories(starter, tmp_path, monkey
 
 @pytest.mark.parametrize("resists_term", [False, True])
 def test_interrupted_starter_command_terminates_its_process_group(starter, tmp_path, resists_term):
+    assert starter._stop_process_group.__defaults__ == (2.0,)  # the real grace; the runner below sets its own
     parent_ready = tmp_path / "parent.pid"
     child_ready = tmp_path / "child.pid"
     child_stopped = tmp_path / "child.stopped"
