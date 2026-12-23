@@ -30,9 +30,9 @@ class Process(NamedTuple):
 def birth(pid: int, platform: str = sys.platform) -> tuple[int, int | None] | None:
     """When the process `pid` was born, and the one that started it; None when there is none or nobody says."""
     if platform == "darwin":
-        from heinzel.modules.system.daemon._process_birth import _mac_unique  # noqa: PLC0415 - loads a system library
+        from heinzel.modules.system.daemon._mac_birth import mac_unique  # noqa: PLC0415 - loads a system library
 
-        return _mac_unique(pid)
+        return mac_unique(pid)
     try:
         fields = Path(f"/proc/{pid}/stat").read_bytes().rpartition(b") ")[2].split()
         return int(fields[_START_FIELD]), None
