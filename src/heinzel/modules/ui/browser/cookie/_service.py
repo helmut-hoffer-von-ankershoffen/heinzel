@@ -6,46 +6,45 @@ caller are refused here, whatever head they came through; the operations are als
 sees them as tools. This check cannot hold back code that runs inside a call the person started (a plugin's
 operation the person runs from the terminal or the web app): it only says who started the call.
 
-Who decides: the person, in the desktop app's own native dialog. A typed `y` on a terminal and a call with the web
-session token can both come from a script, so neither completes anything. Every import and every removal first asks
-the desktop app (`cookies_consent`); its main process shows the sites, their counts and kinds and what the import
-means, and only on the person's click answers a one-time grant bound to those sites. Each hand-over (`cookies_set`,
-`cookies_remove`) carries that grant; this process and the desktop both refuse a hand-over without a live grant, of
-the wrong purpose, or with a cookie outside the granted sites, and the grant ends with the hand-over
-(`cookies_end`) or after five minutes. A new import or removal asks again. What this does not hold back: the grant
-comes from whoever holds the browser bridge, and a program running as the same macOS user can take the bridge while
-no desktop app is connected (`BridgeSlot` refuses it only while one is), and it can cause that moment (a service
-restart, ending the app), and answer the consent itself (bead ei58y). With the flag `app_cookie_import` the signed
-Mac app reads Chrome's key and decrypts instead (`_app_import`): such a holder then learns site names only.
+Who decides: the person, in the app's own native dialog. A typed `y` on a terminal and a call with the web session
+token can both come from a script, so neither completes anything. Every import and every removal first asks the app
+(`cookies_consent`); it shows the sites, their counts and kinds and what it means, and only on the person's click
+answers a one-time grant bound to those sites. Each hand-over (`cookies_import`, `cookies_remove`) carries that grant;
+this process and the app both refuse a hand-over without a live grant, of the wrong purpose, or with a cookie outside
+the granted sites, and the grant ends with the hand-over (`cookies_end`) or after five minutes. A new import or removal
+asks again. The grant comes from whoever holds that app's bridge, and a program running as the same macOS user can take
+the bridge while the app is not connected (`BridgeSlot`): it then learns site names, and no value.
 
-What happens: a dry run lists the profile's sites from hosts alone. An import asks macOS for Chrome's Safe Storage
-password (macOS shows its own prompt), derives the key, decrypts only the chosen sites' cookies, drops the key and
-the password, and hands the cookies with their own attributes to the desktop app, which writes them into the built-in
-browser's website partition and nowhere else. The values exist in this process between decryption and that hand-over
-and are never logged, returned, stored or sent anywhere else. The ledger (`ui/browser-cookies.json`, mode 0600) keeps
-site, name, domain and path of each imported cookie, never a value, so each site can be taken out again. It is
-written after every batch the desktop took, so a hand-over that fails half way still leaves an undo for what came in.
+What happens: a dry run lists the profile's sites from hosts alone. An import is the signed Mac app's (`_app_import`,
+ADR 0189): it asks macOS for Chrome's Safe Storage password (macOS shows its own prompt and names Heinzel), decrypts
+only the chosen sites' cookies and writes them into its own built-in browser. hz reads no key, decrypts nothing and
+gets no value; there is no command that would hand one over. The ledger (`ui/browser-cookies-app.json`, mode 0600)
+keeps site, name, domain and path of each imported cookie, so each site can be taken out again. What an older hz
+imported into the desktop app's browser is in a ledger of its own (`ui/browser-cookies.json`); nothing is added to it,
+and a removal goes to the app that holds the cookies.
 
-A process without the desktop's bridge (the terminal) passes the cookies to the one that has it over the owner-only
-relay socket (ADR 0162, ADR 0117); that process checks the grant as above and forwards them to the desktop. Any
-local process of this user can reach that socket, which is why the grant, not the socket, decides.
+A process without the app's bridge (the terminal) passes the request to the one that has it over the owner-only relay
+socket (ADR 0162, ADR 0117); that process checks the grant as above and forwards it to the app. Any local process of
+this user can reach that socket, which is why the grant, not the socket, decides.
 """
 
-__lazy_modules__ = ["heinzel.modules.ui.browser.cookie._app_import", "heinzel.modules.ui.browser.cookie._sites"]
+__lazy_modules__ = [
+    "heinzel.modules.ui.browser.cookie._app_import",
+    "heinzel.modules.ui.browser.cookie._grants",
+    "heinzel.modules.ui.browser.cookie._sites",
+]
 
 import json
 import logging
 import os
-import re
 import secrets
 import stat
 import sys
 import threading
 import time
-import weakref
 from collections.abc import Callable, Iterable, Iterator
-from dataclasses import dataclass
 from datetime import UTC, datetime
+from functools import partial
 from pathlib import Path
 from typing import Final, Literal, cast
 
@@ -57,8 +56,24 @@ from heinzel.kernel._browser_relay import relay
 from heinzel.kernel._logging import get_logger, log_event
 from heinzel.kernel._private_control import private_directory
 from heinzel.kernel.ai._agent_writes import caller_or_none
-from heinzel.modules.ui.browser.cookie import _chrome, _crypto, _keychain
-from heinzel.modules.ui.browser.cookie._app_import import NO_VALUES, app_decrypts, app_import
+from heinzel.modules.ui.browser.cookie import _chrome
+from heinzel.modules.ui.browser.cookie._app_import import (
+    NOT_CONFIRMED,
+    ONLY_MAC_APP,
+    OPEN_FIRST,
+    AnswerRefusedError,
+    app_import,
+)
+from heinzel.modules.ui.browser.cookie._grants import (
+    ACTOR,
+    GRANT_SECONDS,
+    GRANT_TOKEN,
+    Grant,
+    book_of,
+    hosts,
+    parse,
+    shown,
+)
 from heinzel.modules.ui.browser.cookie._models import (
     ChromeProfileInfo,
     ChromeProfiles,
@@ -68,52 +83,46 @@ from heinzel.modules.ui.browser.cookie._models import (
     CookieSites,
     ImportedSite,
     ImportedSites,
-    SiteImport,
 )
-from heinzel.modules.ui.browser.cookie._sites import category_of, host_in_site, site_of
+from heinzel.modules.ui.browser.cookie._sites import category_of, site_of
 from heinzel.modules.ui.browser.cookie._wire import (
     CONSENT_SECONDS,
     DIALOG_SITES,
-    GRANT,
     ConsentRequest,
     EndRequest,
     ImportRequest,
+    LedgerEntry,
     RemoveRequest,
-    SetRequest,
-    WireCookie,
 )
+from heinzel.services.core._cookie_bridge import APP_COOKIES, COOKIES, CookieBridge
 
 audit = get_logger("browser.cookie")
 
 PERSON_AUTHENTICATIONS: Final = frozenset({"cli", "web-session"})
 """The person at this computer's terminal, or signed in to the web app; never a token or a paired device."""
+APP_LEDGER: Final = "browser-cookies-app.json"
+"""What the Mac app's built-in browser holds."""
 LEDGER: Final = "browser-cookies.json"
+"""What an older hz imported into the desktop app's built-in browser; it only gets shorter."""
+APPS: Final = {True: "the Heinzel Mac app", False: "the Heinzel desktop app"}
 LEDGER_LIMIT: Final = 4 * 1024 * 1024
 BATCH_BYTES: Final = 40 * 1024
-"""One hand-over to the desktop: below the relay's 64 KiB request."""
+"""One hand-over to an app: below the relay's 64 KiB request."""
 SITES_LIMIT: Final = 200
 CHROME_MAC: Final = Path("Library/Application Support/Google/Chrome")
-ACTOR: Final = "cookie-import"
 UNSUPPORTED: Final = {
     "win32": "On Windows, Chrome binds its cookie key to Chrome itself (app-bound encryption): no supported way in.",
     "linux": "On Linux, importing from Chrome is not built yet: hz reads Chrome's key only from the macOS Keychain.",
 }
 OTHER: Final = "Importing from Chrome works on macOS only."
-SAME_SITE: Final = {-1: "unspecified", 0: "no_restriction", 1: "lax", 2: "strict"}
-GRANT_SECONDS: Final = 300.0
-"""How long a grant from the dialog lives if its hand-over never ends it."""
-_GRANT_TOKEN: Final = re.compile(GRANT)
-NO_GRANT: Final = (
-    "This cookie hand-over carries no grant from the desktop app's own dialog for these sites, so it is refused."
-)
 AGENTS_ACT: Final = "Heinzels and other agents that use the built-in browser can then act as you on these sites."
 """The consequence the person must be told, word for word in every consent (ADR 0173)."""
-ALWAYS_ALLOW: Final = (
-    'When macOS asks for Chrome\'s key, choose "Allow", not "Always Allow": "Always Allow" lets the program macOS '
-    "names read Chrome's key again without asking you, for any of Chrome's cookies, also outside hz."
+REMOVE_PYTHON: Final = (
+    'macOS then asks for Chrome\'s key and names Heinzel. If you ever chose "Always Allow" for Python there, remove '
+    'Python: Keychain Access, login, "Chrome Safe Storage", Access Control.'
 )
+"""What only the person can do: no program may change who is on the access list of Chrome's key (ADR 0189)."""
 
-PasswordSource = Callable[[], bytearray]
 Confirm = Callable[[list[str]], bool]
 
 
@@ -143,10 +152,6 @@ class NotThePersonError(HeinzelError):
     """A call the person did not start: an agent, a token, a device, the daemon, or one with no caller."""
 
 
-class NotGrantedError(HeinzelError):
-    """A cookie hand-over the person did not allow in the desktop app's dialog, or for other sites."""
-
-
 def require_person(kernel: Kernel) -> str:
     """The person's authentication, `cli` or `web-session`.
 
@@ -166,36 +171,11 @@ def require_person(kernel: Kernel) -> str:
     ):
         msg = (
             "Only you can start importing or removing browser cookies: in Settings > Browser or on your own terminal, "
-            "and the desktop app then asks you. Agents, Heinzels, tokens, paired devices and calls without a "
+            "and the app then asks you. Agents, Heinzels, tokens, paired devices and calls without a "
             "caller cannot start it."
         )
         raise NotThePersonError(msg)
     return authentication
-
-
-def wire_cookie(cookie: _chrome.ChromeCookie, value: str) -> dict[str, JsonValue]:
-    """The Electron form of a Chrome cookie, every attribute as Chrome stored it.
-
-    A host-only cookie gets no `domain` (Electron then keeps it host-only); a domain cookie keeps its leading dot.
-    A cookie without an expiry stays a session cookie.
-    """
-    host = cookie.host.lower()
-    bare = host.lstrip(".")
-    scheme = "https" if cookie.secure else "http"
-    wire: dict[str, JsonValue] = {
-        "url": f"{scheme}://{bare}{cookie.path}",
-        "name": cookie.name,
-        "value": value,
-        "path": cookie.path,
-        "secure": cookie.secure,
-        "httpOnly": cookie.http_only,
-        "sameSite": SAME_SITE.get(cookie.same_site, "unspecified"),
-    }
-    if host.startswith("."):
-        wire["domain"] = host
-    if cookie.expires is not None:
-        wire["expirationDate"] = cookie.expires
-    return wire
 
 
 def _batches(items: list[dict[str, JsonValue]]) -> Iterator[list[dict[str, JsonValue]]]:
@@ -212,97 +192,6 @@ def _batches(items: list[dict[str, JsonValue]]) -> Iterator[list[dict[str, JsonV
         yield batch
 
 
-@dataclass(frozen=True, slots=True)
-class _Grant:
-    token: str
-    purpose: Literal["import", "remove"]
-    sites: frozenset[str]
-    until: float
-
-
-class _GrantBook:
-    """The one live grant the desktop's dialog gave through this process's bridge."""
-
-    def __init__(self) -> None:
-        self._lock = threading.Lock()
-        self._grant: _Grant | None = None
-
-    def keep(self, grant: _Grant) -> None:
-        with self._lock:
-            self._grant = grant
-
-    def check(self, token: str, purpose: str, hosts: Iterable[str]) -> None:
-        """Pass only the live grant of `purpose` whose sites cover every host.
-
-        Raises:
-            NotGrantedError: For any other token, purpose or host, and for a grant past its time.
-        """
-        with self._lock:
-            grant = self._grant
-            if grant is not None and grant.until <= time.monotonic():
-                self._grant = grant = None
-        if (
-            grant is None
-            or not secrets.compare_digest(grant.token, token)
-            or grant.purpose != purpose
-            or not all(any(host_in_site(host, site) for site in grant.sites) for host in hosts)
-        ):
-            raise NotGrantedError(NO_GRANT)
-
-    def end(self, token: str) -> None:
-        with self._lock:
-            if self._grant is not None and secrets.compare_digest(self._grant.token, token):
-                self._grant = None
-
-
-_BOOKS: Final[weakref.WeakKeyDictionary[BrowserBridge, _GrantBook]] = weakref.WeakKeyDictionary()
-_BOOKS_LOCK: Final = threading.Lock()
-
-
-def _book(bridge: BrowserBridge) -> _GrantBook:
-    with _BOOKS_LOCK:
-        return _BOOKS.setdefault(bridge, _GrantBook())
-
-
-def _url_host(url: str) -> str:
-    return url.split("://", 1)[1].split("/", 1)[0]
-
-
-def _hosts(request: SetRequest | RemoveRequest | ImportRequest) -> list[str]:
-    if isinstance(request, ImportRequest):
-        return list(request.sites)
-    hosts = [_url_host(cookie.url) for cookie in request.cookies]
-    if isinstance(request, SetRequest):
-        hosts += [cookie.domain for cookie in request.cookies if cookie.domain is not None]
-    return hosts
-
-
-def _parse(action: str, arguments: dict[str, JsonValue]) -> BaseModel | None:
-    """The checked request of one hand-over; None for the probe.
-
-    Raises:
-        HeinzelError: If it is no cookie hand-over, or not of its shape.
-    """
-    if action == "cookies_probe" and not arguments:
-        return None
-    models: dict[str, type[BaseModel]] = {
-        "cookies_consent": ConsentRequest,
-        "cookies_set": SetRequest,
-        "cookies_import": ImportRequest,
-        "cookies_remove": RemoveRequest,
-        "cookies_end": EndRequest,
-    }
-    model = models.get(action)
-    if model is None:
-        msg = "This is not a cookie hand-over."
-        raise HeinzelError(msg)
-    try:
-        return model.model_validate(arguments)
-    except ValidationError:
-        msg = "This cookie hand-over has the wrong shape."
-        raise HeinzelError(msg) from None
-
-
 def _parts(sites: list[str]) -> Iterator[list[str]]:
     """The chosen sites in parts of at most one dialog's worth.
 
@@ -313,65 +202,47 @@ def _parts(sites: list[str]) -> Iterator[list[str]]:
         yield sites[start : start + DIALOG_SITES]
 
 
-def _shown(request: ConsentRequest) -> dict[str, JsonValue]:
-    """The consent as the dialog shows it, never on the sender's word.
+def forward(kernel: Kernel, action: str, arguments: dict[str, JsonValue], *, app: bool = False) -> dict[str, JsonValue]:
+    """Pass one checked hand-over to an app at this process: the relay's end and the in-process path alike.
 
-    Each site a registrable domain, its kind from hz's own list, sensitive sites first, at most one dialog's worth.
-
-    Raises:
-        HeinzelError: If a site is no registrable domain, is named twice, or there are more than one dialog shows.
-    """
-    names = [item.site for item in request.sites]
-    if len(names) > DIALOG_SITES or len(set(names)) != len(names):
-        msg = f"One question names at most {DIALOG_SITES} different sites."
-        raise HeinzelError(msg)
-    if any(site_of(name) != name for name in names):
-        msg = "A site in this question is no registrable domain, so the desktop app is not asked."
-        raise HeinzelError(msg)
-    sites: list[JsonValue] = [
-        {"site": item.site, "cookies": item.cookies, "kind": category_of(item.site)}
-        for item in sorted(request.sites, key=lambda item: (category_of(item.site) is None, item.site))
-    ]
-    shown: dict[str, JsonValue] = {"purpose": request.purpose, "sites": sites, "seconds": request.seconds}
-    if request.profile is not None:
-        shown["profile"] = request.profile
-    return shown
-
-
-def forward(kernel: Kernel, action: str, arguments: dict[str, JsonValue]) -> dict[str, JsonValue]:
-    """Pass one checked hand-over to this process's desktop: the relay's end and the in-process path alike.
-
-    A consent goes to the desktop's dialog and its grant is kept; a set or a removal passes only with the live grant
-    of its purpose and only for the granted sites; the desktop checks the same again.
+    `app`: to the Mac app, the only one asked to import; else to the desktop app, which only removes what an older hz
+    imported there. A consent goes to that app's dialog and its grant is kept; an import or a removal passes only with
+    the live grant of its purpose and only for the granted sites; the app checks the same again.
 
     Raises:
-        HeinzelError: If the request is not a cookie hand-over of the right shape, or the desktop's answer is not one.
-        NotGrantedError: If a set or a removal carries no live grant for its sites.
-        BrowserError: If no desktop is connected, or it refuses.
+        HeinzelError: If the request is not a cookie hand-over of the right shape, or the app's answer is not one.
+        NotGrantedError: If an import or a removal carries no live grant for its sites.
+        BrowserError: If the app is not connected, or it refuses.
     """
-    request = _parse(action, arguments)
+    request = parse(action, arguments)
+    if not app and (
+        isinstance(request, ImportRequest) or (isinstance(request, ConsentRequest) and request.purpose == "import")
+    ):
+        raise HeinzelError(ONLY_MAC_APP)
     if isinstance(request, ConsentRequest):
-        arguments = _shown(request)
-    if isinstance(request, SetRequest) and app_decrypts(kernel.settings):
-        raise NotGrantedError(NO_VALUES)
-    bridge = kernel.resolve(BrowserBridge)
-    book = _book(bridge)
-    if isinstance(request, SetRequest | RemoveRequest | ImportRequest):
-        book.check(request.grant, "remove" if isinstance(request, RemoveRequest) else "import", _hosts(request))
-    elif isinstance(request, EndRequest):
+        arguments = shown(request)
+    bridge = _bridge(kernel, app=app)
+    book = book_of(bridge)
+    if isinstance(request, RemoveRequest | ImportRequest):
+        book.check(request.grant, "remove" if isinstance(request, RemoveRequest) else "import", hosts(request))
+    elif isinstance(request, EndRequest) and action == "cookies_end":
         book.end(request.grant)
     answer = bridge.request(BrowserCommand(actor=ACTOR, kind="person", action=action, arguments=arguments))
     if isinstance(request, ConsentRequest):
         token = answer.get("grant")
         if answer.get("allowed") is not True:
             return {"allowed": False}
-        if not isinstance(token, str) or not _GRANT_TOKEN.fullmatch(token):
-            msg = "The desktop app's answer to the cookie dialog is not a grant."
+        if not isinstance(token, str) or not GRANT_TOKEN.fullmatch(token):
+            msg = "The app's answer to the cookie dialog is not a grant."
             raise HeinzelError(msg)
         sites = frozenset(item.site for item in request.sites)
-        book.keep(_Grant(token, request.purpose, sites, time.monotonic() + GRANT_SECONDS))
+        book.keep(Grant(token, request.purpose, sites, time.monotonic() + GRANT_SECONDS))
         return {"allowed": True, "grant": token}
     return answer
+
+
+def _bridge(kernel: Kernel, *, app: bool) -> BrowserBridge:
+    return kernel.resolve(CookieBridge) if app else kernel.resolve(BrowserBridge)
 
 
 def current_system() -> str:
@@ -382,22 +253,18 @@ def current_system() -> str:
 class CookieImport:
     """The dry run, the import, the list and the per-site undo."""
 
-    def __init__(  # noqa: PLR0913 - every seam a test fakes; the module builds it with the real ones
+    def __init__(
         self,
         kernel: Kernel,
         *,
         chrome: Path | None = None,
         system: str | None = None,
-        password: PasswordSource | None = None,
-        cipher: Callable[[], _crypto.Cipher] | None = None,
         clock: Callable[[], float] = time.time,
     ) -> None:
-        """Read Chrome from `chrome` (the person's own Chrome folder by default), with the macOS Keychain and cipher."""
+        """List the sites of the Chrome folder `chrome`, the person's own by default."""
         self._kernel = kernel
         self._chrome = chrome if chrome is not None else Path.home() / CHROME_MAC
         self._system = system or current_system()
-        self._password = password or _keychain.chrome_password
-        self._cipher = cipher or _crypto.common_crypto
         self._clock = clock
         self._lock = threading.Lock()
 
@@ -426,7 +293,7 @@ class CookieImport:
         return ChromeProfiles(
             supported=True,
             profiles=[ChromeProfileInfo(id=item.id, name=item.name) for item in found],
-            desktop=self._desktop_connected(),
+            desktop=self._connected(app=True),
         )
 
     def _usable(self, cookie: _chrome.ChromeCookie) -> bool:
@@ -445,7 +312,7 @@ class CookieImport:
                 skipped += 1
                 continue
             counts[site] = counts.get(site, 0) + 1
-        imported = set(self._read_ledger())
+        imported = {*self._read_ledger(app=True), *self._read_ledger(app=False)}
         return CookieSites(
             profile=profile,
             sites=[
@@ -458,13 +325,14 @@ class CookieImport:
     # --- the import ---
 
     def import_sites(self, profile: str, sites: Iterable[str], confirm: Confirm | None = None) -> CookieImportResult:
-        """Import the chosen sites' cookies into the built-in browser.
+        """Have the Mac app import the chosen sites' cookies into its built-in browser.
 
         `confirm` asks the person at a terminal first, as a courtesy; the web app's own dialog is that question
-        there. Neither decides: the desktop app's native dialog does, before the Keychain is asked.
+        there. Neither decides: the Mac app's native dialog does, before it asks macOS for Chrome's key.
 
         Raises:
-            HeinzelError: If a site is not in the profile, the person said no, macOS refused, or the desktop is gone.
+            HeinzelError: If a site is not in the profile, the person said no, or macOS refused.
+            BrowserError: If the Mac app is not open.
         """
         authentication = require_person(self._kernel)
         self._supported()
@@ -476,7 +344,7 @@ class CookieImport:
             msg = "Name each site as the dry run lists it, such as example.org."
             raise HeinzelError(msg)
         folder = _chrome.profile_folder(self._chrome, profile)
-        _version, listed = _chrome.read(folder, sites=frozenset(chosen))
+        version, listed = _chrome.read(folder, sites=frozenset(chosen))
         missing = sorted(set(chosen) - {site_of(cookie.host) for cookie in listed if self._usable(cookie)})
         if missing:
             msg = f"This Chrome profile has no cookies to import for {', '.join(missing)}."
@@ -484,7 +352,8 @@ class CookieImport:
         if authentication == "cli" and (confirm is None or not confirm(chosen)):
             msg = "Nothing was imported."
             raise HeinzelError(msg)
-        self._desktop_ready()
+        if not self._connected(app=True):
+            raise BrowserError(ONLY_MAC_APP, code="unavailable")
         counts: dict[str, int] = {}
         for cookie in listed:
             site = site_of(cookie.host)
@@ -492,23 +361,14 @@ class CookieImport:
                 counts[site] = counts.get(site, 0) + 1
         # One dialog shows every site it grants, so a longer choice is asked in parts, each its own grant.
         parts: list[CookieImportResult] = []
-        version = 0
         for part in _parts(chosen):
             grant = self._consent(
                 "import", profile, {site: counts.get(site, 0) for site in part}, done=sum(len(x.sites) for x in parts)
             )
             try:
-                if app_decrypts(self._kernel.settings):  # the signed Mac app decrypts; only names come back
-                    result, entries = app_import(self._send, profile, part, grant)
-                    self._remember(
-                        profile, {s: [_LedgerCookie(**e.model_dump()) for e in es] for s, es in entries.items()}
-                    )
-                    parts.append(result)
-                    continue
-                version, cookies, unreadable = self._decrypt(folder, frozenset(part))
-                parts.append(self._deliver(profile, part, cookies, unreadable, grant))
+                parts.append(self._by_app(profile, part, grant))
             finally:
-                self._end(grant)
+                self._end(grant, app=True)
         result = CookieImportResult(
             profile=profile,
             sites=[item for each in parts for item in each.sites],
@@ -527,168 +387,109 @@ class CookieImport:
         )
         return result
 
-    def _decrypt(
-        self, folder: Path, chosen: frozenset[str]
-    ) -> tuple[int, list[tuple[str, _chrome.ChromeCookie, dict[str, JsonValue]]], dict[str, int]]:
-        """Ask macOS for the password, decrypt the chosen sites' cookies, and wipe the key and the password.
+    def _by_app(self, profile: str, part: list[str], grant: str) -> CookieImportResult:
+        """Let the signed Mac app import one part and keep the names it answers.
 
         Raises:
-            HeinzelError: If the Keychain or CommonCrypto cannot be used; the person's no is a `KeychainRefusedError`.
+            AnswerRefusedError: If its answer is not counts and names of these sites alone. No count of it is
+                believed, but what it names in these sites may be in the browser now, so that undo is kept.
+            HeinzelError: If the app did not take the acknowledgement; it then undoes the import itself.
         """
         try:
-            cipher = self._cipher()
-            password = self._password()
-        except OSError:
-            msg = "This Mac's Keychain or CommonCrypto could not be used, so nothing was imported."
-            raise HeinzelError(msg) from None
-        key = bytearray()
+            result, entries = app_import(partial(self._send, app=True), profile, part, grant)
+        except AnswerRefusedError as refused:
+            self._remember_app(profile, refused.named)
+            raise
+        self._remember_app(profile, entries)
+        # Only now may the cookies stay: the app takes an import out again that nobody acknowledged (ADR 0189).
         try:
-            key = _crypto.derive_key(password)
-            _crypto.wipe(password)
-            version, cookies = _chrome.read(folder, sites=chosen, values=True)
-            ready: list[tuple[str, _chrome.ChromeCookie, dict[str, JsonValue]]] = []
-            unreadable: dict[str, int] = {}
-            for cookie in cookies:
-                site = site_of(cookie.host) or ""
-                if not self._usable(cookie):
-                    unreadable[site] = unreadable.get(site, 0) + 1
-                    continue
-                try:
-                    value = (
-                        _crypto.decrypt_value(cipher, key, cookie.encrypted, cookie.host, version)
-                        if cookie.encrypted
-                        else cookie.value
-                    )
-                    wire = wire_cookie(cookie, value)
-                    WireCookie.model_validate(wire)
-                except (_crypto.UnreadableValueError, ValidationError):
-                    unreadable[site] = unreadable.get(site, 0) + 1
-                    continue
-                ready.append((site, cookie, wire))
-            return version, ready, unreadable
-        finally:
-            _crypto.wipe(password, key)
-
-    def _deliver(
-        self,
-        profile: str,
-        chosen: list[str],
-        cookies: list[tuple[str, _chrome.ChromeCookie, dict[str, JsonValue]]],
-        unreadable: dict[str, int],
-        grant: str,
-    ) -> CookieImportResult:
-        """Hand the cookies over batch by batch; each batch the desktop took is in the ledger before the next goes.
-
-        A hand-over that fails half way so still leaves an undo for every cookie that came in.
-        """
-        counts = dict.fromkeys(chosen, 0)
-        skipped = dict(unreadable)
-        start = 0
-        try:
-            for batch in _batches([wire for _site, _cookie, wire in cookies]):
-                part = cookies[start : start + len(batch)]
-                start += len(batch)
-                answer = self._send("cookies_set", {"grant": grant, "cookies": list[JsonValue](batch)})
-                batch.clear()
-                failed = answer.get("failed")
-                refused: set[int] = (
-                    {index for index in failed if isinstance(index, int)} if isinstance(failed, list) else set()
-                )
-                entries: dict[str, list[_LedgerCookie]] = {}
-                for index, (site, cookie, wire) in enumerate(part):
-                    wire["value"] = ""
-                    if index in refused:
-                        skipped[site] = skipped.get(site, 0) + 1
-                        continue
-                    counts[site] = counts.get(site, 0) + 1
-                    entries.setdefault(site, []).append(
-                        _LedgerCookie(url=str(wire["url"]), name=cookie.name, domain=cookie.host, path=cookie.path)
-                    )
-                self._remember(profile, entries)
-        finally:
-            for _site, _cookie, wire in cookies:
-                wire["value"] = ""
-            cookies.clear()
-        sites = [SiteImport(site=site, imported=counts.get(site, 0), skipped=skipped.get(site, 0)) for site in chosen]
-        return CookieImportResult(
-            profile=profile,
-            sites=sites,
-            imported=sum(item.imported for item in sites),
-            skipped=sum(item.skipped for item in sites),
-        )
+            self._send("cookies_ack", {"grant": grant}, app=True)
+        except HeinzelError:
+            raise HeinzelError(NOT_CONFIRMED) from None
+        return result
 
     # --- the list and the undo ---
 
     def imported(self) -> ImportedSites:
         """The sites imported so far."""
         require_person(self._kernel)
-        return ImportedSites(
-            sites=[
-                ImportedSite(site=site, cookies=len(entry.cookies), profile=entry.profile, at=entry.at)
-                for site, entry in sorted(self._read_ledger().items())
-            ]
-        )
+        found: dict[str, ImportedSite] = {}
+        for app in (False, True):  # a site both browsers hold is one line, as it was imported last
+            for site, entry in self._read_ledger(app=app).items():
+                held = found[site].cookies if site in found else 0
+                found[site] = ImportedSite(
+                    site=site, cookies=held + len(entry.cookies), profile=entry.profile, at=entry.at
+                )
+        return ImportedSites(sites=[found[site] for site in sorted(found)])
 
     def remove(self, sites: Iterable[str], *, everything: bool = False) -> CookieRemoval:
-        """Take the imported cookies of these sites (or of all) out of the built-in browser again.
+        """Take the imported cookies of these sites (or of all) out of the built-in browser that holds them.
 
         Raises:
-            HeinzelError: If a site was not imported, or the desktop is gone.
+            HeinzelError: If a site was not imported.
+            BrowserError: If an app that holds some of them is not open; nothing is removed then.
         """
         authentication = require_person(self._kernel)
-        ledger = self._read_ledger()
-        chosen = sorted(ledger) if everything else sorted({str(site).strip().lower() for site in sites})
+        ledgers = {app: self._read_ledger(app=app) for app in APPS}
+        known = {site for ledger in ledgers.values() for site in ledger}
+        chosen = sorted(known) if everything else sorted({str(site).strip().lower() for site in sites})
         if not chosen:
             msg = "Name a site to remove, or remove all." if not everything else "No imported cookies to remove."
             raise HeinzelError(msg)
-        unknown = [site for site in chosen if site not in ledger]
+        unknown = [site for site in chosen if site not in known]
         if unknown:
             msg = f"No cookies were imported for {', '.join(unknown)}."
             raise HeinzelError(msg)
-        self._desktop_ready()
-        removed = 0
-        done: list[str] = []
-        for part in _parts(chosen):
-            removals: list[dict[str, JsonValue]] = [
-                {"url": item.url, "name": item.name} for site in part for item in ledger[site].cookies
-            ]
-            grant = self._consent("remove", None, {site: len(ledger[site].cookies) for site in part}, done=len(done))
-            try:
-                for batch in _batches(removals):
-                    self._send("cookies_remove", {"grant": grant, "cookies": list[JsonValue](batch)})
-            finally:
-                self._end(grant)
-            with self._lock:
-                current = self._read_ledger()
-                for site in part:
-                    current.pop(site, None)
-                self._write_ledger(current)
-            removed += len(removals)
-            done += part
+        held = {app: [site for site in chosen if site in ledger] for app, ledger in ledgers.items()}
+        for app, mine in held.items():  # both are asked before either removes anything
+            if mine and not self._connected(app=app):
+                raise BrowserError(OPEN_FIRST.format(sites=", ".join(mine), app=APPS[app]), code="unavailable")
+        removed = done = 0
+        for app, mine in held.items():
+            for part in _parts(mine):
+                removed += self._remove(part, ledgers[app], app=app, done=done)
+                done += len(part)
         log_event(audit, "browser.cookie.remove", by=authentication, sites=len(chosen), cookies=removed)
         return CookieRemoval(sites=chosen, cookies=removed)
 
-    # --- the desktop ---
+    def _remove(self, part: list[str], ledger: dict[str, _LedgerSite], *, app: bool, done: int) -> int:
+        """One dialog's worth of sites out of one app's browser and its ledger; how many cookies."""
+        removals: list[dict[str, JsonValue]] = [
+            {"url": item.url, "name": item.name} for site in part for item in ledger[site].cookies
+        ]
+        grant = self._consent("remove", None, {site: len(ledger[site].cookies) for site in part}, done=done, app=app)
+        try:
+            for batch in _batches(removals):
+                self._send("cookies_remove", {"grant": grant, "cookies": list[JsonValue](batch)}, app=app)
+        finally:
+            self._end(grant, app=app)
+        with self._lock:
+            current = self._read_ledger(app=app)
+            for site in part:
+                current.pop(site, None)
+            self._write_ledger(current, app=app)
+        return len(removals)
 
-    def _desktop_connected(self) -> bool:
-        """Whether a desktop app is connected, here or to another process of this person, to take the cookies."""
-        if self._kernel.resolve(BrowserBridge).available:
-            return True
-        return relay(self._kernel.settings.state_dir, "cookies", "", "cookies_probe", {}) is not None
+    # --- the two apps ---
 
-    def _desktop_ready(self) -> None:
-        """Refuse before the Keychain is asked when no desktop app could take the cookies.
-
-        Raises:
-            BrowserError: If no desktop app is connected, here or to another process of this person.
-        """
-        if not self._desktop_connected():
-            raise BrowserError(NEEDS_DESKTOP, code="unavailable")
+    def _connected(self, *, app: bool) -> bool:
+        """Whether that app is connected, here or to another process of this person."""
+        try:
+            self._send("cookies_probe", {}, app=app)
+        except HeinzelError:
+            return False
+        return True
 
     def _consent(
-        self, purpose: Literal["import", "remove"], profile: str | None, sites: dict[str, int], *, done: int = 0
+        self,
+        purpose: Literal["import", "remove"],
+        profile: str | None,
+        sites: dict[str, int],
+        *,
+        done: int = 0,
+        app: bool = True,
     ) -> str:
-        """Ask the person in the desktop app's own dialog; the grant it answers binds the hand-over to `sites`.
+        """Ask the person in that app's own dialog; the grant it answers binds the hand-over to `sites`.
 
         Raises:
             HeinzelError: If the person did not allow it, or the dialog could not be shown.
@@ -702,51 +503,50 @@ class CookieImport:
         }
         if profile is not None:
             request["profile"] = profile
-        answer = self._send("cookies_consent", request)
+        answer = self._send("cookies_consent", request, app=app)
         grant = answer.get("grant")
         if answer.get("allowed") is not True or not isinstance(grant, str) or not grant:
             verb = "imported" if purpose == "import" else "removed"
             msg = (
-                f"The first {done} sites were {verb}; the rest was not: you did not allow it in the desktop app."
+                f"The first {done} sites were {verb}; the rest was not: you did not allow it in the app."
                 if done
-                else f"Nothing was {verb}: you did not allow it in the desktop app."
+                else f"Nothing was {verb}: you did not allow it in the app."
             )
             raise HeinzelError(msg)
         return grant
 
-    def _end(self, grant: str) -> None:
-        """End the grant at the desktop; one it could not hear ends there after five minutes anyway."""
+    def _end(self, grant: str, *, app: bool) -> None:
+        """End the grant at that app; one it could not hear ends there after five minutes anyway."""
         try:
-            self._send("cookies_end", {"grant": grant})
+            self._send("cookies_end", {"grant": grant}, app=app)
         except HeinzelError as exc:
             log_event(audit, "browser.cookie.grant_not_ended", level=logging.WARNING, error=str(exc))
 
-    def _send(self, action: str, arguments: dict[str, JsonValue]) -> dict[str, JsonValue]:
-        """Hand one request to the desktop, here or through the process that holds its bridge.
+    def _send(self, action: str, arguments: dict[str, JsonValue], *, app: bool) -> dict[str, JsonValue]:
+        """Hand one request to that app, here or through the process that holds its bridge.
 
         Raises:
-            BrowserError: If no desktop app is connected.
-            HeinzelError: If the desktop or the relay refused the batch.
+            BrowserError: If the app is not connected.
+            HeinzelError: If the app or the relay refused it.
         """
-        bridge = self._kernel.resolve(BrowserBridge)
-        if bridge.available:
-            return forward(self._kernel, action, arguments)
-        answer = relay(self._kernel.settings.state_dir, "cookies", "", action, arguments)
+        if _bridge(self._kernel, app=app).available:
+            return forward(self._kernel, action, arguments, app=app)
+        answer = relay(self._kernel.settings.state_dir, APP_COOKIES if app else COOKIES, "", action, arguments)
         if answer is None:
-            raise BrowserError(NEEDS_DESKTOP, code="unavailable")
+            raise BrowserError(ONLY_MAC_APP if app else NEEDS_DESKTOP, code="unavailable")
         result = answer.get("result")
         if not isinstance(result, dict):
             error = answer.get("error")
-            raise HeinzelError(error if isinstance(error, str) else "The desktop app did not take the cookies.")
+            raise HeinzelError(error if isinstance(error, str) else "The app did not take the request.")
         return result
 
     # --- the ledger: names and places, never values ---
 
-    def _ledger_path(self) -> Path:
-        return self._kernel.settings.state_dir / "ui" / LEDGER
+    def _ledger_path(self, *, app: bool) -> Path:
+        return self._kernel.settings.state_dir / "ui" / (APP_LEDGER if app else LEDGER)
 
-    def _read_ledger(self) -> dict[str, _LedgerSite]:
-        path = self._ledger_path()
+    def _read_ledger(self, *, app: bool) -> dict[str, _LedgerSite]:
+        path = self._ledger_path(app=app)
         try:
             private_directory(path.parent, create=False)
             descriptor = os.open(path, os.O_RDONLY | os.O_NOFOLLOW)
@@ -766,28 +566,31 @@ class CookieImport:
             msg = "The imported-cookie list cannot be read."
             raise HeinzelError(msg) from None
 
-    def _write_ledger(self, sites: dict[str, _LedgerSite]) -> None:
-        path = self._ledger_path()
+    def _write_ledger(self, sites: dict[str, _LedgerSite], *, app: bool) -> None:
+        path = self._ledger_path(app=app)
         private_directory(path.parent)
         temporary = path.with_name(f".{path.name}.{secrets.token_hex(8)}")
         descriptor = os.open(temporary, os.O_WRONLY | os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW, 0o600)
         try:
             with os.fdopen(descriptor, "w") as handle:
-                json.dump({"version": 1, "sites": _LEDGER.dump_python(sites, mode="json")}, handle, sort_keys=True)
+                listed = _LEDGER.dump_python(sites, mode="json", exclude_none=True)
+                json.dump({"version": 1, "sites": listed}, handle, sort_keys=True)
                 handle.flush()
                 os.fsync(handle.fileno())
             temporary.replace(path)
         finally:
             temporary.unlink(missing_ok=True)
 
-    def _remember(self, profile: str, entries: dict[str, list[_LedgerCookie]]) -> None:
+    def _remember_app(self, profile: str, entries: dict[str, list[LedgerEntry]]) -> None:
+        """Keep what the Mac app says it wrote, beside what is known of the same site."""
         at = datetime.fromtimestamp(self._clock(), UTC)
         with self._lock:
-            current = self._read_ledger()
+            current = self._read_ledger(app=True)
             for site, items in entries.items():
                 if not items:
                     continue
                 before = current[site].cookies if site in current else []
-                merged = {(item.url, item.name): item for item in [*before, *items]}
+                merged = {(item.url, item.name): item for item in before}
+                merged |= {(item.url, item.name): _LedgerCookie(**item.model_dump()) for item in items}
                 current[site] = _LedgerSite(profile=profile, at=at, cookies=list(merged.values()))
-            self._write_ledger(current)
+            self._write_ledger(current, app=True)

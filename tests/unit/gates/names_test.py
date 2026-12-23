@@ -148,9 +148,7 @@ NOT_HZ = ("scripts/acceptance/", "src/heinzel/heads/web/static/", "src/heinzel/_
 DEFINED = re.compile(r"\bdef\s+(\w+)")
 """The name of every function a file defines, and maybe a word of its texts: enough to know what is worth parsing."""
 
-_keychain, _cookies = (
-    importlib.import_module(f"heinzel.modules.ui.browser.cookie.{name}") for name in ("_keychain", "_service")
-)
+_cookies = importlib.import_module("heinzel.modules.ui.browser.cookie._service")
 chain, cut, focused, planned, pypi = map(
     script, ("release_chain", "release_cut", "focused_gate", "focused_plan", "pypi_release")
 )
@@ -168,7 +166,6 @@ SAYS: dict[str, tuple[Callable[..., Any], ...]] = {
         _schedule_policy.AgeGate.accepted_at,
         _daemon.DaemonService._lifecycle_refusal,
         _scheduler.Scheduler._refuse,
-        _keychain._refusal,
         _cookies.CookieImport._refusal,
         _json._refuse,
         _host_maintenance.host_maintenance_gate,
@@ -264,7 +261,6 @@ OTHER: dict[str, tuple[Callable[..., Any], ...]] = {
         Prompter._refuse,
         _action_port.DeviceActionPort.countdown_push_ready,
         Notifications.countdown_push_ready,
-        _cookies.CookieImport._desktop_ready,
         _team.TeamService._refuse_second_team,
         _team._refuse_existing,
         _team._refuse_duplicate,

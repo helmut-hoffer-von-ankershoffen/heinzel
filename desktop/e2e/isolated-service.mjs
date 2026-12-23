@@ -46,7 +46,11 @@ export async function stopService(root, ms = 8000) {
 }
 
 function readStdin() {
-  try { return readFileSync(0, "utf8").split("\n")[0].trim(); } catch { return ""; }
+  // The real attach registers the token of an app that proves it with this mark (`PROVEN` in _browser_bridge.py).
+  try {
+    const [token = "", how] = readFileSync(0, "utf8").split("\n").map((line) => line.trim());
+    return token && how === "proven" ? `proven:${token}` : token;
+  } catch { return ""; }
 }
 
 async function attach(realCli, root) {
@@ -55,6 +59,8 @@ async function attach(realCli, root) {
   if (pid !== null) {
     try {
       process.kill(pid, 0);
+      // The service was started with the first attach's token and takes no other, which the real attach says like this.
+      process.stderr.write("Another program holds the browser bridge, so the built-in browser is off.\n");
       process.stdout.write(`${readFileSync(join(root, "service-url"), "utf8")}\n`);
       return 0;
     } catch { /* gone: start a new one */ }

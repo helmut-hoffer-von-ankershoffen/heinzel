@@ -154,7 +154,7 @@ export function attachReason(stderr) {
  *
  * `hz ui attach` installs or starts the supervised service when needed, prints one session link and exits 0. The
  * browser-bridge token goes to it on stdin, never in arguments or this process's environment, and it registers the
- * token with the live service. The app keeps no hz process: Quit, a crash or an update leaves the service running,
+ * token with the live service, unless that keeps its place for another connection, which one line on stderr says. The app keeps no hz process: Quit, a crash or an update leaves the service running,
  * so no second server with its own auto-updater on old code can exist.
  */
 export function createOwnedCli({
@@ -163,7 +163,8 @@ export function createOwnedCli({
   parse = parseConnection,
   // Extra variables for the attach command only; never added to this process's own.
   env = {},
-  bridgeToken = null,
+  // The browser bridge (`createBrowserBridge`): the token for this attach, and whether the service took it.
+  bridge = null,
   // Asks the attached service whether it still answers this connection (its lifecycle); rejects when it does not.
   probe = null,
   // The live caller returns its connection epoch, or null while the app is in the background.
@@ -250,6 +251,7 @@ export function createOwnedCli({
         }
         settled = true;
         attached = true;
+        bridge?.registered(!stderr.includes("holds the browser bridge")); // `BRIDGE_REFUSED` in _web_support.py
         clearTimeout(timer);
         if (probe) watch();
         resolve(connection);
@@ -257,7 +259,7 @@ export function createOwnedCli({
       // An attach that exits before reading its input must not crash the main process with EPIPE.
       child.stdin?.on("error", () => {});
       try {
-        child.stdin.end(bridgeToken ? `${bridgeToken}\n` : "\n");
+        child.stdin.end(bridge ? bridge.offer() : "\n");
       } catch {
         fail();
       }

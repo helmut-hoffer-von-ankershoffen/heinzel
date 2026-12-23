@@ -160,7 +160,7 @@ def ask_daemon(evidence, _world):
 
 
 def ask_cookies(evidence, _world):
-    service = SimpleNamespace(_send=lambda *_: give(evidence["answer"]))
+    service = SimpleNamespace(_send=lambda *_, **__: give(evidence["answer"]))
     return _cookies.CookieImport._consent(service, "import", None, {"example.org": 1})
 
 
@@ -755,6 +755,13 @@ def ask_bridge(evidence, _world):
     return _browser_bridge.BridgeSlot.admit(slot, evidence["given"])
 
 
+def ask_place(evidence, _world):
+    slot = _browser_bridge.BridgeSlot("session", None) if evidence["slot"] else None
+    if slot is not None:
+        slot._token = evidence["token"]
+    return _browser_bridge._Place(None, [], slot, evidence["token"]).admits(evidence["given"])
+
+
 def ask_origin(evidence, _world):
     ran = []
     runtime = SimpleNamespace(_origin_lock=threading.Lock(), loaded_origins=evidence["origins"])
@@ -931,6 +938,17 @@ ACCESS = [
             "another token": (("given",), "x"),
             "no token was made": ((), Case(token=None, given="")),
             "an empty one": (("given",), ""),
+        },
+    ),
+    Gate(
+        function=_browser_bridge._Place.admits,
+        ask=ask_place,
+        good=lambda: Case(slot=False, token="t", given="t"),
+        also={
+            "another token": (("given",), "x"),
+            "no token was made": ((), Case(slot=False, token=None, given="")),
+            "another token than the slot's": ((), Case(slot=True, token="t", given="x")),
+            "a slot without one": ((), Case(slot=True, token=None, given="")),
         },
     ),
     Gate(

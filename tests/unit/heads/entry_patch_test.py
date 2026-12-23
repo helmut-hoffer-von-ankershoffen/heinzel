@@ -619,8 +619,8 @@ def test_web_serve_resolves_every_lifecycle_hook_and_hands_over_on_restart(monke
         def close(self):
             seen.append("publication-close")
 
-    monkeypatch.delenv(web.RESUME, raising=False)
-    monkeypatch.delenv(web.BROWSER_BRIDGE, raising=False)
+    monkeypatch.setenv(web.RESUME, "7:")  # a handover whose socket can't be used
+    monkeypatch.setenv(web.BROWSER_BRIDGE, f"{'d' * 43} {'c' * 43}")  # the desktop app's token and the Mac app's
     monkeypatch.setattr(web, "_session", lambda handed, port, waiting: (listener, "t" * 32, False))
     monkeypatch.setattr(
         web, "restart_when_settled", lambda restart, **kwargs: restart_hook.append(restart) or "restart-server"
@@ -657,8 +657,10 @@ def test_web_serve_resolves_every_lifecycle_hook_and_hands_over_on_restart(monke
     ((executable, command, environment),) = executed
     assert executable == sys.executable
     assert command == [sys.executable, "-m", "heinzel", "ui", "serve"]
-    listening, _, token = (web._serve.accept(environment[web.RESUME], None)[0] or "").partition(":")
+    resume, bridge = web._serve.accept(environment[web.RESUME], None)
+    listening, _, token = (resume or "").partition(":")
     assert token == "t" * 32
+    assert bridge == "d" * 43, "the socket was not handed over, so the Mac app's token does not move to the new one"
     os.close(int(listening))
 
 

@@ -13,8 +13,10 @@ import sys
 from contextlib import closing
 from pathlib import Path
 
-from heinzel.modules.ui.browser.cookie import _crypto
-
+SALT, ROUNDS, KEY_LENGTH, IV = b"saltysalt", 1003, 16, b" " * 16
+"""How Chrome on macOS makes its key from the password, and the start of every value it encrypts."""
+HASHED_FROM = 24
+"""From this database version on, a value begins with the SHA-256 of its host."""
 PASSWORD = b"made-up-safe-storage-password"
 """The fake Safe Storage password; never a real one."""
 NOW = 1_800_000_000.0
@@ -61,36 +63,19 @@ def _commoncrypto_encrypt(key: bytes, iv: bytes, plain: bytes) -> bytes:
     return out.raw[: moved.value]
 
 
-def _cryptography(decrypt: bool):
+def _cryptography_encrypt(key: bytes, iv: bytes, plain: bytes) -> bytes:
     from cryptography.hazmat.primitives import padding
     from cryptography.hazmat.primitives.ciphers import Cipher, algorithms, modes
 
-    def run(key: bytes, iv: bytes, data: bytes) -> bytes:
-        cipher = Cipher(algorithms.AES(key), modes.CBC(iv))
-        if decrypt:
-            try:
-                unpadder = padding.PKCS7(128).unpadder()
-                inner = cipher.decryptor()
-                return unpadder.update(inner.update(data) + inner.finalize()) + unpadder.finalize()
-            except ValueError as exc:
-                raise ValueError(str(exc)) from None
-        padder = padding.PKCS7(128).padder()
-        inner = cipher.encryptor()
-        return inner.update(padder.update(data) + padder.finalize()) + inner.finalize()
-
-    return run
-
-
-def fixture_cipher() -> _crypto.Cipher:
-    """A decrypting cipher for this system: CommonCrypto on macOS, `cryptography` elsewhere."""
-    return _crypto.common_crypto() if sys.platform == "darwin" else _cryptography(decrypt=True)
+    padder, sealed = padding.PKCS7(128).padder(), Cipher(algorithms.AES(key), modes.CBC(iv)).encryptor()
+    return sealed.update(padder.update(plain) + padder.finalize()) + sealed.finalize()
 
 
 def encrypt(password: bytes, host: str, value: str, *, version: int = 24) -> bytes:
-    key = hashlib.pbkdf2_hmac("sha1", password, _crypto.SALT, _crypto.ROUNDS, _crypto.KEY_LENGTH)
-    plain = (hashlib.sha256(host.encode()).digest() if version >= _crypto.HASHED_FROM else b"") + value.encode()
-    seal = _commoncrypto_encrypt if sys.platform == "darwin" else _cryptography(decrypt=False)
-    return b"v10" + seal(key, _crypto.IV, plain)
+    key = hashlib.pbkdf2_hmac("sha1", password, SALT, ROUNDS, KEY_LENGTH)
+    plain = (hashlib.sha256(host.encode()).digest() if version >= HASHED_FROM else b"") + value.encode()
+    seal = _commoncrypto_encrypt if sys.platform == "darwin" else _cryptography_encrypt
+    return b"v10" + seal(key, IV, plain)
 
 
 def make_chrome(root: Path, *, rows=ROWS, version: int = 24, password: bytes = PASSWORD) -> Path:

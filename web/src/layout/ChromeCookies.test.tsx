@@ -54,7 +54,8 @@ it("lists the sites, ticks none, keeps sensitive ones out of Select all and impo
       /Heinzels and other agents that use the built-in browser can then act as you on these sites\./,
     ),
   ).toBeVisible();
-  expect(within(dialog).getByText(/not \u201cAlways Allow\u201d/)).toBeVisible();
+  expect(within(dialog).getByText(/macOS asks for Chrome's key and names Heinzel/)).toBeVisible();
+  expect(within(dialog).getByText(/Access Control, and remove Python/)).toBeVisible();
   expect(within(dialog).getByText("Email")).toBeVisible();
   expect(within(dialog).getByText("Bank or payments")).toBeVisible();
   expect(
@@ -127,7 +128,7 @@ it("says it is not available where the computer cannot import", async () => {
   expect(screen.queryByRole("button", { name: "Import from Chrome…" })).toBeNull();
 });
 
-it("disables Import and says why when no desktop app can take the cookies", async () => {
+it("disables Import and says why while the Mac app, which alone imports, is not connected", async () => {
   mockApi({
     "/api/ui/browser/cookie/profiles": { ...PROFILES, desktop: false },
     "/api/ui/browser/cookie/imported": { sites: [] },
@@ -135,7 +136,7 @@ it("disables Import and says why when no desktop app can take the cookies", asyn
   mount();
   const button = await screen.findByRole("button", { name: "Import from Chrome…" });
   expect(button).toBeDisabled();
-  expect(screen.getByText(/needs the Heinzel desktop app with its built-in browser/)).toBeVisible();
+  expect(screen.getByText(/Only the Heinzel Mac app imports sign-ins from Chrome/)).toBeVisible();
 });
 
 it("keeps Import on when the desktop app is connected", async () => {

@@ -91,6 +91,7 @@
 "integration/daemon_test.py" = 1.7
 "integration/daemon_web_test.py" = 1.5
 "integration/deleted_build_real_uv_test.py" = 21.0
+"integration/desktop_bridge_test.py" = 3.5
 "integration/directory_test.py" = 2.1
 "integration/discovery_test.py" = 0.1
 "integration/docs_record_test.py" = 0.6
@@ -336,6 +337,7 @@
 "integration/daemon_test.py" = 1.7
 "integration/daemon_web_test.py" = 1.5
 "integration/deleted_build_real_uv_test.py" = 21.0
+"integration/desktop_bridge_test.py" = 3.5
 "integration/directory_test.py" = 2.1
 "integration/discovery_test.py" = 0.1
 "integration/docs_record_test.py" = 0.6

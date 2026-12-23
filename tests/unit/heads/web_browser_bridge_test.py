@@ -1,12 +1,16 @@
 """The web head's end of the browser bridge: who may connect as the desktop, and what crosses it (ADR 0162)."""
 
+import base64
+import contextlib
 import json
 import logging
 import re
+import socket
 import threading
 import time
 
 import pytest
+import uvicorn
 from fastapi import FastAPI
 from starlette.testclient import TestClient
 from starlette.websockets import WebSocketDisconnect
@@ -14,6 +18,7 @@ from starlette.websockets import WebSocketDisconnect
 from heinzel.heads import _kit, web
 from heinzel.heads.web import _browser_bridge, _resume, _serve
 from heinzel.kernel._browser import NEEDS_DESKTOP, BrowserBridge, BrowserCommand, BrowserError
+from heinzel.services.core._cookie_bridge import CookieBridge
 from heinzel.testing import scaled
 
 pytestmark = pytest.mark.unit
@@ -478,3 +483,254 @@ def test_bridge_slot_logs_never_carry_a_token(slot_client, caplog):
         shown = f"{record.getMessage()} {vars(record)}"
         for token in (TOKEN, OTHER, SESSION, MALFORMED):
             assert token not in shown
+
+
+COOKIES = "c" * 43
+"""The Mac app's token, for the cookie import alone."""
+
+
+@pytest.fixture
+def two(bridge, monkeypatch):
+    """The slots of the desktop app and the Mac app, each with its bridge, and a client."""
+    monkeypatch.setattr(_kit, "LOOPBACK", _kit.LOOPBACK | {"testserver"})
+    slots, cookies, app = _browser_bridge.BridgeSlots(SESSION, None), CookieBridge(), FastAPI()
+    _browser_bridge.add_route(app, token=slots, port=None, bridge=lambda: bridge, cookies=lambda: cookies)
+    return slots, cookies, TestClient(app)
+
+
+WHERE = "testserver"
+"""What both sides put into their proof; the test server has no port."""
+NONCE = "n" * 43
+
+
+def proven(socket, token: str = COOKIES, where: str = WHERE, **place: str) -> dict:
+    """An app's end: it proves that it knows `token` and hears what hz says then, `{}` for a closed socket."""
+    socket.send_text(json.dumps({"hello": "hz-browser-bridge", "version": 1, "nonce": NONCE, **place}))
+    try:
+        theirs = json.loads(socket.receive_text())
+        assert set(theirs) == {"nonce", "proof"}
+        socket.send_text(json.dumps({"proof": _browser_bridge.proof(token, "app", where, NONCE, theirs["nonce"])}))
+        return {**json.loads(socket.receive_text()), "hz": theirs}
+    except WebSocketDisconnect:
+        return {}
+
+
+def test_hz_proves_that_it_knows_the_apps_token_and_neither_side_sends_it(two):
+    slots, cookies, client = two
+    slots.register(f"cookies:{COOKIES}")
+    with connect(client) as mac:
+        said = proven(mac)
+        theirs = said.pop("hz")
+        assert (said, cookies.available) == (READY, True)
+        assert theirs["proof"] == _browser_bridge.proof(COOKIES, "hz", WHERE, NONCE, theirs["nonce"])
+        assert COOKIES not in json.dumps(theirs)
+    with connect(client) as again:
+        assert proven(again)["hz"]["nonce"] != theirs["nonce"], "what one connection heard opens no other"
+
+
+@pytest.mark.parametrize(
+    "frame",
+    [
+        {**HELLO, "token": COOKIES},  # the token itself: whoever has it from the port must not get in with it
+        {"hello": "hz-browser-bridge", "version": 1, "nonce": "short"},
+        {"hello": "hz-browser-bridge", "version": 1, "nonce": NONCE, "token": COOKIES},
+        {"hello": "hz-browser-bridge", "version": True, "nonce": NONCE},
+    ],
+    ids=["the token", "a short value", "both", "another version"],
+)
+def test_the_mac_apps_place_takes_a_proof_and_nothing_else(two, frame):
+    slots, cookies, client = two
+    slots.register(f"cookies:{COOKIES}")
+    with connect(client) as mac:
+        mac.send_text(json.dumps(frame))
+        with pytest.raises(WebSocketDisconnect) as closed:
+            mac.receive_text()
+    assert (closed.value.code, cookies.available) == (1008, False)
+
+
+@pytest.mark.parametrize(
+    ("token", "where"), [(OTHER, WHERE), (COOKIES, "127.0.0.1:1")], ids=["another token", "passed on from elsewhere"]
+)
+def test_a_wrong_proof_opens_nothing(two, token, where):
+    slots, cookies, client = two
+    slots.register(f"cookies:{COOKIES}")
+    with connect(client) as mac:
+        assert proven(mac, token, where) == {}
+    assert not cookies.available
+
+
+def test_nobody_proves_anything_while_no_app_has_registered(two):
+    with pytest.raises(WebSocketDisconnect) as closed, connect(two[2]):
+        pass
+    assert closed.value.code == 1008
+
+
+def test_after_a_restart_the_place_waits_a_moment_for_the_app_that_had_it(monkeypatch):
+    now = [100.0]
+    monkeypatch.setattr(_browser_bridge.time, "monotonic", lambda: now[0])
+    after = _browser_bridge.BridgeSlots(SESSION, f"{TOKEN} {COOKIES}")
+    assert after.register(f"cookies:{OTHER}") is False
+    assert after.register(f"cookies:{COOKIES}") is True, "the app itself is never refused"
+    assert after.register(OTHER) is True, "the desktop app may start anew with another token at once"
+    now[0] += _browser_bridge.COMES_BACK + 0.1
+    assert after.register(f"cookies:{OTHER}") is True
+    assert _browser_bridge.BridgeSlots(SESSION, None).register(f"cookies:{OTHER}") is True
+
+
+@pytest.mark.parametrize("first", ["desktop", "mac"])
+def test_the_mac_app_never_takes_the_browser_from_the_desktop_app_nor_the_other_way_round(two, bridge, first):
+    slots, cookies, client = two
+    tokens = {"desktop": (TOKEN, bridge, slots.tabs), "mac": (COOKIES, cookies, slots.cookies)}
+    sockets = {}
+    for name in sorted(tokens, key=lambda name: name != first):
+        token, link, slot = tokens[name]
+        assert slots.register(token if name == "desktop" else f"cookies:{token}") is True
+        sockets[name] = connect(client).__enter__()
+        if name == "mac":
+            assert proven(sockets[name])["ready"] is True
+        else:
+            sockets[name].send_text(json.dumps({**HELLO, "token": token}))
+            assert json.loads(sockets[name].receive_text()) == READY
+        assert (slot.connected, link.available) == (True, True)
+    assert slots.register("cookies:" + OTHER) is False, "while the Mac app is connected nobody takes its place"
+    assert slots.register(OTHER) is False
+    thread, outcome = ask(bridge)  # an agent's tab command goes to the desktop app alone
+    frame = json.loads(sockets["desktop"].receive_text())
+    sockets["desktop"].send_text(json.dumps({"id": frame["id"], "ok": True, "result": {}}))
+    thread.join(scaled(5))
+    assert outcome == {"result": {}}
+    sockets["mac"].close()
+    wait_until(lambda: not cookies.available and not slots.cookies.connected)
+    assert bridge.available
+    sockets["desktop"].close()
+    wait_until(lambda: not bridge.available)
+
+
+def test_with_the_mac_app_alone_an_agents_tab_still_needs_the_desktop_app(two, bridge):
+    slots, cookies, client = two
+    assert slots.register(f"cookies:{COOKIES}") is True
+    with connect(client) as mac:
+        assert proven(mac)["ready"] is True
+        assert cookies.available
+        thread, outcome = ask(bridge)
+        thread.join(scaled(5))
+        assert outcome["error"].code == "unavailable"
+
+
+def test_the_mac_apps_token_never_moves_to_a_newly_taken_port():
+    before = _browser_bridge.BridgeSlots(SESSION, None)
+    assert before.register(TOKEN)
+    assert before.register(f"cookies:{COOKIES}")
+    after = _browser_bridge.BridgeSlots(SESSION, before.current(), same_port=False)
+    assert (after.tabs.current(), after.cookies.current()) == (TOKEN, None)
+    assert after.register(f"cookies:{OTHER}") is True, "the app's next attach brings a new one at once"
+
+
+def test_both_ends_make_the_same_proof():
+    # The same values are in desktop/test/browser-bridge.test.js.
+    assert _browser_bridge.proof("t" * 43, "hz", "127.0.0.1:8737", "a" * 43, "b" * 43) == (
+        "d99e24745141e62b71e5d90f60518b302379bb2a9a74594c282b50a3afd0cae3"
+    )
+
+
+def test_a_desktop_app_that_proves_its_token_gets_in_with_nothing_else(two, bridge):
+    slots, cookies, client = two
+    assert slots.register(f"proven:{TOKEN}") is True
+    assert slots.register(f"cookies:{COOKIES}") is True
+    with connect(client) as old:
+        old.send_text(json.dumps(HELLO))  # the token itself, as somebody has it who listened on the port
+        with pytest.raises(WebSocketDisconnect) as closed:
+            old.receive_text()
+    assert (closed.value.code, bridge.available) == (1008, False)
+    for token, place in [(OTHER, "tabs"), (COOKIES, "tabs"), (TOKEN, "cookies"), (TOKEN, "elsewhere")]:
+        with connect(client) as wrong:
+            assert proven(wrong, token, place=place) == {}
+    assert not cookies.available
+    with connect(client) as app:
+        assert proven(app, TOKEN, place="tabs")["ready"] is True
+        assert (bridge.available, cookies.available) == (True, False)
+        assert slots.register(f"proven:{OTHER}") is False, "while it is connected nobody takes its place"
+
+
+def test_an_older_desktop_app_goes_on_until_it_has_updated_itself(two, bridge):
+    slots, _, client = two
+    assert slots.register(TOKEN) is True
+    with connect(client) as old:
+        old.send_text(json.dumps(HELLO))
+        assert json.loads(old.receive_text()) == READY
+    wait_until(lambda: not slots.tabs.connected and not bridge.available)
+    assert slots.register(f"proven:{TOKEN}") is True, "the same app, updated"
+    with connect(client) as old:
+        old.send_text(json.dumps(HELLO))
+        with pytest.raises(WebSocketDisconnect):
+            old.receive_text()
+
+
+@pytest.mark.parametrize("mark", ["", "proven:"])
+@pytest.mark.parametrize("same_port", [True, False])
+def test_a_restart_keeps_how_the_desktop_app_connects(mark, same_port):
+    before = _browser_bridge.BridgeSlots(SESSION, None)
+    assert before.register(mark + TOKEN) is True
+    after = _browser_bridge.BridgeSlots(SESSION, before.current(), same_port=same_port)
+    assert after.proven is bool(mark)
+    assert after.tabs.current() == (TOKEN if same_port or not mark else None), "a proven token stays with its socket"
+
+
+@pytest.mark.parametrize("held", [(TOKEN, None), (None, COOKIES), (TOKEN, COOKIES), (None, None)])
+def test_a_restart_hands_both_tokens_on_each_into_its_own_slot(held):
+    before = _browser_bridge.BridgeSlots(SESSION, None)
+    for token, prefix in zip(held, ("", "cookies:"), strict=True):
+        assert token is None or before.register(prefix + token)
+    after = _browser_bridge.BridgeSlots(SESSION, before.current())
+    assert (after.tabs.current(), after.cookies.current()) == held
+    # An hz from before the second slot reads one token or none, never a wrong one.
+    assert _browser_bridge.bridge_token(before.current(), SESSION) == (held[0] if held[1] is None else None)
+
+
+def raw(port: int, *frames: dict) -> None:
+    """A program that says `frames` to the bridge and hangs up at once, without a goodbye."""
+    with socket.create_connection(("127.0.0.1", port), scaled(5)) as line:
+        line.sendall(
+            f"GET {_browser_bridge.PATH} HTTP/1.1\r\nHost: 127.0.0.1:{port}\r\nOrigin: http://127.0.0.1:{port}\r\n"
+            "Upgrade: websocket\r\nConnection: Upgrade\r\nSec-WebSocket-Version: 13\r\n"
+            f"Sec-WebSocket-Key: {base64.b64encode(bytes(16)).decode()}\r\n\r\n".encode()
+        )
+        assert b" 101 " in line.recv(4096)
+        for frame in frames:
+            text = json.dumps(frame).encode()
+            line.sendall(bytes([0x81, 0x80 | len(text), 0, 0, 0, 0]) + text)  # one short, masked text frame
+
+
+@pytest.mark.parametrize(
+    "frames",
+    [[], [{"hello": "hz-browser-bridge", "version": 1, "nonce": NONCE}], [{"hello": "x"}]],
+    ids=["before the hello", "before the proof", "after a wrong hello"],
+)
+def test_an_app_that_hangs_up_first_leaves_no_traceback_in_the_log(caplog, frames):
+    caplog.set_level(logging.INFO)
+    with contextlib.closing(socket.socket()) as free:
+        free.bind(("127.0.0.1", 0))
+        port = free.getsockname()[1]
+    slots, app, ended = _browser_bridge.BridgeSlots(SESSION, None), FastAPI(), threading.Event()
+    slots.register(f"cookies:{COOKIES}")
+    _browser_bridge.add_route(app, token=slots, port=port, bridge=lambda: None, cookies=CookieBridge)
+
+    async def watched(scope, receive, send):
+        try:
+            await app(scope, receive, send)
+        finally:
+            if scope["type"] == "websocket":
+                ended.set()
+
+    config = uvicorn.Config(watched, host="127.0.0.1", port=port, log_config=None, lifespan="off")
+    server = uvicorn.Server(config)
+    thread = threading.Thread(target=server.run, daemon=True)
+    thread.start()
+    try:
+        wait_until(lambda: server.started)
+        raw(port, *frames)
+        assert ended.wait(scaled(10))
+    finally:
+        server.should_exit = True
+        thread.join(scaled(10))
+    assert [record.getMessage() for record in caplog.records if record.levelno >= logging.ERROR] == []

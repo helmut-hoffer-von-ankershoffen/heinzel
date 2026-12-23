@@ -1,60 +1,75 @@
 // The Chrome sign-in import end to end against a real `hz ui` (ADR 0173): Settings > Browser, the dry run's sites,
-// per-site ticks, Import, the cookies arriving in the desktop's store through the real bridge client, and Remove.
-// The desktop end is the app's own bridge and cookie code with an in-memory cookie store; no Chrome, no Keychain.
-// Usage: BRIDGE_TOKEN=... node e2e/chrome-cookies.mjs URL SCREENSHOT_DIR
+// per-site ticks, Import, and Remove. The Mac app, which alone imports (ADR 0189), is a stand-in on the real bridge: it
+// says yes to its dialog, answers the names of a made-up profile and keeps them in memory; no Chrome, no Keychain.
+// Usage: BRIDGE_TOKEN=... LEDGER='{"site": [...]}' node e2e/chrome-cookies.mjs URL SCREENSHOT_DIR
 import assert from "node:assert/strict";
+import { createHmac, randomBytes } from "node:crypto";
 import { mkdirSync } from "node:fs";
 import { join } from "node:path";
 import { chromium } from "playwright-core";
-import { BridgeError } from "../../desktop/src/browser-agent.js";
-import { createBrowserBridge } from "../../desktop/src/browser-bridge.js";
-import { createCookieImport, withCookieImport } from "../../desktop/src/cookie-import.js";
 
 const byCodeUnit = (a, b) => (a < b ? -1 : a > b ? 1 : 0); // a bare sort, spelled out: never locale order
 
 const [url, shots] = process.argv.slice(2);
 const token = process.env.BRIDGE_TOKEN;
+const ledger = JSON.parse(process.env.LEDGER ?? "{}");
 const secrets = (process.env.SECRETS ?? "").split(",").filter(Boolean);
 if (!url || !shots || !token) throw new Error("Usage: BRIDGE_TOKEN=... node e2e/chrome-cookies.mjs URL SCREENSHOT_DIR");
 mkdirSync(shots, { recursive: true });
 const origin = new URL(url).origin;
 
-const kept = new Map();
+const kept = new Set();
 const asked = [];
-const store = {
-  async set(details) {
-    kept.set(`${details.url}|${details.name}`, details);
+const frames = [];
+const grant = "g".repeat(43);
+const answers = {
+  cookies_probe: () => ({ imports: true }),
+  cookies_consent: (args) => {
+    asked.push(args);
+    return { allowed: true, grant };
   },
-  async remove(address, name) {
-    kept.delete(`${address}|${name}`);
+  cookies_import: ({ sites }) => {
+    const entries = sites.flatMap((site) => ledger[site] ?? []);
+    for (const { url: at, name } of entries) kept.add(`${at}|${name}`);
+    return {
+      sites: sites.map((site) => ({ site, imported: (ledger[site] ?? []).length, skipped: 0 })),
+      ledger: entries,
+    };
   },
+  cookies_ack: () => ({}),
+  cookies_remove: ({ cookies }) => {
+    for (const { url: at, name } of cookies) kept.delete(`${at}|${name}`);
+    return { removed: cookies.length };
+  },
+  cookies_end: () => ({}),
 };
-const bridge = createBrowserBridge({
-  connection: () => ({ origin, token: "" }),
-  token,
-  engine: withCookieImport(
-    {
-      handle: () => {
-        throw new BridgeError("invalid", "No tabs in this journey.");
-      },
-    },
-    // The desktop's native dialog: the journey's person clicks the second button and the dialog's text is kept.
-    createCookieImport({
-      cookies: () => store,
-      ask: async (options) => {
-        asked.push(options);
-        return true;
-      },
-    }),
-  ),
-  listen: () => () => {},
+// Neither side sends the token: each proves for this one connection that it knows it (`proof` in _browser_bridge.py).
+const nonce = randomBytes(32).toString("base64url");
+const proof = (side, theirs) =>
+  createHmac("sha256", token)
+    .update(["heinzel-cookie-bridge-v1", side, `127.0.0.1:${new URL(url).port}`, nonce, theirs].join("\n"))
+    .digest("hex");
+const socket = new WebSocket(`${origin.replace(/^http/, "ws")}/api/browser-bridge`, { headers: { Origin: origin } });
+await new Promise((resolve, reject) => {
+  const late = setTimeout(() => reject(new Error("The app's bridge did not connect.")), 15_000);
+  socket.onopen = () => socket.send(JSON.stringify({ hello: "hz-browser-bridge", version: 1, nonce }));
+  socket.onclose = ({ reason }) => reject(new Error(`The app's bridge was refused: ${reason}`));
+  socket.onmessage = ({ data }) => {
+    const frame = JSON.parse(data);
+    if (frame.proof) {
+      assert.equal(frame.proof, proof("hz", frame.nonce));
+      socket.send(JSON.stringify({ proof: proof("app", frame.nonce) }));
+      return;
+    }
+    if (frame.ready) {
+      clearTimeout(late);
+      resolve();
+      return;
+    }
+    frames.push(data);
+    socket.send(JSON.stringify({ id: frame.id, ok: true, result: answers[frame.command](frame.args) }));
+  };
 });
-bridge.start();
-const deadline = Date.now() + 15_000;
-while (!bridge.connected()) {
-  if (Date.now() > deadline) throw new Error("The desktop bridge did not connect.");
-  await new Promise((resolve) => setTimeout(resolve, 100));
-}
 
 const browser = await chromium.launch({ headless: true });
 const result = {};
@@ -94,23 +109,20 @@ try {
     });
   await section.getByText("2 sites imported from Chrome").waitFor();
   await page.screenshot({ path: join(shots, "chrome-import-done.png") });
-  result.stored = [...kept.values()]
-    .map(({ value, ...rest }) => ({ ...rest, value: secrets.includes(value) }))
-    .sort((a, b) => a.name.localeCompare(b.name));
+  const names = () => [...kept].map((entry) => entry.split("|")[1]).sort(byCodeUnit);
+  result.stored = names();
   await section.getByRole("button", { name: "Remove example.org" }).click();
   await section.getByText("Removed the cookies imported for example.org from the built-in browser").waitFor();
   await section.getByText("1 site imported from Chrome").waitFor();
-  result.afterRemove = [...kept.values()].map((cookie) => cookie.name).sort(byCodeUnit);
-  result.dialogs = asked.map((options) => ({
-    message: options.message,
-    buttons: options.buttons,
-    detail: options.detail,
-  }));
+  result.afterRemove = names();
+  result.asked = asked;
   const html = await page.content();
-  result.leaked = secrets.filter((secret) => html.includes(secret) || bodies.some((body) => body.includes(secret)));
+  result.leaked = secrets.filter(
+    (secret) => html.includes(secret) || [...bodies, ...frames].some((body) => body.includes(secret)),
+  );
   result.apiAnswers = bodies.length;
 } finally {
   await browser.close();
-  bridge.stop();
+  socket.close();
 }
 process.stdout.write(`${JSON.stringify(result)}\n`);
