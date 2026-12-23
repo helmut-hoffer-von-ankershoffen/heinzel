@@ -162,9 +162,14 @@ def _release_redirect_offline(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setattr(_github, "_head", offline)
 
 
+OFFLINE_HOSTS = {"api.github.com", b"api.github.com", "updates.heinzel.team", b"updates.heinzel.team"}
+
+
 @pytest.fixture(autouse=True)
 def _github_api_offline(monkeypatch: pytest.MonkeyPatch, request: pytest.FixtureRequest) -> None:
     """No test asks api.github.com: all the machines behind one address share its 60 anonymous requests an hour.
+
+    Nor hz's own update address, whose answer of the day would decide what a test sees.
 
     It refuses the name lookup, below everything a test may fake (`_github.get_json`, `_github._open`, the Mac app's own
     reader), and names the test. An `hz` that a test starts has `tests/fixtures/github_offline` for this.
@@ -172,8 +177,8 @@ def _github_api_offline(monkeypatch: pytest.MonkeyPatch, request: pytest.Fixture
     lookup, test = socket.getaddrinfo, request.node.nodeid
 
     def offline(host: Any, *args: Any, **kwargs: Any) -> Any:
-        if host in {"api.github.com", b"api.github.com"}:
-            msg = f"the suite stays offline: {test} asked api.github.com; let it fake the answer"
+        if host in OFFLINE_HOSTS:
+            msg = f"the suite stays offline: {test} asked {host}; let it fake the answer"
             raise OSError(msg)
         return lookup(host, *args, **kwargs)
 

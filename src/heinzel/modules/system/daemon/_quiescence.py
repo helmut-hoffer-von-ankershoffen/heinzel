@@ -211,6 +211,11 @@ class QuiescenceChecks:
                 "the daemon was not asked to restart" if handover and "kickstart" in command else "nothing was changed"
             )
             msg = f"The daemon's user service manager cannot be verified; {kept}."
+            if self._outside_desktop_session():
+                msg = (
+                    "hz's background service belongs to the desktop session. Run this in a terminal on that Mac; "
+                    f"{kept}."
+                )
             raise HeinzelError(msg)
         result = self._quiescence_probe(command)
         if (
@@ -477,6 +482,16 @@ class QuiescenceChecks:
             and name.stdout.strip() == "Aqua"
             and uid.stdout.strip() == str(self._uid())
         )
+
+    def _outside_desktop_session(self) -> bool:
+        """Whether this user's manager says it runs in another session (SSH), and nothing else is known to be wrong."""
+        if self._platform != "darwin" or not self._mac_user_verified():
+            return False
+        try:
+            result = self._quiescence_probe(["/bin/launchctl", "managername"])
+        except (OSError, ValueError, HeinzelError):
+            return False
+        return result.returncode == 0 and not result.truncated and result.stdout.strip() not in ("", "Aqua")
 
     def _mac_manager_absent(self) -> bool:
         commands = [
