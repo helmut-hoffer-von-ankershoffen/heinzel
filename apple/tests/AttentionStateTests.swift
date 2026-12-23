@@ -297,24 +297,30 @@ struct AttentionStateTests {
         }
     }
 
-    /// Only an answer of hz ends the countdown on this phone, or a sign-in that is gone for sure. No answer changes nothing.
+    /// Only a refusal of hz ends the countdown on this phone, or a sign-in that is gone for sure. No answer, an answer that
+    /// takes too long and one that says nothing change nothing, also while the widgets' credential is being renewed.
     @MainActor static func whatARefusalMeans(_ body: Data) async {
+        enum Answer { case status(Int), offline, late }
         final class Phone {
-            var signIns: [(token: String, status: Int?)]
+            /// What each look finds, the last one again.
+            var looks: [[(token: String, answer: Answer, renewing: Bool)]]
             var gone = false, refused: [String] = []
-            init(_ signIns: [(String, Int?)]) { self.signIns = signIns.map { (token: $0.0, status: $0.1) } }
+            init(_ looks: [[(String, Answer, Bool)]]) { self.looks = looks.map { $0.map { (token: $0.0, answer: $0.1, renewing: $0.2) } } }
         }
         func reads(_ phone: Phone) async -> String {
             let standing = await AttentionStanding.read(gone: { phone.gone }, find: {
-                guard let (token, status) = phone.signIns.first else { return nil }
-                let client = AttentionClient(origin: URL(string: "https://hz.example")!, perform: { request in
-                    guard let status else { throw URLError(.notConnectedToInternet) }
-                    return try await answering(status, body)(request)
-                })!
-                return AttentionLink(client: client, token: token, workspaceID: "w", scope: "s", refused: {
-                    phone.refused.append(token)
-                    if phone.signIns.count > 1 { phone.signIns.removeFirst() }
-                })
+                let look = phone.looks.count > 1 ? phone.looks.removeFirst() : phone.looks.first ?? []
+                return look.map { found in
+                    let client = AttentionClient(origin: URL(string: "https://hz.example")!, perform: { request in
+                        switch found.answer {
+                        case .status(let code): try await answering(code, body)(request)
+                        case .offline: throw URLError(.notConnectedToInternet)
+                        case .late: throw URLError(.timedOut)
+                        }
+                    })!
+                    return AttentionLink(client: client, token: found.token, workspaceID: "w", scope: "s", renewing: found.renewing,
+                                         refused: { phone.refused.append(found.token) })
+                }
             })
             return switch standing {
             case .served(let response, let link): "\(link.token) \(response == nil ? "none" : "served")"
@@ -322,21 +328,42 @@ struct AttentionStateTests {
             case .ended: "ended"
             }
         }
-        let table: [(String, [(String, Int?)], String)] = [
-            ("answered", [("a", 200)], "a served"), ("off", [("a", 404)], "a none"),
-            ("offline", [("a", nil)], "unknown"), ("cannot read who is paired", [("a", 503)], "unknown"),
-            ("removed", [("a", 401)], "ended"), ("renewed meanwhile", [("a", 401), ("b", 200)], "b served"),
-            ("paired one removed, then no answer", [("a", 401), ("b", 503)], "unknown"),
-            ("both removed", [("a", 401), ("b", 401)], "ended"), ("no sign-in, nobody knows why", [], "unknown"),
+        let table: [(String, [[(String, Answer, Bool)]], String)] = [
+            ("answered", [[("a", .status(200), false)]], "a served"), ("off", [[("a", .status(404), false)]], "a none"),
+            ("no answer", [[("a", .offline, false)]], "unknown"), ("timeout", [[("a", .late, false)]], "unknown"),
+            ("503", [[("a", .status(503), false)]], "unknown"), ("refused", [[("a", .status(401), false)]], "ended"),
+            ("renewed meanwhile", [[("a", .status(401), false)], [("b", .status(200), false)]], "b served"),
+            ("the other sign-in counts", [[("a", .status(401), false), ("b", .status(200), false)]], "b served"),
+            ("refused, then no answer", [[("a", .status(401), false), ("b", .status(503), false)]], "unknown"),
+            ("both refused", [[("a", .status(401), false), ("b", .status(401), false)]], "ended"),
+            ("during a renewal the old one still reads", [[("a", .status(200), true)]], "a served"),
+            ("during a renewal, no answer", [[("a", .offline, true)]], "unknown"),
+            ("during a renewal, timeout", [[("a", .late, true)]], "unknown"),
+            ("during a renewal, 503", [[("a", .status(503), true)]], "unknown"),
+            ("hz took the new one, its answer was lost", [[("a", .status(401), true)]], "unknown"),
+            ("no sign-in, nobody knows why", [[]], "unknown"),
         ]
-        for (name, signIns, expected) in table {
-            let got = await reads(Phone(signIns))
+        for (name, looks, expected) in table {
+            let got = await reads(Phone(looks))
             precondition(got == expected, "\(name): \(got)")
         }
-        let taken = Phone([]), out = Phone([("a", 401)])
+        let taken = Phone([[]]), out = Phone([[("a", .status(401), false)]]), renewed = Phone([[("a", .status(401), true)]])
         taken.gone = true
-        let left = await (reads(taken), reads(out))
-        precondition(left == ("ended", "ended") && out.refused == ["a"], "the widgets' data goes with a refused credential")
+        let left = await (reads(taken), reads(out), reads(renewed))
+        precondition(left == ("ended", "ended", "unknown") && out.refused == ["a"] && renewed.refused.isEmpty,
+                     "the widgets' data goes with a refused credential, never with one that is being renewed")
+
+        // A paired phone is never gone by itself, whatever is missing; the iCloud phone is once the Mac took the sign-in back.
+        func gone(_ workspace: String?, shared: Bool, _ inKeychain: Bool?, renewing: Bool = false) -> Bool {
+            AttentionStanding.gone(workspace: workspace, shared: shared, inKeychain: inKeychain, renewing: renewing)
+        }
+        precondition(gone("", shared: false, nil) && gone(nil, shared: true, true), "signed out")
+        for inKeychain in [true, false, nil] {
+            for renewing in [true, false] { precondition(!gone("https://a", shared: false, inKeychain, renewing: renewing)) }
+        }
+        precondition(gone("https://a", shared: true, false))
+        precondition(!gone("https://a", shared: true, nil) && !gone("https://a", shared: true, true), "locked, or still there")
+        precondition(!gone("https://a", shared: true, false, renewing: true))
     }
 
     static func theClientReadsAndActs(_ object: AttentionObject, _ body: Data) async throws {

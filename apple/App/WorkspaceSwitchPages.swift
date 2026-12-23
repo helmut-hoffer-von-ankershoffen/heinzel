@@ -158,6 +158,14 @@ struct WorkspaceSwitchPages<PageContent: View>: View {
                 });
                 return Boolean(shell());
             };
+            // The page's own start picture still covers the shell for a moment: wait for the page itself, not for long.
+            const uncovered = async () => {
+                const splash = document.getElementById('splash');
+                const until = performance.now() + 2000;
+                while (splash && !splash.hidden && !splash.hasAttribute('data-leaving') && performance.now() < until) {
+                    await new Promise(resolve => setTimeout(resolve, 40));
+                }
+            };
             const credentials = () => [...new Set([new URLSearchParams(location.hash.slice(1)).get('token'),
                 sessionStorage.getItem('hz.token'), localStorage.getItem('hz.device')].filter(Boolean))];
             for (let attempt = 0; attempt < 2; attempt++) {
@@ -180,7 +188,10 @@ struct WorkspaceSwitchPages<PageContent: View>: View {
                         else result = 'unavailable';
                         break;
                     }
-                    if (result === 'ready' && requireRenderedShell && !await rendered()) result = 'unavailable';
+                    if (result === 'ready' && requireRenderedShell) {
+                        if (await rendered()) await uncovered();
+                        else result = 'unavailable';
+                    }
                 } catch { result = 'unavailable'; }
                 const current = credentials();
                 if (keys.length === current.length && keys.every((key, index) => key === current[index])) return result;

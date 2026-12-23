@@ -142,8 +142,10 @@ def test_signing_out_and_removing_a_workspace_end_its_countdown() -> None:
     forgets = "AttentionPhone.shared?.forget()"
     disconnect = source.split("    private func disconnect() {", 1)[1].split("\n    }\n", 1)[0]
     assert disconnect.index('serverOrigin = ""') < disconnect.index(forgets), "or the next read finds the sign-in again"
+    assert "PushNotifications.shared.signedOut(" in disconnect.split("endpoint = nil", 1)[0], "pushed reminders end too"
     removal = source.split("    private func forgetSingle(", 1)[1].split("\n    }\n", 1)[0]
     assert "disconnect()" in removal
+    assert "signedOut(scope: WorkspaceNotifications.shared.scope(for: removed), removed: true)" in removal
     chosen = removal.split("if serverOrigin == item.address {", 1)[1].split("\n        }\n", 1)[0]
     assert chosen.index('serverOrigin = ""') < chosen.index(forgets)
     phone = (ROOT / "apple/App/LiveActivityController.swift").read_text(encoding="utf-8")

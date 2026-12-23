@@ -31,6 +31,7 @@ final class Navigation: NSObject, WKNavigationDelegate, WKUIDelegate, WKScriptMe
     private var widgetActivity: Task<Void, Never>?
     private var enrollmentTask: Task<Void, Never>?
     private var attemptedEnrollment = false
+    private var enrolling = false
     private var widgetRefreshRevision = 0
     private var chatLink = ChatDeepLink()
     var answer = NativeChatAnswer()
@@ -380,6 +381,7 @@ final class Navigation: NSObject, WKNavigationDelegate, WKUIDelegate, WKScriptMe
     private let isMenuWorkspaceCurrent: () -> Bool
     private let openWorkspaceChooser: () -> Bool
     private let selectedWorkspaceName: () -> String?
+    private let severalWorkspaces: () -> Bool
     private let machineWorkspaces: () -> [MachineWorkspace]
     private let isEnrollmentViewCurrent: () -> Bool
 
@@ -388,6 +390,7 @@ final class Navigation: NSObject, WKNavigationDelegate, WKUIDelegate, WKScriptMe
          reportWidgetBackendUnsupported: @escaping (Bool) -> Void = { _ in },
          reportError: @escaping (WorkspaceProblem) -> Void, isWidgetWorkspaceCurrent: @escaping () -> Bool,
          isMenuWorkspaceCurrent: @escaping () -> Bool, selectedWorkspaceName: @escaping () -> String?,
+         severalWorkspaces: @escaping () -> Bool = { false },
          openWorkspaceChooser: @escaping () -> Bool = { false },
          machineWorkspaces: @escaping () -> [MachineWorkspace] = { [] },
          isEnrollmentViewCurrent: @escaping () -> Bool) {
@@ -405,6 +408,7 @@ final class Navigation: NSObject, WKNavigationDelegate, WKUIDelegate, WKScriptMe
         self.isMenuWorkspaceCurrent = isMenuWorkspaceCurrent
         self.openWorkspaceChooser = openWorkspaceChooser
         self.selectedWorkspaceName = selectedWorkspaceName
+        self.severalWorkspaces = severalWorkspaces
         self.machineWorkspaces = machineWorkspaces
         self.isEnrollmentViewCurrent = isEnrollmentViewCurrent
         super.init()
@@ -428,6 +432,9 @@ final class Navigation: NSObject, WKNavigationDelegate, WKUIDelegate, WKScriptMe
         NotificationCenter.default.addObserver(
             self, selector: #selector(pushTokenChanged), name: PushNotifications.tokenChanged, object: nil
         )
+        NotificationCenter.default.addObserver(
+            self, selector: #selector(resumeWidgetRenewal), name: WidgetCredentialStore.resumeRenewal, object: nil
+        )
         #if os(macOS)
         NotificationCenter.default.addObserver(
             self, selector: #selector(menuAction), name: WorkspaceMenuRequest.notification, object: nil
@@ -439,11 +446,22 @@ final class Navigation: NSObject, WKNavigationDelegate, WKUIDelegate, WKScriptMe
         ActivityWidgetData.currentActivation() == widgetActivation
     }
 
+    /// Takes up a renewal that got no answer: the same recorded operation goes on, as it would after a reload.
+    @objc private func resumeWidgetRenewal() {
+        guard let workspace, !enrolling, hasCommittedWorkspace, case .idle = provisionalLoad,
+              let store = WidgetCredentialStore.configured(),
+              ActivityCatalog.pendingEnrollment(url: store.catalogURL) != nil else { return }
+        attemptedEnrollment = false
+        scheduleWidgetEnrollment(in: workspace, revision: documentRevision)
+    }
+
     private func scheduleWidgetEnrollment(in view: WKWebView, revision: Int) {
         guard !attemptedEnrollment, endpoint.origin.scheme == "https",
               let store = WidgetCredentialStore.configured() else { return }
         attemptedEnrollment = true
+        enrolling = true
         enrollmentTask = Task { [weak self, weak view] in
+            defer { self?.enrolling = false }
             guard let self, let view else { return }
             let current = { [weak self, weak view] in
                 guard let self, let view else { return false }
@@ -845,6 +863,9 @@ final class Navigation: NSObject, WKNavigationDelegate, WKUIDelegate, WKScriptMe
             }
             return (answer, nil)
         }
+        if message.name == "heinzelWorkspaces", message.body as? String == "workspace-several" {
+            return (severalWorkspaces(), nil)
+        }
         if message.name == "heinzelWorkspaces", let action = message.body as? String {
             #if os(macOS)
             guard workspace.window?.attachedSheet == nil, acceptsMenuAction(in: workspace) else {
@@ -1163,6 +1184,7 @@ final class Navigation: NSObject, WKNavigationDelegate, WKUIDelegate, WKScriptMe
         versionRefresh.cancel()
         enrollmentTask?.cancel()
         NotificationCenter.default.removeObserver(self, name: WorkspaceNotifications.opened, object: nil)
+        NotificationCenter.default.removeObserver(self, name: WidgetCredentialStore.resumeRenewal, object: nil)
         NotificationCenter.default.removeObserver(self, name: WorkspaceNotifications.changed, object: nil)
         for name in [AlbumLibrary.changed, AlbumLibrary.progress, SoundscapePlayback.changed] {
             NotificationCenter.default.removeObserver(self, name: name, object: nil)

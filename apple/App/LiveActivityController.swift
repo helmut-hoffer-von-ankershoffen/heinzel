@@ -347,7 +347,7 @@ final class AttentionPhone: ObservableObject {
     var question: AttentionOverlap? { overlap?.question(object) }
     /// The one the person said they go to.
     var chosen: AttentionOverlap.Option? { overlap?.options.first(where: \.chosen) }
-    private let link: () async -> AttentionLink?
+    private let links: () async -> [AttentionLink]
     private let gone: () -> Bool
     private let signer: () async -> DeviceActionSigner?
     /// Changes when the sign-in goes: an answer that was still on its way then shows nothing any more.
@@ -355,9 +355,9 @@ final class AttentionPhone: ObservableObject {
 
     /// Call once at launch, before any scene: a button on the Lock Screen may be what launched the app.
     @discardableResult
-    static func install(link: @escaping () async -> AttentionLink?, gone: @escaping () -> Bool,
+    static func install(links: @escaping () async -> [AttentionLink], gone: @escaping () -> Bool,
                         signer: @escaping () async -> DeviceActionSigner?) -> AttentionPhone {
-        let phone = AttentionPhone(link: link, gone: gone, signer: signer)
+        let phone = AttentionPhone(links: links, gone: gone, signer: signer)
         shared = phone
         AttentionIntentRunner.run = { id, act, on, accept, meeting in
             await phone.run(id, act, on: on, accept: accept, meeting: meeting)
@@ -373,9 +373,9 @@ final class AttentionPhone: ObservableObject {
     }
     #endif
 
-    private init(link: @escaping () async -> AttentionLink?, gone: @escaping () -> Bool,
+    private init(links: @escaping () async -> [AttentionLink], gone: @escaping () -> Bool,
                  signer: @escaping () async -> DeviceActionSigner?) {
-        self.link = link
+        self.links = links
         self.gone = gone
         self.signer = signer
     }
@@ -385,10 +385,14 @@ final class AttentionPhone: ObservableObject {
     @discardableResult
     func refresh(limit: TimeInterval? = nil) async -> AttentionObject? {
         let epoch = self.epoch
-        let standing = await AttentionStanding.read(limit: limit, gone: gone, find: link)
+        let standing = await AttentionStanding.read(limit: limit, gone: gone, find: links)
         guard epoch == self.epoch else { return object }
         switch standing {
-        case .served(let response, let link): held.read(response); await show(link); return object
+        case .served(let response, let link):
+            Self.readWithSharedSignIn = link.signedIn
+            held.read(response)
+            await show(link)
+            return object
         case .ended: await forget().value; return nil
         case .unknown: held.heard = false
         }
@@ -396,6 +400,12 @@ final class AttentionPhone: ObservableObject {
         if let object, CountdownPresentation.expiredOffline(object, now: now) { held.object = nil }
         await LiveActivityController.endExpired(now: now)
         return object
+    }
+
+    /// Whether the last answer came with the iCloud sign-in alone, also after a restart: `AttentionStanding.gone`.
+    static var readWithSharedSignIn: Bool {
+        get { UserDefaults.standard.bool(forKey: "attention.shared") }
+        set { UserDefaults.standard.set(newValue, forKey: "attention.shared") }
     }
 
     /// Signed out, or the workspace was removed: no title stays on the Lock Screen and nothing rings any more. What is
@@ -445,7 +455,7 @@ final class AttentionPhone: ObservableObject {
     /// One signed act; whatever hz answers is applied. A stale revision only updates what is shown.
     func send(_ action: AttentionAction) async -> AttentionActOutcome {
         let epoch = self.epoch
-        guard let link = await link() else { await refresh(); return .refused(401) }
+        guard let link = await links().first else { await refresh(); return .refused(401) }
         let outcome: AttentionActOutcome
         if let signer = await signer() { outcome = await link.client.act(action, signer: signer) }
         else if link.signedIn { outcome = await link.client.act(action, signIn: link.token) }

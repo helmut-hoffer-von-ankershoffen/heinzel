@@ -7,7 +7,7 @@ The build also requires Node.js with `stripTypeScriptTypes` support (Node.js 22.
 
 - On macOS, install the matching `hz` CLI first. Leaving **This Mac**, selecting a remote workspace, and quitting the Swift app all leave the local workspace running. Returning to **This Mac** reuses its verified session while it is healthy. Sharing is controlled independently.
   When testing a Debug build against a checkout, set `HZ_SPIKE_CLI` to the absolute path of that checkout's `hz` executable after running `make web-build`.
-- On iPhone and iPad, open a known workspace from the start screen. Choose **Add Workspace** to paste its private sign-in URL. A known workspace that needs a fresh sign-in opens the same private-link field. See [private web sharing](../docs/PRIVATE_WEB_SHARING.md).
+- On iPhone and iPad, the app opens the workspace used last by itself, or the one a tapped notification belongs to. One that does not answer says so in its place and goes on trying. The list of workspaces shows by itself only when there is none to open: nothing known yet, several and none used, or the last one was signed out or removed, and then it says so. With more than one workspace it is one tap away, at the top of the page. Choose **Add Workspace** to paste a private sign-in URL. A known workspace that needs a fresh sign-in opens the same private-link field. See [private web sharing](../docs/PRIVATE_WEB_SHARING.md).
 - Run `apple/scripts/package-macos` to build a local arm64 archive. Its version is Heinzel's version in `pyproject.toml`; a `VERSION` argument must equal it. The managed install and update commands require the official version-matched, attested release assets.
 
 Electron remains the release default during the spike. See [ADR 0147](../docs/adr/0147-use-a-swift-shell-for-apple-workspaces.md) for the acceptance criteria.
@@ -152,7 +152,8 @@ reads it afresh, so no restart is needed. A calendar must be connected.
   widgets stay empty until the device gets a sign-in link of its own; the Workspaces sheet says so. Signing out,
   removing the workspace, or an answer of hz that this phone is no longer paired (401 or 403) ends the countdown at
   once: the Lock Screen card, planned and shown reminders, the widgets' data and the kept copy. No answer, or a 503,
-  changes nothing.
+  changes nothing. Pushes end too: the device forgets its push key for the workspace, so it can open none any more, and
+  hz is told to forget its address, later if there is no network now. Signing in again brings them back.
 - **Buttons** are signed with the device's action key (ADR 0181). With `attention_countdown` on, a paired page asks
   the app for the key alone (bridge action `key`) and registers it with its paired device token: no push build,
   `push_notices`, notification permission, APNs token or **Push to this device** is needed, and nothing goes to the

@@ -76,6 +76,8 @@ struct LiveActivityTests {
         precondition(Set(center.pending.keys) == ["other.notice"], "still planned: \(center.pending.keys)")
         precondition(Set(center.shown.keys) == ["11aa22bb"], "still shown: \(center.shown.keys)")
         precondition(claims.held.isEmpty, "signed in again, the steps ring as before")
+        await AttentionNotifications.sync(object(.free), center: center, now: at(-3), claims: claims)
+        precondition(center.pending.count == 5 && claims.held.count == 4, "read again, everything is planned at once")
     }
 
     /// A step rings once, whether the push or the scheduled notification comes to it first.

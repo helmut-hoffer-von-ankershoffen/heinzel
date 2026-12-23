@@ -509,6 +509,37 @@ enum WorkspaceForgotten {
     static func dates(_ defaults: UserDefaults) -> [String: Date] { dates(defaults.data(forKey: key) ?? Data()) }
 }
 
+/// The workspace somebody signed out of or removed, until another one is opened: the list then says why it is there.
+struct WorkspaceLeft: Codable, Equatable {
+    enum Reason: String, Codable { case signedOut, removed }
+    static let key = "workspaceLeft"
+
+    let address: String
+    let name: String
+    let reason: Reason
+
+    var note: String {
+        switch reason {
+        case .signedOut: "You signed out of \(name)."
+        case .removed: "You removed \(name) from this list."
+        }
+    }
+
+    /// Its host refused what this device signed in with: removed there, or the sign-in ran out.
+    static func refused(_ name: String) -> String { "\(name) signed this device out. Open it again with a new sign-in link." }
+}
+
+/// What the iPhone and iPad app opens as it starts: the workspace a notification names, else the one used last. The list
+/// only when there is no such one: nothing known yet, several and none used, or the last one left by the person.
+enum WorkspaceStart {
+    /// `known`: every address; `rows`: one for each machine, as the list shows them.
+    static func opens(asked: String?, last: String, left: WorkspaceLeft?, known: [String], rows: [String]) -> String? {
+        if let asked, known.contains(asked) { return asked }
+        if known.contains(last) { return last }
+        return left == nil && rows.count == 1 ? rows[0] : nil
+    }
+}
+
 enum WorkspaceKeychain {
     private static let service = "team.heinzel.apple.workspace-sign-in.v1"
 
@@ -525,10 +556,13 @@ enum WorkspaceKeychain {
         return query
     }
 
-    /// Whether the Keychain answers at all for `address`, with an item or for sure without one: not before the first unlock.
-    static func answers(address: String) -> Bool {
-        let status = SecItemCopyMatching(query(address: address) as CFDictionary, nil)
-        return status == errSecSuccess || status == errSecItemNotFound
+    /// Whether a sign-in for `address` is there; nil while the Keychain can't say, as before the first unlock.
+    static func has(address: String) -> Bool? {
+        switch SecItemCopyMatching(query(address: address) as CFDictionary, nil) {
+        case errSecSuccess: true
+        case errSecItemNotFound: false
+        default: nil
+        }
     }
 
     private static func entry(address: String) -> SyncedWorkspace? {

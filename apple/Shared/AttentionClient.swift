@@ -110,6 +110,8 @@ struct AttentionLink: Sendable {
     let scope: String
     /// `token` is the workspace's sign-in itself, not the widgets' credential: it answers too.
     var signedIn = false
+    /// It is being replaced, and hz may have taken the new one already: that hz refuses this one says nothing.
+    var renewing = false
     /// hz refused `token`: what else on this phone was read with it goes too.
     var refused: @MainActor @Sendable () -> Void = {}
 }
@@ -123,21 +125,32 @@ enum AttentionStanding {
     /// This phone may not know it any more: signed out, or removed here or on the Mac. Nothing of it stays.
     case ended
 
-    /// `find`: the sign-in to use now. A refused one is looked for once more, since a renewed one may have arrived.
-    /// `gone`: none is left on this phone, for sure.
-    @MainActor static func read(limit: TimeInterval? = nil, gone: () -> Bool, find: () async -> AttentionLink?) async -> Self {
-        var refused: Set<String> = []
-        while let link = await find(), !refused.contains(link.token) {
-            switch await link.client.read(token: link.token, workspaceID: link.workspaceID, limit: limit) {
-            case .received(let response): return .served(response, link)
-            case .off: return .served(nil, link)
-            case .unavailable: return .unknown
-            case .rejected:
-                refused.insert(link.token)
-                link.refused()
+    /// `find`: the sign-ins this phone has, the best first. Refused, they are looked for once more, since a renewed one
+    /// may have arrived. `gone`: none is left on this phone, for sure.
+    @MainActor static func read(limit: TimeInterval? = nil, gone: () -> Bool, find: () async -> [AttentionLink]) async -> Self {
+        var tried: Set<String> = [], refused = false
+        for _ in 0..<2 {
+            for link in await find() where tried.insert(link.token).inserted {
+                switch await link.client.read(token: link.token, workspaceID: link.workspaceID, limit: limit) {
+                case .received(let response): return .served(response, link)
+                case .off: return .served(nil, link)
+                case .unavailable: return .unknown
+                case .rejected where link.renewing: break
+                case .rejected:
+                    refused = true
+                    link.refused()
+                }
             }
         }
-        return !refused.isEmpty || gone() ? .ended : .unknown
+        return refused || gone() ? .ended : .unknown
+    }
+
+    /// Whether no sign-in is left, for sure. A paired phone never knows that by itself: a credential that is missing may be
+    /// one that is being renewed, and an answer that does not come is no answer. Only the person or a refusal of hz ends
+    /// its countdown. A phone that reads with the iCloud sign-in alone (`shared`) sees the Mac take it out of the Keychain.
+    static func gone(workspace: String?, shared: Bool, inKeychain: Bool?, renewing: Bool) -> Bool {
+        guard let workspace, !workspace.isEmpty else { return true }
+        return shared && inKeychain == false && !renewing
     }
 }
 

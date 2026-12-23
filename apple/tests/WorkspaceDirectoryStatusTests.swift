@@ -528,6 +528,31 @@ private final class TestClock: @unchecked Sendable {
         print("PASS: reachable, unreachable, reachable reconnects without user action")
     }
 
+    /// The app starts with the workspace used last; the list only where there is none, and then it says why.
+    static func verifyWhatTheAppStartsWith() {
+        let studio = "https://studio.example", attic = "https://attic.example"
+        func opens(_ last: String, _ known: [String], asked: String? = nil, left: WorkspaceLeft? = nil, rows: [String]? = nil) -> String? {
+            WorkspaceStart.opens(asked: asked, last: last, left: left, known: known, rows: rows ?? known)
+        }
+        func left(_ reason: WorkspaceLeft.Reason) -> WorkspaceLeft { WorkspaceLeft(address: studio, name: "Studio", reason: reason) }
+        precondition(opens(studio, [attic, studio]) == studio && opens(studio, [studio]) == studio)
+        precondition(opens(studio, [attic, studio], asked: attic) == attic, "a notification of another workspace wins")
+        precondition(opens(studio, [studio], asked: attic) == studio, "one it does not know changes nothing")
+        precondition(opens("", [studio]) == studio, "with one workspace the list never shows by itself")
+        precondition(opens(studio, [attic, studio], rows: [attic]) == studio, "an older address of one Mac is still the one used last")
+        precondition(opens("", [attic, studio], rows: [attic]) == attic, "two addresses of one Mac are one workspace")
+        precondition(opens("", [attic, studio]) == nil && opens("", []) == nil, "nobody chose yet")
+        for reason in [WorkspaceLeft.Reason.signedOut, .removed] {
+            precondition(opens("", [studio], left: left(reason)) == nil && opens("", [attic], left: left(reason)) == nil, "\(reason)")
+            precondition(opens("", [attic], asked: attic, left: left(reason)) == attic)
+        }
+        precondition(left(.signedOut).note == "You signed out of Studio." && left(.removed).note.contains("removed Studio"))
+        precondition(WorkspaceLeft.refused("Studio").contains("signed this device out"))
+        precondition(ConnectionError.authentication.refuses && ConnectionError.accessDenied.refuses)
+        precondition(!ConnectionError.unverifiedWorkspace.refuses, "not there now: it is opened all the same and goes on trying")
+        print("PASS: the app starts with the workspace used last")
+    }
+
     /// Offline is no reason to leave the page: it stays, says how old it is, and is never loaded again over a text.
     static func verifyOfflineKeepsThePage() {
         func lost(_ issue: WorkspaceProblem) -> WorkspaceRemoteRecovery { WorkspaceRemoteRecovery(issue: issue) }
@@ -649,5 +674,6 @@ private final class TestClock: @unchecked Sendable {
         verifyConnectFlow()
         await verifyRecoveryRestart()
         verifyOfflineKeepsThePage()
+        verifyWhatTheAppStartsWith()
     }
 }

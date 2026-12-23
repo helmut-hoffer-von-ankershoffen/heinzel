@@ -302,6 +302,9 @@ struct HeinzelApp: App {
 
     init() {
         WorkspaceNotifications.shared.install()
+        PushNotifications.cloudSignIn = { origin in
+            WorkspaceKeychain.signIn(address: origin.absoluteString, newerThan: nil).flatMap { Endpoint($0.link)?.token }
+        }
         #if os(macOS)
         PushNotifications.shared.localOrigin = {
             guard let endpoint = MenuBarWorkspaceLink.shared.navigation?.countdownEndpoint,
@@ -311,7 +314,7 @@ struct HeinzelApp: App {
         #endif
         #if os(iOS)
         // At launch: a Lock Screen button or a notification may be what started the app.
-        AttentionPhone.install(link: { PhoneCountdown.link() }, gone: { PhoneCountdown.gone() },
+        AttentionPhone.install(links: { PhoneCountdown.links() }, gone: { PhoneCountdown.gone() },
                                signer: { PhoneCountdown.signer() })
         #endif
     }
@@ -358,28 +361,40 @@ struct HeinzelApp: App {
 /// through iCloud never paired and gets neither: it uses that sign-in, from the same Keychain.
 @MainActor
 private enum PhoneCountdown {
-    static func link() -> AttentionLink? {
-        guard let capture = WidgetCredentialStore.configured()?.capture(),
-              let origin = URL(string: capture.credential.endpoint),
-              let client = AttentionClient(origin: origin) else { return sharedSignIn() }
-        return AttentionLink(client: client, token: capture.credential.token,
-                             workspaceID: capture.credential.workspaceID,
-                             scope: ActivityWidgetData.currentScope(for: origin) ?? capture.credential.workspaceID,
+    static func links() -> [AttentionLink] { [widgets(), sharedSignIn()].compactMap { $0 } }
+
+    /// With the widgets' credential, during its renewal still with the old one.
+    private static func widgets() -> AttentionLink? {
+        guard let store = WidgetCredentialStore.configured() else { return nil }
+        let capture = store.capture(), replaced = capture == nil ? store.replaced() : nil
+        guard let credential = capture?.credential ?? replaced?.credential, let origin = URL(string: credential.endpoint),
+              let client = AttentionClient(origin: origin) else {
+            if renewing { NotificationCenter.default.post(name: WidgetCredentialStore.resumeRenewal, object: nil) }
+            return nil
+        }
+        return AttentionLink(client: client, token: credential.token, workspaceID: credential.workspaceID,
+                             scope: ActivityWidgetData.currentScope(for: origin) ?? replaced?.scope ?? credential.workspaceID,
+                             // In its last minutes a refusal is hz's clock, not a removal.
+                             renewing: capture == nil || credential.expiresAt.timeIntervalSinceNow < 300,
                              refused: {
+                                 guard let capture else { return }
                                  WidgetCredentialStore.invalidateShared(capture.activation)
                                  ActivityWidgetData.reload()
                              })
     }
 
-    /// No sign-in of a chosen workspace is left here, for sure: signed out, removed, or taken back by the Mac. An
-    /// activation without a credential is the widgets' renewal, and the Keychain can't answer before the first unlock.
+    private static var renewing: Bool {
+        WidgetCredentialStore.configured().flatMap { ActivityCatalog.pendingEnrollment(url: $0.catalogURL) } != nil
+    }
+
     static func gone() -> Bool {
         let defaults = UserDefaults.standard
         #if DEBUG
         if defaults.string(forKey: "HeinzelDemoActivity") != nil { return false }
         #endif
-        guard let address = defaults.string(forKey: "serverOrigin"), !address.isEmpty else { return true }
-        return ActivityWidgetData.currentActivation() == nil && WorkspaceKeychain.answers(address: address)
+        let workspace = defaults.string(forKey: "serverOrigin")
+        return AttentionStanding.gone(workspace: workspace, shared: AttentionPhone.readWithSharedSignIn,
+                                      inKeychain: WorkspaceKeychain.has(address: workspace ?? ""), renewing: renewing)
     }
 
     /// The chosen workspace's sign-in from iCloud; none once the person signed out of it or removed it here.
@@ -1262,6 +1277,13 @@ struct ConnectionView: View {
     @Environment(\.openURL) private var openURL
     @State private var started = false
     @State private var showingColdStart = true
+    #if os(iOS)
+    /// The workspace being opened as the first thing shown; a notification that comes meanwhile replaces it.
+    @State private var opening: UUID?
+    /// Words beside the launch picture, once it takes longer than a moment.
+    @State private var startupSpeaks = false
+    @AppStorage(WorkspaceLeft.key) private var workspaceLeft = Data()
+    #endif
     @State private var startupStage = "Preparing Heinzelmännchen…"
     @State private var startupIsSlow = false
     @AppStorage("serverOrigin") private var serverOrigin = ""
@@ -1601,8 +1623,17 @@ struct ConnectionView: View {
         directoryVisible ? directoryLedger.nextVersionExpiry(after: directoryClock) : nil
     }
 
+    /// The checks of the list also say why the workspace the app started with does not answer.
+    private var checksDirectory: Bool {
+        #if os(iOS)
+        directoryVisible || (scenePhase == .active && visibleProblem != nil)
+        #else
+        directoryVisible
+        #endif
+    }
+
     private var directoryProbe: DirectoryProbe? {
-        guard directoryVisible, directoryHasNetwork != nil else { return nil }
+        guard checksDirectory, directoryHasNetwork != nil else { return nil }
         let origins = recentWorkspaces.compactMap { Endpoint($0.address)?.origin }
         let paused = remoteRecovery?.paused == true ? endpoint?.origin : nil
         return DirectoryProbe(origins: origins.filter { $0 != paused }, revision: directoryRevision)
@@ -1762,10 +1793,25 @@ struct ConnectionView: View {
                 error = WorkspaceRemoval.keychainFailure
                 return false
             case .removed(let revoke):
-                if let revoke { Task { await Self.revokeIssued(token: revoke, address: item.address) } }
+                // hz drops this phone's push address first, while the sign-in still counts there.
+                let told = Endpoint(item.address).map {
+                    PushNotifications.shared.signedOut(scope: WorkspaceNotifications.shared.scope(for: $0), removed: true, signIn: revoke)
+                }
+                if let revoke {
+                    Task {
+                        await told??.value
+                        await Self.revokeIssued(token: revoke, address: item.address)
+                    }
+                }
             }
         }
+        #if os(iOS)
+        let last = [endpoint?.origin.absoluteString, serverOrigin, left?.address].contains(item.address)
+        #endif
         if endpoint?.origin.absoluteString == item.address { disconnect() }
+        #if os(iOS)
+        if last, let origin = URL(string: item.address) { remember(left: origin, .removed) }
+        #endif
         var versions = (try? JSONDecoder().decode([String: WorkspaceVersionObservation].self, from: workspaceBackendVersions)) ?? [:]
         versions.removeValue(forKey: item.address)
         if let encoded = try? JSONEncoder().encode(versions) { workspaceBackendVersions = encoded }
@@ -1792,7 +1838,7 @@ struct ConnectionView: View {
         if connectFlow?.address == item.address { connectFlow = nil }
         let others = recentWorkspaces.compactMap { URL(string: $0.address)?.host() }
         if let removed = Endpoint(item.address), let host = removed.origin.host() {
-            _ = PushNotifications.shared.disable(scope: WorkspaceNotifications.shared.scope(for: removed))
+            PushNotifications.shared.signedOut(scope: WorkspaceNotifications.shared.scope(for: removed), removed: true)
             let earlier = siteDataRemoval
             siteDataRemoval = Task {
                 await earlier?.value
@@ -2238,7 +2284,7 @@ struct ConnectionView: View {
             }
             #else
             await openInitialWorkspace()
-            showingColdStart = false
+            if opening == nil { showingColdStart = false }
             #endif
         }
         .task(id: shouldRefreshSyncedWorkspaces) {
@@ -2309,24 +2355,28 @@ struct ConnectionView: View {
             }
         }
         .onReceive(NotificationCenter.default.publisher(for: WidgetCredentialStore.activationChanged).receive(on: RunLoop.main)) { notification in
+            #if os(iOS)
+            // The countdown can be read from now on, not only at the next poll.
+            Task { await AttentionPhone.shared?.refresh() }
+            #endif
             let activation = ActivityWidgetData.currentActivation()
             guard widgetViewRotation.shouldReload(notificationID: notification.object as? String,
                                                   currentID: activation?.id, currentEndpoint: activation?.endpoint,
                                                   visibleEndpoint: endpoint?.origin.absoluteString) else { return }
-            retryWorkspace()
+            reloadForWidgets()
         }
         .onReceive(NotificationCenter.default.publisher(for: WidgetCredentialStore.preparationRecovered).receive(on: RunLoop.main)) { notification in
             guard let activation = ActivityWidgetData.currentActivation(),
                   notification.object as? String == activation.id,
                   activation.endpoint == endpoint?.origin.absoluteString else { return }
-            retryWorkspace()
+            reloadForWidgets()
         }
         .onReceive(NotificationCenter.default.publisher(for: WidgetCredentialStore.receiptRetired).receive(on: RunLoop.main)) { notification in
             let retired = notification.object as? ActivityCatalog.Activation
             guard WidgetViewRotation.shouldReloadRetirement(retired, current: ActivityWidgetData.currentActivation(),
                 endpoint: retired?.endpoint, visibleEndpoint: endpoint?.origin.absoluteString,
                 credentialFree: retired?.credentialGeneration == nil) else { return }
-            retryWorkspace()
+            reloadForWidgets()
         }
         .alert("Widget information could not be cleared", isPresented: $widgetClearFailed) {
             Button("Retry") { Task { await Task.yield(); clearWidgetActivity() } }
@@ -2356,6 +2406,12 @@ struct ConnectionView: View {
                 let change = network.observe(available: available, interfaces: path.availableInterfaces.map(\.name))
                 if change.forgetResults { directoryLedger.reset() }
                 directoryHasNetwork = available
+                if available == true {
+                    PushNotifications.shared.tellHosts()
+                    #if os(iOS)
+                    catchUp()
+                    #endif
+                }
                 deviceOnTailnet = WorkspaceTailnet.deviceConnected()
                 if change.probeAgain { directoryRevision &+= 1 }
             }
@@ -2391,6 +2447,10 @@ struct ConnectionView: View {
                 guard directoryHasNetwork == true else { return }
                 do { try await Task.sleep(for: .seconds(WorkspaceReachabilityLedger.interval)) } catch { return }
             }
+        }
+        .onChange(of: confirmedOrigin) { _, origin in
+            guard let origin, origin.scheme == "https", let opened = Endpoint(origin.absoluteString) else { return }
+            PushNotifications.shared.signedIn(scope: WorkspaceNotifications.shared.scope(for: opened))
         }
         .task(id: remoteWatch) {
             #if os(iOS)
@@ -2430,6 +2490,10 @@ struct ConnectionView: View {
         #endif
         #if os(iOS)
         .modifier(PhoneCountdownHost(phone: AttentionPhone.shared!, workspace: confirmedOrigin))
+        .onReceive(NotificationCenter.default.publisher(for: WorkspaceNotifications.opened)) { _ in openNoticeWorkspace() }
+        .onChange(of: scenePhase) { _, phase in
+            if phase == .active { NotificationCenter.default.post(name: WidgetCredentialStore.resumeRenewal, object: nil) }
+        }
         #endif
         .modifier(ShareHost(origin: endpoint?.origin))
         .onOpenURL { url in
@@ -2500,10 +2564,71 @@ struct ConnectionView: View {
         startupStage = "Starting the local workspace…"
         await startLocal(initialStartup: true)
         #else
-        startupStage = "Looking for known workspaces…"
         refreshSyncedWorkspaces()
+        let known = recentWorkspaces
+        if let address = WorkspaceStart.opens(asked: WorkspaceNotifications.shared.openedScope, last: serverOrigin, left: left,
+                                              known: known.map(\.address), rows: directoryMerge(known).rows.map(\.address)) {
+            await openAtStart(address)
+        }
         #endif
     }
+
+    #if os(iOS)
+    /// The connection or the person is back: what could not be asked meanwhile is asked now, not at the next poll.
+    private func catchUp() {
+        NotificationCenter.default.post(name: WidgetCredentialStore.resumeRenewal, object: nil)
+        Task { await AttentionPhone.shared?.refresh() }
+    }
+
+    private var left: WorkspaceLeft? { try? JSONDecoder().decode(WorkspaceLeft.self, from: workspaceLeft) }
+
+    private func remember(left origin: URL, _ reason: WorkspaceLeft.Reason) {
+        let value = WorkspaceLeft(address: origin.absoluteString, name: workspaceName(origin), reason: reason)
+        if let encoded = try? JSONEncoder().encode(value) { workspaceLeft = encoded }
+    }
+
+    /// Why the list is there although a workspace was used before.
+    private var leftNote: String? {
+        if loadFailure == .signIn, let origin = endpoint?.origin { return WorkspaceLeft.refused(workspaceName(origin)) }
+        return endpoint == nil ? left?.note : nil
+    }
+
+    /// Opens a workspace as the first thing shown, with no list and no sheet before it. One that does not answer says so
+    /// in its own place and goes on trying; the list is one tap away all the time.
+    private func openAtStart(_ address: String) async {
+        let start = UUID()
+        opening = start
+        endConnectionAttempt()
+        showingColdStart = true
+        startupStage = "Opening " + (URL(string: address).map { workspaceName($0) } ?? "the workspace") + "…"
+        if let credential = WorkspaceKeychain.signIn(address: address, newerThan: forgottenWorkspaceDates[address]) {
+            attemptedCloudSignIns[address] = credential.workspace.lastUsed
+            cloudDirectory.observedSignIn(credential.workspace)
+            await connect(credential.link, checkHost: false, fallBackToWorkspace: true, source: .iCloud, initialStartup: true)
+        } else {
+            await connect(address, checkHost: false, source: recentWorkspaces.first { $0.address == address }?.source,
+                          initialStartup: true)
+        }
+        guard opening == start else { return }
+        opening = nil
+        showingColdStart = false
+    }
+
+    /// A tapped notification shows its own workspace, whichever one is open or about to open.
+    private func openNoticeWorkspace() {
+        guard let scope = WorkspaceNotifications.shared.openedScope, recentWorkspaces.contains(where: { $0.address == scope })
+        else { return }
+        showConnection = false
+        if endpoint == nil {
+            choosingWorkspace = false
+            Task { await openAtStart(scope) }
+        } else if endpoint?.origin.absoluteString == scope {
+            choosingWorkspace = false
+        } else {
+            Task { await connectRecent(scope, checkHost: false) }
+        }
+    }
+    #endif
 
     private var requestedChat: HeinzelChatRequest? {
         !loadingWorkspace && loadFailure == nil ? chatRequest : nil
@@ -2566,6 +2691,8 @@ struct ConnectionView: View {
         }, selectedWorkspaceName: {
             self.endpoint == endpoint && confirmedOrigin == endpoint.origin && loadRevision == revision
                 ? workspaceName(endpoint.origin) : nil
+        }, severalWorkspaces: {
+            directoryMerge(recentWorkspaces).rows.count > 1
         }, machineWorkspaces: {
             guard self.endpoint == endpoint, confirmedOrigin == endpoint.origin, loadRevision == revision else { return [] }
             #if os(macOS)
@@ -2632,6 +2759,7 @@ struct ConnectionView: View {
             if message.blocksSession { confirmedOrigin = nil }
             if message == .signIn && endpoint.origin.scheme == "https" {
                 needsSignIn.insert(endpoint.origin)
+                PushNotifications.shared.signedOut(scope: WorkspaceNotifications.shared.scope(for: endpoint))
                 // The navigation error has no captured secure activation.
                 // Do not let it revoke a newer credential at this origin.
                 let signInWidgetToken = ActivityWidgetData.legacyRefreshToken()
@@ -2918,6 +3046,15 @@ struct ConnectionView: View {
                     .prominentButtonStyle()
                     .controlSize(.large)
             } else {
+                #if os(iOS)
+                if problem.canReconnectAutomatically, WorkspaceUnreachableReason.classify(
+                    host: endpoint.origin.host(), failure: directoryResults[endpoint.origin]?.failure,
+                    deviceOnTailnet: deviceOnTailnet) == .deviceOffTailnet {
+                    Link(destination: WorkspaceTailnetCard.appStore) { Label("Open Tailscale", systemImage: "arrow.up.forward.app") }
+                        .buttonStyle(.bordered)
+                        .controlSize(.large)
+                }
+                #endif
                 Button("Try Again") { retryWorkspace() }
                     .prominentButtonStyle()
                     .controlSize(.large)
@@ -3019,6 +3156,51 @@ struct ConnectionView: View {
     }
 
     private var startup: some View {
+        #if os(iOS)
+        // The picture the system starts the app with stays until the workspace is there. Words and the way to the list
+        // come under it when that takes longer than a moment.
+        Image("StartupIcon")
+            .accessibilityElement()
+            .accessibilityLabel(startupText)
+            .overlay(alignment: .top) {
+                if startupSpeaks {
+                    VStack(spacing: 18) {
+                        HStack(spacing: 9) {
+                            ProgressView().controlSize(.small).accessibilityHidden(true)
+                            Text(startupText).font(.callout).multilineTextAlignment(.center)
+                        }
+                        .foregroundStyle(ConnectionPalette.ink)
+                        Button("Workspaces", systemImage: workspaceSwitchSymbol, action: chooseAnotherWorkspace)
+                            .buttonStyle(.bordered)
+                            .controlSize(.large)
+                    }
+                    .frame(width: 300)
+                    .fixedSize()
+                    .dynamicTypeSize(...DynamicTypeSize.accessibility3)
+                    .padding(.top, 104 + 28)  // under the picture, which is 104 points high
+                    .transition(.opacity)
+                }
+            }
+            .frame(maxWidth: .infinity, maxHeight: .infinity)
+            .background(Color("StartupBackground").ignoresSafeArea())
+            .environment(\.colorScheme, .light)
+            .tint(ConnectionPalette.accent)
+            .animation(.easeIn(duration: 0.2), value: startupSpeaks)
+            .task {
+                startupIsSlow = false
+                do {
+                    if !startupSpeaks { try await Task.sleep(for: .seconds(2.5)) }
+                    startupSpeaks = true
+                    try await Task.sleep(for: .seconds(2.5))
+                    startupIsSlow = true
+                } catch { return }
+            }
+        #else
+        startupCard
+        #endif
+    }
+
+    private var startupCard: some View {
         launchCard(loading: true) {
             HStack(spacing: 9) {
                 ProgressView()
@@ -3029,7 +3211,6 @@ struct ConnectionView: View {
             }
             .foregroundStyle(Color(red: 0.337, green: 0.404, blue: 0.369))
             .accessibilityElement(children: .combine)
-
         }
         .task {
             startupIsSlow = false
@@ -3045,6 +3226,9 @@ struct ConnectionView: View {
         #endif
         if startupIsSlow { return "Still trying to open the workspace…" }
         if showingColdStart { return startupStage }
+        #if os(iOS)
+        if let origin = endpoint?.origin { return "Opening " + workspaceName(origin) + "…" }
+        #endif
         return "Opening workspace…"
     }
 
@@ -3164,6 +3348,13 @@ struct ConnectionView: View {
         let rows = directoryEntries(orderedWorkspaces)
         #endif
         VStack(alignment: .leading, spacing: 8) {
+            #if os(iOS)
+            if let leftNote {
+                Label(leftNote, systemImage: "info.circle").font(.callout).foregroundStyle(ConnectionPalette.muted)
+                    .fixedSize(horizontal: false, vertical: true)
+                    .padding(.bottom, 4)
+            }
+            #endif
             // One card for the cause every tailnet row shares, instead of the same failure on each of them.
             if WorkspaceTailnetCard.shows(rows.map(\.state)) { tailnetCard }
             #if os(macOS)
@@ -3647,6 +3838,12 @@ struct ConnectionView: View {
         await connect(credential.link, checkHost: checkHost, fallBackToWorkspace: fallBackToWorkspace, source: .iCloud)
     }
 
+    #if os(iOS)
+    private static let showsSilentStart = true
+    #else
+    private static let showsSilentStart = false
+    #endif
+
     private func connect(_ input: String, remember: Bool = true, checkHost: Bool = true,
                          fallBackToWorkspace: Bool = false, source: RecentWorkspace.Source? = nil,
                          initialStartup: Bool = false) async {
@@ -3714,6 +3911,8 @@ struct ConnectionView: View {
                 target = addressOnly
                 cloudSignInRejected = source == .iCloud
             }
+            // The workspace the app starts with is shown also while it does not answer; its page is loaded once it does.
+            catch where initialStartup && Self.showsSilentStart && (error as? ConnectionError)?.refuses != true {}
             guard connectionAttempt == attempt, !Task.isCancelled, endpoint == previousEndpoint,
                   loadRevision == previousRevision else { return }
             let staged = !initialStartup && (endpoint != target || confirmedOrigin != target.origin)
@@ -3764,6 +3963,9 @@ struct ConnectionView: View {
             }
             #endif
             serverOrigin = target.origin.absoluteString
+            #if os(iOS)
+            workspaceLeft = Data()
+            #endif
             let provenance = selection.source ?? recentWorkspaces.first { $0.address == target.origin.absoluteString }?.source ?? .pasted
             let cloudName = provenance == .iCloud
                 ? availableCloudWorkspaces.first { $0.address == target.origin.absoluteString }?.hostName
@@ -3886,6 +4088,12 @@ struct ConnectionView: View {
     }
 
     private func disconnect() {
+        if let endpoint, endpoint.origin.scheme == "https" {
+            PushNotifications.shared.signedOut(scope: WorkspaceNotifications.shared.scope(for: endpoint))
+            #if os(iOS)
+            remember(left: endpoint.origin, .signedOut)
+            #endif
+        }
         monitorGeneration &+= 1
         remoteRecovery = nil
         confirmedOrigin = nil
@@ -3915,6 +4123,18 @@ struct ConnectionView: View {
     private func clearWidgetActivity() {
         _ = WidgetCredentialStore.clearShared()
         ActivityWidgetData.reload()
+    }
+
+    /// The page belongs to the widgets' sign-in it was made with, so a new one loads it again. A text somebody is writing
+    /// outweighs that: the widgets then get their next update with the next page.
+    private func reloadForWidgets() {
+        let revision = loadRevision
+        guard let view = pageSessions.view(for: revision) else { return retryWorkspace() }
+        Task {
+            guard await WorkspaceWebSession.unsentText(in: view) != true, loadRevision == revision else { return }
+            if let url = view.url, let endpoint { WorkspaceNotifications.shared.keepPlace(url, for: endpoint) }
+            retryWorkspace()
+        }
     }
 
     private func retryWorkspace() {
@@ -3985,6 +4205,9 @@ struct ConnectionView: View {
                 askedKeptPage = false
                 guard remoteRecovery != nil else { return }
                 remoteRecovery = nil
+                #if os(iOS)
+                catchUp()
+                #endif
                 confirmedOrigin = watch.origin
                 WorkspaceWebSession.reportRestored(in: view, for: target)
                 if returnAfterRemoteRecovery { choosingWorkspace = false }
@@ -4004,7 +4227,10 @@ struct ConnectionView: View {
                 connectionIssue = lost.issue
                 if lost.issue.blocksSession {
                     confirmedOrigin = nil
-                    if lost.issue == .signIn { needsSignIn.insert(watch.origin) }
+                    if lost.issue == .signIn {
+                        needsSignIn.insert(watch.origin)
+                        PushNotifications.shared.signedOut(scope: WorkspaceNotifications.shared.scope(for: target))
+                    }
                 }
             }
         })

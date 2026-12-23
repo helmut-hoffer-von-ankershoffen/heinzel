@@ -1,7 +1,25 @@
 import UserNotifications
 
 @main struct WorkspaceAlertAccessTests {
-    static func main() {
+    /// A page made anew goes back to where it was; a tapped notification comes first, and only its own workspace takes it.
+    @MainActor static func placesAreKept() {
+        let notices = WorkspaceNotifications.shared
+        let studio = Endpoint("https://studio.example")!, attic = Endpoint("https://attic.example")!
+        precondition(notices.openedScope == nil)
+        notices.keepPlace(URL(string: "https://studio.example/")!, for: studio)
+        notices.keepPlace(URL(string: "https://elsewhere.example/x")!, for: studio)
+        precondition(notices.openedScope == nil, "nothing to go back to")
+        notices.keepPlace(URL(string: "https://studio.example/heinzel?chat=hz-1#token=secret")!, for: studio)
+        precondition(notices.openedScope == "https://studio.example" && notices.takeOpenedPath(for: attic) == nil)
+        precondition(notices.takeOpenedPath(for: studio) == "/heinzel?chat=hz-1" && notices.openedScope == nil, "once, without the token")
+        notices.open(scope: "https://attic.example", path: "/settings")
+        notices.keepPlace(URL(string: "https://studio.example/heinzel")!, for: studio)
+        precondition(notices.takeOpenedPath(for: attic) == "/settings", "a tapped notification comes first")
+        print("PASS: a page made anew keeps its place")
+    }
+
+    @MainActor static func main() {
+        placesAreKept()
         typealias Case = (UNAuthorizationStatus, UNNotificationSetting, UNNotificationSetting, Bool?,
                           WorkspaceAlertAccess, String)
         var cases: [Case] = [

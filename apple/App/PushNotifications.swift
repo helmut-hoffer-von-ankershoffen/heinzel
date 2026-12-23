@@ -34,10 +34,14 @@ final class PushNotifications {
     private let tokenKey = "heinzelPushToken"
     private let installKey = "heinzelPushInstall"
     private let shareKey = "heinzelShareWorkspaces"
+    private let restingKey = "heinzelPushResting"
+    private var telling: Task<Void, Never>?
     private var tokenWaiters: [CheckedContinuation<Data?, Never>] = []
     private var replies = PushReplyQueue()
     /// The Mac's own service listens on a new port at each launch: the app says where it is now.
     var localOrigin: () -> URL? = { nil }
+    /// The workspace's sign-in from iCloud, for a phone that never paired by itself.
+    static var cloudSignIn: @Sendable (URL) -> String? = { _ in nil }
 
     static var enabledInBuild: Bool {
         Bundle.main.object(forInfoDictionaryKey: "HeinzelPushEnabled") as? String == "YES" && PushKeyStore.current != nil
@@ -189,6 +193,58 @@ final class PushNotifications {
             #endif
         }
         return device.map { ["device": $0] } ?? [:]
+    }
+
+    /// Signed out of `scope`, or its hz refused this device: no push of it can be opened from now on, and hz is told to
+    /// send none. The person's choice comes back with the sign-in (`signedIn`), unless the workspace was removed.
+    /// `signIn`: the iCloud sign-in where it is gone from here already; it is used now and not kept.
+    @discardableResult
+    func signedOut(scope: String, removed: Bool = false, signIn: String? = nil) -> Task<Void, Never>? {
+        guard let store = PushKeyStore.current else { return nil }
+        if let identity = store.load(workspace: scope), let origin = URL(string: scope), origin.scheme == "https" {
+            let key = store.actionKey(workspace: scope)?.rawRepresentation
+            store.keep(PushFarewell(origin: origin, device: identity.device, key: key, since: .now))
+        }
+        var resting = Set(defaults.stringArray(forKey: restingKey) ?? [])
+        if removed { resting.remove(scope) } else if scopes.contains(scope) { resting.insert(scope) }
+        defaults.set(resting.sorted(), forKey: restingKey)
+        _ = disable(scope: scope)
+        return tellHosts(scope: scope, signIn: signIn)
+    }
+
+    /// The workspace is open again: push comes back where the person had it on before signing out.
+    func signedIn(scope: String) {
+        var resting = Set(defaults.stringArray(forKey: restingKey) ?? [])
+        guard resting.remove(scope) != nil else { return }
+        defaults.set(resting.sorted(), forKey: restingKey)
+        guard Self.enabledInBuild, PushKeyStore.current?.loadOrCreate(workspace: scope) != nil else { return }
+        scopes.insert(scope)
+        // Also the same token as before counts as new, so that the page registers it.
+        token = nil
+        requestToken()
+    }
+
+    /// Tells the hz this device signed out of, as soon as each answers: at once, and whenever a network is there.
+    @discardableResult
+    func tellHosts(scope: String? = nil, signIn: String? = nil) -> Task<Void, Never>? {
+        guard let store = PushKeyStore.current, telling == nil || scope != nil else { return telling }
+        #if os(iOS)
+        let background = UIApplication.shared.beginBackgroundTask()
+        #endif
+        let earlier = telling, cloud = Self.cloudSignIn
+        let task = Task {
+            await earlier?.value
+            await store.tell(signIn: { $0.absoluteString == scope ? signIn ?? cloud($0) : cloud($0) })
+            #if os(iOS)
+            UIApplication.shared.endBackgroundTask(background)
+            #endif
+        }
+        telling = task
+        Task {
+            await task.value
+            if telling == task { telling = nil }
+        }
+        return task
     }
 
     private func requestToken() {
@@ -364,6 +420,8 @@ final class PushAppDelegate: NSObject, UIApplicationDelegate {
     ) async -> UIBackgroundFetchResult {
         guard let sealed = userInfo["e"] as? String, let hint = userInfo["k"] as? String else { return .noData }
         await PushNotifications.shared.received(remote: sealed, hint: hint)
+        // One of a workspace signed out of without a network: hz has not heard it yet.
+        PushNotifications.shared.tellHosts()
         // A background push is also a chance to bring the countdown up to date.
         await AttentionPhone.shared?.refresh()
         return .newData
