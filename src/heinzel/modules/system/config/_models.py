@@ -45,6 +45,10 @@ class ConfigReport(BaseModel):
 
     files: list[ConfigFileInfo] = Field(description="Lowest precedence first; environment variables override all.")
     settings: list[SettingInfo] = Field(description="Every setting in effect.")
+    ignored_in_project: list[str] = Field(
+        default_factory=list[str],
+        description="What the project's `hz.toml` sets though a project can't, as section.key: it doesn't count.",
+    )
     can_reveal: bool = Field(
         default=False,
         description="Whether `hz system config reveal` can open this machine's file manager here: false on Linux "

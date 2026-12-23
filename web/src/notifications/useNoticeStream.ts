@@ -3,9 +3,10 @@
 // a change of the list as `hz:notices`, so any screen can refresh without its own stream.
 // The Apple shell posts a system notification. The browser uses its service worker or Notification API. Clicking
 // opens the associated route, and acknowledging a notice that was posted prevents duplicate daemon delivery.
-import { useEffect } from "react";
+import { useEffect, useSyncExternalStore } from "react";
 import { type NavigateFunction, useNavigate } from "react-router";
 import { api, type SchemaNotice } from "@/api/client";
+import { subscribeAuthority, token } from "@/api/token";
 import { workerRegistration } from "@/pwa/register";
 import { appRoute, nativeNotices, useDesktopState } from "./desktop";
 import { dingForStreamEvent, notificationSoundEnabled, primeNotificationSound } from "./sound";
@@ -110,7 +111,10 @@ export function useNoticeStream() {
       window.removeEventListener("keydown", prime);
     };
   }, []);
+  // Follow as who this page is now: a stream opened with the sign-in link would end with whoever else used the link.
+  const authority = useSyncExternalStore(subscribeAuthority, token);
   useEffect(() => {
+    void authority;
     const controller = new AbortController();
     void follow(
       (event) => {
@@ -127,5 +131,5 @@ export function useNoticeStream() {
       { popups: desktop === "on", signal: controller.signal },
     );
     return () => controller.abort();
-  }, [desktop, navigate]);
+  }, [authority, desktop, navigate]);
 }

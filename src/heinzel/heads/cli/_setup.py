@@ -52,8 +52,8 @@ from heinzel.kernel import (
     toml_value,
     user_config_dir,
 )
-from heinzel.services.core._config_problem import in_words
-from heinzel.services.core._refused_value import without_value
+from heinzel.services.core._config_problem import in_words, placed
+from heinzel.services.core._error_kind import broke
 
 if TYPE_CHECKING:
     from heinzel.kernel import _head_view
@@ -295,15 +295,14 @@ class Runner:
             outcome = self._ask_and_run(record, let, offer_skip=offer_skip)
         except ValidationError as exc:
             # The module's settings in a file or HZ_* variable are invalid, so neither its step nor its check can run.
-            told, error = in_words(exc, self.kernel), without_value(exc).errors()[0]
-            place = f"{exc.title} {'.'.join(map(str, error['loc']))}".rstrip()  # which item of a list, too
-            detail = f"its configuration is invalid: {place}. {told}{self._reset_hint(record, exc, told)}"
+            told = in_words(exc, self.kernel)
+            detail = f"its configuration is invalid: {placed(exc)}. {told}{self._reset_hint(record, exc, told)}"
         except (HeinzelError, OSError) as exc:
             detail = str(exc)
         except (KeyboardInterrupt, ScriptExhausted):
             raise
         except Exception as exc:  # noqa: BLE001 - a broken plugin's step is reported, the other steps still run
-            detail = f"{type(exc).__name__}: {exc} (a bug in the step; report it to the module's authors)"
+            detail = f"{broke(exc)} (a bug in the step; report it to the module's authors)"
         else:
             return StepResult(module=record.qualname, required=let.required, outcome=outcome)
         self.prompter.say(f"{record.qualname} failed: {detail}")

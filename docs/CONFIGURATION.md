@@ -3,7 +3,9 @@
 Generated from the code by `make docs`; CI fails when it is out of date. Settings come from TOML files — site, user
 (`hz system config init` writes one), the nearest `hz.toml`, `$HZ_CONFIG` — and environment variables, which win.
 `hz system config show` prints the values in effect; `hz system config set KEY VALUE` changes them.
-Plugins add their own tables.
+Plugins add their own tables. A project's `hz.toml` sets only the settings that don't say it is never read; hz ignores
+anything else in it and names it. To keep a project's data or state in the project, set `HZ_DATA_DIR` and
+`HZ_STATE_DIR`, for example in the project's shell environment.
 
 One environment variable is not a setting, so no file can set it: `HZ_CLAUDE_SWITCH_DIR` names the folder that
 remembers which found MCP servers are switched off (`claude/servers.json` inside it). Without it the folder is the
@@ -15,22 +17,22 @@ does not inherit it.
 
 | Key | Environment variable | Default | Description |
 | --- | --- | --- | --- |
-| `data_dir` | `HZ_DATA_DIR` | platform-specific | Where Heinzelmännchen keeps its data on this computer. |
-| `cache_dir` | `HZ_CACHE_DIR` | platform-specific | Where Heinzelmännchen keeps caches; anything in it can be deleted at any time. |
-| `state_dir` | `HZ_STATE_DIR` | platform-specific | Where Heinzelmännchen keeps runtime state, such as locks and whether the daemon is paused. |
-| `log_dir` | `HZ_LOG_DIR` | platform-specific | Where background work, such as the daemon, writes its logs. |
+| `data_dir` | `HZ_DATA_DIR` | platform-specific | Where Heinzelmännchen keeps its data on this computer. Never read from a project's hz.toml. |
+| `cache_dir` | `HZ_CACHE_DIR` | platform-specific | Where Heinzelmännchen keeps caches; anything in it can be deleted at any time. Never read from a project's hz.toml. |
+| `state_dir` | `HZ_STATE_DIR` | platform-specific | Where Heinzelmännchen keeps runtime state, such as locks and whether the daemon is paused. Never read from a project's hz.toml. |
+| `log_dir` | `HZ_LOG_DIR` | platform-specific | Where background work, such as the daemon, writes its logs. Never read from a project's hz.toml. |
 | `log_level` | `HZ_LOG_LEVEL` | `'WARNING'` | How much Heinzelmännchen and its modules write to the log. Choices: DEBUG, INFO, WARNING, ERROR, CRITICAL. |
 | `output_format` | `HZ_OUTPUT_FORMAT` | `'text'` | What every command prints unless it is asked for another format: text for people, or JSON for scripts and agents. Choices: text, json. |
 | `expert` | `HZ_EXPERT` | `False` | List every command in help, shell completion and the web app, not only the everyday ones. Hidden commands still work, and MCP and REST always list everything. Turn it on or off with hz system expert; a project's settings can't. |
 | `playful` | `HZ_PLAYFUL` | `True` | A small Heinzelmännchen in the terminal: in the start screen, the setup, the spinner of long work and the done and error lines. Only on a colour terminal, never in JSON, a pipe or CI. |
-| `plugins_enabled` | `HZ_PLUGINS_ENABLED` | `True` | Load the modules that installed plugins bring. Turn it off only to find a broken plugin. |
+| `plugins_enabled` | `HZ_PLUGINS_ENABLED` | `True` | Load the modules that installed plugins bring. Turn it off only to find a broken plugin. Never read from a project's hz.toml. |
 | `update_check` | `HZ_UPDATE_CHECK` | `True` | Look for a newer release at most once an hour and mention it after a command's output. The check uses no personal data, and never runs in CI or in JSON, MCP or REST output. Never read from a project's hz.toml. |
 | `auto_update` | `HZ_AUTO_UPDATE` | `True` | Installs new versions of hz and its plugins by itself, after a 30-second warning you can postpone; never during a chat answer or a running job. Never read from a project's hz.toml. |
 | `auto_update_min_age_hours` | `HZ_AUTO_UPDATE_MIN_AGE_HOURS` | `6` | How old a release of hz must be before automatic updates install it, so a broken release can be withdrawn first. On Dev and Beta it is 0 unless you set it: a new release installs at once. Never read from a project's hz.toml. |
 | `auto_update_plugin_min_age_hours` | `HZ_AUTO_UPDATE_PLUGIN_MIN_AGE_HOURS` | `24` | How old a plugin's release must be before automatic updates install it, so a broken or hijacked release can be withdrawn first. On Dev a plugin from Heinzel's own repositories installs at once. Never read from a project's hz.toml. |
-| `update_channel` | `HZ_UPDATE_CHANNEL` | `'stable'` | What updating moves to. Stable has passed every test. Beta gets the next release about a day earlier, Dev every new build with fewer tests; both take Stable when that is newer. Choosing installs nothing until you update. Going back never downgrades: what is installed stays until the channel is as new. Choices: stable, beta, edge, main. |
-| `features` | `HZ_FEATURES` | `frozenset()` | Unfinished work to switch on by name; it may change or break. In the environment, separate them with commas. |
-| `disabled_modules` | `HZ_DISABLED_MODULES` | `frozenset()` | Modules Heinzelmännchen doesn't load, with their submodules. In the environment, separate them with commas. |
+| `update_channel` | `HZ_UPDATE_CHANNEL` | `'stable'` | What updating moves to. Stable has passed every test. Beta gets the next release about a day earlier, Dev every new build with fewer tests; both take Stable when that is newer. Choosing installs nothing until you update. Going back never downgrades: what is installed stays until the channel is as new. Choices: stable, beta, edge, main. Never read from a project's hz.toml. |
+| `features` | `HZ_FEATURES` | `frozenset()` | Unfinished work to switch on by name; it may change or break. In the environment, separate them with commas. Never read from a project's hz.toml. |
+| `disabled_modules` | `HZ_DISABLED_MODULES` | `frozenset()` | Modules Heinzelmännchen doesn't load, with their submodules. In the environment, separate them with commas. Never read from a project's hz.toml. |
 | `activity_sampling` | `HZ_ACTIVITY_SAMPLING` | `True` | Keep a running count of what Heinzelmännchen spends its processor time on, by connector, job and request, for Doctor and Today. It slows down or pauses by itself if counting costs more than one percent. Turn it off only if you suspect the count itself. Takes effect when hz starts again. Never read from a project's hz.toml. |
 | `ui_port` | `HZ_UI_PORT` | `8737` | The port the web app is served on, reachable from this computer only. It stays the same so an installed app keeps its address. Never read from a project's hz.toml. |
 | `ui_allowed_origins` | `HZ_UI_ALLOWED_ORIGINS` | `frozenset()` | Exact HTTPS origins allowed by the authenticated web app behind a private reverse proxy. The listener stays on this computer. Restart Heinzel after changing this user-only setting. In the environment, separate origins with commas. Example: "https://workstation.example.ts.net". Never read from a project's hz.toml. |
@@ -132,29 +134,29 @@ does not inherit it.
 
 | Key | Environment variable | Default | Description |
 | --- | --- | --- | --- |
-| `skill_dirs` | `HZ_SYSTEM_AGENT__SKILL_DIRS` | platform-specific | Folders Heinzelmännchen's skills are copied into when you install them for your coding agents, one per agent. |
+| `skill_dirs` | `HZ_SYSTEM_AGENT__SKILL_DIRS` | platform-specific | Folders Heinzelmännchen's skills are copied into when you install them for your coding agents, one per agent. Never read from a project's hz.toml. |
 
 ## `[system.changelog]`
 
 | Key | Environment variable | Default | Description |
 | --- | --- | --- | --- |
-| `github_token` | `HZ_SYSTEM_CHANGELOG__GITHUB_TOKEN` | `None` | A GitHub token for reading what newer releases bring, which works without one at a lower rate limit. Also read from GH_TOKEN or GITHUB_TOKEN, used with GitHub only, and never by the hourly update check. |
+| `github_token` | `HZ_SYSTEM_CHANGELOG__GITHUB_TOKEN` | `None` | A GitHub token for reading what newer releases bring, which works without one at a lower rate limit. Also read from GH_TOKEN or GITHUB_TOKEN, used with GitHub only, and never by the hourly update check. Never read from a project's hz.toml. |
 
 ## `[system.credential]`
 
 | Key | Environment variable | Default | Description |
 | --- | --- | --- | --- |
-| `backend` | `HZ_SYSTEM_CREDENTIAL__BACKEND` | `'auto'` | Where Heinzelmännchen keeps passwords and tokens: the system keychain when there is one, any configured keyring, or read-only environment variables named HZ_CREDENTIAL_<SERVICE>_<NAME>. Choices: auto, keyring, environment. |
+| `backend` | `HZ_SYSTEM_CREDENTIAL__BACKEND` | `'auto'` | Where Heinzelmännchen keeps passwords and tokens: the system keychain when there is one, any configured keyring, or read-only environment variables named HZ_CREDENTIAL_<SERVICE>_<NAME>. Choices: auto, keyring, environment. Never read from a project's hz.toml. |
 
 ## `[system.daemon]`
 
 | Key | Environment variable | Default | Description |
 | --- | --- | --- | --- |
-| `unit_dir` | `HZ_SYSTEM_DAEMON__UNIT_DIR` | platform-specific | Where installing the daemon writes its LaunchAgent on macOS, or its systemd user units on Linux. |
-| `mode` | `HZ_SYSTEM_DAEMON__MODE` | `'resident'` | resident: one background process runs every task when it is due; tick: a timer starts a short run every few minutes. Applies when the service is installed, restarted or updated. Choices: resident, tick. |
-| `max_children` | `HZ_SYSTEM_DAEMON__MAX_CHILDREN` | `4` | How many tasks the resident background service runs at once, each in its own process. |
-| `load_all_plugins` | `HZ_SYSTEM_DAEMON__LOAD_ALL_PLUGINS` | `False` | A scheduled task starts with only its own plugin and loads the others when it asks for them, which halves its cost. Turn this on if a task fails that way. |
-| `load_all_plugins_for` | `HZ_SYSTEM_DAEMON__LOAD_ALL_PLUGINS_FOR` | `frozenset()` | Only the tasks of these modules start with every plugin loaded. In the environment, separate them with commas. |
+| `unit_dir` | `HZ_SYSTEM_DAEMON__UNIT_DIR` | platform-specific | Where installing the daemon writes its LaunchAgent on macOS, or its systemd user units on Linux. Never read from a project's hz.toml. |
+| `mode` | `HZ_SYSTEM_DAEMON__MODE` | `'resident'` | resident: one background process runs every task when it is due; tick: a timer starts a short run every few minutes. Applies when the service is installed, restarted or updated. Choices: resident, tick. Never read from a project's hz.toml. |
+| `max_children` | `HZ_SYSTEM_DAEMON__MAX_CHILDREN` | `4` | How many tasks the resident background service runs at once, each in its own process. Never read from a project's hz.toml. |
+| `load_all_plugins` | `HZ_SYSTEM_DAEMON__LOAD_ALL_PLUGINS` | `False` | A scheduled task starts with only its own plugin and loads the others when it asks for them, which halves its cost. Turn this on if a task fails that way. Never read from a project's hz.toml. |
+| `load_all_plugins_for` | `HZ_SYSTEM_DAEMON__LOAD_ALL_PLUGINS_FOR` | `frozenset()` | Only the tasks of these modules start with every plugin loaded. In the environment, separate them with commas. Never read from a project's hz.toml. |
 
 ## `[system.directory]`
 
@@ -199,18 +201,18 @@ does not inherit it.
 | --- | --- | --- | --- |
 | `catalog_sources` | `HZ_SYSTEM_PLUGIN__CATALOG_SOURCES` | `['helmut-hoffer-von-ankershoffen/heinzel-plugins', 'helmut-hoffer-von-ankershoffen/heinzel']` | GitHub repositories scanned for plugin projects, in addition to topic discovery. |
 | `catalog_feed` | `HZ_SYSTEM_PLUGIN__CATALOG_FEED` | `'https://heinzel.team/catalog.json'` | The static catalog of first-party plugins, read before GitHub so that Discover and screenshot previews need no GitHub API request. HTTPS on heinzel.team or raw.githubusercontent.com only; no credentials or redirects. Empty turns it off. Never read from a project's hz.toml. |
-| `change_stall_minutes` | `HZ_SYSTEM_PLUGIN__CHANGE_STALL_MINUTES` | `30` | How long a plugin add, update, repair or restore may stall before it is stopped and rolled back, so a hung one never holds later changes and automatic updates off. In the web server and the daemon it is the change's total time. |
+| `change_stall_minutes` | `HZ_SYSTEM_PLUGIN__CHANGE_STALL_MINUTES` | `30` | How long a plugin add, update, repair or restore may stall before it is stopped and rolled back, so a hung one never holds later changes and automatic updates off. In the web server and the daemon it is the change's total time. Never read from a project's hz.toml. |
 | `github_token` | `HZ_SYSTEM_PLUGIN__GITHUB_TOKEN` | `None` | A GitHub token for searching plugins and reading a repository before adding a plugin from it, when the GitHub CLI isn't installed; both work without one at a lower rate limit. Also read from GH_TOKEN or GITHUB_TOKEN, and used with GitHub only. Never read from a project's hz.toml. |
 
 ## `[system.runner]`
 
 | Key | Environment variable | Default | Description |
 | --- | --- | --- | --- |
-| `model` | `HZ_SYSTEM_RUNNER__MODEL` | `None` | Leave empty for Claude subscription chat. Example: "sonnet". |
+| `model` | `HZ_SYSTEM_RUNNER__MODEL` | `None` | Leave empty for Claude subscription chat. Example: "sonnet". Never read from a project's hz.toml. |
 | `claude_executable` | `HZ_SYSTEM_RUNNER__CLAUDE_EXECUTABLE` | `'claude'` | The Claude Code CLI to run: a name found on your PATH, or the full path to it. Never read from a project's hz.toml. |
 | `codex_executable` | `HZ_SYSTEM_RUNNER__CODEX_EXECUTABLE` | `'codex'` | The Codex CLI to run: a name found on your PATH, or the full path to it. Never read from a project's hz.toml. |
-| `codex_model` | `HZ_SYSTEM_RUNNER__CODEX_MODEL` | `None` | The model every Codex run uses; Codex's own default when not set. Example: "gpt-5-codex". |
-| `codex_effort` | `HZ_SYSTEM_RUNNER__CODEX_EFFORT` | `None` | How hard every Codex run thinks; Codex's own default when not set. Choices: minimal, low, medium, high, xhigh. |
+| `codex_model` | `HZ_SYSTEM_RUNNER__CODEX_MODEL` | `None` | The model every Codex run uses; Codex's own default when not set. Example: "gpt-5-codex". Never read from a project's hz.toml. |
+| `codex_effort` | `HZ_SYSTEM_RUNNER__CODEX_EFFORT` | `None` | How hard every Codex run thinks; Codex's own default when not set. Choices: minimal, low, medium, high, xhigh. Never read from a project's hz.toml. |
 | `read_only_tools` | `HZ_SYSTEM_RUNNER__READ_ONLY_TOOLS` | `['Read', 'Grep', 'Glob']` | Claude Code tools a run may use; a profile asking for any other is refused. Add only tools that can't change anything. Never read from a project's hz.toml. |
 | `command` | `HZ_SYSTEM_RUNNER__COMMAND` | platform-specific | Your own runner's command line, one argument per item, never run through a shell. Placeholders: {prompt_file}, {contract_file}, {output_file}, {working_dir}, {tools}, {model}, {timeout_seconds}, {max_usd} and {mcp_config}, a JSON file of MCP servers for a chat's tools. Double braces are literal braces. Example: ["mytool", "ai", "run", "--prompt", "{prompt_file}"]. Never read from a project's hz.toml. |
 | `command_output` | `HZ_SYSTEM_RUNNER__COMMAND_OUTPUT` | `'stdout'` | Where your own runner's result is read from: what the command prints, or the output file. Choices: stdout, file. Never read from a project's hz.toml. |
@@ -226,8 +228,8 @@ does not inherit it.
 | Key | Environment variable | Default | Description |
 | --- | --- | --- | --- |
 | `session_max_usd` | `HZ_SYSTEM_RUNNER_CHAT__SESSION_MAX_USD` | `2.0` | Stops new messages at the recorded spending limit. Never read from a project's hz.toml. |
-| `keep_days` | `HZ_SYSTEM_RUNNER_CHAT__KEEP_DAYS` | `30` | Runner chats only; personal conversations are excluded. |
-| `keep_sessions` | `HZ_SYSTEM_RUNNER_CHAT__KEEP_SESSIONS` | `50` | Beyond this, chats empty for a day go first, then the oldest; a waiting approval stays. |
+| `keep_days` | `HZ_SYSTEM_RUNNER_CHAT__KEEP_DAYS` | `30` | Runner chats only; personal conversations are excluded. Never read from a project's hz.toml. |
+| `keep_sessions` | `HZ_SYSTEM_RUNNER_CHAT__KEEP_SESSIONS` | `50` | Beyond this, chats empty for a day go first, then the oldest; a waiting approval stays. Never read from a project's hz.toml. |
 | `tools` | `HZ_SYSTEM_RUNNER_CHAT__TOOLS` | `'everyday'` | Which operations the chat's Heinzel can use: the everyday ones, or all of them. Every tool is included with every message, so fewer make each message cheaper. Choices: everyday, all. Never read from a project's hz.toml. |
 
 ## `[system.skill]`

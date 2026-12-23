@@ -47,6 +47,21 @@ section_values: ContextVar[Mapping[str, Any]] = ContextVar("heinzel_config_secti
 """The TOML table of the section being loaded; the loader sets it around building a settings model."""
 
 
+FIRST_PARTY_ALLOWED: Mapping[str, frozenset[str]] = MappingProxyType(
+    {
+        "heinzel_clock": frozenset({"zones", "working_hours"}),
+        "heinzel_example": frozenset({"greeting"}),
+        "heinzel_sm": frozenset({"runner_label"}),
+        "heinzel_weather": frozenset({"units"}),
+    }
+)
+"""What a project may set of hz's own plugins, by import package, for a release that doesn't say so itself yet.
+
+Clock 0.9.19, Example 0.5.5, Sm 0.9.1 and Weather 0.7.2 name the same in `allowed_in_project`, and what a class names
+always counts instead. So hz and a plugin may update in either order. Issues allows nothing. Remove the list once
+nobody runs an older release of the four."""
+
+
 class ModuleSettings(BaseSettings):
     """Base class of settings a module declares with `module.settings(...)`.
 
@@ -69,10 +84,23 @@ class ModuleSettings(BaseSettings):
     """The only values per field that `hz system config set` takes, each with what it stores, for a field that loads
     any other stored value as its default, e.g. an update channel only a newer hz knows."""
 
+    allowed_in_project: ClassVar[frozenset[str]] = frozenset()
+    """The only fields a project `hz.toml` may set. A repository someone else controls must not decide what runs, where
+    data goes, what it costs or what hz keeps, so name a field here only when none of that hangs on it. Every other
+    field comes from the site, user and `HZ_CONFIG` files and the environment; hz names the keys a project file sets
+    anyway."""
+
     ignored_in_project: ClassVar[frozenset[str]] = frozenset()
-    """Fields a project `hz.toml` may not set, because a repository someone else controls must not decide what runs
-    or where data goes: they come from the site, user and `HZ_CONFIG` files and the environment only, and doctor
-    names the keys a project file sets anyway."""
+    """Fields that are the person's own decision: a project `hz.toml` never sets them, even if `allowed_in_project`
+    names them too, and neither does a chat (ADR 0045). Core names every field of its own settings in one of the two."""
+
+    @classmethod
+    def user_only_fields(cls) -> frozenset[str]:
+        """The fields a project `hz.toml` can't set: all that are not named as allowed."""
+        allowed = cls.allowed_in_project
+        if allowed is ModuleSettings.allowed_in_project:  # the class names none
+            allowed = FIRST_PARTY_ALLOWED.get(cls.__module__.partition(".")[0], allowed)
+        return frozenset(cls.model_fields) - (allowed - cls.ignored_in_project)
 
     @classmethod
     def settings_customise_sources(

@@ -161,7 +161,7 @@ def start_control(service, port, *, restart=lambda: None):
         port=port,
         instance=INSTANCE,
         version="1.2.3",
-        url=f"http://127.0.0.1:{port}/#token={TOKEN}",
+        url=lambda: f"http://127.0.0.1:{port}/#token={TOKEN}",
         restart=restart,
     )
 
@@ -174,7 +174,7 @@ def _web_control(service, port, origins):
         port=port,
         instance=INSTANCE,
         version="1.2.3",
-        url=f"http://127.0.0.1:{port}/#token={TOKEN}",
+        url=lambda: f"http://127.0.0.1:{port}/#token={TOKEN}",
         restart=lambda: None,
         web_origins=origins,
     )
@@ -299,7 +299,7 @@ def test_next_update_check_is_read_only_from_the_verified_owned_server(service):
         port=port,
         instance=INSTANCE,
         version="1.2.3",
-        url=f"http://127.0.0.1:{port}/#token={TOKEN}",
+        url=lambda: f"http://127.0.0.1:{port}/#token={TOKEN}",
         restart=lambda: None,
         check_schedule=lambda: {
             "next_update_check": "2026-11-11T12:00:00+00:00",
@@ -341,7 +341,7 @@ def test_a_malformed_schedule_answer_is_unavailable_never_trusted(service, answe
         port=port,
         instance=INSTANCE,
         version="1.2.3",
-        url=f"http://127.0.0.1:{port}/#token={TOKEN}",
+        url=lambda: f"http://127.0.0.1:{port}/#token={TOKEN}",
         restart=lambda: None,
         check_schedule=lambda: {"next_update_check": None, "update_check_hold": None, "update_holds": [], **answer},
     )
@@ -365,7 +365,7 @@ def test_a_failing_schedule_never_fails_the_status_answer(service):
         port=port,
         instance=INSTANCE,
         version="1.2.3",
-        url=f"http://127.0.0.1:{port}/#token={TOKEN}",
+        url=lambda: f"http://127.0.0.1:{port}/#token={TOKEN}",
         restart=lambda: None,
         check_schedule=broken,
     )

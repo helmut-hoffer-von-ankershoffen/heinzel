@@ -1,6 +1,7 @@
 import { afterEach, expect, it, vi } from "vitest";
 import { FIXTURES, NAMES } from "./fixtures";
 import {
+  afterText,
   attentionHost,
   cardLabel,
   eventLink,
@@ -109,4 +110,12 @@ it("finds the app's attention handler, and none in a browser tab", () => {
   const handler = { postMessage: vi.fn() };
   vi.stubGlobal("webkit", { messageHandlers: { heinzelAttention: handler } });
   expect(attentionHost()).toBe(handler);
+});
+
+it("says how old it is what comes after a meeting, also that nothing does", () => {
+  const start = Date.UTC(2026, 11, 22, 11) / 1000;
+  const later = { kind: "later" as const, title: "Review", start, end: start + 1800 };
+  expect(afterText(later, "UTC")).toBe("Free until 11:00.");
+  expect(afterText({ ...later, as_of: "08:00" }, "UTC")).toBe("Free until 11:00. (as of 08:00)");
+  expect(afterText({ kind: "last", as_of: "08:00" }, "UTC")).toBe("The last one today. (as of 08:00)");
 });

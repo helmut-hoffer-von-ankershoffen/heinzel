@@ -39,7 +39,7 @@ from heinzel.modules.heinzel import (
 from heinzel.modules.heinzel import _connected_read_set_approvals as _connected_sets
 from heinzel.modules.heinzel import _draft_workflow_operations as _draft_operations
 from heinzel.modules.heinzel import _service as _playbook_service
-from heinzel.modules.org import _attention_service, _attention_store, _reminder_service
+from heinzel.modules.org import _attention_consent, _attention_service, _attention_store, _reminder_service
 from heinzel.modules.org._attention_drafts import Writes
 from heinzel.modules.system.claude import _scan
 from heinzel.modules.system.client import _mcp_tokens
@@ -50,7 +50,7 @@ from heinzel.modules.system.runner.chat import _service as _chat_service
 from heinzel.modules.system.ui import _click
 from heinzel.modules.system.ui._models import SaveOnClick
 from heinzel.services.core import _approval, _claude_code
-from heinzel.services.core._attention_models import CalendarEvents
+from heinzel.services.core._attention_models import Blind, CalendarEvents, Unread
 from heinzel.services.core._identity import CurrentUser, Principal
 from heinzel.services.core._local_web import LocalWebRuntime
 from tests._fail_closed import GONE, Case, Gate, assert_fails_closed, give, holes, ids, inner
@@ -696,13 +696,21 @@ def mcp_tokens(evidence):
         last_used=NOW,
         sha256=evidence["digest"],
     )
-    tokens = SimpleNamespace(tokens=lambda: give(evidence["store"]) or [record], _clock=lambda: NOW)
+    tokens = SimpleNamespace(
+        tokens=lambda: give(evidence["store"]) or [record],
+        _clock=lambda: NOW,
+        _device_stands=lambda _record: evidence["stands"],
+    )
     tokens.verify = lambda token: _mcp_tokens.McpTokens.verify(tokens, token)
     return tokens
 
 
+SETTINGS = _policy.SettingNames(known=frozenset({"ui.theme", "ui.guarded"}), harmless=frozenset({"ui.theme"}))
+"""The settings of an hz with two of them, one of which only the person sets."""
+
+
 def one_token():
-    return Case(token=TOKEN, digest=_mcp_tokens.digest(TOKEN), expires=NOW + timedelta(days=1), store=None)
+    return Case(token=TOKEN, digest=_mcp_tokens.digest(TOKEN), expires=NOW + timedelta(days=1), store=None, stands=True)
 
 
 TOKENS_ODD = {
@@ -710,6 +718,7 @@ TOKENS_ODD = {
     "no token": (("token",), ""),
     "a token of another kind": (("token",), "x" * 43),
     "an expired one": (("expires",), NOW),
+    "one made on a device that was removed": (("stands",), False),
     "a store that can't be read": (("store",), OSError("denied")),
 }
 
@@ -1004,7 +1013,7 @@ QUESTIONS = [
     ),
     Gate(
         function=_policy.refusal,
-        ask=lambda e, _: _policy.refusal(e["module"], e["operation"], {"key": e["key"]}, frozenset({"ui.guarded"})),
+        ask=lambda e, _: _policy.refusal(e["module"], e["operation"], {"key": e["key"]}, SETTINGS),
         good=lambda: Case(module="system.config", operation="set", key="ui.theme"),
         also={
             "a guarded setting": (("key",), "system.plugin.catalog"),
@@ -1214,8 +1223,8 @@ AT = datetime(2026, 12, 8, 10, tzinfo=UTC)
 MOVES = Writes(calendar=True, move=True, notify=True)
 
 
-def meeting(name, start, end, *, mine=True):
-    """A meeting with one guest, from and to so many minutes after AT."""
+def meeting(name, start, end, *, mine=True, guest="bo"):
+    """A meeting with one guest, who has no name, from and to so many minutes after AT."""
     about = {
         "id": name,
         "title": name,
@@ -1224,13 +1233,23 @@ def meeting(name, start, end, *, mine=True):
         "organizer": {"email": "me@example.com" if mine else "ada@example.com"},
         "organized_by_user": mine,
         "response": "accepted",
-        "attendees": [{"email": f"{one}@example.com", "response": "accepted"} for one in ("me", "bo")],
+        "attendees": [{"email": f"{one}@example.com", "response": "accepted"} for one in ("me", guest)],
     }
     return Event.model_validate(about)
 
 
-def calendar_of(*events):
-    return CalendarEvents(provider="demo", me="me@example.com", events=list(events), at=AT)
+def calendar_of(*events, **changes):
+    return CalendarEvents(provider="demo", me="me@example.com", events=list(events), at=AT, **changes)
+
+
+def kept_since(seconds, *, every=True, complete=True):
+    """The same two meetings while a calendar can't be read, last read so many seconds ago; None: never."""
+    since = None if seconds is None else int(AT.timestamp()) - seconds
+    ids = frozenset({"Standup", "Review"}) if every else frozenset()
+    old = ids if seconds is not None and seconds > 120 else frozenset()
+    blind = [Blind(id="0" * 8, title="Team", since=since if complete else None)]
+    evidence = {"kept": ids, "old": old, "blind": blind, "unread": Unread(since=since, every=every)}
+    return calendar_of(RUNNING, REVIEW, complete=complete, **evidence)
 
 
 RUNNING, REVIEW = meeting("Standup", -27, 3), meeting("Review", 5, 35)
@@ -1271,6 +1290,10 @@ def approval():
 
 NO_TIME_LEFT = "the next meeting would have no time left"
 NOT_MINE = "the running meeting is somebody else's now"
+NOT_BO = "a guest without a name is another one now"
+OLD = "the last read is older than two minutes"
+ONE_OLD = "one calendar was last read before that"
+ONE_NEVER = "one calendar was never read"
 LONGER = [
     Gate(
         function=_attention_service._approved,
@@ -1279,6 +1302,11 @@ LONGER = [
         also={
             NO_TIME_LEFT: (("calendar",), calendar_of(RUNNING, meeting("Review", 5, 12))),
             NOT_MINE: (("calendar",), calendar_of(meeting("Standup", -27, 3, mine=False), REVIEW)),
+            NOT_BO: (("calendar",), calendar_of(RUNNING, meeting("Review", 5, 35, guest="cy"))),
+            OLD: (("calendar",), kept_since(121)),
+            ONE_OLD: (("calendar",), kept_since(121, every=False)),
+            ONE_NEVER: (("calendar",), kept_since(5, every=False, complete=False)),
+            "no calendar was ever read": (("calendar",), kept_since(None, complete=False)),
             "a new meeting comes first": (("calendar",), calendar_of(RUNNING, meeting("New", 4, 9), REVIEW)),
             "another one begins with it": (("calendar",), calendar_of(RUNNING, REVIEW, meeting("Zeta", 5, 20))),
             "the next meeting is earlier": (("calendar",), calendar_of(RUNNING, meeting("Review", 4, 35))),
@@ -1312,9 +1340,22 @@ def test_a_gate_of_consent_refuses_what_it_cannot_read(gate):
     assert_fails_closed(gate)
 
 
+def noticed():
+    return [line.split(": ")[1] for line in holes(LONGER[0])]
+
+
 def test_the_case_of_a_stay_longer_notices_a_gate_that_always_says_yes(monkeypatch):
-    """Two of the changes nothing else stops: hz would move and tell what the person was not shown."""
-    kept = lambda store, item, *_: store.records[item.id].draft  # noqa: E731 - the gate without its question
-    monkeypatch.setattr(_attention_service, "_approved", kept)
-    noticed = [line.split(": ")[1] for line in holes(LONGER[0])]
-    assert noticed == [NO_TIME_LEFT, NOT_MINE]
+    """The changes nothing else stops: hz would move and tell what the person was not shown."""
+    for module in (_attention_service, _attention_consent):
+        monkeypatch.setattr(module, "as_shown", lambda *_: True)
+    assert noticed() == [NO_TIME_LEFT, NOT_MINE, NOT_BO]
+
+
+def test_the_case_of_a_stay_longer_notices_an_old_read(monkeypatch):
+    monkeypatch.setattr(_attention_consent, "out_of", lambda *_: frozenset())
+    assert noticed()[:2] == [ONE_OLD, ONE_NEVER], "an old next meeting is told nothing, so its message is another one"
+
+
+@pytest.mark.parametrize("calendar", [kept_since(120), kept_since(5, every=False)])
+def test_a_stay_longer_goes_on_by_a_read_of_two_minutes(calendar, monkeypatch, tmp_path):
+    assert ask_longer(approval() | {"calendar": calendar}, SimpleNamespace(tmp=tmp_path, patch=monkeypatch))

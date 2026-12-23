@@ -688,7 +688,7 @@ def test_a_failing_compiler_doesnt_stop_the_declared_jobs(make, jobs, calls):
     assert {run.disposition for run in report.runs} == {Disposition.RENDERED}
     check = next(c for c in service.health() if c.name == "compiled jobs")
     assert check.status is Status.DEGRADED
-    assert "a contract broke the compiler" in check.detail
+    assert "RuntimeError at heinzel." in check.detail
 
 
 def test_logs_show_what_ticks_did(make, jobs):
@@ -1032,11 +1032,8 @@ def test_an_idempotency_function_that_raises_fails_only_its_job(make, calls):
         """Runs."""
         calls.append("fine")
 
-    outcome = {run.job: (run.disposition, run.error) for run in make(mixed).tick().runs}
-    assert outcome == {
-        "mixed:keyless": (Disposition.FAILED, "RuntimeError: no key"),
-        "mixed:fine": (Disposition.RENDERED, None),
-    }
+    outcome = {run.job: (run.disposition, (run.error or "").partition(" at ")[0]) for run in make(mixed).tick().runs}
+    assert outcome == {"mixed:keyless": (Disposition.FAILED, "RuntimeError"), "mixed:fine": (Disposition.RENDERED, "")}
     assert calls == ["fine"]
 
 
@@ -1186,7 +1183,33 @@ def test_a_failing_notifier_never_fails_the_tick(make, jobs):
     service = make(jobs, notifying(FakeNotifications(OSError("disk full"))))
     report = service.tick()
     assert all(run.disposition is not Disposition.FAILED for run in report.runs)
-    assert "posting notices failed: OSError: disk full" in service.log_path.read_text(encoding="utf-8")
+    assert "posting notices failed: OSError at heinzel." in service.log_path.read_text(encoding="utf-8")
+
+
+def test_the_log_never_repeats_what_a_job_failed_with(make):
+    """The receipt keeps hz's own sentence for the person; the log names the kind and where."""
+    module = Module("mixed", "m")
+
+    @module.job(schedule="0 * * * *")
+    def refused() -> None:
+        """Says why."""
+        msg = "Sign in again."
+        raise HeinzelError(msg)
+
+    @module.job(schedule="0 * * * *")
+    def broken() -> None:
+        """Breaks with a vendor's words."""
+        msg = "No user ada@example.com"
+        raise RuntimeError(msg)
+
+    service = make(module)
+    errors = {run.job: run.error for run in service.tick().runs}
+    assert errors["mixed:refused"] == "Sign in again."
+    logged = service.log_path.read_text(encoding="utf-8")
+    assert ("HeinzelError at heinzel." in logged, "RuntimeError at heinzel." in logged) == (True, True)
+    for words in ("Sign in again", "ada@example.com"):
+        assert words not in logged
+    assert "ada@example.com" not in str(errors)
 
 
 def test_manual_tick_cannot_attest_the_daemon_and_restart_stays_unknown_until_a_service_tick(make, monkeypatch):

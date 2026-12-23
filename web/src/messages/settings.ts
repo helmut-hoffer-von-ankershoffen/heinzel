@@ -102,7 +102,8 @@ export const settings = {
   "token.missingTitle": "Open the link `hz ui serve` printed",
   "token.missing":
     "This page needs the session token of the `hz ui serve` that serves it. Open the link it printed, or start it again:",
-  "token.refused": "The server refused this session's token. Open the link the running `hz ui serve` printed.",
+  "token.refused":
+    "This page's sign-in ended: Heinzel was updated or started again, or this browser was unpaired. For a new link, run:",
   "settings.title": "Settings",
   "settings.page": "Settings page",
   "settings.intro":
@@ -121,6 +122,10 @@ export const settings = {
   "settings.otherName": "{what}: other",
   "settings.onlyInstalled": "not set: {adapter} serves it, the only one installed",
   "settings.linkOverlap": "Links refused: two connectors claim the same host",
+  "settings.projectFile.title": "A project's settings that don't count",
+  "settings.projectFile.body":
+    "{file} sets {names}. A project can't set that, so it doesn't count. Set what you want here; it then holds everywhere.",
+  "settings.projectFile.close": "Close this note",
   "settings.pending.changed": "{names} changed.",
   "settings.pending.plugins": "plugins",
   "settings.pending.restartToApply": "Restart to finish.",

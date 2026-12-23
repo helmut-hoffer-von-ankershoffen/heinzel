@@ -15,6 +15,7 @@ from heinzel.modules.system.client import _state_directory as storage
 from heinzel.modules.system.client._devices import Devices
 from heinzel.modules.system.updater import StateFiles
 from heinzel.modules.system.updater import _schedule as auto
+from heinzel.services.core._paired_devices import DevicesUnavailableError
 from heinzel.testing import scaled
 
 pytestmark = pytest.mark.integration
@@ -56,7 +57,7 @@ def test_shared_startup_pairs_and_reopens_without_weakening_widget_storage(make_
     degraded = TestClient(web.build(kernel, port=8000, token=TOKEN, static=None), base_url=BASE)
     assert degraded.get("/api/system/notify/list", headers={"Authorization": f"Bearer {TOKEN}"}).status_code == 200
     refused = degraded.post("/api/_web/device", headers={"Authorization": f"Bearer {TOKEN}"}, json={"name": "new"})
-    assert refused.status_code == 400
+    assert refused.status_code == 503
     assert stat.S_IMODE(directory.stat().st_mode) == 0o777
 
 
@@ -212,7 +213,8 @@ def test_web_build_degrades_updater_without_admitting_unsafe_pairing(make_kernel
     headers = {"Authorization": f"Bearer {TOKEN}"}
     assert client.get("/api/system/notify/list", headers=headers).status_code == 200
     response = client.post("/api/_web/device", headers=headers, json={"name": "refused"})
-    assert response.status_code == (500 if kind in {"unavailable", "symlink"} else 400)
+    assert response.status_code == 503
+    assert "can't read its list of paired devices" in response.json()["error"]
     application.state.auto_update.plan.message = "memory only"
     application.state.auto_update._save()
     assert not (directory / "auto-update.json").exists()
@@ -418,7 +420,8 @@ def test_device_credentials_remain_private_and_unchanged_after_directory_open(tm
     assert stat.S_IMODE(devices.directory.stat().st_mode) == 0o700
     devices.path.chmod(0o644)
     devices.directory.chmod(mode)
-    assert devices.check(token) is None
+    with pytest.raises(DevicesUnavailableError):  # refused, and not taken for a device that was removed
+        devices.check(token)
     with pytest.raises(HeinzelError):
         devices.widget_check(child, "owner", workspace)
     assert devices.path.read_bytes() == before

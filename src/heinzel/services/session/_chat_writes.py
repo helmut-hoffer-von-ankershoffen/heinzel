@@ -25,6 +25,7 @@ from heinzel.services.core._logging import log_event
 from heinzel.services.session import _tool_presentation
 from heinzel.spec._agent_write_policy import AgentWriteLog, AgentWrites, Caller, WriteOutcome, agent_writes
 from heinzel.spec._errors import HeinzelError
+from heinzel.spec._head_exposure import command_words
 from heinzel.spec._kernel_view import KernelView
 
 if TYPE_CHECKING:
@@ -121,7 +122,8 @@ def agent_write(kernel: KernelView, item: Exposed, arguments: Mapping[str, Any],
         if policy == "never":
             msg = f"`{item.name}` is the person's own to do; no agent may call it"
             raise HeinzelError(msg)
-        command = command_line(item, to_jsonable_python(dict(arguments), fallback=str))
+        jsonable = to_jsonable_python(dict(arguments), fallback=str)
+        command = _tool_presentation.runnable_command(command_words(item.path), item.parameters, jsonable)
         msg = (
             f"Not run: `{item.name}` needs the person's approval. Ask them to run it themselves if they want it: "
             f"{command}"

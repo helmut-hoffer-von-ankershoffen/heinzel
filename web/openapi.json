@@ -1193,6 +1193,18 @@
       "After": {
         "description": "What follows the running meeting.",
         "properties": {
+          "as_of": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "When its calendar was last read, such as 09:40, if that can't be read now: it may have changed.",
+            "title": "As Of"
+          },
           "end": {
             "anyOf": [
               {
@@ -2307,10 +2319,27 @@
       "CalendarAnswered": {
         "description": "The answer an invitation has now.",
         "properties": {
+          "checked": {
+            "default": true,
+            "description": "Whether its time was read again before the answer; false when it couldn't be.",
+            "title": "Checked",
+            "type": "boolean"
+          },
           "event": {
             "description": "The invitation's id.",
             "title": "Event",
             "type": "string"
+          },
+          "moved": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/MovedTo"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Its times now, when they are not the ones you saw: nothing was answered."
           },
           "response": {
             "description": "Your answer.",
@@ -5797,6 +5826,14 @@
               "$ref": "#/components/schemas/ConfigFileInfo"
             },
             "title": "Files",
+            "type": "array"
+          },
+          "ignored_in_project": {
+            "description": "What the project's `hz.toml` sets though a project can't, as section.key: it doesn't count.",
+            "items": {
+              "type": "string"
+            },
+            "title": "Ignored In Project",
             "type": "array"
           },
           "settings": {
@@ -13387,6 +13424,27 @@
         "title": "ModuleInfo",
         "type": "object"
       },
+      "MovedTo": {
+        "description": "When an invitation is now.",
+        "properties": {
+          "end": {
+            "description": "Its end, in epoch seconds.",
+            "title": "End",
+            "type": "integer"
+          },
+          "start": {
+            "description": "Its start, in epoch seconds.",
+            "title": "Start",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "start",
+          "end"
+        ],
+        "title": "MovedTo",
+        "type": "object"
+      },
       "NavEntry": {
         "description": "Checked navigation metadata from one active provider, without running an operation.",
         "properties": {
@@ -17349,6 +17407,12 @@
             "title": "Costs",
             "type": "string"
           },
+          "key": {
+            "default": "",
+            "description": "A digest of what goes out and moves with it. A stay-longer without a preview sends it back with `until`, and is made only while it would still do the same.",
+            "title": "Key",
+            "type": "string"
+          },
           "late": {
             "default": 0,
             "description": "How many meetings become late, the ones after the first included.",
@@ -17389,6 +17453,18 @@
             ],
             "description": "What it costs, by title.",
             "title": "Title"
+          },
+          "until": {
+            "default": 0,
+            "description": "The new end, in epoch seconds, as it is shown; 0 where a preview comes.",
+            "title": "Until",
+            "type": "integer"
+          },
+          "without": {
+            "default": "",
+            "description": "Which calendars can't be read, and what a stay-longer leaves alone for that.",
+            "title": "Without",
+            "type": "string"
           }
         },
         "required": [
@@ -17896,6 +17972,12 @@
             "description": "The device's own id, random, made by the app.",
             "title": "Device",
             "type": "string"
+          },
+          "linked": {
+            "default": true,
+            "description": "Whether it belongs to a paired device, so that unpairing ends its pushes. False: remove it here if you no longer have it; it links itself when the app is next opened on it.",
+            "title": "Linked",
+            "type": "boolean"
           },
           "name": {
             "description": "What the app calls the device, such as `iPhone`.",
@@ -29135,6 +29217,18 @@
             "title": "Confirmed",
             "type": "boolean"
           },
+          "end": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Its end as you saw it: one that moved is shown first.",
+            "title": "End"
+          },
           "event": {
             "description": "The invitation's id, one occurrence.",
             "maxLength": 1024,
@@ -29151,6 +29245,18 @@
             ],
             "title": "Response",
             "type": "string"
+          },
+          "start": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Its start as you saw it, in epoch seconds.",
+            "title": "Start"
           }
         },
         "required": [

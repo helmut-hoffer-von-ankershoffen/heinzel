@@ -41,7 +41,8 @@ CALENDAR_CONTRACT = 2
 works unchanged and the windows leave out a row whose field is absent. Version 1 has no such name. Later additions stay
 optional and keep the number: `Event.kind`, `Event.working_location`, `Event.color` and `Event.color_label`,
 `Event.ical_uid` and `Event.original_start` (by which Core shows an entry several calendars hold once), and the
-optional `Calendar.set_working_location` (an adapter without it doesn't support it, ADR 0160)."""
+optional `Calendar.set_working_location` (an adapter without it doesn't support it, ADR 0160) and
+`CalendarSources.event` (one event by its id)."""
 
 MAX_ROOMS = 8
 """Most rooms one `Event` lists."""

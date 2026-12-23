@@ -1114,3 +1114,24 @@ def test_a_child_that_grows_while_the_service_drains_is_killed_for_its_memory(ma
     assert child.killed
     assert clocks.mono - stopping <= 2
     assert "600 MB above 100" in scheduler.states[job.id].last_error
+
+
+@pytest.mark.parametrize("ahead", [timedelta(minutes=14), timedelta(days=1), timedelta(days=366)])
+@pytest.mark.parametrize("code", [0, 1], ids=["ended", "failed"])
+def test_a_worker_that_ended_while_the_clock_was_ahead_starts_again_at_once(clocks, make, spawner, ahead, code):
+    """The calendar reminders' worker ends every few minutes: it must not wait until the wrong time comes."""
+    task = Task(id="org:calendar-reminders", trigger="resident")
+    make(task).step()
+    scheduler = make(task)
+    clocks.sleep_machine(ahead.total_seconds())
+    scheduler.step()
+    spawner.finish(code=code)
+    clocks.advance(1)
+    scheduler.step()  # ended now: the next start is planned by the wrong clock
+    if spawner.live():
+        spawner.finish(code=1)
+        scheduler.step()
+    assert not spawner.live()
+    clocks.sleep_machine(-ahead.total_seconds())
+    make(task).step()
+    assert spawner.live(task.id)

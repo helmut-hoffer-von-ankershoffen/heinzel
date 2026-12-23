@@ -20,7 +20,7 @@ from pathlib import Path
 from typing import cast
 from xml.parsers.expat import ExpatError
 
-from heinzel import Config, HeinzelError, Settings
+from heinzel import Check, Config, HeinzelError, Settings, Status
 from heinzel.kernel import (
     HostServiceManager,
     Installation,
@@ -414,3 +414,25 @@ def _absent(platform: str, profile: Profile) -> bool:
     if platform == "darwin":
         return result.returncode == LAUNCHCTL_NO_SERVICE and "Could not find service" in result.stderr
     return result.returncode == 0 and result.stdout.strip() == "not-found"
+
+
+def unit_checks() -> list[Check]:
+    """A separate reminder service changed outside Heinzel: name it and how to remove it (isjn, ADR 0133)."""
+    state, path = unit_state(), unit_path()
+    if state not in {"changed", "unverified"} or path is None:
+        return []
+    shown = home_relative(path)
+    stop = (
+        f"launchctl bootout gui/$(id -u) {shown}"
+        if path.suffix == ".plist"
+        else f"systemctl --user disable --now {path.name}"
+    )
+    reason = "was changed outside Heinzel" if state == "changed" else "runs another hz than this one"
+    return [
+        Check(
+            name="calendar reminder service",
+            status=Status.DEGRADED,
+            detail=f"{shown} {reason}, so Heinzel leaves it alone",
+            fix=f"Stop it with `{stop}` and delete {shown}; the background service then delivers reminders",
+        )
+    ]

@@ -171,7 +171,7 @@ def test_persistent_web_opens_only_when_the_service_record_exists(tmp_path, monk
         def resolve(self, service):
             assert service is WebService
             calls.append(service)
-            return SimpleNamespace(open_local=lambda: "http://127.0.0.1:8737")
+            return SimpleNamespace(open_local=lambda *, new: "http://127.0.0.1:8737" if new else None)
 
     persistent = ui._persistent_web(Kernel())
     assert persistent.open_local() is None

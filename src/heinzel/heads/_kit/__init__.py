@@ -10,11 +10,22 @@ FORBIDDEN = 403
 DEFAULT_PORTS = frozenset({80, 443})
 LOOPBACK = frozenset({"localhost", "127.0.0.1", "[::1]"})
 """Hosts the REST head always answers; `[hz] api_allowed_hosts` adds others."""
+PROXY_HEADERS = ("forwarded", "x-forwarded-for", "x-forwarded-host", "x-forwarded-proto", "x-forwarded-port")
+"""What a proxy adds: a request with one of them comes from elsewhere, whatever Host it names."""
 API_HOST_HELP = "If you serve on another interface, add its name to [hz] api_allowed_hosts in your user configuration."
 WEB_HOST_HELP = (
     "For a private HTTPS proxy, add its exact HTTPS origin to [hz] ui_allowed_origins in your user configuration "
     "and restart hz ui. api_allowed_hosts configures the REST head only."
 )
+
+
+class SessionKey(str):
+    """Whose bearer a web request carried, when it is a sign-in link's session and not a paired device's token.
+
+    What `accept` returns names the bearer's owner; this kind makes the request the person's own session.
+    """
+
+    __slots__ = ()
 
 
 def request_refusal(
