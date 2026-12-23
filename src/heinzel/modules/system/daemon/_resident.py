@@ -28,6 +28,7 @@ import time
 from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass, field
 from datetime import datetime, timedelta
+from functools import cached_property, partial
 from typing import TYPE_CHECKING, cast
 
 from pydantic import TypeAdapter
@@ -426,22 +427,42 @@ class ResidentService:
     def _loop_once(self, scheduler: Scheduler, started: datetime, *, manager_bound: bool) -> float:
         """One look at the jobs; the seconds until the next.
 
+        A part that needs files an update replaced fails by itself: the jobs go on, and whether the new hz starts is
+        asked beside them.
+
         Raises:
-            RestartingError: If an update replaced files this process still needs and the new hz starts: launchd or
-                systemd then starts it. As long as it doesn't, this process stays and looks again.
+            RestartingError: Once it does: launchd or systemd then starts it. Until then this process stays.
         """
-        try:
-            with _replaced_files.answering():
-                scheduler.paused = self.paused
-                self._consume_resume_requests(scheduler)
-                with activity.head("scheduler"):
-                    delay = scheduler.step()
-                self._write_heartbeat(scheduler, started, manager_bound=manager_bound)
-                return delay
-        except _replaced_files.RestartingError:
-            if _start_check.starts() is not None:
-                raise
-            return _start_check.LATER.total_seconds()
+        scheduler.paused = self.paused
+        parts = (
+            partial(self._consume_resume_requests, scheduler),
+            partial(self._step, scheduler),
+            partial(self._write_heartbeat, scheduler, started, manager_bound=manager_bound),
+        )
+        delay: float | None = None
+        lacking: _replaced_files.RestartingError | None = None
+        for part in parts:
+            try:
+                with _replaced_files.answering():
+                    delay = part() or delay
+            except _replaced_files.RestartingError as exc:
+                lacking = exc
+        if lacking is None and delay is not None:
+            return delay
+        start = self._new_hz.ask()
+        if lacking is not None and start is not None and start.version is not None:
+            raise lacking
+        again = (_start_check.SOON if start is None else _start_check.LATER).total_seconds()
+        return again if delay is None else min(delay, again)
+
+    @staticmethod
+    def _step(scheduler: Scheduler) -> float:
+        with activity.head("scheduler"):
+            return scheduler.step()
+
+    @cached_property
+    def _new_hz(self) -> _start_check.Beside:
+        return _start_check.Beside()
 
     def _spawner(self) -> Spawner:
         """Children run this interpreter's hz, the same code as the supervisor, with its environment."""

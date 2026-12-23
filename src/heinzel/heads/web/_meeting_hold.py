@@ -1,8 +1,8 @@
-"""Whether a meeting countdown is on screen, so that the Mac app is not restarted under it.
+"""Whether a meeting countdown is on screen, so that neither the Mac app nor this server is restarted under it.
 
 The countdown, its pop-up and its Join button belong to the app. hz knows when they show: it serves the same countdown
 object to the app (`_attention`). From ten minutes before a meeting starts or ends until the countdown is over or
-answered, an automatic update of the app waits.
+answered, an automatic update waits, and so does a restart nobody asked for.
 """
 
 import threading
@@ -26,6 +26,13 @@ GIVE_UP = 120.0
 """Seconds after which a first look that never came back counts as failed."""
 LOOK_AGAIN = 20.0
 """Seconds for which one look at the calendar answers the page, which asks every two seconds."""
+LONGEST = 2 * 60 * 60.0
+"""Seconds of holding after which only what `counts` at that moment still holds: on a day of short meetings that nobody
+answers, one countdown follows the other until the evening."""
+UNASKED = 45 * 60.0
+"""Seconds without a question after which holding begins anew."""
+LAST_STEP = 2 * 60
+"""Seconds after its target at which a countdown takes its last step. What stays up then only says how late it is."""
 
 
 def on_screen(read: "AttentionRead", now: float) -> bool:
@@ -40,6 +47,15 @@ def on_screen(read: "AttentionRead", now: float) -> bool:
     return any(step - AHEAD <= now < step + AFTER for step in steps)
 
 
+def counts(read: "AttentionRead", now: float) -> bool:
+    """Whether a countdown counts or an invitation's card is up at `now`: the least that holds a restart off."""
+    item = read.object
+    if item is None or item.done is not None or item.skip:
+        return read.invitation is not None
+    steps = [step for step in (item.target, item.next_start, item.runs_until) if step is not None]
+    return any(step - AHEAD <= now < step + LAST_STEP for step in steps)
+
+
 class MeetingHold:
     """Asks hz for the countdown at most every `LOOK_AGAIN` seconds, and never lets a slow calendar block a page."""
 
@@ -52,14 +68,28 @@ class MeetingHold:
         self._looked: float | None = None
         self._known = False
         self._last: AttentionRead | None = None
+        self._holds_since: float | None = None
+        self._asked = 0.0
 
     def __call__(self, wait: float = 1.0) -> bool:
         """Whether the app must stay now, waiting at most `wait` seconds for a new look.
 
         A look that is not back yet, or failed, leaves what was known before: its times still hold. Before the first
         answer nobody knows, so the app stays; a look that fails or takes longer than `GIVE_UP` ends that, so a broken
-        calendar never blocks updates.
+        calendar never blocks updates. After `LONGEST` of holding, the next minute in which nothing `counts` ends it.
         """
+        now = SYSTEM_CLOCK.monotonic()
+        if not self._holds(wait):
+            self._holds_since = None
+            return False
+        if self._holds_since is None or now - self._asked >= UNASKED:
+            self._holds_since = now
+        self._asked = now
+        long = self._known and self._last is not None and now - self._holds_since >= LONGEST
+        return not long or self._last is None or counts(self._last, SYSTEM_CLOCK.now().timestamp())
+
+    def _holds(self, wait: float) -> bool:
+        """The same without the limit."""
         with self._lock:
             now = SYSTEM_CLOCK.monotonic()
             if self._looking is None and (self._looked is None or now - self._looked >= LOOK_AGAIN):

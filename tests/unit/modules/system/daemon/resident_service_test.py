@@ -279,23 +279,36 @@ def test_serve_starts_nothing_while_paused(service, clock):
     assert started == []
 
 
-def test_a_supervisor_whose_files_were_replaced_ends_once_the_new_hz_starts(service, monkeypatch):
+def test_jobs_go_on_beside_the_question_whether_the_new_hz_starts(service, monkeypatch):
+    """What needs a replaced file fails by itself. The supervisor ends only once there is an hz to start instead."""
     another = _replaced_files.Files(None, ("heinzel-0.0.1.dist-info",))
     monkeypatch.setattr(_replaced_files, "_started_with", another)
     monkeypatch.setattr(_replaced_files, "_loaded", False)
     monkeypatch.setattr(_replaced_files, "_noticed", threading.Event())
     monkeypatch.setattr(_replaced_files, "_words", _replaced_files.UPDATED)
-    starts, waited = iter([None, None, "2.0.0"]), []
+    looks = iter([_start_check.Start(None, broken=True), _start_check.Start(None), _start_check.Start("2.0.0")])
+    steps, waited, step = [], [], service._step
 
     def first_use(*_args, **_kwargs):
         raise ModuleNotFoundError(name="heinzel.modules.system.daemon._later")
 
+    def counted(scheduler):
+        steps.append(len(waited))
+        return step(scheduler)
+
+    def sleep(seconds):
+        waited.append(seconds)
+        if (thread := service._new_hz._thread) is not None:
+            thread.join(scaled(5))
+
     monkeypatch.setattr(service, "_attest_start", lambda: True)
     monkeypatch.setattr(service, "_consume_resume_requests", first_use)
-    monkeypatch.setattr(_start_check, "starts", lambda: next(starts))
+    monkeypatch.setattr(service, "_step", counted)
+    monkeypatch.setattr(_start_check, "look", lambda: next(looks))
     with pytest.raises(HeinzelError, match="was updated while this ran"):
-        service.serve(foreground=True, spawner=lambda task, slot: Child(1), sleep=waited.append)
-    assert waited == [60, 60]  # half replaced files: it stays, launchd would only start it into them again and again
+        service.serve(foreground=True, spawner=lambda task, slot: Child(1), sleep=sleep)
+    assert steps == list(range(6))  # each look took one turn, and no turn went without the jobs
+    assert max(waited) <= 60
     heartbeat = json.loads((service.state_dir / "heartbeat.json").read_text())
     assert "stopped_at" in heartbeat  # drained, as after SIGTERM
 

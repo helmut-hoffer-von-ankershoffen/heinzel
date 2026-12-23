@@ -206,6 +206,31 @@ def test_the_message_says_from_when_they_install(make_kernel, tmp_path):
     assert mac.made.check_schedule()["update_holds"][0] == line
 
 
+def test_a_meeting_countdown_holds_an_update_after_the_pause_and_is_not_asked_about_during_it(make_kernel, tmp_path):
+    mac, asked = Mac(make_kernel, tmp_path), []
+    mac.run(datetime(2026, 12, 22, 21, 30, tzinfo=UTC))
+    [(first, _, _)] = mac.restarts
+    ends = first + 12 * HOUR
+
+    def meeting(_wait):
+        asked.append(mac.world.now)
+        return mac.world.now < ends + HOUR
+
+    mac.made.meeting = meeting
+    mac.run(ends + 2 * HOUR)
+    assert asked[0] >= ends  # reading the calendar for hours would tell nothing
+    assert len(mac.restarts) == 2
+    assert mac.restarts[1][0] >= ends + HOUR
+
+
+def test_an_hz_that_a_person_installed_is_loaded_during_the_pause(make_kernel, tmp_path, monkeypatch):
+    mac = Mac(make_kernel, tmp_path)
+    mac.run(datetime(2026, 12, 22, 21, 30, tzinfo=UTC))
+    monkeypatch.setattr(Tool, "installed_core_version", lambda _self: "1.0.1", raising=False)
+    mac.run(datetime(2026, 12, 22, 22, 30, tzinfo=UTC))
+    assert len(mac.restarts) == 2
+
+
 def test_a_new_hz_waits_for_the_same_pause_and_takes_the_plugins_along(make_kernel, tmp_path):
     """The plugins were updated at 16:10; hz 1.1.0 came out after that and is six hours old at 23:00."""
     mac = Mac(make_kernel, tmp_path, core={"1.1.0": datetime(2026, 12, 22, 17, tzinfo=UTC)})

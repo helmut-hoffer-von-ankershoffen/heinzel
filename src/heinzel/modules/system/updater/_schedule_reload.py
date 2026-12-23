@@ -4,7 +4,10 @@ A part of `_schedule.Schedule`, which it extends.
 
 - It restarts only into an hz that starts: the server's own restart starts the new one once in a process of its own
   (`_start_check`). While that fails the server stays, works from memory, and looks again every few seconds, then
-  every minute. After ten minutes the log and Settings name the command that repairs the installation.
+  every minute. After ten minutes the log and Settings name the command that repairs the installation. An hz that is
+  only slow to start, on a busy computer, is tried again a minute later, and nobody is told to repair it.
+- Someone else's installation is loaded at once: the 12 hours between two restarts on Stable (`_schedule_calm`) are for
+  what automatic updates install.
 - It restarts in front of nothing: running work holds it off, and so does a meeting countdown that is on screen or
   about to be, as it holds off the Mac app's update.
 """
@@ -21,7 +24,7 @@ from heinzel.modules.system.updater._schedule_plan import MEETING, RELOAD_RETRY,
 from heinzel.modules.system.updater._schedule_retry import ScheduleRetry
 from heinzel.services.install import _replaced_files
 from heinzel.services.install._reinstall_advice import repair_command
-from heinzel.services.install._start_check import Looks
+from heinzel.services.install._start_check import Looks, StillStartingError
 
 log = logging.getLogger("heinzel.heads.web._auto_update")
 """The logger the web head's updater always had: log names stay as they were before the plan moved here."""
@@ -105,7 +108,11 @@ class ScheduleReload(ScheduleRetry):
             log_event(
                 log, "update.auto.reload", level=logging.WARNING, outcome="error", installed=installed, error=str(exc)
             )
-            self._not_yet(now, installed)
+            if isinstance(exc, StillStartingError):
+                _replaced_files.notice()  # asked again in a minute, not at the next check
+                self._looks.pause(self._clock())
+            else:
+                self._not_yet(self._clock(), installed)
         return True
 
     def _files_replaced(self, now: datetime) -> bool:
@@ -126,6 +133,11 @@ class ScheduleReload(ScheduleRetry):
         if not self._load_installed(now):
             self._not_yet(now, None)  # its version can't be read: uv is at it, or was stopped halfway
         return True
+
+    def _right_clock(self, now: datetime) -> None:
+        super()._right_clock(now)
+        if self._looks.ahead(now):
+            self._looks = Looks()
 
     def _stuck_or(self, message: str | None) -> str | None:
         """`message`, or the command that repairs the installation until a person read it; Settings keeps that one."""

@@ -62,10 +62,13 @@ the names stay where they were, and Python resolves them on first use.
 8. Before a server or the daemon ends in favour of the installed hz, that one starts once in a process of its own
    (`services.install._start_check`): it loads what a server loads and finds every file it was installed with. While it
    doesn't, the process stays and looks again, a server after ten minutes with the command that repairs the
-   installation in the log and in Settings.
+   installation in the log and in Settings. As in an update's trial start (ADR 0116), slow is not broken: one that
+   needed longer than its minute is asked again with twice the time, up to 15 minutes, and nobody has to repair it.
 9. No restart that nobody asked for happens in front of a meeting countdown: the web server's own, the one at the end
    of an automatic update and the one an open window asks for wait for the hold of the Mac app's update.
-   A person who asks for a restart gets it.
+   After two hours of holding it takes the next minute in which no countdown counts and no meeting card is up.
+   A person who asks for a restart gets it. The 12 hours between two restarts on Stable (ADR 0137) are for what
+   automatic updates install; an hz that a person installed is loaded without that wait.
 
 ### Consequences
 

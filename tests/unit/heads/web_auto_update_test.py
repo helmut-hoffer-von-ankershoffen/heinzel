@@ -39,6 +39,7 @@ from heinzel.modules.system.updater._schedule_plugins import ScheduledPlugins
 from heinzel.services.install import _replaced_files
 from heinzel.services.install._receipt_pins import RELEASE_WHEEL_PREFIX
 from heinzel.services.install._replaced_files import RestartingError
+from heinzel.services.install._start_check import StillStartingError
 from heinzel.testing import scaled
 
 pytestmark = pytest.mark.unit
@@ -1962,6 +1963,35 @@ def test_a_server_stays_while_the_installed_hz_does_not_start_and_says_what_to_r
     replaced.made._restart = lambda: replaced.calls.update(restart=1)  # repaired: it restarts by itself
     replaced.run(60)
     assert replaced.calls == {"restart": 1, "update": 0}
+
+
+def test_an_hz_that_is_only_slow_to_start_is_tried_again_and_nobody_is_told_to_repair_it(replaced):
+    tries = []
+
+    def slow():
+        tries.append(1)
+        raise StillStartingError
+
+    replaced.made._restart = slow
+    _replaced_files._noticed.set()
+    replaced.run(15 * 60)
+    assert len(tries) in {15, 16}  # once a minute; each can take ten itself
+    assert (replaced.made.status().message, replaced.made.status().last_failure) == (None, None)
+    assert replaced.answer() == _replaced_files.UPDATING
+
+
+def test_a_clock_that_was_ahead_does_not_keep_the_server_from_trying_again(replaced):
+    def refused():
+        raise RestartingError
+
+    replaced.made._restart = refused
+    _replaced_files._noticed.set()
+    replaced.made._clock.now += timedelta(hours=3)
+    replaced.run(5)
+    replaced.made._clock.now -= timedelta(hours=3)
+    replaced.made._restart = lambda: replaced.calls.update(restart=1)
+    replaced.run(5)
+    assert replaced.calls["restart"] == 1
 
 
 def test_an_unreadable_installation_counts_as_one_that_does_not_start(replaced, tmp_path):
