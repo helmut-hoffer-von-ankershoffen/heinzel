@@ -773,6 +773,29 @@ def test_a_removed_device_cannot_register_until_allowed_again(make, relay):
     assert len(relay.routes) == 1
 
 
+@pytest.mark.parametrize("entry", [{"name": "Old iPhone", "platform": "ios", "why": {"by": "me"}}, ["me"], {"v": 2}])
+def test_a_device_removed_with_a_newer_hz_stays_out_until_allowed_here(make, relay, entry):
+    """After a step back its entry can't be read; left out of the refusals, the device would get pushes again."""
+    service = make()
+    phone, other = Device(), Device("1a2b3c4d-1d2b-4c3a-9e8f-7a6b5c4d3e2f")
+    _register(service, other)
+    path = service.pusher.ledger.path
+    data = json.loads(path.read_text(encoding="utf-8"))
+    data["removed"][phone.device] = entry
+    path.write_text(json.dumps(data), encoding="utf-8")
+    with pytest.raises(HeinzelError, match="Allow again"):
+        _register(service, phone, token="cd" * 32)
+    assert len(relay.routes) == 1  # not even the relay is asked
+    assert [device.device for device in service.pusher.devices()] == [other.device]
+    assert [device.device for device in service.push_status().removed] == [phone.device]  # so that it can be allowed
+    assert json.loads(path.read_text(encoding="utf-8"))["removed"] == {phone.device: entry}  # word for word
+    service.pusher.allow(phone.device)
+    assert json.loads(path.read_text(encoding="utf-8"))["removed"] == {}
+    _register(service, phone)
+    assert {device.device for device in service.pusher.devices()} == {phone.device, other.device}
+    assert len(relay.routes) == 2
+
+
 def test_a_removed_device_is_refused_while_push_is_off_and_gets_no_action_key(make, relay):
     service = make(push=False)
     service.actions.parent = lambda: "paired-app"

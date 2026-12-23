@@ -41,7 +41,7 @@ import secrets
 from collections.abc import Callable, Sequence
 from datetime import datetime, timedelta
 from pathlib import Path
-from typing import TYPE_CHECKING, Literal
+from typing import TYPE_CHECKING, Literal, cast
 
 from pydantic import BaseModel, Field, ValidationError
 
@@ -158,6 +158,15 @@ class RemovedDevice(BaseModel):
     device: str = Field(description="The device's own id.")
     name: str = Field(description="What the app called it.")
     platform: Platform = Field(description="`ios` (iPhone and iPad) or `macos`.")
+
+
+def _removed_by_newer(device: str, entry: object) -> RemovedDevice:
+    """What can be told of an entry a newer hz wrote: enough to allow the device again."""
+    told = cast("dict[str, object]", entry) if isinstance(entry, dict) else {}
+    try:
+        return RemovedDevice.model_validate({**told, "device": device})
+    except ValidationError:
+        return RemovedDevice(device=device, name="A device removed with a newer hz", platform="ios")
 
 
 REMOVED = "This device was removed from the push list: choose Allow again in Settings > Notifications first"
@@ -406,7 +415,7 @@ class Pusher:
         """
         _check(values)
         _check_action(action_key, action_scopes, parent)
-        if any(d.device == values["device"] for d in self.removed()):
+        if self._refused(values["device"]):
             raise HeinzelError(REMOVED)
         known = {d.device: d for d in self.devices()}
         held = known.get(values["device"])
@@ -439,7 +448,8 @@ class Pusher:
         with self.ledger.locked() as state:
             if on:
                 state["routes"][route] = _route_digest(device)
-            removed = device.device in state["removed"]  # removed while the relay was asked: `sync` takes the route
+            # Removed while the relay was asked: `sync` takes the route.
+            removed = device.device in {**state["removed"], **self.ledger.unread("removed")}
             if not removed:
                 state["devices"].pop(device.device, None)
                 state["devices"][device.device] = device.model_dump_json()
@@ -447,18 +457,27 @@ class Pusher:
             raise HeinzelError(REMOVED)
         return device
 
+    def _refused(self, device: str) -> bool:
+        """Whether a person removed the device, also when a newer hz wrote so in words this one can't read."""
+        if not self.ledger.path.exists():
+            return False
+        with self.ledger.locked() as state:
+            return device in state["removed"] or device in self.ledger.unread("removed")
+
     def removed(self) -> list[RemovedDevice]:
-        """The devices whose registrations are refused."""
+        """The devices whose registrations are refused, each to be allowed again."""
         if not self.ledger.path.exists():
             return []
         with self.ledger.locked() as state:
-            return [RemovedDevice.model_validate_json(text) for text in state["removed"].values()]
+            known = [RemovedDevice.model_validate_json(text) for text in state["removed"].values()]
+            return known + [_removed_by_newer(device, entry) for device, entry in self.ledger.unread("removed").items()]
 
     def allow(self, device: str) -> None:
         """Let a removed device register again; it appears in the list once its app does."""
         if self.ledger.path.exists():
             with self.ledger.locked(change=True) as state:
                 state["removed"].pop(device, None)
+                self.ledger.drop_unread("removed", device)
 
     def forget_ended(self, *, unlinked: bool = False) -> list[PushDevice]:
         """Forget every device whose paired device is gone, with `unlinked` also those that name none; the ones gone.
