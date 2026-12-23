@@ -5,7 +5,7 @@ from pathlib import Path
 
 import pytest
 
-from heinzel.testing import scaled
+from heinzel.testing import process_hang
 
 pytestmark = pytest.mark.unit
 
@@ -244,7 +244,7 @@ def test_host_installs_apt_source_scope_after_validating_archive():
         ["make", "--no-print-directory", "-n", "-f", "scripts/ubuntu_browser_mirror.mk"],
         cwd=root,
         text=True,
-        timeout=scaled(10),
+        timeout=process_hang(),
     ).splitlines()
     validate, install = map(shlex.split, plan)
     assert validate == ["sudo", "python3", "-I", "scripts/ubuntu_browser_mirror.py"]
@@ -282,7 +282,7 @@ def test_apt_keeps_browser_packages_in_the_cached_runner_directory(tmp_path):
         cwd=root,
         env={"HOME": str(tmp_path), "PATH": "/usr/bin:/bin"},
         text=True,
-        timeout=scaled(10),
+        timeout=process_hang(),
     ).splitlines()
     directory, config, key = plan
     archives = f"{tmp_path}/.cache/heinzel-apt-archives"
@@ -305,7 +305,7 @@ def test_restored_packages_wait_in_partial_where_apt_checks_their_hashes(tmp_pat
         cwd=SCRIPT.parent.parent,
         env={"HOME": str(tmp_path), "PATH": "/usr/bin:/bin"},
         text=True,
-        timeout=scaled(10),
+        timeout=process_hang(),
     ).splitlines()
     archives = f"{tmp_path}/.cache/heinzel-apt-archives"
     # APT checks only the size of a file in the archive directory; in partial/ it checks the signed index's hash.
@@ -335,7 +335,7 @@ def test_new_apt_process_uses_only_ubuntu_including_security(tmp_path):
     env = {"APT_CONFIG": str(bootstrap), "PATH": os.defpath, "LC_ALL": "C"}
 
     def fetch_plan():
-        return subprocess.check_output([apt, "--print-uris", "update"], env=env, text=True, timeout=scaled(10))
+        return subprocess.check_output([apt, "--print-uris", "update"], env=env, text=True, timeout=process_hang())
 
     before = fetch_plan()
     assert "unrelated.invalid" in before

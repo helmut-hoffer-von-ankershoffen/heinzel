@@ -10,6 +10,7 @@ from pathlib import Path
 import pytest
 
 from heinzel.testing import scaled
+from tests._git import TEMPLATE
 
 pytestmark = pytest.mark.unit
 ROOT = Path(__file__).resolve().parents[2]
@@ -33,7 +34,7 @@ PNG = b"\x89PNG\r\n\x1a\nfictional"
 
 def git(folder, *args):
     environment = {k: v for k, v in os.environ.items() if not k.startswith("GIT_")}
-    environment |= {"GIT_CONFIG_GLOBAL": os.devnull, "GIT_CONFIG_NOSYSTEM": "1"}
+    environment |= {"GIT_CONFIG_GLOBAL": os.devnull, "GIT_CONFIG_NOSYSTEM": "1", **TEMPLATE}
     return subprocess.run(
         ["git", "-c", "user.name=Ada Example", "-c", "user.email=ada@example.invalid", *args],
         cwd=folder,

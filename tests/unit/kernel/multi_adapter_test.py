@@ -85,7 +85,7 @@ class Hanging:
         return Document(ref=ref, title="", text="")
 
     def search(self, query: str, limit: int) -> list[DocumentHit]:
-        RELEASE.wait(scaled(5))
+        RELEASE.wait(scaled(60))
         return []
 
 
@@ -263,7 +263,7 @@ def test_a_hanging_adapter_times_out_without_holding_the_others(make_kernel):
     try:
         started = datetime.now(UTC)
         found = call(kernel, "find", query="plan")
-        assert (datetime.now(UTC) - started).total_seconds() < 3
+        assert (datetime.now(UTC) - started).total_seconds() < scaled(30)
     finally:
         RELEASE.set()
     assert [hit.source for hit in found] == ["wiki", "wiki"]

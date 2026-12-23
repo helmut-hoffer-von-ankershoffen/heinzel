@@ -9,7 +9,7 @@ from pathlib import Path
 import pytest
 
 from heinzel.modules.heinzel import _priced_model
-from heinzel.testing import scaled
+from heinzel.testing import process_hang
 
 pytestmark = pytest.mark.unit
 
@@ -45,9 +45,9 @@ def test_cli_exit_code_follows_the_window(tmp_path):
         encoding="utf-8",
     )
     run = [sys.executable, "-I", str(SCRIPT), "--source", str(source), "--now"]
-    assert subprocess.run([*run, "2026-01-02T00:00:00+00:00"], check=False, timeout=scaled(10)).returncode == 0
+    assert subprocess.run([*run, "2026-01-02T00:00:00+00:00"], check=False, timeout=process_hang()).returncode == 0
     stale = subprocess.run(
-        [*run, "2026-01-04T00:00:00+00:00"], check=False, capture_output=True, text=True, timeout=scaled(10)
+        [*run, "2026-01-04T00:00:00+00:00"], check=False, capture_output=True, text=True, timeout=process_hang()
     )
     assert stale.returncode == 1
     assert "prices as of 2026-01-01" in stale.stderr

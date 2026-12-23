@@ -12,7 +12,7 @@ from types import ModuleType
 
 import pytest
 
-from heinzel.testing import scaled
+from heinzel.testing import process_hang
 
 pytestmark = pytest.mark.unit
 
@@ -183,7 +183,7 @@ def test_make_prepares_before_starting_parallel_checks(tmp_path, prepare_exit, t
         cwd=REPO,
         env=env,
         capture_output=True,
-        timeout=scaled(10),
+        timeout=process_hang(),
         check=False,
     )
     assert (result.returncode == 0) is (early_exit == 0 and prepare_exit == 0)

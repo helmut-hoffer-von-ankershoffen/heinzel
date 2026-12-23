@@ -33,7 +33,7 @@ from heinzel.modules.system.daemon._ledger import Ledger
 from heinzel.modules.system.daemon._models import Disposition, Wake, unit_dir
 from heinzel.modules.system.daemon._runtime import Outcome, lock, within
 from heinzel.modules.system.daemon._units import LABEL, launchd_plist
-from heinzel.testing import scaled
+from heinzel.testing import process_hang, scaled
 from tests.fixtures.daemon_manager import RecordedManager as Runner
 from tests.fixtures.daemon_manager import record_tool as _record_quiescent_tool
 
@@ -853,7 +853,7 @@ def test_a_job_that_times_out_keeps_lifecycle_locked_while_it_still_runs(make, c
             [sys.executable, "-c", script, str(service.state_dir / "lifecycle.lock")],
             capture_output=True,
             check=False,
-            timeout=scaled(5),
+            timeout=process_hang(),
         )
         assert child.returncode != 0
         assert b"BlockingIOError" in child.stderr
@@ -866,7 +866,7 @@ def test_a_job_that_times_out_keeps_lifecycle_locked_while_it_still_runs(make, c
     finally:
         still_running.set()
         thread.join(timeout=scaled(5))
-    deadline = time.monotonic() + 5
+    deadline = time.monotonic() + process_hang()
     while time.monotonic() < deadline:
         with lock(service.state_dir / "lifecycle.lock") as acquired:
             if acquired:
@@ -1911,12 +1911,12 @@ def test_admission_guard_blocks_another_process_lifecycle_writer(make, bin_dir):
     script = "import fcntl,sys; f=open(sys.argv[1], 'a'); fcntl.flock(f,fcntl.LOCK_EX|fcntl.LOCK_NB)"
     with service.admission_guard():
         blocked = subprocess.run(
-            [sys.executable, "-c", script, str(lock_path)], capture_output=True, check=False, timeout=scaled(5)
+            [sys.executable, "-c", script, str(lock_path)], capture_output=True, check=False, timeout=process_hang()
         )
         assert blocked.returncode != 0
         assert b"BlockingIOError" in blocked.stderr
     available = subprocess.run(
-        [sys.executable, "-c", script, str(lock_path)], capture_output=True, check=False, timeout=scaled(5)
+        [sys.executable, "-c", script, str(lock_path)], capture_output=True, check=False, timeout=process_hang()
     )
     assert available.returncode == 0
 
@@ -1972,7 +1972,7 @@ def test_tick_blocks_mutation_and_pause_remains_available(make, jobs, bin_dir, m
             [sys.executable, "-c", script, str(service.state_dir / "lifecycle.lock"), str(sentinel)],
             capture_output=True,
             check=False,
-            timeout=scaled(5),
+            timeout=process_hang(),
         )
         assert child.returncode != 0
         assert b"BlockingIOError" in child.stderr

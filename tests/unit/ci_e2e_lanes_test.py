@@ -6,13 +6,12 @@ each lane's estimate from the measured macOS seconds now stays at or below `shar
 
 import math
 import re
-import subprocess
 import tomllib
 from pathlib import Path
 
 import pytest
 
-from heinzel.testing import scaled
+from tests._make import printed
 
 pytestmark = pytest.mark.unit
 
@@ -23,23 +22,7 @@ WEB_LANES = ("web-1", "web-2", "web-3", "web-4")
 
 def _lane(suite: str) -> tuple[list[str], list[str], int]:
     """The tests/e2e paths, the deselected node ids and the session budget of SUITE's run on a macOS host."""
-    out = subprocess.run(
-        [
-            "make",
-            "--no-print-directory",
-            "-o",
-            "e2e-prepare",
-            "test-e2e",
-            f"SUITE={suite}",
-            "E2E_HOST_OS=Darwin",
-            "STEPS=@printf '%s\\n'",
-        ],
-        cwd=REPO,
-        check=True,
-        capture_output=True,
-        text=True,
-        timeout=scaled(10),
-    ).stdout
+    out = printed("-o", "e2e-prepare", "test-e2e", f"SUITE={suite}", "E2E_HOST_OS=Darwin", "STEPS=@printf '%s\\n'")
     [command] = [line.removeprefix("e2e=") for line in out.splitlines() if line.startswith("e2e=")]
     words = command.split()
     selected = [word for word in words if word.startswith("tests/e2e/")]

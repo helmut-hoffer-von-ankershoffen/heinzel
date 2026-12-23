@@ -11,7 +11,8 @@ from pathlib import Path
 
 import pytest
 
-from heinzel.testing import scaled
+from heinzel.testing import process_hang, scaled
+from tests._git import TEMPLATE
 
 pytestmark = pytest.mark.unit
 REPO = Path(__file__).resolve().parents[2]
@@ -95,7 +96,8 @@ def inherited_git_selection(tmp_path, monkeypatch):
     """Simulate an invoking hook without ever exposing a real worktree or index to the fixture."""
     caller = tmp_path.parent / f"{tmp_path.name}-caller"
     caller.mkdir()
-    environment = {**mixed.local_check_environment(), "GIT_CONFIG_GLOBAL": os.devnull, "GIT_CONFIG_NOSYSTEM": "1"}
+    isolated = {"GIT_CONFIG_GLOBAL": os.devnull, "GIT_CONFIG_NOSYSTEM": "1", **TEMPLATE}
+    environment = {**mixed.local_check_environment(), **isolated}
 
     def git(*arguments):
         return subprocess.run(
@@ -105,7 +107,7 @@ def inherited_git_selection(tmp_path, monkeypatch):
             check=True,
             capture_output=True,
             text=True,
-            timeout=scaled(10),
+            timeout=process_hang(),
         ).stdout.strip()
 
     git("init", "--initial-branch=caller")
@@ -138,8 +140,8 @@ def disposable_git_environment(monkeypatch, inherited_git_selection):
     for key in tuple(os.environ):
         if key.startswith("GIT_"):
             monkeypatch.delenv(key)
-    monkeypatch.setenv("GIT_CONFIG_GLOBAL", os.devnull)
-    monkeypatch.setenv("GIT_CONFIG_NOSYSTEM", "1")
+    for key, value in {"GIT_CONFIG_GLOBAL": os.devnull, "GIT_CONFIG_NOSYSTEM": "1", **TEMPLATE}.items():
+        monkeypatch.setenv(key, value)
 
 
 def test_preview_and_dispatch_match_and_leave_native_proof_pending(scope, monkeypatch, capsys):
@@ -790,7 +792,7 @@ def test_preserved_push_input_is_bound_to_real_git_head_and_branch(tmp_path, mon
             check=True,
             capture_output=True,
             text=True,
-            timeout=scaled(10),
+            timeout=process_hang(),
         ).stdout.strip()
 
     git("init", "--initial-branch=topic")
@@ -1044,7 +1046,7 @@ def test_actual_make_invokes_real_nested_selector_with_the_bound_guard_plan(
             check=True,
             capture_output=True,
             text=True,
-            timeout=scaled(10),
+            timeout=process_hang(),
         ).stdout.strip()
 
     git("init", "--initial-branch=topic")

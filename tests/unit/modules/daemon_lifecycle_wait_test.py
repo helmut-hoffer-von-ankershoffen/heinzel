@@ -9,6 +9,7 @@ import contextlib
 import logging
 import threading
 import time
+from collections.abc import Callable
 from datetime import timedelta
 from pathlib import Path
 
@@ -73,8 +74,8 @@ def service(make_kernel, settings, tmp_path, tasks) -> DaemonService:
 
 
 @contextlib.contextmanager
-def running_tick(service: DaemonService, *, seconds: float | None = None):
-    """Hold the lifecycle and tick locks as a tick running its jobs does; release after `seconds` if given."""
+def running_tick(service: DaemonService, *, until: Callable[[], bool] = lambda: False):
+    """Hold the lifecycle and tick locks as a tick running its jobs does; release once `until` holds, if ever."""
     release = threading.Event()
     holding = threading.Event()
 
@@ -83,7 +84,10 @@ def running_tick(service: DaemonService, *, seconds: float | None = None):
             assert lifecycle
             assert tick
             holding.set()
-            release.wait(seconds if seconds is not None else 30)
+            end = time.monotonic() + scaled(60)
+            while not until() and not release.wait(scaled(0.02)) and time.monotonic() < end:
+                pass
+            release.wait(scaled(0.2))  # so that the waiting itself takes a time worth telling
 
     thread = threading.Thread(target=hold)
     thread.start()
@@ -93,6 +97,11 @@ def running_tick(service: DaemonService, *, seconds: float | None = None):
     finally:
         release.set()
         thread.join(scaled(5))
+
+
+def _waiting(tasks: Tasks) -> bool:
+    """Whether someone waits for the tick by now: a time limit instead could pass before it asked."""
+    return any(task.startswith("Waiting") for task in tasks.tasks)
 
 
 def _attempt_update(service: DaemonService) -> None:
@@ -119,17 +128,15 @@ def test_without_a_wait_a_running_tick_refuses_an_update_at_once_and_names_the_t
 
 
 def test_an_update_waits_for_a_running_tick_and_then_proceeds(service, tasks, caplog):
-    service.lifecycle_wait_seconds = 5.0
+    service.lifecycle_wait_seconds = 30.0
     caplog.set_level(logging.INFO)
-    with running_tick(service, seconds=0.2):
-        started = time.monotonic()
+    with running_tick(service, until=lambda: _waiting(tasks)):
         _attempt_update(service)
-    assert time.monotonic() - started < 5.0
-    assert tasks.tasks == ["Waiting for the background service's current run of its jobs to finish (up to 5 s)"]
+    assert tasks.tasks == ["Waiting for the background service's current run of its jobs to finish (up to 30 s)"]
     start, outcome = _waits(caplog)
-    assert (start.phase, start.holder, start.budget_seconds) == ("start", "tick", 5.0)
+    assert (start.phase, start.holder, start.budget_seconds) == ("start", "tick", 30.0)
     assert (outcome.phase, outcome.holder, outcome.outcome) == ("outcome", "tick", "free")
-    assert 0 < outcome.waited_seconds < 5.0
+    assert 0 < outcome.waited_seconds < 30.0
     assert not (service.state_dir / "mutation-pending.json").exists()
 
 
@@ -155,17 +162,17 @@ def test_a_free_lock_with_a_pending_marker_is_not_waited_for_and_says_recovery(s
     started = time.monotonic()
     with pytest.raises(HeinzelError, match="requires recovery: an earlier update"):
         _attempt_update(service)
-    assert time.monotonic() - started < 5.0
+    assert time.monotonic() - started < 30.0
     assert not tasks.tasks
     assert (service.state_dir / "mutation-pending.json").exists()  # nothing is archived automatically
 
 
 def test_install_waits_for_a_running_tick_and_then_installs(service, tasks):
-    service.lifecycle_wait_seconds = 5.0
-    with running_tick(service, seconds=0.2):
+    service.lifecycle_wait_seconds = 30.0
+    with running_tick(service, until=lambda: _waiting(tasks)):
         service.install(timedelta(minutes=5))
     assert all(path.exists() for path in service._unit_paths())
-    assert "Waiting for the background service's current run of its jobs to finish (up to 5 s)" in tasks.tasks
+    assert "Waiting for the background service's current run of its jobs to finish (up to 30 s)" in tasks.tasks
 
 
 def test_install_still_busy_after_the_wait_refuses_with_who_holds_it(service):
@@ -177,12 +184,12 @@ def test_install_still_busy_after_the_wait_refuses_with_who_holds_it(service):
 
 def test_restart_waits_for_a_running_tick_and_then_restarts(service, tasks):
     service.install(timedelta(minutes=5))
-    service.lifecycle_wait_seconds = 5.0
-    with running_tick(service, seconds=0.2):
+    service.lifecycle_wait_seconds = 30.0
+    with running_tick(service, until=lambda: _waiting(tasks)):
         result = service.restart()
     assert result.restarted
     assert [task for task in tasks.tasks if task.startswith("Waiting")] == [
-        "Waiting for the background service's current run of its jobs to finish (up to 5 s)"
+        "Waiting for the background service's current run of its jobs to finish (up to 30 s)"
     ]
 
 
@@ -279,7 +286,7 @@ def test_a_scheduled_tick_never_waits_even_with_the_terminals_budget_bound(servi
         started = time.monotonic()
         report = service.tick()
     assert report.locked
-    assert time.monotonic() - started < 5.0
+    assert time.monotonic() - started < scaled(30)  # its budget is three minutes
     assert not [task for task in tasks.tasks if task.startswith("Waiting")]
 
 

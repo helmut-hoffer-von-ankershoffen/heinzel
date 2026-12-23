@@ -36,7 +36,7 @@ def test_a_suite_started_by_a_hook_cannot_reach_the_hooks_repository(tmp_path):
                 (tmp_path / "AGENTS.md").write_text("three\\nline\\nfile\\n")
                 run("add", "AGENTS.md")
                 run("commit", "-q", "-m", "probe")
-                assert [key for key in os.environ if key.startswith("GIT_")] == []
+                assert [key for key in os.environ if key.startswith("GIT_")] == ["GIT_TEMPLATE_DIR"]
             """
         )
     )

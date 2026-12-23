@@ -38,6 +38,11 @@ end-to-end suites run on macOS only on main (a pull request runs them on Linux, 
 them would first be tested by main's macOS lane; they are converted file by file on a pull request that runs them.
 """
 WAITS = {"wait", "join", "result", "communicate"}
+RUNS = {"run", "check_output", "check_call", "call"}
+SHORT = 15
+"""Seconds. On a busy machine a `make -n` of 0.07 s took 9 s: a shorter limit judges the machine, not the process."""
+SHORT_RUNS = {"tests/unit/heads/desktop_installation_test.py": 3}
+"""Unit files whose processes still have a short limit, and how many: each count may only shrink."""
 UNSCALED = re.compile(r"# unscaled: \S")
 """The exemption needs a reason after the colon."""
 
@@ -127,6 +132,40 @@ def bare_limits(source: str) -> list[int]:
         if call is not None:
             exempt.add(call)
     return [node.lineno for node in candidates if node not in exempt]
+
+
+def short_runs(source: str) -> list[int]:
+    """The line numbers of processes run to their end under less than `SHORT` seconds."""
+    found = []
+    for node in ast.walk(ast.parse(source)):
+        if not (isinstance(node, ast.Call) and isinstance(node.func, ast.Attribute) and node.func.attr in RUNS):
+            continue
+        limit = next((k.value for k in node.keywords if k.arg == "timeout"), None)
+        if isinstance(limit, ast.Call) and ast.unparse(limit.func) == "scaled" and limit.args:
+            limit = limit.args[0]
+        if (
+            ast.unparse(node.func.value) == "subprocess"
+            and limit is not None
+            and _number(limit)
+            and limit.value < SHORT
+        ):
+            found.append(node.lineno)
+    return found
+
+
+def test_the_lint_finds_a_process_with_a_short_limit():
+    assert short_runs("subprocess.run(c, timeout=scaled(4))\nsubprocess.check_output(c, timeout=2)") == [1, 2]
+    assert short_runs("subprocess.run(c, timeout=process_hang())\nsubprocess.run(c, timeout=scaled(20))") == []
+    assert short_runs("runner.run(c, timeout=scaled(0.2))") == [], "the code under test may have a limit of its own"
+
+
+@pytest.mark.parametrize(
+    "path", [p for p in LINTED if p.is_relative_to(ROOT / "tests/unit")], ids=lambda p: p.relative_to(ROOT).as_posix()
+)
+def test_a_unit_test_gives_a_process_time_to_end(path):
+    found = short_runs(path.read_text(encoding="utf-8"))
+    allowed = SHORT_RUNS.get(path.relative_to(ROOT).as_posix(), 0)
+    assert len(found) == allowed, f"use timeout=process_hang() from heinzel.testing: lines {found}"
 
 
 def test_the_lint_finds_a_bare_limit_and_lets_scaled_ones_pass():

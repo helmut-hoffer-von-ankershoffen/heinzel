@@ -12,7 +12,7 @@ from pathlib import Path
 
 import pytest
 
-from heinzel.testing import scaled
+from heinzel.testing import process_hang, scaled
 
 pytestmark = pytest.mark.unit
 
@@ -22,6 +22,12 @@ assert spec
 assert spec.loader
 bounded = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(bounded)
+
+
+@pytest.fixture(autouse=True)
+def _patient(monkeypatch):
+    """`ps` and `pgrep` are answered in milliseconds, but not on a machine at a load of 100."""
+    monkeypatch.setattr(bounded, "GRACE", process_hang())
 
 
 @pytest.fixture
@@ -36,6 +42,30 @@ def reaped(tmp_path):
             continue
 
 
+@pytest.fixture
+def deadline(monkeypatch):
+    """The limit of an attempt that passes once `ready` holds a process id, however slowly the command starts."""
+
+    def when(ready: Path) -> float:
+        limit = 987.0  # told apart from every other wait of the script
+
+        class Attempt(subprocess.Popen):
+            def wait(self, timeout=None):
+                if timeout != limit:
+                    return super().wait(timeout)
+                end = time.monotonic() + process_hang()
+                while not (ready.is_file() and ready.read_text().strip()):
+                    assert self.poll() is None, "the command ended before its deadline"
+                    assert time.monotonic() < end, "the command never started"
+                    time.sleep(scaled(0.01))
+                raise subprocess.TimeoutExpired(self.args, limit)
+
+        monkeypatch.setattr(subprocess, "Popen", Attempt)
+        return limit
+
+    return when
+
+
 def _gone(pid: int) -> bool:
     try:
         os.kill(pid, 0)
@@ -45,25 +75,25 @@ def _gone(pid: int) -> bool:
 
 
 def test_the_command_s_own_exit_status_passes_through():
-    assert bounded.run(scaled(10), (sys.executable, "-c", "raise SystemExit(7)")) == 7
-    assert bounded.run(scaled(10), (sys.executable, "-c", "pass")) == 0
+    assert bounded.run(process_hang(), (sys.executable, "-c", "raise SystemExit(7)")) == 7
+    assert bounded.run(process_hang(), (sys.executable, "-c", "pass")) == 0
 
 
-def test_a_command_past_its_deadline_is_stopped_with_its_descendants(tmp_path):
+def test_a_command_past_its_deadline_is_stopped_with_its_descendants(tmp_path, deadline):
     """A trickling apt-get runs as a grandchild (pnpm, sudo, sh): it must not outlive the attempt and keep the lock."""
     pid_file = tmp_path / "grandchild"
     command = ("sh", "-c", f'sleep 60 & echo $! > "{pid_file}"; wait')
-    assert bounded.run(0.5, command, grace=scaled(10)) == bounded.TIMED_OUT
+    assert bounded.run(deadline(pid_file), command, grace=process_hang()) == bounded.TIMED_OUT
     assert _gone(int(pid_file.read_text()))
 
 
-def test_a_member_that_ignores_sigterm_gets_sigkill_after_the_grace(tmp_path, reaped):
+def test_a_member_that_ignores_sigterm_gets_sigkill_after_the_grace(tmp_path, reaped, deadline):
     pid_file = tmp_path / "stubborn"
     reaped.append(pid_file)
     stubborn = f'trap "" TERM; echo $$ > "{pid_file}"; while :; do sleep 0.1; done'
     # A grandchild, so the attempt itself ends at SIGTERM and only the escalation can reach the stubborn member.
     command = ("sh", "-c", f"sh -c '{stubborn}' & wait")
-    assert bounded.run(0.5, command, grace=0.5) == bounded.TIMED_OUT
+    assert bounded.run(deadline(pid_file), command, grace=0.5, lock_wait=process_hang()) == bounded.TIMED_OUT
     assert _gone(int(pid_file.read_text()))
 
 
@@ -87,7 +117,7 @@ def test_a_stop_waits_until_no_dpkg_is_left(monkeypatch):
     answers = iter([False, False, False, True, True, False])  # the check, two passes, then the wait
     monkeypatch.setattr(bounded, "_dpkg_running", lambda: next(answers))
     monkeypatch.setattr(bounded, "POLL", 0.01)
-    assert bounded.run(0.3, ("sleep", "30"), grace=scaled(5)) == bounded.TIMED_OUT
+    assert bounded.run(0.3, ("sleep", "30"), grace=process_hang()) == bounded.TIMED_OUT
     assert next(answers, "drained") == "drained"
 
 
@@ -133,12 +163,13 @@ def test_the_locks_are_the_four_apt_and_dpkg_ones():
     )
 
 
-def test_a_member_that_ignores_sigterm_in_a_session_of_its_own_gets_sigkill(tmp_path, reaped):
+def test_a_member_that_ignores_sigterm_in_a_session_of_its_own_gets_sigkill(tmp_path, reaped, deadline):
     pid_file = tmp_path / "stubborn-own-session"
     reaped.append(pid_file)
     stubborn = f'trap "" TERM; echo $$ > "{pid_file}"; while :; do sleep 0.1; done'
     spawn = f"import subprocess; subprocess.Popen(['sh', '-c', {stubborn!r}], start_new_session=True).wait()"
-    assert bounded.run(1.0, (sys.executable, "-c", spawn), grace=1.0, lock_wait=scaled(10)) == bounded.TIMED_OUT
+    command = (sys.executable, "-c", spawn)
+    assert bounded.run(deadline(pid_file), command, grace=0.5, lock_wait=process_hang()) == bounded.TIMED_OUT
     assert _gone(int(pid_file.read_text()))
 
 
@@ -156,7 +187,7 @@ def test_a_dpkg_that_started_after_the_check_is_not_stopped_with_its_parent(monk
     monkeypatch.setattr(bounded, "_dpkg_running", lambda: next(answers, True))
     monkeypatch.setattr(bounded, "_unprotected", lambda members: {})  # the scan found dpkg below the members
     monkeypatch.setattr(bounded, "_settle", lambda *_a: pytest.fail("the attempt goes on"))
-    assert bounded.run(0.3, ("sh", "-c", "sleep 1; exit 5"), grace=scaled(5)) == 5
+    assert bounded.run(0.3, ("sh", "-c", "sleep 1; exit 5"), grace=process_hang()) == 5
 
 
 def test_the_parent_of_a_dpkg_is_never_signalled(tmp_path, monkeypatch):
@@ -167,7 +198,7 @@ def test_the_parent_of_a_dpkg_is_never_signalled(tmp_path, monkeypatch):
     monkeypatch.setattr(bounded, "DPKG", name)
     with subprocess.Popen(["sh", "-c", f'"{tmp_path / name}" 30; :'], start_new_session=True) as parent:
         try:
-            deadline = time.monotonic() + scaled(10)
+            deadline = time.monotonic() + process_hang()
             # A new process still has the shell's name until it runs the program.
             while time.monotonic() < deadline and name not in bounded._tree(parent.pid).values():
                 time.sleep(scaled(0.05))
@@ -182,13 +213,17 @@ def test_the_parent_of_a_dpkg_is_never_signalled(tmp_path, monkeypatch):
 def test_usage_errors_exit_2_and_run_nothing(arguments):
     """The only argument is the deadline: a command never comes from the command line."""
     result = subprocess.run(
-        [sys.executable, "-I", str(SCRIPT), *arguments], capture_output=True, text=True, check=False, timeout=scaled(10)
+        [sys.executable, "-I", str(SCRIPT), *arguments],
+        capture_output=True,
+        text=True,
+        check=False,
+        timeout=process_hang(),
     )
     assert result.returncode == 2
     assert "usage:" in result.stderr
 
 
-def test_a_member_in_a_session_of_its_own_is_stopped_too(tmp_path):
+def test_a_member_in_a_session_of_its_own_is_stopped_too(tmp_path, deadline):
     """sudo runs apt-get in a session of its own, out of the group's reach, and it kept the lock (bead 1ayfs)."""
     pid_file = tmp_path / "own-session"
     spawn = (
@@ -196,14 +231,16 @@ def test_a_member_in_a_session_of_its_own_is_stopped_too(tmp_path):
         "p = subprocess.Popen(['sleep', '60'], start_new_session=True); "
         f"open({str(pid_file)!r}, 'w').write(str(p.pid)); p.wait()"
     )
-    assert bounded.run(1.0, (sys.executable, "-c", spawn), grace=scaled(10), lock_wait=scaled(10)) == bounded.TIMED_OUT
+    command = (sys.executable, "-c", spawn)
+    limits = {"grace": process_hang(), "lock_wait": process_hang()}
+    assert bounded.run(deadline(pid_file), command, **limits) == bounded.TIMED_OUT
     assert _gone(int(pid_file.read_text()))
 
 
 def test_a_lock_still_held_after_the_stop_fails_and_names_the_holder(monkeypatch, capsys):
     monkeypatch.setattr(bounded, "_lock_holders", lambda: {2655: "apt-get"})
     monkeypatch.setattr(bounded, "POLL", 0.01)
-    assert bounded.run(0.3, ("sleep", "30"), grace=scaled(5), lock_wait=0.2) == bounded.LOCKED
+    assert bounded.run(0.3, ("sleep", "30"), grace=process_hang(), lock_wait=0.2) == bounded.LOCKED
     assert "apt-get (process 2655) still holds the apt/dpkg lock" in capsys.readouterr().err
 
 
@@ -211,7 +248,7 @@ def test_a_lock_released_during_the_wait_ends_with_the_deadline_status(monkeypat
     answers = iter([{9: "apt-get"}, {9: "apt-get"}, {}])
     monkeypatch.setattr(bounded, "_lock_holders", lambda: next(answers, {}))
     monkeypatch.setattr(bounded, "POLL", 0.01)
-    assert bounded.run(0.3, ("sleep", "30"), grace=scaled(5), lock_wait=scaled(10)) == bounded.TIMED_OUT
+    assert bounded.run(0.3, ("sleep", "30"), grace=process_hang(), lock_wait=process_hang()) == bounded.TIMED_OUT
 
 
 def test_lock_holders_come_from_the_kernel_lock_table(tmp_path, monkeypatch):
