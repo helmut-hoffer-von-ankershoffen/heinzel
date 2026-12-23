@@ -17,7 +17,7 @@ import json
 import os
 import secrets
 import time
-from collections.abc import Generator
+from collections.abc import Callable, Generator
 from contextlib import contextmanager
 from dataclasses import dataclass, field
 from datetime import UTC, datetime, timedelta
@@ -30,7 +30,7 @@ from heinzel import HeinzelError
 from heinzel.kernel import MaintenanceLocks
 from heinzel.modules.org._attention_drafts import Draft
 from heinzel.modules.org._reminder_service import Profile
-from heinzel.services.core._attention import Given, State
+from heinzel.services.core._attention import Done, Given, State
 from heinzel.services.core._attention_overlap import Picked
 from heinzel.services.core._durable_state import StateUnreadableError, keep_damaged, load, read_text, refused_once
 from heinzel.services.core._invitations import Known as Invited
@@ -41,6 +41,8 @@ KEEP_WEEK = timedelta(days=7)
 """How a meeting ended is kept this long, for the week's line."""
 LOCK_WAIT = 2.0
 """Seconds a request waits for the store while another device's request holds it; each holds it for an instant."""
+SAVE_FOR, SAVE_AGAIN = 2.0, 0.1
+"""Seconds an approval tries to keep what became of it, and between two tries."""
 OLD_STATE = frozenset({"id", "rev", "mode", "target", "muted", "skip", "told", "done"})
 OLD_DRAFT = frozenset({"id", "act", "minutes", "rev", "effect", "event", "address", "to", "subject", "text"})
 """The fields `attention.json` may hold: what 0.9.99rc30 and before wrote and read."""
@@ -344,6 +346,31 @@ def opened(now: datetime, *, keep: bool = True, act: bool = False) -> Generator[
     except (OSError, ValidationError) as exc:
         msg = f"The meeting countdown's state can't be used: {type(exc).__name__}"
         raise HeinzelError(msg) from None
+
+
+def history(folder: Path, key: str, done: Done, via: str | None = None) -> None:
+    """One line per finished object: its digest, how it ended and when, and who asked; no titles."""
+    descriptor = os.open(folder / "attention-history.jsonl", os.O_WRONLY | os.O_CREAT | os.O_APPEND, 0o600)
+    with os.fdopen(descriptor, "w", encoding="utf-8") as handle:
+        handle.write(
+            json.dumps({"id": key, "kind": done.kind, "at": done.at, **({} if via is None else {"via": via})}) + "\n"
+        )
+
+
+def within_moments[T](save: Callable[[], T]) -> T:
+    """What `save` gives, tried again for `SAVE_FOR` while the store can't be read or written.
+
+    Raises:
+        HeinzelError: If it still can't.
+    """
+    until = time.monotonic() + SAVE_FOR
+    while True:
+        try:
+            return save()
+        except HeinzelError:
+            if time.monotonic() >= until:
+                raise
+        time.sleep(SAVE_AGAIN)
 
 
 def forget(*, week: bool = True) -> None:

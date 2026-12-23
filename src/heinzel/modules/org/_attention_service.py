@@ -23,8 +23,6 @@ __lazy_modules__ = [
 ]
 
 import contextlib
-import json
-import os
 from collections.abc import Callable
 from datetime import UTC, datetime, timedelta
 from http import HTTPStatus
@@ -71,19 +69,18 @@ from heinzel.modules.org._attention_drafts import (
 from heinzel.modules.org._attention_effects import acted, approved
 from heinzel.modules.org._attention_notice import naming, notice_of
 from heinzel.modules.org._attention_old import asked_about, dated, from_old, plain, served
-from heinzel.modules.org._attention_store import Record, Store, opened
+from heinzel.modules.org._attention_store import Record, Store, history, opened, within_moments
 from heinzel.modules.org._attention_week import acted as week_acted
 from heinzel.modules.org._attention_week import note
 from heinzel.modules.org._extend_followup import Extension, Way
 from heinzel.modules.org._extend_preview import Longer, longer_by
 from heinzel.modules.org._extend_settings import meeting_settings
-from heinzel.modules.org._outside_errors import Outcome, Service, UnsureError, tried
+from heinzel.modules.org._outside_errors import NOT_KEPT, Outcome, Service, UnsureError, tried
 from heinzel.modules.org._steady import LastGood, read_steady
 from heinzel.services.core._attention import (
     AttentionAnswer,
     AttentionRead,
     CalendarEvents,
-    Done,
     Object,
     Speaker,
     State,
@@ -177,8 +174,8 @@ def read_events(  # noqa: PLR0913, PLR0917 - what is read, from where, and how f
     except Exception as exc:  # noqa: BLE001 - a broken adapter is a refusal, never a free calendar
         msg = f"Reading your {adapter} calendar failed: {type(exc).__name__}"
         raise HeinzelError(msg) from None
-    if read.warnings and not read.complete and not read.events and read.chosen:
-        raise HeinzelError(read.warnings[0])
+    if read.warnings and read.none_read and not read.complete and not read.events and read.chosen:
+        raise HeinzelError(read.warnings[0])  # one that could be read and holds nothing counts: a meeting is cancelled
     return read.found(provider=adapter, home=home, at=now, until=window.until)
 
 
@@ -650,6 +647,8 @@ def _carry(  # noqa: PLR0913, PLR0917 - the approved draft's parts and who speak
     An approved stay-longer that was carried out adds the meeting it lengthened to `made`; so does one whose message
     nobody knows about, since asking again would send a second one. What may have gone out is not kept to be sent again.
 
+    A stay-longer that mails nobody and can't be kept was not done: what it tells others follows only after that.
+
     Raises:
         HeinzelError: If the stored state can't be read or written, and nothing went out.
     """
@@ -658,15 +657,27 @@ def _carry(  # noqa: PLR0913, PLR0917 - the approved draft's parts and who speak
     if deliver is not None:
         became = tried(service, lambda: deliver(draft))
     done, outcome = became.done, OUTCOME[draft.effect]
-    body: dict[str, JsonValue] = AttentionRead().model_dump(mode="json")
+    longer: list[Extension] = []
+
+    def save() -> dict[str, JsonValue]:
+        longer.clear()
+        with opened(clock(), act=True) as store:
+            _settled(found, store, item, draft, done, via, longer, writes or Writes())
+            return _body(found, store, clock(), writes, speaker)
+
     try:
-        with opened(clock()) as store:
-            _settled(found, store, item, draft, done, via, made, writes or Writes())
-            body = _body(found, store, clock(), writes, speaker)
+        body = within_moments(save)
     except HeinzelError:
-        if not done:
+        if done is False:
             raise
-        # It went out: nothing after it makes that an error, or it would be sent a second time.
+        # It went out, or may have: nothing after it makes that an error, or it would be sent a second time.
+        longer.clear()
+        body = AttentionRead().model_dump(mode="json")
+        if draft.act == "extend" and not draft.mail:
+            body |= {outcome: False, "error": NOT_KEPT, "unsure": False}
+            return AttentionAnswer(status=HTTPStatus.BAD_GATEWAY, body=body)
+    if made is not None:
+        made += longer
     body[outcome] = done
     if done:
         return AttentionAnswer(status=HTTPStatus.OK, body=body)
@@ -728,7 +739,7 @@ def _change(store: Store, item: Object, state: State, via: Via | None = None) ->
         update={"state": state.model_copy(update={"rev": state.rev + 1}), "seen": "", "draft": None}
     )
     if state.done is not None:
-        _history(store.folder, item.id, state.done, via)
+        history(store.folder, item.id, state.done, via)
 
 
 def _body(
@@ -778,17 +789,8 @@ def _current(
         record = record.model_copy(update={"touched": now})
     if item.done is not None and item.done.kind == "missed" and record.state.done is None:  # said once, so kept
         record = record.model_copy(update={"state": record.state.model_copy(update={"done": item.done})})
-        _history(store.folder, item.id, item.done)
+        history(store.folder, item.id, item.done)
     event = upcoming(day, now, item.id)
     store.records[item.id] = record = naming(record, event, day.provider)
     item = item.model_copy(update={"rev": record.state.rev})
     return _offered(longer_by(found, store, item, writes), item, event, now), event
-
-
-def _history(folder: Path, key: str, done: Done, via: Via | None = None) -> None:
-    """One line per finished object: its digest, how it ended and when, and who asked; no titles."""
-    descriptor = os.open(folder / "attention-history.jsonl", os.O_WRONLY | os.O_CREAT | os.O_APPEND, 0o600)
-    with os.fdopen(descriptor, "w", encoding="utf-8") as handle:
-        handle.write(
-            json.dumps({"id": key, "kind": done.kind, "at": done.at, **({} if via is None else {"via": via})}) + "\n"
-        )

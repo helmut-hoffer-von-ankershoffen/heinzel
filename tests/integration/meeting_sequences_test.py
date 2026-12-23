@@ -1473,3 +1473,18 @@ def test_an_act_from_a_card_read_now_is_never_refused(
     assert name in served["can"]
     minutes = {"minutes": 5} if name in {"extend", "late"} else {}
     assert world.act({"id": card["id"], "rev": card["rev"]}, name, **minutes).status_code == 200
+
+
+def test_a_calendar_that_never_answered_does_not_hide_a_cancellation_in_a_healthy_one(two: World) -> None:
+    """With 503 an app counts on to the cancelled meeting."""
+    two.failing = {"team"}
+    two.events, two.held = [_meeting("only", 0, 30)], {}
+    two.now = at(-5)
+    assert two.read()["next"]["title"] == "only"
+    two.events = []
+    answer = two.client.get("/api/_web/attention", headers=two.widget)
+    assert (answer.status_code, answer.json()["object"]) == (200, None)
+    assert answer.json()["unread"] == {"since": None, "every": False}  # and it says that one can't be read
+    two.failing = {"team", "work"}
+    two.now = at(60 * 13)  # nothing known of either any more
+    assert two.client.get("/api/_web/attention", headers=two.widget).status_code == 503

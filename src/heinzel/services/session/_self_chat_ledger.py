@@ -34,6 +34,21 @@ class SelfChatLedger:
         self._parts = tuple(parts)
         self._newer: dict[str, object] = {}
         """What a newer hz put into the file, as last read under the lock: whole parts, and entries by part."""
+        self._dropped = False
+
+    def unread(self, part: str) -> dict[str, object]:
+        """The entries of `part` this version can't read; ask inside `locked`.
+
+        Whoever keeps refusals has to: one left out there would allow what a person refused.
+        """
+        held = self._newer.get(part)
+        return dict(cast("dict[str, object]", held)) if part in self._parts and isinstance(held, dict) else {}
+
+    def drop_unread(self, part: str, key: str) -> None:
+        """Forget one of `unread` with the change being made inside `locked`: a person decided about it here."""
+        if key in self.unread(part):
+            cast("dict[str, object]", self._newer[part]).pop(key)
+            self._dropped = True
 
     @contextmanager
     def locked(self, *, change: bool = False) -> Generator[dict[str, dict[str, str]]]:
@@ -66,7 +81,7 @@ class SelfChatLedger:
                 if refused is not None and _entries(state) != before:
                     raise refused
                 # A live ask checks the owner every poll: rewriting an unchanged file each time is needless I/O.
-                if _entries(state) != before:
+                if _entries(state) != before or self._dropped:
                     self._write(state)
             finally:
                 fcntl.flock(handle, fcntl.LOCK_UN)
@@ -75,7 +90,7 @@ class SelfChatLedger:
         return {part: {} for part in self._parts}
 
     def _read(self) -> dict[str, dict[str, str]]:
-        self._newer = {}
+        self._newer, self._dropped = {}, False
         return load(
             self.path, f"The saved list {self.path.name}", self._parse, lambda: {part: {} for part in self._parts}
         )
