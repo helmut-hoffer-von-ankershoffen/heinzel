@@ -190,8 +190,8 @@ def selection(root: Path, base: str, *, mac: bool = False) -> tuple[list[str], l
             continue
         if not test.startswith("tests/e2e/"):
             tests.add(test)
-        elif lane := repo.lane_of(test):
-            lanes.add(lane)
+        else:
+            lanes.update(repo.lanes_of(test))
     verify(root, tests, changed, mac=mac)
     return sorted(tests), [lane for lane in ALL_LANES if lane in lanes], f"{len(changed)} changed file(s)"
 

@@ -1,0 +1,56 @@
+# Linux time per browser E2E file on GitHub's runners, in seconds: the sum of its tests' call times ("E2E end ...
+# seconds="), the median of six full runs of 22 and 23 December 2026 (51181605157, 51203043967, 51209160909,
+# 51211305316, 51218676597, 51220863940), 3 xdist workers. A test listed with its node id runs in another lane than the
+# rest of its file; the file's own entry is that rest.
+#
+# The rule (tests/unit/ci_e2e_lanes_test.py): the dearest browser lane costs at most `spread` more than the cheapest, as
+# a share of the dearest. A pull request waits for the slowest lane, and before this cut web-1 took twice as long as
+# web-2. A file without an entry counts as `unmeasured` seconds. When the rule fails, take the files' times from the
+# logs of a full run, then move a file to a cheaper lane (Makefile E2E_WEB_*_FILES).
+
+workers = 3
+spread = 0.1
+unmeasured = 30
+
+[seconds]
+"tests/e2e/about_plugins_test.py" = 15
+"tests/e2e/activity_doctor_test.py" = 75
+"tests/e2e/activity_share_test.py" = 35
+"tests/e2e/ai_access_install_ownership_test.py" = 27
+"tests/e2e/audio_visualizer_test.py" = 36
+"tests/e2e/auto_update_test.py" = 22
+"tests/e2e/calendar_event_detail_test.py" = 31
+"tests/e2e/channel_choice_browser_test.py" = 28
+"tests/e2e/chat_only_workshop_test.py" = 20
+"tests/e2e/chat_profile_color_test.py" = 11
+"tests/e2e/chrome_cookie_import_test.py" = 5
+"tests/e2e/connected_read_test.py" = 23
+"tests/e2e/connector_bindings_test.py" = 58
+"tests/e2e/daemon_browser_proof_test.py" = 54
+"tests/e2e/daemon_install_ui_test.py" = 23
+"tests/e2e/doctor_notice_recovery_test.py" = 4
+"tests/e2e/durable_five_minute_journey_test.py" = 22
+"tests/e2e/footer_panes_mobile_test.py" = 7
+"tests/e2e/from_claude_switch_test.py" = 31
+"tests/e2e/generic_agent_chat_test.py" = 159
+"tests/e2e/graphic_rows_test.py" = 30
+"tests/e2e/multi_documents_test.py" = 18
+"tests/e2e/onboarding_team_name_test.py" = 41
+"tests/e2e/plugin_view_style_test.py" = 5
+"tests/e2e/private_skill_mobile_test.py" = 7
+"tests/e2e/read_set_approval_prototype_test.py" = 17
+"tests/e2e/scheduled_connected_test.py" = 132
+"tests/e2e/scheduled_notification_review_test.py" = 71
+"tests/e2e/settings_unlisted_test.py" = 19
+"tests/e2e/source_suggestion_test.py" = 23
+"tests/e2e/sw_activation_bound_test.py" = 3
+"tests/e2e/template_scheduled_test.py" = 13
+"tests/e2e/view_form_submit_test.py" = 20
+"tests/e2e/web_chat_page_test.py" = 7
+"tests/e2e/web_durable_composer_test.py" = 13
+"tests/e2e/web_one_chat_test.py" = 9
+"tests/e2e/web_ui_test.py" = 477
+"tests/e2e/web_ui_test.py::test_a_paired_browser_reopens_signed_in_without_a_link_after_hz_ui_restarts" = 69
+"tests/e2e/web_ui_test.py::test_mobile_touch_viewports_keep_navigation_settings_and_chat_reachable" = 380
+"tests/e2e/web_ui_test.py::test_plugin_gallery_is_lazy_accessible_and_responsive_in_both_engines" = 80
+"tests/e2e/widget_detail_test.py" = 44
