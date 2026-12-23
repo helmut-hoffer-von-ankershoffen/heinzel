@@ -327,8 +327,12 @@ class ConfigService(ConfigEditor):
         if where is None:
             return
         key = f"{section}.{where}" if where else section
-        if where in names or not where:  # only what was typed just now is told with its value
+        held: list[object] = [value for name, value in table.items() if name not in names]
+        held += [value for name, value in os.environ.items() if name.upper().startswith(env_prefix(section))]
+        if (where in names or not where) and not _quotes(after[where]["msg"], held):  # only what was typed just now
             msg = f"Invalid value for {key}: {after[where]['msg']}"
+        elif where in names:
+            msg = f"Invalid value for {key}: it does not fit another setting of [{section}]"
         else:
             msg = f"With this change {key} would not be valid any more"
         if where in model.model_fields:
@@ -622,6 +626,19 @@ def _errors(
             found.setdefault(str(error["loc"][0]) if error["loc"] else "", dict(error))
         return found
     return {}
+
+
+QUOTED = 4
+"""A shorter text says nothing about whoever wrote it, and stands in any sentence."""
+
+
+def _quotes(said: str, held: object) -> bool:
+    """Whether a message holds a text of values that nobody typed just now: one can be a token."""
+    if isinstance(held, dict):
+        return _quotes(said, list(cast("dict[object, object]", held).values()))
+    if isinstance(held, list | tuple):
+        return any(_quotes(said, one) for one in cast("list[object]", held))
+    return isinstance(held, str) and len(held) >= QUOTED and held in said
 
 
 def _choices(schema: dict[str, Any]) -> list[Any]:
