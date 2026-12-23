@@ -29,6 +29,7 @@ import {
   useOperationRun,
   usePrimaryHost,
 } from "@/lib/operationRun";
+import { usePaneFocus } from "@/lib/paneFocus";
 import { cn } from "@/lib/utils";
 
 const PERSISTENT = new Set(["/system/daemon/install", "/system/daemon/uninstall"]);
@@ -366,7 +367,17 @@ export function OperationDialog() {
   useEffect(() => {
     if (primary && stage === "confirm" && quick) go();
   });
-  if (!primary || run.stage === "idle" || (quick && run.stage === "confirm")) return null;
+  const shown = primary && run.stage !== "idle" && !(quick && run.stage === "confirm");
+  // It places the focus itself, by its stage; this is for an Escape pressed while nothing in it has the focus.
+  usePaneFocus({
+    open: shown && !hidden,
+    pane: box,
+    onClose: () => {
+      if (run.stage !== "running") close();
+    },
+    into: "none",
+  });
+  if (!shown) return null;
   if (hidden) {
     return createPortal(
       <Button

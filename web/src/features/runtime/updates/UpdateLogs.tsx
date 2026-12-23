@@ -2,13 +2,14 @@
 // (zeqvc). The server keeps the file in its state folder; the page only ever reads its tail.
 import { useQuery } from "@tanstack/react-query";
 import { ScrollText, X } from "lucide-react";
-import { useState } from "react";
+import { useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import { keys } from "@/api/keys";
 import { token } from "@/api/token";
 import { PaneAction, PaneActions } from "@/components/PaneActions";
 import { t } from "@/i18n";
 import { useOverlayTarget } from "@/lib/overlayTarget";
+import { usePaneFocus } from "@/lib/paneFocus";
 
 async function readLog(signal?: AbortSignal): Promise<string> {
   const response = await fetch(
@@ -24,6 +25,8 @@ async function readLog(signal?: AbortSignal): Promise<string> {
 
 function LogDialog({ onClose }: Readonly<{ onClose: () => void }>) {
   const overlayTarget = useOverlayTarget();
+  const box = useRef<HTMLDivElement>(null);
+  usePaneFocus({ open: true, pane: box, onClose });
   const log = useQuery({
     queryKey: keys.web.autoUpdateLog,
     queryFn: ({ signal }) => readLog(signal),
@@ -32,10 +35,10 @@ function LogDialog({ onClose }: Readonly<{ onClose: () => void }>) {
   });
   return createPortal(
     <div
+      ref={box}
       role="dialog"
       aria-modal="true"
       aria-labelledby="update-log-title"
-      onKeyDown={(event) => event.key === "Escape" && onClose()}
       className="confirmation-dialog fixed z-(--layer-modal) max-h-[calc(var(--hz-viewport-height,100dvh)-2rem)] w-[min(40rem,calc(var(--hz-viewport-width,100vw)-2rem))] overflow-y-auto rounded-xl border border-border bg-popover p-4 text-sm shadow-xl"
     >
       <p id="update-log-title" className="font-medium">

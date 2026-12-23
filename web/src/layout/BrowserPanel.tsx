@@ -20,6 +20,7 @@ import { PaneAction } from "@/components/PaneActions";
 import { Button } from "@/components/ui/button";
 import { t } from "@/i18n";
 import { useNativeSurface } from "@/lib/nativeSurface";
+import { usePaneFocus } from "@/lib/paneFocus";
 import { refreshIcon, refreshName } from "@/lib/refreshFeedback";
 
 type BrowserTab = {
@@ -205,25 +206,21 @@ export function BrowserPanel({
   }, [active]);
   useEffect(() => {
     if (!toolsOpen) return;
-    overflowContent.current?.querySelector<HTMLButtonElement>("button:not(:disabled)")?.focus();
     const outside = (event: PointerEvent) => {
       if (!(event.target instanceof Node)) return;
       if (overflowButton.current?.contains(event.target) || overflowContent.current?.contains(event.target)) return;
       setToolsOpen(false);
     };
-    const dismissOnEscape = (event: KeyboardEvent) => {
-      if (event.key !== "Escape" || event.defaultPrevented) return;
-      event.preventDefault();
-      setToolsOpen(false);
-      overflowButton.current?.focus();
-    };
     document.addEventListener("pointerdown", outside);
-    document.addEventListener("keydown", dismissOnEscape);
-    return () => {
-      document.removeEventListener("pointerdown", outside);
-      document.removeEventListener("keydown", dismissOnEscape);
-    };
+    return () => document.removeEventListener("pointerdown", outside);
   }, [toolsOpen]);
+  usePaneFocus({
+    open: toolsOpen,
+    pane: overflowContent,
+    opener: overflowButton,
+    onClose: () => setToolsOpen(false),
+    into: "first",
+  });
   const native = bridge();
   const externalBrowser = externalBrowserLabel(state.externalBrowser);
   const tabs = state.tabs ?? [];

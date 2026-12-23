@@ -83,7 +83,7 @@ export function TimeZonePicker({ id, value, disabled, label, onChange }: Props) 
         <ChevronDown aria-hidden className="ml-auto size-4 shrink-0 text-icon" />
       </button>
       {open && (
-        <AnchoredPopover focusFirst anchor={trigger} className="w-72">
+        <AnchoredPopover into="first" onClose={() => setOpen(false)} anchor={trigger} className="w-72">
           <input
             role="combobox"
             aria-expanded
@@ -108,10 +108,6 @@ export function TimeZonePicker({ id, value, disabled, label, onChange }: Props) 
               } else if (event.key === "Enter") {
                 event.preventDefault();
                 take(matches[active]);
-              } else if (event.key === "Escape") {
-                event.stopPropagation();
-                setOpen(false);
-                trigger.current?.focus();
               }
             }}
             className="h-8 w-full rounded-lg bg-input px-2.5 text-sm outline-none focus:ring-1 focus:ring-ring"

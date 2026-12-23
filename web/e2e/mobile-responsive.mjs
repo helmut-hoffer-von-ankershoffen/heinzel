@@ -10,6 +10,7 @@ import { chromium, webkit } from "playwright-core";
 import ts from "typescript";
 import { openDetails } from "./chat-ready.mjs";
 import { contributePanel } from "./contributed-panel.mjs";
+import { dismissFooterPanes } from "./dismiss-panes.mjs";
 import { fetchOnce, ONE_CONNECTION } from "./fetch-once.mjs";
 import { reportMediaFailure, watchMedia } from "./media-diagnostics.mjs";
 import { exerciseNativeAudio } from "./native-audio.mjs";
@@ -355,33 +356,6 @@ async function assertChatKeepsPlace(page, name) {
   await page.evaluate(() => document.getElementById("mobile-earlier-messages")?.remove());
 }
 
-async function dismissFooterPane(page) {
-  // A footer pane can cover arbitrary viewport corners, and its accessible region name is content-dependent.
-  // Focus its own expanded trigger so Escape reaches the component's close handler without a coordinate click.
-  const footer = page.getByRole("contentinfo");
-  const controls = footer.locator("[aria-controls]");
-  for (let attempt = 0; attempt < 8; attempt++) {
-    let trigger;
-    let pane;
-    for (let index = 0; index < (await controls.count()); index++) {
-      const candidate = controls.nth(index);
-      const paneId = await candidate.getAttribute("aria-controls");
-      if (!paneId) continue;
-      const candidatePane = page.locator(`[id="${paneId}"]`);
-      if (await candidatePane.isVisible()) {
-        trigger = candidate;
-        pane = candidatePane;
-        break;
-      }
-    }
-    if (!trigger || !pane) return;
-    await trigger.focus();
-    await page.keyboard.press("Escape");
-    await pane.waitFor({ state: "hidden", timeout: 5000 });
-  }
-  assert.fail("Escape did not collapse every visible footer pane");
-}
-
 /**
  * Wait until the phone workspace's scroll position, its scroll height and the panel below the page are unchanged for
  * three consecutive animation frames: a smooth scroll, the panel follower and content still loading all move them.
@@ -418,7 +392,7 @@ async function showPage(page) {
   // Touch viewports can retain a hover target after a layout change. Move the mouse clear of the footer before
   // observing its panes; then wait for the safe-area/layout update to settle before sending a real touch tap.
   await page.mouse.move(3, 3);
-  await dismissFooterPane(page);
+  await dismissFooterPanes(page);
   const tab = page.getByRole("tab", { name: "Page", exact: true });
   if (!(await tab.isVisible())) return;
   await page.evaluate(() => {
@@ -1204,7 +1178,7 @@ try {
       const pane = await footerPane(page, id, label);
       await assertContained(page, pane, `${spec.name}: ${id}`);
       await page.screenshot({ path: join(shots, `mobile-${spec.name}-${id.slice(1)}.png`) });
-      await dismissFooterPane(page);
+      await dismissFooterPanes(page);
     }
     const updatePane = await footerPane(page, "@updates", "Everything is up to date · 0.7.30");
     await assertContained(page, updatePane, `${spec.name}: update pane`);
@@ -1212,7 +1186,7 @@ try {
     await updatePane.getByRole("button", { name: "Update anyway…", exact: true }).waitFor();
     await updatePane.getByText(/^Last installed:/).waitFor();
     await page.screenshot({ path: join(shots, `mobile-${spec.name}-updates.png`) });
-    await dismissFooterPane(page);
+    await dismissFooterPanes(page);
     updateAvailable = true;
     // The footer's label and its fit depend on this answer, so tap only once the footer shows it.
     const updateAnswered = page.waitForResponse("**/api/update-status");
@@ -1229,7 +1203,7 @@ try {
     );
     assert.equal(updateRequests, 0, `${spec.name}: inspecting the update must not start installation`);
     await page.screenshot({ path: join(shots, `mobile-${spec.name}-update-available.png`) });
-    await dismissFooterPane(page);
+    await dismissFooterPanes(page);
     updateAvailable = false;
     await page.goto(url);
     await page.getByRole("heading", { name: "Today" }).waitFor();
@@ -1354,7 +1328,7 @@ try {
     assert.ok(await topbar.isVisible(), `${spec.name}: header hidden with Chat selected`);
     const chatFooter = await footerPane(page, "@version", /^v/);
     await assertContained(page, chatFooter, `${spec.name}: footer in chat`);
-    await dismissFooterPane(page);
+    await dismissFooterPanes(page);
     assert.equal(await heinzelComposer.inputValue(), "A draft to keep.");
     await page
       .getByRole("tablist", { name: "Workspace panels" })
@@ -1375,7 +1349,7 @@ try {
     await terminal.getByRole("button", { name: "Leave full screen", exact: true }).click();
     const terminalFooter = await footerPane(page, "@version", /^v/);
     await assertContained(page, terminalFooter, `${spec.name}: footer after full screen`);
-    await dismissFooterPane(page);
+    await dismissFooterPanes(page);
     await terminal.getByRole("button", { name: "Close the terminal", exact: true }).click();
     await page.getByRole("button", { name: "Close the chat", exact: true }).first().click();
     await showPage(page);

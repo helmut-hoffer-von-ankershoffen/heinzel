@@ -194,13 +194,16 @@ def test_browser_fixture_refuses_unrelated_providers_before_import(environment, 
 
 
 @pytest.mark.timeout(600)
-def test_hz_ui_opens_the_app_and_it_shows_the_doctor_report(environment, tmp_path):
+@pytest.mark.parametrize("engine", ["chromium", "webkit"])
+def test_hz_ui_opens_the_app_and_it_shows_the_doctor_report(environment, tmp_path, engine):
+    """In Safari's engine too, which is also the Mac app's: there a click focuses no button by itself."""
     env, recorded = environment
     web_build.ensure_built()
     run = [sys.executable, str(REPO / "scripts" / "web_build.py")]
-    install = [*run, "exec", "playwright-core", "install", "chromium"]
+    install = [*run, "exec", "playwright-core", "install", engine]
     subprocess.run(install, cwd=REPO, check=True, timeout=scaled(600), capture_output=True)
     shots = Path(os.environ.get("HZ_SCREENSHOTS", tmp_path / "screenshots"))
+    shots = shots if engine == "chromium" else shots / engine
 
     ui = subprocess.Popen(
         [sys.executable, "-m", "heinzel", "ui", "serve", "--port", "0"],
@@ -219,7 +222,7 @@ def test_hz_ui_opens_the_app_and_it_shows_the_doctor_report(environment, tmp_pat
         assert url.startswith("http://127.0.0.1:")
         assert "#token=" in url
         driven = subprocess.run(
-            [*run, "exec", "node", "e2e/ui.mjs", url, str(shots)],
+            [*run, "exec", "node", "e2e/ui.mjs", url, str(shots), engine],
             cwd=REPO,
             capture_output=True,
             text=True,
@@ -252,6 +255,8 @@ def test_hz_ui_opens_the_app_and_it_shows_the_doctor_report(environment, tmp_pat
         "privateJsonParity": True,
         "removedProviderAbsent": True,
     }
+    # The footer's own checks: edges, overlaps, what stays and what is under More.
+    assert [sample["width"] for sample in result["footer"]] == [1440, 900, 640, 390, 360, 240]
 
 
 def _free_port() -> int:
@@ -1010,9 +1015,10 @@ def test_docked_media_stays_below_every_overlay_in_mounted_chromium(environment,
     } <= set(result["panes"])
     assert result["sameFrame"] is True
     assert result["playbackAdvanced"] is True
-    assert result["compactLayouts"][-2:] == [
+    assert result["compactLayouts"][-3:] == [
         {"width": 768, "bounded": True},
-        {"width": 390, "bounded": True},
+        {"width": 480, "bounded": True},
+        {"width": 390, "rail": False},
     ]
 
 
@@ -1368,14 +1374,6 @@ def test_local_chatgpt_sign_in_fits_phone_viewports(environment, tmp_path):
     run = [sys.executable, str(REPO / "scripts" / "web_build.py")]
     subprocess.run([*run, "exec", "playwright-core", "install", "webkit"], cwd=REPO, check=True, timeout=scaled(600))
     assert drive_ui_script(env, tmp_path, "chatgpt-sign-in.mjs") == {"engines": ["chromium", "webkit"]}
-
-
-@pytest.mark.timeout(600)
-def test_the_footer_keeps_its_rules_at_every_width_in_webkit(environment, tmp_path):
-    """The footer's own checks, which `ui.mjs` runs in Chromium: edges, overlaps, what stays and what is under More."""
-    env, _recorded = environment
-    result = drive_ui_script(env, tmp_path, "footer.mjs", engine="webkit", args=("webkit",))
-    assert [sample["width"] for sample in result["native"]] == [1440, 900, 640, 390, 360, 240]
 
 
 @pytest.mark.timeout(600)

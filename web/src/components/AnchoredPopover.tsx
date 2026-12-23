@@ -1,5 +1,7 @@
-// A dropdown that stays usable in the visible phone viewport, including inside scrolling dialogs and panels.
+// A dropdown that stays usable in the visible phone viewport, including inside scrolling dialogs and panels. With
+// `onClose` it takes the focus, Escape closes it and the focus goes back to its anchor (lib/paneFocus.ts).
 import { type ComponentPropsWithoutRef, type RefObject, useLayoutEffect, useRef, useState } from "react";
+import { usePaneFocus } from "@/lib/paneFocus";
 import { placePopover, popoverHeight } from "@/lib/placement";
 import { cn } from "@/lib/utils";
 import { watchViewport } from "@/lib/viewport";
@@ -7,14 +9,18 @@ import { watchViewport } from "@/lib/viewport";
 type Props = Omit<ComponentPropsWithoutRef<"div">, "style"> & {
   anchor: RefObject<HTMLElement | null>;
   side?: "above" | "below";
-  focusFirst?: boolean;
+  /** Closes it. Without it the list belongs to a field, which keeps the focus and the keys. */
+  onClose?: () => void;
+  /** Where the focus goes as it opens: the pane, its first control, or none while it is only a preview. */
+  into?: "first" | "pane" | "none";
   contentRef?: RefObject<HTMLDivElement | null>;
 };
 
 export function AnchoredPopover({
   anchor,
   side = "below",
-  focusFirst = false,
+  onClose,
+  into,
   contentRef,
   className,
   children,
@@ -60,10 +66,14 @@ export function AnchoredPopover({
       window.removeEventListener("scroll", update, true);
     };
   }, [anchor, side]);
-  useLayoutEffect(() => {
-    if (positioned && focusFirst)
-      pane.current?.querySelector<HTMLElement>("input,button,textarea,[tabindex]")?.focus({ preventScroll: true });
-  }, [positioned, focusFirst]);
+  usePaneFocus({
+    open: Boolean(onClose),
+    shown: positioned,
+    pane,
+    opener: anchor,
+    onClose: () => onClose?.(),
+    into,
+  });
   return (
     <div
       {...props}
