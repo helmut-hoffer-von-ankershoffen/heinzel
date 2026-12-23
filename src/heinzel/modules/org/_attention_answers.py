@@ -10,6 +10,8 @@ still says after `BRIDGE` what it said before, or a meeting that has moved. When
 from datetime import datetime, timedelta
 from typing import Literal
 
+from pydantic import BaseModel, Field
+
 from heinzel import Event
 from heinzel.modules.org._attention_store import Store
 from heinzel.services.core._attention import MOVED_FAR, UNKNOWN, CalendarEvents, Given, anchor_of
@@ -21,6 +23,14 @@ CLAIM = timedelta(minutes=3)
 FORGOTTEN = timedelta(days=400)
 """An answer to a meeting that never came into view is dropped after this long."""
 Answer = Literal["accepted", "tentative", "declined"]
+
+
+class CalendarAnswered(BaseModel):
+    """The answer an invitation has now."""
+
+    event: str = Field(description="The invitation's id.")
+    response: Literal["accepted", "tentative", "declined"] = Field(description="Your answer.")
+    written: bool = Field(description="Whether the calendar was written; false when it had this answer already.")
 
 
 type Said = tuple[str | None, int]

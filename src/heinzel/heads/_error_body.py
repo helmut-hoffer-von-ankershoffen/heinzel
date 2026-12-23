@@ -9,4 +9,5 @@ def error_body(exc: HeinzelError, *, private: bool) -> dict[str, str]:
         return {"error": SubscriptionUsageLimitError.message, "code": "subscription_usage_limit"}
     if isinstance(exc, NotSupportedError):
         return {"error": str(exc), "code": "not_supported", "capability": exc.capability, "method": exc.method}
-    return {"error": str(exc)}
+    code = getattr(exc, "code", None)
+    return {"error": str(exc), **({"code": code} if isinstance(code, str) else {})}

@@ -290,6 +290,14 @@ class Unread(_Record):
     every: bool = Field(default=True, description="Whether no calendar can be read, or only one of several.")
 
 
+class Blind(_Record):
+    """One calendar that can't be read now."""
+
+    id: str = Field(description="A digest that names it.")
+    title: str = Field(default="", description="Its name; empty when not even the list of calendars can be read.")
+    since: int | None = Field(default=None, description="When it was last read, in epoch seconds; null: never.")
+
+
 class AttentionRead(BaseModel):
     """What the countdown's read route serves."""
 
@@ -360,7 +368,11 @@ class CalendarEvents(BaseModel):
     kept: frozenset[str] = Field(
         default=frozenset(), description="Ids of the events a failing calendar held before: shown, never evidence."
     )
+    old: frozenset[str] = Field(
+        default=frozenset(), description="Those of them last read so long ago that nothing is sent or moved by them."
+    )
     unread: Unread | None = Field(default=None, description="Since when a calendar can't be read; null while all can.")
+    blind: list[Blind] = Field(default_factory=list[Blind], description="The calendars that can't be read now.")
     home: str | None = Field(
         default=None,
         description="Your IANA time zone, whose city places a meeting's room on a day without a working "

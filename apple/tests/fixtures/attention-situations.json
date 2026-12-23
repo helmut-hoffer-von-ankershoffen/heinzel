@@ -577,7 +577,10 @@
         "takes": 5,
         "people": 1,
         "late": 1,
-        "says": ""
+        "says": "",
+        "without": "",
+        "until": 0,
+        "key": ""
       },
       {
         "minutes": 10,
@@ -586,7 +589,10 @@
         "takes": 10,
         "people": 1,
         "late": 1,
-        "says": ""
+        "says": "",
+        "without": "",
+        "until": 0,
+        "key": ""
       },
       {
         "minutes": 15,
@@ -595,7 +601,10 @@
         "takes": 15,
         "people": 1,
         "late": 1,
-        "says": ""
+        "says": "",
+        "without": "",
+        "until": 0,
+        "key": ""
       }
     ],
     "extended": 0,
@@ -750,7 +759,10 @@
         "takes": 0,
         "people": 0,
         "late": 0,
-        "says": ""
+        "says": "",
+        "without": "",
+        "until": 0,
+        "key": ""
       },
       {
         "minutes": 10,
@@ -759,7 +771,10 @@
         "takes": 0,
         "people": 0,
         "late": 0,
-        "says": ""
+        "says": "",
+        "without": "",
+        "until": 0,
+        "key": ""
       },
       {
         "minutes": 15,
@@ -768,7 +783,10 @@
         "takes": 0,
         "people": 0,
         "late": 0,
-        "says": ""
+        "says": "",
+        "without": "",
+        "until": 0,
+        "key": ""
       }
     ],
     "extended": 0,
@@ -932,7 +950,10 @@
         "takes": 5,
         "people": 1,
         "late": 1,
-        "says": ""
+        "says": "",
+        "without": "",
+        "until": 0,
+        "key": ""
       },
       {
         "minutes": 10,
@@ -941,7 +962,10 @@
         "takes": 10,
         "people": 1,
         "late": 1,
-        "says": ""
+        "says": "",
+        "without": "",
+        "until": 0,
+        "key": ""
       },
       {
         "minutes": 15,
@@ -950,7 +974,10 @@
         "takes": 15,
         "people": 1,
         "late": 1,
-        "says": ""
+        "says": "",
+        "without": "",
+        "until": 0,
+        "key": ""
       }
     ],
     "extended": 0,
@@ -1053,7 +1080,10 @@
         "takes": 0,
         "people": 0,
         "late": 0,
-        "says": ""
+        "says": "",
+        "without": "",
+        "until": 0,
+        "key": ""
       },
       {
         "minutes": 10,
@@ -1062,7 +1092,10 @@
         "takes": 0,
         "people": 0,
         "late": 0,
-        "says": ""
+        "says": "",
+        "without": "",
+        "until": 0,
+        "key": ""
       },
       {
         "minutes": 15,
@@ -1071,7 +1104,10 @@
         "takes": 0,
         "people": 0,
         "late": 0,
-        "says": ""
+        "says": "",
+        "without": "",
+        "until": 0,
+        "key": ""
       }
     ],
     "extended": 0,
@@ -1174,7 +1210,10 @@
         "takes": 0,
         "people": 0,
         "late": 0,
-        "says": ""
+        "says": "",
+        "without": "",
+        "until": 0,
+        "key": ""
       },
       {
         "minutes": 10,
@@ -1183,7 +1222,10 @@
         "takes": 0,
         "people": 0,
         "late": 0,
-        "says": ""
+        "says": "",
+        "without": "",
+        "until": 0,
+        "key": ""
       },
       {
         "minutes": 15,
@@ -1192,7 +1234,10 @@
         "takes": 0,
         "people": 0,
         "late": 0,
-        "says": ""
+        "says": "",
+        "without": "",
+        "until": 0,
+        "key": ""
       }
     ],
     "extended": 0,
@@ -2198,7 +2243,10 @@
         "takes": 0,
         "people": 0,
         "late": 0,
-        "says": ""
+        "says": "",
+        "without": "",
+        "until": 0,
+        "key": ""
       },
       {
         "minutes": 10,
@@ -2207,7 +2255,10 @@
         "takes": 0,
         "people": 0,
         "late": 0,
-        "says": ""
+        "says": "",
+        "without": "",
+        "until": 0,
+        "key": ""
       },
       {
         "minutes": 15,
@@ -2216,7 +2267,10 @@
         "takes": 0,
         "people": 0,
         "late": 0,
-        "says": ""
+        "says": "",
+        "without": "",
+        "until": 0,
+        "key": ""
       }
     ],
     "extended": 0,

@@ -11,8 +11,13 @@ When the person extends meeting X through the countdown (any head: web, app, not
 
 Everything runs in one background thread after the extend was answered, each call waited for at most `WAIT` seconds,
 so it never holds up or fails the extend. Every outcome, sent, skipped with its reason or failed, is one structured
-event; a failure is also a notice. No titles reach the log, only outcomes and reasons.
+event; a failure is also a notice. No titles reach the log, only outcomes and reasons; of an adapter's error only its
+kind, since its words may hold an address or a title.
 """
+
+__lazy_modules__ = [
+    "heinzel.modules.org._outside_errors",
+]
 
 import hashlib
 import logging
@@ -25,6 +30,7 @@ from typing import Literal
 
 from heinzel import Event, EventChange, NoticeKind, Notifications
 from heinzel.kernel import Kernel
+from heinzel.modules.org._outside_errors import certain, kind, maybe
 from heinzel.services.core._logging import get_logger, log_event
 from heinzel.spec._text import clean_text
 
@@ -51,6 +57,8 @@ class Extension:
     me: str = ""
     following: Event | None = None
     """The one meeting it makes the person late for, as the countdown has it; none: nobody is told."""
+    left: frozenset[str] = frozenset()
+    """Ids of the meetings that stay as they are, since their calendar can't be read."""
 
 
 @dataclass(frozen=True)
@@ -147,7 +155,9 @@ def _moves(extension: Extension, upcoming: Event | None) -> tuple[list[Move], li
     running, until = extension.running, extension.until
     moves: list[Move] = []
     why: list[str] = []
-    if not running.organized_by_user:
+    if running.id in extension.left:
+        why.append("the running meeting's calendar can't be read")
+    elif not running.organized_by_user:
         why.append("you don't organize the running meeting")
     elif until <= running.end:
         why.append("the running meeting already ends at or after the new end")
@@ -201,10 +211,12 @@ def _send(notice: LateNotice, send: Send | None, tell: Tell, mail: Mail | None) 
     try:
         sent = send(notice.to, notice.text)
     except Exception as exc:  # noqa: BLE001 - a message never fails the extend
-        problem = " ".join(clean_text(str(exc)).split())[:200] or type(exc).__name__
-        log_event(_EVENTS, "org.countdown.extend.slack", level=logging.WARNING, outcome="failed", problem=problem)
+        log_event(_EVENTS, "org.countdown.extend.slack", level=logging.WARNING, outcome="failed", problem=kind(exc))
         # Slack may have it all the same: no mail beside it, so that nobody gets it twice.
-        _tell(tell, "Slack message not sent", f"Your next meeting wasn't told you're late: {problem}")
+        if certain(exc):
+            _tell(tell, "Slack message not sent", "Your next meeting wasn't told you're late: Slack can't do that.")
+        else:
+            _tell(tell, "Slack message not confirmed", f"To your next meeting, that you're late. {maybe('Slack', exc)}")
         return "none"
     if sent is None:
         log_event(_EVENTS, "org.countdown.extend.slack", outcome="skipped", reason="the person isn't found in Slack")
@@ -215,17 +227,21 @@ def _send(notice: LateNotice, send: Send | None, tell: Tell, mail: Mail | None) 
 
 def _mail(notice: LateNotice, tell: Tell, mail: Mail | None) -> Way:
     """The message as a mail, to someone Slack does not reach."""
-    problem = "no mail connector can send"
+    problem, unsure = "no mail connector can send", ""
     if mail is not None:
         try:
             if mail(notice):
                 log_event(_EVENTS, "org.countdown.extend.mail", outcome="sent")
                 return "mail"
-            problem = "the mail wasn't confirmed"
+            problem, unsure = "the mail wasn't confirmed", maybe("your mail")
         except Exception as exc:  # noqa: BLE001 - a message never fails the extend
-            problem = " ".join(clean_text(str(exc)).split())[:200] or type(exc).__name__
+            problem, unsure = kind(exc), "" if certain(exc) else maybe("your mail", exc)
     log_event(_EVENTS, "org.countdown.extend.mail", level=logging.WARNING, outcome="failed", problem=problem)
-    _tell(tell, "Message not sent", f"Your next meeting wasn't told you're late: not found in Slack, and {problem}")
+    if unsure:
+        _tell(tell, "Message not confirmed", f"To your next meeting, that you're late. {unsure}")
+    else:
+        said = "not found in Slack, and your mail could not take it"
+        _tell(tell, "Message not sent", f"Your next meeting wasn't told you're late: {said}.")
     return "none"
 
 
@@ -236,17 +252,16 @@ def _move(move: Move, update: Update | None, tell: Tell) -> None:
     try:
         update(move.event, move.change)
     except Exception as exc:  # noqa: BLE001 - a calendar change never fails the extend
-        problem = " ".join(clean_text(str(exc)).split())[:200] or type(exc).__name__
         log_event(
             _EVENTS,
             "org.countdown.extend.calendar",
             level=logging.WARNING,
             outcome="failed",
             meeting=move.which,
-            problem=problem,
+            problem=kind(exc),
         )
         what = "end" if move.which == "running" else "next meeting's start"
-        _tell(tell, "Calendar not updated", f"The {what} wasn't moved: {problem}")
+        _tell(tell, "Calendar not updated", f"The {what} may not have moved. Look in your calendar.")
         return
     log_event(_EVENTS, "org.countdown.extend.calendar", outcome="moved", meeting=move.which)
 

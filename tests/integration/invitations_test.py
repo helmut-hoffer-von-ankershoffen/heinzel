@@ -1,16 +1,18 @@
 """Invitations through the served routes: what pops up, the answer, later, the list, and what is kept (ADR 0190)."""
 
 import json
+import logging
 from datetime import timedelta
 
 import pytest
 
+from heinzel import HeinzelError
 from heinzel.modules.org import _invitation_service
 from heinzel.modules.org._attention_service import FEATURE
 from heinzel.modules.org._attention_store import opened
 from heinzel.modules.org._invitation_service import InvitationReads
 from heinzel.testing import scaled
-from tests.integration.web_attention_test import BOUNDARY, READ, TOKEN, World, _meeting
+from tests.integration.web_attention_test import BOUNDARY, OUTSIDE, READ, TOKEN, World, _meeting
 
 pytestmark = pytest.mark.integration
 
@@ -91,13 +93,20 @@ def test_declining_needs_that_the_person_saw_it(fresh):
     assert fresh.declined == ["supplier"]
 
 
-def test_a_refused_answer_claims_nothing_and_keeps_the_card(fresh):
+@pytest.mark.parametrize("raises", [HeinzelError, RuntimeError])
+def test_a_refused_answer_claims_nothing_and_keeps_the_card(fresh, caplog, raises):
+    caplog.set_level(logging.DEBUG)
     fresh.events = [invited("supplier", 120, 150)]
     shown = look(fresh, 3)
-    fresh.refuse = "the calendar said no"
+    fresh.refuse, fresh.raises = OUTSIDE, raises
     answer = fresh.act({"id": shown["invitations"][0]["id"], "rev": 0}, "accept")
     assert answer.status_code == 502
-    assert "the calendar said no" in answer.json()["error"]
+    error = answer.json()["error"]
+    assert error == "Your answer may have gone out. Look in your calendar before you answer again."
+    assert answer.json()["unsure"] is True
+    logged = caplog.text + "".join(str(record.__dict__) for record in caplog.records)
+    assert raises.__name__ in logged
+    assert "Salary round" not in logged + error
     assert "answered" not in answer.json()
     assert look(fresh, 6)["id"] == shown["id"], "still open"
 
@@ -192,3 +201,30 @@ def test_an_invitation_that_moved_since_it_was_seen_is_not_answered(fresh):
     assert fresh.declined == []
     now = look(fresh, 9)["invitations"][0]
     assert fresh.act(now | {"rev": 0}, "accept", start=now["start"], end=now["end"]).status_code == 200
+
+
+def test_the_calendar_is_read_again_for_an_answer(fresh):
+    fresh.events = [invited("supplier", 120, 150)]
+    item = look(fresh, 3)["invitations"][0]
+    seen = {"start": item["start"], "end": item["end"]}
+    fresh.events = [invited("supplier", 180, 210)]  # moved, and no screen asked since
+    refused = fresh.act({"id": item["id"], "rev": 0}, "accept", **seen)
+    assert (refused.status_code, refused.json()["error"]) == (409, "It moved meanwhile. Nothing was answered.")
+    fresh.events = []
+    gone = fresh.act({"id": item["id"], "rev": 0}, "decline", confirmed=True, **seen)
+    assert (gone.status_code, gone.json()["error"]) == (404, "That invitation is gone. Nothing was answered.")
+    assert fresh.declined == []
+
+
+@pytest.mark.parametrize(("minutes", "status", "answered"), [(1.5, 200, ["supplier"]), (2.5, 502, [])])
+def test_while_the_calendar_cannot_be_read_an_answer_waits(fresh, minutes, status, answered):
+    fresh.events = [invited("supplier", 120, 150)]
+    shown = look(fresh, 3)
+    item = shown["invitations"][0]
+    fresh.unreadable = True
+    fresh.now += timedelta(minutes=minutes)
+    answer = fresh.act({"id": item["id"], "rev": 0}, "decline", confirmed=True, start=item["start"], end=item["end"])
+    assert (answer.status_code, fresh.declined) == (status, answered)
+    if status != 200:
+        assert "can't be read right now" in answer.json()["error"]
+        assert answer.json()["invitation"]["id"] == shown["id"], "still on the card, to try again"

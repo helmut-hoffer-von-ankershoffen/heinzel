@@ -223,6 +223,9 @@ export function Draft({ state, title }: { state: MeetingState; title: string }) 
       {!pending.draft && price?.says && (
         <p className="text-sm whitespace-pre-line break-words">{t("calendar.card.atOnce", { what: price.says })}</p>
       )}
+      {!pending.draft && price?.without && (
+        <p className="text-sm whitespace-pre-line break-words text-warn">{price.without}</p>
+      )}
       <div className="flex flex-wrap gap-2">
         <Button
           type="button"
@@ -254,11 +257,13 @@ export function Status({ state, quiet = false }: { state: MeetingState; quiet?: 
     ? t("calendar.card.acting")
     : acts.problem === "changed"
       ? t("calendar.card.actChanged")
-      : acts.problem === "failed"
-        ? t("calendar.card.actFailed")
-        : acts.sent && !quiet
-          ? t("calendar.card.actSent")
-          : null;
+      : typeof acts.problem === "object" && acts.problem
+        ? acts.problem.said
+        : acts.problem === "failed"
+          ? t("calendar.card.actFailed")
+          : acts.sent && !quiet
+            ? t("calendar.card.actSent")
+            : null;
   if (!text) return null;
   return (
     <p role="status" className={cn("text-sm", acts.problem ? "text-warn" : "text-muted-foreground")}>

@@ -13,11 +13,13 @@ as pushes (ADR 0176).
 __lazy_modules__ = [
     "heinzel.modules.org._agenda",
     "heinzel.modules.org._attention_choosing",
+    "heinzel.modules.org._attention_consent",
     "heinzel.modules.org._attention_effects",
     "heinzel.modules.org._attention_notice",
     "heinzel.modules.org._attention_old",
     "heinzel.modules.org._attention_week",
     "heinzel.modules.org._extend_settings",
+    "heinzel.modules.org._outside_errors",
 ]
 
 import contextlib
@@ -36,16 +38,27 @@ from heinzel.kernel import KERNEL_SECTION, CapabilityView, feature_enabled
 from heinzel.modules.org._agenda import CALENDAR, Chosen, effective_selection
 from heinzel.modules.org._attention_answers import Answer, believe, claim, says, settle
 from heinzel.modules.org._attention_choosing import (
-    acted_on,
     back_to,
     day_of,
     go_to,
     go_to_if_asked,
+    inherited,
     late_by,
     named,
     on_its_own,
     said_which,
     settled,
+)
+from heinzel.modules.org._attention_consent import (
+    OUTCOME,
+    approvable,
+    as_shown,
+    asked_again,
+    at_once,
+    drafted,
+    left_by,
+    no_calendar,
+    unanswerable,
 )
 from heinzel.modules.org._attention_drafts import (
     Draft,
@@ -53,8 +66,6 @@ from heinzel.modules.org._attention_drafts import (
     able,
     addressed,
     answering,
-    compose,
-    longer,
     needs_draft,
 )
 from heinzel.modules.org._attention_effects import acted, approved
@@ -64,8 +75,9 @@ from heinzel.modules.org._attention_store import Record, Store, opened
 from heinzel.modules.org._attention_week import acted as week_acted
 from heinzel.modules.org._attention_week import note
 from heinzel.modules.org._extend_followup import Extension, Way
-from heinzel.modules.org._extend_preview import Longer
+from heinzel.modules.org._extend_preview import Longer, longer_by
 from heinzel.modules.org._extend_settings import meeting_settings
+from heinzel.modules.org._outside_errors import Outcome, Service, UnsureError, tried
 from heinzel.modules.org._steady import LastGood, read_steady
 from heinzel.services.core._attention import (
     AttentionAnswer,
@@ -103,8 +115,6 @@ AROUND = timedelta(hours=1)
 AHEAD = timedelta(days=2)
 """How far ahead it is read at most: what follows a meeting names the rest of today and tomorrow's first."""
 TOUCH = timedelta(hours=1)
-MOVED = 15 * 60
-"""A meeting whose start moved by at most this many seconds is still the same meeting to the person."""
 SAID = timedelta(minutes=1)
 """How long what went to others without a preview is said."""
 PUSH_POLL = timedelta(seconds=30)
@@ -161,17 +171,15 @@ def read_events(  # noqa: PLR0913, PLR0917 - what is read, from where, and how f
         now = clock()
         window = Window(since=now - AROUND, until=now + ahead)
         selection = effective_selection(adapter, None, choice)
-        events, warnings, chosen, complete, kept, unread = read_steady(calendar, window, adapter, selection, last, now)
+        read = read_steady(calendar, window, adapter, selection, last, now)
     except HeinzelError:
         raise
     except Exception as exc:  # noqa: BLE001 - a broken adapter is a refusal, never a free calendar
         msg = f"Reading your {adapter} calendar failed: {type(exc).__name__}"
         raise HeinzelError(msg) from None
-    if warnings and not complete and not events and chosen:
-        raise HeinzelError(warnings[0])
-    return CalendarEvents(
-        provider=adapter, events=events, home=home, at=now, complete=complete, kept=kept, unread=unread
-    )
+    if read.warnings and not read.complete and not read.events and read.chosen:
+        raise HeinzelError(read.warnings[0])
+    return read.found(provider=adapter, home=home, at=now)
 
 
 class _Request(BaseModel):
@@ -190,6 +198,9 @@ class _Request(BaseModel):
     """Join the other meeting at the same time, the object's `also`."""
     about: int | None = Field(default=None, ge=0)
     """With choose: the start the person was asked about (`overlap.start`), so that no other one is set aside."""
+    until: int | None = Field(default=None, ge=0)
+    key: str | None = Field(default=None, pattern=r"^[0-9a-f]{32}(:[0-9a-f]{8})*$", max_length=1024)
+    """With extend: what its price announced (`prices`), so that nothing else is done without a preview."""
 
     @model_validator(mode="after")
     def _fields_fit_the_act(self) -> Self:
@@ -204,6 +215,9 @@ class _Request(BaseModel):
             raise ValueError(msg)
         if self.about is not None and self.act != "choose":
             msg = "`about` belongs to choose"
+            raise ValueError(msg)
+        if (self.until is None) != (self.key is None) or (self.key is not None and self.act != "extend"):
+            msg = "`until` and `key` go together and belong to extend"
             raise ValueError(msg)
         if (self.draft is not None) != (self.act == "approve"):
             msg = "`draft` belongs to approve"
@@ -230,9 +244,9 @@ def _offered(plans: Longer, item: Object, event: Event | None, now: datetime) ->
     either = None
     if item.either is not None:
         either = row_for(item.mode, event, way.model_copy(update={"either": True}), can)
-    prices = plans.priced(now) if plain else item.prices
-    changes = {"choices": row, "can": permitted(row), "either": either, "followed": followed, "prices": prices}
-    return item.model_copy(update=changes)
+    changes = {"choices": row, "can": permitted(row), "either": either, "followed": followed}
+    item = item.model_copy(update=changes)
+    return item if needs_draft("extend", item) else item.model_copy(update={"prices": plans.priced(event, now)})
 
 
 def _seen(item: Object) -> str:
@@ -331,7 +345,14 @@ def serve_act(  # noqa: PLR0913, PLR0917 - the request's parts, who speaks and w
         request = _Request.model_validate_json(body)
     except ValidationError:
         return AttentionAnswer(status=HTTPStatus.BAD_REQUEST, body={"error": "The action is malformed"})
-    found = source()
+    try:
+        found = source()
+    except HeinzelError:
+        if request.act != "approve":
+            raise
+        return no_calendar()
+    if request.act == "approve" and found.provider is None:
+        return no_calendar()
     made: list[Extension] = []
     with opened(clock(), act=True) as store:
         if request.act == "travel":
@@ -363,21 +384,30 @@ def _raise(store: Store, name: str) -> None:
     store.records[name] = record.model_copy(update={"state": state})
 
 
-def answer_invitation(
-    source: Source, provider: str, event_id: str, response: Answer, respond: Callable[[], str | None]
+def answer_invitation(  # noqa: PLR0913, PLR0917 - which one, the answer and how it was seen
+    source: Source,
+    provider: str,
+    event_id: str,
+    response: Answer,
+    respond: Callable[[], str | None],
+    seen: tuple[int, int] | None = None,
 ) -> bool:
     """Answer an invitation beside the countdown (a card, an event's details); whether the calendar was written.
 
     Once the calendar took the answer nothing after it can fail: the organiser has it. The same answer again writes
-    nothing, and while another one is on its way a second is refused.
+    nothing, and while another one is on its way a second is refused. `seen` are its start and end as the person saw
+    them, in epoch seconds: one that moved since is not answered.
 
     Raises:
-        HeinzelError: If another answer is on its way, or the calendar refused or didn't confirm this one.
+        HeinzelError: If another answer is on its way, it moved, a Decline can't be checked against the calendar, or the
+            calendar refused or didn't confirm this one.
     """
     meeting, now = anchor_name(event_id, provider), clock()
     found: CalendarEvents | None = None
     with contextlib.suppress(HeinzelError):  # an unreadable calendar can still take an answer
         found = source()
+    if (why := unanswerable(found, event_id, response, seen)) is not None:
+        raise HeinzelError(why)
     with opened(now, act=True) as store:
         if found is not None:
             believe(store, found, now)
@@ -387,17 +417,13 @@ def answer_invitation(
         raise HeinzelError(msg)
     if held == "same":
         return False
-    done = False
-    try:
-        done = respond() == response
-    finally:
-        with contextlib.suppress(HeinzelError), opened(clock()) as store:
-            settle(store, meeting, done=done, now=clock())
-            if done:
-                _undecline(store, meeting, response)
-    if not done:
-        msg = "The calendar didn't confirm the answer. Look in the calendar before you try again."
-        raise HeinzelError(msg)
+    outcome = tried("your calendar", lambda: respond() == response)
+    with contextlib.suppress(HeinzelError), opened(clock()) as store:
+        settle(store, meeting, done=bool(outcome.done), now=clock())
+        if outcome.done:
+            _undecline(store, meeting, response)
+    if not outcome.done:
+        raise (HeinzelError if outcome.done is False else UnsureError)(outcome.said)
     return True
 
 
@@ -437,10 +463,19 @@ def _decide(  # noqa: PLR0913, PLR0917 - the request's parts and who speaks
     item, event = _current(found, store, now, writes, speaker)
     if said_which(day_of(found, store), store, item, request, now):
         return AttentionAnswer(status=HTTPStatus.OK, body=_body(found, store, now, writes, speaker))
+    about = (item, event)
     if item is None or item.id != request.id:
+        first = (item, event)
         item, event = _one_of(found, store, request, now, writes, speaker)
+        about = (item, event) if item is not None else first  # it moved: a new object, a new preview
         if item is not None and request.act == "join":  # the choice made it the one counted down to: go on with that
             request = request.model_copy(update={"id": item.id, "rev": item.rev})
+    if about[0] is not None and (request.act == "approve" or request.key is not None):
+        check = asked_again if request.act == "approve" else at_once
+        plans = longer_by(found, store, about[0], writes, left_by(store, request.draft))
+        again = check(found, store, about[0], about[1], request, now, plans)
+        if again is not None:
+            return again
     if item is None:
         return AttentionAnswer(status=HTTPStatus.NOT_FOUND, body={"error": "Not found"})
     if request.act == "late" and request.minutes not in {*USUAL, late_by(day_of(found, store), now, request.id)}:
@@ -451,8 +486,7 @@ def _decide(  # noqa: PLR0913, PLR0917 - the request's parts and who speaks
 def _approved(store: Store, item: Object, event: Event | None, plans: Longer, now: datetime) -> Draft | None:
     """The draft kept for `item`, ready to go out; None when it would do something else than the person was shown."""
     kept = store.records[item.id].draft
-    taken = None if kept is None else addressed(kept, event)
-    return None if taken is not None and taken.act == "extend" and not plans.still(taken, now) else taken
+    return None if kept is None or not as_shown(kept, item, event, now, plans) else addressed(kept, event)
 
 
 def _follow_plain(store: Store, plans: Longer, request: _Request, now: datetime, made: list[Extension] | None) -> None:
@@ -489,7 +523,7 @@ def _on(  # noqa: PLR0913, PLR0917 - the request's parts and who speaks
 ) -> AttentionAnswer | tuple[Object, Draft]:
     """Carry out `request` on the object it names, or refuse it; what an answer tells goes out after this."""
     item, event = about
-    plans = Longer(day_of(found, store), item, writes, found.kept)
+    plans = longer_by(found, store, item, writes, left_by(store, request.draft))
     taken = _approved(store, item, event, plans, now) if request.act == "approve" else None
     answer = _answer_of(request, taken)
     allowed = _allowed(item, event, request, taken)
@@ -504,11 +538,9 @@ def _on(  # noqa: PLR0913, PLR0917 - the request's parts and who speaks
     if taken is not None:
         # Out of the store before it is carried out: a retry or another device can't send it twice.
         store.records[item.id] = store.records[item.id].model_copy(update={"draft": None})
-    elif needs_draft(request.act, item) and (event is not None or request.act == "extend"):
-        if request.act == "extend" or event is None:
-            draft = longer(request.minutes or 0, item, event, now, plans)
-        else:
-            draft = compose(request.act, request.minutes, item, event, now)
+    elif needs_draft(request.act, item) and (
+        (draft := drafted(request.act, request.minutes, item, event, now, plans)) is not None
+    ):
         store.records[item.id] = store.records[item.id].model_copy(update={"draft": draft})
         body = AttentionRead(object=served(found, store, item, now)).model_dump(mode="json")
         return AttentionAnswer(status=HTTPStatus.OK, body={**body, "draft": draft.shown()})
@@ -537,7 +569,7 @@ def _one_of(  # noqa: PLR0913, PLR0917 - the request's parts and who speaks
         item, following = _current(found, store, now, writes, speaker)
         return (item, following) if following is not None and following.id == event.id else (None, None)
     item = on_its_own(day, store, event, now, speaker)
-    return _offered(Longer(day, item, writes, found.kept), item, event, now), event
+    return _offered(longer_by(found, store, item, writes), item, event, now), event
 
 
 def _allowed(item: Object, event: Event | None, request: _Request, taken: Draft | None) -> bool:
@@ -546,8 +578,8 @@ def _allowed(item: Object, event: Event | None, request: _Request, taken: Draft 
         return False
     if request.act == "approve":
         # Who may be told can change without a new revision: the draft's act must still be offered, and still tell.
-        current = taken is not None and taken.id == request.draft and taken.rev == item.rev and item.done is None
-        return current and taken is not None and taken.act in item.can and needs_draft(taken.act, item)
+        current = taken is not None and taken.id == request.draft and taken.rev == item.rev
+        return current and taken is not None and approvable(taken.act, item)
     if request.act not in item.can or (request.other is True and item.also is None):
         return False
     # A drafting or answering act without its meeting is never offered; it can't fall through to a silent change.
@@ -615,22 +647,17 @@ def _carry(  # noqa: PLR0913, PLR0917 - the approved draft's parts and who speak
 ) -> AttentionAnswer:
     """Carry out an approved draft, then record what became of it; claim it done only when the adapter said so.
 
-    An approved stay-longer that was carried out adds the meeting it lengthened to `made`.
+    An approved stay-longer that was carried out adds the meeting it lengthened to `made`; so does one whose message
+    nobody knows about, since asking again would send a second one. What may have gone out is not kept to be sent again.
 
     Raises:
         HeinzelError: If the stored state can't be read or written, and nothing went out.
     """
-    done, error = False, "Not done: this machine can't carry out the draft."
+    service: Service = "your mail" if draft.effect == "message" else "your calendar"
+    became = Outcome(done=False, said="Not done: this machine can't carry out the draft.")
     if deliver is not None:
-        try:
-            done = deliver(draft)
-        except HeinzelError as exc:
-            error = f"Not done: {exc}"
-        except Exception as exc:  # noqa: BLE001 - a write that broke off holds back no second one
-            error = f"Not confirmed: {type(exc).__name__}. Look whether it went out before you try again."
-        else:
-            error = "Not confirmed: the adapter didn't confirm it was done."
-    outcome = {"decline": "declined", "answer": "answered", "message": "sent"}[draft.effect]
+        became = tried(service, lambda: deliver(draft))
+    done, outcome = became.done, OUTCOME[draft.effect]
     body: dict[str, JsonValue] = AttentionRead().model_dump(mode="json")
     try:
         with opened(clock()) as store:
@@ -643,8 +670,8 @@ def _carry(  # noqa: PLR0913, PLR0917 - the approved draft's parts and who speak
     body[outcome] = done
     if done:
         return AttentionAnswer(status=HTTPStatus.OK, body=body)
-    body["error"] = error
-    if draft.effect != "answer":
+    body |= {"error": became.said, "unsure": done is None}
+    if draft.effect != "answer" and done is False:
         body["draft"] = draft.shown()
     return AttentionAnswer(status=HTTPStatus.BAD_GATEWAY, body=body)
 
@@ -654,36 +681,40 @@ def _settled(  # noqa: PLR0913, PLR0917 - the draft, what it was about and what 
     store: Store,
     item: Object,
     draft: Draft,
-    done: bool,
+    done: bool | None,
     via: Via,
     made: list[Extension] | None,
     writes: Writes,
 ) -> None:
-    """Record what became of a draft: its answer bridges until the calendar speaks, a failed one can go out again."""
+    """Record what became of a draft: its answer bridges until the calendar speaks, a failed one can go out again.
+
+    One nobody knows about (None) is gone; a stay-longer stands all the same.
+    """
     now, day = clock(), day_of(found, store)
     event = next((event for event in found.events if event.id == draft.event), None)
     if done:
         settled(day, store, draft.event)
     if draft.effect != "message":
-        settle(store, anchor_name(draft.event, day.provider), done=done, now=now)
+        settle(store, anchor_name(draft.event, day.provider), done=bool(done), now=now)
     record = store.records.get(item.id)
     if record is None:
         return
-    if not done:
-        if record.draft is None and draft.effect != "answer":
+    if not done and (done is False or draft.act != "extend"):
+        if done is False and record.draft is None and draft.effect != "answer":
             # For the revision it is shown with now, so that sending it again works.
             again = draft.model_copy(update={"rev": record.state.rev})
             store.records[item.id] = record.model_copy(update={"draft": again})
         return
     state = resolved(day_of(found, store), now, record.state)
     after = towards(approved(item, state, draft, now), event, day.provider)
+    after = after if done else after.model_copy(update={"told": state.told})
     if draft.also:
         after = after.model_copy(update={"followed": int(now.timestamp()), "way": None})
     _change(store, item, after, via)
     if draft.act == "extend":
         week_acted(store, day, item.id, "extend", None, now)
     if draft.act == "extend" and made is not None and after.target is not None:
-        extension = Longer(day, item, writes, found.kept).until(after.target, now)
+        extension = longer_by(found, store, item, writes, draft.left).until(after.target, now)
         if extension is not None:
             made.append(extension)
 
@@ -732,19 +763,17 @@ def _current(
     seen = _seen(item)
     record = store.records.get(item.id)
     if record is None:
-        name, start = anchor(day, now, item.id) or (
-            "",
-            0,
-        )
+        name, start = anchor(day, now, item.id) or ("", 0)
         store.records[item.id] = Record(state=State(id=item.id), seen=seen, touched=now, anchor=name, start=start)
-        if _inherited(store.records, item.id):
+        if inherited(store.records, item.id):
             return _current(found, store, now, writes, speaker)  # planned again, with what the person had set
         record = store.records[item.id]
     elif record.seen != seen:
-        # An empty `seen` follows an action, which has raised `rev` itself. A draft is for one revision only.
+        # An empty `seen` follows an action, which has raised `rev` itself. A draft is for one revision only: it stays,
+        # so that approving it shows what it would say now (`_attention_consent`).
         rev = record.state.rev + bool(record.seen)
         state = record.state.model_copy(update={"rev": rev})
-        record = record.model_copy(update={"state": state, "seen": seen, "touched": now, "draft": None})
+        record = record.model_copy(update={"state": state, "seen": seen, "touched": now})
     elif now - record.touched > TOUCH:
         record = record.model_copy(update={"touched": now})
     if item.done is not None and item.done.kind == "missed" and record.state.done is None:  # said once, so kept
@@ -753,37 +782,7 @@ def _current(
     event = upcoming(day, now, item.id)
     store.records[item.id] = record = naming(record, event, day.provider)
     item = item.model_copy(update={"rev": record.state.rev})
-    return _offered(Longer(day_of(found, store), item, writes, found.kept), item, event, now), event
-
-
-def _inherited(records: dict[str, Record], key: str) -> bool:
-    """Move mute, skip and a told time to the new record `key` from the record of the same meeting before it moved.
-
-    An object's id holds its meeting's start, so a moved meeting is a new object. Its draft and anything it finished
-    stay behind: the old record is dropped, so the latest answer is the one that travels.
-    """
-    new = records[key]
-    old = next(
-        (
-            name
-            for name, record in records.items()
-            if name != key
-            and new.anchor
-            and record.anchor == new.anchor
-            and abs(record.start - new.start) <= MOVED
-            and record.state.done is None
-            and acted_on(record.state)
-        ),
-        None,
-    )
-    if old is None:
-        return False
-    moved = records.pop(old)
-    state = moved.state
-    kept = {"id": key, "rev": state.rev + 1, "target": state.target if state.told else None}
-    before = {"next_anchor": moved.next_anchor, "next_start": moved.next_start}
-    records[key] = new.model_copy(update={"state": state.model_copy(update=kept), **before})
-    return True
+    return _offered(longer_by(found, store, item, writes), item, event, now), event
 
 
 def _history(folder: Path, key: str, done: Done, via: Via | None = None) -> None:

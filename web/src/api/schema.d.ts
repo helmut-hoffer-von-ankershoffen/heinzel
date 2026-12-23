@@ -14999,6 +14999,12 @@ export interface components {
              */
             costs: "nothing" | "waits" | "focus" | "own" | "away";
             /**
+             * Key
+             * @description A digest of what goes out and moves with it. A stay-longer without a preview sends it back with `until`, and is made only while it would still do the same.
+             * @default
+             */
+            key: string;
+            /**
              * Late
              * @description How many meetings become late, the ones after the first included.
              * @default 0
@@ -15032,6 +15038,18 @@ export interface components {
              * @description What it costs, by title.
              */
             title?: string | null;
+            /**
+             * Until
+             * @description The new end, in epoch seconds, as it is shown; 0 where a preview comes.
+             * @default 0
+             */
+            until: number;
+            /**
+             * Without
+             * @description Which calendars can't be read, and what a stay-longer leaves alone for that.
+             * @default
+             */
+            without: string;
         };
         /**
          * ProcessActivity
@@ -21710,6 +21728,11 @@ export interface components {
              */
             confirmed: boolean;
             /**
+             * End
+             * @description Its end as you saw it: one that moved is not answered.
+             */
+            end?: number | null;
+            /**
              * Event
              * @description The invitation's id, one occurrence.
              */
@@ -21720,6 +21743,11 @@ export interface components {
              * @enum {string}
              */
             response: "accepted" | "tentative" | "declined";
+            /**
+             * Start
+             * @description Its start as you saw it, in epoch seconds.
+             */
+            start?: number | null;
         };
         /** org_calendar_choose_Input */
         org_calendar_choose_Input: {

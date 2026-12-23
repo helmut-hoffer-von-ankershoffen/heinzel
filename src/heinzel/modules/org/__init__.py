@@ -11,12 +11,13 @@ __lazy_modules__ = [
     "heinzel.modules.org._extend_run",
     "heinzel.modules.org._extend_settings",
     "heinzel.modules.org._meeting_beside",
+    "heinzel.modules.org._outside_errors",
     "heinzel.modules.org._reminder_service",
     "heinzel.modules.org._reminder_worker",
 ]
 
 from collections.abc import Callable, Mapping
-from datetime import date, datetime, time, timedelta
+from datetime import UTC, date, datetime, time, timedelta
 from http import HTTPStatus
 from typing import Annotated, Any, Literal
 
@@ -59,7 +60,9 @@ from heinzel.modules.org._agenda import (
     read_week,
     status_item,
 )
+from heinzel.modules.org._attention_answers import CalendarAnswered
 from heinzel.modules.org._attention_drafts import Draft, Writes
+from heinzel.modules.org._attention_service import AHEAD as READ_AHEAD
 from heinzel.modules.org._attention_service import (
     Via,
     answer_invitation,
@@ -85,6 +88,7 @@ from heinzel.modules.org._meeting_beside import cards, marked
 from heinzel.modules.org._meetings import MeetingCards, Now
 from heinzel.modules.org._meetings_cache import Loaders, MeetingsCache
 from heinzel.modules.org._models import ROLES, OrgSettings, Profile
+from heinzel.modules.org._outside_errors import posted
 from heinzel.modules.org._profile import ProfileService, ask_profile
 from heinzel.modules.org._reminder_maintenance import CalendarMaintenance
 from heinzel.modules.org._reminder_service import Profile as ReminderProfile
@@ -334,13 +338,11 @@ def _answer(kernel: Kernel, view: CapabilityView, body: str, via: Via) -> Attent
             return kernel.call(attention_respond, event=draft.event, response=response).response == response
         if not draft.mail:
             return True  # a stay-longer that mails nobody: what it does for others follows once it stands
-        if not draft.addresses:
-            return False
         sent = kernel.call(attention_send, to=draft.addresses, subject=draft.subject, text=draft.text)
         return bool(sent)
 
     found, around = _invited(kernel, view)
-    if (said := answer_invited(found, body, around, lambda: kernel.call(attention_events), respond)) is not None:
+    if (said := answer_invited(found, body, around, lambda: kernel.call(invitation_events), respond)) is not None:
         if "answered" in said.body:
             _told(kernel, calendar=True)
         return said
@@ -405,8 +407,7 @@ def attention_web_act(
 )
 def attention_send(mail: Mail, to: list[str], subject: str, text: str) -> str:
     """Send the approved countdown message to the meeting's organiser or guests; the sent message's id."""
-    drafted = mail.create_draft(MailDraft(to=to, subject=subject, text=text))
-    return mail.send_draft(drafted.id, drafted.content.message.id).id
+    return posted(mail, to, subject, text)
 
 
 # What an extend does to the calendar when `org.countdown.extend_updates_calendar` is on (ADR 0185): only the follow-up
@@ -638,14 +639,6 @@ def calendar_working_location(
     return calendar.set_working_location(day, location)
 
 
-class CalendarAnswered(BaseModel):
-    """The answer an invitation has now."""
-
-    event: str = Field(description="The invitation's id.")
-    response: Literal["accepted", "tentative", "declined"] = Field(description="Your answer.")
-    written: bool = Field(description="Whether the calendar was written; false when it had this answer already.")
-
-
 # The person's own click on Accept, Maybe or, after a preview, Decline confirms it (ADR 0059); never an agent.
 @module.operation(
     name="calendar-answer",
@@ -665,6 +658,8 @@ def calendar_answer(  # noqa: PLR0913, PLR0917 - the injected lets and the answe
     confirmed: Annotated[
         bool, Field(description="Needed to decline: the person saw what the organiser will get, and confirmed it.")
     ] = False,
+    start: Annotated[int | None, Field(description="Its start as you saw it, in epoch seconds.")] = None,
+    end: Annotated[int | None, Field(description="Its end as you saw it: one that moved is not answered.")] = None,
 ) -> CalendarAnswered:
     """Answer one invitation; its organiser hears from the calendar.
 
@@ -675,12 +670,14 @@ def calendar_answer(  # noqa: PLR0913, PLR0917 - the injected lets and the answe
         msg = "Confirm first that you decline: the organiser gets your answer."
         raise HeinzelError(msg)
     provider = view.serves(CALENDAR)[0] or ""
+    far = start is not None and start > (datetime.now(UTC) + READ_AHEAD).timestamp()
     written = answer_invitation(
-        lambda: kernel.call(attention_events),
+        lambda: kernel.call(invitation_events if far else attention_events),
         provider,
         event,
         response,
         lambda: calendar.respond(event, response).response,
+        None if start is None or end is None else (start, end),
     )
     _told(kernel, calendar=True)
     return CalendarAnswered(event=event, response=response, written=written)
@@ -790,6 +787,7 @@ __all__ = [
     "ROLES",
     "Agenda",
     "Config",
+    "MailDraft",
     "OrgSettings",
     "Profile",
     "ProfileService",

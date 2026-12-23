@@ -37,6 +37,10 @@ final class Host: @unchecked Sendable {
     var hideTitles: Bool?
     var invitation: AttentionInvitations?
     var refuses = false
+    /// No calendar can be read: what hz says to every act then.
+    var unread: String?
+    /// The approved message was handed over and nobody knows whether it went out.
+    var unsure = false
     var inCall = false
     var callChecks = 0
     /// How often a model began to talk to hz, and how many reads it got.
@@ -91,6 +95,10 @@ final class Host: @unchecked Sendable {
             let signed = request.value(forHTTPHeaderField: "Heinzel-Signature") != nil
             precondition(signed != viaSession, viaSession ? "a session act carries no device signature" : "unsigned act")
             acts.append(act)
+            if let unread {
+                let data = Data(#"{"v": 1, "error": "\#(unread)"}"#.utf8)
+                return (data, HTTPURLResponse(url: request.url!, statusCode: 503, httpVersion: nil, headerFields: nil)!)
+            }
             if let failWith {
                 return (Data("{}".utf8), HTTPURLResponse(url: request.url!, statusCode: failWith, httpVersion: nil, headerFields: nil)!)
             }
@@ -117,13 +125,14 @@ final class Host: @unchecked Sendable {
         let act = request.httpBody == nil ? "" : acts.last?["act"] as? String ?? ""
         let approving = act == "approve"
         let status = approving ? approval.status : actStatus
-        let asks = ["late", "decline", "extend"].contains(act) || (act == "onmyway" && tellsOnMyWay)
-            || (approving && status != 200)
+        let asks = ["late", "decline"].contains(act) || (act == "onmyway" && tellsOnMyWay)
+            || (act == "extend" && (status == 502 || object?.choice(.extend)?.tells == true)) || (approving && status != 200 && !unsure)
         // hz answers a message about one of several meetings with that meeting, not with the countdown.
         let about = asks && acts.last?["id"] as? String != object?.id ? other ?? object : object
         let data = try JSONEncoder().encode(AttentionResponse(
-            v: 1, object: about, running: running, coming: coming, asked: asked, overlap: overlap, hideTitles: hideTitles, invitation: request.httpBody == nil ? invitation : nil, draft: asks ? draft : nil, sent: approving ? approval.sent : nil,
-            error: status == 502 ? "Not done: invented refusal." : nil))
+            v: 1, object: about, running: running, coming: coming, asked: asked, overlap: overlap, hideTitles: hideTitles, invitation: request.httpBody == nil ? invitation : nil, draft: asks ? draft : nil, sent: approving && !unsure ? approval.sent : nil,
+            error: status == 502 ? unsure ? "It may have been sent. Look in Sent." : "Not done: invented refusal." : nil,
+            unsure: status == 502 ? unsure : nil))
         return (data, HTTPURLResponse(url: request.url!, statusCode: status, httpVersion: nil, headerFields: nil)!)
     }
 }
@@ -214,6 +223,7 @@ struct CountdownPanelTests {
         await whichOne()
         await veils()
         await invites()
+        await askedAgain()
         answers()
         gap()
         await onMyWay()
@@ -1027,6 +1037,79 @@ struct CountdownPanelTests {
         precondition(written(own).allSatisfy { !$0.contains("Supplier") })
     }
 
+    /// hz does not send what it would not say again: the new message stands there at once, with why, and nothing is lost.
+    @MainActor
+    static func askedAgain() async {
+        func message(_ id: String, _ text: String) -> AttentionDraft { AttentionDraft(id: id, to: "a guest", text: text, effect: .message) }
+        host.draft = message("d-1", "I'm running 5 min late for Supplier review.")
+        let late = model(Fixture.object(.free), at: -2)
+        await late.preview(.late)
+        await late.pick(5)
+        precondition(late.draft?.id == "d-1")
+        // The meeting moved: another object, and another message.
+        host.approval = (502, false)
+        host.draft = message("d-2", "I'm running 3 min late for Supplier review.")
+        host.object = AttentionObject(id: "b1b2c3d4e5f60718", rev: 1, mode: .free, target: Fixture.target + 120, nextStart: Fixture.target + 120,
+                                      next: .init(title: "Supplier review"), speaker: .init(name: "Mina", hat: "#0f766e"),
+                                      told: false, muted: false, skip: false, can: ["late", "mute", "skip"])
+        await late.send()
+        precondition(late.choice == .late && late.minutes == 5 && late.draft?.id == "d-2" && late.object?.id.hasPrefix("b1") == true)
+        precondition(late.problem == "Not done: invented refusal.", "hz's own words")
+        host.approval = (200, true)
+        await late.send()
+        precondition(host.approved == ["d-1", "d-2"] && late.choice == nil)
+        // No calendar can be read: the words, and the same message for another try.
+        let unread = model(Fixture.object(.free), at: -2)
+        await unread.preview(.late)
+        host.unread = "Your calendar can't be read right now. Nothing was sent or changed. Try again."
+        await unread.send()
+        precondition(unread.problem == host.unread && unread.choice == .late && unread.draft?.id == "d-2" && unread.object != nil)
+        host.unread = nil
+        await unread.send()
+        precondition(host.approved == ["d-2", "d-2"] && unread.choice == nil)
+        // One that was to go out at once, and does something else by now: shown, then sent.
+        var plain = Fixture.object(.meetFollow)
+        plain.choices = [.init(.gonext, "gonext"), .init(.extend, "stay")]
+        plain.prices = [.init(minutes: 5, costs: "waits", says: "Slack, to Ada: late.", until: Fixture.target + 330,
+                              key: String(repeating: "a", count: 32))]
+        let longer = model(plain, at: 0.5)
+        await longer.preview(.extend)
+        precondition(!longer.tells && longer.draft == nil && host.acts.isEmpty, "the line is enough")
+        precondition(longer.object?.end(longer: 5, now: time.now) == Date(timeIntervalSince1970: Double(Fixture.target + 330)))
+        host.actStatus = 502
+        host.draft = message("d-4", "Slack, to Bo: late.")
+        await longer.send()
+        precondition(host.acts.last?["until"] as? Int == Fixture.target + 330 && (host.acts.last?["key"] as? String)?.count == 32)
+        precondition(longer.tells && longer.draft?.id == "d-4" && longer.choice == .extend && longer.problem != nil)
+        host.actStatus = 200
+        await longer.send()
+        precondition(host.approved == ["d-4"] && longer.choice == nil && longer.draft == nil)
+        await longer.preview(.extend)
+        await longer.pick(5)
+        precondition(!longer.tells, "another number of minutes is a new line")
+        // A calendar that can't be read is named before the click.
+        plain.prices![0].without = "Without the calendar \"Team\": it can't be read."
+        precondition(plain.aside(longer: 5, end: "11:10").line.hasSuffix("New end 11:10.\nWithout the calendar \"Team\": it can't be read."))
+        precondition(!plain.veiled(.shared, opened: false).aside(longer: 5, end: "11:10").line.contains("Team"))
+        // It may have gone out: the words say where to look, and no button sends it again.
+        let maybe = model(Fixture.object(.free), at: -2)
+        await maybe.preview(.late)
+        (host.approval, host.unsure) = ((502, false), true)
+        await maybe.send()
+        precondition(maybe.draft == nil && maybe.choice == nil && maybe.problem == "It may have been sent. Look in Sent.")
+        (host.approval, host.unsure) = ((200, true), false)
+        // The same for one of several.
+        let which = await asked("chosen")
+        let aside = which.question!.options.first(where: \.unsettled)!
+        await which.press(aside.row.first { $0.known == .late }!, on: aside)
+        host.approval = (502, false)
+        host.other = Fixture.object(.free, target: aside.start)
+        host.draft = message("d-3", "I'm running 20 min late for Budget round.")
+        await which.sendOption(aside)
+        precondition(which.optionDraft?.draft.id == "d-3" && which.optionDraft?.act == .late)
+        (host.approval, host.other, host.draft, host.overlap) = ((200, true), nil, nil, nil)
+    }
+
     static func invite(_ id: String = "e1", _ changes: (inout AttentionInvitation) -> Void = { _ in }) -> AttentionInvitation {
         var item = AttentionInvitation(
             id: id, kind: "new", title: "Supplier review", start: Fixture.target + 7200, end: Fixture.target + 9000,
@@ -1101,7 +1184,7 @@ struct CountdownPanelTests {
         refused.answer(.decline, refused.invitation!)
         await until("the refusal is said") { refused.answered != nil }
         precondition(host.acts.last?["confirmed"] as? Bool == true && refused.answered?.words == "Not done: the calendar refused.")
-        precondition(refused.invited != nil, "still open")
+        precondition(refused.invited != nil && refused.declining?.id == "e1", "still open, its preview too")
         host.refuses = false
 
         // The preview stays with the invitation it was opened for, whatever hz puts first.

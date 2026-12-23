@@ -49,6 +49,7 @@
 "integration/apple_workspace_starter_test.py" = 0.1
 "integration/apple_workspace_switch_pages_test.py" = 0.1
 "integration/approval_journal_process_test.py" = 0.8
+"integration/approve_what_was_shown_test.py" = 21.7
 "integration/auto_update_real_uv_test.py" = 65.6
 "integration/bookmark_reorder_test.py" = 3.5
 "integration/calendar_reminder_fixture_test.py" = 0.8
@@ -281,6 +282,7 @@
 "integration/apple_workspace_starter_test.py" = 1.0
 "integration/apple_workspace_switch_pages_test.py" = 6.0
 "integration/approval_journal_process_test.py" = 0.8
+"integration/approve_what_was_shown_test.py" = 21.7
 "integration/auto_update_real_uv_test.py" = 65.6
 "integration/bookmark_reorder_test.py" = 3.5
 "integration/calendar_reminder_fixture_test.py" = 0.8

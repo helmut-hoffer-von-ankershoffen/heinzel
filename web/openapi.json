@@ -17309,6 +17309,12 @@
             "title": "Costs",
             "type": "string"
           },
+          "key": {
+            "default": "",
+            "description": "A digest of what goes out and moves with it. A stay-longer without a preview sends it back with `until`, and is made only while it would still do the same.",
+            "title": "Key",
+            "type": "string"
+          },
           "late": {
             "default": 0,
             "description": "How many meetings become late, the ones after the first included.",
@@ -17349,6 +17355,18 @@
             ],
             "description": "What it costs, by title.",
             "title": "Title"
+          },
+          "until": {
+            "default": 0,
+            "description": "The new end, in epoch seconds, as it is shown; 0 where a preview comes.",
+            "title": "Until",
+            "type": "integer"
+          },
+          "without": {
+            "default": "",
+            "description": "Which calendars can't be read, and what a stay-longer leaves alone for that.",
+            "title": "Without",
+            "type": "string"
           }
         },
         "required": [
@@ -28997,6 +29015,18 @@
             "title": "Confirmed",
             "type": "boolean"
           },
+          "end": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Its end as you saw it: one that moved is not answered.",
+            "title": "End"
+          },
           "event": {
             "description": "The invitation's id, one occurrence.",
             "maxLength": 1024,
@@ -29013,6 +29043,18 @@
             ],
             "title": "Response",
             "type": "string"
+          },
+          "start": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Its start as you saw it, in epoch seconds.",
+            "title": "Start"
           }
         },
         "required": [

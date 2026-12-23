@@ -508,7 +508,13 @@ export const savedText = (saved: SchemaSaved) =>
   saved.people > 1
     ? t("calendar.saved", { minutes: saved.minutes, people: peopleText(saved.people) })
     : t("calendar.saved.alone", { minutes: saved.minutes });
-type AttentionAnswer = { status: number; body: { error?: string; draft?: Draft; object?: { rev: number } | null } };
+type AttentionAnswer = {
+  status: number;
+  /** `unsure`: it was handed over and nobody knows whether it went out, so no button sends it again. */
+  body: { error?: string; draft?: Draft; object?: { id: string; rev: number } | null; unsure?: boolean };
+};
+/** What went wrong with an act: a word of ours, or why nothing was sent, in the server's own words. */
+export type Problem = "failed" | "changed" | { said: string };
 
 async function webAct(request: Record<string, unknown>): Promise<AttentionAnswer> {
   const response = await fetch(
@@ -535,7 +541,7 @@ export function useCountdownActs(cards: MeetingCards | undefined) {
   const [pending, setPending] = useState<Pending | null>(null);
   const [on, setOn] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
-  const [problem, setProblem] = useState<"failed" | "changed" | null>(null);
+  const [problem, setProblem] = useState<Problem | null>(null);
   const [sent, setSent] = useState(false);
   const host = attentionHost() !== null;
   const countdown = cards?.countdown ?? null;
@@ -547,8 +553,9 @@ export function useCountdownActs(cards: MeetingCards | undefined) {
     try {
       const answer = await webAct(request);
       if (answer.status === 409) setProblem("changed");
-      else if (answer.status !== 200) setProblem("failed");
-      return answer.status === 200 ? answer : null;
+      else if (answer.status !== 200)
+        setProblem([502, 503].includes(answer.status) && answer.body.error ? { said: answer.body.error } : "failed");
+      return answer;
     } catch {
       setProblem("failed");
       return null;
@@ -567,27 +574,34 @@ export function useCountdownActs(cards: MeetingCards | undefined) {
     about?: number,
   ) => {
     if (!target) return;
+    const price = choice.act === "extend" ? countdown?.prices?.find((one) => one.minutes === minutes) : undefined;
     const answer = await settle({
       id: target.id,
       rev: target.rev,
       act: choice.act,
       ...(timed(choice.act) ? { minutes } : {}),
+      // What the line above the button said it does at once: hz does nothing else without showing it.
+      ...(price?.key ? { until: price.until, key: price.key } : {}),
       ...(choice.accept ? { accept: true } : {}),
       ...(choice.act === "choose" && about !== undefined ? { about } : {}),
     });
-    if (!answer) return;
-    if (choice.tells && answer.body.draft)
-      setPending({
-        choice,
-        on: where,
-        minutes,
-        draft: answer.body.draft,
-        target,
-      });
+    const asked = { choice, on: where, minutes, draft: null, target };
+    if (answer?.status !== 200) reshow(answer, asked);
+    else if (answer.body.draft) setPending({ ...asked, draft: answer.body.draft });
     else {
       setPending(null);
       setSent(true);
     }
+  };
+
+  /** Not sent, and here is what to approve now: the same message to try again, or what it would say and do instead. */
+  const reshow = (answer: AttentionAnswer | null, asked: Pending) => {
+    const { draft, object, unsure } = answer?.body ?? {};
+    if (unsure) return setPending(null);
+    if (!draft || !object) return;
+    const on = asked.on === asked.target.id ? object.id : asked.on;
+    setOn(on);
+    setPending({ ...asked, on, draft, target: { id: object.id, rev: object.rev } });
   };
 
   /** Runs a choice of the card `where`: drafts what tells someone, asks for the minutes of a silent extend. */
@@ -620,10 +634,12 @@ export function useCountdownActs(cards: MeetingCards | undefined) {
     if (!pending) return;
     if (!pending.draft) return send(pending.choice, pending.on, pending.minutes, pending.target);
     const answer = await settle({ ...named(pending.target), act: "approve", draft: pending.draft.id });
-    if (answer) {
+    if (answer?.status === 200) {
       setPending(null);
       setSent(true);
+      return;
     }
+    reshow(answer, pending);
   };
 
   const toggle = async (act: "mute" | "skip", value: boolean) => {
@@ -647,9 +663,9 @@ export function useCountdownActs(cards: MeetingCards | undefined) {
     toggle,
     dismiss: () => setPending(null),
     rechoose: (minutes: Minutes) =>
-      pending?.draft
+      pending?.draft && pending.choice.tells
         ? send(pending.choice, pending.on, minutes, pending.target)
-        : setPending((held) => (held ? { ...held, minutes } : held)),
+        : setPending((held) => (held ? { ...held, minutes, draft: null } : held)),
   };
 }
 
