@@ -17,7 +17,15 @@ from heinzel.modules.org._attention_week import WeekLine, week_line
 from heinzel.modules.org._extend_settings import meeting_settings
 from heinzel.modules.org._meetings import MeetingCards, Now, read_meetings
 from heinzel.modules.org._meetings_cache import Reads
-from heinzel.services.core._attention import AttentionRead, CalendarEvents, Known, anchor_of, aside_of, counted
+from heinzel.services.core._attention import (
+    AttentionRead,
+    CalendarEvents,
+    Known,
+    Unread,
+    anchor_of,
+    aside_of,
+    counted,
+)
 from heinzel.services.core._attention_overlap import undecided
 
 
@@ -33,8 +41,10 @@ def cards(reads: Reads, now: Now, writes: Writes) -> MeetingCards:
             read = AttentionRead()
     agenda = reads.agenda
     week = reads.week if agenda.problem is None and reads.week is not None and reads.week.problem is None else None
+    blind = None if agenda.around is None else agenda.around.blind
+    unread = None if blind is None else Unread(since=int(blind.since.timestamp()), every=blind.every)
     beside: dict[str, object] = {
-        "unread": None if found is None else found.unread,
+        "unread": unread if found is None else found.unread,
         "overlap": read.overlap,
         "long_run": read.long_run,
         "notice": read.notice,

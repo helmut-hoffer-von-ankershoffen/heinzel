@@ -1,8 +1,8 @@
 """Calendar reads for the meeting countdown that survive a glitch, an outage and a restart (ADR 0181).
 
 Each calendar's last good read of the next day is kept, in memory and beside the countdown's state. A calendar that
-fails is judged from it, however long it fails, for a day at most: its meetings are said at their start and end as they
-were known, and the answer says since when it can't be read.
+fails is judged from it for `GOOD_FOR`, the same for the countdown and the reminders: its meetings are said at their
+start and end as they were known, and the answer says since when it can't be read.
 """
 
 __lazy_modules__ = [
@@ -32,6 +32,8 @@ from heinzel.modules.org._calendar_merge import Copy, copy_key, merge_copies
 from heinzel.modules.org._reminder_service import Profile
 from heinzel.services.core._attention import Blind, CalendarEvents, Unread
 from heinzel.services.core._meeting_events import has_others
+from heinzel.services.core._remembered import remembered
+from heinzel.services.core._reminder_look import GOOD_FOR, REACH, Source
 from heinzel.spec._text import clean_text
 
 HELD_FIELDS = frozenset(
@@ -43,8 +45,6 @@ HELD_FIELDS = frozenset(
 """What the countdown needs of an event, as the calendar has it; its notes, colours and web address are not kept. Of
 the people only how many take part and, while the invitation is unanswered, the name of who asks: the countdown serves
 it (`organizer`). No address is kept."""
-GOOD_FOR = timedelta(hours=24)
-"""How far ahead a read reaches, and how long it is used."""
 FRESH = timedelta(minutes=2)
 """How old a failing calendar's last good read may be to send or move something by it."""
 AFTER = timedelta(minutes=15)
@@ -155,23 +155,34 @@ class LastGood:
             held, name = self._all(), _name(adapter, calendar)
             before = held.get(name)
             if before is None or not now < before.at <= now + CLOCK_OFF:
-                # The read may reach further ahead; what is kept lasts a day, and so does what is in it.
-                held[name] = _Read(now, [copy for copy in copies if copy[2].start < now + GOOD_FOR])
+                # The read may reach further ahead than what is kept of it.
+                held[name] = _Read(now, [copy for copy in copies if copy[2].start < now + REACH])
 
     def of(self, adapter: str, calendar: str, now: datetime) -> tuple[datetime, list[Copy]] | None:
         """When it was read last and what it held then that is not long over; None when it was never read."""
         with self._lock:
             held = self._all().get(_name(adapter, calendar))
-        return None if held is None else (held.at, _still(held, calendar or None, now))
+        # Read while the clock was ahead, it may lack today's meetings: then nothing is known.
+        known = held is not None and remembered(held.at, now) is not None
+        return (held.at, _still(held, calendar or None, now)) if held is not None and known else None
 
     def whole(self, adapter: str, ignored: set[str], now: datetime) -> tuple[datetime, list[Copy]] | None:
         """What all its calendars but the `ignored` ones held, when not even their list can be read."""
         left_out = {_name(adapter, calendar) for calendar in ignored}
         with self._lock:
-            held = [read for name, read in self._all().items() if name not in left_out]
+            reads = [read for name, read in self._all().items() if name not in left_out]
+        held = [read for read in reads if remembered(read.at, now) is not None]
         if not held:
             return None
         return min(read.at for read in held), [copy for read in held for copy in _still(read, None, now)]
+
+    def sources(self) -> dict[str, Source]:
+        """Each calendar as it was read well last, by its digest."""
+        with self._lock:
+            return {
+                name: Source(read.at, {event.id: event.start for _, _, event in read.copies})
+                for name, read in self._all().items()
+            }
 
     def tidy(self, now: datetime, only: set[tuple[str, str]] | None = None) -> None:
         """Write what is kept, without calendars other than `only` and anything older than `GOOD_FOR`.
@@ -202,12 +213,14 @@ class LastGood:
                 return
             self._write(entries)
 
-    def look_after(self, now: datetime, *, needed: bool) -> None:
-        """Drop what is too old, or everything once nothing needs it."""
-        if needed:
-            self.tidy(now)
-        else:
+    def look_after(self, now: datetime, *, needed: bool, counting: bool = True) -> None:
+        """Drop what is too old, or everything once nothing needs it; the countdown's facts unless it is `counting`."""
+        if not needed:
             self.forget()
+            return
+        self.tidy(now)
+        if not counting:
+            forget()
 
     def forget(self) -> None:
         """Nothing is kept any more: no calendar is connected, it is signed out, or the countdown is off."""

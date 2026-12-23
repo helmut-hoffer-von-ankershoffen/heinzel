@@ -468,6 +468,12 @@ struct CountdownPanelTests {
         time.at(-2); hidden.tick()
         precondition(hidden.windowShown && hidden.menuBarText == nil)
 
+        // Put away while the clock was ahead: once it is right the steps to come are shown.
+        let early = model(Fixture.object(.free), at: 3)
+        early.hideUntilNextStep()
+        time.at(-4); early.tick()
+        precondition(early.windowShown, "hidden until a time that a wrong clock set")
+
         // hz unreachable or the Mac asleep: the clock counts on, but nothing is shown longer than hz would serve it.
         for mode in [AttentionMode.free, .meetNone, .meetFollow, .going] {
             let kept = model(Fixture.object(mode), at: -1)

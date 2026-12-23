@@ -37,3 +37,15 @@ it("rests while the page is hidden and is right as soon as it is seen again", ()
   expect(vi.getTimerCount()).toBe(1);
   page.unmount();
 });
+
+it("is right within seconds after a sleep or a new clock, though the page was never hidden", () => {
+  const page = renderHook(useMinute);
+  act(() => void vi.advanceTimersByTime(3_000));
+  vi.setSystemTime(new Date("2026-12-22T11:56:31Z")); // timers stood still, the clock went on
+  act(() => void vi.advanceTimersByTime(5_000));
+  expect(shown(page)).toBe("11:56");
+  vi.setSystemTime(new Date("2026-12-22T09:15:10Z"));
+  act(() => void vi.advanceTimersByTime(5_000));
+  expect(shown(page)).toBe("09:15");
+  page.unmount();
+});

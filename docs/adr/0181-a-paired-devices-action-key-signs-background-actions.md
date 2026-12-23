@@ -167,11 +167,11 @@ readable by the owner only) and replaced by each good read. It holds titles, tim
 person's own answer; of the others only how many they are and, while an invitation is unanswered, the name of who asks,
 which the countdown shows. No address, notes or guest names.
 
-It is deleted after 24 hours, and at once when no calendar
-is connected, its connector is signed out, a calendar is switched off, or the countdown is off; a damaged entry counts
-as nothing kept.
+It is used and kept for 12 hours, and deleted at once when no calendar
+is connected, its connector is signed out, a calendar is switched off, or the countdown and the calendar reminders are
+off; a damaged entry counts as nothing kept.
 
-A failing calendar is judged from it, however long it fails and across a restart, so its meetings are
+A failing calendar is judged from it for those 12 hours, also across a restart, so its meetings are
 still said at their start and end, with "as of 09:40" in the line and in the push. What was kept is never evidence, and
 an answer a healthy calendar gives now is never overruled by a copy a failing one held. While a calendar can't be read,
 the answer says since when (`unread`), and a screen with nothing to show says so instead of looking free. Only when no
