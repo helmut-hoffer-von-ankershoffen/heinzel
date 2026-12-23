@@ -181,6 +181,14 @@ def until(done, told, *, seconds: float = 30) -> None:
         time.sleep(scaled(0.1))
 
 
+def version_of(server) -> str | None:
+    """The version that answers; None when the restart cuts the question off, which a browser asks again."""
+    try:
+        return server("/api/lifecycle")[1]["version"]
+    except httpx.TransportError:
+        return None
+
+
 @pytest.fixture
 def told(tmp_path):
     """What the server's updater wrote, for a test that waits in vain."""
@@ -194,7 +202,7 @@ def test_a_server_that_misses_a_file_of_the_new_version_says_so_and_restarts_int
     lacking = tree_wheel(tmp_path, "2.0.0", ROOT / "src", without="heinzel/modules/graph/_build.py")
     install(environment, python, lacking)
     assert server("/api/graph") == (503, {"error": UPDATING})  # the first use of the file that is gone
-    until(lambda: server("/api/lifecycle")[1]["version"] == "2.0.0", told)
+    until(lambda: version_of(server) == "2.0.0", told)
 
 
 def test_a_server_never_restarts_into_a_half_replaced_tool(server, told, tmp_path):
@@ -212,7 +220,7 @@ def test_a_server_never_restarts_into_a_half_replaced_tool(server, told, tmp_pat
         time.sleep(scaled(1))
     with zipfile.ZipFile(new) as archive:
         archive.extractall(site)
-    until(lambda: server("/api/lifecycle")[1]["version"] == "2.0.0", told)
+    until(lambda: version_of(server) == "2.0.0", told)
 
 
 # The daemon, whose files another process replaces ---------------------------------------------------------------------
