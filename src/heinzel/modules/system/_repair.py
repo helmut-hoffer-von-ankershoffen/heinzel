@@ -295,13 +295,14 @@ def finish_left(kernel: Kernel, put_back: Callable[[], object]) -> bool | None:
 
     First `put_back` takes the copy the change may have left back into its place. Then the tool is proven and recorded
     again and the change's marker archived. The services are not restarted here: the daemon that asks runs already, and
-    the web server's launcher goes on by itself.
+    the web server's launcher goes on by itself. Only automatic fixes run, as in the background repair: they remove
+    doubt and change no software, so nobody has to say yes to them.
     """
     repair = lifecycle_repair(kernel)
     if repair.left is None or not repair.left():
         return None
     put_back()
-    walk = Walk(ScriptedPrompter(), dry_run=False, guided=False)
+    walk = Walk(ScriptedPrompter(), dry_run=False, guided=False, automatic=True)
     steps = [walk.check(name, look) for name, look in repair.checks if name in {GATES, CONTINUITY}]
     for step in steps:
         log_event(logger, "system.left.finish", check=step.check, outcome=step.outcome, detail=step.detail or None)

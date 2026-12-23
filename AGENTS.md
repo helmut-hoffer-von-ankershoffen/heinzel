@@ -85,7 +85,7 @@ Dated owner decisions: the policy the gates must allow. What each workflow does 
   Stable gets a release almost daily, only when a candidate passed. Plugins the same. Until then candidates are
   numbered `X.Y.ZrcN` and reach Dev only, and 0.9.99 gets a final of its own. Still from 2026-12-13: candidates on
   demand and with focused tests only, the full suite for a release, no scheduled releases (`AUTO_CUT` stays off).
-  `edge` is only the stored name of Dev, because released versions of hz know no other. This supersedes 2026-12-13.
+  This supersedes 2026-12-13.
 
 - Repeat a hosted-only failure in one focused job on the failing runner. This Linux example uses stress to reproduce
   a timing failure. `--throwaway` dispatches on a new validation commit with the same tree as `BRANCH`.

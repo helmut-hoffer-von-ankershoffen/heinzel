@@ -322,8 +322,8 @@ def _answer(line: str, version: str) -> bool | None:
         with urllib.request.urlopen(request, timeout=ANSWER_SECONDS) as response:  # noqa: S310 - checked above
             answer: object = json.loads(response.read(64 * 1024))
     except urllib.error.HTTPError as exc:
-        with exc:
-            return None if exc.code == HTTPStatus.SERVICE_UNAVAILABLE else False
+        exc.close()
+        return None if exc.code == HTTPStatus.SERVICE_UNAVAILABLE else False
     except (OSError, http.client.IncompleteRead):  # too slow to answer, not listening yet, or cut off
         return None
     except (ValueError, http.client.HTTPException):  # no JSON, or not even HTTP

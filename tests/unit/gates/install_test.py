@@ -3,6 +3,7 @@
 import base64
 import contextlib
 import hashlib
+import io
 import json
 import os
 import shutil
@@ -44,6 +45,7 @@ from heinzel.modules.system.updater import (
     _schedule_policy,
     _schedule_release,
     _schedule_retry,
+    _trial,
     _update_core,
     _update_report,
     _update_rules,
@@ -57,6 +59,8 @@ from heinzel.services.install import (
     _installation_continuity,
     _installed_metadata,
     _offline_remover,
+    _replaced_files,
+    _start_check,
     _startup_adoption,
     _tool_links,
     _uv_locate,
@@ -751,6 +755,60 @@ CHANNELS = [
             "an hour ago": (("uploaded",), NOW - timedelta(hours=1)),
             "in the future": (("uploaded",), NOW + timedelta(days=2)),
         },
+    ),
+]
+
+
+# ------------------------------------------------------------------------------------------ whether a new hz starts
+
+
+def ask_trial(evidence, world):
+    """How a trial start goes whose server answers so; a minute passes at every look, so none waits long."""
+    clock = SimpleNamespace(now=0.0)
+    clock.monotonic, clock.sleep = lambda: clock.now, lambda _seconds: setattr(clock, "now", clock.now + 60)
+
+    def answer(*_args, **_named):
+        given = give(evidence["answer"])
+        return io.BytesIO((given if isinstance(given, str) else json.dumps(given, default=str)).encode())
+
+    world.patch.setattr(_trial.urllib.request, "urlopen", answer)
+    world.patch.setattr(_trial, "cpu_seconds", lambda _pid: None)
+    child = SimpleNamespace(pid=1, stdout=None, poll=lambda: evidence["ended"])
+    watch = _trial._Watch(child, "0.9.100", clock, 600.0, 120.0)
+    watch._link = "http://127.0.0.1:1/#token=x"
+    return watch.verdict()[0]
+
+
+def ask_start(evidence, world):
+    """Whether a server may restart into files that were replaced."""
+
+    world.patch.setattr(_start_check.subprocess, "run", lambda *_args, **_named: give(evidence["process"]))
+    world.patch.setattr(_replaced_files, "_started_with", _replaced_files.Files(None, ("heinzel-0.0.1.dist-info",)))
+    return _start_check.require() or "starts"
+
+
+STARTS = [
+    Gate(
+        function=_trial._Watch.verdict,
+        ask=ask_trial,
+        good=lambda: Case(ended=None, answer={"instance": "i", "version": "0.9.100"}),
+        parts=[("answer",), ("answer", "version")],
+        sources=[("answer",)],
+        also={"another version": (("answer", "version"), "0.9.99")},
+        refused=lambda outcome: outcome != "started",
+    ),
+    Gate(
+        function=_start_check.require,
+        ask=ask_start,
+        good=lambda: Case(process=SimpleNamespace(returncode=0, stdout="0.9.100\n", stderr="")),
+        sources=[("process",)],
+        also={
+            "it ends with an error": (("process", "returncode"), 1),
+            "a signal ends it": (("process", "returncode"), -9),
+            "it says nothing, for a file is missing": (("process", "stdout"), ""),
+        },
+        refusal=_replaced_files.RestartingError,
+        crash="typed: `subprocess.run` answers a finished process or raises",
     ),
 ]
 
@@ -1669,7 +1727,7 @@ PLUGINS = [
     ),
 ]
 
-GATES = [*INSIDE, *APP, *CHANNELS, *INSTALLED, *PLUGINS]
+GATES = [*INSIDE, *APP, *CHANNELS, *STARTS, *INSTALLED, *PLUGINS]
 
 
 @pytest.mark.parametrize("gate", GATES, ids=ids(GATES))
