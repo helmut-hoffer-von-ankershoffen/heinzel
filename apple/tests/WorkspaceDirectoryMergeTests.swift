@@ -200,6 +200,8 @@ import Foundation
         precondition(WorkspaceStartMetrics.brandTop(regularWidth: true, compactHeight: false) == 48)
         precondition(WorkspaceStartMetrics.brandTop(regularWidth: false, compactHeight: false) == 24)
         precondition(WorkspaceStartMetrics.brandTop(regularWidth: false, compactHeight: true) == 8)
+        precondition(WorkspaceStartMetrics.brandTop(regularWidth: false, compactHeight: false, controls: 42) == 50, "below the window's buttons")
+        precondition(WorkspaceStartMetrics.brandTop(regularWidth: true, compactHeight: false, controls: 30) == 48)
         print("PASS: the start screen's logo sits lower on phones and more on iPads, not in short windows")
     }
 

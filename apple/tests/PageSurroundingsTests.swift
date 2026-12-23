@@ -21,8 +21,8 @@ import WebKit
     }
 
     @MainActor static func main() async throws {
-        precondition(PageSurroundings.windowControls(corner: CGSize(width: 20, height: 20)) == .zero, "only round")
-        precondition(PageSurroundings.windowControls(corner: CGSize(width: 77.4, height: 41.2)) == CGSize(width: 78, height: 42))
+        precondition(PageSurroundings.windowControls(corner: CGSize(width: 20, height: 20), below: 0) == .zero, "only round")
+        precondition(PageSurroundings.windowControls(corner: CGSize(width: 77.4, height: 73.2), below: 32) == CGSize(width: 78, height: 42))
         precondition(PageSurroundings.textScale(body: 17, width: 402) == 1 && PageSurroundings.textScale(body: 14, width: 402) == 1)
         precondition(PageSurroundings.textScale(body: 19, width: 402) == 1.11 && PageSurroundings.textScale(body: 23, width: 1024) == 1.35)
         precondition(PageSurroundings.textScale(body: 53, width: 402) == 1.25, "a phone's page stays 320 points wide")
@@ -36,17 +36,20 @@ import WebKit
         let view = WKWebView(frame: NSRect(x: 0, y: 0, width: 400, height: 600), configuration: configuration)
         let left = "return getComputedStyle(document.querySelector('.workspace-topbar')).paddingLeft"
         func tell(_ surroundings: PageSurroundings) async throws {
-            _ = try await view.callAsyncJavaScript(surroundings.script + "return ''", arguments: [:], in: nil, contentWorld: .defaultClient)
+            surroundings.apply(to: view)
+            _ = try await ask(view, "await new Promise(done => setTimeout(done, 50)); return ''")
         }
 
         try await load(view, page.replacingOccurrences(of: "ASIDE", with: ""))
         var got = try await ask(view, left)
         precondition(got == "8px", "without window buttons nothing moves: \(got)")
-        try await tell(PageSurroundings(windowControls: CGSize(width: 78, height: 42), textScale: 1.35))
+        try await tell(PageSurroundings(windowControls: CGSize(width: 78, height: 42)))
         got = try await ask(view, left)
         precondition(got == "78px", "the menu button stands beside the window buttons: \(got)")
+        try await tell(PageSurroundings(textScale: 1.25))
+        // Only WebKit on a phone knows the property that uses it.
         got = try await ask(view, "return getComputedStyle(document.documentElement).getPropertyValue('--hz-app-text')")
-        precondition(got == "135%", got)
+        precondition(got == "125%" && PageSurroundings.rules.contains("-webkit-text-size-adjust: var(--hz-app-text"), "the page's text grows with the phone's: \(got)")
         try await tell(PageSurroundings())
         got = try await ask(view, left)
         precondition(got == "8px", "full screen again: \(got)")

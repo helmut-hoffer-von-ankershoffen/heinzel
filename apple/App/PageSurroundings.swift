@@ -1,5 +1,6 @@
 import CoreGraphics
 import Foundation
+import WebKit
 
 /// What surrounds the workspace page on an iPhone or iPad and the page cannot know by itself. The app hands it over as
 /// CSS variables of its own; the rules that use them stand here too, so a page of an older hz gets them as well.
@@ -10,13 +11,16 @@ struct PageSurroundings: Equatable {
     /// The text size chosen in the device's settings: 1 is the usual one.
     var textScale: CGFloat = 1
 
-    /// The corner as the system reports it. A corner that is only round is narrower than any of the buttons.
-    static func windowControls(corner: CGSize) -> CGSize {
-        corner.width > 48 ? CGSize(width: corner.width.rounded(.up), height: corner.height.rounded(.up)) : .zero
+    /// The corner as the system reports it, measured from the window's own corner; the page begins `below` its top. A
+    /// corner that is only round is narrower than any of the buttons.
+    static func windowControls(corner: CGSize, below: CGFloat) -> CGSize {
+        guard corner.width > 48 else { return .zero }
+        return CGSize(width: corner.width.rounded(.up), height: max(0, corner.height - below).rounded(.up))
     }
 
     /// `body`: the size of body text now, 17 points at the usual setting. The page grows as a whole, so in effect it gets
     /// narrower: never under the 320 points its layouts are made for, where buttons of the top bar would leave the screen.
+    /// For an iPhone: WebKit on an iPad takes no `text-size-adjust`, and `pageZoom` there tears the layout apart.
     static func textScale(body: CGFloat, width: CGFloat) -> CGFloat {
         let most = min(2, max(1, width / 320))
         return (min(most, max(1, body / 17)) * 100).rounded(.down) / 100
@@ -40,15 +44,15 @@ struct PageSurroundings: Equatable {
         })();
         """
 
-    /// The variables, set again for each document and on each change.
-    var script: String {
-        """
-        (() => {
-            const style = document.documentElement?.style;
-            style?.setProperty("--hz-app-text", "\(Int((textScale * 100).rounded()))%");
-            style?.setProperty("--hz-app-controls-width", "\(Int(windowControls.width))px");
-            style?.setProperty("--hz-app-controls-height", "\(Int(windowControls.height))px");
-        })();
-        """
+    /// Tells the document in `view`: for each new one, and on each change.
+    @MainActor func apply(to view: WKWebView) {
+        view.evaluateJavaScript("""
+            (() => {
+                const style = document.documentElement?.style;
+                style?.setProperty("--hz-app-text", "\(Int((textScale * 100).rounded()))%");
+                style?.setProperty("--hz-app-controls-width", "\(Int(windowControls.width))px");
+                style?.setProperty("--hz-app-controls-height", "\(Int(windowControls.height))px");
+            })();
+            """, in: nil, in: .defaultClient)
     }
 }

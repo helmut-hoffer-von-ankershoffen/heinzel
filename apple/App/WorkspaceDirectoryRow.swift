@@ -242,7 +242,8 @@ struct WorkspaceDirectoryRow: View {
                             versionLabel
                         }
                     }
-                    Text(state.text).font(.subheadline).foregroundStyle(.secondary)
+                    // Not .secondary: half the ink is under 4.5:1 here, and this line says that a sign-in is needed.
+                    Text(state.text).font(.subheadline).opacity(0.75)
                     if let address {
                         Text(verbatim: address).font(.caption.monospaced()).foregroundStyle(.secondary)
                     }
@@ -444,11 +445,11 @@ struct WorkspaceConnectSheet: View {
             case .connecting:
                 HStack(spacing: 12) {
                     ProgressView()
-                    Text("Connecting to " + flow.name + "…").font(.headline)
+                    Text("Connecting to " + flow.name + "…").font(.headline).fixedSize(horizontal: false, vertical: true)
                 }
                 .accessibilityElement(children: .combine)
                 Text(Self.meanwhile(keeps: keeps))
-                    .font(.subheadline).foregroundStyle(.secondary)
+                    .font(.subheadline).opacity(0.75)
                     .fixedSize(horizontal: false, vertical: true)
                 Button(role: .cancel) { choose(.cancel) } label: {
                     Text("Cancel").frame(minWidth: 44, minHeight: 44).contentShape(Rectangle())

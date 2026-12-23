@@ -346,8 +346,7 @@ final class Navigation: NSObject, WKNavigationDelegate, WKUIDelegate, WKScriptMe
     }
 
     private func tellSurroundings() {
-        guard let workspace else { return }
-        workspace.evaluateJavaScript(surroundings.script, in: nil, in: .defaultClient)
+        if let workspace { surroundings.apply(to: workspace) }
     }
 
     func observeBackground(of view: WKWebView, onChange: @escaping @MainActor @Sendable (Color) -> Void) {

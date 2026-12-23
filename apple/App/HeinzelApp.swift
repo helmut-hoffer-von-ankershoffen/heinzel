@@ -1317,7 +1317,6 @@ struct ConnectionView: View {
     @State private var workspaceBackgrounds: [Int: Color] = [:]
     #if os(iOS)
     @State private var windowControls = CGSize.zero
-    @State private var pageWidth: CGFloat = 0
     @State private var widgetsNeedLink = false
     @ScaledMetric(relativeTo: .body) private var bodyText: CGFloat = 17
     #endif
@@ -2111,6 +2110,11 @@ struct ConnectionView: View {
         menuContent
         .onGeometryChange(for: CGSize.self) { $0.size } action: { soundDockAvailableSize = $0 }
         #if !os(macOS)
+        .onGeometryChange(for: CGSize.self) { proxy in
+            guard #available(iOS 26.0, *) else { return .zero }
+            return PageSurroundings.windowControls(corner: proxy.containerCornerInsets.topLeading, below: proxy.frame(in: .global).minY)
+        } action: { windowControls = $0 }
+        .environment(\.windowControlsHeight, windowControls.height)
         .sheet(isPresented: $soundscape.showingDock) {
             SoundDock(playback: soundscape, availableSize: soundDockAvailableSize)
                 .presentationSizing(.fitted)
@@ -2477,7 +2481,10 @@ struct ConnectionView: View {
         )
         #if os(iOS)
         var view = workspaceView(page, obscured: obscured, appBuild: appBuild, scope: scope)
-        view.surroundings = PageSurroundings(windowControls: windowControls, textScale: PageSurroundings.textScale(body: bodyText, width: pageWidth))
+        let phone = UIDevice.current.userInterfaceIdiom == .phone
+        view.surroundings = PageSurroundings(
+            windowControls: windowControls,
+            textScale: phone ? PageSurroundings.textScale(body: bodyText, width: soundDockAvailableSize.width) : 1)
         return view.id(endpoint.url).id(revision)
         #else
         return workspaceView(page, obscured: obscured, appBuild: appBuild, scope: scope).id(endpoint.url).id(revision)
@@ -2654,11 +2661,6 @@ struct ConnectionView: View {
                     // Behind the keyboard too: the page ends above it, and its rounded corners show what lies behind.
                     if !obscured { (workspaceBackgrounds[loadRevision] ?? Color("StartupBackground")).ignoresSafeArea() }
                 }
-                .onGeometryChange(for: CGSize.self) { proxy in
-                    guard #available(iOS 26.0, *) else { return .zero }
-                    return PageSurroundings.windowControls(corner: proxy.containerCornerInsets.topLeading)
-                } action: { windowControls = $0 }
-                .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { pageWidth = $0 }
                 #endif
                 .allowsHitTesting(!obscured)
                 .task(id: loadingWorkspace) {
