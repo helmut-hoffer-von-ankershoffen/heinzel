@@ -1,9 +1,12 @@
 """The public Mac widget requires the release Team's local App Group in both signatures."""
 
 import importlib.util
+import re
 from pathlib import Path
 
 import pytest
+
+from heinzel.heads import _desktop_seal
 
 APPLE = Path(__file__).resolve().parents[3] / "apple"
 SPEC = importlib.util.spec_from_file_location("developer_id", APPLE / "scripts/verify-macos-developer-id.py")
@@ -48,7 +51,7 @@ def test_accepts_exact_mac_widget_group_in_each_release_bundle(metadata):
         ("signed", guard.GROUPS, ["group.team.heinzel.apple.activity"], "signed Mac App Group"),
         ("signed", guard.GROUPS, ["KLMNOPQRST.team.heinzel.apple.activity"], "signed Mac App Group"),
         ("signed", "com.apple.developer.team-identifier", "KLMNOPQRST", "signing team"),
-        ("signed", "com.apple.security.get-task-allow", True, "debug entitlement"),
+        *[("signed", name, True, "lets other code in") for name in guard.OPEN],
         ("info", "HeinzelWidgetGroup", "wrong", "runtime Mac App Group"),
         ("info", "HeinzelSourceRevision", "b" * 40, "source revision"),
         ("info", "CFBundleShortVersionString", "0.9.57", "marketing version"),
@@ -60,6 +63,15 @@ def test_refuses_stale_or_unauthorized_distribution_metadata(metadata, area, fie
     (signed if area == "signed" else info)[field] = value
     with pytest.raises(ValueError, match=message):
         guard.verify_metadata(bundle_id, TEAM, VERSION, REVISION, info=info, signed=signed)
+
+
+def test_no_release_carries_an_entitlement_with_which_the_app_itself_refuses_to_import():
+    """macOS binds "Always Allow" on Chrome's key to the app's identity; the app and the release check name the same."""
+    taker = (APPLE / "App/ChromeCookieTaker.swift").read_text(encoding="utf-8")
+    refused = taker[taker.index("static func released(") :]
+    assert set(re.findall(r'"(com\.apple\.security\.[\w.-]+)"', refused)) == set(guard.OPEN)
+    facts = (APPLE / "App/AppSigningFacts.swift").read_text(encoding="utf-8")
+    assert f'releaseTeam = "{_desktop_seal.TEAM}"' in facts, "the app trusts the team hz trusts"
 
 
 def test_notary_acceptance_and_extracted_verification_precede_archive_promotion():

@@ -443,8 +443,11 @@ private struct PhoneCountdownHost: ViewModifier {
                 }
             }
             .sheet(item: $phone.preview) { preview in
-                if preview.act == .choose { AttentionChoiceSheet(phone: phone, tapped: preview.object) }
-                else { AttentionPreviewSheet(phone: phone, preview: preview) }
+                Group {
+                    if preview.act == .choose { AttentionChoiceSheet(phone: phone, tapped: preview.object) }
+                    else { AttentionPreviewSheet(phone: phone, preview: preview) }
+                }
+                .makesNoRoomForKeyboard()
             }
     }
 }
@@ -2093,6 +2096,7 @@ struct ConnectionView: View {
         .safeAreaInset(edge: .bottom, spacing: 0) {
             ConnectionFooter().background(Color("StartupBackground"))
         }
+        .makesNoRoomForKeyboard(exceptWhileTyping: true)
         .environment(\.colorScheme, .light)
         .tint(ConnectionPalette.accent)
         .presentationBackground(Color("StartupBackground"))
@@ -2245,6 +2249,7 @@ struct ConnectionView: View {
                 needsSignIn: !choosingWorkspace && loadFailure == .signIn,
                 workspaceIsCurrent: { target in endpoint == target && loadFailure == nil && !loadingWorkspace }
             )
+                .makesNoRoomForKeyboard()
                 .presentationBackground(ConnectionPalette.appSurface)
         }
         .sheet(isPresented: $showHeinzelPicker) { heinzelPicker }
@@ -2927,6 +2932,7 @@ struct ConnectionView: View {
         #if os(macOS)
         .frame(width: 460, height: connectionSheetHeight)
         #endif
+        .makesNoRoomForKeyboard()
         .environment(\.colorScheme, .light)
         .tint(ConnectionPalette.accent)
         .background(ConnectionPalette.appSurface)
@@ -3643,6 +3649,7 @@ struct ConnectionView: View {
         .foregroundStyle(ConnectionPalette.ink)
         .tint(ConnectionPalette.accent)
         .environment(\.colorScheme, .light)
+        .makesNoRoomForKeyboard()
         .presentationBackground(ConnectionPalette.appSurface)
         .presentationDetents([.medium])
         .interactiveDismissDisabled(connectFlow?.phase == .connecting)
@@ -4556,9 +4563,10 @@ private struct NativePromptSheet: View {
             .padding(24)
             .frame(maxWidth: .infinity)
         }
-        .frame(idealWidth: inline ? 348 : 520, minHeight: inline ? 300 : 460, idealHeight: inline ? 430 : 630)
         .onAppear { editing = true }
         #if os(macOS)
+        // The Mac's windows only: on an iPad in landscape the keyboard leaves less, and the title was out of reach.
+        .frame(idealWidth: inline ? 348 : 520, minHeight: inline ? 300 : 460, idealHeight: inline ? 430 : 630)
         .onExitCommand { close() }
         #endif
         .environment(\.colorScheme, .light)
@@ -5356,6 +5364,14 @@ extension LocalService {
         menu.iconShown = { MenuBarVisibility.shown }
         menu.dockPerform = { MenuBarContextMenu.dockAction($0) }
         return menu.dockMenu()
+    }
+
+    /// Before the first attach: offer hz this app's bridge for the person's Chrome cookie import, which this app alone
+    /// does (ADR 0189), and take out what an import left behind that nobody acknowledged before the app ended.
+    func applicationWillFinishLaunching(_ notification: Notification) {
+        let bridge = ChromeCookieBridge(store: { IntegratedBrowser.guestStore() })
+        browserBridge = ({ bridge.socket.offer() }, { bridge.socket.connect(origin: $0) })
+        bridge.recoverAtLaunch()
     }
 
     /// Started from Finder or Spotlight with the icon hidden: Settings opens once with the icon's row marked.

@@ -144,7 +144,7 @@ export function createController() {
     await stopWithReport(ctx.ownedCli, () => {});
     if (ctx.stopping || ctx.quitting) throw new Error("Desktop is stopping.");
     ctx.ownedCli = createOwnedCli({ executable: app.isPackaged ? installedCli : () => developmentCli(),
-      bridgeToken: ctx.bridgeToken, probe: (connection) => ctx.probeLocal(connection), probeContext: () => ctx.foreground === false ? null : ctx.probeEpoch ?? 0, env: { HZ_CALLER: "desktop-app" } });
+      bridge: ctx.browserBridge, probe: (connection) => ctx.probeLocal(connection), probeContext: () => ctx.foreground === false ? null : ctx.probeEpoch ?? 0, env: { HZ_CALLER: "desktop-app" } });
     watchLocalService();
     if (ctx.managedMac && !ctx.desktopGate) keepDesktopGate(await acquireDesktopGate());
     if (ctx.stopping || ctx.quitting) throw new Error("Desktop is stopping.");

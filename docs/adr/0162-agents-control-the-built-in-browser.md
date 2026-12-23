@@ -269,8 +269,11 @@ window size, and any tool that drives the YouTube player.
 #### 5. Implementation path
 
 1. **Bridge.** The Electron main process opens one WebSocket to the daemon's web head and authenticates with its
-   own bridge token, not the session token. The main process makes that token and hands it only to the service it
+   own bridge token, not the session token. The main process makes one for each attach and hands it only to the service it
    attaches to, on standard input and the owner-only control socket; a restart passes it on through an inherited pipe.
+   It never goes over the port: hz and the app prove to each other that they know it, as for the Mac app
+   ([ADR 0189](0189-the-signed-mac-app-reads-chromes-key-and-imports-the-cookies-itself.md)). An app from before that
+   still sends it, and hz takes it until the first version after 0.9.99.
    It is in no argument, environment, page, URL, file or API answer. The session token is refused,
    and a service the desktop did not start refuses every bridge socket. The daemon sends commands, the desktop
    answers; both sides check exact keys, as `hz:browser` does today. A kernel service `BrowserBridge` is what the operations call; without a connected

@@ -16,6 +16,7 @@ __lazy_modules__ = [
     "heinzel.modules.ui.browser._relay",
 ]
 
+from functools import partial
 from threading import Lock
 from typing import Annotated, Literal
 from weakref import WeakKeyDictionary
@@ -27,12 +28,15 @@ from heinzel.kernel._browser import BrowserBridge, BrowserError, PageImage
 from heinzel.modules.ui.browser._models import BrowserTab, BrowserTabs, InputDone, PageContent, TabClosed
 from heinzel.modules.ui.browser._relay import RelayHost
 from heinzel.modules.ui.browser._service import Browser
+from heinzel.services.core._cookie_bridge import CookieBridge
 
 module = Module("browser", "Let a Heinzel or an outside agent use its own tabs in the desktop app's browser.")
 
 
 _BUILDING = Lock()
 _BRIDGES: WeakKeyDictionary[Kernel, BrowserBridge] = WeakKeyDictionary()
+_COOKIES: WeakKeyDictionary[Kernel, CookieBridge] = WeakKeyDictionary()
+_HOSTS: WeakKeyDictionary[Kernel, RelayHost] = WeakKeyDictionary()
 _BROWSERS: WeakKeyDictionary[BrowserBridge, Browser] = WeakKeyDictionary()
 """One bridge per kernel and one `Browser` per bridge, whoever asks first: tool calls of one turn run on several
 threads, and two bridges or two sets of limits in one process would each see only part of an agent's calls."""
@@ -42,8 +46,20 @@ def _bridge(kernel: Kernel) -> BrowserBridge:
     """The bridge of this process; while a desktop is connected to it, other processes can pass their calls here."""
     with _BUILDING:
         if kernel not in _BRIDGES:
-            _BRIDGES[kernel] = BrowserBridge(on_change=RelayHost(kernel).follow)
+            _BRIDGES[kernel] = BrowserBridge(on_change=partial(_host(kernel).follow, "tabs"))
         return _BRIDGES[kernel]
+
+
+def _cookie_bridge(kernel: Kernel) -> CookieBridge:
+    """The Mac app's bridge for the cookie import, which other processes reach in the same way."""
+    with _BUILDING:
+        if kernel not in _COOKIES:
+            _COOKIES[kernel] = CookieBridge(on_change=partial(_host(kernel).follow, "cookies"))
+        return _COOKIES[kernel]
+
+
+def _host(kernel: Kernel) -> RelayHost:
+    return _HOSTS.setdefault(kernel, RelayHost(kernel))
 
 
 def _browser(bridge: BrowserBridge) -> Browser:
@@ -54,6 +70,7 @@ def _browser(bridge: BrowserBridge) -> Browser:
 
 
 module.service(BrowserBridge, _bridge)
+module.service(CookieBridge, _cookie_bridge)
 module.service(Browser, _browser)
 
 HEADS = {"mcp"}

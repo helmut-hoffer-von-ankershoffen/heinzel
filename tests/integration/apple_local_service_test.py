@@ -9,6 +9,7 @@ from pathlib import Path
 
 import pytest
 
+from heinzel.modules.system.lifecycle._web_support import BRIDGE_REFUSED
 from heinzel.testing import process_hang, scaled
 
 pytestmark = [
@@ -31,7 +32,17 @@ from tests.fixtures.local_http import LoopbackThreadingHTTPServer
 mode = os.environ["HEINZEL_PROBE_MODE"]
 with open("argv", "a") as calls:
     calls.write(" ".join(sys.argv[1:]) + "\\n")
-if sys.argv[1:] != ["attach"]:
+if mode.startswith("bridge-") and sys.argv[1:] == ["attach", "--cookie-bridge-token-stdin"]:
+    if mode == "bridge-old":
+        # An hz from before the option: a usage error, nothing read, nothing registered.
+        sys.stderr.write("Usage: hz ui attach [OPTIONS]\\nNo such option: --cookie-bridge-token-stdin\\n")
+        exit(2)
+    if mode == "bridge-refused":
+        # hz attached, but the place is taken, as by the app's own connection that just came back.
+        sys.stderr.write(os.environ["HEINZEL_PROBE_REFUSED"] + "\\n")
+    with open("offered", "w") as offered:
+        offered.write(sys.stdin.readline() + ("HZ_CALLER set" if "HZ_CALLER" in os.environ else "no HZ_CALLER"))
+elif sys.argv[1:] != ["attach"]:
     exit(2)  # anything but `hz ui attach`, such as `serve --port 0`, is refused
 if mode == "eof":
     os.write(1, b"unfinished line")
@@ -106,6 +117,9 @@ PROBES = {
     "continuity",
     "page-authorization",
     "renew",
+    "bridge-old",
+    "bridge-new",
+    "bridge-refused",
 }
 
 
@@ -155,6 +169,9 @@ def local_service_probe(tmp_path_factory: pytest.TempPathFactory) -> Path:
         "lifecycle-errors",
         "page-authorization",
         "renew",
+        "bridge-old",
+        "bridge-new",
+        "bridge-refused",
     ],
 )
 def test_mac_app_attaches_to_the_owned_service_and_never_spawns_or_stops_one(
@@ -164,6 +181,7 @@ def test_mac_app_attaches_to_the_owned_service_and_never_spawns_or_stops_one(
     (tmp_path / "ui").write_text(CHILD, encoding="utf-8")
     monkeypatch.setenv("HZ_SPIKE_CLI", sys.executable)
     monkeypatch.setenv("HEINZEL_PROBE_MODE", mode)
+    monkeypatch.setenv("HEINZEL_PROBE_REFUSED", BRIDGE_REFUSED)
     monkeypatch.setenv("HEINZEL_PROBE_REPO", str(ROOT))
     try:
         subprocess.run(
@@ -174,7 +192,20 @@ def test_mac_app_attaches_to_the_owned_service_and_never_spawns_or_stops_one(
         )
         # Loss and explicit reattachment after rotation need a second attach. Concurrent starts share one.
         expected_attaches = {"lost": 2, "backoff": 2, "renew": 4}.get(mode, 1)
-        assert (tmp_path / "argv").read_text(encoding="utf-8") == "attach\n" * expected_attaches
+        offering = "attach --cookie-bridge-token-stdin\n"
+        expected = {
+            # The bridge is offered with an option of its own; an hz that does not know it gets the plain attach.
+            "bridge-old": offering + "attach\n",
+            "bridge-new": offering,
+            "bridge-refused": offering,
+        }.get(mode, "attach\n" * expected_attaches)
+        assert (tmp_path / "argv").read_text(encoding="utf-8") == expected
+        if mode in {
+            "bridge-new",
+            "bridge-refused",
+        }:
+            # The token on stdin, and no label in the environment that an install would refuse.
+            assert (tmp_path / "offered").read_text(encoding="utf-8") == "t" * 43 + "\nno HZ_CALLER"
     finally:
         record = tmp_path / "service.pid"
         if record.exists():

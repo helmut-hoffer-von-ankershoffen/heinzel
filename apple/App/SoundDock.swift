@@ -123,6 +123,7 @@ struct SoundDock: View {
                 .buttonStyle(SoundDockButtonStyle())
                 .padding()
             }
+            .makesNoRoomForKeyboard()
             .navigationTitle("Sound")
             .toolbar { ToolbarItem(placement: .confirmationAction) { Button("Done") { dismiss() } } }
         }

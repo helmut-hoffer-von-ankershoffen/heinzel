@@ -112,6 +112,11 @@ xcrun -sdk iphonesimulator swiftc -parse-as-library -swift-version 6 -target arm
 xcrun simctl spawn booted apple/.build/phone-look-tests
 ```
 
+## A sheet and the keyboard
+
+`apple/tests/SheetKeyboard` is a small app with UI tests: on an iPad, SwiftUI opens sheets with room for a keyboard that is
+gone. Its own README says how to run it and holds the report for Apple.
+
 ## Menu bar quick entry
 
 From the repository root, compile and run the quick entry probe with a new, nonexistent scratch directory:

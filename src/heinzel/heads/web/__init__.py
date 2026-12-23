@@ -363,6 +363,8 @@ def serve(  # noqa: PLR0913 - all but the kernel by keyword
     """
     if supervised is not None:  # the OS service outlives a replacement of the tool it runs from (qqnoi)
         _bytecode.keep_bytecode_in_cache(kernel.settings.cache_dir, sys, os.environ)
+    else:
+        _bytecode.keep_out_of_tool(kernel)
     _serve.serve(
         kernel,
         port=port,

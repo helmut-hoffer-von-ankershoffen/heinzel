@@ -27,6 +27,7 @@ from heinzel.kernel import (
 )
 from heinzel.services.core._error_kind import broke
 from heinzel.services.core._service_log import service_log
+from heinzel.services.install._bytecode import keep_out_of_tool
 
 if TYPE_CHECKING:
     from heinzel.kernel import _head_view
@@ -192,6 +193,7 @@ def serve_group(
             elif isinstance(result, BaseModel):
                 out_console.print(result.model_dump_json(), soft_wrap=True, highlight=False, markup=False)
 
+        keep_out_of_tool(kernel)
         with kernel.resolve(CurrentUser).local("daemon"), service_log():
             head.serve(kernel, parse_duration(interval), report)
 
@@ -299,6 +301,8 @@ def ui_command(
 
 
 _BRIDGE_TOKEN_LIMIT = 256
+_COOKIE_BRIDGE = "cookies:"
+"""Before the Mac app's token: the service keeps it in the slot of the cookie import (`BridgeSlots`, ADR 0189)."""
 
 
 def attach_command(kernel: "_head_view.HeadKernel", err_console: Console) -> Callable[..., None]:
@@ -311,6 +315,14 @@ def attach_command(kernel: "_head_view.HeadKernel", err_console: Console) -> Cal
             typer.Option(
                 "--bridge-token-stdin",
                 help="Read the desktop app's browser-bridge token from standard input and register it.",
+            ),
+        ] = False,
+        cookie_bridge_token_stdin: Annotated[
+            bool,
+            typer.Option(
+                "--cookie-bridge-token-stdin",
+                help="Read the Mac app's bridge token from standard input and register it for the import of Chrome "
+                "sign-ins alone; the desktop app keeps the built-in browser.",
             ),
         ] = False,
     ) -> None:
@@ -327,6 +339,13 @@ def attach_command(kernel: "_head_view.HeadKernel", err_console: Console) -> Cal
         bridge: str | None = None
         if bridge_token_stdin:
             bridge = sys.stdin.readline(_BRIDGE_TOKEN_LIMIT + 2).rstrip("\r\n") or None
+            # A second line `proven`: the app never sends the token over the port. An older hz reads only the first.
+            if bridge and sys.stdin.readline(_BRIDGE_TOKEN_LIMIT + 2).rstrip("\r\n") == "proven":
+                bridge = f"proven:{bridge}"
+        elif cookie_bridge_token_stdin:
+            # An hz from before this option refuses it as unknown, so the Mac app never takes the bridge there.
+            offered = sys.stdin.readline(_BRIDGE_TOKEN_LIMIT + 2).rstrip("\r\n")
+            bridge = f"{_COOKIE_BRIDGE}{offered}" if offered else None
         if not kernel.provides(PersistentWeb):
             err_console.print(message("Can't attach:", "the ui module is not loaded."))
             raise typer.Exit(1)

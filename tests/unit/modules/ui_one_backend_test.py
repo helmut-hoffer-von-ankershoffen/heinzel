@@ -6,6 +6,7 @@ from pathlib import Path
 import pytest
 
 from heinzel import HeinzelError, Status
+from heinzel.heads.web import _browser_bridge
 from heinzel.modules.system.lifecycle import _web_support
 from heinzel.modules.system.lifecycle._runtime import runtime_checks
 from heinzel.modules.system.lifecycle._service import WebService
@@ -140,7 +141,8 @@ def test_a_kept_bridge_does_not_fail_attach_it_carries_the_link_and_one_short_li
     assert "\n" not in str(refused.value)
 
 
-def test_attach_asks_for_the_bridge_for_three_seconds_then_gives_up():
+@pytest.mark.parametrize(("prefix", "waits"), [("", 3.0), ("cookies:", 6.0)], ids=["desktop app", "Mac app"])
+def test_attach_asks_for_the_bridge_for_a_few_seconds_then_gives_up(prefix, waits):
     now = [0.0]
     asked: list[float] = []
 
@@ -152,10 +154,10 @@ def test_attach_asks_for_the_bridge_for_three_seconds_then_gives_up():
         now[0] += seconds
 
     with pytest.raises(_web_support.BridgeRefusedError):
-        _web_support.register_bridge(control, "b" * 40, "http://x/", (lambda: now[0], sleep))
-    assert _web_support.BRIDGE_RETRY_SECONDS == 3.0
+        _web_support.register_bridge(control, prefix + "b" * 40, "http://x/", (lambda: now[0], sleep))
+    assert waits > (_browser_bridge.COMES_BACK if prefix else 0), "longer than a restarted service keeps the place"
     assert asked[0] == 0.0
-    assert 3.0 <= asked[-1] < 3.0 + 2 * _web_support.BRIDGE_POLL_SECONDS
+    assert waits <= asked[-1] < waits + 2 * _web_support.BRIDGE_POLL_SECONDS
     assert all(later - earlier == pytest.approx(0.1) for earlier, later in itertools.pairwise(asked))
 
 

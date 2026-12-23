@@ -55,11 +55,14 @@ test("the bridge token goes to attach on stdin only, never in arguments or this 
   const child = makeChild();
   let spawned;
   const token = "b".repeat(43);
-  const owned = createOwnedCli({ spawn: (...args) => { spawned = args; return child; }, bridgeToken: token, env: { HZ_CALLER: "desktop-app" } });
+  const taken = [];
+  const bridge = { offer: () => `${token}\nproven\n`, registered: (value) => taken.push(value) };
+  const owned = createOwnedCli({ spawn: (...args) => { spawned = args; return child; }, bridge, env: { HZ_CALLER: "desktop-app" } });
   const started = owned.start();
   child.finish(`${url}\n`);
   await started;
-  assert.equal(child.received, `${token}\n`);
+  assert.equal(child.received, `${token}\nproven\n`);
+  assert.deepEqual(taken, [true]);
   assert.equal(spawned[1].join(" ").includes(token), false);
   assert.equal(Object.values(spawned[2].env).includes(token), false);
   assert.equal(spawned[2].env.HZ_CALLER, "desktop-app");
@@ -139,13 +142,15 @@ const KEPT_BRIDGE = "Another program holds the browser bridge, so the built-in b
 
 test("a browser bridge another program holds still opens the app, with one short whole line (ei58y)", async () => {
   const child = makeChild();
-  const owned = createOwnedCli({ spawn: () => child, bridgeToken: "b".repeat(43) });
+  const taken = [];
+  const owned = createOwnedCli({ spawn: () => child, bridge: { offer: () => "b\n", registered: (value) => taken.push(value) } });
   const started = owned.start();
   child.stderr.write(`${KEPT_BRIDGE}\n`);
   child.finish(`${url}\n`);
   const connection = await started;
   assert.equal(connection.origin, "http://127.0.0.1:43817");
   assert.equal(owned.isRunning(), true);
+  assert.deepEqual(taken, [false], "the bridge learns that this attach's token is worth nothing");
   // The line is whole as the app renders an attach reason: under 80 columns, so no pipe wraps it into "again.".
   assert.ok(KEPT_BRIDGE.length < 80);
   assert.equal(attachReason(`${KEPT_BRIDGE}\n`), KEPT_BRIDGE);
@@ -254,7 +259,7 @@ test("a service that stops answering (a crash restart: new token, bridge forgott
   assert.equal(probed.length, 4);
   // The next attach is a new handle, so it registers the bridge token again with the new server.
   const next = makeChild();
-  const again = createOwnedCli({ spawn: () => next, bridgeToken: "c".repeat(43) });
+  const again = createOwnedCli({ spawn: () => next, bridge: { offer: () => `${"c".repeat(43)}\n`, registered: () => {} } });
   const reattached = again.start();
   next.finish(`${url}\n`);
   await reattached;

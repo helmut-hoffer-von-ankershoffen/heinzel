@@ -223,7 +223,7 @@ export function StatusBar({
       <AutoUpdate />
       {/* The navigation is beside the footer, not in it: it is always all there, while the footer's items make room for
           each other in what is left. One row, so crossing a phone's width never mounts the items anew. */}
-      <div className="flex h-12 shrink-0 items-center border-t-[0.5px] border-foreground/20">
+      <div className="workspace-footer flex h-12 shrink-0 items-center border-t-[0.5px] border-foreground/20">
         {navigation}
         <FooterLayout
           thumb={navigation !== undefined}

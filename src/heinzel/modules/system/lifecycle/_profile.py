@@ -23,6 +23,9 @@ _FIELDS = frozenset(
 )
 _OPTIONAL = frozenset({"HZ_CONFIG", "UV_CACHE_DIR", "UV_PYTHON_INSTALL_DIR"})
 _ROUTING = frozenset(name for name in _FIELDS if name.startswith("HZ_")) | {"HZ_CONFIG"}
+_LABELS = frozenset({"HZ_CALLER"})
+"""Names the program that started this command (the desktop app). A label of the calling process, no behavior the
+installed service would lose: it never reaches the service, so it must not keep the service from being installed."""
 _SESSION = (
     "LANG",
     "LC_ALL",
@@ -84,7 +87,7 @@ def installation_overrides(config: Config) -> tuple[str, ...]:
     unsupported = [
         name if name.isascii() and name.isidentifier() else "unsupported HZ variable"
         for name in os.environ
-        if name.upper().startswith("HZ_") and name.upper() not in _ROUTING
+        if name.upper().startswith("HZ_") and name.upper() not in _ROUTING | _LABELS
     ]
     if any(file.scope == "project" and file.exists for file in config.files):
         unsupported.append("home/ancestor hz.toml")

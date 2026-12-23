@@ -8,6 +8,8 @@ import ipaddress
 from collections.abc import Callable, Iterable
 from pathlib import Path
 
+from heinzel.services.install._bytecode import keep_out_of_tool
+
 LOOPBACK_NAMES = frozenset({"localhost", "127.0.0.1", "::1", "[::1]"})
 UNAUTHENTICATED_EXPOSURE = (
     "without a credential the REST head stays on this computer, but {what}. "
@@ -62,6 +64,7 @@ def serve(
     from heinzel.heads import api  # noqa: PLC0415 - historical facade hooks, resolved per call
 
     kernel = api.boot()
+    keep_out_of_tool(kernel)
     if not private:
         if (problem := exposure_refusal(host, kernel.settings.api_allowed_hosts)) is not None:
             raise api.HeinzelError(problem)

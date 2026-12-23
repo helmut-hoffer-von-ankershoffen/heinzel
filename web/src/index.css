@@ -516,20 +516,43 @@ body {
 }
 :root[data-keyboard-open="true"] .workspace-panel {
   --workspace-tab-padding: 0px;
-  --workspace-composer-padding: 0.5rem;
-  --workspace-input-height: 2.25rem;
   --workspace-chat-header-height: 2rem;
 }
 @media (max-height: 400px) {
   .workspace-panel {
     --workspace-tab-padding: 0px;
-    --workspace-composer-padding: 0.5rem;
-    --workspace-input-height: 2.25rem;
     --workspace-chat-header-height: 2rem;
   }
   .workspace-panel[data-placement="below"]:not([data-active="page"]) {
     top: 0;
   }
+}
+/* Somebody writes where hardly any height is left, as on a phone in landscape with its keyboard (lib/viewport.ts says
+   when): the bars go until the keyboard does, and the panel takes all there is. What holds the field itself stays. */
+:root[data-low-writing]
+  .workspace-area
+  :is(.workspace-topbar, .workspace-tabs, .workspace-footer, .chat-panel-header, [data-viz-stage]):not(:focus-within) {
+  display: none;
+}
+:root[data-low-writing]
+  .workspace-panel[data-placement="below"]:is(
+    [data-active="chat"],
+    [data-active="terminal"],
+    [data-active="calendar"]
+  ) {
+  height: 100%;
+}
+:root[data-low-writing] .workspace-panel[data-placement="below"]:not([data-active="page"]) > [role="tabpanel"] {
+  height: auto;
+  min-height: 0;
+  flex: 1 1 0;
+}
+/* Two lines to write in where they fit, one where the keyboard brings a bar of its own, as in the iPhone app. */
+:root[data-low-writing] .chat-panel-composer {
+  padding: 0.25rem 0.5rem;
+}
+:root[data-low-writing] .chat-panel-composer textarea {
+  height: clamp(2.25rem, calc(var(--hz-layout-height, 100dvh) * 0.3), 3.5rem);
 }
 .workspace-tabs {
   padding-block: var(--workspace-tab-padding, 0.25rem);
@@ -541,12 +564,6 @@ body {
   .chat-panel-header {
     height: var(--workspace-chat-header-height, 3rem);
   }
-}
-.chat-panel-composer {
-  padding: var(--workspace-composer-padding, 0.75rem);
-}
-.chat-panel-composer textarea {
-  height: var(--workspace-input-height, auto);
 }
 
 /* The desktop app's integrated title bar (macOS, design 2026-11-07): no native bar; the top line of the sidebar,

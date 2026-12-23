@@ -24,7 +24,6 @@ export const ctx = {
   mediaPlayer: undefined,
   browserBridge: undefined,
   signalQuit: undefined,
-  bridgeToken: undefined,
   managedMac: undefined,
   ownedCli: undefined,
   mcpOwner: undefined,

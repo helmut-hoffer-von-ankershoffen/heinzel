@@ -1,77 +1,625 @@
 import Foundation
 
-/// The signed app's Chrome import (bead ei58y) on a synthetic Chrome folder the Python test made, with its made-up
-/// password: never the person's profile or Keychain. Prints the decrypted wire cookies and the answer for Core as JSON.
+/// The signed app's Chrome import (bead ei58y) on synthetic Chrome folders the Python test made, with its made-up
+/// password: never the person's profile or Keychain.
+///
+///     probe sites LIST                         hosts on stdin, one a line -> {host: site or null}
+///     probe import CHROME PASSWORD NOW LIST SITES_JSON   -> {written, answer}
+///     probe checks CHROME PASSWORD NOW LIST OLD_CHROME   -> "ok" after every refusal held
 @main
 struct ChromeCookieImportTests {
-    static func main() throws {
-        let arguments = CommandLine.arguments
-        precondition(arguments.count == 4, "usage: probe CHROME PASSWORD NOW")
-        let chrome = URL(filePath: arguments[1])
-        let password = Data(arguments[2].utf8)
-        let now = Date(timeIntervalSince1970: Double(arguments[3])!)
-        let sites = ["example.org", "example.co.uk"]
+    /// What the fake dialog, Keychain, browser and clock saw, shared with the taker's `@Sendable` effects.
+    final class Seen: @unchecked Sendable {
+        private let lock = NSLock()
+        private var _asked = 0, _dialogs: [ChromeCookieTaker.Dialog] = [], _written: [String: [[String: Any]]] = [:]
+        private var _removed: [ChromeCookieTaker.Removal] = [], _now = Date(), _allow = true, _released = true
+        private var _slowKeychain: TimeInterval = 0, _slowWrite: TimeInterval = 0
+        private var _pending: [ChromeCookieTaker.Removal] = [], _keeps = true
+        private var _meanwhile: (@Sendable () async -> Void)?
 
-        // Frames: only the three known fields, a 43-character grant, a profile Chrome names, 1 to 25 sites.
-        let grants = ChromeCookieGrants()
-        let token = grants.issue(sites: sites, now: now)
-        precondition(token.utf8.count == 43)
-        let frame: [String: Any] = ["grant": token, "profile": "Default", "sites": sites]
-        precondition((try? ChromeCookieImport.request(frame)) != nil)
-        for (bad, why) in [
-            (frame.merging(["cookies": []]) { $1 }, ChromeCookieImport.Refusal.malformed),
-            (frame.merging(["profile": "../Default"]) { $1 }, .badProfile),
-            (frame.merging(["sites": ["org"]]) { $1 }, .badSite),
-            (frame.merging(["sites": (0...25).map { "s\($0).example" }]) { $1 }, .malformed),
-        ] {
-            do { _ = try ChromeCookieImport.request(bad); preconditionFailure("accepted \(why)") } catch let error as ChromeCookieImport.Refusal {
-                precondition(error == why, "\(error) is not \(why)")
+        private var _browser: [ChromeCookieTaker.Removal: String] = [:]
+        /// What the built-in browser holds: whose sign-in each cookie is.
+        var browser: [ChromeCookieTaker.Removal: String] {
+            get { lock.withLock { _browser } }
+            set { lock.withLock { _browser = newValue } }
+        }
+
+        /// Whether the names of an import can be kept on disk.
+        var keeps: Bool {
+            get { lock.withLock { _keeps } }
+            set { lock.withLock { _keeps = newValue } }
+        }
+        /// What happens while the browser takes the cookies.
+        var meanwhile: (@Sendable () async -> Void)? {
+            get { lock.withLock { _meanwhile } }
+            set { lock.withLock { _meanwhile = newValue } }
+        }
+        var pending: [ChromeCookieTaker.Removal] {
+            get { lock.withLock { _pending } }
+            set { lock.withLock { _pending = newValue } }
+        }
+        var slowWrite: TimeInterval {
+            get { lock.withLock { _slowWrite } }
+            set { lock.withLock { _slowWrite = newValue } }
+        }
+
+        var asked: Int { lock.withLock { _asked } }
+        var dialogs: [ChromeCookieTaker.Dialog] { lock.withLock { _dialogs } }
+        var removed: [ChromeCookieTaker.Removal] { lock.withLock { _removed } }
+        var writtenNames: Set<String> {
+            lock.withLock { Set(_written.values.flatMap { $0 }.compactMap { $0["name"] as? String }) }
+        }
+        var now: Date {
+            get { lock.withLock { _now } }
+            set { lock.withLock { _now = newValue } }
+        }
+        var allow: Bool {
+            get { lock.withLock { _allow } }
+            set { lock.withLock { _allow = newValue } }
+        }
+        var released: Bool {
+            get { lock.withLock { _released } }
+            set { lock.withLock { _released = newValue } }
+        }
+        var slowKeychain: TimeInterval {
+            get { lock.withLock { _slowKeychain } }
+            set { lock.withLock { _slowKeychain = newValue } }
+        }
+        func ask(_ dialog: ChromeCookieTaker.Dialog) -> Bool { lock.withLock { _dialogs.append(dialog); return _allow } }
+        func password(_ secret: Data) -> Data {
+            lock.withLock { _asked += 1; _now = _now.addingTimeInterval(_slowKeychain); return secret }
+        }
+        func write(_ site: String, _ cookies: [ChromeCookieImport.Cookie]) {
+            lock.withLock {
+                _written[site, default: []] += cookies.map(\.wire)
+                for cookie in cookies { _browser[.init(url: cookie.url, name: cookie.name)] = "Chrome's" }
+                _now = _now.addingTimeInterval(_slowWrite)
             }
         }
+        func remove(_ cookies: [ChromeCookieTaker.Removal]) {
+            lock.withLock {
+                _removed += cookies
+                for cookie in cookies { _browser[cookie] = nil }
+            }
+        }
+        private var _undoing: (@Sendable () async -> Void)?, _later = false
+        /// What happens while an import is taken back.
+        var undoing: (@Sendable () async -> Void)? {
+            get { lock.withLock { _undoing } }
+            set { lock.withLock { _undoing = newValue } }
+        }
+        var later: Bool {
+            get { lock.withLock { _later } }
+            set { lock.withLock { _later = newValue } }
+        }
+        func held(_ coming: [ChromeCookieImport.Cookie]) -> ChromeCookieTaker.Held {
+            let names = coming.map { ChromeCookieTaker.Removal(url: $0.url, name: $0.name) }
+            let there = browser.filter { names.contains($0.key) }
+            return .init(names: Set(there.keys)) { self.browser.merge(there) { $1 } }
+        }
+        func reset() { lock.withLock { _written = [:]; _removed = []; _dialogs = []; _browser = [:] } }
+    }
 
-        // No grant of this app's dialog, another site, an ended or old grant: nothing is read, the Keychain not asked.
+    static func main() async throws {
+        let arguments = CommandLine.arguments
+        precondition(arguments.count >= 3, "usage: probe MODE ...")
+        switch arguments[1] {
+        case "sites": try sites(list: arguments[2])
+        case "import":
+            try importOnce(
+                chrome: URL(filePath: arguments[2]), password: Data(arguments[3].utf8),
+                now: Date(timeIntervalSince1970: Double(arguments[4])!), rules: rules(arguments[5]),
+                sites: try JSONSerialization.jsonObject(with: Data(arguments[6].utf8)) as! [String]
+            )
+        case "socket": try await socket(origin: URL(string: arguments[2])!, rules: rules(arguments[3]))
+        case "checks":
+            let chrome = URL(filePath: arguments[2]), password = Data(arguments[3].utf8)
+            let now = Date(timeIntervalSince1970: Double(arguments[4])!), list = try rules(arguments[5])
+            try refusals(chrome: chrome, password: password, now: now, rules: list, old: URL(filePath: arguments[6]))
+            try await taker(chrome: chrome, password: password, now: now, rules: list)
+            try pending(in: chrome.deletingLastPathComponent().appending(path: "pending"))
+            print("ok")
+        default: preconditionFailure("unknown mode")
+        }
+    }
+
+    static func rules(_ path: String) throws -> ChromeCookieSites {
+        ChromeCookieSites(list: try String(contentsOf: URL(filePath: path), encoding: .utf8))
+    }
+
+    static func emit(_ value: Any) throws {
+        let out = try JSONSerialization.data(withJSONObject: value, options: [.sortedKeys])
+        print(String(data: out, encoding: .utf8)!)
+    }
+
+    static func sites(list: String) throws {
+        let rules = try rules(list)
+        var result: [String: Any] = [:]
+        while let host = readLine(strippingNewline: true) { result[host] = rules.site(of: host) ?? NSNull() }
+        try emit(result)
+    }
+
+    /// One granted import: decrypt, write (the browser refuses "pref"), answer names only.
+    static func importOnce(chrome: URL, password: Data, now: Date, rules: ChromeCookieSites, sites: [String]) throws {
+        let grants = ChromeCookieGrants()
+        let token = grants.issue(purpose: .import, profile: "Default", sites: sites, now: now)
+        var written: [String: [[String: Any]]] = [:]
+        let frame: [String: Any] = ["grant": token, "profile": "Default", "sites": sites]
+        let answer = try ChromeCookieImport.handle(
+            frame, grants: grants, rules: rules, chrome: chrome, password: { password }, now: now
+        ) { site, cookies in
+            written[site] = cookies.map(\.wire)
+            return Set(cookies.indices.filter { cookies[$0].name == "pref" }).union([99])  // 99: no such cookie
+        }
+        let text = String(data: try JSONSerialization.data(withJSONObject: answer), encoding: .utf8)!
+        precondition(!text.contains("\"value\"") && !text.contains("secret-"), "the answer names cookies, never values")
+        try emit(["written": written, "answer": answer])
+    }
+
+    static func refusals(chrome: URL, password: Data, now: Date, rules: ChromeCookieSites, old: URL) throws {
+        let sites = ["example.org", "example.co.uk"]
+        typealias Refusal = ChromeCookieImport.Refusal
+        let frame: [String: Any] = ["grant": String(repeating: "g", count: 43), "profile": "Default", "sites": sites]
+        precondition((try? ChromeCookieImport.request(frame, rules: rules)) != nil)
+        // Frames: only the three known fields, a profile Chrome names, 1 to 25 sites, each a registrable domain.
+        for (bad, why) in [
+            (frame.merging(["cookies": []]) { $1 }, Refusal.malformed),
+            (frame.merging(["profile": "../Default"]) { $1 }, .badProfile),
+            (frame.merging(["sites": ["org"]]) { $1 }, .badSite),
+            (frame.merging(["sites": ["co.uk"]]) { $1 }, .badSite),
+            (frame.merging(["sites": ["github.io"]]) { $1 }, .badSite),
+            (frame.merging(["sites": ["mail.example.org"]]) { $1 }, .badSite),
+            (frame.merging(["sites": ["Example.org"]]) { $1 }, .badSite),
+            (frame.merging(["sites": (0...25).map { "s\($0).example" }]) { $1 }, .malformed),
+        ] {
+            do {
+                _ = try ChromeCookieImport.request(bad, rules: rules)
+                preconditionFailure("accepted \(why)")
+            } catch let error as Refusal { precondition(error == why, "\(error) is not \(why)") }
+        }
+
+        // The grant: this app's own, live, for an import, this profile and these sites, and once.
         var asked = 0
         let source = { () throws -> Data in asked += 1; return password }
-        let other = ChromeCookieGrants()
-        let refusals: [(ChromeCookieGrants, [String: Any], Date)] = [
-            (other, frame, now),
-            (grants, frame.merging(["grant": String(repeating: "g", count: 43)]) { $1 }, now),
-            (grants, frame.merging(["sites": ["mybank.de"]]) { $1 }, now),
-            (grants, frame, now.addingTimeInterval(301)),
+        let attempt = { (book: ChromeCookieGrants, request: [String: Any], at: Date) throws -> [String: Any] in
+            try ChromeCookieImport.handle(
+                request, grants: book, rules: rules, chrome: chrome, password: source, now: at
+            ) { _, _ in [] }
+        }
+        let fresh = { (purpose: ChromeCookieGrants.Purpose, profile: String?) -> (ChromeCookieGrants, [String: Any]) in
+            let book = ChromeCookieGrants()
+            let token = book.issue(purpose: purpose, profile: profile, sites: sites, now: now)
+            return (book, frame.merging(["grant": token]) { $1 })
+        }
+        let (granted, good) = fresh(.import, "Default")
+        for (name, book, request) in [("another book", ChromeCookieGrants(), good), ("another token", granted, frame)] {
+            do { _ = try attempt(book, request, now); preconditionFailure("\(name) opened an import") } catch Refusal.notGranted {}
+        }
+        // Each misuse names the live token of a book of its own; the token was named, so that grant is gone and
+        // the right request does not open it afterwards either.
+        let misuse: [(String, ChromeCookieGrants.Purpose, String?, [String: Any], Date)] = [
+            ("another site", .import, "Default", ["sites": ["mybank.de"]], now),
+            ("too late", .import, "Default", [:], now.addingTimeInterval(301)),
+            ("another profile", .import, "Profile 1", [:], now),
+            ("a removal grant", .remove, nil, [:], now),
         ]
-        for (book, request, at) in refusals {
+        for (name, purpose, profile, change, at) in misuse {
+            let (own, ownFrame) = fresh(purpose, profile)
             do {
-                _ = try ChromeCookieImport.handle(request, grants: book, chrome: chrome, password: source, now: at) { _, _ in [] }
-                preconditionFailure("an import without this app's grant ran")
-            } catch ChromeCookieImport.Refusal.notGranted {}
+                _ = try attempt(own, ownFrame.merging(change) { $1 }, at)
+                preconditionFailure("\(name) opened an import")
+            } catch Refusal.notGranted {}
+            do { _ = try attempt(own, ownFrame, now); preconditionFailure("\(name): used, yet it opened an import") } catch Refusal.notGranted {}
         }
         precondition(asked == 0, "the Keychain is asked only for a granted import")
+        _ = try attempt(granted, good, now)
+        precondition(asked == 1, "one Keychain ask per import")
+        do { _ = try attempt(granted, good, now); preconditionFailure("a grant opened a second import") } catch Refusal.notGranted {}
+        precondition(asked == 1, "a replayed grant reads no key")
+
+        // A removal grant covers its sites until it ends; an import grant removes nothing.
+        let book = ChromeCookieGrants()
+        let removal = book.issue(purpose: .remove, profile: nil, sites: sites, now: now)
+        precondition(book.covers(removal, removing: ["example.org"], now: now))
+        precondition(book.covers(removal, removing: ["example.org"], now: now), "a removal has several batches")
+        precondition(!book.covers(removal, removing: ["mybank.de"], now: now))
+        precondition(!book.covers(removal, removing: ["example.org"], now: now.addingTimeInterval(301)))
+        let importing = book.issue(purpose: .import, profile: "Default", sites: sites, now: now)
+        precondition(!book.covers(importing, removing: ["example.org"], now: now))
+        precondition(!book.covers(removal, removing: ["example.org"], now: now), "a new grant replaces the old one")
+        book.end(importing)
+        precondition(!book.take(importing, profile: "Default", sites: sites, now: now), "an ended grant opens nothing")
 
         // The real Keychain call, for an item that does not exist: a clean refusal, no prompt, no secret.
         do {
             _ = try ChromeCookieImport.keychainPassword(service: "Heinzel Test No Such Item \(UUID())", account: "none")
             preconditionFailure("a missing item was found")
-        } catch ChromeCookieImport.Refusal.keychainMissing {}
+        } catch Refusal.keychainMissing {}
+        do { _ = try ChromeCookieImport.deriveKey(Data()); preconditionFailure("an empty password made a key") } catch Refusal.keychain {}
 
         // A wrong password decrypts nothing: every cookie is skipped, none written.
         let wrong = try ChromeCookieImport.decrypt(
-            profile: chrome.appending(path: "Default"), sites: sites, password: { Data("wrong".utf8) }, now: now
+            profile: chrome.appending(path: "Default"), sites: sites, rules: rules, password: { Data("wrong".utf8) }, now: now
         )
         precondition(wrong.cookies.isEmpty && wrong.skipped.values.reduce(0, +) == 5)
 
-        // The import: decrypt, write (the browser refuses "pref"), answer names only.
-        var written: [String: [[String: Any]]] = [:]
-        let answer = try ChromeCookieImport.handle(frame, grants: grants, chrome: chrome, password: source, now: now) { site, cookies in
-            written[site] = cookies
-            return Set(cookies.indices.filter { cookies[$0]["name"] as? String == "pref" })
-        }
-        precondition(asked == 1, "one Keychain ask per import")
-        let text = String(data: try JSONSerialization.data(withJSONObject: answer), encoding: .utf8)!
-        precondition(!text.contains("\"value\"") && !text.contains("secret-"), "the answer names cookies, never values")
-        grants.end(token)
-        precondition(!grants.covers(token, sites: sites, now: now), "an ended grant opens nothing")
+        // A cookie file from before the host hash is refused before the Keychain is asked.
+        asked = 0
+        do {
+            _ = try ChromeCookieImport.decrypt(
+                profile: old.appending(path: "Default"), sites: sites, rules: rules, password: source, now: now
+            )
+            preconditionFailure("an old cookie file was read")
+        } catch Refusal.oldDatabase {}
+        precondition(asked == 0)
 
-        let out = try JSONSerialization.data(withJSONObject: ["written": written, "answer": answer], options: [.sortedKeys])
-        print(String(data: out, encoding: .utf8)!)
+        // The cookie the built-in browser's store gets keeps what Chrome stored: HttpOnly stays unreadable by a page's
+        // script, a host-only cookie (as `__Host-` needs) has no leading dot, a session cookie no expiry.
+        typealias Cookie = ChromeCookieImport.Cookie
+        let host = Cookie(host: "example.org", domain: nil, name: "__Host-token", value: "v", path: "/", secure: true,
+                          httpOnly: true, sameSite: "strict", expires: nil)
+        guard let hostOnly = host.httpCookie else { preconditionFailure("Foundation refused a __Host- cookie") }
+        precondition(hostOnly.isHTTPOnly && hostOnly.isSecure && hostOnly.domain == "example.org" && hostOnly.path == "/")
+        precondition(hostOnly.sameSitePolicy == .sameSiteStrict && hostOnly.isSessionOnly && hostOnly.expiresDate == nil)
+        let wide = Cookie(host: "example.org", domain: ".example.org", name: "pref", value: "v", path: "/a", secure: false,
+                          httpOnly: false, sameSite: "lax", expires: now.timeIntervalSince1970 + 60)
+        guard let domainWide = wide.httpCookie else { preconditionFailure("Foundation refused a domain cookie") }
+        precondition(!domainWide.isHTTPOnly && !domainWide.isSecure && domainWide.domain == ".example.org")
+        precondition(domainWide.sameSitePolicy == .sameSiteLax && !domainWide.isSessionOnly && domainWide.path == "/a")
+        let cross = Cookie(host: "example.org", domain: nil, name: "x", value: "v", path: "/", secure: true,
+                           httpOnly: true, sameSite: "no_restriction", expires: nil)
+        precondition(cross.httpCookie?.sameSitePolicy?.rawValue.lowercased() == "none" && cross.httpCookie?.isHTTPOnly == true)
+        let plain = Cookie(host: "example.org", domain: nil, name: "y", value: "v", path: "/", secure: false,
+                           httpOnly: false, sameSite: "unspecified", expires: nil)
+        precondition(plain.httpCookie != nil && plain.httpCookie?.sameSitePolicy == nil)
+        precondition(ChromeCookieImport.same(domainWide, host: "example.org", name: "pref", path: "/a"))
+        precondition(!ChromeCookieImport.same(domainWide, host: "www.example.org", name: "pref", path: "/a"))
+
+        // An import that is taken back puts back what it replaced, but not over what the site has given since.
+        func session(_ value: String) -> Cookie {
+            Cookie(host: "example.org", domain: nil, name: "sid", value: value, path: "/", secure: true, httpOnly: true,
+                   sameSite: "lax", expires: nil)
+        }
+        let old = session("the person's").httpCookie!, ours = session("Chrome's")
+        precondition(ChromeCookieTaker.toPutBack([(ours, old)], now: [ours.httpCookie!]).map(\.value) == ["the person's"])
+        precondition(ChromeCookieTaker.toPutBack([(ours, old)], now: [session("newer").httpCookie!]).isEmpty, "a newer one")
+        precondition(ChromeCookieTaker.toPutBack([(ours, old)], now: []).isEmpty, "the site signed the person out")
+
+        // The build that may ask for Chrome's key: Developer ID, hardened runtime, nothing that lets other code in.
+        precondition(ChromeCookieTaker.released(developerID: true, hardenedRuntime: true, entitlements: ["com.apple.security.device.audio-input": true]))
+        precondition(!ChromeCookieTaker.released(developerID: false, hardenedRuntime: true, entitlements: [:]))
+        precondition(!ChromeCookieTaker.released(developerID: true, hardenedRuntime: false, entitlements: [:]))
+        for open in ["com.apple.security.get-task-allow", "com.apple.security.cs.disable-library-validation",
+                     "com.apple.security.cs.allow-dyld-environment-variables"] {
+            precondition(!ChromeCookieTaker.released(developerID: true, hardenedRuntime: true, entitlements: [open: true]))
+        }
+    }
+
+    /// The private file of the names: 0600, whole or as it was before, and gone when there is nothing to undo.
+    static func pending(in folder: URL) throws {
+        let file = folder.appending(path: "app/pending.json")  // neither folder is there yet
+        let one = ChromeCookieTaker.Removal(url: "https://mail.example.org/", name: "sid")
+        let two = ChromeCookieTaker.Removal(url: "https://example.org/", name: "pref")
+        precondition(ChromeCookiePending.load(from: file).isEmpty && ChromeCookiePending.save([one], in: file))
+        precondition(ChromeCookiePending.load(from: file) == [one])
+        let manager = FileManager.default
+        let mode = try manager.attributesOfItem(atPath: file.path)[.posixPermissions] as? Int
+        precondition(mode == 0o600, "the file is not private")
+        try manager.setAttributes([.posixPermissions: 0o500], ofItemAtPath: folder.appending(path: "app").path)
+        precondition(!ChromeCookiePending.save([two], in: file), "a folder it can't write to")
+        precondition(ChromeCookiePending.load(from: file) == [one], "the names from before are still there")
+        try manager.setAttributes([.posixPermissions: 0o700], ofItemAtPath: folder.appending(path: "app").path)
+        precondition(ChromeCookiePending.save([one, two], in: file) && ChromeCookiePending.load(from: file) == [one, two])
+        let left = try manager.contentsOfDirectory(atPath: folder.appending(path: "app").path)
+        precondition(left == ["pending.json"], "half a file is left")
+        precondition(ChromeCookiePending.save([], in: file) && ChromeCookiePending.load(from: file).isEmpty)
+        precondition(!ChromeCookiePending.save([one], in: nil))
+        // One process has it, or nobody: a second claim gets nothing until the first lets go.
+        let claimed = ChromeCookiePending.claim(file)
+        precondition(claimed != nil && ChromeCookiePending.claim(file) == nil && ChromeCookiePending.claim(nil) == nil)
+        claimed?()
+        let next = ChromeCookiePending.claim(file)
+        precondition(next != nil)
+        next?()
+    }
+
+    /// The app's end of the socket at `origin`: prints the token of its attach, waits until hz knows it, connects and
+    /// says what became of it.
+    @MainActor static func socket(origin: URL, rules: ChromeCookieSites) async throws {
+        setvbuf(stdout, nil, _IOLBF, 0)
+        let effects = ChromeCookieTaker.Effects(
+            ask: { _, _ in false }, password: { Data() }, write: { _, _ in [] }, remove: { _ in 0 }, held: { _ in .init() },
+            claim: { {} }, now: { Date() }, released: { false }, wait: { _ in }, loadPending: { [] }, savePending: { _ in true }
+        )
+        let socket = ChromeCookieSocket(patience: 0.5) { ChromeCookieTaker(rules: rules, chrome: origin, effects: effects) }
+        let earlier = socket.offer(), token = socket.offer()
+        precondition(earlier != token && token.utf8.count == 43, "each attach has a token of its own")
+        print(token)
+        _ = readLine()
+        socket.connect(origin: origin)
+        // While the socket is open Core takes no other token, so an attach meanwhile gets the same one.
+        for _ in 0..<40 where socket.offer() != token { try await Task.sleep(for: .milliseconds(50)) }
+        var steady = true
+        for _ in 0..<5 { steady = steady && socket.offer() == token }
+        print(steady ? "open" : "refused")
+        while readLine() != nil {
+            _ = socket.offer()
+            socket.connect(origin: URL(string: "http://127.0.0.1:1")!)  // another service: the one before is let go
+            print("left")
+            try await Task.sleep(for: .milliseconds(500))
+        }
+    }
+
+    static func taker(chrome: URL, password: Data, now: Date, rules: ChromeCookieSites) async throws {
+        let seen = Seen()
+        seen.now = now
+        let names = chrome.deletingLastPathComponent().appending(path: "app/names.json")
+        let effects = ChromeCookieTaker.Effects(
+            ask: { dialog, _ in seen.ask(dialog) },
+            password: { seen.password(password) },
+            write: { site, cookies in
+                await seen.meanwhile?()
+                seen.write(site, cookies)
+                return []
+            },
+            remove: { cookies in
+                await seen.undoing?()
+                seen.remove(cookies)
+                return cookies.count
+            },
+            held: { coming in seen.held(coming) },
+            claim: { ChromeCookiePending.claim(names) },
+            now: { seen.now },
+            released: { seen.released },
+            wait: { _ in try? await Task.sleep(for: .seconds(3600)) },  // the tests call `overdue` themselves
+            loadPending: { seen.pending },
+            savePending: { names in
+                guard seen.keeps else { return false }
+                seen.pending = names
+                return true
+            }
+        )
+        let taker = ChromeCookieTaker(rules: rules, chrome: chrome, effects: effects)
+        let person: [String: Any] = ["id": "person:cookie-import", "name": "cookie-import", "kind": "person"]
+        var counter = 0
+        func send(_ command: String, _ args: [String: Any], agent: [String: Any]? = nil) async throws -> [String: Any] {
+            counter += 1
+            let frame: [String: Any] = ["id": "c\(counter)", "command": command, "agent": agent ?? person, "args": args]
+            let data = try JSONSerialization.data(withJSONObject: frame)
+            guard let answer = await taker.answer(frame: data) else { preconditionFailure("no answer to \(command)") }
+            let out = try JSONSerialization.jsonObject(with: answer) as! [String: Any]
+            precondition(out["id"] as? String == "c\(counter)")
+            precondition(Set(out.keys) == (out["ok"] as? Bool == true ? ["id", "ok", "result"] : ["id", "ok", "error"]))
+            return out
+        }
+        func code(_ answer: [String: Any]) -> String? { (answer["error"] as? [String: Any])?["code"] as? String }
+        func result(_ answer: [String: Any]) -> [String: Any] { answer["result"] as? [String: Any] ?? [:] }
+        func consent(_ purpose: String, _ sites: [String], profile: String? = "Default") -> [String: Any] {
+            var args: [String: Any] = [
+                "purpose": purpose, "seconds": 5,
+                "sites": sites.map { ["site": $0, "cookies": 2, "kind": $0 == "mybank.de" ? "money" : NSNull()] as [String: Any] },
+            ]
+            if let profile { args["profile"] = profile }
+            return args
+        }
+        let sites = ["example.org", "example.co.uk"]
+
+        /// The error code a command is refused with; "" when it was not refused.
+        func refused(_ command: String, _ args: [String: Any], agent: [String: Any]? = nil) async throws -> String {
+            code(try await send(command, args, agent: agent)) ?? ""
+        }
+        func done(_ command: String, _ args: [String: Any]) async throws -> [String: Any] {
+            let answer = try await send(command, args)
+            precondition(answer["ok"] as? Bool == true, "\(command) was refused: \(answer)")
+            return result(answer)
+        }
+        func check(_ held: Bool, _ what: String) { precondition(held, what) }
+        let heinzel: [String: Any] = ["id": "heinzel:x", "name": "x", "kind": "heinzel"]
+
+        // Not a frame of the protocol: no answer. A tab command, another agent, cookie values: refused.
+        let stray = await taker.answer(frame: Data("[1]".utf8))
+        check(stray == nil, "a frame outside the protocol got an answer")
+        check(try await refused("open", ["url": "https://example.org/"], agent: heinzel) == "failed", "a tab command")
+        check(try await refused("cookies_probe", [:], agent: heinzel) == "invalid", "a cookie command of an agent")
+        check(try await refused("cookies_set", ["grant": "g", "cookies": []]) == "invalid", "cookie values")
+        check(try await done("cookies_probe", [:])["imports"] as? Bool == true, "the probe")
+
+        // The dialog is not shown for a public suffix, a host below a site, an import without a profile, a removal
+        // with one, an extra field, or by a build that is not the released one.
+        for bad in [consent("import", ["co.uk"]), consent("import", ["mail.example.org"]), consent("import", sites, profile: nil),
+                    consent("remove", sites), consent("import", sites).merging(["extra": 1]) { $1 }] {
+            check(try await refused("cookies_consent", bad) == "invalid", "a consent that is none")
+        }
+        seen.released = false
+        check(try await refused("cookies_consent", consent("import", sites)) == "failed", "an unreleased build asked")
+        check(seen.dialogs.isEmpty && seen.asked == 0, "nothing was shown or read")
+        seen.released = true
+
+        // Allowed: the dialog lists every site; the grant opens one import of that profile, names only.
+        let allowed = try await done("cookies_consent", consent("import", sites + ["mybank.de"]))
+        let grant = allowed["grant"] as! String
+        check(allowed["allowed"] as? Bool == true && grant.utf8.count == 43, "a grant")
+        let dialog = seen.dialogs[0]
+        check(dialog.confirm == "Import" && dialog.detail.contains(ChromeCookieTaker.agentsAct), "the consequence")
+        check(dialog.detail.contains("mybank.de: 2 cookies (bank or payments)") && dialog.detail.contains("profile Default"),
+              "every site and the profile")
+        let request: [String: Any] = ["grant": grant, "profile": "Default", "sites": sites]
+        let imported = try await send("cookies_import", request)
+        let importID = imported["id"] as! String
+        let text = String(data: try JSONSerialization.data(withJSONObject: imported), encoding: .utf8)!
+        check(imported["ok"] as? Bool == true && !text.contains("secret-") && !text.contains("\"value\""), "names only")
+        check((result(imported)["ledger"] as? [[String: Any]])?.count == 4 && seen.asked == 1, "four cookies, one ask")
+        check(seen.writtenNames == ["sid", "pref", "__Host-token", "cart"], "the browser took them")
+        check(try await refused("cookies_import", request) == "invalid", "a grant opened a second import")
+        check(seen.asked == 1, "a replayed grant reads no key")
+
+        let all: Set<String> = ["sid", "pref", "__Host-token", "cart"]
+        check(Set(seen.pending.map(\.name)) == all, "the names of an unacknowledged import are kept")
+
+        // The answer did not reach Core: what was written is taken out again.
+        await taker.undelivered(id: importID)
+        check(Set(seen.removed.map(\.name)) == all && seen.pending.isEmpty, "an unanswered import is undone")
+        seen.reset()
+
+        /// One more granted import of both sites; its grant.
+        func importAgain() async throws -> String {
+            let token = try await done("cookies_consent", consent("import", sites))["grant"] as! String
+            _ = try await done("cookies_import", ["grant": token, "profile": "Default", "sites": sites])
+            return token
+        }
+
+        // Core acknowledged (its ledger is written): the import stays, whatever comes later.
+        let kept = try await importAgain()
+        check(try await refused("cookies_ack", ["grant": String(repeating: "x", count: 43)]) == "invalid", "another ack")
+        check(try await done("cookies_ack", ["grant": kept]).isEmpty && seen.pending.isEmpty, "the acknowledgement")
+        _ = try await done("cookies_end", ["grant": kept])
+        await taker.overdue(grant: kept)
+        check(seen.removed.isEmpty, "an acknowledged import stays")
+
+        // A second import of the same sites that is taken back leaves the first one as it was.
+        let over = try await importAgain()
+        _ = try await done("cookies_end", ["grant": over])
+        check(seen.removed.isEmpty && seen.browser.count == 4, "an earlier import went with a later one")
+        seen.reset()
+
+        // The end without an acknowledgement (Core refused the answer or stopped waiting): undone.
+        let ended = try await importAgain()
+        _ = try await done("cookies_end", ["grant": ended])
+        check(Set(seen.removed.map(\.name)) == all && seen.pending.isEmpty, "an import that ended unacknowledged is undone")
+        check(try await refused("cookies_ack", ["grant": ended]) == "invalid", "a late acknowledgement")
+        seen.reset()
+
+        // No acknowledgement in time (the asking program is gone): undone.
+        let silent = try await importAgain()
+        await taker.overdue(grant: silent)
+        check(Set(seen.removed.map(\.name)) == all && seen.pending.isEmpty, "an import nobody acknowledged is undone")
+        seen.reset()
+
+        // The app ended before the acknowledgement: at its next start the kept names are taken out.
+        seen.pending = [ChromeCookieTaker.Removal(url: "https://mail.example.org/", name: "sid")]
+        await ChromeCookieTaker(rules: rules, chrome: chrome, effects: effects).recover()
+        check(seen.removed.map(\.name) == ["sid"] && seen.pending.isEmpty, "a left-over import is undone at the start")
+        seen.reset()
+
+        // A new attach while an import is written, or waits for its acknowledgement, takes nothing out: the names on disk
+        // are that import's own, not a left-over.
+        let attached = try await done("cookies_consent", consent("import", sites))["grant"] as! String
+        seen.meanwhile = { await taker.recover() }
+        _ = try await done("cookies_import", ["grant": attached, "profile": "Default", "sites": sites])
+        seen.meanwhile = nil
+        await taker.recover()
+        check(seen.removed.isEmpty && Set(seen.pending.map(\.name)) == all, "a running import was cleaned up")
+        _ = try await done("cookies_ack", ["grant": attached])
+        seen.reset()
+
+        // The person is signed in to one of the sites already. An import that is taken back leaves that as it was, and so
+        // does a start after the app ended between the note and the first cookie.
+        let own = ChromeCookieTaker.Removal(url: "https://mail.example.org/", name: "sid")
+        seen.browser = [own: "the person's"]
+        let taken = try await importAgain()
+        check(seen.browser.count == 4 && seen.browser[own] == "Chrome's", "the import signs in as in Chrome")
+        check(!seen.pending.contains(own) && seen.pending.count == 3, "a sign-in that was there is noted for the undo")
+        _ = try await done("cookies_end", ["grant": taken])
+        check(seen.browser == [own: "the person's"], "an import that was taken back signed the person out")
+        seen.pending = Array(all.subtracting(["sid"])).map { .init(url: "https://example.org/", name: $0) }
+        await ChromeCookieTaker(rules: rules, chrome: chrome, effects: effects).recover()
+        check(seen.browser == [own: "the person's"] && seen.pending.isEmpty, "a start signed the person out")
+        seen.reset()
+
+        // The next import begins while the last one is still being taken back: it waits, and keeps its cookies and its note.
+        let going = try await importAgain()
+        let coming = try await done("cookies_consent", consent("import", sites))["grant"] as! String
+        let frame = try JSONSerialization.data(withJSONObject: [
+            "id": "next", "command": "cookies_import", "agent": person,
+            "args": ["grant": coming, "profile": "Default", "sites": sites],
+        ] as [String: Any])
+        seen.undoing = {
+            seen.undoing = nil
+            Task { _ = await taker.answer(frame: frame); seen.later = true }
+            try? await Task.sleep(for: .milliseconds(200))
+        }
+        _ = try await done("cookies_end", ["grant": going])
+        for _ in 0..<100 where !seen.later { try await Task.sleep(for: .milliseconds(20)) }
+        check(seen.later && seen.browser.count == 4 && seen.pending.count == 4, "the next import lost its cookies or its note")
+        _ = try await done("cookies_ack", ["grant": coming])
+        seen.reset()
+
+        // A second copy of the app: it takes a running import of the first for no left-over, and imports nothing itself.
+        let second = ChromeCookieTaker(rules: rules, chrome: chrome, effects: effects)
+        let first = try await importAgain()
+        await second.recover()
+        check(seen.removed.isEmpty && seen.browser.count == 4, "a second copy took a running import out")
+        let ask: [String: Any] = ["id": "1", "command": "cookies_consent", "agent": person, "args": consent("import", sites)]
+        let allowedThere = await second.answer(frame: try JSONSerialization.data(withJSONObject: ask))
+        let there = (try JSONSerialization.jsonObject(with: allowedThere!) as! [String: Any])["result"] as! [String: Any]
+        let there2: [String: Any] = ["id": "2", "command": "cookies_import", "agent": person,
+                                     "args": ["grant": there["grant"]!, "profile": "Default", "sites": sites]]
+        let asked = seen.asked
+        let refusedThere = await second.answer(frame: try JSONSerialization.data(withJSONObject: there2))
+        check(String(decoding: refusedThere!, as: UTF8.self).contains("Another copy of the Heinzel app"), "two at once")
+        check(seen.asked == asked, "it asked for Chrome's key nevertheless")
+        _ = try await done("cookies_ack", ["grant": first])
+        check(seen.browser.count == 4 && seen.pending.isEmpty, "the first import stays")
+        let free = ChromeCookiePending.claim(names)
+        check(free != nil, "the file of the names is free again")
+        free?()
+        seen.reset()
+
+        // What to undo can't be noted (a full disk): nothing is written.
+        let unnoted = try await done("cookies_consent", consent("import", sites))["grant"] as! String
+        seen.keeps = false
+        check(try await refused("cookies_import", ["grant": unnoted, "profile": "Default", "sites": sites]) == "failed",
+              "an import nobody could undo")
+        check(seen.writtenNames.isEmpty && seen.removed.isEmpty, "it wrote nothing")
+        seen.keeps = true
+        seen.reset()
+
+        // An import still writing when Core has stopped waiting stops and takes back what it wrote.
+        let slowly = try await done("cookies_consent", consent("import", sites))["grant"] as! String
+        seen.slowWrite = 60
+        check(try await refused("cookies_import", ["grant": slowly, "profile": "Default", "sites": sites]) == "timeout",
+              "a slow write was answered")
+        check(!seen.removed.isEmpty && Set(seen.removed.map(\.name)) == seen.writtenNames && seen.pending.isEmpty,
+              "what a slow import wrote is taken back")
+        seen.slowWrite = 0
+        seen.reset()
+        let asksSoFar = seen.asked
+
+        // An import grant removes nothing.
+        let other = try await done("cookies_consent", consent("import", sites))["grant"] as! String
+        let one: [[String: Any]] = [["url": "https://mail.example.org/", "name": "sid"]]
+        check(try await refused("cookies_remove", ["grant": other, "cookies": one]) == "invalid", "an import grant removed")
+
+        // A Keychain question that outlasts Core's wait writes nothing.
+        seen.slowKeychain = 50
+        check(try await refused("cookies_import", ["grant": other, "profile": "Default", "sites": sites]) == "timeout",
+              "a late import wrote")
+        check(seen.writtenNames.isEmpty && seen.asked == asksSoFar + 1, "nothing written")
+        seen.slowKeychain = 0
+
+        // Cancel: no grant, and no second question for a few seconds.
+        seen.allow = false
+        check(try await done("cookies_consent", consent("import", sites))["allowed"] as? Bool == false, "a Cancel")
+        seen.allow = true
+        check(try await refused("cookies_consent", consent("import", sites)) == "rate", "a question right after a Cancel")
+        seen.now = seen.now.addingTimeInterval(11)
+
+        // A removal: its own grant, only urls of its sites, several batches, ended by cookies_end.
+        let removing = try await done("cookies_consent", consent("remove", ["example.org"], profile: nil))["grant"] as! String
+        check(seen.dialogs.last?.confirm == "Remove", "the removal dialog")
+        check(try await refused("cookies_import", ["grant": removing, "profile": "Default", "sites": ["example.org"]]) == "invalid",
+              "a removal grant imported")
+        check(seen.asked == asksSoFar + 1, "a removal grant reads no key")
+        let again = try await done("cookies_consent", consent("remove", ["example.org"], profile: nil))["grant"] as! String
+        for _ in 0..<2 {
+            check(try await done("cookies_remove", ["grant": again, "cookies": one])["removed"] as? Int == 1, "a batch")
+        }
+        for url in ["https://www.mybank.de/", "https://x.example.org.evil.test/", "https://example.org"] {
+            let outside: [[String: Any]] = [["url": url, "name": "sid"]]
+            check(try await refused("cookies_remove", ["grant": again, "cookies": outside]) == "invalid", "outside the grant")
+        }
+        check(try await done("cookies_end", ["grant": again]).isEmpty, "the end")
+        check(try await refused("cookies_remove", ["grant": again, "cookies": one]) == "invalid", "an ended grant removed")
+        check(seen.removed.count == 2, "two batches of one cookie")
     }
 }

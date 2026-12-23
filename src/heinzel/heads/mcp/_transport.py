@@ -12,6 +12,7 @@ from typing import TYPE_CHECKING, Literal
 
 from heinzel.services.core._activity import sampling
 from heinzel.services.core._service_log import service_log
+from heinzel.services.install._bytecode import keep_out_of_tool
 
 if TYPE_CHECKING:
     from types import ModuleType
@@ -51,6 +52,7 @@ def serve(  # noqa: PLR0913 - one parameter per option of `hz system serve mcp`
         msg = "A chat's tools are served over stdio only, never on a port."
         raise mcp.HeinzelError(msg)
     kernel = mcp.boot()
+    keep_out_of_tool(kernel)
     # A long-lived process: it shows where its CPU time goes, unless that is switched off (ADR 0184).
     with service_log(), sampling("mcp", kernel.settings.state_dir, enabled=kernel.settings.activity_sampling):
         if transport == "stdio":
