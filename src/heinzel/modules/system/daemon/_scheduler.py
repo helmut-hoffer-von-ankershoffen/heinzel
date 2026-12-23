@@ -422,6 +422,11 @@ class Scheduler:
         self._refusals[resident] = refusals + 1
         self._refused_until[resident] = now + retry
 
+    def admit_again(self) -> None:
+        """Ask for admission at the next step: what refused it was just finished, so nobody waits out the last wait."""
+        self._refusals.clear()
+        self._refused_until.clear()
+
     def _spawn(self, task: Task, slot: datetime | None, now: datetime, mono: float) -> None:
         state = self.states[task.id]
         try:

@@ -17,6 +17,7 @@ from heinzel.modules.system.daemon import DaemonService, DaemonSettings
 from heinzel.modules.system.daemon._alarming import job_checks
 from heinzel.modules.system.daemon._ledger import Ledger
 from heinzel.modules.system.daemon._models import Disposition, Wake
+from heinzel.modules.system.daemon._owed_proof import OwedProof
 from heinzel.modules.system.daemon._render import render_jobs
 from heinzel.modules.system.daemon._resident import exit_code
 from heinzel.modules.system.daemon._runtime import lock
@@ -264,6 +265,63 @@ def test_serve_starts_resident_tasks_and_writes_the_heartbeat(service, clock):
     }
     assert "stopped_at" in heartbeat
     assert not (service.state_dir / "tick.lock").read_text()  # released; the lock file stays empty
+
+
+@pytest.mark.parametrize("finished", [True, False])
+def test_a_change_that_ended_half_way_is_finished_at_the_start_and_then_the_jobs_run(
+    service, clock, monkeypatch, finished
+):
+    """After a reboot in the middle of an update nobody else would: the web server's launcher waits for this."""
+    marker, slept, started, asked = service.state_dir / "mutation-pending.json", [], [], []
+    service.state_dir.mkdir(parents=True, exist_ok=True)
+    marker.write_text("{}")
+    monkeypatch.setattr(DaemonService, "change_left", lambda _self: marker.exists())
+
+    def finish(_self):
+        asked.append(clock.now)
+        if finished:
+            marker.unlink()
+
+    monkeypatch.setattr(OwedProof, "_ask", finish)
+
+    def sleep(seconds):
+        slept.append(seconds)
+        clock.now += timedelta(seconds=30)
+        time.sleep(0.02)
+
+    def spawner(task, _slot):
+        started.append(task)
+        return Child(1)
+
+    service.serve(foreground=True, spawner=spawner, sleep=sleep, loops=5, drain_seconds=0)
+    assert asked == [T0]  # at once, and not in every round
+    assert slept[0] <= 1.0  # the jobs wait for it no longer than they must
+    assert ("example:keeper" in started) is finished
+
+
+def test_the_jobs_start_as_soon_as_the_change_is_finished(service, clock, monkeypatch):
+    """The longer it takes, the less often the scheduler asks: after 7 seconds in 1, 2, 4 and then 8 seconds."""
+    marker, over, begun = service.state_dir / "mutation-pending.json", threading.Event(), {}
+    service.state_dir.mkdir(parents=True, exist_ok=True)
+    marker.write_text("{}")
+    monkeypatch.setattr(DaemonService, "change_left", lambda _self: marker.exists())
+    monkeypatch.setattr(OwedProof, "_ask", lambda _self: (over.wait(scaled(10)), marker.unlink()))
+
+    def sleep(seconds):
+        assert seconds <= 1.0
+        clock.now += timedelta(seconds=1)
+        if clock.now == T0 + timedelta(seconds=9):
+            over.set()
+            while threading.active_count() > 1 and marker.exists():
+                time.sleep(0.01)
+            time.sleep(0.05)  # its thread ends
+
+    def spawner(task, _slot):
+        begun.setdefault(task, clock.now)
+        return Child(1)
+
+    service.serve(foreground=True, spawner=spawner, sleep=sleep, loops=14, drain_seconds=0)
+    assert begun["example:keeper"] <= T0 + timedelta(seconds=11)
 
 
 def test_serve_starts_nothing_while_paused(service, clock):

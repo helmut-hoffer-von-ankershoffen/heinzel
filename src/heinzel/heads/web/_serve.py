@@ -14,7 +14,7 @@ from types import ModuleType
 from typing import TYPE_CHECKING, Protocol, cast
 
 from heinzel.heads.web._resume import accept, offer
-from heinzel.heads.web._self_heal import heal_command, healing
+from heinzel.heads.web._self_heal import change_left, heal_command, healing
 from heinzel.heads.web._shutdown import Stopping, restart_deadline
 from heinzel.kernel import installation_mutation_pending
 from heinzel.services.core._activity import sampling
@@ -265,7 +265,7 @@ def serve(  # noqa: PLR0913 - the options of `hz ui serve`, one lifecycle
         # A long-lived process: it shows where its CPU time goes, unless that is switched off (ADR 0184).
         with (
             sampling("web", kernel.settings.state_dir, enabled=kernel.settings.activity_sampling),
-            healing(lambda: heal_command(kernel), lambda: bool(server.started)),
+            healing(lambda: heal_command(kernel), lambda: bool(server.started), lambda: change_left(kernel)),
         ):
             server.run(sockets=[sock])
     finally:

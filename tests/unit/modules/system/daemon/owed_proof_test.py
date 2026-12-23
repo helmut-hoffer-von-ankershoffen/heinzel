@@ -48,6 +48,7 @@ def daemon(make_kernel, tmp_path, monkeypatch):
         if keeper._thread is not None:
             keeper._thread.join(scaled(10))
 
+    look.keeper = keeper
     return state, look, asked, holds
 
 
@@ -67,6 +68,52 @@ def test_the_proof_is_asked_for_every_hour_until_it_holds_with_automatic_updates
     write_left_proof(state, LeftProof("0.5.0"))  # the next update that owes one doesn't wait for the hour of the last
     look()
     assert len(asked) == 5
+
+
+def test_a_change_that_ended_half_way_is_finished_at_once_and_tried_every_few_minutes(daemon):
+    state, look, asked, _ = daemon
+    left = [True]
+    keeper = look.keeper
+    keeper._left = lambda: left[0]
+    look()
+    assert asked == [NOW]
+    for _ in range(11):
+        look(minutes=1)
+    assert asked == [NOW, NOW + 5 * MINUTE, NOW + 10 * MINUTE]
+    left[0] = False  # finished; nothing is owed either
+    for _ in range(120):
+        look(minutes=1)
+    assert len(asked) == 3
+    write_left_proof(state, LeftProof("0.4.0"))
+    left[0] = True
+    look()
+    left[0] = False
+    assert len(asked) == 4
+    for _ in range(59):
+        look(minutes=1)
+    assert len(asked) == 4  # the proof alone waits its hour
+
+
+def test_the_jobs_wait_only_for_a_change_that_is_being_finished(monkeypatch, tmp_path):
+    begun, release = threading.Event(), threading.Event()
+
+    def slow(_self):
+        begun.set()
+        release.wait(scaled(10))
+
+    monkeypatch.setattr(OwedProof, "_ask", slow)
+    (tmp_path / UNPROVEN).write_text("{}")
+    assert OwedProof(None, tmp_path, Clock()).look() is False  # only a proof
+    left = [True]
+    keeper = OwedProof(None, tmp_path, Clock(), lambda: left[0])
+    begun.clear()
+    assert keeper.look() is True
+    assert begun.wait(scaled(10))
+    left[0] = False
+    assert keeper.look() is True  # it still runs
+    release.set()
+    keeper._thread.join(scaled(10))
+    assert keeper.look() is False
 
 
 def test_a_try_that_fails_or_takes_long_stops_no_job_and_is_not_doubled(daemon, monkeypatch):

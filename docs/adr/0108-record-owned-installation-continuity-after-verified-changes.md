@@ -115,7 +115,13 @@ respect the person's current installation without inventing publisher trust or e
   says so and notes what it owes (`update-unproven.json`). The background service makes up for it with the proof below
   item 5, in its own loop, once an hour until it holds, also with automatic updates off; the web server's automatic
   check asks for it as well. A version or source that is not the selected
-  one is refused as before, and nothing of it is started (amended 23 Dec). Selections read before the lifecycle lock are compared again inside the lock before uv; a
+  one is refused as before, and nothing of it is started (amended 23 Dec).
+  A change that did end half way (its process was killed, the computer went down, or an hz up to 0.9.99rc34 gave up after
+  uv) leaves the token, and with it no job starts. Nobody has to ask for the repair: the background service does what
+  `hz system doctor fix` does for its gates, at its start and every five minutes, a copy of the old files first. Its unit
+  starts it beside the token, unlike the web server, whose launcher waits until the token is gone. A web server
+  started another way asks the doctor as soon as it answers, instead of after a minute. Both take a change for
+  left only when its process has provably ended, or its scope has for 30 minutes (amended 23 Dec). Selections read before the lifecycle lock are compared again inside the lock before uv; a
   changed receipt is reported for explicit review rather than retried with stale requirements.
   Automatic release decisions first compare host-inspected installed core version with the version in the running
   process; a mismatch requires a reload. The generation is checked again under the lifecycle lock before uv,

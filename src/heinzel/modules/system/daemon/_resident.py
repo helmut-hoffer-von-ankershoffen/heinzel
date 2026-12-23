@@ -112,6 +112,7 @@ class ResidentService:
         def _begin_handover_observation(self) -> tuple[str, str, dict[str, int]] | None: ...
         def _settle_handover_locked(self, observed: tuple[str, str, dict[str, int]] | None, now: datetime) -> None: ...
         def _handover_pending(self) -> bool: ...
+        def change_left(self) -> bool: ...
         def _read_state(self, name: str) -> dict[str, str | int]: ...
         def _mode(self) -> str: ...
         def _unit_paths(self) -> list[Path]: ...
@@ -330,14 +331,19 @@ class ResidentService:
             stop.set()
 
         proof = StartProof(self, held) if manager_bound else None
-        owed = OwedProof(self._kernel, self.state_dir.parent, self._clock)
-        count = 0
+        owed = OwedProof(self._kernel, self.state_dir.parent, self._clock, self.change_left)
+        count, finishing = 0, False
         with Wakeups(drain) as wakeups:
             try:
                 while not stop.is_set() and (loops is None or count < loops):
                     delay = self._loop_once(scheduler, started, manager_bound=manager_bound)
-                    owed.look()
-                    if proof is not None:  # beside the jobs, never before the first one
+                    waited, finishing = finishing, owed.look()
+                    if finishing:  # a change that ended half way: the jobs wait for it, and the proof as well
+                        delay = min(delay, PROOF_LOOK)
+                    elif waited:
+                        scheduler.admit_again()
+                        delay = 0.0
+                    elif proof is not None:  # beside the jobs, never before the first one
                         proof, delay = (None, 0.0) if proof.settled() else (proof, min(delay, PROOF_LOOK))
                     count += 1
                     if loops is not None and count >= loops:

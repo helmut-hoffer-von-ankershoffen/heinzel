@@ -37,7 +37,9 @@ from heinzel.modules.system.daemon._abandoned_handover import recover_abandoned_
 from heinzel.modules.system.daemon._abandoned_mutation import (
     RECOVER,
     RETIRE,
+    Evidence,
     archive_plan,
+    ended_half_way,
     needs_reinstall,
     retire_orphan,
 )
@@ -56,7 +58,7 @@ if TYPE_CHECKING:
     from collections.abc import Callable
 
     from heinzel.kernel import Installation
-    from heinzel.modules.system.daemon._abandoned_mutation import Evidence, Orphan
+    from heinzel.modules.system.daemon._abandoned_mutation import Orphan
     from heinzel.modules.system.daemon._models import Restarted
     from heinzel.modules.system.daemon._ownership import ManagerState
 
@@ -97,6 +99,9 @@ class LifecycleRepair:
         def _capture_install_files(self) -> dict[Path, bytes | None]: ...
         def _orphaned_mutation(self) -> Orphan | None: ...
         def _orphan_evidence(self) -> Evidence: ...
+
+        _host_boot_evidence: Callable[[], tuple[str | None, int | None]]
+
         def _recover_abandoned_mutation(self) -> Path | None: ...
         def _recover_abandoned_mutation_locked(self) -> Path | None: ...
         def _read_state(self, name: str) -> dict[str, str | int]: ...
@@ -164,6 +169,21 @@ class LifecycleRepair:
             problem=f"{gate.name} remained from a change that did not finish, so every daemon change refuses.",
             action=f"Nothing hz may do automatically. {step}",
         )
+
+    def change_left(self) -> bool:
+        """Whether an installation change ended half way, so that no job starts until somebody finishes it.
+
+        Never one that still runs: its process or scope provably ended, and it holds the lifecycle lock no more.
+        """
+        if not os.path.lexists(self.state_dir / "mutation-pending.json"):
+            return False
+        with lock(self.state_dir / "lifecycle.lock") as acquired:
+            return acquired and ended_half_way(self.state_dir.parent, self._held_evidence)
+
+    def _held_evidence(self) -> "Evidence":
+        """What the host says about a marker's owner now, for a caller that holds the lifecycle lock."""
+        held_at = round(self._clock().timestamp() * 1_000_000_000)
+        return Evidence(*self._host_boot_evidence(), lifecycle_held_at_ns=held_at)
 
     def recover_mutation_by_proof(self, prove: "Callable[[frozenset[Path]], tuple[bool, str]]") -> str:
         """Record a proven tool again beside a dead owner's marker, then archive the marker with its receipt.

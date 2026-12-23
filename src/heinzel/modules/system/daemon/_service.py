@@ -969,13 +969,8 @@ class DaemonService(_Quiescence, _HandoverRequest, _Removal, _Resident, _UnitPla
         if self._quiescence_installation is None or _safely_absent(self.state_dir / "mutation-pending.json"):
             return None
         from heinzel.modules.system.daemon._abandoned_mutation import (  # noqa: PLC0415 - recovery only
-            Evidence,
             recover_abandoned_mutation,
         )
-
-        def evidence() -> Evidence:
-            held_at = round(self._clock().timestamp() * 1_000_000_000)  # under the held lifecycle lock (see above)
-            return Evidence(*self._host_boot_evidence(), lifecycle_held_at_ns=held_at)
 
         with lock(self.state_dir / "tick.lock") as acquired:
             if not acquired:
@@ -984,7 +979,7 @@ class DaemonService(_Quiescence, _HandoverRequest, _Removal, _Resident, _UnitPla
                 return recover_abandoned_mutation(
                     self.state_dir.parent,
                     self._quiescence_installation,
-                    evidence,
+                    self._held_evidence,
                     self._clock,
                     completed_before=self._completed_before_mutation,
                 )
