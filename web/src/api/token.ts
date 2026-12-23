@@ -4,6 +4,8 @@
 // the session token, when there is one, comes first.
 const KEY = "hz.token";
 export const DEVICE_KEY = "hz.device";
+/** How every paired browser's own key begins (`PREFIX` in `heinzel.modules.system.client._devices`). */
+const DEVICE_PREFIX = "hzd_";
 
 /** Take the token from `#token=…` into sessionStorage, drop it from the address bar, and return it. */
 export function adoptToken(location: Location = window.location, history: History = window.history): string | null {
@@ -36,6 +38,15 @@ export function followTokenLinks(target: Window = window, reload: () => void = (
 /** The session token of this tab; none in an app reopened from the Dock. */
 export function sessionToken(): string | null {
   return sessionStorage.getItem(KEY);
+}
+
+/**
+ * The session token if it came with a sign-in link, which may be handed on. None for a browser's own key, wherever it
+ * is kept: whoever opened a link with it would be that browser, for as long as it is paired.
+ */
+export function linkSession(): string | null {
+  const session = sessionToken();
+  return session && session !== deviceToken() && !session.startsWith(DEVICE_PREFIX) ? session : null;
 }
 
 /** Forget this tab's session token, e.g. once `hz ui` started again and no longer knows it. */

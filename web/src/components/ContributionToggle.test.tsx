@@ -588,6 +588,7 @@ describe("authenticated URL copy", () => {
     localStorage.setItem("hz.device", "hzd_saved-device");
     const { container } = show(control({ checked: true, url: ORIGIN, sign_in_url: ORIGIN }));
     expect(clipboard).not.toHaveBeenCalled();
+    expect(container).not.toHaveTextContent("This link signs nobody in.");
     expect(container).toHaveTextContent(`${ORIGIN}/#token=••••••••`);
     expect(container.textContent).not.toContain("session-for-tests");
     await user.click(screen.getByRole("button", { name: "Copy link" }));
@@ -655,19 +656,23 @@ describe("authenticated URL copy", () => {
     expect(screen.getByRole("link", { name: "Open" })).toHaveAttribute("href", `${ORIGIN}/`);
   });
 
-  it.each(["paired-only", "device-in-session"])("masks the device token it shows and copies it: %s", async (source) => {
+  it.each([
+    ["a paired browser opened again", null, "hzd_device-fixture"],
+    ["a page opened with its own key", "hzd_device-fixture", "hzd_device-fixture"],
+    ["a page opened with another browser's key", "hzd_another", null],
+  ])("puts no browser's key into a link and says so: %s", async (_, session, device) => {
     const user = userEvent.setup();
     const clipboard = vi.spyOn(navigator.clipboard, "writeText");
-    localStorage.setItem("hz.device", "hzd_device-fixture");
-    if (source === "paired-only") sessionStorage.removeItem("hz.token");
-    else sessionStorage.setItem("hz.token", "hzd_device-fixture");
+    sessionStorage.removeItem("hz.token");
+    if (session) sessionStorage.setItem("hz.token", session);
+    if (device) localStorage.setItem("hz.device", device);
     const { container } = show(control({ checked: true, url: ORIGIN, sign_in_url: ORIGIN }));
-    const expected = `${ORIGIN}/#token=hzd_device-fixture`;
-    expect(container).toHaveTextContent(`${ORIGIN}/#token=••••••••`);
-    expect(container.textContent).not.toContain("hzd_device-fixture");
-    expect(screen.getByRole("link", { name: "Open" })).toHaveAttribute("href", expected);
+    expect(container).toHaveTextContent("This link signs nobody in.");
+    expect(screen.getByRole("link", { name: "Open" })).toHaveAttribute("href", `${ORIGIN}/`);
     await user.click(screen.getByRole("button", { name: "Copy link" }));
-    expect(clipboard).toHaveBeenLastCalledWith(expected);
+    expect(clipboard).toHaveBeenLastCalledWith(`${ORIGIN}/`);
+    expect(screen.getByRole("button", { name: "Copy link" })).not.toHaveAttribute("title");
+    expect(asked()).toEqual([]); // the host makes no link for a browser's key, so nobody asks for one
   });
 
   it.each([null, "https://evil.example", `${ORIGIN}/path`, `${ORIGIN}?token=guess`])(

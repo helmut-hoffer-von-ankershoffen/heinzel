@@ -6,10 +6,10 @@ import {
   DEVICE_KEY,
   deviceToken,
   dropSessionToken,
+  linkSession,
   notifyAuthorityChange,
   sessionToken,
   subscribeAuthority,
-  token,
 } from "./token";
 
 /** What the browser is, in words, for `hz ui --devices`: no fingerprint, just the browser, the system and the mode. */
@@ -103,14 +103,13 @@ export const LINK_AGAIN_MS = 30 * 60_000;
 
 /**
  * The token for a sign-in link this person hands on: one of its own, so removing the device that uses it signs nobody
- * else out. The same one for a while; this page's own token when an older host can't make one. Throws the host's words
- * when it says why there can't be another.
+ * else out. The same one for a while; the link this page was opened with when an older host can't make one. "" in a
+ * browser that only has its own key: that makes no link and is never in one. Throws the host's words when it says why
+ * there can't be another.
  */
-export async function linkToken(
-  fetcher: typeof fetch = (request) => globalThis.fetch(request),
-): Promise<string | null> {
-  const session = sessionToken();
-  if (!session) return token();
+export async function linkToken(fetcher: typeof fetch = (request) => globalThis.fetch(request)): Promise<string> {
+  const session = linkSession();
+  if (!session) return "";
   if (linkMade?.session === session && Date.now() - linkMade.at < LINK_AGAIN_MS) return linkMade.token;
   let answer: Response;
   try {
@@ -122,11 +121,11 @@ export async function linkToken(
       }),
     );
   } catch {
-    return token(); // unreachable: this page's own token works as it always did
+    return session; // unreachable: this page's own link works as it always did
   }
   const said = (await answer.json().catch(() => null)) as { token?: unknown; error?: unknown } | null;
   if (answer.status === 409 && typeof said?.error === "string") throw new Error(said.error);
-  if (!answer.ok || typeof said?.token !== "string" || !said.token) return token();
+  if (!answer.ok || typeof said?.token !== "string" || !said.token) return session;
   linkMade = { session, token: said.token, at: Date.now() };
   return said.token;
 }

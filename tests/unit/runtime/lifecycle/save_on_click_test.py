@@ -20,6 +20,7 @@ from heinzel.modules.system.ui import save_on_click as save_on_click_operation
 from heinzel.modules.system.ui import saves_on_click as saves_on_click_operation
 from heinzel.modules.system.ui._click import click_owner
 from heinzel.services.core import _activity_recorder as activity
+from heinzel.services.core import _followed_marks
 from heinzel.testing import scaled
 
 pytestmark = pytest.mark.unit
@@ -525,7 +526,7 @@ def test_an_interpreter_pool_is_left_alone():
 
 def test_the_mark_is_wired_into_threads_and_pools_once():
     start, submit = threading.Thread.start, ThreadPoolExecutor.submit
-    activity._inherit()
+    _followed_marks._wire()
     assert (threading.Thread.start, ThreadPoolExecutor.submit) == (start, submit)
     assert activity.clicked() is None
 

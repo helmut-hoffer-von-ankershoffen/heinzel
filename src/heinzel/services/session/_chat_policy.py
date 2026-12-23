@@ -35,6 +35,7 @@ from heinzel.services.core._browser import (
     browser_caller,
 )
 from heinzel.services.core._browser_relay import relay
+from heinzel.services.core._guarded_settings import chat_limits
 from heinzel.services.core._identity import CurrentUser
 from heinzel.services.core._logging import get_logger, log_event, step
 from heinzel.services.session import _tool_presentation
@@ -86,6 +87,8 @@ if TYPE_CHECKING:
         def settings(self) -> Any: ...  # noqa: ANN401 - the kernel's Settings
 
         def invoke(self, operation: Any, /, **kwargs: Any) -> Any: ...  # noqa: ANN401 - operation arguments
+
+        def lets(self, kind: Any) -> Any: ...  # noqa: ANN401 - every module's lets of a kind
 
 
 _PUBLISHED_MODULE = "heinzel.kernel.session._chat_tools"
@@ -313,13 +316,17 @@ class ChatTool:
         try:
             # A non-human identity that may read private data but never write it, and never the web session of
             # the thread that happens to run the turn (`using(None)` came first).
-            with user.local_read(AUTHENTICATION), calling(caller):
+            with user.local_read(AUTHENTICATION), calling(caller), self._limits():
                 result = self.kernel.invoke(self.item.operation, **arguments)
         except Exception as exc:
             note("failed", type(exc).__name__)
             raise
         note("ran")
         return _result_text(result)
+
+    def _limits(self) -> contextlib.AbstractContextManager[None]:
+        """What a direct write may not do: for a plugin's the same as if the person had confirmed it (ADR 0045)."""
+        return contextlib.nullcontext() if self.item.record.origin.builtin else chat_limits(self.kernel)
 
     def _propose(self, arguments: Mapping[str, Any], *, command: str | None = None) -> str:
         jsonable = to_jsonable_python(dict(arguments), fallback=str)
