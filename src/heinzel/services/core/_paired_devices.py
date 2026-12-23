@@ -22,9 +22,6 @@ MAX_STORE_BYTES = 256 * 1024
 UNUSED_FOR = timedelta(days=30)
 """A pairing unused this long has ended: its token stops working and what it registered ends with it."""
 
-CLOCK_SLACK = timedelta(days=1)
-"""How far a clock may have been wrong when a device was paired: what it registered then still counts as its own."""
-
 type StillPaired = Callable[[str, datetime | None], bool]
 type Standing = Literal["paired", "unused", "gone"]
 """`unused`: its pairing ended by itself after `UNUSED_FOR` and nobody removed it. `gone`: a person removed it."""
@@ -55,8 +52,7 @@ _RECORDS = TypeAdapter(list[_Record])
 def stands(devices: Iterable[PairedRecord], device_id: str, since: datetime | None, now: datetime) -> bool:
     """Whether `device_id` is among `devices`, was paired by `since` and was used within `UNUSED_FOR`."""
     return any(
-        d.id == device_id and (since is None or d.created <= since + CLOCK_SLACK) and now - d.last_used <= UNUSED_FOR
-        for d in devices
+        d.id == device_id and (since is None or d.created <= since) and now - d.last_used <= UNUSED_FOR for d in devices
     )
 
 
@@ -108,7 +104,6 @@ def _read(path: Path) -> list[_Record]:
 
 
 __all__ = [
-    "CLOCK_SLACK",
     "UNUSED_FOR",
     "PairedRecord",
     "Standing",

@@ -223,6 +223,15 @@ def test_a_pairing_that_went_unused_gets_nothing_and_is_not_said_twice(world):
     assert not [n for n in world.service.recent(20) if n.key.startswith("push-ended:")]
 
 
+def test_a_phone_paired_while_the_clock_was_ahead_gets_its_pushes_once_it_is_right(world):
+    world.clock.now += timedelta(hours=3)
+    phone, _ = world.paired.pair("Phone")
+    world.clock.now -= timedelta(hours=3)
+    world.register(sender=phone.id)
+    assert world.push() == 1
+    assert [d.name for d in world.service.pusher.devices()] == ["iPhone"]
+
+
 def test_a_pusher_finds_the_paired_devices_beside_it(tmp_path):
     """Every process asks the store of its own state folder; no head has to hand it over."""
     phone, _ = Devices(tmp_path / "web").pair("Phone")

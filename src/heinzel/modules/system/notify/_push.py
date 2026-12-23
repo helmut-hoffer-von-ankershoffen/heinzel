@@ -87,6 +87,10 @@ ActionScope = Literal["notice.reply", "notice.decide", "share.send", "attention"
 ACTION_KEY = r"^[A-Za-z0-9_-]{43}$"
 
 
+CLOCK_SLACK = timedelta(days=1)
+"""How far a clock may have been ahead when a phone was paired: what it registers once it is right is still its own."""
+
+
 class PushDevice(BaseModel):
     """A device registered for pushes, as kept on this machine: its token and key never leave it but to the relay."""
 
@@ -336,7 +340,7 @@ class Pusher:
         if device.parent is None:
             return False
         try:
-            return not self.paired(device.parent, device.registered)
+            return not self.paired(device.parent, device.registered + CLOCK_SLACK)
         except (HeinzelError, OSError) as exc:
             log_event(_EVENTS, "notify.push.parent_unknown", level=logging.WARNING, problem=type(exc).__name__)
             return None

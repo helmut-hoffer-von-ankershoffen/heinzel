@@ -102,7 +102,7 @@ def test_a_removed_devices_terminal_closes_at_once_and_every_other_stays(world):
         assert [device.name for device in elsewhere.revoke(lost.id)] == ["Lost phone"]
         close = closing(gone)
         assert close.get("code") == 1008, "the terminal is still open"
-        assert "removed" in str(close["reason"])
+        assert "This sign-in ended." in str(close["reason"])
         assert answers(mine, 2)
         assert answers(kept, 2)
 
@@ -309,16 +309,17 @@ def test_the_command_line_asks_first_and_names_what_goes_and_what_stays(make_ker
 
 
 @pytest.fixture
-def stuck(monkeypatch):
+def stuck():
     """Every change of the list of devices fails from here on, as on a full or read-only disk."""
 
     def stick(error: OSError) -> None:
         def replace(*_: object) -> None:
             raise error
 
-        monkeypatch.setattr(Devices, "_replace", staticmethod(replace))
+        patched.setattr(Devices, "_replace", staticmethod(replace))
 
-    return stick
+    with pytest.MonkeyPatch.context() as patched:  # over before `world` ends, which removes what is left
+        yield stick
 
 
 @pytest.mark.parametrize("error", [OSError(errno.ENOSPC, "No space left on device"), PermissionError(13, "Read-only")])

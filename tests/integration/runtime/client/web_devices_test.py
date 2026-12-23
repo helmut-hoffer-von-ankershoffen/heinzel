@@ -170,15 +170,6 @@ def test_a_clock_that_is_wrong_for_one_look_removes_nobody(tmp_path):
     assert devices.forget({phone.id}) == []  # it is in use: nobody takes it away
 
 
-def test_a_phone_paired_while_the_clock_was_ahead_keeps_what_it_registers(tmp_path):
-    now = [datetime(2026, 12, 23, 15, tzinfo=UTC)]
-    devices = Devices(tmp_path / "web", clock=lambda: now[0])
-    phone, _ = devices.pair("Phone")
-    now[0] -= timedelta(hours=3)
-    assert devices.still_paired(phone.id, now[0])
-    assert not devices.still_paired(phone.id, now[0] - timedelta(days=3))  # registered long before: not this one
-
-
 def test_pairing_reclaims_expired_pool_but_not_the_exact_ttl_boundary(tmp_path):
     now = [datetime(2026, 10, 1, tzinfo=UTC)]
     devices = Devices(tmp_path / "web", clock=lambda: now[0])

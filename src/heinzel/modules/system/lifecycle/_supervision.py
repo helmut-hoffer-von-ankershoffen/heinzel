@@ -231,9 +231,10 @@ class WebPublication:
         `opener` opens the URL in a browser when `browser` is asked for (the head passes `webbrowser.open`).
         """
         if self.generation is None:
-            announce(self.url())
+            url = self.url()
+            announce(url)
             if browser and opener is not None:
-                opener(self.url())
+                opener(url)
             return
         try:
             self.control = SupervisedWeb(
