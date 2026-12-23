@@ -18,8 +18,8 @@ with the real one. Only one that fails, fails again and passes today is a findin
 
 **What it cannot reach**: statically linked programs (gh, and others written in Go), the kernel (a process's birth in
 /proc) and other machines. A test that compares one of those with the clock fails here though it is right; it is named
-in KNOWN with its reason. A test that asks a server on the internet fails too, at the end of its certificate: it should
-not ask one.
+in KNOWN with its reason. A test that asks a server on the internet fails too, once the server's certificate has ended:
+it should not ask one. What a test must download, its setup fetches before the clock moves (FETCHED).
 """
 
 from __future__ import annotations
@@ -68,6 +68,13 @@ KNOWN = {
 }
 """Each `file::test` that compares the clock with something the moved clock cannot reach, and what that is. Never a
 whole file: a new test in it would never be reported."""
+FETCHED = {
+    "integration": [
+        "tests/integration/auto_update_real_uv_test.py::test_real_uv_moves_to_a_managed_newer_python_the_release_needs",
+    ],
+}
+"""By level, a test for each download that setups keep in a cache: here the Python build that uv installs. The servers'
+certificates of today have ended in 400 days, and the servers will have new ones by then."""
 
 
 class ClockError(Exception):
@@ -271,7 +278,7 @@ def moved(days: int) -> Iterator[None]:
 
 
 # ------------------------------------------------------------------------------------------------ running
-def pytest(level: str, name: str, tests: list[str] | None = None) -> list[str]:
+def pytest(level: str, name: str, tests: list[str] | None = None, *options: str) -> list[str]:
     """The node ids that failed, of the whole level or of `tests`.
 
     Raises:
@@ -280,7 +287,7 @@ def pytest(level: str, name: str, tests: list[str] | None = None) -> list[str]:
     cache = REPORTS / f"cache-{name}"
     shutil.rmtree(cache, ignore_errors=True)  # what an earlier run remembered as failed
     command = [sys.executable, "-m", "pytest", "-m", f"({level}) and not perf", "-q", "-o", f"cache_dir={cache}"]
-    command += ["-n", os.environ.get("PARALLEL_WORKERS", "3"), "--session-timeout=2700", "--tb=short"]
+    command += ["-n", os.environ.get("PARALLEL_WORKERS", "3"), "--session-timeout=2700", "--tb=short", *options]
     if tests is not None:
         listed = REPORTS / f"{name}.txt"
         listed.write_text("".join(f"{test}\n" for test in tests), encoding="utf-8")
@@ -298,10 +305,17 @@ def known(test: str) -> bool:
     return any(test == name or test.startswith(f"{name}[") for name in KNOWN)
 
 
+def fetch(level: str, name: str) -> None:
+    """Fill the caches of downloads with the real clock, by the tests' own setup; they say later what is missing."""
+    if tests := FETCHED.get(level):
+        pytest(level, f"{name}-fetched", tests, "--setup-only")
+
+
 def run(days: int, level: str) -> dict[str, object]:
     """The tests of one level that fail with the clock moved on by `days`, twice, and pass today."""
     REPORTS.mkdir(parents=True, exist_ok=True)
     name = f"{days}-{level}"
+    fetch(level, name)
     with moved(days):
         first = pytest(level, f"{name}-moved")
         again = pytest(level, f"{name}-again", first) if first else []
