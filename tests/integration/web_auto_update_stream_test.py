@@ -18,6 +18,7 @@ from heinzel.heads._stream import WORK, StreamProgress, streamed
 from heinzel.heads.web._auto_update import Activity, AutoUpdater
 from heinzel.kernel import OperationLet
 from heinzel.modules.system.client import Devices
+from heinzel.testing import scaled
 
 pytestmark = pytest.mark.integration
 
@@ -110,7 +111,7 @@ def test_a_page_that_opens_leaves_the_countdown_and_pairing_a_device_still_holds
 
     def slowly(*_args):
         inside.set()
-        assert answer.wait(10)
+        assert answer.wait(scaled(10))
         device = SimpleNamespace(id="d1", name="Mira's Mac")
         return device if method == "PUT" else (device, "t" * 43)
 
@@ -127,9 +128,9 @@ def test_a_page_that_opens_leaves_the_countdown_and_pairing_a_device_still_holds
     )
     opening.start()
     try:
-        assert inside.wait(10)
+        assert inside.wait(scaled(10))
         updater.tick()
         assert updater.status().apply_at == (due if counts_on else None)
     finally:
         answer.set()
-        opening.join(10)
+        opening.join(scaled(10))
