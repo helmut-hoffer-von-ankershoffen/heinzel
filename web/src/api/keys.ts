@@ -171,6 +171,7 @@ export const keys = {
     navigation: ["ui", "navigation"],
     savesOnClick: ["ui", "saves-on-click"],
     status: ["ui", "status"],
+    waiting: ["ui", "waiting"],
     widget: (id: string) => ["ui", "widgets", id] as const,
     widgets: ["ui", "widgets"],
   },

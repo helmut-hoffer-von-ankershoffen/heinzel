@@ -179,3 +179,79 @@ def test_legacy_settings_entries_are_named_properly_never_in_lowercase(make_kern
     (entry,) = [item for item in entries if item.module == name]
     assert entry.title == title
     assert entry.title[0].isupper()
+
+
+def drafts_provider(count, *, requires=(), read_only=True):
+    """A plugin whose sidebar entry says how many drafts wait; `count` answers, or raises."""
+    module = Module("harbor", "Harbor tools.")
+
+    @module.operation(heads={"cli", "mcp", "web"}, requires=list(requires), read_only=read_only)
+    def drafts() -> int:
+        """Count the drafts this plugin keeps."""
+        return count() if callable(count) else count
+
+    module.nav(
+        title="Harbor",
+        icon="inbox",
+        sidebar=Navigate(path="/doctor"),
+        source="drafts",
+        waiting=lambda found: found,
+        waiting_label="to read",
+    )
+    return module
+
+
+def waiting_of(kernel):
+    (entry,) = [entry for entry in kernel.resolve(UiService).waiting() if entry.id == "harbor:main"]
+    return entry
+
+
+def test_the_number_is_read_on_its_own_and_listing_the_navigation_runs_nothing(make_kernel):
+    calls = []
+
+    def count():
+        calls.append(1)
+        return 7
+
+    kernel = make_kernel(builtins=True, harbor=drafts_provider(count))
+    (entry,) = [found for found in harbor_entries(kernel) if found.id == "harbor:main"]
+    assert (entry.waiting_label, calls) == ("to read", [])
+    assert waiting_of(kernel).count == 7
+    assert len(calls) == 1
+
+
+def test_an_entry_without_a_number_is_not_asked(make_kernel):
+    kernel = make_kernel(builtins=True, harbor=provider())
+    (entry,) = harbor_entries(kernel)
+    assert entry.waiting_label is None
+    assert [found.id for found in kernel.resolve(UiService).waiting() if found.id.startswith("harbor")] == []
+
+
+@pytest.mark.parametrize("wrong", [-1, 1.5, "7", True])
+def test_only_a_whole_number_shows(make_kernel, wrong):
+    entry = waiting_of(make_kernel(builtins=True, harbor=drafts_provider(lambda: wrong)))
+    assert entry.count is None
+    assert entry.problem is not None
+
+
+def test_a_count_that_fails_is_a_problem_without_its_text(make_kernel):
+    def broken():
+        msg = "secret path"
+        raise OSError(msg)
+
+    entry = waiting_of(make_kernel(builtins=True, harbor=drafts_provider(broken)))
+    assert (entry.count, entry.problem) == (None, "harbor:main failed: OSError")
+
+
+@pytest.mark.parametrize(
+    ("options", "words"),
+    [({"requires": ["mail:read"]}, "from what the plugin keeps"), ({"read_only": False}, "writes")],
+)
+def test_a_number_comes_from_kept_state_only_and_doctor_names_one_that_does_not(make_kernel, options, words):
+    ran = []
+    kernel = make_kernel(builtins=True, harbor=drafts_provider(lambda: ran.append(1) or 1, **options))
+    entry = waiting_of(kernel)
+    assert entry.count is None
+    assert words in entry.problem
+    assert ran == []
+    assert any(item == "harbor:main" and words in why for item, why in kernel.resolve(UiService).problems())

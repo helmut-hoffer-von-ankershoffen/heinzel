@@ -11,6 +11,7 @@ __lazy_modules__ = [
     "heinzel.modules.heinzel._connected_read_set_approvals",
     "heinzel.modules.heinzel._connected_read_set_reviews",
     "heinzel.modules.heinzel._connected_read_sets",
+    "heinzel.modules.heinzel._left_turns",
     "heinzel.modules.heinzel._levels",
     "heinzel.modules.heinzel._models",
     "heinzel.modules.heinzel._scheduled_notifications",
@@ -28,7 +29,7 @@ from dataclasses import dataclass, replace
 from pathlib import Path
 from typing import TYPE_CHECKING, Literal, Protocol
 
-from heinzel import Config, CurrentUser, HeinzelError, Kernel, Notifications, SessionEvent, UsageEntry
+from heinzel import Config, CurrentUser, HeinzelError, Kernel, Notifications, UsageEntry
 from heinzel.kernel import (
     PRIVATE_WRITE,
     AiModelsSource,
@@ -48,6 +49,7 @@ from heinzel.modules.heinzel._connected_grants import ConnectedReadGrants
 from heinzel.modules.heinzel._connected_read_set_approvals import ConnectedReadSetApprovals
 from heinzel.modules.heinzel._connected_read_set_reviews import ConnectedReadSetReviews
 from heinzel.modules.heinzel._connected_read_sets import ConnectedReadSets
+from heinzel.modules.heinzel._left_turns import leaving, tools_called
 from heinzel.modules.heinzel._levels import HeinzelIntelligence, LevelChoice, TurnLevel, declared_levels, resolve
 from heinzel.modules.heinzel._models import HeinzelSettings
 from heinzel.modules.heinzel._scheduled_notifications import ScheduledNotificationPolicy, ScheduledNotifications
@@ -749,25 +751,21 @@ class UserChatService:
                 msg = "This turn has an invalid start record"
                 raise HeinzelError(msg)
             status = "unresolved"
-        return UserTurnState(session_id=session, request_id=request, status=status)
-
-    def _abandonment_state(
-        self, session: str, request: str, accepted: SessionEvent, starts: list[SessionEvent]
-    ) -> tuple[bool, bool]:
-        """Decide whether to set aside an unstarted turn and whether its input expired.
-
-        Raises:
-            HeinzelError: If the request is neither an allowed unstarted turn nor a single recorded start.
-        """
-        origin = accepted.data.get("origin")
-        expired_input = (
-            not starts and origin in _HEADS and self._crud.read_message(session, accepted).status == "expired"
+        return UserTurnState(
+            session_id=session,
+            request_id=request,
+            status=status,
+            running=status == "unresolved" and self._held(session),
+            tools=len(tools_called(events, turn)),
         )
-        unstarted = not starts and (origin == "daemon" or expired_input)
-        if not unstarted and (len(starts) != 1 or starts[0].data.get("message_id") != request):
-            msg = "Only a stopped uncertain turn or unstarted daemon/expired input can be set aside"
-            raise HeinzelError(msg)
-        return unstarted, expired_input
+
+    def _held(self, session: str) -> bool:
+        """Whether a turn of this conversation still runs: it holds the main writer, which a stopped one has let go."""
+        try:
+            with self._crud.repository.main_writer(session):
+                return False
+        except HeinzelError:
+            return True
 
     def abandon(
         self, session: str, request: str, *, expected_status: Literal["pending", "unresolved"] = "unresolved"
@@ -775,7 +773,7 @@ class UserChatService:
         """Record an explicit owner decision to proceed without replaying a stopped uncertain turn.
 
         Raises:
-            HeinzelError: If the turn is active, finished, not owner-bound, or an unstarted retained user message.
+            HeinzelError: If the turn is active, finished, not owner-bound, or in another state than expected.
         """
         self._owner(session, request, allow_daemon_origin=True)
         repo = self._crud.repository
@@ -787,7 +785,9 @@ class UserChatService:
                 starts = [e for e in events if e.kind == "interactive.started" and e.key == turn]
                 resolutions = [e for e in events if e.kind == "interactive.abandoned" and e.key == turn]
                 accepted = next(e for e in events if e.kind == "message.accepted" and e.key == f"message-{request}")
-                unstarted, expired_input = self._abandonment_state(session, request, accepted, starts)
+                facts, unstarted = leaving(
+                    request, accepted, starts, lambda: self._crud.read_message(session, accepted).status == "expired"
+                )
                 if expected_status != ("pending" if unstarted else "unresolved"):
                     msg = "The turn state changed; inspect it and confirm again"
                     raise HeinzelError(msg)
@@ -801,7 +801,7 @@ class UserChatService:
                         or resolutions[0].data.get("owner") != repo.principal_id
                         or resolutions[0].data.get("origin") not in _ANSWERED
                         or resolutions[0].data.get("unstarted", False) != unstarted
-                        or resolutions[0].data.get("expired_input", False) != expired_input
+                        or resolutions[0].data.get("expired_input", False) != facts.get("expired_input", False)
                         or resolutions[0].seq <= accepted.seq
                         or (not unstarted and resolutions[0].seq <= starts[0].seq)
                     ):
@@ -816,8 +816,8 @@ class UserChatService:
                         "message_id": request,
                         "owner": repo.principal_id,
                         "origin": self.current.context().authentication,
-                        **({"unstarted": True} if unstarted else {}),
-                        **({"expired_input": True} if expired_input else {}),
+                        "acknowledged": True,
+                        **facts,
                     },
                 )
         return UserTurnResolution(session_id=session, request_id=request)

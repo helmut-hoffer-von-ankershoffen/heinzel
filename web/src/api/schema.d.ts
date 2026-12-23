@@ -4973,6 +4973,26 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/system/ui/waiting": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * List how many things wait behind each sidebar entry that shows a number, from what the plugins keep.
+         * @description List how many things wait behind each sidebar entry that shows a number, from what the plugins keep.
+         */
+        get: operations["system_ui_waiting"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/system/ui/widgets": {
         parameters: {
             query?: never;
@@ -10734,7 +10754,7 @@ export interface components {
              * Waiting
              * @description Where the flow waits now.
              */
-            waiting: components["schemas"]["Waiting"][];
+            waiting: components["schemas"]["heinzel__modules__graph___models__Waiting"][];
             /**
              * Weeks
              * @description Promises kept per week, oldest first.
@@ -12827,6 +12847,11 @@ export interface components {
              * @description The provider's checked display title.
              */
             title: string;
+            /**
+             * Waiting Label
+             * @description What the small number on the sidebar entry counts, e.g. `to read`; none when it has no number. The numbers themselves are read on their own (`waiting`).
+             */
+            waiting_label?: string | null;
         };
         /**
          * NavSettings
@@ -13345,6 +13370,11 @@ export interface components {
              */
             method: "GET" | "POST";
             /**
+             * Not Saved
+             * @description From the effect: what the toast says before the reason when it failed.
+             */
+            not_saved?: string | null;
+            /**
              * Path
              * @description The operation's path under `/api`, e.g. `/clock`.
              */
@@ -13361,6 +13391,16 @@ export interface components {
              * @description Whether it only reads; the app asks before running one that doesn't.
              */
             read_only: boolean;
+            /**
+             * Saved
+             * @description From the effect: what the toast says once it is done.
+             */
+            saved?: string | null;
+            /**
+             * Saving
+             * @description From the effect: what the toast says while it runs.
+             */
+            saving?: string | null;
             /**
              * Show Command
              * @description From the effect: false folds the exact command behind *Show details*.
@@ -16252,10 +16292,25 @@ export interface components {
              */
             kind: "operation";
             /**
+             * Not Saved
+             * @description Like `saving`, before the reason when it failed, e.g. `Not asked`. Default: *Not saved*.
+             */
+            not_saved?: string | null;
+            /**
              * Operation
              * @description The operation's name in its module, e.g. `sync`.
              */
             operation: string;
+            /**
+             * Saved
+             * @description Like `saving`, once it is done, e.g. `Asked`. Default: *Saved*.
+             */
+            saved?: string | null;
+            /**
+             * Saving
+             * @description For an operation that saves on click: what its toast says while it runs, e.g. `Asking`, plain text of at most 40 characters; may use `{name}` like `confirm`. Default: *Saving*.
+             */
+            saving?: string | null;
             /**
              * Show Command
              * @description Whether the confirmation shows the exact `hz` command; false folds it and every long value behind *Show details*, so the dialog asks in words and the inputs stay out of sight.
@@ -17007,6 +17062,11 @@ export interface components {
              * @description The stable hz-owned conversation identity.
              */
             session_id: string;
+            /**
+             * Set Aside
+             * @description The accepted messages on this page that were left without an answer.
+             */
+            set_aside?: string[];
             /**
              * State
              * @description The authoritative projected lifecycle state.
@@ -20272,6 +20332,12 @@ export interface components {
              */
             request_id: string;
             /**
+             * Running
+             * @description An unresolved turn still holds the conversation: its answer may yet come.
+             * @default false
+             */
+            running: boolean;
+            /**
              * Session Id
              * @description The authenticated owner's durable agent session.
              */
@@ -20282,6 +20348,12 @@ export interface components {
              * @enum {string}
              */
             status: "pending" | "unresolved" | "abandoned" | "completed";
+            /**
+             * Tools
+             * @description How many tools beyond plain reads this turn had asked for; none is undone.
+             * @default 0
+             */
+            tools: number;
         };
         /** ValidationError */
         ValidationError: {
@@ -20386,27 +20458,6 @@ export interface components {
              * @description Accessible display title supplied by the module.
              */
             title: string;
-        };
-        /**
-         * Waiting
-         * @description Where the flow waits now: an artifact whose current promise isn't kept yet, and what it waits on.
-         */
-        Waiting: {
-            /**
-             * Artifact
-             * @description The artifact's node id.
-             */
-            artifact: string;
-            /**
-             * On
-             * @description The node ids of the inputs (or their parts) not updated yet.
-             */
-            on: string[];
-            /**
-             * Summary
-             * @description One line, e.g. `Weekly report waiting on 2 updates`.
-             */
-            summary: string;
         };
         /**
          * WakeScheduleView
@@ -20864,6 +20915,48 @@ export interface components {
              * @description The API key, as the vendor shows it.
              */
             value: string;
+        };
+        /**
+         * Waiting
+         * @description Where the flow waits now: an artifact whose current promise isn't kept yet, and what it waits on.
+         */
+        heinzel__modules__graph___models__Waiting: {
+            /**
+             * Artifact
+             * @description The artifact's node id.
+             */
+            artifact: string;
+            /**
+             * On
+             * @description The node ids of the inputs (or their parts) not updated yet.
+             */
+            on: string[];
+            /**
+             * Summary
+             * @description One line, e.g. `Weekly report waiting on 2 updates`.
+             */
+            summary: string;
+        };
+        /**
+         * Waiting
+         * @description How many things wait for the person behind one sidebar entry, counted from what its plugin keeps.
+         */
+        heinzel__modules__system__ui___models__Waiting: {
+            /**
+             * Count
+             * @description How many; none when nothing is known (`problem`).
+             */
+            count?: number | null;
+            /**
+             * Id
+             * @description The navigation entry, `<qualified-module>:<name>`.
+             */
+            id: string;
+            /**
+             * Problem
+             * @description Why there is no number: its source failed or can't work.
+             */
+            problem?: string | null;
         };
         /** heinzel_abandon_chat_turn_Input */
         heinzel_abandon_chat_turn_Input: {
@@ -22360,7 +22453,6 @@ export type SchemaUserTurnResolution = components['schemas']['UserTurnResolution
 export type SchemaUserTurnState = components['schemas']['UserTurnState'];
 export type SchemaValidationError = components['schemas']['ValidationError'];
 export type SchemaViewEntry = components['schemas']['ViewEntry'];
-export type SchemaWaiting = components['schemas']['Waiting'];
 export type SchemaWakeScheduleView = components['schemas']['WakeScheduleView'];
 export type SchemaWeek = components['schemas']['Week'];
 export type SchemaWeekLine = components['schemas']['WeekLine'];
@@ -22375,6 +22467,8 @@ export type SchemaWorkspaceVersion = components['schemas']['WorkspaceVersion'];
 export type SchemaWorkspaceWebVersion = components['schemas']['WorkspaceWebVersion'];
 export type SchemaAiAccessRemoveKeyInput = components['schemas']['ai_access_remove_key_Input'];
 export type SchemaAiAccessSetKeyInput = components['schemas']['ai_access_set_key_Input'];
+export type SchemaHeinzelModulesGraphModelsWaiting = components['schemas']['heinzel__modules__graph___models__Waiting'];
+export type SchemaHeinzelModulesSystemUiModelsWaiting = components['schemas']['heinzel__modules__system__ui___models__Waiting'];
 export type SchemaHeinzelAbandonChatTurnInput = components['schemas']['heinzel_abandon_chat_turn_Input'];
 export type SchemaHeinzelAcceptAgentContractInput = components['schemas']['heinzel_accept_agent_contract_Input'];
 export type SchemaHeinzelAmendScheduledAgentInput = components['schemas']['heinzel_amend_scheduled_agent_Input'];
@@ -29697,6 +29791,26 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["ViewEntry"][];
+                };
+            };
+        };
+    };
+    system_ui_waiting: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["heinzel__modules__system__ui___models__Waiting"][];
                 };
             };
         };

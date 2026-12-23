@@ -227,6 +227,7 @@ function NotificationDraft({ sessionId, requestId }: { sessionId: string; reques
         <ol>
           <ActionCard
             action={action}
+            reads={[draft, chat]}
             busy={busy}
             proposalTitle="Review notification"
             onDecide={(confirm) => void decide(confirm)}

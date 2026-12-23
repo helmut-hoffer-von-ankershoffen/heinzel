@@ -183,6 +183,7 @@ export function AgentContractAcceptance({
         <ol>
           <ActionCard
             action={action}
+            reads={[review, chat]}
             busy={busy}
             proposalTitle="Review Heinzel terms"
             onDecide={(confirm) => void decide(confirm)}

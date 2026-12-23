@@ -5,6 +5,7 @@ import assert from "node:assert/strict";
 import { mkdirSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { chromium } from "playwright-core";
+import { openTerminal } from "./open-navigation.mjs";
 
 const [url, shots] = process.argv.slice(2);
 mkdirSync(shots, { recursive: true });
@@ -168,7 +169,7 @@ try {
     });
     await visit("settings", "/?settings=hz", () => page.getByRole("searchbox", { name: "Filter settings" }).waitFor());
     await visit("terminal", "/", async () => {
-      await page.getByRole("button", { name: "Terminal" }).first().click();
+      await openTerminal(page);
       await page.waitForTimeout(400);
     });
     await context.close();

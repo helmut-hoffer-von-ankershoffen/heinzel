@@ -65,7 +65,7 @@ Chosen option: **every chat in the web app is with a Heinzel.** Checkable statem
    show when More asks or a review link lands on them.
 5. **Message states.** A message that did not go through waits in its bubble with "Not sent" or "Not answered" and
    Try again, which retries the same request. An uncertain turn never gets a plain retry; it keeps its own recovery
-   (T2).
+   (T2). The amendment under More Information replaces that recovery.
 6. **No migration.** Old general-chat sessions (`hz chat`, `system.runner.chat` sessions kept by hz) stay on disk
    untouched and unused: not shown, not imported, not deleted. The operations that hold them stay in the core and the
    CLI; the web app no longer calls `system.runner.chat open` or `list`, nor `ai models` for the general composer's
@@ -95,3 +95,21 @@ without the `features` setting.
 This amends [ADR 0045](0045-a-chat-that-acts-through-hz-with-confirmation-in-code.md) (the app's one chat is now
 always a Heinzel's) and [ADR 0049](0049-heinzelmaennchen-are-durable-agents-one-session-each-owned-by-hz.md) (the general chat no longer stays beside
 the Heinzels' sessions). The intelligence level per Heinzel is ADR 0158.
+
+**Amendment: one line for every message without an answer.** The recovery of an uncertain turn was a card with an
+explanation, a checkbox, "Set aside this turn", "Check saved turn" and "Continue conversation", and a usage limit
+blocked the chat until someone worked through it. Now every message without an answer has one line under it: what
+happened, in one sentence, with "Try again" and "Leave it". The chat goes on either way, and nothing is sent twice:
+
+- A turn that never began is asked for with the same request, which can be answered only once.
+- A turn that began is never run again. "Try again" first sets it aside, then sends the words as a new message; when it
+  had already asked for tools, the line says that another try may do something twice, and the new turn is told which.
+- "Leave it" sets the turn aside. A message that hz never received goes back into the composer. This also holds for a
+  person's own message that was never begun, which only an expired one allowed before; the journal records it as an
+  expired one with `withdrawn`, so that an older version still reads it.
+- A turn that still runs can be neither tried again nor left. hz tells (`running` in `chat-turn-state`) because the turn
+  holds the conversation, and the chat says "Still answering…" until its answer is there.
+- A message of the background service, or one whose words are no longer kept, can only be left.
+
+Considered: a retry of the uncertain turn itself (rejected: it could do the same thing twice without anybody knowing)
+and keeping the checkbox (rejected: the two buttons are the decision, and a question before each gets clicked away).

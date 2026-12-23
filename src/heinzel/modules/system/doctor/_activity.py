@@ -28,6 +28,8 @@ QUIET_BELOW = 10.0
 """Percent of one core under which a process is called quiet."""
 DEGRADED_ABOVE = 50.0
 """Percent of one core over five minutes above which the Doctor check degrades."""
+SETTLED_SECONDS = 60
+"""A process just started is busy for a moment: its figures count for Today once they cover this long."""
 CHECK_WINDOW: WindowSeconds = 300
 DEFAULT_WINDOW: WindowSeconds = 300
 TOP = 3
@@ -401,10 +403,24 @@ def _cores(value: float) -> tuple[str, str]:
     return percent(value), "of one core"
 
 
+def worth_showing(process: ProcessActivity, seconds: int) -> bool:
+    """Whether Today should say something about this process: it is at work, or its sampler had to stop itself.
+
+    A quiet one is no news, and sampling that a person switched off is no fault; Doctor's page always shows both.
+    """
+    if process.sampler.state in {"off", "paused"}:
+        return process.sampler.state == "paused"
+    window = window_of(process, seconds)
+    return window is not None and window.covered_seconds >= SETTLED_SECONDS and window.cpu_percent >= QUIET_BELOW
+
+
 def widget_for(result: ActivityOverview) -> WidgetViews | None:
-    """The Today card: a graphic with the verdict and the share bar, and the process facts; none without a process."""
+    """The Today card: a graphic with the verdict and the share bar, and the process facts.
+
+    None while everything is quiet, so Today starts with the day.
+    """
     top = busiest(result.report, result.window)
-    if top is None:
+    if top is None or not worth_showing(top, result.window):
         return None
     window = window_of(top, result.window)
     tone: Tone = "warn" if window is not None and window.cpu_percent > DEGRADED_ABOVE else "neutral"

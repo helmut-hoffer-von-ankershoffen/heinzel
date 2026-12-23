@@ -9610,7 +9610,7 @@
           "waiting": {
             "description": "Where the flow waits now.",
             "items": {
-              "$ref": "#/components/schemas/Waiting"
+              "$ref": "#/components/schemas/heinzel__modules__graph___models__Waiting"
             },
             "title": "Waiting",
             "type": "array"
@@ -13568,6 +13568,18 @@
             "description": "The provider's checked display title.",
             "title": "Title",
             "type": "string"
+          },
+          "waiting_label": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "What the small number on the sidebar entry counts, e.g. `to read`; none when it has no number. The numbers themselves are read on their own (`waiting`).",
+            "title": "Waiting Label"
           }
         },
         "required": [
@@ -14513,6 +14525,18 @@
             "title": "Method",
             "type": "string"
           },
+          "not_saved": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "From the effect: what the toast says before the reason when it failed.",
+            "title": "Not Saved"
+          },
           "path": {
             "description": "The operation's path under `/api`, e.g. `/clock`.",
             "title": "Path",
@@ -14544,6 +14568,30 @@
             "description": "Whether it only reads; the app asks before running one that doesn't.",
             "title": "Read Only",
             "type": "boolean"
+          },
+          "saved": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "From the effect: what the toast says once it is done.",
+            "title": "Saved"
+          },
+          "saving": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "From the effect: what the toast says while it runs.",
+            "title": "Saving"
           },
           "show_command": {
             "default": true,
@@ -19408,11 +19456,53 @@
             "title": "Kind",
             "type": "string"
           },
+          "not_saved": {
+            "anyOf": [
+              {
+                "maxLength": 40,
+                "minLength": 1,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Like `saving`, before the reason when it failed, e.g. `Not asked`. Default: *Not saved*.",
+            "title": "Not Saved"
+          },
           "operation": {
             "description": "The operation's name in its module, e.g. `sync`.",
             "pattern": "^[a-z][a-z0-9-]*$",
             "title": "Operation",
             "type": "string"
+          },
+          "saved": {
+            "anyOf": [
+              {
+                "maxLength": 40,
+                "minLength": 1,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Like `saving`, once it is done, e.g. `Asked`. Default: *Saved*.",
+            "title": "Saved"
+          },
+          "saving": {
+            "anyOf": [
+              {
+                "maxLength": 40,
+                "minLength": 1,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "For an operation that saves on click: what its toast says while it runs, e.g. `Asking`, plain text of at most 40 characters; may use `{name}` like `confirm`. Default: *Saving*.",
+            "title": "Saving"
           },
           "show_command": {
             "default": true,
@@ -20654,6 +20744,15 @@
             "pattern": "^hz-[0-9A-HJKMNP-TV-Z]{26}$",
             "title": "Session Id",
             "type": "string"
+          },
+          "set_aside": {
+            "description": "The accepted messages on this page that were left without an answer.",
+            "items": {
+              "pattern": "^[A-Za-z0-9][A-Za-z0-9_-]{0,127}$",
+              "type": "string"
+            },
+            "title": "Set Aside",
+            "type": "array"
           },
           "state": {
             "default": "proposed",
@@ -26168,6 +26267,12 @@
             "title": "Request Id",
             "type": "string"
           },
+          "running": {
+            "default": false,
+            "description": "An unresolved turn still holds the conversation: its answer may yet come.",
+            "title": "Running",
+            "type": "boolean"
+          },
           "session_id": {
             "description": "The authenticated owner's durable agent session.",
             "pattern": "^hz-[0-9A-HJKMNP-TV-Z]{26}$",
@@ -26184,6 +26289,13 @@
             ],
             "title": "Status",
             "type": "string"
+          },
+          "tools": {
+            "default": 0,
+            "description": "How many tools beyond plain reads this turn had asked for; none is undone.",
+            "minimum": 0.0,
+            "title": "Tools",
+            "type": "integer"
           }
         },
         "required": [
@@ -26425,37 +26537,6 @@
           "problem"
         ],
         "title": "ViewEntry",
-        "type": "object"
-      },
-      "Waiting": {
-        "additionalProperties": false,
-        "description": "Where the flow waits now: an artifact whose current promise isn't kept yet, and what it waits on.",
-        "properties": {
-          "artifact": {
-            "description": "The artifact's node id.",
-            "title": "Artifact",
-            "type": "string"
-          },
-          "on": {
-            "description": "The node ids of the inputs (or their parts) not updated yet.",
-            "items": {
-              "type": "string"
-            },
-            "title": "On",
-            "type": "array"
-          },
-          "summary": {
-            "description": "One line, e.g. `Weekly report waiting on 2 updates`.",
-            "title": "Summary",
-            "type": "string"
-          }
-        },
-        "required": [
-          "artifact",
-          "summary",
-          "on"
-        ],
-        "title": "Waiting",
         "type": "object"
       },
       "WakeScheduleView": {
@@ -27482,6 +27563,77 @@
           "value"
         ],
         "title": "ai_access_set_key_Input",
+        "type": "object"
+      },
+      "heinzel__modules__graph___models__Waiting": {
+        "additionalProperties": false,
+        "description": "Where the flow waits now: an artifact whose current promise isn't kept yet, and what it waits on.",
+        "properties": {
+          "artifact": {
+            "description": "The artifact's node id.",
+            "title": "Artifact",
+            "type": "string"
+          },
+          "on": {
+            "description": "The node ids of the inputs (or their parts) not updated yet.",
+            "items": {
+              "type": "string"
+            },
+            "title": "On",
+            "type": "array"
+          },
+          "summary": {
+            "description": "One line, e.g. `Weekly report waiting on 2 updates`.",
+            "title": "Summary",
+            "type": "string"
+          }
+        },
+        "required": [
+          "artifact",
+          "summary",
+          "on"
+        ],
+        "title": "Waiting",
+        "type": "object"
+      },
+      "heinzel__modules__system__ui___models__Waiting": {
+        "description": "How many things wait for the person behind one sidebar entry, counted from what its plugin keeps.",
+        "properties": {
+          "count": {
+            "anyOf": [
+              {
+                "minimum": 0.0,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "How many; none when nothing is known (`problem`).",
+            "title": "Count"
+          },
+          "id": {
+            "description": "The navigation entry, `<qualified-module>:<name>`.",
+            "title": "Id",
+            "type": "string"
+          },
+          "problem": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Why there is no number: its source failed or can't work.",
+            "title": "Problem"
+          }
+        },
+        "required": [
+          "id"
+        ],
+        "title": "Waiting",
         "type": "object"
       },
       "heinzel_abandon_chat_turn_Input": {
@@ -40723,6 +40875,32 @@
           }
         },
         "summary": "List active installed views, their compatible bundles and read-only operation calls.",
+        "tags": [
+          "system"
+        ]
+      }
+    },
+    "/system/ui/waiting": {
+      "get": {
+        "description": "List how many things wait behind each sidebar entry that shows a number, from what the plugins keep.",
+        "operationId": "system_ui_waiting",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "items": {
+                    "$ref": "#/components/schemas/heinzel__modules__system__ui___models__Waiting"
+                  },
+                  "title": "Response System Ui Waiting",
+                  "type": "array"
+                }
+              }
+            },
+            "description": "Successful Response"
+          }
+        },
+        "summary": "List how many things wait behind each sidebar entry that shows a number, from what the plugins keep.",
         "tags": [
           "system"
         ]

@@ -290,6 +290,7 @@ export function AgentScheduleReview({
         <ol>
           <ActionCard
             action={action}
+            reads={[review, chat]}
             busy={busy}
             proposalTitle="Review Heinzel schedule"
             onDecide={(confirm) => void decide(confirm)}

@@ -534,6 +534,7 @@ export function ConnectedReadReview({
         <ol>
           <ActionCard
             action={action}
+            reads={[review, chat]}
             busy={busy}
             proposalTitle="Review connected read"
             onDecide={(confirm) => void decide(confirm)}
