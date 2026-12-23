@@ -135,6 +135,46 @@ def test_each_channel_names_its_newest_accepted_release_above_stable(chain):
     assert newest(chain, *rows, stable="0.9.103") == {"beta": None, "dev": None}
 
 
+def test_an_earlier_release_is_named_for_whoever_waits_any_hours(chain, monkeypatch):
+    """One release an hour, and the file named the newest alone: a minimum age set by hand never came to its end."""
+    rows = [
+        release(f"v0.9.100rc{n}") | {"published_at": f"{NOW - timedelta(hours=40 - n):%FT%TZ}"} for n in range(1, 41)
+    ]
+    rows += [release("v0.9.99", prerelease=False), release("v0.9.101", draft=True) | {"published_at": None}]
+    rows += [release("v0.9.99rc1"), release("v0.9.100.dev7") | {"published_at": f"{NOW - timedelta(days=5):%FT%TZ}"}]
+    rows[30]["ok"] = False  # rc31, nine hours old
+    proven, real = [], feed.entry
+    monkeypatch.setattr(feed, "entry", lambda chain, row: proven.append(row["tag_name"]) or real(chain, row))
+    judged = {}
+    found = feed.channels(chain, rows, "0.9.99", judged)
+    offered = feed.earlier(chain, rows, "0.9.99", NOW, judged)
+    assert found["dev"]["version"] == "0.9.100rc40"
+    assert [offer["version"] for offer in offered] == [f"0.9.100rc{n}" for n in (37, 34, 28, 16)] + ["0.9.100.dev7"]
+    assert len(proven) == len(set(proven)) == 6  # each wheel is downloaded and proven once
+    ages = [(NOW - datetime.fromisoformat(offer["published_at"])) / timedelta(hours=1) for offer in offered]
+    for hours in range(3, 25):
+        assert hours <= min(age for age in ages if age >= hours) <= 2 * hours
+
+
+def test_plain_numbers_are_named_for_beta_as_well(chain):
+    old = {"published_at": "2026-12-29T00:00:00Z"}
+    rows = [release("v0.9.101") | old, release("v0.9.102rc1") | old, release("v0.9.100") | old]
+    assert [offer["version"] for offer in feed.earlier(chain, rows, "0.9.99", NOW)] == ["0.9.102rc1", "0.9.101"]
+
+
+def test_an_earlier_release_is_signed_remembered_and_dropped_once_withdrawn(chain):
+    row = {"version": "0.9.101", "published_at": "2026-12-29T00:00:00Z", "sha256": WHEEL}
+    new = offers(None, "0.9.102.dev3")
+    made = feed.content(new["channels"], None, "0.9.99", lambda _version: True, [row, new["channels"]["dev"]])
+    assert made["earlier"] == [row]  # the newest one is named already
+    signed = json.loads(feed.opened(feed.finish(made, KEY, None, NOW))[0])
+    assert signed["earlier"] == [row]
+    gone = feed.content(new["channels"], signed, "0.9.99", lambda version: version != "0.9.101", [row])
+    assert (gone["earlier"], gone["withdrawn"]) == ([], ["0.9.101"])
+    with pytest.raises(feed.FeedError, match="its wheel's sha256, nothing else"):
+        feed.finish(made | {"earlier": [row | {"url": "https://example.com/x.whl"}]}, KEY, None, NOW)
+
+
 def test_a_release_candidate_with_rc_in_its_name_is_named_for_dev(chain):
     """An hz that knows a key asks nowhere else, so an rcN the file leaves out would never reach a Dev Mac."""
     rows = [release("v0.9.98", prerelease=False), release("v0.9.99rc9"), release("v0.9.99rc28")]

@@ -63,6 +63,7 @@ UTF-8 JSON:
     },
     "dev": null
   },
+  "earlier": [{ "version": "X.Y.ZrcN", "published_at": "2026-12-22T05:12:00Z", "sha256": "<64 lowercase hex digits>" }],
   "withdrawn": ["X.Y.Z.devN"]
 }
 ```
@@ -82,6 +83,7 @@ UTF-8 JSON:
 | `mac.source_ref` | `refs/heads/main` or `refs/tags/v<version>` |
 | `mac.archives` | each with exactly the name shown, its digest and a size from 1 byte to 256 MiB |
 | `plugins` | our own plugins only: the newest final version that works with this release, and its wheel on PyPI |
+| `earlier` | accepted releases before those of the channels and above Stable, for who set a minimum age; may be left out |
 | `withdrawn` | versions nobody may get any more; none of them may be offered in the same file |
 
 Withdrawn versions are also listed on `main` in `scripts/withdrawn_versions.json`; the workflow warns when one is missing
