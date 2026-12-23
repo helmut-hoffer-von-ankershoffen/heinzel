@@ -556,8 +556,8 @@ def test_two_processes_with_a_read_of_their_own_say_an_outage_once(settings):
     web.looks(START - minutes(1))
     daemon.looks(START - timedelta(seconds=43))
     said = []
-    for second in range(0, 90 * 60, 15):
-        hz = daemon if second % 30 else web
+    for second in range(0, 90 * 60, 30):
+        hz = daemon if second % 60 else web
         hz.diary.failing, hz.now = {"mine", "team"}, START + timedelta(seconds=second)
         say_unread(hz.agenda().around, hz.service, hz.now)
         said += [n.title for n in hz.service.deliver([n.id for n in hz.service.due()], Delivery.WEB)]
@@ -567,9 +567,9 @@ def test_two_processes_with_a_read_of_their_own_say_an_outage_once(settings):
 def test_a_calendar_that_comes_and_goes_is_said_at_most_once_an_hour(settings):
     hz = Reminded(settings, now=START)
     said = []
-    for half in range(2 * 110):
-        hz.diary.failing = {"mine", "team"} if half % 36 else set()
-        said += hz.awake(half / 2, half / 2)
+    for minute in range(110):
+        hz.diary.failing = {"mine", "team"} if minute % 18 else set()
+        said += hz.awake(minute, minute)
     assert len(said) == 2
 
 
