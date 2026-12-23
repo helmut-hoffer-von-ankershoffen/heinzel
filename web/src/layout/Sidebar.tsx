@@ -4,6 +4,7 @@ import { viewportBounds, watchViewport } from "@/lib/viewport";
 // Collapsed, it becomes a rail of icons with the same screens in the same order.
 
 import {
+  Bell,
   ChevronDown,
   CircleHelp,
   ExternalLink,
@@ -16,6 +17,8 @@ import {
   Network,
   PanelLeftClose,
   PanelLeftOpen,
+  Pause,
+  Play,
   Search,
   Settings,
   Sparkles,
@@ -24,36 +27,28 @@ import {
   UserRound,
   X,
 } from "lucide-react";
-import { useEffect, useLayoutEffect, useRef, useState } from "react";
+import { type ReactNode, useEffect, useLayoutEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
-import { Link, matchPath, NavLink, useLocation } from "react-router";
-import {
-  useConfig,
-  useContracts,
-  useExpert,
-  useNavigation,
-  usePlayful,
-  useProfile,
-  useSetExpert,
-  useTeam,
-} from "@/api/queries";
+import { Link, NavLink } from "react-router";
+import { useConfig, useContracts, useExpert, usePlayful, useProfile, useSetExpert, useTeam } from "@/api/queries";
 import { setVizStage } from "@/audio/viz/stage";
 import { BookmarkNavigation } from "@/bookmarks/BookmarkNavigation";
-import { ICONS, StatusItems, useEffectRunner } from "@/components/Contributions";
-import { ownIcon } from "@/components/PluginIcon";
+import { StatusItems } from "@/components/Contributions";
+import { CountBadge } from "@/components/CountBadge";
 import { Button } from "@/components/ui/button";
 import { t } from "@/i18n";
-import { contributionIsActive, contributionPath } from "@/lib/navigation";
 import { placePopover, popoverHeight } from "@/lib/placement";
 import { cn } from "@/lib/utils";
 import { ViewSlot } from "@/plugins/Views";
 import { InstallApp } from "@/pwa/InstallApp";
 import { registerDrawerSlot, registerSlot } from "@/sound/dock";
-import { SoundButton } from "@/sound/SoundControls";
+import { SoundButton, usePlayToggle } from "@/sound/SoundControls";
 import { Branding } from "./Branding";
-import { BellButton } from "./NotificationCenter";
+import { BellButton, useUnread } from "./NotificationCenter";
 import { CONTRACTS_SECTION, contractPath, railItems, sections, visibleSections } from "./navigation";
 import { navLink as link, NAV_LIST, RAIL_LIST, railLink } from "./navRows";
+import { ProviderNavigation } from "./ProviderNavigation";
+import { type PhoneBar, useBarButton, usePhoneBar } from "./phoneBar";
 import { useDark, useSelectedTheme } from "./ThemeTokens";
 import { useTheme } from "./theme";
 import { nativeWorkspaces } from "./titlebar";
@@ -70,6 +65,12 @@ const HAIRLINE_BELOW = "-mx-2 flex shrink-0 items-center gap-1 border-b-[0.5px] 
 type Props = {
   collapsed: boolean;
   drawer?: boolean;
+  /**
+   * The drawer of a phone: Today, Notifications and Search are in the bottom bar, and everything here is near it. What
+   * the bar has no room for on a screen this wide (`width`), with larger text, stands here first.
+   */
+  phone?: boolean;
+  width?: number;
   /** The desktop app draws no native title bar: the first line becomes its 44 px row, after the traffic lights. */
   titlebar?: boolean;
   onToggle: () => void;
@@ -81,12 +82,23 @@ type Props = {
 const TITLEBAR_ROW =
   "-mx-2 flex h-(--titlebar-height) shrink-0 items-center gap-1 border-b-[0.5px] border-foreground/20";
 
-export function Sidebar({ collapsed, drawer = false, titlebar = false, onToggle, onSearch, onNotifications }: Props) {
+export function Sidebar({
+  collapsed,
+  drawer = false,
+  phone = false,
+  width,
+  titlebar = false,
+  onToggle,
+  onSearch,
+  onNotifications,
+}: Props) {
   return collapsed ? (
     <Rail titlebar={titlebar} onToggle={onToggle} onSearch={onSearch} onNotifications={onNotifications} />
   ) : (
     <Full
       drawer={drawer}
+      phone={phone}
+      width={width}
       titlebar={titlebar}
       onToggle={onToggle}
       onSearch={onSearch}
@@ -95,7 +107,65 @@ export function Sidebar({ collapsed, drawer = false, titlebar = false, onToggle,
   );
 }
 
-function Full({ drawer, titlebar, onToggle, onSearch, onNotifications }: Omit<Props, "collapsed">) {
+/** On a phone with larger text: what its bottom bar has no room for, by its name and first in the drawer. */
+function OutOfBar({ bar, onSearch, onNotifications }: { bar: PhoneBar } & Pick<Props, "onSearch" | "onNotifications">) {
+  const unread = useUnread();
+  const sound = usePlayToggle();
+  const pause = bar.sound ? null : sound;
+  if (bar.today && bar.notifications && bar.search && !pause) return null;
+  // The size again as a length: the shared button brings its own, and beside a colour `text-ui` does not replace it.
+  const row = cn(link({ isActive: false }), "w-full justify-start gap-3 text-(length:--text-ui) font-normal");
+  return (
+    <ul className={NAV_LIST}>
+      {/* First, because a sound that has to stop has to stop now. */}
+      {pause && (
+        <li>
+          <Button type="button" variant="ghost" className={row} onClick={pause.act}>
+            {pause.playing ? <Pause aria-hidden /> : <Play aria-hidden />}
+            <span className="truncate">{pause.label}</span>
+          </Button>
+        </li>
+      )}
+      {!bar.today && (
+        <li>
+          <NavLink to="/" end className={link}>
+            <Home aria-hidden />
+            {t("nav.home")}
+          </NavLink>
+        </li>
+      )}
+      {!bar.notifications && (
+        <li>
+          <Button
+            type="button"
+            variant="ghost"
+            className={row}
+            onClick={onNotifications}
+            aria-label={unread ? t("notify.openUnread", { count: unread }) : t("notify.open")}
+          >
+            <Bell aria-hidden />
+            {t("notify.open")}
+            <CountBadge count={unread} className="ml-auto" />
+          </Button>
+        </li>
+      )}
+      {!bar.search && (
+        <li>
+          <Button type="button" variant="ghost" className={row} onClick={onSearch}>
+            <Search aria-hidden />
+            {t("search.open")}
+          </Button>
+        </li>
+      )}
+    </ul>
+  );
+}
+
+function Full({ drawer, phone, width = 0, titlebar, onToggle, onSearch, onNotifications }: Omit<Props, "collapsed">) {
+  const bar = usePhoneBar(width);
+  const button = useBarButton();
+  // The account's row holds three buttons beside the name: with little room its role goes, then it takes two lines.
+  const room = !phone || width >= 8 * button ? "all" : width >= 6.5 * button ? "name" : "lines";
   const contracts = useContracts();
   const expert = useExpert();
   const [folded, toggle] = useFolded();
@@ -158,8 +228,10 @@ function Full({ drawer, titlebar, onToggle, onSearch, onNotifications }: Omit<Pr
       aria-label={t(drawer ? "op.close" : "nav.collapse")}
       title={t(drawer ? "op.close" : "nav.collapse")}
       className={cn(
-        "relative shrink-0 text-icon before:absolute before:-inset-1 before:content-['']",
-        !titlebar && brand && "ml-auto",
+        "relative shrink-0 text-icon",
+        // The drawer's buttons are 44 px already; a larger invisible edge would stand out below the screen.
+        !drawer && "before:absolute before:-inset-1 before:content-['']",
+        !titlebar && !phone && brand && "ml-auto",
       )}
     >
       {drawer ? <X aria-hidden /> : <PanelLeftClose aria-hidden />}
@@ -170,41 +242,48 @@ function Full({ drawer, titlebar, onToggle, onSearch, onNotifications }: Omit<Pr
       {!titlebar && brand && (
         <div className={cn(HAIRLINE_BELOW, "h-12")}>
           {brand}
-          {toggleButton}
+          {!phone && toggleButton}
         </div>
       )}
-      <div
-        data-titlebar={titlebar ? true : undefined}
-        className={
-          titlebar
-            ? cn(TITLEBAR_ROW, "pr-3 pl-[calc(var(--titlebar-inset-left)+0.25rem)]")
-            : cn(HAIRLINE_BELOW, "h-12 justify-evenly")
-        }
-      >
-        {titlebar && toggleButton}
-        <NavLink to="/" end className={topButton} aria-label={t("nav.home")} title={t("nav.home")}>
-          <Home aria-hidden />
-        </NavLink>
-        <BellButton onOpen={onNotifications} className={topButton({ isActive: false })} />
-        <button
-          type="button"
-          onClick={onSearch}
-          aria-keyshortcuts="Meta+K Control+K"
-          aria-label={t("search.open")}
-          title={`${t("search.open")} (⌘K)`}
-          className={topButton({ isActive: false })}
+      {!phone && (
+        <div
+          data-titlebar={titlebar ? true : undefined}
+          className={
+            titlebar
+              ? cn(TITLEBAR_ROW, "pr-3 pl-[calc(var(--titlebar-inset-left)+0.25rem)]")
+              : cn(HAIRLINE_BELOW, "h-12 justify-evenly")
+          }
         >
-          <Search aria-hidden />
-        </button>
-        {!titlebar && !brand && toggleButton}
-      </div>
+          {titlebar && toggleButton}
+          <NavLink to="/" end className={topButton} aria-label={t("nav.home")} title={t("nav.home")}>
+            <Home aria-hidden />
+          </NavLink>
+          <BellButton onOpen={onNotifications} className={topButton({ isActive: false })} />
+          <button
+            type="button"
+            onClick={onSearch}
+            aria-keyshortcuts="Meta+K Control+K"
+            aria-label={t("search.open")}
+            title={`${t("search.open")} (⌘K)`}
+            className={topButton({ isActive: false })}
+          >
+            <Search aria-hidden />
+          </button>
+          {!titlebar && !brand && toggleButton}
+        </div>
+      )}
       {titlebar && brand && <div className={cn(HAIRLINE_BELOW, "h-12")}>{brand}</div>}
       {/* Sized by its links first (basis auto), so the audio stage below takes only the room they leave. Positioned, so
           its hidden live regions scroll and clip with it instead of overflowing the drawer; it never chains a scroll. */}
       <nav
         aria-label={t("nav.label")}
-        className="relative mt-2 min-h-0 flex-[1_1_auto] overflow-y-auto overscroll-contain"
+        className={cn(
+          "relative mt-2 min-h-0 flex-[1_1_auto] overflow-y-auto overscroll-contain",
+          // A short list ends above the thumb instead of at the top of the screen; a long one scrolls as ever.
+          phone && "flex flex-col [&>:first-child]:mt-auto [&>*]:shrink-0",
+        )}
       >
+        {phone && <OutOfBar bar={bar} onSearch={onSearch} onNotifications={onNotifications} />}
         <ul className={NAV_LIST}>
           {listedSections.map((section) => (
             <li key={section.label}>
@@ -266,7 +345,7 @@ function Full({ drawer, titlebar, onToggle, onSearch, onNotifications }: Omit<Pr
           the column, never over its neighbours. Empty (and invisible) when the player isn't docked. */}
       {!drawer && <VizStageSlot />}
       <div ref={drawer ? registerDrawerSlot : registerSlot} data-sound-dock className="-mx-2 shrink-0" />
-      <Footer closeNavigation={drawer ? onToggle : undefined} />
+      <Footer closeNavigation={drawer ? onToggle : undefined} leading={phone ? toggleButton : undefined} room={room} />
     </div>
   );
 }
@@ -394,72 +473,6 @@ function Rail({ titlebar, onToggle, onSearch, onNotifications }: Omit<Props, "co
   );
 }
 
-/** Provider entries use the same checked effect runner as status/actions, with no plugin-name routing table. */
-function ProviderNavigation({ compact = false }: { compact?: boolean }) {
-  const navigation = useNavigation();
-  const { run, dialog } = useEffectRunner();
-  const location = useLocation();
-  const entries = (navigation.data ?? []).filter((entry) => entry.sidebar && !entry.problem);
-  if (!entries.length) return null;
-  return (
-    <>
-      <ul className={cn("mt-5", compact ? RAIL_LIST : NAV_LIST)}>
-        {entries.map((entry) => {
-          const Icon = ownIcon(entry.icon_src, ICONS[entry.icon]);
-          const effect = entry.sidebar;
-          if (!effect) return null;
-          const active =
-            effect.kind === "navigate"
-              ? contributionIsActive(
-                  effect.path,
-                  location,
-                  matchPath(
-                    { path: new URL(effect.path, "https://navigation.invalid").pathname, end: true },
-                    location.pathname,
-                  ) !== null,
-                )
-              : false;
-          const content = (
-            <>
-              <Icon aria-hidden />
-              {!compact && entry.title}
-            </>
-          );
-          return (
-            <li key={entry.id}>
-              {effect.kind === "navigate" ? (
-                <Link
-                  to={contributionPath(effect.path, location)}
-                  className={compact ? railLink({ isActive: active }) : link({ isActive: active })}
-                  title={entry.title}
-                  aria-label={compact ? entry.title : undefined}
-                  aria-current={active ? "page" : undefined}
-                >
-                  {content}
-                </Link>
-              ) : (
-                <button
-                  type="button"
-                  className={cn(
-                    compact ? railLink({ isActive: false }) : link({ isActive: false }),
-                    !compact && "w-full text-left",
-                  )}
-                  title={entry.title}
-                  aria-label={compact ? entry.title : undefined}
-                  onClick={() => run(effect)}
-                >
-                  {content}
-                </button>
-              )}
-            </li>
-          );
-        })}
-      </ul>
-      {dialog}
-    </>
-  );
-}
-
 /** The selected theme's logo (ADR 0044): its wordmark for the mode shown, or its square mark; nothing without one. */
 /** The selected theme's branding, as `Branding` draws it. */
 function ThemeLogo({ mark = false, className }: { mark?: boolean; className?: string }) {
@@ -475,7 +488,19 @@ const ROLE_SHORT: Record<string, string> = {
 };
 
 /** The account at the bottom: the line with name and role, or in the rail just the avatar; both open the same menu. */
-function Footer({ compact = false, closeNavigation }: { compact?: boolean; closeNavigation?: () => void }) {
+function Footer({
+  compact = false,
+  closeNavigation,
+  leading,
+  room = "all",
+}: {
+  compact?: boolean;
+  closeNavigation?: () => void;
+  /** Before the account: a phone's Close, where the menu button that opened the drawer is. */
+  leading?: ReactNode;
+  /** What fits beside the buttons: everything, the name without the role, or only a line of its own. */
+  room?: "all" | "name" | "lines";
+}) {
   const overlayTarget = useOverlayTarget();
   const profile = useProfile();
   const me = profile.data;
@@ -549,7 +574,7 @@ function Footer({ compact = false, closeNavigation }: { compact?: boolean; close
         "relative flex items-center gap-1",
         // The compact controls determine their own height; the divider stays above the whole cluster.
         "shrink-0 border-t-[0.5px] border-foreground/20 [&>button]:shrink-0",
-        compact ? "w-full flex-col gap-1 py-2" : "-mx-2 h-12 px-2",
+        compact ? "w-full flex-col gap-1 py-2" : cn("-mx-2 px-2", room === "lines" ? "flex-wrap py-0.5" : "h-12"),
       )}
     >
       {open &&
@@ -596,6 +621,7 @@ function Footer({ compact = false, closeNavigation }: { compact?: boolean; close
           </div>,
           overlayTarget(),
         )}
+      {leading}
       {compact && <SoundButton compact />}
       {compact && <ThemeButton compact />}
       <button
@@ -608,7 +634,9 @@ function Footer({ compact = false, closeNavigation }: { compact?: boolean; close
         title={[name, me?.role?.replaceAll("-", " ")].filter(Boolean).join(" · ")}
         className={cn(
           "flex min-w-0 items-center gap-2 rounded-lg text-left transition-colors hover:bg-accent/70",
-          compact ? "size-8 justify-center rounded-full" : "flex-1 px-1.5 py-1.5",
+          compact
+            ? "size-8 justify-center rounded-full"
+            : cn("px-1.5 py-1.5", room === "lines" ? "flex-[1_1_50%]" : "flex-1"),
         )}
       >
         <span
@@ -620,7 +648,7 @@ function Footer({ compact = false, closeNavigation }: { compact?: boolean; close
         {!compact && (
           <>
             <span className="truncate text-ui">{shown ?? t("nav.profile")}</span>
-            {role && <span className="shrink-0 text-ui-sm text-muted-foreground">· {role}</span>}
+            {role && room === "all" && <span className="shrink-0 text-ui-sm text-muted-foreground">· {role}</span>}
             <ChevronDown aria-hidden className="size-3.5 shrink-0 text-icon" />
           </>
         )}

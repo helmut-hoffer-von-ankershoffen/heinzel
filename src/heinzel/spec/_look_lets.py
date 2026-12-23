@@ -233,16 +233,40 @@ class NavLet(Let):
     settings: NavSettings | None = None
     sidebar: Effect | None = None
     plugin_icon: str | None = None
+    source: str | None = None
+    """The read-only operation of the same module whose result `waiting` counts; it answers from kept state."""
+    waiting: View | None = None
+    """How many things wait for the person, shown as a small number on the sidebar entry; 0 and None show nothing."""
+    waiting_label: str | None = None
+    """What follows the number when it is said, e.g. `to read`; it fits one and many."""
 
     def __post_init__(self) -> None:
         """Validate shape at declaration time; the consumer checks actual Settings ownership and effects.
 
         Raises:
-            ValueError: If the name, display values, order or target is invalid.
+            ValueError: If the name, display values, order or target is invalid, only one of source and waiting is
+                given, or a number has no sidebar entry to stand on.
         """
         checked = _NavData.model_validate({name: getattr(self, name) for name in _NavData.model_fields})
         for name in _NavData.model_fields:
             object.__setattr__(self, name, getattr(checked, name))
+        if (self.source is None) != (self.waiting is None):
+            msg = f"The navigation entry {self.name!r}: a waiting number needs a source to count, and a source a number"
+            raise ValueError(msg)
+        if self.source is None or self.waiting is None:
+            if self.waiting_label is not None:
+                msg = f"The navigation entry {self.name!r}: a waiting label needs a waiting number"
+                raise ValueError(msg)
+            return
+        _source("navigation entry", self.name, self.source)
+        if not callable(cast("object", self.waiting)):
+            msg = f"The navigation entry {self.name!r}: waiting is a function of its source's result"
+            raise ValueError(msg)  # noqa: TRY004 - a declaration error like the others here
+        if self.sidebar is None:
+            msg = f"The navigation entry {self.name!r}: a waiting number shows on a sidebar entry; declare sidebar="
+            raise ValueError(msg)
+        label = "waiting" if self.waiting_label is None else self.waiting_label
+        object.__setattr__(self, "waiting_label", TypeAdapter(Text).validate_python(label))
 
 
 MIN_EVERY = timedelta(minutes=1)

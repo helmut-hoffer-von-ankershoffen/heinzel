@@ -18,6 +18,7 @@ import { useNavigate } from "react-router";
 import type { SchemaNotice } from "@/api/client";
 import { useNotices } from "@/api/queries";
 import { standing } from "@/api/standing";
+import { CountBadge } from "@/components/CountBadge";
 import { NotFresh } from "@/components/common";
 import { Gnome } from "@/components/Gnome";
 import { HeinzelAvatar } from "@/components/HeinzelAvatar";
@@ -89,14 +90,7 @@ export function BellButton({ className, onOpen }: { className: string; onOpen: (
   return (
     <button type="button" onClick={onOpen} aria-label={label} title={label} className={cn("relative", className)}>
       <Bell aria-hidden />
-      {unread > 0 && (
-        <span
-          aria-hidden
-          className="absolute top-0.5 right-0.5 flex h-4 min-w-4 items-center justify-center rounded-full bg-primary px-1 text-[10px] font-medium text-primary-foreground"
-        >
-          {unread > 99 ? "99+" : unread}
-        </span>
-      )}
+      <CountBadge count={unread} className="absolute top-0.5 right-0.5" />
     </button>
   );
 }

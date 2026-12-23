@@ -1,4 +1,5 @@
 import type { SchemaChatAction } from "@/api/client";
+import { ReviewDecision, type ReviewRead } from "@/chat/ActionCard";
 import { Button } from "@/components/ui/button";
 
 function object(value: unknown): value is Record<string, unknown> {
@@ -30,9 +31,12 @@ export function ModelPolicyReviewCard({
   action,
   sessionId,
   busy,
+  reads,
   onConfirm,
 }: {
   action: SchemaChatAction;
+  /** What this review was read from. */
+  reads: readonly ReviewRead[];
   sessionId: string;
   busy: boolean;
   onConfirm: () => void;
@@ -63,9 +67,11 @@ export function ModelPolicyReviewCard({
         subsequent requests; a request already admitted may finish.
       </p>
       {supportedPolicy(review) ? (
-        <Button type="button" size="sm" disabled={busy} onClick={onConfirm}>
-          Confirm model policy
-        </Button>
+        <ReviewDecision reads={reads}>
+          <Button type="button" size="sm" disabled={busy} onClick={onConfirm}>
+            Confirm model policy
+          </Button>
+        </ReviewDecision>
       ) : (
         <p>Confirmation is unavailable for this model policy.</p>
       )}

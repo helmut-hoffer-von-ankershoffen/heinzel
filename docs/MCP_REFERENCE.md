@@ -351,7 +351,7 @@ Module `heinzel`. Read-only. Result: `SkillDraftPage {items: list[SkillDraftRefe
 
 Create a durable personal Heinzel with an idempotent request, name and look.
 
-Module `heinzel`. Changes state. Result: `SessionSnapshot {session_id: string, kind: 'heinzel', heinzel_id: string, name: string, appearance: HeinzelAppearance, profile_revision: integer, contract_version: integer \| null, state: 'proposed' \| 'asleep' \| 'awake' \| 'waiting' \| 'paused' \| 'retired', last_seq: integer, messages: list[SessionMessage], queue_head: SessionMessage \| null, pending_actions: list[ActionProposal], questions: list[Question], contracts: list[ContractVersion], backend_binding: BackendBinding \| null, costs: SessionCosts, attachments: list[AttachmentRef], schedule: WakeScheduleView \| null, next_cursor: string \| null, next_after_seq: integer \| null, has_more: boolean}`.
+Module `heinzel`. Changes state. Result: `SessionSnapshot {session_id: string, kind: 'heinzel', heinzel_id: string, name: string, appearance: HeinzelAppearance, profile_revision: integer, contract_version: integer \| null, state: 'proposed' \| 'asleep' \| 'awake' \| 'waiting' \| 'paused' \| 'retired', last_seq: integer, messages: list[SessionMessage], queue_head: SessionMessage \| null, set_aside: list[string], pending_actions: list[ActionProposal], questions: list[Question], contracts: list[ContractVersion], backend_binding: BackendBinding \| null, costs: SessionCosts, attachments: list[AttachmentRef], schedule: WakeScheduleView \| null, next_cursor: string \| null, next_after_seq: integer \| null, has_more: boolean}`.
 
 ```json
 {
@@ -520,7 +520,7 @@ Module `heinzel`. Read-only. Result: `SessionList {sessions: list[SessionSummary
 
 Open one durable Heinzel and an ordered page of its accepted messages, even during an active turn.
 
-Module `heinzel`. Read-only. Result: `SessionSnapshot {session_id: string, kind: 'heinzel', heinzel_id: string, name: string, appearance: HeinzelAppearance, profile_revision: integer, contract_version: integer \| null, state: 'proposed' \| 'asleep' \| 'awake' \| 'waiting' \| 'paused' \| 'retired', last_seq: integer, messages: list[SessionMessage], queue_head: SessionMessage \| null, pending_actions: list[ActionProposal], questions: list[Question], contracts: list[ContractVersion], backend_binding: BackendBinding \| null, costs: SessionCosts, attachments: list[AttachmentRef], schedule: WakeScheduleView \| null, next_cursor: string \| null, next_after_seq: integer \| null, has_more: boolean}`.
+Module `heinzel`. Read-only. Result: `SessionSnapshot {session_id: string, kind: 'heinzel', heinzel_id: string, name: string, appearance: HeinzelAppearance, profile_revision: integer, contract_version: integer \| null, state: 'proposed' \| 'asleep' \| 'awake' \| 'waiting' \| 'paused' \| 'retired', last_seq: integer, messages: list[SessionMessage], queue_head: SessionMessage \| null, set_aside: list[string], pending_actions: list[ActionProposal], questions: list[Question], contracts: list[ContractVersion], backend_binding: BackendBinding \| null, costs: SessionCosts, attachments: list[AttachmentRef], schedule: WakeScheduleView \| null, next_cursor: string \| null, next_after_seq: integer \| null, has_more: boolean}`.
 
 ```json
 {
@@ -566,7 +566,7 @@ Module `heinzel`. Read-only. Result: `SessionSnapshot {session_id: string, kind:
 
 Save this Heinzel's name or look against the exact profile revision you saw.
 
-Module `heinzel`. Changes state. Result: `SessionSnapshot {session_id: string, kind: 'heinzel', heinzel_id: string, name: string, appearance: HeinzelAppearance, profile_revision: integer, contract_version: integer \| null, state: 'proposed' \| 'asleep' \| 'awake' \| 'waiting' \| 'paused' \| 'retired', last_seq: integer, messages: list[SessionMessage], queue_head: SessionMessage \| null, pending_actions: list[ActionProposal], questions: list[Question], contracts: list[ContractVersion], backend_binding: BackendBinding \| null, costs: SessionCosts, attachments: list[AttachmentRef], schedule: WakeScheduleView \| null, next_cursor: string \| null, next_after_seq: integer \| null, has_more: boolean}`.
+Module `heinzel`. Changes state. Result: `SessionSnapshot {session_id: string, kind: 'heinzel', heinzel_id: string, name: string, appearance: HeinzelAppearance, profile_revision: integer, contract_version: integer \| null, state: 'proposed' \| 'asleep' \| 'awake' \| 'waiting' \| 'paused' \| 'retired', last_seq: integer, messages: list[SessionMessage], queue_head: SessionMessage \| null, set_aside: list[string], pending_actions: list[ActionProposal], questions: list[Question], contracts: list[ContractVersion], backend_binding: BackendBinding \| null, costs: SessionCosts, attachments: list[AttachmentRef], schedule: WakeScheduleView \| null, next_cursor: string \| null, next_after_seq: integer \| null, has_more: boolean}`.
 
 ```json
 {
@@ -742,7 +742,7 @@ Module `heinzel`. Changes state. Result: `SessionSnapshot {session_id: string, k
 
 Propose local five-minute check-ins; the schedule stays inactive until activated.
 
-Module `heinzel`. Changes state. Result: `SessionSnapshot {session_id: string, kind: 'heinzel', heinzel_id: string, name: string, appearance: HeinzelAppearance, profile_revision: integer, contract_version: integer \| null, state: 'proposed' \| 'asleep' \| 'awake' \| 'waiting' \| 'paused' \| 'retired', last_seq: integer, messages: list[SessionMessage], queue_head: SessionMessage \| null, pending_actions: list[ActionProposal], questions: list[Question], contracts: list[ContractVersion], backend_binding: BackendBinding \| null, costs: SessionCosts, attachments: list[AttachmentRef], schedule: WakeScheduleView \| null, next_cursor: string \| null, next_after_seq: integer \| null, has_more: boolean}`.
+Module `heinzel`. Changes state. Result: `SessionSnapshot {session_id: string, kind: 'heinzel', heinzel_id: string, name: string, appearance: HeinzelAppearance, profile_revision: integer, contract_version: integer \| null, state: 'proposed' \| 'asleep' \| 'awake' \| 'waiting' \| 'paused' \| 'retired', last_seq: integer, messages: list[SessionMessage], queue_head: SessionMessage \| null, set_aside: list[string], pending_actions: list[ActionProposal], questions: list[Question], contracts: list[ContractVersion], backend_binding: BackendBinding \| null, costs: SessionCosts, attachments: list[AttachmentRef], schedule: WakeScheduleView \| null, next_cursor: string \| null, next_after_seq: integer \| null, has_more: boolean}`.
 
 ```json
 {
@@ -1024,7 +1024,7 @@ Module `heinzel`. Read-only. Result: `ScheduledAgentProposal {session_id: string
 
 Pause a schedule; activation and resume require an exact-intent approval from a trusted issuer.
 
-Module `heinzel`. Changes state. Result: `SessionSnapshot {session_id: string, kind: 'heinzel', heinzel_id: string, name: string, appearance: HeinzelAppearance, profile_revision: integer, contract_version: integer \| null, state: 'proposed' \| 'asleep' \| 'awake' \| 'waiting' \| 'paused' \| 'retired', last_seq: integer, messages: list[SessionMessage], queue_head: SessionMessage \| null, pending_actions: list[ActionProposal], questions: list[Question], contracts: list[ContractVersion], backend_binding: BackendBinding \| null, costs: SessionCosts, attachments: list[AttachmentRef], schedule: WakeScheduleView \| null, next_cursor: string \| null, next_after_seq: integer \| null, has_more: boolean}`.
+Module `heinzel`. Changes state. Result: `SessionSnapshot {session_id: string, kind: 'heinzel', heinzel_id: string, name: string, appearance: HeinzelAppearance, profile_revision: integer, contract_version: integer \| null, state: 'proposed' \| 'asleep' \| 'awake' \| 'waiting' \| 'paused' \| 'retired', last_seq: integer, messages: list[SessionMessage], queue_head: SessionMessage \| null, set_aside: list[string], pending_actions: list[ActionProposal], questions: list[Question], contracts: list[ContractVersion], backend_binding: BackendBinding \| null, costs: SessionCosts, attachments: list[AttachmentRef], schedule: WakeScheduleView \| null, next_cursor: string \| null, next_after_seq: integer \| null, has_more: boolean}`.
 
 ```json
 {
@@ -4366,12 +4366,26 @@ Module `system.ui`. Read-only. Result: `list[ViewEntry] {id: string, module: str
 
 List active providers' navigation and owned Settings metadata without running their operations.
 
-Module `system.ui`. Read-only. Result: `list[NavEntry] {id: string, module: string, declared: boolean, plugin: string \| null, title: string, icon: 'activity' \| 'alarm-clock' \| 'bell' \| 'bot' \| 'briefcase-business' \| 'calendar' \| 'calendar-clock' \| 'chart-line' \| 'circle-alert' \| 'circle-check' \| 'clock' \| 'cloud' \| 'cloud-drizzle' \| 'cloud-fog' \| 'cloud-lightning' \| 'cloud-rain' \| 'cloud-snow' \| 'cloud-sun' \| 'code' \| 'file-text' \| 'git-pull-request' \| 'globe' \| 'heart' \| 'inbox' \| 'info' \| 'link' \| 'list-checks' \| 'mail' \| 'message-square' \| 'moon' \| 'party-popper' \| 'play' \| 'rocket' \| 'ship-wheel' \| 'star' \| 'sun' \| 'terminal' \| 'timer' \| 'users' \| 'video' \| 'wind' \| 'zap', icon_src: string \| null, order: integer, settings: NavSettings \| null, sidebar: Navigate \| OpenUrl \| RunOperation \| RunCommand \| null, problem: string \| null}`.
+Module `system.ui`. Read-only. Result: `list[NavEntry] {id: string, module: string, declared: boolean, plugin: string \| null, title: string, icon: 'activity' \| 'alarm-clock' \| 'bell' \| 'bot' \| 'briefcase-business' \| 'calendar' \| 'calendar-clock' \| 'chart-line' \| 'circle-alert' \| 'circle-check' \| 'clock' \| 'cloud' \| 'cloud-drizzle' \| 'cloud-fog' \| 'cloud-lightning' \| 'cloud-rain' \| 'cloud-snow' \| 'cloud-sun' \| 'code' \| 'file-text' \| 'git-pull-request' \| 'globe' \| 'heart' \| 'inbox' \| 'info' \| 'link' \| 'list-checks' \| 'mail' \| 'message-square' \| 'moon' \| 'party-popper' \| 'play' \| 'rocket' \| 'ship-wheel' \| 'star' \| 'sun' \| 'terminal' \| 'timer' \| 'users' \| 'video' \| 'wind' \| 'zap', icon_src: string \| null, order: integer, settings: NavSettings \| null, sidebar: Navigate \| OpenUrl \| RunOperation \| RunCommand \| null, waiting_label: string \| null, problem: string \| null}`.
 
 ```json
 {
   "properties": {},
   "title": "system_ui_navigationArguments",
+  "type": "object"
+}
+```
+
+## `system_ui_waiting`
+
+List how many things wait behind each sidebar entry that shows a number, from what the plugins keep.
+
+Module `system.ui`. Read-only. Result: `list[Waiting] {id: string, count: integer \| null, problem: string \| null}`.
+
+```json
+{
+  "properties": {},
+  "title": "system_ui_waitingArguments",
   "type": "object"
 }
 ```

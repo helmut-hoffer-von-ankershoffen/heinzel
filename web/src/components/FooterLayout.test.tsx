@@ -190,6 +190,31 @@ describe("measured footer controls", () => {
     expect(screen.queryByRole("button", { name: "More status items" })).not.toBeInTheDocument();
   });
 
+  it("gives an item the same thumb size in the footer and under More, so that it never flips between them", async () => {
+    vi.spyOn(Element.prototype, "getBoundingClientRect").mockImplementation(function (this: Element) {
+      return new DOMRect(0, 0, this.tagName === "FOOTER" ? 70 : this.hasAttribute("data-footer-content") ? 36 : 0, 24);
+    });
+    render(
+      <FooterLayout thumb style={{ columnGap: 2, padding: 0, borderWidth: 0 }}>
+        <FooterPart id="meeting" pinned>
+          <button type="button">Meeting</button>
+        </FooterPart>
+        <FooterPart id="health" priority={90}>
+          <button type="button">Health</button>
+        </FooterPart>
+        <FooterMore />
+      </FooterLayout>,
+    );
+    const health = () => document.querySelector('[data-footer-content="health"]') as HTMLElement;
+    const more = await screen.findByRole("button", { name: "More status items" });
+    const inFooter = health().className;
+    expect(inFooter).toContain("[&_button]:min-w-9");
+    await userEvent.click(more);
+    const list = await screen.findByRole("region", { name: "More status items" });
+    await waitFor(() => expect(list).toContainElement(health()));
+    expect(health().className).toBe(inFooter);
+  });
+
   it("promotes a hidden failure even when its dimensions do not change", async () => {
     const { container } = measuredFooter(220);
     await waitFor(() => expect(screen.queryByRole("button", { name: "Daemon" })).not.toBeInTheDocument());

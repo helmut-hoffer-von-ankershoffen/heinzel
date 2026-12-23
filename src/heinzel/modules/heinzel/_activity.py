@@ -93,13 +93,15 @@ def run_counts(events: Iterable[SessionEvent], now: datetime) -> RunCounts:
         if isinstance(message, str) and message:
             turn = interactive_turn_id(message)
             queued += turn not in started and turn not in finished
-    outcome = next((e.kind for e in reversed(ordered) if e.kind in _FINISHED | _FAILED), None)
+    outcome = next((e for e in reversed(ordered) if e.kind in _FINISHED | _FAILED), None)
+    # A turn the person left is decided: the Heinzel is not stuck with it any more.
+    failed = outcome is not None and outcome.kind in _FAILED and outcome.data.get("acknowledged") is not True
     approvals = [e.ts for e in ordered if e.kind in _OWNER_APPROVED]
     return RunCounts(
         runs_last_hour=sum(e.kind == "interactive.started" and recently(e.ts, now) for e in ordered),
         queued_runs=queued,
         running=len(open_turns) > 0 and not crashed,
-        last_run_failed=crashed or outcome in _FAILED,
+        last_run_failed=crashed or failed,
         last_approved_at=max(approvals, default=None),
     )
 

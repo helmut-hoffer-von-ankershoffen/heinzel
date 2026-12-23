@@ -91,6 +91,21 @@ export const useNavigation = () =>
     refetchOnWindowFocus: true,
   });
 
+/**
+ * How many things wait behind the sidebar entries that count them, from what the plugins keep. Asked only when an entry
+ * declares a number; each asking runs the plugins' own small counts, so a minute apart is enough, and a write in a
+ * plugin's view asks again at once.
+ */
+export const useWaiting = (counted: boolean) =>
+  useQuery({
+    queryKey: keys.ui.waiting,
+    queryFn: () => unwrap(api.GET("/system/ui/waiting")),
+    enabled: counted,
+    refetchInterval: 60_000,
+    refetchOnWindowFocus: true,
+    retry: false,
+  });
+
 /** Expert mode and every operation's audience: which screens the navigation lists (ADR 0041). */
 /**
  * Expert mode as the server has it; `cachedOnly` reads only what another view already loaded. Without it the client's

@@ -1,6 +1,7 @@
 """Selected Claude chat uses a fake executable and private temporary state only."""
 
 import asyncio
+import json
 import sys
 from pathlib import Path
 
@@ -383,11 +384,34 @@ def test_abandon_requires_owner_stopped_turn_and_never_changes_finished_reply(tm
         current, crud, session = setup_chat(current)
         executable = fake_claude(tmp_path)
         service = UserChatService(crud, current, RunnerSnapshotService(), load=lambda: FixtureConfig(executable))
-        with pytest.raises(HeinzelError, match="stopped uncertain turn"):
+        with pytest.raises(HeinzelError, match="turn state changed"):
             service.abandon(session, "hello")
+        assert service.turn_state(session, "hello").model_dump(include={"status", "running", "tools"}) == {
+            "status": "pending",
+            "running": False,
+            "tools": 0,
+        }
         turn = interactive_turn_id("hello")
         with crud.repository.control_writer(session) as writer:
             writer.append("interactive.started", key=turn, turn=turn, data={"message_id": "hello"})
+            for tool, status in [
+                ("hz.read", "requested"),
+                ("mail:send", "requested"),
+                ("mail:send", "completed"),
+                ("mail:delete", "denied"),
+            ]:
+                writer.append(
+                    "interactive.tool",
+                    key=f"{turn}-{tool}-{status}",
+                    turn=turn,
+                    data={"tool": tool, "status": status},
+                )
+        # It runs as long as it holds the conversation; only then can the answer still come.
+        with crud.repository.main_writer(session):
+            state = service.turn_state(session, "hello")
+            assert (state.status, state.running) == ("unresolved", True)
+        state = service.turn_state(session, "hello")
+        assert (state.status, state.running, state.tools) == ("unresolved", False, 1)
         stranger = CallIdentity(
             Principal("u-" + "a" * 32), "api-bearer", "other", "private", frozenset({"private:write"})
         )
@@ -435,12 +459,12 @@ def test_expired_unstarted_human_queue_head_can_be_explicitly_set_aside(tmp_path
 
 
 @pytest.mark.parametrize(
-    "change", ["started", "restored", "foreign", "foreign-after-lock", "locked", "wrong-state", "wrong-request"]
+    "change", ["started", "foreign", "foreign-after-lock", "locked", "wrong-state", "wrong-request"]
 )
 def test_expired_input_cancellation_rechecks_owner_and_state_under_lock(expired_chat, tmp_path, monkeypatch, change):
     from contextlib import contextmanager
 
-    current, crud, session, service, path, body = expired_chat
+    current, crud, session, service, _path, _body = expired_chat
     original = crud.repository.main_writer
     assert service.turn_state(session, "hello").status == "pending"
 
@@ -451,8 +475,6 @@ def test_expired_input_cancellation_rechecks_owner_and_state_under_lock(expired_
                 with crud.repository.control_writer(session_id) as control:
                     turn = interactive_turn_id("hello")
                     control.append("interactive.started", key=turn, turn=turn, data={"message_id": "hello"})
-            elif change == "restored":
-                path.write_bytes(body)
             if change == "foreign-after-lock":
                 stranger = CallIdentity(
                     Principal("u-" + "a" * 32), "api-bearer", "other", "private", frozenset({"private:write"})
@@ -481,6 +503,68 @@ def test_expired_input_cancellation_rechecks_owner_and_state_under_lock(expired_
             )
     assert not any(e.kind == "interactive.abandoned" for e in crud.repository.control_read(session).events)
     assert not (tmp_path / "model-calls").exists()
+
+
+@pytest.fixture
+def prompts(monkeypatch):
+    """What each turn sends to its model: the conversation so far and the message it answers."""
+    from heinzel.modules.heinzel import _interactive_turn
+
+    seen = []
+    original = _interactive_turn.run_turn
+
+    async def recorded(model, deps, prompt, **kwargs):
+        seen.append(json.loads(prompt))
+        return await original(model, deps, prompt, **kwargs)
+
+    monkeypatch.setattr(_interactive_turn, "run_turn", recorded)
+    return seen
+
+
+def restore(path, body):
+    path.write_bytes(body)
+    path.chmod(0o600)
+
+
+def test_a_person_can_leave_a_message_that_was_never_answered(expired_chat, tmp_path, prompts):
+    """The chat goes on without it: it is never answered later, and the next answer knows that nothing was done."""
+    _, crud, session, service, path, body = expired_chat
+    restore(path, body)  # the message is still kept: no model was reached, for example without a sign-in
+    assert crud.snapshot(session).queue_head.status == "pending"
+    assert service.abandon(session, "hello", expected_status="pending").status == "abandoned"
+    assert service.abandon(session, "hello", expected_status="pending").status == "abandoned"
+    assert service.turn_state(session, "hello").status == "abandoned"
+    record = next(e for e in crud.repository.control_read(session).events if e.kind == "interactive.abandoned")
+    # An older version reads it as an expired input that was set aside, which it knows.
+    assert {k: record.data.get(k) for k in ("unstarted", "expired_input", "withdrawn")} == {
+        "unstarted": True,
+        "expired_input": True,
+        "withdrawn": True,
+    }
+    snapshot = crud.snapshot(session)
+    assert snapshot.queue_head.id == "later"
+    assert snapshot.set_aside == ["hello"]
+    asyncio.run(assert_answer_rejected(service, session, "hello", match="set aside"))
+    assert not (tmp_path / "model-calls").exists()
+    assert asyncio.run(service.answer(session, "later")).message.text == "A real recorded reply"
+    assert {"role": "system", "text": NEVER_DONE} in prompts[0]
+
+
+NEVER_DONE = "The prior message was left unanswered by the person; nothing was done for it."
+
+
+def test_the_next_answer_knows_what_a_left_turn_may_already_have_done(expired_chat, prompts):
+    _, crud, session, service, path, body = expired_chat
+    restore(path, body)
+    turn = interactive_turn_id("hello")
+    with crud.repository.control_writer(session) as writer:
+        writer.append("interactive.started", key=turn, turn=turn, data={"message_id": "hello"})
+        writer.append("interactive.tool", key=f"{turn}-1", turn=turn, data={"tool": "mail:send", "status": "requested"})
+    service.abandon(session, "hello")
+    asyncio.run(service.answer(session, "later"))
+    note = next(item["text"] for item in prompts[0] if item["role"] == "system")
+    assert "uncertain outcome" in note
+    assert "mail:send" in note
 
 
 def test_expired_cancellation_receipt_cannot_hide_a_started_turn(expired_chat, tmp_path):

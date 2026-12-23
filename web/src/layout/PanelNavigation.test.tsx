@@ -73,8 +73,10 @@ it.each(["Chat", "Page", "Terminal"])(
     const status = await screen.findByRole("tab", { name: contributed.title });
     await waitFor(() => expect(status).toHaveAttribute("aria-selected", "true"));
     const user = userEvent.setup();
-    if (native === "Terminal") await user.click(screen.getByRole("button", { name: "Open a terminal" }));
-    else await user.click(screen.getByRole("tab", { name: native }));
+    if (native === "Terminal") {
+      await user.click(screen.getByRole("button", { name: "More workspace actions" }));
+      await user.click(await screen.findByRole("button", { name: "Open a terminal" }));
+    } else await user.click(screen.getByRole("tab", { name: native }));
     await waitFor(() => expect(new URLSearchParams(router.state.location.search).get("panel")).toBeNull());
     expect(new URLSearchParams(router.state.location.search).get("chat")).toBe(session);
     expect(new URLSearchParams(router.state.location.search).get("keep")).toBe("present");
