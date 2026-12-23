@@ -1,6 +1,7 @@
 #!/usr/bin/env -S uv run --script
 # /// script
-# requires-python = ">=3.12"
+# requires-python = ">=3.15"
+# dependencies = []
 # ///
 """Write the digests of every published version of the agent skills into `_earlier_skills.py`.
 
