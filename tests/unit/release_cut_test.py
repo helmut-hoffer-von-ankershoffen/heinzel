@@ -11,7 +11,7 @@ from pathlib import Path
 import pytest
 import yaml
 
-from heinzel.testing import scaled
+from heinzel.testing import process_hang, scaled
 
 pytestmark = pytest.mark.unit
 ROOT = Path(__file__).resolve().parents[2]
@@ -841,7 +841,7 @@ def test_the_push_takes_only_the_tag_the_check_admitted(tmp_path):
     for tag, checked, code in (("v1", "v1", 0), ("v1", "", 1), ("", "", 1), ("v1", "v2", 1)):
         env = {"PATH": "/usr/bin:/bin", "TAG": tag, "CHECKED": checked}
         done = subprocess.run(
-            ["bash", "-e", "-c", "\n".join(lines)], env=env, cwd=tmp_path, check=False, timeout=scaled(10)
+            ["bash", "-e", "-c", "\n".join(lines)], env=env, cwd=tmp_path, check=False, timeout=process_hang()
         )
         assert done.returncode == code, (tag, checked)
 

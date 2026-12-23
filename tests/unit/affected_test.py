@@ -10,6 +10,7 @@ from typing import Any
 import pytest
 
 from heinzel.testing import scaled
+from tests._make import printed
 
 ROOT = Path(__file__).resolve().parents[2]
 spec = importlib.util.spec_from_file_location("affected", ROOT / "scripts" / "affected.py")
@@ -160,16 +161,8 @@ def repo() -> Any:
 
 def test_affected_browser_lanes_match_make_allocation(repo):
     recipe = "show-lanes:\n\t@printf '%s\\n' '$(E2E_WEB_1)' '$(E2E_WEB_2)' '$(E2E_WEB_3)' '$(E2E_WEB_4)'"
-    result = subprocess.run(
-        ["make", "--no-print-directory", "-f", "Makefile", "-f", "-", "show-lanes"],
-        cwd=ROOT,
-        input=recipe + "\n",
-        check=True,
-        capture_output=True,
-        text=True,
-        timeout=scaled(3),
-    )
-    first, second, third, fourth = [set(line.split()) for line in result.stdout.splitlines()]
+    lanes = printed("-f", "Makefile", "-f", "-", "show-lanes", stdin=recipe + "\n")
+    first, second, third, fourth = [set(line.split()) for line in lanes.splitlines()]
     assert set(repo.lanes["web-1"]) == first
     assert set(repo.lanes["web-2"]) == second
     assert set(repo.lanes["web-3"]) == third

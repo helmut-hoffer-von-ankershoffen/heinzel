@@ -17,7 +17,7 @@ from cryptography.exceptions import InvalidSignature
 from cryptography.hazmat.primitives import serialization
 from cryptography.hazmat.primitives.asymmetric import ec, ed25519
 
-from heinzel.testing import scaled
+from heinzel.testing import process_hang
 
 pytestmark = pytest.mark.unit
 ROOT = Path(__file__).resolve().parents[2]
@@ -278,7 +278,7 @@ def test_nothing_continues_a_serial_far_ahead():
 def openssl():
     """OpenSSL 3 or newer, as on the hosted runner; macOS's own LibreSSL can't sign Ed25519."""
     path = shutil.which("openssl")
-    version = subprocess.check_output([path, "version"], text=True, timeout=scaled(10)) if path else ""
+    version = subprocess.check_output([path, "version"], text=True, timeout=process_hang()) if path else ""
     if not version.startswith("OpenSSL ") or version.split()[1].startswith(("0.", "1.")):
         pytest.skip("needs OpenSSL 3")
 

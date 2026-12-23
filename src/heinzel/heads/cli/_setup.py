@@ -53,6 +53,7 @@ from heinzel.kernel import (
     user_config_dir,
 )
 from heinzel.services.core._config_problem import in_words
+from heinzel.services.core._refused_value import without_value
 
 if TYPE_CHECKING:
     from heinzel.kernel import _head_view
@@ -294,8 +295,9 @@ class Runner:
             outcome = self._ask_and_run(record, let, offer_skip=offer_skip)
         except ValidationError as exc:
             # The module's settings in a file or HZ_* variable are invalid, so neither its step nor its check can run.
-            told = in_words(exc, self.kernel)
-            detail = f"its configuration is invalid: {told}{self._reset_hint(record, exc, told)}"
+            told, error = in_words(exc, self.kernel), without_value(exc).errors()[0]
+            place = f"{exc.title} {'.'.join(map(str, error['loc']))}".rstrip()  # which item of a list, too
+            detail = f"its configuration is invalid: {place}. {told}{self._reset_hint(record, exc, told)}"
         except (HeinzelError, OSError) as exc:
             detail = str(exc)
         except (KeyboardInterrupt, ScriptExhausted):
@@ -359,7 +361,7 @@ class Runner:
         location = exc.errors()[0]["loc"]
         own = any(model.__name__ == exc.title for model in models)
         if location and own and f"in {user_config_dir() / FILENAME}." in told:
-            return f" `hz system config unset {record.qualname}.{location[0]}` resets it; then run setup again"
+            return f" `hz system config unset {record.qualname}.{location[0]}` resets it, then run setup again"
         return ""
 
     def _ask_and_run(self, record: ModuleRecord, let: SetupLet, *, offer_skip: bool) -> Outcome:

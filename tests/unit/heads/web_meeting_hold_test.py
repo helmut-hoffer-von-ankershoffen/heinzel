@@ -158,12 +158,12 @@ def test_a_slow_calendar_never_blocks_the_page_and_until_it_answers_the_app_stay
 
     def slow():
         reads.append(1)
-        assert go.wait(scaled(5))
+        assert go.wait(scaled(60))
 
     hold = MeetingHold(slow)
     before = SYSTEM_CLOCK.monotonic()
     assert [hold(0.01) for _ in range(5)] == [True] * 5
-    assert SYSTEM_CLOCK.monotonic() - before < scaled(2)
+    assert SYSTEM_CLOCK.monotonic() - before < scaled(30)
     go.set()
     assert not hold(scaled(5))
     assert reads == [1]

@@ -9,13 +9,16 @@ uses the shared helper or is listed here with its reason.
 """
 
 import ast
-import pathlib
+import re
+from functools import cache
 
 import pytest
 
+from tests._source_files import PARTS, part_of, python_files, text_of, tree_of
+
 pytestmark = pytest.mark.unit
 
-SOURCE = pathlib.Path(__file__).resolve().parents[2] / "src" / "heinzel"
+SOURCE = "src/heinzel"
 DAMAGE = {
     "OSError", "ValueError", "JSONDecodeError", "ValidationError", "UnicodeDecodeError", "UnicodeError",
     "IOError", "TOMLDecodeError", "Exception", "EnvironmentError",
@@ -292,17 +295,31 @@ class _Places(ast.NodeVisitor):
         self.generic_visit(node)
 
 
-def found_places() -> set[tuple[str, str]]:
-    """Every (file, function) whose failed read becomes an empty answer."""
+WRITE = re.compile(rf"\b(?:{'|'.join(sorted(WRITES))})\b")
+CATCH = re.compile(
+    rf"\bexcept\b(?:\s*:|[^:]*\b(?:{(names := '|'.join(sorted({*DAMAGE, 'FileNotFoundError'})))})\b)"
+    rf"|\bsuppress\b[^:]*\b(?:{names})\b"
+)
+"""A handler or a `suppress` of a read error, also over several lines; a file without one holds no such place."""
+
+
+def may_hold_one(text: str) -> bool:
+    """Whether a file is worth parsing: it names a write, and catches a read error."""
+    return bool(WRITE.search(text) and CATCH.search(text))
+
+
+@cache
+def found_places(part: int) -> set[tuple[str, str]]:
+    """Every (file, function) in a part of hz whose failed read becomes an empty answer."""
     places: set[tuple[str, str]] = set()
-    for path in sorted(SOURCE.rglob("*.py")):
-        places |= places_in(path.read_text(encoding="utf-8"), path.relative_to(SOURCE).as_posix())
+    for file in python_files(SOURCE):
+        if part_of(file) == part and may_hold_one(text_of(file)):
+            places |= places_in(tree_of(file), file.removeprefix(f"{SOURCE}/"))
     return places
 
 
-def places_in(text: str, relative: str) -> set[tuple[str, str]]:
-    """The places in one file's `text`: a swallowed read error, in a file that also writes."""
-    tree = ast.parse(text)
+def places_in(tree: ast.Module, relative: str) -> set[tuple[str, str]]:
+    """The places in one file: a swallowed read error, in a file that also writes."""
     if not _writes(tree):
         return set()
     visitor = _Places(relative)
@@ -310,16 +327,19 @@ def places_in(text: str, relative: str) -> set[tuple[str, str]]:
     return visitor.places
 
 
-def test_a_failed_read_is_not_an_empty_list_unless_it_is_listed_with_its_reason():
-    places = found_places()
+@pytest.mark.parametrize("part", PARTS)
+def test_a_failed_read_is_not_an_empty_list_unless_it_is_listed_with_its_reason(part):
+    places = found_places(part)
     assert sorted(places - ALLOWED.keys()) == [], (
         "a failed read answers 'empty' here; if the list is written back later, read it with "
         "heinzel.services.core._durable_state.load, else list the place in ALLOWED with the reason"
     )
 
 
-def test_every_listed_place_still_exists():
-    assert sorted(ALLOWED.keys() - found_places()) == [], "remove the places that no longer hold the pattern"
+@pytest.mark.parametrize("part", PARTS)
+def test_every_listed_place_still_exists(part):
+    listed = {place for place in ALLOWED if part_of(f"{SOURCE}/{place[0]}") == part}
+    assert sorted(listed - found_places(part)) == [], "remove the places that no longer hold the pattern"
 
 
 def test_every_reason_is_given():
@@ -464,17 +484,26 @@ class B:
 
 @pytest.mark.parametrize("name", BAD)
 def test_the_guard_sees_each_form_of_the_mistake(name):
-    assert places_in(BAD[name] + WRITES_BACK, "x.py"), name
+    text = BAD[name] + WRITES_BACK
+    assert may_hold_one(text), "the look at the text would leave the file out"
+    assert places_in(ast.parse(text), "x.py"), name
 
 
 @pytest.mark.parametrize("name", GOOD)
 def test_the_guard_lets_the_right_forms_pass(name):
-    assert places_in(GOOD[name] + WRITES_BACK, "x.py") == set(), name
+    assert places_in(ast.parse(GOOD[name] + WRITES_BACK), "x.py") == set(), name
 
 
 def test_a_file_that_never_writes_has_nothing_to_lose():
-    assert places_in(BAD["empty list"], "x.py") == set()
+    assert not may_hold_one(BAD["empty list"])
+    assert places_in(ast.parse(BAD["empty list"]), "x.py") == set()
 
 
 def test_two_classes_with_the_same_function_name_are_two_places():
-    assert places_in(TWO_CLASSES, "x.py") == {("x.py", "A.load"), ("x.py", "B.load")}
+    assert places_in(ast.parse(TWO_CLASSES), "x.py") == {("x.py", "A.load"), ("x.py", "B.load")}
+
+
+@pytest.mark.parametrize("handler", ["except:", "except (\n    OSError\n) as error:", "except* ValueError:"])
+def test_the_look_at_the_text_sees_every_way_to_write_a_handler(handler):
+    assert may_hold_one(f"path.write_text(x)\ntry:\n    pass\n{handler}\n    pass\n")
+    assert not may_hold_one(handler), "nothing is written"

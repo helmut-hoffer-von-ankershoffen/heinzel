@@ -10,7 +10,7 @@ import psutil
 import pytest
 
 from heinzel.services.core._private_control import private_write
-from heinzel.testing import scaled
+from heinzel.testing import process_hang, scaled
 from tests.e2e import _ui_service
 from tests.e2e._ui_service import RunningService
 
@@ -157,7 +157,7 @@ def test_fixture_enables_fatal_traces_in_both_sdk_stages(tmp_path, system_custom
         [sys.executable, "-I", "-m", "venv", "--without-pip", str(prefix)],
         env=env,
         check=True,
-        timeout=scaled(10),
+        timeout=process_hang(),
     )
     probe = "import faulthandler; print(faulthandler.is_enabled())"
     if system_customizer:
@@ -169,9 +169,9 @@ def test_fixture_enables_fatal_traces_in_both_sdk_stages(tmp_path, system_custom
         (packages / "00-system-library.pth").write_text(f"import sys; sys.path.insert(0, {str(system_library)!r})\n")
         probe += "; import sys; assert sys._fixture_system_customizer"
     command = [str(prefix / "bin/python"), *(["-I"] if isolated else []), "-c", probe]
-    assert subprocess.check_output(command, env=env, timeout=scaled(5)) == b"False\n"
+    assert subprocess.check_output(command, env=env, timeout=process_hang()) == b"False\n"
     _ui_service.startup_diagnostics(prefix, tmp_path)
-    assert subprocess.check_output(command, env=env, timeout=scaled(5)) == b"True\n"
+    assert subprocess.check_output(command, env=env, timeout=process_hang()) == b"True\n"
     lines = (tmp_path / "startup-phases.txt").read_text().splitlines()
     assert lines
     assert all(line.split()[-1] == ("isolated" if isolated else "initial") for line in lines)
@@ -568,7 +568,7 @@ def test_startup_stacks_are_dumped_only_on_request_from_the_owned_live_child(tmp
         assert frames[0][:-1] in ([("other", 3)], [("other", 4)])
     finally:
         child.kill()
-        child.communicate(timeout=scaled(5))
+        child.communicate(timeout=process_hang())
     assert fixture.startup_metadata() == []
 
 

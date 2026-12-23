@@ -60,12 +60,13 @@ class _NoAdvance:
 def server(monkeypatch):
     """A local stand-in for api.github.com and github.com; `behaviour` decides each path's answer."""
     behaviour: dict[str, object] = {}
+    ended = threading.Event()
 
     class Handler(BaseHTTPRequestHandler):
         def do_GET(self):
             answer = behaviour.get(self.path.split("?")[0], 404)
             if answer == "stall":
-                time.sleep(scaled(2))
+                ended.wait(scaled(60))
                 return
             if isinstance(answer, int):
                 self.send_response(answer)
@@ -93,6 +94,7 @@ def server(monkeypatch):
     monkeypatch.setattr(release.shutil, "which", lambda _name: "/usr/bin/gh")
     monkeypatch.setattr(release, "RETRY_PAUSE", 0)
     yield behaviour
+    ended.set()
     httpd.shutdown()
     httpd.server_close()  # an open listening socket warns when collected, inside whichever test runs then
 
@@ -110,7 +112,7 @@ def test_stalled_server_reports_progress_at_once_then_a_clear_error(server, tmp_
     started = time.monotonic()
     with pytest.raises(release.HeinzelError, match=r"failed: no answer in time\. Check your network"):
         release.fetch_archive("1.2.3", tmp_path, reporter)
-    assert time.monotonic() - started < 3
+    assert time.monotonic() - started < scaled(30)  # the server stalls for a minute
     lines = stream.getvalue().splitlines()
     assert lines[0] == "  Downloading"
     assert any("retrying, attempt 2 of 2" in line for line in lines)

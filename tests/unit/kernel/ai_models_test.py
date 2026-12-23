@@ -219,7 +219,7 @@ class Flaky:
             msg = "proxy down"
             raise RuntimeError(msg)
         if self.mode == "stall":
-            self.release.wait(scaled(5))
+            self.release.wait(scaled(60))
         if self.mode == "junk":
             return "nope"  # type: ignore[return-value]
         if self.mode == "rows":
@@ -249,7 +249,7 @@ def test_listing_keeps_the_last_good_list_when_the_plugin_fails_or_stalls(monkey
     assert len(hung) == 1
     assert hung[0].daemon, "a hung plugin never blocks exit"
     flaky.release.set()
-    hung[0].join(scaled(5))
+    hung[0].join(scaled(30))
     junk = Flaky()
     junk.mode = "junk"
     offers, note = list_offers(_source(junk, name="never-good"))

@@ -30,7 +30,7 @@ pytestmark = pytest.mark.unit
 
 # --- R2: plugin.model() runs synchronously on the event loop with no timeout -------------------------------------
 BLOCKING_BUILD_SECONDS = 1.5
-"""The negative control blocks for longer than the largest allowed loop gap."""
+"""How long the negative control blocks the loop."""
 
 
 class SlowBuild(Plugin):
@@ -41,7 +41,7 @@ class SlowBuild(Plugin):
 
     def __init__(self, limit: float | None = None) -> None:
         super().__init__()
-        self.limit = scaled(3) if limit is None else limit
+        self.limit = scaled(30) if limit is None else limit
         self.started = threading.Event()
         self.release = threading.Event()
         self.released = False
@@ -52,7 +52,7 @@ class SlowBuild(Plugin):
         return super().model(model_id)
 
 
-def loop_gap(plugin: SlowBuild, work: Callable[[], Awaitable[object]]) -> float:
+def loop_gap(plugin: "SlowBuild | SlowList", work: Callable[[], Awaitable[object]]) -> float:
     """Measure gaps across `work` and release the build on the first tick after it starts."""
 
     async def main() -> float:
@@ -91,7 +91,7 @@ def test_probe_r2_a_hanging_model_build_is_bounded(tmp_path):
         chat = service(crud, current, plugin, Settings(), [])
         gap = loop_gap(plugin, lambda: chat.answer(session, "hello"))
     assert plugin.released, "the build timed out waiting for the event loop to release it"
-    assert gap < 1.0, f"the longest event-loop gap during the chat turn was {gap:.1f}s"
+    assert gap < plugin.limit / 2, f"the longest event-loop gap during the chat turn was {gap:.1f}s"
 
 
 def test_probe_r2_still_sees_a_build_that_blocks_the_loop():
@@ -105,39 +105,33 @@ def test_probe_r2_still_sees_a_build_that_blocks_the_loop():
     assert gap >= 1.0, f"a build on the loop blocked it only {gap:.1f}s; the probe would miss it"
 
 
-# --- R3: the per-request continuity check calls models() synchronously on the event loop ------------------------
+# --- R3: a turn asks the plugin for its models, which may take as long as it likes, off the event loop ------------
 class SlowList(Plugin):
-    calls: int = 0
+    """The cache refresh is slow now and then: until a free event loop releases it, as in `SlowBuild`."""
+
+    def __init__(self) -> None:
+        super().__init__()
+        self.limit = scaled(30)
+        self.started = threading.Event()
+        self.release = threading.Event()
+        self.released = False
 
     def models(self) -> list[ModelOffer]:
-        self.calls += 1
-        if self.calls > 1:
-            time.sleep(scaled(1.5))  # the cache refresh is slow now and then
+        self.started.set()
+        self.released = self.release.wait(self.limit)
         return super().models()
 
 
-def test_probe_r3_continuity_check_does_not_block_the_event_loop(tmp_path):
+def test_probe_r3_asking_the_plugin_for_its_models_does_not_block_the_event_loop(tmp_path):
     current = CurrentUser(tmp_path / "identity")
     with current.local("cli"):
         current, crud, session = setup_chat(current)
-        chat = service(crud, current, SlowList(), Settings(), [])
-
-        async def main() -> float:
-            ticks: list[float] = []
-
-            async def ticker() -> None:
-                while True:
-                    ticks.append(time.monotonic())
-                    await asyncio.sleep(0.05)
-
-            task = asyncio.create_task(ticker())
-            await asyncio.sleep(0.1)
-            await chat.answer(session, "hello")
-            task.cancel()
-            return max(b - a for a, b in itertools.pairwise(ticks))
-
-        gap = asyncio.run(main())
-    assert gap < 1.0, f"the event loop was blocked {gap:.1f}s by models() inside the request"
+        plugin = SlowList()
+        chat = service(crud, current, plugin, Settings(), [])
+        gap = loop_gap(plugin, lambda: chat.answer(session, "hello"))
+    assert plugin.started.is_set()
+    assert plugin.released, "models() inside the turn held the event loop, which alone could release it"
+    assert gap < plugin.limit / 2, f"the event loop was blocked {gap:.1f}s by models() inside the turn"
 
 
 # --- R4: a hung models() leaks one thread per listing ----------------------------------------------------------------

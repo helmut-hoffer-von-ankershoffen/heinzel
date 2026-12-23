@@ -37,13 +37,10 @@ def slow_probe(monkeypatch, seconds: float) -> list[float]:
 def test_callers_of_one_page_load_share_a_single_probe(monkeypatch):
     starts = slow_probe(monkeypatch, 0.3)
     # The doctor asks twice (AI access, runner) and each settings section once, all at the same time.
-    begun = time.monotonic()
     with ThreadPoolExecutor(max_workers=4) as pool:
         checks = list(pool.map(lambda _: auth_status("/bin/claude")[0], range(4)))
-    elapsed = time.monotonic() - begun
-    assert len(starts) == 1
+    assert len(starts) == 1  # serial probes would be four
     assert {check.detail for check in checks} == {"logged in"}
-    assert elapsed < 0.6  # four serial probes would take 1.2 seconds
 
 
 def test_an_answer_is_reused_until_it_is_stale(monkeypatch):

@@ -12,7 +12,7 @@ from types import SimpleNamespace
 
 import pytest
 
-from heinzel.testing import scaled
+from heinzel.testing import process_hang, scaled
 
 pytestmark = pytest.mark.integration
 
@@ -21,14 +21,14 @@ _RUNNER = Path(__file__).resolve().parents[2] / "scripts" / "steps.py"
 
 def _alive(pid: int) -> bool:
     result = subprocess.run(
-        ["ps", "-o", "stat=", "-p", str(pid)], capture_output=True, text=True, timeout=scaled(2), check=False
+        ["ps", "-o", "stat=", "-p", str(pid)], capture_output=True, text=True, timeout=process_hang(), check=False
     )
     status = result.stdout.strip()
     return bool(status) and not status.startswith("Z")
 
 
-def _wait_for(predicate, seconds=5):
-    deadline = time.monotonic() + seconds
+def _wait_for(predicate):
+    deadline = time.monotonic() + process_hang()
     while time.monotonic() < deadline:
         if predicate():
             return
@@ -92,7 +92,7 @@ def test_interrupt_stops_only_owned_children_and_grandchildren(tmp_path, sent, v
         if sent == signal.SIGTERM:
             time.sleep(scaled(0.05))
             os.kill(runner.pid, signal.SIGINT)
-        runner.communicate(timeout=scaled(8))
+        runner.communicate(timeout=process_hang())
         assert runner.returncode == 128 + sent
         # Whether a TERM handler gets to run inside STOP_GRACE depends on the scheduler of a loaded runner (bead 3qj:
         # term-exit missing once on 4 vCPU); the order, TERM to every group before the grace and KILL after it, is
@@ -102,7 +102,7 @@ def test_interrupt_stops_only_owned_children_and_grandchildren(tmp_path, sent, v
     finally:
         if runner.poll() is None:
             os.killpg(runner.pid, signal.SIGKILL)
-            runner.wait(timeout=scaled(2))
+            runner.wait(timeout=process_hang())
         for directory in directories:
             for name in ("child", "grandchild"):
                 path = directory / name
@@ -112,7 +112,7 @@ def test_interrupt_stops_only_owned_children_and_grandchildren(tmp_path, sent, v
                         os.kill(pid, signal.SIGKILL)
         if unrelated.poll() is None:
             os.killpg(unrelated.pid, signal.SIGKILL)
-            unrelated.wait(timeout=scaled(2))
+            unrelated.wait(timeout=process_hang())
 
 
 def test_failed_step_cancels_concurrent_group_and_never_starts_later_step(tmp_path):
@@ -127,7 +127,7 @@ def test_failed_step_cancels_concurrent_group_and_never_starts_later_step(tmp_pa
         env=dict(os.environ, VERBOSE="0", STEPS_KEEP_GOING="0"),
         capture_output=True,
         text=True,
-        timeout=scaled(8),
+        timeout=process_hang(),
         check=False,
     )
     assert result.returncode == 7
@@ -144,7 +144,7 @@ def test_timeout_has_standard_exit_code_in_both_modes(verbose):
         env=dict(os.environ, VERBOSE=verbose, STEP_TIMEOUT="0.1"),
         capture_output=True,
         text=True,
-        timeout=scaled(8),
+        timeout=process_hang(),
         check=False,
     )
     assert result.returncode == 124
