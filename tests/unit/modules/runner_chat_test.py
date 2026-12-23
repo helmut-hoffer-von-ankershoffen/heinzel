@@ -25,7 +25,7 @@ from heinzel import (
 )
 from heinzel.modules.system.runner._models import RunnerSettings
 from heinzel.modules.system.runner.chat import ChatMessage, ChatService, ChatSettings, ChatStore
-from heinzel.modules.system.runner.chat._policy import guarded_settings, refusal
+from heinzel.modules.system.runner.chat._policy import SettingNames, refusal
 from heinzel.modules.system.runner.chat._service import (
     CHAT_TIMEOUT,
     PREAMBLE,
@@ -593,9 +593,12 @@ def test_a_chat_about_a_notification_gets_what_the_notice_says(service, kernel):
 
 
 def test_every_setting_a_project_file_may_not_set_is_guarded(kernel):
-    guarded = guarded_settings(kernel)
-    assert {"system.runner.ask_max_usd", "system.runner.chat.session_max_usd", "hz.expert"} <= guarded
-    assert refusal("system.config", "set", {"key": "notes.anything"}, frozenset({"notes.anything"})) is not None
+    names = SettingNames.of(kernel)
+    own = {f"{section}.{name}" for section, let in kernel.settings_of() for name in type(let).user_only_fields()}
+    assert {"system.runner.ask_max_usd", "system.runner.chat.session_max_usd", "hz.expert"} <= own <= names.known
+    assert [key for key in sorted(own) if refusal("system.config", "set", {"key": key}, names) is None] == []
+    unlisted = SettingNames(known=frozenset({"notes.anything"}), harmless=frozenset())
+    assert refusal("system.config", "set", {"key": "notes.anything"}, unlisted) is not None
 
 
 def test_an_address_at_a_cut_is_redacted_before_the_cut():

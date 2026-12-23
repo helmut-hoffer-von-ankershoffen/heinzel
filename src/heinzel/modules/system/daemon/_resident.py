@@ -62,6 +62,7 @@ from heinzel.modules.system.daemon._wakeups import Wakeups
 from heinzel.services.core import _activity_recorder as activity
 from heinzel.services.core._activity import sampling
 from heinzel.services.core._durable_state import StateUnreadableError, load, refused_once
+from heinzel.services.core._error_kind import broke
 from heinzel.services.core._job_start import JobStart, job_starts, loaded_lets
 
 if TYPE_CHECKING:
@@ -178,7 +179,7 @@ class ResidentService:
             value = job.run(self._kernel.call)
         except Exception as exc:  # noqa: BLE001 - a resident job's failure is recorded and logged, never raised
             error = describe(exc)
-            log_event(logger, "daemon.resident.failed", level=logging.ERROR, exc_info=True, job=job.id)
+            log_event(logger, "daemon.resident.failed", level=logging.ERROR, job=job.id, error=broke(exc))
             return JobRun(job=job.id, as_of=now, wake=Wake.RESIDENT, disposition=Disposition.FAILED, error=error)
         if isinstance(value, JobInactive):
             return JobRun(
@@ -447,7 +448,7 @@ class ResidentService:
         try:
             starts = {} if self._daemon.load_all_plugins else job_starts(self._kernel)
         except Exception as exc:  # noqa: BLE001 - only a saving: unreadable plugin metadata means full starts
-            log_event(logger, "daemon.starts.unknown", level=logging.WARNING, problem=describe(exc))
+            log_event(logger, "daemon.starts.unknown", level=logging.WARNING, problem=broke(exc))
         starts = {job: start for job, start in starts.items() if not self._daemon.loads_all(job)}
         self._starting_alone = sorted(starts)
         return ProcessSpawner(

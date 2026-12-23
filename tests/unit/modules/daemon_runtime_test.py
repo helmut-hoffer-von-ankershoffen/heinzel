@@ -44,7 +44,10 @@ def test_within_describes_failures():
         raise RuntimeError(msg)
 
     assert within(fail, 1).error == "no feed"
-    assert within(bug, 1).error == "RuntimeError: boom"
+    assert within(fail, 1).logged.startswith("HeinzelError at heinzel."), "the log gets no words at all"
+    failed = within(bug, 1)
+    assert failed.error == failed.logged
+    assert failed.error.startswith("RuntimeError at heinzel.modules.system.daemon._runtime:")
 
 
 def test_within_abandons_a_function_that_overruns_and_says_so():
@@ -58,7 +61,8 @@ def test_within_abandons_a_function_that_overruns_and_says_so():
 
 
 def test_describe_marks_bugs_with_their_type():
-    assert describe(ValueError("x")) == "ValueError: x"
+    assert describe(ValueError("x")) == "ValueError"
+    assert describe(ModuleNotFoundError("No module named 'x'")) == "ModuleNotFoundError: No module named 'x'"
 
 
 def test_the_lock_is_exclusive_and_private(tmp_path):

@@ -35,7 +35,9 @@ class PluginSettings(ModuleSettings):
     model_config = SettingsConfigDict(populate_by_name=True)
     section_title: ClassVar[str | None] = "Plugins"  # the heading in Settings
 
-    ignored_in_project: ClassVar[frozenset[str]] = frozenset({"catalog_feed", "catalog_sources", "github_token"})
+    ignored_in_project: ClassVar[frozenset[str]] = frozenset(
+        {"catalog_feed", "catalog_sources", "change_stall_minutes", "github_token"}
+    )
     catalog_sources: list[Annotated[str, StringConstraints(pattern=r"^[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+$")]] = Field(
         default=[
             "helmut-hoffer-von-ankershoffen/heinzel-plugins",

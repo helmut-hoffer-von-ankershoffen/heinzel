@@ -13,6 +13,7 @@ from pydantic import ValidationError
 from pydantic_settings import SettingsError
 
 from heinzel.services.core._config import Config, env_prefix
+from heinzel.services.core._error_kind import broke
 from heinzel.services.core._refused_value import without_value
 from heinzel.services.core._settings import Settings
 from heinzel.spec._capability_bindings import CAPABILITIES_SECTION, CapabilitySettings
@@ -70,7 +71,7 @@ def of_setting(
         if not names:
             return f"{section}: {errors[0]['msg']}", _whole(config, section, _variables(model, section, environment))
         said = [f"{section}.{error['loc'][0]}: {error['msg']}" for error in errors if error["loc"]]
-        steps = [_step(config, section, name, environment, model.ignored_in_project) for name in names]
+        steps = [_step(config, section, name, environment, model.user_only_fields()) for name in names]
         return "; ".join(dict.fromkeys(said)), " ".join(dict.fromkeys(steps))
     return None
 
@@ -88,10 +89,15 @@ def wrong(problem: BaseException, kernel: HasSettings) -> str:
 
 
 def in_words(problem: BaseException, kernel: HasSettings) -> str:
-    """One line about any problem, for a message, a row or a log: `sentence`, else its type and what is no value."""
+    """One line about any problem, for a message or a row: `sentence`, else its kind and what is nobody's words."""
     if (told := sentence(problem, kernel)) is not None:
         return told
-    return without_values(problem) if isinstance(problem, ValidationError) else f"{type(problem).__name__}: {problem}"
+    return without_values(problem) if isinstance(problem, ValidationError) else broke(problem)
+
+
+def placed(problem: ValidationError) -> str:
+    """Which settings and where in them the first problem is, down to the item of a list: `ClockSettings zones.0`."""
+    return f"{problem.title} {'.'.join(map(str, without_value(problem).errors()[0]['loc']))}".rstrip()
 
 
 def without_values(problem: ValidationError) -> str:
@@ -121,16 +127,16 @@ def _config() -> Config:
         return Config.empty()
 
 
-def _step(config: Config, section: str, name: str, environment: Mapping[str, str], ignored: frozenset[str]) -> str:
+def _step(config: Config, section: str, name: str, environment: Mapping[str, str], user_only: frozenset[str]) -> str:
     """Where a setting gets its value from: a variable wins over the files, the last file over the others.
 
-    What a project's file says about an `ignored` one doesn't count, so it is not the place to correct it.
+    A project's file never sets a `user_only` one, so it is not the place to correct it.
     """
     variable = f"{env_prefix(section)}{name}".upper()
     if any(key.upper() == variable for key in environment):
         return f"The environment variable {variable} sets it: correct it, or run `unset {variable}`."
     for file, content in reversed(config.layers):
-        if file.scope == "project" and name in ignored:
+        if file.scope == "project" and name in user_only:
             continue
         table = Config(files=(), data=content).section(section)
         if key := next((key for key in table if key.replace("-", "_") == name), None):

@@ -32,6 +32,9 @@ from heinzel.services.core._attention_overlap import (
     unfinished,
 )
 
+MOVED = 15 * 60
+"""A meeting whose start moved by at most this many seconds is still the same meeting to the person."""
+
 
 class Request(Protocol):
     """The parts of a request that say which."""
@@ -49,6 +52,36 @@ class Request(Protocol):
 def acted_on(state: State) -> bool:
     """Whether a person's action left something the planner must apply."""
     return state != State(id=state.id, rev=state.rev, to=state.to, to_start=state.to_start)
+
+
+def inherited(records: dict[str, Record], key: str) -> bool:
+    """Move mute, skip and a told time to the new record `key` from the record of the same meeting before it moved.
+
+    An object's id holds its meeting's start, so a moved meeting is a new object. Its draft and anything it finished
+    stay behind: the old record is dropped, so the latest answer is the one that travels.
+    """
+    new = records[key]
+    old = next(
+        (
+            name
+            for name, record in records.items()
+            if name != key
+            and new.anchor
+            and record.anchor == new.anchor
+            and abs(record.start - new.start) <= MOVED
+            and record.state.done is None
+            and acted_on(record.state)
+        ),
+        None,
+    )
+    if old is None:
+        return False
+    moved = records.pop(old)
+    state = moved.state
+    kept = {"id": key, "rev": state.rev + 1, "target": state.target if state.told else None}
+    before = {"next_anchor": moved.next_anchor, "next_start": moved.next_start}
+    records[key] = new.model_copy(update={"state": state.model_copy(update=kept), **before})
+    return True
 
 
 def day_of(found: CalendarEvents, store: Store) -> Known:

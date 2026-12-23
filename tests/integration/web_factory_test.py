@@ -14,23 +14,26 @@ from heinzel.testing.transports import WebHarness
 pytestmark = pytest.mark.integration
 
 
-def test_simultaneous_harness_builds_leave_default_lookup_unchanged(make_kernel, monkeypatch):
-    kernels = [make_kernel(builtins=True), make_kernel(builtins=True)]
+def test_simultaneous_harness_builds_leave_default_lookup_unchanged(make_kernel, settings, tmp_path, monkeypatch):
+    other = settings.model_copy(update={"state_dir": tmp_path / "other"})
+    kernels = [make_kernel(builtins=True), make_kernel(builtins=True, settings_=other)]
     lookup = web.devices_for_user
     add_terminal = web._terminal.add_route
-    rendezvous = Barrier(2)
+    rendezvous, stands = Barrier(2), {}
 
-    def overlapping_build(*args, **kwargs):
+    def overlapping_build(app, **kwargs):
         rendezvous.wait(timeout=scaled(5))
         assert web.devices_for_user is lookup
-        assert kwargs["accept"].__self__ is not None
-        return add_terminal(*args, **kwargs)
+        stands[id(app)] = kwargs["still"]
+        return add_terminal(app, **kwargs)
 
     monkeypatch.setattr(web._terminal, "add_route", overlapping_build)
     with ThreadPoolExecutor(max_workers=2) as pool:
         harnesses = list(pool.map(lambda kernel: WebHarness(kernel, port=8000, token="session-token"), kernels))
     assert harnesses[0].devices is not harnesses[1].devices
     assert web.devices_for_user is lookup
+    phone, _ = harnesses[0].devices.pair("phone")  # each app asks its own list of devices
+    assert [stands[id(harness.app)](phone.id) for harness in harnesses] == [True, False]
 
 
 def test_simultaneous_builds_construct_route_fields_one_at_a_time(make_kernel, monkeypatch):

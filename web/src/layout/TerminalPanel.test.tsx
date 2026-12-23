@@ -59,7 +59,11 @@ vi.mock("@xterm/xterm", () => ({
   },
 }));
 vi.mock("@xterm/addon-fit", () => ({ FitAddon: class {} }));
-vi.mock("@/lib/terminal", () => ({ connectTerminal: vi.fn(), followSize: () => ({ refit() {}, dispose() {} }) }));
+vi.mock("@/lib/terminal", async (original) => ({
+  ...(await original<typeof import("@/lib/terminal")>()),
+  connectTerminal: vi.fn(),
+  followSize: () => ({ refit() {}, dispose() {} }),
+}));
 class Socket {
   static OPEN = 1;
   static instances: Socket[] = [];
@@ -91,15 +95,15 @@ describe("typing a command for the person", () => {
     render(<TerminalPanel onClose={vi.fn()} full={false} onToggleFull={vi.fn()} />);
     const socket = Socket.instances[0];
     act(() => socket?.onopen?.());
-    expect(connectTerminal).not.toHaveBeenCalledWith(expect.any(Function));
+    expect(connectTerminal).not.toHaveBeenCalledWith(expect.any(Function), expect.anything());
     // The shell speaks (its prompt arrives in pieces) and a command may only go once it has been quiet a moment.
     act(() => socket?.onmessage?.({ data: new ArrayBuffer(8) }));
     act(() => void vi.advanceTimersByTime(READY_QUIET_MS - 1));
     act(() => socket?.onmessage?.({ data: new ArrayBuffer(8) }));
     act(() => void vi.advanceTimersByTime(READY_QUIET_MS - 1));
-    expect(connectTerminal).not.toHaveBeenCalledWith(expect.any(Function));
+    expect(connectTerminal).not.toHaveBeenCalledWith(expect.any(Function), expect.anything());
     act(() => void vi.advanceTimersByTime(1));
-    expect(connectTerminal).toHaveBeenCalledWith(expect.any(Function));
+    expect(connectTerminal).toHaveBeenCalledWith(expect.any(Function), expect.anything());
   });
 
   it("keeps the user's new focus while a selected terminal connects and its prompt becomes ready", () => {
@@ -119,7 +123,7 @@ describe("typing a command for the person", () => {
     expect(control).toHaveFocus();
     act(() => socket?.onmessage?.({ data: new ArrayBuffer(8) }));
     act(() => void vi.advanceTimersByTime(READY_QUIET_MS));
-    expect(connectTerminal).toHaveBeenCalledWith(expect.any(Function));
+    expect(connectTerminal).toHaveBeenCalledWith(expect.any(Function), expect.anything());
     expect(control).toHaveFocus();
   });
 
@@ -129,9 +133,9 @@ describe("typing a command for the person", () => {
     render(<TerminalPanel onClose={vi.fn()} full={false} onToggleFull={vi.fn()} />);
     act(() => Socket.instances[0]?.onopen?.());
     act(() => void vi.advanceTimersByTime(READY_FALLBACK_MS - 1));
-    expect(connectTerminal).not.toHaveBeenCalledWith(expect.any(Function));
+    expect(connectTerminal).not.toHaveBeenCalledWith(expect.any(Function), expect.anything());
     act(() => void vi.advanceTimersByTime(1));
-    expect(connectTerminal).toHaveBeenCalledWith(expect.any(Function));
+    expect(connectTerminal).toHaveBeenCalledWith(expect.any(Function), expect.anything());
   });
 });
 

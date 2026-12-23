@@ -4,11 +4,13 @@
 import { useQueryClient } from "@tanstack/react-query";
 import { Check, CircleHelp, X } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
+import { ApiError, type SchemaCalendarAnswered } from "@/api/client";
 import { keys } from "@/api/keys";
 import { stream } from "@/api/stream";
 import { Button } from "@/components/ui/button";
 import { t } from "@/i18n";
 import { cn } from "@/lib/utils";
+import { timeSpan } from "./eventDetailModel";
 import type { CardEvent } from "./meetings";
 import { runAttention } from "./meetings";
 
@@ -74,41 +76,73 @@ const ANSWERS = [
   { response: "declined", icon: X },
 ] as const;
 
+type Times = { start?: number; end?: number };
+const epoch = (time: string) => Math.floor(Date.parse(time) / 1000);
+/** The invitation's times as shown: the server answers none that moved since. A day's entry has no hours to compare. */
+const timesOf = (event: CardEvent): Times =>
+  event.all_day ? {} : { start: epoch(event.start), end: epoch(event.end) };
+
 /** How long an Accept or Maybe waits for an Undo. */
 export const UNDO_MS = 5_000;
 
-type Answered = { event: CardEvent; onAnswered?: (event: CardEvent) => void; undo?: boolean };
+type Answered = {
+  event: CardEvent;
+  /** The event as it is now: with the answer the calendar took, or with its new time when it moved. */
+  onAnswered?: (event: CardEvent) => void;
+  undo?: boolean;
+  zone?: string | null;
+};
 
 /**
  * Accept, Maybe and Decline; the one given is marked as current. A click answers the calendar, which is what then shows.
+ * One that moved since it was drawn is not answered: its new time is shown, and the next click is for that one.
  * With `undo` an Accept or Maybe goes out five seconds later, or at once when this view closes: a click is never lost.
  */
-export function AnswerButtons({ event, onAnswered, undo = false }: Answered) {
+export function AnswerButtons({ event: drawn, onAnswered, undo = false, zone = null }: Answered) {
+  const [moved, setMoved] = useState<{ id: string; was: string; start: string; end: string } | null>(null);
+  const event =
+    moved?.id === drawn.id && moved.was === drawn.start ? { ...drawn, start: moved.start, end: moved.end } : drawn;
+  const [unchecked, setUnchecked] = useState<string | null>(null);
   const queries = useQueryClient();
   const [busy, setBusy] = useState<string | null>(null);
   const [failed, setFailed] = useState<string | null>(null);
   // Declining tells the organiser: what goes out is shown first, as everywhere (ADR 0181).
   const [declining, setDeclining] = useState(false);
-  const answer = async (response: (typeof ANSWERS)[number]["response"]) => {
+  const answer = async (response: (typeof ANSWERS)[number]["response"], seen = timesOf(event)) => {
     setBusy(response);
     setFailed(null);
+    setUnchecked(null);
     try {
-      await stream("/org/calendar-answer", {}, () => {}, undefined, {
+      const said = await stream<SchemaCalendarAnswered | null>("/org/calendar-answer", {}, () => {}, undefined, {
         event: event.id,
         response,
         confirmed: response === "declined",
+        ...seen,
       });
+      setDeclining(false);
+      if (said?.moved) {
+        const [start, end] = [said.moved.start, said.moved.end].map((at) => new Date(at * 1000).toISOString());
+        setMoved({ id: drawn.id, was: drawn.start, start: start as string, end: end as string });
+        onAnswered?.({ ...event, start: start as string, end: end as string });
+        return;
+      }
+      setMoved(null);
+      setUnchecked(said?.checked === false && seen.start !== undefined ? drawn.id : null);
       onAnswered?.({ ...event, response });
       runAttention("refresh");
     } catch (error) {
-      setFailed(error instanceof Error ? error.message : String(error));
+      const said = error instanceof Error ? error.message : String(error);
+      // It may have gone out: the words say where to look, and the open Decline does not wait to be pressed again.
+      const unsure = error instanceof ApiError && error.code === "unsure";
+      if (unsure) setDeclining(false);
+      setFailed(unsure ? said : t("calendar.answer.failed", { error: said }));
     } finally {
       setBusy(null);
-      setDeclining(false);
       await queries.invalidateQueries({ queryKey: keys.org.all });
     }
   };
-  const [waiting, setWaiting] = useState<"accepted" | "tentative" | null>(null);
+  // An answer is for the time that stood on the card at the click, also when the card changes before it goes out.
+  const [waiting, setWaiting] = useState<{ response: "accepted" | "tentative"; seen: Times } | null>(null);
   const send = useRef(answer);
   const undone = useRef(() => {});
   send.current = answer;
@@ -119,7 +153,7 @@ export function AnswerButtons({ event, onAnswered, undo = false }: Answered) {
       if (!open) return;
       open = false;
       setWaiting(null);
-      void send.current(waiting);
+      void send.current(waiting.response, waiting.seen);
     };
     const timer = window.setTimeout(go, UNDO_MS);
     undone.current = () => {
@@ -135,7 +169,7 @@ export function AnswerButtons({ event, onAnswered, undo = false }: Answered) {
     if (response === "declined") return setDeclining(!declining);
     if (undo) {
       setDeclining(false);
-      return setWaiting(response);
+      return setWaiting({ response, seen: timesOf(event) });
     }
     void answer(response);
   };
@@ -211,9 +245,19 @@ export function AnswerButtons({ event, onAnswered, undo = false }: Answered) {
           </Button>
         </p>
       )}
+      {!busy && !failed && moved?.id === drawn.id && (
+        <p role="status" className="text-sm text-warn">
+          {t("calendar.answer.moved", { when: timeSpan({ ...moved, all_day: false }, zone) })}
+        </p>
+      )}
+      {!busy && unchecked === drawn.id && (
+        <p role="status" className="text-sm">
+          {t("calendar.answer.unchecked")}
+        </p>
+      )}
       {(busy || failed) && (
         <p role="status" className={cn("text-sm", failed ? "text-warn" : "text-muted-foreground")}>
-          {failed ? t("calendar.answer.failed", { error: failed }) : t("calendar.card.acting")}
+          {failed ?? t("calendar.card.acting")}
         </p>
       )}
     </div>

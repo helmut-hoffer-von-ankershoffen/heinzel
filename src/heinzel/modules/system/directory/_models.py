@@ -11,6 +11,7 @@ class DirectorySettings(ModuleSettings):
     """How the `one-on-ones` adapter guesses: the `[system.directory]` table or `HZ_SYSTEM_DIRECTORY__*` variables."""
 
     section_title: ClassVar[str | None] = "Reporting lines"  # the heading in Settings
+    allowed_in_project: ClassVar[frozenset[str]] = frozenset({"lookback_days", "min_occurrences"})
 
     lookback_days: int = Field(
         default=56,

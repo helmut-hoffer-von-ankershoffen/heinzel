@@ -27,6 +27,7 @@ from heinzel.modules.system.client._devices import (
     WidgetReceipt,
     digest,
 )
+from heinzel.services.core._paired_devices import DevicesUnavailableError
 from heinzel.testing import process_hang
 
 pytestmark = pytest.mark.integration
@@ -131,7 +132,9 @@ def test_a_damaged_file_pairs_nothing_and_accepts_nothing(devices):
     devices.directory.mkdir(parents=True)
     devices.path.write_text("{broken", encoding="utf-8")
     assert devices.paired() == []
-    assert devices.check(PREFIX + "x") is None
+    with pytest.raises(DevicesUnavailableError):  # not "unknown": it may well be paired
+        devices.check(PREFIX + "x")
+    assert devices.check("a session's token") is None
 
 
 def test_a_device_unused_for_a_month_stops_working(tmp_path):
@@ -144,7 +147,30 @@ def test_a_device_unused_for_a_month_stops_working(tmp_path):
     assert devices.check(token) is not None
     now[0] += timedelta(days=31)
     assert devices.check(token) is None
+    [old] = devices.paired()
+    assert devices.standing([old.id, "removed"]) == {old.id: "unused", "removed": "gone"}
+    assert devices.unused() == []  # one look is not enough
+    now[0] += timedelta(hours=23)
+    assert devices.unused() == []
+    now[0] += timedelta(hours=1)
+    [due] = devices.unused()
+    assert [device.name for device in devices.forget({due.id})] == ["Chrome on macOS"]
     assert devices.paired() == []
+    assert devices.unused() == []
+
+
+def test_a_clock_that_is_wrong_for_one_look_removes_nobody(tmp_path):
+    now = [datetime(2026, 12, 23, tzinfo=UTC)]
+    devices = Devices(tmp_path / "web", clock=lambda: now[0])
+    phone, token = devices.pair("Phone")
+    now[0] += timedelta(days=40)
+    assert devices.unused() == []
+    now[0] -= timedelta(days=40)
+    assert devices.unused() == []
+    assert devices.check(token) is not None
+    assert devices.paired()[0].unused_since is None
+    now[0] += timedelta(days=2)
+    assert devices.forget({phone.id}) == []  # it is in use: nobody takes it away
 
 
 def test_pairing_reclaims_expired_pool_but_not_the_exact_ttl_boundary(tmp_path):
@@ -170,6 +196,10 @@ def test_pairing_reclaims_expired_pool_but_not_the_exact_ttl_boundary(tmp_path):
     assert any(device.sha256 == digest(token) for device in devices.paired())
     now[0] += timedelta(microseconds=1)
     new, new_token = devices.pair("new")
+    assert len(devices.paired()) == MAX_DEVICES + 1  # unused ones take no place, and go in their own time
+    assert devices.unused() == []
+    now[0] += timedelta(days=1)
+    assert len(devices.forget({device.id for device in devices.unused()})) == MAX_DEVICES
     assert [device.id for device in devices.paired()] == [new.id]
     assert devices.check(token) is None
     assert devices.check(new_token) is not None
@@ -309,12 +339,15 @@ def test_assembled_app_uses_live_origin_and_device_hooks(make_kernel, monkeypatc
     assert lookups == ([paired] if lookup == "historical" else [])
     with TestClient(app, base_url=BASE) as client:
         headers = {"Authorization": "Bearer session-token"}
+        other = client.post("/api/_web/link", headers=headers).json()["token"]  # a link nobody has opened yet
         result = client.post("/api/_web/device", json={"name": "Fixture phone"}, headers=headers)
         assert result.status_code == 200
         device_headers = {"Authorization": f"Bearer {result.json()['token']}"}
         assert client.get("/api/lifecycle", headers=device_headers).status_code == 200
-        assert paired.revoke("all")
+        assert paired.revoke(result.json()["id"])
         assert client.get("/api/lifecycle", headers=device_headers).status_code == 401
+        assert client.get("/api/lifecycle", headers=headers).status_code == 401  # the session it paired with goes too
+        headers = {"Authorization": f"Bearer {other}"}
         assert client.get("/api/lifecycle", headers=headers).status_code == 200
         assert client.get("/api/lifecycle").status_code == 401
         assert client.get("/api/lifecycle", headers={**headers, "Origin": "https://example.invalid"}).status_code == 403

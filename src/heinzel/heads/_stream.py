@@ -23,6 +23,7 @@ from pydantic_core import to_jsonable_python
 from heinzel.heads._error_body import error_body
 from heinzel.heads._presence import mark_authenticated_presence
 from heinzel.kernel import CurrentUser, Emit, HeinzelError, OperationLet, Progress
+from heinzel.services.core._error_kind import broke
 
 if TYPE_CHECKING:
     from heinzel.kernel import _head_view
@@ -117,8 +118,8 @@ def streamed(
             emit("result", {"data": to_jsonable_python(result, fallback=str)})
         except HeinzelError as exc:
             emit("error", error_body(exc, private=operation.private))
-        except Exception:  # noqa: BLE001 - the browser gets a plain error; the event keeps the trace
-            log_event(log, "stream.operation.failed", level=logging.ERROR, exc_info=True, operation=operation.name)
+        except Exception as exc:  # noqa: BLE001 - the browser gets a plain error; the event says which and where
+            log_event(log, "stream.operation.failed", level=logging.ERROR, operation=operation.name, error=broke(exc))
             emit("error", {"error": f"{operation.name} failed with a bug; the log of `hz ui serve` says why."})
         finally:
             emit(END, {})

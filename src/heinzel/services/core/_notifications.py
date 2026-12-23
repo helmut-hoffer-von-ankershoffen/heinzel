@@ -22,6 +22,7 @@ from pydantic import AwareDatetime, BaseModel, ConfigDict, Field, JsonValue, Str
 
 if TYPE_CHECKING:
     from heinzel.services.core._attention import CountdownAlert
+    from heinzel.services.core._paired_devices import StillPaired
 
 _PUBLISHED_MODULE = "heinzel.kernel._notifications"
 
@@ -322,7 +323,15 @@ class Notifications:
         """Ask every iPhone to read the meeting countdown again, silently; how many were asked. Never raises."""
         return 0
 
-    def trust_paired(self, paired: Callable[[str, datetime], bool]) -> None:
+    def device_unpaired(self, *, last: bool = False) -> list[str]:
+        """Devices were just unpaired: end their pushes; the names of push devices linked to no paired one (ADR 0176).
+
+        `last` says nothing is paired any more. Without `system.notify`, nothing is pushed.
+        """
+        del last
+        return []
+
+    def trust_paired(self, paired: "StillPaired") -> None:
         """Learn from the web head whether a paired device still stands (ADR 0181).
 
         `paired(device, since)` says it is paired, was paired by `since` and is current, and raises when it cannot

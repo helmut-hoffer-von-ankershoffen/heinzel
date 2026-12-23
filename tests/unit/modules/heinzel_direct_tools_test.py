@@ -25,7 +25,7 @@ from heinzel.modules.ui.browser._relay import NO_TURN
 from heinzel.modules.ui.browser._relay import handle as relay_handle
 from tests._fake_browser import FakeDesktop
 
-pytestmark = pytest.mark.unit
+pytestmark = [pytest.mark.unit, pytest.mark.usefixtures("no_disk_waits")]
 
 HEINZEL = "hz-0123456789ABCDEFGHJKMNPQRS"
 OTHER = "hz-ZZZZZZZZZZZZZZZZZZZZZZZZZZ"
@@ -406,7 +406,9 @@ def test_external_invalid_offsets_never_discover(kernel, owner, method, offset, 
 
 
 def page_data(result):
-    return json.loads(result.split("<untrusted-data>\n", 1)[1].split("\n</untrusted-data>", 1)[0])
+    [(mark, data)] = re.findall(r"\n<untrusted-data-([\w-]{43})>\n(.*)\n</untrusted-data-\1>$", result, re.DOTALL)
+    assert mark not in data
+    return json.loads(data)
 
 
 def test_external_directory_pagination_lists_every_server_and_tool_once(kernel, owner):
@@ -566,8 +568,7 @@ def test_external_schema_chunks_preserve_schema_and_cannot_close_data_boundary(k
     chunks, offset = [], 0
     while offset is not None:
         result = tools["mcp__external__schema"].function(server="srv", name="mcp__srv__read", offset=offset)
-        assert result.count("</untrusted-data>") == 1
-        data = json.loads(result.split("<untrusted-data>\n", 1)[1].split("\n</untrusted-data>", 1)[0])
+        data = page_data(result)
         chunks.append(data["chunk"])
         offset = data["next_offset"]
     assert json.loads("".join(chunks)) == schema

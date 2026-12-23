@@ -5,6 +5,7 @@ file; the modules here import no web toolkit, so the CLI stays fast.
 """
 
 __lazy_modules__ = [
+    "heinzel.modules.system.client._access",
     "heinzel.modules.system.client._devices",
     "heinzel.modules.system.client._mcp_tokens",
     "heinzel.modules.system.client._recent",
@@ -13,7 +14,8 @@ __lazy_modules__ = [
     "heinzel.modules.system.client._workspace_version",
 ]
 
-from heinzel.modules.system.client._devices import Devices
+from heinzel.modules.system.client._access import DeviceAccess, Removal
+from heinzel.modules.system.client._devices import SHARED_SIGN_IN, Device, Devices
 from heinzel.modules.system.client._mcp_tokens import (
     READ,
     SCOPES,
@@ -33,7 +35,10 @@ from heinzel.modules.system.client._workspace_version import observe as observe_
 __all__ = [
     "READ",
     "SCOPES",
+    "SHARED_SIGN_IN",
     "WRITE",
+    "Device",
+    "DeviceAccess",
     "Devices",
     "FenceConflictError",
     "FenceRequest",
@@ -41,6 +46,7 @@ __all__ = [
     "McpTokens",
     "RecentClient",
     "RecentUse",
+    "Removal",
     "SlowWorkspaceFacts",
     "WorkspaceVersion",
     "observe_workspace_version",
