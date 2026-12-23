@@ -91,7 +91,6 @@ tests/unit/pypi_description_test.py
 tests/unit/quarantine_test.py
 tests/unit/release_apps_test.py
 tests/unit/release_candidate_inventory_test.py
-tests/unit/release_channel_test.py
 tests/unit/release_control_test.py
 tests/unit/release_performance_test.py
 tests/unit/release_promote_test.py
