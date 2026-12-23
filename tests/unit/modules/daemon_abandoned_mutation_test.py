@@ -2,6 +2,7 @@
 
 import json
 import os
+import shutil
 import signal
 import subprocess
 import sys
@@ -554,7 +555,10 @@ def test_an_unverified_reinstall_keeps_the_marker(service, tmp_path, outcome):
 @pytest.mark.parametrize("plugin", [True, False])
 @pytest.mark.parametrize("tool_is", ["there", "gone"])
 def test_the_standard_install_retires_the_copy_of_a_dead_update_with_its_marker(service, tmp_path, tool_is, plugin):
-    """When uv was killed while hz was out of the tool, the installer is the only way left, and it refused."""
+    """When uv was killed while hz was out of the tool, the installer is the only way left, and it refused.
+
+    `gone`: the person ran `uv tool uninstall heinzel` first, as the installer says of the rest of a tool.
+    """
     tool = _rebuilt_outside_hz(service)
     folder = service.state_dir.parent / "auto-update"
     for name in ("before-update", "before-update.retired", "after-update", ".rollback"):
@@ -562,7 +566,8 @@ def test_the_standard_install_retires_the_copy_of_a_dead_update_with_its_marker(
     if plugin:
         (folder / "plugin-change").write_text("recorded")
     if tool_is == "gone":
-        (tool.prefix / "bin/hz").unlink()  # the link to it stays, as uv leaves it
+        shutil.rmtree(tool.prefix)
+        (tmp_path / "bin/hz").unlink()
         assert service.orphaned_mutation() is not None  # what `uvx heinzel` asks first
     assert not service.replaceable_mutation()  # while hz runs, its background service settles the copy
 
@@ -575,7 +580,7 @@ def test_the_standard_install_retires_the_copy_of_a_dead_update_with_its_marker(
     assert _marker(service).exists()
     assert (folder / "before-update").is_dir()  # an install that failed took nothing away
     with service.quiescence_guard(tmp_path / "bin"):
-        _reinstall(tool)
+        record_tool(tool.prefix, tmp_path / "bin")
     assert not _marker(service).exists()
     assert not list(folder.iterdir())
     assert not service.restart().restarted  # no daemon installed; the point is that nothing refuses any more
