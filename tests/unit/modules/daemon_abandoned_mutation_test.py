@@ -551,7 +551,37 @@ def test_an_unverified_reinstall_keeps_the_marker(service, tmp_path, outcome):
     assert not _receipts(service) or _receipts(service)[0]["status"] == "archiving"
 
 
-@pytest.mark.parametrize("gate", ["live-owner", "legacy", "before-update", "standard-install", "handover-pending"])
+@pytest.mark.parametrize("plugin", [True, False])
+@pytest.mark.parametrize("tool_is", ["there", "gone"])
+def test_the_standard_install_retires_the_copy_of_a_dead_update_with_its_marker(service, tmp_path, tool_is, plugin):
+    """When uv was killed while hz was out of the tool, the installer is the only way left, and it refused."""
+    tool = _rebuilt_outside_hz(service)
+    folder = service.state_dir.parent / "auto-update"
+    for name in ("before-update", "before-update.retired", "after-update", ".rollback"):
+        (folder / name / "lib").mkdir(parents=True)
+    if plugin:
+        (folder / "plugin-change").write_text("recorded")
+    if tool_is == "gone":
+        (tool.prefix / "bin/hz").unlink()  # the link to it stays, as uv leaves it
+        assert service.orphaned_mutation() is not None  # what `uvx heinzel` asks first
+    assert not service.replaceable_mutation()  # while hz runs, its background service settles the copy
+
+    def fail() -> None:
+        with service.quiescence_guard(tmp_path / "bin"):
+            raise RuntimeError
+
+    with pytest.raises(RuntimeError):
+        fail()
+    assert _marker(service).exists()
+    assert (folder / "before-update").is_dir()  # an install that failed took nothing away
+    with service.quiescence_guard(tmp_path / "bin"):
+        _reinstall(tool)
+    assert not _marker(service).exists()
+    assert not list(folder.iterdir())
+    assert not service.restart().restarted  # no daemon installed; the point is that nothing refuses any more
+
+
+@pytest.mark.parametrize("gate", ["live-owner", "legacy", "linked-copy", "standard-install", "handover-pending"])
 def test_the_standard_install_refuses_a_marker_it_may_not_retire(service, tmp_path, gate):
     _rebuilt_outside_hz(service)
     child = None
@@ -560,8 +590,9 @@ def test_the_standard_install_refuses_a_marker_it_may_not_retire(service, tmp_pa
         service._write_state("mutation-pending.json", {"token": TOKEN, "pid": child.pid, "boot": BOOT_BEFORE})
     elif gate == "legacy":
         service._write_state("mutation-pending.json", {"token": TOKEN})
-    elif gate == "before-update":
-        (service.state_dir.parent / "auto-update/before-update").mkdir(parents=True)
+    elif gate == "linked-copy":  # hz never makes one
+        (service.state_dir.parent / "auto-update").mkdir(parents=True)
+        (service.state_dir.parent / "auto-update/before-update").symlink_to(tmp_path)
     elif gate == "standard-install":
         service._write_state("standard-install-pending.json", {"token": "c" * 64})
     else:

@@ -299,15 +299,19 @@ def ended_half_way(state: Path, observe: Callable[[], Evidence]) -> bool:
         return False
 
 
-def find_orphan(state: Path, installation: Installation, observe: Callable[[], Evidence]) -> Orphan | None:
+def find_orphan(
+    state: Path, installation: Installation, observe: Callable[[], Evidence], copy: tuple[Path, ...] = ()
+) -> Orphan | None:
     """The marker a standard reinstall may retire: its owner ended and no rollback copy or other change is pending.
 
     The tool itself is not judged: the reinstall replaces and verifies it. A leftover startup marker lives inside the
-    tool folder and is that reinstall's to deal with.
+    tool folder and is that reinstall's to deal with, as is the `copy` the same dead change left (`left_copy`), where
+    the caller says that it retires it as well.
     """
+    ignored = (installation.prefix / _STARTUP_PENDING, *copy)
     try:
         found = _orphan(state / "daemon", observe)
-        if found is None or not _other_gates_absent(state, installation, (installation.prefix / _STARTUP_PENDING,)):
+        if found is None or not _other_gates_absent(state, installation, ignored):
             return None
     except (OSError, HeinzelError):
         return None
@@ -546,6 +550,7 @@ def retire_orphan(  # noqa: PLR0913 - the change's evidence and who retires it
     clock: Callable[[], datetime],
     *,
     by: str = "standard-install",
+    copy: tuple[Path, ...] = (),
 ) -> Path:
     """Archive `orphan` after a standard reinstall (or the doctor's proof, `by`) recorded the tool; returns the receipt.
 
@@ -557,7 +562,7 @@ def retire_orphan(  # noqa: PLR0913 - the change's evidence and who retires it
         HeinzelError: If the tool is not the recorded one, or the marker, request or another gate changed.
     """
     daemon = state / "daemon"
-    current = find_orphan(state, installation, observe)
+    current = find_orphan(state, installation, observe, copy)
     generation = installation.startup_fingerprint()
     archive, receipt, request_archive = _archive_paths(daemon, orphan.marker)
     if (

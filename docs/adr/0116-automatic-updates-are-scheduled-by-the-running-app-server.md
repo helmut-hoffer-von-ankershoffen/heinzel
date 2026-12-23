@@ -179,7 +179,9 @@ place (ADR 0047, 0083) and runs whether or not a window is open.
   `uv tool install --reinstall heinzel` repairs it, so there may be another hz by then than the update left. One that
   starts and is proven (ADR 0108) stays, whichever version it is, and the copy goes (amended 23 Dec: the copy went
   back over it, without a word). Over one that can't be proven the copy goes back. While nobody can be asked, such as
-  offline, an hz that is neither the copy's version nor the update's waits for the answer, for a day at most.
+  offline, an hz that is neither the copy's version nor the update's waits for the answer, for a day at most. If the
+  update died while hz was out of the tool, nobody is left to look: then the standard installer takes the copy away
+  together with the dead update's marker, once the new hz is verified.
 - **An update by hand has the same way back** (amended 23 Dec). It takes the same copy, in the same place, before uv
   runs; before, uv that gave up half way left no hz at all. When uv fails after it changed something, for whatever
   reason, the old version is put back and uv tries again from there, after 1 and 5 seconds. If that fails too, or
