@@ -27,11 +27,6 @@ _KEYCHAIN_CLOSED = ("user interaction is not allowed", "-25308")
 SIGN_IN_UNREADABLE = "this session can't read the GitHub sign-in; run this in the hz app or in a terminal on that Mac"
 
 
-def keepable(reason: str) -> bool:
-    """Whether a reason lasts, so keeping the plugin helps: not the network's and not this session's."""
-    return not reason.endswith("(network error)") and reason != SIGN_IN_UNREADABLE
-
-
 def classify(output: str) -> str:
     """What git's error says about a repository, in plain words."""
     text = output.lower()

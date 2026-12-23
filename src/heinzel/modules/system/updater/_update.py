@@ -19,7 +19,6 @@ __lazy_modules__ = [
     "heinzel.modules.system._handover",
     "heinzel.modules.system._models",
     "heinzel.modules.system._service",
-    "heinzel.modules.system.plugin._probe",
     "heinzel.modules.system.updater._announced",
     "heinzel.modules.system.updater._download",
     "heinzel.modules.system.updater._plugin_releases",
@@ -62,7 +61,6 @@ from heinzel.modules.system._models import (
 )
 from heinzel.modules.system._service import RELEASE_TIMEOUT, RELEASE_WHEELS
 from heinzel.modules.system._trial_start import TrialStart
-from heinzel.modules.system.plugin._probe import keepable
 from heinzel.modules.system.updater._announced import (
     Announcement,
     ToolSnapshot,
@@ -77,7 +75,7 @@ from heinzel.modules.system.updater._plugin_releases import COMMIT, PinnedPlugin
 from heinzel.modules.system.updater._recovery_staging import supervised_recovery
 from heinzel.modules.system.updater._there import index_releases, require_there
 from heinzel.modules.system.updater._trial import Tried, put_back_message, tried_start
-from heinzel.modules.system.updater._unreadable import KEEP_COMMAND, refusal, unreadable
+from heinzel.modules.system.updater._unreadable import KEEP_COMMAND, refusal, transient, unreadable
 from heinzel.modules.system.updater._update_channels import UpdateChannels
 from heinzel.modules.system.updater._update_heads import recorded_flavor
 from heinzel.modules.system.updater._update_rules import (
@@ -773,7 +771,7 @@ class UpdateService(UpdateChannels):
         if gone := missing_kept_copies(pins):
             return gone, True
         if found := unreadable(list(pins), self._probe):
-            return refusal(found), any(keepable(reason) for reason in found.values())
+            return refusal(found), not all(transient(reason) for reason in found.values())
         prefix = self._installation.prefix.resolve(strict=True)
         if blocked := sorted(n for n in self.held_names(pins) if not allows_core(prefix, n, target)):
             return self.held_back(blocked, target), True
