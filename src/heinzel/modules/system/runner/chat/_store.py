@@ -190,7 +190,8 @@ class ChatStore(McpChatSessions):
         path = self.directory(session)
         try:
             chat = ChatSession.model_validate_json((path / SESSION).read_text(encoding="utf-8"))
-        except (OSError, ValidationError) as exc:
+            proposed = self.proposals(session)
+        except (OSError, ValueError) as exc:  # bytes that are no text too
             msg = (
                 f"Chat session {session} can't be read ({type(exc).__name__}); `hz chat remove {session} --set-aside`."
             )
@@ -214,7 +215,7 @@ class ChatStore(McpChatSessions):
                 msg = "This personal chat has an inconsistent session binding"
                 raise HeinzelError(msg)
         known = {action.id for action in chat.actions}
-        chat.actions += [action for action in self.proposals(session) if action.id not in known]
+        chat.actions += [action for action in proposed if action.id not in known]
         for action in chat.actions:  # what the person reads is derived from what runs, never stored text
             self._check_personal_action(chat, action.module, action.operation, action.arguments)
             if action.module == "heinzel" and action.operation in {
