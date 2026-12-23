@@ -228,7 +228,9 @@ def test_a_failing_step_is_reported_and_the_rest_still_run(make_kernel):
     results = Runner(kernel, prompter).run(steps(kernel), offer_skip=True)
     assert results[0] == StepResult(module="a", required=False, outcome=Outcome.FAILED, detail="no access")
     assert results[1].outcome is Outcome.FAILED
-    assert results[1].detail.startswith("RuntimeError: boom (a bug in the step")
+    assert results[1].detail.startswith("RuntimeError at heinzel.")
+    assert "(a bug in the step" in results[1].detail
+    assert "boom" not in results[1].detail
     assert exit_code(results) == 1
 
 
@@ -291,7 +293,7 @@ def test_setup_needs_a_terminal_on_stdin_and_stdout(monkeypatch, stdin, stdout, 
 @pytest.mark.parametrize(
     ("error", "detail"),
     [
-        (KeyError("zones"), "KeyError: 'zones' (a bug in the step"),
+        (KeyError("zones"), "KeyError at heinzel."),
         (PermissionError("config.toml is read-only"), "config.toml is read-only"),
     ],
 )

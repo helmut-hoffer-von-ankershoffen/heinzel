@@ -13,6 +13,7 @@ from pydantic import ValidationError
 from pydantic_settings import SettingsError
 
 from heinzel.services.core._config import Config, env_prefix
+from heinzel.services.core._logging import broke
 from heinzel.services.core._refused_value import without_value
 from heinzel.services.core._settings import Settings
 from heinzel.spec._capability_bindings import CAPABILITIES_SECTION, CapabilitySettings
@@ -81,10 +82,10 @@ def sentence(problem: BaseException, kernel: HasSettings) -> str | None:
 
 
 def in_words(problem: BaseException, kernel: HasSettings) -> str:
-    """One line about any problem, for a message, a row or a log: `sentence`, else its type and what is no value."""
+    """One line about any problem, for a message or a row: `sentence`, else its kind and what is nobody's words."""
     if (told := sentence(problem, kernel)) is not None:
         return told
-    return without_values(problem) if isinstance(problem, ValidationError) else f"{type(problem).__name__}: {problem}"
+    return without_values(problem) if isinstance(problem, ValidationError) else broke(problem)
 
 
 def without_values(problem: ValidationError) -> str:

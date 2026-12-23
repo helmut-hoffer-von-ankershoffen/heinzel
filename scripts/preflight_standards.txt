@@ -82,6 +82,7 @@ tests/unit/heads/apple_workspace_menu_status_test.py
 tests/unit/heads/reopen_receipts_test.py
 tests/unit/hook_git_environment_test.py
 tests/unit/integration_timing_test.py
+tests/unit/log_words_test.py
 tests/unit/mac_runner_routing_test.py
 tests/unit/main_batch_test.py
 tests/unit/merge_gate_test.py

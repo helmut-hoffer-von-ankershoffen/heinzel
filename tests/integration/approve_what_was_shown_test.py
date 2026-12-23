@@ -9,7 +9,7 @@ import pytest
 from heinzel import Event, HeinzelError, Participant
 from heinzel.modules import org
 from heinzel.modules.org import _extend_run, _steady
-from heinzel.modules.org._attention_consent import CHANGED, MOVED, UNREAD, WITHOUT
+from heinzel.modules.org._attention_consent import CHANGED, ELSEWHERE, MOVED, UNREAD, WITHOUT
 from heinzel.modules.org._attention_service import FEATURE
 from heinzel.modules.org._steady import LastGood
 from heinzel.spec._calendar import Invitee
@@ -609,11 +609,35 @@ def test_an_invitation_on_a_card_is_not_answered_for_another_time(world, respons
     world.events[1] = world.events[1].model_copy(update={"response": "pending"})
     seen = epochs(world.events[1])
     world.events[1] = _meeting("next", 60, 90).model_copy(update={"response": "pending"})
-    refused = answer(world, response, **seen)
-    assert refused.status_code >= 400
-    assert MOVED in refused.text
+    shown = answer(world, response, **seen).json()
+    assert (shown["written"], shown["moved"], world.declined) == (False, epochs(world.events[1]), [])
+    again = answer(world, response, **shown["moved"]).json()
+    assert (again["written"], again["moved"], again["checked"], world.declined) == (True, None, True, ["next"])
+
+
+@pytest.mark.parametrize("response", ["accepted", "tentative", "declined"])
+@pytest.mark.parametrize("days", [5, 30, None])
+def test_one_shown_for_tomorrow_that_moved_away_is_not_answered(world, response, days):
+    """The read around now does not hold it any more: that is an answer too, not a calendar nobody could read."""
+    tomorrow = _meeting("next", 1440, 1470).model_copy(update={"response": "pending"})
+    world.events[1:] = [] if days is None else [tomorrow]
+    if days is not None:
+        moved = {name: getattr(tomorrow, name) + timedelta(days=days - 1) for name in ("start", "end")}
+        world.events[1] = tomorrow.model_copy(update=moved)
+    said = answer(world, response, **epochs(tomorrow))
     assert world.declined == []
-    assert answer(world, response, **epochs(world.events[1])).status_code == 200
+    if days == 5:  # among the invitations' days, which this connector is asked for: it reads no event by its id
+        assert said.json()["moved"] == epochs(world.events[1])
+    else:
+        assert said.status_code >= 400
+        assert ELSEWHERE in said.text
+
+
+def test_one_that_is_not_there_while_a_calendar_fails_may_still_be_accepted(world):
+    tomorrow = _meeting("next", 1440, 1470).model_copy(update={"response": "pending"})
+    world.events[1] = tomorrow
+    world.failing = {"team"}
+    assert answer(world, "accepted", **epochs(tomorrow)).status_code == 200, "nobody knows that it moved"
 
 
 def test_a_decline_on_a_card_needs_a_calendar_read_just_now(world):

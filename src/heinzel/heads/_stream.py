@@ -27,7 +27,7 @@ from heinzel.kernel import CurrentUser, Emit, HeinzelError, OperationLet, Progre
 if TYPE_CHECKING:
     from heinzel.kernel import _head_view
 
-from heinzel.kernel._logging import log_event
+from heinzel.kernel._logging import broke, log_event
 from heinzel.kernel._progress import Advance
 from heinzel.kernel.ai._agent_writes import Caller, calling, person_caller
 from heinzel.services.core import _activity_recorder as activity
@@ -117,8 +117,8 @@ def streamed(
             emit("result", {"data": to_jsonable_python(result, fallback=str)})
         except HeinzelError as exc:
             emit("error", error_body(exc, private=operation.private))
-        except Exception:  # noqa: BLE001 - the browser gets a plain error; the event keeps the trace
-            log_event(log, "stream.operation.failed", level=logging.ERROR, exc_info=True, operation=operation.name)
+        except Exception as exc:  # noqa: BLE001 - the browser gets a plain error; the event says which and where
+            log_event(log, "stream.operation.failed", level=logging.ERROR, operation=operation.name, error=broke(exc))
             emit("error", {"error": f"{operation.name} failed with a bug; the log of `hz ui serve` says why."})
         finally:
             emit(END, {})

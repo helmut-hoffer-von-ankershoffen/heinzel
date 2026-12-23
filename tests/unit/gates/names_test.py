@@ -187,7 +187,7 @@ SAYS: dict[str, tuple[Callable[..., Any], ...]] = {
         inner(_model_policy_operations.register_model_policy_operations, "approve_model_grant"),
         inner(_session_operations._register_autonomous_schedule_operations, "approve_agent_schedule"),
         inner(_schedule_edge.check_edge_core, "accepted"),
-        inner(_factory.build, "accept"),
+        inner(vars(_factory)["build"], "accept"),  # only looked at: this file builds no head
     ),
     "the base class of a release source, which always answers no": (
         ReleaseSource.accepted,

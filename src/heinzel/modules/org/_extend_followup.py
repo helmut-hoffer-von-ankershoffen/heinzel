@@ -30,8 +30,8 @@ from typing import Literal
 
 from heinzel import Event, EventChange, NoticeKind, Notifications
 from heinzel.kernel import Kernel
-from heinzel.modules.org._outside_errors import certain, kind, maybe
-from heinzel.services.core._logging import get_logger, log_event
+from heinzel.modules.org._outside_errors import certain, maybe
+from heinzel.services.core._logging import broke, get_logger, log_event
 from heinzel.spec._text import clean_text
 
 WAIT = 15.0
@@ -211,7 +211,7 @@ def _send(notice: LateNotice, send: Send | None, tell: Tell, mail: Mail | None) 
     try:
         sent = send(notice.to, notice.text)
     except Exception as exc:  # noqa: BLE001 - a message never fails the extend
-        log_event(_EVENTS, "org.countdown.extend.slack", level=logging.WARNING, outcome="failed", problem=kind(exc))
+        log_event(_EVENTS, "org.countdown.extend.slack", level=logging.WARNING, outcome="failed", problem=broke(exc))
         # Slack may have it all the same: no mail beside it, so that nobody gets it twice.
         if certain(exc):
             _tell(tell, "Slack message not sent", "Your next meeting wasn't told you're late: Slack can't do that.")
@@ -235,7 +235,7 @@ def _mail(notice: LateNotice, tell: Tell, mail: Mail | None) -> Way:
                 return "mail"
             problem, unsure = "the mail wasn't confirmed", maybe("your mail")
         except Exception as exc:  # noqa: BLE001 - a message never fails the extend
-            problem, unsure = kind(exc), "" if certain(exc) else maybe("your mail", exc)
+            problem, unsure = broke(exc), "" if certain(exc) else maybe("your mail", exc)
     log_event(_EVENTS, "org.countdown.extend.mail", level=logging.WARNING, outcome="failed", problem=problem)
     if unsure:
         _tell(tell, "Message not confirmed", f"To your next meeting, that you're late. {unsure}")
@@ -258,7 +258,7 @@ def _move(move: Move, update: Update | None, tell: Tell) -> None:
             level=logging.WARNING,
             outcome="failed",
             meeting=move.which,
-            problem=kind(exc),
+            problem=broke(exc),
         )
         what = "end" if move.which == "running" else "next meeting's start"
         _tell(tell, "Calendar not updated", f"The {what} may not have moved. Look in your calendar.")

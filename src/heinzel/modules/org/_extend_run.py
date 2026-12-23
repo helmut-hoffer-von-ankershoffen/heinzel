@@ -2,7 +2,6 @@
 
 __lazy_modules__ = [
     "heinzel.modules.org._attention_service",
-    "heinzel.modules.org._outside_errors",
 ]
 
 import logging
@@ -22,8 +21,7 @@ from heinzel.modules.org._extend_followup import (
     sender,
     teller,
 )
-from heinzel.modules.org._outside_errors import kind
-from heinzel.services.core._logging import get_logger, log_event
+from heinzel.services.core._logging import broke, get_logger, log_event
 from heinzel.services.session._self_chat import bounded
 
 _EVENTS = get_logger("heinzel.org.countdown")
@@ -51,7 +49,7 @@ def follow(kernel: Kernel, extension: Extension, ways: Ways) -> None:
         send = sender(kernel) if work.notice else None
         went(extension.item, carry_out(work, send, _in_time(ways.move), teller(kernel), ways.mail))
     except Exception as exc:  # noqa: BLE001 - a follow-up never fails the extend, and it runs where nobody waits for it
-        log_event(_EVENTS, "org.countdown.extend.failed", level=logging.ERROR, problem=kind(exc))
+        log_event(_EVENTS, "org.countdown.extend.failed", level=logging.ERROR, problem=broke(exc))
 
 
 def _in_time(move: Update | None) -> Update | None:

@@ -49,7 +49,7 @@
 "integration/apple_workspace_starter_test.py" = 0.1
 "integration/apple_workspace_switch_pages_test.py" = 0.1
 "integration/approval_journal_process_test.py" = 0.8
-"integration/approve_what_was_shown_test.py" = 21.7
+"integration/approve_what_was_shown_test.py" = 74.5
 "integration/auto_update_real_uv_test.py" = 65.6
 "integration/bookmark_reorder_test.py" = 3.5
 "integration/calendar_reminder_fixture_test.py" = 0.8
@@ -171,6 +171,7 @@
 "integration/save_on_click_test.py" = 4.0
 "integration/scheduled_connected_read_test.py" = 13.8
 "integration/self_chat_helper_test.py" = 1.5
+"integration/service_log_test.py" = 1.4
 "integration/session_crud_test.py" = 3.6
 "integration/session_repository_process_test.py" = 2.0
 "integration/session_store_test.py" = 1.0
@@ -282,7 +283,7 @@
 "integration/apple_workspace_starter_test.py" = 1.0
 "integration/apple_workspace_switch_pages_test.py" = 6.0
 "integration/approval_journal_process_test.py" = 0.8
-"integration/approve_what_was_shown_test.py" = 21.7
+"integration/approve_what_was_shown_test.py" = 74.5
 "integration/auto_update_real_uv_test.py" = 65.6
 "integration/bookmark_reorder_test.py" = 3.5
 "integration/calendar_reminder_fixture_test.py" = 0.8
@@ -404,6 +405,7 @@
 "integration/save_on_click_test.py" = 4.0
 "integration/scheduled_connected_read_test.py" = 13.8
 "integration/self_chat_helper_test.py" = 1.5
+"integration/service_log_test.py" = 1.4
 "integration/session_crud_test.py" = 3.6
 "integration/session_repository_process_test.py" = 2.0
 "integration/session_store_test.py" = 1.0

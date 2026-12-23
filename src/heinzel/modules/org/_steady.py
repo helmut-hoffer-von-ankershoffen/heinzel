@@ -266,13 +266,14 @@ class Steady:
         times = [one.since for one in self.blind if one.since is not None]
         return Unread(since=min(times, default=None), every=self.none_read) if self.blind else None
 
-    def found(self, *, provider: str, home: str | None, at: datetime) -> CalendarEvents:
+    def found(self, *, provider: str, home: str | None, at: datetime, until: datetime) -> CalendarEvents:
         """The read as the countdown takes it."""
         return CalendarEvents(
             provider=provider,
             events=self.events,
             home=home,
             at=at,
+            until=until,
             complete=self.complete,
             kept=self.kept,
             old=self.old,

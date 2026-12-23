@@ -13,7 +13,7 @@ from typing import TYPE_CHECKING
 
 from pydantic_settings import SettingsError
 
-from heinzel.kernel._logging import log_event
+from heinzel.kernel._logging import broke, log_event
 
 if TYPE_CHECKING:
     from heinzel.kernel._head_view import HeadKernel
@@ -42,7 +42,7 @@ def _boot_run() -> "HeadKernel":
         try:
             return boot_job(start)
         except NeedsFullStartError as exc:
-            log_event(logger, "kernel.job.restarted", level=logging.WARNING, problem=str(exc))
+            log_event(logger, "kernel.job.restarted", level=logging.WARNING, problem=broke(exc))
             os.execv(host.executable, [host.executable, *host.orig_argv[1:]])  # noqa: S606 - this same command again
 
 

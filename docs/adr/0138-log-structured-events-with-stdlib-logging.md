@@ -51,6 +51,10 @@ keeps every existing handler and gives one vocabulary that a formatter can write
   credential, private or session key, or email is written as `[redacted]`, also in nested values and in raw `extra`.
 - Levels: `DEBUG` for detail only a developer needs, `INFO` for step starts and ok or skipped outcomes, `WARNING` for
   a degraded result the operation recovered from, `ERROR` for a failed step. The configured `log_level` still filters.
+- An error's own words may be somebody else's: an address, a title, a vendor's whole answer. A log gets its kind and
+  where it broke (`broke`); a traceback keeps its lines without the words. While a service runs (`service_log`), what
+  nothing caught, in a thread, a finalizer, the event loop or at the end of the process, is one such line too, and the
+  warnings and errors of the heads, the background service and the meetings are written to its log.
 - `JsonFormatter` writes one JSON object per line (`at` in UTC, `level`, `logger`, `event`, fields, `traceback`);
   `TextFormatter` writes `event key=value ...`. A `log_format` setting (`HZ_LOG_FORMAT`, `text` | `json`) picks the
   formatter for the daemon's and the desktop app's log files; the terminal stays text.

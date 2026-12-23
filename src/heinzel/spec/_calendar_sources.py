@@ -35,7 +35,7 @@ class CalendarSource(BaseModel):
 
 @_published
 class CalendarSources(Protocol):
-    """Optional source-aware reads alongside the calendar provider contract."""
+    """Optional reads alongside the calendar provider contract; an adapter may have any of them."""
 
     def calendars(self) -> list[CalendarSource]:
         """List readable calendars with stable ids. Mode: read."""
@@ -45,6 +45,14 @@ class CalendarSources(Protocol):
         """Read occurrences from the exact calendar id returned by calendars. Mode: read.
 
         hz calls it from several threads at once, one calendar each: guard a cache the calendars share.
+        """
+        ...
+
+    def event(self, event: str) -> Event | None:
+        """Read one event of the owner's own calendar by its `Event.id`, as it is now, in one request. Mode: read.
+
+        None when nothing of it is left; a cancelled one may come with that status. hz asks it before it answers an
+        invitation further ahead than it reads, and without it says that the time could not be checked.
         """
         ...
 

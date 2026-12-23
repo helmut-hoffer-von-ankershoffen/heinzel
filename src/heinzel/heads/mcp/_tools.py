@@ -174,6 +174,7 @@ def authorized_http_call(kernel: HeadKernel, item: Exposed, arguments: dict[str,
         tool=item.name,
         scope="write" if mcp.WRITE in access.scopes else "read",
         read_only=read_only,
+        words=False,
     ):
         if not read_only and mcp.WRITE not in access.scopes:
             msg = f"`{item.name}` changes things and this token may only read; make a write token if this agent should"

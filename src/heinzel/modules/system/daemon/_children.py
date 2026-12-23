@@ -12,7 +12,7 @@ from datetime import datetime
 from pathlib import Path
 from typing import IO, TYPE_CHECKING, cast
 
-from heinzel.kernel._logging import log_event
+from heinzel.kernel._logging import broke, log_event
 from heinzel.services.core._job_start import VARIABLE, JobStart
 
 if TYPE_CHECKING:
@@ -165,7 +165,9 @@ class ProcessSpawner:
         except OSError as exc:
             if path not in _SAID:
                 _SAID.add(path)
-                log_event(logger, "daemon.children.log_missing", level=logging.WARNING, path=str(path), error=str(exc))
+                log_event(
+                    logger, "daemon.children.log_missing", level=logging.WARNING, path=str(path), error=broke(exc)
+                )
             return None
 
     def _environment(self, task_id: str) -> dict[str, str] | None:

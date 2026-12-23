@@ -52,6 +52,7 @@ from heinzel.kernel import (
     toml_value,
     user_config_dir,
 )
+from heinzel.kernel._logging import broke
 from heinzel.services.core._config_problem import in_words
 
 if TYPE_CHECKING:
@@ -301,7 +302,7 @@ class Runner:
         except (KeyboardInterrupt, ScriptExhausted):
             raise
         except Exception as exc:  # noqa: BLE001 - a broken plugin's step is reported, the other steps still run
-            detail = f"{type(exc).__name__}: {exc} (a bug in the step; report it to the module's authors)"
+            detail = f"{broke(exc)} (a bug in the step; report it to the module's authors)"
         else:
             return StepResult(module=record.qualname, required=let.required, outcome=outcome)
         self.prompter.say(f"{record.qualname} failed: {detail}")

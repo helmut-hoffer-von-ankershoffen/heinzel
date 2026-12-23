@@ -16,7 +16,7 @@ from heinzel import HeinzelError
 from heinzel._adapter_system import SYSTEM_RUNNER
 from heinzel.kernel import Installation, subprocess_environment
 from heinzel.kernel._desktop_isolation import desktop_isolated
-from heinzel.kernel._logging import log_event
+from heinzel.kernel._logging import broke, log_event
 
 log = logging.getLogger(__name__)
 
@@ -108,7 +108,7 @@ class SelfHealWatcher:
         try:
             code = self.run(command)
         except (OSError, subprocess.SubprocessError) as exc:
-            log_event(log, "web.self_heal", level=logging.WARNING, outcome="error", error=str(exc))
+            log_event(log, "web.self_heal", level=logging.WARNING, outcome="error", error=broke(exc))
             return None
         log_event(log, "web.self_heal", exit_code=code)
         return code
