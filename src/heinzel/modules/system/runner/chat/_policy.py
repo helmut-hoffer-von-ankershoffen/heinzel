@@ -6,7 +6,7 @@ spend, are refused when the agent proposes them and again at confirm; the person
 type what they mean (ADR 0045).
 
 The names here refuse early, with a sentence. What holds is checked at the act itself: while a confirmed action runs, or
-a plugin's direct write, in their threads too, the configuration writer and the installer ask `setting_refusal`
+any operation of a plugin, in their threads too, the configuration writer and the installer ask `setting_refusal`
 (`heinzel.services.core._guarded_settings`), so an operation that is not listed can't write a guarded setting or install
 code either.
 """

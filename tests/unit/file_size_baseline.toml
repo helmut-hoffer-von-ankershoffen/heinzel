@@ -14,6 +14,6 @@
 "src/heinzel/modules/system/notify/_service.py" = 943
 "src/heinzel/modules/system/plugin/_service.py" = 2519
 "src/heinzel/modules/system/plugin/_sources.py" = 848
-"src/heinzel/modules/system/runner/chat/_service.py" = 1186
+"src/heinzel/modules/system/runner/chat/_service.py" = 1184
 "src/heinzel/modules/team/_service.py" = 903
 "src/heinzel/services/install/_uninstall_recovery.py" = 879
