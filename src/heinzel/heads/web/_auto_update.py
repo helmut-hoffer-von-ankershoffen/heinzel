@@ -9,6 +9,7 @@ import logging
 import logging.handlers
 import os
 import platform
+import sys
 import threading
 import weakref
 from collections.abc import AsyncGenerator, AsyncIterable, Awaitable, Callable
@@ -28,13 +29,15 @@ from heinzel.heads._desktop_behind import AppBehind, AppWord
 from heinzel.heads._desktop_lifecycle import is_open
 from heinzel.heads._stream import WORK
 from heinzel.heads.web._updates import DESKTOP_UPDATE_PATH
-from heinzel.kernel import Installation
+from heinzel.kernel import Installation, ReleaseCache
 from heinzel.kernel._desktop_app import desktop_app_here
 from heinzel.kernel._desktop_isolation import desktop_isolated
 from heinzel.kernel._desktop_update_failure import desktop_update_failure, desktop_update_succeeded
 from heinzel.kernel._logging import JsonFormatter, log_event
 from heinzel.modules.system.client import open_updater_file, private_directory
 from heinzel.modules.system.updater.api import Activity, AutoUpdateStatus, Schedule, StateFiles
+from heinzel.services.core._desktop_app import BUNDLE_NAME, SYSTEM_APPLICATIONS
+from heinzel.services.core._desktop_update_failure import UPDATE_FAILED
 from heinzel.services.core._error_kind import broke
 from heinzel.services.install._channels import without_app
 
@@ -132,6 +135,15 @@ def log_tail(folder: Path) -> str:
     return "".join(f"{line}\n" for line in shown)
 
 
+def _stamp(path: Path) -> tuple[int, int] | None:
+    """Which file lies at `path` and when it was written; None when there is none."""
+    try:
+        info = path.stat()
+    except OSError:
+        return None
+    return info.st_ino, info.st_mtime_ns
+
+
 class AutoUpdater(Schedule):
     """The update plan of one `hz ui serve` server, on the client context's guarded state folder."""
 
@@ -152,6 +164,22 @@ class AutoUpdater(Schedule):
         self._app_behind = AppBehind(folder)
         self._app_overdue: str | None = None
         """The version of the open app that stays behind for days, until a person has read that."""
+
+    def facts(self) -> object:
+        """What the windows show of updates, only to compare: they ask again when it differs. Read every second.
+
+        The plan as it is, and the files that `/update-status` reads, by their stamp: the installed tool, the Mac app,
+        its new release and its last failed update.
+        """
+        home = Path.home()
+        apps = [folder / BUNDLE_NAME / "Contents/Info.plist" for folder in (SYSTEM_APPLICATIONS, home / "Applications")]
+        files = [Path(sys.prefix) / "uv-receipt.toml", *apps, _desktop_kept.record(), home / UPDATE_FAILED]
+        with self._lock:
+            plan = (self.plan.applying, json.dumps(self.plan.to_json(), sort_keys=True))
+        looked = None if self._looked is None else self._looked[1:]  # not when: that changes with every check
+        said = (self._skips.get("off"), self._error, looked, self._app_overdue, self._stuck, self._stuck_read)
+        latest = ReleaseCache(self._kernel.settings.cache_dir).latest
+        return plan, said, latest, [_stamp(path) for path in files]
 
     def app_says(self, word: AppWord) -> None:
         """What of the app is in use, from its own page: the log's reason why the app stays."""

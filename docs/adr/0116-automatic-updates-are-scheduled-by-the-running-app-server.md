@@ -212,6 +212,13 @@ place (ADR 0047, 0083) and runs whether or not a window is open.
   and leave an option in the receipt. A put-back from the copy needs none of it, for the copy has the compiled files.
 - The plan (what is pending, the apply time, postponements, the last failure and its message, a refused update)
   lives in the server and is saved under the state folder, so it survives a restart.
+- **A quiet app is quiet** (amended 23 Dec). Every window asked for the plan every two seconds, the Mac app for the
+  update facts as well: 300 requests in five minutes, seen or not, most of what an idle page asked. Now hz says on the open
+  notice stream (ADR 0041) when something of it changed, looking once a second, and the windows ask at once then. They
+  ask every two seconds only while an update, a countdown or a restart is under way or a person asked for one in the last two
+  minutes, otherwise every 30 seconds in view and every 60 hidden, and at once when the window comes into view or wakes. A
+  window that did not hear hz say so on its stream, or hears nothing on it for 40 seconds, asks every two seconds as
+  before, so no countdown passes unseen.
 - **Two servers on one state folder.** Every change to the plan reads the state file, changes it and writes it back
   under an exclusive `flock` (`auto-update.lock`), so one server's postpone and another's dismissal both stay; no
   last writer wins. Applying takes a second lock (`auto-update-apply.lock`) held until the process is replaced; a
