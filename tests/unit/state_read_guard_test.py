@@ -157,6 +157,7 @@ ALLOWED: dict[tuple[str, str], str] = {
     ("services/ai/_models.py", "_kept"): CACHE,
     ("services/ai/_models.py", "_unanswered"): PURE_READ,
     ("services/core/_desktop_update_failure.py", "_write"): WHOLE,
+    ("services/core/_done_notes.py", "DoneNotes.settle"): LINES,
     ("services/core/_desktop_update_failure.py", "desktop_update_failure"): WHOLE,
     ("services/core/_desktop_update_promise.py", "promise_update_on_quit"): WHOLE,
     ("services/core/_github_limit.py", "waits_until"): CACHE,
