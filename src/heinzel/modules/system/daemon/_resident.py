@@ -76,6 +76,8 @@ RESIDENT_INTERVAL_MINUTES = 1
 SUPERVISOR_LOCK = "supervisor.lock"
 RESUME_REQUESTS = "resume-requests.json"
 KEEPING_LABELS = {"org:calendar-reminders": "Calendar reminders"}
+PROOF_LOOK = 1.0
+"""Seconds between two looks whether the proof of a new version's start is done (`StartProof`)."""
 """Plain words for why the service keeps running, by resident task (e9g0); others show their id."""
 
 
@@ -325,13 +327,14 @@ class ResidentService:
             scheduler.request_drain()
             stop.set()
 
-        attested = not manager_bound
+        proof = StartProof(self, held) if manager_bound else None
         count = 0
         with Wakeups(drain) as wakeups:
             try:
                 while not stop.is_set() and (loops is None or count < loops):
-                    attested = attested or self._attest_start()
                     delay = self._loop_once(scheduler, started, manager_bound=manager_bound)
+                    if proof is not None:  # beside the jobs, never before the first one
+                        proof, delay = (None, 0.0) if proof.settled() else (proof, min(delay, PROOF_LOOK))
                     count += 1
                     if loops is not None and count >= loops:
                         break
@@ -445,16 +448,23 @@ class ResidentService:
             starts=starts,
         )
 
-    def _attest_start(self) -> bool:
-        """Complete a pending handover as a manager-bound tick did; False while a lifecycle writer is busy."""
+    def observe_start(self) -> tuple[str, str, dict[str, int]] | None:
+        """Read what a pending handover wants to know: the whole tool, twice. Takes no lock, so jobs run meanwhile."""
+        return self._begin_handover_observation()
+
+    def attest_start(self, observed: tuple[str, str, dict[str, int]] | None, *, ticking: bool) -> bool:
+        """Complete a pending handover as a manager-bound tick did; False while a lifecycle writer is busy.
+
+        `ticking`: this process holds the tick lock already, for the jobs it runs.
+        """
         now = self._clock()
         with lock(self.state_dir / "lifecycle.lock") as lifecycle:
             if not lifecycle or not self._clear_after_recovery_locked():
                 return False
-            with lock(self.state_dir / "tick.lock") as tick:
+            with contextlib.nullcontext(enter_result=True) if ticking else lock(self.state_dir / "tick.lock") as tick:
                 if not tick:
                     return False
-                self._settle_handover_locked(self._begin_handover_observation(), now)
+                self._settle_handover_locked(observed, now)
         return True
 
     def _write_heartbeat(
@@ -481,6 +491,32 @@ class ResidentService:
             if type(interval) is int and interval > 0:
                 heartbeat["interval_minutes"] = interval
         write_private(self.state_dir / "heartbeat.json", json.dumps(heartbeat, indent=2) + "\n")
+
+
+class StartProof:
+    """The proof of a new version's start, on a thread beside the jobs (ADR 0169).
+
+    It reads the whole tool, which took 14 seconds on a busy Mac. No job waits for that: what runs them is the code
+    that would be proven, and it runs already. Only the last step, writing down what was seen, takes the locks.
+    """
+
+    def __init__(self, service: "ResidentService", held: Sequence[object]) -> None:
+        """For `service`, whose jobs hold the tick lock while `held` is not empty."""
+        self._service, self._held = service, held
+        self._observed: tuple[str, str, dict[str, int]] | None = None
+        self._thread: threading.Thread | None = None
+
+    def _observe(self) -> None:
+        with contextlib.suppress(Exception):  # nothing observed: settled as such, as a tick did
+            self._observed = self._service.observe_start()
+
+    def settled(self) -> bool:
+        """Whether it is done; the first call starts it, and so comes after the first round of jobs."""
+        if self._thread is None:
+            self._thread = threading.Thread(target=self._observe, name="hz-start-proof", daemon=True)
+            self._thread.start()
+            return False
+        return not self._thread.is_alive() and self._service.attest_start(self._observed, ticking=bool(self._held))
 
 
 @dataclass(frozen=True, slots=True)
