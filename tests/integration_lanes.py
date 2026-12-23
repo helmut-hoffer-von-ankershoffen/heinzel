@@ -7,6 +7,10 @@ holds every file's measured worker-seconds per platform (scripts/lane_costs.py w
 files go heaviest first to the cheapest lane (longest processing time first), so every lane costs about the same no
 matter which unrelated file a pull request adds. Standard library only: scripts/lane_costs.py imports it without the
 test environment.
+
+The Linux Test jobs run the unit level as UNIT_LANES sessions (unit-1 and unit-2) cut the same way, by
+tests/unit/lane_costs.toml. A unit test file is small and there are hundreds, so a new one needs no measured cost: it
+counts as the median.
 """
 
 from __future__ import annotations
@@ -18,8 +22,10 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
 COSTS = ROOT / "tests" / "integration" / "lane_costs.toml"
+UNIT_COSTS = ROOT / "tests" / "unit" / "lane_costs.toml"
 PLATFORMS = ("linux", "macos")
 INTEGRATION_LANES = 4
+UNIT_LANES = 2
 
 # Keep these integration files' existing node IDs and unit-scoped fixtures until they can move together.
 LEGACY_FILES = frozenset(
@@ -36,6 +42,12 @@ def integration_files(root: Path = ROOT) -> list[str]:
     """Every integration test file, relative to tests/, sorted."""
     found = {p.relative_to(root / "tests").as_posix() for p in (root / "tests" / "integration").rglob("*_test.py")}
     return sorted(found | LEGACY_FILES)
+
+
+def unit_files(root: Path = ROOT) -> list[str]:
+    """Every unit test file, relative to tests/, sorted."""
+    found = {p.relative_to(root / "tests").as_posix() for p in (root / "tests" / "unit").rglob("*_test.py")}
+    return sorted(found - LEGACY_FILES)
 
 
 def platform_name(platform: str = sys.platform) -> str:

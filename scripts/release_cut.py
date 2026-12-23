@@ -340,6 +340,13 @@ def verify(root: Path, tag: str, base: str, channels: str = "") -> str:
 UNREADABLE = (subprocess.SubprocessError, OSError, ValueError, KeyError, TypeError)
 
 
+def cause(exc: BaseException) -> str:
+    """The kind of a failed read and, when GitHub or gh said something, these words on one line."""
+    stated = exc.stderr if isinstance(exc, (subprocess.CalledProcessError, subprocess.TimeoutExpired)) else None
+    words = script("release_base").candidate_module().one_line(stated)
+    return f"{type(exc).__name__}: {words[:300]}" if words else type(exc).__name__
+
+
 def candidate_only(tag: str, channels: str = "") -> None:
     """A cut makes release candidates only; a final tag keeps the release pull request path.
 
@@ -449,7 +456,7 @@ def ruleset_gaps(read: Callable[[str], Any], tag: str) -> tuple[list[str], set[t
         granted = tag_credits(rulesets)
         return branch_gaps(read, rulesets, tag) + tag_gaps(granted, tag_pattern(tag)), granted
     except UNREADABLE as exc:
-        return [f"the rulesets cannot be read ({type(exc).__name__})"], set()
+        return [f"the rulesets cannot be read ({cause(exc)})"], set()
 
 
 def admitted(read: Callable[[str], Any], environment: str) -> set[tuple[str, str]]:
@@ -469,11 +476,11 @@ def environment_gaps(read: Callable[[str], Any], granted: set[tuple[str, str]], 
         if admitted(read, RELEASE_ENVIRONMENT) != {("main", "branch")}:
             missing.append(f"environment {RELEASE_ENVIRONMENT} does not admit branch main only")
     except UNREADABLE as exc:
-        missing.append(f"environment {RELEASE_ENVIRONMENT} cannot be read ({type(exc).__name__})")
+        missing.append(f"environment {RELEASE_ENVIRONMENT} cannot be read ({cause(exc)})")
     try:
         tags = sorted(name for name, kind in admitted(read, SIGNING_ENVIRONMENT) if kind == "tag")
     except UNREADABLE as exc:
-        return [*missing, f"environment {SIGNING_ENVIRONMENT} cannot be read ({type(exc).__name__})"]
+        return [*missing, f"environment {SIGNING_ENVIRONMENT} cannot be read ({cause(exc)})"]
     if not any(covers(f"refs/tags/{name}", wanted) for name in tags):
         missing.append(f"environment {SIGNING_ENVIRONMENT} does not admit tag {wanted.removeprefix('refs/tags/')}")
     missing += [
@@ -582,7 +589,7 @@ def cliff_requirement(lock: str) -> str:
 
 # ------------------------------------------------------------------------------------------------ command line
 def github() -> tuple[Callable[[str], Any], Callable[[int], bytes]]:
-    """The read-only GitHub readers of the release scripts (`gh api`, retried on a server error)."""
+    """The read-only GitHub readers of the release scripts (`gh api`, asked again unless GitHub clearly says no)."""
     command = script("release_base").candidate_module().command
 
     def read(path: str) -> Any:  # noqa: ANN401 - GitHub JSON that each reader validates
@@ -592,6 +599,12 @@ def github() -> tuple[Callable[[str], Any], Callable[[int], bytes]]:
         return bytes(command(["gh", "api", f"repos/{REPOSITORY}/actions/artifacts/{artifact}/zip"]))
 
     return read, download
+
+
+def fetch(root: Path, *refs: str) -> None:
+    """Fetch `refs` from origin, no tags; repeated like the other reads of GitHub, a tool error when it fails."""
+    command = script("release_base").candidate_module().command
+    command(["git", "-C", str(root), "fetch", "--quiet", "--no-tags", "origin", *refs], timeout=60)
 
 
 def tags(root: Path) -> list[str]:
@@ -620,12 +633,8 @@ def run_plan(args: argparse.Namespace) -> int:
         )
         # main as it is now (the base may be newer than the checkout's main after the wait: Publish's rule needs it on
         # origin/main) and every release branch (a leftover branch counts as a taken number).
-        git(
+        fetch(
             args.root,
-            "fetch",
-            "--quiet",
-            "--no-tags",
-            "origin",
             base.sha,
             "+refs/heads/main:refs/remotes/origin/main",
             "+refs/heads/release/*:refs/remotes/origin/release/*",

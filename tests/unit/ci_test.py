@@ -35,7 +35,8 @@ pytestmark = pytest.mark.unit
 
 REPO = Path(__file__).resolve().parents[2]
 INTEGRATION_CELLS = ["integration-1", "integration-2", "integration-3", "integration-4"]
-TEST_CELLS = ["unit", *INTEGRATION_CELLS]
+UNIT_CELLS = ["unit-1", "unit-2"]
+TEST_CELLS = [*UNIT_CELLS, *INTEGRATION_CELLS]
 
 
 @lru_cache(maxsize=64)
@@ -187,8 +188,11 @@ NOT_MAKE = {  # workflow: {start of the step's command: why}
         "gh workflow run channel-file.yml": "starts the signed channel file, which has the key, as a run of its own",
         '[[ "$VERSION" =~': "refuses a tail off main, of no X.Y.Z, or of a release that is not published",
         'runs="$(gh run list': "dispatches a failed tail again, up to three runs a version",
-        'if curl -fsS -o /dev/null "https://pypi.org': "dispatches PyPI on the tag unless the version is there",
+        'read -r before status < <(gh run list -R "$GITHUB_REPOSITORY" -w pypi.yml': (
+            "dispatches PyPI on the tag unless the version is there or its upload still runs"
+        ),
         'if gh release view "app-v': "dispatches the standard app composition unless it exists",
+        'if [ -n "$PYPI_RUN" ]': "awaits an rc's upload, then proves PyPI serves its wheel, by the two scripts below",
         "uv run --no-project --frozen --no-build --python 3.15 python scripts/release_chain.py": (
             "one tail step of the release chain, reading GitHub first"
         ),
@@ -199,6 +203,7 @@ NOT_MAKE = {  # workflow: {start of the step's command: why}
         "uv run --no-project --frozen --no-build --python 3.15 python -I scripts/release_status.py": (
             "writes the audit record release-record.json and attaches it to the release"
         ),
+        "gh workflow run release-page.yml": "starts the page's run, which may write releases, as a run of its own",
     },
     "release-ios.yml": {
         "python3 -I scripts/pypi_release.py checkout": (
@@ -312,10 +317,23 @@ NOT_MAKE = {  # workflow: {start of the step's command: why}
         "uv run --no-build --frozen --script scripts/source_review.py": "the guard and the tool-free review",
         ': "source-review final identity"': "rechecks the pull request and the protected ref on a fresh runner",
     },
+    "moved-clock.yml": {
+        "python3 -I scripts/moved_clock.py": "keeps the one issue",
+        "uv run --frozen --no-sync --no-build python scripts/ci_node.py": "selects the locked Node, as ci.yml does",
+        "uv run --frozen --no-sync --no-build python scripts/moved_clock.py run": (
+            "moves the clock of a disposable machine, which no make target may do on a person's"
+        ),
+    },
     "channel-file.yml": {
         "mkdir work": "reads the newest Beta and Dev from the published releases and the file online now",
         'test -n "$CHANNEL_KEY"': "signs the content with the environment's key, which no make target may see",
         "gh release view channels": "replaces the signed file at its fixed address",
+        "gh workflow run release-page.yml": "starts the page's run, which may write releases, as a run of its own",
+    },
+    "release-page.yml": {
+        "uv run --no-project --frozen --no-build --python 3.15 python -I scripts/release_page.py": (
+            "hides superseded candidates from the release page that installed versions read"
+        ),
     },
     "accept-build.yml": {
         'stage="$(python3 -I scripts/release_stage.py github': "names the build and verifies its wheel's provenance",
@@ -1900,7 +1918,7 @@ def test_mac_unit_and_integration_run_by_event_and_ci_ok_waits_for_changes(event
     outputs = {"full_ci": str(full_ci).lower(), "lane": "linux" if event == "push" else "all"}
     assert _mac_runs("macos-tests", event, outputs) is runs
     recipe = (REPO / "Makefile").read_text(encoding="utf-8").split("\ntest-parallel:", 1)[1].split("\n\n", 1)[0]
-    assert "-m '($(TEST_LEVELS)) and not perf'" in recipe
+    assert "-m '($(if $(UNIT_HALF),unit,$(TEST_LEVELS))) and not perf'" in recipe
     assert "--session-timeout=420" in recipe  # integration shards retained their existing cap
     assert {"changes", "build", *MAC_JOBS} <= set(_ci_jobs()["ci-ok"]["needs"])
 
@@ -2061,6 +2079,7 @@ def test_the_test_matrix_keeps_the_whole_output_of_a_failure():
         ("Darwin", "integration", ["420"] * 4, None),
         ("Linux", "unit", ["420"], "420"),
         ("Linux", "integration", ["420"] * 4, "420"),
+        *(("Linux", cell, ["420"], "420") for cell in UNIT_CELLS),
         *(("Linux", cell, ["420"], "420") for cell in INTEGRATION_CELLS),
     ],
 )
@@ -2070,8 +2089,10 @@ def test_only_macos_unit_gets_a_longer_test_parallel_budget(host, level, session
     assert re.findall(r"STEP_TIMEOUT=(\d+)", plan) == ([step_timeout] if step_timeout else [])
     # Integration: the four lanes cut by measured cost (tests/integration_lanes.py), one session each (bead 4okm1).
     lanes = re.findall(r"--integration-half=(\d) --integration-shards=(\d)", plan)
-    whole = {"unit": [], "integration": ["1", "2", "3", "4"]}
+    whole = {"unit": [], "integration": ["1", "2", "3", "4"], **{cell: [] for cell in UNIT_CELLS}}
     assert lanes == [(lane, "4") for lane in whole.get(level, [level[-1]])]
+    halves = re.findall(r"-m '\(unit\) and not perf' --unit-half=(\d)", plan)
+    assert halves == ([level[-1]] if level in UNIT_CELLS else [])
     assert plan.count("(integration) and not perf") == len(lanes)
     # Without it one worker got all 44 slow tests of one file, and the other three waited two minutes for it.
     assert plan.count("--maxschedchunk=8") == len(lanes)
@@ -2083,16 +2104,17 @@ def test_only_macos_unit_gets_a_longer_test_parallel_budget(host, level, session
         ("false", "[]", TEST_CELLS),
         ("", "", TEST_CELLS),
         ("false", '[{"os":"macos-latest"}]', TEST_CELLS),  # a push to main
-        ("true", "[]", ["unit"]),  # a release bump alone on a base whose main run passed every cell
+        ("true", "[]", UNIT_CELLS),  # a release bump alone on a base whose main run passed every cell
     ],
 )
-def test_every_integration_lane_has_its_own_linux_cell(monkeypatch, release_only, lane_exclude, cells):
+def test_every_lane_and_half_has_its_own_linux_cell(monkeypatch, release_only, lane_exclude, cells):
     """A lane without a cell would be tests that never run, and CI OK sees the matrix only as one result."""
     monkeypatch.syspath_prepend(str(REPO))
     from scripts import main_schedule_policy
     from tests import integration_lanes
 
     assert len(INTEGRATION_CELLS) == integration_lanes.INTEGRATION_LANES
+    assert len(UNIT_CELLS) == integration_lanes.UNIT_LANES
     test = _ci_jobs()["test"]
     context = {
         "needs.changes.outputs.release_only": release_only,
@@ -2487,7 +2509,7 @@ def test_every_event_tests_only_python_3_15(event, expected):
     probe = next(step for step in test["steps"] if step.get("run") == "make linux-user-manager-proof")
     assert probe["if"] == (  # a cell every pull request runs, once
         "needs.changes.outputs.affected != 'true' && "
-        "(matrix.os == 'ubuntu-24.04' && matrix.python == '3.15' && matrix.levels == 'unit')"
+        "(matrix.os == 'ubuntu-24.04' && matrix.python == '3.15' && matrix.levels == 'unit-1')"
     )
     assert test["strategy"]["matrix"]["levels"] == TEST_CELLS  # Linux shards by level and lane under the cap
 
@@ -3070,6 +3092,7 @@ DIRECT_REQUIRED = [
     "local-plugin-plan",
     "consumer-plan",
     "consumer-check",
+    "plugins-browser",
     "quarantine-registry",
 ]
 
@@ -3139,7 +3162,7 @@ def test_pull_requests_do_not_wait_for_lint_before_the_template_job_and_never_st
 MACOS_JOBS = MAC_JOBS
 LINUX_ONLY_JOBS = (
     "setup", "test", "e2e", "electron", "lint", "audit", "coverage", "perf", "site-tests", "template", "core-wheel",
-    "local-plugin-plan", "consumer-plan",
+    "local-plugin-plan", "consumer-plan", "plugins-browser",
     "release-candidate-source",
 )  # fmt: skip
 MAIN_MACOS_GROUP = "ci-main-macos"
@@ -3307,6 +3330,7 @@ _OFF = {
     "MACOS_FULL": "false",
     "APPLE_BUILD": "false",
     "CONTRACTS": "false",
+    "PLUGINS_BROWSER": "false",
     "PLUGIN_PATHS": "false",
 }
 _PROSE = {**_OFF, "SITE_ONLY": "true", "CORE": "true", "PLUGINS": "False"}
@@ -4034,7 +4058,8 @@ def _release_selection(release_only: str) -> dict[str, dict[str, str]]:
     changes = {
         "full_ci": "true", "lane": "all", "core": "true", "site_only": "false", "surface_only": "false",
         "upgrade": "true", "macos_full": "true", "apple_build": "true", "notifier": "true", "electron": "true",
-        "full_matrix": "true", "full_release": "true", "contracts": "true", "plugins": "false", "focused_mode": "",
+        "full_matrix": "true", "full_release": "true", "contracts": "true", "plugins_browser": "true",
+        "plugins": "false", "focused_mode": "",
         "homepage_only": "false", "apple_only": "false", "release_only": release_only,
     }  # fmt: skip
     return {"changes": changes}
@@ -4064,9 +4089,9 @@ def test_a_focused_release_candidate_runs_exactly_the_focused_inventory(release_
         return
     assert runs == FOCUSED_RELEASE_RUNS | {"ci-ok"}
     success = {name for name, state in candidate.focused_jobs("pull_request").items() if state == "success"}
-    # The quarantine registry is judged with its lane (release_candidate.quarantine_lane), the test cell by name.
+    # The quarantine registry is judged with its lane (release_candidate.quarantine_lane), the test cells by name.
     named = {jobs[name].get("name", name) for name in runs} - {jobs["test"]["name"], candidate.QUARANTINE_REGISTRY}
-    assert named | {candidate.UNIT_CELL} == success
+    assert named | candidate.UNIT_CELLS == success
     exclude = jobs["test"]["strategy"]["matrix"]["exclude"]
     assert 'needs.changes.outputs.release_only == \'true\' && \'[{"levels":"integration-1"},' in exclude
     # The Mac apps job keeps its CLI end-to-end suite, the app builds and the archive Publish promotes.

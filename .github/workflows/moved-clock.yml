@@ -1,0 +1,85 @@
+name: Moved clock
+
+# Which tests pass today and will fail in 2, 40 or 400 days (scripts/moved_clock.py)? A sample file with a date in it
+# turned every head red one afternoon, though nobody had changed anything (23 December 2026).
+# Once a day, never on a pull request: the merge queue waits for every check it finds on a head, required or not. A new
+# sample is found the same night, two days ahead. A finding is a warning, and one issue, which closes itself when
+# nothing is left.
+
+on:
+  schedule:
+    - cron: "53 1 * * *"
+  workflow_dispatch:
+
+permissions: {}
+
+concurrency:
+  group: moved-clock-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  clock:
+    name: ${{ matrix.days }} days later (${{ matrix.level }})
+    runs-on: ubuntu-24.04
+    timeout-minutes: 75
+    permissions:
+      contents: read
+    strategy:
+      fail-fast: false
+      matrix:
+        days: [2, 40, 400]
+        level: [unit, integration]
+    env:
+      UV_NO_SYNC: "1"
+      HZ_DISPOSABLE_CLOCK: "1" # this machine is thrown away: its clock may be moved
+      PARALLEL_WORKERS: ${{ matrix.level == 'unit' && '3' || '4' }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: ./.github/actions/setup-uv
+        with:
+          enable-cache: true
+          cache-dependency-glob: uv.lock
+          save-cache: false
+          python-version: "3.15"
+      - name: Install dependencies with the verified PyYAML compatibility build (no 3.15 wheel)
+        run: |
+          uv sync --frozen --no-build --no-dev --group test --group build --no-install-package pyyaml
+          bash scripts/bootstrap-pyyaml.sh
+      - name: Select the locked wheel Node without executing it
+        run: uv run --frozen --no-sync --no-build python scripts/ci_node.py
+      - name: Run the level with the clock moved on, and what fails also today
+        env:
+          DAYS: ${{ matrix.days }}
+          LEVEL: ${{ matrix.level }}
+        run: uv run --frozen --no-sync --no-build python scripts/moved_clock.py run "$DAYS" "$LEVEL"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: moved-clock-${{ matrix.days }}-${{ matrix.level }}
+          path: reports/moved-clock/${{ matrix.days }}-${{ matrix.level }}.json
+          if-no-files-found: error
+          retention-days: 14
+
+  report:
+    name: Keep the one issue
+    needs: clock # all six runs, or nothing is known
+    if: github.repository == 'helmut-hoffer-von-ankershoffen/heinzel' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    permissions:
+      contents: read
+      issues: write # the one issue that names the tests
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          pattern: moved-clock-*
+          merge-multiple: true
+          path: reports/moved-clock
+      - name: Open, update or close the issue
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: python3 -I scripts/moved_clock.py report reports/moved-clock/*.json

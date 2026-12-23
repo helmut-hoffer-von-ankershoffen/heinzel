@@ -22,9 +22,11 @@ browser, Electron, release acceptance) and its limits.
   owner's switch `SELF_HOSTED_MAC=off` sends everything to hosted runners.
 - `runs-on` is the routing expression in `tests/_mac_runner.py`. CI jobs ask for `self-hosted` + `heinzel-mac-ci`, which
   every host registers; release jobs for `self-hosted` + `heinzel-mac`, which only a host allowed to run them registers
-  (owner, 2026-12-11: the Mac mini, the Mac mini Pro and the MacBook Air). The long jobs `macos-web` and
-  `macos-supervised` also ask for `heinzel-mac-fast`, which the slower Air does not register, while the variable
-  `MAC_FAST_LABEL` is `on`. Host labels such as `mini-pro` are for diagnostics only.
+  (owner, 2026-12-11: the Mac mini, the Mac mini Pro and the MacBook Air). The hosts give a freed machine to a waiting
+  release job first, so a release's own Mac acceptance shards ask for `heinzel-mac` too; those of a pull request's dry
+  run are CI jobs. The long jobs `macos-web` and `macos-supervised` also ask for `heinzel-mac-fast`, which the slower
+  Air does not register, while the variable `MAC_FAST_LABEL` is `on`. Host labels such as `mini-pro` are for diagnostics
+  only.
 - Jobs with signing or publishing secrets (`publish.yml`, `release-ios.yml`) run there only for a push or an owner
   dispatch on `main` or a `v*` tag of this repository, never for a pull request. The secrets stay in protected
   environments, the signing identity goes into a temporary keychain, and the VM is destroyed after the job.
@@ -59,6 +61,10 @@ browser, Electron, release acceptance) and its limits.
   change without a Mac-relevant path runs none.
 - The macOS-specific tests start for a path of `[select] macos` or `mac_python_paths`, the Apple build for one of
   `[select] apple_paths`.
+- `Plugins in the browser` runs the browser tests of the standard app's plugins on the pull request's wheel when the web
+  app, the web server or the plugin interface changed: what the composition runs after publishing. The plugins come from
+  the pinned heinzel-plugins commit, the same as the Consumer jobs'. When a plugin's own test is what is outdated, ship
+  that test in heinzel-plugins first, then move the pin (`ci.yml`, three times, and `CONSUMERS_PLUGINS_REF`).
 - `CI OK` passes a job the selection skipped and fails on a selected job that failed, was cancelled or did not run. It
   names a job no runner took as abandoned: an infra failure.
 - A test the selection misses fails on main: fix the selection with that fix (`tests/unit/ci_focus_test.py`).
@@ -72,9 +78,9 @@ browser, Electron, release acceptance) and its limits.
 - Required to merge: `CI OK` from GitHub Actions and `SonarCloud Code Analysis` from the Sonar integration.
 - An ordinary full pull request run counts by its latest attempt, up to the third: every job passed in it or is kept from
   the attempt it passed in, `CI OK` ran last, and the coverage comes from the executions that count.
-- `ci.yml` tests on Linux in five `Test` jobs side by side: unit and the four integration lanes (`integration-1` to
-  `integration-4`, `make test-parallel TEST_LEVELS=integration-1`), cut by each file's measured cost
-  (`tests/integration/lane_costs.toml`), each one session of at most 7 minutes. A lane that fails, is cancelled or hits
+- `ci.yml` tests on Linux in six `Test` jobs side by side: two unit halves (`unit-1`, `unit-2`) and the four integration
+  lanes (`integration-1` to `integration-4`, `make test-parallel TEST_LEVELS=integration-1`), cut by each file's measured
+  cost (`lane_costs.toml` of the level), each one session of at most 7 minutes. A lane that fails, is cancelled or hits
   its limit makes `CI OK` red. A lane near 7 minutes needs cheaper tests or new costs, not a higher limit.
 - `ci.yml`: three `Coverage tests` jobs (`make test-cover`) measure a full run; the `Coverage` job combines them
   (`make coverage-combine`), fails unless all three passed and alone judges 90 percent. `Coverage floor`
@@ -95,6 +101,9 @@ browser, Electron, release acceptance) and its limits.
   - SonarCloud down or slow: red, and nothing goes around it. Wait, then rerun the failed jobs. A final is cut only
     from a main commit whose first attempt was green: cut from the next main commit.
   - A pull request opened with the workflow's own token starts no run and has no scan: close and reopen it as a person.
+- `moved-clock.yml` (`scripts/moved_clock.py`): once a day runs the unit and integration level 2, 40 and 400 days
+  ahead and names the tests that fail only then, as warnings and in the one issue "Tests that will fail on another day".
+  Never on a pull request: the merge queue waits for every check on a head, also one that nothing requires.
 - `update-prs.yml`: core keeps tested PR heads for the merge queue; plugin repositories update behind branches and
   approve the resulting CI runs. Closed code-scanning threads are resolved in both.
 - `acceptance.yml`: `contents: read`, no secrets, publishes nothing; uploads `result.json`, which promotion reads. A
@@ -109,12 +118,16 @@ browser, Electron, release acceptance) and its limits.
   `cut_sha` replans that cut and prints plan, gate and candidate verdict. Built for later: cut on a first-attempt green
   main tip, candidate CI (full, at most 3 attempts), merge as the owner only if main has not moved, tag and Publish. The
   schedule does nothing unless `vars.AUTO_CUT` is `true`, which the owner decided against.
-- `release-tail.yml` ("Release tail", core only): everything after the tag of a final or a candidate: compose at the
-  wheel asset, PyPI, the sharded `acceptance.yml` on both OSes, the verdict, the marker `acceptance.json`, then, for a
-  final, Latest. One concurrency group per version, so tails overlap; a marker waits until every older release is
-  terminal. **A verdict counts only from a run's first attempt: repeat acceptance by a new dispatch, never by a rerun.**
-  A rejected marker is replaced only by a person's dispatch from a main that moved since and accepts the same wheel
-  and profile; the rejection stays as `acceptance-run-RUN.json`.
+- `release-tail.yml` ("Release tail", core only): everything after the tag of a final or a candidate: PyPI, compose at
+  the wheel asset (an rc's app is composed beside the upload and published only once PyPI serves that wheel), the
+  sharded `acceptance.yml` on both OSes, the verdict, the marker `acceptance.json`, then, for a final, Latest. One
+  concurrency group per version, so tails overlap; a marker waits until every older release is terminal.
+  **A verdict counts only from a run's first attempt: repeat acceptance by a new dispatch, never by a rerun.** A
+  rejected marker is replaced only by a person's dispatch from a main that moved since and accepts the same wheel and
+  profile; the rejection stays as `acceptance-run-RUN.json`.
+- `release-page.yml` ("Release page", core only, `scripts/release_page.py`): after an accepted release it turns
+  superseded candidates into drafts, so that installed versions, which read only the first page of the public list, find
+  Stable there. A dispatch by hand is safe: it hides nothing while the page fits.
 - `release-rerun.yml`: reruns failed jobs: on any branch, on attempts 1 and 2, a job no runner took or a failed fetch; on
   main, once, a stray failure of at most two jobs; on a release candidate, once, a known flake
   (`.github/known-flakes.toml`).

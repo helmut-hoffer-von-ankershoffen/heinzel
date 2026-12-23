@@ -82,6 +82,7 @@
     "Performance tests": "perf",
     "Plugin SDK candidate": "core-wheel",
     "Plugin template": "template",
+    "Plugins in the browser": "plugins-browser",
     "Public contract consumers": "consumer-plan",
     "Quarantine registry": "quarantine-registry",
     "Release candidate source": "release-candidate-source",
@@ -99,7 +100,8 @@
     "Test (ubuntu-24.04, Python 3.15, integration-2)": "test",
     "Test (ubuntu-24.04, Python 3.15, integration-3)": "test",
     "Test (ubuntu-24.04, Python 3.15, integration-4)": "test",
-    "Test (ubuntu-24.04, Python 3.15, unit)": "test",
+    "Test (ubuntu-24.04, Python 3.15, unit-1)": "test",
+    "Test (ubuntu-24.04, Python 3.15, unit-2)": "test",
     "Upgrade in place (published to candidate, Linux)": "upgrade",
     "macOS apps and CLI end-to-end": "macos-apps",
     "macOS smoke": "macos-smoke",
@@ -303,6 +305,9 @@
     "Plugin template": [
       "Run make template-test AUDIT=1"
     ],
+    "Plugins in the browser": [
+      "Test the standard app's plugins in the browser against this core"
+    ],
     "Public contract consumers": [
       "Check out this exact core revision's bootstrap action",
       "Run make plan CONTRACT=core:plugin-api@1 CORE=\"$(realpath candidate/*.whl)\" > plan.json"
@@ -329,10 +334,15 @@
       "Install Python 3.15 dependencies with the verified PyYAML compatibility build",
       "Unit and integration tests (unit first, 4 workers, stop at the first failure)"
     ],
-    "Test (ubuntu-24.04, Python 3.15, unit)": [
+    "Test (ubuntu-24.04, Python 3.15, unit-1)": [
       "Install Python 3.15 dependencies with the verified PyYAML compatibility build",
       "Select the locked wheel Node without executing it",
       "Inspect the Linux user manager without starting services",
+      "Unit and integration tests (unit first, 4 workers, stop at the first failure)"
+    ],
+    "Test (ubuntu-24.04, Python 3.15, unit-2)": [
+      "Install Python 3.15 dependencies with the verified PyYAML compatibility build",
+      "Select the locked wheel Node without executing it",
       "Unit and integration tests (unit first, 4 workers, stop at the first failure)"
     ],
     "Upgrade in place (published to candidate, Linux)": [
@@ -412,5 +422,5 @@
     "macOS smoke"
   ],
   "workflow": ".github/workflows/ci.yml",
-  "workflow_sha256": "62e0ee0713a61347473b5df24b38d70b3224cb919e675045879917276584e0a8"
+  "workflow_sha256": "577b672d72728e0c53174354f7cf605273524d0369a6a4aab6c7aaf45cbcfc70"
 }

@@ -923,6 +923,22 @@ def test_the_apple_build_follows_its_own_selector_and_defaults_to_macos_full(foc
         focused_gate.selected_pr_inventory({**SELECTED, "notifier": True, "full_matrix": True, "apple_build": False})
 
 
+def test_the_plugins_browser_tests_follow_the_consumers_unless_the_web_app_alone_selects_them(focused_gate):
+    # Printed only when it differs from contracts: a selector log without it reads as before.
+    browser, consumers = "Plugins in the browser", "Public contract consumers"
+    inventory = focused_gate.selected_pr_inventory(SELECTED)
+    assert (inventory[browser], inventory[consumers]) == ("success", "success")
+    quiet = {**SELECTED, "contracts": False}
+    inventory = focused_gate.selected_pr_inventory(quiet)
+    assert (inventory[browser], inventory[consumers]) == ("skipped", "skipped")
+    web = {**quiet, "plugins_browser": True}
+    assert focused_gate.selector_output(selector_log(web).encode()) == web
+    inventory = focused_gate.selected_pr_inventory(web)
+    assert (inventory[browser], inventory[consumers]) == ("success", "skipped")
+    with pytest.raises(focused_gate.CandidateError, match="selector output"):
+        focused_gate.selector_output(selector_log({**quiet, "plugins_browser": False}).encode())
+
+
 INTEGRATION_SELECTED = {**SELECTED, "notifier": True, "full_matrix": True}
 
 
@@ -1050,7 +1066,7 @@ def test_selected_inventory_follows_each_selector(focused_gate):
     assert ordinary["Upgrade in place (published to candidate, Linux)"] == "success"
     assert {name: result for name, result in ordinary.items() if name.startswith("Test (")} == {
         f"Test (ubuntu-24.04, Python 3.15, {level})": "success"
-        for level in ("unit", "integration-1", "integration-2", "integration-3", "integration-4")
+        for level in ("unit-1", "unit-2", "integration-1", "integration-2", "integration-3", "integration-4")
     }
     release = focused_gate.selected_pr_inventory({**SELECTED, "release": True, "upgrade": False})
     assert release == {**focused_gate.expected_jobs("pull_request"), "Release candidate source": "skipped"}
