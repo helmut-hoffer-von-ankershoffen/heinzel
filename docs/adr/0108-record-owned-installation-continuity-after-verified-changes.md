@@ -124,8 +124,8 @@ respect the person's current installation without inventing publisher trust or e
   started another way asks the doctor as soon as it answers, instead of after a minute. Both take a change for
   left only when its process has provably ended, or its scope has for 30 minutes. When hz alone is killed, its uv works
   on and replaces files: so the token names the process group as well, and when its process was born, and the change goes
-  on as long as anything that process started does. What else is in the group, such as a script that called hz, or a
-  later group with the same number holds nothing (amended 23 Dec). Selections read before the lifecycle lock are compared again inside the lock before uv; a
+  on as long as anything that process started does, a quarter of an hour at most. What else is in the group, such as
+  a script that called hz, or a later group with the same number holds nothing (amended 23 Dec). Selections read before the lifecycle lock are compared again inside the lock before uv; a
   changed receipt is reported for explicit review rather than retried with stale requirements.
   Automatic release decisions first compare host-inspected installed core version with the version in the running
   process; a mismatch requires a reload. The generation is checked again under the lifecycle lock before uv,

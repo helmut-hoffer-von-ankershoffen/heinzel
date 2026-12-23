@@ -227,7 +227,7 @@ class ToolSnapshot:
             snapshot._fill(content, expected)
         except OSError as exc:
             snapshot._forget_partial()
-            copy_failed(exc, needed, prefix)
+            copy_failed(exc, needed)
         except BaseException:
             snapshot._forget_partial()
             raise

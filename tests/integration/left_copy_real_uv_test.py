@@ -63,7 +63,14 @@ class Dead:
             continuity_fingerprint=tool.startup_fingerprint,
         )
         self.daemon._write_state("mutation-pending.json", mutation_record("a" * 64, gone.pid, host_boot()[0]))
-        self.updates = UpdateService(tool, None, state=FileInstallationState(self.state), data=self.data)
+        self.working = False
+        self.updates = UpdateService(
+            tool,
+            None,
+            lifecycle=SimpleNamespace(working=lambda: self.working),  # type: ignore[arg-type] - all it is asked here
+            state=FileInstallationState(self.state),
+            data=self.data,
+        )
 
     def install(self, *arguments: str) -> None:
         done = self.tool._runner(["uv", "tool", "install", *arguments, "--with", "heinzel-clock"])
@@ -186,6 +193,19 @@ def test_while_nobody_can_be_asked_a_persons_hz_waits_and_the_updates_own_goes(d
     dead.install("--force", "heinzel==2.0.0")  # the update's own version: it comes again by itself
     assert dead.service_starts() is True
     assert dead.hz() == "heinzel 1.0.0"
+
+
+def test_while_uv_of_the_dead_update_works_on_nobody_touches_the_copy(dead):
+    """The same command again threw the copy away and said "Nothing was changed"; then uv put its hz in without one."""
+    dead.publish("2.0.0")
+    dead.working = True
+    for ask in (dead.updates.recover_change, dead.service_starts):
+        with pytest.raises(InstallationBusyError, match="uv is not done yet, so nothing was changed"):
+            ask()
+    assert dead.left() == [".rollback", "before-update", "mutation-pending.json"]
+    dead.working = False
+    assert dead.service_starts() is True
+    assert dead.left() == []
 
 
 def test_after_a_day_without_an_answer_the_jobs_go_before(dead, monkeypatch):

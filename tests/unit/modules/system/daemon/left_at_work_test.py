@@ -7,12 +7,10 @@ import subprocess
 import sys
 import time
 from contextlib import suppress
-from types import SimpleNamespace
 
 import pytest
 
-from heinzel.modules.system import recover_announced
-from heinzel.modules.system.daemon import DaemonService, DaemonSettings
+from heinzel.modules.system.daemon import DaemonService, DaemonSettings, _installation_lifecycle
 from heinzel.modules.system.daemon import _abandoned_mutation as abandoned
 from heinzel.modules.system.daemon._left_at_work import Process, at_work, born, members
 from heinzel.testing import scaled
@@ -64,9 +62,7 @@ def gone(pid: int) -> None:
 
 
 def test_a_change_goes_on_as_long_as_its_uv_does(service, started):
-    asked = []
-    updates = SimpleNamespace(recover_announced=lambda folder: asked.append(folder.name) or True)
-    kernel = SimpleNamespace(settings=SimpleNamespace(state_dir=service.state_dir.parent))
+    lifecycle = _installation_lifecycle(service)
     hz = started([sys.executable, "-c", HZ, str(service.state_dir / "mutation-pending.json")])
     uv = int(hz.stdout.readline())
     assert not service.change_left()
@@ -74,12 +70,26 @@ def test_a_change_goes_on_as_long_as_its_uv_does(service, started):
     hz.wait(timeout=scaled(10))
     for _ in range(3):
         assert not service.change_left()  # the daemon doesn't touch the tool that uv still changes
-    assert recover_announced(updates, kernel) is False  # nor does a web server that starts
-    assert asked == []
+    assert lifecycle.working()  # nor does another update, or a web server that starts
     gone(uv)
     assert service.change_left()
-    assert recover_announced(updates, kernel) is True
-    assert asked == ["auto-update"]
+    assert not lifecycle.working()
+
+
+@pytest.mark.parametrize("began", ["a moment", "too long", "tomorrow, by a wrong clock"])
+def test_what_hangs_holds_the_jobs_for_a_quarter_of_an_hour_at_most(service, started, began):
+    marker = service.state_dir / "mutation-pending.json"
+    hz = started([sys.executable, "-c", HZ, str(marker)])
+    hz.stdout.readline()
+    hz.kill()
+    hz.wait(timeout=scaled(10))
+    ago = {"a moment": -60, "too long": 0, "tomorrow, by a wrong clock": -86400}[began]
+    at = time.time() - abandoned.WORK_LEFT_FOR.total_seconds() - ago
+    os.utime(marker, (at, at))
+    assert service.change_left() is (began != "a moment")
+    assert service.work_left() is (began == "a moment")
+    left = abandoned._orphan(service.state_dir, service._held_evidence)
+    assert (left and left.reason) == (None if began == "a moment" else abandoned.OVERDUE)  # as the log says it, once
 
 
 def test_a_script_that_called_hz_and_goes_on_holds_nothing(service, started):

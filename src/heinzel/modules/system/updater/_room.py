@@ -27,12 +27,15 @@ class NoCopyError(HeinzelError):
 class NoRoomError(NoCopyError):
     """The disk has too little space for the copy."""
 
-    def __init__(self, needed: int, free: int) -> None:
-        """Say in one sentence what is needed and what is free, in bytes."""
-        need, have = -(-needed // MEGABYTE), free // MEGABYTE
+    def __init__(self, needed: int, free: int | None = None) -> None:
+        """Say in one sentence what is needed and what is free, in bytes; or that the disk ran full on the way."""
+        need = f"{-(-needed // MEGABYTE)} MB"
         super().__init__(
-            f"The disk has too little space for the copy of hz that an update keeps to go back to: {need} MB are "
-            f"needed and {have} MB are free, so nothing was changed."
+            f"The disk ran full while hz was copied to have something to go back to, which takes {need}, so the half "
+            "copy was deleted and nothing was changed."
+            if free is None
+            else f"The disk has too little space for the copy of hz that an update keeps to go back to: {need} are "
+            f"needed and {free // MEGABYTE} MB are free, so nothing was changed."
         )
 
 
@@ -63,7 +66,7 @@ def room_for(tool: Path, left_out: frozenset[str] = frozenset(), beside: int = 0
     return needed
 
 
-def copy_failed(exc: OSError, needed: int, tool: Path) -> NoReturn:
+def copy_failed(exc: OSError, needed: int) -> NoReturn:
     """Tell of a copy that failed and is deleted again in one sentence; `exc` can name every file of the tool.
 
     Raises:
@@ -74,7 +77,7 @@ def copy_failed(exc: OSError, needed: int, tool: Path) -> NoReturn:
     found = _ERRNO.search(str(first))
     number = first.errno if isinstance(first, OSError) else int(found[1]) if found else None
     if number in _FULL:
-        raise NoRoomError(needed, shutil.disk_usage(tool).free) from None
+        raise NoRoomError(needed) from None  # what is free by now, without the half copy, explains nothing
     why = type(exc).__name__ if number is None else os.strerror(number)
     msg = f"There is no copy of hz to go back to, because copying it failed ({why}); nothing was changed."
     raise NoCopyError(msg) from None

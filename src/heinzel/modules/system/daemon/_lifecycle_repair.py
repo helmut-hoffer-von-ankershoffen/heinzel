@@ -42,6 +42,7 @@ from heinzel.modules.system.daemon._abandoned_mutation import (
     ended_half_way,
     needs_reinstall,
     retire_orphan,
+    work_left,
 )
 from heinzel.modules.system.daemon._manager_commands import (
     LAUNCHCTL,
@@ -179,6 +180,10 @@ class LifecycleRepair:
             return False
         with lock(self.state_dir / "lifecycle.lock") as acquired:
             return acquired and ended_half_way(self.state_dir.parent, self._held_evidence)
+
+    def work_left(self) -> bool:
+        """Whether uv of a change whose hz was killed is still at work: until then nobody else touches the tool."""
+        return work_left(self.state_dir.parent, self._orphan_evidence)
 
     def _held_evidence(self) -> "Evidence":
         """What the host says about a marker's owner now, for a caller that holds the lifecycle lock."""

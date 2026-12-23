@@ -102,6 +102,7 @@ def _installation_lifecycle(service: DaemonService) -> DaemonInstallationLifecyc
         mutation=service.mutation_guard,
         busy=service.lifecycle_busy,
         orphaned=lambda: service.orphaned_mutation() is not None,
+        working=service.work_left,
     )
 
 

@@ -237,6 +237,7 @@ def tool(tmp_path, monkeypatch):
     receipt.write_text(receipt.read_text().replace("\n[tool.options]\n", "\n").rstrip("\n") + "\n")
     installation = Installation(Progress(), prefix=receipt.parent, uv=shutil.which("uv"), runner=runner)
     installation.record_startup_state(expected=installation.startup_fingerprint())
+    installation.compile_lists = root / "hz-state/compile-ahead"
     big_release(wheels, "2.0.0")
     daemon = Daemon(receipt.parent, root)
     daemon.start()

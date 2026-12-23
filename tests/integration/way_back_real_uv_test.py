@@ -262,11 +262,14 @@ def test_without_space_for_the_copy_nothing_happens_and_one_sentence_says_why(by
     by_hand.uv()
     with pytest.raises(HeinzelError) as failed:
         by_hand.update()
-    assert re.fullmatch(
+    told = (
         r"The disk has too little space for the copy of hz that an update keeps to go back to: [1-9]\d* MB are needed "
-        r"and \d+ MB are free, so nothing was changed\.",
-        str(failed.value),
+        r"and \d+ MB are free, so nothing was changed\."
+        if seen
+        else r"The disk ran full while hz was copied to have something to go back to, which takes [1-9]\d* MB, so the "
+        r"half copy was deleted and nothing was changed\."
     )
+    assert re.fullmatch(told, str(failed.value))
     assert by_hand.runs == []
     assert {path: path.lstat().st_ctime_ns for path in before} == before
     assert by_hand.starts() == "heinzel 1.0.0"

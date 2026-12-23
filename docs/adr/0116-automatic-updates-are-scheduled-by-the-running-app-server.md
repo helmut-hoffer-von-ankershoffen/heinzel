@@ -205,7 +205,9 @@ place (ADR 0047, 0083) and runs whether or not a window is open.
   every change through uv, by hand or automatic, forward or back, compiles right afterwards what was compiled before
   it, and the modules that are new: beside the sources, and in the cache folder of the supervised web server where it
   keeps its own. Four processes do it before the comparison and the trial start, isolated and without
-  site-packages, so nothing of the tool runs. It is a head start and no condition: after 30 seconds, or on any
+  site-packages, so nothing of the tool runs. Their list is a file, whole before they start, and they take only
+  sources of the tool and end with hz: through a pipe it could be cut off by a kill, at a folder outside the tool.
+  It is a head start and no condition: after 30 seconds, or on any
   failure, the update goes on and Python compiles the rest. uv's own `--compile-bytecode` would compile everything
   and leave an option in the receipt. A put-back from the copy needs none of it, for the copy has the compiled files.
 - The plan (what is pending, the apply time, postponements, the last failure and its message, a refused update)

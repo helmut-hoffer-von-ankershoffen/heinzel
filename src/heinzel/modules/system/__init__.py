@@ -79,6 +79,7 @@ from heinzel.modules.system.updater._trial_check import update_trial_checks
 from heinzel.modules.system.updater._update import UpdateService
 from heinzel.services.install._bytecode import web_cache
 from heinzel.services.install._channels import CANDIDATE_CHANNELS
+from heinzel.services.install._compile_ahead import LISTS as COMPILE_LISTS
 from heinzel.services.install._own_wheel import OwnWheel
 
 
@@ -132,6 +133,7 @@ def _update_service(installation: Installation, releases: ReleaseSource, kernel:
     daemon = kernel.resolve(DaemonAttestation) if kernel.provides(DaemonAttestation) else None
     installation.own_wheel = OwnWheel(kernel.settings.cache_dir)
     installation.web_bytecode = web_cache(kernel.settings.cache_dir)
+    installation.compile_lists = kernel.settings.state_dir / COMPILE_LISTS
     return UpdateService(
         installation,
         releases,
@@ -584,10 +586,6 @@ def recover_announced(service: UpdateService, kernel: Kernel) -> bool:
     and its pre-update continuity is verified before the recovery gate is removed. Not while uv of that update is
     still at work: the daemon, or this server at its next check, finishes it then.
     """
-    from heinzel.modules.system.daemon._abandoned_mutation import Evidence, host_boot, work_left  # noqa: PLC0415 - at a start
-
-    if work_left(kernel.settings.state_dir, lambda: Evidence(*host_boot())):
-        return False
     return service.recover_announced(kernel.settings.state_dir / "auto-update")
 
 

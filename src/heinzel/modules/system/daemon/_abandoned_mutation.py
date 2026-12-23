@@ -18,7 +18,8 @@ only with all of this evidence:
   the marker is older than `SCOPE_RELEASED_AFTER`. That is a scope that raised and left its marker in a process that
   still runs (the web server whose automatic update failed), which otherwise fences every later update for as long as
   the server lives;
-- nothing that an owner which is gone had started is still at work: uv lives on when hz alone is killed;
+- nothing that an owner which is gone had started is still at work, for `WORK_LEFT_FOR` at most: uv lives on when hz
+  alone is killed;
 - no other installation gate or rollback copy remains, and any new handover request belongs to the verified mutation;
 - the installed tool matches its durable startup checkpoint, which updates write only for a verified generation; or
   the mutation was a keep, skip or undo of a plugin on an installation that had no matching checkpoint to begin with,
@@ -50,6 +51,7 @@ import re
 import secrets
 import struct
 import sys
+import time
 from collections.abc import Callable
 from dataclasses import dataclass
 from datetime import UTC, datetime, timedelta
@@ -62,6 +64,7 @@ from heinzel.kernel._install_source import unrecorded_change
 from heinzel.modules.system.daemon._left_at_work import Process, at_work, born, members
 from heinzel.modules.system.daemon._mutation_scope import MutationHandover
 from heinzel.modules.system.daemon._recovery_files import RecoveryFile, path_absent, recovery_file, rename_exclusive
+from heinzel.services.core._remembered import remembered
 
 if TYPE_CHECKING:
     from pydantic import JsonValue
@@ -83,6 +86,11 @@ _LIMIT = 4096
 SCOPE_RELEASED_AFTER = timedelta(minutes=30)
 """A marker in this boot whose live owner no longer holds the lifecycle lock is abandoned only after this long, so a
 change that just failed has finished whatever it does after its scope (a rollback leaves its own gates) first."""
+WORK_LEFT_FOR = timedelta(minutes=15)
+"""How long after its beginning a change goes on without its hz, because of what that hz had started: as long as hz
+itself lets uv run (`COMMAND_TIMEOUT`). What is there after that hangs, and no job starts meanwhile."""
+OVERDUE = "owner-exited-work-overdue"
+"""The evidence for that, in the receipt and in the log, once: the marker is archived."""
 _SCOPE_RELEASED_AFTER_NS = SCOPE_RELEASED_AFTER // timedelta(microseconds=1) * 1000
 
 
@@ -251,6 +259,13 @@ def _left_at_work(owner: MutationOwner, evidence: Evidence) -> bool:
     return at_work(owner.born, owner.group, evidence.members)
 
 
+def _overdue(marker: RecoveryFile, evidence: Evidence) -> bool:
+    """Whether the change began longer ago than what it left may take; so is one that a wrong clock began later."""
+    now = evidence.lifecycle_held_at_ns or time.time_ns()
+    began = remembered(marker.modified_ns / 1e9, now / 1e9)
+    return began is None or now / 1e9 - began >= WORK_LEFT_FOR.total_seconds()
+
+
 def owner_ended(owner: MutationOwner, marker: RecoveryFile, evidence: Evidence) -> str | None:
     """Why the owner can no longer run, or None when that isn't proven."""
     by_identity = (
@@ -268,11 +283,12 @@ def owner_ended(owner: MutationOwner, marker: RecoveryFile, evidence: Evidence) 
         return None
     gone = _process_gone(owner, marker, evidence)
     if gone is not None:
-        return None if _left_at_work(owner, evidence) else gone
+        if not _left_at_work(owner, evidence):
+            return gone
+        return OVERDUE if _overdue(marker, evidence) else None
     held_at = evidence.lifecycle_held_at_ns
-    if held_at is not None and held_at - marker.modified_ns >= _SCOPE_RELEASED_AFTER_NS:
-        return "scope-released"
-    return None
+    released = held_at is not None and held_at - marker.modified_ns >= _SCOPE_RELEASED_AFTER_NS
+    return "scope-released" if released else None
 
 
 def _other_gates_absent(state: Path, installation: Installation, ignored: tuple[Path, ...] = ()) -> bool:
@@ -340,7 +356,8 @@ def work_left(state: Path, observe: Callable[[], Evidence]) -> bool:
     evidence = observe()
     if evidence.current_boot is None or evidence.current_boot.lower() != owner.boot.lower():
         return False
-    return _process_gone(owner, marker, evidence) is not None and _left_at_work(owner, evidence)
+    gone = _process_gone(owner, marker, evidence) is not None
+    return gone and not _overdue(marker, evidence) and _left_at_work(owner, evidence)
 
 
 def find_orphan(

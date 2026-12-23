@@ -140,6 +140,8 @@ class DaemonInstallationLifecycle:
     busy: Callable[[], bool]
     orphaned: Callable[[], bool] = lambda: False
     """Whether a pending change's owner provably ended beside no rollback copy: the standard install retires it."""
+    working: Callable[[], bool] = lambda: False
+    """Whether what a killed change had started, such as uv, still replaces the tool's files."""
 
 
 # The kernel path stays the home of every class and function (pickles, resident processes).

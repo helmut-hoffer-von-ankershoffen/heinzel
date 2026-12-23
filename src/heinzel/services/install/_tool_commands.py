@@ -133,6 +133,8 @@ class ToolCommands:
     """hz's copy of the release wheel it is installed from; set by whoever knows the cache folder."""
     web_bytecode: Path | None = None
     """Where the supervised web server keeps its compiled modules (`_bytecode.web_cache`); set with it."""
+    compile_lists: Path | None = None
+    """A folder in hz's state folder that only `compile_ahead` uses, while it runs; set by whoever knows the state."""
 
     prefix: Path
     _progress: Progress
@@ -518,7 +520,7 @@ class ToolCommands:
                 stderr = f"{result.stderr}\n" if result.stderr else ""
                 result = subprocess.CompletedProcess(result.args, result.returncode, result.stdout, stderr + lost)
             if compiled is not None and result.returncode == 0:
-                compile_ahead(self.prefix, compiled)
+                compile_ahead(self.prefix, compiled, self.compile_lists)
             return result
 
     def _put_back(self, kept: dict[str, bytes]) -> str:
