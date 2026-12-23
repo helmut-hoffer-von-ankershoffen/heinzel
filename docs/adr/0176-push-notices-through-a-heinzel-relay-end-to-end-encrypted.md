@@ -160,7 +160,8 @@ registers with its device token when it has one. Every process asks the store of
 anything (`services/core/_paired_devices.py`), so a device whose parent is gone gets no notice, clear, countdown step
 or wake-up, from the web head or the daemon. The registration is then forgotten here and its route removed at the relay,
 asked again with every later push until the relay did. When the store can't be read nothing is sent and nothing
-forgotten. A pairing that ended unused for 30 days ends the pushes too, and a notice says so.
+forgotten. A pairing that went unused for 30 days gets nothing either; its registration goes with its record, and a
+notice says so.
 
 A registration made by an older hz names no parent. It keeps working and learns its parent the next time the app opens
 on the device; Settings shows which have none, and `hz ui serve --revoke` names them. Only when the last paired device

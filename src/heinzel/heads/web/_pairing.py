@@ -7,10 +7,12 @@ it is already, ties the two: removing the device ends that session too, so it ca
 A device is its record, not its key. The sign-in the Mac app shares through iCloud gets a new key every two weeks; what
 the devices that use it registered and have open goes on.
 
-A pairing that ended unused ends like one the person removed, with everything the device held, and is said once: every
-use is refused the moment the 30 days are over, and `ending_unused` takes the record away with the rest.
+A pairing that went unused for 30 days is not a removal. Every use is refused the moment they are over, and its own
+sign-in ends; what others use, on the same link or with an access token made there, goes on. `ending_unused` takes the
+record away once two looks a day apart found it unused, and says so once.
 """
 
+import logging
 import threading
 from collections.abc import Callable, Generator
 from contextlib import contextmanager
@@ -24,13 +26,19 @@ from starlette.background import BackgroundTask
 from heinzel.heads import _kit
 from heinzel.heads.web._sign_ins import SignIns
 from heinzel.heads.web._widget_fence_routes import paired_token
-from heinzel.kernel import NoticeKind, Notifications
-from heinzel.modules.system.client import SHARED_SIGN_IN, DeviceAccess, McpToken, Removal
+from heinzel.kernel import HeinzelError, NoticeKind, Notifications
+from heinzel.kernel._logging import log_event
+from heinzel.modules.system.client import SHARED_SIGN_IN, DeviceAccess, McpToken
 
 if TYPE_CHECKING:
     from heinzel.kernel import _head_view
+    from heinzel.modules.system.client import Device
+
+log = logging.getLogger(__name__)
 
 FORBIDDEN = 403
+CONFLICT = 409
+UNAVAILABLE = 503
 EVERY_SECONDS = 3600.0
 FIRST_SECONDS = 60.0
 """How long after its start the server looks first: a start has more urgent work."""
@@ -86,7 +94,7 @@ def _for_session(app: FastAPI, access: DeviceAccess, sessions: SignIns) -> None:
         if (session := _session(request)) is None:
             return _refused("pair with the link `hz ui serve` opened, not with a device token.")
         if _for_others(request, body.name):
-            device, token = access.devices.pair_shared(body.name)
+            device, token = access.devices.pair_shared()
         else:
             device, token = access.devices.pair(body.name)
             sessions.holds(session, device.id)  # whoever pairs with a session ends with the device, that session too
@@ -104,7 +112,10 @@ def _for_session(app: FastAPI, access: DeviceAccess, sessions: SignIns) -> None:
     async def link(request: Request) -> JSONResponse:
         if (session := _session(request)) is None:
             return _refused("make a link where you signed in with one.")
-        return JSONResponse({"token": sessions.new(by=session)})
+        try:
+            return JSONResponse({"token": sessions.new(by=session)})
+        except HeinzelError as full:
+            return JSONResponse(status_code=CONFLICT, content={"error": str(full)})
 
 
 def _for_device(app: FastAPI, access: DeviceAccess, unpaired: Callable[[bool], object]) -> None:
@@ -134,9 +145,12 @@ def _for_device(app: FastAPI, access: DeviceAccess, unpaired: Callable[[bool], o
         # The Mac app renews the shared sign-in by making a new key and deleting the old one: that removes nothing.
         # Whoever means the device itself says `whole`; then it goes, in the middle of a renewal too.
         device = this(request)
-        if device and not whole and access.devices.let_go(paired_token(request)):
-            return JSONResponse({"revoked": []})
-        gone = access.remove(device).devices if device not in {"", "all"} else []
+        try:
+            if device and not whole and access.let_go(paired_token(request)):
+                return JSONResponse({"revoked": []})
+            gone = access.remove(device).devices if device not in {"", "all"} else []
+        except HeinzelError as failed:  # the page keeps its key, and says so
+            return JSONResponse(status_code=UNAVAILABLE, content={"error": str(failed)})
         # After the answer: the relay may be slow, and nothing is sent to an unpaired device meanwhile anyway.
         ends = BackgroundTask(lambda: unpaired(access.devices.nobody())) if gone else None
         return JSONResponse({"revoked": [d.id for d in gone]}, background=ends)
@@ -146,33 +160,34 @@ def _names(tokens: list[McpToken]) -> list[dict[str, str]]:
     return [{"id": token.id, "actor": token.actor, "scope": token.scope} for token in tokens]
 
 
-def end_unused(kernel: "_head_view.HeadKernel", access: DeviceAccess) -> Removal:
-    """Remove the devices whose pairing ended unused, with everything they held, and say so."""
-    removed = access.remove_unused()
-    if not removed.devices or not kernel.provides(Notifications):
-        return removed
+def end_unused(kernel: "_head_view.HeadKernel", access: DeviceAccess, sessions: SignIns) -> "list[Device]":
+    """Let the devices go whose pairing ended unused, and say so in one notice; the ones that went."""
+    gone, kept = access.let_unused_go(sessions.untie)
+    if not gone or not kernel.provides(Notifications):
+        return gone
     notifications = kernel.resolve(Notifications)
     notifications.device_unpaired(last=access.devices.nobody())
-    for device in removed.devices:
-        own = Removal([device], [token for token in removed.tokens if token.device == device.id], removed.unknown)
-        notifications.emit(
-            NoticeKind.DOCTOR,
-            f"{device.name} was unpaired: unused for 30 days",
-            " ".join(
-                [
-                    "It gets no more push notices and needs a new sign-in link to open Heinzel.",
-                    *own.words(),
-                ]
-            ),
-            route="/settings",
-            command="hz ui serve --devices",
-            key=f"device-ended:{device.id}",
+    names = ", ".join(device.name for device in gone)
+    one = len(gone) == 1
+    body = [f"{'It gets' if one else 'They get'} no push notices and can sign in again with a new link."]
+    if kept:
+        body.append(
+            f"Access tokens for agents made there keep working until they expire: {', '.join(kept)}. Revoke those you "
+            "don't need under MCP in Settings."
         )
-    return removed
+    notifications.emit(
+        NoticeKind.DOCTOR,
+        f"{names if one else f'{len(gone)} devices'} not used for 30 days: signed out",
+        " ".join(body if one else [f"{names}.", *body]),
+        route="/settings",
+        command="hz ui serve --devices",
+        key="devices-unused:" + ",".join(sorted(device.id for device in gone)),
+    )
+    return gone
 
 
 @contextmanager
-def ending_unused(kernel: "_head_view.HeadKernel", access: DeviceAccess) -> Generator[None]:
+def ending_unused(kernel: "_head_view.HeadKernel", access: DeviceAccess, sessions: SignIns) -> Generator[None]:
     """Look every hour while the server runs.
 
     Yields:
@@ -184,7 +199,10 @@ def ending_unused(kernel: "_head_view.HeadKernel", access: DeviceAccess) -> Gene
         wait = FIRST_SECONDS
         while not done.wait(wait):
             wait = EVERY_SECONDS
-            end_unused(kernel, access)
+            try:
+                end_unused(kernel, access, sessions)
+            except Exception as exc:  # noqa: BLE001 - one look that failed must not be the last one
+                log_event(log, "web.unused.failed", level=logging.WARNING, problem=type(exc).__name__)
 
     threading.Thread(target=look, name="hz-unused-devices", daemon=True).start()
     try:

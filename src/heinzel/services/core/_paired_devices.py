@@ -10,7 +10,7 @@ import stat
 from collections.abc import Callable, Iterable
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
-from typing import Protocol
+from typing import Literal, Protocol
 
 from pydantic import AwareDatetime, BaseModel, TypeAdapter, ValidationError
 
@@ -23,6 +23,8 @@ UNUSED_FOR = timedelta(days=30)
 """A pairing unused this long has ended: its token stops working and what it registered ends with it."""
 
 type StillPaired = Callable[[str, datetime | None], bool]
+type Standing = Literal["paired", "unused", "gone"]
+"""`unused`: its pairing ended by itself after `UNUSED_FOR` and nobody removed it. `gone`: a person removed it."""
 
 
 class PairedRecord(Protocol):
@@ -54,6 +56,14 @@ def stands(devices: Iterable[PairedRecord], device_id: str, since: datetime | No
     )
 
 
+def standing(devices: Iterable[PairedRecord], device_id: str, now: datetime) -> Standing:
+    """What became of `device_id`. Its record outlives an unused pairing until what hangs on it was told apart."""
+    found = next((d for d in devices if d.id == device_id), None)
+    if found is None:
+        return "gone"
+    return "paired" if now - found.last_used <= UNUSED_FOR else "unused"
+
+
 def paired_in(state_dir: Path, clock: Callable[[], datetime] = lambda: datetime.now(UTC)) -> StillPaired:
     """The question for the store under `state_dir`; it raises when the store can't be read, never guesses."""
 
@@ -66,7 +76,7 @@ def paired_in(state_dir: Path, clock: Callable[[], datetime] = lambda: datetime.
 def recorded_in(state_dir: Path) -> Callable[[str], bool]:
     """Whether the store under `state_dir` still names a device, also one whose pairing ended unused.
 
-    The web head removes such a one with everything it holds and says so once; until then nobody else has to.
+    So a device it does not name was removed by a person: the web head unties what hangs on an unused one first.
     """
     return lambda device_id: any(d.id == device_id for d in _read(state_dir / FOLDER / FILENAME))
 
@@ -93,4 +103,13 @@ def _read(path: Path) -> list[_Record]:
     raise HeinzelError(msg)
 
 
-__all__ = ["UNUSED_FOR", "PairedRecord", "StillPaired", "paired_in", "recorded_in", "stands"]
+__all__ = [
+    "UNUSED_FOR",
+    "PairedRecord",
+    "Standing",
+    "StillPaired",
+    "paired_in",
+    "recorded_in",
+    "standing",
+    "stands",
+]

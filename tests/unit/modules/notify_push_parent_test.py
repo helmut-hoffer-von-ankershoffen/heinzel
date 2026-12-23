@@ -207,14 +207,29 @@ def test_pushes_that_end_without_the_person_are_said(world):
     assert "pair it again" in said.body
 
 
-def test_pushes_of_a_pairing_that_went_unused_end_and_the_web_head_says_it_once_with_all_the_rest(world):
+def test_a_pairing_that_went_unused_gets_nothing_and_is_not_said_twice(world):
     phone, _ = world.paired.pair("Phone")
     world.register(sender=phone.id)
     world.clock.now += timedelta(days=31)
-    assert world.push(world.process()) == 0  # the daemon, and it adds no notice of its own
+    daemon = world.process()
+    assert world.push(daemon) == 0
+    assert [d.name for d in daemon.pusher.devices()] == ["iPhone"]  # nobody removed it: a clock put right goes on
+    world.paired.unused()
+    world.clock.now += timedelta(days=1)
+    world.paired.forget({device.id for device in world.paired.unused()})
+    world.service.device_unpaired()  # the web head, which says it with everything else
     assert world.service.pusher.devices() == []
+    assert world.push(daemon) == 0
     assert not [n for n in world.service.recent(20) if n.key.startswith("push-ended:")]
-    assert [device.id for device in world.paired.revoke_unused()] == [phone.id]
+
+
+def test_a_phone_paired_while_the_clock_was_ahead_gets_its_pushes_once_it_is_right(world):
+    world.clock.now += timedelta(hours=3)
+    phone, _ = world.paired.pair("Phone")
+    world.clock.now -= timedelta(hours=3)
+    world.register(sender=phone.id)
+    assert world.push() == 1
+    assert [d.name for d in world.service.pusher.devices()] == ["iPhone"]
 
 
 def test_a_pusher_finds_the_paired_devices_beside_it(tmp_path):
@@ -228,11 +243,11 @@ def test_a_pusher_finds_the_paired_devices_beside_it(tmp_path):
 
 @pytest.mark.parametrize("where", ["web", "daemon"])
 def test_a_renewed_sign_in_keeps_its_pushes_also_for_a_phone_that_was_away_for_a_week(world, where):
-    shared, old = world.paired.pair_shared("iCloud sign-in")
+    shared, old = world.paired.pair_shared()
     world.register(sender=shared.id)
     assert world.push() == 1
     world.clock.now += timedelta(days=14)  # the phone is offline from here
-    world.paired.pair_shared("iCloud sign-in")
+    world.paired.pair_shared()
     assert world.paired.let_go(old)
     service = world.process() if where == "daemon" else world.service
     assert world.push(service) == 1
@@ -243,11 +258,11 @@ def test_a_renewed_sign_in_keeps_its_pushes_also_for_a_phone_that_was_away_for_a
 
 
 def test_a_removal_during_the_renewal_ends_the_pushes_and_a_later_sign_in_brings_none_back(world):
-    shared, old = world.paired.pair_shared("iCloud sign-in")
+    shared, old = world.paired.pair_shared()
     world.register(sender=shared.id)
-    world.paired.pair_shared("iCloud sign-in")
+    world.paired.pair_shared()
     world.paired.revoke(shared.id)
     assert not world.paired.let_go(old)
-    world.paired.pair_shared("iCloud sign-in")
+    world.paired.pair_shared()
     assert world.push() == 0
     assert world.service.pusher.devices() == []

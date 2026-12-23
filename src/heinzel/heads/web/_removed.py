@@ -20,7 +20,7 @@ LOOK_SECONDS = 1.0
 """How long a removed device or agent may keep what it had open."""
 TRUST_SECONDS = 30.0
 """How long the last good look counts while the store can't be read."""
-REMOVED = "This device was removed. Pair it again with a new link from hz ui open."
+REMOVED = "This sign-in ended. Sign in again with a new link from hz ui open."
 """The close reason the app shows as it is."""
 
 log = logging.getLogger(__name__)

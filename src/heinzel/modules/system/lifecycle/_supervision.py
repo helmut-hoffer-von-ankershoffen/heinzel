@@ -105,6 +105,14 @@ def _status(
     return {**_schedule(check_schedule), **_origins(web_origins)}
 
 
+def _link(make: Callable[[], str]) -> dict[str, JsonValue]:
+    """The sign-in link for the answer, or why there is none, in words."""
+    try:
+        return {"url": make()}
+    except HeinzelError as exc:
+        return {"error": "no-link", "problem": str(exc)}
+
+
 class SupervisedWeb:
     """The live server's control lifetime, bound to its installed service generation and actual lifecycle."""
 
@@ -171,7 +179,7 @@ class SupervisedWeb:
                 **(_status(check_schedule, web_origins) if command == "status" else {}),
             }
             if command in links:
-                response["url"] = links[command]()
+                response |= _link(links[command])
             if command == "restart":
                 if installation_mutation_pending(self.prefix, directory.parent):
                     response["error"] = "mutation-pending"
@@ -223,9 +231,10 @@ class WebPublication:
         `opener` opens the URL in a browser when `browser` is asked for (the head passes `webbrowser.open`).
         """
         if self.generation is None:
-            announce(self.url())
+            url = self.url()
+            announce(url)
             if browser and opener is not None:
-                opener(self.url())
+                opener(url)
             return
         try:
             self.control = SupervisedWeb(

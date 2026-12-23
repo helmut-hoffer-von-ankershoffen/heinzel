@@ -56,7 +56,7 @@ from heinzel.modules.system.notify._push_payload import (
 )
 from heinzel.modules.system.notify._push_relay import HttpRelay, Relay, RelayAnswer, Signer, signed_headers
 from heinzel.modules.system.notify._push_seal import b64, load_cipher, open_sealed, seal, unb64
-from heinzel.services.core._paired_devices import StillPaired, paired_in
+from heinzel.services.core._paired_devices import StillPaired, paired_in, recorded_in
 
 __all__ = ["HttpRelay", "RelayAnswer", "b64", "open_sealed", "seal", "signed_headers", "unb64"]
 
@@ -85,6 +85,10 @@ Environment = Literal["production", "sandbox"]
 ActionScope = Literal["notice.reply", "notice.decide", "share.send", "attention"]
 """What a device's action key may do, each a separate switch in its registration (ADR 0181)."""
 ACTION_KEY = r"^[A-Za-z0-9_-]{43}$"
+
+
+CLOCK_SLACK = timedelta(days=1)
+"""How far a clock may have been ahead when a phone was paired: what it registers once it is right is still its own."""
 
 
 class PushDevice(BaseModel):
@@ -260,6 +264,7 @@ class Pusher:
         """Whether the person switched the relay on; the service sets it. Closed until then."""
         self.paired: StillPaired = paired_in(directory.parent.parent)
         """Whether a paired device still stands; raises when that can't be told."""
+        self.recorded = recorded_in(directory.parent.parent)
         self.relay: Callable[[], Relay] = lambda: HttpRelay(
             self.relay_url, self.install_key(), self._enrolled, self._enrol, self._forget
         )
@@ -335,10 +340,22 @@ class Pusher:
         if device.parent is None:
             return False
         try:
-            return not self.paired(device.parent, device.registered)
+            return not self.paired(device.parent, device.registered + CLOCK_SLACK)
         except (HeinzelError, OSError) as exc:
             log_event(_EVENTS, "notify.push.parent_unknown", level=logging.WARNING, problem=type(exc).__name__)
             return None
+
+    def _removed(self, device: PushDevice) -> bool:
+        """Whether the paired device that registered `device` has no record any more.
+
+        While it has one, a pairing that went unused only gets nothing: a clock put right brings its pushes back.
+        """
+        if not self.ended(device) or device.parent is None:
+            return False
+        try:
+            return not self.recorded(device.parent)
+        except (HeinzelError, OSError):
+            return False
 
     def _parent(self, given: str | None, held: PushDevice | None) -> str | None:
         """Whom a registration belongs to: the paired device that sends it, else the one it had that still stands."""
@@ -448,7 +465,7 @@ class Pusher:
         if not self.ledger.path.exists():
             return []
         self._track()
-        gone = [d for d in self.devices() if self.ended(d) or (unlinked and d.parent is None)]
+        gone = [d for d in self.devices() if self._removed(d) or (unlinked and d.parent is None)]
         with self.ledger.locked() as state:
             current = self.devices_in(state)  # as read, not as text: an older hz wrote fewer fields
             gone = [device for device in gone if device in current]  # not registered again since

@@ -118,8 +118,10 @@ def _links(value: object) -> "list[Handed]":
     found: list[Handed] = []
     for entry in _listed(value):
         match _listed(entry):
-            case [str() as key, listed] if (devices := _texts(listed)) is not None:
-                found.append((key, devices))
+            case [str() as key, first, second]:
+                held, makers = _texts(first), _texts(second)
+                if held is not None and makers is not None:
+                    found.append((key, held, makers))
             case _:
                 continue
     return found

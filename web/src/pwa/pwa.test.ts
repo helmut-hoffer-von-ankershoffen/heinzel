@@ -5,6 +5,7 @@ import {
   dropStaleDevice,
   followSessions,
   forgetDevice,
+  LINK_AGAIN_MS,
   linkToken,
   pairDevice,
 } from "@/api/device";
@@ -67,28 +68,45 @@ describe("pairing", () => {
     stop();
   });
 
-  it("signs this page out when it is unpaired, unless the host couldn't be asked", async () => {
+  it("signs this page out when it is unpaired", async () => {
     localStorage.setItem(DEVICE_KEY, "hzd_mine");
     sessionStorage.setItem("hz.token", "session");
-    await expect(
-      forgetDevice((async () => Promise.reject(new TypeError("offline"))) as unknown as typeof fetch),
-    ).rejects.toThrow("offline");
-    expect(sessionStorage.getItem("hz.token")).toBe("session");
-    localStorage.setItem(DEVICE_KEY, "hzd_mine");
     await forgetDevice((async () => Response.json({ revoked: ["ab12"] })) as unknown as typeof fetch);
     expect(token()).toBeNull();
   });
 
-  it("hands on a link's own token, made once, or this page's when the host can't make one", async () => {
+  it.each([
+    ["says it couldn't", async () => Response.json({ error: "Nothing was removed." }, { status: 503 }), "Nothing was"],
+    ["fails", async () => new Response("Internal Server Error", { status: 500 }), ""],
+    ["can't be reached", async () => Promise.reject(new TypeError("offline")), "offline"],
+  ])("keeps the token to ask again when the host %s", async (_, fetcher, words) => {
+    localStorage.setItem(DEVICE_KEY, "hzd_mine");
+    sessionStorage.setItem("hz.token", "session");
+    await expect(forgetDevice(fetcher as unknown as typeof fetch)).rejects.toThrow(words);
+    expect(localStorage.getItem(DEVICE_KEY)).toBe("hzd_mine");
+    expect(token()).toBe("session");
+  });
+
+  it("hands on a link's own token, made again halfway through its hour, or this page's when the host can't make one", async () => {
     sessionStorage.setItem("hz.token", "old-host");
     expect(await linkToken((async () => new Response(null, { status: 404 })) as unknown as typeof fetch)).toBe(
       "old-host",
     );
     sessionStorage.setItem("hz.token", "new-host");
-    const made = vi.fn(async () => Response.json({ token: "of-its-own" }));
-    expect(await linkToken(made as unknown as typeof fetch)).toBe("of-its-own");
-    expect(await linkToken(made as unknown as typeof fetch)).toBe("of-its-own");
-    expect(made).toHaveBeenCalledTimes(1);
+    vi.useFakeTimers();
+    try {
+      const made = vi.fn(async () => Response.json({ token: `of-its-own-${made.mock.calls.length}` }));
+      const ask = () => linkToken(made as unknown as typeof fetch);
+      expect(await ask()).toBe("of-its-own-1");
+      expect(await ask()).toBe("of-its-own-1");
+      vi.advanceTimersByTime(LINK_AGAIN_MS); // before the hour is over that a link nobody opened has
+      expect(await ask()).toBe("of-its-own-2");
+      vi.advanceTimersByTime(LINK_AGAIN_MS);
+      const full = async () => Response.json({ error: "no room for one more" }, { status: 409 });
+      await expect(linkToken(full as unknown as typeof fetch)).rejects.toThrow("no room for one more");
+    } finally {
+      vi.useRealTimers();
+    }
   });
 
   it("doesn't pair without a session token, or when the server refuses", async () => {

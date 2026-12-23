@@ -3,7 +3,7 @@
 import { Check, ChevronRight, Copy, ExternalLink, RefreshCw, RotateCw, Share2 } from "lucide-react";
 import { type ReactNode, useEffect, useId, useRef, useState } from "react";
 import { problem, type SchemaOperationCall } from "@/api/client";
-import { linkToken } from "@/api/device";
+import { LINK_AGAIN_MS, linkToken } from "@/api/device";
 import { token } from "@/api/token";
 import { PaneAction, PaneActions } from "@/components/PaneActions";
 import { t } from "@/i18n";
@@ -108,6 +108,37 @@ function authenticatedUrl(origin: string | null, own: string | null): string | n
   return link.href;
 }
 
+/**
+ * The token for the link to `origin`: one of its own, asked for as soon as there is a link to show, since Copy and Share
+ * act on the press. Asked again while it is shown and when the window comes back, because a link nobody opened ends after
+ * an hour. "" when the host says why there can't be one; that goes to `say`.
+ */
+function useLinkToken(origin: string | null, say: (problem: string) => void): string | null {
+  const [own, setOwn] = useState<string | null>(null);
+  useEffect(() => {
+    if (!origin) return;
+    let shown = true;
+    const ask = () =>
+      linkToken().then(
+        (made) => shown && setOwn(made),
+        (cause: Error) => {
+          if (!shown) return;
+          setOwn("");
+          say(cause.message);
+        },
+      );
+    void ask();
+    const timer = setInterval(ask, LINK_AGAIN_MS);
+    window.addEventListener("focus", ask);
+    return () => {
+      shown = false;
+      clearInterval(timer);
+      window.removeEventListener("focus", ask);
+    };
+  }, [origin, say]);
+  return own;
+}
+
 /** The link as the pane shows it, safe to look at and screenshot; Copy, Share and Open keep the whole link. */
 function masked(link: string | null): string | null {
   return link?.replace(/(#token=).+$/, "$1••••••••") ?? null;
@@ -180,18 +211,7 @@ export function ContributionToggle({ control, refresh, applySettings, actions, p
   const shown = gesture === "on" ? true : gesture === "off" ? false : chosen;
   const url = control.checked && !pending ? publicUrl(control.url) : null;
   const origin = url ? approvedOrigin(control) : null;
-  // The link gets a token of its own, asked for as soon as there is a link to show: Copy and Share act on the press.
-  const [linkOwn, setLinkOwn] = useState<string | null>(null);
-  useEffect(() => {
-    if (!origin) return;
-    let shown = true;
-    void linkToken().then((made) => {
-      if (shown) setLinkOwn(made);
-    });
-    return () => {
-      shown = false;
-    };
-  }, [origin]);
+  const linkOwn = useLinkToken(origin, setError);
   const displayUrl = authenticatedUrl(origin, linkOwn) ?? url;
   const appLink = workspaceAppLink(origin);
   const copied = displayUrl !== null && copiedLink?.url === control.url && copiedLink?.kind === "workspace";
@@ -424,6 +444,7 @@ export function ContributionToggle({ control, refresh, applySettings, actions, p
       {url && (typeof navigator.share !== "function" || shareFailed) && (
         <PaneAction
           icon={copied ? Check : Copy}
+          title={linkOwn ? t("contrib.toggle.linkHour") : undefined}
           onClick={() =>
             void copy(authenticatedUrl(approvedOrigin(control), linkOwn) ?? publicUrl(control.url), "workspace")
           }

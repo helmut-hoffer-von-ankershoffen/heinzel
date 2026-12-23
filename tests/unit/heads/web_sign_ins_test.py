@@ -2,15 +2,17 @@
 
 import json
 import os
+from collections.abc import Iterable
 from datetime import UTC, datetime
 
 import pytest
 
 from heinzel.heads.web import _resume
 from heinzel.heads.web._removed import TRUST_SECONDS
-from heinzel.heads.web._sign_ins import MAX_LINKS, NOTE_SECONDS, SignIns, key_of
+from heinzel.heads.web._sign_ins import MAX_LINKS, NOTE_SECONDS, UNHELD_SECONDS, Handed, SignIns, key_of
 from heinzel.kernel import HeinzelError
 from heinzel.modules.system.client._devices import Device
+from heinzel.services.core._paired_devices import Standing
 
 pytestmark = pytest.mark.unit
 
@@ -22,9 +24,11 @@ class Store:
 
     def __init__(self, *devices: str) -> None:
         self.devices = set(devices)
+        self.unused: set[str] = set()
         self.damaged = False
         self.now = 0.0
         self.noted: list[str] = []
+        self.ended = ""
 
     def paired(self) -> list[Device]:
         now = datetime(2026, 12, 22, tzinfo=UTC)
@@ -33,11 +37,18 @@ class Store:
     def used(self, device: str) -> None:
         self.noted.append(device)
 
-    def still_paired(self, device: str) -> bool:
+    def standing(self, devices: Iterable[str]) -> dict[str, Standing]:
+        self._readable()
+        return {d: "unused" if d in self.unused else "paired" if d in self.devices else "gone" for d in devices}
+
+    def links_ended(self) -> str:
+        self._readable()
+        return self.ended
+
+    def _readable(self) -> None:
         if self.damaged:
             msg = "The paired device store is damaged"
             raise HeinzelError(msg)
-        return device in self.devices
 
 
 @pytest.fixture
@@ -62,6 +73,43 @@ def test_a_session_stands_until_one_of_the_devices_that_hold_it_is_removed(links
     assert not links.still(phone)
     assert links.accept(FIRST) == mac
     assert links.current() == FIRST
+
+
+def test_a_device_that_went_unused_leaves_its_links_to_the_others(links, store):
+    key = links.accept(FIRST)
+    assert key is not None
+    links.holds(key, "mac")
+    links.holds(key, "phone")
+    alone = links.accept(links.new())
+    assert alone is not None
+    links.holds(alone, "phone")
+    store.unused.add("phone")
+    assert links.still(key)  # nobody removed anything
+    assert not links.still(alone)  # its own sign-in ends
+    store.unused.clear()
+    store.devices.remove("phone")  # its record goes a day later
+    assert links.still(key)
+    store.devices.remove("mac")  # this one a person removes
+    assert not links.still(key)
+
+
+def test_untying_comes_before_the_record_goes(links, store):
+    key = links.accept(FIRST)
+    assert key is not None
+    links.holds(key, "mac")
+    links.holds(key, "phone")
+    links.untie({"phone"})  # nobody asked for the link since the phone went unused
+    store.devices.remove("phone")
+    assert links.still(key)
+
+
+def test_an_older_versions_link_is_not_tied_to_what_went_unused_before(store):
+    store.unused.add("phone")
+    after = SignIns(FIRST, store, handed=None)
+    store.devices.remove("phone")
+    assert after.accept(FIRST) is not None
+    store.unused.add("mac")
+    assert SignIns(FIRST, store, handed=None).accept(FIRST) is not None  # an app that never showed its device token
 
 
 def test_the_next_link_is_new_once_the_shared_one_ended(links, store):
@@ -132,24 +180,93 @@ def test_an_unreadable_store_counts_as_before_for_half_a_minute(links, store):
     assert links.accept(FIRST) is not None
 
 
-def test_the_list_is_bounded_and_keeps_who_signed_in(links):
-    kept = links.new()
-    key = links.accept(kept)
+def opened(links: SignIns, device: str) -> str:
+    """A link `device` opened: its page says who it is."""
+    token = links.new()
+    key = links.accept(token)
     assert key is not None
-    links.holds(key, "phone")
-    made = [links.new() for _ in range(MAX_LINKS + 5)]
-    assert links.accept(kept) is not None
-    assert links.accept(FIRST) is not None
+    links.holds(key, device)
+    return token
+
+
+def test_a_paired_browser_opens_as_many_links_as_it_likes(links, store):
+    """Each `hz ui open` in it adds one it holds; its own older ones make room."""
+    phone = opened(links, "phone")
+    made = [opened(links, "mac") for _ in range(MAX_LINKS + 10)]
+    new = links.new()
+    assert links.accept(new) is not None  # the one just made always works
     assert links.accept(made[-1]) is not None
     assert links.accept(made[0]) is None
-    assert len(links.handover()) == MAX_LINKS
+    assert links.accept(phone) is not None  # nobody else's goes
+    assert links.accept(FIRST) is not None
+
+
+def test_a_link_nobody_holds_makes_room_first(links, store):
+    store.devices |= {f"d{n}" for n in range(MAX_LINKS)}
+    held = [opened(links, f"d{n}") for n in range(MAX_LINKS - 2)]
+    idle = links.new()
+    new = links.new()
+    assert links.accept(idle) is None
+    assert all(links.accept(token) for token in (*held, new))
+
+
+def test_no_room_is_said_and_nobodys_link_goes(links, store):
+    store.devices |= {f"d{n}" for n in range(MAX_LINKS)}
+    held = [opened(links, f"d{n}") for n in range(MAX_LINKS - 1)]
+    with pytest.raises(HeinzelError, match="hz ui serve --devices"):
+        links.new()
+    assert all(links.accept(token) for token in (*held, FIRST))
+
+
+def test_a_link_nobody_paired_with_ends_after_an_hour(links, store):
+    idle, phone = links.new(), opened(links, "phone")
+    store.now = UNHELD_SECONDS - 1
+    assert links.accept(idle) is not None
+    store.now = UNHELD_SECONDS
+    assert links.accept(idle) is None
+    store.now = 400 * 86400.0
+    assert links.accept(phone) is not None  # as long as its device
+    assert links.accept(FIRST) is not None  # what this computer's own app and commands ask for
+    assert links.current() == FIRST
+
+
+def test_making_a_link_is_not_holding_it(links, store):
+    key = links.accept(FIRST)
+    assert key is not None
+    copied = links.new(by=key)  # while the page that makes it still pairs
+    links.holds(key, "mac")
+    from_a_paired_page = links.new(by=key)
+    store.now = UNHELD_SECONDS
+    assert links.accept(copied) is None
+    assert links.accept(from_a_paired_page) is None
+
+
+def test_removing_all_devices_ends_the_links_nobody_paired_with(links, store):
+    idle, phone = links.new(), opened(links, "phone")
+    shell = links.accept(idle)
+    assert shell is not None
+    store.ended, store.devices = "once", set()
+    assert not links.still(shell)
+    assert [links.accept(token) for token in (phone, FIRST)] == [None, None]
+    after = links.current()  # `hz ui open` and this computer's app go on at once
+    assert after != FIRST
+    assert links.accept(after) is not None
+    assert links.accept(links.new()) is not None
+
+
+def test_a_restart_does_not_hand_on_what_nobody_holds(links, store):
+    idle, phone = links.new(), opened(links, "phone")
+    after = SignIns(FIRST, store, handed=links.handover())
+    assert after.accept(idle) is None
+    assert after.accept(phone) is not None
+    assert after.accept(FIRST) is not None
 
 
 def test_a_restart_hands_on_who_holds_which_link(links, store):
     key = links.accept(links.new())
     assert key is not None
     links.holds(key, "phone")
-    handed: list[tuple[str, tuple[str, ...]]] = []
+    handed: list[Handed] = []
     value, reader = _resume.offer(7, links.current(), None, links.handover())
     assert os.get_inheritable(reader)
     resume, _ = _resume.accept(value, None, handed)
@@ -165,11 +282,10 @@ def test_a_full_handover_still_says_who_holds_the_servers_own_link(links, store)
     key = links.accept(FIRST)
     assert key is not None
     links.holds(key, "mac")
-    for _ in range(MAX_LINKS - 1):
-        made = links.accept(links.new())
-        assert made is not None
-        links.holds(made, "phone")
-    handed: list[tuple[str, tuple[str, ...]]] = []
+    store.devices |= {f"{n:08x}" for n in range(MAX_LINKS)}
+    for n in range(MAX_LINKS - 1):
+        opened(links, f"{n:08x}")
+    handed: list[Handed] = []
     value, _ = _resume.offer(7, links.current(), "b" * 64, links.handover())
     _resume.accept(value, None, handed)
     assert len(handed) < MAX_LINKS  # there was no room for all
@@ -186,9 +302,9 @@ def test_an_older_version_hands_on_no_list_so_any_removal_ends_its_link(store):
 
 
 def test_a_handover_never_outgrows_the_pipe_and_leaves_the_oldest_links_behind():
-    links = [(key_of(str(n)), (f"{n:08x}", f"{n + 1:08x}")) for n in range(MAX_LINKS)]
+    links = [(key_of(str(n)), (f"{n:08x}", f"{n + 1:08x}"), ()) for n in range(MAX_LINKS)]
     value, reader = _resume.offer(7, FIRST, "b" * 64, links)
-    handed: list[tuple[str, tuple[str, ...]]] = []
+    handed: list[Handed] = []
     assert _resume.accept(value, None, handed) == (f"7:{FIRST}", "b" * 64)
     assert 0 < len(handed) < MAX_LINKS
     assert handed == links[-len(handed) :]
@@ -196,11 +312,14 @@ def test_a_handover_never_outgrows_the_pipe_and_leaves_the_oldest_links_behind()
         os.close(reader)
 
 
-@pytest.mark.parametrize("links", ["x", [["k", "d"]], [["k", [1]]], [[1, []]], [["k"]], {"k": []}, None])
+@pytest.mark.parametrize(
+    "links",
+    ["x", [["k", "d", []]], [["k", [1], []]], [["k", [], [1]]], [[1, [], []]], [["k", []]], {"k": []}, None],
+)
 def test_anything_else_in_the_place_of_the_links_is_none(links):
     reader, writer = os.pipe()
     os.write(writer, json.dumps({"token": FIRST, "bridge": None, "links": links}).encode())
     os.close(writer)
-    handed: list[tuple[str, tuple[str, ...]]] = []
+    handed: list[Handed] = []
     assert _resume.accept(f"7:pipe-{reader}", None, handed) == (f"7:{FIRST}", None)
     assert handed == []

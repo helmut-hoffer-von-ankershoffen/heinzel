@@ -2,6 +2,7 @@
 
 import asyncio
 import contextlib
+import errno
 import json
 import os
 import threading
@@ -14,6 +15,7 @@ from starlette.testclient import TestClient
 
 from heinzel import HeinzelError, Kernel, Module, Notifications
 from heinzel.heads import web
+from heinzel.heads.web import _pairing
 from heinzel.heads.web._pairing import end_unused
 from heinzel.heads.web._sign_ins import SignIns
 from heinzel.modules.system.client import Devices, McpTokens
@@ -100,7 +102,7 @@ def test_a_removed_devices_terminal_closes_at_once_and_every_other_stays(world):
         assert [device.name for device in elsewhere.revoke(lost.id)] == ["Lost phone"]
         close = closing(gone)
         assert close.get("code") == 1008, "the terminal is still open"
-        assert "removed" in str(close["reason"])
+        assert "This sign-in ended." in str(close["reason"])
         assert answers(mine, 2)
         assert answers(kept, 2)
 
@@ -306,6 +308,103 @@ def test_the_command_line_asks_first_and_names_what_goes_and_what_stays(make_ker
     assert len(devices.paired()) == (0 if answer == "y" else 1)
 
 
+@pytest.fixture
+def stuck():
+    """Every change of the list of devices fails from here on, as on a full or read-only disk."""
+
+    def stick(error: OSError) -> None:
+        def replace(*_: object) -> None:
+            raise error
+
+        patched.setattr(Devices, "_replace", staticmethod(replace))
+
+    with pytest.MonkeyPatch.context() as patched:  # over before `world` ends, which removes what is left
+        yield stick
+
+
+@pytest.mark.parametrize("error", [OSError(errno.ENOSPC, "No space left on device"), PermissionError(13, "Read-only")])
+def test_a_removal_that_cant_be_saved_says_so_everywhere_and_removes_nothing(
+    world, stuck, make_kernel, monkeypatch, error
+):
+    app, devices, _, _ = world
+    tokens = McpTokens(devices.directory)
+    monkeypatch.setattr(web, "devices_for_user", lambda: devices)
+    monkeypatch.setattr(web, "tokens_for_user", lambda: tokens)
+    client = TestClient(app)
+    session, device, own = signed_in(client, "Lost phone")
+    _, agent = tokens.create("codex", "write", made_on=f"device:{device}")
+    stuck(error)
+    refused = client.delete("/api/_web/device?whole=true", headers=bearer(own))
+    assert refused.status_code == 503
+    said = [refused.json()["error"]]
+    for which in (device, "all"):
+        done = CliHarness(make_kernel(builtins=True)).invoke(["ui", "serve", "--revoke", which])
+        assert done.exit_code == 1
+        said.append(" ".join(done.output.split()))
+        assert "Unpaired" not in done.output
+    for words in said:
+        assert "Nothing was removed" in words
+        assert error.strerror in words
+        assert "The device can still get in." in words
+    assert [d.id for d in devices.paired()] == [device]
+    assert tokens.verify(agent)[1] == "ok"
+    for token in (session, own):
+        assert client.get("/api/system/info", headers=bearer(token)).status_code == 200
+
+
+def test_only_the_file_of_the_access_tokens_is_stuck(world, monkeypatch):
+    app, devices, _, _ = world
+    client, tokens = TestClient(app), McpTokens(devices.directory)
+    _, device, own = signed_in(client, "Lost phone")
+    _, agent = tokens.create("codex", "write", made_on=f"device:{device}")
+
+    def full(*_: object) -> None:
+        raise OSError(errno.ENOSPC, "No space left on device")
+
+    monkeypatch.setattr(McpTokens, "_write", full)
+    assert client.delete("/api/_web/device?whole=true", headers=bearer(own)).json()["revoked"] == [device]
+    assert tokens.verify(agent)[1] == "unknown"  # refused without its device
+
+
+def test_a_list_that_cant_be_read_is_not_a_device_that_does_not_exist(make_kernel, monkeypatch, tmp_path):
+    devices = Devices(tmp_path / "web")
+    monkeypatch.setattr(web, "devices_for_user", lambda: devices)
+    monkeypatch.setattr(web, "tokens_for_user", lambda: McpTokens(tmp_path / "mcp"))
+    phone, _ = devices.pair("Lost phone")
+    devices.path.write_text("damaged", encoding="utf-8")
+    done = CliHarness(make_kernel(builtins=True)).invoke(["ui", "serve", "--revoke", phone.id])
+    assert done.exit_code == 1
+    assert "Nothing was removed" in done.output
+    assert "No such device" not in done.output
+
+
+@pytest.mark.parametrize("others", [False, True])
+def test_removing_all_ends_a_link_nobody_opened_also_when_nothing_is_paired(world, make_kernel, monkeypatch, others):
+    app, devices, _, _ = world
+    monkeypatch.setattr(web, "devices_for_user", lambda: devices)
+    monkeypatch.setattr(web, "tokens_for_user", lambda: McpTokens(devices.directory))
+    client = TestClient(app)
+    idle = client.post("/api/_web/link", headers=bearer(TOKEN)).json()["token"]
+    phone = signed_in(client, "Phone")[0] if others else TOKEN
+    done = CliHarness(make_kernel(builtins=True)).invoke(["ui", "serve", "--revoke", "all"])
+    assert done.exit_code == 0, done.output
+    assert "Every sign-in link made so far has ended too" in done.output
+    for token in (idle, phone, TOKEN):
+        assert client.get("/api/system/info", headers=bearer(token)).status_code == 401
+    assert devices.paired() == []
+
+
+def test_the_sixty_first_link_still_signs_a_new_phone_in(world):
+    app, _, _, _ = world
+    client = TestClient(app)
+    _, _, browser = signed_in(client, "Safari on macOS")
+    for _ in range(60):
+        link = client.post("/api/_web/link", headers=bearer(TOKEN)).json()["token"]
+        assert client.put("/api/_web/device", headers=bearer(link), json={"token": browser}).status_code == 200
+    phone, _, _ = signed_in(client, "New iPhone")
+    assert client.get("/api/system/info", headers=bearer(phone)).status_code == 200
+
+
 def test_a_script_is_not_asked_and_still_told(make_kernel, monkeypatch, tmp_path):
     devices, tokens = Devices(tmp_path / "web"), McpTokens(tmp_path / "mcp")
     monkeypatch.setattr(web, "devices_for_user", lambda: devices)
@@ -318,26 +417,61 @@ def test_a_script_is_not_asked_and_still_told(make_kernel, monkeypatch, tmp_path
     assert "1 access token made there is revoked with it: codex (write)." in done.output
 
 
-def test_a_pairing_that_ended_unused_takes_everything_along_and_is_said_once(make_kernel, monkeypatch, tmp_path):
+def test_a_browser_that_went_unused_ends_nobody_elses_shell_or_agent(make_kernel, monkeypatch, tmp_path):
     monkeypatch.setenv("HZ_SYSTEM_NOTIFY__DOCTOR", "true")  # the suite's isolation switches this kind off
     now = [datetime(2026, 12, 1, tzinfo=UTC)]
     devices = Devices(tmp_path / "web", clock=lambda: now[0])
     tokens = McpTokens(tmp_path / "mcp", clock=lambda: now[0])
-    phone, token = devices.pair("Old phone")
-    _, access = tokens.create("codex", "write", made_on=f"device:{phone.id}")
+    (old, old_token), _, (mac, _) = (devices.pair(name) for name in ("Chrome", "Firefox", "Heinzel on macOS"))
+    _, agent = tokens.create("codex", "write", made_on=f"device:{old.id}")
     _, other = tokens.create("terminal", "read", made_on="cli")
+    links = SignIns(TOKEN, devices, handed=None)  # an older hz: anybody may hold it
+    session = links.accept(TOKEN)
+    assert session is not None
     kernel = make_kernel(builtins=True)
     everything = web.DeviceAccess(devices, tokens)
-    assert end_unused(kernel, everything).devices == []
+    for _ in range(33):
+        now[0] += timedelta(days=1)
+        devices.used(mac.id)
+        assert links.still(session)
+        assert tokens.verify(agent)[1] == "ok"
+        end_unused(kernel, everything, links)
+    assert devices.check(old_token) is None
+    assert [device.id for device in devices.paired()] == [mac.id]
+    [said] = [n for n in kernel.resolve(Notifications).recent(20) if "not used for 30 days" in n.title]  # one for both
+    assert "Chrome, Firefox" in said.body
+    assert "codex (write)" in said.body
+    plan = everything.plan(mac.id)
+    assert ([t.actor for t in plan.tokens], [t.actor for t in plan.unknown]) == ([], ["codex"])  # listed from now on
+    everything.remove(mac.id)  # a person's removal still ends what it holds
+    assert not links.still(session)
+    assert [tokens.verify(token)[1] for token in (agent, other)] == ["ok", "ok"]
+
+
+def test_a_person_removing_an_unused_device_ends_what_it_holds(tmp_path):
+    now = [datetime(2026, 12, 1, tzinfo=UTC)]
+    devices = Devices(tmp_path / "web", clock=lambda: now[0])
+    tokens = McpTokens(tmp_path / "mcp", clock=lambda: now[0])
+    old, _ = devices.pair("Chrome")
+    _, agent = tokens.create("codex", "write", made_on=f"device:{old.id}")
     now[0] += timedelta(days=31)
-    assert devices.check(token) is None  # refused at once, before anybody looked
-    assert tokens.verify(access)[1] == "unknown"
-    assert [device.name for device in end_unused(kernel, everything).devices] == ["Old phone"]
-    assert end_unused(kernel, everything).devices == []
-    [said] = [notice for notice in kernel.resolve(Notifications).recent(20) if "Old phone" in notice.title]
-    assert "unused for 30 days" in said.title
-    assert "1 access token made there is revoked with it: codex (write)." in said.body
-    assert tokens.verify(other)[1] == "ok"
+    assert tokens.verify(agent)[1] == "ok"
+    web.DeviceAccess(devices, tokens).remove(old.id)
+    assert tokens.verify(agent)[1] == "unknown"
+
+
+def test_a_look_that_fails_is_not_the_last_one(monkeypatch):
+    looks = threading.Semaphore(0)
+
+    def failing(*_: object) -> None:
+        looks.release()
+        raise ValueError
+
+    monkeypatch.setattr(_pairing, "end_unused", failing)
+    monkeypatch.setattr(_pairing, "FIRST_SECONDS", 0.01)
+    monkeypatch.setattr(_pairing, "EVERY_SECONDS", 0.01)
+    with _pairing.ending_unused(None, None, None):  # type: ignore[arg-type]
+        assert all(looks.acquire(timeout=AT_ONCE) for _ in range(3))
 
 
 @pytest.fixture

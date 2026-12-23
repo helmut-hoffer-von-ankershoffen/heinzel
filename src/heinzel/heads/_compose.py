@@ -370,6 +370,7 @@ def _open_persistent(kernel: "_kernel_view.KernelView", *, browser: bool) -> boo
         webbrowser.open(url)
     else:
         typer.echo(url)
+        typer.echo("Open it within an hour. A device that opens it stays signed in.", err=True)
     return True
 
 
@@ -392,15 +393,32 @@ def _devices(kernel: "_kernel_view.KernelView", revoke: str | None, err_console:
         )
 
 
+LINKS_ENDED = "Every sign-in link made so far has ended too, opened or not."
+
+
 def _unpair(
     access: "DeviceAccess", which: str, err_console: Console, kernel: "_kernel_view.KernelView", *, ask: bool
 ) -> None:
     """Unpair the device `which` (or `all`) with everything it holds; with `ask`, say what ends and ask first.
 
     Raises:
-        typer.Exit: With 1 when no device has that id.
+        typer.Exit: With 1 when no device has that id, or nothing could be removed.
     """
+    try:
+        _unpair_now(access, which, err_console, kernel, ask=ask)
+    except HeinzelError as failed:
+        err_console.print(message("Not done:", str(failed)))
+        raise typer.Exit(1) from failed
+
+
+def _unpair_now(
+    access: "DeviceAccess", which: str, err_console: Console, kernel: "_kernel_view.KernelView", *, ask: bool
+) -> None:
     plan = access.plan(which)
+    if which == "all" and not plan.devices:
+        access.remove(which)
+        typer.echo(f"No devices are paired. {LINKS_ENDED}")
+        return
     if not plan.devices:
         err_console.print(message("No such device:", f"{which}; `hz ui serve --devices` lists them"))
         raise typer.Exit(1)
@@ -412,6 +430,8 @@ def _unpair(
     removed = access.remove(which)
     for device in removed.devices:
         typer.echo(f"Unpaired {device.id} ({device.name}); it needs a new link from `hz ui open` to open the app.")
+    if which == "all":
+        typer.echo(LINKS_ENDED)
     if not ask:
         typer.echo("\n".join(removed.words()), nl=bool(removed.words()))
     if kernel.provides(Notifications):  # its pushes end with it (ADR 0176)
