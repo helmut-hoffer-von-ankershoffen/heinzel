@@ -47,8 +47,40 @@ export function watchViewport(update: () => void): () => void {
 /** The field being written in, moved into view: the keyboard took the room below it after it got the focus. */
 function showField() {
   const field = document.activeElement;
-  if (field instanceof HTMLElement && (field.matches("input, textarea, select") || field.isContentEditable))
-    field.scrollIntoView({ block: "nearest" });
+  if (!(field instanceof HTMLElement && (field.matches("input, textarea, select") || field.isContentEditable))) return;
+  // With hardly any height left its panel fills the room; whole, the last lines above the field are there too.
+  if (document.documentElement.dataset.lowWriting) {
+    const panel = field.closest<HTMLElement>(".workspace-panel");
+    if (panel && panel.offsetHeight <= visibleBounds().height) panel.scrollIntoView({ block: "nearest" });
+  }
+  field.scrollIntoView({ block: "nearest" });
+}
+
+/** Under this visible height the bars leave no line for what is written: a phone in landscape with its keyboard. */
+export const LOW_HEIGHT = 300;
+/** A press on Send may take the focus from the field: the bars stay away until it has arrived. */
+export const LOW_LINGER_MS = 500;
+const TEXT_FIELD =
+  "textarea, input:not([type=checkbox], [type=radio], [type=range], [type=button], [type=submit], [type=file], [type=color])";
+
+/** Whether somebody writes in the workspace itself. A dialog or a menu over it has its own room. */
+function writes(): boolean {
+  const field = document.activeElement;
+  return (
+    field instanceof HTMLElement &&
+    (field.matches(TEXT_FIELD) || field.isContentEditable) &&
+    field.closest(".workspace-area") !== null
+  );
+}
+
+/**
+ * Marks the page while somebody writes where hardly any height is left (`data-low-writing`): index.css then lets the
+ * bars go, so the field and the last lines above it stay. It ends with the keyboard, not with the focus.
+ */
+function markLowWriting(height: number): void {
+  const root = document.documentElement;
+  if (height >= LOW_HEIGHT) delete root.dataset.lowWriting;
+  else if (writes()) root.dataset.lowWriting = "true";
 }
 
 /** Share the visible bounds with CSS-sized dialogs and popovers. */
@@ -67,20 +99,39 @@ export function useVisualViewport(): void {
       const before = height;
       height = visibleBounds().height * (window.visualViewport?.scale ?? 1);
       root.style.setProperty("--hz-layout-height", `${height}px`);
+      markLowWriting(height);
       // Only a keyboard takes this much at once; the new height has to be laid out first.
       if (Number.isFinite(before) && height < before - 100) {
         cancelAnimationFrame(frame);
         frame = requestAnimationFrame(showField);
       }
     };
+    // Without a keyboard to come, as in a low window, the focus alone says it; and there it alone says the end.
+    let linger: ReturnType<typeof setTimeout> | undefined;
+    const focused = () => {
+      clearTimeout(linger);
+      markLowWriting(height);
+    };
+    const blurred = () => {
+      clearTimeout(linger);
+      linger = setTimeout(() => {
+        if (!writes()) delete root.dataset.lowWriting;
+      }, LOW_LINGER_MS);
+    };
     update();
     const unwatch = watchViewport(update);
+    document.addEventListener("focusin", focused);
+    document.addEventListener("focusout", blurred);
     return () => {
       unwatch();
+      document.removeEventListener("focusin", focused);
+      document.removeEventListener("focusout", blurred);
+      clearTimeout(linger);
       cancelAnimationFrame(frame);
       for (const key of ["left", "top", "width", "height"]) root.style.removeProperty(`--hz-viewport-${key}`);
       root.style.removeProperty("--hz-layout-height");
       delete root.dataset.keyboardOpen;
+      delete root.dataset.lowWriting;
     };
   }, []);
 }

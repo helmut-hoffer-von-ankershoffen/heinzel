@@ -79,7 +79,7 @@ def test_a_new_phone_is_told_buttons_that_are_there() -> None:
 def test_no_sheet_without_a_text_field_makes_room_for_the_keyboard() -> None:
     """What the way around SwiftUI's fault does only a simulator shows (apple/tests/SheetKeyboard/README.md).
 
-    Here: every sheet has it that nothing is typed in, and none that needs the room.
+    Here: every sheet has it that nothing is typed in, and one with a field makes room while its keyboard shows.
     """
     source = (ROOT / "apple/App/HeinzelApp.swift").read_text(encoding="utf-8")
 
@@ -94,5 +94,17 @@ def test_no_sheet_without_a_text_field_makes_room_for_the_keyboard() -> None:
     assert room in dock.split("NavigationStack {", 1)[1].split(".toolbar {", 1)[0], "inside, or the stack keeps it"
     assert room in source.split(".sheet(isPresented: $showConnectionHelp,", 1)[1].split("\n        }\n", 1)[0]
     assert source.count(room) == 4, "a new sheet: does anybody type in it?"
-    for typed in ("private var linkEntrySheet: some View {", "private var heinzelPicker: some View {"):
-        assert room not in part(typed)
+    assert ".makesNoRoomForKeyboard(exceptWhileTyping: true)" in part("private var heinzelPicker: some View {")
+    assert "makesNoRoomForKeyboard" not in part("private var linkEntrySheet: some View {"), "it was right as it is"
+
+
+def test_the_prompt_sheet_asks_for_no_height_a_phone_may_not_have() -> None:
+    """Above the keyboard of an iPad in landscape are 370 points; at least 460 put the title and Close out of reach."""
+    source = (ROOT / "apple/App/HeinzelApp.swift").read_text(encoding="utf-8")
+    sheet = source.split("private struct NativePromptSheet: View {", 1)[1].split("\nprivate struct ", 1)[0]
+    on_the_mac, everywhere = sheet.split("#if os(macOS)"), []
+    everywhere.append(on_the_mac[0])
+    everywhere += [part.split("#endif", 1)[1] for part in on_the_mac[1:]]
+    window = "minHeight: inline ? 300 : 460"
+    assert window in sheet
+    assert window not in "".join(everywhere)

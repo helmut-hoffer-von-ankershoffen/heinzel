@@ -2096,6 +2096,7 @@ struct ConnectionView: View {
         .safeAreaInset(edge: .bottom, spacing: 0) {
             ConnectionFooter().background(Color("StartupBackground"))
         }
+        .makesNoRoomForKeyboard(exceptWhileTyping: true)
         .environment(\.colorScheme, .light)
         .tint(ConnectionPalette.accent)
         .presentationBackground(Color("StartupBackground"))
@@ -4562,9 +4563,10 @@ private struct NativePromptSheet: View {
             .padding(24)
             .frame(maxWidth: .infinity)
         }
-        .frame(idealWidth: inline ? 348 : 520, minHeight: inline ? 300 : 460, idealHeight: inline ? 430 : 630)
         .onAppear { editing = true }
         #if os(macOS)
+        // The Mac's windows only: on an iPad in landscape the keyboard leaves less, and the title was out of reach.
+        .frame(idealWidth: inline ? 348 : 520, minHeight: inline ? 300 : 460, idealHeight: inline ? 430 : 630)
         .onExitCommand { close() }
         #endif
         .environment(\.colorScheme, .light)

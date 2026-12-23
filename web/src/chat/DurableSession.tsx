@@ -1822,7 +1822,7 @@ function DurableSessionView({
           </div>
         ) : (
           <form
-            className="min-h-0 space-y-2 overflow-y-auto p-3"
+            className="chat-panel-composer min-h-0 space-y-2 overflow-y-auto p-3"
             onSubmit={(event) => {
               event.preventDefault();
               void send();

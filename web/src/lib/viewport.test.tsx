@@ -1,7 +1,7 @@
 import { act, renderHook } from "@testing-library/react";
 import { afterEach, expect, it, vi } from "vitest";
 import { clampToWindow, placePopover, popoverHeight } from "@/lib/placement";
-import { useVisualViewport, viewportBounds, watchViewport } from "./viewport";
+import { LOW_HEIGHT, LOW_LINGER_MS, useVisualViewport, viewportBounds, watchViewport } from "./viewport";
 
 afterEach(() => {
   vi.unstubAllGlobals();
@@ -122,4 +122,55 @@ it("shows the field being written in once the keyboard has taken its room, and o
   expect(shown).toHaveBeenCalledTimes(1);
   unmount();
   field.remove();
+});
+
+it("lets the bars go while somebody writes where hardly any height is left, until the keyboard closes", async () => {
+  vi.useFakeTimers();
+  const viewport = Object.assign(visible(), { width: 844, height: 390 });
+  document.body.innerHTML =
+    '<div class="workspace-area"><textarea></textarea><button>Send</button></div><input id="outside" />';
+  const [field, send, outside] = ["textarea", "button", "#outside"].map((part) => document.querySelector(part));
+  const root = document.documentElement;
+  const low = () => root.dataset.lowWriting;
+  const height = (value: number) => {
+    viewport.height = value;
+    viewport.dispatchEvent(new Event("resize"));
+  };
+  const { unmount } = renderHook(() => useVisualViewport());
+  try {
+    (field as HTMLElement).focus();
+    expect(low()).toBeUndefined();
+    height(180); // the keyboard
+    expect(low()).toBe("true");
+    // Send takes the focus: a bar that came back now would push the button away from under the finger.
+    (send as HTMLElement).focus();
+    vi.advanceTimersByTime(LOW_LINGER_MS - 1);
+    expect(low()).toBe("true");
+    (field as HTMLElement).focus();
+    vi.advanceTimersByTime(LOW_LINGER_MS * 2);
+    expect(low()).toBe("true");
+    height(390);
+    expect(low()).toBeUndefined();
+
+    height(LOW_HEIGHT);
+    expect(low()).toBeUndefined();
+    // Low without a keyboard: the focus alone begins and ends it.
+    (field as HTMLElement).blur();
+    height(200);
+    expect(low()).toBeUndefined();
+    (field as HTMLElement).focus();
+    expect(low()).toBe("true");
+    (field as HTMLElement).blur();
+    vi.advanceTimersByTime(LOW_LINGER_MS);
+    expect(low()).toBeUndefined();
+    // A dialog's field has a room of its own.
+    (outside as HTMLElement).focus();
+    expect(low()).toBeUndefined();
+    (field as HTMLElement).focus();
+  } finally {
+    unmount();
+    vi.useRealTimers();
+    document.body.innerHTML = "";
+  }
+  expect(low()).toBeUndefined();
 });

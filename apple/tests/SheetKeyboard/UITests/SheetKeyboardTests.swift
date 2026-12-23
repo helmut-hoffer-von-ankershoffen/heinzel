@@ -59,6 +59,25 @@ import XCTest
         }
     }
 
+    /// Room for a keyboard that shows, none for one that is gone.
+    func testASheetWithAFieldMakesRoomOnlyWhileItsKeyboardShows() {
+        open("typed")
+        keepsNothing("before searching")
+        for round in ["first", "second"] {
+            app.textFields["Search"].tap()
+            let keyboard = app.keyboards.firstMatch
+            XCTAssert(keyboard.waitForExistence(timeout: 10) && keyboard.frame.height > 150, "no software keyboard, see README.md")
+            Thread.sleep(forTimeInterval: 1)
+            let footer = app.staticTexts["Footer"].frame
+            XCTAssert(footer.maxY <= keyboard.frame.minY + 1, "\(round) time: the keyboard \(keyboard.frame) covers the footer \(footer)")
+            XCTAssert(footer.minY > app.textFields["Search"].frame.maxY, "\(round) time: the footer \(footer) covers the field")
+            app.buttons["Stop searching"].tap()
+            XCTAssert(keyboard.waitForNonExistence(timeout: 10))
+            Thread.sleep(forTimeInterval: 1)
+            keepsNothing("after searching, \(round) time")
+        }
+    }
+
     /// Not our code: what SwiftUI does by itself. Once this fails, `makesNoRoomForKeyboard` has done its work and can go.
     func testSwiftUIAloneStillKeepsTheRoom() throws {
         try XCTSkipUnless(UIDevice.current.userInterfaceIdiom == .pad, "never seen on an iPhone")
