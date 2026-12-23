@@ -397,6 +397,7 @@ describe("the splash", () => {
     await passes(0);
     expect(screen.getByRole("alert")).toHaveTextContent("Sign in again");
     expect(screen.getByRole("alert")).toHaveTextContent("press Ctrl+C");
+    expect(screen.getByRole("alert")).toHaveTextContent("because Heinzel was updated or started again"); // and why
     await passes(GIVE_UP_MS * 2);
     expect(probe).toHaveBeenCalledTimes(1); // a new link is needed: asking again won't help
     vi.useRealTimers(); // axe waits on real timers

@@ -3,6 +3,7 @@
 import json
 import logging
 from datetime import timedelta
+from http import HTTPStatus
 
 import pytest
 
@@ -655,3 +656,35 @@ def test_the_sentences_are_plain() -> None:
         assert words.endswith(".")
         assert "Nothing was" in words
     assert timedelta(minutes=2) == _steady.FRESH
+
+
+@pytest.mark.parametrize("by_id", [False, True], ids=["without-event", "with-event"])
+@pytest.mark.parametrize("fails", ["its-calendar", "all"])
+@pytest.mark.parametrize("moved", [False, True], ids=["as-it-was", "moved"])
+@pytest.mark.parametrize("minutes", [1, 3, 60])
+def test_a_decline_needs_a_calendar_read_just_now_however_it_is_looked_up(  # noqa: PLR0913, PLR0917
+    make_kernel, monkeypatch, by_id, fails, moved, minutes
+):
+    """A connector without `event()` leaves out what it can't read, and "not found" was taken for "read"."""
+    monkeypatch.setenv("HZ_FEATURES", FEATURE)
+    world = World(make_kernel, monkeypatch, writes=True, calendars=("work", "team"))
+    world.register()
+    invited = _meeting("next", 60, 90).model_copy(update={"response": "pending"})
+    world.events, world.held = [_meeting("current", -30, 0), invited], {"next": "team"}
+    seen = epochs(invited)
+    world.read()  # the last good read
+    if by_id:
+
+        def event(_self, _event):
+            msg = "this calendar does not answer"
+            raise HeinzelError(msg)
+
+        monkeypatch.setattr(world.calendar, "event", event, raising=False)
+    if moved:
+        world.events[1] = _meeting("next", 240, 270).model_copy(update={"response": "pending"})
+    world.unreadable = fails == "all"
+    world.failing = {"team"} if fails == "its-calendar" else set()
+    later(world, minutes)
+    got = answer(world, "declined", **seen)
+    recent = minutes < 2  # as an approval does
+    assert (got.status_code == HTTPStatus.OK, bool(world.declined)) == (recent, recent), got.text

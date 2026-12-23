@@ -141,6 +141,8 @@ function Command({ command }: { command: string }) {
 
 /** What starts the server this page talks to: `hz ui serve`, or `make web-dev` while developing the app. */
 export const START = import.meta.env.DEV ? "make web-dev" : "hz ui serve";
+/** Gives a new link: for the installed web service at once, else by starting Heinzel. */
+const NEW_LINK = START === "hz ui serve" ? "hz ui open" : START;
 
 /**
  * The link `hz ui` printed, pasted: an installed app has no address bar to open it in. Only this page's own address
@@ -291,11 +293,11 @@ function Fix({
   return (
     <div role="alert" className="flex max-w-md flex-col items-center gap-3 text-sm">
       <h1 className="text-lg font-semibold text-foreground">{t(title)}</h1>
-      <p className="text-muted-foreground">{t(text, { command: START })}</p>
+      <p className="text-muted-foreground">{t(text, installed ? { command: START } : {})}</p>
       {!remote && (
         <>
           <p className="text-muted-foreground">{t(lead, { command: START })}</p>
-          <Command command={START} />
+          <Command command={NEW_LINK} />
         </>
       )}
       <PasteLink remote={false} />

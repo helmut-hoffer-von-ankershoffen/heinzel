@@ -20,6 +20,7 @@ from heinzel.heads.web._pairing import end_unused
 from heinzel.heads.web._sign_ins import SignIns
 from heinzel.kernel import CurrentUser
 from heinzel.modules.system.client import Devices, McpTokens
+from heinzel.services.core._paired_devices import DevicesUnavailableError
 from heinzel.testing import scaled
 from heinzel.testing.transports import CliHarness, WebHarness
 
@@ -472,17 +473,48 @@ def test_a_script_is_not_asked_and_still_told(make_kernel, monkeypatch, tmp_path
     assert "1 access token made there is revoked with it: codex (write)." in done.output
 
 
+def test_a_list_that_cannot_be_read_is_not_an_empty_one(make_kernel, monkeypatch, tmp_path):
+    """Whoever lost a phone asks this in the fourth step of the guide: "none" would mean it is gone."""
+    devices = Devices(tmp_path / "web")
+    monkeypatch.setattr(web, "devices_for_user", lambda: devices)
+    devices.pair("Lost phone")
+    listed = CliHarness(make_kernel(builtins=True)).invoke(["ui", "serve", "--devices"])
+    assert (listed.exit_code, "Lost phone" in listed.output) == (0, True)
+    [store] = (tmp_path / "web").glob("devices*.json")
+    store.write_bytes(b"\xff{")
+    unread = CliHarness(make_kernel(builtins=True)).invoke(["ui", "serve", "--devices"])
+    assert unread.exit_code == 1, unread.output
+    assert "No devices are paired" not in unread.output
+    assert "Not known:" in unread.output
+
+
+@pytest.mark.parametrize("harm", ["a folder in its place", "damaged"])
+def test_a_store_that_fails_after_it_was_opened_is_no_answer_either(tmp_path, harm):
+    devices, tokens = Devices(tmp_path / "web"), McpTokens(tmp_path / "mcp")
+    phone, _ = devices.pair("Phone")
+    _, agent = tokens.create("codex", "write", made_on=f"device:{phone.id}")
+    [store] = (tmp_path / "web").glob("devices*.json")
+    store.unlink()
+    store.mkdir(mode=0o700) if harm == "a folder in its place" else store.write_bytes(b"{")
+    with pytest.raises(DevicesUnavailableError):
+        tokens.verify(agent)
+
+
 def test_a_browser_that_went_unused_ends_nobody_elses_shell_or_agent(make_kernel, monkeypatch, tmp_path):
     monkeypatch.setenv("HZ_SYSTEM_NOTIFY__DOCTOR", "true")  # the suite's isolation switches this kind off
     now = [datetime(2026, 12, 1, tzinfo=UTC)]
     devices = Devices(tmp_path / "web", clock=lambda: now[0])
     tokens = McpTokens(tmp_path / "mcp", clock=lambda: now[0])
-    (old, old_token), _, (mac, _) = (devices.pair(name) for name in ("Chrome", "Firefox", "Heinzel on macOS"))
+    (old, old_token), (other_browser, _), (mac, _) = (
+        devices.pair(name) for name in ("Chrome", "Firefox", "Heinzel on macOS")
+    )
     _, agent = tokens.create("codex", "write", made_on=f"device:{old.id}")
     _, other = tokens.create("terminal", "read", made_on="cli")
-    links = SignIns(TOKEN, devices, handed=None)  # an older hz: anybody may hold it
+    links = SignIns(TOKEN, devices)
     session = links.accept(TOKEN)
     assert session is not None
+    for one in (old, other_browser, mac):  # all three opened the same link
+        links.holds(session, one.id)
     kernel = make_kernel(builtins=True)
     everything = web.device_access(devices, tokens)
     for _ in range(33):

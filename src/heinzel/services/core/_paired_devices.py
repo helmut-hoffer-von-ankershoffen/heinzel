@@ -96,13 +96,13 @@ def _read(path: Path) -> list[_Record]:
     """
     try:
         descriptor = os.open(path, os.O_RDONLY | os.O_NOFOLLOW | os.O_CLOEXEC)
+        with os.fdopen(descriptor, "rb") as handle:
+            info = os.fstat(handle.fileno())
+            data = handle.read(MAX_STORE_BYTES + 1)
     except FileNotFoundError:
         return []
     except OSError as exc:
         raise DevicesUnavailableError(UNREADABLE) from exc
-    with os.fdopen(descriptor, "rb") as handle:
-        info = os.fstat(handle.fileno())
-        data = handle.read(MAX_STORE_BYTES + 1)
     if stat.S_ISREG(info.st_mode) and info.st_uid == os.getuid() and len(data) <= MAX_STORE_BYTES:
         try:
             return _RECORDS.validate_json(data)

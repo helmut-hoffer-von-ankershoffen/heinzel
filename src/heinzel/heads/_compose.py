@@ -378,7 +378,11 @@ def _open_persistent(kernel: "_kernel_view.KernelView", *, browser: bool) -> boo
 
 
 def _devices(kernel: "_kernel_view.KernelView", revoke: str | None, err_console: Console, *, yes: bool) -> None:
-    """List the paired devices, or unpair one (or `all`); at a terminal it asks first unless `yes`."""
+    """List the paired devices, or unpair one (or `all`); at a terminal it asks first unless `yes`.
+
+    Raises:
+        typer.Exit: With 1 when the list can't be read, or as `_unpair`.
+    """
     from heinzel.heads import web  # noqa: PLC0415 - heavy import, only when it is asked for
     from heinzel.heads.cli._command import has_terminal  # noqa: PLC0415 - the CLI package imports this file
 
@@ -386,7 +390,11 @@ def _devices(kernel: "_kernel_view.KernelView", revoke: str | None, err_console:
         access = web.device_access(web.devices_for_user(), web.tokens_for_user())
         _unpair(access, revoke, err_console, kernel, ask=has_terminal() and not yes)
         return
-    listed = web.devices_for_user().paired()
+    try:
+        listed = web.devices_for_user().listed()
+    except HeinzelError as failed:  # "none" would tell whoever lost a phone that it is gone
+        err_console.print(message("Not known:", str(failed)))
+        raise typer.Exit(1) from failed
     if not listed:
         typer.echo("No devices are paired; opening the link `hz ui open` prints pairs the browser it opens in.")
         return

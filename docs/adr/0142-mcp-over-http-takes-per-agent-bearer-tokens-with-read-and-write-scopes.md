@@ -80,8 +80,7 @@ token. Serving refuses a non-loopback host without `--expose` and refuses to sta
 Bead 4p8.6 of the dogfood epic (agents attach to the board through hz). A public endpoint (ChatGPT web) stays out of
 scope; it would need OAuth and a separate decision.
 
-**A token ends with the device it was made on.** The web app makes tokens too, on a paired device. Such a token went on
-working after the device was removed, and nothing said so.
+**A token ends with the device it was made on.** The web app makes tokens too, on a paired device.
 
 - The record names where it was made: `cli`, or `device:` and the device's id. It is refused as soon as a person removed
   the device, in whichever process, and goes from the store with it.

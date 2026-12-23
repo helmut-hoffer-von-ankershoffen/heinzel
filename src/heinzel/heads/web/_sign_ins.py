@@ -14,7 +14,8 @@ be copied into any message: it ends after an hour, with a restart, and with `hz 
 server's own token, which its own computer's app and commands ask for, stands without a device.
 
 Only a digest of a token is kept, but for the one the next link shows. A restart hands the list on (`_resume`), so a
-removal still counts after it.
+removal still counts after it. A version that hands on no list gets a new token instead: paired pages go on with their
+own device token, the Mac app asks for the new one, and a page that never paired needs a new link once.
 """
 
 import contextlib
@@ -23,14 +24,14 @@ import math
 import secrets
 import threading
 import time
-from collections.abc import Callable, Iterable, Sequence
+from collections.abc import Callable, Iterable
 from dataclasses import dataclass, field
 from typing import Protocol
 
 from heinzel.heads._kit import SessionKey
 from heinzel.heads.web._removed import TRUST_SECONDS
 from heinzel.kernel import HeinzelError
-from heinzel.services.core._paired_devices import UNREADABLE, DevicesUnavailableError, PairedRecord, Standing
+from heinzel.services.core._paired_devices import UNREADABLE, DevicesUnavailableError, Standing
 
 type Handed = tuple[str, tuple[str, ...], tuple[str, ...]]
 """A link as a restart hands it on: its token's digest, the devices that hold it and those of the page that made it."""
@@ -67,8 +68,6 @@ class Paired(Protocol):
 
     def used(self, device_id: str, /) -> None: ...
 
-    def paired(self) -> Sequence[PairedRecord]: ...
-
     def links_ended(self) -> str: ...
 
 
@@ -96,32 +95,28 @@ class SignIns:
         handed: Iterable[Handed] | None = (),
         clock: Callable[[], float] = _elapsed,
     ) -> None:
-        """Take `token` and the links a restart handed on.
+        """Take `token` and the links a restart handed on; `token` is what they and this server begin with.
 
-        `handed` is None when an older hz handed `token` on without saying who holds it: then it may be any of the
-        paired devices, and it ends with the first of them that is removed.
+        A token is taken over only when the restart says who holds it. `handed` is None when an older hz handed it on
+        without: then nobody can say whom it signed in, or whether that device was removed, so a new one takes its
+        place. While the store can't be read at the start, the same goes for a link that names no device.
         """
         self._devices, self._clock = devices, clock
         self._lock = threading.Lock()
-        self._token = token
-        now = clock()
-        self._links: dict[str, _Link] = {
-            key: _Link(now, set(held), set(makers), seen=now) for key, held, makers in handed or ()
-        }
-        self._links.setdefault(key_of(token), _Link(now, seen=now))
+        now, given = clock(), None if handed is None else tuple(handed)
+        links = {key: _Link(now, set(held), set(makers), seen=now) for key, held, makers in given or ()}
         self._ended: str | None = None
         """What the store said when all links were last ended by `--revoke all`; None before it could be read."""
-        with contextlib.suppress(HeinzelError, OSError):
+        try:
             self._ended = devices.links_ended()
-        if handed is None:
-            self._links[key_of(token)].devices |= self._paired_now()
-
-    def _paired_now(self) -> set[str]:
-        """Every device whose pairing stands; one that went unused before holds nothing."""
-        ids = {device.id for device in self._devices.paired()}
-        with contextlib.suppress(HeinzelError, OSError):
-            return {device for device, standing in self._devices.standing(ids).items() if standing == "paired"}
-        return ids
+        except (HeinzelError, OSError):
+            links = {key: link for key, link in links.items() if link.devices}
+        if given is None or (given and key_of(token) not in links):
+            token = secrets.token_urlsafe(32)
+        self.token = self._token = token
+        """What this server begins with; `current` is what it signs in with now."""
+        links.setdefault(key_of(token), _Link(now, seen=now))
+        self._links = links
 
     def current(self) -> str:
         """The token this computer's own app and commands sign in with; a new one once a device's removal ended it."""
@@ -225,9 +220,12 @@ class SignIns:
         return self._leave(key, {device for device, standing in found.items() if standing == "unused"})
 
     def _end_unheld(self, ended: str) -> None:
-        """End the links nobody paired with, this server's own too, once a person removed all devices."""
+        """End the links nobody paired with, this server's own too, once a person removed all devices.
+
+        When the store couldn't be read before, nobody knows whether that was since the start: then they end as well.
+        """
         with self._lock:
-            if self._ended is not None and ended != self._ended:
+            if ended != (self._ended or ""):
                 self._links = {key: link for key, link in self._links.items() if link.devices}
             self._ended = ended
 
