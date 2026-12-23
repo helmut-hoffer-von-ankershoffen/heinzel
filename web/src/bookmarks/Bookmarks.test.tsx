@@ -534,7 +534,8 @@ describe("the bookmark manager", () => {
       await act(async () => {
         await client.refetchQueries({ queryKey: ["system", "bookmark", "list"] });
       });
-      await waitFor(() => expect(field).not.toBeVisible());
+      await screen.findByText(/unavailable/);
+      expect(field, "a failed read takes nothing away").toBeVisible();
       phase = "restarted";
       const before = calls.length;
       await act(async () => {

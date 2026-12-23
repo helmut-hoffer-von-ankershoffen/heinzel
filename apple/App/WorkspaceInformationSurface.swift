@@ -607,3 +607,26 @@ struct InformationCheck: Equatable {
 
     static let checking = Self(state: .checking, detail: "Checking")
 }
+
+/// Under a page that stays while its workspace is out of reach.
+struct WorkspaceOfflineBar: View {
+    let notice: String
+    let open: () -> Void
+
+    var body: some View {
+        Button(action: open) {
+            Label(notice, systemImage: "wifi.slash")
+                .font(.footnote.weight(.medium))
+                .fixedSize(horizontal: false, vertical: true)
+                .padding(.horizontal, 16)
+                .frame(maxWidth: .infinity, minHeight: 44)
+                .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .background(.bar)
+        // The page above keeps its room.
+        .dynamicTypeSize(...DynamicTypeSize.accessibility2)
+        .accessibilityHint("Opens Workspace Connection")
+        .onAppear { AccessibilityNotification.Announcement(notice).post() }
+    }
+}

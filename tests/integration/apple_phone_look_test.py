@@ -51,6 +51,7 @@ def test_quiet_buttons_take_a_finger_and_a_sheet_says_what_is_true(tmp_path: Pat
         "apple/tests/PhoneLookTests.swift",
     )
     assert "PASS: quiet buttons take a finger, and the sheet says only what is true" in said
+    assert "PASS: the offline line leaves the page its room" in said
     assert "PASS: the page follows the text size" in said
 
 

@@ -41,28 +41,33 @@ import WebKit
         UIHostingController(rootView: view).sizeThatFits(in: CGSize(width: width, height: .infinity))
     }
 
+    /// The oldest small iPhone, and the smallest and the largest of today.
+    static let phones = [CGSize(width: 375, height: 667), CGSize(width: 390, height: 844), CGSize(width: 440, height: 956)]
+
     static let message = "I'm running 10 minutes late for the design review. Please start without me, I join as soon as the call before it is over."
 
     /// What is about to be sent is there in full, however large the text and however low the sheet.
     @MainActor static func theMessageIsNeverCut() async {
-        let screen = await laidOut(CGSize(width: 390, height: 420), AttentionSheet {
-            VStack(alignment: .leading, spacing: 16) {
-                Text("Running late by").font(.headline)
-                Text(message).background(Mark(name: "message"))
-                AttentionButtons { QuietButton("Send") { }; QuietButton("Cancel") { } }
-            }
-        }.dynamicTypeSize(.accessibility5))
-        let whole = fitting(Text(message).dynamicTypeSize(.accessibility5), width: 350).height
-        let shown = place("message", in: screen).height
-        precondition(whole > 420, "the text is not too long for the sheet, the test would prove nothing")
-        precondition(shown >= whole - 1, "the message shows \(shown) of \(whole) points")
+        for width in phones.map(\.width) {
+            let screen = await laidOut(CGSize(width: width, height: 420), AttentionSheet {
+                VStack(alignment: .leading, spacing: 16) {
+                    Text("Running late by").font(.headline)
+                    Text(message).background(Mark(name: "message"))
+                    AttentionButtons { QuietButton("Send") { }; QuietButton("Cancel") { } }
+                }
+            }.dynamicTypeSize(.accessibility5))
+            let whole = fitting(Text(message).dynamicTypeSize(.accessibility5), width: width - 40).height
+            let shown = place("message", in: screen).height
+            precondition(whole > 420, "the text is not too long for the sheet, the test would prove nothing")
+            precondition(shown >= whole - 1, "\(width): the message shows \(shown) of \(whole) points")
+        }
         print("PASS: a message about to be sent is never cut")
     }
 
     /// The list of workspaces is what the start screen is for: the logo and the checks never cover it.
     @MainActor static func theListKeepsItsPlace() async {
-        for (name, size, type) in [("largest text", CGSize(width: 375, height: 667), DynamicTypeSize.accessibility5),
-                                   ("usual text", CGSize(width: 375, height: 667), .large)] {
+        for (size, type) in phones.flatMap({ size in [(size, DynamicTypeSize.accessibility5), (size, .large)] }) {
+            let name = "\(Int(size.width)) points, \(type)"
             let screen = await laidOut(size, WorkspaceStartLayout {
                 WorkspaceBrandHeader(logo: Image(systemName: "house"), tagline: "Durable agents accelerating product teams,\nlike the little elves from Cologne.", compact: true)
             } heading: {
@@ -81,6 +86,17 @@ import WebKit
         print("PASS: the workspace list is there at the largest text size")
     }
 
+    /// Offline, a line stands under the page: a finger high, whole, and the page keeps its room.
+    @MainActor static func theOfflineLineIsSmall() {
+        for size in phones {
+            for type in [DynamicTypeSize.large, .accessibility5] {
+                let bar = fitting(WorkspaceOfflineBar(notice: "Offline · as of 11:58 · reconnecting…") { }.dynamicTypeSize(type), width: size.width)
+                precondition(bar.height >= 44 && bar.width <= size.width && bar.height <= size.height / 5, "\(size.width), \(type): \(bar)")
+            }
+        }
+        print("PASS: the offline line leaves the page its room")
+    }
+
     @MainActor static func buttonsAreAFingerHigh() {
         let quiet = fitting(QuietButton("OK") { })
         precondition(quiet.height >= 44 && quiet.width >= 44, "a quiet button is \(quiet)")
@@ -97,17 +113,6 @@ import WebKit
         print("PASS: quiet buttons take a finger, and the sheet says only what is true")
     }
 
-    @MainActor static func main() async {
-        buttonsAreAFingerHigh()
-        precondition(WorkspaceStartMetrics.flows(accessibilitySize: true, compactHeight: false))
-        precondition(WorkspaceStartMetrics.flows(accessibilitySize: false, compactHeight: true))
-        precondition(!WorkspaceStartMetrics.flows(accessibilitySize: false, compactHeight: false))
-        #if targetEnvironment(simulator)
-        await theMessageIsNeverCut()
-        await theListKeepsItsPlace()
-        #endif
-    }
-}
     /// The page's text follows the size chosen on the device, on an iPad too: WebKit there ignores it unless asked.
     @MainActor static func thePageFollowsTheTextSize() async {
         func width(_ scale: CGFloat) async -> Double {
@@ -129,4 +134,16 @@ import WebKit
         print("PASS: the page follows the text size")
     }
 
+    @MainActor static func main() async {
+        buttonsAreAFingerHigh()
+        theOfflineLineIsSmall()
+        precondition(WorkspaceStartMetrics.flows(accessibilitySize: true, compactHeight: false))
+        precondition(WorkspaceStartMetrics.flows(accessibilitySize: false, compactHeight: true))
+        precondition(!WorkspaceStartMetrics.flows(accessibilitySize: false, compactHeight: false))
+        #if targetEnvironment(simulator)
+        await theMessageIsNeverCut()
+        await theListKeepsItsPlace()
+        #endif
         await thePageFollowsTheTextSize()
+    }
+}

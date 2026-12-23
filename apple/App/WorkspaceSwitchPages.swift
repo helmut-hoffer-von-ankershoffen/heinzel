@@ -93,6 +93,28 @@ struct WorkspaceSwitchPages<PageContent: View>: View {
             """, arguments: ["origin": endpoint.origin.absoluteString], in: nil, in: .page, completionHandler: nil)
     }
 
+    /// Whether something is written in the page that nobody sent or saved yet; nil when the page does not answer any more.
+    static func unsentText(in view: WKWebView) async -> Bool? {
+        final class Once { var answered = false }
+        let once = Once()
+        return await withCheckedContinuation { continuation in
+            func answer(_ value: Bool?) {
+                guard !once.answered else { return }
+                once.answered = true
+                continuation.resume(returning: value)
+            }
+            view.callAsyncJavaScript("""
+                const fields = document.querySelectorAll("textarea, input:not([type]), input[type=text], [contenteditable]");
+                return [...fields].some(field => !field.disabled && !field.readOnly &&
+                    Boolean((field.isContentEditable ? field.textContent : field.value)?.trim()));
+                """, arguments: [:], in: nil, in: .defaultClient) { answer((try? $0.get()) as? Bool) }
+            Task {
+                try? await Task.sleep(for: .seconds(2))
+                answer(nil)
+            }
+        }
+    }
+
     /// Replace the session this tab holds, in place: a reload would drop what the person typed. The next request of the
     /// page uses it, and the `storage` event makes the page read again what the old session was refused.
     static func renew(in view: WKWebView, for endpoint: Endpoint, token: String) async throws {

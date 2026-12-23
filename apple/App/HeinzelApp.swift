@@ -1398,6 +1398,10 @@ struct ConnectionView: View {
     }
 
     @State private var connectionIssue: WorkspaceProblem?
+    /// When the open workspace answered last. Not observed: it changes every few seconds and shows only once it is lost.
+    private final class LastAnswer { var at: Date? }
+    @State private var lastAnswer = LastAnswer()
+    @State private var askedKeptPage = false
     #if os(iOS)
     @State private var connectionProbeRevision = 0
     @State private var connectionProbe: ConnectionProbe?
@@ -1422,7 +1426,7 @@ struct ConnectionView: View {
     private var menuState: MacMenuState {
         MacMenuState(hasEndpoint: endpoint != nil, choosingWorkspace: choosingWorkspace,
                      starting: showingColdStart || connecting || deviceCheckInteracting,
-                     loading: loadingWorkspace, hasProblem: visibleProblem != nil,
+                     loading: loadingWorkspace, hasProblem: visibleProblem != nil || remoteRecovery != nil,
                      connectionPresented: showConnection,
                      otherSheetPresented: deviceCheckInteracting || workspaceEntry != nil || showConnectionHelp || helpAfterConnection || showHeinzelPicker ||
                         showPromptComposer || removalCandidate != nil || sharedWorkspace != nil)
@@ -1632,13 +1636,33 @@ struct ConnectionView: View {
         guard let origin = endpoint?.origin, origin.scheme == "https", !connecting, workspaceEntry == nil else { return }
         let recovering = remoteRecovery.map { !$0.paused && $0.issue != .signIn && $0.issue != .denied } ?? false
         if recoveryRestart.observe(reachable: directoryLedger.isReachable(origin, now: .now), recovering: recovering, now: .now) {
-            restartRemoteWorkspace(returning: returnAfterRemoteRecovery)
+            restartRemoteWorkspace(returning: returnAfterRemoteRecovery, asked: askedKeptPage)
+            askedKeptPage = true
         }
     }
 
-    /// Drop every remembered failure of the selected workspace and load it again; the monitor then confirms it.
-    private func restartRemoteWorkspace(returning: Bool) {
-        guard endpoint?.origin.scheme == "https" else { return }
+    /// Drop every remembered failure of the selected workspace and try it now. A page that was kept is asked, not loaded
+    /// again: a new one would know nothing of what was being written.
+    private func restartRemoteWorkspace(returning: Bool, asked: Bool = false) {
+        guard let origin = endpoint?.origin, origin.scheme == "https" else { return }
+        let revision = loadRevision
+        guard WorkspaceLoss.keepsPage(remoteRecovery), confirmedOrigin == origin,
+              let view = pageSessions.view(for: revision) else { return reloadRemoteWorkspace(returning: returning) }
+        if returning {
+            choosingWorkspace = false
+            showConnection = false
+        }
+        Task {
+            let unsent = await WorkspaceWebSession.unsentText(in: view)
+            guard loadRevision == revision, let lost = remoteRecovery, WorkspaceLoss.keepsPage(lost) else { return }
+            guard WorkspaceLoss.comeBack(asked: asked, unsentText: unsent) == .ask else { return reloadRemoteWorkspace(returning: returning) }
+            remoteRecovery = WorkspaceRemoteRecovery(issue: lost.issue)
+            monitorGeneration &+= 1
+        }
+    }
+
+    /// Load the selected workspace again; the monitor then confirms it.
+    private func reloadRemoteWorkspace(returning: Bool) {
         remoteRecovery = nil
         connectionIssue = nil
         error = nil
@@ -2546,6 +2570,7 @@ struct ConnectionView: View {
             if service.recovery != nil && endpoint == service.localSession { return }
             #endif
             confirmedOrigin = endpoint.origin
+            lastAnswer.at = .now
             loadingWorkspace = false
             loadFailure = nil
         }, reportHostName: { name in
@@ -2670,7 +2695,7 @@ struct ConnectionView: View {
                     loadFailure = .slow
                 }
                 .overlay(alignment: .top) {
-                    if let connectionIssue, !obscured {
+                    if let connectionIssue, !obscured, remoteRecovery == nil {
                         Button {
                             showConnection = true
                         } label: {
@@ -2714,6 +2739,10 @@ struct ConnectionView: View {
                 #if os(macOS)
                 .ignoresSafeArea(edges: .top)
                 #endif
+                // Under the page, not over it: nothing is covered, and it stands above the keyboard while one writes.
+                if !obscured, let notice = WorkspaceLoss.notice(remoteRecovery, lastAnswer: lastAnswer.at, now: .now) {
+                    WorkspaceOfflineBar(notice: notice) { showConnection = true }
+                }
             }
         } else if showingColdStart {
             startup
@@ -2795,7 +2824,7 @@ struct ConnectionView: View {
                 if let problem, problem != .signIn {
                     Button("Retry " + workspaceName(endpoint.origin), systemImage: "arrow.clockwise") {
                         showConnection = false
-                        retryWorkspace()
+                        if remoteRecovery != nil { restartRemoteWorkspace(returning: true) } else { retryWorkspace() }
                     }
                 }
                 #if os(macOS)
@@ -3930,6 +3959,8 @@ struct ConnectionView: View {
             switch event {
             case .healthy:
                 connectionIssue = nil
+                lastAnswer.at = .now
+                askedKeptPage = false
                 guard remoteRecovery != nil else { return }
                 remoteRecovery = nil
                 confirmedOrigin = watch.origin
@@ -3942,7 +3973,7 @@ struct ConnectionView: View {
                 if directoryHasNetwork != true && [.offline, .slow, .unavailable].contains(lost.issue) {
                     directoryLedger.forget(watch.origin)
                 }
-                if remoteRecovery == nil {
+                if WorkspaceLoss.showsList(lost, after: remoteRecovery) {
                     returnAfterRemoteRecovery = !choosingWorkspace && !showConnection && workspaceEntry == nil
                     showConnection = false
                     choosingWorkspace = true

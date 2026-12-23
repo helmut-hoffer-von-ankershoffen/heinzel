@@ -945,6 +945,39 @@ enum WorkspaceRecoveryToggle {
     }
 }
 
+/// The open workspace cannot be reached: what becomes of its page.
+enum WorkspaceLoss {
+    /// Out of reach, the page stays with its last data and with whatever is being written in it. Only a host that
+    /// refuses this device, or is another one, takes its page away.
+    static func keepsPage(_ recovery: WorkspaceRemoteRecovery?) -> Bool {
+        recovery.map { !$0.issue.blocksSession && $0.issue != .interrupted } ?? false
+    }
+
+    /// Whether the list takes the page's place now: once, when the host first says no.
+    static func showsList(_ lost: WorkspaceRemoteRecovery, after before: WorkspaceRemoteRecovery?) -> Bool {
+        !keepsPage(lost) && (before == nil || keepsPage(before))
+    }
+
+    /// The line under a page that was kept: how old it is, and whether it comes back by itself.
+    static func notice(_ recovery: WorkspaceRemoteRecovery?, lastAnswer: Date?, now: Date,
+                       clock: (Date, Bool) -> String = { at, today in
+                           at.formatted(date: today ? .omitted : .abbreviated, time: .shortened)
+                       }) -> String? {
+        guard let recovery, keepsPage(recovery) else { return nil }
+        let age = lastAnswer.map { " · as of " + clock($0, Calendar.current.isDate($0, inSameDayAs: now)) } ?? ""
+        return "Offline" + age + (recovery.paused ? " · paused" : " · reconnecting…")
+    }
+
+    enum Return: Equatable { case ask, reload }
+
+    /// The host answers again, or the person wants to try. The kept page is asked; it is loaded again only when it is
+    /// dead (`unsentText` nil), or when asking did not help for a while and nothing written would be lost.
+    static func comeBack(asked: Bool, unsentText: Bool?) -> Return {
+        guard let unsentText else { return .reload }
+        return asked && !unsentText ? .reload : .ask
+    }
+}
+
 /// The version beside a workspace name. Only a live read is shown plainly; a recorded one says when it was seen.
 enum WorkspaceVersionLabel {
     static func text(live: String?, recorded: WorkspaceVersionObservation?) -> String {

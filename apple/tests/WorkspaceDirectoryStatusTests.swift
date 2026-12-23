@@ -528,6 +528,37 @@ private final class TestClock: @unchecked Sendable {
         print("PASS: reachable, unreachable, reachable reconnects without user action")
     }
 
+    /// Offline is no reason to leave the page: it stays, says how old it is, and is never loaded again over a text.
+    static func verifyOfflineKeepsThePage() {
+        func lost(_ issue: WorkspaceProblem) -> WorkspaceRemoteRecovery { WorkspaceRemoteRecovery(issue: issue) }
+        for issue in [WorkspaceProblem.offline, .slow, .unavailable, .serviceUnavailable] {
+            precondition(WorkspaceLoss.keepsPage(lost(issue)) && !WorkspaceLoss.showsList(lost(issue), after: nil), "\(issue)")
+            precondition(WorkspaceLoss.showsList(lost(.signIn), after: lost(issue)), "refused after \(issue): the page goes")
+        }
+        for issue in [WorkspaceProblem.signIn, .denied, .wrongAddress, .insecure, .interrupted] {
+            precondition(!WorkspaceLoss.keepsPage(lost(issue)) && WorkspaceLoss.showsList(lost(issue), after: nil), "\(issue)")
+            precondition(!WorkspaceLoss.showsList(lost(issue), after: lost(.denied)), "only once: the person may have gone on")
+            precondition(WorkspaceLoss.notice(lost(issue), lastAnswer: .now, now: .now) == nil)
+        }
+        precondition(!WorkspaceLoss.keepsPage(nil) && WorkspaceLoss.notice(nil, lastAnswer: .now, now: .now) == nil)
+
+        let noon = Calendar.current.date(bySettingHour: 12, minute: 0, second: 0, of: .now)!
+        func says(_ recovery: WorkspaceRemoteRecovery, _ answer: Date?) -> String? {
+            WorkspaceLoss.notice(recovery, lastAnswer: answer, now: noon) { _, today in today ? "11:58" : "21 Dec, 11:58" }
+        }
+        precondition(says(lost(.unavailable), noon - 120) == "Offline · as of 11:58 · reconnecting…")
+        precondition(says(lost(.unavailable), noon - 86_400) == "Offline · as of 21 Dec, 11:58 · reconnecting…")
+        var paused = lost(.offline)
+        paused.togglePause()
+        precondition(says(paused, nil) == "Offline · paused")
+
+        precondition(WorkspaceLoss.comeBack(asked: false, unsentText: false) == .ask, "the page is still good")
+        precondition(WorkspaceLoss.comeBack(asked: true, unsentText: true) == .ask, "a text is never loaded away")
+        precondition(WorkspaceLoss.comeBack(asked: true, unsentText: false) == .reload)
+        precondition(WorkspaceLoss.comeBack(asked: false, unsentText: nil) == .reload, "a dead page")
+        print("PASS: offline keeps the page and what is written in it")
+    }
+
     static func verifySiteDataRemoval() {
         let records = ["air.tail0.ts.net", "tail0.ts.net", "studio.example", "example"]
         precondition(WorkspaceSiteData.recordsToRemove(host: "air.tail0.ts.net", keeping: ["studio.example"], records: records)
@@ -617,5 +648,6 @@ private final class TestClock: @unchecked Sendable {
         verifyPublicRelease()
         verifyConnectFlow()
         await verifyRecoveryRestart()
+        verifyOfflineKeepsThePage()
     }
 }
