@@ -24,6 +24,7 @@ from packaging.version import Version
 
 from heinzel.kernel import HeinzelError, Installation, private_directory, private_read, private_write
 from heinzel.kernel._install_source import PLUGIN_CHANGE, source_record
+from heinzel.modules.system.updater._room import NoCopyError, OtherDiskError, copy_failed, room_for
 from heinzel.services.install import _replaced_files
 from heinzel.services.install._bytecode import clear_bytecode_only, copy_installed, is_bytecode
 
@@ -191,30 +192,48 @@ class ToolSnapshot:
         change installs: another one found beside the copy is somebody else's (`_left_copy`).
 
         Raises:
-            HeinzelError: If `folder` is on another file system; nothing may be installed then.
-            OSError: If it can't be copied, for example for lack of space; nothing may be installed then.
+            NoCopyError: If the disk has too little space, the copy fails or a change of plugins has its folder on
+                another disk; nothing may be installed then, and nothing of a copy is left.
+            OtherDiskError: If `folder` is on another file system.
+            HeinzelError: If the tool holds what can't be copied, or an earlier copy can't be put back.
+            OSError: If the folder for the copy can't be made.
         """
         folder = folder.parent.resolve() / folder.name
         snapshot = cls(prefix, folder / "before-update", folder / "after-update")
         snapshot.recover()  # a copy left by a process that died during its update is the truth: put it back first
         snapshot._clean_discarded()
-        partial = snapshot._partial
         private_directory(folder)  # owner-only, tightening a legacy 0755 folder
         sync_directory(folder.parent)
         if folder.stat().st_dev != prefix.stat().st_dev:
+            if not plugin_change:
+                raise OtherDiskError
             msg = (
                 "The state folder is on another disk than hz, so a change couldn't be put back; nothing installed. "
                 "Put hz's state folder (HZ_STATE_DIR) on the same disk, or remove the plugin that can't be read: "
                 "hz system plugin remove NAME."
             )
-            raise HeinzelError(msg)
+            raise NoCopyError(msg)
+        needed = room_for(prefix, KEPT)
         if plugin_change:
             private_write(folder / PLUGIN_CHANGE, "unrecorded\n" if content is None else "recorded\n")
             sync_directory(folder)
         else:
             (folder / PLUGIN_CHANGE).unlink(missing_ok=True)
+        try:
+            snapshot._fill(content, expected)
+        except OSError as exc:
+            snapshot._forget_partial()
+            copy_failed(exc, needed, prefix)
+        except BaseException:
+            snapshot._forget_partial()
+            raise
+        return snapshot
+
+    def _fill(self, content: str | None, expected: str | None) -> None:
+        """Copy the tool folder, note what is known about the change, and only then let it count as a copy."""
+        partial = self._partial
         partial.mkdir(mode=0o700)
-        for source in sorted(prefix.iterdir()):
+        for source in sorted(self.prefix.iterdir()):
             if source.name in KEPT:
                 continue
             target = partial / source.name
@@ -223,13 +242,17 @@ class ToolSnapshot:
             else:
                 shutil.copy2(source, target, follow_symlinks=False)
         sync_tree(partial)
-        for note, text in ((snapshot._proof, content and f"{content}\n{prefix}"), (snapshot._expected, expected)):
+        for note, text in ((self._proof, content and f"{content}\n{self.prefix}"), (self._expected, expected)):
             if text is not None:
                 private_write(note, text)
                 sync_directory(note.parent)
-        partial.rename(snapshot.copy)  # only a complete copy is ever put back
-        sync_directory(folder)
-        return snapshot
+        partial.rename(self.copy)  # only a complete copy is ever put back
+        sync_directory(self.copy.parent)
+
+    def _forget_partial(self) -> None:
+        """Delete half a copy and what was noted for it: nothing was changed, and the space is needed."""
+        for left in (self._partial, self._proof.parent):
+            shutil.rmtree(left, ignore_errors=True)
 
     def restore(self, *, discard: bool = True) -> None:
         """Put the copy back into the tool folder, entry by entry, each an atomic rename; the folder itself stays.

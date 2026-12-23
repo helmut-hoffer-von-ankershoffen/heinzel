@@ -2,6 +2,7 @@
 
 import errno
 import json
+import logging
 import random
 import threading
 from datetime import UTC, datetime, timedelta
@@ -34,6 +35,7 @@ from heinzel.modules.system.updater import _busy as busy_rules
 from heinzel.modules.system.updater import _schedule as auto
 from heinzel.modules.system.updater import _schedule_plan as auto_plan
 from heinzel.modules.system.updater import _schedule_policy
+from heinzel.modules.system.updater._room import NoRoomError
 from heinzel.modules.system.updater._schedule import Plan
 from heinzel.modules.system.updater._schedule_plugins import ScheduledPlugins
 from heinzel.services.install import _replaced_files
@@ -495,6 +497,25 @@ def test_a_failed_update_keeps_the_version_says_so_once_and_retries_after_six_ho
         assert made.status().phase == "waiting"
     advance(made, clock, 30 * 60)
     assert made.status().phase == "countdown"
+
+
+def test_without_space_for_the_copy_the_person_reads_one_sentence_and_the_log_has_it_once(
+    make_kernel, tmp_path, caplog
+):
+    full = NoRoomError(124_100_000, 60_900_000)
+    made, clock, calls, _ = updater(make_kernel, tmp_path, outcome=full)
+    caplog.set_level(logging.INFO)
+    advance(made, clock, 5 * 60)
+    advance(made, clock, 30)
+    assert made.status().message == (
+        "The disk has too little space for the copy of hz that an update keeps to go back to: 125 MB are needed and "
+        "60 MB are free, so nothing was changed; hz tries again in 6 hours."
+    )
+    told = [record for record in caplog.records if str(full) in str(vars(record))]
+    assert [record.getMessage() for record in told] == ["update.auto.failed"]
+    advance(made, clock, 6 * 60 * 60)
+    advance(made, clock, 30)
+    assert calls == {"restart": 0, "update": 2}  # and it does
 
 
 def test_a_failure_is_kept_across_restarts_without_paths_and_cleared_by_the_next_success(make_kernel, tmp_path):

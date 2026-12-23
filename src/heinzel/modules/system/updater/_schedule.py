@@ -15,6 +15,7 @@ __lazy_modules__ = [
     "heinzel.modules.system.updater._download",
     "heinzel.modules.system.updater._earlier_names",
     "heinzel.modules.system.updater._left_proof",
+    "heinzel.modules.system.updater._room",
     "heinzel.modules.system.updater._schedule_plan",
     "heinzel.modules.system.updater._schedule_slow",
     "heinzel.modules.system.updater._schedule_state",
@@ -54,6 +55,7 @@ from heinzel.modules.system.updater import _github_kept, _schedule_early, _sched
 from heinzel.modules.system.updater._download import DownloadFailedError
 from heinzel.modules.system.updater._earlier_names import retire_earlier_names
 from heinzel.modules.system.updater._left_proof import left_proof
+from heinzel.modules.system.updater._room import NoCopyError
 from heinzel.modules.system.updater._schedule_calm import ScheduleCalm
 from heinzel.modules.system.updater._schedule_core import ScheduleCore
 from heinzel.modules.system.updater._schedule_held import SchedulePluginNews
@@ -86,6 +88,7 @@ from heinzel.modules.system.updater._schedule_plan import (
     failed,
     failure_message,
     found,
+    no_copy_message,
     postpone,
     settle,
     step,
@@ -474,13 +477,12 @@ class Schedule(ScheduleCalm, ScheduleCore, SchedulePluginNews, ScheduleReload):
             if (result := self._attempt(news)) is None:  # another change held the tool: it tries again in minutes
                 return
         except Exception as exc:  # noqa: BLE001 - every failure leaves the old version running and is reported once
-            log_event(log, "update.auto.apply_failed", level=logging.WARNING, outcome="error", error=str(exc))
             self._error = error_reason(exc)
             rollback = (exc, news) if isinstance(exc, RestoredHandoverError) else None
             tried = exc.tried if isinstance(exc, RestoredHandoverError) else None
             self._log_trial(tried)
             download = isinstance(exc, DownloadFailedError)  # nothing was installed: it tries again soon
-            words = self._error if download else failure_message(self._version)
+            words = self._failure_words(exc)
             self._fail(words, reason=self._error, rollback=rollback, download=download, tried=tried)
             return
         after = getattr(result, "after", None)
@@ -504,6 +506,13 @@ class Schedule(ScheduleCalm, ScheduleCore, SchedulePluginNews, ScheduleReload):
                 f"hz {after} is installed, but this server couldn't restart into it, so hz {self._version} keeps "
                 "running. Restart hz ui to finish the update."
             )
+
+    def _failure_words(self, exc: Exception) -> str:
+        """What the person reads of a failed attempt; the log has the whole error, unless its one line says it all."""
+        if isinstance(exc, NoCopyError):  # nothing was changed, and only the person can make room
+            return no_copy_message(str(exc))
+        log_event(log, "update.auto.apply_failed", level=logging.WARNING, outcome="error", error=str(exc))
+        return error_reason(exc) if isinstance(exc, DownloadFailedError) else failure_message(self._version)
 
     def _takes_apply(self) -> bool:
         """Whether this server applies now: not one restarting into another hz, nor beside another that applies."""

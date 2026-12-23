@@ -4,17 +4,21 @@ Before, `hz system update` had no copy: when uv gave up half way, because someth
 tool, hz was not installed any more. Stand-in wheels in temporary folders, as in `auto_update_real_uv_test.py`.
 """
 
+import errno
 import json
+import os
+import re
 import shutil
 import subprocess
 import sys
 from contextlib import contextmanager
+from types import SimpleNamespace
 
 import pytest
 
 from heinzel import HeinzelError
 from heinzel.kernel import DaemonHandoverPlan, DaemonHandoverRequest, ReleaseSource
-from heinzel.modules.system.updater import _update_back
+from heinzel.modules.system.updater import _room, _update_back
 from heinzel.modules.system.updater._adapter_state import FileInstallationState
 from heinzel.modules.system.updater._announced import ToolSnapshot, environment_versions
 from heinzel.modules.system.updater._update import UpdateService
@@ -22,6 +26,7 @@ from heinzel.modules.system.updater._update_back import Copy
 from heinzel.testing import scaled
 from tests.integration.auto_update_real_uv_test import (  # noqa: F401 - fixtures
     COMPILING,
+    apply,
     needs_uv,
     original_python,
     release,
@@ -229,6 +234,55 @@ def test_where_uv_changed_nothing_nothing_is_tried_again_or_put_back(by_hand):
         path: when for path, when in before.items() if path.is_file()
     }
     by_hand.nothing_left()
+
+
+def out_of_space(monkeypatch, *, seen: bool) -> None:
+    """A disk that is as good as full; where it isn't `seen` before, the copy meets the end of it half way."""
+    free = 1000 if seen else 10**12
+    monkeypatch.setattr(_room.shutil, "disk_usage", lambda _path: SimpleNamespace(free=free))
+    copied, copy = [], shutil.copyfile
+
+    def full(source, target, **options):
+        copied.append(source)
+        if len(copied) > 5:
+            raise OSError(errno.ENOSPC, os.strerror(errno.ENOSPC), str(target))
+        return copy(source, target, **options)
+
+    if not seen:
+        monkeypatch.setattr(shutil, "copyfile", full)
+
+
+@pytest.mark.parametrize("seen", [True, False])
+def test_without_space_for_the_copy_nothing_happens_and_one_sentence_says_why(by_hand, monkeypatch, seen):
+    """60 MB were free, hz had 119: a message of 104,356 characters, and half a copy on a full disk."""
+    out_of_space(monkeypatch, seen=seen)
+    before = {path: path.lstat().st_ctime_ns for path in by_hand.installation.prefix.rglob("*") if path.is_file()}
+    by_hand.uv()
+    with pytest.raises(HeinzelError) as failed:
+        by_hand.update()
+    assert re.fullmatch(
+        r"The disk has too little space for the copy of hz that an update keeps to go back to: [1-9]\d* MB are needed "
+        r"and \d+ MB are free, so nothing was changed\.",
+        str(failed.value),
+    )
+    assert by_hand.runs == []
+    assert {path: path.lstat().st_ctime_ns for path in before} == before
+    assert by_hand.starts() == "heinzel 1.0.0"
+    by_hand.nothing_left()
+    assert not list((by_hand.state / "auto-update").iterdir())
+
+
+def test_an_automatic_update_without_space_leaves_nothing_either(tool, tmp_path, monkeypatch):  # noqa: F811
+    folder = tmp_path / "state"
+    for seen in (True, False):
+        with monkeypatch.context() as patch:
+            out_of_space(patch, seen=seen)
+            with pytest.raises(_room.NoRoomError):
+                apply(tool, tmp_path, starts=lambda _version: pytest.fail("nothing was installed to try"))
+        assert not list(folder.iterdir())
+        assert environment_versions(tool.prefix)["heinzel"] == "1.0.0"
+        assert tool.startup_state_matches()
+    assert apply(tool, tmp_path, starts=True).updated  # once there is room
 
 
 def test_a_new_version_that_does_not_start_is_put_back(by_hand, monkeypatch):

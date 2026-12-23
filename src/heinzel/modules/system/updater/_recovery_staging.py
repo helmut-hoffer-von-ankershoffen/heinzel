@@ -24,8 +24,9 @@ from heinzel.kernel import (
 from heinzel.kernel._private_control import private_directory, private_write
 from heinzel.kernel.install._installation_continuity import tool_python
 from heinzel.modules.system._recovery_boot import NAME, file_digest, owned_path, path_absent, seal_tree
-from heinzel.modules.system.updater._announced import sync_directory, sync_tree
+from heinzel.modules.system.updater._announced import KEPT, sync_directory, sync_tree
 from heinzel.modules.system.updater._busy import InstallationBusyError
+from heinzel.modules.system.updater._room import OtherDiskError, room_for
 from heinzel.services.install._bytecode import CACHE, is_bytecode, without_bytecode
 
 
@@ -81,12 +82,9 @@ def _prepare(installation: Installation, state: Path) -> None:
     source = selected[0]
     owned_path(source)
     if state.stat().st_dev != prefix.stat().st_dev:
-        msg = "The rollback needs the state folder on the same disk as the installed tool."
-        raise HeinzelError(msg)
+        raise OtherDiskError
     # Recovery needs another copy of the importable runtime in addition to the ordinary rollback snapshot.
-    if shutil.disk_usage(state).free <= _size(source) + _size_for_snapshot(prefix):
-        msg = "There is insufficient space to stage automatic update recovery."
-        raise HeinzelError(msg)
+    room_for(prefix, KEPT, beside=_size(source))
     generation, content = installation.startup_and_content_fingerprints()
     executable, _, _ = tool_python(prefix)
     executable_digest = file_digest(Path(executable))
@@ -121,10 +119,6 @@ def _adopt_proven(installation: Installation, state: Path, data: Path) -> None:
     except ImportError:
         return
     adopt(installation, state, data)
-
-
-def _size_for_snapshot(prefix: Path) -> int:
-    return sum(info.st_size for path in _sources(prefix) if stat.S_ISREG((info := path.lstat()).st_mode))
 
 
 def retire_staged_recovery(state: Path) -> None:

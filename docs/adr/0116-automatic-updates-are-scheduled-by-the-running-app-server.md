@@ -84,7 +84,8 @@ place (ADR 0047, 0083) and runs whether or not a window is open.
   installs **exactly the announced versions** and nothing else:
   - It copies the uv tool folder (hz, every plugin, their dependencies and the receipt, not the continuity record)
     under the state folder, which must be on the same disk; the copy counts only once it is complete and renamed
-    into place. Without a copy nothing is installed.
+    into place. Without a copy nothing is installed. Whether there is room for it is asked before anything is copied,
+    half a copy is deleted, and the person reads in one sentence what is needed and what is free (amended 23 Dec).
   - It runs `uv tool install` with the receipt's own requirements and, as transient constraints, every distribution
     in the tool folder at its installed version (dependencies too), except `heinzel==X` and each announced
     `plugin==Y`. uv installs exactly these or fails before it changes anything. Only the announced packages are asked

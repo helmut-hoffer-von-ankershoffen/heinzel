@@ -574,6 +574,11 @@ def failure_message(running: str) -> str:
     )
 
 
+def no_copy_message(why: str) -> str:
+    """The one plain message after an attempt that found no place for its copy: why, and when it is tried again."""
+    return f"{why.removesuffix('.')}; hz tries again in {round(RETRY_AFTER_FAILURE.total_seconds() / 3600)} hours."
+
+
 def download_message(running: str, wait: timedelta) -> str:
     """The one plain message after an attempt that couldn't download the update."""
     minutes = round(wait.total_seconds() / 60)

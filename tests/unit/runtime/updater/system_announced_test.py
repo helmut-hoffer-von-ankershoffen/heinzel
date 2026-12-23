@@ -31,6 +31,7 @@ from heinzel.modules.system.notify._macos import BUNDLED, EXECUTABLE, NotifierAp
 from heinzel.modules.system.updater import _announced as announced
 from heinzel.modules.system.updater._adapter_state import FileInstallationState
 from heinzel.modules.system.updater._announced import Announcement, ToolSnapshot, environment_versions
+from heinzel.modules.system.updater._room import NoCopyError, NoRoomError
 from heinzel.modules.system.updater._update import UpdateService
 from heinzel.services.install import _chosen_wheel
 from heinzel.services.install._receipt_pins import RELEASE_WHEEL_PREFIX
@@ -154,8 +155,9 @@ def test_a_copy_cut_short_is_never_put_back(tmp_path, monkeypatch):
         raise OSError(errno.ENOSPC, "no space left")
 
     monkeypatch.setattr(announced.shutil, "copytree", cut)
-    with pytest.raises(OSError, match="no space"):
+    with pytest.raises(NoRoomError):
         ToolSnapshot.take(prefix, tmp_path / "state")
+    assert not list((tmp_path / "state").iterdir())
     monkeypatch.setattr(announced.shutil, "copytree", real)
     before = contents(prefix)
     ToolSnapshot(prefix, tmp_path / "state" / "before-update", tmp_path / "state" / "after-update").recover()
@@ -330,12 +332,11 @@ def test_snapshot_file_sync_failure_never_exposes_a_rollback_copy_or_runs_uv(tmp
         fsync(descriptor)
 
     monkeypatch.setattr(os, "fsync", refuse_file)
-    with pytest.raises(OSError, match="could not sync staged file"):
+    with pytest.raises(NoCopyError, match=r"copying it failed \(.+\); nothing was changed"):
         update.apply_announced(news(), current="1.0.0", folder=folder, trial=lambda _: True)
 
     assert runs == []
-    assert (folder / "before-update.partial").is_dir()
-    assert not (folder / "before-update").exists()
+    assert not list(folder.iterdir())
     assert tool.startup_state_matches()
 
 
