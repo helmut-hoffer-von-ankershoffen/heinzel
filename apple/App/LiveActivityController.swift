@@ -75,7 +75,7 @@ enum LiveActivityController {
             NSLog("Heinzel countdown: cannot seal: %@", String(describing: error))
             return
         }
-        let update = ActivityContent(state: state, staleDate: CountdownPresentation.redraw(object))
+        let update = ActivityContent(state: state, staleDate: CountdownPresentation.staleDate(object, now: .now))
         // Ended by an earlier call (see `change`): the system removes it at its date, no app needed, and ignores a new one.
         let ended = all.filter { $0.activityState == .ended }
         let started = CountdownPresentation.Started(defaults.string(forKey: startedKey))

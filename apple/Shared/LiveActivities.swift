@@ -193,6 +193,8 @@ struct CountdownPresentation: Equatable {
     let headline: String
     /// Nil once the object is done or missed: then only the line shows.
     let detail: String?
+    /// The end of `detail`: when it starts, and whether that is a maybe or not answered. A long title gives way to it.
+    let detailEnd: String
     let clock: Clock
     let buttons: [Button]
     /// Said where Join will appear.
@@ -221,8 +223,10 @@ struct CountdownPresentation: Equatable {
         self.shown = shown
         counting = shown.live && object.mode != .going
         headline = shown.live
-            ? "\(object.speaker.name) · \(Self.lasting(object, time) ?? shown.headline)" : shown.line
+            ? "\(Self.named(object.speaker.name)) · \(Self.lasting(object, time) ?? shown.headline)" : shown.line
         detail = shown.live ? shown.detail : nil
+        let when = " · " + time(Date(timeIntervalSince1970: TimeInterval(start)))
+        detailEnd = detail.flatMap { line in line.range(of: when, options: .backwards).map { String(line[$0.lowerBound...]) } } ?? ""
         clock = !shown.live ? .none
             : object.mode == .going ? .at(time(Date(timeIntervalSince1970: TimeInterval(start))))
             : now < target ? .down(target) : .up(target)
@@ -238,6 +242,11 @@ struct CountdownPresentation: Equatable {
             ? "Join opens at \(time(Date(timeIntervalSince1970: TimeInterval(start - Self.joinLead))))" : nil
         muted = shown.live && object.allows(.mute) ? object.muted : nil
         spoken = headline + (detail.map { ", \($0)" } ?? "")
+    }
+
+    /// The Heinzel's name, short enough to leave the time its place at every text size.
+    static func named(_ name: String) -> String {
+        name.count <= 16 ? name : name.prefix(15).trimmingCharacters(in: .whitespaces) + "…"
     }
 
     /// The line of a live countdown. The system draws it once and keeps that drawing until it is removed (see `grace`),
@@ -338,6 +347,13 @@ struct CountdownPresentation: Equatable {
     static func redraw(_ object: AttentionObject) -> Date {
         let epoch = object.mode == .going ? (object.nextStart ?? object.target) - joinLead : object.target
         return Date(timeIntervalSince1970: TimeInterval(epoch))
+    }
+
+    /// The redraw still to come; none once it is past. An activity that begins stale is never shown: On my way on the
+    /// Lock Screen took the card away, with the room, the time and Join on it.
+    static func staleDate(_ object: AttentionObject, now: Date) -> Date? {
+        let next = redraw(object)
+        return next > now ? next : nil
     }
 }
 

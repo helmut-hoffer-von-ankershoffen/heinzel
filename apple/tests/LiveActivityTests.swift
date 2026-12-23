@@ -198,6 +198,25 @@ struct LiveActivityTests {
         precondition(step(object(.meetNone), now, started: .init(id: "countdown-a1", dismissal: at(2))) == .keep, "dismissed by the person")
     }
 
+    /// The Lock Screen's second line is short: a long title gives way to the time and to "maybe", never the other way.
+    static func theEndOfTheLineStays() {
+        let clock: (Date) -> String = { _ in "11:00" }
+        func line(_ mode: AttentionMode, _ title: String) -> CountdownPresentation {
+            CountdownPresentation(AttentionObject(
+                id: "a1", rev: 1, mode: mode, target: target, nextStart: target, current: .init(title: "Roadmap sync"), next: .init(title: title),
+                speaker: .init(name: "Mina", hat: "#0f766e"), told: false, muted: false, skip: false, can: []), now: at(-4), time: clock)
+        }
+        let long = "Rindfleischetikettierungsüberwachung · 11:00 und Folgen"
+        for shown in [line(.meetFollow, long), line(.free, long), line(.free, "Supplier review")] {
+            precondition(shown.detailEnd.hasPrefix(" · 11:00") && shown.detail!.hasSuffix(shown.detailEnd), shown.detailEnd)
+            precondition(!shown.detailEnd.contains("Folgen"), "the last one is the time, not what the title says")
+        }
+        precondition(line(.meetNone, "x").detailEnd.isEmpty, "nothing after: no time")
+        let maybe = CountdownPresentation(situations["maybe"]!, now: at(-4), time: clock)
+        precondition(maybe.detailEnd == " · 11:00 · maybe", maybe.detailEnd)
+        precondition(CountdownPresentation.named("Mina") == "Mina" && CountdownPresentation.named("Donaudampfschiff Ada") == "Donaudampfschif…")
+    }
+
     /// What a tap does without hz, after a choice on another device, and while another meeting's message is shown.
     static func taps() throws {
         // (a) hz can't be reached: both links are on the phone, also in the copy kept for an app that was not running.
@@ -349,6 +368,11 @@ struct LiveActivityTests {
             && shown(object(.going, can: ["join"]), -5).waiting == nil)
         precondition(CountdownPresentation.redraw(object(.going)) == at(-10))
         precondition(CountdownPresentation.redraw(object(.free)) == at(0))
+        // The system never shows an activity that is stale from its first moment: a redraw that is past is not asked for.
+        precondition(CountdownPresentation.staleDate(object(.going), now: at(-20)) == at(-10))
+        precondition(CountdownPresentation.staleDate(object(.going), now: at(-4)) == nil, "On my way, minutes before the start")
+        precondition(CountdownPresentation.staleDate(object(.free), now: at(-4)) == at(0))
+        precondition(CountdownPresentation.staleDate(object(.free), now: at(1)) == nil)
         precondition(CountdownPresentation.dismissal(object(.free), now: at(0)) == at(2), "gone two minutes after the target")
         precondition(CountdownPresentation.dismissal(object(.free), now: at(0), grace: 60) == at(1))
         var gap = object(.meetFollow)
@@ -487,6 +511,7 @@ struct LiveActivityTests {
         try whichOne()
         try taps()
         answers()
+        theEndOfTheLineStays()
         await countdownNotices()
         await countdownRingsOnce()
         let alerts = URL(fileURLWithPath: path).deletingLastPathComponent().appendingPathComponent("attention-alerts.json")
