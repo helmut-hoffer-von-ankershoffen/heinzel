@@ -9,7 +9,7 @@ from pathlib import Path
 import pytest
 import yaml
 
-from heinzel.testing import scaled
+from heinzel.testing import process_hang, scaled
 
 pytestmark = pytest.mark.unit
 
@@ -71,7 +71,7 @@ def test_site_stages_the_apple_association_for_the_signed_app(tmp_path: Path) ->
     subprocess.run(
         [sys.executable, str(ASSOCIATION_SCRIPT), "ABCD123456", "--site-dir", str(tmp_path)],
         check=True,
-        timeout=scaled(10),
+        timeout=process_hang(),
     )
     association = tmp_path / ".well-known/apple-app-site-association"
     assert json.loads(association.read_text(encoding="utf-8")) == {
@@ -92,7 +92,7 @@ def test_apple_association_staging_refuses_assets_hidden_by_default(tmp_path: Pa
         check=False,
         capture_output=True,
         text=True,
-        timeout=scaled(10),
+        timeout=process_hang(),
     )
     assert result.returncode == 2
     assert "unexpected hidden paths" in result.stderr

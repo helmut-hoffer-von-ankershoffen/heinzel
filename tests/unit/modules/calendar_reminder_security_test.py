@@ -15,7 +15,7 @@ from heinzel.modules.org import _reminder_service as supervisor
 from heinzel.modules.system.notify import NotifyService, NotifySettings
 from heinzel.modules.system.notify import _policy as policy
 from heinzel.modules.system.notify._native import Native
-from heinzel.testing import scaled
+from heinzel.testing import process_hang, scaled
 
 pytestmark = pytest.mark.unit
 
@@ -383,7 +383,7 @@ def test_non_regular_owned_definition_cannot_block_recovery(tmp_path):
         ],
         capture_output=True,
         text=True,
-        timeout=scaled(3),
+        timeout=process_hang(),
         check=False,
     )
     assert result.returncode == 0, result.stderr

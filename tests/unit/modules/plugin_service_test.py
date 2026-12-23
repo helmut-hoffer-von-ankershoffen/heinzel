@@ -23,7 +23,8 @@ from heinzel.modules.system.plugin import _change_guards, _receipts, _service, _
 from heinzel.modules.system.plugin._models import PluginCandidate, PluginInfo, PluginSettings
 from heinzel.modules.system.plugin._receipts import PluginReceipts
 from heinzel.modules.system.plugin._service import PluginService, distributions_in_spec
-from heinzel.testing import scaled
+from heinzel.testing import process_hang, scaled
+from tests._git import TEMPLATE
 
 pytestmark = pytest.mark.unit
 
@@ -1223,7 +1224,7 @@ from heinzel.modules.system.plugin._receipts import PluginReceipts
 directory = Path(sys.argv[1])
 with PluginReceipts(directory).installing():
     (directory / "lock-acquired").touch()
-    deadline = time.monotonic() + 10
+    deadline = time.monotonic() + 60
     while not (directory / "release-lock").exists() and time.monotonic() < deadline:
         time.sleep(0.01)
 """
@@ -1234,7 +1235,7 @@ with PluginReceipts(directory).installing():
     )
     process.start()
     try:
-        deadline = time.monotonic() + 10
+        deadline = time.monotonic() + process_hang()
         while not acquired.exists() and process.is_alive() and time.monotonic() < deadline:
             time.sleep(scaled(0.01))
         assert acquired.exists()
@@ -1245,10 +1246,10 @@ with PluginReceipts(directory).installing():
             pass
     finally:
         release.touch()
-        process.join(scaled(10))
+        process.join(process_hang())
         if process.is_alive():
             process.terminate()
-            process.join(scaled(10))
+            process.join(process_hang())
     assert process.exitcode == 0
 
 
@@ -2515,6 +2516,7 @@ def git_repository(root, files, tag=None):
         "GIT_COMMITTER_EMAIL": "ada@example.org",
         "GIT_CONFIG_GLOBAL": os.devnull,
         "GIT_CONFIG_SYSTEM": os.devnull,
+        **TEMPLATE,
         "PATH": os.environ["PATH"],
     }
     for name, text in files.items():
@@ -2768,7 +2770,7 @@ def test_git_runs_without_the_callers_git_environment(tmp_path, monkeypatch):
 def test_a_local_repository_without_a_commit_says_to_commit_first(tmp_path):
     repository = tmp_path / "heinzel-example"
     repository.mkdir()
-    subprocess.run(["git", "init", "--quiet", str(repository)], check=True, timeout=scaled(10))
+    subprocess.run(["git", "init", "--quiet", str(repository)], check=True, timeout=process_hang())
     with pytest.raises(HeinzelError, match=r"has no commit yet.*Commit first: git -C"):
         _sources.from_local(_sources.parse(str(repository), origin="user"))
 

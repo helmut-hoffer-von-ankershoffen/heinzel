@@ -20,7 +20,7 @@ from packaging.requirements import Requirement
 
 from heinzel import Kernel, Module, OperationLet
 from heinzel.kernel import env_prefix
-from heinzel.testing import scaled
+from heinzel.testing import process_hang
 
 pytestmark = pytest.mark.unit
 
@@ -99,7 +99,7 @@ def repository_files(*pathspecs: str) -> list[str]:
         cwd=REPO,
         capture_output=True,
         check=True,
-        timeout=scaled(10),
+        timeout=process_hang(),
     ).stdout
     paths = os.fsdecode(listed).split("\0")
     return [path for path in paths if path and not path.startswith("plugins/") and (REPO / path).is_file()]

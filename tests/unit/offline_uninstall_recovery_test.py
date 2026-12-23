@@ -7,6 +7,7 @@ import shlex
 import shutil
 import subprocess
 import sys
+import time
 from pathlib import Path
 from types import SimpleNamespace
 
@@ -15,6 +16,7 @@ import pytest
 from heinzel.kernel.install import _uninstall_recovery as recovery
 from heinzel.kernel.install._tool_uninstall import owned_file
 from heinzel.kernel.install._uninstall_journal import RemovalCapture, RemovalJournal
+from heinzel.testing import process_hang
 from tests.unit.kernel.installation_continuity_test import tool
 from tests.unit.offline_uninstall_test import removable
 
@@ -308,14 +310,12 @@ def test_recovery_manager_reader_bounds_real_owned_child_output_and_reaps_it(jou
     monkeypatch.setattr(module.subprocess, "Popen", start)
     command = [sys.executable, "-I", "-c", "import os,time; os.write(1,b'x'*10000000); time.sleep(10)"]
     with pytest.raises(ValueError, match="output exceeds its budget"):
-        module._bounded_output(command, {"PATH": "/usr/bin:/bin"})
+        module._bounded_output(command, {"PATH": "/usr/bin:/bin"}, deadline=time.monotonic() + process_hang())
     assert len(children) == 1
     assert children[0].poll() is not None
 
 
 def test_recovery_manager_reader_deadline_kills_only_its_own_unfinished_probe(journal, monkeypatch):
-    import time
-
     record, _tool, _unit = journal
     module = copy_module(record)
     command = [sys.executable, "-I", "-c", "import time; time.sleep(10)"]

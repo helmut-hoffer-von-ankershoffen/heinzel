@@ -33,6 +33,7 @@ import pytest
 from heinzel.testing._limits import BUDGET, PARALLEL, UNIT_HANG
 
 # pytest finds the hooks in this module; `as` marks them as exported.
+from heinzel.testing._limits import pytest_addoption as pytest_addoption
 from heinzel.testing._limits import pytest_runtest_makereport as pytest_runtest_makereport
 from heinzel.testing._limits import pytest_runtest_protocol as pytest_runtest_protocol
 from heinzel.testing._limits import pytest_terminal_summary as pytest_terminal_summary

@@ -5,12 +5,15 @@ inherited them and committed into the pushing worktree's index. The decoy reposi
 """
 
 import os
+import shutil
+import subprocess
 from pathlib import Path
 
 import pytest
 
+from heinzel.testing import process_hang
 from tests import conftest
-from tests._git import git
+from tests._git import TEMPLATE, git, git_environment, restless
 
 pytestmark = pytest.mark.unit
 
@@ -67,4 +70,58 @@ def test_the_session_fixture_strips_every_git_variable(monkeypatch):
 
     conftest._strip_git_environment()
 
-    assert [key for key in os.environ if key.startswith("GIT_")] == []
+    assert {key: value for key, value in os.environ.items() if key.startswith("GIT_")} == TEMPLATE
+
+
+def _traced(repository: Path) -> str:
+    """What git ran for one commit in `repository`, started past the check of tests/conftest.py."""
+    return subprocess.run(
+        ["env", "git", "commit", "--allow-empty", "-m", "again"],
+        cwd=repository,
+        env=git_environment({"GIT_TRACE": "1"}),
+        check=True,
+        capture_output=True,
+        text=True,
+        timeout=process_hang(),
+    ).stderr
+
+
+def _made_without_the_template(folder: Path) -> Path:
+    environment = {key: value for key, value in git_environment().items() if key not in TEMPLATE}
+    subprocess.run(["git", "init", "-q", str(folder)], env=environment, check=True, timeout=process_hang())
+    return folder
+
+
+def test_a_repository_of_a_test_is_left_alone_after_a_commit(tmp_path):
+    """Its copy once failed on `.git/objects/maintenance.lock`, which git's background maintenance had just removed."""
+    decoy, _, _ = _decoy(tmp_path)
+    assert "maintenance run" not in _traced(decoy)
+    assert "maintenance run" in _traced(_made_without_the_template(tmp_path / "other"))
+    for folder, options in ((tmp_path / "clone", []), (tmp_path / "bare.git", ["--bare"])):
+        git(tmp_path, "clone", "-q", *options, str(decoy), str(folder))
+        assert restless(["git", "-C", str(folder), "fetch"]) is None
+    shutil.copytree(decoy, tmp_path / "copy")
+    assert restless(["git", "commit"], tmp_path / "copy") is None
+
+
+def test_a_commit_in_a_repository_made_without_the_template_is_refused(tmp_path):
+    other = _made_without_the_template(tmp_path / "other")
+    for start in (subprocess.run, subprocess.Popen):
+        with pytest.raises(pytest.fail.Exception, match=r"git may tidy .*/other/\.git in the background"):
+            start(["git", "commit", "--allow-empty", "-m", "no"], cwd=other)
+    for harmless in (["git", "status"], ["git", "-c", "maintenance.auto=false", "commit"], ["true"], "git commit"):
+        assert restless(harmless, other) is None
+
+
+def test_the_check_finds_the_repository_git_would_use(tmp_path):
+    other = _made_without_the_template(tmp_path / "other")
+    (other / "folder").mkdir()
+    assert restless(["git", "-c", "a.b=c", "-C", "folder", "push", "origin"], other) == other / ".git"
+    assert restless(["git", "--no-pager", "merge", "x"], str(other / "folder")) == other / ".git"
+    git(other, "-c", "maintenance.auto=false", "commit", "-q", "--allow-empty", "-m", "first")
+    git(other, "worktree", "add", "-q", str(tmp_path / "linked"))
+    linked = restless(["git", "commit"], tmp_path / "linked")
+    assert linked is not None
+    assert linked.resolve() == (other / ".git").resolve()
+    assert restless(["git", "commit"], tmp_path) is None  # no repository at all
+    assert restless(["git", "commit"], ROOT) is None  # not a test's own
