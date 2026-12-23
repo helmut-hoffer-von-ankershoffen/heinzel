@@ -52,7 +52,7 @@ from heinzel.kernel import (
     toml_value,
     user_config_dir,
 )
-from heinzel.services.core._config_problem import in_words
+from heinzel.services.core._config_problem import in_words, placed
 from heinzel.services.core._error_kind import broke
 
 if TYPE_CHECKING:
@@ -296,7 +296,7 @@ class Runner:
         except ValidationError as exc:
             # The module's settings in a file or HZ_* variable are invalid, so neither its step nor its check can run.
             told = in_words(exc, self.kernel)
-            detail = f"its configuration is invalid: {told}{self._reset_hint(record, exc, told)}"
+            detail = f"its configuration is invalid: {placed(exc)}. {told}{self._reset_hint(record, exc, told)}"
         except (HeinzelError, OSError) as exc:
             detail = str(exc)
         except (KeyboardInterrupt, ScriptExhausted):
@@ -360,7 +360,7 @@ class Runner:
         location = exc.errors()[0]["loc"]
         own = any(model.__name__ == exc.title for model in models)
         if location and own and f"in {user_config_dir() / FILENAME}." in told:
-            return f" `hz system config unset {record.qualname}.{location[0]}` resets it; then run setup again"
+            return f" `hz system config unset {record.qualname}.{location[0]}` resets it, then run setup again"
         return ""
 
     def _ask_and_run(self, record: ModuleRecord, let: SetupLet, *, offer_skip: bool) -> Outcome:

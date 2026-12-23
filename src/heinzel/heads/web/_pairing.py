@@ -29,11 +29,10 @@ from heinzel.heads.web._widget_fence_routes import paired_token
 from heinzel.kernel import HeinzelError, NoticeKind, Notifications
 from heinzel.kernel._logging import log_event
 from heinzel.modules.system.client import McpToken
-from heinzel.modules.system.client.api import SHARED_SIGN_IN, DeviceAccess
 
 if TYPE_CHECKING:
     from heinzel.kernel import _head_view
-    from heinzel.modules.system.client import Device
+    from heinzel.modules.system.client import Device, DeviceAccess, Devices, McpTokens
 
 log = logging.getLogger(__name__)
 
@@ -57,7 +56,18 @@ class Kept(BaseModel):
     token: str = Field(max_length=200, description="The device token.")
 
 
-def add_pairing(app: FastAPI, access: DeviceAccess, sessions: SignIns, unpaired: Callable[[bool], object]) -> None:
+def device_access(devices: "Devices", tokens: "McpTokens") -> "DeviceAccess":
+    """The paired devices together with the tokens made on them.
+
+    Taken from the client context when it is used, not when this file loads: a published hz that has replaced its files
+    loads this one while it still holds the old package, which lacks the name.
+    """
+    from heinzel.modules.system.client import DeviceAccess  # noqa: PLC0415 - see above
+
+    return DeviceAccess(devices, tokens)
+
+
+def add_pairing(app: FastAPI, access: "DeviceAccess", sessions: SignIns, unpaired: Callable[[bool], object]) -> None:
     """Add `/_web/device` and `/_web/link`: what a page signed in with a link may ask, and what a paired device may.
 
     `unpaired` ends what a device registered elsewhere, its pushes, once it is unpaired; it learns whether that was the
@@ -79,6 +89,8 @@ def _for_others(request: Request, name: str) -> bool:
     Through a proxy the name means nothing: whoever is elsewhere pairs for itself.
     """
     here = request.headers.get("host", "").rsplit(":", 1)[0] in _kit.LOOPBACK
+    from heinzel.modules.system.client import SHARED_SIGN_IN  # noqa: PLC0415 - as in `device_access`
+
     return name == SHARED_SIGN_IN and here and not any(header in request.headers for header in _kit.PROXY_HEADERS)
 
 
@@ -86,7 +98,7 @@ def _refused(problem: str) -> JSONResponse:
     return JSONResponse(status_code=FORBIDDEN, content={"error": f"Refused: {problem}"})
 
 
-def _for_session(app: FastAPI, access: DeviceAccess, sessions: SignIns) -> None:
+def _for_session(app: FastAPI, access: "DeviceAccess", sessions: SignIns) -> None:
     """`POST` pairs, `PUT` says which paired device this page is already; `/_web/link` makes a link to hand on."""
 
     @app.post("/_web/device", include_in_schema=False)
@@ -119,7 +131,7 @@ def _for_session(app: FastAPI, access: DeviceAccess, sessions: SignIns) -> None:
             return JSONResponse(status_code=CONFLICT, content={"error": str(full)})
 
 
-def _for_device(app: FastAPI, access: DeviceAccess, unpaired: Callable[[bool], object]) -> None:
+def _for_device(app: FastAPI, access: "DeviceAccess", unpaired: Callable[[bool], object]) -> None:
     """`GET` says what goes with this device, for the question before `DELETE` forgets it."""
 
     def this(request: Request) -> str:
@@ -161,7 +173,7 @@ def _names(tokens: list[McpToken]) -> list[dict[str, str]]:
     return [{"id": token.id, "actor": token.actor, "scope": token.scope} for token in tokens]
 
 
-def end_unused(kernel: "_head_view.HeadKernel", access: DeviceAccess, sessions: SignIns) -> "list[Device]":
+def end_unused(kernel: "_head_view.HeadKernel", access: "DeviceAccess", sessions: SignIns) -> "list[Device]":
     """Let the devices go whose pairing ended unused, and say so in one notice; the ones that went."""
     gone, kept = access.let_unused_go(sessions.untie)
     if not gone or not kernel.provides(Notifications):
@@ -188,7 +200,7 @@ def end_unused(kernel: "_head_view.HeadKernel", access: DeviceAccess, sessions: 
 
 
 @contextmanager
-def ending_unused(kernel: "_head_view.HeadKernel", access: DeviceAccess, sessions: SignIns) -> Generator[None]:
+def ending_unused(kernel: "_head_view.HeadKernel", access: "DeviceAccess", sessions: SignIns) -> Generator[None]:
     """Look every hour while the server runs.
 
     Yields:

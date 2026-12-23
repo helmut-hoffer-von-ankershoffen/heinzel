@@ -11,7 +11,7 @@ from types import SimpleNamespace
 
 import pytest
 
-from heinzel.testing import scaled
+from heinzel.testing import process_hang
 
 pytestmark = pytest.mark.unit
 SOURCE = Path(__file__).parents[1] / "e2e/offline_uninstall_test.py"
@@ -182,7 +182,7 @@ print('bind, Unix roundtrip and inherited IP denial verified')
         capture_output=True,
         text=True,
         check=False,
-        timeout=scaled(10),
+        timeout=process_hang(),
     )
     assert result.returncode == 0, result.stderr
     assert "Offline network denial active: Landlock ABI" in result.stderr

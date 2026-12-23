@@ -8,6 +8,7 @@ from types import ModuleType
 import pytest
 
 from heinzel.testing import scaled
+from tests._git import TEMPLATE
 
 pytestmark = pytest.mark.unit
 
@@ -176,7 +177,7 @@ def test_the_maintenance_count_becomes_one_changelog_entry():
 
 @pytest.mark.skipif(shutil.which("git") is None, reason="needs git")
 def test_the_script_reads_the_branch_since_its_base_without_merges(tmp_path, monkeypatch, capsys):
-    for name in [n for n in os.environ if n.startswith("GIT_")]:
+    for name in [n for n in os.environ if n.startswith("GIT_") and n not in TEMPLATE]:
         monkeypatch.delenv(name)
     for name in ("GIT_AUTHOR_NAME", "GIT_COMMITTER_NAME"):
         monkeypatch.setenv(name, "a")
@@ -208,7 +209,7 @@ def test_the_script_reads_the_branch_since_its_base_without_merges(tmp_path, mon
 @pytest.mark.skipif(shutil.which("git") is None, reason="needs git")
 @pytest.mark.parametrize("option", ["--base", "--head"])
 def test_an_option_shaped_revision_is_refused_and_never_reaches_git(tmp_path, monkeypatch, capsys, option):
-    for name in [n for n in os.environ if n.startswith("GIT_")]:
+    for name in [n for n in os.environ if n.startswith("GIT_") and n not in TEMPLATE]:
         monkeypatch.delenv(name)
     for name in ("GIT_AUTHOR_NAME", "GIT_COMMITTER_NAME"):
         monkeypatch.setenv(name, "a")
@@ -319,7 +320,7 @@ def test_a_reverted_pair_read_back_from_the_body_is_no_stale_drop():
 
 @pytest.mark.skipif(shutil.which("git") is None, reason="needs git")
 def test_the_script_reads_drops_from_the_pull_request_body(tmp_path, monkeypatch, capsys):
-    for name in [n for n in os.environ if n.startswith("GIT_")]:
+    for name in [n for n in os.environ if n.startswith("GIT_") and n not in TEMPLATE]:
         monkeypatch.delenv(name)
     for name in ("GIT_AUTHOR_NAME", "GIT_COMMITTER_NAME"):
         monkeypatch.setenv(name, "a")

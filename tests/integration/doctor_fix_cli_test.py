@@ -116,8 +116,26 @@ def test_the_notebook_sequence_is_repaired_step_by_step_in_a_terminal(notebook):
     assert "Press Enter when you are done" in said
 
 
-def test_without_a_terminal_only_automatic_fixes_run_and_the_person_step_is_reported(notebook):
+def test_without_a_terminal_and_a_yes_nothing_is_changed_and_both_ways_to_agree_are_named(notebook):
     result = operate("cli", notebook.kernel, "system.doctor.fix")
+    assert result.status == 1
+    payload = result.payload
+    assert isinstance(payload, dict)
+    steps = {step["check"]: step for step in payload["steps"]}
+    assert {name: step["outcome"] for name, step in steps.items()} == {
+        GATES: "needs-you",
+        CONTINUITY: "blocked-by",
+        DAEMON: "blocked-by",
+        WEB: "blocked-by",
+    }
+    assert "--yes" in steps[GATES]["detail"]
+    assert notebook.machine.done == []
+    assert (notebook.machine.prefix / ".heinzel-startup-pending").exists()
+    assert notebook.opened == []
+
+
+def test_with_a_yes_only_automatic_fixes_run_and_the_person_step_is_reported(notebook):
+    result = operate("cli", notebook.kernel, "system.doctor.fix", yes=True)
     assert result.status == 1
     payload = result.payload
     assert isinstance(payload, dict)

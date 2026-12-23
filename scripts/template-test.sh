@@ -24,7 +24,7 @@ starter_grouped=0
 stop_starter() {
   [[ -n "$starter_pid" ]] || return 0
   # The starter gives its children two seconds to exit before escalating.
-  local attempt grace_seconds=3
+  local attempt grace_seconds="${TEMPLATE_TEST_GRACE:-3}" # a test of the cleanup gives a busy machine longer
   if (( starter_grouped )); then
     kill -TERM -- "-$starter_pid" 2>/dev/null || true
   else

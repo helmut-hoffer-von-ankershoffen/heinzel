@@ -383,7 +383,7 @@ def _devices(kernel: "_kernel_view.KernelView", revoke: str | None, err_console:
     from heinzel.heads.cli._command import has_terminal  # noqa: PLC0415 - the CLI package imports this file
 
     if revoke is not None:
-        access = web.DeviceAccess(web.devices_for_user(), web.tokens_for_user())
+        access = web.device_access(web.devices_for_user(), web.tokens_for_user())
         _unpair(access, revoke, err_console, kernel, ask=has_terminal() and not yes)
         return
     listed = web.devices_for_user().paired()
