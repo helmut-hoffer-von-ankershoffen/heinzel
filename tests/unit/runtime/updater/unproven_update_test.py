@@ -11,6 +11,7 @@ import pytest
 
 from heinzel import HeinzelError
 from heinzel.kernel import HeadRefresh
+from heinzel.modules.system._render import render_update
 from heinzel.modules.system._startup_adoption import Adoption
 from heinzel.modules.system.updater import _update_core
 from heinzel.modules.system.updater._adapter_state import FileInstallationState
@@ -90,6 +91,21 @@ def test_an_update_whose_files_never_hold_still_restarts_everything_and_says_so(
         "background service does that within an hour of running; `hz system doctor fix` does it now." in result.message
     )
     assert left_proof(state) == LeftProof("0.4.0")
+
+
+@pytest.mark.parametrize("recorded", [True, False])
+def test_the_terminal_says_that_the_proof_is_missing_and_who_makes_up_for_it(tmp_path, recorded):
+    service, *_ = world(tmp_path, recorded=recorded)
+    shown = str(render_update(service.update(current="0.2.0")))
+    later = "; the background service does it within an hour" if recorded else ""
+    row = f" ! {'File check':<27}still missing, something kept writing there{later}"
+    assert row in shown.splitlines()
+    assert "Finished with warnings: the lines marked ! or ✗ say what finishes the job." in shown
+
+
+def test_the_terminal_says_nothing_of_a_proof_that_is_there(tmp_path):
+    service, *_ = world(tmp_path, unsettled=lambda *_: False)
+    assert "File check" not in str(render_update(service.update(current="0.2.0")))
 
 
 @pytest.mark.parametrize("disturbed", range(2, 9))
