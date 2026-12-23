@@ -102,13 +102,13 @@ export const onboarding = {
   "splash.remotePasteProblem": "Use the sign-in link for {address}.",
   "splash.signIn": "Sign in",
   "splash.token":
-    "{command} no longer accepts this page's sign-in: it started again with a new link, or this browser was unpaired. Open the link it printed.",
+    "This page's sign-in ended, because Heinzel was updated or started again, or this browser was unpaired. It needs a new link.",
   "splash.tokenApp":
     "This app has no address bar. After {command} started again, or this app was unpaired, it needs the new link: paste it below.",
   "splash.pasteLabel": "Paste the link `hz ui serve` printed",
   "splash.pasteProblem":
     "That isn't a link with a sign-in token for {address}; copy the whole line `hz ui serve` printed.",
-  "splash.tokenCommand": "For a new link, press Ctrl+C in the terminal running it, then run:",
+  "splash.tokenCommand": "If you started {command} in a terminal, press Ctrl+C there first. Then run:",
   "about.version": "Version",
   "about.installedVersion": "Installed version",
   "about.application": "Application",

@@ -3,7 +3,6 @@
 import json
 import os
 from collections.abc import Iterable
-from datetime import UTC, datetime
 
 import pytest
 
@@ -11,7 +10,6 @@ from heinzel.heads.web import _resume
 from heinzel.heads.web._removed import TRUST_SECONDS
 from heinzel.heads.web._sign_ins import MAX_LINKS, NOTE_SECONDS, UNHELD_SECONDS, Handed, SignIns, key_of
 from heinzel.kernel import HeinzelError
-from heinzel.modules.system.client._devices import Device
 from heinzel.services.core._paired_devices import DevicesUnavailableError, Standing
 
 pytestmark = pytest.mark.unit
@@ -29,10 +27,6 @@ class Store:
         self.now = 0.0
         self.noted: list[str] = []
         self.ended = ""
-
-    def paired(self) -> list[Device]:
-        now = datetime(2026, 12, 22, tzinfo=UTC)
-        return [Device(id=d, name=d, created=now, last_used=now, sha256="0" * 64) for d in sorted(self.devices)]
 
     def used(self, device: str) -> None:
         self.noted.append(device)
@@ -103,13 +97,53 @@ def test_untying_comes_before_the_record_goes(links, store):
     assert links.still(key)
 
 
-def test_an_older_versions_link_is_not_tied_to_what_went_unused_before(store):
-    store.unused.add("phone")
+def test_an_older_versions_link_is_never_taken_over(store):
+    """It comes without who holds it: a phone that was removed before the update stayed signed in with it."""
     after = SignIns(FIRST, store, handed=None)
+    assert after.accept(FIRST) is None
+    assert after.token != FIRST
+    assert after.current() == after.token
+    assert after.accept(after.token) is not None  # what this Mac's app and `hz ui open` ask for
+
+
+@pytest.mark.parametrize("readable", [True, False])
+def test_an_older_versions_link_is_not_taken_over_when_the_store_cannot_be_read_at_the_start(store, readable):
+    """The devices could not be tied to it then, so a removal later ended nothing."""
+    store.damaged = not readable
+    after = SignIns(FIRST, store, handed=None)
+    store.damaged = False
     store.devices.remove("phone")
-    assert after.accept(FIRST) is not None
-    store.unused.add("mac")
-    assert SignIns(FIRST, store, handed=None).accept(FIRST) is not None  # an app that never showed its device token
+    assert after.accept(FIRST) is None
+
+
+def test_while_the_store_cannot_be_read_only_links_that_name_a_holder_are_taken_over(links, store):
+    held, unheld = links.new(), links.new()
+    key = links.accept(held)
+    assert key is not None
+    links.holds(key, "mac")
+    handed = [*links.handover(), (key_of(unheld), (), ())]
+    store.damaged = True
+    after = SignIns(FIRST, store, handed=handed)
+    store.damaged = False
+    assert after.accept(held) == key
+    assert after.accept(unheld) is None
+    assert after.accept(FIRST) is None  # this server's own: nobody was named, so it begins with a new one
+    assert after.accept(after.token) is not None
+
+
+def test_all_links_ended_before_the_first_good_read_end_the_servers_own_too(store):
+    store.damaged = True
+    after = SignIns(FIRST, store)
+    store.damaged = False
+    store.ended = "again"  # `hz ui serve --revoke all`
+    assert after.accept(FIRST) is None
+    assert after.accept(after.current()) is not None
+
+
+def test_a_token_the_list_does_not_name_is_not_taken_over(store):
+    after = SignIns(FIRST, store, handed=[(key_of("another"), ("mac",), ())])
+    assert after.accept(FIRST) is None
+    assert after.accept("another") is not None
 
 
 def test_the_next_link_is_new_once_the_shared_one_ended(links, store):
@@ -293,13 +327,6 @@ def test_a_full_handover_still_says_who_holds_the_servers_own_link(links, store)
     assert len(handed) < MAX_LINKS  # there was no room for all
     after = SignIns(FIRST, store, handed=handed)
     store.devices.remove("mac")
-    assert after.accept(FIRST) is None
-
-
-def test_an_older_version_hands_on_no_list_so_any_removal_ends_its_link(store):
-    after = SignIns(FIRST, store, handed=None)
-    assert after.accept(FIRST) is not None
-    store.devices.remove("phone")
     assert after.accept(FIRST) is None
 
 

@@ -200,6 +200,7 @@ def serve(  # noqa: PLR0913 - the options of `hz ui serve`, one lifecycle
     sock, token, resumed = web._session(resume, port, waiting)  # noqa: SLF001
     devices, tokens = web.devices_for_user(), web.tokens_for_user()
     sign_ins = SignIns(token, devices, handed=handed if handed or not resumed else None)
+    token = sign_ins.token  # another one when an older hz handed its own on
     bridge = web._browser_bridge.BridgeSlot(token, bridge_token)  # noqa: SLF001
     browser = browser and not resumed
     bound = int(sock.getsockname()[1])

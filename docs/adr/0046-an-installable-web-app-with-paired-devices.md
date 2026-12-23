@@ -171,8 +171,8 @@ page stays.
   cleanup never answers, in WebKit and Chromium: a navigation during the update is answered; the worker before this
   change stalls it).
 
-**Removing a device removes all of it.** Its device token was refused at once, but the session token its page was opened
-with went on working, in the native apps for good.
+**Removing a device removes all of it**: its device token, the session its page was opened with, what it has open, and
+the access tokens made there.
 
 - **A session belongs to the devices whose pages hold it.** Whoever pairs with a session (`POST /api/_web/device`), or
   says which paired device it is already (`PUT`), ties the two. Once one of these devices is removed the session is
@@ -201,8 +201,10 @@ with went on working, in the native apps for good.
   sentence (the terminal closes with "try again later", `/mcp` for a token made on a device too), never 401. So a 401
   always means that the device was removed, and the page forgets its key only then, or when its own removal was
   confirmed. A session gets half a minute first.
-- **A restart** hands on which devices hold which link, through the same pipe as the token. A link from an older hz comes
-  without that list; it ends with the first device a person removes.
+- **A restart** hands on which devices hold which link, through the same pipe as the token. A link that comes without that
+  list, from an older hz, is not taken over: the server starts with a new one. Paired pages go on with their own device
+  token and the Mac app asks for the new link; only a page that never paired needs one, and it says why. The same goes
+  for a link that names no device while the store can't be read at the start.
 - **Using the session counts as using the device**, so an app that never shows its device token does not go unused.
 - **Confirmation**: `tests/integration/web_removed_device_test.py`, `tests/integration/web_renewed_device_test.py`,
   `tests/unit/heads/web_sign_ins_test.py` and `web/src/pwa/pwa.test.ts`.
