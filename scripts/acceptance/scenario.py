@@ -31,6 +31,7 @@ import argparse
 import importlib.util
 import json
 import os
+import re
 import shutil
 import stat
 import sys
@@ -53,6 +54,8 @@ CANDIDATE_STEPS = ("P0", "B1", "B2", "B4", "B5", "T1", "T16")  # in place to a p
 UPDATE_DEADLINE = 900  # first check 1 to 5 min after start, a 30 s countdown, the apply and both restarts
 POLL_SECONDS = 5
 ANSWER = "42"
+BUILD_VERSION = re.compile(r"[0-9]+\.[0-9]+\.[0-9]+\.dev[1-9][0-9]*")
+"""A build for the channel Dev (`.github/workflows/accept-build.yml`)."""
 CHAT_MESSAGE = "What is the answer?"
 # Settings a user can set; the scenario records them. The age gates hold a release of minutes off for hours.
 USER_SETTINGS = {
@@ -125,6 +128,9 @@ def bind_candidate_releases(args, parent):
             old = HARNESS.bind_old_app(earlier, parent / "accepted-from")
         args.from_version = old["version"]
     candidate = HARNESS.bind_candidate(args.candidate_wheel, parent)
+    if BUILD_VERSION.fullmatch(candidate["version"]):
+        # A build adds no row of its own to the table; it starts as the newest version there does.
+        HARNESS.FOREGROUND_UI.setdefault(candidate["version"], list(HARNESS.FOREGROUND_UI.values())[-1])
     if args.expect_wheel_sha256:
         expected = args.expect_wheel_sha256
         HARNESS.check(candidate["sha256"] == expected, "The candidate wheel differs from the expected sha256")
