@@ -20,9 +20,7 @@ from pathlib import Path
 from typing import cast
 from xml.parsers.expat import ExpatError
 
-from pydantic import BaseModel, Field
-
-from heinzel import Config, HeinzelError, Settings
+from heinzel import Check, Config, HeinzelError, Settings, Status
 from heinzel.kernel import (
     HostServiceManager,
     Installation,
@@ -49,22 +47,6 @@ def profile_environment() -> dict[str, str]:
     for field in ("state_dir", "data_dir", "cache_dir", "log_dir"):
         environment[f"HZ_{field.upper()}"] = str(getattr(settings, field).expanduser().resolve())
     return environment
-
-
-class CalendarReminderStatus(BaseModel):
-    """Whether calendar reads are enabled and what the supervisor reports."""
-
-    enabled: bool = Field(description="Whether this profile permits background calendar reads and reminders.")
-    service: str = Field(
-        description="running, paused (the background service is paused), not installed, loaded, unknown, changed "
-        "(the separate reminder service was changed outside Heinzel) or unverified (it runs another hz)."
-    )
-    owner: str | None = Field(
-        default=None, description="Who runs them: daemon (the background service) or worker (the separate service)."
-    )
-    unit: str | None = Field(
-        default=None, description="The changed or unverified separate reminder service file, home as ~."
-    )
 
 
 @dataclass(frozen=True)
@@ -432,3 +414,25 @@ def _absent(platform: str, profile: Profile) -> bool:
     if platform == "darwin":
         return result.returncode == LAUNCHCTL_NO_SERVICE and "Could not find service" in result.stderr
     return result.returncode == 0 and result.stdout.strip() == "not-found"
+
+
+def unit_checks() -> list[Check]:
+    """A separate reminder service changed outside Heinzel: name it and how to remove it (isjn, ADR 0133)."""
+    state, path = unit_state(), unit_path()
+    if state not in {"changed", "unverified"} or path is None:
+        return []
+    shown = home_relative(path)
+    stop = (
+        f"launchctl bootout gui/$(id -u) {shown}"
+        if path.suffix == ".plist"
+        else f"systemctl --user disable --now {path.name}"
+    )
+    reason = "was changed outside Heinzel" if state == "changed" else "runs another hz than this one"
+    return [
+        Check(
+            name="calendar reminder service",
+            status=Status.DEGRADED,
+            detail=f"{shown} {reason}, so Heinzel leaves it alone",
+            fix=f"Stop it with `{stop}` and delete {shown}; the background service then delivers reminders",
+        )
+    ]

@@ -25,7 +25,7 @@ from http import HTTPStatus
 from pathlib import Path
 from typing import Annotated, Any, Literal
 
-from pydantic import Field, ValidationError
+from pydantic import BaseModel, Field, ValidationError
 from rich.console import RenderableType
 
 from heinzel import (
@@ -107,19 +107,18 @@ from heinzel.modules.org._profile import ProfileService, ask_profile
 from heinzel.modules.org._reminder_looks import LastLook
 from heinzel.modules.org._reminder_maintenance import CalendarMaintenance
 from heinzel.modules.org._reminder_reads import counted, going_on, known_agenda
+from heinzel.modules.org._reminder_service import Profile as ReminderProfile
 from heinzel.modules.org._reminder_service import (
-    CalendarReminderStatus,
     home_relative,
     lifecycle,
     retire,
     unit_path,
-    unit_state,
     verify_binding,
 )
-from heinzel.modules.org._reminder_service import Profile as ReminderProfile
 from heinzel.modules.org._reminder_service import install as install_reminders
 from heinzel.modules.org._reminder_service import status as reminder_service_status
 from heinzel.modules.org._reminder_service import uninstall as uninstall_reminders
+from heinzel.modules.org._reminder_service import unit_checks as _reminder_unit_checks
 from heinzel.modules.org._reminder_worker import WorkerReads
 from heinzel.modules.org._reminder_worker import run as run_reminders
 from heinzel.modules.org._selection import CalendarChoice, CalendarChosen
@@ -213,6 +212,22 @@ def calendar_reminders_uninstall(
     return uninstall_reminders()
 
 
+class CalendarReminderStatus(BaseModel):
+    """Whether calendar reads are enabled and what the supervisor reports."""
+
+    enabled: bool = Field(description="Whether this profile permits background calendar reads and reminders.")
+    service: str = Field(
+        description="running, paused (the background service is paused), not installed, loaded, unknown, changed "
+        "(the separate reminder service was changed outside Heinzel) or unverified (it runs another hz)."
+    )
+    owner: str | None = Field(
+        default=None, description="Who runs them: daemon (the background service) or worker (the separate service)."
+    )
+    unit: str | None = Field(
+        default=None, description="The changed or unverified separate reminder service file, home as ~."
+    )
+
+
 REMINDER_TASK = "org:calendar-reminders"
 
 
@@ -273,9 +288,10 @@ def attention_events(  # noqa: PLR0913, PLR0917 - the injected lets
     optional=True,
     health_feature="attention_countdown",
 )
-def reminder_agenda(kernel: Kernel, settings: OrgSettings) -> Agenda:
+def reminder_agenda(calendar: Calendar, kernel: Kernel, settings: OrgSettings) -> Agenda:
     """The agenda the reminders and the cards go by, also while a calendar can't be read."""
-    return kernel.call(known_agenda, events=attention_events, now=local_now(settings.timezone))
+    now = local_now(settings.timezone)
+    return kernel.call(known_agenda, calendar=calendar, events=attention_events, now=now)
 
 
 @module.operation(
@@ -723,28 +739,6 @@ def profile(service: ProfileService, recommendations: SyncService) -> list[Check
         ]
     detail = f"{found.handle}, {found.role}, {found.timezone} {found.working_hours}"
     return [Check(name="profile", status=Status.UP, detail=detail), *drift, *_reminder_unit_checks()]
-
-
-def _reminder_unit_checks() -> list[Check]:
-    """A separate reminder service changed outside Heinzel: name it and how to remove it (isjn, ADR 0133)."""
-    state, path = unit_state(), unit_path()
-    if state not in {"changed", "unverified"} or path is None:
-        return []
-    shown = home_relative(path)
-    stop = (
-        f"launchctl bootout gui/$(id -u) {shown}"
-        if path.suffix == ".plist"
-        else f"systemctl --user disable --now {path.name}"
-    )
-    reason = "was changed outside Heinzel" if state == "changed" else "runs another hz than this one"
-    return [
-        Check(
-            name="calendar reminder service",
-            status=Status.DEGRADED,
-            detail=f"{shown} {reason}, so Heinzel leaves it alone",
-            fix=f"Stop it with `{stop}` and delete {shown}; the background service then delivers reminders",
-        )
-    ]
 
 
 def _accepts(arguments: Mapping[str, Any]) -> bool:

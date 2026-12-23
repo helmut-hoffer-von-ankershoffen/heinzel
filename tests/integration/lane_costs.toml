@@ -52,6 +52,7 @@
 "integration/approve_what_was_shown_test.py" = 74.5
 "integration/auto_update_real_uv_test.py" = 65.6
 "integration/bookmark_reorder_test.py" = 3.5
+"integration/calendar_outage_test.py" = 2.5
 "integration/calendar_reminder_fixture_test.py" = 0.8
 "integration/capability_test.py" = 8.1
 "integration/changelog_test.py" = 0.3
@@ -69,6 +70,7 @@
 "integration/cli_plain_text_test.py" = 1.2
 "integration/cli_startup_test.py" = 1.2
 "integration/cli_test.py" = 17.2
+"integration/clock_was_ahead_test.py" = 7.2
 "integration/codex_test.py" = 1.0
 "integration/collection_lanes_test.py" = 15.0
 "integration/confidentiality_cli_test.py" = 1.6
@@ -286,6 +288,7 @@
 "integration/approve_what_was_shown_test.py" = 74.5
 "integration/auto_update_real_uv_test.py" = 65.6
 "integration/bookmark_reorder_test.py" = 3.5
+"integration/calendar_outage_test.py" = 2.5
 "integration/calendar_reminder_fixture_test.py" = 0.8
 "integration/capability_test.py" = 8.1
 "integration/changelog_test.py" = 0.3
@@ -303,6 +306,7 @@
 "integration/cli_plain_text_test.py" = 1.2
 "integration/cli_startup_test.py" = 1.2
 "integration/cli_test.py" = 17.2
+"integration/clock_was_ahead_test.py" = 7.2
 "integration/codex_test.py" = 1.0
 "integration/collection_lanes_test.py" = 15.0
 "integration/confidentiality_cli_test.py" = 1.6
