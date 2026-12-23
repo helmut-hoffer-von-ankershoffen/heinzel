@@ -241,6 +241,7 @@ def _add_update_routes(
         app_busy=_app_busy(updater),
         meeting=meeting,
         app_waits=updater.app_waits,
+        app_says=updater.app_says,
     )
     add_auto_update(endpoints, updater)
 

@@ -15,9 +15,9 @@ from functools import partial
 from html.parser import HTMLParser
 from importlib import metadata
 from pathlib import Path
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, Annotated
 
-from fastapi import FastAPI, HTTPException, Request, Response
+from fastapi import FastAPI, HTTPException, Query, Request, Response
 from packaging.version import InvalidVersion, Version
 from pydantic import BaseModel, Field
 
@@ -30,6 +30,7 @@ if TYPE_CHECKING:
     from heinzel.kernel import _head_view
 
 from heinzel.heads import _desktop_kept
+from heinzel.heads._desktop_behind import AppWord
 from heinzel.kernel._desktop_update_failure import desktop_update_failure, desktop_update_started, may_replace_app
 from heinzel.kernel._logging import log_event
 from heinzel.services.core import _github_limit
@@ -320,8 +321,12 @@ def add_updates(  # noqa: PLR0913 - the server's parts and its two busy checks, 
     app_busy: Callable[[], bool] | None = None,
     meeting: Callable[[float], bool] = lambda _wait: False,
     app_waits: AppWaits = lambda _flavor: None,
+    app_says: Callable[[AppWord], None] = lambda _word: None,
 ) -> None:
-    """Expose only authenticated transport facts; never refresh releases or run the updater during a read."""
+    """Expose only authenticated transport facts; never refresh releases or run the updater during a read.
+
+    `app_says` hears what the app's own page says of its use, for the log.
+    """
     frontend = _frontend(static)
     installation = kernel.resolve(Installation)
     installed_at = _installed_at(installation)
@@ -331,8 +336,15 @@ def add_updates(  # noqa: PLR0913 - the server's parts and its two busy checks, 
     )
 
     @app.get("/update-status", tags=["web"])
-    def status(response: Response) -> UpdateStatus:
+    def status(
+        response: Response,
+        app: Annotated[
+            AppWord | None, Query(description="What of this Mac's app is in use; only the app's own page says it.")
+        ] = None,
+    ) -> UpdateStatus:
         response.headers["Cache-Control"] = "no-store"
+        if app is not None:
+            app_says(app)
         cache = ReleaseCache(kernel.settings.cache_dir)
         # Read now, not as booted: Settings saves these two without a restart.
         current = kernel.fresh_settings()

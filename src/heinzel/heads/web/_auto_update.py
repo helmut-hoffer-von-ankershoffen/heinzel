@@ -24,12 +24,14 @@ from packaging.version import InvalidVersion, Version
 from heinzel import HeinzelError
 from heinzel.heads import _desktop_kept
 from heinzel.heads._desktop_ahead import AppAhead
+from heinzel.heads._desktop_behind import AppBehind, AppWord
+from heinzel.heads._desktop_lifecycle import is_open
 from heinzel.heads._stream import WORK
 from heinzel.heads.web._updates import DESKTOP_UPDATE_PATH
 from heinzel.kernel import Installation
 from heinzel.kernel._desktop_app import desktop_app_here
 from heinzel.kernel._desktop_isolation import desktop_isolated
-from heinzel.kernel._desktop_update_failure import desktop_update_succeeded
+from heinzel.kernel._desktop_update_failure import desktop_update_failure, desktop_update_succeeded
 from heinzel.kernel._logging import JsonFormatter, log_event
 from heinzel.modules.system.client import open_updater_file, private_directory
 from heinzel.modules.system.updater.api import Activity, AutoUpdateStatus, Schedule, StateFiles
@@ -52,6 +54,10 @@ STATE_FILES = StateFiles(private_directory, open_updater_file)
 """The client context's checks on the state folder, which the plan's file and locks go through."""
 
 
+APP_STAYS = (
+    "The Mac app has stayed at {app} for more than three days, because nothing could restart it without getting in "
+    "your way. The button updates it now; what is open in it is not kept."
+)
 AUTO_UPDATE_LOG = "auto-update.log"
 LOG_BYTES = 1024 * 1024
 LOG_FILES = 3
@@ -142,6 +148,45 @@ class AutoUpdater(Schedule):
         super().__init__(kernel, **kwargs)
         self.log_folder = folder
         self._app_ahead = AppAhead()
+        self._app_behind = AppBehind(folder)
+        self._app_overdue: str | None = None
+        """The version of the open app that stays behind for days, until a person has read that."""
+
+    def app_says(self, word: AppWord) -> None:
+        """What of the app is in use, from its own page: the log's reason why the app stays."""
+        self._app_behind.word = word
+
+    def _app_stays(self, version: str, now: datetime) -> None:
+        """The open app at `version` waits for its page to restart it: log why, and tell the person after days."""
+        self._app_overdue = version if self._app_behind.overdue(version) else None
+        if (why := self._app_behind.news(now)) is not None:
+            log_event(log, "update.auto.desktop", status="deferred", before=version, reason=f"the app is open: {why}")
+
+    def _app_message(self) -> str | None:
+        """That the Mac app stays behind, only while the app here still is that one, and why the last try failed."""
+        if self._app_overdue is None or (found := desktop_app_here()) is None:
+            return None
+        if found.version != self._app_overdue:  # it followed since the last look
+            self._app_overdue = None
+            return None
+        words, failure = APP_STAYS.format(app=found.version), desktop_update_failure(Path.home(), self._version)
+        return words if failure is None or failure.running else f"{words} The last try did not work: {failure.reason}"
+
+    @override
+    def status(self) -> AutoUpdateStatus:
+        """The plan's status; when nothing else is to be said, that the Mac app stays behind."""
+        found = super().status()
+        if found.message is not None or found.development is not None or (words := self._app_message()) is None:
+            return found
+        return found.model_copy(update={"message": words, "update_app": True})
+
+    @override
+    def dismiss(self) -> AutoUpdateStatus:
+        """The message was read, in one window for all of them."""
+        if self.status().update_app:
+            self._app_overdue = None
+            self._app_behind.read()
+        return super().dismiss()
 
     def app_waits(self, flavor: str) -> tuple[str, datetime | None] | None:
         """Why the open Mac app's countdown may not start yet, and when that is tried again; None when it may."""
@@ -166,6 +211,8 @@ class AutoUpdater(Schedule):
             if found is not None and found.version and Version(found.version) < Version(self._version):
                 with self._app_ahead.trying(self._version, now):
                     self._app_ahead.fetch(self._version, now)
+                if is_open(Path(found.path)):
+                    self._app_stays(found.version, now)
         except (HeinzelError, OSError, SubprocessError, InvalidVersion) as exc:
             log_event(log, "update.auto.desktop", level=logging.WARNING, outcome="error", error=str(exc))
 
@@ -186,10 +233,13 @@ class AutoUpdater(Schedule):
                 if status in {"updated", "current", "installed-pending"}:
                     desktop_update_succeeded(Path.home())
                     _desktop_kept.forget()
-                if status in {"updated", "deferred", "installed-pending"}:
+                    self._app_overdue = None
+                if status in {"updated", "installed-pending"}:
                     log_event(log, "update.auto.desktop", status=status)
-                if status == "deferred":  # open: have everything here, so the countdown's install needs no network
+                if status == "deferred":  # open: have everything here, so the restart's install needs no network
                     self._app_ahead.fetch(self._version, now)
+            if status == "deferred" and (found := desktop_app_here()) is not None:
+                self._app_stays(found.version or "", now)
         except (HeinzelError, OSError, SubprocessError) as exc:
             log_event(log, "update.auto.desktop", level=logging.WARNING, outcome="error", error=str(exc))
 

@@ -33,6 +33,7 @@ import { PaneChannel } from "@/features/runtime/updates/PaneChannel";
 import { PluginKeep } from "@/features/runtime/updates/PluginKeep";
 import { PluginRefresh } from "@/features/runtime/updates/PluginRefresh";
 import { PluginUnpin } from "@/features/runtime/updates/PluginUnpin";
+import { updateStatusPoll } from "@/features/runtime/updates/statusQuery";
 import { UpdateLogs } from "@/features/runtime/updates/UpdateLogs";
 import { UpdatePlanDetails } from "@/features/runtime/updates/UpdatePlanDetails";
 import { type Checked, describe, partSegments, whenText } from "@/features/runtime/updates/updateState";
@@ -40,7 +41,6 @@ import { type Mode, target } from "@/features/runtime/updates/updateTarget";
 import { reloadHeld, saveOpenWork, workOnScreen } from "@/features/runtime/updates/work";
 import { t } from "@/i18n";
 import { type Phase, requestDrivenOperation, startOperation, useOperationRun } from "@/lib/operationRun";
-import { HEARTBEAT } from "@/lib/refreshFeedback";
 import { cn } from "@/lib/utils";
 import { zoneDateTime } from "@/lib/zoneTime";
 
@@ -96,14 +96,7 @@ export function UpdateStatus() {
   const planQuery = useAutoUpdateStatus();
   const plan = planQuery.data;
   const watchDesktop = Boolean(plan?.enabled && localMacClient());
-  const query = useQuery({
-    queryKey: ["web", "update-status"],
-    queryFn: ({ signal }) => readUpdateStatus(signal),
-    refetchInterval: watchDesktop ? 2_000 : 60_000,
-    refetchIntervalInBackground: watchDesktop,
-    retry: false,
-    meta: HEARTBEAT,
-  });
+  const query = useQuery({ queryKey: ["web", "update-status"], ...updateStatusPoll(watchDesktop) });
   const queryClient = useQueryClient();
   const operation = useOperationRun();
   const updateDialogOpen = operation.stage !== "idle" && operation.call.path === "/system/update";
