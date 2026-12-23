@@ -54,7 +54,7 @@ def _ran(store: Store, event: Event, provider: str) -> tuple[str, Ran]:
 def note(found: CalendarEvents, store: Store, now: datetime, *, wanted: bool) -> None:
     """Keep that the meetings running now ran, with the end they were planned with; forget all when not `wanted`."""
     if not wanted:
-        store.week.clear()
+        store.forget_week()
         return
     day = day_of(found, store)
     for event in going(day):

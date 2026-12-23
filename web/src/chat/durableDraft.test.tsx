@@ -1,9 +1,15 @@
 import { act, renderHook } from "@testing-library/react";
-import { afterEach, expect, it } from "vitest";
+import { afterEach, beforeEach, expect, it } from "vitest";
+import { dropSessionToken } from "@/api/token";
 import { reloadHeld } from "@/features/runtime/updates/work";
+import { ownComputer } from "@/test/ownComputer";
 import { useDurableDraft } from "./durableDraft";
 
-afterEach(() => sessionStorage.clear());
+beforeEach(ownComputer);
+afterEach(() => {
+  sessionStorage.clear();
+  localStorage.clear();
+});
 
 it("holds the reload after an automatic update while the durable composer has unsent work", () => {
   const hook = renderHook(() => useDurableDraft("session-1"));
@@ -39,4 +45,126 @@ it("lets text the person can no longer edit go, while a message on its way still
   });
   expect(reloadHeld()).toBe(true); // editable again: the text holds
   hook.unmount();
+});
+
+const KEPT = "hz.durable.composer.session-keep";
+
+it("keeps an unsent message on disk for a day, so a quit of the app does not lose it", () => {
+  const first = renderHook(() => useDurableDraft("session-keep"));
+  act(() => {
+    first.result.current.update({ text: "Not sent yet" });
+  });
+  expect(localStorage.getItem(KEPT)).toContain("Not sent yet");
+  first.unmount();
+  expect(renderHook(() => useDurableDraft("session-keep")).result.current.state.text).toBe("Not sent yet");
+
+  const old = JSON.parse(localStorage.getItem(KEPT) as string);
+  localStorage.setItem(KEPT, JSON.stringify({ ...old, saved_at: Date.now() - 25 * 3_600_000 }));
+  expect(renderHook(() => useDurableDraft("session-keep")).result.current.state.text).toBe("");
+  expect(localStorage.getItem(KEPT)).toBeNull();
+});
+
+it("removes the kept message when the draft is emptied", () => {
+  const hook = renderHook(() => useDurableDraft("session-keep"));
+  act(() => {
+    hook.result.current.update({ text: "Gone soon" });
+  });
+  act(() => {
+    hook.result.current.update({ text: "" });
+  });
+  expect(localStorage.getItem(KEPT)).toBeNull();
+});
+
+it("removes every kept message when the person signs out", () => {
+  const hook = renderHook(() => useDurableDraft("session-keep"));
+  sessionStorage.setItem("hz.token", "session");
+  act(() => {
+    hook.result.current.update({ text: "Private" });
+  });
+  expect(localStorage.getItem(KEPT)).toContain("Private");
+  dropSessionToken();
+  expect(localStorage.getItem(KEPT)).toBeNull();
+});
+
+it("keeps the messages while the browser stays paired after its link session ends", () => {
+  const hook = renderHook(() => useDurableDraft("session-keep"));
+  localStorage.setItem("hz.device", "hzd_mine");
+  act(() => {
+    hook.result.current.update({ text: "Still here" });
+  });
+  dropSessionToken();
+  expect(localStorage.getItem(KEPT)).toContain("Still here");
+});
+
+it("shows the newer text another window of the same chat saved", () => {
+  const hook = renderHook(() => useDurableDraft("session-keep"));
+  act(() => {
+    hook.result.current.update({ text: "Older" });
+  });
+  const newer = JSON.stringify({
+    ...JSON.parse(localStorage.getItem(KEPT) as string),
+    text: "Newer from the other window",
+  });
+  localStorage.setItem(KEPT, newer);
+  act(() => {
+    window.dispatchEvent(new StorageEvent("storage", { key: KEPT, newValue: newer, storageArea: localStorage }));
+  });
+  expect(hook.result.current.state.text).toBe("Newer from the other window");
+});
+
+const OLD_KEY = "hz.durable.composer.session-old";
+const keptText = (id: string, text: string, savedAt = Date.now()) =>
+  JSON.stringify({
+    version: 1,
+    session_id: id,
+    saved_at: savedAt,
+    text,
+    pending: null,
+    agentPending: null,
+    checkInRequest: null,
+  });
+
+it("takes over the text the tab kept before this version, once", () => {
+  sessionStorage.setItem(KEPT, keptText("session-keep", "Typed before the update"));
+  expect(renderHook(() => useDurableDraft("session-keep")).result.current.state.text).toBe("Typed before the update");
+  expect(localStorage.getItem(KEPT)).toContain("Typed before the update");
+  expect(sessionStorage.getItem(KEPT)).toBeNull();
+});
+
+it("removes every text kept longer than a day at the start, also of a chat that is never opened again", () => {
+  localStorage.setItem(OLD_KEY, keptText("session-old", "Old words", Date.now() - 48 * 3_600_000));
+  renderHook(() => useDurableDraft("another-chat"));
+  expect(localStorage.getItem(OLD_KEY)).toBeNull();
+});
+
+it("keeps the text in the tab only where the page can't tell that it is this computer", () => {
+  delete (window as Window & { heinzelDesktop?: object }).heinzelDesktop; // a browser at localhost may be a tunnel
+  const hook = renderHook(() => useDurableDraft("session-keep"));
+  act(() => {
+    hook.result.current.update({ text: "Stays in the tab" });
+  });
+  expect(localStorage.getItem(KEPT)).toBeNull();
+  expect(sessionStorage.getItem(KEPT)).toContain("Stays in the tab");
+});
+
+it("keeps text again once the app put a new session into the page", () => {
+  sessionStorage.setItem("hz.token", "one");
+  const hook = renderHook(() => useDurableDraft("session-keep"));
+  act(() => dropSessionToken());
+  sessionStorage.setItem("hz.token", "two");
+  act(() => {
+    hook.result.current.update({ text: "After it" });
+  });
+  expect(localStorage.getItem(KEPT)).toContain("After it");
+});
+
+it("does not offer the words another window is sending as a draft", () => {
+  const hook = renderHook(() => useDurableDraft("session-keep"));
+  const pending = { request_id: "a".repeat(32), message: "On its way" };
+  const sending = JSON.stringify({ ...JSON.parse(keptText("session-keep", "On its way\n\nTyped since")), pending });
+  localStorage.setItem(KEPT, sending);
+  act(() => {
+    window.dispatchEvent(new StorageEvent("storage", { key: KEPT, newValue: sending, storageArea: localStorage }));
+  });
+  expect(hook.result.current.state.text).toBe("Typed since");
 });

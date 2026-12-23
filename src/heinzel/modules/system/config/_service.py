@@ -107,6 +107,7 @@ class ConfigService(ConfigEditor):
             }
             apply(by_key, lookup(self._kernel))
         environment = _variables()
+        not_theirs = {section: _not_theirs(config, type(settings), section) for section, settings in sections}
         return ConfigReport(
             files=[self._file(file) for file in config.files],
             ignored_in_project=ignored_project_settings(self._kernel, config),
@@ -121,7 +122,7 @@ class ConfigService(ConfigEditor):
                     description=field.description or "",
                     section_title=type(settings).section_title,
                     default=_default(field),
-                    source=self._source(config, section, key, type(settings).user_only_fields(), environment),
+                    source=self._source(config, section, key, not_theirs[section], environment),
                     json_schema=schemas[type(settings)].get(key),
                 )
                 for section, settings in sections
@@ -374,7 +375,7 @@ class ConfigService(ConfigEditor):
             section, name, model = self._locate(key)
             self._writable(section, name, model, scope)
             config = self._kernel.config.reread()
-            source = self._source(config, section, name, model.user_only_fields(), _variables())
+            source = self._source(config, section, name, _not_theirs(config, model, section), _variables())
             if source in {"env", "explicit"} or (scope == "user" and source == "project"):
                 msg = (
                     f"{key} is controlled by {source}; inspect it with `hz system config get {key}` before changing it."
@@ -644,6 +645,12 @@ def _serialized(path: Path) -> Generator[None]:
     finally:
         if descriptor >= 0:
             os.close(descriptor)
+
+
+def _not_theirs(config: Config, model: type[ModuleSettings], section: str) -> frozenset[str]:
+    """The fields the project's file does not decide: what it can't set, and what it sets to an invalid value."""
+    invalid = config.refused_in_project(model, section)
+    return model.user_only_fields() | {field_name(key.removeprefix(f"{section}.")) for key in invalid}
 
 
 def _errors(

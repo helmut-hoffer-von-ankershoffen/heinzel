@@ -29,7 +29,7 @@ from heinzel.modules.system.doctor._saved_state import saved_state_checks
 from heinzel.modules.system.doctor._self_heal import Healer, HealReport
 from heinzel.services.core import _github_limit
 from heinzel.services.core._config_problem import in_words, of_setting, tables_of
-from heinzel.services.core._project_settings import environment_name, ignored_project_settings
+from heinzel.services.core._project_settings import environment_name, ignored_project_settings, invalid_project_settings
 from heinzel.services.core._settings import unknown_update_channel
 from heinzel.services.install import _chosen_wheel
 from heinzel.services.install._channels import shown_version
@@ -289,6 +289,15 @@ def core(kernel: Kernel) -> list[Check]:
             f"this project alone, set {environment_name(key)} in its environment",
         )
         for key in ignored_project_settings(kernel)
+    )
+    checks.extend(
+        Check(
+            name=f"project setting {key}",
+            status=Status.DEGRADED,
+            detail=f"{project} sets it to a value that isn't valid; it is ignored. {why}",
+            fix=f"Correct or delete it in {project}",
+        )
+        for key, why in invalid_project_settings(kernel).items()
     )
     checks.extend(continuity_checks(kernel))
     checks.extend(channel_checks(kernel))

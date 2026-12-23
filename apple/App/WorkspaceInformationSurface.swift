@@ -21,10 +21,19 @@ struct InformationCopyText: PreferenceKey {
 /// Space above the start screen's logo and title, below the safe area (status bar, notch, window title bar).
 enum WorkspaceStartMetrics {
     /// A phone in portrait gets 24 points, an iPad 48; a short window (phone landscape, the Mac) keeps the old 8.
-    static func brandTop(regularWidth: Bool, compactHeight: Bool) -> CGFloat {
-        if compactHeight { return 8 }
-        return regularWidth ? 48 : 24
+    /// `controls`: how far an iPad window's own buttons reach down over the logo's corner.
+    static func brandTop(regularWidth: Bool, compactHeight: Bool, controls: CGFloat = 0) -> CGFloat {
+        let usual: CGFloat = compactHeight ? 8 : regularWidth ? 48 : 24
+        return controls > 0 ? max(usual, controls + 8) : usual
     }
+
+    /// Large text, or a phone on its side: pinned, the logo and the checks would leave the list no height at all.
+    static func flows(accessibilitySize: Bool, compactHeight: Bool) -> Bool { accessibilitySize || compactHeight }
+}
+
+extension EnvironmentValues {
+    /// How far an iPad window's close, minimise and full-screen buttons reach into the content; 0 without them.
+    @Entry var windowControlsHeight: CGFloat = 0
 }
 
 struct WorkspaceStartLayout<Brand: View, Heading: View, Rows: View, Footer: View>: View {
@@ -36,8 +45,14 @@ struct WorkspaceStartLayout<Brand: View, Heading: View, Rows: View, Footer: View
     #if os(iOS)
     @Environment(\.horizontalSizeClass) private var widthClass
     @Environment(\.verticalSizeClass) private var heightClass
+    @Environment(\.dynamicTypeSize) private var typeSize
+    @Environment(\.windowControlsHeight) private var windowControlsHeight
+    private var flows: Bool {
+        WorkspaceStartMetrics.flows(accessibilitySize: typeSize.isAccessibilitySize, compactHeight: heightClass == .compact)
+    }
     private var brandTop: CGFloat {
-        WorkspaceStartMetrics.brandTop(regularWidth: widthClass == .regular, compactHeight: heightClass == .compact)
+        WorkspaceStartMetrics.brandTop(regularWidth: widthClass == .regular, compactHeight: heightClass == .compact,
+                                       controls: windowControlsHeight)
     }
     #else
     private let brandTop = WorkspaceStartMetrics.brandTop(regularWidth: true, compactHeight: true)
@@ -47,7 +62,7 @@ struct WorkspaceStartLayout<Brand: View, Heading: View, Rows: View, Footer: View
         #if os(iOS)
         // The whole page pulls to refresh: the rows alone do not bounce while they fit, and may be empty.
         ScrollView {
-            page.containerRelativeFrame(.vertical)
+            if flows { flowingPage } else { page.containerRelativeFrame(.vertical) }
         }
         .scrollBounceBehavior(.always, axes: .vertical)
         #else
@@ -59,13 +74,16 @@ struct WorkspaceStartLayout<Brand: View, Heading: View, Rows: View, Footer: View
         #endif
     }
 
+    /// The logo and its line stay moderate at the largest text sizes: what a person came for is below them.
     private var brandBlock: some View {
-        brand().frame(maxWidth: 440).padding(.horizontal, 16).padding(.top, brandTop).padding(.bottom, 8)
+        brand().dynamicTypeSize(...DynamicTypeSize.accessibility1)
+            .frame(maxWidth: 440).padding(.horizontal, 16).padding(.top, brandTop).padding(.bottom, 8)
     }
 
     #if os(macOS)
     /// About two rows: less room than this for a longer directory would only show a slit of it.
     private var usableRowsHeight: CGFloat { min(contentHeight ?? 120, 120) }
+    #endif
 
     private var flowingPage: some View {
         VStack(spacing: 0) {
@@ -81,7 +99,6 @@ struct WorkspaceStartLayout<Brand: View, Heading: View, Rows: View, Footer: View
         }
         .frame(maxWidth: .infinity)
     }
-    #endif
 
     private var page: some View {
         VStack(spacing: 0) {
@@ -589,4 +606,27 @@ struct InformationCheck: Equatable {
     let detail: String
 
     static let checking = Self(state: .checking, detail: "Checking")
+}
+
+/// Under a page that stays while its workspace is out of reach.
+struct WorkspaceOfflineBar: View {
+    let notice: String
+    let open: () -> Void
+
+    var body: some View {
+        Button(action: open) {
+            Label(notice, systemImage: "wifi.slash")
+                .font(.footnote.weight(.medium))
+                .fixedSize(horizontal: false, vertical: true)
+                .padding(.horizontal, 16)
+                .frame(maxWidth: .infinity, minHeight: 44)
+                .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .background(.bar)
+        // The page above keeps its room.
+        .dynamicTypeSize(...DynamicTypeSize.accessibility2)
+        .accessibilityHint("Opens Workspace Connection")
+        .onAppear { AccessibilityNotification.Announcement(notice).post() }
+    }
 }

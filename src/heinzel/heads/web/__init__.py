@@ -116,6 +116,7 @@ from heinzel.kernel import read_view_asset as read_view_asset
 from heinzel.modules.system.client import Devices as Devices
 from heinzel.modules.system.client import McpTokens as McpTokens
 from heinzel.modules.system.client import tokens_for_user as tokens_for_user
+from heinzel.services.install import _bytecode
 
 if TYPE_CHECKING:
     from heinzel.kernel._head_view import HeadKernel
@@ -361,7 +362,7 @@ def serve(  # noqa: PLR0913 - all but the kernel by keyword
         HeinzelError: If the app isn't built.
     """
     if supervised is not None:  # the OS service outlives a replacement of the tool it runs from (qqnoi)
-        _serve.keep_bytecode_in_cache(kernel.settings.cache_dir, sys, os.environ)
+        _bytecode.keep_bytecode_in_cache(kernel.settings.cache_dir, sys, os.environ)
     _serve.serve(
         kernel,
         port=port,

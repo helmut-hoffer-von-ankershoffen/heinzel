@@ -4,6 +4,7 @@ import errno
 import json
 import logging
 import random
+import subprocess
 import threading
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
@@ -27,18 +28,19 @@ from heinzel.kernel import (
     PluginNews,
     PluginRelease,
     PluginReleases,
+    ReleaseCache,
     ReleaseFacts,
     ReleaseSource,
     discover,
 )
 from heinzel.modules.system.updater import _busy as busy_rules
 from heinzel.modules.system.updater import _schedule as auto
+from heinzel.modules.system.updater import _schedule_early, _schedule_policy, _schedule_release, _update_core
 from heinzel.modules.system.updater import _schedule_plan as auto_plan
-from heinzel.modules.system.updater import _schedule_policy
 from heinzel.modules.system.updater._room import NoRoomError
 from heinzel.modules.system.updater._schedule import Plan
 from heinzel.modules.system.updater._schedule_plugins import ScheduledPlugins
-from heinzel.services.install import _replaced_files
+from heinzel.services.install import _replaced_files, _start_check
 from heinzel.services.install._receipt_pins import RELEASE_WHEEL_PREFIX
 from heinzel.services.install._replaced_files import RestartingError
 from heinzel.services.install._start_check import StillStartingError
@@ -162,6 +164,20 @@ def test_opening_updates_does_not_restart_the_countdown_but_an_install_still_hol
     assert routes.counts_as_work("DELETE", path, "preview=true")
     assert auto.step(plan, due, busy=routes.counts_as_work("POST", path)) is False
     assert plan.apply_at is None
+
+
+@pytest.mark.parametrize(
+    ("method", "path", "changes"),
+    [
+        ("PUT", "/api/_web/device", [("POST", ""), ("DELETE", ""), ("DELETE", "whole=true"), ("PUT", "whole=true")]),
+        ("POST", "/api/system/channel", [("POST", "to=dev"), ("POST", "to=dev&yes=true"), ("POST", "yes=true")]),
+    ],
+)
+def test_what_a_page_says_as_it_opens_is_no_work_and_a_change_of_the_same_thing_is(method, path, changes):
+    assert not routes.counts_as_work(method, path)
+    for how, query in changes:
+        assert routes.counts_as_work(how, path, query), (how, query)
+    assert routes.counts_as_work(method, f"{path}/other")
 
 
 def test_only_requests_that_change_state_count_as_work():
@@ -1707,7 +1723,7 @@ def test_plugin_repair_restarts_only_after_success_and_contains_restart_errors(c
 
     made._restart = failed_restart
     made._repair_plugins()
-    assert any(getattr(record, "error", None) == "restart failed" for record in caplog.records)
+    assert any(str(getattr(record, "error", "")).startswith("RuntimeError at ") for record in caplog.records)
 
 
 def test_announced_update_forwards_exact_versions_and_recovery_handles_failure(caplog):
@@ -2015,6 +2031,103 @@ def test_an_hz_that_is_only_slow_to_start_is_tried_again_and_nobody_is_told_to_r
     assert 20 < len(tries) < 30  # every few seconds, then once a minute; each takes its time itself
     assert (replaced.made.status().message, replaced.made.status().last_failure) == (None, None)
     assert replaced.answer() == _replaced_files.UPDATING
+
+
+@pytest.mark.parametrize("checks", [True, False])
+def test_an_hz_that_hangs_at_its_start_is_reported_with_what_is_newer(replaced, monkeypatch, checks):
+    """Three days in the planner: never taken, nobody told, and no other release was looked for (S13)."""
+    given, settings = [], replaced.made._read_settings()
+    source = SimpleNamespace(asked=0, latest="9.9.9")
+
+    def latest_version(_timeout):
+        source.asked += 1
+        return source.latest
+
+    def hangs(command, **options):
+        given.append(options["timeout"])
+        replaced.made._clock.now += timedelta(seconds=options["timeout"])
+        raise subprocess.TimeoutExpired(command, options["timeout"])
+
+    source.latest_version = latest_version
+    replaced.kernel.bind(ReleaseSource, source)
+    monkeypatch.setattr(replaced.made, "_read_settings", lambda: settings.model_copy(update={"update_check": checks}))
+    monkeypatch.setattr(subprocess, "run", hangs)
+    monkeypatch.setattr(_start_check, "_limit", _start_check.TIME_LIMIT)
+    monkeypatch.setattr(_start_check, "_full", (None, 0), raising=False)
+    replaced.made._restart = _start_check.require
+    _replaced_files._noticed.set()
+    while len(given) < 6:
+        assert replaced.made.status().message is None
+        replaced.run(1)
+    assert given == [60, 120, 240, 480, 900, 900]
+    while len(given) < 7:
+        replaced.run(1)
+    assert replaced.made.status().message.startswith("An update of Heinzelmännchen did not finish. Run this")
+    replaced.made.dismiss()
+    ReleaseCache(replaced.kernel.settings.cache_dir).path.unlink(missing_ok=True)  # half an hour later
+    source.latest = "9.9.10"
+    replaced.run(3 * 60)
+    status = replaced.made.status()
+    assert ("hz 9.9.10 is out, which is newer. Run this in a terminal: uvx" in (status.message or "")) is checks
+    assert source.asked == (2 if checks else 0)
+
+
+FOREIGN = "https://mira@example.com/private?token=s3cret refused it"
+
+
+def test_the_updaters_log_never_quotes_somebody_elses_error(make_kernel, tmp_path, caplog, monkeypatch):
+    """An error of a library or a server carries its words: an address, a title, a token (S26)."""
+    caplog.set_level(logging.INFO)
+    made, clock, _, _ = updater(make_kernel, tmp_path, outcome=ValueError(FOREIGN))
+    advance(made, clock, 10 * 60)  # it finds news and counts down
+    advance(made, clock, 60)  # it fails to install
+
+    def fails(*_args):
+        raise ValueError(FOREIGN)
+
+    monkeypatch.setattr(made, "_core_news", fails)
+    monkeypatch.setattr(made, "_check_plugins", fails)
+    made.check(clock.now)
+    core = object.__new__(_update_core.UpdateCore)
+    core._releases = SimpleNamespace(requires_python=fails)
+    core.needed_python("9.9.9")
+    named = {"update.auto.apply_failed", "update.auto.check", "update.python.unknown"}
+    said = [(r.event, r.error) for r in caplog.records if getattr(r, "event", None) in named and hasattr(r, "error")]
+    assert {event for event, _ in said} == named
+    assert all(error.startswith("ValueError at ") or error == "ValueError" for _, error in said), said
+
+
+def test_the_release_side_of_the_log_never_quotes_somebody_elses_error_either(tmp_path, caplog):
+    """The four lines that S26 left (S30)."""
+    caplog.set_level(logging.DEBUG)
+    now = datetime(2026, 12, 23, 9, tzinfo=UTC)
+
+    def fails(*_args, **_kwargs):
+        raise ValueError(FOREIGN)
+
+    young = SimpleNamespace(version="9.9.9rc2", sha256="a" * 64, published_at=now)
+    source = SimpleNamespace(release_facts=fails, release_wheel=fails, tag_commit=fails, older_release=fails)
+    source.dev_release = lambda _timeout: young
+    settings = Settings(cache_dir=tmp_path, update_channel="dev", auto_update_min_age_hours=6)
+    kernel = SimpleNamespace(resolve=lambda _port: source, settings=settings)
+    news = {"core": "9.9.9", "commit": "b" * 40, "plugins": {"heinzel-clock": "2.0.0"}}
+    _schedule_release.core_tag_moved(kernel, news, "1.0.0", lambda: True)
+    _schedule_release.core_wheel_changed(kernel, news | {"digest": "a" * 64}, "1.0.0", early=True)
+    _schedule_release.plugin_tag_moved(kernel, news | {"plugin_commits": {"heinzel-clock": "c" * 40}})
+    _schedule_early.check_early_core(kernel, settings, now, "1.0.0", Plan(), logging.getLogger("heinzel.web"))
+    names = ("updater.schedule.tag_unknown", "updater.schedule.wheel_unknown", "update.auto.older")
+    said = [(r.event, r.error) for r in caplog.records if getattr(r, "event", None) in names]
+    assert [event for event, _ in said] == [names[0], names[1], names[0], names[2]]
+    assert all(error.startswith("ValueError at ") for _, error in said), said
+
+
+def test_the_updaters_log_keeps_hzs_own_words(make_kernel, tmp_path, caplog):
+    caplog.set_level(logging.INFO)
+    made, clock, _, _ = updater(make_kernel, tmp_path, outcome=auto.HeinzelError("The tool changed meanwhile."))
+    advance(made, clock, 10 * 60)
+    advance(made, clock, 60)
+    [failed] = [r for r in caplog.records if getattr(r, "event", None) == "update.auto.apply_failed"]
+    assert failed.error == "The tool changed meanwhile."
 
 
 def test_a_clock_that_was_ahead_does_not_keep_the_server_from_trying_again(replaced):

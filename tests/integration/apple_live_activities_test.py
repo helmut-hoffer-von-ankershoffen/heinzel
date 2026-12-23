@@ -134,3 +134,31 @@ def test_live_activity_state_opens_only_for_its_activity(tmp_path: Path) -> None
     )
     assert "largest activity state" in done.stdout
     assert "live activity probe passed" in done.stdout
+
+
+def test_signing_out_and_removing_a_workspace_end_its_countdown() -> None:
+    """What the probe shows of `forget` helps only where the app calls it (review of 23 December: the card stayed)."""
+    source = (ROOT / "apple/App/HeinzelApp.swift").read_text(encoding="utf-8")
+    forgets = "AttentionPhone.shared?.forget()"
+    disconnect = source.split("    private func disconnect() {", 1)[1].split("\n    }\n", 1)[0]
+    assert disconnect.index('serverOrigin = ""') < disconnect.index(forgets), "or the next read finds the sign-in again"
+    assert "PushNotifications.shared.signedOut(" in disconnect.split("endpoint = nil", 1)[0], "pushed reminders end too"
+    removal = source.split("    private func forgetSingle(", 1)[1].split("\n    }\n", 1)[0]
+    assert "disconnect()" in removal
+    assert "signedOut(scope: WorkspaceNotifications.shared.scope(for: removed), removed: true)" in removal
+    chosen = removal.split("if serverOrigin == item.address {", 1)[1].split("\n        }\n", 1)[0]
+    assert chosen.index('serverOrigin = ""') < chosen.index(forgets)
+    # A refusal goes the same way, whichever part of the app hears it (the third review: the widgets heard it first).
+    assert forgets in source.split("PushNotifications.shared.endCountdown(of:", 1)[1].split("\n        }\n", 1)[0]
+    report = source.split("}, reportError: { message in", 1)[1].split("}, appearance:", 1)[0]
+    lost = source.split("            case .lost(let lost):", 1)[1].split("\n        })\n", 1)[0]
+    for heard in (report, lost):
+        refused = heard.split("revokesAccess", 1)[1].split("}", 1)[0]
+        assert "PushNotifications.shared.signedOut(scope:" in refused, "401 and 403 alike"
+    phone = (ROOT / "apple/App/LiveActivityController.swift").read_text(encoding="utf-8")
+    clear = phone.split("    private func clear() async {", 1)[1].split("\n    }\n", 1)[0]
+    assert "LiveActivityController.forget()" in clear
+    assert "AttentionNotifications.forget(" in clear
+    kept = phone.split("    static func forget(defaults:", 1)[1].split("\n    }\n", 1)[0]
+    assert "removeObject(forKey: keptKey)" in kept
+    assert "endNow(" in kept

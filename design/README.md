@@ -208,6 +208,10 @@ top-right on one card and bottom-left on the next; a wizard that puts Next befor
    it (scrolled into view, highlighted, a banner saying what the person came to do and a way back). A permission a
    feature needs is asked where the feature is, in a dialog that says exactly what will be allowed and what stays as
    it is.
+6. **The focus follows what opens.** A pane, a menu or a dialog that a press opens takes the focus: a menu at its first
+   entry, the others as a whole, so a screen reader says their name. Escape closes the one opened last, wherever the
+   focus is, and the focus goes back to the button that opened it. A pane that hover only previews leaves the focus
+   where it is. All of this is `usePaneFocus`; no component listens for Escape itself to close.
 
 ### How it is enforced
 
@@ -225,6 +229,9 @@ top-right on one card and bottom-left on the next; a wizard that puts Next befor
 - `web/src/test/links-standards.test.ts` fails on a link tag (`a`, `Link`, `NavLink`, `role="link"`) in a file that is
   not listed, on any link look (`underline`, `text-primary`, `variant="link"`) on a control, and on `data-prose-link`
   outside prose. Its list of files only shrinks; a row marked `CONVERT` leaves it with its conversion.
+- `web/src/test/pane-focus-standards.test.ts` fails on a file that asks for Escape itself and is not listed with its
+  reason. `web/e2e/ui.mjs` opens menus, panes and dialogs with a click and closes them with Escape on Chromium and
+  WebKit, where a click focuses no button by itself (`focusPressedButtons`), and asserts where the focus is.
 - `web/src/lib/paneActionsStandards.test.ts` fails on a hand-drawn `border-t`
   row, a right-aligned button row outside `PaneActions`, an icon button without a name, a raw `<button>` outside the
   listed kinds (switch, tab, menu row, nav) and an unlisted `freeform` container; in a file that draws a footer pane

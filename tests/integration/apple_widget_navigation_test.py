@@ -63,7 +63,10 @@ def test_widget_rotation_recreates_only_the_current_workspace_view() -> None:
     assert "currentID: activation?.id" in handler
     assert "currentEndpoint: activation?.endpoint" in handler
     assert "visibleEndpoint: endpoint?.origin.absoluteString" in handler
-    assert "retryWorkspace()" in handler
+    assert "reloadForWidgets()" in handler
+    reload = app.split("private func reloadForWidgets() {", 1)[1].split("\n    }\n", 1)[0]
+    kept = reload.index("unsentText(in: view) != true")
+    assert kept < reload.rindex("retryWorkspace()"), "a text somebody is writing is never loaded away"
     assert ".id(revision)" in app
     composer = app.split("private var promptComposer: NativePromptComposer {", 1)[1].split("\n    }", 1)[0]
     assert "guard let scope = widgetWorkspaceScope else { return disconnectedPromptComposer }" in composer

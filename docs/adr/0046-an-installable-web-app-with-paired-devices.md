@@ -179,7 +179,8 @@ the access tokens made there.
   refused, so the page can't pair itself again, and what was opened with it ends within seconds (`_removed.py`). Other
   pages that shared the link go on with their own device token; this Mac's app and `hz ui open` ask for the new link.
 - **A link that is handed on has a token of its own** (`hz ui open`, "Copy sign-in link": `POST /api/_web/link`), so few
-  pages share one. It also ends with the devices of the page that made it.
+  pages share one. It also ends with the devices of the page that made it. A browser that only has its own key makes
+  none: its link opens the page without a sign-in, and the page says so.
 - **A link nobody paired with ends**: after an hour, with a restart, and with `hz ui serve --revoke all`. It is access no
   list shows, and it may sit in an old message. The page makes the link it offers again before the hour is over. Only
   the server's own token, which this computer's app and commands ask for each time, has no hour; `--revoke all` ends it

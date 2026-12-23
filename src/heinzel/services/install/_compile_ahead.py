@@ -12,8 +12,8 @@ The compiler gets its list as a file that is complete before it starts, never th
 moment, the last path was cut off, and what was left could be a folder such as `/Users/NAME`, which Python then
 compiled as a whole. It takes nothing but sources of the tool, and ends with hz or with its time (`PROGRAM`).
 
-The supervised web server keeps its own compiled modules in the cache folder, not in the tool (`keep_bytecode_in_cache`
-in the web head), so both places are looked after.
+The supervised web server and the daemon with its jobs keep their compiled modules in the cache folder, not in the tool
+(`_bytecode.keep_bytecode_in_cache`), so both places are looked after.
 """
 
 import json

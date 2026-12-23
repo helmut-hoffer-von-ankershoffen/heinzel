@@ -181,6 +181,14 @@ def until(done, told, *, seconds: float = 30) -> None:
         time.sleep(scaled(0.1))
 
 
+def version_of(server) -> str | None:
+    """The version that answers; None when the restart cuts the question off, which a browser asks again."""
+    try:
+        return server("/api/lifecycle")[1]["version"]
+    except httpx.TransportError:
+        return None
+
+
 @pytest.fixture
 def told(tmp_path):
     """What the server's updater wrote, for a test that waits in vain."""
@@ -194,7 +202,7 @@ def test_a_server_that_misses_a_file_of_the_new_version_says_so_and_restarts_int
     lacking = tree_wheel(tmp_path, "2.0.0", ROOT / "src", without="heinzel/modules/graph/_build.py")
     install(environment, python, lacking)
     assert server("/api/graph") == (503, {"error": UPDATING})  # the first use of the file that is gone
-    until(lambda: server("/api/lifecycle")[1]["version"] == "2.0.0", told)
+    until(lambda: version_of(server) == "2.0.0", told)
 
 
 def test_a_server_never_restarts_into_a_half_replaced_tool(server, told, tmp_path):
@@ -212,7 +220,7 @@ def test_a_server_never_restarts_into_a_half_replaced_tool(server, told, tmp_pat
         time.sleep(scaled(1))
     with zipfile.ZipFile(new) as archive:
         archive.extractall(site)
-    until(lambda: server("/api/lifecycle")[1]["version"] == "2.0.0", told)
+    until(lambda: version_of(server) == "2.0.0", told)
 
 
 # The daemon, whose files another process replaces ---------------------------------------------------------------------
@@ -275,3 +283,60 @@ def test_a_daemon_that_misses_a_file_ends_and_the_new_hz_comes_back(tmp_path, en
         for process in filter(None, (first, second)):
             process.terminate()
             process.wait(timeout=scaled(30))
+
+
+COMPILES = """
+import sys, threading, time
+from importlib.machinery import SourceFileLoader
+from pathlib import Path
+
+go, compiled = Path(sys.argv[1]), Path(sys.argv[2])
+write = SourceFileLoader.set_data
+
+def slowly(self, path, data, **options):
+    if threading.current_thread().name != "late":
+        return write(self, path, data, **options)
+    compiled.touch()
+    while Path(self.path).exists():
+        time.sleep(0.0005)
+    for _ in range(300):
+        write(self, path, data, **options)
+        time.sleep(0.001)
+
+def late():
+    while not go.exists():
+        time.sleep(0.01)
+    import heinzel.modules.graph._build
+
+SourceFileLoader.set_data = slowly
+threading.Thread(target=late, name="late", daemon=True).start()
+
+from heinzel.heads.cli import main
+sys.argv = ["hz", "system", "daemon", "serve", "--foreground"]
+main()
+"""
+"""The daemon, which has just compiled a part of hz it needs for the first time when uv starts to empty the tool. It
+writes that as Python does, which makes missing folders again, and goes on for a moment, as with several parts."""
+
+
+def test_a_daemon_that_compiles_is_never_in_the_way_of_a_typed_uv_command(tmp_path, environment, python):
+    """uv gave up half way, "Directory not empty", and left half a tool: hz's own updates ask uv again, a person can't
+    know that (main's Mac lane, 23 December)."""
+    install(environment, python, tree_wheel(tmp_path, "1.0.0", ROOT / "src"))
+    prefix = NO_MANAGER if sys.platform == "darwin" else []
+    environment |= {"HZ_AUTO_UPDATE": "false", "HZ_SYSTEM_NOTIFY__NATIVE": "false"}
+    go, compiled, log = tmp_path / "go", tmp_path / "compiled", tmp_path / "daemon.log"
+    new = tree_wheel(tmp_path, "2.0.0", ROOT / "src")
+    (tmp_path / "compiles.py").write_text(COMPILES)
+    command = [*prefix, tmp_path / "tools/heinzel/bin/python", "-I", tmp_path / "compiles.py", go, compiled]
+    with log.open("wb") as out:
+        daemon = subprocess.Popen(command, env=environment, cwd=tmp_path, stdout=out, stderr=subprocess.STDOUT)
+    try:
+        until(lambda: any((tmp_path / "home").rglob("daemon/heartbeat.json")), log.read_text)
+        go.touch()
+        until(compiled.exists, log.read_text)
+        install(environment, python, new)
+        assert daemon.poll() is None  # it worked on meanwhile
+    finally:
+        daemon.terminate()
+        daemon.wait(timeout=scaled(30))

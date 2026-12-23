@@ -254,9 +254,11 @@ class DeviceActionCheck:
     clock: Callable[[], datetime]
 
     def verify(
-        self, *, method: str, path: str, headers: Mapping[str, str], body: bytes, scope: ActionScope
+        self, *, method: str, path: str, headers: Mapping[str, str], body: bytes, scope: ActionScope | None
     ) -> PushDevice:
         """The device that signed this request for `scope`, or a refusal; never accepts on an error.
+
+        `scope` None: what any key of a paired device may do.
 
         `headers` with lower-case names; `path` the exact request path, without a query.
 
@@ -275,7 +277,7 @@ class DeviceActionCheck:
             ) from None
 
     def _verify(
-        self, method: str, path: str, headers: Mapping[str, str], body: bytes, scope: ActionScope
+        self, method: str, path: str, headers: Mapping[str, str], body: bytes, scope: ActionScope | None
     ) -> PushDevice:
         if not path.startswith(PREFIX) or not ACTION_NAME.fullmatch(path.removeprefix(PREFIX)):
             raise DeviceActionRefusedError(HTTPStatus.NOT_FOUND, "path", "Not found")
@@ -300,7 +302,7 @@ class DeviceActionCheck:
             self.pusher.update_action(device, None)
             raise DeviceActionRefusedError(HTTPStatus.UNAUTHORIZED, "unpaired")
         self.nonces.claim(name, nonce, stamp, now)
-        if scope not in device.action_scopes:
+        if scope is not None and scope not in device.action_scopes:
             raise DeviceActionRefusedError(
                 HTTPStatus.FORBIDDEN, "scope", "This device's action key isn't allowed to do this"
             )
@@ -316,10 +318,25 @@ Answer = tuple[int, dict[str, JsonValue]]
 class DeviceAction:
     """One background action: the one scope it needs and what it does for the verified device with the body."""
 
-    scope: ActionScope
+    scope: ActionScope | None
+    """None: every key may ask it, since it only takes away what its own device has."""
     run: Callable[[PushDevice, bytes], Answer]
     enabled: Callable[[], bool] | None = None
     """The action's own preview feature, which then switches it instead of `push_notices`; None: push's."""
+
+
+PUSH_OFF = "push-off"
+"""The action of a device whose app signed out: forget it here and at the relay (`signed_out`)."""
+
+
+def signed_out(pusher: Pusher) -> DeviceAction:
+    """Forget the device that asks, its push address and its key, also while push is off; its app made a new id."""
+
+    def run(device: PushDevice, _: bytes) -> Answer:
+        pusher.unregister(device.device, own=True)
+        return HTTPStatus.OK, {"status": "off"}
+
+    return DeviceAction(None, run, lambda: True)
 
 
 ACTIONS: dict[str, DeviceAction] = {}

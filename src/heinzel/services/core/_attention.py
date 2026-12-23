@@ -635,6 +635,7 @@ def _asks(event: Event | None) -> str | None:
 
 def _also(event: Event, where: _Where, *, either: bool = False) -> Also:
     return Also(
+        id=start_key(event, where.provider),
         title=title_of(event),
         private=event.private,
         start=int(event.start.timestamp()),
@@ -649,6 +650,7 @@ def _also(event: Event, where: _Where, *, either: bool = False) -> Also:
 
 def _next(event: Event, where: _Where) -> Next:
     return Next(
+        id=start_key(event, where.provider),
         title=title_of(event),
         private=event.private,
         place=line(event.location or "") or None,

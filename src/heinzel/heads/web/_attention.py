@@ -1,7 +1,9 @@
 """The meeting countdown over HTTP: `GET /api/_web/attention` and the signed device action `attention`.
 
-Both sit outside the API's bearer middleware. The read takes the widget credential, like the widget snapshot; the
-action takes only a paired device's signature (ADR 0181), checked by the injected `Notifications` before `run`.
+Both sit outside the API's bearer middleware. The read takes the widget credential, like the widget snapshot, or a
+paired device's own token: a phone signed in through iCloud holds only that one, and it reads the whole private API
+already. The action takes only a paired device's signature (ADR 0181), checked by the injected `Notifications` before
+`run`.
 While the feature `attention_countdown` is off, both answer 404. The `org` module's operations do the work.
 """
 
@@ -34,10 +36,19 @@ NO_STORE = {"Cache-Control": "no-store"}
 UNAVAILABLE = "The meeting countdown is unavailable."
 
 
-class _Widgets(Protocol):
-    """The paired devices' widget credential check."""
+class _Paired(Protocol):
+    """A paired device's record."""
+
+    @property
+    def id(self) -> str: ...
+
+
+class _Devices(Protocol):
+    """The paired devices' credential checks: the widget's, and the device's own token."""
 
     def widget_check(self, token: str, owner: str, workspace: str) -> str | None: ...
+
+    def check(self, token: str) -> _Paired | None: ...
 
 
 def _operation(kernel: "_head_view.HeadKernel", name: str) -> OperationLet | None:
@@ -85,12 +96,21 @@ def _act(
     return HTTPStatus.SERVICE_UNAVAILABLE, {"error": UNAVAILABLE}
 
 
-def _read(kernel: "_head_view.HeadKernel", user: CurrentUser, devices: _Widgets, request: Request) -> JSONResponse:
+def _reader(devices: _Devices, request: Request, owner: str) -> str | None:
+    """The paired device that asks, by its widget credential or its own token; never a web session."""
     scheme, _, token = request.headers.get("authorization", "").partition(" ")
-    workspace = request.headers.get("x-hz-workspace-id", "")
+    if scheme != "Bearer":
+        return None
+    if device := devices.widget_check(token, owner, request.headers.get("x-hz-workspace-id", "")):
+        return device
+    paired = devices.check(token)
+    return paired.id if paired else None
+
+
+def _read(kernel: "_head_view.HeadKernel", user: CurrentUser, devices: _Devices, request: Request) -> JSONResponse:
     try:
         owner = user.owner()
-        device = devices.widget_check(token, owner.id, workspace) if scheme == "Bearer" else None
+        device = _reader(devices, request, owner.id)
         if not device:
             return JSONResponse({"error": "Invalid widget credential."}, status_code=401, headers=NO_STORE)
         with user.using(CallIdentity(owner, "web-device", device, "hz-widget", frozenset({PRIVATE_READ}))):
@@ -102,7 +122,7 @@ def _read(kernel: "_head_view.HeadKernel", user: CurrentUser, devices: _Widgets,
     return JSONResponse({"error": UNAVAILABLE}, status_code=503, headers=NO_STORE)
 
 
-def add_attention(app: FastAPI, devices: _Widgets, kernel: "_head_view.HeadKernel") -> None:
+def add_attention(app: FastAPI, devices: _Devices, kernel: "_head_view.HeadKernel") -> None:
     """Install the read route and connect the signed action."""
     user = kernel.resolve(CurrentUser)
     if kernel.provides(Notifications):

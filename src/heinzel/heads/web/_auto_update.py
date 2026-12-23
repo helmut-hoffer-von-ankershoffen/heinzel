@@ -336,13 +336,22 @@ async def as_work[R](activity: Activity, call_next: Callable[[R], Awaitable[Resp
     return held_until_sent(response, lambda: activity.leave(what))
 
 
+ASKS = frozenset(
+    {
+        ("POST", "/api/stream/system/update", "preview=true"),  # what an update would do
+        ("POST", "/api/system/channel", ""),  # which channel this is; a switch names one in its query
+        ("PUT", "/api/_web/device", ""),  # which paired device this page is; POST pairs one, DELETE forgets it
+    }
+)
+"""What a page asks or says by itself as it opens, exactly so. As work it cancelled the countdown of every window."""
+
+
 def counts_as_work(method: str, path: str, query: str = "") -> bool:
     """Whether a request to the web head's API changes state and so holds off an update while it runs."""
     if method in {"GET", "HEAD", "OPTIONS"}:
         return False
-    # Opening Updates requests this exact, read-only plan. Keep writes and
-    # ambiguous combinations (including duplicate preview flags) busy.
-    if method == "POST" and path == "/api/stream/system/update" and query == "preview=true":
+    # Keep writes and ambiguous combinations (including duplicate preview flags) busy.
+    if (method, path, query) in ASKS:
         return False
     # The desktop restart checks existing activity itself; it must not count its own request.
     return path != f"/api{DESKTOP_UPDATE_PATH}" and not path.startswith(f"/api{AUTO_UPDATE_PATH}")

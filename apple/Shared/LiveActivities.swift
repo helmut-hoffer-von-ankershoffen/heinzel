@@ -193,6 +193,8 @@ struct CountdownPresentation: Equatable {
     let headline: String
     /// Nil once the object is done or missed: then only the line shows.
     let detail: String?
+    /// The end of `detail`: when it starts, and whether that is a maybe or not answered. A long title gives way to it.
+    let detailEnd: String
     let clock: Clock
     let buttons: [Button]
     /// Said where Join will appear.
@@ -221,8 +223,10 @@ struct CountdownPresentation: Equatable {
         self.shown = shown
         counting = shown.live && object.mode != .going
         headline = shown.live
-            ? "\(object.speaker.name) · \(Self.lasting(object, time) ?? shown.headline)" : shown.line
+            ? "\(Self.named(object.speaker.name)) · \(Self.lasting(object, time) ?? shown.headline)" : shown.line
         detail = shown.live ? shown.detail : nil
+        let when = " · " + time(Date(timeIntervalSince1970: TimeInterval(start)))
+        detailEnd = detail.flatMap { line in line.range(of: when, options: .backwards).map { String(line[$0.lowerBound...]) } } ?? ""
         clock = !shown.live ? .none
             : object.mode == .going ? .at(time(Date(timeIntervalSince1970: TimeInterval(start))))
             : now < target ? .down(target) : .up(target)
@@ -238,6 +242,11 @@ struct CountdownPresentation: Equatable {
             ? "Join opens at \(time(Date(timeIntervalSince1970: TimeInterval(start - Self.joinLead))))" : nil
         muted = shown.live && object.allows(.mute) ? object.muted : nil
         spoken = headline + (detail.map { ", \($0)" } ?? "")
+    }
+
+    /// The Heinzel's name, short enough to leave the time its place at every text size.
+    static func named(_ name: String) -> String {
+        name.count <= 16 ? name : name.prefix(15).trimmingCharacters(in: .whitespaces) + "…"
     }
 
     /// The line of a live countdown. The system draws it once and keeps that drawing until it is removed (see `grace`),
@@ -339,6 +348,13 @@ struct CountdownPresentation: Equatable {
         let epoch = object.mode == .going ? (object.nextStart ?? object.target) - joinLead : object.target
         return Date(timeIntervalSince1970: TimeInterval(epoch))
     }
+
+    /// The redraw still to come; none once it is past. An activity that begins stale is never shown: On my way on the
+    /// Lock Screen took the card away, with the room, the time and Join on it.
+    static func staleDate(_ object: AttentionObject, now: Date) -> Date? {
+        let next = redraw(object)
+        return next > now ? next : nil
+    }
 }
 
 extension AttentionObject {
@@ -380,10 +396,11 @@ struct AttentionLinked: Codable, Equatable, Identifiable {
 }
 
 extension AttentionObject {
-    /// The next meeting as an opaque mark, by its start and its link, else its title: a button made for one never opens
-    /// another or goes to it.
+    /// The next meeting as an opaque mark, hz's own name for it: a button made for one never opens another or goes to it.
+    /// From an hz that names none, by its start and its link, else its title.
     var mark: String? {
         guard let next else { return nil }
+        if let id = next.id, !id.isEmpty { return id }
         let name = next.joinURL?.absoluteString ?? AttentionPresentation.short(next.title)
         return SHA256.hash(data: Data("\(nextStart ?? target) \(name)".utf8)).prefix(8)
             .map { String(format: "%02x", $0) }.joined()
@@ -412,10 +429,14 @@ extension AttentionObject {
         return packed
     }
 
-    /// Whether a button for `act`, made for the meeting `mark`, still means this countdown. Ending and muting are about
-    /// the running one.
+    /// Whether a button for `act`, made for the meeting `mark`, still means this countdown. Ending, staying longer and
+    /// muting are about the running one. Of the next one only hz's own name tells: without it nothing is done, for
+    /// another meeting can have the same start, title and link.
     func means(_ act: AttentionAct, mark: String?) -> Bool {
-        [.ended, .mute, .skip].contains(act) || mark == nil || mark == self.mark
+        if [.ended, .extend, .mute, .skip].contains(act) { return true }
+        guard let next else { return mark == nil }
+        guard let id = next.id, !id.isEmpty else { return false }
+        return mark == id
     }
 
     enum JoinTap: Equatable { case open(URL), choose }
@@ -459,17 +480,19 @@ enum LiveRoute {
         return url.pathComponents[2]
     }
 
-    /// A countdown button that needs the app: it only ever opens a preview of the act, for the object it names.
-    static func attention(id: String, act: AttentionAct) -> URL? {
-        guard validID(id), opensApp(act) else { return nil }
-        return URL(string: "heinzel://app/attention/\(id)/\(act.rawValue)")
+    /// A countdown button that needs the app: it only ever opens a preview of the act, for the object it names and the
+    /// next meeting (`mark`) it was drawn for.
+    static func attention(id: String, act: AttentionAct, meeting: String?) -> URL? {
+        guard validID(id), opensApp(act), meeting.map(validID) ?? true else { return nil }
+        return URL(string: "heinzel://app/attention/\(id)/\(act.rawValue)" + (meeting.map { "/\($0)" } ?? ""))
     }
 
-    static func attentionAct(_ url: URL) -> (id: String, act: AttentionAct)? {
+    static func attentionAct(_ url: URL) -> (id: String, act: AttentionAct, meeting: String?)? {
+        let parts = url.pathComponents
         guard url.scheme == "heinzel", url.host == "app", url.query == nil, url.fragment == nil,
-              url.pathComponents.count == 4, url.pathComponents[1] == "attention", validID(url.pathComponents[2]),
-              let act = AttentionAct(rawValue: url.pathComponents[3]), opensApp(act) else { return nil }
-        return (url.pathComponents[2], act)
+              (4...5).contains(parts.count), parts[1] == "attention", parts.dropFirst(4).allSatisfy(validID), validID(parts[2]),
+              let act = AttentionAct(rawValue: parts[3]), opensApp(act) else { return nil }
+        return (parts[2], act, parts.count == 5 ? parts[4] : nil)
     }
 
     private static func opensApp(_ act: AttentionAct) -> Bool { [.join, .late, .extend, .decline, .tell, .directions, .choose].contains(act) }

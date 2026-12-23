@@ -1,4 +1,4 @@
-import { fireEvent, render, screen, within } from "@testing-library/react";
+import { fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { useState } from "react";
 import { afterEach, describe, expect, it, vi } from "vitest";
@@ -136,11 +136,7 @@ describe("EventDetail", () => {
     expect(row).toHaveFocus();
   });
 
-  it("gives the focus back to a clicked row the browser did not focus, as WebKit does", () => {
-    vi.spyOn(window, "requestAnimationFrame").mockImplementation((step) => {
-      step(0);
-      return 0;
-    });
+  it("gives the focus back to a clicked row the browser did not focus, as WebKit does", async () => {
     render(<Harness />);
     const row = screen.getByRole("button", { name: "Row" });
     // A click event without focus: what WebKit does on a button, unlike Chromium.
@@ -148,6 +144,26 @@ describe("EventDetail", () => {
     expect(row).not.toHaveFocus();
     fireEvent.keyDown(screen.getByRole("dialog"), { key: "Escape" });
     expect(screen.queryByRole("dialog")).toBeNull();
+    await waitFor(() => expect(row).toHaveFocus());
+  });
+
+  it("never takes the focus from someone who is on the next row a frame later", () => {
+    const frames: FrameRequestCallback[] = [];
+    vi.spyOn(window, "requestAnimationFrame").mockImplementation((step) => frames.push(step));
+    render(
+      <>
+        <Harness />
+        <button type="button">Next row</button>
+      </>,
+    );
+    const row = screen.getByRole("button", { name: "Row" });
+    row.focus();
+    fireEvent.click(row);
+    fireEvent.keyDown(screen.getByRole("dialog"), { key: "Escape" });
     expect(row).toHaveFocus();
+    const next = screen.getByRole("button", { name: "Next row" });
+    next.focus();
+    for (const step of frames) step(0);
+    expect(next).toHaveFocus();
   });
 });

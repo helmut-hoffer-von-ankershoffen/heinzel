@@ -33,6 +33,7 @@ from heinzel.services.install import (
 )
 from heinzel.services.install._bytecode import undisturbed
 from heinzel.services.install._compile_ahead import compile_ahead, compiled_before
+from heinzel.services.install._own_python import isolated
 from heinzel.services.install._uv_locate import missing_uv_message, with_search_path
 from heinzel.spec._errors import HeinzelError
 
@@ -541,10 +542,9 @@ class ToolCommands:
         Raises:
             HeinzelError: If the command fails.
         """
-        flags = ["-I", "-B"] if sys.dont_write_bytecode else ["-I"]
         try:
             result = subprocess.run(  # noqa: S603 - our own interpreter and module
-                [sys.executable, *flags, "-m", "heinzel", *args],
+                [sys.executable, *isolated(), "-m", "heinzel", *args],
                 capture_output=True,
                 text=True,
                 check=False,

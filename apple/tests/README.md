@@ -102,6 +102,16 @@ xcrun -sdk iphonesimulator swiftc -parse-as-library -swift-version 6 -target arm
 xcrun simctl spawn booted apple/.build/workspace-start-refresh-tests
 ```
 
+## The phone's own screens at the largest text size
+
+Nothing that is about to be sent may be cut, and the list of workspaces has to be there. CI measures single views with
+Mac Catalyst (`tests/integration/apple_phone_look_test.py`); the whole screens need a booted simulator:
+
+```sh
+xcrun -sdk iphonesimulator swiftc -parse-as-library -swift-version 6 -target arm64-apple-ios18.0-simulator apple/App/AttentionSheet.swift apple/App/PageSurroundings.swift apple/App/WorkspaceDirectoryRow.swift apple/App/WorkspaceInformationSurface.swift apple/tests/PhoneLookTests.swift -o apple/.build/phone-look-tests
+xcrun simctl spawn booted apple/.build/phone-look-tests
+```
+
 ## Menu bar quick entry
 
 From the repository root, compile and run the quick entry probe with a new, nonexistent scratch directory:

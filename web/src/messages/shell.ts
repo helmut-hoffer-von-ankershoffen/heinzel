@@ -16,6 +16,7 @@ export const shell = {
   "status.origin": "like the little elves from Cologne.",
   "app.name": "Heinzelmännchen",
   "top.copyCommand": "Copy the hz command",
+  "top.workspaces": "Workspaces",
   "top.copyLink": "Copy link to this screen",
   "top.refresh": "Refresh",
   "top.more": "More workspace actions",

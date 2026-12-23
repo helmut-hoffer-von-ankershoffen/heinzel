@@ -144,10 +144,6 @@ fails = "Failed: DID NOT RAISE HeinzelError"
 test = "unit/modules/plugin_service_test.py::test_a_same_version_foreign_source_cannot_satisfy_a_pypi_add"
 fails = "Failed: DID NOT RAISE HeinzelError"
 
-["src/heinzel/modules/system/runner/chat/_policy.py:setting_refusal"]
-test = "unit/modules/runner_chat_limits_test.py::test_a_batch_with_one_guarded_setting_is_refused_as_a_single_change_is"
-fails = "Failed: DID NOT RAISE HeinzelError"
-
 ["src/heinzel/modules/system/write/_service.py:WriteLog.allow"]
 test = "unit/modules/agent_writes_log_test.py::test_allowing_names_a_plugin_that_asks"
 fails = "Failed: DID NOT RAISE HeinzelError"
@@ -155,6 +151,10 @@ fails = "Failed: DID NOT RAISE HeinzelError"
 ["src/heinzel/services/core/_config.py:Config.trusted_section"]
 test = "unit/kernel/config_test.py::test_a_project_file_cant_set_a_trusted_key_through_the_old_section"
 fails = "AssertionError: assert ('evil', 'Hi') == ('safe', 'Hi')"
+
+["src/heinzel/services/core/_guarded_settings.py:setting_refusal"]
+test = "unit/modules/runner_chat_limits_test.py::test_a_batch_with_one_guarded_setting_is_refused_as_a_single_change_is"
+fails = "Failed: DID NOT RAISE HeinzelError"
 
 ["src/heinzel/services/core/_source_snapshot.py:SourceSnapshot.verify"]
 test = "unit/source_loading_cost_test.py::test_every_change_of_a_settled_package_is_refused_on_every_check"

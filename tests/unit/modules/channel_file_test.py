@@ -354,6 +354,24 @@ def test_dev_takes_betas_candidate_when_it_is_newer_than_the_last_build(served, 
     assert releases.dev_release(1).version == "0.9.100"
 
 
+def test_who_waits_a_minimum_age_gets_an_earlier_release_from_the_file(served, releases):
+    """The file named the newest one alone, so each release started a wait set by hand anew."""
+    now = datetime.now(UTC)
+    moments = {"0.9.101rc8": 3, "0.9.101rc5": 6, "0.9.100": 7, "0.9.101.dev1": 12}
+    older = [release(v, published_at=(now - timedelta(hours=h)).isoformat()) for v, h in moments.items()]
+    served["body"] = signed(content(beta=None, dev="0.9.101rc11", earlier=older))
+    until = now - timedelta(hours=6)
+    assert releases.older_release("dev", "0.9.101rc11", until, 1).version == "0.9.101rc5"
+    assert releases.older_release("dev", "0.9.101rc5", until, 1).version == "0.9.101.dev1"
+    assert releases.older_release("beta", "0.9.101", until, 1).version == "0.9.100"
+    assert releases.older_release("dev", "0.9.101rc11", now - timedelta(hours=13), 1) is None
+    assert releases.dev_release(1).version == "0.9.101rc11"  # who doesn't wait gets the newest, as before
+    assert releases.release_wheel("0.9.101rc5", 1).sha256 == "a" * 64  # asked again just before it installs
+    served["body"] = signed(content(serial=6, beta=None, dev="0.9.101rc11", earlier=older, withdrawn=["0.9.101rc5"]))
+    with pytest.raises(ChannelFileError, match="a withdrawn version is offered"):
+        releases.dev_release(1)
+
+
 def test_a_release_is_asked_again_from_the_file_and_a_withdrawn_one_never_installs(served, releases, monkeypatch):
     assert releases.release_wheel("0.9.100", 1).sha256 == "a" * 64
     monkeypatch.setattr(releases, "accepted_wheel", lambda _version, timeout: None)
@@ -630,9 +648,12 @@ def test_the_largest_app_is_the_installers_own_limit():
 def shared(tmp_path, monkeypatch):
     """The reader at the moment `full.json` was written."""
     facts = json.loads((SHARED / "facts-full.json").read_text(encoding="utf-8"))
+    written = datetime.fromisoformat(facts["now"])
     made = reader(tmp_path)
-    found = made._checked((SHARED / "full.json").read_bytes(), datetime.fromisoformat(facts["now"]))
+    found = made._checked((SHARED / "full.json").read_bytes(), written)
     monkeypatch.setattr(made, "read", lambda _timeout: found)
+    # A day later the file is due, and this would test the date instead of the reader.
+    monkeypatch.setattr(_channel_file.Channels, "due", lambda file: written - file.issued_at >= _channel_file.RENEWED)
     return made, found, facts["content"]
 
 
@@ -648,7 +669,6 @@ def test_the_reader_takes_the_full_file_the_release_side_writes(tmp_path, monkey
     for channel in ("stable", "beta"):  # nothing on Beta: it follows Stable, and so do its plugins
         assert made.plugins(channel, 1)["heinzel-slack"].model_dump() == slack
     assert made.plugins("dev", 1) == {}  # its release names no plugins: the package index is asked
-    monkeypatch.setattr(_channel_file.Channels, "due", lambda _self: False)
     assert made.stable(1, lambda: pytest.fail("the file says it"))[0] == "0.9.99"
 
 

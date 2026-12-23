@@ -27,6 +27,8 @@ struct AttentionNotice: Equatable, Sendable {
 /// What scheduling needs of the notification centre.
 protocol AttentionNoticeCenter {
     func pendingNotices() async -> [String]
+    /// The countdown's own among those shown, the pushed ones too.
+    func shownNotices() async -> [String]
     func removeNotices(_ identifiers: [String], delivered: Bool)
     func schedule(_ notice: AttentionNotice, after seconds: TimeInterval) async throws
 }
@@ -129,6 +131,18 @@ enum AttentionNotifications {
         }
     }
 
+    /// Whether a notification is one of the countdown's: planned here, or pushed by hz under a name that says nothing.
+    static func isOurs(_ identifier: String, _ info: [AnyHashable: Any]) -> Bool {
+        identifier.hasPrefix(prefix) || (info["notice"] as? String)?.hasPrefix("countdown-") == true
+    }
+
+    /// The sign-in is gone: no step rings any more, and none stays on the Lock Screen with a title.
+    static func forget(center: some AttentionNoticeCenter, now: Date = .now, claims: (any CountdownClaimStore)? = nil) async {
+        let planned = await center.pendingNotices().filter { $0.hasPrefix(prefix) }
+        await center.removeNotices(planned + center.shownNotices(), delivered: true)
+        if let claims { planned.forEach { CountdownClaims.release($0, in: claims, now: now) } }
+    }
+
     /// Makes the pending notifications match the object. Delivered ones stay while there is still something to say.
     /// `claims` is shared with the notification extension: a step a push already rang is not scheduled again.
     static func sync(_ object: AttentionObject?, center: some AttentionNoticeCenter, now: Date = .now,
@@ -164,6 +178,11 @@ enum AttentionNotifications {
 #if os(iOS)
 extension UNUserNotificationCenter: AttentionNoticeCenter {
     func pendingNotices() async -> [String] { await pendingNotificationRequests().map(\.identifier) }
+
+    func shownNotices() async -> [String] {
+        await deliveredNotifications().map(\.request)
+            .filter { AttentionNotifications.isOurs($0.identifier, $0.content.userInfo) }.map(\.identifier)
+    }
 
     func removeNotices(_ identifiers: [String], delivered: Bool) {
         removePendingNotificationRequests(withIdentifiers: identifiers)

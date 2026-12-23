@@ -1,7 +1,8 @@
 // Building blocks every screen uses: a page header, loading and error states, empty states, copyable commands.
 import { Check, Copy } from "lucide-react";
 import { Activity, type ReactNode, useRef, useState } from "react";
-import { ApiError } from "@/api/client";
+import { ApiError, failedWorkspaceRead } from "@/api/client";
+import { timedOut } from "@/api/deadline";
 import { standing } from "@/api/standing";
 import { RunCommandButton } from "@/components/CommandActions";
 import { t } from "@/i18n";
@@ -52,11 +53,15 @@ export function Loaded<T>({
   if (query.data !== undefined) last.current = query.data;
   const error = query.error && <QueryFailure error={query.error} retry={query.refetch} />;
   if (last.current !== undefined && nativeWorkspaces()) {
-    // A failed background read must not unmount the editor. Conceal cached content until the read succeeds.
+    // A failed background read must not unmount the editor, nor take away what one is reading: only a refusal conceals
+    // it, until a read succeeds. That the workspace is out of reach the app itself says, under the page.
+    const outOfReach =
+      !(query.error instanceof ApiError) && (timedOut(query.error) || failedWorkspaceRead(query.error));
     return (
       <>
-        <Activity mode={query.error || !shown ? "hidden" : "visible"}>{children(last.current)}</Activity>
-        {error}
+        {since !== null && !outOfReach && <NotFresh since={since} />}
+        <Activity mode={shown ? "visible" : "hidden"}>{children(last.current)}</Activity>
+        {!shown && error}
       </>
     );
   }

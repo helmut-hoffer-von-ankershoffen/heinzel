@@ -119,6 +119,13 @@ describe("pairing", () => {
       vi.advanceTimersByTime(LINK_AGAIN_MS);
       const full = async () => Response.json({ error: "no room for one more" }, { status: 409 });
       await expect(linkToken(full as unknown as typeof fetch)).rejects.toThrow("no room for one more");
+      localStorage.setItem(DEVICE_KEY, "hzd_mine");
+      const gone = async () => {
+        sessionStorage.removeItem("hz.token"); // the link ended while the page asked
+        throw new TypeError("not reachable");
+      };
+      expect(await linkToken(gone as unknown as typeof fetch)).not.toBe("hzd_mine");
+      expect(await linkToken(made as unknown as typeof fetch)).toBe(""); // a browser's own key makes no link
     } finally {
       vi.useRealTimers();
     }
@@ -193,6 +200,21 @@ describe("pairing", () => {
     expect(deviceName(`${mac} Chrome/141.0 Safari/537.36`)).toBe("Chrome on macOS");
     expect(deviceName(`${mac} Version/19.0 Safari/605.1.15`)).toBe("Safari on macOS");
     expect(deviceName("Mozilla/5.0 (X11; Linux x86_64) Gecko/20100101 Firefox/145.0")).toBe("Firefox on Linux");
+  });
+
+  it("never calls an iPhone or an iPad a Mac", () => {
+    const phone = "Mozilla/5.0 (iPhone; CPU iPhone OS 18_7 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko)";
+    const desk = "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/605.1.15 (KHTML, like Gecko)";
+    const app = (clientOS: string) => ({ clientFlavor: "native", clientOS });
+    expect(deviceName(phone, 5, app("iOS"))).toBe("Heinzel app on iPhone");
+    expect(deviceName(desk, 5, app("iPadOS"))).toBe("Heinzel app on iPad");
+    expect(deviceName(desk, 0, app("macOS"))).toBe("Heinzel app on macOS");
+    expect(deviceName(`${phone} Version/27.2 Mobile/15E148 Safari/604.1`, 5)).toBe("Safari on iPhone");
+    expect(deviceName(`${phone} CriOS/141.0 Mobile/15E148 Safari/604.1`, 5)).toBe("Chrome on iPhone");
+    expect(deviceName(`${desk} Version/27.2 Safari/605.1.15`, 5)).toBe("Safari on iPad");
+    expect(deviceName("Mozilla/5.0 (Linux; Android 16) Chrome/141.0 Mobile Safari/537.36", 5)).toBe(
+      "Chrome on Android",
+    );
   });
 });
 

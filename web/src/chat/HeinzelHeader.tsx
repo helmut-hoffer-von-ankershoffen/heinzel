@@ -36,7 +36,7 @@ type Props = {
   locked?: boolean;
 };
 
-/** Close a popover on a press outside it, and on Escape inside it with focus back on its trigger. */
+/** Close a popover on a press outside it. */
 function useDismiss(open: boolean, setOpen: (open: boolean) => void, box: RefObject<HTMLElement | null>) {
   useEffect(() => {
     if (!open) return;
@@ -66,7 +66,7 @@ function Menu({
   const box = useRef<HTMLDivElement>(null);
   useDismiss(open, setOpen, box);
   return (
-    // biome-ignore lint/a11y/noStaticElementInteractions: Escape anywhere inside closes the list, as menus do
+    // biome-ignore lint/a11y/noStaticElementInteractions: it only watches the focus leave the list
     <div
       ref={box}
       className="relative flex min-w-0 items-center"
@@ -74,17 +74,17 @@ function Menu({
       onBlur={(event) => {
         if (open && event.relatedTarget && !box.current?.contains(event.relatedTarget as Node)) setOpen(false);
       }}
-      onKeyDown={(event) => {
-        if (event.key === "Escape" && open) {
-          event.stopPropagation();
-          setOpen(false);
-          trigger.current?.focus();
-        }
-      }}
     >
       {button}
       {open && (
-        <AnchoredPopover focusFirst anchor={trigger} role="dialog" aria-label={label} className="w-72">
+        <AnchoredPopover
+          into="first"
+          onClose={() => setOpen(false)}
+          anchor={trigger}
+          role="dialog"
+          aria-label={label}
+          className="w-72"
+        >
           {children}
         </AnchoredPopover>
       )}

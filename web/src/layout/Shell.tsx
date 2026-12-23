@@ -15,6 +15,7 @@ import { t } from "@/i18n";
 import { clearChatLink, isDurableSession, OPEN_CHAT, OPEN_NEW_CHAT, requestComposerFocus } from "@/lib/chatIntent";
 import { useOperationRun } from "@/lib/operationRun";
 import { OverlayTarget } from "@/lib/overlayTarget";
+import { usePaneFocus } from "@/lib/paneFocus";
 import { followPanel } from "@/lib/panelFollow";
 import { anchorPress } from "@/lib/pressAnchor";
 import { clampSidebar, readSidebarWidth, sidebarMax, writeSidebarWidth } from "@/lib/sidebarWidth";
@@ -24,6 +25,7 @@ import { cn } from "@/lib/utils";
 import { useVisualViewport } from "@/lib/viewport";
 import { anchorWorkspace } from "@/lib/workspaceAnchor";
 import { useNativeContract } from "@/native/useNativeContract";
+import { NotPairedNotice } from "@/notifications/NotPairedNotice";
 import { useNoticeStream } from "@/notifications/useNoticeStream";
 import { usePushRegistration } from "@/notifications/usePushRegistration";
 import { Onboarding } from "@/onboarding/OnboardingWizard";
@@ -285,14 +287,7 @@ function Layout() {
     return () => window.removeEventListener(DRAWER_EVENT, request);
   }, [openNavigation, closeNavigation]);
   const inlineOpen = drawerOpen && inlineDrawer;
-  useEffect(() => {
-    if (!inlineOpen) return;
-    const onEscape = (event: KeyboardEvent) => {
-      if (event.key === "Escape" && !event.defaultPrevented) closeNavigation();
-    };
-    window.addEventListener("keydown", onEscape);
-    return () => window.removeEventListener("keydown", onEscape);
-  }, [inlineOpen, closeNavigation]);
+  usePaneFocus({ open: inlineOpen, pane: navDrawer, onClose: closeNavigation, into: "none" });
   useEffect(() => {
     if (!compact) closeNavigation();
   }, [compact, closeNavigation]);
@@ -804,6 +799,7 @@ function Layout() {
         </aside>
       )}
       <div ref={area} inert={inlineOpen} className="workspace-area relative flex min-w-0 flex-1 flex-col">
+        <NotPairedNotice />
         <div ref={belowHeader} hidden={beside || full} className="shrink-0" />
         <div
           ref={scroller}

@@ -39,7 +39,10 @@ export function Providers({ client, children }: Readonly<{ client: QueryClient; 
     const restored = () => {
       void client.refetchQueries({
         type: "active",
-        predicate: (query) => query.state.status === "error" && failedWorkspaceRead(query.state.error),
+        // The calendar and the views read with plain requests, which `failedWorkspaceRead` does not know.
+        predicate: (query) =>
+          query.state.status === "error" &&
+          (["org", "view-data"].includes(String(query.queryKey[0])) || failedWorkspaceRead(query.state.error)),
       });
     };
     window.addEventListener("hz:workspace-restored", restored);

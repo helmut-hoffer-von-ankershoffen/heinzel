@@ -9,6 +9,7 @@ from urllib.parse import urlsplit
 
 from heinzel.kernel import HeinzelError
 from heinzel.kernel._logging import get_logger, step
+from heinzel.services.install._own_python import isolated
 
 log = get_logger("mcp.http.check")
 
@@ -63,7 +64,7 @@ def _check_http(url: str, token: str) -> int:
         # The SDK can log attacker-controlled response data, including reflected bearer values. Its
         # diagnostics stay inside a short-lived child; neither output stream is forwarded to our logs.
         result = subprocess.run(  # noqa: S603 - fixed interpreter/probe path and validated loopback URL
-            [sys.executable, "-I", _PROBE, url],
+            [sys.executable, *isolated(), _PROBE, url],
             input=token,
             env={"PATH": os.defpath},
             text=True,

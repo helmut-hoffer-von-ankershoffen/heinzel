@@ -111,6 +111,7 @@ from heinzel.modules.system.updater._schedule_state import StateFiles
 from heinzel.modules.system.updater._schedule_state import locked as _locked
 from heinzel.modules.system.updater._schedule_state import try_lock as _try_lock
 from heinzel.modules.system.updater._schedule_state import unlock as _unlock
+from heinzel.services.core._error_kind import broke
 from heinzel.services.install import _chosen_wheel, _replaced_files
 from heinzel.services.install._channels import CANDIDATE_CHANNELS
 from heinzel.services.install._start_check import Looks
@@ -162,6 +163,11 @@ log = logging.getLogger("heinzel.heads.web._auto_update")
 """The logger the web head's updater always had: log names stay as they were before the plan moved here."""
 events = get_logger("web.auto_update")
 _now: Callable[[], datetime] = SYSTEM_CLOCK.now  # The isolated server fixture advances this clock across restarts.
+
+
+def _said(error: Exception) -> str:
+    """What the log says of `error`: hz's own words, but of anybody else's error only its kind and place."""
+    return str(error) if isinstance(error, HeinzelError) else broke(error)
 
 
 class Schedule(ScheduleCalm, ScheduleCore, SchedulePluginNews, ScheduleReload):
@@ -403,7 +409,7 @@ class Schedule(ScheduleCalm, ScheduleCore, SchedulePluginNews, ScheduleReload):
             try:
                 self._restart()
             except Exception as exc:  # noqa: BLE001 - the plugins are installed; the next start loads them
-                log_event(log, "update.auto.repair_restart", level=logging.WARNING, outcome="error", error=str(exc))
+                log_event(log, "update.auto.repair_restart", level=logging.WARNING, outcome="error", error=_said(exc))
 
     def check(self, now: datetime) -> bool:
         """Ask for a newer stable hz and newer plugins old enough to install; what can't be asked stays as it was.
@@ -429,14 +435,14 @@ class Schedule(ScheduleCalm, ScheduleCore, SchedulePluginNews, ScheduleReload):
         try:
             core = self._core_news(settings, now)
         except Exception as exc:  # noqa: BLE001 - offline or rate-limited: keep what hz's last check found
-            log_event(log, "update.auto.check", outcome="error", target="hz", error=str(exc))
+            log_event(log, "update.auto.check", outcome="error", target="hz", error=_said(exc))
             core = _schedule_early.CoreCheck.of(self.plan)
             core_ok = False
             errors.append(f"hz: {error_reason(exc)}")
         try:
             news = self._check_plugins(settings, now, core.core)
         except Exception as exc:  # noqa: BLE001 - the same for the plugins
-            log_event(log, "update.auto.check", outcome="error", target="plugins", error=str(exc))
+            log_event(log, "update.auto.check", outcome="error", target="plugins", error=_said(exc))
             news = None
             plugins_ok = False
             errors.append(f"plugins: {error_reason(exc)}")
@@ -501,17 +507,19 @@ class Schedule(ScheduleCalm, ScheduleCore, SchedulePluginNews, ScheduleReload):
             if self._meeting_over():  # one may have come up while it installed; False: this server ends anyway
                 self._restart()  # the apply lock stays held until this process is replaced
         except Exception as exc:  # noqa: BLE001 - the windows must stop showing "applying" and say what to do
-            log_event(log, "update.auto.restart", level=logging.WARNING, outcome="error", version=after, error=str(exc))
+            log_event(
+                log, "update.auto.restart", level=logging.WARNING, outcome="error", version=after, error=_said(exc)
+            )
             self._fail(
                 f"hz {after} is installed, but this server couldn't restart into it, so hz {self._version} keeps "
                 "running. Restart hz ui to finish the update."
             )
 
     def _failure_words(self, exc: Exception) -> str:
-        """What the person reads of a failed attempt; the log has the whole error, unless its one line says it all."""
+        """What the person reads of a failed attempt; the log says more, unless this one line says it all."""
         if isinstance(exc, NoCopyError):  # nothing was changed, and only the person can make room
             return no_copy_message(str(exc))
-        log_event(log, "update.auto.apply_failed", level=logging.WARNING, outcome="error", error=str(exc))
+        log_event(log, "update.auto.apply_failed", level=logging.WARNING, outcome="error", error=_said(exc))
         return error_reason(exc) if isinstance(exc, DownloadFailedError) else failure_message(self._version)
 
     def _takes_apply(self) -> bool:

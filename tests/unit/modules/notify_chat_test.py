@@ -11,7 +11,7 @@ import pytest
 from heinzel import HeinzelError, NoticeHelper, NoticeKind, SelfMessage
 from heinzel.kernel.session import _self_chat
 from heinzel.kernel.session._self_chat import SelfChat
-from heinzel.modules.system.notify import NotifyService, NotifySettings
+from heinzel.modules.system.notify import NotifyService, NotifySettings, _chat
 from heinzel.modules.system.notify._chat import WINDOW, chat_context, chat_text, forget_chats, notice_ledger
 from heinzel.modules.system.notify._native import Native
 from heinzel.testing import scaled
@@ -314,6 +314,30 @@ def test_a_send_a_finished_process_left_claimed_is_taken_over(make):
     with service.chat_ledger.locked() as state:
         state["sent"][notice.id] = f"sending:{__import__('os').getpid()}"  # this process is still at it
     assert service.post_chat() == 0
+
+
+def test_a_notice_that_went_out_unmarked_is_not_sent_by_the_next_process(make, failing, monkeypatch):
+    """Its claim names a process that ended, which alone would mean that it never went out."""
+
+    class Leaves(Inbox):
+        def notify_self(self, text, *, thread=None, context=None):
+            answer = super().notify_self(text, thread=thread, context=context)
+            failing(service.chat_ledger.path, "EMFILE", -1)  # no reading from here until this process ends
+            return answer
+
+    inbox = Leaves()
+    service = make(inbox)
+    notice = _emit(service)
+    assert notice is not None
+    _wait_idle(service)
+    service.settings = service.settings.model_copy(update={"chat_notifications": True})
+    assert service.post_chat() == 1
+    failing.off()
+    monkeypatch.setattr(_chat, "process_alive", lambda pid: False)
+    assert service.post_chat() == 0
+    assert len(inbox.sent) == 1
+    with service.chat_ledger.locked() as state:
+        assert not state["sent"][notice.id].startswith("sending:")  # and the mark is written now
 
 
 def test_the_threads_of_deleted_chats_are_forgotten_and_never_reused(make, clock):

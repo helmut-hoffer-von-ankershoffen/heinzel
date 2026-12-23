@@ -225,6 +225,8 @@ def test_directory_status_is_live_sorted_and_recovers_without_the_user(
     assert result.returncode == 0, result.stderr
     for line in (
         "PASS: removing a workspace clears its WebKit data and keeps other workspaces' data",
+        "PASS: the app starts with the workspace used last",
+        "PASS: offline keeps the page and what is written in it",
         "PASS: this Mac is listed once and never matched by name",
         "PASS: removing a workspace clears its own web storage even on a shared domain",
         "PASS: the directory sorts by name, locale-aware and stable, ties by address",
