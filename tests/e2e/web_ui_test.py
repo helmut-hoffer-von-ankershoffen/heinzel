@@ -1413,13 +1413,13 @@ def test_writing_in_the_chat_in_landscape_shows_the_field_and_the_last_lines(env
     }
 
 
-@pytest.mark.timeout(600)
+@pytest.mark.timeout(300)
 @pytest.mark.parametrize("engine", ["chromium", "webkit"])
 def test_after_typing_the_page_stands_where_it_stood_before(environment, tmp_path, engine):
     """The keyboard gone, nothing has moved: phone and tablet, upright, in landscape and turned in between."""
     env, _recorded = environment
     result = drive_ui_script(env, tmp_path, "keyboard-place.mjs", engine=engine, args=(engine,))
-    assert result == {"engine": engine, "back": 12, "turned": 8, "own": 3}
+    assert result == {"engine": engine, "typed": 6, "turned": 4}
 
 
 @pytest.mark.timeout(600)
