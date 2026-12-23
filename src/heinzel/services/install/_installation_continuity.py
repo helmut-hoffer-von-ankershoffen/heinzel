@@ -22,12 +22,14 @@ from heinzel.services.install._continuity_records import PENDING as _PENDING
 from heinzel.services.install._continuity_records import RECORD as _RECORD
 from heinzel.services.install._interpreter_refusal import external_parents
 from heinzel.services.install._interpreter_refusal import unverified as _unverified
+from heinzel.services.install._unsettled import UnsettledError
 from heinzel.spec._errors import HeinzelError
 
 kept_records, put_back_records = _continuity_records.kept_records, _continuity_records.put_back_records  # moved there
+drop_pending = _continuity_records.drop_pending
 
 
-class _ChangedError(HeinzelError):
+class _ChangedError(UnsettledError):
     """The installation changed while it was read: a later read may see it settled."""
 
 
@@ -358,7 +360,7 @@ def _agreed[T](authority: Callable[[], object], target: object, read: Callable[[
     if changed is not None and previous is None:
         raise changed
     msg = "Installation changed during inspection (snapshot mismatch)."
-    raise HeinzelError(msg)
+    raise _ChangedError(msg)
 
 
 def _physical(prefix: Path, *, private: bool) -> None:

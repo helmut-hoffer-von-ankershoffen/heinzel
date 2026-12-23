@@ -576,6 +576,16 @@ def recover_announced(service: UpdateService, kernel: Kernel) -> bool:
     return service.recover_announced(kernel.settings.state_dir / "auto-update")
 
 
+@module.operation(private=True, read_only=False, heads={"auto-update"}, audience="everyday")
+def prove_left(service: UpdateService) -> bool | None:
+    """Make up for the proof an update still owes (ADR 0108): whether it holds now, or null when none is due.
+
+    The web app's server asks at its automatic check while `hz system update` noted one: its files are in place and
+    run, but something kept writing into them while they were compared. Nothing is started or changed but the record.
+    """
+    return service.prove_left(datetime.now(UTC))
+
+
 @module.health
 def update_health(kernel: Kernel) -> list[Check]:
     """Why the last automatic update was put back, when the new hz didn't get through its trial start (ADR 0116)."""

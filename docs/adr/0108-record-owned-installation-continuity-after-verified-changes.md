@@ -106,7 +106,13 @@ respect the person's current installation without inventing publisher trust or e
   probe. It does not attest the external interpreter's standard library or shared libraries.
 - A failed update may clear its own pending token only if the original content fingerprint, strict filesystem
   identities and previous checkpoint state still match. A rebuilt inode, changed or unavailable evidence leaves
-  recovery pending. Selections read before the lifecycle lock are compared again inside the lock before uv; a
+  recovery pending. Once uv has replaced the files and their versions and sources are checked, a later failure (the
+  tool never held still while it was compared, the record or the handover could not be written) no longer leaves the
+  token: that held web server, daemon and app on a version whose files were gone. The token is closed, the record
+  stays as it was, so it doesn't match and nothing takes the tool for proven, and everything is restarted. The update
+  says so and notes what it owes (`update-unproven.json`); the web server's next automatic check makes up for it with
+  the proof below item 5, every hour, from the fifth time on once a day. A version or source that is not the selected
+  one is refused as before, and nothing of it is started (amended 23 Dec). Selections read before the lifecycle lock are compared again inside the lock before uv; a
   changed receipt is reported for explicit review rather than retried with stale requirements.
   Automatic release decisions first compare host-inspected installed core version with the version in the running
   process; a mismatch requires a reload. The generation is checked again under the lifecycle lock before uv,

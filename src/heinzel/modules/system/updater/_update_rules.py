@@ -398,6 +398,17 @@ def plugin_step(update: PluginUpdate) -> tuple[State, str]:
     return "warn", f"Held back at {update.before or 'its version'}: it does not allow the new hz yet"
 
 
+UNSETTLED = "Something kept writing into the installation while it was compared."
+
+
+def unproven_line(*, recorded: bool) -> str:
+    """After an update that runs but could not be compared: what that means, and what finishes it."""
+    line = "The update is installed and everything was restarted, but hz could not compare the files yet."
+    if not recorded:
+        return line
+    return f"{line} It does that by itself at the next automatic check; `hz system doctor fix` does it now."
+
+
 def with_heads(message: str, heads: list[HeadRefresh]) -> str:
     """`message`, with one line per installed head and, unless every one is settled, that the update isn't done."""
     shown = [head for head in heads if head.status != "not-installed"]

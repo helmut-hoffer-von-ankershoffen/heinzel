@@ -13,6 +13,7 @@ guarded state folder of the client context (`StateFiles`), which this context do
 __lazy_modules__ = [
     "heinzel.modules.system._handover",
     "heinzel.modules.system.updater._download",
+    "heinzel.modules.system.updater._left_proof",
     "heinzel.modules.system.updater._schedule_plan",
     "heinzel.modules.system.updater._schedule_slow",
     "heinzel.modules.system.updater._schedule_state",
@@ -51,6 +52,7 @@ from heinzel.kernel._logging import get_logger, log_event
 from heinzel.modules.system._handover import RestoredHandoverError
 from heinzel.modules.system.updater import _github_kept, _schedule_edge, _schedule_kernel, _schedule_release
 from heinzel.modules.system.updater._download import DownloadFailedError
+from heinzel.modules.system.updater._left_proof import left_proof
 from heinzel.modules.system.updater._schedule_calm import ScheduleCalm
 from heinzel.modules.system.updater._schedule_core import ScheduleCore
 from heinzel.modules.system.updater._schedule_held import SchedulePluginNews
@@ -64,6 +66,7 @@ from heinzel.modules.system.updater._schedule_plan import (
     FIRST_CHECK,
     JITTER,
     POSTPONE,
+    PROVE_OPERATION,
     RECHECK_GAP,
     RECOVER_OPERATION,
     RELOAD_RETRY,
@@ -405,6 +408,8 @@ class Schedule(ScheduleCalm, ScheduleCore, SchedulePluginNews, ScheduleRetry):
             return False
         self._clear_repaired(now)
         self._release_skipped()
+        if (owed := left_proof(self._kernel.settings.state_dir)) is not None and owed.open(now):
+            self._ask(PROVE_OPERATION, "the proof an update still owes failed")
         settings = self._read_settings()
         core_ok = plugins_ok = True
         errors: list[str] = []
@@ -581,13 +586,17 @@ class Schedule(ScheduleCalm, ScheduleCore, SchedulePluginNews, ScheduleRetry):
             _unlock(handle)
 
     def _recover_with_lock(self) -> None:
+        self._ask(RECOVER_OPERATION, "finishing an interrupted automatic update failed")
+
+    def _ask(self, name: str, failure: str) -> None:
+        """Run one of the system module's own operations for the updater; a failure is logged, never raised."""
         for record, operation in self._kernel.lets(OperationLet):
-            if record.qualname == UPDATE_MODULE and operation.name == RECOVER_OPERATION:
+            if record.qualname == UPDATE_MODULE and operation.name == name:
                 try:
                     with self._kernel.resolve(CurrentUser).local("daemon"):
                         self._kernel.invoke(operation)
                 except Exception:
-                    log.exception("finishing an interrupted automatic update failed")
+                    log.exception(failure)
 
     def _update(self, news: dict[str, Any]) -> object:
         return _schedule_release.run_update(self._kernel, news)

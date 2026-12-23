@@ -55,6 +55,8 @@ RELOAD_RETRY = timedelta(minutes=1)
 FILENAME = "auto-update.json"
 
 UPDATE_MODULE, UPDATE_OPERATION, RECOVER_OPERATION = "system", "apply-announced", "recover-announced"
+PROVE_OPERATION = "prove-left"
+"""Makes up for the proof an update still owes (`_left_proof`); the updater asks it at a check, while one is owed."""
 REPAIR_OPERATION = ("system.plugin", "repair")
 """Installs the plugins an installed plugin requires but lacks; the updater asks it when nothing else is due."""
 

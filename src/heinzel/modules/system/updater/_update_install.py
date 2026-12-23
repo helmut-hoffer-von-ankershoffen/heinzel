@@ -219,7 +219,7 @@ class UpdateInstall(UpdateSkip):
                     exact_core=exact_core,
                 )
                 self._settle_own_wheel()
-                if scope is not None and plan is not None and candidate is not None:
+                if scope is not None and plan is not None:
                     result = self._finish_mutation(scope, plan, candidate, result)
                 return result
 
@@ -301,9 +301,9 @@ class UpdateInstall(UpdateSkip):
             )
             msg = f"{failure_message}{constraint_hint}"
             raise HeinzelError(msg)
-        candidate = self._installation.startup_fingerprint() if scope is not None else None
+        candidate = self._held_still(self._installation.startup_fingerprint) if scope is not None else None
         selected = self._selected_requirements(core, plugins, modes, before)
-        metadata = self._installation.verify_installed_requirements(
+        metadata = self._verified(
             selected,
             expected_version=target.removeprefix("v")
             if target and re.fullmatch(r"v[0-9]+\.[0-9]+\.[0-9]+[a-zA-Z0-9.+-]*", target)
@@ -343,9 +343,8 @@ class UpdateInstall(UpdateSkip):
         updates = self._plugin_updates(plugins, modes, reasons, before, after_plugins, held_names)
         updates = self._said_incompatible(updates, latest)
         message = with_summary(message, updates)
-        if candidate is not None and self._installation.startup_fingerprint() != candidate:
-            msg = "The installation changed during post-update verification."
-            raise HeinzelError(msg)
+        if candidate is not None and self._held_still(self._installation.startup_fingerprint) != candidate:
+            candidate = None
         return UpdateResult(
             before=current,
             after=after,
@@ -439,11 +438,9 @@ class UpdateInstall(UpdateSkip):
                 return result.model_copy(
                     update={"plugins": updates, "message": f"{with_summary(result.message, updates)}\n{recovery}"}
                 )
-            candidate = self._installation.startup_fingerprint() if scope is not None else None
+            candidate = self._held_still(self._installation.startup_fingerprint) if scope is not None else None
             selected = self._selected_requirements(pin.requirement, plugins, modes, before)
-            metadata = self._installation.verify_installed_requirements(
-                selected, expected_version=pin.version, constraints=captured_constraints
-            )
+            metadata = self._verified(selected, expected_version=pin.version, constraints=captured_constraints)
             if Version(metadata["heinzel"]) < Version(result.before):
                 msg = (
                     "The resolved automatic update is older than the installed core; "
@@ -463,14 +460,12 @@ class UpdateInstall(UpdateSkip):
                     "updated": result.updated or any(u.status == "upgraded" for u in updates),
                 }
             )
-            if candidate is not None:
-                if self._installation.startup_fingerprint() != candidate:
-                    msg = "The installation changed during post-update verification."
-                    raise HeinzelError(msg)
-                if scope is not None and plan is not None:
-                    if not refreshed.updated and self._abort_or_leave_pending(scope):
-                        return refreshed  # nothing changed, so the daemon is not handed over
-                    refreshed = self._finish_mutation(scope, plan, candidate, refreshed)
+            if scope is not None and plan is not None:
+                if self._held_still(self._installation.startup_fingerprint) != candidate:
+                    candidate = None
+                if not refreshed.updated and self._abort_or_leave_pending(scope):
+                    return refreshed  # nothing changed, so the daemon is not handed over
+                refreshed = self._finish_mutation(scope, plan, candidate, refreshed)
             return refreshed
 
     def _selected_requirements(

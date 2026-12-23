@@ -109,6 +109,10 @@ class DaemonMutationScope(Protocol):
         """Close a verified mutation and leave the running daemon as it is, for a person who asked for that."""
         ...
 
+    def finish_unproven(self, plan: DaemonHandoverPlan, *, restart: bool) -> DaemonHandoverRequest:
+        """Close a mutation whose new files run but could not be compared; its record stays, so nothing trusts it."""
+        ...
+
 
 @dataclass(frozen=True, slots=True)
 class DaemonLifecycleWait:

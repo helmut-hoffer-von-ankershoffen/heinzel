@@ -1071,6 +1071,14 @@ class FakeMutationLifecycle:
         self.aborted = True
         self.pending = False
 
+    def finish_unproven(self, plan, *, restart):
+        from heinzel.kernel import DaemonHandoverRequest
+
+        self.events.append("unproven")
+        self.aborted = True
+        self.pending = False
+        return DaemonHandoverRequest(requested=restart and plan.active, reason="fake manager")
+
 
 def test_core_update_holds_lifecycle_from_before_uv_through_checkpoint_and_handover(tmp_path):
     events = []
