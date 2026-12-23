@@ -21,14 +21,26 @@ from heinzel.services.core._attention import (
 )
 from heinzel.services.core._attention_overlap import Overlap
 from heinzel.services.core._meeting_events import title_of
+from heinzel.services.core._reminder_look import GOOD_FOR
+
+
+def read_since(found: CalendarEvents) -> int | None:
+    """When the calendars that are known from an old read now were read, the oldest of them; None when none is.
+
+    One that failed for longer than `GOOD_FOR` is known no more: its time is not that of the others.
+    """
+    now = (found.at or datetime.now(UTC)).timestamp()
+    used = [one.since for one in found.blind if one.since is not None and now - one.since < GOOD_FOR.total_seconds()]
+    return min(used, default=None)
 
 
 def read_at(found: CalendarEvents) -> str | None:
-    """When a failing calendar was last read, in the person's zone; with the day when that was not today."""
-    if found.unread is None or found.unread.since is None:
+    """`read_since` in the person's zone; with the day when that was not today."""
+    since = read_since(found)
+    if since is None:
         return None
     zone = ZoneInfo(found.home) if found.home else None
-    at = datetime.fromtimestamp(found.unread.since, UTC).astimezone(zone)
+    at = datetime.fromtimestamp(since, UTC).astimezone(zone)
     today = (found.at or datetime.now(UTC)).astimezone(zone)
     return f"{at:%H:%M}" if at.date() == today.date() else f"{at:%a %H:%M}"
 

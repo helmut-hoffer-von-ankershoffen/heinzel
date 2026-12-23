@@ -7,7 +7,7 @@ __lazy_modules__ = [
 import socket
 from datetime import UTC, datetime, timedelta
 
-from heinzel.modules.org._attention_old import read_at
+from heinzel.modules.org._attention_old import read_at, read_since
 from heinzel.modules.org._reminder_looks import Outages
 from heinzel.modules.org._steady import LastGood
 from heinzel.services.core._attention import CalendarEvents
@@ -29,15 +29,15 @@ def online() -> bool:
 
 def around(found: CalendarEvents, last: LastGood, now: datetime, hours: tuple[int, int], outages: Outages) -> Around:
     """`found` as the reminders take it; `now` in the person's zone and their working `hours` say whether they work."""
-    clock = read_at(found)
+    since, clock, unread = read_since(found), read_at(found), found.unread
     blind = None
-    if found.unread is None:
+    if unread is None or since is None or clock is None:  # all can be read, or nothing is known of the others any more
         outages.over()
-    elif found.unread.since is not None and clock is not None:
-        outage = outages.in_vain(datetime.fromtimestamp(found.unread.since, UTC), now, online=online())
+    else:
+        outage = outages.in_vain(datetime.fromtimestamp(since, UTC), now, online=online())
         working = now.weekday() <= FRIDAY and hours[0] <= now.hour < hours[1]
         asked = timedelta(seconds=outage.asked)
-        blind = Blind(outage.since, clock, every=found.unread.every, working=working, asked=asked)
+        blind = Blind(outage.since, clock, every=unread.every, working=working, asked=asked)
     return Around(
         found.provider or "",
         [event for event in found.events if is_meeting(event)],
@@ -45,5 +45,6 @@ def around(found: CalendarEvents, last: LastGood, now: datetime, hours: tuple[in
         complete=found.complete,
         old=found.kept,
         blind=blind,
+        unread=None if unread is None else (unread.since, unread.every),
         everything=found.events,
     )

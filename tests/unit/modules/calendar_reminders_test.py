@@ -541,3 +541,17 @@ def test_a_calendar_that_comes_and_goes_is_said_at_most_once_an_hour(settings):
         hz.diary.failing = {"mine", "team"} if half % 36 else set()
         said += hz.awake(half / 2, half / 2)
     assert len(said) == 2
+
+
+def test_a_calendar_that_failed_for_long_hides_no_new_outage(settings):
+    """`mine` was read 13 hours ago; now `team`, which holds the next meeting, fails too."""
+    hz = Reminded(settings, at_minutes("next", 30, 60), now=START)
+    hz.diary.held = {"next": "team"}
+    hz.looks(START - minutes(13 * 60))
+    hz.diary.failing = {"mine"}
+    assert hz.awake(-1, 0) == []
+    hz.diary.failing = {"mine", "team"}
+    assert hz.awake(0.5, 26, lines=True) == [
+        "Your calendar can't be read since 10:00. | I go on with what I know.",
+        f"{SOON} | next (as of 10:00)",
+    ]

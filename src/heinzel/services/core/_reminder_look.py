@@ -64,6 +64,8 @@ class Around:
     old: frozenset[str] = frozenset()
     """The ids of the events known only from an old read."""
     blind: Blind | None = None
+    unread: tuple[int | None, bool] | None = None
+    """Since when a calendar can't be read, in epoch seconds, and whether none can; also one nothing is known of."""
     everything: Sequence[Event] = ()
     """The meetings and what else the calendars hold, such as where the person works that day."""
 
@@ -105,7 +107,7 @@ class Outage(BaseModel):
 
 def in_vain(last: Outage | None, since: datetime, now: datetime, *, online: bool) -> Outage:
     """The outage after one more look in vain at `now`."""
-    if last is None or remembered(last.at, now) is None:
+    if last is None or remembered(last.at, now) is None or now - last.since >= GOOD_FOR:
         return Outage(since=since, at=now)
     pause = now - last.at
     asked = last.asked + max(0.0, pause.total_seconds()) if online and pause <= ABSENT else 0.0

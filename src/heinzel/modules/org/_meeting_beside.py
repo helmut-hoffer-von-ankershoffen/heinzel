@@ -41,8 +41,8 @@ def cards(reads: Reads, now: Now, writes: Writes) -> MeetingCards:
             read = AttentionRead()
     agenda = reads.agenda
     week = reads.week if agenda.problem is None and reads.week is not None and reads.week.problem is None else None
-    blind = None if agenda.around is None else agenda.around.blind
-    unread = None if blind is None else Unread(since=int(blind.since.timestamp()), every=blind.every)
+    said = None if agenda.around is None else agenda.around.unread
+    unread = None if said is None else Unread(since=said[0], every=said[1])
     beside: dict[str, object] = {
         "unread": unread if found is None else found.unread,
         "overlap": read.overlap,
