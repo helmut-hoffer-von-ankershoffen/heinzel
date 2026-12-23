@@ -38,6 +38,25 @@ def kept_records(prefix: Path) -> dict[str, bytes]:
     return kept
 
 
+def drop_pending(prefix: Path) -> None:
+    """Remove the marker of an unfinished record; what is recorded stays, and vouches for the tool only if it matches.
+
+    For a change that is over although its record could not be renewed: the marker would hold every service.
+
+    Raises:
+        OSError: If it can't be removed durably.
+    """
+    directory = os.open(prefix, DIRECTORY)
+    try:
+        try:
+            os.unlink(PENDING, dir_fd=directory)
+        except FileNotFoundError:
+            return
+        os.fsync(directory)
+    finally:
+        os.close(directory)
+
+
 def put_back_records(prefix: Path, kept: dict[str, bytes]) -> None:
     """Write back each kept record the install deleted, exactly as it was; an existing one is never replaced.
 

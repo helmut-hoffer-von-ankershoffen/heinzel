@@ -29,3 +29,11 @@ class ToolFingerprints:
             HeinzelError: If the installation cannot be inspected safely.
         """
         return _installation_continuity.fingerprints(self.prefix, self._continuity_authority)
+
+    def drop_startup_pending(self) -> None:
+        """Remove the pending marker of a change that is over, though its new state could not be recorded.
+
+        Raises:
+            OSError: If it can't be removed durably.
+        """
+        _installation_continuity.drop_pending(self.prefix)

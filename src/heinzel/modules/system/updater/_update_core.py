@@ -6,6 +6,7 @@ __lazy_modules__ = [
     "heinzel.modules.system.updater._adapter_state",
     "heinzel.modules.system.updater._announced",
     "heinzel.modules.system.updater._busy",
+    "heinzel.modules.system.updater._left_proof",
     "heinzel.modules.system.updater._plugin_releases",
     "heinzel.modules.system.updater._update_rules",
 ]
@@ -16,6 +17,8 @@ import sys
 import threading
 from collections.abc import Callable, Generator
 from contextlib import AbstractContextManager, ExitStack, contextmanager, nullcontext, suppress
+from datetime import datetime
+from functools import partial
 from pathlib import Path
 from typing import TYPE_CHECKING
 
@@ -46,18 +49,22 @@ from heinzel.modules.system._service import RELEASE_TIMEOUT
 from heinzel.modules.system.updater._adapter_state import FileInstallationState
 from heinzel.modules.system.updater._announced import sync_tree
 from heinzel.modules.system.updater._busy import InstallationBusyError
+from heinzel.modules.system.updater._left_proof import LeftProof, left_proof, write_left_proof
 from heinzel.modules.system.updater._plugin_releases import PinnedPlugins
 from heinzel.modules.system.updater._update_rules import (
     DAEMON_RESTART_SECONDS,
     DESKTOP_SECONDS,
     ORIGINALS,
+    UNSETTLED,
     Before,
     log,
     parse_version,
     release_version,
+    unproven_line,
 )
 from heinzel.ports import Clock, InstallationState, ProcessRunner, ReleaseSource
 from heinzel.services.install._trusted_profile import trusted_release
+from heinzel.services.install._unsettled import UnsettledError
 
 if TYPE_CHECKING:
     from heinzel.modules.system.updater._adapter_state import UpdateKind
@@ -150,6 +157,8 @@ class UpdateCore:
         self._follow = follow
         self._handover: tuple[DaemonHandoverPlan, DaemonHandoverRequest] | None = None
         """What the daemon was before the last completed mutation and the handover it requested, for the heads."""
+        self._unsettled: UnsettledError | None = None
+        """Why the tool could not be compared after uv changed it, in the update in progress."""
 
     @property
     def _updating(self) -> threading.Lock:
@@ -301,24 +310,107 @@ class UpdateCore:
         self,
         scope: DaemonMutationScope,
         plan: DaemonHandoverPlan,
-        candidate: str,
+        candidate: str | None,
         result: UpdateResult,
         *,
         before_handover: Callable[[], None] | None = None,
     ) -> UpdateResult:
-        if scope.checkpoint_matched:
-            self._installation.record_startup_state(expected=candidate)
-        # Verification is in memory. Keep the rollback until this succeeds, then retire it before any durable
-        # handover request or completion of the daemon mutation.
-        scope.verified_complete(candidate)
-        if before_handover is not None:
-            before_handover()
-        if not self._restart_daemon:
-            scope.finish_without_handover()
-            self._handover = (plan, DaemonHandoverRequest(requested=False, reason="--no-daemon left it running"))
-            return result
-        self._handover = (plan, scope.request(plan))
+        """Record what is installed now and hand the daemon over to it; `candidate` is None when it never held still.
+
+        uv has replaced the files, their versions are checked and hz starts. So nothing that goes wrong from here on
+        may leave the services on code that is gone: they are restarted all the same, the message says what could not
+        be done, and the background service makes up for it.
+        """
+        retire = [before_handover] if before_handover is not None else []
+        recorded = scope.checkpoint_matched
+        try:
+            if candidate is None:
+                raise self._unsettled or UnsettledError(UNSETTLED)
+            if recorded:
+                self._installation.record_startup_state(expected=candidate)
+            # Verification is in memory. Keep the rollback until this succeeds, then retire it before any durable
+            # handover request or completion of the daemon mutation.
+            scope.verified_complete(candidate)
+            while retire:
+                retire.pop()()
+            if not self._restart_daemon:
+                scope.finish_without_handover()
+                self._handover = (plan, DaemonHandoverRequest(requested=False, reason="--no-daemon left it running"))
+                return result
+            self._handover = (plan, scope.request(plan))
+        except (HeinzelError, OSError) as exc:
+            log_event(log, "update.unproven", level=logging.WARNING, outcome="error", error=str(exc))
+            while retire:  # the new hz runs: put back at the next start it would undo a finished update
+                retire.pop()()
+            if recorded:
+                self._installation.drop_startup_pending()
+                self._owe_proof(result.after)
+            self._handover = (plan, scope.finish_unproven(plan, restart=self._restart_daemon))
+            return result.model_copy(update={"message": f"{result.message}\n{unproven_line(recorded=recorded)}"})
+        self._owe_proof(None)
         return result
+
+    def _held_still[T](self, read: Callable[[], T]) -> T | None:
+        """What `read` says of the tool uv just changed; None, with why kept, when something kept writing into it."""
+        try:
+            return read()
+        except UnsettledError as exc:
+            self._unsettled = self._unsettled or exc
+            return None
+
+    def _verified(
+        self,
+        selected: list[str],
+        *,
+        expected_version: str | None,
+        forbidden: tuple[str, ...] = (),
+        constraints: tuple[str, ...] = (),
+    ) -> dict[str, str]:
+        """The versions and sources uv installed, checked; also when something keeps writing into the tool meanwhile.
+
+        Raises:
+            HeinzelError: If they are not the ones asked for. That is no matter of waiting: nothing of it is started.
+        """
+        verify = partial(
+            self._installation.verify_installed_requirements,
+            selected,
+            expected_version=expected_version,
+            forbidden=forbidden,
+            constraints=constraints,
+        )
+        found = self._held_still(verify)
+        return verify(settled=False) if found is None else found
+
+    def _owe_proof(self, version: str | None) -> None:
+        """Note that `version` runs without a proof, for the automatic check; None: nothing is owed any more."""
+        if (folder := self._proof_folder()) is None:
+            return
+        try:
+            write_left_proof(folder, None if version is None else LeftProof(version))
+        except OSError as exc:  # the doctor still finds the unmatched record
+            log_event(log, "update.unproven.not_noted", level=logging.WARNING, outcome="error", error=str(exc))
+
+    def _proof_folder(self) -> Path | None:
+        return self._state.folder if isinstance(self._state, FileInstallationState) else None
+
+    def prove_left(self, now: datetime) -> bool | None:
+        """Make up for a proof an update still owes; None when none is due, else whether it holds now."""
+        folder = self._proof_folder()
+        owed = None if folder is None else left_proof(folder)
+        if folder is None or owed is None or not owed.open(now):
+            return None
+        with self._across_processes("automatic"):
+            if left_proof(folder) is None:  # the web server and the daemon both ask: the other one has just done it
+                return True
+            proven = self._installation.startup_state_matches()
+            if not proven:
+                from heinzel.modules.system._startup_adoption import adopt  # noqa: PLC0415 - only when one is owed
+
+                adopt(self._installation, folder, self._data or folder)
+                proven = self._installation.startup_state_matches()
+            write_left_proof(folder, None if proven else owed.later(now))
+        log_event(log, "update.unproven.settled", outcome="ok" if proven else "deferred", version=owed.version)
+        return proven
 
     def _follow_plugins(self, *, settled: bool = False) -> None:
         """Record where the installed plugins are now, so `hz system plugin restore` offers these versions.

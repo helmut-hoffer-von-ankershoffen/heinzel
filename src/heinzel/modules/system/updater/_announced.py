@@ -25,6 +25,7 @@ from packaging.version import Version
 from heinzel.kernel import HeinzelError, Installation, private_directory, private_read, private_write
 from heinzel.kernel._install_source import PLUGIN_CHANGE, source_record
 from heinzel.services.install import _replaced_files
+from heinzel.services.install._bytecode import clear_bytecode_only, copy_installed, is_bytecode
 
 MOVED_ASIDE = ".everything-the-update-left-is-here"
 """Written once every entry the update left is aside: from then on, only the copy moves."""
@@ -201,7 +202,7 @@ class ToolSnapshot:
                 continue
             target = partial / source.name
             if source.is_dir() and not source.is_symlink():
-                shutil.copytree(source, target, symlinks=True)
+                copy_installed(source, target)
             else:
                 shutil.copy2(source, target, follow_symlinks=False)
         sync_tree(partial)
@@ -259,6 +260,7 @@ class ToolSnapshot:
         _sync_file(moved_in)
         sync_directory(self.aside)
         for entry in sorted(self.copy.iterdir()):
+            clear_bytecode_only(self.prefix / entry.name)  # made again by a process that was compiling just then
             entry.rename(self.prefix / entry.name)
         sync_directory(self.prefix)
         sync_directory(self.prefix.parent)
@@ -425,6 +427,8 @@ def sync_tree(root: Path) -> None:
     for directory, _, files in os.walk(root, topdown=False, onerror=_raise_walk_error):
         for name in files:
             path = Path(directory, name)
+            if is_bytecode(directory, name):  # Python makes it again; it may be gone or replaced by now
+                continue
             if not stat.S_ISLNK(path.lstat().st_mode):
                 _sync_file(path)
         sync_directory(Path(directory))

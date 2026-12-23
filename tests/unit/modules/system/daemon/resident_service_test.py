@@ -301,7 +301,6 @@ def test_jobs_go_on_beside_the_question_whether_the_new_hz_starts(service, monke
         if (thread := service._new_hz._thread) is not None:
             thread.join(scaled(5))
 
-    monkeypatch.setattr(service, "_attest_start", lambda: True)
     monkeypatch.setattr(service, "_consume_resume_requests", first_use)
     monkeypatch.setattr(service, "_step", counted)
     monkeypatch.setattr(_start_check, "look", lambda: next(looks))
@@ -512,3 +511,67 @@ def test_the_heartbeat_says_which_jobs_start_alone(service, monkeypatch):
     service._spawner()
     service.serve(foreground=True, spawner=lambda task, slot: Child(1), loops=1, sleep=lambda _s: None)
     assert service.alone == ["example:often"]
+
+
+def test_the_first_jobs_run_while_a_new_version_is_still_being_proven(service, monkeypatch):
+    """After the update of 23 December no job ran until the whole tool had been read twice."""
+    started, proven, running = threading.Event(), [], []
+
+    def reads_the_whole_tool():
+        assert started.wait(scaled(10)), "no job started before the proof"
+        return "a" * 64, "b" * 64, {"ticks": 1}
+
+    monkeypatch.setattr(service, "_service_manager_pid", os.getpid)
+    monkeypatch.setattr(service, "_begin_handover_observation", reads_the_whole_tool)
+    monkeypatch.setattr(
+        service, "_settle_handover_locked", lambda observed, _now: proven.append((observed, running[:]))
+    )
+
+    def spawner(task, _slot):
+        running.append(task)
+        started.set()
+        return Child(400 + len(running))
+
+    service.serve(spawner=spawner, sleep=lambda _s: time.sleep(scaled(0.01)), loops=200, drain_seconds=0)
+    [(observed, jobs)] = proven  # once
+    assert observed[0] == "a" * 64
+    assert jobs  # they had begun, and the proof was written down beside them
+
+
+def test_a_proof_that_needs_a_replaced_file_ends_the_supervisor_for_the_new_hz(service, monkeypatch):
+    """Without the proof no job is let in, so a supervisor that can't write it down would stand still for ever."""
+    another = _replaced_files.Files(None, ("heinzel-0.0.1.dist-info",))
+    monkeypatch.setattr(_replaced_files, "_started_with", another)
+    monkeypatch.setattr(_replaced_files, "_loaded", False)
+    monkeypatch.setattr(_replaced_files, "_noticed", threading.Event())
+    monkeypatch.setattr(_start_check, "look", lambda: _start_check.Start("2.0.0"))
+
+    def missing(*_args, **_kwargs):
+        raise ImportError(name="heinzel.modules.system.daemon._later")
+
+    monkeypatch.setattr(service, "_service_manager_pid", os.getpid)
+    monkeypatch.setattr(service, "_begin_handover_observation", lambda: None)
+    monkeypatch.setattr(service, "attest_start", missing)
+    with pytest.raises(_replaced_files.RestartingError):
+        service.serve(
+            spawner=lambda task, slot: Child(1), sleep=lambda _s: time.sleep(scaled(0.01)), loops=500, drain_seconds=0
+        )
+
+
+def test_a_proof_that_cannot_be_read_or_written_yet_stops_no_job(service, monkeypatch):
+    tries, running = [], []
+
+    def refused(*_args):
+        raise OSError
+
+    monkeypatch.setattr(service, "_service_manager_pid", os.getpid)
+    monkeypatch.setattr(service, "_begin_handover_observation", refused)
+    monkeypatch.setattr(service, "attest_start", lambda observed, ticking: tries.append(observed) or len(tries) == 3)
+
+    def spawner(task, _slot):
+        running.append(task)
+        return Child(500 + len(running))
+
+    service.serve(spawner=spawner, sleep=lambda _s: time.sleep(scaled(0.01)), loops=50, drain_seconds=0)
+    assert tries == [None, None, None]  # asked again while a lifecycle writer is busy, then no more
+    assert running

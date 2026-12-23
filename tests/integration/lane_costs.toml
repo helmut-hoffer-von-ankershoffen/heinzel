@@ -125,6 +125,7 @@
 "integration/lifecycle_store_test.py" = 0.2
 "integration/lifecycle_uninstall_test.py" = 6.3
 "integration/local_web_import_test.py" = 0.7
+"integration/look_real_uv_test.py" = 2.4
 "integration/managed_backend_broker_test.py" = 4.8
 "integration/mcp_endpoint_test.py" = 7.1
 "integration/mcp_http_check_test.py" = 7.7
@@ -194,6 +195,7 @@
 "integration/team_test.py" = 11.2
 "integration/theme_test.py" = 20.8
 "integration/tracker_test.py" = 2.4
+"integration/trial_start_process_test.py" = 18.5
 "integration/ui_attach_test.py" = 2.0
 "integration/ui_navigation_test.py" = 0.7
 "integration/ui_service_fixture_test.py" = 0.1
@@ -356,6 +358,7 @@
 "integration/lifecycle_store_test.py" = 0.2
 "integration/lifecycle_uninstall_test.py" = 6.3
 "integration/local_web_import_test.py" = 0.7
+"integration/look_real_uv_test.py" = 2.4
 "integration/managed_backend_broker_test.py" = 4.8
 "integration/mcp_endpoint_test.py" = 7.1
 "integration/mcp_http_check_test.py" = 7.7
@@ -425,6 +428,7 @@
 "integration/team_test.py" = 11.2
 "integration/theme_test.py" = 20.8
 "integration/tracker_test.py" = 2.4
+"integration/trial_start_process_test.py" = 18.5
 "integration/ui_attach_test.py" = 2.0
 "integration/ui_navigation_test.py" = 0.7
 "integration/ui_service_fixture_test.py" = 0.1

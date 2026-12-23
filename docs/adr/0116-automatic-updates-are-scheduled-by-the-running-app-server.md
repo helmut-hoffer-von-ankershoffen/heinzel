@@ -165,7 +165,8 @@ place (ADR 0047, 0083) and runs whether or not a window is open.
   A remembered time that lies further ahead than it can counts as never (the last update, the next try, the last look,
   the app's daily try): the clock that wrote it was ahead, and nothing may wait for that (amended 22 Dec).
   Before anything is changed, uv is asked past its cache whether it finds every announced release (`uv pip compile`,
-  which reads no environment). PyPI keeps the page uv reads for up to 10 minutes, so a release can be announced before
+  which reads no environment), from a folder of its own: the index is the one of the person's or the computer's uv
+  settings, as for the install, never that of a project hz was started in. PyPI keeps the page uv reads for up to 10 minutes, so a release can be announced before
   it can be installed: then nothing is changed, that is no failure, and it is tried after 5, 10 and 20 minutes, then
   every hour (amended 22 Dec).
   Meeting another installation change (its gate, or the update lock

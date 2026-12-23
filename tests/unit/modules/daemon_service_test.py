@@ -2520,6 +2520,33 @@ def test_finish_without_handover_refuses_a_mutation_nobody_verified(make, bin_di
     assert not (service.state_dir / "mutation-pending.json").exists()  # the refused finish left it open until aborted
 
 
+@pytest.mark.parametrize("answer", ["asked", "refused"])
+def test_finish_unproven_closes_the_change_and_asks_for_the_restart_all_the_same(make, bin_dir, monkeypatch, answer):
+    """Left open, it held web server, daemon and app on a version whose files uv had replaced."""
+    from heinzel.kernel import DaemonHandoverRequest
+
+    service = make(runner=Runner(bin_dir))
+    service._continuity_fingerprint = lambda: "a" * 64
+    bound = []
+
+    def request(plan, mutation=None):
+        bound.append(mutation)
+        if answer == "refused":
+            msg = "The manager did not answer."
+            raise HeinzelError(msg)
+        return DaemonHandoverRequest(requested=True, reason="asked")
+
+    monkeypatch.setattr(service, "_request_handover_locked", request)
+    with service.mutation_guard(lambda: True, lambda: "b" * 64) as scope:
+        plan = scope.capture()
+        found = scope.finish_unproven(plan, restart=True)
+        assert found.requested is (answer == "asked")
+        assert bound == [None]  # bound to no generation: none was proven
+        with pytest.raises(HeinzelError):
+            scope.finish_unproven(plan, restart=True)  # once
+    assert not (service.state_dir / "mutation-pending.json").exists()
+
+
 def _fresh_quiescence_target(service, tmp_path):
     from heinzel import Progress
     from heinzel.kernel import Installation

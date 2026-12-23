@@ -207,7 +207,7 @@ class UpdateService(UpdateChannels):
             OSError: If the copy can't be taken; nothing was installed.
         """
         # Reset here, not in the caller: a checker would take the cause of its later `raise ... from` for None.
-        self._undownloaded, folder = None, folder or self._state_folder()
+        self._undownloaded, self._unsettled, folder = None, None, folder or self._state_folder()
         ToolSnapshot.recover_interrupted(self._installation, folder)
         chosen = self._chosen(announced, current)
         if isinstance(chosen, AnnouncedUpdate):
@@ -590,7 +590,7 @@ class UpdateService(UpdateChannels):
         self._recover_web_launcher()
         self.prepare(SKIP.get())  # under the update lock, like all of this: it may change the tool folder
         started = self._clock()
-        self._handover = None
+        self._handover = self._unsettled = None
         pins = self._installation.plugin_pins()
         names = [self.plugin_name(pin) for pin in pins]
         app = self._desktop_state()

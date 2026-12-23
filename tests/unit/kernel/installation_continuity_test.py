@@ -572,8 +572,8 @@ def test_retry_recovers_after_real_atomic_bytecode_temporary_file(tool, monkeypa
     try:
         assert started.wait(scaled(10))
         result = tool.startup_fingerprint()
-        assert len(calls) == 3
-        assert calls[0] != calls[1] == calls[2] == result
+        assert len(calls) == 2  # the file Python was still writing is no change either
+        assert calls[0] == calls[1] == result
     finally:
         release.set()
         worker.join(timeout=scaled(10))
@@ -774,6 +774,112 @@ def test_bytecode_written_while_a_directory_is_read_is_benign(tool, monkeypatch)
     _scan_writing(monkeypatch, cache, compile_bytecode)
     assert tool.startup_fingerprint() == undisturbed
     assert written
+
+
+def _python_writes(package, number):
+    """What the import of one module does for the first time: a cache folder, a file of its own name, then its place."""
+    cache = package / "__pycache__"
+    cache.mkdir(exist_ok=True)
+    writing = cache / f"module_{number}.cpython-315.pyc.{4571828 + number}"
+    writing.write_bytes(b"inert")
+    if number % 2:
+        writing.replace(cache / f"module_{number}.cpython-315.pyc")
+
+
+@pytest.mark.parametrize("read", ["startup_fingerprint", "rollback_identity", "content_fingerprint"])
+def test_a_process_that_imports_all_the_time_never_keeps_two_reads_apart(tool, monkeypatch, read):
+    """The Pro, 23 Dec 00:25, load 33: for minutes no two reads agreed, and the update ended half way.
+
+    A new `__pycache__`, the times of its folder and the file Python is writing are each no change, in any reading.
+    """
+    package = tool.prefix / "lib/site-packages/example"
+    undisturbed = getattr(tool, read)()
+    written: list[int] = []
+
+    def importing():
+        written.append(1)
+        _python_writes(package if len(written) < 9 else package.parent, len(written))
+
+    snapshot, reads = _installation_continuity._snapshot, []
+    monkeypatch.setattr(
+        _installation_continuity, "_snapshot", lambda *args, **kwargs: reads.append(1) or snapshot(*args, **kwargs)
+    )
+    _scan_writing(monkeypatch, package, importing)
+    assert getattr(tool, read)() == undisturbed
+    assert len(written) >= len(reads) == 2  # both reads were disturbed, and agreed at once
+
+
+def test_a_cache_folder_that_goes_between_two_steps_of_a_read_is_no_change(tool, monkeypatch):
+    cache = tool.prefix / "lib/site-packages/example/__pycache__"
+    cache.mkdir()
+    undisturbed = tool.startup_fingerprint()
+    original = os.open
+
+    def gone_first(path, *args, **kwargs):
+        if path == "__pycache__" and cache.exists():
+            cache.rmdir()
+        return original(path, *args, **kwargs)
+
+    monkeypatch.setattr(os, "open", gone_first)
+    assert tool.startup_fingerprint() == undisturbed
+    assert not cache.exists()
+
+
+def test_a_file_python_was_writing_that_is_gone_when_it_is_read_is_no_change(tool, monkeypatch):
+    cache = tool.prefix / "lib/site-packages/example/__pycache__"
+    cache.mkdir()
+    undisturbed = tool.startup_fingerprint()
+    writing = cache / "module.cpython-315.pyc.4571828"
+    writing.write_bytes(b"inert")
+    original = os.stat
+
+    def moved_first(path, *args, **kwargs):
+        if path == writing.name and writing.exists():
+            writing.replace(cache / "module.cpython-315.pyc")
+        return original(path, *args, **kwargs)
+
+    monkeypatch.setattr(os, "stat", moved_first)
+    assert tool.startup_fingerprint() == undisturbed
+
+
+@pytest.mark.parametrize(
+    "change",
+    [
+        lambda package: (package / "module.py.4571828").write_text("x = 1"),
+        lambda package: (package / "module.cpython-315.pyc.4571828").write_bytes(
+            b"beside its source, not in the cache"
+        ),
+        lambda package: (
+            (package / "__pycache__").mkdir(),
+            (package / "__pycache__" / "module.py").write_text("x = 1"),
+        ),
+        lambda package: ((package / "__pycache__").mkdir(), (package / "__pycache__" / "run.sh").write_text("x")),
+        lambda package: (package / "__pycache__").symlink_to(package),
+        lambda package: (package / "__init__.py").write_text("other package"),
+        lambda package: (package / "new.py").touch(),
+        lambda package: package.chmod(0o500),
+    ],
+    ids=[
+        "another-name-beside",
+        "beside-its-source",
+        "source-in-the-cache",
+        "script-in-the-cache",
+        "cache-is-a-link",
+        "source-changed",
+        "source-added",
+        "mode-changed",
+    ],
+)
+def test_everything_else_still_counts(tool, change):
+    package = tool.prefix / "lib/site-packages/example"
+    before = tool.startup_fingerprint(), tool.rollback_identity()
+    change(package)
+    try:
+        after = tool.startup_fingerprint(), tool.rollback_identity()
+    except HeinzelError:
+        return  # refused outright
+    assert after[0] != before[0]
+    assert after[1] != before[1]
 
 
 def test_continuity_files_written_while_the_top_is_read_are_benign(tool, monkeypatch):
