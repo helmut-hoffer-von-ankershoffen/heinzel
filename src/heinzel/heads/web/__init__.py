@@ -82,6 +82,7 @@ from heinzel.heads.web._mcp import McpEndpoint as McpEndpoint
 from heinzel.heads.web._mcp import add_endpoint as add_endpoint
 from heinzel.heads.web._mcp import add_routes as add_routes
 from heinzel.heads.web._meeting_hold import meeting_hold
+from heinzel.heads.web._pairing import device_access as device_access
 from heinzel.heads.web._pairing import ending_unused as ending_unused
 from heinzel.heads.web._ports import wait_for_port as wait_for_port
 from heinzel.heads.web._recent_clients import add_recent_clients as add_recent_clients
@@ -115,7 +116,6 @@ from heinzel.kernel import read_view_asset as read_view_asset
 from heinzel.modules.system.client import Devices as Devices
 from heinzel.modules.system.client import McpTokens as McpTokens
 from heinzel.modules.system.client import tokens_for_user as tokens_for_user
-from heinzel.modules.system.client.api import DeviceAccess as DeviceAccess
 
 if TYPE_CHECKING:
     from heinzel.kernel._head_view import HeadKernel

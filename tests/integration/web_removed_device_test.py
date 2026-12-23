@@ -484,7 +484,7 @@ def test_a_browser_that_went_unused_ends_nobody_elses_shell_or_agent(make_kernel
     session = links.accept(TOKEN)
     assert session is not None
     kernel = make_kernel(builtins=True)
-    everything = web.DeviceAccess(devices, tokens)
+    everything = web.device_access(devices, tokens)
     for _ in range(33):
         now[0] += timedelta(days=1)
         devices.used(mac.id)
@@ -511,7 +511,7 @@ def test_a_person_removing_an_unused_device_ends_what_it_holds(tmp_path):
     _, agent = tokens.create("codex", "write", made_on=f"device:{old.id}")
     now[0] += timedelta(days=31)
     assert tokens.verify(agent)[1] == "ok"
-    web.DeviceAccess(devices, tokens).remove(old.id)
+    web.device_access(devices, tokens).remove(old.id)
     assert tokens.verify(agent)[1] == "unknown"
 
 
