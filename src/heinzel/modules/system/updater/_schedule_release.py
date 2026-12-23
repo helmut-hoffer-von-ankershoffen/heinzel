@@ -21,6 +21,7 @@ from typing import Any, cast
 from packaging.requirements import Requirement
 from packaging.utils import canonicalize_name
 
+from heinzel import HeinzelError
 from heinzel.kernel import (
     CurrentUser,
     Installation,
@@ -43,9 +44,15 @@ from heinzel.modules.system.updater._schedule_plan import (
     failure_message,
 )
 from heinzel.modules.system.updater._schedule_policy import error_reason
+from heinzel.services.core._error_kind import broke
 
 log = logging.getLogger("heinzel.heads.web._auto_update")
 """The logger the web head's updater always had, shared with `_schedule`."""
+
+
+def _said(error: Exception) -> str:
+    """What the log says of `error`: hz's own words, but of anybody else's error only its kind and place."""
+    return str(error) if isinstance(error, HeinzelError) else broke(error)
 
 
 def core_tag_moved(
@@ -66,7 +73,7 @@ def core_tag_moved(
     try:
         now = kernel.resolve(ReleaseSource).release_facts(core, TIMEOUT).commit
     except Exception as exc:
-        log_event(log, "updater.schedule.tag_unknown", package="hz", version=core, error=str(exc))
+        log_event(log, "updater.schedule.tag_unknown", package="hz", version=core, error=_said(exc))
         if server_away(exc):
             raise DownloadFailedError from exc
         return failure_message(version)
@@ -97,7 +104,7 @@ def core_wheel_changed(kernel: UpdateKernel, news: dict[str, Any], version: str,
     try:
         now = kernel.resolve(ReleaseSource).release_wheel(core, TIMEOUT)
     except Exception as exc:
-        log_event(log, "updater.schedule.wheel_unknown", package="hz", version=core, error=str(exc))
+        log_event(log, "updater.schedule.wheel_unknown", package="hz", version=core, error=_said(exc))
         if server_away(exc):
             raise DownloadFailedError from exc
         return failure_message(version)
@@ -151,7 +158,7 @@ def plugin_tag_moved(kernel: UpdateKernel, news: dict[str, Any]) -> dict[str, tu
         try:
             now = kernel.resolve(PluginReleases).tag_commit(name, version, TIMEOUT)
         except Exception as exc:  # noqa: BLE001 - offline: not now, and say so
-            log_event(log, "updater.schedule.tag_unknown", package=name, version=version, error=str(exc))
+            log_event(log, "updater.schedule.tag_unknown", package=name, version=version, error=_said(exc))
             untrusted[name] = (f"{name} {version} waits: its tag couldn't be asked ({error_reason(exc)}).", False)
             continue
         if now != commit:

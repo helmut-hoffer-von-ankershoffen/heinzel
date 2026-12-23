@@ -5,7 +5,9 @@ A part of `_schedule.Schedule`, which it extends.
 - It restarts only into an hz that starts: the server's own restart starts the new one once in a process of its own
   (`_start_check`). While that fails the server stays, works from memory, and looks again every few seconds, then
   every minute. After ten minutes the log and Settings name the command that repairs the installation. An hz that is
-  only slow to start, on a busy computer, is tried again with more time, and nobody is told to repair it.
+  only slow to start, on a busy computer, is tried again with more time, and nobody is told to repair it; one that
+  hangs, after the longest time a start gets and more than once, counts as one that doesn't start. The command then
+  names a newer release as soon as there is one: nothing else asks for news while this restart is owed.
 - Someone else's installation is loaded at once: the 12 hours between two restarts on Stable (`_schedule_calm`) are for
   what automatic updates install.
 - It restarts in front of nothing: running work holds it off, and so does a meeting countdown that is on screen or
@@ -14,15 +16,18 @@ A part of `_schedule.Schedule`, which it extends.
 
 import logging
 from collections.abc import Callable
+from contextlib import suppress
 from datetime import datetime
 
 from packaging.version import Version
 
-from heinzel.kernel import Installation
+from heinzel import HeinzelError
+from heinzel.kernel import Installation, ReleaseCache, ReleaseSource, Settings
 from heinzel.kernel._logging import log_event
-from heinzel.modules.system.updater._schedule_plan import MEETING, RELOAD_RETRY, UpdateFailure
+from heinzel.modules.system.updater._schedule_plan import CHECK_EVERY, MEETING, RELOAD_RETRY, TIMEOUT, UpdateFailure
 from heinzel.modules.system.updater._schedule_retry import ScheduleRetry
 from heinzel.services.install import _replaced_files
+from heinzel.services.install._channels import shown_version
 from heinzel.services.install._reinstall_advice import repair_command
 from heinzel.services.install._start_check import Looks, StillStartingError
 
@@ -33,12 +38,17 @@ MEETING_AGAIN = 20
 """Seconds until a restart that waits only for a meeting countdown asks again; the calendar is read as often."""
 AFTER_THE_MEETING = "Heinzelmännchen was updated. It restarts after the meeting countdown; try again then."
 NOT_FINISHED = "An update of Heinzelmännchen did not finish. Run this in a terminal: {command}"
+NEWER_IS_OUT = (
+    "An update of Heinzelmännchen did not finish, and hz {version} is out, which is newer. Run this in a terminal: "
+    "{command}"
+)
 
 
 class ScheduleReload(ScheduleRetry):
     """The restart into another hz; what it needs of the rest is declared here."""
 
     _restart: Callable[[], None] | None
+    _read_settings: Callable[[], Settings]
 
     meeting: Callable[[float], bool] | None = None
     """Whether a meeting countdown is on screen or soon to be, waiting at most the seconds given; the web head's."""
@@ -142,8 +152,23 @@ class ScheduleReload(ScheduleRetry):
     def _not_yet(self, now: datetime, installed: str | None) -> None:
         """No hz started from the installed files at `now`: look again soon, and say so to a person after a while."""
         self._looks.later(now)
-        if self._stuck is None and self._looks.began is not None and self._looks.overdue(now):
-            words = NOT_FINISHED.format(command=repair_command(installed or self._version))
+        if self._looks.began is None or not self._looks.overdue(now):
+            return
+        news = self._newer_than(installed)
+        command = repair_command(news or installed or self._version)
+        words = NOT_FINISHED.format(command=command)
+        if news is not None:
+            words = NEWER_IS_OUT.format(version=shown_version(news), command=command)
+        if self._stuck is None or self._stuck.reason != words:
             self._stuck, self._stuck_read = UpdateFailure(at=self._looks.began, reason=words), False
             _replaced_files.say(words)
             log_event(log, "update.auto.reload", level=logging.ERROR, outcome="stuck", repair=words)
+
+    def _newer_than(self, installed: str | None) -> str | None:
+        """A release newer than the hz that doesn't start here; asked for as often as at other times."""
+        with suppress(HeinzelError, OSError, ValueError, ImportError):  # its files may be gone: the command stays
+            settings, cache = self._read_settings(), ReleaseCache(self._kernel.settings.cache_dir)
+            if settings.update_check and not cache.is_fresh(CHECK_EVERY):
+                cache.refresh(self._kernel.resolve(ReleaseSource), TIMEOUT)
+            return cache.newer_than(installed or self._version, settings.update_channel)
+        return None

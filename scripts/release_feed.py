@@ -16,7 +16,12 @@ and an hz that knows a key finds nothing new on Beta and Dev without a valid fil
 
 - `beta`: the newest accepted X.Y.Z that is not Stable yet and is newer than Stable, else null.
 - `dev`: the newest accepted build, X.Y.ZrcN or X.Y.Z that is newer than Stable, else null.
-- `withdrawn`: every version a file ever offered that is no longer public. A channel goes back only past those.
+- `earlier`: for each age in `AGES` the newest accepted release above Stable that is at least so old, on Dev and with a
+  plain number for Beta. Who set a minimum age by hand would otherwise wait anew with each release.
+- `withdrawn`: every version a file ever offered that was withdrawn since: it is not public, and its tag is gone or
+  PyPI's wheel is yanked (ADR 0114). It never comes back. A candidate that is a draft only because newer ones took its
+  place (`scripts/release_page.py`) is not named, and is no withdrawal: published again, it counts again. A channel goes
+  back only past those two.
 - `serial`: the seconds since 1970, and always above the previous one, whose signature must verify. So it also rises
   when an upload stopped halfway and no file is there; starting again at 1 would lock every hz out.
 - The key's name is the first 16 hex digits of the SHA-256 of its raw public key, so no setting can disagree.
@@ -44,8 +49,11 @@ import re
 import subprocess
 import sys
 import tempfile
+import urllib.error
+import urllib.request
 from dataclasses import dataclass
 from datetime import UTC, datetime, timedelta
+from http import HTTPStatus
 from pathlib import Path
 from typing import TYPE_CHECKING, Any, Protocol
 
@@ -56,6 +64,8 @@ CONTEXT = b"heinzel-channels-v1\n"
 VALID = timedelta(days=7)
 AHEAD = timedelta(minutes=10)
 """How far a serial or date may be ahead of the clock; hz refuses more."""
+AGES = tuple(timedelta(hours=hours) for hours in (3, 6, 12, 24, 48, 96, 168))
+"""Someone who waits N hours gets a release at most twice as old as that; a few entries reach back a week."""
 TAG = re.compile(r"v(0|[1-9]\d*)\.(0|[1-9]\d*)\.(0|[1-9]\d*)(?:(\.dev|rc)([1-9]\d*))?", re.ASCII)
 RANK = {".dev": 0, "rc": 1, None: 2}
 ED25519_SPKI = bytes.fromhex("302a300506032b6570032100")
@@ -68,6 +78,10 @@ KEY, SIGNED = Path("work/channel.pem"), Path("channels.json")
 """Every file this script reads or writes, in the directory it is started in."""
 STAMP = "%Y-%m-%dT%H:%M:%SZ"
 UNREADABLE = (ValueError, RuntimeError, LookupError, TypeError, OSError, subprocess.SubprocessError)
+
+
+type Offer = dict[str, Any] | None
+"""What the file says about a release; None for one that is not named."""
 
 
 class FeedError(RuntimeError):
@@ -151,7 +165,8 @@ def entry(chain: Any, release: dict[str, Any]) -> dict[str, Any] | None:  # noqa
     """What the file says about an accepted release: version, date and the wheel's sha256; None when it is not accepted.
 
     Raises:
-        FeedError: The acceptance is about another wheel than the uploaded one, or it or the wheel is not our own.
+        FeedError: The acceptance is about another wheel than the uploaded one, or it or the wheel is not our own, or
+            the release has no date: hz refuses a file with such an entry as a whole.
     """
     marker = chain.marker_of(release)
     if marker is None or marker.get("accepted") is not True:
@@ -161,26 +176,42 @@ def entry(chain: Any, release: dict[str, Any]) -> dict[str, Any] | None:  # noqa
     if not digest or (marker.get("schema"), marker.get("version"), marker.get("wheel_sha256")) != (1, version, digest):
         msg = f"the acceptance of {version} is not about its uploaded wheel"
         raise FeedError(msg)
+    if published(release) is None:
+        msg = f"{version} has no date"
+        raise FeedError(msg)
     chain.accepting_run(chain.get, version, marker)
     verify_wheel(chain, version, digest)
     return {"version": version, "published_at": release["published_at"], "sha256": digest}
 
 
-def channels(chain: Any, releases: list[dict[str, Any]], stable: str) -> dict[str, dict[str, Any] | None]:  # noqa: ANN401
+def named(chain: Any, release: dict[str, Any], judged: dict[str, Offer]) -> Offer:  # noqa: ANN401 - the sibling script
+    """`entry`, once for each release: `judged` keeps it, for a proof downloads the wheel. None for a bad release."""
+    version = str(release["tag_name"])[1:]
+    if version not in judged:
+        try:
+            judged[version] = entry(chain, release)
+        except UNREADABLE as error:  # one bad release never hides the good ones, nor stops the file
+            print(f"not named: v{version}: {error}", file=sys.stderr)
+            judged[version] = None
+    return judged[version]
+
+
+def channels(
+    chain: Any,  # noqa: ANN401 - the sibling script
+    releases: list[dict[str, Any]],
+    stable: str,
+    judged: dict[str, Offer] | None = None,
+) -> dict[str, Offer]:
     """The newest accepted release of Beta and of Dev above `stable`."""
-    found: dict[str, dict[str, Any] | None] = {"beta": None, "dev": None}
+    judged = {} if judged is None else judged
+    found: dict[str, Offer] = {"beta": None, "dev": None}
     listed = [row for row in releases if row.get("draft") is False and TAG.fullmatch(str(row.get("tag_name")))]
     for release in sorted(listed, key=lambda row: order(row["tag_name"][1:]), reverse=True):
         version = release["tag_name"][1:]
         plain = chain.FINAL.fullmatch(version) is not None
         if order(version) <= order(stable) or release.get("prerelease") is not True or (found["dev"] and not plain):
             continue
-        try:
-            offer = entry(chain, release)
-        except (chain.ChainError, FeedError) as error:  # one bad release never hides the good ones below it
-            print(f"not named: v{version}: {error}", file=sys.stderr)
-            continue
-        if offer is None:
+        if (offer := named(chain, release, judged)) is None:
             continue
         found["dev"] = found["dev"] or offer
         if plain:
@@ -189,24 +220,99 @@ def channels(chain: Any, releases: list[dict[str, Any]], stable: str) -> dict[st
     return found
 
 
+def earlier(
+    chain: Any,  # noqa: ANN401 - the sibling script
+    releases: list[dict[str, Any]],
+    stable: str,
+    now: datetime,
+    judged: dict[str, Offer] | None = None,
+) -> list[dict[str, Any]]:
+    """For each of `AGES` the newest accepted release above `stable` that is at least so old, newest first."""
+    judged = {} if judged is None else judged
+    found: dict[str, dict[str, Any]] = {}
+    dated: list[tuple[datetime, dict[str, Any]]] = []
+    for row in releases:
+        if row.get("draft") is not False:
+            continue
+        if (moment := published(row)) is None:
+            print(f"not named: {row.get('tag_name')}: it has no date", file=sys.stderr)
+        else:
+            dated.append((moment, row))
+    for age in AGES:
+        old = [row for moment, row in dated if moment <= now - age]
+        found |= {offer["version"]: offer for offer in channels(chain, old, stable, judged).values() if offer}
+    return [found[version] for version in sorted(found, key=order, reverse=True)]
+
+
+def published(release: dict[str, Any]) -> datetime | None:
+    """When GitHub published the release; None when it doesn't say so with a time zone."""
+    try:
+        moment = datetime.fromisoformat(str(release.get("published_at")))
+    except ValueError:
+        return None
+    return moment if moment.tzinfo is not None else None
+
+
+def standing(chain: Any, version: str) -> bool | None:  # noqa: ANN401 - the sibling script
+    """True for a public release, None for one that was only put aside, False for a withdrawn one.
+
+    Put aside: a draft because newer candidates took its place. A withdrawal leaves a trace that this job may read,
+    unlike the drafts: PyPI's wheel is yanked, or the tag is gone. The file that named the release says that it was
+    accepted, and `entry` proves that anew before it is named again.
+
+    Raises:
+        OSError: PyPI gives no answer: nothing is written then, for a withdrawal must not be missed.
+    """
+    if chain.release_of(chain.get, version) is not None:
+        return True
+    if chain.get(f"git/ref/tags/v{version}") is None or yanked(version):
+        return False
+    print(f"put aside, not withdrawn: v{version}: no public release, but its tag stands", file=sys.stderr)
+    return None
+
+
+def yanked(version: str) -> bool:
+    """Whether PyPI has the wheel of hz `version` and calls it yanked; builds and plain candidates aren't there.
+
+    Raises:
+        HTTPError: PyPI answers with another error than that it has no such version.
+        OSError: PyPI gives no answer.
+    """
+    try:
+        with urllib.request.urlopen(f"https://pypi.org/pypi/heinzel/{version}/json", timeout=60) as answer:
+            files = json.load(answer)["urls"]
+    except urllib.error.HTTPError as error:
+        error.close()
+        if error.code == HTTPStatus.NOT_FOUND:
+            return False
+        raise
+    return any(file["packagetype"] == "bdist_wheel" and file["yanked"] is not False for file in files)
+
+
 def content(
     found: dict[str, dict[str, Any] | None],
     before: dict[str, Any] | None,
     stable: str,
-    public: Callable[[str], bool],
+    state: Callable[[str], bool | None],
+    older: list[dict[str, Any]] | None = None,
 ) -> dict[str, Any]:
-    """The channels and what was withdrawn, compared with the file `before`.
+    """The channels, the releases before them and what was withdrawn, compared with the file `before`.
+
+    `state` says of an offered version what `standing` does.
 
     Raises:
         FeedError: A channel would lose or lower a release that is still public and not Stable; a cut-short list of
             releases looks like that.
     """
-    offered = [old["version"] for old in (before or {}).get("channels", {}).values() if old]
+    known = [*(before or {}).get("channels", {}).values(), *(before or {}).get("earlier", [])]
+    offered = [old["version"] for old in known if old]
     withdrawn = {str(version) for version in (before or {}).get("withdrawn", [])}
-    withdrawn |= {version for version in offered if not public(version)}
+    states = {version: state(version) for version in offered if version not in withdrawn}
+    withdrawn |= {version for version, stands in states.items() if stands is False}
+    drafts = {version for version, stands in states.items() if stands is None}
     for name, old in (before or {}).get("channels", {}).items():
         new = found.get(name)
-        if not old or old["version"] in withdrawn or order(old["version"]) <= order(stable):
+        if not old or old["version"] in withdrawn | drafts or order(old["version"]) <= order(stable):
             continue
         if new is None or order(new["version"]) < order(old["version"]):
             msg = f"{name} would go back from {old['version']}, which is still published"
@@ -214,7 +320,9 @@ def content(
     if back := [offer["version"] for offer in found.values() if offer and offer["version"] in withdrawn]:
         msg = f"{back[0]} was withdrawn; a withdrawn version never comes back"
         raise FeedError(msg)
-    return {"channels": found, "withdrawn": sorted(withdrawn, key=order)}
+    newest = {offer["version"] for offer in found.values() if offer}
+    rest = [offer for offer in older or [] if offer["version"] not in withdrawn | newest]
+    return {"channels": found, "earlier": rest, "withdrawn": sorted(withdrawn, key=order)}
 
 
 # ------------------------------------------------------------------------------------------------ the signature
@@ -254,10 +362,10 @@ def finish(data: dict[str, Any], key: Key, previous: bytes | None, now: datetime
     if before is not None and int(before["serial"]) > (now + AHEAD).timestamp():
         msg = f"the serial {before['serial']} online now is ahead of the clock: a person finds out who signed it"
         raise FeedError(msg)
-    if set(data) != {"channels", "withdrawn"} or set(data["channels"]) != {"beta", "dev"}:
+    if set(data) - {"earlier"} != {"channels", "withdrawn"} or set(data["channels"]) != {"beta", "dev"}:
         msg = "only the content that `build` writes is signed"
         raise FeedError(msg)
-    for offer in data["channels"].values():
+    for offer in (*data["channels"].values(), *data.get("earlier", [])):
         if offer is not None and set(offer) != {"version", "published_at", "sha256"}:
             msg = "the file names a version, its date and its wheel's sha256, nothing else"
             raise FeedError(msg)
@@ -338,11 +446,13 @@ def main(arguments: list[str]) -> int:
         if arguments == ["build"]:
             chain = load_chain()
             stable = chain.latest_final_version(chain.get)
+            releases, judged = load_builds().builds(chain.get) + chain.releases(chain.get), dict[str, Offer]()
             data = content(
-                channels(chain, load_builds().builds(chain.get) + chain.releases(chain.get), stable),
+                channels(chain, releases, stable, judged),
                 None if previous is None else json.loads(opened(previous)[0]),
                 stable,
-                lambda version: chain.release_of(chain.get, version) is not None,
+                lambda version: standing(chain, version),
+                earlier(chain, releases, stable, datetime.now(UTC), judged),
             )
             text = json.dumps(data, indent=2) + "\n"
             CONTENT.write_text(text, encoding="utf-8")

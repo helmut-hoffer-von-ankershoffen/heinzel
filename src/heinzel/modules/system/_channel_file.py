@@ -170,6 +170,8 @@ class Channels(_Part):
     issued_at: AwareDatetime
     expires_at: AwareDatetime
     channels: SignedChannels
+    earlier: tuple[SignedRelease, ...] = ()
+    """Accepted releases before those, for who waits a minimum age: the newest one alone would start each wait anew."""
     withdrawn: frozenset[ExactVersion] = frozenset()
 
     @model_validator(mode="after")
@@ -178,7 +180,7 @@ class Channels(_Part):
         if any(release is not None and Version(release.version).is_prerelease for release in (beta, stable)):
             msg = "Beta and Stable take plain versions only"
             raise ValueError(msg)
-        if any(release is not None and release.version in self.withdrawn for release in (beta, dev, stable)):
+        if any(item is not None and item.version in self.withdrawn for item in (beta, dev, stable, *self.earlier)):
             msg = "a withdrawn version is offered"
             raise ValueError(msg)
         if not timedelta(0) < self.expires_at - self.issued_at <= LONGEST:
@@ -194,6 +196,14 @@ class Channels(_Part):
         """What the file names for `channel`: Dev also takes Beta's candidate, whichever is newer."""
         found = (self.channels.beta, self.channels.dev) if channel == "dev" else (self.channels.beta,)
         return [release for release in found if release is not None]
+
+    def older(self, channel: str, below: str, until: datetime) -> WheelRelease | None:
+        """The newest release before `below` that `channel` takes and that was published by `until`; None for none."""
+        plain = [item for item in self.earlier if channel == "dev" or not Version(item.version).is_prerelease]
+        named = [*self.named(channel), *plain, *([] if self.channels.stable is None else [self.channels.stable])]
+        found = [item for item in named if Version(item.version) < Version(below) and item.published_at <= until]
+        newest = max(found, key=lambda item: Version(item.version), default=None)
+        return None if newest is None else newest.wheel_release()
 
     def offered(self, channel: str) -> SignedRelease | None:
         """The newest release `channel` takes, Stable's included; None when the file names none for it."""
@@ -234,7 +244,8 @@ class Channels(_Part):
         if version in self.withdrawn:
             msg = f"release {version} was withdrawn"
             raise ChannelFileError(msg)
-        found = next((item.wheel_release() for item in self.named("dev") if item.version == version), None)
+        named = (*self.named("dev"), *self.earlier)
+        found = next((item.wheel_release() for item in named if item.version == version), None)
         if found is None and Version(version).is_prerelease:
             msg = f"it does not name release {version} any more"
             raise ChannelFileError(msg)
