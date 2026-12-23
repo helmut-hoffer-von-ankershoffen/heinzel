@@ -26,6 +26,6 @@ def render_synced(synced: Synced) -> RenderableType:
     lines = [Text(f"Into {synced.checkout}:")]
     lines += [Text(f"  {log.heinzel_id}: {log.entries} entries, {log.new} new  ({log.path})") for log in synced.logs]
     if not synced.logs and not synced.problems:
-        lines.append(Text("  nothing to copy yet; report first: hz report <id> heartbeat"))
+        lines.append(Text("  nothing to copy yet; report first: hz report heartbeat ID"))
     lines += [Text(f"  not copied: {problem}", style="yellow") for problem in synced.problems]
     return Group(*lines, *(Text(line) for line in synced.next))

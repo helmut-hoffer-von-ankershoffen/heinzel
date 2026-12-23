@@ -737,7 +737,7 @@ def _walk_gates(service, orphan):
     def gates():
         return orphan.finding(None) if service.replaceable_mutation() else service.gate_finding()
 
-    return Walk(ScriptedPrompter(), dry_run=False, guided=False).check("daemon gates", gates)
+    return Walk(ScriptedPrompter(), dry_run=False, guided=False, automatic=True).check("daemon gates", gates)
 
 
 def test_doctor_fix_proves_the_tool_beside_a_dead_owners_marker_then_archives_it(service, monkeypatch, tmp_path):

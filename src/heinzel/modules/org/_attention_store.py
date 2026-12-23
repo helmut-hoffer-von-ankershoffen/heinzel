@@ -20,6 +20,7 @@ from contextlib import contextmanager
 from dataclasses import dataclass, field
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
+from typing import Any, cast
 
 from pydantic import BaseModel, Field, JsonValue, TypeAdapter, ValidationError
 
@@ -29,6 +30,7 @@ from heinzel.modules.org._attention_drafts import Draft
 from heinzel.modules.org._reminder_service import Profile
 from heinzel.services.core._attention import Given, State
 from heinzel.services.core._attention_overlap import Picked
+from heinzel.services.core._durable_state import StateUnreadableError, keep_damaged, load, read_text, refused_once
 from heinzel.services.core._invitations import Known as Invited
 
 KEEP = timedelta(days=1)
@@ -112,12 +114,59 @@ class Store:
 _RECORDS = TypeAdapter(dict[str, Record])
 
 
-def _loaded(path: Path, more: Path, now: datetime) -> Store:
-    records = _RECORDS.validate_json(path.read_bytes()) if path.exists() else {}
+_SECTIONS: dict[str, TypeAdapter[Any]] = {
+    "records": TypeAdapter(_More),
+    "answers": TypeAdapter(Given),
+    "picks": TypeAdapter(Picked),
+    "week": TypeAdapter(Ran),
+    "invitations": TypeAdapter(Invited),
+}
+
+
+def _facts_of(more: Path) -> _Facts:
+    """The newer facts, each entry judged alone: one this build does not know drops that entry and no other.
+
+    A file that does not fit (an entry dropped, or no JSON at all) is kept beside it once, with its date, before the
+    next save makes the loss final.
+    """
+    raw = read_text(more, "The meeting countdown's newer facts")
+    if raw is None:
+        return _Facts()
     try:
-        facts = _Facts.model_validate_json(more.read_bytes()) if more.exists() else _Facts()
-    except ValidationError:  # written by a newer hz: the countdown goes on without them
-        facts = _Facts()
+        return _Facts.model_validate_json(raw)
+    except ValidationError:
+        pass  # written by a newer hz, or half a file: judge each entry
+    keep_damaged(more, "The meeting countdown's newer facts")
+    try:
+        data: object = json.loads(raw)
+    except ValueError:
+        return _Facts()
+    if not isinstance(data, dict):
+        return _Facts()
+    table = cast("dict[str, object]", data)
+    found: dict[str, Any] = {}
+    for section, adapter in _SECTIONS.items():
+        entries = table.get(section)
+        if not isinstance(entries, dict):
+            continue
+        kept: dict[str, Any] = {}
+        for name, entry in cast("dict[str, object]", entries).items():
+            try:
+                kept[name] = adapter.validate_python(entry)
+            except ValidationError:
+                continue  # one answer, state or word this build does not know
+        found[section] = kept
+    reviewed = table.get("reviewed")
+    if isinstance(reviewed, str):
+        found["reviewed"] = reviewed
+    return _Facts(**found)
+
+
+def _loaded(path: Path, more: Path, now: datetime) -> Store:
+    records: dict[str, Record] = load(  # damaged: kept beside, and the countdown starts new
+        path, "The meeting countdown's state", _RECORDS.validate_json, dict
+    )
+    facts = _facts_of(more)
     for name, record in records.items():
         held = facts.records.get(name)
         if held is not None and held.rev == record.state.rev:
@@ -204,7 +253,7 @@ def _locked(path: Path) -> Generator[None]:
 
 
 @contextmanager
-def opened(now: datetime, *, keep: bool = True) -> Generator[Store]:
+def opened(now: datetime, *, keep: bool = True, act: bool = False) -> Generator[Store]:
     """The store under its lock, written back when changed; with `keep` False, only looked at.
 
     Yields:
@@ -212,15 +261,25 @@ def opened(now: datetime, *, keep: bool = True) -> Generator[Store]:
 
     Raises:
         HeinzelError: If the store is damaged, busy or unwritable.
+        StateUnreadableError: If a click (`act`) finds the file unreadable now.
     """
     folder = Path(Profile.selected().environment["HZ_STATE_DIR"]) / "calendar-reminders"
     path, more = folder / "attention.json", folder / "attention-more.json"
     try:
         folder.mkdir(parents=True, exist_ok=True, mode=0o700)
         with _locked(folder / "attention.lock"):
-            store = _loaded(path, more, now)
+            readable = True
+            try:
+                store = _loaded(path, more, now)
+            except (
+                StateUnreadableError
+            ) as refused:  # go on with nothing in memory; the unread file is never written over
+                if act:  # a click is refused: confirmed and not kept, it would be made, and told others, again
+                    raise
+                refused_once(refused, path)
+                store, readable = Store(records={}, folder=folder), False
             yield store
-            if keep:
+            if keep and readable:
                 old, facts = _split(store)
                 # The newer facts first: without their record they are dropped, never the other way round.
                 _write(more, facts)

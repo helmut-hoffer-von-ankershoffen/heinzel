@@ -25,6 +25,7 @@ if TYPE_CHECKING:
     from heinzel.kernel import _head_view
 
 from heinzel.kernel.ai._agent_writes import Caller, calling
+from heinzel.services.core._config_problem import in_words, sentence
 from heinzel.spec._signatures import parameter_signature
 
 FORMAT_PARAMETER = "output_format"
@@ -120,12 +121,15 @@ def command(  # noqa: PLR0913 - the head's collaborators, plus the optional prol
             _say_failure(err_console, exc, as_json=as_json, private=operation.private, playful=playful)
             raise typer.Exit(code=1) from exc
         except Exception as exc:
+            if (told := sentence(exc, kernel)) is not None:  # a setting is wrong, not hz
+                _say_failure(err_console, HeinzelError(told), as_json=as_json, private=operation.private, playful=False)
+                raise typer.Exit(code=1) from exc
             if kernel.settings.log_level == "DEBUG":
                 raise
             err_console.print(
                 message(
                     "Unexpected error:",
-                    f"{type(exc).__name__}: {exc}\nThis is a bug. Rerun with HZ_LOG_LEVEL=DEBUG for the traceback "
+                    f"{in_words(exc, kernel)}\nThis is a bug. Rerun with HZ_LOG_LEVEL=DEBUG for the traceback "
                     "and report it with `hz system doctor --json`.",
                 ),
                 highlight=False,

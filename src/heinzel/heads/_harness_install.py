@@ -37,6 +37,7 @@ from heinzel.heads._harness_check import (
 from heinzel.heads._harness_project import StandardClient, install_project
 from heinzel.kernel import HeinzelError, user_config_dir
 from heinzel.kernel._logging import get_logger, step
+from heinzel.services.core._durable_state import load
 
 log = get_logger("mcp")
 
@@ -224,12 +225,26 @@ def _write_beside(path: Path, target: Path, data: bytes, mode: int, unchanged: o
             temporary.unlink()
 
 
-def _receipts() -> dict[str, dict[str, str]]:
+def _parse_receipts(text: str) -> dict[str, dict[str, str]]:
+    data: object = json.loads(text)
+    if not isinstance(data, dict):
+        msg = "not a table"
+        raise ValueError(msg)  # noqa: TRY004 - read as damage by `load`
+    return cast("dict[str, dict[str, str]]", data)
+
+
+def _receipts(*, for_change: bool = True) -> dict[str, dict[str, str]]:
+    """The receipts of what hz wrote into shared files.
+
+    Before a change that is written back, a file that can't be read refuses the change (`StateUnreadableError`).
+    """
+    path = user_config_dir() / RECEIPT
+    if for_change:
+        return load(path, "The record of what hz installed", _parse_receipts, dict)
     try:
-        data: object = json.loads((user_config_dir() / RECEIPT).read_text(encoding="utf-8"))
+        return _parse_receipts(path.read_text(encoding="utf-8"))
     except (OSError, ValueError):
         return {}
-    return cast("dict[str, dict[str, str]]", data) if isinstance(data, dict) else {}
 
 
 def _save_receipts(receipts: dict[str, dict[str, str]]) -> None:
@@ -257,7 +272,7 @@ def remove_entry(client: StandardClient, path: Path, data: bytes) -> bool:
     Raises:
         HeinzelError: If the file changed while hz wrote, or the write fails.
     """
-    receipt = _receipts().get(str(path))
+    receipt = _receipts(for_change=False).get(str(path))
     if receipt is None or receipt.get("client") != client.value:
         return False
     document = _parse(client, path, data)

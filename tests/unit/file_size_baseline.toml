@@ -3,7 +3,7 @@
 "src/heinzel/conformance.py" = 817
 "src/heinzel/heads/_desktop_installation.py" = 1169
 "src/heinzel/kernel/__init__.py" = 932
-"src/heinzel/kernel/_kernel.py" = 993
+"src/heinzel/kernel/_kernel.py" = 988
 "src/heinzel/modules/heinzel/_connected_grants.py" = 917
 "src/heinzel/modules/heinzel/_service.py" = 1558
 "src/heinzel/modules/heinzel/_session_crud.py" = 1908
@@ -11,7 +11,7 @@
 "src/heinzel/modules/heinzel/_user_chat.py" = 829
 "src/heinzel/modules/system/daemon/_service.py" = 1721
 "src/heinzel/modules/system/lifecycle/_service.py" = 1107
-"src/heinzel/modules/system/notify/_service.py" = 949
+"src/heinzel/modules/system/notify/_service.py" = 943
 "src/heinzel/modules/system/plugin/_service.py" = 2519
 "src/heinzel/modules/system/plugin/_sources.py" = 848
 "src/heinzel/modules/system/runner/chat/_service.py" = 1186

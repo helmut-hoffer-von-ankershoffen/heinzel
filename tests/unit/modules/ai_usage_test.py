@@ -160,7 +160,8 @@ def test_a_failed_prune_leaves_no_temporary_file_and_never_fails_recording(ledge
     monkeypatch.setattr(usage.Path, "replace", refuse)
     ledger.record(entry(1))
     assert len(ledger.entries()) == 1
-    assert [p.name for p in ledger.path.parent.iterdir()] == [ledger.path.name]
+    # The file and its lock; no temporary file is left behind.
+    assert sorted(p.name for p in ledger.path.parent.iterdir()) == sorted([ledger.path.name, "usage.lock"])
 
 
 def test_a_missing_ledger_has_no_entries(ledger):

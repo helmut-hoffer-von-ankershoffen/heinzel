@@ -397,7 +397,7 @@ def test_a_write_is_refused_and_only_proposed_with_its_exact_arguments(kernel, r
         "notes_publish",
     )
     assert call.arguments == {"title": "Week 43", "pages": 2}
-    assert call.command == "hz notes publish --title 'Week 43' --pages 2"
+    assert call.command == "hz notes publish --pages 2 'Week 43'"
     assert "Not run" in reply
     assert "(action a1)" in reply
 
@@ -406,7 +406,7 @@ def test_a_write_that_also_spends_is_only_proposed_too(kernel):
     tools(kernel)["system_config_set"](key="system.runner.ask_max_usd", value="100")
     [call] = kernel.resolve(ActionGate).calls
     # With the defaults the agent left out, as MCP passes them: what the person confirms is the whole call.
-    assert call.command == "hz system config set --key system.runner.ask_max_usd --value 100 --scope user"
+    assert call.command == "hz system config set --scope user system.runner.ask_max_usd 100"
 
 
 def test_the_chat_server_never_listens_on_a_port():

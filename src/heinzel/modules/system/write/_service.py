@@ -14,7 +14,8 @@ import fcntl
 import json
 import os
 import secrets
-from collections.abc import Mapping
+from collections.abc import Generator, Mapping
+from contextlib import contextmanager
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from typing import Any, cast
@@ -27,6 +28,7 @@ from heinzel.kernel import AgentWriteLog, ByArguments, Caller, OperationLet, dec
 from heinzel.kernel.ai._agent_writes import AgentWrites as Policy
 from heinzel.kernel.ai._agent_writes import WriteOutcome, arguments_digest, reaches_people, target_of
 from heinzel.modules.system.write._models import AgentWrite, AgentWrites, CallerActivity, PluginWrite, PluginWrites
+from heinzel.services.core._durable_state import load, lock_exclusive
 
 PRIVATE_DIR = 0o700
 PRIVATE_FILE = 0o600
@@ -36,6 +38,24 @@ MAX_LINE = 2000
 TRIM_BYTES = 2 * KEEP * 300
 """The journal's size at which it is cut back; an entry is about 300 bytes."""
 SALT_BYTES = 16
+
+
+def _parse_allowances(text: str) -> dict[str, list[str]]:
+    """The allowances a file holds.
+
+    Raises:
+        ValueError: If the file is no table of lists (damaged).
+    """
+    data: object = json.loads(text)
+    if not isinstance(data, dict):
+        msg = "not a table"
+        raise ValueError(msg)  # noqa: TRY004 - read as damage by `load`
+    document = cast("dict[object, object]", data)
+    return {
+        plugin: [name for name in cast("list[object]", names) if isinstance(name, str)]
+        for plugin, names in document.items()
+        if isinstance(plugin, str) and isinstance(names, list)
+    }
 
 
 def _key(module: str, operation: OperationLet) -> str:
@@ -75,6 +95,17 @@ class WriteLog(AgentWriteLog):
             temporary.replace(path)
         finally:
             temporary.unlink(missing_ok=True)
+
+    @contextmanager
+    def _exclusive(self, name: str) -> Generator[None]:
+        """Hold `name.lock` of the record's folder, across processes: a file of its own, never the one replaced."""
+        descriptor = os.open(self._directory / f"{name}.lock", os.O_WRONLY | os.O_CREAT | os.O_APPEND, PRIVATE_FILE)
+        with os.fdopen(descriptor, "a") as handle:
+            lock_exclusive(handle, "The record of written changes")
+            try:
+                yield
+            finally:
+                fcntl.flock(handle, fcntl.LOCK_UN)
 
     def salt(self) -> bytes:
         """This installation's key for argument digests: 16 random bytes, made once, readable by the owner alone."""
@@ -119,14 +150,14 @@ class WriteLog(AgentWriteLog):
         )
         line = entry.model_dump_json().encode() + b"\n"
         self._ready()
-        descriptor = os.open(self._journal, os.O_WRONLY | os.O_CREAT | os.O_APPEND, PRIVATE_FILE)
-        with os.fdopen(descriptor, "ab") as journal:
-            fcntl.flock(journal, fcntl.LOCK_EX)
-            journal.write(line)
-            journal.flush()
-            if journal.tell() > TRIM_BYTES:
-                kept = self._journal.read_bytes().splitlines(keepends=True)[-KEEP:]
-                self._replace(self._journal, b"".join(kept))
+        with self._exclusive("journal"):  # a lock file of its own: the cut replaces the journal itself
+            descriptor = os.open(self._journal, os.O_WRONLY | os.O_CREAT | os.O_APPEND, PRIVATE_FILE)
+            with os.fdopen(descriptor, "ab") as journal:
+                journal.write(line)
+                journal.flush()
+                if journal.tell() > TRIM_BYTES:
+                    kept = self._journal.read_bytes().splitlines(keepends=True)[-KEEP:]
+                    self._replace(self._journal, b"".join(kept))
 
     def _entries(self) -> list[AgentWrite]:
         try:
@@ -169,21 +200,17 @@ class WriteLog(AgentWriteLog):
 
     # --- plugins' direct writes ---
 
-    def _allowances(self) -> dict[str, list[str]]:
+    def _allowances(self, *, for_change: bool = False) -> dict[str, list[str]]:
+        """What each plugin is allowed; unreadable counts as nothing allowed, the strict side.
+
+        When the list is about to be changed and written back, a file that can't be read refuses the change instead.
+        """
+        if for_change:
+            return load(self._allowed, "The list of plugins allowed to write", _parse_allowances, dict)
         try:
-            data = json.loads(self._allowed.read_text(encoding="utf-8"))
-        except FileNotFoundError:
-            return {}
+            return _parse_allowances(self._allowed.read_text(encoding="utf-8"))
         except (OSError, ValueError):
             return {}  # unreadable: nothing is allowed, the strict side
-        if not isinstance(data, dict):
-            return {}
-        document = cast("dict[object, object]", data)
-        return {
-            plugin: [name for name in cast("list[object]", names) if isinstance(name, str)]
-            for plugin, names in document.items()
-            if isinstance(plugin, str) and isinstance(names, list)
-        }
 
     def acknowledged(self, distribution: str, module: str, operation: str) -> bool:
         """Whether the owner allowed this plugin operation to run directly, with the marker it has now."""
@@ -232,14 +259,15 @@ class WriteLog(AgentWriteLog):
         """
         name = canonicalize_name(plugin if plugin.startswith("heinzel-") else f"heinzel-{plugin}")
         asking = [_key(module, operation) for found, module, operation in self._asking() if found == name]
-        allowed = self._allowances()
-        if revoke:
-            allowed.pop(name, None)
-        elif not asking:
-            msg = f"No installed plugin named {name} asks to run a write directly; see `hz system write plugins`."
-            raise HeinzelError(msg)
-        else:
-            allowed[name] = sorted(asking)
         self._ready()
-        self._replace(self._allowed, json.dumps(allowed, indent=1, sort_keys=True).encode())
+        with self._exclusive("allowed"):  # read, change and write in one hold: two changes at once both stay
+            allowed = self._allowances(for_change=True)
+            if revoke:
+                allowed.pop(name, None)
+            elif not asking:
+                msg = f"No installed plugin named {name} asks to run a write directly; see `hz system write plugins`."
+                raise HeinzelError(msg)
+            else:
+                allowed[name] = sorted(asking)
+            self._replace(self._allowed, json.dumps(allowed, indent=1, sort_keys=True).encode())
         return self.plugin_writes()

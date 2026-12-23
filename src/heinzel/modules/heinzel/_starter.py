@@ -79,7 +79,7 @@ hz:
   outputs:
     draft: {{format: markdown}}
   # Where the draft is meant to go, through a publish operation of an installed module.
-  # Recorded, never run by itself: drafts wait for `hz inbox`, which is not built yet.
+  # Recorded, never run by itself: `hz heinzel drafts` shows the drafts.
   # publishes:
   #   - action: notes.publish
   #     output: draft

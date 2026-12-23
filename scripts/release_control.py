@@ -98,7 +98,8 @@ def live_hold(commit: str, env: Mapping[str, str], api: Callable[[str], Any]) ->
     if SHA.fullmatch(commit):
         for item in api(f"commits/{commit}/statuses?per_page=100") or []:  # newest first
             if item.get("context") == "release/hold":
-                return "" if item.get("state") == "success" else str(item.get("description") or "")
+                # A hold that does not say what it holds, holds everything.
+                return "" if item.get("state") == "success" else str(item.get("description") or "all")
     return env.get("RELEASE_HOLD", "")
 
 

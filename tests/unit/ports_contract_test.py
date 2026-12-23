@@ -193,7 +193,8 @@ def releases(request, monkeypatch):
         return source
     from heinzel.modules.system import _github, _service
 
-    facts = {"tag_name": "v1.2.0", "published_at": "2026-01-01T00:00:00+00:00", "prerelease": False}
+    published = {"draft": False, "prerelease": False}  # GitHub sends both with every release
+    facts = {"tag_name": "v1.2.0", "published_at": "2026-01-01T00:00:00+00:00", **published}
     monkeypatch.setattr(
         _github,
         "latest_release_url",
@@ -202,7 +203,8 @@ def releases(request, monkeypatch):
 
     def get_json(url, token, timeout):
         if "/releases?per_page" in url:
-            return [{"tag_name": "v1.2.0"}, {"tag_name": "v1.1.0"}, {"tag_name": "v1.3.0-rc1", "prerelease": True}]
+            candidate = {"tag_name": "v1.3.0-rc1", "draft": False, "prerelease": True}
+            return [{"tag_name": "v1.2.0", **published}, {"tag_name": "v1.1.0", **published}, candidate]
         if "/git/ref/tags/" in url:
             return {"object": {"type": "commit", "sha": "a" * 40}}
         return facts

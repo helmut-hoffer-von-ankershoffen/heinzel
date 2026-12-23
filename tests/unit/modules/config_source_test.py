@@ -3,7 +3,7 @@
 from typing import ClassVar
 
 import pytest
-from pydantic import Field
+from pydantic import Field, SecretStr, model_validator
 from pydantic_core import PydanticSerializationError
 
 from heinzel import Config, Module, ModuleSettings
@@ -85,3 +85,56 @@ def test_a_value_with_no_json_form_is_refused_not_written_as_text(make_kernel, t
     with pytest.raises(PydanticSerializationError):
         service._write("example.greeting", object())
     assert not (tmp_path / "hz.toml").exists()
+
+
+class KeyedSettings(ModuleSettings):
+    """Settings with a secret and a rule across two of them."""
+
+    key: SecretStr = SecretStr("")
+    low: int = 1
+    high: int = 5
+
+    @model_validator(mode="after")
+    def _in_order(self):
+        if self.low > self.high:
+            msg = "low is above high"
+            raise ValueError(msg)
+        return self
+
+
+def report_of(make_kernel, tmp_path, text):
+    (tmp_path / "hz.toml").write_text(text)
+    keyed, example = Module("keyed", "x"), Module("example", "x")
+    keyed.settings(KeyedSettings)
+    example.settings(ExampleSettings)
+    service = ConfigService(make_kernel(keyed=keyed, example=example, config=Config.load(tmp_path)))
+    return service, {f"{s.section}.{s.key}": s.value for s in service.report().settings}
+
+
+def test_a_wrong_value_is_shown_as_written_beside_all_the_others(make_kernel, tmp_path):
+    text = '[example]\nretries = "many"\ngreeting = "Hi"\n[keyed]\nlow = 2\n'
+    _, shown = report_of(make_kernel, tmp_path, text)
+    assert (shown["example.retries"], shown["example.greeting"], shown["keyed.low"]) == ("many", "Hi", 2)
+
+
+def test_a_wrong_secret_stays_masked(make_kernel, tmp_path):
+    _, shown = report_of(make_kernel, tmp_path, "[keyed]\nkey = 12345\nlow = 2\n")
+    assert (shown["keyed.key"], shown["keyed.low"]) == ("**********", 2)
+
+
+def test_values_that_only_together_are_wrong_never_hide_the_other_modules(make_kernel, tmp_path):
+    _, shown = report_of(make_kernel, tmp_path, '[keyed]\nlow = 9\n[example]\ngreeting = "Hi"\n')
+    assert shown["example.greeting"] == "Hi"
+
+
+def test_a_wrong_value_is_corrected_while_another_module_has_one_too(make_kernel, tmp_path, monkeypatch):
+    monkeypatch.setenv("HZ_CONFIG_HOME", str(tmp_path))
+    (tmp_path / "config.toml").write_text('[example]\nretries = "many"\n[keyed]\nlow = "x"\n')
+    keyed, example = Module("keyed", "x"), Module("example", "x")
+    keyed.settings(KeyedSettings)
+    example.settings(ExampleSettings)
+    service = ConfigService(make_kernel(keyed=keyed, example=example, config=Config.load(tmp_path)))
+    service.set("example.retries", "4")
+    service.unset("keyed.low")
+    assert Config.load(tmp_path).section("example") == {"retries": 4}
+    assert Config.load(tmp_path).section("keyed") == {}

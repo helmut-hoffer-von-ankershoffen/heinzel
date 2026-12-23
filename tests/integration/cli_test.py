@@ -106,7 +106,12 @@ def test_version_info_and_modules_show_where_a_plugin_was_installed_from(app, mo
     assert next(m for m in info["modules"] if m["qualname"] == "example")["installed_from"] == source
 
 
-RELEASE = {"tag_name": "v9.0.0", "html_url": "https://github.com/org/heinzel/releases/tag/v9.0.0"}
+RELEASE = {
+    "tag_name": "v9.0.0",
+    "html_url": "https://github.com/org/heinzel/releases/tag/v9.0.0",
+    "draft": False,
+    "prerelease": False,
+}
 
 
 def fake_release_source(monkeypatch, answer):

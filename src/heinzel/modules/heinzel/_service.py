@@ -2,8 +2,8 @@
 
 A render checks the agent runner, pre-fetches the contract's inputs through capability handles, builds the packet,
 runs one bounded agent session and saves the draft locally. The agent gets no hz tools: everything it reads is in the
-packet or the empty working directory it starts in (ADR 0029, option a). Nothing is published: drafts wait for
-`hz inbox` (ADR 0020). Contracts are read afresh on every call, so an edited file counts at the next tick, also in the
+packet or the empty working directory it starts in (ADR 0029, option a). Nothing is published: drafts wait for a
+person (ADR 0020). Contracts are read afresh on every call, so an edited file counts at the next tick, also in the
 foreground daemon loop.
 """
 
@@ -131,7 +131,7 @@ MODULE = "heinzel"
 """The module's name before ADR 0051; its settings table is read as `[heinzel]` for one minor release."""
 FETCH_MARGIN = timedelta(minutes=2)
 """A job may take this much longer than its agent session: fetching inputs and saving the draft."""
-NOT_PUBLISHED = "the draft waits for `hz inbox` (not built yet); nothing is published automatically"
+NOT_PUBLISHED = "the draft waits for you (`hz heinzel drafts`); nothing is published automatically"
 NOT_SCHEDULED = "not-scheduled"
 PIN_CHANGED = "pin-changed"
 """Kinds of reasons a contract isn't a daemon job; the doctor treats a changed pin specially."""
@@ -660,7 +660,7 @@ class HeinzelService:
         else:
             steps = [
                 Step(command="hz heinzel new my-first-heinzel", why="write a starter contract, with comments"),
-                Step(command="hz heinzel playbooks", why="templates plugins offer: hz heinzel new NAME --template"),
+                Step(command="hz heinzel playbooks", why="templates plugins offer, each with its command"),
             ]
         return HeinzelList(
             directories=self.searched(), heinzelmaennchen=kept, filtered=len(kept) < len(found), next=steps
@@ -972,7 +972,7 @@ class HeinzelService:
         for problem in discovery.problems:
             prompter.say(f"  {problem.asset}: {problem.hint} couldn't run: {problem.problem}")
         if discovery.problems and applied:  # settings written now count from the next command on
-            prompter.say(f"Settings just applied count from the next command: `hz {qualname} setup` again finds more.")
+            prompter.say(f"Settings just applied count from the next command: `hz setup {qualname}` again finds more.")
         later = "none of these: fill it in later"
         assets: dict[str, str] = {}
         for asset in playbook.assets:

@@ -163,7 +163,7 @@ def authorized_http_call(kernel: HeadKernel, item: Exposed, arguments: dict[str,
     mcp = _head()
     access = mcp.get_access_token()
     if access is None:  # the SDK refuses unauthenticated requests; this keeps a server built without tokens shut
-        msg = "MCP over HTTP needs a bearer token; make one with `hz system serve mcp-token create`"
+        msg = "MCP over HTTP needs a bearer token; make one with `hz system serve mcp-token create --actor NAME`"
         raise mcp.ToolError(msg)
     read_only = item.operation.read_only
     with mcp.step(
