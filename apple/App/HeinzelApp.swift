@@ -385,14 +385,19 @@ private enum PhoneCountdown {
     }
 }
 
-/// Reads the countdown on foreground, on each poll and once on leaving, and shows the preview its buttons ask for.
+/// Reads the countdown on foreground, as a workspace opens, on each poll and once on leaving, and shows the preview its
+/// buttons ask for.
 private struct PhoneCountdownHost: ViewModifier {
+    private struct Moment: Equatable { let phase: ScenePhase, workspace: URL? }
+
     @ObservedObject var phone: AttentionPhone
+    /// The open workspace: a new one is asked at once, not at the next poll a minute later.
+    let workspace: URL?
     @Environment(\.scenePhase) private var scenePhase
 
     func body(content: Content) -> some View {
         content
-            .task(id: scenePhase) {
+            .task(id: Moment(phase: scenePhase, workspace: workspace)) {
                 if scenePhase == .background {
                     let task = UIApplication.shared.beginBackgroundTask()
                     await phone.refresh()
@@ -2377,7 +2382,7 @@ struct ConnectionView: View {
         .modifier(CookieHandoffDemo())
         #endif
         #if os(iOS)
-        .modifier(PhoneCountdownHost(phone: AttentionPhone.shared!))
+        .modifier(PhoneCountdownHost(phone: AttentionPhone.shared!, workspace: confirmedOrigin))
         #endif
         .modifier(ShareHost(origin: endpoint?.origin))
         .onOpenURL { url in
