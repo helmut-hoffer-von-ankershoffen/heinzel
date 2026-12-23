@@ -9391,6 +9391,16 @@ export interface components {
              */
             failing: string[];
             /**
+             * Idle
+             * @description That no job has run for some minutes though some are due, and why; none while they run.
+             */
+            idle?: string | null;
+            /**
+             * Idle Fix
+             * @description What to do about it: a command, or how long to wait.
+             */
+            idle_fix?: string | null;
+            /**
              * Installed
              * @description Whether the unit files exist.
              */

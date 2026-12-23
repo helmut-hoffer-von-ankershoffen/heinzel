@@ -7244,6 +7244,30 @@
             "title": "Failing",
             "type": "array"
           },
+          "idle": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "That no job has run for some minutes though some are due, and why; none while they run.",
+            "title": "Idle"
+          },
+          "idle_fix": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "What to do about it: a command, or how long to wait.",
+            "title": "Idle Fix"
+          },
           "installed": {
             "description": "Whether the unit files exist.",
             "title": "Installed",
