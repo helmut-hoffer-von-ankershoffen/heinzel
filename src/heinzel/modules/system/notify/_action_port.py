@@ -14,7 +14,7 @@ from pydantic import JsonValue
 
 from heinzel import Kernel, Notice, NoticeKind, Notifications
 from heinzel.kernel._logging import get_logger, log_event
-from heinzel.modules.system.notify._device_action import DeviceActions
+from heinzel.modules.system.notify._device_action import PUSH_OFF, DeviceActions, signed_out
 from heinzel.modules.system.notify._notice_actions import NoticeActions, NoticeDecider, kernel_replier
 from heinzel.modules.system.notify._push import PushDevice, Pusher
 from heinzel.modules.system.notify._push_payload import GrantOffer
@@ -73,7 +73,8 @@ class DeviceActionPort(Notifications):
     def start_actions(self, notices: Callable[[], list[Notice]], clock: Callable[[], datetime]) -> None:
         """Make the notice actions and the check in front of every action; nothing is bound to a caller yet."""
         self.notice_actions = NoticeActions(self.pusher.directory, notices, clock, self._acted)
-        self.actions = DeviceActions(self.pusher, lambda: self.push_feature(), clock, self.notice_actions.actions())  # noqa: PLW0108
+        actions = {**self.notice_actions.actions(), PUSH_OFF: signed_out(self.pusher)}
+        self.actions = DeviceActions(self.pusher, lambda: self.push_feature(), clock, actions)  # noqa: PLW0108
 
     def bind_actions(self, kernel: Kernel) -> None:
         """Know the caller, and send a reply into its chat, through `kernel`."""

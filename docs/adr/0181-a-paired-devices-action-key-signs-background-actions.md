@@ -144,6 +144,11 @@ specified in 0176's Actions section, which this record amends.
   a paired device's token reads and writes the whole private API already, and it ends with the device. The signed route
   is untouched, and a web session token still reads nothing there. When the sign-in is gone (signed out, removed here,
   or refused by hz) the phone ends the card, its planned and shown reminders and the kept copy at once.
+- Amendment (0.9.99): a device that signs out of a workspace drops its push identity at once, so it can open no push of
+  it any more, and asks hz with the action `push-off` to forget its address and key. It needs no scope, since it only
+  takes away what the asking device has, and works while push is off. The app keeps the key for this one request until hz
+  answered, at most 30 days, so a sign-out without a network is told later. Signing in again registers a new device. A
+  phone with the iCloud sign-in alone has no key and calls `push-unregister` with that sign-in.
 - Amendment (0.9.99), owner decision: hz serves the row of acts itself (`choices`: order, filled button, what is behind
   More) with the countdown and the meeting cards, so no client decides which button is shown. New acts under the same
   checks: `onmyway` for every next meeting (one click, tells nobody), `arrived`, `back`, `tell` (a draft first), and
