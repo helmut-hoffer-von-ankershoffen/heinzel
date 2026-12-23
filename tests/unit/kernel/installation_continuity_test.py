@@ -125,7 +125,6 @@ def test_receipt_queries_accept_alias_but_continuity_requires_physical_prefix(to
 
 def test_bytecode_is_excluded_but_startup_and_receipt_changes_are_not(tool):
     _record(tool)
-    (tool.prefix / "lib/site-packages/example/cache.pyc").write_bytes(b"generated")
     cache = tool.prefix / "lib/site-packages/example/__pycache__"
     cache.mkdir()
     (cache / "module.pyc").write_bytes(b"generated")
@@ -142,6 +141,19 @@ def test_bytecode_is_excluded_but_startup_and_receipt_changes_are_not(tool):
     assert tool.startup_state_matches()
     with (tool.prefix / "uv-receipt.toml").open("a") as receipt:
         receipt.write("\n# changed receipt\n")
+    assert not tool.startup_state_matches()
+
+
+@pytest.mark.parametrize("name", ["example/evil.pyc", "evil.pyc", "example/evil.pyo"])
+def test_a_compiled_module_without_a_source_counts_like_any_other_file(tool, name):
+    """Python loads it as a module of its own, and never writes one there by itself."""
+    _record(tool)
+    foreign = tool.prefix / "lib/site-packages" / name
+    foreign.write_bytes(b"code")
+    assert not tool.startup_state_matches()
+    _record(tool)
+    assert tool.startup_state_matches()
+    foreign.write_bytes(b"other code")
     assert not tool.startup_state_matches()
 
 

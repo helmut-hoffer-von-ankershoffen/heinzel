@@ -27,7 +27,9 @@ CACHE = "__pycache__"
         (f"lib/example/{CACHE}", "x.cpython-315.opt-1.pyc", True),
         (f"lib/example/{CACHE}", "x.cpython-315.pyc.4571828", True),
         (f"lib/example/{CACHE}", "x.pyo.17", True),
-        ("lib/example", "x.pyc", True),
+        ("lib/example", "x.pyc", False),  # Python loads it there as a module without a source, and never writes one
+        ("lib/example", "x.pyo", False),
+        ("", "x.pyc", False),
         ("lib/example", "x.cpython-315.pyc.4571828", False),
         (f"lib/example/{CACHE}", "x.py", False),
         (f"lib/example/{CACHE}", "x.cpython-315.pyc.txt", False),
@@ -38,8 +40,8 @@ CACHE = "__pycache__"
 )
 def test_bytecode_is_what_python_compiled_or_is_writing_into_its_cache(folder, name, compiled):
     assert is_bytecode(folder, name) is compiled
-    own = _uninstall_recovery.COMPILED[folder.rsplit("/", 1)[-1] == CACHE]  # it runs alone, with its own rule
-    assert (own.fullmatch(name) is not None) is compiled
+    own = folder.rsplit("/", 1)[-1] == CACHE and _uninstall_recovery.COMPILED.fullmatch(name)  # it runs alone
+    assert bool(own) is compiled
 
 
 def test_python_itself_writes_by_these_names(tmp_path, monkeypatch):

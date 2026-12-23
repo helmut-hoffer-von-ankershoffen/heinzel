@@ -23,7 +23,7 @@ MAX_FILES = 100_000
 MAX_SDK_BYTES = 2_000_000_000
 MANAGER_COLUMNS = 3
 EXPECTED_AUTHORITY = ""
-COMPILED = re.compile(r".+\.py[co]"), re.compile(r".+\.py[co](\.\d+)?")  # `_bytecode.is_bytecode`: this file runs alone
+COMPILED = re.compile(r".+\.py[co](\.\d+)?")  # in `__pycache__`, as `_bytecode.is_bytecode`: this file runs alone
 DAEMON = "io.github.helmut-hoffer-von-ankershoffen.heinzel.daemon"
 WEB = "io.github.helmut-hoffer-von-ankershoffen.heinzel.web"
 
@@ -102,7 +102,7 @@ class _Manifest:
 
     def visit(self, directory: int, relative: Path) -> None:
         for name in sorted(os.listdir(directory)):
-            compiled = COMPILED[relative.name == "__pycache__"].fullmatch(name)
+            compiled = relative.name == "__pycache__" and COMPILED.fullmatch(name)
             try:
                 info = os.stat(name, dir_fd=directory, follow_symlinks=False)
             except FileNotFoundError:

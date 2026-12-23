@@ -39,7 +39,9 @@ respect the person's current installation without inventing publisher trust or e
   that changed by it. Whoever imports a module for the first time writes it, for minutes after an update, so no
   reading counts it: neither the plain one, nor the strict one that compares inodes, nor a copy or a put-back. Of a
   folder the strict one compares device, inode, mode and owner; its entries, and every file with its times, still
-  count. As before, compiled code is not proven: this is evidence against accidents (amended 23 Dec).
+  count. As before, compiled code in a `__pycache__` is not proven: this is evidence against accidents. A compiled file
+  anywhere else counts like every other file, here and in the later proof: Python loads it as a module without a
+  source and never writes one there (amended 23 Dec).
 - The record is bound to the verified prefix and written atomically as a private regular file. Reading or checking
   it never creates or refreshes it. A missing record is never adopted. A changed one is adopted only from the proof
   below, never silently: with a receipt, and otherwise it stays as it is.
