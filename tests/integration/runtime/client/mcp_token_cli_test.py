@@ -1,6 +1,8 @@
 """`hz system serve mcp-token` and the HTTP MCP head's start checks through the CLI (ADR 0142)."""
 
+import errno
 import json
+from pathlib import Path
 
 import pytest
 from typer.testing import CliRunner
@@ -38,6 +40,29 @@ def test_a_token_is_printed_once_listed_without_its_value_and_revoked(kernel):
     assert revoked.exit_code == 0, revoked.output
     assert tokens_for_user().check(token) is None
     assert hz(kernel, "system", "serve", "mcp-token", "revoke", record.id).exit_code == 1
+
+
+def test_a_list_that_cant_be_read_is_said_in_words_and_revokes_nothing(kernel, monkeypatch):
+    hz(kernel, "system", "serve", "mcp-token", "create", "--actor", "codex")
+    [record] = tokens_for_user().tokens()
+    path, real = tokens_for_user().path, Path.read_bytes
+
+    def busy(self: Path) -> bytes:
+        if self == path:
+            raise OSError(errno.EMFILE, "Too many open files")
+        return real(self)
+
+    with monkeypatch.context() as patched:
+        patched.setattr(Path, "read_bytes", busy)
+        for which in (record.id, "all"):
+            refused = hz(kernel, "system", "serve", "mcp-token", "revoke", which)
+            said = " ".join(refused.output.split())
+            assert refused.exit_code == 1
+            assert isinstance(refused.exception, SystemExit)  # no Python error reaches the person
+            assert "Not revoked:" in said
+            assert "can't be read now" in said
+            assert "nothing was changed" in said
+    assert [token.id for token in tokens_for_user().tokens()] == [record.id]
 
 
 def test_an_invalid_actor_makes_no_token(kernel):

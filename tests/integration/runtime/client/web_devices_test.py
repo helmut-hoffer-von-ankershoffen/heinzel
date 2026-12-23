@@ -27,6 +27,7 @@ from heinzel.modules.system.client._devices import (
     WidgetReceipt,
     digest,
 )
+from heinzel.services.core._paired_devices import DevicesUnavailableError
 from heinzel.testing import process_hang
 
 pytestmark = pytest.mark.integration
@@ -131,7 +132,9 @@ def test_a_damaged_file_pairs_nothing_and_accepts_nothing(devices):
     devices.directory.mkdir(parents=True)
     devices.path.write_text("{broken", encoding="utf-8")
     assert devices.paired() == []
-    assert devices.check(PREFIX + "x") is None
+    with pytest.raises(DevicesUnavailableError):  # not "unknown": it may well be paired
+        devices.check(PREFIX + "x")
+    assert devices.check("a session's token") is None
 
 
 def test_a_device_unused_for_a_month_stops_working(tmp_path):

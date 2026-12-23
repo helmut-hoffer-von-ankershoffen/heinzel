@@ -8,9 +8,19 @@ from __future__ import annotations
 
 import logging
 import sys
-from typing import TYPE_CHECKING, Literal
+from http import HTTPStatus
+from typing import TYPE_CHECKING, Any, Literal
+
+from starlette.datastructures import Headers
+from starlette.responses import JSONResponse
+
+from heinzel.services.core._paired_devices import UNREADABLE, DevicesUnavailableError
 
 if TYPE_CHECKING:
+    from mcp.server import MCPServer
+    from starlette.applications import Starlette
+    from starlette.types import ASGIApp, Receive, Scope, Send
+
     from heinzel.heads import mcp
 else:
     # The facade is already initializing; its live bindings are the historical patch seams.
@@ -41,6 +51,41 @@ class TokenVerifier:
             expires_at=int(record.expires.timestamp()),
         )
         return access
+
+
+class DevicesReadable:
+    """Answers 503 while nobody can tell whether the paired device a token was made on is still there (ADR 0142).
+
+    The SDK knows only a yes and a 401, which tells an agent that its token is gone.
+    """
+
+    def __init__(self, app: ASGIApp, tokens: mcp.TokenStore) -> None:
+        """Stand in front of `app`, whose bearer check asks `tokens`."""
+        self.app, self.tokens = app, tokens
+
+    async def __call__(self, scope: Scope, receive: Receive, send: Send) -> None:
+        """Pass everything on that can be judged."""
+        if scope["type"] == "http":
+            given = Headers(scope=scope).get("authorization", "").partition(" ")[2].strip()
+            try:
+                self.tokens.verify(given)
+            except DevicesUnavailableError:
+                answer = JSONResponse({"error": UNREADABLE}, HTTPStatus.SERVICE_UNAVAILABLE, {"Retry-After": "5"})
+                await answer(scope, receive, send)
+                return
+        await self.app(scope, receive, send)
+
+
+def with_readable_devices(server: MCPServer, tokens: mcp.TokenStore) -> None:
+    """Put `DevicesReadable` in front of every HTTP app `server` makes: the web head's `/mcp` and `hz system serve`."""
+    make = server.streamable_http_app
+
+    def streamable_http_app(**options: Any) -> Starlette:  # noqa: ANN401 - the SDK's own options, passed on
+        app = make(**options)
+        app.add_middleware(DevicesReadable, tokens=tokens)
+        return app
+
+    server.streamable_http_app = streamable_http_app  # type: ignore[method-assign]  # `run` asks it
 
 
 def verifier(transport: Literal["stdio", "streamable-http"], tokens: mcp.TokenStore | None) -> TokenVerifier | None:

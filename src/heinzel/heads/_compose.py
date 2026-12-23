@@ -657,9 +657,13 @@ def _mcp_token_group(group_cls: type[TyperGroup], footer: str | None, err_consol
         \f
 
         Raises:
-            typer.Exit: With 1 when no token has that id.
+            typer.Exit: With 1 when no token has that id, or the list can't be read now.
         """  # noqa: D301 - Typer ends the help at a real form feed
-        gone = _tokens().revoke(which)
+        try:
+            gone = _tokens().revoke(which)
+        except HeinzelError as exc:
+            err_console.print(message("Not revoked:", str(exc)))
+            raise typer.Exit(1) from None
         if not gone:
             err_console.print(message("No such token:", f"{which}; `hz system serve mcp-token list` lists them"))
             raise typer.Exit(1)

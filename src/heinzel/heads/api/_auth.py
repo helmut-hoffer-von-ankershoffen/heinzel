@@ -13,6 +13,7 @@ import stat
 from collections.abc import Awaitable, Callable, Iterable
 from dataclasses import dataclass, field
 from datetime import UTC, datetime, timedelta
+from http import HTTPStatus
 from pathlib import Path
 from typing import Literal
 
@@ -23,6 +24,7 @@ from heinzel.heads._exposure import API_PRIVATE
 from heinzel.heads._kit import SessionKey
 from heinzel.kernel import CurrentUser, HeinzelError
 from heinzel.kernel._identity import LOCAL_PERMISSIONS, CallIdentity, Principal
+from heinzel.services.core._paired_devices import UNREADABLE, DevicesUnavailableError
 
 DIRECTORY_MODE = 0o700
 FILE_MODE = 0o600
@@ -139,13 +141,11 @@ def bind_auth(  # noqa: PLR0913 - the build options governing request authorizat
         identity: CallIdentity | None = None
         if credentials is not None:
             identity = credentials.authenticate(headers.get("authorization", ""), audience or "", now=clock())
-        elif token is not None and api.authorization_allowed(request, headers.get("authorization", ""), bearer, accept):
-            method: Literal["web-device", "web-session"] = (
-                "web-device" if request.state.auth == "device" else "web-session"
-            )
-            identity = CallIdentity(
-                user.owner(), method, getattr(request.state, "device", "session"), "hz-web", LOCAL_PERMISSIONS
-            )
+        elif token is not None:
+            try:
+                identity = _web_identity(request, user, bearer, accept)
+            except DevicesUnavailableError:
+                return devices_unavailable()
         if (token is not None or credentials is not None) and identity is None:
             problem = "Refused: supply Authorization: Bearer with a valid, unexpired credential for this server"
             return JSONResponse(
@@ -157,6 +157,27 @@ def bind_auth(  # noqa: PLR0913 - the build options governing request authorizat
         if token is not None or credentials is not None:
             response.headers["Cache-Control"] = "no-store"
         return response
+
+
+def _web_identity(
+    request: Request, user: CurrentUser, bearer: bytes, accept: Callable[[str], str | None] | None
+) -> CallIdentity | None:
+    """Who asks, by a session or a paired device's token; None when it is neither."""
+    from heinzel.heads import api  # noqa: PLC0415 - historical patchpoints
+
+    if not api.authorization_allowed(request, request.headers.get("authorization", ""), bearer, accept):
+        return None
+    method: Literal["web-device", "web-session"] = "web-device" if request.state.auth == "device" else "web-session"
+    return CallIdentity(user.owner(), method, getattr(request.state, "device", "session"), "hz-web", LOCAL_PERMISSIONS)
+
+
+def devices_unavailable() -> JSONResponse:
+    """The answer while the list of paired devices can't be read; at a 401 an app would forget a key that is good."""
+    return JSONResponse(
+        status_code=HTTPStatus.SERVICE_UNAVAILABLE,
+        content={"error": UNREADABLE},
+        headers={"Cache-Control": "no-store", "Retry-After": "5"},
+    )
 
 
 def validate_auth(head: str, token: str | None, credentials: ApiBearer | None, audience: str | None) -> None:

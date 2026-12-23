@@ -454,7 +454,7 @@ class Pusher:
     def allow(self, device: str) -> None:
         """Let a removed device register again; it appears in the list once its app does."""
         if self.ledger.path.exists():
-            with self.ledger.locked() as state:
+            with self.ledger.locked(change=True) as state:
                 state["removed"].pop(device, None)
 
     def forget_ended(self, *, unlinked: bool = False) -> list[PushDevice]:
@@ -526,13 +526,18 @@ class Pusher:
     def unregister(self, device: str, *, own: bool = False) -> bool:
         """Forget a device here and, if it has a route there, at the relay; whether it was registered.
 
+        A list that can't be read now refuses (`StateUnreadableError`): the device would go on getting notices.
+
         Unless `own` (the device switched itself off, and its app dropped this id), its id is refused from now on.
         """
-        found = next((d for d in self.devices() if d.device == device), None)
+        if not self.ledger.path.exists():
+            return False
+        with self.ledger.locked(change=True) as state:
+            found = next((d for d in self.devices_in(state) if d.device == device), None)
         if found is None:
             return False
         self._track()
-        with self.ledger.locked() as state:
+        with self.ledger.locked(change=True) as state:
             state["devices"].pop(found.device, None)
             if not own:
                 entry = RemovedDevice(device=found.device, name=found.name, platform=found.platform)

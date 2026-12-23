@@ -22,9 +22,16 @@ MAX_STORE_BYTES = 256 * 1024
 UNUSED_FOR = timedelta(days=30)
 """A pairing unused this long has ended: its token stops working and what it registered ends with it."""
 
+UNREADABLE = "Heinzel can't read its list of paired devices right now. Nothing was changed; try again in a moment."
+"""What every head answers then, with 503: "not paired" would make an app forget a key that still works."""
+
 type StillPaired = Callable[[str, datetime | None], bool]
 type Standing = Literal["paired", "unused", "gone"]
 """`unused`: its pairing ended by itself after `UNUSED_FOR` and nobody removed it. `gone`: a person removed it."""
+
+
+class DevicesUnavailableError(HeinzelError):
+    """The list of paired devices can't be read or saved now, so nobody can say who is paired. Never taken as a no."""
 
 
 class PairedRecord(Protocol):
@@ -85,12 +92,14 @@ def _read(path: Path) -> list[_Record]:
     """The paired devices; none when nothing was ever paired.
 
     Raises:
-        HeinzelError: If the store is damaged, too large or not the person's own file.
+        DevicesUnavailableError: If the store can't be read, is damaged, too large or not the person's own file.
     """
     try:
         descriptor = os.open(path, os.O_RDONLY | os.O_NOFOLLOW | os.O_CLOEXEC)
     except FileNotFoundError:
         return []
+    except OSError as exc:
+        raise DevicesUnavailableError(UNREADABLE) from exc
     with os.fdopen(descriptor, "rb") as handle:
         info = os.fstat(handle.fileno())
         data = handle.read(MAX_STORE_BYTES + 1)
@@ -100,11 +109,13 @@ def _read(path: Path) -> list[_Record]:
         except ValidationError:
             pass
     msg = "The paired device store is damaged"
-    raise HeinzelError(msg)
+    raise DevicesUnavailableError(msg)
 
 
 __all__ = [
+    "UNREADABLE",
     "UNUSED_FOR",
+    "DevicesUnavailableError",
     "PairedRecord",
     "Standing",
     "StillPaired",

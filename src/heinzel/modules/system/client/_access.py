@@ -17,6 +17,7 @@ from heinzel.kernel import HeinzelError
 from heinzel.kernel._logging import log_event
 from heinzel.modules.system.client._devices import SHARED_SIGN_IN, Device, Devices
 from heinzel.modules.system.client._mcp_tokens import McpToken, McpTokens
+from heinzel.services.core._paired_devices import DevicesUnavailableError
 
 log = logging.getLogger(__name__)
 
@@ -71,17 +72,18 @@ def _nothing_removed() -> Generator[None]:
         Nothing.
 
     Raises:
-        HeinzelError: If the list of devices can't be read or saved.
+        DevicesUnavailableError: If the list of devices can't be read or saved.
     """
     try:
         yield
     except (HeinzelError, OSError) as exc:
-        why = (exc.strerror or type(exc).__name__) if isinstance(exc, OSError) else str(exc)
+        cause = exc.__cause__ if isinstance(exc.__cause__, (HeinzelError, OSError)) else exc
+        why = (cause.strerror or type(cause).__name__) if isinstance(cause, OSError) else str(cause)
         msg = (
             f"Nothing was removed: the list of devices can't be changed ({why}). The device can still get in. Free "
             "some space or make the disk writable, then remove it again."
         )
-        raise HeinzelError(msg) from exc
+        raise DevicesUnavailableError(msg) from exc
 
 
 class DeviceAccess:
