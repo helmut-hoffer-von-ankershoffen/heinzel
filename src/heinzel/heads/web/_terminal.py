@@ -35,6 +35,7 @@ from heinzel.heads import _kit
 from heinzel.heads.web._agent_titles import claude_title
 from heinzel.heads.web._removed import REMOVED, removed
 from heinzel.heads.web._shutdown import Stopping
+from heinzel.services.core._paired_devices import UNREADABLE, DevicesUnavailableError
 
 if os.name == "posix":
     import fcntl
@@ -187,7 +188,6 @@ async def session(  # noqa: PLR0913 - the socket plus explicit terminal authenti
     await websocket.accept()
     owner = await _owner(websocket, accept)
     if owner is None:
-        await websocket.close(code=POLICY_VIOLATION, reason="Refused: the session token is missing or wrong.")
         return
     active_origins = allowed_origins() if callable(allowed_origins) else allowed_origins
     problem = _kit.request_refusal(
@@ -235,13 +235,20 @@ def _external_origin(host: str, origin: str | None, allowed_origins: frozenset[s
 
 
 async def _owner(websocket: WebSocket, accept: Callable[[str], str | None]) -> str | None:
-    """Whose token the first message holds; None when it opens no terminal."""
+    """Whose token the first message holds; None when it opens no terminal, and then the socket is closed with why."""
     try:
         first = await asyncio.wait_for(websocket.receive_text(), TOKEN_SECONDS)
         given = json.loads(first).get("token", "")
     except (TimeoutError, WebSocketDisconnect, ValueError, AttributeError, KeyError, RuntimeError):
+        given = ""
+    try:
+        owner = accept(given) if isinstance(given, str) and given else None
+    except DevicesUnavailableError:
+        await websocket.close(code=TRY_AGAIN_LATER, reason=UNREADABLE)
         return None
-    return accept(given) if isinstance(given, str) and given else None
+    if owner is None:
+        await websocket.close(code=POLICY_VIOLATION, reason="Refused: the session token is missing or wrong.")
+    return owner
 
 
 class _Terminal:

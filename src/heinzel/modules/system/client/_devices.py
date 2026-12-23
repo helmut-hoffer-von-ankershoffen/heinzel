@@ -38,7 +38,14 @@ from pydantic import AwareDatetime, BaseModel, ConfigDict, Field, TypeAdapter, V
 from heinzel.kernel import CurrentUser, HeinzelError, clean_text
 from heinzel.modules.system.client._state_directory import private_directory
 from heinzel.modules.system.client._widget_fence import FenceState, Receipt, Request, transition
-from heinzel.services.core._paired_devices import UNUSED_FOR, Standing, standing, stands
+from heinzel.services.core._paired_devices import (
+    UNREADABLE,
+    UNUSED_FOR,
+    DevicesUnavailableError,
+    Standing,
+    standing,
+    stands,
+)
 
 PREFIX = "hzd_"
 """Device tokens start with this, so they are told apart from session tokens at a glance (and in a secret scan)."""
@@ -263,11 +270,14 @@ class Devices:
         return found is not None
 
     def check(self, token: str) -> Device | None:
-        """The device whose token this is, or None; notes when it was used, to the hour."""
+        """The device whose token this is, or None; notes when it was used, to the hour.
+
+        None means that it is not paired. While the list can't be read this raises `DevicesUnavailableError`.
+        """
         if not token.startswith(PREFIX):
             return None
         presented = digest(token)
-        found = next((d for d in self.paired() if d.opened_by(presented)), None)
+        found = next((d for d in self.listed() if d.opened_by(presented)), None)
         if found is None:
             return None
         age = self._clock() - found.last_used
@@ -625,23 +635,25 @@ class Devices:
     def _read(self, folder: int) -> list[Device]:
         try:
             descriptor = CurrentUser.open_private(folder, DEVICES_FILENAME, os.O_RDONLY)
+            with os.fdopen(descriptor, "rb") as handle:
+                data = handle.read(MAX_STORE_BYTES + 1)
         except FileNotFoundError:
             return []
-        with os.fdopen(descriptor, "rb") as handle:
-            data = handle.read(MAX_STORE_BYTES + 1)
+        except (OSError, HeinzelError) as exc:
+            raise DevicesUnavailableError(UNREADABLE) from exc
         if len(data) > MAX_STORE_BYTES:
             msg = "The paired device store is damaged"
-            raise HeinzelError(msg)
+            raise DevicesUnavailableError(msg)
         try:
             devices = _DEVICES.validate_json(data, strict=True)
         except ValidationError:
             msg = "The paired device store is damaged"
-            raise HeinzelError(msg) from None
+            raise DevicesUnavailableError(msg) from None
         if len({device.id for device in devices}) != len(devices) or len({device.sha256 for device in devices}) != len(
             devices
         ):
             msg = "The paired device store has ambiguous identities"
-            raise HeinzelError(msg)
+            raise DevicesUnavailableError(msg)
         return devices
 
     def _write(self, folder: int, devices: list[Device]) -> None:
@@ -668,13 +680,20 @@ class Devices:
 
     @contextmanager
     def _folder(self) -> Generator[int]:
-        with private_directory(self.directory) as folder:
+        with contextlib.ExitStack() as opened:
+            try:
+                folder = opened.enter_context(private_directory(self.directory))
+            except (OSError, HeinzelError) as exc:
+                raise DevicesUnavailableError(UNREADABLE) from exc
             yield folder
 
     @contextmanager
     def _locked(self) -> Generator[int]:
         with self._folder() as folder:
-            descriptor = CurrentUser.open_private(folder, "devices.lock", os.O_WRONLY | os.O_CREAT | os.O_APPEND)
+            try:
+                descriptor = CurrentUser.open_private(folder, "devices.lock", os.O_WRONLY | os.O_CREAT | os.O_APPEND)
+            except (OSError, HeinzelError) as exc:
+                raise DevicesUnavailableError(UNREADABLE) from exc
             with os.fdopen(descriptor, "a") as handle:
                 fcntl.flock(handle, fcntl.LOCK_EX)
                 try:

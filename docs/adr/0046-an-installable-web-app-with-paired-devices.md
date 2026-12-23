@@ -197,6 +197,10 @@ with went on working, in the native apps for good.
   the old. The record stays and gets the new key, so the pushes, shells, streams and access tokens of the devices that
   use it go on; the delete with the old key only ends that key. A delete that means the device says `?whole=true`, and
   with `hz ui serve --revoke` it ends at once with both keys, in the middle of a renewal too.
+- **Can't tell is not no.** While the list of devices can't be read, every route that asks it answers 503 with one
+  sentence (the terminal closes with "try again later", `/mcp` for a token made on a device too), never 401. So a 401
+  always means that the device was removed, and the page forgets its key only then, or when its own removal was
+  confirmed. A session gets half a minute first.
 - **A restart** hands on which devices hold which link, through the same pipe as the token. A link from an older hz comes
   without that list; it ends with the first device a person removes.
 - **Using the session counts as using the device**, so an app that never shows its device token does not go unused.

@@ -18,6 +18,7 @@ from heinzel.heads import web
 from heinzel.heads.web import _pairing
 from heinzel.heads.web._pairing import end_unused
 from heinzel.heads.web._sign_ins import SignIns
+from heinzel.kernel import CurrentUser
 from heinzel.modules.system.client import Devices, McpTokens
 from heinzel.testing import scaled
 from heinzel.testing.transports import CliHarness, WebHarness
@@ -364,6 +365,60 @@ def test_only_the_file_of_the_access_tokens_is_stuck(world, monkeypatch):
     monkeypatch.setattr(McpTokens, "_write", full)
     assert client.delete("/api/_web/device?whole=true", headers=bearer(own)).json()["revoked"] == [device]
     assert tokens.verify(agent)[1] == "unknown"  # refused without its device
+
+
+@pytest.fixture(params=["no free handles", "damaged"])
+def unreadable(request):
+    """The list of devices can't be read inside this block."""
+
+    @contextlib.contextmanager
+    def block(devices: Devices):
+        good, real = devices.path.read_bytes(), CurrentUser.open_private
+
+        def busy(folder: int, name: str, flags: int) -> int:
+            if name == devices.path.name:
+                raise OSError(errno.EMFILE, "Too many open files")
+            return real(folder, name, flags)  # a class method, bound already
+
+        with pytest.MonkeyPatch.context() as patched:
+            if request.param == "damaged":
+                devices.path.write_bytes(b"damaged")
+            else:
+                patched.setattr(CurrentUser, "open_private", staticmethod(busy))
+            yield
+        devices.path.write_bytes(good)
+
+    return block
+
+
+@pytest.mark.skipif(os.name != "posix", reason="the terminal needs a POSIX pseudo-terminal")
+def test_while_the_list_cant_be_read_every_route_says_so_and_none_says_unpaired(world, unreadable):
+    app, devices, _, _ = world
+    client = TestClient(app)
+    session, device, own = signed_in(client, "Phone")
+    with unreadable(devices):
+        answers_ = {
+            "unpair": client.delete("/api/_web/device?whole=true", headers=bearer(own)),
+            "an old key goes": client.delete("/api/_web/device", headers=bearer(own)),
+            "what it holds": client.get("/api/_web/device", headers=bearer(own)),
+            "lifecycle": client.get("/api/lifecycle", headers=bearer(own)),
+            "an operation": client.get("/api/system/info", headers=bearer(own)),
+            "the widget's key": client.post("/api/_web/widget-credential", headers=bearer(own)),
+            "a key nobody knows": client.get("/api/lifecycle", headers=bearer("hzd_unknown")),
+            "pair": client.post("/api/_web/device", headers=bearer(session), json={"name": "Another"}),
+            "who I am": client.put("/api/_web/device", headers=bearer(session), json={"token": own}),
+        }
+        for route, answer in answers_.items():
+            assert (route, answer.status_code) == (route, 503)
+            assert "can't read its list of paired devices right now" in answer.json()["error"], route
+        with shell(app, own) as pad:
+            close = closing(pad)
+        assert (close.get("code"), "can't read its list" in str(close.get("reason"))) == (1013, True)
+        assert client.get("/api/lifecycle", headers=bearer("neither")).status_code == 401  # no list is needed for that
+    assert [d.id for d in devices.paired()] == [device]
+    assert client.get("/api/lifecycle", headers=bearer(own)).status_code == 200
+    assert client.delete("/api/_web/device?whole=true", headers=bearer(own)).json()["revoked"] == [device]
+    assert client.get("/api/lifecycle", headers=bearer(own)).status_code == 401  # now it is
 
 
 def test_a_list_that_cant_be_read_is_not_a_device_that_does_not_exist(make_kernel, monkeypatch, tmp_path):

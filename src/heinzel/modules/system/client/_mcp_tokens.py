@@ -167,7 +167,11 @@ class McpTokens:
         return found
 
     def verify(self, token: str) -> tuple[McpToken | None, Literal["ok", "unknown", "expired"]]:
-        """The unexpired record of this token and `ok`, or None and why: `unknown` (or revoked) or `expired`."""
+        """The unexpired record of this token and `ok`, or None and why: `unknown` (or revoked) or `expired`.
+
+        Raises:
+            DevicesUnavailableError: If it was made on a paired device and nobody can tell now whether that was removed.
+        """
         if not token.startswith(PREFIX):
             return None, "unknown"
         presented = digest(token)
@@ -218,13 +222,8 @@ class McpTokens:
         return tied
 
     def _device_stands(self, token: McpToken) -> bool:
-        """Whether nobody removed the device it was made on; not when that can't be told."""
-        if token.device is None:
-            return True
-        try:
-            return self._recorded(token.device)
-        except (HeinzelError, OSError):
-            return False
+        """Whether nobody removed the device it was made on; raises when that can't be told."""
+        return token.device is None or self._recorded(token.device)
 
     def _touch(self, which: str) -> None:
         try:

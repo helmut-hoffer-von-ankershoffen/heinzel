@@ -12,7 +12,7 @@ from heinzel.heads.web._removed import TRUST_SECONDS
 from heinzel.heads.web._sign_ins import MAX_LINKS, NOTE_SECONDS, UNHELD_SECONDS, Handed, SignIns, key_of
 from heinzel.kernel import HeinzelError
 from heinzel.modules.system.client._devices import Device
-from heinzel.services.core._paired_devices import Standing
+from heinzel.services.core._paired_devices import DevicesUnavailableError, Standing
 
 pytestmark = pytest.mark.unit
 
@@ -172,7 +172,9 @@ def test_an_unreadable_store_counts_as_before_for_half_a_minute(links, store):
     store.now = TRUST_SECONDS - 1
     assert links.accept(FIRST) is not None
     store.now = TRUST_SECONDS + 1
-    assert links.accept(FIRST) is None
+    with pytest.raises(DevicesUnavailableError):  # never "unknown": the page would forget a session that is good
+        links.accept(FIRST)
+    assert links.accept("somebody else's") is None
     with pytest.raises(HeinzelError):
         links.still(key)  # what is open asks for itself, and gives it the same time
     assert links.current() == FIRST  # a fault makes no new link

@@ -30,7 +30,7 @@ from typing import Protocol
 from heinzel.heads._kit import SessionKey
 from heinzel.heads.web._removed import TRUST_SECONDS
 from heinzel.kernel import HeinzelError
-from heinzel.services.core._paired_devices import PairedRecord, Standing
+from heinzel.services.core._paired_devices import UNREADABLE, DevicesUnavailableError, PairedRecord, Standing
 
 type Handed = tuple[str, tuple[str, ...], tuple[str, ...]]
 """A link as a restart hands it on: its token's digest, the devices that hold it and those of the page that made it."""
@@ -172,7 +172,10 @@ class SignIns:
         return spare
 
     def accept(self, presented: str) -> SessionKey | None:
-        """The session `presented` opens, or None: unknown, ended, or a device it signed in was removed."""
+        """The session `presented` opens, or None: unknown, ended, or a device it signed in was removed.
+
+        While the paired devices can't be read, one of ours raises `DevicesUnavailableError` after half a minute.
+        """
         key = key_of(presented)  # a digest of 256 random bits: finding it tells a guesser nothing about the token
         if not self._stands(key, default=False):
             return None
@@ -248,12 +251,18 @@ class SignIns:
             self._leave(key, unused)
 
     def _stands(self, key: str, *, default: bool) -> bool:
-        """As `still`, for a request: a store that can't be read counts as before for `TRUST_SECONDS`, then as no."""
+        """As `still`, for a request: a store that can't be read counts as before for `TRUST_SECONDS`.
+
+        Raises:
+            DevicesUnavailableError: If it still can't be read then: this is one of our links, and nobody can say more.
+        """
         try:
             return self.still(key)
-        except (HeinzelError, OSError):
+        except (HeinzelError, OSError) as exc:
             link = self._links.get(key)
-            return default or (link is not None and self._clock() - link.seen < TRUST_SECONDS)
+            if default or link is None or self._clock() - link.seen < TRUST_SECONDS:
+                return default or link is not None
+            raise DevicesUnavailableError(UNREADABLE) from exc
 
     def handover(self) -> list[Handed]:
         """The links somebody holds for the process that takes over: the first ones go when there is no room for all.

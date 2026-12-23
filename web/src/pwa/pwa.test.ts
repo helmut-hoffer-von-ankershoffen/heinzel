@@ -68,6 +68,21 @@ describe("pairing", () => {
     stop();
   });
 
+  it("forgets nothing while the host can't read its list of devices", async () => {
+    const words = "Heinzel can't read its list of paired devices right now.";
+    const busy = vi.fn(async () => Response.json({ error: words }, { status: 503 }));
+    const fetcher = busy as unknown as typeof fetch;
+    localStorage.setItem(DEVICE_KEY, "hzd_mine");
+    await expect(forgetDevice(fetcher)).rejects.toThrow(words);
+    await dropRefusedDevice(503, "hzd_mine", fetcher);
+    await dropRefusedDevice(401, "hzd_mine", fetcher); // an answer that was on its way; the check says it can't tell
+    sessionStorage.setItem("hz.token", "session");
+    await dropStaleDevice(fetcher);
+    await dropRefusedDevice(401, "session", fetcher);
+    expect(localStorage.getItem(DEVICE_KEY)).toBe("hzd_mine");
+    expect(sessionStorage.getItem("hz.token")).toBe("session");
+  });
+
   it("signs this page out when it is unpaired", async () => {
     localStorage.setItem(DEVICE_KEY, "hzd_mine");
     sessionStorage.setItem("hz.token", "session");

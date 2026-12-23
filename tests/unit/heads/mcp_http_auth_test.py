@@ -123,6 +123,15 @@ def test_a_request_without_a_token_or_with_a_wrong_one_is_refused_with_401(kerne
     assert status(kernel, tokens, {"Authorization": "Basic Zm9vOmJhcg=="}) == 401
 
 
+def test_the_server_of_its_own_says_503_too_while_the_list_of_devices_cant_be_read(kernel, tokens, tmp_path):
+    _, token = tokens.create("codex", "read", made_on="device:0a1b2c3d")
+    given = {"Authorization": f"Bearer {token}"}
+    assert status(kernel, tokens, given) == 401  # nobody is paired: the device was removed
+    (tmp_path / "web").mkdir()
+    (tmp_path / "web/devices.json").write_text("damaged", encoding="utf-8")
+    assert status(kernel, tokens, given) == 503
+
+
 def test_a_read_token_runs_a_read_only_tool(kernel, tokens, ran):
     _, token = tokens.create("codex", "read")
     assert call(kernel, tokens, token, "notes_show") == (False, "the notes")

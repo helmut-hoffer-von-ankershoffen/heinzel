@@ -1,12 +1,14 @@
 """A push registration belongs to the paired device that made it: unpairing ends its pushes, everywhere (ADR 0176)."""
 
+import errno
 import json
 from datetime import timedelta
+from pathlib import Path
 
 import pytest
 from cryptography.hazmat.primitives.asymmetric import x25519
 
-from heinzel import NoticeKind
+from heinzel import HeinzelError, NoticeKind
 from heinzel.modules.system.client import Devices
 from heinzel.modules.system.notify import NotifyService, NotifySettings
 from heinzel.modules.system.notify._native import Native
@@ -230,6 +232,28 @@ def test_a_phone_paired_while_the_clock_was_ahead_gets_its_pushes_once_it_is_rig
     world.register(sender=phone.id)
     assert world.push() == 1
     assert [d.name for d in world.service.pusher.devices()] == ["iPhone"]
+
+
+@pytest.mark.parametrize("own", [False, True])
+def test_a_push_device_that_cant_be_removed_now_is_not_passed_over(world, monkeypatch, own):
+    phone, _ = world.paired.pair("Phone")
+    world.register(sender=phone.id)
+    path, real = world.service.pusher.ledger.path, Path.read_bytes
+
+    def busy(self: Path) -> bytes:
+        if self == path:
+            raise OSError(errno.EMFILE, "Too many open files")
+        return real(self)
+
+    with monkeypatch.context() as patched:
+        patched.setattr(Path, "read_bytes", busy)
+        with pytest.raises(HeinzelError, match=r"can't be read now .*nothing was changed"):
+            world.service.push_unregister(PHONE, own=own)
+        with pytest.raises(HeinzelError, match="can't be read now"):
+            world.service.pusher.allow(PHONE)
+    assert world.push() == 1  # nothing was removed, and the person was told
+    world.service.push_unregister(PHONE, own=own)
+    assert world.push() == 0
 
 
 def test_a_pusher_finds_the_paired_devices_beside_it(tmp_path):
