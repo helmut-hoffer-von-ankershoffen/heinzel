@@ -22,7 +22,7 @@ const ROOMS = {
   "tablet upright": { width: 834, height: 1150, keyboard: 400, late: 20 },
 };
 
-/** Held how, with which keyboard, and how far above the chat the page stands. */
+/** Held how, with which keyboard, how far above the chat the page stands, and a finger on the chat as it comes. */
 const TYPED = [
   ["phone upright", "app", 0],
   ["phone upright", "app", 24],
@@ -30,6 +30,8 @@ const TYPED = [
   ["phone landscape", "app", 0],
   ["phone landscape", "safari", 24],
   ["tablet upright", "app", 24],
+  ["phone upright", "app", 24, true],
+  ["phone landscape", "safari", 24, true],
 ];
 /** Turned with which keyboard open, and whether the focus leaves the field with it. Each begins where the last ended. */
 const TURNED = [
@@ -165,6 +167,17 @@ async function hide(page, kind, name, tick = !name.startsWith("tablet")) {
   if (tick) await heinzelComposer(page).evaluate((field) => field.blur());
   return keyboard(page, kind, name, false);
 }
+/** A finger drags in the chat, which does not move the page, until the keyboard has taken its room. */
+const dragInChat = (page) =>
+  page.evaluate(() => {
+    const box = document.querySelector(".workspace-scroll");
+    const before = box.clientHeight;
+    const move = () => {
+      document.querySelector(".workspace-panel").dispatchEvent(new Event("touchmove", { bubbles: true }));
+      if (box.clientHeight === before) requestAnimationFrame(move);
+    };
+    move();
+  });
 const scrollTo = (page, top) =>
   page.evaluate((top) => {
     const box = document.querySelector(".workspace-scroll");
@@ -201,7 +214,7 @@ const drag = (page) =>
 try {
   const page = await open();
   const rest = {};
-  for (const [name, kind, above] of TYPED) {
+  for (const [name, kind, above, dragged] of TYPED) {
     const before = await stand(page, name, above);
     if (!above) {
       rest[name] = before;
@@ -209,11 +222,12 @@ try {
       assert.ok(before.field <= before.footer, `${name}: and its field ${JSON.stringify(before)}`);
     }
     await focus(page);
+    if (dragged) await dragInChat(page);
     await keyboard(page, kind, name, true);
     await heinzelComposer(page).pressSequentially("Hi");
     const typing = await place(page);
     assert.ok(typing.field <= ROOMS[name].height - ROOMS[name].keyboard, `${name} ${kind}: the field is in view`);
-    check(`${name} ${kind} ${above} above`, await hide(page, kind, name), before);
+    check(`${name} ${kind} ${above} above${dragged ? ", dragged" : ""}`, await hide(page, kind, name), before);
   }
   for (const [from, to, kind, tick] of TURNED) {
     await stand(page, from);
