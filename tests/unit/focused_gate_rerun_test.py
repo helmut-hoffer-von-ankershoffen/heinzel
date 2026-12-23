@@ -27,10 +27,16 @@ SPLIT = {
     "Test (ubuntu-24.04, Python 3.15, integration)": 4,
 }
 """One job each in the recorded run; so many side by side since then."""
+PLUGINS = "Plugins in the browser"
+"""No job of the recorded run; one that runs whenever its Public contract consumers did."""
 
 
-def in_lanes(listing):
-    """The recorded job listing as today's workflow makes it: a job that was split is several, each with its own ID."""
+def as_today(listing):
+    """The recorded job listing as today's workflow makes it, each added job with its own ID: a job that was split is
+    several, and the plugins' browser tests run beside the consumers."""
+    consumers = next(job for job in listing["jobs"] if job["name"] == "Public contract consumers")
+    listing["jobs"].append(deepcopy(consumers) | {"name": PLUGINS, "id": consumers["id"] * 10 + 1})
+    listing["total_count"] += 1
     for name, count in SPLIT.items():
         whole = next(job for job in listing["jobs"] if job["name"] == name)
         at = listing["jobs"].index(whole)
@@ -51,7 +57,7 @@ class Recorded:
         )
         self.pull = self.github["pulls/1475"]
         for attempt in (FIRST, SECOND):
-            in_lanes(self.github[attempt])
+            as_today(self.github[attempt])
         self.notes = []
 
     def job(self, name, attempt=2):

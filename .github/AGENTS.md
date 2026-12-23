@@ -61,6 +61,10 @@ browser, Electron, release acceptance) and its limits.
   change without a Mac-relevant path runs none.
 - The macOS-specific tests start for a path of `[select] macos` or `mac_python_paths`, the Apple build for one of
   `[select] apple_paths`.
+- `Plugins in the browser` runs the browser tests of the standard app's plugins on the pull request's wheel when the web
+  app, the web server or the plugin interface changed: what the composition runs after publishing. The plugins come from
+  the pinned heinzel-plugins commit, the same as the Consumer jobs'. When a plugin's own test is what is outdated, ship
+  that test in heinzel-plugins first, then move the pin (`ci.yml`, three times, and `CONSUMERS_PLUGINS_REF`).
 - `CI OK` passes a job the selection skipped and fails on a selected job that failed, was cancelled or did not run. It
   names a job no runner took as abandoned: an infra failure.
 - A test the selection misses fails on main: fix the selection with that fix (`tests/unit/ci_focus_test.py`).

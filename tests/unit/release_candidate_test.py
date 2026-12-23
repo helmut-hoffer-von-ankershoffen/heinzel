@@ -131,7 +131,8 @@ def test_complete_genuine_full_candidate_preserves_event_source_and_wall_clock(e
     assert result["event"] == event
     assert value == original
     # 62 + Browser image (#1294) + Consumer (heinzel-sm) (#1311) + Sonar scan + three more integration cells
-    assert len(value["jobs"]) == 69
+    # + one more unit half + Plugins in the browser
+    assert len(value["jobs"]) == 70
     assert next(job for job in value["jobs"] if job["name"].startswith("Focused tests ("))["conclusion"] == "skipped"
     assert len([j for j in value["jobs"] if j["name"].startswith("Test (")]) == 6
     assert len([j for j in value["jobs"] if j["name"].startswith("End-to-end ")]) == 6
@@ -412,7 +413,7 @@ def test_verification_uses_unique_same_run_artifact_reviewed_sources_and_termina
             candidate.verify(get, lambda _: archive.getvalue(), candidate.ExpectedCandidate(RUN, PR, HEAD, TREE), pins)
         return
     result = candidate.verify(get, lambda _: archive.getvalue(), candidate.ExpectedCandidate(RUN, PR, HEAD, TREE), pins)
-    assert result["job_count"] == 69
+    assert result["job_count"] == 70
     assert calls.count(f"actions/runs/{RUN}") == 2
 
 
@@ -724,7 +725,7 @@ def test_a_green_rerun_attempt_of_the_same_run_is_accepted_with_its_provenance()
         {"job": "CI OK", "attempt": 2, "first_conclusion": "failure"},
         {"job": FLAKY, "attempt": 2, "first_conclusion": "failure"},
     ]
-    assert result["job_count"] == 69
+    assert result["job_count"] == 70
     assert validate(evidence())["reruns"] == []
 
 
@@ -1001,7 +1002,7 @@ def test_a_final_is_never_admitted_on_the_focused_inventory(event):
     with pytest.raises(candidate.CandidateError, match="missing, extra or short-matrix"):
         validate(focused_evidence(event, version="0.9.18"))
     assert "inventory" not in validate(focused_evidence(event, version="0.9.18", jobs="full"))
-    assert len(candidate.expected_jobs(event)) == 69  # the full inventory is unchanged
+    assert len(candidate.expected_jobs(event)) == 70  # the full inventory is unchanged
 
 
 def test_a_focused_candidate_still_binds_its_exact_tree():

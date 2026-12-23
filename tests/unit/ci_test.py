@@ -3092,6 +3092,7 @@ DIRECT_REQUIRED = [
     "local-plugin-plan",
     "consumer-plan",
     "consumer-check",
+    "plugins-browser",
     "quarantine-registry",
 ]
 
@@ -3161,7 +3162,7 @@ def test_pull_requests_do_not_wait_for_lint_before_the_template_job_and_never_st
 MACOS_JOBS = MAC_JOBS
 LINUX_ONLY_JOBS = (
     "setup", "test", "e2e", "electron", "lint", "audit", "coverage", "perf", "site-tests", "template", "core-wheel",
-    "local-plugin-plan", "consumer-plan",
+    "local-plugin-plan", "consumer-plan", "plugins-browser",
     "release-candidate-source",
 )  # fmt: skip
 MAIN_MACOS_GROUP = "ci-main-macos"
@@ -3329,6 +3330,7 @@ _OFF = {
     "MACOS_FULL": "false",
     "APPLE_BUILD": "false",
     "CONTRACTS": "false",
+    "PLUGINS_BROWSER": "false",
     "PLUGIN_PATHS": "false",
 }
 _PROSE = {**_OFF, "SITE_ONLY": "true", "CORE": "true", "PLUGINS": "False"}
@@ -4056,7 +4058,8 @@ def _release_selection(release_only: str) -> dict[str, dict[str, str]]:
     changes = {
         "full_ci": "true", "lane": "all", "core": "true", "site_only": "false", "surface_only": "false",
         "upgrade": "true", "macos_full": "true", "apple_build": "true", "notifier": "true", "electron": "true",
-        "full_matrix": "true", "full_release": "true", "contracts": "true", "plugins": "false", "focused_mode": "",
+        "full_matrix": "true", "full_release": "true", "contracts": "true", "plugins_browser": "true",
+        "plugins": "false", "focused_mode": "",
         "homepage_only": "false", "apple_only": "false", "release_only": release_only,
     }  # fmt: skip
     return {"changes": changes}

@@ -414,7 +414,7 @@ def test_the_macos_lane_refuses_any_ref_but_main(tmp_path):
 
 
 # Path selection on pull requests (the paths step reads the real release flag, not an always-true one).
-_NATIVE_OFF = {"notifier=false", "contracts=false", "electron=false", "macos_full=false"}
+_NATIVE_OFF = {"notifier=false", "contracts=false", "plugins_browser=false", "electron=false", "macos_full=false"}
 
 
 @pytest.mark.parametrize(
@@ -422,6 +422,13 @@ _NATIVE_OFF = {"notifier=false", "contracts=false", "electron=false", "macos_ful
     [
         ("docs/guides/install.md\n", {"site_only=true", "core=true"} | _NATIVE_OFF),  # prose: site-tests only
         ("web/src/components/Footer.tsx\n", {"site_only=false", "macos_full=false", "contracts=false"}),
+        # The plugins' browser tests: the web app itself, the web server and the plugin interface, never a test alone.
+        ("web/src/layout/PhoneNavigation.tsx\n", {"contracts=false", "plugins_browser=true"}),
+        ("web/src/index.css\nweb/src/layout/Shell.test.tsx\n", {"contracts=false", "plugins_browser=true"}),
+        ("web/src/layout/Shell.test.tsx\n", {"contracts=false", "plugins_browser=false"}),
+        ("web/e2e/ui.mjs\ntests/e2e/web_ui_test.py\n", {"contracts=false", "plugins_browser=false"}),
+        ("src/heinzel/heads/web/_app.py\n", {"contracts=true", "plugins_browser=true"}),
+        ("src/heinzel/modules/system/ui/_service.py\n", {"plugins_browser=true"}),
         ("src/heinzel/kernel/_exposure_x.py\n", {"macos_full=true", "contracts=true"}),
         ("src/heinzel/testing.py\n", {"contracts=true"}),
         ("src/heinzel/testing/heads.py\n", {"contracts=true"}),
@@ -432,8 +439,8 @@ _NATIVE_OFF = {"notifier=false", "contracts=false", "electron=false", "macos_ful
         ("weird/unknown.bin\n", {"contracts=true"}),
         ("docs/a.md\nweird/unknown.bin\n", {"contracts=true"}),
         ("web/src/plugins/x.tsx\n", {"contracts=true"}),
-        ("", {"contracts=true", "notifier=true", "core=true"}),
-        ("plugins/example/file.py\n", {"core=false", "plugins=true", "notifier=false", "contracts=false"}),
+        ("", {"contracts=true", "plugins_browser=true", "notifier=true", "core=true"}),
+        ("plugins/example/file.py\n", {"core=false", "plugins=true", "contracts=false", "plugins_browser=false"}),
     ],
 )
 def test_an_ordinary_pull_request_selects_only_what_its_paths_need(tmp_path, ci_paths, changed, expected):
@@ -498,6 +505,16 @@ def test_ci_ok_replays_the_selected_and_skipped_inventory_of_an_ordinary_pr(ci_s
         missing = _selection_run(ci_selection, "pull_request", changed, skipped_job="core-wheel")
         assert missing.returncode == 1
         assert "did not pass: core-wheel" in missing.stdout
+
+
+@pytest.mark.timeout(15)  # bash subprocesses with their own budget
+def test_a_change_to_the_web_app_alone_needs_the_plugins_browser_tests_and_no_consumers(ci_selection):
+    changed = "web/src/layout/PhoneNavigation.tsx\n"
+    missing = _selection_run(ci_selection, "pull_request", changed, skipped_job="plugins-browser")
+    assert missing.returncode == 1
+    assert "did not pass: plugins-browser" in missing.stdout
+    prose = _selection_run(ci_selection, "pull_request", "docs/guides/install.md\n")
+    assert prose.returncode == 0, prose.stdout + prose.stderr
 
 
 @pytest.mark.parametrize(
@@ -656,6 +673,7 @@ def _selection_run(  # noqa: PLR0913 - independent event, path and job fixture i
         "APPLE_BUILD": changes["apple_build"],
         "UPGRADE": changes["upgrade"],
         "CONTRACTS": changes["contracts"],
+        "PLUGINS_BROWSER": changes["plugins_browser"],
         "PLUGIN_PATHS": changes["plugins"],
         "LANE": lane,
     }

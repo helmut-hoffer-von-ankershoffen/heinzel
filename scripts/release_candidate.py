@@ -76,9 +76,10 @@ MAC_SUPERVISED = "macOS supervised and web end-to-end"
 MAC_JOBS = ("macOS tests", "macOS web end-to-end", MAC_SUPERVISED, MAC_APPS)
 """The four self-hosted Mac jobs: unit, integration and macOS-only tests; web E2E 1 and 3; supervised and web E2E 2
 and 4; CLI E2E and the app builds. The three end-to-end jobs run side by side, one VM each."""
-CONSUMERS_PLUGINS_REF = "4f81d0e05bc336466ec3aa84bb5f64cb43bdab63"
+CONSUMERS_PLUGINS_REF = "c7d43faf13b9c74e81b5c9f680be0b320a678bfc"
 """The heinzel-plugins commit whose `make plan` gives the Consumer matrix below: ci.yml's consumer-check checkout ref.
-Moving that pin can add or drop a plugin, so it moves here too, with CONSUMERS checked against that commit's plan."""
+Moving that pin can add or drop a plugin, so it moves here too, with CONSUMERS checked against that commit's plan. The
+job that runs the plugins' browser tests checks out the same commit."""
 CONSUMERS = (
     "atlassian",
     "clock",
@@ -554,6 +555,7 @@ def expected_jobs(event: str) -> dict[str, str]:
         "Performance tests",
         *MAC_JOBS,
         "Public contract consumers",
+        "Plugins in the browser",
         "Build",
         "Upgrade in place (published to candidate, Linux)",
         "Plugin template",

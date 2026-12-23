@@ -82,6 +82,7 @@
     "Performance tests": "perf",
     "Plugin SDK candidate": "core-wheel",
     "Plugin template": "template",
+    "Plugins in the browser": "plugins-browser",
     "Public contract consumers": "consumer-plan",
     "Quarantine registry": "quarantine-registry",
     "Release candidate source": "release-candidate-source",
@@ -304,6 +305,9 @@
     "Plugin template": [
       "Run make template-test AUDIT=1"
     ],
+    "Plugins in the browser": [
+      "Test the standard app's plugins in the browser against this core"
+    ],
     "Public contract consumers": [
       "Check out this exact core revision's bootstrap action",
       "Run make plan CONTRACT=core:plugin-api@1 CORE=\"$(realpath candidate/*.whl)\" > plan.json"
@@ -418,5 +422,5 @@
     "macOS smoke"
   ],
   "workflow": ".github/workflows/ci.yml",
-  "workflow_sha256": "b0d6a74f5ce0890efb0d3d3894c5f77574e5e1233e122f09c58ff7b1fce72ecf"
+  "workflow_sha256": "577b672d72728e0c53174354f7cf605273524d0369a6a4aab6c7aaf45cbcfc70"
 }
