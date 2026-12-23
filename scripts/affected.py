@@ -63,6 +63,7 @@ JOBS_FULL = [
     "template",
     "core-wheel",
     "consumers",
+    "plugins-browser",
     "build",
 ]
 JOBS_ALWAYS = ["commits", "dependency-review", "secrets"]  # cheap, every pull request
@@ -361,7 +362,7 @@ def _select_python_source(repo: Repo, sel: Selection, py_src: list[str]) -> None
     if any(NATIVE_PY.search(p) for p in py_src):
         sel.jobs.add("macos-smoke")
     if any(re.search(r"src/heinzel/modules/system/ui/|src/heinzel/heads/", p) for p in py_src):
-        sel.jobs.add("consumers")  # the contracts rule of ci.yml
+        sel.jobs.update({"consumers", "plugins-browser"})  # the contracts rule of ci.yml
 
 
 def _select_python_tests(repo: Repo, sel: Selection, py_tests: list[str], py_support: list[str]) -> None:
@@ -403,6 +404,8 @@ def _select_web_source(repo: Repo, sel: Selection, web_src: list[str]) -> None:
         sel.vitest = (sel.vitest or set()) | set(selected)
         sel.reasons.append(f"{len(web_src)} web source file(s): {len(selected)} Vitest file(s) import them")
     sel.lanes.update(WEB_LANES)
+    if any(not re.search(r"\.test\.tsx?$", p) for p in web_src):
+        sel.jobs.add("plugins-browser")  # the plugins_browser rule of ci.yml
     if any(re.search(r"web/src/(?:updates|lifecycle|pwa)/", p) for p in web_src):
         sel.jobs.add("macos-smoke")  # the auto-update and lifecycle paths are native-sensitive
     if any(re.search(r"web/src/plugins/", p) for p in web_src):

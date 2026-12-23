@@ -64,6 +64,22 @@ def test_merge_keeps_committed_costs_drops_gone_files_and_refuses_an_unmeasured_
         lane_costs.merge(committed, {}, files)
 
 
+def test_the_unit_table_keeps_known_costs_drops_gone_files_and_leaves_new_ones_out(lane_costs, tmp_path, capsys):
+    root = _tree(tmp_path, "unit/a_test.py", "unit/b_test.py", "unit/new_test.py", "unit/steps_signal_test.py")
+    table = root / "tests/unit/lane_costs.toml"
+    table.write_text('[linux]\n"unit/b_test.py" = 2.0\n"unit/gone_test.py" = 9.0\n')
+    cases = [("tests.unit.a_test", "", 3.04), ("tests.unit.steps_signal_test", "", 8.0)]
+    assert (
+        lane_costs.main(["--level", "unit", "--platform", "linux", str(_junit(tmp_path / "r.xml", *cases))], root) == 0
+    )
+    assert "2 files, halves of 3 s and 2 s" in capsys.readouterr().out
+    # An integration file that lies among the unit files is no unit file.
+    assert integration_lanes.read_costs(table)["linux"] == {"unit/a_test.py": 3.0, "unit/b_test.py": 2.0}
+    for refused in (["--check"], ["--platform", "macos", "r.xml"], ["--platform", "linux"]):
+        with pytest.raises(SystemExit):
+            lane_costs.main(["--level", "unit", *refused], root)
+
+
 def test_write_then_check_round_trips_and_check_names_a_missing_file(lane_costs, tmp_path, capsys):
     root = _tree(tmp_path, "integration/a_test.py", "unit/steps_signal_test.py")
     for name in integration_lanes.LEGACY_FILES:

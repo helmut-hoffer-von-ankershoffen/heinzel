@@ -315,6 +315,7 @@ def test_actual_schedule_selectors_and_aggregate_guards(policy, tmp_path):
         "NOTIFIER": "true",
         "ELECTRON": "true",
         "CONTRACTS": "true",
+        "PLUGINS_BROWSER": "true",
         "LANE": "all",
         "MACOS_FULL": "true",
     }
@@ -323,7 +324,7 @@ def test_actual_schedule_selectors_and_aggregate_guards(policy, tmp_path):
         step_env = common if index else common | {"RESULTS": " ".join(row["result"] for row in results.values())}
         subprocess.run(["bash", "-c", step["run"]], env=step_env, check=True, capture_output=True, timeout=scaled(30))
     guard = guards[-1]["run"]
-    for missing in ("electron", "test", "e2e", "consumer-check", "build"):
+    for missing in ("electron", "test", "e2e", "consumer-check", "plugins-browser", "build"):
         bad = deepcopy(results)
         bad[missing]["result"] = "skipped"
         result = subprocess.run(

@@ -1132,7 +1132,7 @@ def test_actual_make_invokes_real_nested_selector_with_the_bound_guard_plan(
         check=True,
         capture_output=True,
         text=True,
-        timeout=scaled(20),
+        timeout=process_hang(),
     )
     plan = json.loads(plan_path.read_text())
     commands = [json.loads(line) for line in record.read_text().splitlines()]

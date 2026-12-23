@@ -86,3 +86,19 @@ jobs:
             || gh release create channels -R "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" --prerelease --latest=false \
               --title "Update channels" --notes "The signed file that names the newest hz on Beta and Dev. Not a version."
           gh release upload channels channels.json -R "$GITHUB_REPOSITORY" --clobber
+
+  release-page:
+    name: Start the release page
+    needs: sign # after the file, also when that failed: the one online still protects what it names
+    if: >-
+      !cancelled() && github.repository == 'helmut-hoffer-von-ankershoffen/heinzel' && github.ref == 'refs/heads/main'
+      && vars.CHANNEL_FILE == 'on'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    permissions:
+      actions: write
+    steps:
+      - name: Dispatch release-page.yml
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh workflow run release-page.yml -R "$GITHUB_REPOSITORY" --ref main -f started_by="$GITHUB_RUN_ID"

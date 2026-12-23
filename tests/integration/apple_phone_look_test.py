@@ -27,7 +27,7 @@ def _probe(tmp_path: Path, *arguments: str) -> str:
     return done.stdout
 
 
-def test_quiet_buttons_take_a_finger_and_a_sheet_says_what_is_true(tmp_path: Path) -> None:
+def _phone_probe(tmp_path: Path, *sources: str) -> str:
     # Mac Catalyst measures the iPhone's views without a simulator; whole screens need one (apple/tests/README.md).
     sdk = subprocess.run(
         ["xcrun", "--sdk", "macosx", "--show-sdk-path"],
@@ -36,14 +36,14 @@ def test_quiet_buttons_take_a_finger_and_a_sheet_says_what_is_true(tmp_path: Pat
         check=True,
         timeout=process_hang(),
     ).stdout.strip()
-    said = _probe(
+    catalyst = f"{platform.machine()}-apple-ios18.0-macabi"
+    frameworks = f"{sdk}/System/iOSSupport/System/Library/Frameworks"
+    return _probe(tmp_path, "-target", catalyst, "-sdk", sdk, "-Fsystem", frameworks, *sources)
+
+
+def test_quiet_buttons_take_a_finger_and_a_sheet_says_what_is_true(tmp_path: Path) -> None:
+    said = _phone_probe(
         tmp_path,
-        "-target",
-        f"{platform.machine()}-apple-ios18.0-macabi",
-        "-sdk",
-        sdk,
-        "-Fsystem",
-        f"{sdk}/System/iOSSupport/System/Library/Frameworks",
         "apple/App/AttentionSheet.swift",
         "apple/App/PageSurroundings.swift",
         "apple/App/WorkspaceDirectoryRow.swift",
@@ -58,6 +58,15 @@ def test_quiet_buttons_take_a_finger_and_a_sheet_says_what_is_true(tmp_path: Pat
 def test_the_page_leaves_room_for_window_buttons_and_follows_the_text_size(tmp_path: Path) -> None:
     said = _probe(tmp_path, "apple/App/PageSurroundings.swift", "apple/tests/PageSurroundingsTests.swift")
     assert "PASS: the page knows its surroundings" in said
+
+
+def test_the_page_does_not_stand_past_its_end_after_a_turn(tmp_path: Path) -> None:
+    """WebKit moves it there when an iPhone is turned while typing. The turn needs a simulator (SheetKeyboard)."""
+    said = _phone_probe(tmp_path, "apple/App/PageEnd.swift", "apple/tests/PageEndTests.swift")
+    assert "PASS: the page does not stand past its end" in said
+    workspace = (ROOT / "apple/App/WorkspaceView.swift").read_text(encoding="utf-8")
+    phone = workspace.split("let view = WKWebView(", 1)[1].split("view.load(", 1)[0].split("#if os(iOS)", 1)[1]
+    assert ".pageEnd = PageEnd.hold(view.scrollView)" in phone.split("#endif", 1)[0]
 
 
 def test_a_new_phone_is_told_buttons_that_are_there() -> None:

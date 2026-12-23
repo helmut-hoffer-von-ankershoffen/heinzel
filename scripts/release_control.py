@@ -24,6 +24,7 @@ them as proof; every such step re-reads its primary fact (tag, release assets, P
 from __future__ import annotations
 
 import argparse
+import importlib.util
 import json
 import os
 import re
@@ -156,6 +157,31 @@ def status_payload(stage: str, state: str, description: str, env: Mapping[str, s
     ]
 
 
+def candidate_module() -> Any:  # noqa: ANN401 - the reviewed evidence reader, loaded by path
+    """scripts/release_candidate.py, for its `gh` calls that ask again."""
+    key = "_release_control_candidate"
+    if key not in sys.modules:
+        spec = importlib.util.spec_from_file_location(key, Path(__file__).with_name("release_candidate.py"))
+        assert spec  # noqa: S101 - the file is part of this checkout
+        assert spec.loader  # noqa: S101
+        module = importlib.util.module_from_spec(spec)
+        sys.modules[key] = module
+        spec.loader.exec_module(module)
+    return sys.modules[key]
+
+
+def send(argv: list[str]) -> str:
+    """Post one commit status, asked again as `release_candidate.command` does; why it failed, or nothing."""
+    candidate = candidate_module()
+    try:
+        candidate.command(argv)
+    except (subprocess.CalledProcessError, subprocess.TimeoutExpired) as error:
+        return str(candidate.said(error))
+    except candidate.CandidateError as error:
+        return str(error)
+    return ""
+
+
 def post_status(  # noqa: PLR0913 - the runner is injected for tests
     stage: str,
     state: str,
@@ -163,21 +189,20 @@ def post_status(  # noqa: PLR0913 - the runner is injected for tests
     description: str,
     *,
     env: Mapping[str, str],
-    run: Callable[[list[str]], int] | None = None,
+    run: Callable[[list[str]], str] | None = None,
 ) -> None:
-    """Post one commit status on the release commit.
+    """Post one commit status on the release commit; `run` sends it and returns why it failed, or nothing.
 
     Raises:
-        ControlError: The commit is no full SHA or gh failed.
+        ControlError: The commit is no full SHA or GitHub did not take the status; with GitHub's own words.
     """
     if not SHA.fullmatch(commit):
         msg = "a status needs the release commit's full SHA"
         raise ControlError(msg)
     argv = ["gh", "api", "--method", "POST", f"repos/{env['GITHUB_REPOSITORY']}/statuses/{commit}"]
     argv += status_payload(stage, state, description, env)
-    call = run or (lambda args: subprocess.run(args, check=False, timeout=60, capture_output=True).returncode)  # noqa: S603
-    if call(argv):
-        msg = f"posting release/{stage} failed"
+    if why := (run or send)(argv):
+        msg = f"posting release/{stage} failed. {why}"
         raise ControlError(msg)
 
 

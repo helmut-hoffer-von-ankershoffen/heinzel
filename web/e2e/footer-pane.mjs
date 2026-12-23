@@ -16,13 +16,18 @@ export async function openFooterPane(page, id, label, activate, within = 30_000)
       `footer:has([data-footer-part="${id}"][data-footer-hidden="overflow"]) [data-footer-content="@more"] button[aria-expanded="false"]`,
     )
     .filter({ visible: true });
+  const opened = page.locator(`[data-footer-content="${id}"] button[aria-expanded="true"]`).first();
   const expanded = async () =>
     (await trigger.count()) > 0 && (await trigger.getAttribute("aria-expanded", { timeout: LOOK_MS })) === "true";
   const until = Date.now() + within;
   for (;;) {
     try {
-      if (!(await expanded())) await direct.or(more).first()[activate]({ timeout: LOOK_MS });
-      if (!(await expanded())) await direct[activate]({ timeout: LOOK_MS });
+      if (await expanded()) break;
+      await direct.or(more).first().waitFor({ timeout: LOOK_MS });
+      if (!(await direct.count())) await more[activate]({ timeout: LOOK_MS });
+      await direct[activate]({ timeout: LOOK_MS });
+      // The page may answer after the touch returns. A second touch would then close the pane that the first one opened.
+      await opened.waitFor({ state: "attached", timeout: LOOK_MS });
       break;
     } catch (error) {
       if (error.name !== "TimeoutError" || Date.now() > until) throw error;

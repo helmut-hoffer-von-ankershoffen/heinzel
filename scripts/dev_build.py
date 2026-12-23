@@ -40,7 +40,7 @@ CHANNEL = "dev"
 TAG = re.compile(r"v(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.dev([1-9][0-9]*)")
 APART = timedelta(hours=1)
 KEEP, KEEP_FOR = 10, timedelta(days=3)
-PAGE, MAX_PAGES = 100, 10
+PAGE, MAX_PAGES = 100, 50
 NON_SHIPPING_DIRECTORIES = ("docs", "tests", ".github", ".claude")
 NON_SHIPPING_FILES = ("mkdocs.yml",)
 UNREADABLE = (ValueError, RuntimeError, LookupError, TypeError, OSError, subprocess.SubprocessError)

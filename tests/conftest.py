@@ -162,9 +162,14 @@ def _release_redirect_offline(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setattr(_github, "_head", offline)
 
 
+OFFLINE_HOSTS = {"api.github.com", b"api.github.com", "updates.heinzel.team", b"updates.heinzel.team"}
+
+
 @pytest.fixture(autouse=True)
 def _github_api_offline(monkeypatch: pytest.MonkeyPatch, request: pytest.FixtureRequest) -> None:
     """No test asks api.github.com: all the machines behind one address share its 60 anonymous requests an hour.
+
+    Nor hz's own update address, whose answer of the day would decide what a test sees.
 
     It refuses the name lookup, below everything a test may fake (`_github.get_json`, `_github._open`, the Mac app's own
     reader), and names the test. An `hz` that a test starts has `tests/fixtures/github_offline` for this.
@@ -172,8 +177,8 @@ def _github_api_offline(monkeypatch: pytest.MonkeyPatch, request: pytest.Fixture
     lookup, test = socket.getaddrinfo, request.node.nodeid
 
     def offline(host: Any, *args: Any, **kwargs: Any) -> Any:
-        if host in {"api.github.com", b"api.github.com"}:
-            msg = f"the suite stays offline: {test} asked api.github.com; let it fake the answer"
+        if host in OFFLINE_HOSTS:
+            msg = f"the suite stays offline: {test} asked {host}; let it fake the answer"
             raise OSError(msg)
         return lookup(host, *args, **kwargs)
 
@@ -381,6 +386,13 @@ def pytest_addoption(parser: pytest.Parser) -> None:
         help="Into how many sessions --integration-half cuts the level: 4 lanes (CI's Test jobs), or 2 parts of two "
         "lanes each (CI's Coverage tests).",
     )
+    parser.addoption(
+        "--unit-half",
+        type=int,
+        choices=range(integration_lanes.UNIT_LANES + 1),
+        default=0,
+        help="Run one half of the unit level (CI's unit-1 and unit-2); 0 runs all.",
+    )
 
 
 def _level_layout(config: pytest.Config) -> bool:
@@ -418,8 +430,30 @@ def integration_half(relative: str, shards: int = 2) -> int:
     return _integration_partition(shards)[relative]
 
 
+@functools.cache
+def _unit_partition() -> dict[str, int]:
+    costs = integration_lanes.read_costs(integration_lanes.UNIT_COSTS)["linux"]
+    return integration_lanes.lanes(integration_lanes.unit_files(_ROOT), costs, integration_lanes.UNIT_LANES)
+
+
+def _outside_unit_half(collection_path: Path, config: pytest.Config, half: int) -> bool | None:
+    """Prune the other half and the other levels, whose lane markers the undivided unit session still checks."""
+    if (
+        not _level_layout(config)
+        or not collection_path.is_file()
+        or not any(collection_path.match(pattern) for pattern in config.getini("python_files"))
+        or (level := _path_level(collection_path)) is None
+    ):
+        return None
+    if level != "unit":
+        return True
+    return True if _unit_partition()[collection_path.relative_to(_ROOT / "tests").as_posix()] != half else None
+
+
 def pytest_ignore_collect(collection_path: Path, config: pytest.Config) -> bool | None:
     """Prune unrelated unit files, retaining E2E inventory when the integration partition guard is collected."""
+    if half := config.getoption("unit_half"):
+        return _outside_unit_half(collection_path, config, half)
     if (
         config.getoption("markexpr") != "(integration) and not perf"
         or config.getoption("full_level_collection")

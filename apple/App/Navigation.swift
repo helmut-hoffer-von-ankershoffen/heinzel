@@ -27,6 +27,7 @@ final class Navigation: NSObject, WKNavigationDelegate, WKUIDelegate, WKScriptMe
     weak var workspace: WKWebView?
     #if os(iOS)
     private var backgroundObservation: NSKeyValueObservation?
+    var pageEnd: NSKeyValueObservation?
     #endif
     private var widgetActivity: Task<Void, Never>?
     private var enrollmentTask: Task<Void, Never>?
@@ -1207,6 +1208,7 @@ final class Navigation: NSObject, WKNavigationDelegate, WKUIDelegate, WKScriptMe
         view.configuration.userContentController.removeScriptMessageHandler(forName: "heinzelDrag", contentWorld: .defaultClient)
         #else
         backgroundObservation?.invalidate()
+        pageEnd?.invalidate()
         noticeAlert?.dismiss(animated: false)
         finishNoticeConfirmation(false)
         #endif

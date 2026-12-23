@@ -20,6 +20,10 @@ from tests.unit.modules.daemon_service_test import bin_dir, make
 __all__ = ["bin_dir", "make", "service_factory"]
 pytestmark = pytest.mark.unit
 
+OVER_SSH = (
+    "hz's background service belongs to the desktop session. Run this in a terminal on that Mac; nothing was changed"
+)
+
 
 def manager(tmp_path, platform="darwin", probe=None, identity=lambda: (1, 2, 3)):
     settings = Settings(state_dir=tmp_path / "state", data_dir=tmp_path / "data", log_dir=tmp_path / "logs")
@@ -62,8 +66,11 @@ def test_wrong_or_changed_linux_user_bus_refuses(tmp_path, identity):
     assert len(calls) <= 1
 
 
-@pytest.mark.parametrize("answer", ["foreign-session", "missing", "timeout"])
-def test_mac_unknown_manager_or_stop_timeout_cannot_claim_success(tmp_path, answer):
+@pytest.mark.parametrize(
+    ("answer", "said"),
+    [("foreign-session", OVER_SSH), ("missing", "unavailable"), ("timeout", "uncertain")],
+)
+def test_mac_unknown_manager_or_stop_timeout_cannot_claim_success(tmp_path, answer, said):
     def probe(command):
         if command[1] == "managername":
             return ProcessOutcome(0, "Background" if answer == "foreign-session" else "Aqua", "")
@@ -75,7 +82,7 @@ def test_mac_unknown_manager_or_stop_timeout_cannot_claim_success(tmp_path, answ
         return ProcessOutcome(None, "", "")
 
     service = manager(tmp_path, probe=probe)
-    with pytest.raises((HeinzelError, FileNotFoundError), match=r"cannot be verified|unavailable|uncertain"):
+    with pytest.raises((HeinzelError, FileNotFoundError), match=said):
         service.owned_manager_command(["/bin/launchctl", "bootout", "owned-fixture"])
 
 
@@ -250,7 +257,7 @@ def test_web_status_over_ssh_reads_the_owned_loaded_job_and_changes_stay_desktop
     inspected = []
     web.inspector = lambda command: inspected.append(command) or service.owned_manager_inspection(command)
     for change in (web.restart, web.restart_job, web.open_local, web.uninstall, lambda: web.install(port)):
-        with pytest.raises(HeinzelError, match="cannot be verified"):
+        with pytest.raises(HeinzelError, match=OVER_SSH):
             change()
     assert inspected == []
     assert fake.loaded
@@ -275,7 +282,7 @@ def test_web_status_over_ssh_without_a_loaded_job_says_why_it_is_unknown(service
 
     problem = web.status().problem or ""
 
-    assert problem.startswith("Service ownership is unknown (The daemon's user service manager cannot be verified")
+    assert problem.startswith(f"Service ownership is unknown ({OVER_SSH}")
 
 
 @pytest.mark.parametrize("answer_uid", ["own", "0", "own-truncated"])
@@ -304,8 +311,9 @@ def test_inspection_over_ssh_reads_only_this_users_exact_gui_job(tmp_path, answe
         ["/bin/launchctl", "bootout", f"gui/{uid}/{LABEL}"],
         ["/bin/launchctl", "kickstart", "-k", f"gui/{uid}/{LABEL}"],
     ]
+    said = OVER_SSH if answer_uid == "own" else "cannot be verified; nothing was changed"
     for command in refused:
-        with pytest.raises(HeinzelError, match="cannot be verified; nothing was changed"):
+        with pytest.raises(HeinzelError, match=said):
             service.owned_manager_inspection(command)
     exact = ["/bin/launchctl", "print", f"gui/{uid}/{LABEL}"]
     if answer_uid == "own":

@@ -22,19 +22,29 @@ FIRST, SECOND = (f"actions/runs/{RUN}/attempts/{number}/jobs?per_page=100&page=1
 TOTALS = f"actions/runs/{RUN}/artifacts?name=coverage-total"
 ARTIFACTS = f"actions/runs/{RUN}/artifacts?per_page=100"
 OTHER = "f" * 40
-INTEGRATION = "Test (ubuntu-24.04, Python 3.15, integration)"
-"""One job in the recorded run; four lanes side by side since then."""
+SPLIT = {
+    "Test (ubuntu-24.04, Python 3.15, unit)": 2,
+    "Test (ubuntu-24.04, Python 3.15, integration)": 4,
+}
+"""One job each in the recorded run; so many side by side since then."""
+PLUGINS = "Plugins in the browser"
+"""No job of the recorded run; one that runs whenever its Public contract consumers did."""
 
 
-def in_lanes(listing):
-    """The recorded job listing as today's workflow makes it: the one integration job is four, each with its own ID."""
-    whole = next(job for job in listing["jobs"] if job["name"] == INTEGRATION)
-    at = listing["jobs"].index(whole)
-    lanes = [
-        deepcopy(whole) | {"name": f"{INTEGRATION[:-1]}-{lane})", "id": whole["id"] * 10 + lane} for lane in range(1, 5)
-    ]
-    listing["jobs"][at : at + 1] = lanes
-    listing["total_count"] += len(lanes) - 1
+def as_today(listing):
+    """The recorded job listing as today's workflow makes it, each added job with its own ID: a job that was split is
+    several, and the plugins' browser tests run beside the consumers."""
+    consumers = next(job for job in listing["jobs"] if job["name"] == "Public contract consumers")
+    listing["jobs"].append(deepcopy(consumers) | {"name": PLUGINS, "id": consumers["id"] * 10 + 1})
+    listing["total_count"] += 1
+    for name, count in SPLIT.items():
+        whole = next(job for job in listing["jobs"] if job["name"] == name)
+        at = listing["jobs"].index(whole)
+        listing["jobs"][at : at + 1] = [
+            deepcopy(whole) | {"name": f"{name[:-1]}-{lane})", "id": whole["id"] * 10 + lane}
+            for lane in range(1, count + 1)
+        ]
+        listing["total_count"] += count - 1
 
 
 class Recorded:
@@ -47,7 +57,7 @@ class Recorded:
         )
         self.pull = self.github["pulls/1475"]
         for attempt in (FIRST, SECOND):
-            in_lanes(self.github[attempt])
+            as_today(self.github[attempt])
         self.notes = []
 
     def job(self, name, attempt=2):

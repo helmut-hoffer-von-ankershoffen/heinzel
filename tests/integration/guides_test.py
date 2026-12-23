@@ -14,7 +14,7 @@ typing and exceptions are told apart by class name.
 import re
 import shlex
 import tomllib
-from collections.abc import Callable
+from collections.abc import Callable, Iterator
 from pathlib import Path
 from typing import Any
 
@@ -108,9 +108,14 @@ Checker = Callable[..., str | None]
 
 
 @pytest.fixture(scope="module")
-def check() -> Checker:
+def check() -> Iterator[Checker]:
+    def install(**_: object) -> None:
+        raise typer.Exit  # `--install-completion` parsed: checking a guide sets up nobody's shell
+
     hz = typer.main.get_command(build(boot()))
-    return lambda command, **kw: parses(hz, command, **kw)
+    with pytest.MonkeyPatch.context() as patched:
+        patched.setattr("typer.completion.install", install)
+        yield lambda command, **kw: parses(hz, command, **kw)
 
 
 def _cases() -> list[tuple[str, str, bool]]:
@@ -148,6 +153,13 @@ def test_the_checker_rejects_what_the_cli_rejects(check):
     assert check("hz team new", mention=True) is None
     assert check("hz heinzel wake x --dry-run") is None
     assert check("hz --version") is None
+
+
+def test_checking_a_guide_installs_no_shell_completion(check, tmp_path, monkeypatch):
+    monkeypatch.setenv("HOME", str(tmp_path))
+    monkeypatch.setattr("typer._completion_shared.shellingham.detect_shell", lambda: ("bash", "/bin/bash"))
+    assert check("hz --install-completion", mention=True) is None
+    assert list(tmp_path.iterdir()) == []
 
 
 @pytest.mark.parametrize(

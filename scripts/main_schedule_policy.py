@@ -283,6 +283,7 @@ def schedule_context(jobs: dict[str, Any]) -> dict[str, Any]:
         "apple_build": "true",
         "notifier": "true",
         "contracts": "true",
+        "plugins_browser": "true",
         "plugins": "false",
         "electron": "true",
     }.items():

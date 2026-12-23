@@ -147,6 +147,15 @@ def test_gather_reads_the_tag_runs_and_surfaces(retag, annotated):
     assert retag.decide(TAG, NEW, facts).action == "replace"
 
 
+def test_gather_finds_the_release_behind_hundreds_of_drafts(retag):
+    """GitHub lists all drafts first to a token with write rights."""
+    github = FakeGitHub()
+    drafts = [{"tag_name": f"v0.9.58rc{number}", "draft": True} for number in range(1, 101)]
+    github.answers |= {f"{REPO}/releases?per_page=100": drafts, f"{REPO}/releases?per_page=100&page=2": drafts}
+    github.answers[f"{REPO}/releases?per_page=100&page=3"] = [{"tag_name": TAG, "draft": False}]
+    assert retag.gather(TAG, NEW, run_id=99, get=github, pypi=lambda version: False).release["tag_name"] == TAG
+
+
 def test_gather_sees_a_draft_release_and_a_diverged_commit(retag):
     fake = FakeGitHub(release={"tag_name": TAG, "draft": True, "assets": []}, compare="diverged")
     facts = retag.gather(TAG, NEW, run_id=99, get=fake, pypi=lambda version: version == "0.9.59")

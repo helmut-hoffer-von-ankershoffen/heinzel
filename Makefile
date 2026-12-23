@@ -1,5 +1,5 @@
 .DEFAULT_GOAL := help
-.PHONY: desktop-swift-admit-release desktop-swift-sign-release desktop-electron-sign-release desktop-electron-notarize desktop-bind-signed-release-assets ci-macos-arm help pyyaml install setup release-local doctor tools-verify check check-fast check-push linux-user-manager-proof preflight fix lint format typecheck test test-cover coverage-combine test-parallel commits test-all-pythons test-unit test-integration test-perf apple-integration-prepare test-macos-specific test-apple-ci build-apple-ci mac-dev build-apple-ios-ci test-macos-smoke test-notifier test-quarantine quarantine-check quarantine-plan test-e2e test-upgrade e2e-prepare web-pnpm test-browser-deps browser-image browser-image-push browser-image-summary browser-image-pin audit licenses secrets template-test template-sync docs attributions fuzz demo terminal-art notifier icons web-build web-dev test-web test-site managed-backend-setup managed-backend-static managed-backend-check desktop-electron-test desktop-electron-sandbox desktop-electron-native desktop-browser-journey desktop-electron-package desktop-swift-package desktop-bind-release-assets build pypi-clean-build-marker changelog ci-logs pr review sync docs-plugins docs-record docs-site docs-stage-apple-association docs-catalog docs-vendor docs-site-check docs-publish-check design-check release clean
+.PHONY: desktop-swift-admit-release desktop-swift-sign-release desktop-electron-sign-release desktop-electron-notarize desktop-bind-signed-release-assets ci-macos-arm help pyyaml install setup release-local doctor tools-verify check check-fast check-push linux-user-manager-proof preflight fix lint format typecheck test test-cover coverage-combine test-parallel commits test-all-pythons test-unit test-integration test-perf apple-integration-prepare test-macos-specific test-apple-ci build-apple-ci mac-dev build-apple-ios-ci test-macos-smoke test-notifier test-quarantine quarantine-check quarantine-plan test-e2e test-plugins-browser test-upgrade e2e-prepare web-pnpm test-browser-deps browser-image browser-image-push browser-image-summary browser-image-pin audit licenses secrets template-test template-sync docs attributions fuzz demo terminal-art notifier icons web-build web-dev test-web test-site managed-backend-setup managed-backend-static managed-backend-check desktop-electron-test desktop-electron-sandbox desktop-electron-native desktop-browser-journey desktop-electron-package desktop-swift-package desktop-bind-release-assets build pypi-clean-build-marker changelog ci-logs pr review sync docs-plugins docs-record docs-site docs-stage-apple-association docs-catalog docs-vendor docs-site-check docs-publish-check design-check release clean
 
 # Quiet by default: one line per passing step, the tail of a failing one. VERBOSE=1 streams everything.
 # A step starting with & runs concurrently with the one before it; the first failure cancels the rest.
@@ -328,6 +328,9 @@ endif
 # The integration level is four pytest sessions (--integration-half 1 to 4 of four lanes cut by each file's measured cost,
 # tests/integration/lane_costs.toml), each under its own cap: one per Linux job (TEST_LEVELS=integration-1 to
 # integration-4), all four in turn in the one Mac job. INTEGRATION_SESSIONS picks some of them.
+# The unit level is one session, or two halves cut the same way on Linux (TEST_LEVELS=unit-1 and unit-2,
+# tests/unit/lane_costs.toml).
+UNIT_HALF := $(filter 1 2,$(patsubst unit-%,%,$(TEST_LEVELS)))
 INTEGRATION_LANE := $(filter 1 2 3 4,$(patsubst integration-%,%,$(TEST_LEVELS)))
 INTEGRATION_SESSIONS ?= $(or $(INTEGRATION_LANE),1 2 3 4)
 INTEGRATION_SHARDS ?= 4
@@ -336,7 +339,7 @@ INTEGRATION_SHARDS ?= 4
 INTEGRATION_BATCH := 8
 test-parallel: ## Unit and integration tests on adaptive workers (PARALLEL_WORKERS), stopping after 25 failures; no coverage (the CI test matrix)
 	@echo "Runner: $$(getconf _NPROCESSORS_ONLN) CPUs"
-	$(PARALLEL_STEPS) $(if $(filter-out integration $(INTEGRATION_LANE:%=integration-%),$(TEST_LEVELS)),"tests=uv run pytest -m '($(TEST_LEVELS)) and not perf' -n $(PARALLEL_WORKERS) --maxfail=25 -q --session-timeout=$(UNIT_SESSION_TIMEOUT) --durations=20",$(foreach half,$(INTEGRATION_SESSIONS),"integration-$(half)=uv run pytest -m '(integration) and not perf' --integration-half=$(half) $(if $(filter-out 2,$(INTEGRATION_SHARDS)),--integration-shards=$(INTEGRATION_SHARDS) )-n $(PARALLEL_WORKERS) --maxschedchunk=$(INTEGRATION_BATCH) --maxfail=25 -q --session-timeout=420 --durations=20"))
+	$(PARALLEL_STEPS) $(if $(filter-out integration $(INTEGRATION_LANE:%=integration-%),$(TEST_LEVELS)),"tests=uv run pytest -m '($(if $(UNIT_HALF),unit,$(TEST_LEVELS))) and not perf' $(if $(UNIT_HALF),--unit-half=$(UNIT_HALF) )-n $(PARALLEL_WORKERS) --maxfail=25 -q --session-timeout=$(UNIT_SESSION_TIMEOUT) --durations=20",$(foreach half,$(INTEGRATION_SESSIONS),"integration-$(half)=uv run pytest -m '(integration) and not perf' --integration-half=$(half) $(if $(filter-out 2,$(INTEGRATION_SHARDS)),--integration-shards=$(INTEGRATION_SHARDS) )-n $(PARALLEL_WORKERS) --maxschedchunk=$(INTEGRATION_BATCH) --maxfail=25 -q --session-timeout=420 --durations=20"))
 
 commits: ## Commit messages since BASE, and $$TITLE and $$BRANCH when set: conventional, no confidential terms
 	$(STEPS) \
@@ -356,6 +359,9 @@ test-integration: ## Run integration tests
 
 test-perf: ## Run the performance tests (timing assertions such as linear time); CI only, they flake on a loaded machine
 	$(STEPS) "perf=uv run pytest -m perf -q --session-timeout=120"
+
+test-plugins-browser: ## Browser tests of the standard app's plugins against a core wheel; PLUGINS=<heinzel-plugins checkout> CORE=<wheel>
+	@uv run --no-project --script scripts/plugins_browser.py "$(PLUGINS)" "$(CORE)"
 
 test-macos-specific: ## Tests that exercise only macOS behaviour, serially (CI's required macOS job; build the notifier first: make notifier)
 	$(STEPS) "macos=uv run pytest -m macos_specific -q -p no:cacheprovider --durations=10 --session-timeout=570"

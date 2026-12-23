@@ -1138,6 +1138,7 @@ it.each(["native", "electron"])("suppresses the %s restart while the update outc
 });
 
 it("counts down to the app's restart while a daemon job runs, which that restart leaves alone", async () => {
+  vi.useFakeTimers({ toFake: ["Date"] }); // the countdown stands, however slow the machine
   vi.stubGlobal("heinzelDesktop", { clientOS: "macOS", clientFlavor: "native" });
   const desktop = { version: "0.0.9", variant: "native", behind: true };
   mockApi({
@@ -1149,12 +1150,14 @@ it("counts down to the app's restart while a daemon job runs, which that restart
     renderAt("/");
     expect(await screen.findByRole("timer")).toHaveTextContent("30s");
   } finally {
+    vi.useRealTimers();
     localStorage.removeItem("hz.update.desktopCountdown");
     vi.unstubAllGlobals();
   }
 });
 
 it.each(["native", "electron"])("offers a manual restart in the %s footer after cancel", async (clientFlavor) => {
+  vi.useFakeTimers({ toFake: ["Date"] }); // the countdown stands, however slow the machine
   vi.stubGlobal("heinzelDesktop", { ...(clientFlavor === "native" ? { clientOS: "macOS" } : {}), clientFlavor });
   const platform = vi.spyOn(navigator, "platform", "get").mockReturnValue("MacIntel");
   vi.mocked(updateDesktopApp).mockClear();
@@ -1178,6 +1181,7 @@ it.each(["native", "electron"])("offers a manual restart in the %s footer after 
     await user.click(screen.getByRole("button", { name: "Restart to update" }));
     expect(updateDesktopApp).toHaveBeenCalledWith(expect.any(AbortSignal), false);
   } finally {
+    vi.useRealTimers();
     localStorage.removeItem("hz.update.desktopCountdown");
     platform.mockRestore();
     vi.unstubAllGlobals();

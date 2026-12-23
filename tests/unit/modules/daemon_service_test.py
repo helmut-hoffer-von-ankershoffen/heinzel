@@ -2091,6 +2091,11 @@ def test_mutation_scope_commits_verified_checkpoint_and_requests_active_handover
         scope.capture()
 
 
+OUTSIDE_DESKTOP = (
+    "hz's background service belongs to the desktop session. Run this in a terminal on that Mac; nothing was changed."
+)
+
+
 @pytest.mark.parametrize("tool_changed", [False, True])
 def test_a_capture_refused_outside_the_desktop_session_leaves_no_marker_unless_the_tool_changed(
     make, bin_dir, tool_changed
@@ -2117,7 +2122,7 @@ def test_a_capture_refused_outside_the_desktop_session_leaves_no_marker_unless_t
         with service.mutation_guard(lambda: True, lambda: "b" * 64) as scope:
             scope.capture()
 
-    with pytest.raises(HeinzelError, match="cannot be verified; nothing was changed"):
+    with pytest.raises(HeinzelError, match=OUTSIDE_DESKTOP):
         attempt()
     assert (service.state_dir / "mutation-pending.json").exists() == tool_changed
 
@@ -2138,8 +2143,25 @@ def test_status_over_ssh_reads_the_owned_loaded_daemon_but_list_and_changes_stay
     assert status.owned
     assert status.loaded
     for command in (["/bin/launchctl", "list"], ["/bin/launchctl", "bootout", f"gui/{service._uid()}/{LABEL}"]):
-        with pytest.raises(HeinzelError, match="cannot be verified; nothing was changed"):
+        with pytest.raises(HeinzelError, match=OUTSIDE_DESKTOP):
             service.owned_manager_command(command)
+
+
+@pytest.mark.parametrize(
+    ("name", "uid"),
+    [((1, ""), "501\n"), ((0, ""), "501\n"), ((0, "Background\n"), "502\n"), ((0, "Aqua\n"), "502\n")],
+)
+def test_an_unreadable_or_foreign_manager_keeps_the_general_refusal(make, bin_dir, name, uid):
+    from heinzel.kernel import ProcessOutcome
+
+    service = make(runner=Runner(bin_dir))
+    service.install(timedelta(minutes=5))
+    service._quiescence_probe = lambda command: (
+        ProcessOutcome(name[0], name[1], "") if command[-1] == "managername" else ProcessOutcome(0, uid, "")
+    )
+
+    with pytest.raises(HeinzelError, match="user service manager cannot be verified; nothing was changed"):
+        service.owned_manager_command(["/bin/launchctl", "list"])
 
 
 def _gui_domain(uid=501, *, session="Aqua", owner=None, handle=100002):
@@ -2228,7 +2250,7 @@ def test_a_change_over_ssh_without_a_proven_gui_login_changes_nothing(make, bin_
         with service.mutation_guard(lambda: True, lambda: "b" * 64) as scope:
             scope.capture()
 
-    with pytest.raises(HeinzelError, match="cannot be verified; nothing was changed"):
+    with pytest.raises(HeinzelError, match=OUTSIDE_DESKTOP):
         attempt()
     assert not (service.state_dir / "mutation-pending.json").exists()
     assert runner.commands == []
@@ -2282,7 +2304,7 @@ def test_every_service_change_over_ssh_refuses_before_it_writes_anything(make, b
         "repair": service._restart_for_repair,
         "offline removal": remove_offline,
     }
-    with pytest.raises(HeinzelError, match="cannot be verified; nothing was changed"):
+    with pytest.raises(HeinzelError, match=OUTSIDE_DESKTOP):
         changes[change]()
 
     assert _daemon_state(service) == before  # the error is true
@@ -2360,9 +2382,19 @@ def test_every_other_manager_command_over_ssh_stays_desktop_only(make, bin_dir, 
     command = ["/bin/launchctl", *arguments]
     asked = _over_ssh(service, [_gui_domain()])
     for handover in (False, True):
-        with pytest.raises(HeinzelError, match="cannot be verified"):
+        with pytest.raises(HeinzelError, match="background service belongs to the desktop session"):
             service.owned_manager_command(command, handover=handover)
     assert command not in asked
+
+
+@pytest.mark.parametrize("change", ["uninstall", "restart"])
+def test_a_change_over_ssh_says_where_to_run_it_and_promises_nothing_else(make, bin_dir, change):
+    service = make(runner=Runner(bin_dir))
+    service.install(timedelta(minutes=5))
+    _over_ssh(service, [_gui_domain()])
+    with pytest.raises(HeinzelError) as refused:
+        getattr(service, change)()
+    assert str(refused.value) == OUTSIDE_DESKTOP
 
 
 @pytest.mark.parametrize("state", ["off", "paused"])

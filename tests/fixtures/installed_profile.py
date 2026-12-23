@@ -126,7 +126,7 @@ def mac(tmp_path, monkeypatch):
         "UV_CACHE_DIR": root / "cache",
         "UV_PYTHON_INSTALL_DIR": pythons,
         "UV_NO_CONFIG": "1",
-        "UV_NO_INDEX": "1",
+        "UV_OFFLINE": "1",  # PyPI has no part in this: uv knows no variable for `--no-index`
         "UV_FIND_LINKS": index,
         **{f"HZ_{name}": path for name, path in folders.items()},
     }.items():

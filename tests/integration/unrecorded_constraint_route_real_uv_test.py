@@ -78,7 +78,7 @@ def case(tmp_path, monkeypatch, original_python):  # noqa: F811 - the imported f
         "UV_CACHE_DIR": tmp_path / "cache",
         "UV_PYTHON_INSTALL_DIR": pythons,
         "UV_NO_CONFIG": "1",
-        "UV_NO_INDEX": "1",
+        "UV_OFFLINE": "1",  # PyPI has no part in this: uv knows no variable for `--no-index`
     }.items():
         monkeypatch.setenv(name, str(value))
     (tmp_path / "home").mkdir()

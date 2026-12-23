@@ -47,8 +47,8 @@ def unreadable(pins: list[CorePin], probe: Probe | None, skip: Collection[str] =
 
 
 def transient(reason: str) -> bool:
-    """Whether a reason is the network's, which passes by itself; never a ground to keep a plugin for good."""
-    return reason.endswith("(network error)")
+    """Whether a reason is the network's or this session's (`plugin._probe`); never a ground to keep a plugin."""
+    return reason.endswith(("(network error)", "in a terminal on that Mac"))
 
 
 def refusal(found: dict[str, str], skipping: Collection[str] = ()) -> str:
@@ -62,8 +62,10 @@ def refusal(found: dict[str, str], skipping: Collection[str] = ()) -> str:
     if lasting := sorted(name for name, reason in found.items() if not transient(reason)):
         keep = " && ".join(f"{KEEP_COMMAND} {name}" for name in lasting)
         lines.append(f"To keep it for every update, automatic ones too, and before adding or removing plugins: {keep}")
-    else:
+    elif any(reason.endswith("(network error)") for reason in found.values()):
         lines.append("Or try again once the network is back.")
+    else:
+        return "\n".join(lines)  # nothing is wrong with the plugins: no Skip to offer in the app
     return "\n".join([*lines, "In the app: Updates, Review update details, then Skip."])
 
 

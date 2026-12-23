@@ -210,6 +210,32 @@ def test_a_final_and_the_first_candidate_keep_the_complete_notes(version):
     assert candidate_notes(version) == release_notes.section(CANDIDATES, version)
 
 
+def long_changelog(count):
+    listed = "\n".join(
+        f"- Change number {n} with some words about it ([#{1000 + n}](u))\n  and a second line" for n in range(count)
+    )
+    return f"## [0.3.0rc1]({HOME}/releases/tag/v0.3.0rc1) - x\n\nIntro.\n\n### ✨ Features\n\n{listed}\n\n" + CANDIDATES
+
+
+@pytest.mark.parametrize("version", ["v0.3.0rc1", "v0.3.0rc3"])
+def test_a_candidates_notes_stay_short_with_whole_entries_and_a_link_to_all(version):
+    """v0.9.99rc21 to rc23 carried 28 KB each, on a page that installed versions read only up to 1,000,000 bytes."""
+    changelog = long_changelog(300).replace("0.3.0rc1", version[1:])
+    notes = candidate_notes(version, changelog)
+    assert 3900 < len(notes.encode()) <= release_notes.CANDIDATE_BYTES
+    kept = notes.count("- Change number")
+    assert notes.count("  and a second line\n") == kept
+    since = "v0.3.0rc2" if version == "v0.3.0rc3" else "the last final release"
+    assert f"These notes list {kept} of 300 changes since {since}. Everything since the last final" in notes
+    assert f"[CHANGELOG.md]({HOME}/blob/{version}/CHANGELOG.md)" in notes
+    assert notes.startswith("Intro.\n\n### ✨ Features\n\n- Change number 0 ")
+
+
+def test_a_final_keeps_its_long_notes():
+    changelog = long_changelog(300).replace("0.3.0rc1", "0.4.0")
+    assert candidate_notes("v0.4.0", changelog) == release_notes.section(changelog, "v0.4.0")
+
+
 def test_a_candidate_with_nothing_new_still_has_notes():
     same = CANDIDATES.replace("- One ([#1](u))\n\n## [0.2.0]", "- One ([#1](u))\n- Old fix ([#3](u))\n\n## [0.2.0]")
     notes = candidate_notes("v0.3.0rc9", same)

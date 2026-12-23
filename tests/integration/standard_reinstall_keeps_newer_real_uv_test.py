@@ -73,7 +73,7 @@ def mac(tmp_path, monkeypatch, original_python):  # noqa: F811 - the imported fi
         "UV_CACHE_DIR": tmp_path / "cache",
         "UV_PYTHON_INSTALL_DIR": pythons,
         "UV_NO_CONFIG": "1",
-        "UV_NO_INDEX": "1",
+        "UV_OFFLINE": "1",  # PyPI has no part in this: uv knows no variable for `--no-index`
         "UV_FIND_LINKS": index,
     }.items():
         monkeypatch.setenv(name, str(value))
@@ -112,7 +112,7 @@ def mac(tmp_path, monkeypatch, original_python):  # noqa: F811 - the imported fi
 
     def updated(core, *plugins):
         """What hz's own update leaves: installed by uv, verified, and recorded."""
-        command = [uv, "tool", "install", core, "--python", original_python]
+        command = [uv, "tool", "install", core, "--no-index", "--python", original_python]
         for plugin in plugins:
             command += ["--with", plugin]
         subprocess.run(command, check=True, capture_output=True, timeout=scaled(60))
@@ -181,7 +181,7 @@ def test_a_newer_core_from_the_index_stays(mac):
     assert installed.startup_state_matches()
 
 
-def test_a_release_candidate_installed_from_its_own_wheel_stays(mac, tmp_path):
+def test_a_release_candidate_installed_from_its_own_wheel_stays(mac, tmp_path, monkeypatch):
     """Dev installs the core from its GitHub release (ADR 0114)."""
     released = tmp_path / "release"
     released.mkdir()
@@ -190,7 +190,9 @@ def test_a_release_candidate_installed_from_its_own_wheel_stays(mac, tmp_path):
     with LoopbackThreadingHTTPServer(("127.0.0.1", 0), handler) as server:
         threading.Thread(target=server.serve_forever, daemon=True).start()
         url = f"http://127.0.0.1:{server.server_port}/heinzel-3.0.0rc1-py3-none-any.whl"
-        installed = mac.updated(f"heinzel @ {url}", "heinzel-clock", "heinzel-dial")
+        with monkeypatch.context() as patch:
+            patch.delenv("UV_OFFLINE")  # it also keeps uv from this server
+            installed = mac.updated(f"heinzel @ {url}", "heinzel-clock", "heinzel-dial")
         before = installed.core_pin()
         assert mac.install() == 0
         server.shutdown()

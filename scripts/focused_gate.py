@@ -671,9 +671,11 @@ def selector_output(log: bytes) -> dict[str, bool]:
         len(found) == len(values)
         and all(value in (b"true", b"false") for _, value in found)
         and keys >= SELECTOR_KEYS
-        and keys <= SELECTOR_KEYS | {"homepage_only", "upgrade", "apple_only", "full_matrix", "apple_build"}
+        and keys
+        <= SELECTOR_KEYS | {"homepage_only", "upgrade", "apple_only", "full_matrix", "apple_build", "plugins_browser"}
         and values.get("homepage_only", True)
         and values.get("apple_only", True)
+        and values.get("plugins_browser", True)
         and values.get("full_matrix", True),
         "missing or ambiguous selector output",
     )
@@ -723,6 +725,7 @@ def selected_pr_inventory(selected: dict[str, bool]) -> dict[str, str]:
     tested = full and core and not site
     upgrade = selected.get("upgrade", True)
     apple_build = selected.get("apple_build", selected["macos_full"])  # printed only when it differs from macos_full
+    plugins_browser = selected.get("plugins_browser", selected["contracts"])  # printed only when it differs
 
     def rule(prefix: str, on: bool, template: str | None = None) -> None:
         names = [name for name in inventory if name.startswith(prefix)]
@@ -760,6 +763,7 @@ def selected_pr_inventory(selected: dict[str, bool]) -> dict[str, str]:
         "Plugin SDK candidate": full,
         "Optional source plugins": full and (selected["plugins"] or selected["contracts"]),
         "Public contract consumers": full and selected["contracts"],
+        "Plugins in the browser": full and plugins_browser,
         "Site tests": site,
     }.items():
         inventory[name] = "success" if on else "skipped"

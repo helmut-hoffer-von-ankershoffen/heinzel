@@ -206,10 +206,10 @@ release depends on it. Candidates are not written back. Their notes live in thei
 
 **Desktop app pre-release per candidate.** The composer (`next_app.py`) makes an `app-vX.Y.ZrcN` pre-release for every
 candidate. It composes the candidate's core with the plugin versions that pass its checks, the same way as for
-stable, and is never Latest. Composition starts when the candidate is published (the commit job has run) and PyPI
-serves its wheel; it is not one of the steps that define "published". A failed composition raises an alarm; the
-candidate stays published and is not withdrawn, and candidate acceptance runs on the core without waiting for the
-`app-v` pre-release. Stable app releases stay as they are.
+stable, and is never Latest. Composition starts when the candidate is published (the commit job has run), beside the
+upload of its wheel to PyPI, and the app is published only once PyPI serves that very wheel; it is not one of the steps
+that define "published". A failed composition raises an alarm; the candidate stays published and is not withdrawn, and
+candidate acceptance runs on the core without waiting for the `app-v` pre-release. Stable app releases stay as they are.
 
 **Publish fans out at the tag, and commits once.** One job builds the wheel at the tag and attests it; its sha256 in
 the attestation is the anchor every later step verifies before it uses the wheel. Then these run together, none
@@ -359,11 +359,11 @@ the final upload (dispatched by the commit job), and default discovery from
 
 **Built today** (`main` `26ba3fa2`, 0.9.89): Dev follows the newest release candidate or stable, and an
 automatic update waits for another installation change (#1230). Publish creates the GitHub release only after all
-Developer ID jobs. `release-tail.yml` uploads to PyPI after the public release, composes only after PyPI serves the
-tag's exact Core wheel, and dispatches TestFlight only after acceptance and only when `HEINZEL_IOS_TESTFLIGHT` is `true`
-(unset; TestFlight has never run). Publish, `pypi.yml` and Release iOS hold no source rule of their own: each runs
-`scripts/pypi_release.py checkout`, which accepts `vX.Y.Z` by the release source rule (steps 2 and 3 are built;
-`vX.Y.ZrcN` is step 4). `release_signing_policy.py` admits Publish at a protected `refs/tags/vX.Y.Z` only on the
+Developer ID jobs. `release-tail.yml` uploads to PyPI after the public release, composes a final only after PyPI
+serves the tag's exact Core wheel (a candidate beside its upload), and dispatches TestFlight only after acceptance and
+only when `HEINZEL_IOS_TESTFLIGHT` is `true` (unset; TestFlight has never run). Publish, `pypi.yml` and Release iOS
+hold no source rule of their own: each runs `scripts/pypi_release.py checkout`, which accepts `vX.Y.Z` by the release
+source rule (steps 2 and 3 are built; `vX.Y.ZrcN` is step 4). `release_signing_policy.py` admits Publish at a protected `refs/tags/vX.Y.Z` only on the
 tag's push, for a release-branch stamp, with the base rule on its parent; Release iOS, which runs on `main`
 without the base rule, takes only a release commit on `main` (`--on-main`); no tag reaches an environment and
 `admit-macos-release` still refuses a tag run until steps 5 and 6. `ci.yml` records a tested

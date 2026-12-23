@@ -10,7 +10,8 @@ from types import SimpleNamespace
 import pytest
 
 from heinzel.kernel import CorePin
-from heinzel.modules.system.plugin._probe import classify, probe_github
+from heinzel.modules.system.plugin._change_guards import _keep_hint
+from heinzel.modules.system.plugin._probe import SIGN_IN_UNREADABLE, classify, probe_github
 from heinzel.modules.system.updater._plugin_releases import PyPIPluginReleases
 from heinzel.modules.system.updater._schedule_policy import plugin_holds
 from heinzel.modules.system.updater._unreadable import KeptPlugins, once_marker, refusal, tidy, unreadable
@@ -195,3 +196,59 @@ def test_the_probe_keeps_home_and_path_for_git(monkeypatch):
     assert env["GIT_ASKPASS"] == ""
     assert env["SSH_ASKPASS"] == ""
     assert env["GIT_TERMINAL_PROMPT"] == "0"
+
+
+NO_SIGN_IN = "fatal: could not read Username for 'https://github.com': terminal prompts disabled"
+CLOSED = f"failed to get: -25308\n{NO_SIGN_IN}"
+CLOSED_MANAGER = f"fatal: Interaction with the Security Server is not allowed. [0xffff9d24]\n{NO_SIGN_IN}"
+
+
+class Session(Runner):
+    """git fails with `stderr`; launchctl names the session, or can't."""
+
+    def __init__(self, stderr, session="Background", code=0):
+        super().__init__(128, stderr)
+        self.session, self.code = session, code
+
+    def run(self, command, *, timeout, env=None, **_):
+        if command[0] == "/bin/launchctl":
+            return subprocess.CompletedProcess(command, self.code, f"{self.session}\n", "")
+        return super().run(command, timeout=timeout, env=env)
+
+
+@pytest.mark.parametrize(("said", "session"), [(NO_SIGN_IN, "Background"), (CLOSED, "Aqua"), (CLOSED_MANAGER, "Aqua")])
+def test_a_sign_in_this_session_cant_read_is_not_called_a_refusal(said, session):
+    reason = probe_github(URL, Session(said, session), "darwin")
+    assert reason == ("this session can't read the GitHub sign-in; run this in the hz app or in a terminal on that Mac")
+
+
+@pytest.mark.parametrize(
+    ("runner", "platform"),
+    [
+        (Session(NO_SIGN_IN, "Aqua"), "darwin"),  # the desktop session, never signed in
+        (Session(NO_SIGN_IN, "", 0), "darwin"),
+        (Session(NO_SIGN_IN, "Background", 1), "darwin"),
+        (Session(NO_SIGN_IN), "linux"),
+        (Session("fatal: Authentication failed for 'https://github.com/a/b/'"), "darwin"),  # read, then refused
+        (Session("remote: Permission denied. 403"), "darwin"),
+    ],
+)
+def test_a_real_refusal_keeps_its_words(runner, platform):
+    assert "GitHub refused access" in probe_github(URL, runner, platform)
+
+
+def test_an_unreadable_sign_in_never_advises_keeping_or_waiting_for_the_network():
+    said = refusal({"heinzel-one": SIGN_IN_UNREADABLE})
+    assert f"Can't read the repository of heinzel-one: {SIGN_IN_UNREADABLE}." in said
+    assert "Nothing was updated." in said
+    assert "hz system keep" not in said
+    assert "network" not in said
+    assert "then Skip" not in said
+
+
+def test_a_failed_uv_run_beside_an_unreadable_sign_in_advises_no_keeping():
+    pin = git_pin("heinzel-one")
+    installation = SimpleNamespace(plugin_pins=lambda: [pin])
+    command = ["uv", "tool", "install", pin.requirement]
+    hint = _keep_hint(installation, lambda _url: SIGN_IN_UNREADABLE, command)
+    assert hint == f"Can't read the repository of heinzel-one: {SIGN_IN_UNREADABLE}."
