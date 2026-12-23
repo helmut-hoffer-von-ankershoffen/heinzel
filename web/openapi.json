@@ -7006,7 +7006,7 @@
         "description": "A credential a module needs: its name and purpose, never a value (ADR 0030).",
         "properties": {
           "command": {
-            "description": "How to store it, e.g. `hz system credential set github token`.",
+            "description": "How to store it, e.g. `hz system credential set token --service github`.",
             "title": "Command",
             "type": "string"
           },
@@ -11128,6 +11128,19 @@
       "InstalledSkill": {
         "description": "A skill copied into an agent's skill directory.",
         "properties": {
+          "kept": {
+            "anyOf": [
+              {
+                "format": "path",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Where your own version of the folder was moved, if it was not as hz made it.",
+            "title": "Kept"
+          },
           "name": {
             "description": "Skill name.",
             "title": "Name",
@@ -17814,7 +17827,7 @@
             "type": "string"
           },
           "note": {
-            "description": "What happens: drafts await `hz inbox`, which isn't built yet; nothing is published.",
+            "description": "What happens: `hz heinzel drafts` shows the drafts; nothing is published.",
             "title": "Note",
             "type": "string"
           },
@@ -34442,8 +34455,22 @@
     },
     "/system/agent/install": {
       "post": {
-        "description": "Copy Heinzelmännchen's skills into each configured agent skill directory.",
+        "description": "Copy Heinzelmännchen's skills into each configured agent skill directory.\n\nA folder of the same name that hz did not make is refused unless `replace` is set.",
         "operationId": "system_agent_install",
+        "parameters": [
+          {
+            "description": "Replace a folder of the same name that hz did not make.",
+            "in": "query",
+            "name": "replace",
+            "required": false,
+            "schema": {
+              "default": false,
+              "description": "Replace a folder of the same name that hz did not make.",
+              "title": "Replace",
+              "type": "boolean"
+            }
+          }
+        ],
         "responses": {
           "200": {
             "content": {
@@ -34458,6 +34485,16 @@
               }
             },
             "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
           }
         },
         "summary": "Copy Heinzelmännchen's skills into each configured agent skill directory.",
@@ -39518,7 +39555,7 @@
     },
     "/system/runner/chat/remove": {
       "post": {
-        "description": "Delete a chat session and everything it holds; returns the sessions left.\n\nRaises:\n    HeinzelError: If there is no such session.",
+        "description": "Delete a chat session and everything it holds; returns the sessions left.\n\nWith `set_aside` nothing is deleted: the chat's folder is moved away, which works for a chat that can't be read.\n\nRaises:\n    HeinzelError: If there is no such session, or it can't be moved.",
         "operationId": "system_runner_chat_remove",
         "parameters": [
           {
@@ -39530,6 +39567,18 @@
               "description": "The chat session's id, from `hz chat list`.",
               "title": "Session",
               "type": "string"
+            }
+          },
+          {
+            "description": "Move a chat that can't be read to `.ID.damaged-DATE` in the chat folder; deletes nothing.",
+            "in": "query",
+            "name": "set_aside",
+            "required": false,
+            "schema": {
+              "default": false,
+              "description": "Move a chat that can't be read to `.ID.damaged-DATE` in the chat folder; deletes nothing.",
+              "title": "Set Aside",
+              "type": "boolean"
             }
           }
         ],

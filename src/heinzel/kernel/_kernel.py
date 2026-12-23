@@ -440,7 +440,7 @@ class Kernel:
         The seam for reads declared by data rather than code, made by the module that compiles jobs: workflow
         contracts' inputs (ADR 0021), playbooks' discovery hints and the approved version of an asset (ADR 0037). The
         module builds a `Requester` of kind `job` from what the data declares and asks here, getting only the read
-        modes it declared and the bound adapter serves. Writes come with approvals (`hz inbox`, ADR 0020), so a
+        modes it declared and the bound adapter serves. Writes come with approvals (ADR 0020), so a
         publishing requester is refused.
 
         Raises:
@@ -461,7 +461,7 @@ class Kernel:
         if requester.publishes:
             msg = (
                 f"{requester.label} publishes; handles for code acting on a requester's behalf are read-only until "
-                f"approvals exist (`hz inbox`, ADR 0020)."
+                f"approvals exist (ADR 0020)."
             )
             raise HeinzelError(msg)
         if pins := [str(r) for r in (*requester.requires, *requester.inherited) if r.adapter]:

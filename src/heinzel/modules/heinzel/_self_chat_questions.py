@@ -58,6 +58,7 @@ from heinzel.kernel.session._self_chat import STATE, SelfChat, SelfChatLedger, p
 from heinzel.modules.heinzel._session_crud import SessionCrud
 from heinzel.modules.heinzel._session_models import QUESTION_ASKED, MessageRequest
 from heinzel.modules.heinzel._user_chat import MAX_TURN_SECONDS
+from heinzel.services.core._durable_state import StateUnreadableError, refused_once
 
 if TYPE_CHECKING:
     from heinzel.modules.heinzel._user_chat import UserChatService
@@ -401,8 +402,12 @@ class QuestionRelay:
         """Keep the chat's thread for its next messages; only a first thread is taken from the adapter."""
         if thread is not None or answer is None or answer.thread is None:
             return thread
-        with self.ledger.locked() as state:
-            return state["threads"].setdefault(session, answer.thread)
+        try:
+            with self.ledger.locked() as state:
+                return state["threads"].setdefault(session, answer.thread)
+        except StateUnreadableError as refused:  # the answer still goes on; the thread is kept at the next question
+            refused_once(refused, self.ledger.path)
+            return answer.thread
 
     def _settle(
         self,

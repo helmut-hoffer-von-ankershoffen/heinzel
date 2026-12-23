@@ -43,6 +43,10 @@ POSTPONE = timedelta(hours=1)
 """How far one click on Postpone moves the apply time."""
 RETRY_AFTER_FAILURE = timedelta(hours=6)
 """The earliest next attempt after a failed one."""
+LONGEST_WAIT = timedelta(hours=24, minutes=5)
+"""The longest wait hz plans itself is a day (`_schedule_slow`), and a clock is put right by minutes; each Postpone
+adds an hour. A time further ahead can't be real: the clock was ahead when it was set, and the plan would otherwise
+wait for that time, a year if need be."""
 DOWNLOAD_RETRY = timedelta(minutes=5)
 """The next attempt after one that couldn't download the update; each in a row doubles it, up to six hours."""
 REST = timedelta(hours=12)
@@ -391,6 +395,7 @@ def step(plan: Plan, now: datetime, *, busy: bool) -> bool:
     """
     if not plan.pending or plan.applying or plan.window_at is None or plan.blocked is not None:
         return False
+    _end_far_waits(plan, now)
     if plan.retry_at is not None and now < plan.retry_at:
         plan.apply_at = None
         return False
@@ -403,6 +408,14 @@ def step(plan: Plan, now: datetime, *, busy: bool) -> bool:
         plan.window_at = now
         return False
     return now >= plan.apply_at
+
+
+def _end_far_waits(plan: Plan, now: datetime) -> None:
+    """A wait until a time beyond `LONGEST_WAIT` ends after the longest real wait, 6 hours."""
+    if plan.retry_at is not None and plan.retry_at - now > LONGEST_WAIT:
+        plan.retry_at = now + RETRY_AFTER_FAILURE
+    if plan.window_at is not None and plan.window_at - now > LONGEST_WAIT + plan.postponements * POSTPONE:
+        plan.window_at = now + RETRY_AFTER_FAILURE
 
 
 def postpone(plan: Plan, now: datetime) -> None:

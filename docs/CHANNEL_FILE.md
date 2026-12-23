@@ -156,7 +156,10 @@ newer of what the file names and Stable, which GitHub's Latest and PyPI vouch fo
 does not read the file.
 
 The highest serial number is kept in the cache folder, one for all keys: a file with one signature cut out is still the
-same old file. Whoever empties the folder can be shown an older file again, but only until that one expires.
+same old file. Whoever empties the folder can be shown an older file again, but only until that one expires. While the
+number can't be read, or is damaged, no file is used and `hz system doctor` says so. Only a person ends that: after damage
+`hz system update` says it, keeps the old note beside the new one and starts again from today's file; a note that can't be
+read may be fine, so it is never put aside, and the message names the file.
 
 **What this does not stop:** a leaked key alone cannot bring in another wheel or Mac app, and neither can write access to
 the releases alone. Someone who has both can bring in another wheel; hz does not check the wheel's build attestation.

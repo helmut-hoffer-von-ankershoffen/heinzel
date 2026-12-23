@@ -22,7 +22,7 @@ from typing import Annotated, Literal
 
 from pydantic import Field
 
-from heinzel import ActionGate, AgentRunner, CurrentUser, HeinzelError, Module, Settings
+from heinzel import ActionGate, AgentRunner, CurrentUser, HeinzelError, Kernel, Module, Settings
 from heinzel.kernel import CheckInChatContextSource, Effort, McpChatSessions
 from heinzel.modules.system.runner._models import RunnerSettings
 from heinzel.modules.system.runner.chat._models import (
@@ -41,8 +41,10 @@ module = Module("chat", "Chat with the agent runner about where you are; it acts
 module.settings(ChatSettings)
 
 
-def _chat_store(settings: Settings, chat: ChatSettings, runner: RunnerSettings, current: CurrentUser) -> ChatStore:
-    return ChatStore(settings, chat, runner, current)
+def _chat_store(
+    settings: Settings, chat: ChatSettings, runner: RunnerSettings, current: CurrentUser, kernel: Kernel
+) -> ChatStore:
+    return ChatStore(settings, chat, runner, current, kernel)
 
 
 def _mcp_chats(store: ChatStore) -> McpChatSessions:
@@ -397,13 +399,22 @@ def sessions(store: ChatStore) -> list[ChatSummary]:
 
 
 @module.operation(read_only=False, heads=HEADS)
-def remove(store: ChatStore, session: Session) -> list[ChatSummary]:
+def remove(
+    store: ChatStore,
+    session: Session,
+    set_aside: Annotated[
+        bool,
+        Field(description="Move a chat that can't be read to `.ID.damaged-DATE` in the chat folder; deletes nothing."),
+    ] = False,
+) -> list[ChatSummary]:
     """Delete a chat session and everything it holds; returns the sessions left.
 
+    With `set_aside` nothing is deleted: the chat's folder is moved away, which works for a chat that can't be read.
+
     Raises:
-        HeinzelError: If there is no such session.
+        HeinzelError: If there is no such session, or it can't be moved.
     """
-    store.remove(session)
+    store.remove(session, set_aside=set_aside)
     return store.sessions()
 
 

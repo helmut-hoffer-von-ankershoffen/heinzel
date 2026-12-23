@@ -49,6 +49,7 @@ from heinzel.modules.system.plugin._setup_models import (
     SetupResult,
     SetupStep,
 )
+from heinzel.services.core._durable_state import load
 
 STATE_FILE = "setup-bindings.json"
 """Under the state directory: the bindings setup wrote, with who recommended them, and the playbooks considered."""
@@ -325,7 +326,7 @@ class SetupService:
 
     def set_by(self) -> dict[str, str]:
         """Which module set each binding setup wrote, by setting key: what Settings shows as `set by acme`."""
-        written = cast("dict[str, dict[str, Any]]", self._state().get("written", {}))
+        written = cast("dict[str, dict[str, Any]]", self._state(for_change=False).get("written", {}))
         return {key: str(entry.get("by")) for key, entry in written.items()}
 
     # Setup as an operation ------------------------------------------------------------------------------------------
@@ -490,15 +491,21 @@ class SetupService:
     def _path(self) -> Path:
         return self._kernel.settings.state_dir / STATE_FILE
 
-    def _state(self) -> dict[str, Any]:
+    def _state(self, *, for_change: bool = True) -> dict[str, Any]:
+        """What setup remembers.
+
+        Before a change that is written back, a file that can't be read refuses it (`StateUnreadableError`):
+        "nothing undone" would let an install set again what the person undid.
+        """
+        if for_change:
+            return load(self._path, "The list of connector choices", _as_state, dict)
         try:
-            loaded: object = json.loads(self._path.read_text(encoding="utf-8"))
+            return _as_state(self._path.read_text(encoding="utf-8"))
         except FileNotFoundError:
             return {}
         except (OSError, ValueError):
             log_event(log, "plugin.bind.unreadable", level=logging.WARNING, path=str(self._path), outcome="error")
             return {}
-        return cast("dict[str, Any]", loaded) if isinstance(loaded, dict) else {}
 
     def _save(self, state: Mapping[str, Any]) -> None:
         self._path.parent.mkdir(parents=True, exist_ok=True, mode=0o700)
@@ -511,6 +518,14 @@ class SetupService:
             with contextlib.suppress(OSError):
                 Path(name).unlink()
             raise
+
+
+def _as_state(text: str) -> dict[str, Any]:
+    loaded: object = json.loads(text)
+    if not isinstance(loaded, dict):
+        msg = "not a table"
+        raise ValueError(msg)  # noqa: TRY004 - read as damage by `load`
+    return cast("dict[str, Any]", loaded)
 
 
 def _version_key(record: ModuleRecord) -> str:

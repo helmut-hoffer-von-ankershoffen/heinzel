@@ -22,8 +22,9 @@ import json
 import os
 import re
 import urllib.error
-from collections.abc import Callable
-from contextlib import suppress
+from collections.abc import Callable, Generator
+from contextlib import contextmanager, suppress
+from contextvars import ContextVar
 from datetime import UTC, datetime, timedelta
 from http import HTTPStatus
 from pathlib import Path
@@ -35,6 +36,7 @@ from pydantic import AfterValidator, AwareDatetime, BaseModel, ConfigDict, Field
 from heinzel._adapter_system import SYSTEM_CLOCK
 from heinzel.kernel import WheelRelease
 from heinzel.modules.system import _channel_keys, _github
+from heinzel.services.core._durable_state import set_aside
 from heinzel.services.install._channels import ChannelFileError, NothingOfferedError, label
 
 REPOSITORY = "helmut-hoffer-von-ankershoffen/heinzel"
@@ -68,6 +70,11 @@ def _exact(version: str) -> str:
         msg = f"{version} is not written as a published version"
         raise ValueError(msg)
     return version
+
+
+type ByHand = Literal["look", "start"]
+_BY_HAND: ContextVar[ByHand | None] = ContextVar("hz_channel_file_by_hand", default=None)
+WHAT = "The note of the last signed release list"
 
 
 type ExactVersion = Annotated[str, AfterValidator(_exact)]
@@ -282,6 +289,19 @@ _ACCEPTED: dict[str, str] = {}
 Services are made anew for each check, so this process keeps them here."""
 
 
+@contextmanager
+def by_hand(how: ByHand) -> Generator[None]:
+    """While a person updates by hand and the note of the serial number can't be read: look at today's file, or start.
+
+    The plan looks and changes no note; the update takes today's file as the new start. Nothing else does either.
+    """
+    held = _BY_HAND.set(how)
+    try:
+        yield
+    finally:
+        _BY_HAND.reset(held)
+
+
 class ChannelFile:
     """Reads the file and remembers the highest serial number seen, so an older file is never used again."""
 
@@ -318,7 +338,7 @@ class ChannelFile:
             if refused is not None:
                 raise refused
             raise problems[-1]
-        if self._seen is not None:
+        if self._seen is not None and _BY_HAND.get() != "look":  # a plan's look is nothing hz goes by
             _LAST[self._seen] = (SYSTEM_CLOCK.monotonic(), usable[-1])
         return usable[-1]
 
@@ -425,14 +445,29 @@ class ChannelFile:
         would let that file pass as the other key's.
 
         Raises:
-            ChannelFileError: If the file is older than one this computer used, or a second one with its number.
+            ChannelFileError: If the file is older than one this computer used, or a second one with its number, or the
+                number can't be read, or is damaged and no person updates by hand (`by_hand`).
         """
         if self._seen is None:
             return
-        highest, known = 0, None
-        with suppress(OSError, ValueError, TypeError, KeyError, RecursionError):  # missing or corrupt: nothing seen
-            kept = json.loads(self._seen.read_text(encoding="utf-8"))
-            highest, known = int(kept["serial"]), kept["sha256"]
+        try:
+            last = self._last()
+        except OSError as exc:  # it may be fine: never put aside
+            raise ChannelFileError(self._closed(exc.strerror or type(exc).__name__)) from exc
+        if last is None:
+            how = _BY_HAND.get()
+            if how == "look":
+                return
+            if how is None:
+                msg = (
+                    "hz can't read which signed release list it used last, so it uses none; `hz system update` starts "
+                    "again from today's"
+                )
+                raise ChannelFileError(msg)
+            if set_aside(self._seen, WHAT) is None:
+                raise ChannelFileError(self._closed("damaged, and it can't be put aside"))
+            last = (0, None)
+        highest, known = last
         if serial < highest:
             msg = f"its serial number {serial} is lower than {highest}, seen before"
             raise ChannelFileError(msg)
@@ -446,6 +481,40 @@ class ChannelFile:
             self._seen.parent.mkdir(parents=True, exist_ok=True)
             partial.write_text(json.dumps({"serial": serial, "sha256": digest}), encoding="utf-8")
             partial.replace(self._seen)
+
+    def _last(self) -> tuple[int, str | None] | None:
+        """The highest serial number seen and its file's digest: zero without a note, None when it is damaged.
+
+        Raises:
+            OSError: If the note is there and can't be read now.
+        """
+        if self._seen is None:
+            return 0, None
+        try:
+            kept = json.loads(self._seen.read_text(encoding="utf-8"))
+            serial, digest = kept["serial"], kept["sha256"]
+            return (serial, digest) if type(serial) is int and isinstance(digest, str) else None
+        except FileNotFoundError:
+            return 0, None
+        except (ValueError, TypeError, KeyError, RecursionError):
+            return None
+
+    def _closed(self, why: str) -> str:
+        shown = str(self._seen).replace(f"{Path.home()}/", "~/", 1)
+        return (
+            f"hz can't read which signed release list it used last ({shown}: {why}), so it uses none. Try again; if "
+            "this stays, make that file and its folder yours again"
+        )
+
+    @property
+    def problem(self) -> str | None:
+        """Why no list is used: `damaged`, which a person's update ends, or words for a note that can't be read now."""
+        if not self._keys:
+            return None
+        try:
+            return None if self._last() is not None else "damaged"
+        except OSError as exc:
+            return self._closed(exc.strerror or type(exc).__name__)
 
 
 def _own_address(timeout: float) -> bytes:

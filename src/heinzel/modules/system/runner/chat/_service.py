@@ -299,7 +299,7 @@ class ChatService:
                 operation="schedule-control",
                 tool="heinzel_schedule_control",
                 arguments=arguments,
-                command="hz heinzel schedule-control",
+                command="Change this Heinzel's schedule",
             )
             self._store.propose(call)  # Trusted review staging; the agent-facing gate cannot stage this action.
             return self._store.load(personal_chat.id)

@@ -105,7 +105,7 @@ does not inherit it.
 | --- | --- | --- | --- |
 | `handle` | `HZ_ORG__HANDLE` | `None` | Your short name in teams, pull requests and contracts: lowercase letters, digits and dashes. Your GitHub login is a good choice. Example: "mira". Never read from a project's hz.toml. |
 | `role` | `HZ_ORG__ROLE` | `None` | What you do on your team, shown in your profile. Choices: engineer, engineering-manager, product-manager, program-manager. Never read from a project's hz.toml. |
-| `timezone` | `HZ_ORG__TIMEZONE` | `None` | Your time zone. The agenda and your default working hours use it. Never read from a project's hz.toml. |
+| `timezone` | `HZ_ORG__TIMEZONE` | `None` | Your time zone. The agenda and your default working hours use it. Example: "Europe/Berlin". Never read from a project's hz.toml. |
 | `working_hours` | `HZ_ORG__WORKING_HOURS` | `(9, 18)` | When your working day starts and ends. In the environment, write them as 09-18. Never read from a project's hz.toml. |
 | `github` | `HZ_ORG__GITHUB` | `None` | Your GitHub login, needed to approve and own contracts in a team. Example: "mira". Never read from a project's hz.toml. |
 | `coding_agent` | `HZ_ORG__CODING_AGENT` | `None` | The coding agent you write drafts with. Choices: claude-code, command, none. Never read from a project's hz.toml. |
@@ -227,7 +227,7 @@ does not inherit it.
 | --- | --- | --- | --- |
 | `session_max_usd` | `HZ_SYSTEM_RUNNER_CHAT__SESSION_MAX_USD` | `2.0` | Stops new messages at the recorded spending limit. Never read from a project's hz.toml. |
 | `keep_days` | `HZ_SYSTEM_RUNNER_CHAT__KEEP_DAYS` | `30` | Runner chats only; personal conversations are excluded. |
-| `keep_sessions` | `HZ_SYSTEM_RUNNER_CHAT__KEEP_SESSIONS` | `50` | Oldest runner chats are removed; personal chats stay. |
+| `keep_sessions` | `HZ_SYSTEM_RUNNER_CHAT__KEEP_SESSIONS` | `50` | Beyond this, chats empty for a day go first, then the oldest; a waiting approval stays. |
 | `tools` | `HZ_SYSTEM_RUNNER_CHAT__TOOLS` | `'everyday'` | Which operations the chat's Heinzel can use: the everyday ones, or all of them. Every tool is included with every message, so fewer make each message cheaper. Choices: everyday, all. Never read from a project's hz.toml. |
 
 ## `[system.skill]`

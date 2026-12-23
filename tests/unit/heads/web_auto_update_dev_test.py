@@ -15,8 +15,10 @@ from packaging.version import Version
 from heinzel import Settings
 from heinzel.heads.web._auto_update import AutoUpdater
 from heinzel.kernel import CorePin, Installation, ReleaseSource, WheelRelease
-from heinzel.modules.system.updater import _schedule_early, _schedule_plan
+from heinzel.modules.system.doctor import unread_note_checks
+from heinzel.modules.system.updater import _schedule_early, _schedule_plan, _schedule_policy
 from heinzel.modules.system.updater._schedule_plan import Plan
+from heinzel.services.core._durable_state import StateUnreadableError
 from heinzel.services.install import _chosen_wheel
 from heinzel.services.install._receipt_pins import RELEASE_WHEEL_PREFIX
 from tests.unit.heads.web_auto_update_test import (
@@ -459,6 +461,58 @@ def test_a_rollback_to_an_earlier_own_wheel_is_still_hzs_own_and_a_chosen_one_en
     assert _chosen_wheel.follows(tmp_path, pin("1.0.2"), "stable")
     (tmp_path / _chosen_wheel.NOTE).write_text("damaged")
     assert not _chosen_wheel.follows(tmp_path, pin("1.0.2"), "stable")  # nobody knows: never undone
+
+
+DAMAGE = [b"damaged", b"[]", b'{"chosen": 5}', b'{"own": "x"}', b"\xff\xfe\x00", b"[" * 99_999]
+
+
+@pytest.mark.parametrize("damage", DAMAGE)
+def test_a_choice_nobody_can_read_stays_a_choice_until_a_person_chooses_again(make_kernel, tmp_path, damage):
+    """The note was then taken for empty: on Beta and Dev hz replaced a release a person had chosen."""
+    made, _, _, kernel = updater(make_kernel, tmp_path, channel="dev")
+    pin = kernel.resolve(Installation).pin = CorePin("url", f"heinzel @ {WHEEL}", ref=WHEEL)
+    state = kernel.settings.state_dir
+    _chosen_wheel.note_chosen(state, WHEEL)
+    assert made.reason() == _schedule_policy.PINNED  # known: chosen
+    note = state / _chosen_wheel.NOTE
+    note.write_bytes(damage)
+    assert made.reason() == _chosen_wheel.UNSURE  # what Settings shows
+    [check] = unread_note_checks(kernel)
+    assert check.name == "chosen release"
+    assert check.fix == f"hz system update; or, to keep this release: hz system update --source {WHEEL}"
+    _chosen_wheel.note_own(state, WHEEL.replace("1.0.0", "1.0.1"))  # another note is written: hz still can't tell
+    assert made.reason() == _chosen_wheel.UNSURE
+    _chosen_wheel.start_again(state, pin)  # as `hz system update` by hand
+    assert made.reason() is None
+    assert unread_note_checks(kernel) == []
+    assert list(note.parent.glob(f"{note.name}.damaged-*"))
+
+
+def test_a_note_that_cannot_be_read_now_is_a_choice_and_is_never_put_aside(make_kernel, tmp_path):
+    made, _, _, kernel = updater(make_kernel, tmp_path, channel="dev")
+    pin = kernel.resolve(Installation).pin = CorePin("url", f"heinzel @ {WHEEL}", ref=WHEEL)
+    note = kernel.settings.state_dir / _chosen_wheel.NOTE
+    note.mkdir(parents=True)  # no file that can be read, for every user
+    assert made.reason() == _chosen_wheel.UNREAD
+    [check] = unread_note_checks(kernel)
+    assert str(note) in check.fix
+    with pytest.raises(StateUnreadableError):
+        _chosen_wheel.start_again(kernel.settings.state_dir, pin)
+    assert note.is_dir()
+    note.rename(note.with_name(f"{note.name}.unreadable"))  # as the doctor says for a list that stays unreadable
+    assert made.reason() == _chosen_wheel.UNSURE  # moved away is not "never written"
+
+
+def test_starting_again_keeps_a_choice_that_is_known(tmp_path):
+    pin = CorePin("url", f"heinzel @ {WHEEL}", ref=WHEEL)
+    _chosen_wheel.note_chosen(tmp_path, WHEEL)
+    _chosen_wheel.start_again(tmp_path, pin)
+    assert not _chosen_wheel.follows(tmp_path, pin, "dev")
+    (tmp_path / _chosen_wheel.NOTE).write_text("damaged")
+    _chosen_wheel.note_chosen(tmp_path, WHEEL)  # chosen after the damage: known again
+    _chosen_wheel.start_again(tmp_path, pin)
+    assert not _chosen_wheel.unsure(tmp_path, pin)
+    assert not _chosen_wheel.follows(tmp_path, pin, "dev")
 
 
 def test_the_message_after_an_update_to_a_build_stays():

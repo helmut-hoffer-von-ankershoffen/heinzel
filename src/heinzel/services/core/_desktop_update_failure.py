@@ -67,8 +67,10 @@ def may_replace_app(app: Path) -> bool:
     """
     try:
         app.lstat()
-    except OSError:
+    except FileNotFoundError:
         return True
+    except OSError:  # it is there, or may be, and this account can't even look at it
+        return False
     try:
         folder = app.parent.lstat()
     except OSError:

@@ -8,6 +8,7 @@ import pytest
 from heinzel import HeinzelError
 from heinzel.kernel import Installation, Prompter, ScriptedPrompter
 from heinzel.kernel._lifecycle_repair import LifecycleRepair, NeedsPersonError, PersonAction, RepairFinding
+from heinzel.modules.system import doctor
 from heinzel.modules.system._repair import Continuity, lifecycle_repair
 from heinzel.modules.system.daemon._service import DaemonService
 from heinzel.modules.system.doctor import _repair_walk
@@ -85,7 +86,7 @@ def test_a_dry_run_only_plans():
 
 def test_without_a_person_only_automatic_fixes_run():
     automatic, confirmed = Part(), Part(automatic=False)
-    steps = Walk(Prompter(), dry_run=False, guided=False).run(
+    steps = Walk(Prompter(), dry_run=False, guided=False, automatic=True).run(
         LifecycleRepair(checks=(("a", automatic.look), ("b", confirmed.look)))
     )
     assert [step.outcome for step in steps] == ["fixed", "needs-you"]
@@ -110,10 +111,33 @@ def test_a_person_step_opens_the_pane_waits_and_the_fix_runs_again(monkeypatch):
     assert (step.outcome, part.applied) == ("fixed", 2)
 
 
+def test_without_a_person_and_without_yes_nothing_is_repaired():
+    """An agent or a script can't be asked: the finding comes back with the two ways to say yes."""
+    part = Part()
+    [step] = Walk(Prompter(), dry_run=False, guided=False).run(LifecycleRepair(checks=(("p", part.look),)))
+    assert (part.applied, step.outcome) == (0, "needs-you")
+    assert step.detail == (
+        "nobody could be asked, so nothing was changed: run `hz system doctor fix` in a terminal, or "
+        "`hz system doctor fix --yes`"
+    )
+
+
+@pytest.mark.parametrize(("arguments", "applied"), [({}, 0), ({"dry_run": True}, 0), ({"yes": True}, 1)])
+def test_the_command_repairs_without_a_terminal_only_with_yes(make_kernel, arguments, applied):
+    part = Part()
+    kernel = make_kernel(builtins=True)
+    kernel.bind(LifecycleRepair, LifecycleRepair(checks=(("p", part.look),)))
+    report = doctor.fix(kernel, Prompter(), **arguments)
+    assert (part.applied, report.guided) == (applied, False)
+    assert doctor._fix_exit_code(report) == (0 if applied or arguments else 1)
+
+
 def test_a_person_step_without_a_person_is_reported():
     person = PersonAction("Turn it on.", PANE)
     part = Part(raises=NeedsPersonError("blocked by policy", person))
-    [step] = Walk(Prompter(), dry_run=False, guided=False).run(LifecycleRepair(checks=(("p", part.look),)))
+    [step] = Walk(Prompter(), dry_run=False, guided=False, automatic=True).run(
+        LifecycleRepair(checks=(("p", part.look),))
+    )
     assert step.outcome == "needs-you"
     assert "blocked by policy" in step.detail
     assert "Turn it on." in step.detail
@@ -131,7 +155,9 @@ def test_a_failed_fix_ends_the_check_with_its_words_for_support():
 
 def test_a_fix_that_does_not_hold_fails_instead_of_looping():
     finding = RepairFinding(check="p", problem="stuck", action="mend", apply=lambda: "did it", automatic=True)
-    [step] = Walk(Prompter(), dry_run=False, guided=False).run(LifecycleRepair(checks=(("p", lambda: finding),)))
+    [step] = Walk(Prompter(), dry_run=False, guided=False, automatic=True).run(
+        LifecycleRepair(checks=(("p", lambda: finding),))
+    )
     assert (step.outcome, step.detail) == ("failed", "the fix did not hold: did it")
 
 
@@ -140,7 +166,7 @@ def test_a_check_that_cannot_look_fails_and_the_next_one_still_runs():
         msg = "fixture inspection failure"
         raise HeinzelError(msg)
 
-    steps = Walk(Prompter(), dry_run=False, guided=False).run(
+    steps = Walk(Prompter(), dry_run=False, guided=False, automatic=True).run(
         LifecycleRepair(checks=(("a", broken), ("b", lambda: None)))
     )
     assert [(s.outcome, s.detail) for s in steps] == [
@@ -157,7 +183,7 @@ def test_a_check_whose_prerequisite_is_not_fixed_is_blocked_by_it():
         checks=(("gates", lambda: gate), ("continuity", lambda: looked.append("c")), ("web", lambda: None)),
         needs={"continuity": ("gates",), "web": ("continuity",)},
     )
-    steps = Walk(Prompter(), dry_run=False, guided=False).run(repair)
+    steps = Walk(Prompter(), dry_run=False, guided=False, automatic=True).run(repair)
     assert [(s.check, s.outcome, s.detail) for s in steps] == [
         ("gates", "needs-you", ""),
         ("continuity", "blocked-by", "gates"),
@@ -336,7 +362,7 @@ def test_a_guided_reinstall_looks_again_after_the_person_is_done(tmp_path, monke
 
 def test_without_a_terminal_the_reinstall_is_reported(tmp_path):
     repair = LifecycleRepair(checks=(("installation continuity", Continuity(tool(tmp_path)).finding),))
-    [step] = Walk(Prompter(), dry_run=False, guided=False).run(repair)
+    [step] = Walk(Prompter(), dry_run=False, guided=False, automatic=True).run(repair)
     assert step.outcome == "needs-you"
     assert "uvx --from heinzel@latest hz-install" in step.detail
 

@@ -7,7 +7,9 @@ import pytest
 from pydantic import model_validator
 
 from heinzel import Config, HeinzelError, Module, ModuleSettings
+from heinzel.kernel import ConfigFile
 from heinzel.modules.system.config import ConfigService
+from heinzel.services.core._config import env_prefix
 
 pytestmark = pytest.mark.unit
 
@@ -108,3 +110,33 @@ def test_an_update_channel_this_hz_does_not_know_is_kept_but_never_written(servi
     assert 'update_channel = "dev"' in path.read_text()
     service.set_many(["hz.update_channel=beta"])
     assert _file(tmp_path)["hz"]["update_channel"] == "beta"
+
+
+class Told(ModuleSettings):
+    """A plugin's rule over two settings, which quotes the one that was there."""
+
+    token: str = ""
+    limit: int = 1
+
+    @model_validator(mode="after")
+    def _fits(self) -> "Told":
+        if self.token and self.limit > 5:
+            msg = f"token {self.token} allows no more than 5"
+            raise ValueError(msg)
+        return self
+
+
+@pytest.mark.parametrize("source", ["file", "variable"])
+def test_a_rule_across_settings_never_shows_the_other_value(make_kernel, tmp_path, monkeypatch, source):
+    monkeypatch.setenv("HZ_CONFIG_HOME", str(tmp_path))
+    module = Module("told", "x")
+    module.settings(Told)
+    file = tmp_path / "config.toml"
+    file.write_text('[told]\ntoken = "tok_marker"\n' if source == "file" else "", encoding="utf-8")
+    if source == "variable":
+        monkeypatch.setenv(f"{env_prefix('told')}TOKEN", "tok_marker")
+    service = ConfigService(make_kernel(told=module, config=Config._read((ConfigFile("user", file),))))
+    with pytest.raises(HeinzelError, match="told would not be valid any more") as caught:
+        service.set("told.limit", "9")
+    assert "tok_marker" not in str(caught.value)
+    service.set("told.limit", "4")

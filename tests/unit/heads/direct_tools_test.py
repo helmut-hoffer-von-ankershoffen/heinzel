@@ -233,7 +233,7 @@ def test_one_table_of_calls_has_the_same_outcome_in_process_and_over_the_chat_pi
     assert proposals[1] == (
         "notes_publish",
         {"title": "Week 44", "pages": 1},
-        "hz notes publish --title 'Week 44' --pages 1",
+        "hz notes publish --pages 1 'Week 44'",
     )
     assert proposals[2][1] == {"tags": ["a", "b"]}
     assert [call[1] for call in proposals[3:6]] == [{"text": '["a"]'}, {"text": '{"a": 1}'}, {"text": "null"}]
@@ -393,7 +393,7 @@ def test_a_heinzel_turn_on_an_in_process_runner_starts_no_hz_mcp_process(kernel,
     [call] = kernel.resolve(ActionGate).calls
     assert (call.session, call.tool, call.arguments) == (session, "notes_publish", {"title": "Week 43", "pages": 1})
     assert json.loads(runner.returned[0]) == {"name": "Mira", "email": "[email]"}
-    assert runner.returned[1].startswith("Not run: `hz notes publish --title 'Week 43' --pages 1`")
+    assert runner.returned[1].startswith("Not run: `hz notes publish --pages 1 'Week 43'`")
     assert answered.messages[-1].text == "Done."
     assert answered.messages[-1].tools == {"mcp__hz__notes_owner": 1, "mcp__hz__notes_publish": 1}
 

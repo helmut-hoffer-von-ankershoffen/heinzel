@@ -1,8 +1,11 @@
 """The continuity record and pending marker of an owned uv tool, kept across an install that recreates it (ADR 0108)."""
 
+import errno
 import os
 import stat
 from pathlib import Path
+
+from heinzel.spec._errors import HeinzelError
 
 RECORD = ".heinzel-startup-state"
 PENDING = ".heinzel-startup-pending"
@@ -10,27 +13,49 @@ FLAGS = os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK
 DIRECTORY = FLAGS | os.O_DIRECTORY
 
 
+class RecordUnreadableError(HeinzelError):
+    """The continuity record or its folder can't be read now: the install is not started."""
+
+    def __init__(self, path: Path, error: OSError) -> None:
+        """Say which path and why."""
+        super().__init__(
+            f"{path} can't be read now ({error.strerror or type(error).__name__}); the update was not started."
+        )
+
+
 def kept_records(prefix: Path) -> dict[str, bytes]:
     """The continuity record and pending marker as they are, so an install that recreates the tool keeps them.
 
     uv recreates the tool folder when the interpreter changes, which deletes both. Only private regular files of this
-    user are read; anything else is left out, so it is never written back.
+    user are read; anything else is left out, so it is never written back. Only a missing file is left out for being
+    missing: any other failed open or read stops before uv starts, as the record would be gone for good.
+
+    Raises:
+        RecordUnreadableError: If the folder or a record can't be read now.
     """
     kept: dict[str, bytes] = {}
     try:
         directory = os.open(prefix, DIRECTORY)
-    except OSError:
+    except FileNotFoundError:
         return kept
+    except OSError as error:
+        raise RecordUnreadableError(prefix, error) from error
     try:
         for name in (RECORD, PENDING):
             try:
                 fd = os.open(name, FLAGS, dir_fd=directory)
-            except OSError:
+            except FileNotFoundError:
                 continue
+            except OSError as error:
+                if error.errno in {errno.ELOOP, errno.ENXIO}:
+                    continue  # a link or a pipe is no record: left out, never written back
+                raise RecordUnreadableError(prefix / name, error) from error
             try:
                 info = os.fstat(fd)
                 if stat.S_ISREG(info.st_mode) and info.st_uid == os.getuid() and not info.st_mode & 0o077:
                     kept[name] = os.read(fd, 4096)
+            except OSError as error:
+                raise RecordUnreadableError(prefix / name, error) from error
             finally:
                 os.close(fd)
     finally:

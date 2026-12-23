@@ -28,8 +28,10 @@ from pathlib import Path
 from typing import Any, cast
 
 import platformdirs
+from pydantic import ValidationError
 from pydantic_settings import EnvSettingsSource
 
+from heinzel.services.core._refused_value import without_value
 from heinzel.spec._config import (
     APP_NAME,
     FILENAME,
@@ -60,6 +62,15 @@ def _working_directory() -> Path:
         return Path.home()
 
 
+def settings_of[S: ModuleSettings](model: type[S], table: Mapping[str, Any], prefix: str) -> S:
+    """`model` from a table of a file and the variables with `prefix`; a refusal of this one quotes the value."""
+    token = section_values.set(table)
+    try:
+        return model(_env_prefix=prefix)  # pyright: ignore[reportCallIssue] - pydantic-settings init option
+    finally:
+        section_values.reset(token)
+
+
 def env_prefix(section: str) -> str:
     """Environment variable prefix of a section: `HZ_` for the kernel, `HZ_<MODULE>__` for modules."""
     if section == KERNEL_SECTION:
@@ -83,7 +94,7 @@ class Config:
         """Find and merge the configuration files for the working directory; the home directory when that is gone.
 
         Raises:
-            HeinzelError: If a configuration file is not valid TOML.
+            HeinzelError: If a configuration file can't be read or is not valid TOML.
         """
         find = cast("Callable[[Path], tuple[ConfigFile, ...]]", _published("config_files", config_files))
         return cls._read(find(cwd or _working_directory()))
@@ -94,7 +105,7 @@ class Config:
         A configuration none of whose files exists (one built in code, as tests do) is kept as it is.
 
         Raises:
-            HeinzelError: If a configuration file is not valid TOML.
+            HeinzelError: If a configuration file can't be read or is not valid TOML.
         """
         return self._read(self.files) if any(file.exists for file in self.files) else self
 
@@ -106,8 +117,11 @@ class Config:
             if file.exists:
                 try:
                     content = tomllib.loads(file.path.read_bytes().decode())  # bytes: no newline translation
-                except tomllib.TOMLDecodeError as exc:
-                    msg = f"{file.path} is not valid TOML: {exc}"
+                except (tomllib.TOMLDecodeError, UnicodeDecodeError) as exc:
+                    msg = f"{file.path} is not valid TOML: {exc}. Correct it in a text editor."
+                    raise HeinzelError(msg) from exc
+                except OSError as exc:
+                    msg = f"{file.path} can't be read: {exc.strerror}. Make it readable for your user."
                     raise HeinzelError(msg) from exc
                 layers.append((file, content))
                 merge_tables(data, content)
@@ -137,6 +151,9 @@ class Config:
         Fields in `model.ignored_in_project` ignore what a project file sets and keep the other files' values. With
         `renamed_from`, the section's old name, the old table and its `HZ_<OLD>__*` variables fill in every key the
         new ones don't set, for the one release a renamed module reads both (ADR 0051).
+
+        Raises:
+            ValidationError: If a value is wrong; it says which and why, never the value (`_refused_value`).
         """
         table = self._trusted(model, section)
         if renamed_from is not None:
@@ -145,11 +162,11 @@ class Config:
             )
             # Keyed by field, so `retention-days` in the new table overrides `retention_days` from the old one.
             table = {field_name(k): v for k, v in legacy.items()} | {field_name(k): v for k, v in table.items()}
-        token = section_values.set(table)
         try:
-            return model(_env_prefix=env_prefix(section))  # pyright: ignore[reportCallIssue] - pydantic-settings init option
-        finally:
-            section_values.reset(token)
+            return settings_of(model, table, env_prefix(section))
+        except ValidationError as problem:
+            refused = without_value(problem, model.model_fields)
+        raise refused  # outside the handler, so that no traceback leads to the first one
 
     def renamed_keys(self, model: type[ModuleSettings], renamed_from: str) -> list[str]:
         """What still sets `model`'s settings under a renamed section: `old.key` in a file, `HZ_OLD__KEY` variables."""

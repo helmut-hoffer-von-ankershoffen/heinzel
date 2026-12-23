@@ -219,7 +219,7 @@ def test_explicit_removal_survives_refresh_until_explicit_add(tmp_path):
     history = tmp_path / "plugins.jsonl"
     history.write_text(
         '{"action":"remove","distribution":"heinzel_unforeseen"}\n'
-        'malformed\n[]\n{"action":"disable","distribution":"heinzel-unforeseen"}'
+        '[]\n{"action":"disable","distribution":"heinzel-unforeseen"}'
     )
     assert install.excluded_plugins(history) == {"heinzel-unforeseen"}
     with history.open("a") as handle:

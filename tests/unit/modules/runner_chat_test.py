@@ -324,7 +324,7 @@ def test_a_declined_action_never_runs(service, store, seen):
     service.send(Recorder(store, propose=[call()]), chat.id, "Tag weekly", None)  # type: ignore[arg-type]
     declined = service.decline(chat.id, "a1")
     assert declined.actions[0].status == "declined"
-    assert declined.messages[-1].text == "Declined `hz notes tag --name weekly --weight 2`."
+    assert declined.messages[-1].text == "Declined `notes.tag name=weekly weight=2`."
     with pytest.raises(HeinzelError, match="declined already"):
         service.confirm(chat.id, "a1")
     assert seen == []
@@ -491,7 +491,7 @@ def test_what_the_person_reads_is_built_from_what_runs_and_only_parameters_run(s
     )
     store.propose(forged)
     shown = store.load(chat.id).actions[0].command
-    assert shown == "hz notes count --times 3 --kernel 'not the kernel'"
+    assert shown == "notes.count times=3 kernel='not the kernel'"
     service.confirm(chat.id, "a1")
     assert seen == [{"kernel": "Kernel", "times": 3}]  # the injected kernel, never the forged argument
 
@@ -603,3 +603,62 @@ def test_an_address_at_a_cut_is_redacted_before_the_cut():
     cut = transcript([ChatMessage(role="assistant", text=text, at=now())])
     assert "alice" not in cut
     assert "[email]" in cut
+
+
+def _aged(store: ChatStore, chat_id: str, seconds_ago: float) -> None:
+    moment = time.time() - seconds_ago
+    os.utime(store.root / chat_id / "session.json", (moment, moment))
+
+
+def test_a_chat_with_an_action_that_waits_is_never_removed_for_the_count(settings):
+    store = ChatStore(settings, ChatSettings(keep_sessions=3), RunnerSettings())
+    waiting = store.create(None)
+    store.propose(replace(call(), session=waiting.id))  # type: ignore[arg-type]
+    _aged(store, waiting.id, 10_000)
+    for _ in range(50):  # `hz chat` opened fifty times without a word; each one makes its own clean-up
+        store.create(None)
+    assert len(store.load(waiting.id).pending) == 1
+    assert len(store.sessions()) == 3
+
+
+def test_empty_chats_go_before_an_older_chat_with_something_in_it(settings):
+    store = ChatStore(settings, ChatSettings(keep_sessions=2), RunnerSettings())
+    talked = store.create(None)
+    talked.messages = [ChatMessage(role="user", text="what is open today?", at=now())]
+    store.save(talked)
+    _aged(store, talked.id, 10_000)
+    for _ in range(5):
+        _aged(store, store.create(None).id, 2 * 86400)  # empty for a day: a chat nobody came back to
+    store.create(None)
+    assert talked.id in {s.id for s in store.sessions()}
+    assert len(store.sessions()) == 2
+
+
+def test_an_empty_chat_just_opened_in_another_window_is_not_removed_by_the_next_one(settings):
+    store = ChatStore(settings, ChatSettings(keep_sessions=5), RunnerSettings())
+    for index in range(5):
+        used = store.create(None)
+        used.messages = [ChatMessage(role="user", text=f"question {index}", at=now())]
+        store.save(used)
+    window_one = store.create(None)  # nothing said yet
+    window_two = store.create(None)
+    assert {window_one.id, window_two.id} <= {s.id for s in store.sessions()}
+    assert store.load(window_one.id).id == window_one.id  # base: "There is no chat session"
+
+
+def test_the_chat_just_made_is_never_the_one_removed(settings):
+    store = ChatStore(settings, ChatSettings(keep_sessions=1), RunnerSettings())
+    first = store.create(None)
+    first.messages = [ChatMessage(role="user", text="hello", at=now())]
+    store.save(first)
+    second = store.create(None)  # over the count, and empty: the older chat with a message goes, not this one
+    assert [s.id for s in store.sessions()] == [second.id]
+
+
+def test_a_chat_with_an_action_that_waits_is_not_removed_for_its_age_either(settings):
+    store = ChatStore(settings, ChatSettings(keep_days=1), RunnerSettings())
+    waiting = store.create(None)
+    store.propose(replace(call(), session=waiting.id))  # type: ignore[arg-type]
+    _aged(store, waiting.id, 3 * 86400)
+    assert store.prune() == []
+    assert store.load(waiting.id).id == waiting.id

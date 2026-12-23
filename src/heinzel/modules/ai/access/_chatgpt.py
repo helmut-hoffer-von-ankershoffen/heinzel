@@ -168,6 +168,11 @@ def host_id(root: Path) -> str:
 
 
 def _verify_web_identity(credentials: OpenAIChatGPTCredentials, nonce: str) -> None:
+    """Refuse a sign-in unless OpenAI signed its identity for this client and this very attempt.
+
+    Raises:
+        HeinzelError: If it is missing, not proven, or for another attempt.
+    """
     # Pydantic AI validates the claims and returning account, but trusts the direct TLS exchange for the signature.
     # OpenAI's public-client guide calls for checking the signature against its published JWKS as well.
     import jwt  # noqa: PLC0415 - only needed after an interactive sign-in
@@ -177,15 +182,19 @@ def _verify_web_identity(credentials: OpenAIChatGPTCredentials, nonce: str) -> N
         msg = "OpenAI did not return a ChatGPT identity."
         raise HeinzelError(msg)
     keys = jwt.PyJWKClient(f"{ISSUER}/.well-known/jwks.json", timeout=5)
-    key = keys.get_signing_key_from_jwt(token)
-    claims = jwt.decode(
-        token,
-        key,
-        algorithms=["RS256"],
-        audience=credentials.client_id,
-        issuer=ISSUER,
-        options={"require": ["iss", "aud", "exp", "sub", "nonce"]},
-    )
+    try:
+        key = keys.get_signing_key_from_jwt(token)
+        claims = jwt.decode(
+            token,
+            key,
+            algorithms=["RS256"],
+            audience=credentials.client_id,
+            issuer=ISSUER,
+            options={"require": ["iss", "aud", "exp", "sub", "nonce"]},
+        )
+    except jwt.PyJWTError as exc:  # forged, expired, for someone else, or OpenAI's keys can't be read
+        msg = f"OpenAI's answer does not prove a ChatGPT identity ({type(exc).__name__})."
+        raise HeinzelError(msg) from None
     if claims["nonce"] != nonce:
         msg = "OpenAI returned an identity for another sign-in attempt."
         raise HeinzelError(msg)

@@ -276,7 +276,7 @@ def test_claude_code_missing_is_not_installed():
     found = ClaudeCodeAccess(RunnerSettings(), which=lambda _: None).status()
     assert (found.installed, found.fix.startswith("Install Claude Code")) == (False, True)
     assert "`hz ai access list`" in found.fix
-    assert "`hz ai access use`" in found.fix
+    assert "`hz ai access use NAME`" in found.fix
     assert not ClaudeCodeAccess(RunnerSettings(), which=lambda _: None).test().ok
 
 

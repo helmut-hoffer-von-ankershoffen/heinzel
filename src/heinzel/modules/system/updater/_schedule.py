@@ -263,11 +263,10 @@ class Schedule(ScheduleCalm, ScheduleCore, SchedulePluginNews, ScheduleReload):
         """Why this installation can't update itself; None when it can, also from a release wheel hz itself chose."""
         if self._restart is None:
             return "This server can't restart itself, so it can't update itself."
-        if _chosen_wheel.follows(
-            self._kernel.settings.state_dir, self._kernel.resolve(Installation).core_pin(), channel
-        ):
+        state, pin = self._kernel.settings.state_dir, self._kernel.resolve(Installation).core_pin()
+        if _chosen_wheel.follows(state, pin, channel) or self._follows_releases():
             return None
-        return None if self._follows_releases() else PINNED
+        return _chosen_wheel.unsure(state, pin) or PINNED
 
     def _follows_releases(self) -> bool:
         """Whether hz follows release tags or the package index: the installations `system.apply-announced` holds."""

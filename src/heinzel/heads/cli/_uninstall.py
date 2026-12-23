@@ -14,6 +14,7 @@ from pathlib import Path
 
 from heinzel import __version__
 from heinzel.kernel import Config, HeinzelError, OfflineUninstall, Settings, boot
+from heinzel.services.core._config_problem import at_start
 from heinzel.services.install._reinstall_advice import LATEST_COMMAND, reinstall_advice, reinstall_command
 
 REMOVED = (
@@ -161,8 +162,8 @@ def _parser() -> argparse.ArgumentParser:
 def _read_plan() -> tuple[Plan | None, str]:
     try:
         return plan(), ""
-    except (HeinzelError, OSError, ValueError) as error:
-        return None, str(error)
+    except (HeinzelError, OSError, ValueError) as error:  # a wrong setting too: named, without its value
+        return None, " ".join(at_start(error))
 
 
 def _dry_run(found: Plan | None, problem: str, *, as_json: bool) -> int:

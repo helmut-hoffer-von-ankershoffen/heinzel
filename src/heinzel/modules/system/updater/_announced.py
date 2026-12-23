@@ -65,6 +65,10 @@ def environment_versions(prefix: Path) -> dict[str, str]:
     return dict(sorted(found.items()))
 
 
+CORE_REQUIREMENT = re.compile(r"\s*heinzel(?![\w.-]*\w)", re.IGNORECASE)
+"""A requirement line about hz itself, not about a plugin such as `heinzel-slack`, also one that can't be parsed."""
+
+
 def installed_distribution(prefix: Path, name: str) -> importlib.metadata.Distribution | None:
     """The plugin `name` as installed in the tool folder, from metadata on disk."""
     paths = [str(path) for path in prefix.glob("lib/python*/site-packages")]
@@ -115,6 +119,8 @@ def allows_core(prefix: Path, name: str, version: str) -> bool:
         try:
             requirement = Requirement(line)
         except InvalidRequirement:
+            if CORE_REQUIREMENT.match(line):
+                return False  # it says something about hz that nobody can read
             continue
         if requirement.name.lower() == "heinzel" and requirement.marker is None:
             return requirement.specifier.contains(version, prereleases=True)

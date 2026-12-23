@@ -144,6 +144,7 @@ from heinzel.modules.system.daemon._units import (
     SYSTEMD_NAME,
     check_interval,
 )
+from heinzel.services.core._config_problem import in_words
 
 if TYPE_CHECKING:
     import threading
@@ -1597,13 +1598,12 @@ class DaemonService(_Quiescence, _HandoverRequest, _Removal, _Resident, _UnitPla
     def _jobs(self) -> list[Job]:
         declared = [(record.qualname, let) for record, let in self._kernel.lets(JobLet)]
         # Jobs compiled from data, such as workflow contracts (ADR 0021), compiled afresh on every call.
-        self.compile_error = None
+        self.compile_error, compiled = None, list[tuple[str, JobLet]]()
         try:
             compiled = self._kernel.compiled_jobs()
         except Exception as exc:
-            self.compile_error = describe(exc)
+            self.compile_error = str(exc) if isinstance(exc, HeinzelError) else in_words(exc, self._kernel)
             logger.exception("compiling jobs failed; running the declared jobs only")
-            compiled = []
         return [
             Job(id=f"{module}:{let.name}", let=let)
             for module, let in (*declared, *compiled)

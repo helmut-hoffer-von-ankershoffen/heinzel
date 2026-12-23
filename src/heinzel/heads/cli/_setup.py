@@ -31,6 +31,7 @@ from heinzel.heads.cli._journey import SetupState, answers_toml, load_answers
 from heinzel.heads.cli._render import TerminalSafe, message, terminal_safe
 from heinzel.heads.cli._update import print_notice
 from heinzel.kernel import (
+    FILENAME,
     SETUP_PHASES,
     Config,
     CredentialLet,
@@ -49,7 +50,9 @@ from heinzel.kernel import (
     SettingsLet,
     SetupLet,
     toml_value,
+    user_config_dir,
 )
+from heinzel.services.core._config_problem import in_words
 
 if TYPE_CHECKING:
     from heinzel.kernel import _head_view
@@ -107,7 +110,7 @@ class ConsolePrompter(Prompter):
         except EOFError:
             raise KeyboardInterrupt from None
         except getpass.GetPassWarning as exc:
-            msg = "The terminal can't hide what you type, so the secret wasn't read; use `hz system credential set`."
+            msg = "The terminal can't hide what you type, so nothing was read; use `hz system credential set NAME`."
             raise HeinzelError(msg) from exc
 
     def show(self, renderable: object) -> None:
@@ -291,7 +294,8 @@ class Runner:
             outcome = self._ask_and_run(record, let, offer_skip=offer_skip)
         except ValidationError as exc:
             # The module's settings in a file or HZ_* variable are invalid, so neither its step nor its check can run.
-            detail = f"its configuration is invalid: {invalid(exc)}{self._reset_hint(record, exc)}"
+            told = in_words(exc, self.kernel)
+            detail = f"its configuration is invalid: {told}{self._reset_hint(record, exc, told)}"
         except (HeinzelError, OSError) as exc:
             detail = str(exc)
         except (KeyboardInterrupt, ScriptExhausted):
@@ -349,12 +353,13 @@ class Runner:
             self.prompter.say(f"  Nothing was installed. To install: {command}")
         return True, unmet
 
-    def _reset_hint(self, record: ModuleRecord, exc: ValidationError) -> str:
-        """How to reset the invalid setting, when it is one of the module's own."""
+    def _reset_hint(self, record: ModuleRecord, exc: ValidationError, told: str) -> str:
+        """How to reset the invalid setting, when it is one of the module's own and the user's file sets it."""
         models = [let.model for owner, let in self.kernel.lets(SettingsLet) if owner.qualname == record.qualname]
         location = exc.errors()[0]["loc"]
-        if location and any(model.__name__ == exc.title for model in models):
-            return f"; `hz system config unset {record.qualname}.{location[0]}` resets it, then run setup again"
+        own = any(model.__name__ == exc.title for model in models)
+        if location and own and f"in {user_config_dir() / FILENAME}." in told:
+            return f" `hz system config unset {record.qualname}.{location[0]}` resets it; then run setup again"
         return ""
 
     def _ask_and_run(self, record: ModuleRecord, let: SetupLet, *, offer_skip: bool) -> Outcome:
@@ -400,13 +405,6 @@ class Runner:
                 f"{check.requirement.name} ({check.detail})" for check in unmet
             )
             raise HeinzelError(msg)
-
-
-def invalid(exc: ValidationError) -> str:
-    """The first problem of invalid settings, and where to look for it."""
-    error = exc.errors()[0]
-    where = ".".join(map(str, error["loc"])) or "input"
-    return f"{exc.title} {where}: {error['msg']}. `hz system config show` lists the files and variables it comes from"
 
 
 def summary(results: list[StepResult]) -> Table:
@@ -718,7 +716,8 @@ class SetupCommands:
         try:
             yield
         except ValidationError as exc:
-            self.err_console.print(message("Configuration error:", invalid(exc)), highlight=False, soft_wrap=True)
+            told = in_words(exc, self.kernel)
+            self.err_console.print(message("Configuration error:", told), highlight=False, soft_wrap=True)
             raise typer.Exit(code=1) from exc
         except (HeinzelError, OSError) as exc:
             self.err_console.print(message("Error:", str(exc)), highlight=False, soft_wrap=True)

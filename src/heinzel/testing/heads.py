@@ -365,6 +365,25 @@ def operate(head: Head, kernel: HeadKernel, operation: str, /, **arguments: obje
     return _http(head, kernel, item, arguments)
 
 
+def command_tree(kernel: HeadKernel) -> Any:  # noqa: ANN401 - Typer's own click, which it names nowhere
+    """The whole command line of `kernel` as it is parsed, for a test about the commands themselves; runs none."""
+    from typer.main import get_command  # noqa: PLC0415 - load only the selected transport
+
+    from heinzel.heads.cli import build  # noqa: PLC0415 - load only the selected transport
+
+    return get_command(build(kernel))
+
+
+def typed(kernel: HeadKernel, words: Sequence[str], answers: str = "") -> Outcome:
+    """What a person sees who types `hz` and these words, and then `answers`: any text, no JSON is expected."""
+    from typer.testing import CliRunner  # noqa: PLC0415 - load only the selected transport
+
+    from heinzel.heads.cli import build  # noqa: PLC0415 - load only the selected transport
+
+    result = CliRunner().invoke(build(kernel), list(words), input=answers)
+    return Outcome(result.exit_code, None, "cli" if result.exit_code else None, result.output)
+
+
 def _cli(kernel: HeadKernel, item: Exposed, arguments: Mapping[str, object]) -> Outcome:
     from typer.testing import CliRunner  # noqa: PLC0415 - load only the selected transport
 

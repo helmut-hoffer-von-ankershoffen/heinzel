@@ -39,7 +39,7 @@ log = logging.getLogger(_PUBLISHED_MODULE)
 
 
 def command_line(item: Exposed, arguments: Mapping[str, Any]) -> str:
-    """The call as the person would type it: `hz system config set --key a.b --value 1`."""
+    """The call with each argument by its name, for the log; `whole_command` is what a person can type."""
     return _tool_presentation.command_words(item.path, arguments, dumps=json.dumps, quote=shlex.quote)
 
 

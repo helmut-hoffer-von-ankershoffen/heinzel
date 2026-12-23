@@ -693,6 +693,7 @@ $ hz chat remove [OPTIONS] {session}
 
 **Options**:
 
+* `--set-aside / --no-set-aside`: Move a chat that can&#x27;t be read to `.ID.damaged-DATE` in the chat folder; deletes nothing.  [default: no-set-aside]
 * `--format <text|json>`: Output format; defaults to the output_format setting (HZ_OUTPUT_FORMAT), which is text.
 * `--json`: Shorthand for --format json, for scripts and agents.
 * `--help`: Show this message and exit.
@@ -2298,6 +2299,7 @@ $ hz system agent install [OPTIONS]
 
 **Options**:
 
+* `--replace / --no-replace`: Replace a folder of the same name that hz did not make.  [default: no-replace]
 * `--format <text|json>`: Output format; defaults to the output_format setting (HZ_OUTPUT_FORMAT), which is text.
 * `--json`: Shorthand for --format json, for scripts and agents.
 * `--help`: Show this message and exit.
@@ -3548,12 +3550,15 @@ Keep a plugin from git at its installed version in every update, or undo that wi
 **Usage**:
 
 ```console
-$ hz system keep [OPTIONS]
+$ hz system keep [OPTIONS] [plugin]
 ```
+
+**Arguments**:
+
+* `plugin <str>`: The plugin from git to keep as installed; without it, lists the kept ones.
 
 **Options**:
 
-* `--plugin <str>`: The plugin from git to keep as installed; without it, lists the kept ones.
 * `--undo / --no-undo`: Let the plugin update again.  [default: no-undo]
 * `--format <text|json>`: Output format; defaults to the output_format setting (HZ_OUTPUT_FORMAT), which is text.
 * `--json`: Shorthand for --format json, for scripts and agents.
