@@ -338,11 +338,11 @@ def _load() -> float | None:
         return None
 
 
-_LINK = re.compile(r"http://127\.0\.0\.1:\d+/\S*#\S+(?=\s)")
+_LINK = re.compile(re.escape("http://127.0.0.1:") + r"\d+/\S*#\S+(?=\s)")
 """The session link, once it is there to its end: half a token would get a refusal, and that a verdict."""
 _CALL = re.compile(r'\s+File "[^"]*/heinzel/((?:\w+/)*\w+)\.py", line (\d{1,6})(?:, in |$)')
 _ANY_CALL = re.compile(r'\s+File "')
-_TYPE = re.compile(r"(?:[A-Za-z_]\w*\.)*([A-Za-z_]\w{0,60})(?::|\s*$)")
+_TYPE = re.compile(r"(?:[A-Za-z_]\w*\.)*([A-Za-z_]\w{0,60})(?::|(?:\s*$))")
 _NUMBER = re.compile(r"\[Errno (\d{1,3})\]")
 SCARCE = frozenset(
     ["MemoryError", "TimeoutError", "TimeoutExpired", "EAGAIN", "EDQUOT", "EMFILE", "ENFILE", "ENOMEM", "ENOSPC"]

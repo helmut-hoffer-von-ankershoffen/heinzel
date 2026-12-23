@@ -320,7 +320,8 @@ def test_real_uv_updates_and_puts_back_while_processes_keep_importing_from_the_t
         try:
             assert one.stdout.readline() == two.stdout.readline() == "compiling\n"
             for _ in range(3):
-                assert tool.rollback_identity() == tool.rollback_identity()
+                before = tool.rollback_identity()
+                assert tool.rollback_identity() == before
             uv = tool._runner
 
             def alone(command, environment=None):

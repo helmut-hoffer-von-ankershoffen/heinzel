@@ -5,12 +5,14 @@ background priority with a load of 45, where a trial had 90. These trials run on
 """
 
 import signal
+from typing import get_args
 
 import pytest
 
-from heinzel._testing_fakes import FakeClock
-from heinzel.modules.system._trial_start import TrialStart
+from heinzel._testing_fakes import FakeClock, fake_installer
+from heinzel.modules.system._trial_start import TrialOutcome, TrialStart
 from heinzel.modules.system.updater import _trial
+from heinzel.modules.system.updater._announced import Announcement
 from heinzel.modules.system.updater._trial import known_failure, put_back_message, trial_reason
 
 pytestmark = pytest.mark.unit
@@ -238,3 +240,15 @@ def test_every_outcome_has_its_words():
     said = [trial_reason("9.9.9", TrialStart(outcome=outcome, seconds=130.0)) for outcome in outcomes]
     assert len(set(said)) == len(outcomes)
     assert all(line.startswith("hz 9.9.9 ") and not line.endswith(".") for line in said)
+
+
+@pytest.mark.parametrize("outcome", get_args(TrialOutcome))
+def test_the_fake_installer_of_the_browser_test_takes_every_answer_a_trial_gives(tmp_path, outcome):
+    """Only the end-to-end test of an automatic update uses it, in a lane of its own that no focused run includes."""
+    news, trial = Announcement(core="99.0.0", plugins={}), TrialStart(outcome=outcome)
+    install = fake_installer(tmp_path / "applied")
+    result = install(object(), news, folder=tmp_path, trial=lambda _version: trial)
+    assert (result.updated, result.restored) == (outcome == "started", outcome != "started")
+    assert result.refused is trial.broken
+    assert result.trial == trial
+    assert (tmp_path / "applied").read_text() == "fake update applied: 99.0.0 {}\n"
