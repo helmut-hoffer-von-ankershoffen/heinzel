@@ -15,7 +15,7 @@ Germany
 ## Contact
 
 Email: [helmut@heinzel.team](mailto:helmut@heinzel.team)<br>
-Website: [Helmut Hoffer von Ankershoffen](https://helmut.hoffer-von-ankershoffen.me)
+Website: [Helmut Hoffer von Ankershoffen](https://helmut.hoffer-von-ankershoffen.me/){ rel="me author" }
 
 ## Licence and content
 
