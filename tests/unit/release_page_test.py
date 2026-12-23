@@ -51,8 +51,9 @@ class GitHub:
 
     def __init__(self, monkeypatch, releases, *, rejected=(), channel_file=None, refuse=()):
         self.releases, self.rejected, self.refuse, self.quota = releases, set(rejected), set(refuse), True
-        self.channel_file, self.writes, self.waited, self.asked, self.tails = channel_file, [], [], [], []
+        self.channel_file, self.writes, self.waited, self.asked, self.runs = channel_file, [], [], [], {}
         monkeypatch.delenv("CHANNEL_FILE", raising=False)
+        monkeypatch.delenv("STARTED_BY", raising=False)
         monkeypatch.setattr(page.chain, "get", self.get)
         monkeypatch.setattr(page.chain, "run", self.run)
         monkeypatch.setattr(page.chain, "fetch", self.fetch)
@@ -75,8 +76,9 @@ class GitHub:
     def get(self, path):
         if path == "releases/tags/channels":
             return None if self.channel_file is None else {"tag_name": "channels"}
-        if path.startswith("actions/workflows/release-tail.yml/runs"):
-            return {"workflow_runs": self.tails}
+        if path.startswith("actions/workflows/"):
+            assert path.endswith("/runs?per_page=100")
+            return {"workflow_runs": self.runs.get(path.split("/")[2], [])}
         if path.startswith("releases?per_page=100"):
             number = int(path.rpartition("&page=")[2] or 1) if "&page=" in path else 1
             listed = sorted(self.releases, key=lambda r: not r["draft"])  # drafts first, as for every writer
@@ -189,13 +191,52 @@ def test_what_the_channel_file_names_and_what_is_in_its_tail_stays_public(monkey
         "earlier": [{"version": "0.9.99rc11"}, {"version": "0.9.99rc10"}],
     }
     hub = GitHub(monkeypatch, candidates(38, 30) + stables(20), channel_file=named)
-    hub.tails = [
-        {"display_title": "Release tail v0.9.99rc12", "status": "waiting"},
-        {"display_title": "Release tail v0.9.99rc13", "status": "completed"},
-        {"display_title": "Release tail v0.9.99rc14", "status": "in_progress"},
+    hub.runs["release-tail.yml"] = [
+        {"id": 1, "display_title": "Release tail v0.9.99rc12", "status": "waiting"},
+        {"id": 2, "display_title": "Release tail v0.9.99rc13", "status": "completed"},
+        {"id": 3, "display_title": "Release tail v0.9.99rc14", "status": "in_progress"},
     ]
     assert page.main() == 0
     assert hub.drafts == ["19", "18", "17", "16", "13"]  # rc15 came out at six o'clock, the first of its slot
+
+
+def test_a_candidate_that_is_being_promoted_or_proved_stays_public(monkeypatch):
+    hub = GitHub(monkeypatch, candidates(38, 30) + stables(20))
+    hub.runs["promote.yml"] = [
+        {"id": 1, "display_title": "Promote v0.9.99rc10", "status": "queued"},
+        {"id": 2, "display_title": "Promote v0.9.99rc11 (dry run)", "status": "in_progress"},
+    ]
+    hub.runs["stable-update.yml"] = [{"id": 3, "display_title": "Stable update v0.9.99rc12", "status": "in_progress"}]
+    assert page.main() == 0
+    assert hub.drafts == ["18", "17", "16", "14", "13"]
+    for name, title in (("promote.yml", "Promote v"), ("stable-update.yml", "Stable update v")):
+        assert workflow(name)["run-name"].startswith(title + "${{ inputs.version }}${{ !inputs.apply && ' (dry run)'")
+        assert name in page.USERS
+    assert workflow("release-tail.yml")["run-name"] == "Release tail v${{ inputs.version }}"
+
+
+def test_nothing_is_hidden_while_the_channel_file_is_being_written(monkeypatch, capsys):
+    """That run may have read the list already, and starts the page again when it is done."""
+    hub = GitHub(monkeypatch, candidates(38, 28) + stables(20))
+    hub.runs["channel-file.yml"] = [
+        {"id": 7, "display_title": "Channel file", "status": "in_progress"},
+        {"id": 8, "display_title": "Channel file", "status": "queued"},
+    ]
+    monkeypatch.setenv("STARTED_BY", "7")
+    assert page.main() == 0
+    assert hub.writes == []
+    assert "the channel file is being written; nothing is hidden" in capsys.readouterr().out
+    hub.runs["channel-file.yml"][1]["status"] = "completed"
+    assert page.main() == 0  # the run that started this one is done with its file, though not completed
+    assert len(hub.writes) == 3
+
+
+def test_a_page_that_no_longer_shows_stable_is_an_alarm_even_while_the_file_is_being_written(monkeypatch, capsys):
+    hub = GitHub(monkeypatch, candidates(38, 30) + stables(20))
+    hub.runs["channel-file.yml"] = [{"id": 8, "display_title": "Channel file", "status": "waiting"}]
+    assert page.main() == 1
+    assert hub.writes == []
+    assert "error: hz 0.9.66 to 0.9.98 may not find the newest stable release" in capsys.readouterr().out
 
 
 def test_a_missing_channel_file_hides_nothing_once_it_is_switched_on(monkeypatch, capsys):
@@ -206,9 +247,9 @@ def test_a_missing_channel_file_hides_nothing_once_it_is_switched_on(monkeypatch
     assert "the channel file is switched on, but its release is not there" in capsys.readouterr().out
 
 
-def test_the_tails_must_be_readable(monkeypatch):
+def test_the_runs_that_use_a_candidate_must_be_readable(monkeypatch):
     hub = GitHub(monkeypatch, candidates(38, 30) + stables(20))
-    hub.tails = None
+    hub.runs["promote.yml"] = None
     assert page.main() == 1
     assert hub.writes == []
 
@@ -381,11 +422,15 @@ def test_the_page_is_put_in_order_by_a_run_of_its_own_after_the_channel_file_and
 
     tail, file = workflow("release-tail.yml")["jobs"], workflow("channel-file.yml")["jobs"]
     start = 'gh workflow run release-page.yml -R "$GITHUB_REPOSITORY" --ref main'
-    for jobs in (tail, file):
-        assert jobs["release-page"]["steps"][0]["run"] == start
+    assert step["env"]["STARTED_BY"] == "${{ inputs.started_by }}"
+    for jobs, more in ((tail, ""), (file, ' -f started_by="$GITHUB_RUN_ID"')):
+        assert jobs["release-page"]["steps"][0]["run"] == start + more
         assert jobs["release-page"]["permissions"] == {"actions": "write"}
         assert not [other for other in jobs.values() if "release-page" in str(other.get("needs", ""))]
-    assert file["release-page"]["needs"] == "sign"  # skipped unless the new file is online
+    assert file["release-page"]["needs"] == "sign"
+    condition = file["release-page"]["if"]
+    assert condition.startswith("!cancelled() && ")  # also when the file failed: the one online protects what it names
+    assert "vars.CHANNEL_FILE == 'on'" in condition
     assert tail["release-page"]["needs"] == "verdict"
     assert "vars.CHANNEL_FILE != 'on'" in tail["release-page"]["if"]
     assert "vars.CHANNEL_FILE == 'on'" in tail["channel-file"]["if"]

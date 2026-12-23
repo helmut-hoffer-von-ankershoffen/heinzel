@@ -14,7 +14,7 @@ first, until both hold. A draft is not on the public list and nobody can install
 and `gh release edit TAG --draft=false` brings it back. Nothing is ever deleted. These always stay public:
 
 - every release that is not a candidate: stable ones, and builds, which `dev_build.py tidy` looks after;
-- the newest NEWEST candidates, and every one whose tail is not completed;
+- the newest NEWEST candidates, and every one whose tail, promotion or proof of the update is not completed;
 - the newest ACCEPTED accepted ones, so that there is one to go back to;
 - of the accepted ones the first of each three hours for 30 hours and the first of each day for 8 days, by the UTC
   clock; a plain X.Y.Z goes before an rcN of the same slot, so that one release serves Beta and Dev;
@@ -24,6 +24,9 @@ and `gh release edit TAG --draft=false` brings it back. Nothing is ever deleted.
 Someone with a minimum age and a promotion after a day need a release that *becomes* so old. The first of a slot stays
 the first, and the first of a day is also the first of its three hours: so a new candidate never pushes out one that is
 needed later, and at four candidates an hour at most 20 stay.
+
+While a run of channel-file.yml is open it hides nothing, for that run may already have read what it will name; it
+starts this again when it is done.
 
 Then it measures again, once GitHub's copy of the page is renewed, and fails when an installed version could still not
 read the stable release.
@@ -35,6 +38,7 @@ import base64
 import importlib.util
 import json
 import os
+import re
 import sys
 import time
 import urllib.error
@@ -61,6 +65,10 @@ AGES = tuple(timedelta(hours=hours) for hours in (3, 6, 12, 24, 48, 96, 168))
 PAUSES = (75, 60, 60)
 """Seconds before each new look at the page: GitHub keeps its public copy for about a minute."""
 CHANNELS = "channels"
+CHANNEL_FILE = "channel-file.yml"
+USERS = ("release-tail.yml", "promote.yml", "stable-update.yml")
+USED = re.compile(r"(?:Release tail|Promote|Stable update) (v\S+)")
+"""The workflows that need one candidate public to their end, and the titles of their runs, which name it."""
 READER = {"User-Agent": "heinzel/0.9.98", "Accept": "application/vnd.github+json"}
 """What an installed hz sends. To curl's own name GitHub answers with line breaks, a fifth more bytes."""
 UNREADABLE = (RuntimeError, OSError, LookupError, ValueError, TypeError)
@@ -169,11 +177,21 @@ def named_by_channel_file() -> set[str]:
 
 
 # ------------------------------------------------------------------------------------------------ deciding
-def in_their_tail() -> set[str]:
-    """The tags whose release tail is queued, waiting or running."""
-    title = "Release tail "
-    runs = chain.get(f"actions/workflows/{chain.TAIL}/runs?per_page=100")["workflow_runs"]
-    return {str(run["display_title"]).removeprefix(title) for run in runs if run["status"] != "completed"}
+def open_runs(workflow: str) -> list[dict[str, Any]]:
+    """The runs of a workflow that are queued, waiting or running."""
+    runs = chain.get(f"actions/workflows/{workflow}/runs?per_page=100")["workflow_runs"]
+    return [run for run in runs if run["status"] != "completed"]
+
+
+def in_use() -> set[str]:
+    """The tags that an open release tail, promotion or proof of the update names."""
+    titles = [USED.match(str(run["display_title"])) for workflow in USERS for run in open_runs(workflow)]
+    return {title[1] for title in titles if title}
+
+
+def file_is_being_written() -> bool:
+    """Whether a run of channel-file.yml is open, other than the one that started this run once its file was done."""
+    return any(str(run["id"]) != os.environ.get("STARTED_BY") for run in open_runs(CHANNEL_FILE))
 
 
 def moment(release: Release) -> datetime:
@@ -244,6 +262,16 @@ def superseded(public: list[Release], keep: set[str]) -> list[Release]:
         hidden.append(oldest)
 
 
+def spare() -> list[Release]:
+    """The candidates to hide now, oldest first; none while the channel file is being written."""
+    public = listing()
+    found = superseded(public, kept(public, named_by_channel_file() | in_use(), datetime.now(UTC)))
+    if found and file_is_being_written():
+        chain.say("note: the channel file is being written; nothing is hidden, and that run starts this again")
+        return []
+    return found
+
+
 def hide(release: Release) -> None:
     """Turn one candidate into a draft.
 
@@ -281,9 +309,7 @@ def main() -> int:
         if not wanted:
             return 0
         chain.say(f"note: {wanted}")
-        public = listing()
-        needed = named_by_channel_file() | in_their_tail()
-        for release in superseded(public, kept(public, needed, datetime.now(UTC))):
+        for release in spare():
             try:
                 hide(release)
             except UNREADABLE as error:

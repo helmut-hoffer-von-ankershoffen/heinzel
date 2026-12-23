@@ -2232,11 +2232,42 @@ TRIED_AGAIN = [
                 "The job has exceeded the maximum execution time of 1h30m0s",
                 "release bytes: timed out after 60 min (app-v0.9.75rc1 is not composed as a pre-release yet)",
                 "HTTP Error 429: Too Many Requests",
+                "GitHub read releases/latest timed out after 300 s",
+                "curl failed (28): curl: (28) Operation timed out after 60001 milliseconds with 0 bytes received",
+                "The action 'Verify' has timed out after 10 minutes.",
+                "<urlopen error The read operation timed out>",
                 "connection reset by peer",
             )
         )
     ),
 ]
+
+
+TAILSCALE = (
+    "heinzel-tailscale: tests/browser/web_test.py::"
+    "test_mounted_sharing_hot_applies_copies_and_disables_without_os_changes: "
+    'Failed: Tailscale failure lifecycle: {"unavailable":true,"boundary":"uncaughtExceptionMonitor"}'
+)
+
+
+@pytest.mark.parametrize(
+    "reason",
+    [
+        TAILSCALE,
+        "heinzel-clock: test_x: TimeoutError: page.waitForSelector: Timeout 30000ms exceeded",
+        "heinzel-clock: test_x: AssertionError: answered after 500 ms",
+        "heinzel-clock: test_x: AssertionError: 2 of 503 tests",
+        "heinzel-clock: test_x: Command '['node', 'contrast.mjs']' timed out after 90 seconds",
+        "heinzel-clock: test_x: timed out waiting for the menu",
+    ],
+)
+def test_a_failed_test_of_a_plugin_is_a_reason(monkeypatch, tmp_path, reason):
+    """v0.9.99rc39: the words of run 51290583743 of the plugins; a number or a wait in them is no broken network."""
+    tails = [failed_tail("0.9.75rc1", 512570), tail_run("0.9.75rc1") | {"id": 512576}]
+    found = failure(512570, compose_error(512564839, reason)) | failure(512576, compose_error(512570783, reason))
+    said = retry_of(monkeypatch, tmp_path, tails, found)
+    assert said["retry"] == "false"
+    assert reason in said["stopped"]
 
 
 @pytest.mark.parametrize("found", [pytest.param(found, id=name) for name, found in TRIED_AGAIN])

@@ -118,12 +118,16 @@ AGAIN_JOB = "Dispatch the tail again after a failure"  # release-tail.yml, dispa
 NO_CAUSE = "no cause named"  # a failed job whose annotations say only that a command exited
 EXIT_NOTE = re.compile(r"Process completed with exit code \d+\.?")
 TRANSIENT = re.compile(
-    r"HTTP (?:Error )?(?:429|5\d\d)|\b(?:429|50[0-4]) [A-Z]|Server Error|Bad Gateway|Service Unavailable|"
-    r"Gateway Time-?out|rate limit|timed out|connection (?:reset|refused|closed|aborted)|could not resolve|"
+    r"HTTP (?:Error )?(?:429|5\d\d)\b|Too Many Requests|Server Error|Bad Gateway|Service Unavailable|"
+    r"Gateway Time-?out|rate limit|(?:read|connection|operation|request|job|action \S+|has) timed out|"
+    r"timed out after \d+ (?:s|min)\b|i/o timeout|connection (?:reset|refused|closed|aborted)|could not resolve|"
     r"TLS handshake|lost communication|shutdown signal|maximum execution time|operation was canceled",
     re.IGNORECASE,
 )
-"""The network, or the machine: such a failure says nothing about the release, however often it comes."""
+"""The network, or the machine: such a failure says nothing about the release, however often it comes.
+
+A bare number or a test that waited in vain is none of it: "500 ms", "2 of 503 tests", "timed out waiting for".
+"""
 RUN_NUMBER = re.compile(r"\d{6,}")  # run and job ids, which differ between two runs that failed for the same reason
 CAUSE_LIMIT = 600
 MAX_IN_FLIGHT = 2  # releases at once: one in its tail, one at its front (cut, candidate, merge, tag)

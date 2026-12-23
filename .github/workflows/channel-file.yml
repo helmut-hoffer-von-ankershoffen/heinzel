@@ -89,8 +89,10 @@ jobs:
 
   release-page:
     name: Start the release page
-    needs: sign # only a file that is online says what must stay public
-    if: github.ref == 'refs/heads/main'
+    needs: sign # after the file, also when that failed: the one online still protects what it names
+    if: >-
+      !cancelled() && github.repository == 'helmut-hoffer-von-ankershoffen/heinzel' && github.ref == 'refs/heads/main'
+      && vars.CHANNEL_FILE == 'on'
     runs-on: ubuntu-24.04
     timeout-minutes: 5
     permissions:
@@ -99,4 +101,4 @@ jobs:
       - name: Dispatch release-page.yml
         env:
           GH_TOKEN: ${{ github.token }}
-        run: gh workflow run release-page.yml -R "$GITHUB_REPOSITORY" --ref main
+        run: gh workflow run release-page.yml -R "$GITHUB_REPOSITORY" --ref main -f started_by="$GITHUB_RUN_ID"

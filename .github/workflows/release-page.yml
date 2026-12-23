@@ -2,12 +2,17 @@ name: Release page
 
 # Keep the newest stable release on the first page of the public list, the only one that installed versions of hz read:
 # superseded candidates become drafts (scripts/release_page.py; ADR 0172). Nothing is deleted.
-# Started after an accepted verdict: by channel-file.yml once the new file is online, or by release-tail.yml while
+# Started after an accepted verdict: by channel-file.yml when it is done with the file, or by release-tail.yml while
 # CHANNEL_FILE is not `on`. A run of its own, not a job of the tail: the channel file names a release only when its tail
 # run is completed, so the tail cannot wait for the file, and a failure here is no failure of a release.
 
 on:
   workflow_dispatch:
+    inputs:
+      started_by:
+        description: "The run of channel-file.yml that starts this one: done with its file, though not completed yet"
+        type: string
+        default: ""
 
 permissions: {}
 
@@ -24,7 +29,7 @@ jobs:
     timeout-minutes: 30
     permissions:
       contents: write # turns a candidate into a draft
-      actions: read # the candidates still in their tail
+      actions: read # the candidates still in use, and whether the channel file is being written
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -36,4 +41,5 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
           CHANNEL_FILE: ${{ vars.CHANNEL_FILE }}
+          STARTED_BY: ${{ inputs.started_by }}
         run: uv run --no-project --frozen --no-build --python 3.15 python -I scripts/release_page.py
