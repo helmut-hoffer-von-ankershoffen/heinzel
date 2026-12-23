@@ -54,10 +54,10 @@ def transient(reason: str) -> bool:
 def refusal(found: dict[str, str], skipping: Collection[str] = ()) -> str:
     """Why an update that was not told to skip these plugins stops, and how to tell it."""
     lines = [f"Can't read the repository of {name}: {reason}." for name, reason in sorted(found.items())]
-    skip = " ".join(f"--skip {name}" for name in sorted({*found, *skipping}))
+    skip = " --skip ".join(sorted({*found, *skipping}))
     lines += [
         "Nothing was updated.",
-        f"To update everything else and keep the installed version, this once: hz system update {skip}",
+        f"To update everything else and keep the installed version, this once: hz system update --skip {skip}",
     ]
     if lasting := sorted(name for name, reason in found.items() if not transient(reason)):
         keep = " && ".join(f"{KEEP_COMMAND} {name}" for name in lasting)

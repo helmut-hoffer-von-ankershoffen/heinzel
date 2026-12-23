@@ -98,7 +98,7 @@ def _inspect(path: Path, here: str) -> Ready:
     if not path.is_dir():
         _stop(
             f"The checkout {path} is gone.",
-            "Put it back, or install the plugin again with `hz system plugin add` from its new place.",
+            "Put it back, or install the plugin again from its new place: `hz system plugin add PATH`.",
         )
     git(path, "rev-parse", "--is-inside-work-tree")
     if git(path, "status", "--porcelain", "--untracked-files=no"):

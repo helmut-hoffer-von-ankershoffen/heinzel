@@ -102,7 +102,8 @@ export const settings = {
   "token.missingTitle": "Open the link `hz ui serve` printed",
   "token.missing":
     "This page needs the session token of the `hz ui serve` that serves it. Open the link it printed, or start it again:",
-  "token.refused": "The server refused this session's token. Open the link the running `hz ui serve` printed.",
+  "token.refused":
+    "This page's sign-in ended: Heinzel was updated or started again, or this browser was unpaired. For a new link, run:",
   "settings.title": "Settings",
   "settings.page": "Settings page",
   "settings.intro":
@@ -121,6 +122,10 @@ export const settings = {
   "settings.otherName": "{what}: other",
   "settings.onlyInstalled": "not set: {adapter} serves it, the only one installed",
   "settings.linkOverlap": "Links refused: two connectors claim the same host",
+  "settings.projectFile.title": "A project's settings that don't count",
+  "settings.projectFile.body":
+    "{file} sets {names}. A project can't set that, so it doesn't count. Set what you want here; it then holds everywhere.",
+  "settings.projectFile.close": "Close this note",
   "settings.pending.changed": "{names} changed.",
   "settings.pending.plugins": "plugins",
   "settings.pending.restartToApply": "Restart to finish.",
@@ -131,6 +136,9 @@ export const settings = {
   "settings.pending.closeTitle": "Restart for your changes?",
   "settings.pending.restartNow": "Restart now",
   "settings.pending.keep": "Keep for later",
+  "settings.pending.waiting.one": "1 setting waits for a restart",
+  "settings.pending.waiting.many": "{count} settings wait for a restart",
+  "settings.pending.waitingDetail": "Kept for later: {names}. They take effect after a restart.",
   "settings.stagedDropped": "Changed elsewhere: your unsaved change was dropped.",
   "settings.severalOn":
     "Links open in the connector they belong to, and a search asks each one. {adapter}, the first, is the default.",
@@ -223,6 +231,7 @@ export const settings = {
   "settings.filesTitle": "Configuration files",
   "settings.results": "Matching settings",
   "settings.none": "No setting matches.",
+  "settings.nothingHere": "Nothing to set here yet.",
   "settings.featureOverride": "Set by a higher-priority configuration file. Change it there.",
   "settings.fromEnv": "Set by {env}; change it there.",
   "settings.reset": "Reset",

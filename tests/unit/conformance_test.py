@@ -242,7 +242,7 @@ def test_a_read_call_that_hangs_fails_after_the_timeout():
 
     class Slow(GoodChat):
         def messages(self, channel: str, window: Window) -> list[Message]:
-            release.wait(scaled(2))
+            release.wait(scaled(60))
             return []
 
     try:
@@ -295,7 +295,7 @@ def test_models_that_hang_fail_quoting_the_contract(monkeypatch: pytest.MonkeyPa
 
     class Slow(Models):
         def models(self) -> list[ModelOffer]:
-            release.wait(scaled(2))
+            release.wait(scaled(60))
             return []
 
     monkeypatch.setattr("heinzel.kernel.ai._ai_models.LIST_TIMEOUT", 0.05)
@@ -581,7 +581,7 @@ def test_a_sign_in_status_that_fails_hangs_or_returns_something_else_is_reported
 
     class Hanging(SignIn):
         def status(self, *, live: bool) -> SignInStatus:
-            release.wait(scaled(2))
+            release.wait(scaled(60))
             return super().status(live=live)
 
     class Plain(SignIn):

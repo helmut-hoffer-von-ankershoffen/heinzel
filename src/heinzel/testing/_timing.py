@@ -25,7 +25,7 @@ def scaled(seconds: float) -> float:
 
 
 def process_hang() -> float:
-    """The limit for a process an integration test runs to its end: only a hang reaches it.
+    """The limit for a process a unit or integration test runs to its end: only a hang reaches it.
 
     A slow process counts toward the CPU time of its test (`_limits`), so its own limit says nothing about speed and a
     stalled machine never cuts it off. It is shorter than the test's own hang limit, so its output is still shown.

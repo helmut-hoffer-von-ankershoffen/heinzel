@@ -106,7 +106,12 @@ def test_version_info_and_modules_show_where_a_plugin_was_installed_from(app, mo
     assert next(m for m in info["modules"] if m["qualname"] == "example")["installed_from"] == source
 
 
-RELEASE = {"tag_name": "v9.0.0", "html_url": "https://github.com/org/heinzel/releases/tag/v9.0.0"}
+RELEASE = {
+    "tag_name": "v9.0.0",
+    "html_url": "https://github.com/org/heinzel/releases/tag/v9.0.0",
+    "draft": False,
+    "prerelease": False,
+}
 
 
 def fake_release_source(monkeypatch, answer):
@@ -604,7 +609,7 @@ def test_doctor_is_down_when_a_check_fails(make_kernel):
     assert result.exit_code == 1
     assert "down" in result.output
     report = json.loads(runner.invoke(app, ["system", "doctor", "--json"]).output)
-    assert report["checks"]["exploding"][0]["detail"] == "RuntimeError: no"
+    assert report["checks"]["exploding"][0]["detail"].startswith("RuntimeError at heinzel.")
 
 
 def test_commands_are_sorted(app):
@@ -669,13 +674,36 @@ def test_unexpected_errors_are_reported_as_bugs(make_kernel):
     @broken.operation
     def explode() -> None:
         """Explode."""
-        msg = "boom"
+        msg = "No user ada@example.com"
         raise RuntimeError(msg)
 
     app = build(make_kernel(builtins=True, broken=broken))
-    result = runner.invoke(app, ["broken", "explode"])
-    assert result.exit_code == 1
-    assert "This is a bug" in result.output
+    for arguments in (["broken", "explode"], ["broken", "explode", "--json"]):
+        result = runner.invoke(app, arguments)
+        assert result.exit_code == 1
+        said = " ".join(result.output.split())
+        assert "explode failed: RuntimeError at heinzel." in said
+        assert "This is a bug" in said
+        assert "ada@example.com" not in said, "its words may be somebody else's"
+
+
+def test_a_connection_that_fails_names_no_address(make_kernel):
+    """A network library's error is an OSError too, and its words hold the whole address it asked."""
+    offline = Module("offline", "o")
+
+    class HTTPError(OSError):
+        """As `urllib` and `requests` raise it."""
+
+    @offline.operation
+    def ask() -> None:
+        """Ask."""
+        msg = "404 for https://calendar.example.com/ada@example.com/events"
+        raise HTTPError(msg)
+
+    result = runner.invoke(build(make_kernel(builtins=True, offline=offline)), ["offline", "ask", "--json"])
+    said = json.loads(result.output)
+    assert said["code"] == "os_error"
+    assert said["error"].startswith("A connection failed: HTTPError at heinzel.")
 
 
 def _failing(make_kernel):

@@ -4,7 +4,7 @@ import { Calendar, Check, ChevronDown, Ellipsis, Globe, Link2, Menu, RefreshCw, 
 import { type KeyboardEvent as ReactKeyboardEvent, useEffect, useRef, useState } from "react";
 import { matchPath, useLocation } from "react-router";
 import { timedOut } from "@/api/deadline";
-import { usePlayful } from "@/api/queries";
+import { useHeinzelSessions, usePlayful } from "@/api/queries";
 import { AnchoredPopover } from "@/components/AnchoredPopover";
 import { HeaderActions, HeaderShortcut } from "@/components/Contributions";
 import { HeinzelAvatar } from "@/components/HeinzelAvatar";
@@ -38,6 +38,8 @@ const screens: { path: string; title: MessageKey; command: string }[] = [
 function useScreen(): { title: string; command: string } {
   const { pathname } = useLocation();
   const views = useViews();
+  const heinzel = matchPath("/heinzel/:id", pathname);
+  const heinzels = useHeinzelSessions(heinzel !== null);
   const contract = matchPath("/contracts/:name", pathname);
   if (contract?.params.name) {
     const name = decodeURIComponent(contract.params.name);
@@ -47,7 +49,12 @@ function useScreen(): { title: string; command: string } {
   if (screen) return { title: t(screen.title), command: screen.command };
   // A plugin's page is named by its own declaration.
   const page = views.data?.find((view) => view.slot === "page" && view.route === pathname);
-  return { title: page?.title ?? "", command: "hz --help" };
+  if (page) return { title: page.title, command: "hz --help" };
+  if (heinzel) {
+    const name = heinzels.data?.sessions?.find((session) => session.session_id === heinzel.params.id)?.name;
+    return { title: name ?? t("nav.heinzelmaennchen"), command: "hz heinzel sessions" };
+  }
+  return { title: views.data ? t("notFound.title") : "", command: "hz --help" };
 }
 
 /** "Heinzel Media: Drafts": where the bar is too narrow for both, the plugin's name gives way, not the page's. */
@@ -75,6 +82,10 @@ type Props = {
   browserAgents?: BrowserAgents;
   navigationMode?: boolean;
   onOpenNavigation?: () => void;
+  /** The menu button stands in the bottom bar (a phone): its place here goes to the calendar. */
+  navigationBelow?: boolean;
+  /** Larger text on a phone: the calendar gives up its place to the title and is under More. */
+  tight?: boolean;
   audioSlot?: (element: HTMLDivElement | null) => void;
 };
 
@@ -90,6 +101,8 @@ export function TopBar({
   browserAgents = "none",
   navigationMode = false,
   onOpenNavigation,
+  navigationBelow = false,
+  tight = false,
   audioSlot,
 }: Props) {
   const { title, command } = useScreen();
@@ -220,7 +233,7 @@ export function TopBar({
     // The sidebar's top line has the same height and hairline, so both run across the window as one.
     // Keep the screen title and the workspace tools on separate anchors at compact widths.
     <header className="workspace-topbar flex h-12 shrink-0 items-center gap-1 border-b-[0.5px] border-foreground/20 px-3 max-sm:px-2">
-      {compact && (
+      {compact && !navigationBelow && (
         <Button
           variant="ghost"
           size="icon"
@@ -328,10 +341,25 @@ export function TopBar({
               aria-label={refreshName(t("top.refresh"), fetching, refreshFailed)}
               title={tooltip}
               aria-busy={fetching}
+              // On a phone the page's title needs the room; Refresh is in the title's menu too, once there is a title.
+              className={cn(title && "max-[479px]:hidden")}
             >
               <RefreshCw aria-hidden className={refreshIcon(fetching, refreshFailed)} />
             </Button>
           </>
+        )}
+        {compact && navigationBelow && !tight && (
+          <Button
+            variant="ghost"
+            size="icon"
+            onClick={onOpenCalendar}
+            aria-label="Open calendar"
+            title="Open calendar"
+            aria-pressed={calendarOpen}
+            className={cn("size-11 rounded-full", calendarOpen && "bg-accent text-accent-foreground")}
+          >
+            <Calendar aria-hidden />
+          </Button>
         )}
         {/* The chat is a conversation with your Heinzelmännchen, so its button is a Heinzelmännchen head (not the sidebar's logo); open shows as a dot under it, never a background. */}
         <Button
@@ -354,7 +382,9 @@ export function TopBar({
             )}
           />
         </Button>
-        {audioSlot && <div ref={audioSlot} className="relative size-11 shrink-0" />}
+        {audioSlot && (
+          <div ref={audioSlot} className={cn("relative size-11 shrink-0", !compact && "max-[479px]:-ml-1")} />
+        )}
         {compact && (
           <>
             <div ref={toolsRef}>
@@ -386,16 +416,18 @@ export function TopBar({
                       >
                         {t(terminalOpen ? "terminal.show" : "terminal.open")}
                       </HeaderShortcut>
-                      <HeaderShortcut
-                        icon={<Calendar aria-hidden />}
-                        aria-pressed={calendarOpen}
-                        onClick={() => {
-                          closeTools();
-                          onOpenCalendar();
-                        }}
-                      >
-                        Open calendar
-                      </HeaderShortcut>
+                      {(!navigationBelow || tight) && (
+                        <HeaderShortcut
+                          icon={<Calendar aria-hidden />}
+                          aria-pressed={calendarOpen}
+                          onClick={() => {
+                            closeTools();
+                            onOpenCalendar();
+                          }}
+                        >
+                          Open calendar
+                        </HeaderShortcut>
+                      )}
                       <HeaderShortcut
                         icon={
                           <RefreshCw

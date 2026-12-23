@@ -159,7 +159,7 @@ def listing(kernel: Kernel) -> PlaybookList:
         with_setup = {record.qualname for record, _ in kernel.lets(SetupLet)}
         steps += [
             Step(
-                command=f"hz {qualname.replace('.', ' ')} setup",
+                command=f"hz setup {qualname}",
                 why="accept its recommended settings, choose its assets and write its contracts",
             )
             for qualname, _ in playbooks(kernel)

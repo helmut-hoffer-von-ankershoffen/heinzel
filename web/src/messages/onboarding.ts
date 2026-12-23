@@ -48,7 +48,7 @@ export const onboarding = {
   "onboarding.look.title": "Look",
   "onboarding.look.intro": "Pick a theme; you can change it any time in Settings.",
   "onboarding.ai.title": "AI access",
-  "onboarding.ai.intro": "Heinzelmännchen draft with an AI model. Choose how hz reaches one in Settings, General.",
+  "onboarding.ai.intro": "Heinzelmännchen draft with an AI model. Choose how hz reaches one in Settings, AI.",
   "onboarding.ai.open": "Configure model access",
   "onboarding.connectors.title": "Connectors",
   "onboarding.connectors.intro":
@@ -102,13 +102,13 @@ export const onboarding = {
   "splash.remotePasteProblem": "Use the sign-in link for {address}.",
   "splash.signIn": "Sign in",
   "splash.token":
-    "{command} no longer accepts this page's sign-in: it started again with a new link, or this browser was unpaired. Open the link it printed.",
+    "This page's sign-in ended, because Heinzel was updated or started again, or this browser was unpaired. It needs a new link.",
   "splash.tokenApp":
     "This app has no address bar. After {command} started again, or this app was unpaired, it needs the new link: paste it below.",
   "splash.pasteLabel": "Paste the link `hz ui serve` printed",
   "splash.pasteProblem":
     "That isn't a link with a sign-in token for {address}; copy the whole line `hz ui serve` printed.",
-  "splash.tokenCommand": "For a new link, press Ctrl+C in the terminal running it, then run:",
+  "splash.tokenCommand": "If you started {command} in a terminal, press Ctrl+C there first. Then run:",
   "about.version": "Version",
   "about.installedVersion": "Installed version",
   "about.application": "Application",
@@ -156,6 +156,20 @@ export const onboarding = {
   "install.unsupported": "To install it, open this page in Chrome, Edge or Safari.",
   "device.paired": "This browser is paired: it opens the app without a new link while `hz ui serve` runs.",
   "device.forget": "Unpair",
-  "device.forgetHint": "Forget this browser's token; the next link from `hz ui serve` pairs it again.",
+  "device.forgetHint": "Sign this browser out and forget it; the next link from `hz ui serve` pairs it again.",
+  "device.ask": "Unpair this browser?",
+  "device.askBody":
+    "It is signed out at once. What it has open here ends, and so do its push notices. A new sign-in link pairs it again.",
+  "device.askShared":
+    "It is signed in through iCloud, so every device that uses that sign-in goes with it. While Sync Sign-in with iCloud is on in the Mac app, they all get a new one within a minute.",
+  "device.askToken": "1 access token for an agent was made on it and is revoked too: {names}.",
+  "device.askTokens": "{count} access tokens for agents were made on it and are revoked too: {names}.",
+  "device.askUnknown":
+    "1 access token stays, because nobody knows where it was made: {names}. If it was here, revoke it under MCP.",
+  "device.askUnknowns":
+    "{count} access tokens stay, because nobody knows where they were made: {names}. Revoke those made here under MCP.",
+  "device.askUnsure": "Heinzel couldn't say which access tokens for agents go with it. Look under MCP.",
+  "device.askFailed": "Heinzel didn't confirm it, so this browser can probably still get in. Try again.",
+  "device.askKeep": "Keep it",
   "splash.retrying": "Trying again every few seconds; this page reconnects by itself.",
 } as const;

@@ -66,6 +66,6 @@ def test_leaves_handles_and_hosts_without_a_domain(text):
 
 @pytest.mark.perf
 def test_a_long_text_without_addresses_takes_linear_time():
-    started = time.perf_counter()
+    started = time.process_time()
     assert redact_emails("x" * 50_000 + "@" + "y" * 50_000) == "x" * 50_000 + "@" + "y" * 50_000
-    assert time.perf_counter() - started < 1.0
+    assert time.process_time() - started < 1.0

@@ -322,9 +322,10 @@ contract-test suite are not built yet. Built, with the choices made while buildi
   its module's `documents:read`). Approval gating of those operations comes with `hz inbox` ([ADR 0020](0020-daemon-head.md)).
 - **Binding is configuration, never discovery, and never the project's.** `[capabilities] tracker = "github"` in the
   site, user or `HZ_CONFIG` file, or `HZ_CAPABILITIES__TRACKER`; keys take `_` or `-`. A project `hz.toml` can't
-  bind (settings classes list such fields in `ignored_in_project`): a repository someone else controls must not decide
-  where data goes; doctor names any key it sets, never the value. A sole installed adapter is not bound automatically
-  (principle 1: declared beats discovered); doctor names the binding to write and the installed candidates. The
+  bind: it sets only the fields a settings class lists in `allowed_in_project`, because a repository someone else
+  controls must not decide where data goes; the CLI and doctor name any other key it sets, never the value. A sole
+  installed adapter is not bound automatically (principle 1: declared beats discovered); doctor names the binding to
+  write and the installed candidates. The
   defaults are `agent_runner = "claude-code"`, because the other core runner, `command`, needs a command line first
   (doctor names the alternative when Claude Code is missing), and `directory = "one-on-ones"`, the core's guesses
   (above). A pin (`acme:documents:read`) uses that adapter whatever
@@ -355,8 +356,8 @@ contract-test suite are not built yet. Built, with the choices made while buildi
     kernel, and has nothing to reach the network with. It must be cheap and do no I/O; like the rest of this design
     that is review's job, not an isolation boundary.
   - *Effective settings*: the function gets the same settings instance the adapter's factory gets, so the hosts
-    shown are where data actually goes. Whether a project `hz.toml` can steer them depends on the adapter listing
-    the field in `ignored_in_project`, which it should; then doctor names the project key, as for bindings.
+    shown are where data actually goes. A project `hz.toml` can't steer them unless the adapter lists the field in
+    `allowed_in_project`, which it shouldn't; doctor names the project key, as for bindings.
   - *Host names only*: each value may be a host name or a URL; the kernel keeps only the lowercase host name (no
     scheme, user information, port, path or query), so a token in a URL never reaches `hz system info`. ASCII host
     names (punycode for international ones) and IP addresses are valid; wildcards (`*.example.com`) are not. A static

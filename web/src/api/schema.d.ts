@@ -2186,6 +2186,8 @@ export interface paths {
         /**
          * Copy Heinzelmännchen's skills into each configured agent skill directory.
          * @description Copy Heinzelmännchen's skills into each configured agent skill directory.
+         *
+         *     A folder of the same name that hz did not make is refused unless `replace` is set.
          */
         post: operations["system_agent_install"];
         delete?: never;
@@ -4449,8 +4451,10 @@ export interface paths {
          * Delete a chat session and everything it holds; returns the sessions left.
          * @description Delete a chat session and everything it holds; returns the sessions left.
          *
+         *     With `set_aside` nothing is deleted: the chat's folder is moved away, which works for a chat that can't be read.
+         *
          *     Raises:
-         *         HeinzelError: If there is no such session.
+         *         HeinzelError: If there is no such session, or it can't be moved.
          */
         post: operations["system_runner_chat_remove"];
         delete?: never;
@@ -4961,6 +4965,26 @@ export interface paths {
          * @description List active installed views, their compatible bundles and read-only operation calls.
          */
         get: operations["system_ui_views"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/system/ui/waiting": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * List how many things wait behind each sidebar entry that shows a number, from what the plugins keep.
+         * @description List how many things wait behind each sidebar entry that shows a number, from what the plugins keep.
+         */
+        get: operations["system_ui_waiting"];
         put?: never;
         post?: never;
         delete?: never;
@@ -5920,6 +5944,11 @@ export interface components {
          */
         After: {
             /**
+             * As Of
+             * @description When its calendar was last read, such as 09:40, if that can't be read now: it may have changed.
+             */
+            as_of?: string | null;
+            /**
              * End
              * @description When it ends, in epoch seconds.
              */
@@ -6557,10 +6586,18 @@ export interface components {
          */
         CalendarAnswered: {
             /**
+             * Checked
+             * @description Whether its time was read again before the answer; false when it couldn't be.
+             * @default true
+             */
+            checked: boolean;
+            /**
              * Event
              * @description The invitation's id.
              */
             event: string;
+            /** @description Its times now, when they are not the ones you saw: nothing was answered. */
+            moved?: components["schemas"]["MovedTo"] | null;
             /**
              * Response
              * @description Your answer.
@@ -8525,6 +8562,11 @@ export interface components {
              */
             files: components["schemas"]["ConfigFileInfo"][];
             /**
+             * Ignored In Project
+             * @description What the project's `hz.toml` sets though a project can't, as section.key: it doesn't count.
+             */
+            ignored_in_project?: string[];
+            /**
              * Settings
              * @description Every setting in effect.
              */
@@ -9254,7 +9296,7 @@ export interface components {
         CredentialDoc: {
             /**
              * Command
-             * @description How to store it, e.g. `hz system credential set github token`.
+             * @description How to store it, e.g. `hz system credential set token --service github`.
              */
             command: string;
             /**
@@ -10720,7 +10762,7 @@ export interface components {
              * Waiting
              * @description Where the flow waits now.
              */
-            waiting: components["schemas"]["Waiting"][];
+            waiting: components["schemas"]["heinzel__modules__graph___models__Waiting"][];
             /**
              * Weeks
              * @description Promises kept per week, oldest first.
@@ -11488,6 +11530,11 @@ export interface components {
          * @description A skill copied into an agent's skill directory.
          */
         InstalledSkill: {
+            /**
+             * Kept
+             * @description Where your own version of the folder was moved, if it was not as hz made it.
+             */
+            kept?: string | null;
             /**
              * Name
              * @description Skill name.
@@ -12751,6 +12798,22 @@ export interface components {
             version: string;
         };
         /**
+         * MovedTo
+         * @description When an invitation is now.
+         */
+        MovedTo: {
+            /**
+             * End
+             * @description Its end, in epoch seconds.
+             */
+            end: number;
+            /**
+             * Start
+             * @description Its start, in epoch seconds.
+             */
+            start: number;
+        };
+        /**
          * NavEntry
          * @description Checked navigation metadata from one active provider, without running an operation.
          */
@@ -12808,6 +12871,11 @@ export interface components {
              * @description The provider's checked display title.
              */
             title: string;
+            /**
+             * Waiting Label
+             * @description What the small number on the sidebar entry counts, e.g. `to read`; none when it has no number. The numbers themselves are read on their own (`waiting`).
+             */
+            waiting_label?: string | null;
         };
         /**
          * NavSettings
@@ -13326,6 +13394,11 @@ export interface components {
              */
             method: "GET" | "POST";
             /**
+             * Not Saved
+             * @description From the effect: what the toast says before the reason when it failed.
+             */
+            not_saved?: string | null;
+            /**
              * Path
              * @description The operation's path under `/api`, e.g. `/clock`.
              */
@@ -13342,6 +13415,16 @@ export interface components {
              * @description Whether it only reads; the app asks before running one that doesn't.
              */
             read_only: boolean;
+            /**
+             * Saved
+             * @description From the effect: what the toast says once it is done.
+             */
+            saved?: string | null;
+            /**
+             * Saving
+             * @description From the effect: what the toast says while it runs.
+             */
+            saving?: string | null;
             /**
              * Show Command
              * @description From the effect: false folds the exact command behind *Show details*.
@@ -14985,6 +15068,12 @@ export interface components {
              */
             costs: "nothing" | "waits" | "focus" | "own" | "away";
             /**
+             * Key
+             * @description A digest of what goes out and moves with it. A stay-longer without a preview sends it back with `until`, and is made only while it would still do the same.
+             * @default
+             */
+            key: string;
+            /**
              * Late
              * @description How many meetings become late, the ones after the first included.
              * @default 0
@@ -15018,6 +15107,18 @@ export interface components {
              * @description What it costs, by title.
              */
             title?: string | null;
+            /**
+             * Until
+             * @description The new end, in epoch seconds, as it is shown; 0 where a preview comes.
+             * @default 0
+             */
+            until: number;
+            /**
+             * Without
+             * @description Which calendars can't be read, and what a stay-longer leaves alone for that.
+             * @default
+             */
+            without: string;
         };
         /**
          * ProcessActivity
@@ -15274,7 +15375,7 @@ export interface components {
             action: string;
             /**
              * Note
-             * @description What happens: drafts await `hz inbox`, which isn't built yet; nothing is published.
+             * @description What happens: `hz heinzel drafts` shows the drafts; nothing is published.
              */
             note: string;
             /**
@@ -15303,6 +15404,12 @@ export interface components {
              * @description The device's own id, random, made by the app.
              */
             device: string;
+            /**
+             * Linked
+             * @description Whether it belongs to a paired device, so that unpairing ends its pushes. False: remove it here if you no longer have it; it links itself when the app is next opened on it.
+             * @default true
+             */
+            linked: boolean;
             /**
              * Name
              * @description What the app calls the device, such as `iPhone`.
@@ -16233,10 +16340,25 @@ export interface components {
              */
             kind: "operation";
             /**
+             * Not Saved
+             * @description Like `saving`, before the reason when it failed, e.g. `Not asked`. Default: *Not saved*.
+             */
+            not_saved?: string | null;
+            /**
              * Operation
              * @description The operation's name in its module, e.g. `sync`.
              */
             operation: string;
+            /**
+             * Saved
+             * @description Like `saving`, once it is done, e.g. `Asked`. Default: *Saved*.
+             */
+            saved?: string | null;
+            /**
+             * Saving
+             * @description For an operation that saves on click: what its toast says while it runs, e.g. `Asking`, plain text of at most 40 characters; may use `{name}` like `confirm`. Default: *Saving*.
+             */
+            saving?: string | null;
             /**
              * Show Command
              * @description Whether the confirmation shows the exact `hz` command; false folds it and every long value behind *Show details*, so the dialog asks in words and the inputs stay out of sight.
@@ -16988,6 +17110,11 @@ export interface components {
              * @description The stable hz-owned conversation identity.
              */
             session_id: string;
+            /**
+             * Set Aside
+             * @description The accepted messages on this page that were left without an answer.
+             */
+            set_aside?: string[];
             /**
              * State
              * @description The authoritative projected lifecycle state.
@@ -20253,6 +20380,12 @@ export interface components {
              */
             request_id: string;
             /**
+             * Running
+             * @description An unresolved turn still holds the conversation: its answer may yet come.
+             * @default false
+             */
+            running: boolean;
+            /**
              * Session Id
              * @description The authenticated owner's durable agent session.
              */
@@ -20263,6 +20396,12 @@ export interface components {
              * @enum {string}
              */
             status: "pending" | "unresolved" | "abandoned" | "completed";
+            /**
+             * Tools
+             * @description How many tools beyond plain reads this turn had asked for; none is undone.
+             * @default 0
+             */
+            tools: number;
         };
         /** ValidationError */
         ValidationError: {
@@ -20367,27 +20506,6 @@ export interface components {
              * @description Accessible display title supplied by the module.
              */
             title: string;
-        };
-        /**
-         * Waiting
-         * @description Where the flow waits now: an artifact whose current promise isn't kept yet, and what it waits on.
-         */
-        Waiting: {
-            /**
-             * Artifact
-             * @description The artifact's node id.
-             */
-            artifact: string;
-            /**
-             * On
-             * @description The node ids of the inputs (or their parts) not updated yet.
-             */
-            on: string[];
-            /**
-             * Summary
-             * @description One line, e.g. `Weekly report waiting on 2 updates`.
-             */
-            summary: string;
         };
         /**
          * WakeScheduleView
@@ -20845,6 +20963,48 @@ export interface components {
              * @description The API key, as the vendor shows it.
              */
             value: string;
+        };
+        /**
+         * Waiting
+         * @description Where the flow waits now: an artifact whose current promise isn't kept yet, and what it waits on.
+         */
+        heinzel__modules__graph___models__Waiting: {
+            /**
+             * Artifact
+             * @description The artifact's node id.
+             */
+            artifact: string;
+            /**
+             * On
+             * @description The node ids of the inputs (or their parts) not updated yet.
+             */
+            on: string[];
+            /**
+             * Summary
+             * @description One line, e.g. `Weekly report waiting on 2 updates`.
+             */
+            summary: string;
+        };
+        /**
+         * Waiting
+         * @description How many things wait for the person behind one sidebar entry, counted from what its plugin keeps.
+         */
+        heinzel__modules__system__ui___models__Waiting: {
+            /**
+             * Count
+             * @description How many; none when nothing is known (`problem`).
+             */
+            count?: number | null;
+            /**
+             * Id
+             * @description The navigation entry, `<qualified-module>:<name>`.
+             */
+            id: string;
+            /**
+             * Problem
+             * @description Why there is no number: its source failed or can't work.
+             */
+            problem?: string | null;
         };
         /** heinzel_abandon_chat_turn_Input */
         heinzel_abandon_chat_turn_Input: {
@@ -21690,6 +21850,11 @@ export interface components {
              */
             confirmed: boolean;
             /**
+             * End
+             * @description Its end as you saw it: one that moved is shown first.
+             */
+            end?: number | null;
+            /**
              * Event
              * @description The invitation's id, one occurrence.
              */
@@ -21700,6 +21865,11 @@ export interface components {
              * @enum {string}
              */
             response: "accepted" | "tentative" | "declined";
+            /**
+             * Start
+             * @description Its start as you saw it, in epoch seconds.
+             */
+            start?: number | null;
         };
         /** org_calendar_choose_Input */
         org_calendar_choose_Input: {
@@ -22135,6 +22305,7 @@ export type SchemaModelPolicyReview = components['schemas']['ModelPolicyReview']
 export type SchemaModelTestResult = components['schemas']['ModelTestResult'];
 export type SchemaModuleDoc = components['schemas']['ModuleDoc'];
 export type SchemaModuleInfo = components['schemas']['ModuleInfo'];
+export type SchemaMovedTo = components['schemas']['MovedTo'];
 export type SchemaNavEntry = components['schemas']['NavEntry'];
 export type SchemaNavSettings = components['schemas']['NavSettings'];
 export type SchemaNavigate = components['schemas']['Navigate'];
@@ -22341,7 +22512,6 @@ export type SchemaUserTurnResolution = components['schemas']['UserTurnResolution
 export type SchemaUserTurnState = components['schemas']['UserTurnState'];
 export type SchemaValidationError = components['schemas']['ValidationError'];
 export type SchemaViewEntry = components['schemas']['ViewEntry'];
-export type SchemaWaiting = components['schemas']['Waiting'];
 export type SchemaWakeScheduleView = components['schemas']['WakeScheduleView'];
 export type SchemaWeek = components['schemas']['Week'];
 export type SchemaWeekLine = components['schemas']['WeekLine'];
@@ -22356,6 +22526,8 @@ export type SchemaWorkspaceVersion = components['schemas']['WorkspaceVersion'];
 export type SchemaWorkspaceWebVersion = components['schemas']['WorkspaceWebVersion'];
 export type SchemaAiAccessRemoveKeyInput = components['schemas']['ai_access_remove_key_Input'];
 export type SchemaAiAccessSetKeyInput = components['schemas']['ai_access_set_key_Input'];
+export type SchemaHeinzelModulesGraphModelsWaiting = components['schemas']['heinzel__modules__graph___models__Waiting'];
+export type SchemaHeinzelModulesSystemUiModelsWaiting = components['schemas']['heinzel__modules__system__ui___models__Waiting'];
 export type SchemaHeinzelAbandonChatTurnInput = components['schemas']['heinzel_abandon_chat_turn_Input'];
 export type SchemaHeinzelAcceptAgentContractInput = components['schemas']['heinzel_accept_agent_contract_Input'];
 export type SchemaHeinzelAmendScheduledAgentInput = components['schemas']['heinzel_amend_scheduled_agent_Input'];
@@ -25799,7 +25971,10 @@ export interface operations {
     };
     system_agent_install: {
         parameters: {
-            query?: never;
+            query?: {
+                /** @description Replace a folder of the same name that hz did not make. */
+                replace?: boolean;
+            };
             header?: never;
             path?: never;
             cookie?: never;
@@ -25813,6 +25988,15 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["InstalledSkill"][];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
                 };
             };
         };
@@ -28958,6 +29142,8 @@ export interface operations {
             query: {
                 /** @description The chat session's id, from `hz chat list`. */
                 session: string;
+                /** @description Move a chat that can't be read to `.ID.damaged-DATE` in the chat folder; deletes nothing. */
+                set_aside?: boolean;
             };
             header?: never;
             path?: never;
@@ -29664,6 +29850,26 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["ViewEntry"][];
+                };
+            };
+        };
+    };
+    system_ui_waiting: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["heinzel__modules__system__ui___models__Waiting"][];
                 };
             };
         };

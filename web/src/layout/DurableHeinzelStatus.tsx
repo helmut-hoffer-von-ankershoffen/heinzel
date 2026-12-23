@@ -1,5 +1,6 @@
 import { useQuery } from "@tanstack/react-query";
 import { Bot, MessageSquare, Plus, RefreshCw } from "lucide-react";
+import { Fragment } from "react";
 import { useSearchParams } from "react-router";
 import { api, unwrap } from "@/api/client";
 import { FooterItem, type State } from "@/components/FooterItem";
@@ -90,7 +91,7 @@ export function DurableHeinzelStatus() {
           <p role="status">{t("health.failed")}</p>
         ) : sessions?.length ? (
           <>
-            <p>{count} persisted personal Heinzels</p>
+            <p>{t(count === 1 ? "durable.countOne" : "durable.count", { count: count ?? 0 })}</p>
             <ul aria-label={t("chat.personalSessions")} className="max-h-48 space-y-0.5 overflow-y-auto">
               {sessions.map((session) => (
                 <li key={session.session_id}>
@@ -107,22 +108,25 @@ export function DurableHeinzelStatus() {
               ))}
             </ul>
             <dl className="grid grid-cols-2 gap-x-3 gap-y-1 text-xs">
-              <dt>Active</dt>
-              <dd>{active}</dd>
-              <dt>Paused</dt>
-              <dd>{paused}</dd>
-              <dt>Needs attention</dt>
-              <dd>{attention}</dd>
-              <dt>Proposed</dt>
-              <dd>{proposed}</dd>
-              <dt>Asleep</dt>
-              <dd>{asleep}</dd>
-              <dt>Retired</dt>
-              <dd>{retired}</dd>
+              {[
+                { word: "Active", number: active },
+                { word: "Paused", number: paused },
+                { word: "Needs attention", number: attention },
+                { word: "Proposed", number: proposed },
+                { word: "Asleep", number: asleep },
+                { word: "Retired", number: retired },
+              ]
+                .filter(({ number }) => number)
+                .map(({ word, number }) => (
+                  <Fragment key={word}>
+                    <dt>{word}</dt>
+                    <dd>{number}</dd>
+                  </Fragment>
+                ))}
             </dl>
           </>
         ) : (
-          <p>No persisted Heinzels yet.</p>
+          <p>{t("durable.none")}</p>
         )}
       </div>
     </FooterItem>

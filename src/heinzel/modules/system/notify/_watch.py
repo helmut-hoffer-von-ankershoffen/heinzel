@@ -139,9 +139,10 @@ def _doctor(kernel: Kernel, notifications: Notifications) -> int:
 
 
 def calendar_keys(kernel: Kernel, now: datetime) -> set[str]:
-    """Read the generic agenda operation afresh; absence and provider errors validate no reminders."""
+    """Read what the reminders go by afresh; absence and a calendar nothing is known of validate no reminders."""
     operation = next(
-        (let for owner, let in kernel.lets(OperationLet) if (owner.qualname, let.name) == ("org", "agenda")), None
+        (let for owner, let in kernel.lets(OperationLet) if (owner.qualname, let.name) == ("org", "reminder-agenda")),
+        None,
     )
     if operation is None or not kernel.available(operation.func):
         return set()

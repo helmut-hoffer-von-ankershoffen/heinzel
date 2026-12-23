@@ -6,8 +6,13 @@ examples and takes the same time; `dev` explores new examples on every local run
 
 import functools
 import os
+import shutil
 import sqlite3
+import tempfile
+from collections.abc import Iterator
+from contextlib import AbstractContextManager, contextmanager
 from importlib import import_module
+from pathlib import Path
 from typing import Any
 
 import pytest
@@ -34,6 +39,60 @@ def pytest_collection_finish() -> None:
 def no_paid_model_requests(monkeypatch: pytest.MonkeyPatch) -> None:
     """Unit tests can use FunctionModel/TestModel, never a real paid provider by accident."""
     monkeypatch.setattr(models, "ALLOW_MODEL_REQUESTS", False)
+
+
+REFUSING_GH = """#!/bin/sh
+echo "gh $*" >> "${0%/*}/started"
+echo "the suite stays offline: a unit test started gh" >&2
+exit 1
+"""
+
+
+@contextmanager
+def no_real_gh(folder: Path) -> Iterator[None]:
+    """Put `folder` first on the PATH, with a `gh` that only notes that it was started; one start fails the test."""
+    gh, started = folder / "gh", folder / "started"
+    if not gh.exists():
+        gh.write_text(REFUSING_GH, encoding="utf-8")
+        gh.chmod(0o755)
+    with pytest.MonkeyPatch.context() as patch:
+        patch.setenv("PATH", str(folder), prepend=os.pathsep)
+        yield
+    if started.exists():
+        calls = started.read_text(encoding="utf-8")
+        started.unlink()
+        pytest.fail(f"a unit test started the machine's gh; put a stub first on its PATH:\n{calls}", pytrace=False)
+
+
+_GH_FOLDER = pytest.StashKey[Path]()
+_GH_GUARD = pytest.StashKey[AbstractContextManager[None]]()
+
+
+@pytest.hookimpl(wrapper=True, tryfirst=True)
+def pytest_runtest_setup(item: pytest.Item) -> Iterator[None]:
+    """No unit test starts the GitHub CLI of the machine: it would ask GitHub as whoever runs the tests.
+
+    Without a HOME it also leaves `.local/state/gh/device-id` in the folder it was started in, which was this checkout.
+    The PATH is set before the first fixture and put back after the last: a fixture's own `monkeypatch`, undone after a
+    guard inside it, would leave the folder on the PATH of every later test.
+    """
+    if (folder := item.config.stash.get(_GH_FOLDER, None)) is None:
+        folder = item.config.stash[_GH_FOLDER] = Path(tempfile.mkdtemp(prefix="hz-no-real-gh-"))
+        item.config.add_cleanup(lambda: shutil.rmtree(folder, ignore_errors=True))
+    item.stash[_GH_GUARD] = guard = no_real_gh(folder)
+    guard.__enter__()
+    return (yield)
+
+
+@pytest.hookimpl(wrapper=True, tryfirst=True)
+def pytest_runtest_teardown(item: pytest.Item) -> Iterator[None]:
+    """Put the PATH back once every fixture is done, and fail a test that started `gh`."""
+    try:
+        return (yield)
+    finally:
+        if (guard := item.stash.get(_GH_GUARD, None)) is not None:
+            del item.stash[_GH_GUARD]
+            guard.__exit__(None, None, None)
 
 
 class _UnsyncedConnection(sqlite3.Connection):

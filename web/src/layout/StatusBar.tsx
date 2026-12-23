@@ -2,8 +2,8 @@
 // one, and a clock, on the right, then what modules add (ADR 0056). The meeting comes from `hz org agenda` (the bound calendar), refreshed each minute.
 
 import { useQuery } from "@tanstack/react-query";
-import { ExternalLink, Info as InfoIcon } from "lucide-react";
-import { useEffect, useState } from "react";
+import { ExternalLink, Info as InfoIcon, TriangleAlert } from "lucide-react";
+import { type ReactNode, useEffect, useState } from "react";
 import { requestMenuAction } from "@/about/menu";
 import { useChangelog, useInfo, useReleased } from "@/api/queries";
 import { eventLink, useMeetings } from "@/calendar/meetings";
@@ -16,8 +16,10 @@ import { Prose } from "@/components/Prose";
 import { AutoUpdate } from "@/features/runtime/updates/AutoUpdate";
 import { shownVersion, t } from "@/i18n";
 import { releaseTime } from "@/lib/releaseTime";
+import { cn } from "@/lib/utils";
 import { installedTime, zoneDateTime } from "@/lib/zoneTime";
 import { UpdateStatus } from "../features/runtime/UpdateStatus";
+import { clock } from "./agendaModel";
 import { CalendarGlyph } from "./CalendarGlyph";
 import { CalendarFooterBody, useCalendarPane } from "./CalendarPane";
 import { calendarActions } from "./CalendarSummary";
@@ -150,22 +152,29 @@ function MeetingItem({ now, onOpen, panelOpen }: Readonly<{ now: Date; onOpen: (
   const cards = useMeetings();
   const meeting = useShown("org:meeting", "footer");
   if (!meeting) return null;
-  const { model, active, upcoming, agenda } = pane;
+  const { model, active, upcoming, agenda, since } = pane;
   const url = eventLink(cards.data?.first ?? null, cards.data);
   const webLink = url && cards.data?.web_label ? { label: cards.data.web_label, url } : null;
   const unavailable = model.kind === "unknown";
   const open = openText(agenda.data, ms);
   const waiting = agenda.data?.unanswered ?? 0;
-  const spoken = [model.description, open, waiting > 0 ? t("calendar.answer.waiting", { count: waiting }) : null];
+  const old = since === null ? null : t("calendar.offline.asOf", { time: clock(since, pane.zone ?? null) });
+  const spoken = [old, model.description, open, waiting > 0 ? t("calendar.answer.waiting", { count: waiting }) : null];
   return (
     // Opening the calendar closes this pane, so it never stays over the panel it opened.
     <FooterItem
       label="Calendar"
       triggerLabel={`Calendar: ${spoken.filter(Boolean).join("; ")}`}
-      state={unavailable ? "bad" : "off"}
+      state={unavailable ? "bad" : old ? "warn" : "off"}
       content={
         <span className="relative inline-flex">
-          <CalendarGlyph model={model} />
+          {/* Not fresh: it pales, and says since when; what it counted down to may have moved. */}
+          <span className={old ? "opacity-50" : undefined}>
+            <CalendarGlyph model={model} />
+          </span>
+          {old && (
+            <TriangleAlert aria-hidden className="absolute -bottom-1 -left-1.5 size-3.5 fill-background text-warn" />
+          )}
           {waiting > 0 && (
             <span
               data-unanswered=""
@@ -186,7 +195,7 @@ function MeetingItem({ now, onOpen, panelOpen }: Readonly<{ now: Date; onOpen: (
         upcoming,
         onOpen,
         writable: agenda.data?.writable,
-        full: pane.full,
+        full: pane.full && pane.act,
         link: webLink,
       })}
       popoverClassName="w-[min(24rem,calc(var(--hz-viewport-width,100vw)_-_2rem))]"
@@ -199,8 +208,11 @@ function MeetingItem({ now, onOpen, panelOpen }: Readonly<{ now: Date; onOpen: (
 export function StatusBar({
   onOpenCalendar = () => {},
   calendarOpen = false,
+  navigation,
 }: Readonly<{
   onOpenCalendar?: () => void;
+  /** On a phone the bar leads with the navigation; what then has no room, the version first, is under More. */
+  navigation?: ReactNode;
   /** The calendar panel is on screen: the footer pane would only float over it and repeat it. */
   calendarOpen?: boolean;
 }>) {
@@ -209,40 +221,55 @@ export function StatusBar({
   return (
     <>
       <AutoUpdate />
-      <FooterLayout className="h-12 shrink-0 gap-2 overflow-visible border-t-[0.5px] border-foreground/20 px-4 text-ui text-muted-foreground">
-        <FooterPart id="@version" priority={950} className="mr-auto">
-          {info.data && (
-            <FooterItem
-              label={`v${shownVersion(info.data.version)}`}
-              state="off"
-              text={`v${shownVersion(info.data.version)}`}
-              align="left"
-              freeform="The about card links to its release on GitHub and the release notes are prose with their own links."
-              popoverClassName="w-[min(28rem,calc(var(--hz-viewport-width,100vw)_-_2rem))]"
-            >
-              <ReleaseNotes version={info.data.version} />
-            </FooterItem>
+      {/* The navigation is beside the footer, not in it: it is always all there, while the footer's items make room for
+          each other in what is left. One row, so crossing a phone's width never mounts the items anew. */}
+      <div className="flex h-12 shrink-0 items-center border-t-[0.5px] border-foreground/20">
+        {navigation}
+        <FooterLayout
+          thumb={navigation !== undefined}
+          className={cn(
+            "h-full flex-1 overflow-visible text-ui text-muted-foreground",
+            navigation ? "gap-0.5 pr-1" : "gap-2 px-4",
           )}
-        </FooterPart>
-        <FooterPart id="@plugins-pending" priority={110} label={t("pluginsPending.title")}>
-          <PluginsPending />
-        </FooterPart>
-        <FooterPart id="@updates" priority={100} label={t("updates.title")}>
-          <UpdateStatus />
-        </FooterPart>
-        <FooterPart id="@heinzels" priority={70} label={t("nav.heinzelmaennchen")}>
-          <DurableHeinzelStatus />
-        </FooterPart>
-        <FooterPart id="@health" priority={90} label={t("health.title")}>
-          <HealthStatus />
-        </FooterPart>
-        {/* Even the generic error promotion keeps this contribution below the version priority. */}
-        <FooterPart id="@meeting" priority={725}>
-          <MeetingItem now={now} onOpen={onOpenCalendar} panelOpen={calendarOpen} />
-        </FooterPart>
-        <FooterMore />
-        <StatusItems slot="footer" except={NATIVE_FOOTER} measured />
-      </FooterLayout>
+        >
+          {/* On a phone the items stand at the right edge, whichever of them are there. */}
+          {navigation && <span aria-hidden="true" className="ml-auto" />}
+          <FooterPart id="@version" priority={navigation ? 5 : 950} className={navigation ? undefined : "mr-auto"}>
+            {info.data && (
+              <FooterItem
+                label={`v${shownVersion(info.data.version)}`}
+                state="off"
+                text={`v${shownVersion(info.data.version)}`}
+                align="left"
+                freeform="The about card links to its release on GitHub and the release notes are prose with their own links."
+                popoverClassName="w-[min(28rem,calc(var(--hz-viewport-width,100vw)_-_2rem))]"
+              >
+                <ReleaseNotes version={info.data.version} />
+              </FooterItem>
+            )}
+          </FooterPart>
+          <FooterPart id="@plugins-pending" priority={110} label={t("pluginsPending.title")}>
+            <PluginsPending />
+          </FooterPart>
+          <FooterPart id="@updates" priority={100} label={t("updates.title")}>
+            <UpdateStatus />
+          </FooterPart>
+          <FooterPart id="@heinzels" priority={70} label={t("nav.heinzelmaennchen")}>
+            <DurableHeinzelStatus />
+          </FooterPart>
+          <FooterPart id="@health" priority={90} label={t("health.title")}>
+            <HealthStatus />
+          </FooterPart>
+          {/* Even the generic error promotion keeps this contribution below the version priority. */}
+          {/* On a phone the countdown has a fixed place, whatever a plugin asks for its item. The navigation leaves room
+              for it (phoneBar.ts); a footer that measured itself before the navigation gave way must not hide it. */}
+          <FooterPart id="@meeting" priority={725} pinned={navigation !== undefined}>
+            <MeetingItem now={now} onOpen={onOpenCalendar} panelOpen={calendarOpen} />
+          </FooterPart>
+          <FooterMore />
+          <StatusItems slot="footer" except={NATIVE_FOOTER} measured />
+        </FooterLayout>
+      </div>
     </>
   );
 }

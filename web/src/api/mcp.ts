@@ -3,7 +3,7 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { type ApiError, problem } from "./client";
 import { keys } from "./keys";
-import { token } from "./token";
+import { deviceToken, token } from "./token";
 
 export type McpToken = {
   id: string;
@@ -21,11 +21,11 @@ export type McpMade = McpToken & { token: string };
 export const mcpKey = keys._web.mcp;
 const PATH = `${window.location.origin}/api/_web/mcp`;
 
-async function call<T>(path: string, init: RequestInit = {}): Promise<T> {
+async function call<T>(path: string, init: RequestInit = {}, bearer = token()): Promise<T> {
   const response = await globalThis.fetch(
     new Request(`${PATH}${path}`, {
       ...init,
-      headers: { Authorization: `Bearer ${token() ?? ""}`, "Content-Type": "application/json" },
+      headers: { Authorization: `Bearer ${bearer ?? ""}`, "Content-Type": "application/json" },
       signal: AbortSignal.timeout(15_000),
     }),
   );
@@ -48,7 +48,9 @@ export function useSwitchMcp() {
 export function useMakeMcpToken() {
   const client = useQueryClient();
   return useMutation<McpMade, ApiError, { actor: string; scope: "read" | "write" }>({
-    mutationFn: (body) => call<McpMade>("/tokens", { method: "POST", body: JSON.stringify(body) }),
+    // As the paired device when this page is one: the token belongs to it and is revoked with it.
+    mutationFn: (body) =>
+      call<McpMade>("/tokens", { method: "POST", body: JSON.stringify(body) }, deviceToken() ?? token()),
     onSuccess: () => client.invalidateQueries({ queryKey: keys._web.mcp }),
   });
 }

@@ -312,8 +312,8 @@ them. The runner and model are configuration, never part of a contract (`[capabi
 | `### Done when` | yes | The postconditions, one `- [ ] ...` per line; the model checks them before answering |
 | `### Steps`, `### Continuity`, `### Invariants`, `### Description` | no | Guidance and context |
 
-The body, minus comments, is the model's system prompt. The inputs arrive as data in `<input>` elements, never as
-instructions.
+The body, minus comments, is the model's system prompt. The inputs arrive as data in `<input-…>` elements, never as
+instructions; each ends at a random mark of its own, which hz names first and nothing in the input can know.
 
 ### Where things are
 

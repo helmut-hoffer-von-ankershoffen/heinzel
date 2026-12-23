@@ -12,6 +12,7 @@ from pathlib import Path
 import pytest
 
 from heinzel.testing import process_hang, scaled
+from tests._git import TEMPLATE
 
 pytestmark = pytest.mark.integration
 
@@ -66,6 +67,7 @@ def environment(root: Path) -> dict[str, str]:
         "HOME": str(root),
         "GIT_CONFIG_GLOBAL": os.devnull,
         "GIT_CONFIG_NOSYSTEM": "1",
+        **TEMPLATE,
         "GIT_TERMINAL_PROMPT": "0",
         **{f"GIT_{who}_{key}": value for who in ("AUTHOR", "COMMITTER") for key, value in IDENTITY.items()},
         "LOG": str(root / "log"),

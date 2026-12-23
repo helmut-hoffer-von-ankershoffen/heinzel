@@ -15,6 +15,8 @@ __lazy_modules__ = [
     "heinzel.modules.system.notify._models",
     "heinzel.modules.system.notify._native",
     "heinzel.modules.system.notify._store",
+    "heinzel.modules.system.notify._text",
+    "heinzel.modules.system.notify._told",
     "heinzel.modules.system.notify._upkeep",
     "heinzel.modules.system.notify._watch",
 ]
@@ -44,7 +46,7 @@ from heinzel import (
     clean_text,
 )
 from heinzel.kernel import KERNEL_SECTION, feature_enabled
-from heinzel.kernel._logging import get_logger, log_event
+from heinzel.kernel._logging import broke, get_logger, log_event
 from heinzel.kernel.session._self_chat import STATE, SelfChat
 from heinzel.modules.system.notify import _chat, _push, _push_support, _resolve
 from heinzel.modules.system.notify import _policy as policy
@@ -72,6 +74,8 @@ from heinzel.modules.system.notify._models import (
 )
 from heinzel.modules.system.notify._native import ALLOW, HEINZEL, ICON_CACHE, Native, native
 from heinzel.modules.system.notify._store import Store
+from heinzel.modules.system.notify._text import event_route, no_url, silent, with_command
+from heinzel.modules.system.notify._told import DamagedNotices
 from heinzel.modules.system.notify._upkeep import clean, install_app, look_after, open_command
 from heinzel.modules.system.notify._watch import calendar_keys as _calendar_keys
 from heinzel.modules.system.notify._watch import daemon_state, doctor_problems, watch
@@ -117,10 +121,11 @@ class NotifyService(DeviceActionPort):
         """
         self.settings = notify
         self.store = Store(settings.state_dir / "notify")
+        self._damaged = DamagedNotices()
         self._clock = clock or (lambda: datetime.now(UTC))
         self.hours = policy.working_hours(org, policy.local_zone())
         self._notifier = notifier
-        self._ui_url: Callable[[str], str | None] = ui_url or _no_url
+        self._ui_url: Callable[[str], str | None] = ui_url or no_url
         self.watcher: Callable[[], int] | None = None
         """What `look` runs once an hour; set by `for_user`."""
         self.daemon: Callable[[], DaemonState | None] = lambda: None
@@ -415,6 +420,7 @@ class NotifyService(DeviceActionPort):
 
     def recent(self, limit: int = 50) -> list[Notice]:
         """The latest notices that are still shown, newest first: resolved ones have disappeared."""
+        self._damaged.report(self.emit_once, self.store.directory)
         return self._shown(list(reversed(self.store.read())))[:limit]
 
     def _shown(self, notices: list[Notice]) -> list[Notice]:
@@ -497,6 +503,7 @@ class NotifyService(DeviceActionPort):
         The limit counts what was shown in the last hour too, so notices held overnight don't all pop up at nine.
         """
         now = now or self._clock()
+        self._damaged.report(self.emit_once, self.store.directory)
         notices = self.store.read()
         visible = {notice.id for notice in self._shown(notices)}
         shown = sum(
@@ -526,8 +533,8 @@ class NotifyService(DeviceActionPort):
         if self.enabled(NoticeKind.CALENDAR) and self.calendar_valid is not None:
             try:
                 valid = self.calendar_valid(now)
-            except Exception:
-                logger.warning("calendar reminder validation failed", exc_info=True)
+            except Exception as exc:  # noqa: BLE001 - its words may hold a title: the log gets its kind only
+                log_event(logger, "notify.calendar.unvalidated", level=logging.WARNING, error=broke(exc))
         # Provider reads can block across expiry or a settings edit. Recheck after they return.
         permitted = self._calendar_permitted()
         instant = self._clock()
@@ -615,7 +622,7 @@ class NotifyService(DeviceActionPort):
         problem: str | None = None
         for index, notice in enumerate(claimed):
             url = self._ui_url(event_route(notice)) if self.notifier.clicks else None
-            body = notice.body if url is not None else _with_command(notice.body, notice.command)
+            body = notice.body if url is not None else with_command(notice.body, notice.command)
             if notice.kind is NoticeKind.CALENDAR and (
                 not self._calendar_permitted(Delivery.DAEMON)
                 or (notice.expires is not None and self._clock() >= notice.expires)
@@ -628,7 +635,7 @@ class NotifyService(DeviceActionPort):
                     body,
                     url=url,
                     helper=notice.helper,
-                    sound=self.settings.sound,
+                    sound=self.settings.sound and not silent(notice),
                     ident=notice.id,
                     thread=notice.route,
                 )
@@ -740,7 +747,7 @@ class NotifyService(DeviceActionPort):
 
         First brings the relay's routes in line with the setting: registered when on, removed when off.
         """
-        self.pusher.sync()
+        self.sync_push()
         settings = self._push_settings()
         if settings is None:
             return 0
@@ -855,7 +862,7 @@ class NotifyService(DeviceActionPort):
         if notifier.name is None:
             return notifier.detail
         url = self._ui_url(event_route(notice)) if notifier.clicks else None
-        body = notice.body if url is not None else _with_command(notice.body, notice.command)
+        body = notice.body if url is not None else with_command(notice.body, notice.command)
         problem = notifier.post(notice.title, body, url=url, asking=True)  # someone pressed the button
         self.store.native_result(self._clock(), problem)
         if problem is None:
@@ -914,6 +921,7 @@ class NotifyService(DeviceActionPort):
 
         Resolved notices have disappeared; `resolved` keeps them, for their history.
         """
+        self._damaged.report(self.emit_once, self.store.directory)
         kept = list(reversed(self.store.read()))
         if not resolved:
             kept = self._shown(kept)
@@ -933,17 +941,3 @@ class NotifyService(DeviceActionPort):
     def health(self) -> list[Check]:
         """Report durable store integrity and how notices reach you, without changing notification state."""
         return notify_checks(self.store, self.settings, self.notifier, self.hours)
-
-
-def event_route(notice: Notice) -> str:
-    """The notice's route with its id, so the app can open on the notice (`?event=<id>`)."""
-    return f"{notice.route}{'&' if '?' in notice.route else '?'}event={notice.id}"
-
-
-def _no_url(route: str) -> str | None:  # noqa: ARG001 - the web app has no stable address yet
-    return None
-
-
-def _with_command(body: str, command: str) -> str:
-    """The body, ending with the command that shows the notice, for notifiers whose click opens nothing useful."""
-    return f"{body} Run: {command}".strip() if body else f"Run: {command}"

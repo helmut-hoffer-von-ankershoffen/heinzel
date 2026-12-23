@@ -5,8 +5,8 @@ description: Install the standard Heinzel app, start the web workspace, and veri
 
 # Install Heinzel.
 
-The standard app installs the core and the default Clock, Resource, Tailscale and theme plugins. It runs on
-**macOS and Linux**. Windows may work, but is not supported. You need no separate Python.
+One command installs Heinzel on **macOS and Linux** and opens it. You need no Python. It brings the default Clock,
+Resource, Tailscale and theme plugins. Windows may work, but is not supported.
 
 ## Install the standard app
 
@@ -38,25 +38,56 @@ owned daemon is loaded or applying the standard profile would replace newer or e
 On Linux you need a systemd user manager in your session.
 Tailscale sharing is opt-in; installing its plugin does not make your workspace public.
 
-First interactive setup asks for missing name, team name and required profile details through normal configuration.
-Existing values are preserved. Setup is complete only when system health is green.
+First interactive setup asks for your name, your team name and any other required profile detail. Values that exist
+stay. It also asks **Set up AI later?** (default yes): answer yes to use Heinzel without an AI account. Chat then still
+needs AI access, and a scheduled Heinzel reports what it lacks. Setup is complete only when system health is green.
 
-The interactive launcher offers the scheduled daemon, web server after login and native notifier separately;
-each prompt defaults to **Yes**. Decline any choice with **No**. All selected installation runs in the verified
-persistent standard app. Noninteractive, help and machine-readable calls make no automatic service choices.
-Unsupported native notification platforms or desktops are reported; OS permission and visible delivery remain
-separate checks.
+Without a terminal, a first run that lacks required details returns an incomplete result: it asks nothing and does not
+open the app.
+
+The first start asks whether to install the Mac app, run scheduled work in the background, start Heinzel after login
+and show notices. Enter means yes. Without a terminal nothing is asked, and `--yes` installs the services and the
+Mac app. The Mac app needs a Mac with Apple silicon.
 
 If macOS has notifications turned off for Heinzel Notifier, open **System Settings → Notifications → Heinzel
 Notifier** and enable **Allow notifications**. Run `hz system notify install` to send a test notification, then
 run `uvx heinzel@latest` again to finish setup.
 
-`hz ui` displays help. Use `hz ui serve` for foreground serving, stopped with **Ctrl-C**, or `hz ui open` to open
-the installed service and otherwise serve in the foreground. `hz ui install` is available without a preview flag;
-`hz ui status`, `restart` and `uninstall` manage its owned service. Run `hz setup` to configure AI access.
-`hz system doctor` may report missing optional credentials; configure an integration before you rely on it.
+Run `hz setup` to configure AI access. `hz system doctor` may report missing optional credentials; configure an
+integration before you rely on it.
 
 [Continue to your first session →](first-steps.md)
+
+## The web server and the background service
+
+Open the web app with `hz ui open`. It opens the installed web service, or runs in the foreground when none is
+installed. `hz ui serve` always runs in the foreground, and **Ctrl-C** stops it. `hz ui` alone shows help.
+
+To keep it available after login, run `hz ui install --port 8737`. `hz ui status` says whether Heinzel is running and
+answers. `hz ui restart` keeps the session. `hz ui uninstall` removes only the web login service and keeps
+your data and paired devices. Scheduled Heinzels and Tailscale sharing are separate choices.
+
+Stop an existing foreground server before you install on its port. Write settings into the configuration file: the
+service ignores `HZ_*` variables of your terminal, and the installation refuses them. Reinstall to change profiles. After an interrupted update, startup may refuse until
+recovery repairs it, and status does not call that ready.
+
+To restart from the app, choose **Settings → This computer → Web server**, then **Restart web server**, and confirm.
+The server keeps its profile and address. The page keeps your open work and reconnects. Success shows only after a
+replacement server answers. An unfinished installation change must complete or recover first.
+
+## Install details
+
+If the installer complains about uv's Python settings or about entrypoints, see the
+[install internals](../INSTALL_INTERNALS.md).
+
+- When Git or the GitHub CLI is missing, the installer installs it with Homebrew on macOS if Homebrew is there. It
+  explains the steps otherwise and on Linux. Installing `gh` never signs you in; see
+  [tools the app uses](#tools-the-app-uses).
+- For a minimal core with no plugins, use `uv tool install heinzel`.
+- The installer picks the newest published standard app and verifies its artifacts. `hz system update` then moves
+  core to the latest PyPI release in place and keeps your plugins. `--source <spec>` moves it to another source or ref.
+  Pinned to another branch or a commit, hz says which `--source` moves it.
+- Shell completion: `hz --install-completion`.
 
 ## One update for everything
 
@@ -110,11 +141,11 @@ stops, names the plugin and why, and changes nothing until you choose:
 
 ```sh
 hz system update --skip NAME   # update the rest; NAME stays installed until its repository can be read again
-hz system keep NAME            # keep the installed version in every update, automatic ones too
-hz system keep NAME --undo     # take it from its repository again
+hz system keep --plugin NAME           # keep the installed version in every update, automatic ones too
+hz system keep --plugin NAME --undo    # take it from its repository again
 ```
 
-**Coming from [this release](https://github.com/helmut-hoffer-von-ankershoffen/heinzel/releases/tag/v0.9.64)
+**Coming from [the last release that can't do this](https://github.com/helmut-hoffer-von-ankershoffen/heinzel/releases/tag/v0.9.64)
 or an earlier one**, which can't update past such a plugin: take it out once with
 `hz system plugin remove NAME`, run `hz system update`, and add the plugin again if you still can. This removes the
 installed plugin. With two or more such plugins, `uv tool install --reinstall --managed-python heinzel` installs hz
@@ -191,6 +222,7 @@ The first `add` previews. Check the source and compatibility, then confirm. Some
 | The Linux user manager is unavailable during installation | Open a user session with its systemd user manager, then retry. |
 | `hz` is unavailable in another terminal | Run `uv tool update-shell`, then open a new terminal. |
 | An older installation cannot update or start | Follow the [uninstall steps](../../README.md#install), then use the standard installer above. Your configuration stays. |
+| `hz system doctor` says **notification store: down** | Keep the store as it is and do not delete anything; see the [install internals](../INSTALL_INTERNALS.md). A stale notice such as *hz X is available* is cleared with `hz system notify resolve --apply` |
 | A module reports unhealthy | Read `hz system doctor` and configure that integration with `hz setup`. |
 | A private plugin cannot be found | Run `gh auth login` using an account allowed to read its repository. |
 | You want exact command options | Use `hz --help` and the [CLI reference](../CLI_REFERENCE.md). |
@@ -215,8 +247,9 @@ run `hz system doctor fix` in a terminal. It walks four checks in order, because
    stopped halfway.
 
 For each problem it says what is wrong and what the fix does, asks (Enter is yes), runs it and looks again. A check
-whose prerequisite is not fixed is reported as blocked. `--dry-run` shows the plan without changing anything. Without a
-terminal, or with `--yes`, it applies only the automatic fixes and reports the rest. When something stays broken, it
+whose prerequisite is not fixed is reported as blocked. `--dry-run` shows the plan without changing anything. With
+`--yes` it applies only the automatic fixes and reports the rest; without a terminal and without `--yes` it changes
+nothing and reports what it found. When something stays broken, it
 prints a short summary (versions, the failing check and the service manager's words and exit code) to paste to support.
 
 ### Install or remove the desktop app
@@ -232,46 +265,8 @@ yet it says so; run `hz system update` or try again later. A stalled network is 
 The desktop app has a built-in browser, and a Heinzel or an outside agent can use its own tabs there with your website
 sign-ins. Some websites forbid automated use of an account: whether an agent may use a site with yours is your choice.
 
-For updates, removal and platform details, see the tested instructions in the
-[repository README](../../README.md#install). The desktop lifecycle has
+For the install and uninstall commands the tests run, see the [repository README](../../README.md#install). The desktop lifecycle has
 [explicit production gates](../DESKTOP_PRODUCTION_GATES.md); the local web command above is the starting path.
-
-### Notification history needs recovery
-
-If `hz system doctor` reports **notification store: down**, hz cannot safely read the durable record of notices
-already queued. Some integrity failures block notification writes to avoid repeating a notice whose result is uncertain.
-Reinstalling the native notifier does not repair this history. Doctor leaves the existing state unchanged.
-
-For a read-only, bounded check, doctor verifies at most 4 MiB of notification state and rejects linked, nonregular,
-public or inaccessible store paths. Larger histories report verification unavailable; this does not prove corruption
-and does not impose a new limit on durable writes. Preserve the full history for review rather than trimming keys.
-
-Preserve the existing notification store and its `durable-notices` marker. Recovery requires a coherent, trusted
-backup of the same profile: the notification state must include both its notices and complete durable replay-key set,
-with the corresponding marker. A plain list of notices alone is insufficient; display history is bounded and cannot
-reconstruct missing replay keys. Do not delete the marker, reset the store or convert a plain list to an empty-key
-record to silence the warning.
-
-Before any restoration, stop writers using that profile through their supported controls and ensure they use the
-current hz version. Have the backup and restoration procedure reviewed before changing the preserved state, then run
-`hz system doctor` again before resuming notification delivery. If no coherent backup is available, keep the store
-unchanged and ask for recovery help.
-
-A notice that no longer applies, such as *hz X is available* once X is installed, is a different matter:
-`hz system notify resolve` counts such notices, and with `--apply` marks them resolved.
-
-
-On first interactive setup, provide your real name, team and required profile details. Existing values are kept.
-Choose **Set up AI later** to use Heinzel without an AI account; this saves an explicit unconfigured choice for uses
-that run only when asked. Existing provider selections are kept.
-
-Asking or sending a chat still requires configured
-access, and an active scheduled Heinzel still reports missing capabilities. Setup finishes only after actual system
-health is up. A bare noninteractive first use with missing required profile details returns an incomplete result
-without prompting or opening the app.
-
-Scripts and applications start a foreground server with `hz ui serve`; bare `hz ui` shows the group's help and
-never starts a listener.
 
 ## Uninstall offline
 
@@ -287,19 +282,5 @@ The desktop app is not removed and stops working without the tool: run `hz app u
 It needs no network or running web UI. Your logged-in user service manager must be available: it stops only the installation's verified owned web, daemon and calendar-reminder jobs across all recorded profiles, then removes its uv tool
 and command scripts. Your data, configuration, agent skills, notifier and private recovery history stay.
 
-Core installs an exact pinned uv dependency. Removal authenticates its native bytes and stages a private copy before
-stopping any service; it never executes uv from PATH. A missing artifact, changed SDK, foreign service or
-unsupported installation refuses before unsafe removal. Unmarked SDK and desktop runtime installations use their
-own local installer. No purge or network bootstrap runs as part of this command.
-
-If removal is interrupted, follow the concrete offline recovery command printed by the failure. Its private script
-uses the already installed external Python and retained verified remover, so it remains usable after the command's
-SDK is gone. Keep its journal and integration files until recovery reports completion.
-
-
-Older owned web launchers remain inspectable after an upgrade. Run `hz ui status` to find the current port, then use
-`hz ui install --port 8738` with that value in place of 8738, or restart the ready owned service, to update its launcher
-before loading current code. An interrupted update prints the exact install or uninstall command to retry; retain its
-journal and recovery fences until that
-operation completes. Offline uninstall retains compatible fences for older shells through verified SDK removal and
-integration cleanup, and its copied recovery remains usable after the SDK is gone.
+If removal is interrupted, the command prints the exact recovery command to run. Delete nothing until it says it is done. Details for maintainers:
+[install internals](../INSTALL_INTERNALS.md).

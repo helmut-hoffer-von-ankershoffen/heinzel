@@ -65,12 +65,12 @@ describe("usePushRegistration", () => {
     expect(registers(calls)[0]?.headers.get("authorization")).toBe("Bearer hzd_paired");
   });
 
-  it("keeps the session token for a registration without an action key", async () => {
+  it("registers as the paired device also without an action key, so unpairing ends its pushes", async () => {
     sessionStorage.setItem("hz.token", "session-token");
     localStorage.setItem("hz.device", "hzd_paired");
     const { calls } = mount(REGISTRATION);
     await waitFor(() => expect(registers(calls)).toHaveLength(1));
-    expect(registers(calls)[0]?.headers.get("authorization")).toBe("Bearer session-token");
+    expect(registers(calls)[0]?.headers.get("authorization")).toBe("Bearer hzd_paired");
   });
 
   it("registers again when the app says APNs gave a new token", async () => {

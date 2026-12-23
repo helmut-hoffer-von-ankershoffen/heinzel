@@ -261,6 +261,12 @@ struct AttentionObject: Codable, Equatable, Sendable {
         var late: Int? = nil
         /// What goes to whom at once, by the person's standing yes; empty: nobody is told. Nil from an hz before it.
         var says: String? = nil
+        /// Which calendars can't be read, and what stays as it is for that. Nil from an older hz.
+        var without: String? = nil
+        /// The new end and hz's digest of what goes out and moves with it: sent back with a stay-longer that shows no
+        /// preview, so that it does nothing else. Nil, or 0 and empty, where a preview comes and from an older hz.
+        var until: Int? = nil
+        var key: String? = nil
 
         var line: String {
             let name = AttentionPresentation.short(title ?? "a private entry")
@@ -315,12 +321,21 @@ struct AttentionObject: Codable, Equatable, Sendable {
         return priced.isEmpty ? [5, 10] : priced
     }
 
+    /// When the meeting ends after a stay-longer: as hz announced it, else counted from `now`.
+    func end(longer minutes: Int, now: Date) -> Date {
+        if let until = prices?.first(where: { $0.minutes == minutes })?.until, until > 0 {
+            return Date(timeIntervalSince1970: Double(until))
+        }
+        return Date(timeIntervalSince1970: max(Double(target), now.timeIntervalSince1970) + Double(minutes * 60))
+    }
+
     /// What a stay-longer without a preview does for others: a heading and a line. Never "nobody" when hz does not say.
     func aside(longer minutes: Int, end: String) -> (heading: String, line: String) {
         let price = prices?.first { $0.minutes == minutes }
-        if let says = price?.says, !says.isEmpty { return ("Goes out at once", "\(says)\nNew end \(end).") }
+        let without = price?.without.flatMap { $0.isEmpty ? nil : "\n\($0)" } ?? ""
+        if let says = price?.says, !says.isEmpty { return ("Goes out at once", "\(says)\nNew end \(end).\(without)") }
         let known = price.map { $0.says != nil || $0.costs != "waits" } ?? (mode == .meetNone)
-        return (known ? "Nobody is told" : "Stay longer", "New end \(end). The countdown starts again.")
+        return (known ? "Nobody is told" : "Stay longer", "New end \(end). The countdown starts again.\(without)")
     }
 
     /// The row to draw: hz's, without what this app does not know.
@@ -401,6 +416,7 @@ enum AttentionAudience: Sendable {
 
 /// What a window that opens by itself may say while others could see it. A private meeting has no title in it until the
 /// person opened it with a click; before an audience nothing has a title, a place or people, and a click changes nothing.
+/// How old it is ("as of 09:40", while its calendar can't be read) is no secret: that stays.
 extension AttentionObject {
     static let nextMeeting = String(localized: "ATTENTION_VEIL_NEXT", defaultValue: "Next meeting")
     static let thisMeeting = String(localized: "ATTENTION_VEIL_THIS", defaultValue: "This meeting")
@@ -411,15 +427,17 @@ extension AttentionObject {
         func hides(_ isPrivate: Bool?) -> Bool { audience.hides(isPrivate, opened: opened) }
         func name(_ neutral: String) -> String { audience == .shared ? neutral : Self.privateMeeting }
         var veiled = self
-        if hides(current?.private) { veiled.current?.title = name(Self.thisMeeting) }
+        if hides(current?.private) {
+            veiled.current?.title = name(Self.thisMeeting) + AttentionPresentation.age(current?.title ?? "")
+        }
         if hides(next?.private) {
             veiled.next?.title = name(Self.nextMeeting)
             veiled.next?.place = nil
-            veiled.next?.placeLine = ""
+            veiled.next?.placeLine = AttentionPresentation.age(place: next?.placeLine) ?? ""
             veiled.organizer = nil
         }
         if hides(also?.private) {
-            veiled.also?.title = name(Self.otherMeeting)
+            veiled.also?.title = name(Self.otherMeeting) + AttentionPresentation.age(also?.title ?? "")
             veiled.also?.placeLine = nil
         }
         if audience == .shared {
@@ -433,6 +451,7 @@ extension AttentionObject {
                 price.title = price.title.map { _ in name(Self.nextMeeting) }
                 price.people = 0
                 price.says = price.says.map { $0.isEmpty ? "" : "The next meeting is told." }
+                price.without = price.without.map { $0.isEmpty ? "" : "Without a calendar that can't be read." }
                 return price
             }
         }
@@ -445,7 +464,7 @@ extension AttentionOverlap {
         var veiled = self
         for index in options.indices where audience.hides(options[index].private, opened: opened) {
             veiled.options[index].title = audience == .shared ? AttentionObject.otherMeeting : AttentionObject.privateMeeting
-            veiled.options[index].placeLine = nil
+            veiled.options[index].placeLine = AttentionPresentation.age(place: options[index].placeLine)
             (veiled.options[index].people, veiled.options[index].role, veiled.options[index].why) = (0, nil, nil)
         }
         return veiled
@@ -669,9 +688,11 @@ struct AttentionResponse: Codable, Equatable, Sendable {
     var declined: Bool? = nil
     /// Why an approved draft was not carried out.
     var error: String? = nil
+    /// It was handed over, and nobody knows whether it went out: no button sends it again by itself. Nil from an older hz.
+    var unsure: Bool? = nil
 
     enum CodingKeys: String, CodingKey {
-        case v, object, running, coming, asked, overlap, hideTitles = "hide_titles", invitation, answered, draft, sent, declined, error
+        case v, object, running, coming, asked, overlap, hideTitles = "hide_titles", invitation, answered, draft, sent, declined, error, unsure
     }
 
     /// Whether this answer says `draft` was carried out. Nothing else may be shown as sent.
@@ -912,8 +933,22 @@ struct AttentionPresentation: Equatable, Sendable {
     static let titleLimit = 40
 
     static func short(_ title: String) -> String {
-        guard title.count > titleLimit else { return title }
-        return title.prefix(titleLimit - 1).trimmingCharacters(in: .whitespaces) + "…"
+        let name = plain(title)
+        guard name.count > titleLimit else { return title }
+        return name.prefix(titleLimit - 1).trimmingCharacters(in: .whitespaces) + "…" + age(title)
+    }
+
+    /// The title without " · as of 09:40", which hz adds while the meeting's calendar can't be read.
+    static func plain(_ title: String) -> String {
+        title.range(of: " · as of ").map { String(title[..<$0.lowerBound]) } ?? title
+    }
+
+    /// That " · as of 09:40" behind a title; empty while its calendar can be read.
+    static func age(_ title: String) -> String { String(title.dropFirst(plain(title).count)) }
+
+    /// The "as of 09:40" in a place line, without the place.
+    static func age(place line: String?) -> String? {
+        line?.components(separatedBy: " · ").first { $0.hasPrefix("as of ") }
     }
 
     private static func plural(_ minutes: Int) -> String { "\(minutes) minute\(minutes == 1 ? "" : "s")" }

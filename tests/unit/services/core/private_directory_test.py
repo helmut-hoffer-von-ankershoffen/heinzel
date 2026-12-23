@@ -140,3 +140,27 @@ def test_an_unsafe_parent_is_refused_and_named(root):
         assert not (parent / "hz").exists()
     finally:
         parent.chmod(0o700)
+
+
+@pytest.mark.parametrize("held", [b"\xff\xfe\x00", b"", bytes(300)])
+def test_a_private_file_is_replaced_whatever_it_held(root, held):
+    """A byte that is no text ended the write with a UnicodeDecodeError, so a damaged file could never be replaced."""
+    file = root / "hz" / "note.json"
+    control.private_write(file, "before")
+    file.write_bytes(held)
+    control.private_write(file, "after")
+    assert control.private_read(file) == "after"
+
+
+def test_a_private_file_that_others_can_read_or_that_is_a_link_is_still_not_replaced(root):
+    file = root / "hz" / "note.json"
+    control.private_write(file, "before")
+    file.chmod(0o644)
+    with pytest.raises(HeinzelError, match="not an owned private regular file"):
+        control.private_write(file, "after")
+    file.unlink()
+    (root / "elsewhere").write_text("theirs")
+    file.symlink_to(root / "elsewhere")
+    with pytest.raises((HeinzelError, OSError)):
+        control.private_write(file, "after")
+    assert (root / "elsewhere").read_text() == "theirs"

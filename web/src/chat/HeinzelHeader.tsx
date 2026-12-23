@@ -24,6 +24,8 @@ type Props = {
   look: HeinzelLook;
   /** A turn is on its way: the face thinks. At rest the face is awake in an open chat (owner default). */
   busy: boolean;
+  /** A message without an answer waits for the person to try again or leave it. */
+  asks?: boolean;
   searchOpen: boolean;
   onSearch: () => void;
   diagnosticsOpen?: boolean;
@@ -98,6 +100,7 @@ export function HeinzelHeader({
   name,
   look,
   busy,
+  asks = false,
   searchOpen,
   onSearch,
   onClose,
@@ -130,8 +133,16 @@ export function HeinzelHeader({
   const current = (sessions.data?.sessions ?? []).find((item) => item.session_id === sessionId);
   // A turn on its way is work: face and word say so together, whatever the list last said about a quiet Heinzel.
   const quiet = !current || ["idle", "asleep", "proud"].includes(current.activity);
-  const shown = busy && quiet ? "working" : current?.activity;
-  const word = busy && quiet ? activityWord("working") : current ? sessionWord(current) : activityWord(undefined);
+  // A message without an answer waits for a word from the person: nobody works on it, whatever the list still says.
+  const own = busy
+    ? quiet
+      ? "working"
+      : null
+    : asks && (quiet || current?.activity === "working" || current?.activity === "stuck")
+      ? "waiting_for_you"
+      : null;
+  const shown = own ?? current?.activity;
+  const word = own ? activityWord(own) : current ? sessionWord(current) : activityWord(undefined);
   const choose = (id: string) => {
     setSwitchOpen(false);
     switchTrigger.current?.focus();

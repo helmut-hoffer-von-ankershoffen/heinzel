@@ -77,7 +77,9 @@ class Kept:
         Raises:
             HeinzelError: If uv replaced one.
         """
-        if self.requirements and _records(prefix, self.versions) != dict(self.records):
+        # A package without a record from before would equal one that is gone.
+        unknown = {str(canonicalize_name(name)) for name in self.versions} - set(self.records)
+        if self.requirements and (unknown or _records(prefix, self.versions) != dict(self.records)):
             msg = f"uv changed a package that was to stay as it is ({', '.join(sorted(self.versions))})."
             raise HeinzelError(msg)
 

@@ -163,7 +163,7 @@ def authorized_http_call(kernel: HeadKernel, item: Exposed, arguments: dict[str,
     mcp = _head()
     access = mcp.get_access_token()
     if access is None:  # the SDK refuses unauthenticated requests; this keeps a server built without tokens shut
-        msg = "MCP over HTTP needs a bearer token; make one with `hz system serve mcp-token create`"
+        msg = "MCP over HTTP needs a bearer token; make one with `hz system serve mcp-token create --actor NAME`"
         raise mcp.ToolError(msg)
     read_only = item.operation.read_only
     with mcp.step(
@@ -174,6 +174,7 @@ def authorized_http_call(kernel: HeadKernel, item: Exposed, arguments: dict[str,
         tool=item.name,
         scope="write" if mcp.WRITE in access.scopes else "read",
         read_only=read_only,
+        words=False,
     ):
         if not read_only and mcp.WRITE not in access.scopes:
             msg = f"`{item.name}` changes things and this token may only read; make a write token if this agent should"

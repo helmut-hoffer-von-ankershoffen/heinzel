@@ -468,6 +468,7 @@ final class AttentionPhone: ObservableObject {
             if held.answered(response, to: action.id, refused: true) { await refresh() } else { await show(link) }
         // A refusal too: this phone may have been removed.
         case .unknown, .unconfirmed, .unreachable, .refused: await refresh()
+        case .unread: break
         }
         return outcome
     }
@@ -689,7 +690,12 @@ struct AttentionChoiceSheet: View {
         switch await phone.send(action) {
         case .done(let response): return response
         case .stale: (draft, problem) = (nil, "It changed. Choose again.")
-        case .notSent(let response): problem = response.error ?? "Not sent."
+        case .notSent(let response):
+            // What may have gone out is not offered to be sent again.
+            if response.unsure == true { draft = nil }
+            if let held = draft { draft = (response.object?.id ?? held.id, held.act, response.draft ?? held.draft) }
+            problem = response.error ?? "Not sent."
+        case .unread(let words): problem = words
         case .unknown: (draft, problem) = (nil, "That meeting is over. Nothing was changed.")
         case .unconfirmed, .unreachable: problem = "Not confirmed. Check, then try again."
         case .refused(let status): problem = "hz refused that (\(status)). Open Heinzel to check."
@@ -712,6 +718,8 @@ struct AttentionPreviewSheet: View {
     @State private var draft: AttentionDraft?
     @State private var problem: String?
     @State private var busy = false
+    /// It may have gone out: the sheet says where to look and sends nothing more.
+    @State private var unsure = false
 
     init(phone: AttentionPhone, preview: AttentionPhone.Preview) {
         (self.phone, self.preview) = (phone, preview)
@@ -762,21 +770,20 @@ struct AttentionPreviewSheet: View {
                 Text("To \(draft.to)").font(.caption).foregroundStyle(.secondary)
                 if let subject = draft.subject, !subject.isEmpty { Text(subject).bold() }
                 Text(draft.text)
-            } else if tellsNobody {
-                let end = Date(timeIntervalSince1970: max(Double(object.target), Date.now.timeIntervalSince1970))
-                    .addingTimeInterval(Double(minutes) * 60)
+            } else if tellsNobody, !unsure {
+                let end = object.end(longer: minutes, now: .now)
                 let told = object.aside(longer: minutes, end: end.formatted(date: .omitted, time: .shortened))
                 Text(told.heading).bold()
                 Text(told.line)
             }
             if let problem { Text(problem).foregroundStyle(.red) }
             AttentionButtons {
-                if followed == nil {
+                if followed == nil, !unsure {
                     Button(confirm) { Task { await proceed() } }
                         .prominentButtonStyle()
                         .disabled(busy)
                 }
-                QuietButton(followed != nil ? "Done" : preview.act == .decline ? "Keep" : "Cancel") { dismiss() }
+                QuietButton(followed != nil || unsure ? "Done" : preview.act == .decline ? "Keep" : "Cancel") { dismiss() }
             }
         }
     }
@@ -811,13 +818,15 @@ struct AttentionPreviewSheet: View {
                 fail("No message was prepared.")
             }
         case .notSent(let response):
-            // hz keeps the draft, so it stays here to be sent again or cancelled.
+            // The draft to approve now, the old one or what it would say instead: here to be sent or cancelled.
             latest = response.object ?? latest
-            draft = response.draft ?? draft
+            unsure = response.unsure == true
+            draft = unsure ? nil : response.draft ?? draft
             problem = response.error ?? "Not sent."
         case .stale(let response):
             latest = response.object ?? latest
             fail("It changed. Choose again.")
+        case .unread(let words): problem = words
         case .unconfirmed, .unreachable: fail("Not confirmed. Check, then try again.")
         case .unknown: fail("That meeting is over. Nothing was changed.")
         case .refused(let status): fail("hz refused that (\(status)). Open Heinzel to check.")

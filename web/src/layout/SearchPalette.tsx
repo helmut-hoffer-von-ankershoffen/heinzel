@@ -3,14 +3,25 @@
 import { X } from "lucide-react";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { useNavigate } from "react-router";
+import { type MenuAction, requestMenuAction } from "@/about/menu";
 import { useConfig, useContracts, useExpert, usePlaybooks } from "@/api/queries";
 import { Gnome } from "@/components/Gnome";
 import { Button } from "@/components/ui/button";
 import { t } from "@/i18n";
 import { cn } from "@/lib/utils";
 import { contractPath, listed, sections, visibleSections } from "./navigation";
+import { type JsonSchema, unwrap } from "./settingSchema";
+import { inWords } from "./settingsSections";
 
-type Entry = { label: string; hint: string; to: string };
+type Entry = {
+  label: string;
+  hint: string;
+  to: string;
+  /** Found by this too, but not shown: a setting's name in the files. */
+  key?: string;
+  /** Opens a pane of the shell instead of a page. */
+  action?: MenuAction;
+};
 
 function useEntries(): Entry[] {
   const config = useConfig();
@@ -22,6 +33,8 @@ function useEntries(): Entry[] {
     const entries: Entry[] = [
       { label: t("nav.home"), hint: "", to: "/" },
       { label: t("doctor.title"), hint: "", to: "/doctor" },
+      { label: t("calendar.openCalendar"), hint: "", to: "", action: "calendar" },
+      { label: t("notify.title"), hint: "", to: "", action: "notifications" },
     ];
     // The same screens the navigation lists: outside expert mode, the everyday ones (ADR 0041).
     for (const section of visibleSections(sections, expert.data)) {
@@ -35,7 +48,8 @@ function useEntries(): Entry[] {
     }
     for (const setting of config.data?.settings ?? []) {
       const key = `${setting.section}.${setting.key}`;
-      entries.push({ label: key, hint: setting.description, to: `?settings=&q=${encodeURIComponent(key)}` });
+      const title = unwrap((setting.json_schema ?? undefined) as JsonSchema | undefined)?.title ?? inWords(setting.key);
+      entries.push({ key, label: title, hint: setting.description, to: `?settings=&q=${encodeURIComponent(key)}` });
     }
     const assetTypes = listed("heinzel:playbooks", expert.data) ? (playbooks.data?.playbooks ?? []) : [];
     for (const playbook of assetTypes) {
@@ -58,7 +72,9 @@ export function SearchPalette({ open, onOpenChange }: { open: boolean; onOpenCha
   const entries = useEntries();
   const needle = query.trim().toLowerCase();
   const matches = (
-    needle ? entries.filter((entry) => `${entry.label} ${entry.hint}`.toLowerCase().includes(needle)) : entries
+    needle
+      ? entries.filter((entry) => `${entry.label} ${entry.hint} ${entry.key ?? ""}`.toLowerCase().includes(needle))
+      : entries
   ).slice(0, 50);
   const dialog = useRef<HTMLDialogElement>(null);
   const input = useRef<HTMLInputElement>(null);
@@ -72,7 +88,8 @@ export function SearchPalette({ open, onOpenChange }: { open: boolean; onOpenCha
     if (!entry) return;
     onOpenChange(false);
     setQuery("");
-    navigate(entry.to);
+    if (entry.action) requestMenuAction(entry.action);
+    else navigate(entry.to);
   };
   return (
     <dialog

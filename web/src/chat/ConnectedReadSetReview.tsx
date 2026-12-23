@@ -526,6 +526,7 @@ function OwnedReadSetReview({ sessionId, owner, onAsk }: { sessionId: string; ow
         <ol>
           <ActionCard
             action={{ ...action, arguments: {}, command: "Approve these sources for this chat" }}
+            reads={[review, chat]}
             busy={busy}
             proposalTitle="Review these sources"
             onDecide={decide}

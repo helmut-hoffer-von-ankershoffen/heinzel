@@ -18,6 +18,10 @@ struct AttentionAction: Encodable, Equatable, Sendable {
     /// Join the other meeting at the same time, the object's `also`.
     var other: Bool? = nil
 
+    /// With extend: what its price announced, so that hz does nothing else without a preview.
+    var until: Int? = nil
+    var key: String? = nil
+
     /// Decline an invitation: the person saw that the organiser gets it.
     var confirmed: Bool? = nil
     /// The times of the invitation the person saw: hz answers nothing that moved since.
@@ -58,7 +62,8 @@ struct AttentionAction: Encodable, Equatable, Sendable {
     /// The act of a choice, exactly as hz offered it, with the minutes of a late or extend.
     static func choice(_ object: AttentionObject, _ choice: AttentionChoice, minutes: Int? = nil) -> Self? {
         guard let act = choice.known, act != .directions, act != .approve else { return nil }
-        let first = act == .late ? minuteChoices[0] : act == .extend ? object.longer[0] : nil
+        if act == .extend { return extend(object, minutes: minutes ?? object.longer[0]) }
+        let first = act == .late ? minuteChoices[0] : nil
         return Self(object, act, minutes: first.map { minutes ?? $0 }, accept: choice.accept ? true : nil)
     }
     /// An act on one of several meetings at one time, named by its own id.
@@ -69,7 +74,13 @@ struct AttentionAction: Encodable, Equatable, Sendable {
         return action
     }
     static func onMyWay(_ object: AttentionObject) -> Self { Self(object, .onmyway) }
-    static func extend(_ object: AttentionObject, minutes: Int) -> Self { Self(object, .extend, minutes: minutes) }
+    static func extend(_ object: AttentionObject, minutes: Int) -> Self {
+        var action = Self(object, .extend, minutes: minutes)
+        if let price = object.prices?.first(where: { $0.minutes == minutes }), let key = price.key, !key.isEmpty {
+            (action.until, action.key) = (price.until, key)
+        }
+        return action
+    }
     static func late(_ object: AttentionObject, minutes: Int) -> Self { Self(object, .late, minutes: minutes) }
     /// Send exactly the draft hz showed, at the revision it was made for.
     static func approve(_ object: AttentionObject, _ draft: AttentionDraft) -> Self {
@@ -90,8 +101,11 @@ enum AttentionActOutcome: Equatable, Sendable {
     case done(AttentionResponse)
     /// The revision was old: the body is the current object, nothing happened.
     case stale(AttentionResponse)
-    /// An approved draft was not carried out: the body says why and keeps the draft.
+    /// An approved draft was not carried out: the body says why and holds the draft to approve now, the same one or,
+    /// when it would say or do something else than was shown, a new one.
     case notSent(AttentionResponse)
+    /// No calendar can be read at all: nothing was sent, in hz's words, and what is on screen stays to try again.
+    case unread(String)
     /// No such object, or device actions are off.
     case unknown
     case refused(Int)
@@ -272,6 +286,8 @@ struct AttentionClient: Sendable {
         case 502:
             return AttentionResponse.decode(data).map(AttentionActOutcome.notSent) ?? .unconfirmed
         case 404: return .unknown
+        case 503:
+            return AttentionResponse.decode(data)?.error.map(AttentionActOutcome.unread) ?? .refused(status)
         default: return .refused(status)
         }
     }

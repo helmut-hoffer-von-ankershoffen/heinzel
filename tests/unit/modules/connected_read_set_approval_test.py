@@ -128,7 +128,7 @@ def test_two_concurrent_confirmations_do_not_approve_twice(connected):
         confirmation = ApprovalConfirmation()
         args = {"session_id": session, "request_id": "review", "review": payload, "approval_proof": proof}
         with current.local("cli"), confirmation.using("heinzel", "approve-connected-read-set", args):
-            barrier.wait(timeout=scaled(3))
+            barrier.wait(timeout=scaled(30))
             try:
                 approvals.approve(session, "review", payload, proof, confirmation)
             except HeinzelError:

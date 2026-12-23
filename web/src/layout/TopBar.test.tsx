@@ -117,7 +117,8 @@ describe("TopBar chat button", () => {
     const button = screen.getByRole("button", { name: /chat/i });
     expect(button).toHaveAttribute("aria-pressed", "false");
     expect(button.className).not.toContain("bg-accent");
-    expect(container.querySelector('svg[data-view="head"]')).not.toBeNull();
+    // A head only: the figure draws outside its box (a hat tilts, it hops), but the body below never hangs into the page.
+    expect(container.querySelector('svg[data-view="head"]')).toHaveClass("[clip-path:inset(-60%_-60%_0_-60%)]");
     expect(screen.getByTestId("chat-open-dot")).toHaveClass("opacity-0");
     rerender(bar(true));
     expect(screen.getByRole("button", { name: /chat/i })).toHaveAttribute("aria-pressed", "true");

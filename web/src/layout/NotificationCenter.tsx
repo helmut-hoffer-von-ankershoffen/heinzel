@@ -17,6 +17,9 @@ import { useEffect, useState } from "react";
 import { useNavigate } from "react-router";
 import type { SchemaNotice } from "@/api/client";
 import { useNotices } from "@/api/queries";
+import { standing } from "@/api/standing";
+import { CountBadge } from "@/components/CountBadge";
+import { NotFresh } from "@/components/common";
 import { Gnome } from "@/components/Gnome";
 import { HeinzelAvatar } from "@/components/HeinzelAvatar";
 import { PaneAction, PaneTitle } from "@/components/PaneActions";
@@ -87,14 +90,7 @@ export function BellButton({ className, onOpen }: { className: string; onOpen: (
   return (
     <button type="button" onClick={onOpen} aria-label={label} title={label} className={cn("relative", className)}>
       <Bell aria-hidden />
-      {unread > 0 && (
-        <span
-          aria-hidden
-          className="absolute top-0.5 right-0.5 flex h-4 min-w-4 items-center justify-center rounded-full bg-primary px-1 text-[10px] font-medium text-primary-foreground"
-        >
-          {unread > 99 ? "99+" : unread}
-        </span>
-      )}
+      <CountBadge count={unread} className="absolute top-0.5 right-0.5" />
     </button>
   );
 }
@@ -120,6 +116,7 @@ export function NotificationPanel({ onClose, navOpen }: { onClose: () => void; n
   const local = isLocalServer();
   const browser = useDesktopState();
   const notices = useLiveNotices();
+  const { since } = standing(notices);
   const [seen, markSeen] = useSeen();
   const [kind, setKind] = useState<SchemaNotice["kind"] | "all">("all");
   const navigate = useNavigate();
@@ -191,11 +188,13 @@ export function NotificationPanel({ onClose, navOpen }: { onClose: () => void; n
         ))}
       </div>
       <div className="min-h-0 flex-1 overflow-y-auto px-2 pb-3">
+        {since !== null && <NotFresh since={since} />}
         {groups.length === 0 && (
           <div className="flex flex-col items-center gap-2 px-3 py-8 text-center">
             {!notices.isLoading && <Gnome state="asleep" />}
             <p className="text-sm text-muted-foreground">
-              {notices.isLoading ? t("notify.loading") : t("notify.empty")}
+              {/* A read that failed is not "nothing": only an answered list may say so. */}
+              {notices.isLoading ? t("notify.loading") : t(notices.data ? "notify.empty" : "notify.readFailed")}
             </p>
           </div>
         )}

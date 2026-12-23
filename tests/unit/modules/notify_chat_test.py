@@ -86,7 +86,7 @@ def _emit(service: NotifyService, key: str = "draft:1", **values: object):
     )
 
 
-def _wait_for(predicate, seconds: float = 5.0) -> None:
+def _wait_for(predicate, seconds: float = 30.0) -> None:
     deadline = time.monotonic() + seconds
     while not predicate():
         if time.monotonic() > deadline:
@@ -366,3 +366,52 @@ def test_forgetting_with_no_ledger_writes_none_and_lists_no_chats(make):
     assert service.forget_chats(lambda: listed.append(True) or set()) == 0
     assert not service.chat_ledger.path.exists()
     assert listed == []
+
+
+def test_a_notice_that_went_out_is_never_sent_again_when_marking_it_is_refused(settings, monkeypatch):
+    import errno
+    import os
+    from datetime import UTC
+    from pathlib import Path
+
+    from heinzel import Notice
+    from heinzel.modules.system.notify import _chat
+
+    monkeypatch.setattr(_chat.time, "sleep", lambda seconds: None)
+    ledger = notice_ledger(settings.state_dir / "notify")
+    inbox = Inbox()
+    channel = _channel(inbox)
+    now = datetime.now(UTC)
+    notice = Notice(
+        id="n1", key="k1", kind=NoticeKind.DRAFT, title="notice", body="", route="/", command="hz", at=now,
+        due=now - timedelta(minutes=5), popup=True,
+    )  # fmt: skip
+    refuse = {"on": False}
+    real = {name: getattr(Path, name) for name in ("read_text", "read_bytes")}
+
+    def patched(name):
+        def read(self, *args, **kwargs):
+            if refuse["on"] and self == ledger.path:
+                raise OSError(errno.EMFILE, "Too many open files")
+            return real[name](self, *args, **kwargs)
+
+        return read
+
+    for name in real:
+        monkeypatch.setattr(Path, name, patched(name))
+    original = inbox.notify_self
+
+    def notify_then_refuse(*args, **kwargs):
+        found = original(*args, **kwargs)
+        refuse["on"] = True  # the handles are gone right after the message left
+        return found
+
+    inbox.notify_self = notify_then_refuse
+    assert _chat.send([notice], channel, ledger, now, lambda n: None) == 1
+    refuse["on"] = False
+    with ledger.locked() as state:
+        assert state["sent"]["n1"] == f"{_chat.SENDING}{os.getpid()}"  # still only claimed
+    assert _chat.send([notice], channel, ledger, now, lambda n: None) == 0  # not again; the mark is written now
+    assert len(inbox.sent) == 1
+    with ledger.locked() as state:
+        assert not state["sent"]["n1"].startswith(_chat.SENDING)

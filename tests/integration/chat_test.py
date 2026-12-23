@@ -149,8 +149,8 @@ def test_hz_chat_streams_the_answer_and_runs_a_proposal_only_after_y(kernel, ran
     assert "".join(WORDS) in result.output  # streamed as it came
     assert DRAFT not in result.output  # not printed again after streaming
     assert "· fakeagent_publish" in result.output  # the tool call, as it happened
-    assert "The agent proposes: hz fakeagent publish --title 'Week 43'" in result.output
-    assert "Ran `hz fakeagent publish --title 'Week 43'`" in result.output
+    assert "The agent proposes: hz fakeagent publish 'Week 43'" in result.output
+    assert "Ran `hz fakeagent publish 'Week 43'`" in result.output
     assert ran == ["Week 43"]
     assert "fake · $0.0200" in result.output
     usage = json.loads(hz(kernel, "ai", "usage", "--by", "cause", "--json").output)  # the message was recorded
@@ -160,7 +160,7 @@ def test_hz_chat_streams_the_answer_and_runs_a_proposal_only_after_y(kernel, ran
 def test_hz_chat_continue_resumes_and_anything_but_y_declines(kernel, ran, script):
     first = hz(kernel, "chat", input="Publish it\nn\n/exit\n")
     assert first.exit_code == 0, first.output
-    assert "Declined `hz fakeagent publish --title 'Week 43'`." in first.output
+    assert "Declined `hz fakeagent publish 'Week 43'`." in first.output
     script.calls = []
     again = hz(kernel, "chat", "--continue", input="And now?\n")
     assert again.exit_code == 0, again.output
@@ -175,7 +175,7 @@ def test_leaving_at_the_question_keeps_the_action_pending_for_later(kernel, ran)
     assert left.exit_code == 0, left.output
     assert ran == []
     back = hz(kernel, "chat", "--continue", input="y\n/exit\n")
-    assert "The agent proposes: hz fakeagent publish --title 'Week 43'" in back.output
+    assert "The agent proposes: hz fakeagent publish 'Week 43'" in back.output
     assert ran == ["Week 43"]
 
 
@@ -246,9 +246,7 @@ def test_the_chat_mcp_server_proposes_writes_over_mcp_and_runs_nothing(kernel, r
     anyio.run(scenario)
     assert ran == []
     shown = json.loads(hz(kernel, "chat", "show", session, "--json").output)
-    assert [(a["command"], a["status"]) for a in shown["actions"]] == [
-        ("hz fakeagent publish --title 'Week 44'", "pending")
-    ]
+    assert [(a["command"], a["status"]) for a in shown["actions"]] == [("hz fakeagent publish 'Week 44'", "pending")]
     assert isinstance(kernel.resolve(ActionGate), ActionGate)
 
 
@@ -372,8 +370,8 @@ def test_the_command_the_agent_starts_is_the_gated_chat_server(tmp_path, monkeyp
     project = tmp_path / "project"
     project.mkdir()
     state = tmp_path / "project-state"
-    (project / "hz.toml").write_text(f"[hz]\nstate_dir = {json.dumps(str(state))}\n", encoding="utf-8")
-    monkeypatch.delenv("HZ_STATE_DIR")  # so the project file decides where sessions are, in both processes
+    # How a person keeps a project's state in the project; its hz.toml alone can't move it.
+    monkeypatch.setenv("HZ_STATE_DIR", str(state))
     monkeypatch.chdir(project)  # the head that opens the chat runs in the project, and so must the server
     kernel = boot()  # as `hz` boots there
     session = json.loads(hz(kernel, "chat", "open", "--json").output)["id"]

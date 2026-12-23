@@ -20,7 +20,7 @@ from packaging.requirements import Requirement
 
 from heinzel import Kernel, Module, OperationLet
 from heinzel.kernel import env_prefix
-from heinzel.testing import scaled
+from heinzel.testing import process_hang
 
 pytestmark = pytest.mark.unit
 
@@ -99,7 +99,7 @@ def repository_files(*pathspecs: str) -> list[str]:
         cwd=REPO,
         capture_output=True,
         check=True,
-        timeout=scaled(10),
+        timeout=process_hang(),
     ).stdout
     paths = os.fsdecode(listed).split("\0")
     return [path for path in paths if path and not path.startswith("plugins/") and (REPO / path).is_file()]
@@ -109,6 +109,7 @@ def repository_files(*pathspecs: str) -> list[str]:
 
 SHARED = [".claude", ".github/workflows", "scripts"]
 CORE_ONLY = {  # path: why plugins don't get it
+    "scripts/skill_digests.py": "makes the digests of Core's own earlier skill folders; plugins ship no hz skill",
     "scripts/ci_focus.py": "narrows Core's pull request CI to the affected tests; a plugin's suite runs whole",
     "scripts/contexts.py": "reads Core's contexts.toml and generates its import contracts; plugins have no context map",
     "scripts/preflight_standards.txt": "lists the whole-tree tests of Core; plugins carry none of those ratchets",
@@ -166,15 +167,23 @@ CORE_ONLY = {  # path: why plugins don't get it
     ".github/workflows/release-tail.yml": "the tail run of one Core release (release-chain.yml); plugins have none",
     ".github/workflows/release-freeze.yml": "freezes Core's main for its release candidate; plugins have no candidate",
     "scripts/release_base.py": "chooses the base of Core's release candidates (ADR 0114), which plugins don't cut",
+    "scripts/release_feed.py": "writes the signed file of Core's Beta and Dev (ADR 0114); plugins have no channels",
+    ".github/workflows/channel-file.yml": "signs and publishes that file for Core (ADR 0114); plugins have none",
+    ".github/workflows/accept-build.yml": "accepts one Core build for the channel Dev; plugins have no channels",
+    ".github/workflows/stable-update.yml": "updates a clean Mac from Core's Stable and back; plugins have none",
+    "scripts/acceptance/stable_update.py": "the proof that workflow runs on its Mac; plugins ship no app",
+    "scripts/release_performance.py": "measures a Core candidate beside Stable; plugins have no candidate",
+    "scripts/release_promote.py": "makes a Core candidate the Stable release (ADR 0114); plugins have no candidate",
+    ".github/workflows/promote.yml": "promotes one Core candidate to Stable (ADR 0114); plugins have no candidate",
+    "scripts/release_stage.py": "tells Core's candidates from its releases (ADR 0114); a plugin's tag is a release",
     "scripts/release_cut.py": "cuts Core's release candidates on release branches (ADR 0114); plugins cut none",
     ".github/workflows/candidate.yml": "cuts one Core release candidate on its release branch (ADR 0114)",
     "scripts/release_chain.py": "the steps of Core's release chain (release-chain.yml), which plugins don't get",
     "scripts/integration_changelog.py": "writes a Core integration pull request's body; plugins have none",
     "scripts/release_latest.py": "binds deferred Latest to Core's release chain; plugins publish independently",
-    ".github/workflows/edge.yml": "releases the core's edge channel from its green main (ADR 0114)",
-    "scripts/release_channel.py.lock": "locks that script for the edge workflow (ADR 0114)",
-    "scripts/check_confidentiality.py.lock": "locks the term scan for the edge workflow (ADR 0114)",
-    "scripts/release_channel.py": "decides and stamps the core's edge releases (ADR 0114)",
+    ".github/workflows/dev-build.yml": "builds Core's channel Dev from its green main (ADR 0114)",
+    "scripts/check_confidentiality.py.lock": "locks the term scan for the Dev builds (ADR 0114)",
+    "scripts/dev_build.py": "decides, stamps and tidies the core's builds for Dev (ADR 0114)",
     "scripts/pypi_release.py": "verifies core-only PyPI identity and browser/notifier payloads (ADR 0079)",
     ".github/workflows/fuzz.yml": "fuzzes Heinzelmännchen's contract parser (fuzz/); plugins have no fuzz targets",
     ".claude/audit/evals.yaml": "cases from Heinzelmännchen's history; a plugin's self-audit skips self-improvement",

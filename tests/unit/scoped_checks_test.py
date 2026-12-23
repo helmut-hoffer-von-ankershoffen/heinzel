@@ -10,7 +10,7 @@ from pathlib import Path
 
 import pytest
 
-from heinzel.testing import scaled
+from heinzel.testing import process_hang, scaled
 
 pytestmark = [pytest.mark.unit, pytest.mark.timeout(60)]  # the import graph parses the tree: ~1 s idle, more loaded
 
@@ -663,7 +663,7 @@ def test_direct_make_stops_before_web_preparation_or_full_checks_when_early_guar
         capture_output=True,
         text=True,
         check=False,
-        timeout=scaled(10),
+        timeout=process_hang(),
     )
     assert result.returncode != 0
     commands = record.read_text().splitlines()
@@ -1030,7 +1030,7 @@ def test_every_push_check_also_runs_the_structure_ratchets_and_sm_check_lists_th
         capture_output=True,
         text=True,
         check=True,
-        timeout=scaled(10),
+        timeout=process_hang(),
     ).stdout
     [unit] = [line for line in dry.splitlines() if "unit=uv run pytest " in line]
     listed = (REPO / "scripts/preflight_standards.txt").read_text().splitlines()
@@ -1069,6 +1069,31 @@ def test_the_desktop_installation_cases_never_run_on_a_local_mac(monkeypatch, pl
         compile(ast.Expression(marks.value), "pytestmark", "eval"), {"os": os, "sys": sys, "pytest": pytest}
     )
     assert [mark.args[0] for mark in found if mark.name == "skipif"] == [skipped]
+
+
+def test_sm_check_runs_every_test_that_only_reads_the_repository():
+    """No import leads to such a test, so no selection names it: a change that broke one failed only in CI."""
+    listed = (REPO / "scripts/preflight_standards.txt").read_text(encoding="utf-8").splitlines()
+    covered = {path for line in listed if line and not line.startswith("#") for path in REPO.glob(line)}
+    reads = re.compile(r"parents\[\d\]|\bROOT\b|\bREPO\b")
+    product = re.compile(r"^\s*(?:from|import) heinzel\b", re.MULTILINE)
+    costly = {  # left to CI: together a third of the seconds of all the others
+        "tests/integration/e2e_diagnostics_test.py": "starts test sessions of its own",
+        "tests/unit/sonar_gate_test.py": "waits for real seconds",
+    }
+    assert not {REPO / path for path in costly} & covered
+    missing = []
+    for level in ("unit", "integration"):
+        for path in sorted((REPO / "tests" / level).rglob("*_test.py")):
+            text = path.read_text(encoding="utf-8")
+            if (
+                path not in covered
+                and path.relative_to(REPO).as_posix() not in costly
+                and reads.search(text)
+                and not product.search(text)
+            ):
+                missing.append(path.relative_to(REPO).as_posix())
+    assert not missing, f"add to scripts/preflight_standards.txt, `sm check` runs those before a push: {missing}"
 
 
 def _names(node, name):

@@ -693,6 +693,7 @@ $ hz chat remove [OPTIONS] {session}
 
 **Options**:
 
+* `--set-aside / --no-set-aside`: Move a chat that can&#x27;t be read to `.ID.damaged-DATE` in the chat folder; deletes nothing.  [default: no-set-aside]
 * `--format <text|json>`: Output format; defaults to the output_format setting (HZ_OUTPUT_FORMAT), which is text.
 * `--json`: Shorthand for --format json, for scripts and agents.
 * `--help`: Show this message and exit.
@@ -2298,6 +2299,7 @@ $ hz system agent install [OPTIONS]
 
 **Options**:
 
+* `--replace / --no-replace`: Replace a folder of the same name that hz did not make.  [default: no-replace]
 * `--format <text|json>`: Output format; defaults to the output_format setting (HZ_OUTPUT_FORMAT), which is text.
 * `--json`: Shorthand for --format json, for scripts and agents.
 * `--help`: Show this message and exit.
@@ -3548,12 +3550,15 @@ Keep a plugin from git at its installed version in every update, or undo that wi
 **Usage**:
 
 ```console
-$ hz system keep [OPTIONS]
+$ hz system keep [OPTIONS] [plugin]
 ```
+
+**Arguments**:
+
+* `plugin <str>`: The plugin from git to keep as installed; without it, lists the kept ones.
 
 **Options**:
 
-* `--plugin <str>`: The plugin from git to keep as installed; without it, lists the kept ones.
 * `--undo / --no-undo`: Let the plugin update again.  [default: no-undo]
 * `--format <text|json>`: Output format; defaults to the output_format setting (HZ_OUTPUT_FORMAT), which is text.
 * `--json`: Shorthand for --format json, for scripts and agents.
@@ -5203,6 +5208,7 @@ $ hz system ui [OPTIONS] COMMAND [ARGS]...
 * `show`: (expert) Show a contribution in a slot of...
 * `status`: (expert) List the status items modules add...
 * `views`: (expert) List active installed views,...
+* `waiting`: (expert) List how many things wait behind...
 * `widgets`: (expert) List the widgets modules add to...
 
 #### `hz system ui actions`
@@ -5397,6 +5403,22 @@ $ hz system ui status [OPTIONS]
 
 ```console
 $ hz system ui views [OPTIONS]
+```
+
+**Options**:
+
+* `--format <text|json>`: Output format; defaults to the output_format setting (HZ_OUTPUT_FORMAT), which is text.
+* `--json`: Shorthand for --format json, for scripts and agents.
+* `--help`: Show this message and exit.
+
+#### `hz system ui waiting`
+
+(expert) List how many things wait behind each sidebar entry that shows a number, from what the plugins keep.
+
+**Usage**:
+
+```console
+$ hz system ui waiting [OPTIONS]
 ```
 
 **Options**:
@@ -5877,7 +5899,8 @@ $ hz ui open [OPTIONS]
 * `--port <int>`: Port on 127.0.0.1;  ui_port by default, 0 picks a free one.
 * `--browser / --no-browser`: Open the default browser at the app; --no-browser prints only its URL.  [default: browser]
 * `--devices`: List the browsers and installed apps paired with hz, then stop.
-* `--revoke <str>`: Unpair a device by its id from --devices, or `all`, then stop.
+* `--revoke <str>`: Unpair a device by its id from --devices, or `all`, with everything it holds, then stop. At a terminal it first says what ends and asks.
+* `--yes`: With --revoke: don&#x27;t ask first.
 * `--help`: Show this message and exit.
 
 ### `hz ui restart`
@@ -5911,7 +5934,8 @@ $ hz ui serve [OPTIONS]
 * `--port <int>`: Port on 127.0.0.1;  ui_port by default, 0 picks a free one.
 * `--browser / --no-browser`: Open the default browser at the app; --no-browser prints only its URL.  [default: browser]
 * `--devices`: List the browsers and installed apps paired with hz, then stop.
-* `--revoke <str>`: Unpair a device by its id from --devices, or `all`, then stop.
+* `--revoke <str>`: Unpair a device by its id from --devices, or `all`, with everything it holds, then stop. At a terminal it first says what ends and asks.
+* `--yes`: With --revoke: don&#x27;t ask first.
 * `--help`: Show this message and exit.
 
 ### `hz ui status`

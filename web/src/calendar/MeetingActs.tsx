@@ -185,7 +185,10 @@ export function Act({
   );
 }
 
-/** What the countdown drafted, shown before anything is sent; or the minutes of a longer meeting nobody is told of. */
+/**
+ * What the countdown drafted, shown before anything is sent; or the minutes of a longer meeting nobody is told of. Once
+ * the cards are not fresh it can still be read and put away, but not sent: the meeting may have moved.
+ */
 export function Draft({ state, title }: { state: MeetingState; title: string }) {
   const { acts } = state;
   const { pending } = acts;
@@ -211,7 +214,7 @@ export function Draft({ state, title }: { state: MeetingState; title: string }) 
       {pending.draft && (
         <p className="text-sm whitespace-pre-line break-words text-muted-foreground">{pending.draft.text}</p>
       )}
-      {minutes && (
+      {minutes && !state.offline && (
         <SegmentedControl
           legend={t("calendar.card.draftMinutes")}
           value={String(pending.minutes)}
@@ -223,16 +226,21 @@ export function Draft({ state, title }: { state: MeetingState; title: string }) 
       {!pending.draft && price?.says && (
         <p className="text-sm whitespace-pre-line break-words">{t("calendar.card.atOnce", { what: price.says })}</p>
       )}
+      {!pending.draft && price?.without && (
+        <p className="text-sm whitespace-pre-line break-words text-warn">{price.without}</p>
+      )}
       <div className="flex flex-wrap gap-2">
-        <Button
-          type="button"
-          variant="solid"
-          className="pointer-coarse:min-h-11"
-          disabled={acts.busy}
-          onClick={() => void acts.approve()}
-        >
-          {commit}
-        </Button>
+        {!state.offline && (
+          <Button
+            type="button"
+            variant="solid"
+            className="pointer-coarse:min-h-11"
+            disabled={acts.busy}
+            onClick={() => void acts.approve()}
+          >
+            {commit}
+          </Button>
+        )}
         <Button
           type="button"
           variant="outline"
@@ -254,11 +262,13 @@ export function Status({ state, quiet = false }: { state: MeetingState; quiet?: 
     ? t("calendar.card.acting")
     : acts.problem === "changed"
       ? t("calendar.card.actChanged")
-      : acts.problem === "failed"
-        ? t("calendar.card.actFailed")
-        : acts.sent && !quiet
-          ? t("calendar.card.actSent")
-          : null;
+      : typeof acts.problem === "object" && acts.problem
+        ? acts.problem.said
+        : acts.problem === "failed"
+          ? t("calendar.card.actFailed")
+          : acts.sent && !quiet
+            ? t("calendar.card.actSent")
+            : null;
   if (!text) return null;
   return (
     <p role="status" className={cn("text-sm", acts.problem ? "text-warn" : "text-muted-foreground")}>

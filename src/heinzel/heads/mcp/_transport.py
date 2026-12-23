@@ -11,6 +11,7 @@ import sys
 from typing import TYPE_CHECKING, Literal
 
 from heinzel.services.core._activity import sampling
+from heinzel.services.core._service_log import service_log
 
 if TYPE_CHECKING:
     from types import ModuleType
@@ -51,7 +52,7 @@ def serve(  # noqa: PLR0913 - one parameter per option of `hz system serve mcp`
         raise mcp.HeinzelError(msg)
     kernel = mcp.boot()
     # A long-lived process: it shows where its CPU time goes, unless that is switched off (ADR 0184).
-    with sampling("mcp", kernel.settings.state_dir, enabled=kernel.settings.activity_sampling):
+    with service_log(), sampling("mcp", kernel.settings.state_dir, enabled=kernel.settings.activity_sampling):
         if transport == "stdio":
             mcp.build(kernel, transport, chat=chat, chat_tools=chat_tools).run("stdio")
             return

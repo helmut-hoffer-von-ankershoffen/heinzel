@@ -20,6 +20,8 @@ const event = (title: string, hour: number, response: CardEvent["response"]): Ca
   all_day: false,
   response,
 });
+/** What stood on the card at the click: an invitation that moved since is not answered. */
+const SEEN = { start: Date.parse("2026-12-07T11:00:00Z") / 1000, end: Date.parse("2026-12-07T11:15:00Z") / 1000 };
 const WEEK = {
   timezone: "UTC",
   since: "2026-12-07T00:00:00Z",
@@ -93,6 +95,25 @@ describe("my answer in the day", () => {
   });
 });
 
+describe("the answer buttons", () => {
+  const buttons = (response: "pending" | "tentative" | "accepted") => {
+    const { unmount } = wrap(<AnswerButtons event={event("Budget", 12, response)} />);
+    const filled = screen
+      .getAllByRole("button")
+      .filter((button) => /\bbg-(foreground|primary)\b/.test(button.className));
+    const given = screen.getAllByRole("button").filter((button) => button.getAttribute("aria-current") === "true");
+    const names = { filled: filled.map((b) => b.textContent), given: given.map((b) => b.textContent) };
+    unmount();
+    return names;
+  };
+
+  it("fills only the one to press; the answer already given has another look", () => {
+    expect(buttons("pending")).toEqual({ filled: ["Accept"], given: [] });
+    expect(buttons("tentative")).toEqual({ filled: [], given: ["Maybe"] });
+    expect(buttons("accepted")).toEqual({ filled: [], given: ["Accept"] });
+  });
+});
+
 describe("an unanswered invitation on the cards", () => {
   it("stands before the next meeting under its own name, with its answers first", async () => {
     const answer = FIXTURES["asked-before-next"];
@@ -136,7 +157,7 @@ describe("answering", () => {
     );
     await userEvent.setup().click(screen.getByRole("button", { name: "Maybe" }));
     await waitFor(() => expect(onAnswered).toHaveBeenCalledWith(expect.objectContaining({ response: "tentative" })));
-    expect(sent).toEqual([{ event: "Open question", response: "tentative", confirmed: false }]);
+    expect(sent).toEqual([{ event: "Open question", response: "tentative", confirmed: false, ...SEEN }]);
   });
 
   it("shows what the organizer gets before it declines, and declines only on the second click", async () => {
@@ -157,7 +178,56 @@ describe("answering", () => {
     expect(sent).toEqual([]);
     await user.click(screen.getByRole("button", { name: "Decline…" }));
     await user.click(screen.getByRole("button", { name: "Decline" }));
-    await waitFor(() => expect(sent).toEqual([{ event: "Open question", response: "declined", confirmed: true }]));
+    await waitFor(() =>
+      expect(sent).toEqual([{ event: "Open question", response: "declined", confirmed: true, ...SEEN }]),
+    );
+  });
+
+  it("never calls an answer that may have gone out not answered, and closes its Decline", async () => {
+    const user = userEvent.setup();
+    const maybe = "Your answer may have gone out. Look in your calendar before you answer again.";
+    const failed = `event: error\ndata: ${JSON.stringify({ error: maybe, code: "unsure" })}\n\n`;
+    mockApi({
+      "/api/stream/org/calendar-answer": () =>
+        new Response(failed, { headers: { "Content-Type": "text/event-stream" } }),
+    });
+    wrap(<AnswerButtons event={event("Open question", 11, "pending")} />);
+    await user.click(screen.getByRole("button", { name: "Decline…" }));
+    await user.click(screen.getByRole("button", { name: "Decline" }));
+    expect(await screen.findByText(maybe)).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Decline" })).not.toBeInTheDocument();
+  });
+
+  it("shows the new time of one that moved, and answers only for that one", async () => {
+    const user = userEvent.setup();
+    const sent: Record<string, unknown>[] = [];
+    const now = { start: SEEN.start + 86_400, end: SEEN.end + 86_400 };
+    mockApi({
+      "/api/stream/org/calendar-answer": async (request: Request) => {
+        sent.push((await request.clone().json()) as Record<string, unknown>);
+        const said = { event: "e", response: "accepted", written: sent.length > 1, checked: true };
+        return eventStream([], sent.length > 1 ? said : { ...said, moved: now });
+      },
+    });
+    const onAnswered = vi.fn();
+    wrap(<AnswerButtons event={event("Open question", 11, "pending")} onAnswered={onAnswered} zone="UTC" />);
+    await user.click(screen.getByRole("button", { name: "Accept" }));
+    expect(await screen.findByText(/^It moved to .*11:00.*Nothing was answered yet/)).toBeInTheDocument();
+    expect(onAnswered).toHaveBeenLastCalledWith(
+      expect.objectContaining({ response: "pending", start: new Date(now.start * 1000).toISOString() }),
+    );
+    await user.click(screen.getByRole("button", { name: "Accept" }));
+    await waitFor(() => expect(onAnswered).toHaveBeenLastCalledWith(expect.objectContaining({ response: "accepted" })));
+    expect(sent.map(({ start, end }) => ({ start, end }))).toEqual([SEEN, now]);
+    expect(screen.queryByText(/^It moved to/)).not.toBeInTheDocument();
+  });
+
+  it("says when the time could not be checked", async () => {
+    const said = { event: "e", response: "accepted", written: true, checked: false };
+    mockApi({ "/api/stream/org/calendar-answer": () => eventStream([], said) });
+    wrap(<AnswerButtons event={event("Open question", 11, "pending")} />);
+    await userEvent.setup().click(screen.getByRole("button", { name: "Accept" }));
+    expect(await screen.findByText(/^Your answer went out\. Whether its time/)).toBeInTheDocument();
   });
 
   it("offers no answer where the calendar takes none, and says when one failed", async () => {

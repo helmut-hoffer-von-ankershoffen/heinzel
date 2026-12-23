@@ -75,7 +75,7 @@ export function MenuBarCalendar({ embedded = false }: { embedded?: boolean }) {
             upcoming: pane.upcoming,
             onOpen: () => postToHost({ type: "open-calendar" }),
             writable: pane.agenda.data?.writable,
-            full: pane.full,
+            full: pane.full && pane.act,
           })}
         </PaneActions>
       </div>

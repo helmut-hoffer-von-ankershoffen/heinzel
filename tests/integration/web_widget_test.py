@@ -17,6 +17,7 @@ from heinzel.heads import web
 from heinzel.heads.web import _browser_bridge
 from heinzel.modules.heinzel._session_crud import SessionCrud
 from heinzel.modules.system.client._devices import Devices
+from heinzel.services.core._paired_devices import DevicesUnavailableError
 from heinzel.testing import process_hang, scaled
 
 pytestmark = pytest.mark.integration
@@ -300,8 +301,9 @@ def test_widget_rejects_linked_directory_and_corrupt_device_store(tmp_path):
         devices.widget_check(token, "owner", workspace)
     devices.directory.rename(tmp_path / "moved")
     devices.directory.symlink_to(tmp_path / "moved", target_is_directory=True)
-    with pytest.raises(OSError, match=r"directory|symbolic"):
+    with pytest.raises(DevicesUnavailableError) as refused:
         devices.widget_check(token, "owner", workspace)
+    assert isinstance(refused.value.__cause__, OSError)  # the link itself is never followed
 
 
 def test_two_devices_rotation_inactivity_and_cross_process_revocation(tmp_path):

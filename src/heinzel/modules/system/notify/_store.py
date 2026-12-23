@@ -5,6 +5,7 @@ too), so every change holds an exclusive lock and replaces the file at once; a c
 Notices name contracts and what failed, so the directory is 0700 and the files 0600.
 """
 
+import contextlib
 import fcntl
 import hashlib
 import json
@@ -16,12 +17,13 @@ from collections.abc import Callable, Generator
 from contextlib import contextmanager
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
-from typing import NoReturn
+from typing import Any, NoReturn, cast
 
 from pydantic import AwareDatetime, BaseModel, ConfigDict, Field, TypeAdapter, ValidationError
 
 from heinzel import CapabilityState, HeinzelError, Notice, ResolveWhen
 from heinzel.kernel._logging import get_logger, log_event
+from heinzel.services.core._durable_state import StateUnreadableError, keep_damaged, read_text, refused_once, set_aside
 
 _EVENTS = get_logger("system.notify")
 MAX_NOTICES = 200
@@ -35,6 +37,7 @@ MAX_AGE = timedelta(days=30)
 PRIVATE_DIR = 0o700
 PRIVATE_FILE = 0o600
 _NOTICES = TypeAdapter(list[Notice])
+_NOTICE = TypeAdapter(Notice)
 _CONDITION_OPERATION = "system.notify:condition_v1"
 
 
@@ -87,17 +90,52 @@ class _State(BaseModel):
     durable_keys: set[str] = Field(default_factory=set)
     expiring_keys: dict[str, AwareDatetime] = Field(default_factory=dict)
     expiring_watermark: AwareDatetime | None = None
+    foreign: list[Any] = Field(default_factory=list, exclude=True)
+    """Notices of a kind this build does not know, kept as they are and written back, never used."""
+    extras: dict[str, Any] = Field(default_factory=dict, exclude=True)
+    """Fields beside the list that a newer hz added, written back as they are."""
+
+
+CLOCK_SKEW = timedelta(minutes=15)
+"""How far ahead of the clock the mark of expired notices may be: a correction of the clock by a few minutes must
+not replay a reminder (a test pins six), a clock that was an hour or a day ahead must not silence them."""
+
+
+KEY_GRACE = timedelta(days=1)
+"""How long the key of an expired reminder is kept: longer than any clock that was ahead for a moment."""
 
 
 def _advance_expiry(state: _State, now: datetime) -> datetime:
     instant = now.astimezone(UTC)
-    watermark = max(instant, state.expiring_watermark or instant)
+    mark = state.expiring_watermark
+    if mark is not None and mark - instant > CLOCK_SKEW:
+        # The clock was ahead once (set by hand, or before the network time came): every reminder up to that time
+        # would count as expired. Back to now; the keys, kept for a day beyond their expiry, prevent a second reminder.
+        log_event(_EVENTS, "notify.store.clock_back", level=logging.WARNING, ahead=str(mark - instant))
+        mark = instant
+    watermark = max(instant, mark or instant)
     state.expiring_watermark = watermark
-    state.expiring_keys = {key: expiry for key, expiry in state.expiring_keys.items() if expiry > watermark}
+    # A key outlives its reminder by KEY_GRACE: a clock that was ahead and is right again does not tell it twice.
+    state.expiring_keys = {key: expiry for key, expiry in state.expiring_keys.items() if expiry > watermark - KEY_GRACE}
     for index, notice in enumerate(state.notices):
         if notice.expires is not None and notice.expires <= watermark and notice.delivered_by is None:
             state.notices[index] = notice.model_copy(update={"popup": False, "held": "expired"})
     return watermark
+
+
+def _judged(rows: list[Any], foreign: list[Any]) -> list[Notice]:
+    """The notices this build knows; an entry of another kind goes to `foreign`, whole."""
+    known: list[Notice] = []
+    for row in rows:
+        try:
+            known.append(_NOTICE.validate_python(row))
+        except ValidationError:
+            foreign.append(row)
+    return known
+
+
+class FormatError(OSError):
+    """The notification list was written in a newer format: it is left as it is and changes are refused."""
 
 
 def _decode_state(text: str | bytes, *, strict: bool, expiring: bool = False) -> _State:
@@ -105,13 +143,27 @@ def _decode_state(text: str | bytes, *, strict: bool, expiring: bool = False) ->
 
     Raises:
         ValueError: If the state or durable evidence cannot be verified.
+        FormatError: If a newer hz wrote it (a higher `version`).
     """
-    value = json.loads(text)
+    value: object = json.loads(text)
+    foreign: list[Any] = []
     if isinstance(value, list):
         if strict:
             msg = "a plain notification list holds no replay keys"
             raise ValueError(msg)
-        return _State(notices=[_loaded_notice(notice) for notice in _NOTICES.validate_python(value)])
+        known = _judged(cast("list[object]", value), foreign)
+        return _State(notices=[_loaded_notice(notice) for notice in known], foreign=foreign)
+    extras: dict[str, Any] = {}
+    if isinstance(value, dict):
+        table = cast("dict[str, Any]", value)
+        version = table.get("version")
+        if isinstance(version, int) and not isinstance(version, bool) and version > 1:
+            msg = "the notification list is in a newer format"
+            raise FormatError(msg)
+        extras = {key: item for key, item in table.items() if key not in _State.model_fields}
+        value = own = {key: item for key, item in table.items() if key in _State.model_fields}
+        if isinstance(own.get("notices"), list):
+            own["notices"] = _judged(own["notices"], foreign)
     state = _State.model_validate(value)
     if strict and not {"notices", "durable_keys"} <= state.model_fields_set:
         msg = "durable notification state lacks explicit notices or replay keys"
@@ -124,6 +176,7 @@ def _decode_state(text: str | bytes, *, strict: bool, expiring: bool = False) ->
         msg = "expiring notification state lacks replay evidence"
         raise ValueError(msg)
     state.notices = [_loaded_notice(notice) for notice in state.notices]
+    state.foreign, state.extras = foreign, extras
     return state
 
 
@@ -201,6 +254,10 @@ def _health_contents(directory: int) -> bytes | None:
     return data if len(data) <= MAX_HEALTH_BYTES else None
 
 
+class UnreadableError(OSError):
+    """The notice list can't be read now: it is left as it is, and a new notice waits in memory for the next change."""
+
+
 class Store:
     """The notices on this machine, oldest first, and when a head last said it shows them."""
 
@@ -215,18 +272,54 @@ class Store:
         self._durable = directory / "durable-notices"
         self._expiring = directory / "expiring-notices"
 
-    def _read_state(self, *, strict: bool = False) -> _State:
+    def _read_state(self, *, strict: bool = False, for_change: bool = True) -> _State:
         expiring = self._expiring.exists()
         strict = strict or expiring
         if expiring and not self._durable.exists():
             msg = "Expiring notification history lost its durable marker"
             raise OSError(msg)
         try:
-            return _decode_state(self.path.read_text(encoding="utf-8"), strict=strict, expiring=expiring)
+            text = read_text(self.path, "The notice list")
+        except StateUnreadableError as refused:  # not read: nothing is judged, set aside or written over
+            if for_change:
+                raise UnreadableError(str(refused)) from refused
+            return _State()
+        try:
+            if text is None:
+                raise FileNotFoundError
+            return _decode_state(text, strict=strict, expiring=expiring)
+        except FormatError as newer:  # written by a newer hz: left alone, nothing set aside, changes refused
+            if for_change:
+                raise UnreadableError(str(newer)) from newer
+            return _State()
         except (OSError, ValueError) as exc:
-            return self._damaged_state(strict, exc)
+            return self._damaged_state(strict, exc, for_change=for_change, text=text)
 
-    def _damaged_state(self, strict: bool, exc: Exception) -> _State:
+    def _damaged_state(
+        self, strict: bool, exc: Exception, *, for_change: bool = False, text: str | None = None
+    ) -> _State:
+        """What a store that can't be decoded counts as; a change never stops for damage, a read of a durable one does.
+
+        A file that is read but does not fit (half a file, no replay keys) is set aside whole as
+        `notices.json.damaged-DATE` and a change starts a new one: notices go on, and only the replay keys of the
+        lost file are gone, so a durable notice may be told once more. A file that can't be read now refuses the change.
+
+        Raises:
+            OSError: If the file is unreadable now or closed to you (a change), or a durable store is damaged (a read).
+        """
+        # Content that was read completely and can't be parsed is damage; a failed read never gets here.
+        if for_change and not isinstance(exc, FileNotFoundError) and set_aside(self.path, "The notice list") is None:
+            keep_damaged(self.path, "The notice list")
+        if for_change and (not strict or isinstance(exc, ValueError | FileNotFoundError)):
+            recovered = _State()
+            if text is not None and isinstance(
+                exc, ValueError
+            ):  # the notices that still fit are kept, their keys are not
+                with contextlib.suppress(ValueError, FormatError):
+                    recovered = _decode_state(text, strict=False)
+            if self._expiring.exists():
+                recovered.expiring_watermark = datetime.now(UTC)
+            return recovered
         if strict:
             msg = (
                 "The durable notification store is unavailable or lost replay keys; restore it before recording notices"
@@ -270,7 +363,7 @@ class Store:
 
     def read(self) -> list[Notice]:
         """Every notice kept, oldest first; a missing or damaged file is no notices (and is logged)."""
-        return self._read_state().notices
+        return self._read_state(for_change=False).notices
 
     def _write_state(self, now: datetime, state: _State, *, durable: bool = False) -> None:
         state.notices = [notice for notice in state.notices if now - notice.at <= MAX_AGE][-MAX_NOTICES:]
@@ -285,6 +378,14 @@ class Store:
             if durable or self._durable.exists() or state.durable_keys
             else _NOTICES.dump_json(stored.notices, indent=1).decode()
         )
+        if state.foreign or state.extras:  # what a newer hz wrote and this build doesn't know goes back as it was
+            saved: object = json.loads(payload)
+            if isinstance(saved, list):
+                saved = [*cast("list[object]", saved), *state.foreign]
+            else:
+                table = cast("dict[str, Any]", saved)
+                saved = {**table, "notices": [*table.get("notices", []), *state.foreign], **state.extras}
+            payload = json.dumps(saved, indent=1)
         _write_private(self.path, payload + "\n")
 
     def change[T](self, now: datetime, change: Callable[[list[Notice]], T]) -> T:
@@ -304,12 +405,19 @@ class Store:
     ) -> bool:
         """Commit the notice and its owner-scoped key together, or recognize a previous commit.
 
+        Returns:
+            False while the list can't be read: the notice is not told and nothing is kept in memory, so the sender
+            keeps it as "not sent" and sends it again; it never goes out late by chance.
+
         Raises:
             OSError: If the store cannot be safely read or written.
         """
-        digest = hashlib.sha256(key.encode()).hexdigest()
         with self._locked():
-            state = self._read_state(strict=self._durable.exists())
+            try:
+                state = self._read_state(strict=self._durable.exists())
+            except UnreadableError as refused:  # the unread file is never written over
+                refused_once(StateUnreadableError(str(refused)), self.path)
+                return False
             if not self._durable.exists():
                 # Persist the key-bearing shape first, so a crash cannot leave a marker beside a plain list.
                 self._write_state(now, state, durable=True)
@@ -318,25 +426,37 @@ class Store:
                 state.expiring_watermark = now.astimezone(UTC)
                 self._write_state(now, state, durable=True)
                 _write_private(self._expiring, "1\n")
-            if expires is not None:
-                watermark = _advance_expiry(state, now)
-                if expires <= watermark:
-                    self._write_state(now, state)
-                    return True
-            if digest in state.durable_keys or digest in state.expiring_keys:
-                if expires is not None:
-                    self._write_state(now, state)
-                return True
-            if expires is not None and len(state.expiring_keys) >= MAX_EXPIRING_KEYS:
-                msg = "Too many outstanding expiring notification receipts"
-                raise OSError(msg)
-            change(state.notices)
-            if expires is None:
-                state.durable_keys.add(digest)
-            else:
-                state.expiring_keys[digest] = expires
+            self._record_once(state, now, hashlib.sha256(key.encode()).hexdigest(), change, expires)
             self._write_state(now, state)
         return True
+
+    def _record_once(
+        self,
+        state: _State,
+        now: datetime,
+        digest: str,
+        change: Callable[[list[Notice]], None],
+        expires: datetime | None,
+    ) -> None:
+        """Put one notice and its key into `state`, unless it is told already.
+
+        Raises:
+            OSError: If too many expiring receipts are outstanding.
+        """
+        if expires is not None:
+            watermark = _advance_expiry(state, now)
+            if expires <= watermark:
+                return
+        if digest in state.durable_keys or digest in state.expiring_keys:
+            return
+        if expires is not None and len(state.expiring_keys) >= MAX_EXPIRING_KEYS:
+            msg = "Too many outstanding expiring notification receipts"
+            raise OSError(msg)
+        change(state.notices)
+        if expires is None:
+            state.durable_keys.add(digest)
+        else:
+            state.expiring_keys[digest] = expires
 
     def forget_once(self, now: datetime, key: str) -> bool:
         """Remove a replay key after its authoritative outbox has recorded completion.
@@ -377,7 +497,7 @@ class Store:
                     msg = "The durable notification receipt marker has no notification state"
                     raise OSError(msg)
                 return False
-            state = self._read_state(strict=True)
+            state = self._read_state(strict=True, for_change=False)
             return (
                 digest in state.durable_keys
                 or digest in state.expiring_keys

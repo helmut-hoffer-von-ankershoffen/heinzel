@@ -6,6 +6,7 @@
 import { useEffect, useSyncExternalStore } from "react";
 import { useSearchParams } from "react-router";
 import { useHeinzelSessions } from "@/api/queries";
+import { standing } from "@/api/standing";
 import { DurableSession } from "@/chat/DurableSession";
 import { defaultHeinzel, rememberedHeinzel } from "@/chat/defaultHeinzel";
 import { FirstHeinzel, settleFirstHeinzel } from "@/chat/FirstHeinzel";
@@ -38,7 +39,8 @@ export function ChatPanel({ onCollapse }: { onCollapse: () => void }) {
         {t("state.loading")}
       </p>
     );
-  if (heinzels.isError && !heinzels.data)
+  // A failed refresh of a list that is already here never takes the open chat away.
+  if (heinzels.isError && !standing(heinzels).shown)
     return (
       <div role={splashUp ? "status" : "alert"} className="space-y-2 p-3 text-sm">
         <p>{t("oneChat.loadError")}</p>

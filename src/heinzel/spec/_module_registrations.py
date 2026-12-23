@@ -303,8 +303,8 @@ class CodeRegistrations:
                 this module's settings by type and returns host names or URLs, such as
                 `def hosts(settings: AcmeSettings) -> list[str]: return [settings.api_url]`. It is called when the
                 matrix is built, gets nothing but settings, and must not do I/O; when it fails or returns no valid
-                host, the hosts show as `unknown (configured)` and doctor says why. List a setting that decides
-                hosts in `ignored_in_project`, so a project `hz.toml` can't redirect data.
+                host, the hosts show as `unknown (configured)` and doctor says why. A setting that decides hosts
+                has no place in `allowed_in_project`, so a project `hz.toml` can't redirect data.
             name: Name bindings use (`[capabilities] tracker = "<name>"`); defaults to the module name.
             links: Hosts of the web addresses people open the adapter's items at, such as `docs.example.com`, as
                 host names or a function of settings like `hosts`. When several adapters serve a capability, a link

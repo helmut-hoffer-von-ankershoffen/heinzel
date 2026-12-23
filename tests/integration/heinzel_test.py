@@ -147,7 +147,7 @@ def test_first_contact_says_what_a_contract_is_where_it_goes_and_what_to_run(mak
         "filtered": False,
         "next": [
             {"command": "hz heinzel new my-first-heinzel", "why": "write a starter contract, with comments"},
-            {"command": "hz heinzel playbooks", "why": "templates plugins offer: hz heinzel new NAME --template"},
+            {"command": "hz heinzel playbooks", "why": "templates plugins offer, each with its command"},
         ],
     }
 
@@ -428,7 +428,7 @@ def test_run_renders_and_saves_the_draft_nothing_is_published(kernel):
     assert rendered["awaiting"] == ["notes.publish"]
     code, text = hz(kernel, "heinzel", "wake", "weekly-digest", json_output=False)
     assert code == 0
-    assert "Awaiting approval" in str(text)
+    assert "Meant for, not published" in str(text)
 
 
 def test_a_name_in_both_places_needs_its_prefix_in_every_head(make_kernel, contracts, tmp_path):

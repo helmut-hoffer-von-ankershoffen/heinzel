@@ -14,6 +14,8 @@ import {
   type SchemaUserChatAnswer,
 } from "@/api/client";
 import { useDaemonStatus } from "@/api/daemon";
+import { keys } from "@/api/keys";
+import { standing } from "@/api/standing";
 import { type StreamEvent, stream } from "@/api/stream";
 import { authorityEpoch, subscribeAuthority } from "@/api/token";
 import { ActionCard } from "@/chat/ActionCard";
@@ -21,7 +23,17 @@ import { ChatDiagnostics, type Diagnostics, diagnosticsEvent } from "@/chat/Chat
 import { ChatSearch } from "@/chat/ChatSearch";
 import { setConversationBusy } from "@/chat/conversationBusy";
 import { rememberHeinzel } from "@/chat/defaultHeinzel";
-import { SEND_REQUESTED, takeDurableSend, useDurableDraft } from "@/chat/durableDraft";
+import {
+  COMPOSER_LENGTH,
+  type DurableRequest,
+  SEND_REQUESTED,
+  takeDurableSend,
+  useDurableDraft,
+  withoutWords,
+  withWords,
+} from "@/chat/durableDraft";
+import { FailureLine } from "@/chat/FailureLine";
+import { aboutAccess, type Ended, leaveTurn, reasonOf } from "@/chat/failedTurn";
 import { HeinzelActions } from "@/chat/HeinzelActions";
 import { HeinzelHeader } from "@/chat/HeinzelHeader";
 import { MessageState } from "@/chat/MessageState";
@@ -30,6 +42,7 @@ import { ModelPolicyReviewCard, supportedPolicy } from "@/chat/ModelPolicyReview
 import { ReleaseDraftReviewDetails, releaseDraftReview } from "@/chat/ReleaseDraftActivity";
 import { ToolEvents } from "@/chat/ToolEvents";
 import { UncertainTurnRecovery, useTurnAction, useTurnState } from "@/chat/UncertainTurnRecovery";
+import { NotFresh } from "@/components/common";
 import { HeinzelAvatar } from "@/components/HeinzelAvatar";
 import { PaneAction } from "@/components/PaneActions";
 import { Prose } from "@/components/Prose";
@@ -148,6 +161,9 @@ function MessageText({ role, text, id, origin }: { role: string; text: string; i
   return <p className="whitespace-pre-wrap">{text}</p>;
 }
 
+/** The person's own messages stand on the right, each bubble as wide as its words, whatever the line under it says. */
+const OWN_COLUMN = "ml-auto flex max-w-[85%] flex-col items-end [&>*]:max-w-full";
+
 type Speaker = "tool" | "daemon" | "heinzel" | "you" | "system";
 
 /** Who a conversation row is from: a tool, the daemon, the Heinzel, the person, or the system. */
@@ -181,6 +197,23 @@ const PAGE_REVIEWS = ["contract-chat", "schedule-chat", "notification-chat", "co
 /** One Heinzel's chat (ADR 0157): every chat is with a Heinzel, and Close collapses the panel. */
 /** How long after a message was accepted the chat keeps polling for a reply written elsewhere. */
 export const ANSWERING_WINDOW_MS = 5 * 60_000;
+
+/** How long a message sent elsewhere may take until its answer starts, before it counts as not answered. */
+const START_MS = 20_000;
+const justSent = (head: { at: string }, now = Date.now()) => now - Date.parse(head.at) < START_MS;
+
+/** What the line under an unanswered message says: nothing yet, that it is being answered, or that it failed. */
+function waitsFor(
+  turn: { data?: { status: string; running?: boolean }; isPending: boolean },
+  failedHere: boolean,
+  justSent = false,
+): "answering" | "failed" | null {
+  const { data } = turn;
+  if (!data) return turn.isPending && !failedHere ? null : "failed";
+  if (data.status === "completed") return null;
+  if ((data.status === "unresolved" && data.running) || (data.status === "pending" && justSent)) return "answering";
+  return "failed";
+}
 
 /** The poll interval while a queue head this tab did not send is recent enough to still be answering. */
 export function answeringElsewhere(
@@ -227,8 +260,9 @@ function DurableSessionView({
   } = useDurableDraft(sessionId);
   const { text, pending, agentPending, checkInRequest } = composer;
   const [error, setError] = useState(false);
-  // What the server said about the last failed turn, so the person sees the cause instead of a generic line.
-  const [errorDetail, setErrorDetail] = useState<string | null>(null);
+  // A failed message is being tried again or left, and what came of that if it did not work.
+  const [settling, setSettling] = useState(false);
+  const [notice, setNotice] = useState<{ id: string; text: string } | null>(null);
   const [busy, setBusy] = useState(false);
   // The reply a turn is writing, shown while it streams; the journal's final message replaces it (ADR 0122).
   const [partial, setPartial] = useState<{ requestId: string; text: string } | null>(null);
@@ -333,6 +367,7 @@ function DurableSessionView({
     // until its reply lands, so opening the chat mid-turn shows it without a manual check.
     refetchInterval: (current) => answeringElsewhere(current.state.data?.queue_head, pending?.request_id),
   });
+  const reading = standing(query);
   useEffect(() => {
     if (
       searchJump &&
@@ -434,14 +469,42 @@ function DurableSessionView({
       ? agentChatQuery.data
       : undefined;
   const agentChatUnavailable = agentChatId !== null && !agentChat;
-  // An uncertain turn (a usage limit after acceptance) is never a plain retry: it keeps its own notice (T2).
-  // The server's turn state decides, not the error kind: unresolved (crashed, still running) or abandoned turns have
-  // unknown effects, so they never get Try again. Only a turn known not to have started may be tried again.
-  const turnState = useTurnState(sessionId, pending?.request_id ?? "", !!pending?.accepted);
-  const uncertain =
-    pending?.outcome === "subscription_usage_limit" ||
-    (!!pending?.accepted && (turnState.data?.status === "unresolved" || turnState.data?.status === "abandoned"));
-  const turnStateLoading = !!pending?.accepted && turnState.isFetching;
+  // The server's turn state decides, never the kind of error: a turn that started may have done something, so it is set
+  // aside before its words are sent anew; one that still runs is waited for; one that finished only has to be read.
+  const queued = query.data?.queue_head;
+  // This tab's own message after a reload: hz may be about to begin it, or answer it while nobody here listens. One
+  // that is known to have failed has a reason, and is not waited for.
+  const ownHead = !error && !pending?.reason && queued && queued.id === pending?.request_id ? queued : null;
+  const turnState = useTurnState(
+    sessionId,
+    pending?.request_id ?? "",
+    !!pending?.accepted && !busy,
+    answeringElsewhere(ownHead, undefined) !== false,
+  );
+  // The earliest message without an answer, when this tab did not send it: another window did, or an earlier visit.
+  const foreignHead = queued && queued.id !== pending?.request_id ? queued : null;
+  const headState = useTurnState(
+    sessionId,
+    foreignHead?.id ?? "",
+    foreignHead !== null && !busy,
+    answeringElsewhere(foreignHead, pending?.request_id) !== false,
+  );
+  const beginOwn = useTurnAction(sessionId, pending?.request_id ?? "");
+  const beginHead = useTurnAction(sessionId, foreignHead?.id ?? "");
+  // The record keeps an answered message as it was sent, so what still waits is what came after the newest reply.
+  const lastReply = Math.max(
+    0,
+    ...(query.data?.messages ?? []).filter((message) => message.role === "assistant").map((message) => message.seq),
+  );
+  const left = new Set(query.data?.set_aside ?? []);
+  const ownWaits =
+    !pending || sending
+      ? null
+      : pending.accepted
+        ? waitsFor(turnState, error, ownHead !== null && justSent(ownHead, turnState.dataUpdatedAt))
+        : "failed";
+  const headWaits = !foreignHead || busy ? null : waitsFor(headState, false, justSent(foreignHead));
+  const headShown = !!foreignHead && !!query.data?.messages?.some((message) => message.id === foreignHead.id);
   const approvalQuery = useQuery({
     queryKey: scopedChatKey(approvalChatId ?? ""),
     queryFn: ({ signal }) => readScopedChat(approvalChatId ?? "", signal),
@@ -545,20 +608,31 @@ function DurableSessionView({
       return next;
     });
   }, [approvalActions, approvalChatId, approvalQuery.isError, approvalQuery.isPending, setParams]);
-  const send = async () => {
+  const refreshConversation = async () => {
+    for (const kind of [
+      "session",
+      "tool-activity",
+      "input-snapshot-history",
+      "notification-proposals",
+      "agent-proposal",
+      "profile-proposal",
+      "latest-schedule-suggestion",
+      "latest-source-suggestion",
+      "connected-read-set",
+    ])
+      await client.invalidateQueries({ queryKey: ["heinzel", kind, sessionId] });
+    await client.invalidateQueries({ queryKey: keys.heinzel.sessions }); // the word under the name
+  };
+  /** `retry`: a message that got no answer, instead of what stands in the composer. */
+  const send = async (retry?: DurableRequest) => {
     if (agentChatUnavailable) return;
     if (recoveryBlocked || storageError) {
       setError(true);
       return;
     }
-    if (
-      running.current ||
-      pending?.outcome === "subscription_usage_limit" ||
-      (!pending && !agentPending && !text.trim())
-    )
-      return;
+    if (running.current || (!retry && !pending && !agentPending && !text.trim())) return;
     const requestedMessage = agentPending?.message ?? pending?.message ?? text;
-    if (!pending && agentPending !== null && agentChatId === null) {
+    if (!retry && !pending && agentPending !== null && agentChatId === null) {
       running.current = true;
       setBusy(true);
       setError(false);
@@ -637,7 +711,7 @@ function DurableSessionView({
       }
       return;
     }
-    if (agentChatId !== null && agentPending !== null) {
+    if (!retry && agentChatId !== null && agentPending !== null) {
       running.current = true;
       setBusy(true);
       setError(false);
@@ -682,15 +756,20 @@ function DurableSessionView({
       return;
     }
     running.current = true;
-    const request = pending ?? { request_id: crypto.randomUUID(), message: text };
-    if (!pending && !updateComposer({ pending: request })) {
+    const {
+      request_id,
+      message,
+      accepted: alreadyAccepted,
+    } = retry ?? pending ?? { request_id: crypto.randomUUID(), message: text };
+    const request: DurableRequest = { request_id, message, ...(alreadyAccepted ? { accepted: true } : {}) };
+    if ((retry || !pending) && !updateComposer({ pending: request })) {
       setError(true);
       running.current = false;
       return;
     }
     setBusy(true);
     setError(false);
-    setErrorDetail(null);
+    setNotice(null);
     let acceptedConfirmed = request.accepted === true;
     try {
       if (!request.accepted) {
@@ -738,23 +817,22 @@ function DurableSessionView({
         answered.message.role !== "assistant"
       )
         throw new Error("Invalid answer acknowledgement");
-      updateComposer({ pending: null, text: "" });
+      dropPending(message);
       await client.invalidateQueries({ queryKey: ["heinzel", "session", sessionId] });
       setPartial(null); // the final message is in the list now
-      await client.invalidateQueries({ queryKey: ["heinzel", "tool-activity", sessionId] });
-      await client.invalidateQueries({ queryKey: ["heinzel", "input-snapshot-history", sessionId] });
-      await client.invalidateQueries({ queryKey: ["heinzel", "notification-proposals", sessionId] });
-      await client.invalidateQueries({ queryKey: ["heinzel", "agent-proposal", sessionId] });
-      await client.invalidateQueries({ queryKey: ["heinzel", "profile-proposal", sessionId] });
-      await client.invalidateQueries({ queryKey: ["heinzel", "latest-schedule-suggestion", sessionId] });
-      await client.invalidateQueries({ queryKey: ["heinzel", "latest-source-suggestion", sessionId] });
-      await client.invalidateQueries({ queryKey: ["heinzel", "connected-read-set", sessionId] });
+      await refreshConversation();
     } catch (reason) {
-      if (acceptedConfirmed && reason instanceof ApiError && reason.code === "subscription_usage_limit") {
-        updateComposer({ pending: { ...request, accepted: true, outcome: "subscription_usage_limit" } });
-      }
+      const limit = acceptedConfirmed && reason instanceof ApiError && reason.code === "subscription_usage_limit";
+      const why = reasonOf(reason);
+      updateComposer({
+        pending: {
+          ...request,
+          ...(acceptedConfirmed ? { accepted: true } : {}),
+          ...(limit ? { outcome: "subscription_usage_limit" as const } : {}),
+          ...(why ? { reason: why } : {}),
+        },
+      });
       setError(true);
-      setErrorDetail(reason instanceof ApiError ? reason.message : null);
       await client.invalidateQueries({ queryKey: ["heinzel", "session", sessionId] });
     } finally {
       running.current = false;
@@ -762,6 +840,81 @@ function DurableSessionView({
       setBusy(false);
     }
   };
+
+  /** The message is settled: its words leave the composer's memory, and everything else in there stays. */
+  function dropPending(message: string) {
+    updateComposer((now) => ({ pending: null, text: withoutWords(now.text, message) }));
+  }
+  /**
+   * Ends a turn that got no answer, then does what `done` says: a request it returns is sent. Nothing goes out while
+   * the old turn may still run, and a second tap finds the first one at work.
+   */
+  const settle = async (
+    id: string,
+    acknowledged: boolean,
+    begin: ReturnType<typeof useTurnAction>,
+    done: (ended: Exclude<Ended, "running">) => DurableRequest | null,
+  ) => {
+    if (running.current) return;
+    running.current = true;
+    setSettling(true);
+    setNotice(null);
+    const action = begin();
+    let next: DurableRequest | null = null;
+    try {
+      const ended = await leaveTurn(sessionId, id, acknowledged, action);
+      if (action.current() && ended === "running") setNotice({ id, text: t("oneChat.stillRunning") });
+      else if (action.current() && ended !== "running") next = done(ended);
+    } catch (reason) {
+      if (action.current()) setNotice({ id, text: reasonOf(reason) ?? t("oneChat.notSettled") });
+    } finally {
+      action.finish();
+      running.current = false;
+      setSettling(false);
+    }
+    if (next) await send(next);
+    else if (authorityCurrent()) await refreshConversation();
+  };
+  const anew = (message: string): DurableRequest => ({ request_id: crypto.randomUUID(), message });
+  const retryOwn = () => {
+    if (!pending) return;
+    // hz never had it, or never began to answer it: the very same request, which can only be answered once.
+    if (!pending.accepted || turnState.data?.status === "pending") return void send(pending);
+    void settle(pending.request_id, true, beginOwn, (ended) => {
+      if (ended === "left") return anew(pending.message);
+      dropPending(pending.message);
+      return null;
+    });
+  };
+  const leaveOwn = () => {
+    if (!pending) return;
+    void settle(pending.request_id, pending.accepted === true, beginOwn, (ended) => {
+      setError(false);
+      // Words that hz never got are not lost: they are in the composer again.
+      if (ended === "unsent") updateComposer((now) => ({ pending: null, text: withWords(now.text, pending.message) }));
+      else dropPending(pending.message);
+      return null;
+    });
+  };
+  const retryHead = () => {
+    if (!foreignHead) return;
+    const { id, text: message } = foreignHead;
+    if (headState.data?.status === "pending") return void send({ request_id: id, message, accepted: true });
+    void settle(id, true, beginHead, (ended) => (ended === "left" ? anew(message) : null));
+  };
+  const leaveHead = () => {
+    if (foreignHead) void settle(foreignHead.id, true, beginHead, () => null);
+  };
+  // The answer came after all, while this chat was not looking: it only has to be read.
+  const answered = !!pending?.accepted && !busy && turnState.data?.status === "completed";
+  const headAnswered = foreignHead !== null && headState.data?.status === "completed" ? foreignHead.id : null;
+  // biome-ignore lint/correctness/useExhaustiveDependencies: once per finished turn, not at every draw
+  useEffect(() => {
+    if (!answered && !headAnswered) return;
+    if (answered && pending) dropPending(pending.message);
+    setError(false);
+    void refreshConversation();
+  }, [answered, headAnswered]);
 
   const proposeCheckIn = async (): Promise<SchemaSessionSnapshot | null> => {
     if (scheduleBusy || !query.data || recoveryBlocked) return null;
@@ -956,15 +1109,37 @@ function DurableSessionView({
   };
 
   const heinzelName = query.data?.name ?? t("durable.title");
-  const retryBlocked =
-    busy ||
-    storageError ||
-    recoveryBlocked ||
-    agentChatUnavailable ||
-    !query.data ||
-    uncertain ||
-    turnStateLoading ||
-    (!!query.data.queue_head && query.data.queue_head.id !== pending?.request_id);
+  const sendBlocked =
+    busy || settling || storageError || recoveryBlocked || agentChatUnavailable || !query.data || foreignHead !== null;
+  const aiSettings = `?${new URLSearchParams([...[...params.entries()].filter(([key]) => key !== "settings"), ["settings", "ai"]])}`;
+  /** The line under a message that waits: this tab's own one, or the earliest one sent elsewhere. */
+  const waitingLine = (which: "own" | "head", own = true) => {
+    const waits = which === "own" ? ownWaits : headWaits;
+    if (waits === "answering") return <MessageState kind="answering" />;
+    const id = which === "own" ? pending?.request_id : foreignHead?.id;
+    if (waits !== "failed" || !id) return null;
+    const turn = which === "own" ? turnState : headState;
+    const service = which === "head" && foreignHead?.origin === "daemon";
+    const expired = which === "head" && foreignHead?.status === "expired";
+    // Only the words can be sent anew. A message with files, or without its words, can only be left.
+    const wordless = expired || (which === "head" && !!foreignHead?.attachment_ids?.length);
+    const why =
+      which === "own" ? pending?.reason : service ? t("oneChat.service") : expired ? t("oneChat.expired") : "";
+    const reason = notice?.id === id ? notice.text : why || undefined;
+    return (
+      <FailureLine
+        sent={which === "head" || pending?.accepted === true}
+        reason={reason}
+        acted={(turn.data?.tools ?? 0) > 0}
+        announce={(which === "own" && error) || notice?.id === id}
+        disabled={busy || settling || recoveryBlocked || turn.isLoading || (which === "own" && sendBlocked)}
+        settings={aboutAccess(reason) && pending?.outcome !== "subscription_usage_limit" ? aiSettings : undefined}
+        own={own}
+        onRetry={service || wordless ? undefined : which === "own" ? retryOwn : retryHead}
+        onLeave={which === "own" ? leaveOwn : leaveHead}
+      />
+    );
+  };
   const opened = query.data?.session_id === sessionId;
   useEffect(() => {
     if (opened) rememberHeinzel(sessionId);
@@ -1000,6 +1175,7 @@ function DurableSessionView({
         name={heinzelName}
         look={look}
         busy={busy}
+        asks={ownWaits === "failed" || headWaits === "failed"}
         locked={busy}
         searchOpen={searchOpen}
         onSearch={() => setSearchOpen((open) => !open)}
@@ -1011,7 +1187,12 @@ function DurableSessionView({
       {diagnosticsOpen && <ChatDiagnostics turns={diagnostics} onClose={closeDiagnostics} />}
       <div ref={list} className="min-h-0 flex-1 space-y-3 overflow-y-auto p-3">
         {query.isPending && <p role="status">{t("state.loading")}</p>}
-        {query.isError && <p role="alert">{t("durable.unavailable")}</p>}
+        {query.isError &&
+          (reading.since === null ? (
+            <p role="alert">{t("durable.unavailable")}</p>
+          ) : (
+            <NotFresh since={reading.since} />
+          ))}
         {searchOpen && query.data?.session_id === sessionId && (
           <ChatSearch key={`search:${sessionId}`} sessionId={sessionId} onClose={closeSearch} onJump={jumpTo} />
         )}
@@ -1083,6 +1264,11 @@ function DurableSessionView({
           // Who speaks decides the side and the label: the person on the right, everyone else on the left.
           const speaker = speakerOf(message);
           const own = speaker === "you";
+          const isHead = message.id === foreignHead?.id;
+          const isLeft = left.has(message.id) && message.id !== pending?.request_id;
+          // Tried again: the same words follow, so the attempt that was set aside is not shown as a second message.
+          const follows = query.data?.messages?.slice(index + 1).find((next) => next.role === "user");
+          if (isLeft && own && !found && follows?.text === message.text) return null;
           const bubble = (
             <div
               className={cn(
@@ -1096,6 +1282,8 @@ function DurableSessionView({
               <MessageText role={message.role} text={message.text} id={message.id} origin={message.origin} />
               {message.status &&
                 message.status !== "completed" &&
+                !isLeft &&
+                !(isHead && headWaits) &&
                 !(own && (message.status === "pending" || message.id === pending?.request_id)) && (
                   <p className="text-xs text-muted-foreground">{t(`durable.status.${message.status}`)}</p>
                 )}
@@ -1123,7 +1311,7 @@ function DurableSessionView({
                 <HeinzelAvatar view="bust" {...look} className="mt-1 size-6 shrink-0 overflow-hidden" />
               )}
               {/* The person's own row sits on the right: its bubble takes the free space on its left. */}
-              <div className={cn("min-w-0 space-y-1", own ? "ml-auto max-w-[85%]" : "flex-1")}>
+              <div className={cn("min-w-0 space-y-1", own ? OWN_COLUMN : "flex-1")}>
                 {found && <span className="block text-xs font-medium">{t("chatSearch.opened")}</span>}
                 {message.at ? (
                   <MessageTime at={message.at} own={own} tabbable={index === newestTimed} zone={zone}>
@@ -1132,17 +1320,22 @@ function DurableSessionView({
                 ) : (
                   bubble
                 )}
-                {own && message.id === pending?.request_id && !sending && !uncertain ? (
-                  <MessageState
-                    kind="not-answered"
-                    announce={error}
-                    onRetry={() => void send()}
-                    retryDisabled={retryBlocked}
-                  />
+                {own && message.id === pending?.request_id ? (
+                  waitingLine("own")
+                ) : isHead ? (
+                  waitingLine("head", own)
+                ) : isLeft ? (
+                  <MessageState kind="left" />
                 ) : own &&
+                  message.seq > lastReply &&
                   message.status === "pending" &&
                   (query.data?.messages ?? []).some(
-                    (other) => other.seq < message.seq && other.role === "user" && other.status === "pending",
+                    (other) =>
+                      other.seq > lastReply &&
+                      other.seq < message.seq &&
+                      other.role === "user" &&
+                      other.status === "pending" &&
+                      !left.has(other.id),
                   ) ? (
                   <MessageState kind="queued" />
                 ) : null}
@@ -1157,7 +1350,7 @@ function DurableSessionView({
                       </p>
                     ))}
                 {message.role === "user" && message.origin === "self-chat" && <AnsweredInChat />}
-                {message.role === "user" && message.origin === "daemon" && (
+                {message.role === "user" && message.origin === "daemon" && !(isHead && headWaits) && !isLeft && (
                   <DaemonTurnInspection
                     sessionId={sessionId}
                     requestId={message.id}
@@ -1179,21 +1372,12 @@ function DurableSessionView({
         })}
         {pending && !query.data?.messages?.some((message) => message.id === pending.request_id) ? (
           <div data-message-speaker="you" className="flex min-w-0 text-sm">
-            <div className="ml-auto min-w-0 max-w-[85%] space-y-1">
+            <div className={cn("min-w-0 space-y-1", OWN_COLUMN)}>
               <div className="break-words rounded-lg bg-accent px-3 py-2 text-accent-foreground">
                 <p className="sr-only">{t("chat.you")}</p>
                 <p className="whitespace-pre-wrap">{pending.message}</p>
               </div>
-              {sending ? (
-                <MessageState kind="sending" />
-              ) : uncertain ? null : (
-                <MessageState
-                  kind={pending.accepted ? "not-answered" : "not-sent"}
-                  announce={error}
-                  onRetry={() => void send()}
-                  retryDisabled={retryBlocked}
-                />
-              )}
+              {sending ? <MessageState kind="sending" /> : waitingLine("own")}
             </div>
           </div>
         ) : null}
@@ -1317,6 +1501,7 @@ function DurableSessionView({
               <ModelPolicyReviewCard
                 key={`${chat?.id}-${action.id}`}
                 action={action}
+                reads={[chat?.id === agentChatId ? agentChatQuery : approvalQuery]}
                 sessionId={sessionId}
                 busy={busy}
                 onConfirm={() => {
@@ -1394,6 +1579,7 @@ function DurableSessionView({
                 <ActionCard
                   key={`${agentChat?.id}-${action.id}`}
                   action={action}
+                  reads={[agentChatQuery]}
                   busy={busy}
                   proposalTitle={isShare ? "Review release draft share" : t("durable.scheduleActionTitle")}
                   reviewDetails={shareReview && <ReleaseDraftReviewDetails review={shareReview} />}
@@ -1549,6 +1735,8 @@ function DurableSessionView({
                   <ActionCard
                     key={`${approvalChat.id}-${action.id}`}
                     action={action}
+                    // It is offered for the schedule as the conversation told it, so both have to be fresh.
+                    reads={[approvalQuery, query]}
                     busy={scheduleBusy}
                     proposalTitle={
                       action.arguments?.action === "pause"
@@ -1610,17 +1798,12 @@ function DurableSessionView({
       </div>
       {/* One edge under the conversation, whichever sits below it: the composer, or a retired Heinzel's line. */}
       <div className="flex max-h-[60%] shrink-0 flex-col border-t border-border">
-        {query.data?.queue_head && query.data.queue_head.id !== pending?.request_id && (
-          <div className="min-h-0 overflow-y-auto p-3">
-            <QueueHeadRecovery
-              key={query.data.queue_head.id}
-              sessionId={sessionId}
-              message={query.data.queue_head}
-              busy={busy}
-              setBusy={setBusy}
-              onChanged={() => void client.invalidateQueries({ queryKey: ["heinzel", "session", sessionId] })}
-            />
-          </div>
+        {foreignHead && !headShown && headWaits && (
+          // Its bubble is on another page of the conversation, so it is named here, where the person would write on.
+          <section aria-label={t("oneChat.earlier")} className="min-h-0 space-y-1 overflow-y-auto p-3 text-sm">
+            <p className="line-clamp-2 break-words">{foreignHead.text}</p>
+            {waitingLine("head", false)}
+          </section>
         )}
         {query.data?.state === "retired" ? (
           // A retired Heinzel takes no message: one line says so, and its page is where it comes back.
@@ -1664,67 +1847,10 @@ function DurableSessionView({
                 {t("durable.preservationFailed")}
               </p>
             ) : null}
-            {error && pending?.outcome !== "subscription_usage_limit" && (errorDetail || !pending) && (
-              <div className="space-y-1 text-sm" role={pending ? undefined : "alert"}>
-                {!pending && <p>{t("durable.failed")}</p>}
-                {errorDetail && <p className="break-words text-muted-foreground">{errorDetail}</p>}
-                {errorDetail &&
-                  /(?:authentication|unauthorized|credentials|login|sign.in|api key|subscription)/i.test(
-                    errorDetail,
-                  ) && (
-                    <>
-                      <p>{t("durable.aiAccessHint")}</p>
-                      <PaneAction
-                        icon={Settings}
-                        to={`?${new URLSearchParams([...[...params.entries()].filter(([key]) => key !== "settings"), ["settings", "ai"]])}`}
-                      >
-                        {t("durable.aiAccessLink")}
-                      </PaneAction>
-                    </>
-                  )}
-              </div>
-            )}
-            {pending?.outcome === "subscription_usage_limit" && (
-              <p role="status" className="text-sm">
-                Claude Code reported its subscription usage limit. Your message is saved; the answer is uncertain and
-                this turn will not run again. This conversation remains blocked until the uncertain turn is resolved.
+            {error && !pending && (
+              <p role="alert" className="text-sm">
+                {t("durable.failed")}
               </p>
-            )}
-            {pending?.accepted && (
-              <details
-                className="rounded border border-border p-2 text-sm"
-                open={pending.outcome === "subscription_usage_limit" || undefined}
-              >
-                <summary className="cursor-pointer font-medium">{t("durable.recovery")}</summary>
-                <div className="mt-2 space-y-2">
-                  {pending.outcome !== "subscription_usage_limit" && (
-                    <p role="status">
-                      Your message was saved. Its answer is not confirmed. Retrying uses the same request; an
-                      interrupted turn will not be run again.
-                    </p>
-                  )}
-                  {pending?.accepted && !busy && (
-                    <UncertainTurnRecovery
-                      key={`${sessionId}:${pending.request_id}`}
-                      sessionId={sessionId}
-                      requestId={pending.request_id}
-                      onResolved={() => {
-                        updateComposer({ pending: null, text: "" });
-                        void client.invalidateQueries({ queryKey: ["heinzel", "session", sessionId] });
-                        void client.invalidateQueries({ queryKey: ["heinzel", "tool-activity", sessionId] });
-                        void client.invalidateQueries({ queryKey: ["heinzel", "input-snapshot-history", sessionId] });
-                        void client.invalidateQueries({ queryKey: ["heinzel", "agent-proposal", sessionId] });
-                        void client.invalidateQueries({ queryKey: ["heinzel", "profile-proposal", sessionId] });
-                        void client.invalidateQueries({
-                          queryKey: ["heinzel", "latest-schedule-suggestion", sessionId],
-                        });
-                        void client.invalidateQueries({ queryKey: ["heinzel", "latest-source-suggestion", sessionId] });
-                        void client.invalidateQueries({ queryKey: ["heinzel", "connected-read-set", sessionId] });
-                      }}
-                    />
-                  )}
-                </div>
-              </details>
             )}
             <div className="flex items-end gap-2">
               <label htmlFor={composerId} className="sr-only">
@@ -1738,7 +1864,8 @@ function DurableSessionView({
                 // A message on its way is shown in the conversation, not twice; it returns here if the turn fails.
                 // A message that did not go through waits in its bubble, not here as well.
                 value={sending || pending !== null ? "" : text}
-                maxLength={4000}
+                // Two texts put together may be longer than one that is typed; they can still be edited.
+                maxLength={Math.max(COMPOSER_LENGTH, text.length)}
                 placeholder={t("durable.placeholder", { name: heinzelName })}
                 disabled={composerDisabled}
                 onValue={(typedText) => {
@@ -1756,7 +1883,7 @@ function DurableSessionView({
               <Button
                 type="submit"
                 disabled={
-                  retryBlocked ||
+                  sendBlocked ||
                   // A message that did not go through is retried under its bubble.
                   pending !== null ||
                   (!pending && !agentPending && !text.trim())
@@ -1769,103 +1896,6 @@ function DurableSessionView({
         )}
       </div>
     </div>
-  );
-}
-
-function QueueHeadRecovery({
-  sessionId,
-  message,
-  busy,
-  setBusy,
-  onChanged,
-}: Readonly<{
-  sessionId: string;
-  message: NonNullable<SchemaSessionSnapshot["queue_head"]>;
-  busy: boolean;
-  setBusy: (busy: boolean) => void;
-  onChanged: () => void;
-}>) {
-  const state = useTurnState(sessionId, message.id);
-  const begin = useTurnAction(sessionId, message.id);
-  const expiredInput =
-    message.status === "expired" && ["cli", "api-bearer", "web-session", "web-device"].includes(message.origin);
-  const [error, setError] = useState(false);
-  const answer = async () => {
-    if (busy) return;
-    setBusy(true);
-    setError(false);
-    const action = begin();
-    try {
-      if (!action.current()) return;
-      const checked = await state.refetch();
-      if (!action.current()) return;
-      if (checked.data?.status !== "pending" || checked.isError) throw new Error("Turn state changed");
-      const reply = await stream<SchemaUserChatAnswer>("/heinzel/answer-chat", {}, () => {}, action.signal, {
-        session_id: sessionId,
-        request_id: message.id,
-      });
-      if (!action.current()) return;
-      if (reply.session_id !== sessionId || reply.request_id !== message.id || reply.message.role !== "assistant")
-        throw new Error("Unexpected answer");
-    } catch {
-      if (action.current()) setError(true);
-    } finally {
-      if (action.current()) await state.refetch();
-      if (action.current()) {
-        onChanged();
-        setBusy(false);
-      }
-      action.finish();
-    }
-  };
-  return (
-    <section
-      aria-label="Earlier message blocking the queue"
-      className="space-y-2 rounded border border-border p-2 text-sm"
-    >
-      <p>An earlier message must be resolved before later messages can be answered.</p>
-      <p className="break-words">{message.status === "expired" ? "Message no longer retained" : message.text}</p>
-      {state.isError && <p role="alert">The saved turn state could not be checked.</p>}
-      {state.data?.status === "completed" && (
-        <output className="block">An answer was recorded. Check again to update the queue.</output>
-      )}
-      {error && <p role="alert">The answer was not confirmed. Check the saved turn before continuing.</p>}
-      {state.data?.status === "pending" && message.status !== "expired" && message.origin !== "daemon" && (
-        <Button type="button" size="sm" disabled={busy || state.isFetching} onClick={() => void answer()}>
-          Answer this earlier message
-        </Button>
-      )}
-      {!busy &&
-        (state.data?.status === "unresolved" ||
-          state.data?.status === "abandoned" ||
-          message.origin === "daemon" ||
-          expiredInput) && (
-          <UncertainTurnRecovery
-            sessionId={sessionId}
-            requestId={message.id}
-            allowPendingDaemon={message.origin === "daemon"}
-            allowPendingExpired={expiredInput}
-            onResolved={onChanged}
-          />
-        )}
-      <Button
-        type="button"
-        size="sm"
-        variant="outline"
-        disabled={busy || state.isFetching}
-        onClick={() => {
-          const action = begin();
-          void state
-            .refetch()
-            .then(() => {
-              if (action.current()) onChanged();
-            })
-            .finally(action.finish);
-        }}
-      >
-        Check earlier turn
-      </Button>
-    </section>
   );
 }
 

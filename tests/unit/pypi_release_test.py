@@ -584,6 +584,17 @@ def test_a_candidates_sdist_is_verified_with_the_rest_and_kept_out_of_the_upload
     assert len([call for call in calls if call[0] == "attestation"]) == 3
 
 
+def test_names_and_refs_of_a_release_are_computed_and_never_the_manifests_words():
+    for ref in ("refs/heads/main", "refs/tags/v1.2.3"):
+        assert release.source_ref({"producer": {"source_ref": ref}}, "v1.2.3") == ref
+    for ref in ("refs/tags/v1.2.4", "refs/heads/topic", "--repo=other/repo", None):
+        with pytest.raises(release.ReleaseError, match="another ref than main or its own tag"):
+            release.source_ref({"producer": {"source_ref": ref}}, "v1.2.3")
+    assert release.core_files("v1.2.3") == ("heinzel-1.2.3-py3-none-any.whl", "heinzel-1.2.3.tar.gz")
+    with pytest.raises(release.ReleaseError):
+        release.core_files("v1.2.3/../x")
+
+
 def test_only_a_final_uploads_its_source_distribution():
     assert release.upload_names("v1.2.3rc4") == {"heinzel-1.2.3rc4-py3-none-any.whl"}
     assert release.upload_names("v1.2.3") == {"heinzel-1.2.3-py3-none-any.whl", "heinzel-1.2.3.tar.gz"}
@@ -602,7 +613,7 @@ def test_wrong_or_unfinished_official_producer_fails_closed(promotion, change):
             "run": ("id", 124),
             "attempt": ("run_attempt", 2),
             "source": ("head_sha", "b" * 40),
-            "workflow": ("path", ".github/workflows/edge.yml"),
+            "workflow": ("path", ".github/workflows/dev-build.yml"),
             "repository": ("repository", {"full_name": "other/repo"}),
             "status": ("status", "in_progress"),
             "conclusion": ("conclusion", "failure"),
@@ -971,3 +982,113 @@ def test_matching_predicate_cannot_substitute_a_different_verified_certificate(p
     monkeypatch.setattr(release, "_gh", substituted)
     with pytest.raises(release.ReleaseError, match="provenance"):
         release.promote(directory, "v1.2.3")
+
+
+def plain_record(*names, prerelease):
+    return {
+        "tag_name": "v1.2.3",
+        "draft": False,
+        "prerelease": prerelease,
+        "published_at": "2026-12-22T00:00:00Z",
+        "html_url": f"https://github.com/{release.REPOSITORY}/releases/tag/v1.2.3",
+        "assets": [{"name": name} for name in names],
+    }
+
+
+@pytest.mark.parametrize(
+    ("parent", "record", "refusal"),
+    [
+        ("", plain_record(prerelease=False), None),  # a final cut on main, as before
+        ("", plain_record(prerelease=True), "flagged as a pre-release"),
+        (COMMIT, plain_record("promotion.json", prerelease=False), None),
+        (COMMIT, plain_record(prerelease=True), "still a candidate"),
+        (COMMIT, plain_record("promotion.json", prerelease=True), "still a candidate"),
+        (COMMIT, plain_record(prerelease=False), "without a promotion"),
+    ],
+)
+def test_a_candidate_under_a_plain_number_reaches_pypi_only_by_its_promotion(monkeypatch, parent, record, refusal):
+    monkeypatch.setattr(release, "verify_checkout", lambda *_: COMMIT)
+    monkeypatch.setattr(release, "verify_source_rule", lambda *_: parent)
+    asked = []
+    monkeypatch.setattr(release, "verify_promotion", lambda *given: asked.append(given))
+    if refusal is None:
+        assert release.verify_source(ROOT, "v1.2.3", record) == COMMIT
+        assert asked == ([("v1.2.3", COMMIT, record)] if parent else [])  # a final cut on main has no promotion
+    else:
+        with pytest.raises(release.ReleaseError, match=refusal):
+            release.verify_source(ROOT, "v1.2.3", record)
+
+
+@pytest.mark.parametrize(
+    ("tag", "source_ref", "expected"),
+    [
+        ("v1.2.3", "refs/tags/v1.2.3", True),  # a promoted candidate
+        ("v1.2.3", "refs/heads/main", False),  # a final cut on main
+        ("v1.2.3rc1", "refs/tags/v1.2.3rc1", True),
+        ("v1.2.3rc1", "refs/heads/main", True),  # an rc is wheel-only wherever it was built
+    ],
+)
+def test_a_promoted_candidate_uploads_its_wheel_alone(tmp_path, monkeypatch, tag, source_ref, expected):
+    version = tag[1:]
+    names = {f"heinzel-{version}-py3-none-any.whl", *([] if expected else [f"heinzel-{version}.tar.gz"])}
+    assert release.upload_names(tag, source_ref) == names
+    files = {f"heinzel-{version}-py3-none-any.whl": b"wheel", f"heinzel-{version}.tar.gz": b"source"}
+    dist = tmp_path / "release-artifacts/dist"
+    dist.mkdir(parents=True)
+    manifest = {
+        "schema": 1,
+        "project": "heinzel",
+        "version": version,
+        "commit": COMMIT,
+        "files": {name: hashlib.sha256(data).hexdigest() for name, data in files.items()},
+        "producer": {"source_ref": source_ref},
+    }
+    (dist.parent / "artifact-manifest.json").write_text(json.dumps(manifest))
+    monkeypatch.setenv("RELEASE_TAG", tag)
+    monkeypatch.setenv("SOURCE_COMMIT", COMMIT)
+    monkeypatch.chdir(tmp_path)
+    steps = workflow()["jobs"]["publish"]["steps"]
+    script = next(step["run"] for step in steps if "run" in step).split("\n", 1)[1].removesuffix("PY\n")
+    program = compile(script, "<publish-manifest-verifier>", "exec")
+    wheel, sdist = files
+    (dist / wheel).write_bytes(files[wheel])
+    if expected:
+        exec(program, {})  # noqa: S102 - exercise the exact trusted workflow verifier
+        (dist / sdist).write_bytes(files[sdist])
+    with pytest.raises(SystemExit, match="Unexpected or missing"):
+        exec(program, {})  # noqa: S102 - exercise the exact trusted workflow verifier
+
+
+def test_a_file_called_promotion_json_is_no_promotion(monkeypatch):
+    """The gate reads the record's bytes and asks for the run that wrote them; its operators come from the variable."""
+    record = b'{"version": "1.2.3"}'
+    asset = {"name": "promotion.json", "digest": f"sha256:{hashlib.sha256(record).hexdigest()}"}
+    wheel = {"name": "heinzel-1.2.3-py3-none-any.whl", "digest": "sha256:" + "b" * 64}
+    asked = []
+
+    def sibling(name, real=release._sibling):
+        module = real(name)
+        if name == "release_chain":
+            monkeypatch.setattr(module, "fetch", lambda _: record)
+        else:
+
+            def promoted_by(_read, _download, content, **about):
+                asked.append((content, about))
+                if about["operators"] != "owner":
+                    message = "no promotion run wrote this"
+                    raise module.StageError(message)
+                return 7
+
+            monkeypatch.setattr(module, "promoted_by", promoted_by)
+        return module
+
+    monkeypatch.setattr(release, "_sibling", sibling)
+    monkeypatch.setenv("RELEASE_OPERATORS", "owner")
+    assert release.verify_promotion("v1.2.3", COMMIT, {"assets": [asset, wheel]}) == 7
+    about = {"version": "1.2.3", "commit": COMMIT, "wheel": "b" * 64, "operators": "owner"}
+    assert asked == [(record, about)]
+    monkeypatch.delenv("RELEASE_OPERATORS")
+    with pytest.raises(release.ReleaseError, match="was not promoted by a promotion run: no promotion run wrote this"):
+        release.verify_promotion("v1.2.3", COMMIT, {"assets": [asset, wheel]})
+    with pytest.raises(release.ReleaseError, match="differs from its digest"):
+        release.verify_promotion("v1.2.3", COMMIT, {"assets": [asset | {"digest": "sha256:" + "c" * 64}, wheel]})

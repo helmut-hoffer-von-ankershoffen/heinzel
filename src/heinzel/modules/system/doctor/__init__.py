@@ -1,6 +1,12 @@
 """The doctor submodule of system: every module's health checks in one report, for people, agents and CI."""
 
+__lazy_modules__ = [
+    "heinzel.modules.system",
+    "heinzel.modules.system.doctor._saved_state",
+]
+
 import os
+import shlex
 import sys
 from pathlib import Path
 from socket import gethostname
@@ -12,15 +18,20 @@ from rich.table import Table
 from rich.text import Text
 
 from heinzel import Check, HealthLet, HeinzelError, Kernel, Module, Settings, Status, WidgetViews, __version__
-from heinzel.kernel import Installation, Prompter, ReleaseCache
+from heinzel.kernel import Installation, Prompter, ReleaseCache, user_config_dir
 from heinzel.kernel._lifecycle_repair import LifecycleRepair
 from heinzel.kernel.install._tool_python import PythonNeed, managed_root
 from heinzel.kernel.install._uv_locate import find_uv
+from heinzel.modules.system import _channel_file
 from heinzel.modules.system.doctor import _activity, _compute
 from heinzel.modules.system.doctor import _repair_walk as fixing
+from heinzel.modules.system.doctor._saved_state import saved_state_checks
 from heinzel.modules.system.doctor._self_heal import Healer, HealReport
 from heinzel.services.core import _github_limit
+from heinzel.services.core._config_problem import in_words, of_setting, tables_of
+from heinzel.services.core._project_settings import environment_name, ignored_project_settings
 from heinzel.services.core._settings import unknown_update_channel
+from heinzel.services.install import _chosen_wheel
 from heinzel.services.install._channels import shown_version
 from heinzel.spec._activity import WINDOWS, ActivityReport
 
@@ -81,7 +92,8 @@ def doctor(kernel: Kernel) -> HealthReport:
         try:
             checks[record.qualname] = kernel.call(let.provider)
         except Exception as exc:  # noqa: BLE001 - a broken check is a finding, not a crash
-            checks[record.qualname] = [Check(name="checks", status=Status.DOWN, detail=f"{type(exc).__name__}: {exc}")]
+            wrong, then = of_setting(exc, tables_of(kernel)) or (in_words(exc, kernel), "")
+            checks[record.qualname] = [Check(name="checks", status=Status.DOWN, detail=wrong, fix=then)]
     statuses = [check.status for group in checks.values() for check in group]
     return HealthReport(status=max(statuses, key=ORDER.index, default=Status.UP), checks=checks)
 
@@ -150,12 +162,13 @@ def fix(
     the web launcher (an older one to migrate, a migration to finish). For each problem it says what is wrong and what
     the fix does, asks (Enter is yes), runs it and looks again. Where only you can act, such as allowing Heinzel in the
     background in System Settings or reinstalling a tool changed outside hz, it says what to do, opens the page and
-    waits. It never touches your data, and it is safe to run again. Without a terminal or with `--yes` it applies
-    only the automatic fixes and reports the rest. Only the command line offers it, since it may wait for you.
+    waits. It never touches your data, and it is safe to run again. With `--yes` it applies only the automatic fixes
+    and reports the rest; without a terminal and without `--yes` it changes nothing and reports all. Only the command
+    line offers it, since it may wait for you.
     """
     guided = prompter.interactive and not yes and not dry_run
     steps = (
-        fixing.Walk(prompter, dry_run=dry_run, guided=guided).run(kernel.resolve(LifecycleRepair))
+        fixing.Walk(prompter, dry_run=dry_run, guided=guided, automatic=yes).run(kernel.resolve(LifecycleRepair))
         if kernel.provides(LifecycleRepair)
         else []
     )
@@ -176,7 +189,7 @@ def heal(kernel: Kernel, prompter: Prompter) -> HealReport:
     """
     if not kernel.provides(LifecycleRepair):
         return HealReport(outcome="healthy")
-    walk = fixing.Walk(prompter, dry_run=False, guided=False)
+    walk = fixing.Walk(prompter, dry_run=False, guided=False, automatic=True)
     return Healer(kernel.resolve(LifecycleRepair), kernel.settings.state_dir / "daemon", walk.run).run()
 
 
@@ -202,7 +215,7 @@ def activity(
 
 @module.widget(source="activity", name="process-activity", refresh="1m", order=610, detail=_activity.DETAIL)
 def process_activity(result: _activity.ActivityOverview) -> WidgetViews | None:
-    """Today: the verdict with where the CPU time goes as one bar, and the process facts as a second view."""
+    """Today, only while hz is at work or sampling had to stop: the verdict, where the CPU time goes, the facts."""
     return _activity.widget_for(result)
 
 
@@ -264,25 +277,27 @@ def core(kernel: Kernel) -> list[Check]:
         for name, problem in sources.items()
         if name not in kernel.errors
     )
-    # A repository someone else controls must not decide what runs or where data goes (ADR 0028): settings that
-    # do are ignored in a project hz.toml. Name the key, never the value.
+    # A repository someone else controls must not decide what runs or where data goes (ADR 0028): a project hz.toml
+    # sets only what is declared as allowed. Name the key it sets anyway, never the value.
     project = next((file.path for file in kernel.config.files if file.scope == "project"), None)
     checks.extend(
         Check(
-            name=f"project setting {section}.{key}",
+            name=f"project setting {key}",
             status=Status.DEGRADED,
-            detail=f"{project} sets it, which only the user, site or HZ_CONFIG file may; it is ignored",
-            fix=f"Remove it from {project}, or set it in your user configuration: hz system config set {section}.{key}",
+            detail=f"{project} sets it, which a project can't; it is ignored",
+            fix=f"Take it out of {project}. If you want it, set it for yourself: hz system config set {key} VALUE; for "
+            f"this project alone, set {environment_name(key)} in its environment",
         )
-        for section, model in kernel.settings_of()
-        for key in kernel.config.project_keys(section, type(model).ignored_in_project)
+        for key in ignored_project_settings(kernel)
     )
     checks.extend(continuity_checks(kernel))
     checks.extend(channel_checks(kernel))
+    checks.extend(unread_note_checks(kernel))
     checks.append(release_check(settings))
     if (until := _github_limit.waits_until()) is not None:  # not a fault: hz waits, and says until when
         checks.append(Check(name="github limit", status=Status.UP, detail=_github_limit.sentence(until)))
     checks.append(activity_check(settings))
+    checks.extend(saved_state_checks([settings.state_dir, settings.data_dir, user_config_dir()]))
     for name, directory in (("data_dir", settings.data_dir), ("cache_dir", settings.cache_dir)):
         existing = next((p for p in (directory, *directory.parents) if p.exists()), None)
         writable = existing is not None and os.access(existing, os.W_OK)
@@ -360,6 +375,38 @@ def _below(running: tuple[int, ...], python: str) -> bool:
     except ValueError:
         return False
     return running < wanted
+
+
+def unread_note_checks(kernel: Kernel) -> list[Check]:
+    """`chosen release` and `signed release list`, only while hz can't tell what its own note of one of them says."""
+    settings, checks = kernel.settings, list[Check]()
+    try:
+        pin = kernel.resolve(Installation).core_pin()
+        unsure = _chosen_wheel.unsure(settings.state_dir, pin)
+    except (HeinzelError, OSError):
+        pin = unsure = None
+    if unsure is not None:
+        closed = (
+            f"Run `hz system doctor` again; if this stays, make {settings.state_dir / _chosen_wheel.NOTE} yours again"
+        )
+        keep = f"hz system update --source {shlex.quote(pin.ref or '')}" if pin is not None else ""
+        fix = closed if unsure == _chosen_wheel.UNREAD else f"hz system update; or, to keep this release: {keep}"
+        checks.append(Check(name="chosen release", status=Status.DEGRADED, detail=unsure, fix=fix))
+    if (problem := _channel_file.ChannelFile(_channel_file.REPOSITORY, settings.cache_dir).problem) is not None:
+        damaged = problem == "damaged"
+        detail = (
+            "hz can't read which signed release list it used last, so it uses none: an older one could pass for new. "
+            "Beta and Dev get no update until you start again from today's list"
+        )
+        checks.append(
+            Check(
+                name="signed release list",
+                status=Status.DEGRADED,
+                detail=detail if damaged else problem,
+                fix="hz system update" if damaged else "Try again; then make the named file yours again",
+            )
+        )
+    return checks
 
 
 def channel_checks(kernel: Kernel) -> list[Check]:

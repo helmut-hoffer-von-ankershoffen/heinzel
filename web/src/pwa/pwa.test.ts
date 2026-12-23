@@ -1,5 +1,14 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { deviceName, dropRefusedDevice, dropStaleDevice, forgetDevice, pairDevice } from "@/api/device";
+import {
+  deviceName,
+  dropRefusedDevice,
+  dropStaleDevice,
+  followSessions,
+  forgetDevice,
+  LINK_AGAIN_MS,
+  linkToken,
+  pairDevice,
+} from "@/api/device";
 import { DEVICE_KEY, deviceToken, token } from "@/api/token";
 import { captureInstallPrompt, install, installState } from "./install";
 
@@ -24,6 +33,95 @@ describe("pairing", () => {
     expect(token()).toBe("session"); // the session token comes first
     sessionStorage.clear();
     expect(token()).toBe("hzd_device"); // reopened from the Dock
+  });
+
+  it("says which device it is already, for a new link in a browser that is paired", async () => {
+    sessionStorage.setItem("hz.token", "session-a");
+    const requests: Request[] = [];
+    const fetcher = vi.fn(async (request: Request) => {
+      requests.push(request);
+      return Response.json(request.method === "POST" ? { token: "hzd_device" } : { id: "ab12" });
+    });
+    await pairDevice(fetcher as unknown as typeof fetch);
+    sessionStorage.setItem("hz.token", "session-b");
+    await dropStaleDevice(fetcher as unknown as typeof fetch);
+    const telling = requests.filter((request) => request.method === "PUT");
+    expect(telling).toHaveLength(1);
+    expect(telling[0]?.headers.get("Authorization")).toBe("Bearer session-b");
+    expect(await telling[0]?.json()).toEqual({ token: "hzd_device" });
+  });
+
+  it("tells it again when a native app replaces the session in place", async () => {
+    localStorage.setItem(DEVICE_KEY, "hzd_device");
+    sessionStorage.setItem("hz.token", "session-c");
+    const told: (string | null)[] = [];
+    const stop = followSessions((async (request: Request) => {
+      told.push(request.headers.get("Authorization"));
+      return Response.json({ id: "ab12" });
+    }) as unknown as typeof fetch);
+    sessionStorage.setItem("hz.token", "session-d");
+    window.dispatchEvent(new Event("storage"));
+    await vi.waitFor(() => expect(told).toEqual(["Bearer session-d"]));
+    window.dispatchEvent(new Event("focus"));
+    await Promise.resolve();
+    expect(told).toHaveLength(1); // once per session
+    stop();
+  });
+
+  it("forgets nothing while the host can't read its list of devices", async () => {
+    const words = "Heinzel can't read its list of paired devices right now.";
+    const busy = vi.fn(async () => Response.json({ error: words }, { status: 503 }));
+    const fetcher = busy as unknown as typeof fetch;
+    localStorage.setItem(DEVICE_KEY, "hzd_mine");
+    await expect(forgetDevice(fetcher)).rejects.toThrow(words);
+    await dropRefusedDevice(503, "hzd_mine", fetcher);
+    await dropRefusedDevice(401, "hzd_mine", fetcher); // an answer that was on its way; the check says it can't tell
+    sessionStorage.setItem("hz.token", "session");
+    await dropStaleDevice(fetcher);
+    await dropRefusedDevice(401, "session", fetcher);
+    expect(localStorage.getItem(DEVICE_KEY)).toBe("hzd_mine");
+    expect(sessionStorage.getItem("hz.token")).toBe("session");
+  });
+
+  it("signs this page out when it is unpaired", async () => {
+    localStorage.setItem(DEVICE_KEY, "hzd_mine");
+    sessionStorage.setItem("hz.token", "session");
+    await forgetDevice((async () => Response.json({ revoked: ["ab12"] })) as unknown as typeof fetch);
+    expect(token()).toBeNull();
+  });
+
+  it.each([
+    ["says it couldn't", async () => Response.json({ error: "Nothing was removed." }, { status: 503 }), "Nothing was"],
+    ["fails", async () => new Response("Internal Server Error", { status: 500 }), ""],
+    ["can't be reached", async () => Promise.reject(new TypeError("offline")), "offline"],
+  ])("keeps the token to ask again when the host %s", async (_, fetcher, words) => {
+    localStorage.setItem(DEVICE_KEY, "hzd_mine");
+    sessionStorage.setItem("hz.token", "session");
+    await expect(forgetDevice(fetcher as unknown as typeof fetch)).rejects.toThrow(words);
+    expect(localStorage.getItem(DEVICE_KEY)).toBe("hzd_mine");
+    expect(token()).toBe("session");
+  });
+
+  it("hands on a link's own token, made again halfway through its hour, or this page's when the host can't make one", async () => {
+    sessionStorage.setItem("hz.token", "old-host");
+    expect(await linkToken((async () => new Response(null, { status: 404 })) as unknown as typeof fetch)).toBe(
+      "old-host",
+    );
+    sessionStorage.setItem("hz.token", "new-host");
+    vi.useFakeTimers();
+    try {
+      const made = vi.fn(async () => Response.json({ token: `of-its-own-${made.mock.calls.length}` }));
+      const ask = () => linkToken(made as unknown as typeof fetch);
+      expect(await ask()).toBe("of-its-own-1");
+      expect(await ask()).toBe("of-its-own-1");
+      vi.advanceTimersByTime(LINK_AGAIN_MS); // before the hour is over that a link nobody opened has
+      expect(await ask()).toBe("of-its-own-2");
+      vi.advanceTimersByTime(LINK_AGAIN_MS);
+      const full = async () => Response.json({ error: "no room for one more" }, { status: 409 });
+      await expect(linkToken(full as unknown as typeof fetch)).rejects.toThrow("no room for one more");
+    } finally {
+      vi.useRealTimers();
+    }
   });
 
   it("doesn't pair without a session token, or when the server refuses", async () => {
@@ -68,6 +166,26 @@ describe("pairing", () => {
     await dropStaleDevice(taken as unknown as typeof fetch);
     await dropStaleDevice(async () => Promise.reject(new TypeError("offline")));
     expect(deviceToken()).toBe("hzd_mine");
+  });
+
+  it.each([
+    ["on another device", "https://mini.example.ts.net/", undefined, null],
+    ["on this computer", "http://127.0.0.1:8737/", undefined, "session"],
+    ["in a native app", "https://mini.example.ts.net/", { mobileWorkspace: true }, "session"],
+  ])("lets go of the link's token once paired only in a browser elsewhere: %s", async (_where, url, native, kept) => {
+    vi.stubGlobal("location", new URL(url));
+    vi.stubGlobal("heinzelDesktop", native);
+    sessionStorage.setItem("hz.token", "session");
+    const paired = vi.fn(async () => Response.json({ token: "hzd_device" }));
+    expect(await pairDevice(paired as unknown as typeof fetch)).toBe(true);
+    expect(sessionStorage.getItem("hz.token")).toBe(kept);
+    expect(token()).toBe(kept ?? "hzd_device");
+    sessionStorage.setItem("hz.token", "another link");
+    await dropStaleDevice(async () => Promise.reject(new TypeError("offline")));
+    expect(sessionStorage.getItem("hz.token")).toBe("another link"); // not confirmed: both stay
+    await dropStaleDevice(async () => new Response(null, { status: 200 }));
+    expect(sessionStorage.getItem("hz.token")).toBe(kept && "another link");
+    vi.unstubAllGlobals();
   });
 
   it("names the device by browser and system only", () => {

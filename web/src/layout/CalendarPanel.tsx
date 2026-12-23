@@ -19,8 +19,10 @@ import { useEffect, useState } from "react";
 import { useNavigate } from "react-router";
 import { readDeadline } from "@/api/deadline";
 import { keys } from "@/api/keys";
+import { ReadError, standing } from "@/api/standing";
 import { stream } from "@/api/stream";
 import { token } from "@/api/token";
+import { AsOf } from "@/calendar/AsOf";
 import { settled } from "@/calendar/answer";
 import { CountdownStrip } from "@/calendar/CountdownStrip";
 import { CalendarLink, DayWeek, type Event, eventKey, useView, useWeek } from "@/calendar/DayWeek";
@@ -58,13 +60,13 @@ export function CalendarPanel({ onClose }: { onClose: () => void }) {
 function Panel({ onClose }: { onClose: () => void }) {
   const navigate = useNavigate();
   const [offset, setOffset] = useState(0);
-  const detail = useEventDetail<Event>();
   const [view, setView] = useView();
   const queries = useQueryClient();
   const [showCalendars, setShowCalendars] = useState(false);
   const state = useMeetingContext();
   const now = state?.now ?? Date.now();
   const week = useWeek(offset);
+  const detail = useEventDetail<Event>(standing(week).shown);
   const excluded = week.data?.excluded ?? [];
   const toggleCalendar = async (id: string, checked: boolean) => {
     const { adapter, calendars } = week.data ?? {};
@@ -88,7 +90,7 @@ function Panel({ onClose }: { onClose: () => void }) {
       const url = new URL("/api/org/calendar-reminders-status", window.location.origin);
       const headers = { Authorization: `Bearer ${token() ?? ""}` };
       const response = await fetch(new Request(url, { headers, signal: readDeadline(signal) }));
-      if (!response.ok) throw new Error(t("calendar.reminderStatusFailed"));
+      if (!response.ok) throw new ReadError(response.status, t("calendar.reminderStatusFailed"));
       return (await response.json()) as ReminderStatus;
     },
     refetchInterval: 60_000,
@@ -129,8 +131,11 @@ function Panel({ onClose }: { onClose: () => void }) {
       command: "",
       summary: t("calendar.removeSummary"),
     });
-  const offline = Boolean(state?.offline) || (week.isError && week.data !== undefined);
-  const asOf = Math.max(state?.query.dataUpdatedAt ?? 0, week.dataUpdatedAt);
+  // The cards and the days are two reads; the older one that is not fresh speaks for both.
+  const { since } = standing(
+    ...[week, state?.query].filter((read) => read?.data !== undefined).map((read) => read ?? {}),
+  );
+  const offline = since !== null;
   const phone = useMediaQuery("(max-width: 639px)");
   // A phone in landscape: the notices, the events and the actions don't fit one above the other, so they scroll together
   // under the title. The largest iPhones are 440 px high then.
@@ -225,12 +230,7 @@ function Panel({ onClose }: { onClose: () => void }) {
           </fieldset>
         )}
         {!signedOut && <ReminderBand reminders={reminders} />}
-        {offline && (
-          <p role="status" className="flex items-center gap-2 border-b border-border px-3 py-2 text-sm text-warn">
-            <TriangleAlert className="size-4 shrink-0" aria-hidden="true" />
-            {t("calendar.offline.asOf", { time: clock(asOf, week.data?.timezone ?? null) })}
-          </p>
-        )}
+        <AsOf since={since} zone={week.data?.timezone ?? null} className="border-b border-border px-3 py-2" />
         {!week.isPlaceholderData && !!week.data?.warnings?.length && (
           <div role="status" className="border-b border-border px-3 py-2 text-sm">
             <p>{t("calendar.partialRead")}</p>
@@ -259,7 +259,7 @@ function Panel({ onClose }: { onClose: () => void }) {
           <div className="space-y-3 pt-3">
             {week.isPending ? (
               <p>{t("calendar.loading")}</p>
-            ) : week.isError && !week.data ? (
+            ) : !standing(week).shown ? (
               <p>{t("calendar.unavailable")}</p>
             ) : week.data?.problem ? (
               <SignInProblem problem={week.data.problem} />
@@ -320,7 +320,8 @@ function Panel({ onClose }: { onClose: () => void }) {
           event={detail.event}
           zone={data?.timezone ?? null}
           webLabel={data?.web?.label ?? state?.cards?.web_label}
-          answerable={!!data?.answerable && !offline}
+          answerable={!!data?.answerable}
+          since={since}
           onAnswered={detail.replace}
           onClose={detail.close}
         />

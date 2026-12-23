@@ -11,7 +11,7 @@ from types import SimpleNamespace
 
 import pytest
 
-from heinzel.testing import scaled
+from heinzel.testing import process_hang, scaled
 
 pytestmark = pytest.mark.unit
 ROOT = Path(__file__).resolve().parents[2]
@@ -26,12 +26,29 @@ TIP, BASE, HEAD, OTHER = (c * 40 for c in "abcd")
 WHEEL, PROFILE = "e" * 64, "f" * 64
 
 
+MAIN_HEAD, STRANGE = "7" * 40, "9" * 40
+"""The head of main, which every other commit here belongs to, and a commit that is on no branch."""
+
+
+def of_main(path):
+    """What GitHub answers about main and a tag of it, unless a test says something else; None for any other path."""
+    if path == "git/ref/heads/main":
+        return {"ref": "refs/heads/main", "object": {"type": "commit", "sha": MAIN_HEAD}}
+    if path == "branches/main":
+        return {"name": "main", "protected": True}
+    if path.startswith("git/ref/tags/v"):
+        return {"ref": path.removeprefix("git/").replace("ref/", "refs/", 1), "object": {"type": "commit", "sha": BASE}}
+    if path.startswith("compare/") and re.fullmatch(r"[0-9a-f]{40}\.\.\.[0-9a-f]{40}", path.removeprefix("compare/")):
+        return {"status": "diverged" if STRANGE in path else "ahead"}
+    return None
+
+
 def reader(routes):
     def read(path):
         for prefix, value in routes.items():
             if path == prefix or path.startswith(prefix + "?"):
                 return value
-        return None
+        return of_main(path)
 
     return read
 
@@ -1017,7 +1034,12 @@ def test_each_plugin_artifact_needs_matching_provider_and_profile_digests(publis
 
 def test_snapshot_waits_for_pypi_and_refuses_a_different_pypi_wheel(monkeypatch):
     content = profile("0.9.54")
-    read = reader({"releases/tags/v0.9.54": release("0.9.54", marker=False), "commits/v0.9.54": {"sha": TIP}})
+    read = reader(
+        {
+            "releases/tags/v0.9.54": release("0.9.54", marker=False),
+            "git/ref/tags/v0.9.54": {"ref": "refs/tags/v0.9.54", "object": {"type": "commit", "sha": TIP}},
+        }
+    )
     app = app_release("0.9.54", content)
     monkeypatch.setattr(chain, "pypi_wheel_digest", lambda _: None)
     with pytest.raises(chain.Wait, match="PyPI"):
@@ -1793,7 +1815,7 @@ def test_release_mode_never_grants_a_hosted_writer(tmp_path, inputs, accepted):
         capture_output=True,
         text=True,
         check=False,
-        timeout=scaled(5),
+        timeout=process_hang(),
     )
     if accepted:
         assert result.returncode == 0, result.stderr
@@ -2118,6 +2140,7 @@ def test_a_listed_marker_is_bound_to_its_release_like_a_resumed_one(monkeypatch,
         {"status": "in_progress"},
         {"display_title": "Release tail v0.9.73"},
         {"head_branch": "x"},
+        {"head_sha": STRANGE},  # a tag called `main` shows the same head_branch
         None,
     ],
 )
@@ -2305,10 +2328,20 @@ def test_the_rc_snapshot_needs_core_and_app_flagged_pre_release(monkeypatch):
     content = profile(RC)
     app = {**app_release(RC, content), "prerelease": True}
     monkeypatch.setattr(chain, "pypi_wheel_digest", lambda _: WHEEL)
-    read = reader({f"releases/tags/v{RC}": release(RC, marker=False, prerelease=True), f"commits/v{RC}": {"sha": TIP}})
+    read = reader(
+        {
+            f"releases/tags/v{RC}": release(RC, marker=False, prerelease=True),
+            f"git/ref/tags/v{RC}": {"ref": f"refs/tags/v{RC}", "object": {"type": "commit", "sha": TIP}},
+        }
+    )
     snap = chain.snapshot(read, lambda _: app, RC, lambda _: content)
     assert (snap["version"], snap["wheel_sha256"]) == (RC, WHEEL)
-    unflagged = reader({f"releases/tags/v{RC}": release(RC, marker=False), f"commits/v{RC}": {"sha": TIP}})
+    unflagged = reader(
+        {
+            f"releases/tags/v{RC}": release(RC, marker=False),
+            f"git/ref/tags/v{RC}": {"ref": f"refs/tags/v{RC}", "object": {"type": "commit", "sha": TIP}},
+        }
+    )
     with pytest.raises(chain.ChainError, match="without the pre-release flag"):
         chain.snapshot(unflagged, lambda _: app, RC, lambda _: content)
     with pytest.raises(chain.ChainError, match="without the pre-release flag"):
@@ -2414,6 +2447,63 @@ def test_the_snapshot_step_names_the_app_profile_an_rc_candidate_run_binds(monke
     assert f"wheel_sha256={WHEEL}" in lines
 
 
+PLAIN = "0.9.100"
+PLAIN_SNAP = {"version": PLAIN, "wheel_sha256": WHEEL, "profile_sha256": PROFILE}
+
+
+def plain_reader(*, prerelease=True, main="diverged", marker=False, **more):
+    """GitHub with v0.9.100 as the stamp of its release branch, public as a pre-release."""
+    return reader(
+        {
+            f"releases/tags/v{PLAIN}": release(PLAIN, marker=marker, prerelease=prerelease),
+            f"git/ref/tags/v{PLAIN}": {"ref": f"refs/tags/v{PLAIN}", "object": {"type": "commit", "sha": TIP}},
+            f"compare/{TIP}...main": {"status": main},
+            f"branches/release/v{PLAIN}": {"name": f"release/v{PLAIN}", "commit": {"sha": TIP}},
+            **more,
+        }
+    )
+
+
+def test_a_plain_number_is_a_candidate_by_its_branch_and_record_not_by_its_name():
+    assert chain.is_candidate(plain_reader(), PLAIN) is True
+    assert chain.is_candidate(plain_reader(prerelease=False), PLAIN) is False
+    assert chain.is_candidate(reader({}), PLAIN) is False  # not public: nothing to treat as a candidate yet
+    assert chain.is_candidate(reader({}), RC) is True
+    with pytest.raises(chain.ChainError, match="flagged as a pre-release"):
+        chain.is_candidate(plain_reader(main="ahead"), PLAIN)
+    with pytest.raises(chain.ChainError, match=r"X\.Y\.ZrcN"):
+        chain.is_candidate(reader({}), "0.9.99rc0")
+
+
+def test_a_plain_candidate_is_bound_to_github_alone_and_must_not_be_on_pypi(monkeypatch):
+    content = profile(PLAIN)
+    app = {**app_release(PLAIN, content), "prerelease": True}
+    monkeypatch.setattr(chain, "pypi_wheel_digest", lambda _: None)
+    snap = chain.snapshot(plain_reader(), lambda _: app, PLAIN, lambda _: content)
+    assert snap["wheel_sha256"] == WHEEL
+    with pytest.raises(chain.ChainError, match="published without the pre-release flag"):
+        chain.snapshot(plain_reader(), lambda _: {**app, "prerelease": False}, PLAIN, lambda _: content)
+    monkeypatch.setattr(chain, "pypi_wheel_digest", lambda _: WHEEL)
+    with pytest.raises(chain.ChainError, match="goes there by its promotion"):
+        chain.published_core_wheel(plain_reader(), PLAIN)
+    assert chain.published_core_wheel(plain_reader(prerelease=False), PLAIN) == WHEEL  # promoted: PyPI must have it
+
+
+def test_a_plain_candidate_is_never_latest_and_its_receipt_is_a_candidates(monkeypatch):
+    monkeypatch.setattr(chain, "run", lambda *_a, **_kw: pytest.fail("a candidate must never be marked Latest"))
+    with pytest.raises(chain.ChainError, match="never Latest"):
+        chain.promote(plain_reader(marker=True), PLAIN, PLAIN_SNAP)
+    given = rc_receipt("Linux", version=PLAIN)
+    assert chain.receipt_ok(given, PLAIN_SNAP, "5", "1", "Linux", candidate=True) is None
+    assert "public path" in chain.receipt_ok(given, PLAIN_SNAP, "5", "1", "Linux")
+    final = plain_reader(**{"releases/latest": {"tag_name": "v0.9.99"}})
+    app = reader({"releases/latest": {"tag_name": "app-v0.9.99"}})
+    chain.latest_stays_final(PLAIN, final, app)
+    wrong = plain_reader(**{"releases/latest": {"tag_name": f"v{PLAIN}"}})
+    with pytest.raises(chain.ChainError, match="Core Latest"):  # a plain name does not hide a candidate at Latest
+        chain.latest_stays_final(PLAIN, wrong, app)
+
+
 def compose_reader(status, conclusion=None, jobs=()):
     return reader(
         {"actions/runs/77": {"status": status, "conclusion": conclusion}, "actions/runs/77/jobs": {"jobs": list(jobs)}}
@@ -2422,7 +2512,12 @@ def compose_reader(status, conclusion=None, jobs=()):
 
 def rc_published(monkeypatch):
     monkeypatch.setattr(chain, "pypi_wheel_digest", lambda _: WHEEL)
-    return reader({f"releases/tags/v{RC}": release(RC, marker=False, prerelease=True), f"commits/v{RC}": {"sha": TIP}})
+    return reader(
+        {
+            f"releases/tags/v{RC}": release(RC, marker=False, prerelease=True),
+            f"git/ref/tags/v{RC}": {"ref": f"refs/tags/v{RC}", "object": {"type": "commit", "sha": TIP}},
+        }
+    )
 
 
 def test_a_failed_compose_run_fails_the_snapshot_at_once_with_its_job_and_step(monkeypatch):
@@ -2551,7 +2646,7 @@ class Assets:
             return {"tag_name": self.latest if repo == chain.REPOSITORY else "app-v0.9.54"}
         if path.startswith("actions/runs/"):
             return self.runs.get(int(path.rsplit("/", 1)[1]))
-        return None
+        return of_main(path)
 
     def run(self, argv, **_):
         self.calls.append(argv)
@@ -2780,3 +2875,75 @@ def test_only_a_rejection_is_ever_superseded(monkeypatch):
     with pytest.raises(chain.ChainError, match="is not a rejection"):
         chain.supersede_marker(gh.read, RC, chain.marker(RC, str(NEW_RUN), good=True, snap=RC_SNAP), RC_SNAP)
     assert gh.calls == []
+
+
+def test_a_builds_small_acceptance_counts_for_a_build_only(monkeypatch):
+    def judged(version, **changes):
+        marker = {"schema": 1, "project": "heinzel", "version": version, "accepted": True, "wheel_sha256": WHEEL}
+        raw = json.dumps(marker | {"scope": "build"} | changes).encode()
+        monkeypatch.setattr(chain, "fetch", lambda _: raw)
+        found = release(version, prerelease=True)
+        found["assets"][-1]["digest"] = f"sha256:{hashlib.sha256(raw).hexdigest()}"
+        return chain.marker_of(found)
+
+    assert judged("0.9.101.dev31")["accepted"] is True
+    for version, changes in (
+        ("0.9.101", {}),  # a candidate needs the app it was accepted with
+        ("0.9.101", {"profile_sha256": PROFILE}),  # and a build's acceptance is none, whatever else it says
+        ("0.9.99rc28", {}),
+        ("0.9.101.dev31", {"scope": "release"}),
+        ("0.9.101.dev31", {"wheel_sha256": "9" * 64}),
+    ):
+        with pytest.raises(chain.ChainError, match="another schema or is not bound"):
+            judged(version, **changes)
+
+
+def accepted_by(job, *, version="0.9.101", path="release-tail.yml", title="Release tail v0.9.101", **run):
+    row = tail_origin(version, 4, path=f".github/workflows/{path}", display_title=title, **run)
+    jobs = {"jobs": [{"name": job, "status": "completed", "conclusion": "success"}]} if job else {"jobs": []}
+    read = reader({"actions/runs/4": row, "actions/runs/4/jobs": jobs})
+    return chain.accepting_run(read, version, {"accepted": True, "acceptance_run": 4})
+
+
+BUILD_RUN = {"version": "0.9.101.dev31", "path": "accept-build.yml", "title": "Accept build v0.9.101.dev31"}
+
+
+def test_an_acceptance_counts_by_the_accepting_job_of_mains_own_run():
+    assert accepted_by(chain.VERDICT_JOB) == 4
+    assert accepted_by(chain.ACCEPT_BUILD_JOB, **BUILD_RUN, status="in_progress") == 4  # it names itself while it runs
+    for given in (
+        {"job": None},  # the tail ran, but never accepted
+        {"job": chain.VERDICT_JOB, "head_sha": STRANGE},
+        {"job": chain.VERDICT_JOB, "run_attempt": 2},
+        {"job": chain.ACCEPT_BUILD_JOB, "path": "accept-build.yml", "title": "Accept build v0.9.101"},  # not a build
+        {"job": chain.VERDICT_JOB, "version": "0.9.101.dev31"},  # a build has no tail
+        {"job": chain.ACCEPT_BUILD_JOB, **BUILD_RUN, "head_sha": STRANGE},
+    ):
+        with pytest.raises(chain.ChainError, match=r"names no trusted run of main|did not accept"):
+            accepted_by(**given)
+    for marker in (
+        {"accepted": False, "acceptance_run": 4},
+        {"accepted": True},
+        {"accepted": True, "acceptance_run": 5},
+    ):
+        with pytest.raises(chain.ChainError, match=r"NOT ACCEPTED|names no trusted run"):
+            chain.accepting_run(reader({}), "0.9.101", marker)
+
+
+def test_the_accepting_jobs_have_the_names_the_workflows_give_them():
+    import yaml
+
+    for name, job in (("release-tail.yml", chain.VERDICT_JOB), (chain.ACCEPT_BUILD, chain.ACCEPT_BUILD_JOB)):
+        jobs = yaml.safe_load((ROOT / ".github/workflows" / name).read_text(encoding="utf-8"))["jobs"]
+        assert [row["name"] for row in jobs.values()].count(job) == 1
+
+
+def test_builds_never_push_a_release_off_the_list():
+    """One build an hour for three days: dozens of releases above the last candidate and the last final."""
+    many = [release(f"0.9.101.dev{number}", prerelease=True) for number in range(150, 0, -1)]
+    listed = [*many, release("0.9.100", prerelease=True), release("0.9.99")]
+    pages = {"releases?per_page=100": listed[:100], "releases?per_page=100&page=2": listed[100:]}
+    assert [row["tag_name"] for row in chain.releases(pages.get)] == ["v0.9.100", "v0.9.99"]
+    assert chain.newest_final(pages.get) == "0.9.99"
+    with pytest.raises(chain.ChainError, match="cannot read the Core releases"):
+        chain.releases({"releases?per_page=100": listed[:100]}.get)

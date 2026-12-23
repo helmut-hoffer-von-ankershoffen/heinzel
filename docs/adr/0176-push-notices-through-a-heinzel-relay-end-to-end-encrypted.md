@@ -155,6 +155,18 @@ switching itself off sends `own`, because its app forgets that id, so it is not 
 device id, not the hardware: switching push off and on again on the device, or reinstalling, makes a new id. It is not
 revocation; unpairing the device is.
 
+**Unpairing ends its pushes.** A registration records the paired device that sent it (`parent`), and the page always
+registers with its device token when it has one. Every process asks the store of paired devices before it seals
+anything (`services/core/_paired_devices.py`), so a device whose parent is gone gets no notice, clear, countdown step
+or wake-up, from the web head or the daemon. The registration is then forgotten here and its route removed at the relay,
+asked again with every later push until the relay did. When the store can't be read nothing is sent and nothing
+forgotten. A pairing that went unused for 30 days gets nothing either; its registration goes with its record, and a
+notice says so.
+
+A registration made by an older hz names no parent. It keeps working and learns its parent the next time the app opens
+on the device; Settings shows which have none, and `hz ui serve --revoke` names them. Only when the last paired device
+is removed do they end as well. The field is the one 0181 added, so an older hz reads it.
+
 **Which notices, when, shown once.** Everything that pops up today is also pushed under the same policy (kinds, quiet
 mode, working hours, rate limit); `[system.notify] push` switches the relay and pushing on (off by default) and
 `push_<kind>` each kind (on by default). A notice is pushed when it is due, unless a head watches (the open web app

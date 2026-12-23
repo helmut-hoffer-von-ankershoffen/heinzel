@@ -1,7 +1,7 @@
 import { StrictMode } from "react";
 import { createRoot } from "react-dom/client";
 import { App } from "@/App";
-import { dropStaleDevice, dropStaleSession, pairDevice } from "@/api/device";
+import { dropStaleDevice, dropStaleSession, followSessions, pairDevice } from "@/api/device";
 import { adoptToken, deviceToken, followTokenLinks, sessionToken } from "@/api/token";
 import { MenuBarSurface, menuBarMode, menuBarSurface } from "@/layout/MenuBarCalendar";
 import { applyTheme, followSystem } from "@/layout/theme";
@@ -60,6 +60,7 @@ async function startApp() {
   void dropStaleDevice()
     .then(() => pairDevice())
     .finally(() => splash.send({ type: "paired" }));
+  followSessions();
   const root = document.getElementById("root");
   if (root) {
     createRoot(root).render(

@@ -2,8 +2,8 @@
 
 A render checks the agent runner, pre-fetches the contract's inputs through capability handles, builds the packet,
 runs one bounded agent session and saves the draft locally. The agent gets no hz tools: everything it reads is in the
-packet or the empty working directory it starts in (ADR 0029, option a). Nothing is published: drafts wait for
-`hz inbox` (ADR 0020). Contracts are read afresh on every call, so an edited file counts at the next tick, also in the
+packet or the empty working directory it starts in (ADR 0029, option a). Nothing is published: drafts wait for a
+person (ADR 0020). Contracts are read afresh on every call, so an edited file counts at the next tick, also in the
 foreground daemon loop.
 """
 
@@ -125,13 +125,14 @@ from heinzel.modules.heinzel._retention import Sweep, expired
 from heinzel.modules.heinzel._session_crud import SessionCrud
 from heinzel.modules.heinzel._session_jobs import session_jobs
 from heinzel.modules.heinzel._starter import from_template, is_name, slug, starter
+from heinzel.spec._untrusted import framed_json
 
 logger = logging.getLogger(__name__)
 MODULE = "heinzel"
 """The module's name before ADR 0051; its settings table is read as `[heinzel]` for one minor release."""
 FETCH_MARGIN = timedelta(minutes=2)
 """A job may take this much longer than its agent session: fetching inputs and saving the draft."""
-NOT_PUBLISHED = "the draft waits for `hz inbox` (not built yet); nothing is published automatically"
+NOT_PUBLISHED = "the draft waits for you (`hz heinzel drafts`); nothing is published automatically"
 NOT_SCHEDULED = "not-scheduled"
 PIN_CHANGED = "pin-changed"
 """Kinds of reasons a contract isn't a daemon job; the doctor treats a changed pin specially."""
@@ -660,7 +661,7 @@ class HeinzelService:
         else:
             steps = [
                 Step(command="hz heinzel new my-first-heinzel", why="write a starter contract, with comments"),
-                Step(command="hz heinzel playbooks", why="templates plugins offer: hz heinzel new NAME --template"),
+                Step(command="hz heinzel playbooks", why="templates plugins offer, each with its command"),
             ]
         return HeinzelList(
             directories=self.searched(), heinzelmaennchen=kept, filtered=len(kept) < len(found), next=steps
@@ -972,7 +973,7 @@ class HeinzelService:
         for problem in discovery.problems:
             prompter.say(f"  {problem.asset}: {problem.hint} couldn't run: {problem.problem}")
         if discovery.problems and applied:  # settings written now count from the next command on
-            prompter.say(f"Settings just applied count from the next command: `hz {qualname} setup` again finds more.")
+            prompter.say(f"Settings just applied count from the next command: `hz setup {qualname}` again finds more.")
         later = "none of these: fill it in later"
         assets: dict[str, str] = {}
         for asset in playbook.assets:
@@ -1552,7 +1553,5 @@ def _prompt(  # noqa: PLR0913, PLR0917 - everything the prompt states
             "",
         ]
     for name, fetched in inputs.items():
-        # `</` is escaped as `<\/`, valid JSON, so no input can close its own element and pose as instructions.
-        data = json.dumps(fetched.data, indent=2, ensure_ascii=False).replace("</", "<\\/")
-        lines += [f'<input name="{name}" read="{fetched.read}">', data, "</input>", ""]
+        lines += [framed_json(fetched.data, "input", f'name="{name}" read="{fetched.read}"'), ""]
     return "\n".join(lines).rstrip() + "\n"

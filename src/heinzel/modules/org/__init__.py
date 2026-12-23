@@ -11,13 +11,18 @@ __lazy_modules__ = [
     "heinzel.modules.org._extend_run",
     "heinzel.modules.org._extend_settings",
     "heinzel.modules.org._meeting_beside",
+    "heinzel.modules.org._outside_errors",
+    "heinzel.modules.org._reminder_looks",
+    "heinzel.modules.org._reminder_reads",
     "heinzel.modules.org._reminder_service",
     "heinzel.modules.org._reminder_worker",
+    "heinzel.modules.org._speaker",
 ]
 
 from collections.abc import Callable, Mapping
 from datetime import date, datetime, time, timedelta
 from http import HTTPStatus
+from pathlib import Path
 from typing import Annotated, Any, Literal
 
 from pydantic import BaseModel, Field, ValidationError
@@ -27,7 +32,6 @@ from heinzel import (
     CALENDAR_CONTRACT,
     ByArguments,
     Calendar,
-    CalendarHeinzel,
     Check,
     Config,
     ConfigEditor,
@@ -49,16 +53,20 @@ from heinzel import (
 from heinzel.kernel import CapabilityView, DaemonAttestation, Requirement
 from heinzel.modules.org._agenda import (
     CALENDAR,
+    CALENDAR_QUERY_LIMIT,
     CALENDAR_WRITE,
     Agenda,
+    CalendarOffset,
     CalendarSelection,
     CalendarWeek,
+    CalendarWeekSelection,
     local_now,
     location_editable,
     read_agenda,
     read_week,
     status_item,
 )
+from heinzel.modules.org._attention_answers import CalendarAnswered
 from heinzel.modules.org._attention_drafts import Draft, Writes
 from heinzel.modules.org._attention_service import (
     Via,
@@ -79,37 +87,48 @@ from heinzel.modules.org._extend_followup import Extension, LateNotice, in_backg
 from heinzel.modules.org._extend_run import Ways, follow
 from heinzel.modules.org._extend_settings import meeting_settings
 from heinzel.modules.org._invitation_service import AHEAD as INVITED_AHEAD
-from heinzel.modules.org._invitation_service import Around, InvitationReads, invited, pops_up, waiting
+from heinzel.modules.org._invitation_service import (
+    Around,
+    InvitationReads,
+    Reads,
+    answer_one,
+    invited,
+    one_event,
+    pops_up,
+    waiting,
+)
 from heinzel.modules.org._invitation_service import answer as answer_invited
-from heinzel.modules.org._meeting_beside import cards, marked
+from heinzel.modules.org._meeting_beside import cards, editable, marked
 from heinzel.modules.org._meetings import MeetingCards, Now
 from heinzel.modules.org._meetings_cache import Loaders, MeetingsCache
 from heinzel.modules.org._models import ROLES, OrgSettings, Profile
+from heinzel.modules.org._outside_errors import posted
 from heinzel.modules.org._profile import ProfileService, ask_profile
+from heinzel.modules.org._reminder_looks import LastLook
 from heinzel.modules.org._reminder_maintenance import CalendarMaintenance
+from heinzel.modules.org._reminder_reads import counted, going_on, known_agenda
 from heinzel.modules.org._reminder_service import Profile as ReminderProfile
 from heinzel.modules.org._reminder_service import (
     home_relative,
     lifecycle,
     retire,
     unit_path,
-    unit_state,
     verify_binding,
 )
 from heinzel.modules.org._reminder_service import install as install_reminders
 from heinzel.modules.org._reminder_service import status as reminder_service_status
 from heinzel.modules.org._reminder_service import uninstall as uninstall_reminders
+from heinzel.modules.org._reminder_service import unit_checks as _reminder_unit_checks
 from heinzel.modules.org._reminder_worker import WorkerReads
 from heinzel.modules.org._reminder_worker import run as run_reminders
-from heinzel.modules.org._selection import CalendarChoice
+from heinzel.modules.org._selection import CalendarChoice, CalendarChosen
+from heinzel.modules.org._speaker import speaker
 from heinzel.modules.org._steady import LastGood, unless_signed_out
 from heinzel.modules.org._sync import SyncItem, SyncReport, SyncService, render_sync
 from heinzel.services.core._attention import (
     AttentionAnswer,
     AttentionRead,
     CalendarEvents,
-    Speaker,
-    speaker_of,
 )
 
 
@@ -137,8 +156,6 @@ module.service(MeetingsCache)
 module.service(LastGood)
 module.service(InvitationReads)
 
-CalendarOffset = Annotated[int, Field(ge=-52, le=52, description="Weeks before or after this week.")]
-CALENDAR_QUERY_LIMIT = 32_768
 # An ASCII-escaped supplementary Unicode code point can take 12 bytes; 100 full-length IDs plus the adapter
 # and JSON framing fit in 2 MiB even when the ASCII adapter name is also escaped.
 CALENDAR_BODY_LIMIT = 2 * 1024 * 1024
@@ -255,12 +272,26 @@ def attention_events(  # noqa: PLR0913, PLR0917 - the injected lets
     """The events of your selected calendars around now, for the meeting countdown.
 
     Raises:
-        HeinzelError: If no calendar can be read and none was read in the last day.
+        HeinzelError: If no calendar can be read and none was read in the last 12 hours.
     """
     # The zone set in your profile, else this computer's: its city places a room on a day without a working location.
     home = getattr(local_now(settings.timezone).tzinfo, "key", None)
     found = unless_signed_out(kernel, view, last, lambda: read_events(calendar, view, choice, home, last))
     return found.model_copy(update={"me": settings.email or ""})
+
+
+@module.operation(
+    name="reminder-agenda",
+    private=True,
+    heads=set(),
+    requires=["calendar:read"],
+    optional=True,
+    health_feature="attention_countdown",
+)
+def reminder_agenda(calendar: Calendar, kernel: Kernel, settings: OrgSettings) -> Agenda:
+    """The agenda the reminders and the cards go by, also while a calendar can't be read."""
+    now = local_now(settings.timezone)
+    return kernel.call(known_agenda, calendar=calendar, events=attention_events, now=now)
 
 
 @module.operation(
@@ -274,6 +305,19 @@ def attention_events(  # noqa: PLR0913, PLR0917 - the injected lets
 def invitation_events(calendar: Calendar, view: CapabilityView, choice: CalendarChoice) -> CalendarEvents:
     """The events of the next days, for the invitations among them."""
     return read_events(calendar, view, choice, ahead=INVITED_AHEAD)
+
+
+@module.operation(
+    name="invitation-event",
+    private=True,
+    heads=set(),
+    requires=["calendar:read"],
+    optional=True,
+    health_feature="attention_countdown",
+)
+def invitation_event(calendar: Calendar, event: str) -> Event | None:
+    """One event as the calendar has it now, to answer it; some connectors read none by its id."""
+    return one_event(calendar, event)
 
 
 def _invited(kernel: Kernel, view: CapabilityView, *, counting: bool = False) -> tuple[CalendarEvents | None, Around]:
@@ -292,22 +336,12 @@ def _writes(kernel: Kernel, view: CapabilityView) -> Writes:
     return Writes(mail=mail, calendar=calendar, notify=notify, move=switches.extend_updates_calendar)
 
 
-def _speaker(kernel: Kernel) -> Speaker | None:
-    """Who speaks the countdown: the Heinzel that keeps the owner's calendar; the generic one when none can be found."""
-    if not kernel.provides(CalendarHeinzel):
-        return None
-    try:
-        return speaker_of(kernel.resolve(CalendarHeinzel).speaker())
-    except HeinzelError:
-        return None
-
-
 @module.operation(private=True, heads=set())
 def attention(kernel: Kernel, view: CapabilityView, last: LastGood) -> AttentionRead:
     """The meeting countdown to show now, if any."""
-    if not countdown_enabled():
+    if not going_on(kernel):
         last.forget()
-    read = serve_read(lambda: kernel.call(attention_events), _writes(kernel, view), _speaker(kernel))
+    read = serve_read(lambda: counted(kernel, attention_events), _writes(kernel, view), speaker(kernel))
     shown = meeting_settings()[0]
     counting = read.object is not None or (read.overlap is not None and read.overlap.ask == "now")
     asks = pops_up(*_invited(kernel, view, counting=counting)) if shown.invitations == "pop-up" else None
@@ -334,19 +368,17 @@ def _answer(kernel: Kernel, view: CapabilityView, body: str, via: Via) -> Attent
             return kernel.call(attention_respond, event=draft.event, response=response).response == response
         if not draft.mail:
             return True  # a stay-longer that mails nobody: what it does for others follows once it stands
-        if not draft.addresses:
-            return False
         sent = kernel.call(attention_send, to=draft.addresses, subject=draft.subject, text=draft.text)
         return bool(sent)
 
     found, around = _invited(kernel, view)
-    if (said := answer_invited(found, body, around, lambda: kernel.call(attention_events), respond)) is not None:
+    if (said := answer_invited(found, body, around, lambda: kernel.call(invitation_events), respond)) is not None:
         if "answered" in said.body:
             _told(kernel, calendar=True)
         return said
     extended = _follow_up(kernel, view)
     answer = serve_act(
-        lambda: kernel.call(attention_events), body, _writes(kernel, view), deliver, _speaker(kernel), via, extended
+        lambda: kernel.call(attention_events), body, _writes(kernel, view), deliver, speaker(kernel), via, extended
     )
     if answer.status == HTTPStatus.OK and "draft" not in answer.body:
         _told(kernel, calendar=bool({"answered", "declined"} & answer.body.keys()))
@@ -405,8 +437,7 @@ def attention_web_act(
 )
 def attention_send(mail: Mail, to: list[str], subject: str, text: str) -> str:
     """Send the approved countdown message to the meeting's organiser or guests; the sent message's id."""
-    drafted = mail.create_draft(MailDraft(to=to, subject=subject, text=text))
-    return mail.send_draft(drafted.id, drafted.content.message.id).id
+    return posted(mail, to, subject, text)
 
 
 # What an extend does to the calendar when `org.countdown.extend_updates_calendar` is on (ADR 0185): only the follow-up
@@ -449,22 +480,29 @@ def calendar_reminders(
 
     With the meeting countdown and pushes to an iPhone on, it pushes the countdown's steps instead.
     """
-    last.look_after(local_now(None), needed=countdown_enabled() and view.serves(CALENDAR)[0] is not None)
-    pushing = countdown_enabled() and notifications.countdown_push_ready()
-    if not pushing and not notifications.enabled(NoticeKind.CALENDAR):
-        return JobInactive(reason="Calendar reminders are off.")
-    if view.serves(CALENDAR)[0] is None:
-        return JobInactive(reason="No calendar is connected.")
+    counting, connected = countdown_enabled(), view.serves(CALENDAR)[0] is not None
+    needed = connected and (counting or notifications.enabled(NoticeKind.CALENDAR))
+    last.look_after(local_now(None), needed=needed, counting=counting)
+    pushing = counting and notifications.countdown_push_ready()
     selected = ReminderProfile.selected()
+    looks = LastLook(Path(selected.environment["HZ_STATE_DIR"]))
+    if not pushing and not notifications.enabled(NoticeKind.CALENDAR):
+        looks.forget()
+        return JobInactive(reason="Calendar reminders are off.")
+    if not connected:
+        return JobInactive(reason="No calendar is connected.")
     if retire(selected) in {"changed", "unverified", "kept"}:
         return JobInactive(
             reason="The separate reminder service was changed outside Heinzel and still runs; doctor names it."
         )
     reads = WorkerReads(
-        lambda: kernel.call(agenda),
+        lambda: kernel.call(reminder_agenda),
         lambda: lifecycle(selected),
         countdown_enabled,
-        lambda: push_due(lambda: kernel.call(attention_events), notifications, _writes(kernel, view), _speaker(kernel)),
+        lambda: push_due(
+            lambda: counted(kernel, attention_events), notifications, _writes(kernel, view), speaker(kernel)
+        ),
+        looks,
     )
     run_reminders(reads, notifications)
     return None
@@ -477,8 +515,10 @@ def calendar_reminder_worker(kernel: Kernel) -> None:
     with lifecycle(selected):
         verify_binding()
         notifications = kernel.resolve(Notifications)
+    looks = LastLook(Path(selected.environment["HZ_STATE_DIR"]))
     run_reminders(
-        WorkerReads(lambda: kernel.call(agenda), lambda: lifecycle(selected), countdown_enabled), notifications
+        WorkerReads(lambda: kernel.call(reminder_agenda), lambda: lifecycle(selected), countdown_enabled, looks=looks),
+        notifications,
     )
 
 
@@ -504,19 +544,7 @@ def calendar(  # noqa: PLR0913, PLR0917 - the injected lets and the two request 
         msg = "The calendar selection is invalid."
         raise HeinzelError(msg) from None
     now = local_now(settings.timezone)
-    return _editable(marked(read_week(calendar, view, now, offset, chosen, choice), now), view)
-
-
-def _editable(week: CalendarWeek, view: CapabilityView) -> CalendarWeek:
-    """`week`, saying whether its working locations can be set here (the adapter's optional `set_working_location`)."""
-    if week.problem is not None:
-        return week
-    return week.model_copy(
-        update={
-            "working_location_editable": location_editable(view, week.adapter),
-            "answerable": view.serves(CALENDAR_WRITE)[1] is None,
-        }
-    )
+    return editable(marked(read_week(calendar, view, now, offset, chosen, choice), now), view)
 
 
 # The one answer every surface draws its meeting cards from (the menu bar window, the app's calendar sidebar, the footer
@@ -534,14 +562,14 @@ def meetings(  # noqa: PLR0913, PLR0917 - the injected lets
 ) -> MeetingCards:
     """Show the meeting cards: what runs now or comes next, what follows, and what may be done."""
     now = local_now(settings.timezone)
-    counting = countdown_enabled()
+    counting, known = countdown_enabled(), going_on(kernel)
     adapter = view.serves(CALENDAR)[0]
-    key = (settings.timezone, adapter, tuple(choice.excluded(adapter)) if adapter else (), counting)
+    key = (settings.timezone, adapter, tuple(choice.excluded(adapter)) if adapter else (), counting, known)
     loaders = Loaders(
-        agenda=lambda: read_agenda(calendar, view, local_now(settings.timezone), choice),
+        agenda=lambda: kernel.call(reminder_agenda if known else agenda),
         week=lambda: read_week(calendar, view, local_now(settings.timezone), 0, None, choice),
         events=(lambda: read_events(calendar, view, choice, None, last)) if counting else None,
-        speaker=lambda: _speaker(kernel),
+        speaker=lambda: speaker(kernel),
     )
     reads = cache.reads(key, loaders)
     shown = cards(reads, Now(now, settings.email), _writes(kernel, view))
@@ -579,14 +607,6 @@ def calendar_contract(calendar: Calendar, view: CapabilityView, settings: OrgSet
     return check_events(events).model_copy(update={"adapter": adapter})
 
 
-class CalendarWeekSelection(CalendarSelection):
-    """Browser calendar exclusions for one week."""
-
-    # Use the adapter slug grammar of Module.provides. An empty name still means no adapter selected.
-    adapter: str = Field(default="", pattern=r"^(?:[a-z][a-z0-9-]*)?$", max_length=CALENDAR_QUERY_LIMIT)
-    offset: CalendarOffset = 0
-
-
 # The web stream accepts large selections in its authenticated JSON body without putting opaque IDs in the URL.
 @module.operation(
     private=True, heads={"web"}, requires=["calendar:read"], optional=True, request_body_limit=CALENDAR_BODY_LIMIT
@@ -600,7 +620,7 @@ def calendar_selection(
 ) -> CalendarWeek:
     """Read a calendar week; exclusions in the request win, else the selection kept on the server applies."""
     now = local_now(settings.timezone)
-    return _editable(marked(read_week(calendar, view, now, selection.offset, selection, choice), now), view)
+    return editable(marked(read_week(calendar, view, now, selection.offset, selection, choice), now), view)
 
 
 # The person picks the place in the calendar sidebar and saves it; that choice is the confirmation. Your colleagues
@@ -638,14 +658,6 @@ def calendar_working_location(
     return calendar.set_working_location(day, location)
 
 
-class CalendarAnswered(BaseModel):
-    """The answer an invitation has now."""
-
-    event: str = Field(description="The invitation's id.")
-    response: Literal["accepted", "tentative", "declined"] = Field(description="Your answer.")
-    written: bool = Field(description="Whether the calendar was written; false when it had this answer already.")
-
-
 # The person's own click on Accept, Maybe or, after a preview, Decline confirms it (ADR 0059); never an agent.
 @module.operation(
     name="calendar-answer",
@@ -665,6 +677,8 @@ def calendar_answer(  # noqa: PLR0913, PLR0917 - the injected lets and the answe
     confirmed: Annotated[
         bool, Field(description="Needed to decline: the person saw what the organiser will get, and confirmed it.")
     ] = False,
+    start: Annotated[int | None, Field(description="Its start as you saw it, in epoch seconds.")] = None,
+    end: Annotated[int | None, Field(description="Its end as you saw it: one that moved is shown first.")] = None,
 ) -> CalendarAnswered:
     """Answer one invitation; its organiser hears from the calendar.
 
@@ -674,23 +688,20 @@ def calendar_answer(  # noqa: PLR0913, PLR0917 - the injected lets and the answe
     if response == "declined" and not confirmed:
         msg = "Confirm first that you decline: the organiser gets your answer."
         raise HeinzelError(msg)
-    provider = view.serves(CALENDAR)[0] or ""
-    written = answer_invitation(
-        lambda: kernel.call(attention_events),
-        provider,
+    answered = answer_one(
+        Reads(
+            lambda: kernel.call(attention_events),
+            lambda: kernel.call(invitation_events),
+            lambda one: kernel.call(invitation_event, event=one),
+        ),
+        view.serves(CALENDAR)[0] or "",
         event,
         response,
         lambda: calendar.respond(event, response).response,
+        None if start is None or end is None else (start, end),
     )
     _told(kernel, calendar=True)
-    return CalendarAnswered(event=event, response=response, written=written)
-
-
-class CalendarChosen(BaseModel):
-    """The calendars switched off for one adapter, as now kept."""
-
-    adapter: str = Field(description="The adapter whose calendar ids these are.")
-    excluded: list[str] = Field(description="Ids of the calendars that are not read; all others are.")
+    return answered
 
 
 # One selection for every surface (sidebar, footer, menu bar, Today, countdown): kept on the server, not per browser.
@@ -728,28 +739,6 @@ def profile(service: ProfileService, recommendations: SyncService) -> list[Check
         ]
     detail = f"{found.handle}, {found.role}, {found.timezone} {found.working_hours}"
     return [Check(name="profile", status=Status.UP, detail=detail), *drift, *_reminder_unit_checks()]
-
-
-def _reminder_unit_checks() -> list[Check]:
-    """A separate reminder service changed outside Heinzel: name it and how to remove it (isjn, ADR 0133)."""
-    state, path = unit_state(), unit_path()
-    if state not in {"changed", "unverified"} or path is None:
-        return []
-    shown = home_relative(path)
-    stop = (
-        f"launchctl bootout gui/$(id -u) {shown}"
-        if path.suffix == ".plist"
-        else f"systemctl --user disable --now {path.name}"
-    )
-    reason = "was changed outside Heinzel" if state == "changed" else "runs another hz than this one"
-    return [
-        Check(
-            name="calendar reminder service",
-            status=Status.DEGRADED,
-            detail=f"{shown} {reason}, so Heinzel leaves it alone",
-            fix=f"Stop it with `{stop}` and delete {shown}; the background service then delivers reminders",
-        )
-    ]
 
 
 def _accepts(arguments: Mapping[str, Any]) -> bool:
@@ -790,11 +779,14 @@ __all__ = [
     "ROLES",
     "Agenda",
     "Config",
+    "MailDraft",
     "OrgSettings",
     "Profile",
     "ProfileService",
     "SyncItem",
     "SyncReport",
     "SyncService",
+    "answer_invitation",
+    "location_editable",
     "module",
 ]

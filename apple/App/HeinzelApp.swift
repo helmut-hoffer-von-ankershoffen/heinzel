@@ -1854,9 +1854,9 @@ struct ConnectionView: View {
         return true
     }
 
-    private static func revokeIssued(token: String, address: String) async {
+    private static func revokeIssued(token: String, address: String, whole: Bool = true) async {
         guard token.hasPrefix("hzd_"), let remote = Endpoint(address + "/#token=" + token) else { return }
-        await remote.revokeDeviceToken()
+        await remote.revokeDeviceToken(whole: whole)
     }
 
     /// The removed workspace's WebKit data: its session and paired-device tokens, service worker and caches.
@@ -4321,7 +4321,7 @@ struct ConnectionView: View {
         guard !Task.isCancelled, syncWorkspaceSignIn, service.publishingSession == endpoint else { throw CancellationError() }
         let fresh = try await endpoint.mintDeviceToken(name: CloudSignInPlan.deviceName)
         guard !Task.isCancelled, syncWorkspaceSignIn, service.publishingSession == endpoint else { throw CancellationError() }
-        if let old = existing?.token { await Self.revokeIssued(token: old, address: address) }
+        if let old = existing?.token { await Self.revokeIssued(token: old, address: address, whole: false) }
         return (fresh, true)
     }
 

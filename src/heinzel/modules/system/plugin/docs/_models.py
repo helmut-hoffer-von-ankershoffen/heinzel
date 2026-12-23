@@ -65,7 +65,7 @@ class CredentialDoc(BaseModel):
     name: str = Field(description="The credential's name, e.g. `token`.")
     purpose: str = Field(description="What it is for and where to get one.")
     service: str = Field(description="The keychain service it is kept under.")
-    command: str = Field(description="How to store it, e.g. `hz system credential set github token`.")
+    command: str = Field(description="How to store it, e.g. `hz system credential set token --service github`.")
 
 
 class PrerequisiteDoc(BaseModel):

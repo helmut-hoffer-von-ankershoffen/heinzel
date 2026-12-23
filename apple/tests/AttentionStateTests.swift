@@ -189,6 +189,25 @@ struct AttentionStateTests {
         // A long title is cut in the line and the detail, so the window keeps its size and the minutes stay in view.
         let long = "Quarterly cross-functional supplier and logistics alignment review (EMEA)"
         let cut = "Quarterly cross-functional supplier and…"
+        // The time an old read was made stays in view behind a long title.
+        let old = " · as of 09:40"
+        precondition(AttentionPresentation.short(String(cut.dropLast()) + " more words" + old) == cut + old)
+        // Hidden titles and places hide no age: that is no secret.
+        let aged = AttentionObject(
+            id: "a1", rev: 1, mode: .meetFollow, target: boundary, nextStart: boundary,
+            current: .init(title: "Doctor" + old, private: true),
+            next: .init(title: "Lawyer", private: true, place: "Room 1", placeLine: "as of 09:40 · Room 1"),
+            speaker: .init(name: "Mina", hat: "#0f766e"), told: false, muted: false, skip: false, can: [],
+            also: .init(title: "Bank" + old, private: true, start: boundary))
+        for (audience, names) in [(AttentionAudience.alone, ["Private meeting", "Private meeting", "Private meeting"]),
+                                  (.shared, ["This meeting", "Next meeting", "Another meeting"])] {
+            let hidden = aged.veiled(audience, opened: false)
+            precondition(hidden.current?.title == names[0] + old && hidden.also?.title == names[2] + old)
+            precondition(hidden.next?.title == names[1] && hidden.next?.shownPlace == "as of 09:40" && hidden.next?.place == nil)
+            let shown = at(-2, hidden)
+            precondition(shown.also?.contains(names[2] + old) == true && shown.place == "as of 09:40", shown.also ?? "nil")
+        }
+        precondition(AttentionPresentation.short("Standup" + old) == "Standup" + old && AttentionPresentation.plain("Standup" + old) == "Standup")
         let wordy = AttentionObject(
             id: "a1", rev: 1, mode: .meetFollow, target: boundary, nextStart: boundary, current: .init(title: long),
             next: .init(title: long), speaker: .init(name: "Mina", hat: "#0f766e"), told: false, muted: false,
@@ -388,6 +407,12 @@ struct AttentionStateTests {
         let extended = try client.actRequest(.extend(object, minutes: 5), signer: signer)
         precondition(String(decoding: extended.httpBody!, as: UTF8.self)
             == #"{"act":"extend","id":"f6d3f0142af40ce4","minutes":5,"rev":0}"#)
+        var priced = object
+        priced.prices = [.init(minutes: 5, costs: "nothing", until: 1_796_637_900, key: "ab"), .init(minutes: 10, costs: "nothing", key: "")]
+        let held = try AttentionClient.body(.extend(priced, minutes: 5))
+        precondition(String(decoding: held, as: UTF8.self)
+            == #"{"act":"extend","id":"f6d3f0142af40ce4","key":"ab","minutes":5,"rev":0,"until":1796637900}"#, "the line it was announced with")
+        precondition(AttentionAction.extend(priced, minutes: 10).until == nil, "a preview comes first: nothing to hold it to")
 
         let draft = AttentionDraft(id: "d-0123456789ab", to: "organiser", subject: "s", text: "t", effect: .message)
         let approving = try client.actRequest(.approve(object, draft), signer: signer)

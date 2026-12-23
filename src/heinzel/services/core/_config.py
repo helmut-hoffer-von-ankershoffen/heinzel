@@ -28,8 +28,10 @@ from pathlib import Path
 from typing import Any, cast
 
 import platformdirs
+from pydantic import ValidationError
 from pydantic_settings import EnvSettingsSource
 
+from heinzel.services.core._refused_value import other_values, without_value
 from heinzel.spec._config import (
     APP_NAME,
     FILENAME,
@@ -60,6 +62,27 @@ def _working_directory() -> Path:
         return Path.home()
 
 
+def settings_of[S: ModuleSettings](model: type[S], table: Mapping[str, Any], prefix: str) -> S:
+    """`model` from a table of a file and the variables with `prefix`; a refusal of this one quotes the value."""
+    token = section_values.set(table)
+    try:
+        return model(_env_prefix=prefix)  # pyright: ignore[reportCallIssue] - pydantic-settings init option
+    finally:
+        section_values.reset(token)
+
+
+def _with_others(model: type[ModuleSettings], table: Mapping[str, Any], prefix: str) -> ValidationError | None:
+    """How `model` refuses the same settings with other values; what both refusals say holds none of the values."""
+    given = {field_name(key): value for key, value in table.items()} | EnvSettingsSource(model, env_prefix=prefix)()
+    try:
+        settings_of(model, cast("dict[str, Any]", other_values(given)), f"{prefix}OTHERS__")
+    except ValidationError as refused:
+        return refused
+    except Exception:  # noqa: BLE001 - a check that breaks on them says nothing, so its words are not told
+        return None
+    return None
+
+
 def env_prefix(section: str) -> str:
     """Environment variable prefix of a section: `HZ_` for the kernel, `HZ_<MODULE>__` for modules."""
     if section == KERNEL_SECTION:
@@ -83,7 +106,7 @@ class Config:
         """Find and merge the configuration files for the working directory; the home directory when that is gone.
 
         Raises:
-            HeinzelError: If a configuration file is not valid TOML.
+            HeinzelError: If a configuration file can't be read or is not valid TOML.
         """
         find = cast("Callable[[Path], tuple[ConfigFile, ...]]", _published("config_files", config_files))
         return cls._read(find(cwd or _working_directory()))
@@ -94,7 +117,7 @@ class Config:
         A configuration none of whose files exists (one built in code, as tests do) is kept as it is.
 
         Raises:
-            HeinzelError: If a configuration file is not valid TOML.
+            HeinzelError: If a configuration file can't be read or is not valid TOML.
         """
         return self._read(self.files) if any(file.exists for file in self.files) else self
 
@@ -106,8 +129,11 @@ class Config:
             if file.exists:
                 try:
                     content = tomllib.loads(file.path.read_bytes().decode())  # bytes: no newline translation
-                except tomllib.TOMLDecodeError as exc:
-                    msg = f"{file.path} is not valid TOML: {exc}"
+                except (tomllib.TOMLDecodeError, UnicodeDecodeError) as exc:
+                    msg = f"{file.path} is not valid TOML: {exc}. Correct it in a text editor."
+                    raise HeinzelError(msg) from exc
+                except OSError as exc:
+                    msg = f"{file.path} can't be read: {exc.strerror}. Make it readable for your user."
                     raise HeinzelError(msg) from exc
                 layers.append((file, content))
                 merge_tables(data, content)
@@ -134,22 +160,26 @@ class Config:
     def settings[S: ModuleSettings](self, model: type[S], section: str, *, renamed_from: str | None = None) -> S:
         """Build `model` from this configuration's `section` and the section's environment variables.
 
-        Fields in `model.ignored_in_project` ignore what a project file sets and keep the other files' values. With
+        A project file sets only the fields in `model.allowed_in_project`; the others keep the other files' values. With
         `renamed_from`, the section's old name, the old table and its `HZ_<OLD>__*` variables fill in every key the
         new ones don't set, for the one release a renamed module reads both (ADR 0051).
+
+        Raises:
+            ValidationError: If a value is wrong; it says which and why, never the value (`_refused_value`).
         """
-        table = self._trusted(model, section)
+        table = self.trusted_section(model, section)
         if renamed_from is not None:
             legacy = (
-                self._trusted(model, renamed_from) | EnvSettingsSource(model, env_prefix=env_prefix(renamed_from))()
+                self.trusted_section(model, renamed_from)
+                | EnvSettingsSource(model, env_prefix=env_prefix(renamed_from))()
             )
             # Keyed by field, so `retention-days` in the new table overrides `retention_days` from the old one.
             table = {field_name(k): v for k, v in legacy.items()} | {field_name(k): v for k, v in table.items()}
-        token = section_values.set(table)
         try:
-            return model(_env_prefix=env_prefix(section))  # pyright: ignore[reportCallIssue] - pydantic-settings init option
-        finally:
-            section_values.reset(token)
+            return settings_of(model, table, env_prefix(section))
+        except ValidationError as problem:
+            refused = without_value(problem, model.model_fields, _with_others(model, table, env_prefix(section)))
+        raise refused  # outside the handler, so that no traceback leads to the first one
 
     def renamed_keys(self, model: type[ModuleSettings], renamed_from: str) -> list[str]:
         """What still sets `model`'s settings under a renamed section: `old.key` in a file, `HZ_OLD__KEY` variables."""
@@ -158,17 +188,21 @@ class Config:
         names = {f"{prefix}{name}".upper() for name in model.model_fields}
         return sorted(keys) + sorted(name for name in os.environ if name.upper() in names)
 
-    def _trusted(self, model: type[ModuleSettings], section: str) -> dict[str, Any]:
-        """`section`'s table, with the keys of `model.ignored_in_project` taken from every file but the project's."""
+    def trusted_section(self, model: type[ModuleSettings], section: str) -> dict[str, Any]:
+        """`section`'s table, where the project's file decides only what `model` allows a project to set.
+
+        Whatever else that file holds is left out, not only the names of fields: a field may have other names.
+        """
         table = self.section(section)
-        if model.ignored_in_project and self.project_keys(section, model.ignored_in_project):
+        if any(file.scope == "project" for file, _ in self.layers):
+            allowed = frozenset(model.model_fields) - model.user_only_fields()
             trusted: dict[str, Any] = {}
             for file, content in self.layers:
                 if file.scope != "project":
                     merge_tables(trusted, content)
             others = Config(files=(), data=trusted).section(section)
-            table = {k: v for k, v in table.items() if field_name(k) not in model.ignored_in_project}
-            table |= {k: v for k, v in others.items() if field_name(k) in model.ignored_in_project}
+            table = {k: v for k, v in table.items() if field_name(k) in allowed}
+            table |= {k: v for k, v in others.items() if field_name(k) not in allowed}
         return table
 
 

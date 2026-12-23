@@ -140,9 +140,9 @@ new one on stderr, and as an MCP tool marked deprecated.
 
 **Configuration.** Layered TOML files (site, user, project `hz.toml`, `$HZ_CONFIG`) under environment variables;
 the `[hz]` table holds kernel settings, `[capabilities]` the capability bindings, `[<module>]` tables module settings
-([ADR 0012](adr/0012-layered-configuration.md)). Settings that decide what runs or where data goes (the bindings, the
-agent runners' executables and tools) are ignored in a project `hz.toml`, and doctor names any it sets
-([ADR 0028](adr/0028-integrations-are-capability-adapters.md)).
+([ADR 0012](adr/0012-layered-configuration.md)). A project `hz.toml` sets only the settings a model names in
+`allowed_in_project`, none of which decides what runs, where data goes, what it costs or what hz keeps; anything else in
+it is ignored, and the CLI and doctor name it ([ADR 0028](adr/0028-integrations-are-capability-adapters.md)).
 
 ## The command tree
 
@@ -155,7 +155,7 @@ there. Everything about Heinzelmännchen itself lives under one administrative n
 hz --version
 hz join URL                                join a team: who you are, the team, what is still missing (CLI only)
 hz setup [MODULE]                          every module's setup step, or one module's, wizard style (CLI only)
-hz ui                                      the web app on localhost, opened in your browser
+hz ui open                                 the web app on localhost, opened in your browser
 hz system info                             also: modules, doctor, changelog, release, update
 hz system expert on                        every command in help; `off` shows just the everyday ones (ADR 0041)
 hz system config  show, get, set, unset or init

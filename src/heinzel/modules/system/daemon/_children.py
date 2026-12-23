@@ -13,6 +13,7 @@ from pathlib import Path
 from typing import IO, TYPE_CHECKING, cast
 
 from heinzel.kernel._logging import log_event
+from heinzel.services.core._error_kind import broke
 from heinzel.services.core._job_start import VARIABLE, JobStart
 
 if TYPE_CHECKING:
@@ -21,6 +22,8 @@ if TYPE_CHECKING:
     from heinzel.modules.system.daemon._scheduler import Child
 
 logger = logging.getLogger(__name__)
+_SAID: set[Path] = set()
+"""The error logs whose absence was told already: once per process."""
 
 KILL_WAIT = 5.0
 """How long a killed child may take to end (seconds)."""
@@ -145,8 +148,28 @@ class ProcessSpawner:
         argv = [*self.command, "system", "daemon", "run-job", task_id, *(["--slot", slot.isoformat()] if slot else [])]
         if self.stderr is None:
             return self._start(argv, subprocess.DEVNULL, self._environment(task_id))
-        with self.stderr.open("ab") as errors:
+        errors = self._errors(self.stderr)
+        if errors is None:
+            return self._start(argv, subprocess.DEVNULL, self._environment(task_id))
+        with errors:
             return self._start(argv, errors, self._environment(task_id))
+
+    @staticmethod
+    def _errors(path: Path) -> IO[bytes] | None:
+        """The children's error log, opened for appending; its folder is made (0700, as `install` does) if it is gone.
+
+        If it can't be made or opened, the run goes without the file and the log says so once.
+        """
+        try:
+            path.parent.mkdir(mode=0o700, parents=True, exist_ok=True)
+            return path.open("ab")
+        except OSError as exc:
+            if path not in _SAID:
+                _SAID.add(path)
+                log_event(
+                    logger, "daemon.children.log_missing", level=logging.WARNING, path=str(path), error=broke(exc)
+                )
+            return None
 
     def _environment(self, task_id: str) -> dict[str, str] | None:
         own = dict(self.environment) if self.environment is not None else None

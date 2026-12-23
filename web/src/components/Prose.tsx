@@ -18,11 +18,10 @@ import { createPortal } from "react-dom";
 import Markdown, { type Components } from "react-markdown";
 import { Link } from "react-router";
 import remarkGfm from "remark-gfm";
-import { runCommand } from "@/components/CommandActions";
+import { runSuggested, suggestedAction } from "@/components/CommandActions";
 import { PaneAction, PaneChrome } from "@/components/PaneActions";
 import { Button } from "@/components/ui/button";
 import { t } from "@/i18n";
-import { appCallFor } from "@/lib/operationCalls";
 import { cn } from "@/lib/utils";
 
 const OUTSIDE = /^(https?:|mailto:)/i;
@@ -38,11 +37,23 @@ function textOf(node: ReactNode): string {
   return "";
 }
 
-/** A fenced code block: monospace, scrolling sideways, with Copy and, for a one-line shell command, Run. */
+/** What the icon beside a command that runs says it does. */
+const RUN_LABELS = {
+  here: { title: "run.here", aria: "run.hereAria" },
+  run: { title: "run.label", aria: "run.aria" },
+} as const;
+
+/**
+ * A fenced code block: monospace, scrolling sideways, with Copy and, for a one-line shell command, a button. A model or
+ * somebody outside wrote the text, so only a command known to only read runs at once; any other is put into the
+ * terminal for the person to read and press Enter.
+ */
 export function CodeBlock({ code, language }: { code: string; language: string }) {
   const [copied, setCopied] = useState(false);
   const command = code.trim().replace(/^\$ /, "");
   const runnable = SHELLS.has(language) && command !== "" && !command.includes("\n");
+  const action = suggestedAction(command);
+  const label = action === "put" ? undefined : RUN_LABELS[action];
   const copy = async () => {
     await navigator.clipboard.writeText(code);
     setCopied(true);
@@ -53,16 +64,29 @@ export function CodeBlock({ code, language }: { code: string; language: string }
       <pre className="overflow-x-auto p-3 pr-20 font-mono text-ui-sm leading-relaxed">
         <code>{code.replace(/\n$/, "")}</code>
       </pre>
+      {runnable && !label && (
+        // In words, not only an icon: it doesn't run anything, the person does.
+        <Button
+          variant="ghost"
+          size="sm"
+          className="mb-1 ml-1.5"
+          onClick={() => runSuggested(command)}
+          aria-label={t("run.putAria", { command })}
+        >
+          <SquareTerminal aria-hidden />
+          {t("run.put")}
+        </Button>
+      )}
       <PaneChrome>
-        {runnable && (
+        {runnable && label && (
           <PaneAction
             ghost
             icon={SquareTerminal}
-            onClick={() => runCommand(command)}
-            aria-label={appCallFor(command) ? t("run.hereAria", { command }) : t("run.aria", { command })}
-            title={appCallFor(command) ? t("run.here") : t("run.label")}
+            onClick={() => runSuggested(command)}
+            aria-label={t(label.aria, { command })}
+            title={t(label.title)}
           >
-            {appCallFor(command) ? t("run.here") : t("run.label")}
+            {t(label.title)}
           </PaneAction>
         )}
         <PaneAction

@@ -94,8 +94,52 @@ def version_for(tag: str) -> str:
     return tag[1:]
 
 
+def _sibling(name: str) -> ModuleType:
+    """`scripts/NAME.py`: `release_stage` is the one answer to "candidate or release?", `release_chain` reads GitHub.
+
+    Raises:
+        ReleaseError: It cannot be loaded.
+    """
+    spec = importlib.util.spec_from_file_location(f"_heinzel_{name}", ROOT / f"scripts/{name}.py")
+    if spec is None or spec.loader is None:  # pragma: no cover - a file path always has a source loader
+        msg = f"scripts/{name}.py cannot be loaded."
+        raise ReleaseError(msg)
+    module = importlib.util.module_from_spec(spec)
+    sys.modules[spec.name] = module
+    spec.loader.exec_module(module)
+    return module
+
+
+def verify_promotion(tag: str, commit: str, release: dict[str, object]) -> int:
+    """The promotion run that made this candidate a release, bound to its commit and wheel (`promoted_by`).
+
+    Raises:
+        ReleaseError: The record on the release was not written by one, or cannot be read.
+    """
+    stages, chain = _sibling("release_stage"), _sibling("release_chain")
+    version = version_for(tag)
+    try:
+        record = chain.fetch(f"https://github.com/{REPOSITORY}/releases/download/{tag}/{stages.PROMOTION}")
+        if hashlib.sha256(record).hexdigest() != chain.asset_digest(release, stages.PROMOTION):
+            msg = f"{stages.PROMOTION} differs from its digest on GitHub"
+            raise ReleaseError(msg)
+        run: int = stages.promoted_by(
+            chain.get,
+            chain.download_artifact,
+            record,
+            version=version,
+            commit=commit,
+            wheel=chain.asset_digest(release, f"heinzel-{version}-py3-none-any.whl"),
+            operators=os.environ.get("RELEASE_OPERATORS", ""),
+        )
+    except (ValueError, RuntimeError, LookupError, TypeError, zipfile.BadZipFile) as error:
+        msg = f"{tag} was not promoted by a promotion run: {error}"
+        raise ReleaseError(msg) from error
+    return run
+
+
 def is_candidate(tag: str) -> bool:
-    """Whether the exact release tag is a release candidate (vX.Y.ZrcN): GitHub must show it as a pre-release.
+    """Whether the tag names itself a release candidate (vX.Y.ZrcN); a plain number's stage is `release_stage`'s.
 
     Raises:
         ReleaseError: If the tag is not an exact release tag.
@@ -248,6 +292,12 @@ def verify_checkout(root: Path, tag: str) -> str:
     return commit
 
 
+NOT_GENUINE = (
+    "Publish and verify the genuine GitHub release before authorizing its PyPI upload; a final release "
+    "must not be a pre-release, and a release candidate must be one."
+)
+
+
 def verify_source(root: Path, tag: str, release: dict[str, object]) -> str:
     """Bind the reviewed checkout to the genuine published GitHub release.
 
@@ -255,18 +305,26 @@ def verify_source(root: Path, tag: str, release: dict[str, object]) -> str:
         ReleaseError: If the source or published release identity disagrees.
     """
     commit = verify_checkout(root, tag)
+    stages = _sibling("release_stage")
+    try:
+        origin = stages.BRANCH if verify_source_rule(root, tag, commit) else stages.MAIN
+        candidate = stages.stage(tag, origin, release) == stages.CANDIDATE
+    except stages.StageError as error:
+        msg = f"{NOT_GENUINE} ({error})"
+        raise ReleaseError(msg) from error
+    if candidate and not is_candidate(tag):
+        msg = f"{tag} is still a candidate: a plain number reaches PyPI only by its promotion to Stable."
+        raise ReleaseError(msg)
     if (
         release.get("tag_name") != tag
         or release.get("draft") is not False
-        or release.get("prerelease") is not is_candidate(tag)
+        or release.get("prerelease") is not candidate
         or not isinstance(release.get("published_at"), str)
         or release.get("html_url") != f"https://github.com/{REPOSITORY}/releases/tag/{tag}"
     ):
-        msg = (
-            "Publish and verify the genuine GitHub release before authorizing its PyPI upload; a final release "
-            "must not be a pre-release, and a release candidate must be one."
-        )
-        raise ReleaseError(msg)
+        raise ReleaseError(NOT_GENUINE)
+    if origin == stages.BRANCH and not candidate:
+        verify_promotion(tag, commit, release)
     return commit
 
 
@@ -506,7 +564,8 @@ def verify_provenance(proofs: list, manifest: dict, name: str, digest: str) -> N
             == f"https://github.com/{REPOSITORY}/{producer['workflow']}@{producer['source_ref']}"
             and certificate.get("buildConfigDigest") == manifest["commit"]
             and certificate.get("runnerEnvironment") == "github-hosted"
-            and result.get("verifiedTimestamps")
+            and isinstance(result.get("verifiedTimestamps"), list)
+            and result["verifiedTimestamps"]
             and predicate.get("runDetails", {}).get("metadata", {}).get("invocationId") == invocation
             and workflow
             == {
@@ -551,20 +610,22 @@ def verify_remote_tag(root: Path, tag: str, commit: str) -> None:
         raise ReleaseError(msg)
 
 
-def upload_names(tag: str) -> set[str]:
+def upload_names(tag: str, source_ref: str = "") -> set[str]:
     """The distributions PyPI gets: a candidate's wheel alone, a final's wheel and source distribution (ADR 0114).
 
-    Nothing installs a candidate from its sdist, which is three quarters of its size; the GitHub release keeps it.
+    A candidate is an rc by its name, or a plain number built at its own tag (`source_ref` of the signed manifest),
+    which only a promotion brings here. Nothing installs a candidate from its sdist, which is three quarters of its
+    size; the GitHub release keeps it.
     """
     version = version_for(tag)
     wheel = f"heinzel-{version}-py3-none-any.whl"
-    return {wheel} if is_candidate(tag) else {wheel, f"heinzel-{version}.tar.gz"}
+    return {wheel} if is_candidate(tag) or source_ref == f"refs/tags/{tag}" else {wheel, f"heinzel-{version}.tar.gz"}
 
 
-def keep_back(dist: Path, tag: str) -> None:
+def keep_back(dist: Path, tag: str, source_ref: str = "") -> None:
     """Move the verified distributions that PyPI does not get out of the upload directory `dist`."""
     for path in sorted(dist.iterdir()):
-        if path.name not in upload_names(tag):
+        if path.name not in upload_names(tag, source_ref):
             path.rename(dist.parent / path.name)
 
 
@@ -578,18 +639,62 @@ def _asset_identity(release: dict) -> dict:
     }
 
 
-def promote(directory: Path, tag: str, root: Path = ROOT) -> None:
-    """Reverify the genuine signed GitHub bytes without rebuilding, and stage only core distributions.
+def core_files(tag: str) -> tuple[str, str]:
+    """The names of the core's wheel and source distribution of `tag`, computed, never read from a manifest."""
+    version = version_for(tag)
+    return f"heinzel-{version}-py3-none-any.whl", f"heinzel-{version}.tar.gz"
 
-    Every signed distribution is verified; `dist` then holds what PyPI gets (`upload_names`).
+
+def source_ref(manifest: dict, tag: str) -> str:
+    """The ref the release was built from: main or its own tag, one of these two words and not the manifest's text.
 
     Raises:
-        ReleaseError: If any source, producer, provenance, asset or payload check fails.
+        ReleaseError: The manifest names another one.
     """
-    version_for(tag)
-    published = _gh("api", f"repos/{REPOSITORY}/releases/tags/{tag}")
-    commit = verify_source(root, tag, published)
-    verify_remote_tag(root, tag, commit)
+    for ref in ("refs/heads/main", f"refs/tags/{exact_tag(tag)}"):
+        if manifest["producer"].get("source_ref") == ref:
+            return ref
+    msg = "The release was built from another ref than main or its own tag."
+    raise ReleaseError(msg)
+
+
+def verify_file(path: Path, manifest: dict, commit: str, tag: str) -> str:
+    """The sha256 of `path`, once Publish's provenance covers it: this commit, this producer run and this very name.
+
+    Raises:
+        ReleaseError: It does not.
+    """
+    proof = _gh(
+        "attestation",
+        "verify",
+        str(path),
+        "--repo",
+        REPOSITORY,
+        "--signer-workflow",
+        f"{REPOSITORY}/.github/workflows/publish.yml",
+        "--signer-digest",
+        commit,
+        "--source-digest",
+        commit,
+        "--source-ref",
+        source_ref(manifest, tag),
+        "--deny-self-hosted-runners",
+        "--format",
+        "json",
+    )
+    digest = hashlib.sha256(path.read_bytes()).hexdigest()
+    verify_provenance(proof, manifest, path.name, digest)
+    return digest
+
+
+def verify_signed(directory: Path, tag: str, published: dict, commit: str) -> dict:
+    """Verify the downloaded manifest, wheel and source distribution against GitHub, the producer and provenance.
+
+    Reads only: nothing is built, signed or moved. Returns the signed manifest.
+
+    Raises:
+        ReleaseError: If any producer, provenance, asset or manifest check fails.
+    """
     manifest_path = directory / "artifact-manifest.json"
     if manifest_path.is_symlink() or not manifest_path.is_file() or manifest_path.stat().st_size > MAX_MANIFEST_BYTES:
         msg = "The signed release manifest is missing or unsafe."
@@ -620,34 +725,31 @@ def promote(directory: Path, tag: str, root: Path = ROOT) -> None:
     verify_producer(manifest, tag, commit, run, branch)
     verify_assets(published, directory, tag, manifest)
     files = manifest.get("files", {})
-    version = version_for(tag)
-    if set(files) != {f"heinzel-{version}-py3-none-any.whl", f"heinzel-{version}.tar.gz"}:
+    if set(files) != set(core_files(tag)):
         msg = "The signed manifest must contain exactly the core wheel and source distribution."
         raise ReleaseError(msg)
-    for name in ["artifact-manifest.json", *sorted(files)]:
-        path = directory / name
-        proof = _gh(
-            "attestation",
-            "verify",
-            str(path),
-            "--repo",
-            REPOSITORY,
-            "--signer-workflow",
-            f"{REPOSITORY}/.github/workflows/publish.yml",
-            "--signer-digest",
-            commit,
-            "--source-digest",
-            commit,
-            "--source-ref",
-            producer["source_ref"],
-            "--deny-self-hosted-runners",
-            "--format",
-            "json",
-        )
-        verify_provenance(proof, manifest, name, hashlib.sha256(path.read_bytes()).hexdigest())
+    for name in ("artifact-manifest.json", *core_files(tag)):
+        verify_file(directory / name, manifest, commit, tag)
+    return manifest
+
+
+def promote(directory: Path, tag: str, root: Path = ROOT) -> None:
+    """Reverify the genuine signed GitHub bytes without rebuilding, and stage only core distributions.
+
+    Every signed distribution is verified; `dist` then holds what PyPI gets (`upload_names`).
+
+    Raises:
+        ReleaseError: If any source, producer, provenance, asset or payload check fails.
+    """
+    version_for(tag)
+    published = _gh("api", f"repos/{REPOSITORY}/releases/tags/{tag}")
+    commit = verify_source(root, tag, published)
+    verify_remote_tag(root, tag, commit)
+    manifest = verify_signed(directory, tag, published, commit)
+    producer = manifest["producer"]
     dist = directory / "dist"
     dist.mkdir()
-    for name in files:
+    for name in core_files(tag):  # `verify_signed` found exactly these in the manifest
         (directory / name).rename(dist / name)
     actual = verify_artifacts(dist, tag, commit)
     if manifest != {**actual, "producer": producer}:
@@ -659,7 +761,7 @@ def promote(directory: Path, tag: str, root: Path = ROOT) -> None:
     if _asset_identity(refreshed) != _asset_identity(published):
         msg = "The published release changed during promotion."
         raise ReleaseError(msg)
-    keep_back(dist, tag)
+    keep_back(dist, tag, source_ref(manifest, tag))
 
 
 def exact_tag(argument: str) -> str:

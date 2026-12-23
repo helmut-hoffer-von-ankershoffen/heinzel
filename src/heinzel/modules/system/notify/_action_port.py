@@ -18,6 +18,7 @@ from heinzel.modules.system.notify._device_action import PUSH_OFF, DeviceActions
 from heinzel.modules.system.notify._notice_actions import NoticeActions, NoticeDecider, kernel_replier
 from heinzel.modules.system.notify._push import PushDevice, Pusher
 from heinzel.modules.system.notify._push_payload import GrantOffer
+from heinzel.services.core._paired_devices import StillPaired, paired_in
 
 if TYPE_CHECKING:
     from heinzel.modules.system.notify._models import NotifySettings
@@ -48,16 +49,19 @@ class DeviceActionPort(Notifications):
         if settings is None or not settings.pushes(NoticeKind.CALENDAR):
             return False
         try:
-            return any(device.platform == "ios" for device in self.pusher.pushable())
+            if not any(device.platform == "ios" for device in self.pusher.pushable()):
+                return False
+            self.pusher.forget_ahead(self._clock())
         except Exception as exc:  # noqa: BLE001 - isolation boundary: unreadable devices get nothing
             log_event(_EVENTS, "notify.push.unavailable", level=logging.WARNING, problem=type(exc).__name__)
             return False
+        return True
 
     def push_countdown(self, alert: "CountdownAlert") -> int:
         """Push one step of the meeting countdown to the iPhones, once; kept out of the notice list."""
         if not self.countdown_push_ready():
             return 0
-        self.pusher.sync()
+        self.sync_push()
         return self.pusher.send_countdown(alert, self._clock())
 
     def refresh_countdown(self) -> int:
@@ -72,6 +76,7 @@ class DeviceActionPort(Notifications):
 
     def start_actions(self, notices: Callable[[], list[Notice]], clock: Callable[[], datetime]) -> None:
         """Make the notice actions and the check in front of every action; nothing is bound to a caller yet."""
+        self.pusher.paired = paired_in(self.pusher.directory.parent.parent, clock)
         self.notice_actions = NoticeActions(self.pusher.directory, notices, clock, self._acted)
         actions = {**self.notice_actions.actions(), PUSH_OFF: signed_out(self.pusher)}
         self.actions = DeviceActions(self.pusher, lambda: self.push_feature(), clock, actions)  # noqa: PLW0108
@@ -97,9 +102,35 @@ class DeviceActionPort(Notifications):
         else:
             clear()
 
-    def trust_paired(self, paired: Callable[[str, datetime], bool]) -> None:
+    def trust_paired(self, paired: StillPaired) -> None:
         """Learn whether a paired device still stands, from the web head (ADR 0181)."""
-        self.actions.paired = paired
+        self.actions.paired = self.pusher.paired = paired
+
+    def sync_push(self) -> None:
+        """Bring the relay in line, and say so when a device's pushes ended because it isn't paired any more."""
+        for device in self.pusher.sync():
+            self.emit(
+                NoticeKind.DOCTOR,
+                f"{device.name} gets no more push notices",
+                "It isn't paired with this computer any more. If you still use it, open Heinzel on it and pair it "
+                "again; its push notices then come back.",
+                route="/settings",
+                command="hz system notify push",
+                key=f"push-ended:{device.device}",
+            )
+
+    def device_unpaired(self, *, last: bool = False) -> list[str]:
+        """End the pushes of the devices just unpaired, here and at the relay; the names of those linked to none.
+
+        With `last`, nothing is paired any more, so a registration that names no paired device ends too.
+        """
+        try:
+            self.pusher.forget_ended(unlinked=last)
+            self.pusher.sync()
+            return [device.name for device in self.pusher.pushable() if device.parent is None]
+        except Exception as exc:  # noqa: BLE001 - the device is unpaired; whoever sends next asks again
+            log_event(_EVENTS, "notify.push.unavailable", level=logging.WARNING, problem=type(exc).__name__)
+            return []
 
     def add_device_action(
         self,

@@ -302,7 +302,7 @@ def _without_release_candidate(text: str) -> str:
     """Keep owner-Core candidate selection and source proof out of independent plugin CI."""
     # A plugin's suite fits one Linux cell; only the core outgrew it and shards by level.
     text = re.sub(
-        r"\n {8}# One shard per level on Linux too:.*?\n {8}levels: \[unit, integration\]",
+        r"\n {8}# One shard per level on Linux too:.*?\n {8}levels: \[unit, integration-1[^\n]*\]",
         "",
         text,
         flags=re.DOTALL,
@@ -317,11 +317,8 @@ def _without_release_candidate(text: str) -> str:
         text,
     )
     text = text.replace(
-        "    # Integration runs four 420-second sessions, lanes cut by measured cost (9-12 min together on main); "
-        "macOS unit allows\n    # 660 seconds plus reporting and setup. A macOS integration cell needs its Debug app "
-        "build, one session at its budget\n    # and the other at its p95 (tests/fixtures/ci/macos_sessions.toml).\n"
-        "    timeout-minutes: ${{ contains(matrix.os, 'macos') && matrix.levels == 'integration' && 17 || "
-        "(matrix.levels == 'integration' || (contains(matrix.os, 'macos') && matrix.levels == 'unit')) && 15 || 10 }}",
+        "    timeout-minutes: 10 # setup (1 min), then one session of at most 420 s: the unit level or one integration "
+        "lane",
         "    timeout-minutes: 10",
     )
     # Core's measured macOS e2e budget (tests/fixtures/ci/macos_sessions.toml); a plugin's suite keeps 15 minutes.
@@ -344,7 +341,7 @@ def _without_core_node_selection(text: str) -> str:
     """Keep independent plugin Python lanes and their existing dependency groups unchanged."""
     text = text.replace(
         "      # Unit-bearing cells need locked Node; integration-only dependency groups stay unchanged.\n"
-        "      CI_NODE_GROUP_ARGUMENT: ${{ matrix.levels != 'integration' && '--group=build' || '' }}\n",
+        "      CI_NODE_GROUP_ARGUMENT: ${{ matrix.levels == 'unit' && '--group=build' || '' }}\n",
         "",
     )
     text = text.replace(' ${CI_NODE_GROUP_ARGUMENT:+"$CI_NODE_GROUP_ARGUMENT"}', "")
@@ -679,6 +676,8 @@ def pyproject() -> str:
         'no deadline or selection change.",\n',
         "",
     )
+    # Core's own rule for a new test's cost (heinzel.testing): a plugin may write against an older release without it.
+    tools = re.sub(r"\nhz_cheap_tests = [^\n]*", "", tools)
     tools = re.sub(r' {4}"macos_specific: [^\n]*\n', "", tools)  # the core's notifier, launchd service and Finder tests
     tools = re.sub(r'\nextend-exclude = \["template", "plugins"[^\]]*\][^\n]*', "", tools)
     tools = tools.replace(

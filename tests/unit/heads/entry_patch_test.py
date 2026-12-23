@@ -1,5 +1,6 @@
 """Moved head entry points still resolve their historical facade hooks at call time (refactor K6, K7)."""
 
+import contextlib
 import inspect
 import os
 import sys
@@ -12,6 +13,7 @@ import pytest
 from heinzel.heads import api, cli
 from heinzel.heads.api import _serve as api_serve
 from heinzel.heads.cli import _main as cli_main
+from heinzel.kernel import Config
 
 pytestmark = pytest.mark.unit
 
@@ -20,6 +22,7 @@ class _Kernel:
     """Just enough of a booted kernel for the serve paths: settings and a recording resolver."""
 
     def __init__(self, directory: Path) -> None:
+        self.config = Config.empty()
         self.settings = SimpleNamespace(
             api_allowed_hosts=("fixture.host",), state_dir=directory / "state", activity_sampling=False
         )
@@ -108,7 +111,7 @@ def test_cli_main_reports_configuration_errors_through_facade_hooks(monkeypatch)
         raise cli.HeinzelError(message)
 
     monkeypatch.setattr(cli, "boot", broken)
-    monkeypatch.setattr(cli, "err_console", SimpleNamespace(print=printed.append))
+    monkeypatch.setattr(cli, "err_console", SimpleNamespace(print=lambda text, **_: printed.append(text)))
     monkeypatch.setattr(cli, "message", lambda title, text: f"{title}|{text}")
     monkeypatch.setattr(cli, "EX_CONFIG", 99)
     with pytest.raises(SystemExit):
@@ -606,8 +609,8 @@ def test_web_serve_resolves_every_lifecycle_hook_and_hands_over_on_restart(monke
             restart_hook[0]()
 
     class Publication:
-        def __init__(self, state, *args, register_bridge, check_schedule, web_origins):
-            seen.append(("publication", state.name, args[4]))
+        def __init__(self, state, *args, register_bridge, check_schedule, new_url, web_origins):
+            seen.append(("publication", state.name, args[4](), new_url()))
             self.check_schedule = check_schedule  # read only when the control socket is asked
 
         def publish(self, announce, *, browser):
@@ -624,6 +627,9 @@ def test_web_serve_resolves_every_lifecycle_hook_and_hands_over_on_restart(monke
     )
     monkeypatch.setattr(web, "build", lambda kernel, **kwargs: seen.append(("build", kwargs["restart"])) or app)
     monkeypatch.setattr(web, "stopping_server", lambda config, stopping: Server())
+    monkeypatch.setattr(
+        web, "ending_unused", lambda kernel, access, sessions: contextlib.nullcontext()
+    )  # it looks every hour
     monkeypatch.setattr(web, "session_url", lambda port, token, base: f"fixture-url:{base}")
     monkeypatch.setattr(
         web,
@@ -640,7 +646,7 @@ def test_web_serve_resolves_every_lifecycle_hook_and_hands_over_on_restart(monke
     web.serve(kernel, static=None, base="b", execute=lambda *args: executed.append(args))
     assert seen == [
         ("build", "restart-server"),
-        ("publication", "ui", "fixture-url:b"),
+        ("publication", "ui", "fixture-url:b", "fixture-url:b"),
         ("publish", True),
         "updater-start",
         ("run", True),

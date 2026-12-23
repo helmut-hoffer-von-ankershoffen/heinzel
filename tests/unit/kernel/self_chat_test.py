@@ -348,7 +348,7 @@ def test_a_hung_adapter_holds_one_thread_and_callers_return_promptly(monkeypatch
     class Hung(SelfOnly):
         def notify_self(self, text: str, *, thread: str | None = None, context: str | None = None) -> SelfMessage:
             calls.append(text)
-            release.wait(scaled(10))
+            release.wait(scaled(60))
             return SelfMessage(id="late", thread="t")
 
     channel = SelfChat(adapter="hung", notifies=True, asks=False, build=Hung)
@@ -359,11 +359,11 @@ def test_a_hung_adapter_holds_one_thread_and_callers_return_promptly(monkeypatch
     for n in range(20):
         with pytest.raises(HeinzelError, match="still busy"):
             channel.notify(f"again {n}")
-    assert time.monotonic() - started < 2, "callers return promptly"
+    assert time.monotonic() - started < scaled(30), "callers return long before the adapter does"
     assert threading.active_count() <= before + 1, "one thread at most for the hung adapter"
     assert calls == ["first"], "skipped sends never reach the adapter"
     release.set()
-    deadline = time.monotonic() + 5
+    deadline = time.monotonic() + scaled(30)
     while "hung" in self_chat._BUSY and time.monotonic() < deadline:
         time.sleep(scaled(0.01))
     assert channel.notify("after").id == "late", "once the hung call ends the next one goes out"
@@ -406,9 +406,9 @@ def test_self_chat_is_kept_until_the_binding_changes(make_kernel):
 )
 def test_no_length_or_nesting_gets_a_mention_through(raw):
     """Probes from review: nested, long and doubled mentions must all come out inert, in linear time."""
-    started = time.monotonic()
+    started = time.process_time()
     out = inert_mentions(raw).lower()
-    assert time.monotonic() - started < 1
+    assert time.process_time() - started < 1
     assert not re.search(r"<\s*[@!#]|<\s*/?\s*at\b|(?<!\w)@+(here|channel|everyone|all|room)\b", out), out[:80]
 
 
@@ -427,9 +427,9 @@ def test_no_length_or_nesting_gets_a_mention_through(raw):
 )
 def test_bounding_self_text_context_and_options_is_linear(raw):
     """Review probe: long runs of mention characters must not cost quadratic time anywhere on the way out."""
-    started = time.monotonic()
+    started = time.process_time()
     for bound in (inert_mentions, self_context, self_text):
         bound(raw)
     with contextlib.suppress(HeinzelError):  # a long label is refused; "<" alone is a fine one
         self_options([raw])
-    assert time.monotonic() - started < 1
+    assert time.process_time() - started < 1

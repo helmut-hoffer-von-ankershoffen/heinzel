@@ -5,7 +5,7 @@ name: Publish
 
 on:
   push:
-    tags: ["v*"]
+    tags: ["v*", "!v*.dev*"] # a build X.Y.Z.devN of the channel Dev is published by dev-build.yml
   workflow_call:
     inputs:
       tag:
@@ -45,6 +45,8 @@ jobs:
     outputs:
       promoted: ${{ steps.promote.outputs.promoted }}
       reviewed: ${{ steps.signing-source.outputs.commit }}
+      # `candidate` when this is a candidate's own tag run (scripts/release_stage.py), else empty.
+      stage: ${{ steps.signing-source.outputs.stage }}
       # Empty unless the candidate passed on a rerun of its failed jobs (scripts/release_latest.py provenance).
       candidate_provenance: ${{ steps.signing-source.outputs.candidate_provenance }}
     env:
@@ -67,6 +69,7 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
           HEINZEL_MAC_CANDIDATE_RUN: ${{ vars.HEINZEL_MAC_CANDIDATE_RUN }}
+          RELEASE_CHANNELS: ${{ vars.RELEASE_CHANNELS }}
         run: make desktop-swift-admit-release
       - id: promote
         name: Find, verify and rebind the candidate's apps (falls back to building them)
@@ -546,11 +549,11 @@ jobs:
       - name: Bind the optional release-chain acceptance requirement
         id: latest
         # A candidate cut on its release branch runs Publish at its own tag: it has no release PR to bind, and as a
-        # pre-release it is never Latest (the release step ignores this output for any rc). Every other run binds as
+        # pre-release it is never Latest (the release step ignores this output for it). Every other run binds as
         # before; a final's run from Release tag is a workflow_call, whose ref is main.
         if: >-
           ${{ github.repository == 'helmut-hoffer-von-ankershoffen/heinzel' &&
-              !(github.event_name == 'push' && startsWith(github.ref, 'refs/tags/v') && contains(github.ref_name, 'rc')) }}
+              !(github.event_name == 'push' && startsWith(github.ref, 'refs/tags/v') && needs.promote.outputs.stage == 'candidate') }}
         env:
           GH_TOKEN: ${{ github.token }}
           SOURCE_COMMIT: ${{ steps.source.outputs.commit }}
@@ -639,17 +642,18 @@ jobs:
           GH_TOKEN: ${{ github.token }}
           BUNDLE: ${{ steps.attest-first.outputs.bundle-path || steps.attest.outputs.bundle-path }}
           DEFER_LATEST: ${{ steps.latest.outputs.defer_latest }}
+          STAGE: ${{ needs.promote.outputs.stage }}
         run: |
           cp "$BUNDLE" "dist/provenance.sigstore.json"
           # The bundles' DSSE envelopes are the signed in-toto SLSA provenance on its own, the format OpenSSF
           # Scorecard (Signed-Releases) and SLSA verifiers look for as *.intoto.jsonl.
           jq -c .dsseEnvelope "$BUNDLE" > "dist/provenance.intoto.jsonl"
-          # A release candidate vX.Y.ZrcN is a GitHub pre-release and never Latest, in every repository, on create AND
-          # on publish: stable clients follow Latest. The source check above (pypi_release.py checkout) already refused
-          # any other tag; any "rc" here errs toward pre-release, never toward Latest.
+          # A candidate is a GitHub pre-release and never Latest, in every repository, on create AND on publish: stable
+          # clients follow Latest. The admission says it is one, also under a plain number; besides, any "rc" in the
+          # tag errs toward pre-release (the plugins' candidates have no admission), never toward Latest.
           latest=()
-          case "$TAG" in
-            *rc*) latest=(--prerelease --latest=false) ;;
+          case "$STAGE:$TAG" in
+            candidate:* | *rc*) latest=(--prerelease --latest=false) ;;
             *)
               if [ "$GITHUB_REPOSITORY" = helmut-hoffer-von-ankershoffen/heinzel ]; then
                 case "$DEFER_LATEST" in
@@ -677,15 +681,15 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: gh api --method POST "repos/$GITHUB_REPOSITORY/dispatches" -f event_type=core-release-published
 
-  # A candidate cut on release/vX.Y.ZrcN (candidate.yml) runs Publish at its own tag, so no Release tag run starts its
+  # A candidate cut on its release branch (candidate.yml) runs Publish at its own tag, so no Release tag run starts its
   # tail: this job does, as Release tag does after its Publish (ADR 0172). A final never gets here: it is published by
   # Release tag at main (workflow_call, whose ref is main), and a final's own tag run is refused before signing.
   tail:
     name: Start the release tail of the candidate
-    needs: publish
+    needs: [promote, publish]
     if: >-
       ${{ !cancelled() && github.repository == 'helmut-hoffer-von-ankershoffen/heinzel' &&
-          github.event_name == 'push' && startsWith(github.ref, 'refs/tags/v') && contains(github.ref_name, 'rc') &&
+          github.event_name == 'push' && startsWith(github.ref, 'refs/tags/v') && needs.promote.outputs.stage == 'candidate' &&
           needs.publish.result == 'success' }}
     runs-on: ubuntu-24.04
     timeout-minutes: 5
@@ -706,9 +710,10 @@ jobs:
           test "$(git rev-parse HEAD)" = "$GITHUB_SHA" # the tooling below is this run's own commit
           python3 -I scripts/pypi_release.py checkout "$TAG" > /dev/null # the one release source check (ADR 0114)
       - name: Only a candidate's own tag run
+        env:
+          STAGE: ${{ needs.promote.outputs.stage }} # by the admission; the source check above judged the tag itself
         run: |
-          shopt -s extglob # shape only: the source check above is the one place that judges the release rule
-          [[ "$GITHUB_REF" == "refs/tags/$TAG" && "$TAG" == v+([0-9]).+([0-9]).+([0-9])rc[1-9]*([0-9]) ]] \
+          [[ "$GITHUB_REF" == "refs/tags/$TAG" && "$STAGE" == candidate ]] \
             || { echo "error: $GITHUB_REF is no release candidate tag run" >&2; exit 1; }
       - name: Hold gate
         env:

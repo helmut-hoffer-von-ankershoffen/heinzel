@@ -27,6 +27,7 @@ import { DaemonSettings } from "./DaemonSettings";
 import { FROM_CLAUDE, FromClaudeSection } from "./FromClaudeSection";
 import { McpSettings } from "./McpSettings";
 import { ModuleHeader, PluginsSection } from "./PluginsSection";
+import { ProjectFileNotice } from "./ProjectFileNotice";
 import { pendingSettings, usePendingSettings } from "./pendingSettings";
 import { Row, Switch } from "./SettingControls";
 import { pendingSentence, SettingsRestartBar } from "./SettingsRestartBar";
@@ -103,14 +104,17 @@ export function SettingsDialog({ section, initialQuery, onSection, onClose }: Pr
         </header>
         <Loaded query={config}>
           {(report) => (
-            <Body
-              report={report}
-              query={query}
-              setQuery={setQuery}
-              searchRef={searchRef}
-              section={section}
-              onSection={onSection}
-            />
+            <>
+              <ProjectFileNotice report={report} />
+              <Body
+                report={report}
+                query={query}
+                setQuery={setQuery}
+                searchRef={searchRef}
+                section={section}
+                onSection={onSection}
+              />
+            </>
           )}
         </Loaded>
         {asking && <hr className="shrink-0 border-border" />}
@@ -319,7 +323,7 @@ function Body({ report, query, setQuery, searchRef, section, onSection }: BodyPr
               </section>
             )}
             {(matching.length > 0 || pageHits.length === 0) && (
-              <Sections settings={matching} heading={t("settings.results")} />
+              <Sections settings={matching} heading={t("settings.results")} empty={t("settings.none")} />
             )}
           </>
         ) : current === PLUGINS ? (
@@ -415,19 +419,22 @@ function Sections({
   heading,
   summary,
   header,
+  empty = t("settings.nothingHere"),
 }: {
   settings: SchemaSettingInfo[];
   heading: string;
   summary?: string;
   /** The module's header line (name, kinds, provenance); without it, the heading alone. */
   header?: ReactNode;
+  /** What an empty list says: a page without settings is not a search without matches. */
+  empty?: string;
 }) {
   const sections = [...new Set(settings.map((setting) => setting.section))];
   return (
     <>
       {header ?? <h3 className="mb-2 text-ui font-medium">{heading}</h3>}
       {summary && <p className="-mt-1 mb-2 text-sm text-muted-foreground">{summary}</p>}
-      {settings.length === 0 && <p className="text-sm text-muted-foreground">{t("settings.none")}</p>}
+      {settings.length === 0 && <p className="text-sm text-muted-foreground">{empty}</p>}
       {sections.map((section) => {
         const sectionTitle = settings.find((setting) => setting.section === section)?.section_title;
         // Some modules use their TOML section path (for example `[system.runner]`) as a placeholder title.
@@ -550,8 +557,11 @@ function Files({ report }: { report: SchemaConfigReport }) {
         {report.files.map((file) => {
           const scope = file.scope;
           return (
-            <li key={file.path} className="flex items-center gap-4 border-b border-border/70 py-3 last:border-b-0">
-              <div className="min-w-0 flex-1">
+            <li
+              key={file.path}
+              className="flex flex-wrap items-center gap-x-4 gap-y-2 border-b border-border/70 py-3 last:border-b-0"
+            >
+              <div className="min-w-0 flex-1 max-sm:basis-full">
                 <p className="text-ui capitalize">{scope}</p>
                 <code className="font-mono text-xs break-all text-muted-foreground">{file.path}</code>
               </div>

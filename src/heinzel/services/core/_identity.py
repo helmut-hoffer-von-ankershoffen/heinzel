@@ -152,8 +152,11 @@ class CurrentUser:
                     os.close(lock)
             finally:
                 os.close(folder)
-        except OSError:
-            msg = "The installation identity cannot be opened safely; check its private state directory"
+        except OSError as exc:
+            msg = (
+                f"The installation identity cannot be opened safely: {exc.strerror}. hz's state folder (HZ_STATE_DIR) "
+                "must be yours, and only you may open and write it"
+            )
             raise HeinzelError(msg) from None
 
     @staticmethod

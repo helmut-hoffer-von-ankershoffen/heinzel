@@ -71,9 +71,9 @@ can see what feeds the Friday report. [Explore the ACME team stack →](https://
 
 **Meet the Heinzelmännchen.** In the web app each one shows what it is up to: **working** on a draft, **thinking** it
 over, **waiting for you** to approve, **asleep** when there is nothing to do, **blocked** until you fix something,
-**done** with a happy smile. In `hz` the three of them greet you, walks along during long work and marks a finished line.
-They are garnish, never a replacement for words: `hz system config set hz.playful false` (or Settings → General) turns
-them all off, and they stay away from JSON, pipes, CI and `NO_COLOR` anyway.
+**done** with a happy smile. In `hz` three of them greet you, a walking one keeps you company during long
+work and a small one marks a finished line. They are garnish, never a replacement for words: `hz system config set hz.playful false` (or search for
+`playful` in Settings) turns them all off, and they stay away from JSON, pipes, CI and `NO_COLOR` anyway.
 
 **What you can do today:**
 
@@ -128,29 +128,8 @@ services (and, on Apple silicon Macs, the desktop app) to install, and opens Hei
 asks nothing, skips the desktop app (add `--yes` to install it) and opens the workspace in the foreground. Later runs
 open the installed app. **Ctrl-C** stops the foreground session; background operation stays optional.
 
-<details>
-<summary>Install details, updates and recovery</summary>
-
-The fresh standard-app installation requires a uv-managed Python: it overrides uv's configured Python preference
-and ignores `UV_PYTHON` for that installation step. Remove system-only `UV_NO_MANAGED_PYTHON` or
-`UV_PYTHON_PREFERENCE` environment settings before installing. If Python downloads are disabled, first install a
-compatible uv-managed Python. Refreshes keep the app's verified existing interpreter.
-On Linux, standard installation needs an accessible systemd user manager in your user session.
-When Git or the GitHub CLI is missing, the installer installs it with Homebrew on macOS if Homebrew is there, and
-explains the steps otherwise and on Linux; installing `gh` never signs you in (see [the install guide](docs/guides/install.md#tools-the-app-uses)).
-For a minimal core with no plugins use
-`uv tool install heinzel`. The installer selects the newest published standard app and verifies its artifacts;
-`hz system update` then moves core to the latest PyPI
-release in place, keeping plugins (`--source <spec>` moves to another source or ref). It follows releases
-(`--channel main` or setting `update_channel` for the newest commit of `main`); pinned to another branch or a commit,
-it says which `--source` moves it. Updates and plugin changes verify the current uv receipt and its linked entrypoints
-before selecting the tool and executable directories. If entrypoints are copied, missing or cannot be verified, use
-uv directly with the intended tool and executable directories explicitly selected. An unresolved symlink in the
-executable directory stops these changes until it is repaired; recovery may reuse an unchanged link verified for the
-original tool. This preflight cannot prevent another process from changing the directory between the check and uv's write.
-Shell completion: `hz --install-completion`.
-
-</details>
+Details are in the [installation guide](docs/guides/install.md): the background services, updates and channels, the
+tools the app uses, and recovery.
 
 **From Claude Code**, add the plugin and let `/hz-init` do everything — install, plugins, configuration, agent
 skills:
@@ -203,7 +182,7 @@ hz system changelog --newer    # what the releases newer than yours bring, befor
 hz system config show          # configuration files, settings in effect, their environment variables
 hz system config set hz.log_level INFO
 hz system release              # is there a newer release? (asks GitHub now; hz checks hourly on its own)
-hz system update               # show the plan and ask, then update hz, every plugin and the desktop app
+hz system update               # update hz, every plugin and the desktop app, without questions (--preview: only the plan)
 hz system config set hz.auto_update false  # stop the running web app updating hz and plugins by itself
 hz system agent install               # install the skills for coding agents
 ```
@@ -256,28 +235,8 @@ that says what it may cost before it runs. Modules can also advertise jobs that
 `hz system daemon install` runs in the background on a schedule, under launchd or systemd, with your
 rights; `hz system daemon pause` and `uninstall` stop them (see [SECURITY.md](SECURITY.md)).
 
-In **Settings → This computer → Web server**, choose **Restart web server** and confirm to restart the server
-connected to that window, keeping its profile and address. The page keeps your open work and reconnects automatically;
-it confirms success only after a replacement server answers. An unfinished installation change must complete or recover first.
-
-`hz ui` shows its command help. Use `hz ui serve` to run the web server in the foreground; **Ctrl-C** stops it.
-`hz ui open` opens the owned installed web service, or runs in the foreground when none is installed.
-
-For availability after login, run `hz ui install --port 8737`. No preview setting is required.
-`hz ui status` distinguishes a loaded service from a ready web server. `hz ui restart` keeps its session through a
-normal restart; `hz ui uninstall` removes only its web login service and keeps data and paired devices. Scheduled
-Heinzels and Tailscale sharing remain separate choices. An existing foreground server must be stopped before
-installing on its port. After an interrupted update, startup may refuse until supported recovery repairs it;
-status does not call that ready. The service retains the selected configuration files and storage roots. Put
-behavior settings in those files; installation refuses process-only `HZ_*` overrides. Reinstall to change profiles.
-
-In an interactive terminal, bare `uvx heinzel@latest` offers independent choices: the desktop app (Apple silicon Macs only), the
-scheduled daemon, web server after login and native notifier. Each defaults to **Yes** and runs only after the persistent standard app
-has been verified. First interactive setup asks for missing name, team name and genuinely required profile fields
-through normal configuration, preserving existing values. Setup is complete only when system health is green. Answer **No** to leave that choice unchanged. Help, explicit commands, machine-readable calls
-and noninteractive use never prompt or select services automatically; without a terminal the bare command still
-opens the workspace in the foreground, and `--yes` also installs the services and the desktop app. Native notification support and OS permission
-are reported separately; an installed notifier does not prove a visible notification.
+`hz ui open` opens the web app on localhost. How to keep it running after login, restart it and recover it:
+[the web server and the background service](docs/guides/install.md#the-web-server-and-the-background-service).
 
 Built in today:
 
@@ -345,17 +304,19 @@ A minimal core installation includes no plugins.
 | [heinzel-google](https://github.com/helmut-hoffer-von-ankershoffen/heinzel-plugins/tree/main/plugins/heinzel-google) | Google Docs, Sheets, Drive, Calendar and Gmail through the Google Workspace CLI: the `documents`, `calendar` and `mail` capabilities | `hz system plugin add google --confirm` |
 | [heinzel-zoom](https://github.com/helmut-hoffer-von-ankershoffen/heinzel-plugins/tree/main/plugins/heinzel-zoom) | Meetings from Zoom's meeting-summary emails, read through the bound `mail` adapter: the `meetings` capability | `hz system plugin add zoom --confirm` |
 
-Slack adapters are planned as first-party plugins too.
+### More first-party plugins
 
-### Community plugins
-
-Weather and the Example reference plugin live in heinzel-plugins too. Each is independently tested against a built
-core artifact:
+These live in heinzel-plugins too, but the standard installation does not include them. Weather and Example are for
+everyone and for plugin authors. Slack, Issues and Sm are for the groups named in the table. Each has its own tests and
+releases:
 
 | Plugin | What it does | Install |
 | --- | --- | --- |
 | [heinzel-weather](https://github.com/helmut-hoffer-von-ankershoffen/heinzel-plugins/tree/main/plugins/heinzel-weather) | Weather from Open-Meteo, with no key: footer item, page, Today widget, notices and a dressed-for-the-weather avatar | `hz system plugin add weather --confirm` |
 | [heinzel-example](https://github.com/helmut-hoffer-von-ankershoffen/heinzel-plugins/tree/main/plugins/heinzel-example) | How a plugin is built: the template's example | `hz system plugin add example --confirm` |
+| [heinzel-slack](https://github.com/helmut-hoffer-von-ankershoffen/heinzel-plugins/tree/main/plugins/heinzel-slack) | For teams that use Slack: an extra place for notices, and for a draft with Approve and Decline. Still in development | `hz system plugin add slack --confirm` |
+| [heinzel-issues](https://github.com/helmut-hoffer-von-ankershoffen/heinzel-plugins/tree/main/plugins/heinzel-issues) | For the maintainers of Heinzel itself: report a problem and see where it stands. Needs a Beads tracker you can write to | `hz system plugin add issues --confirm` |
+| [heinzel-sm](https://github.com/helmut-hoffer-von-ankershoffen/heinzel-plugins/tree/main/plugins/heinzel-sm) | For developers who ship Heinzel with steuermaschine: releases, merge queue and CI runners on Today | `hz system plugin add sm --confirm` |
 
 Company plugins live in their own `heinzel-*` repositories, scaffolded with `hz system plugin new`.
 
@@ -378,8 +339,8 @@ reference: [docs/HEINZELMAENNCHEN.md](docs/HEINZELMAENNCHEN.md). Decisions: [ADR
 
 Settings come from, lowest precedence first: defaults, the site file, your user file
 (`~/Library/Application Support/hz/config.toml` on macOS, `~/.config/hz/config.toml` on Linux; `HZ_CONFIG_HOME`
-moves it), the nearest `hz.toml` in the working directory or above (share it in a team repository), the file in
-`$HZ_CONFIG`, and environment variables.
+moves it), the nearest `hz.toml` in the working directory or above (share it in a team repository; it sets only what
+[the reference](docs/CONFIGURATION.md) allows a project), the file in `$HZ_CONFIG`, and environment variables.
 
 ```toml
 [hz]
@@ -391,7 +352,7 @@ greeting = "Moin"
 ```
 
 Joining a team is one line, the same for everyone, posted in its chat. It finds out who you are from your `gh` and
-`gws` logins, joins the team and sets up what is missing (`hz join` prints the line for the next person):
+`gws` logins, joins the team and sets up what is missing. At the end `hz join` prints the same line for the next person:
 
 ```bash
 uvx heinzel@latest join <team repository>

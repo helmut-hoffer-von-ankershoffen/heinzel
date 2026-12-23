@@ -36,6 +36,8 @@ GATED = {
     ("release-tail.yml", "publish"): "tail",
     ("release-tail.yml", "gate-acceptance"): "acceptance",
     ("release-tail.yml", "verdict"): "verdict",
+    ("promote.yml", "promote"): "verdict",
+    ("promote.yml", "finish"): "pypi",
     ("release-ios.yml", "testflight"): "ios",
     ("release-rerun.yml", "rerun"): "rerun",
 }
@@ -85,12 +87,18 @@ def test_ios_starts_on_the_published_release_beside_the_tail_with_no_edge_to_or_
     assert main_dispatch in tail["publish"]["if"]
     # A release candidate's iOS build is `sm release ios` on the Mini (9z155).
     assert ios["if"] == f"{main_dispatch} && vars.HEINZEL_IOS_TESTFLIGHT == 'true' && !contains(inputs.version, 'rc')"
-    guard, dispatch = (str(step["run"]) for step in ios["steps"])
-    publish_guard = next(str(s["run"]) for s in tail["publish"]["steps"] if s.get("name") == ios["steps"][0]["name"])
+    checkout, *steps = ios["steps"]
+    assert checkout["with"] == {"persist-credentials": False}
+    guard, dispatch = (str(step["run"]) for step in steps)
+    publish_guard = next(str(s["run"]) for s in tail["publish"]["steps"] if s.get("name") == steps[0]["name"])
     assert guard == publish_guard  # the published release, checked before the dispatch
     assert "artifact-manifest.json" in guard
     assert "select(.isDraft == false) | .assets[].name" in guard  # a draft is not a published release
-    assert dispatch == 'gh workflow run release-ios.yml -R "$GITHUB_REPOSITORY" --ref main -f version="$VERSION"'
+    stage, only_a_release, start = dispatch.splitlines()
+    assert stage == 'stage="$(python3 -I scripts/release_stage.py github "v$VERSION")"'
+    assert only_a_release.startswith('if [ "$stage" != release ]; then ')
+    assert only_a_release.endswith("exit 0; fi")
+    assert start == 'gh workflow run release-ios.yml -R "$GITHUB_REPOSITORY" --ref main -f version="$VERSION"'
 
 
 @pytest.mark.parametrize(
@@ -322,7 +330,7 @@ def _load_pypi_release():
 PYPI_RELEASE = _load_pypi_release()
 
 
-def _publish_release(tmp_path, tag, *, repository="helmut-hoffer-von-ankershoffen/heinzel", defer="false"):
+def _publish_release(tmp_path, tag, *, repository="helmut-hoffer-von-ankershoffen/heinzel", defer="false", stage=""):
     """Run publish.yml's real "Create the GitHub release" script with a fake gh; return its exit code and gh calls."""
     steps = yaml.safe_load((WORKFLOWS / "publish.yml").read_text(encoding="utf-8"))["jobs"]["publish"]["steps"]
     (script,) = [step["run"] for step in steps if step.get("name") == "Create the GitHub release"]
@@ -341,6 +349,7 @@ def _publish_release(tmp_path, tag, *, repository="helmut-hoffer-von-ankershoffe
         "TAG": tag,
         "GITHUB_REPOSITORY": repository,
         "DEFER_LATEST": defer,
+        "STAGE": stage,
         "BUNDLE": str(tmp_path / "bundle.json"),
         "RUNNER_TEMP": str(temp),
         "GH_LOG": str(log),
@@ -371,6 +380,14 @@ def test_publish_makes_an_rc_a_pre_release_never_latest_on_create_and_on_publish
         assert call.split()[-2:] == ["--prerelease", "--latest=false"]
 
 
+@pytest.mark.parametrize("defer", ["false", ""])
+def test_publish_makes_a_plain_candidate_a_pre_release_too(tmp_path, defer):
+    code, calls = _publish_release(tmp_path, "v0.9.100", defer=defer, stage="candidate")
+    assert code == 0
+    assert [call.split()[1] for call in calls] == ["create", "edit"]
+    assert all(call.split()[-2:] == ["--prerelease", "--latest=false"] for call in calls)
+
+
 @pytest.mark.parametrize(("defer", "flags"), [("false", []), ("true", ["--latest=false"])])
 def test_publish_keeps_a_final_as_today(tmp_path, defer, flags):
     code, calls = _publish_release(tmp_path, "v0.9.55", defer=defer)
@@ -399,52 +416,92 @@ def _tail():
     return yaml.safe_load((WORKFLOWS / "release-tail.yml").read_text(encoding="utf-8"))["jobs"]
 
 
+STAGE_GH = """#!/bin/sh
+sha=$(printf 'a%.0s' $(seq 40))
+case "$*" in
+  *releases/tags/v0.9.100) echo '{"tag_name": "v0.9.100", "draft": false, "prerelease": true, "assets": []}' ;;
+  *releases/tags/v*rc*) echo "{\\"tag_name\\": \\"${2##*/}\\", \\"draft\\": false, \\"prerelease\\": true}" ;;
+  *releases/tags/*) echo "{\\"tag_name\\": \\"${2##*/}\\", \\"draft\\": false, \\"prerelease\\": false}" ;;
+  */git/ref/tags/*) object="{\\"type\\": \\"commit\\", \\"sha\\": \\"$sha\\"}"
+    echo "{\\"ref\\": \\"refs/tags/${2##*/}\\", \\"object\\": $object}" ;;
+  */branches/release/v0.9.100) echo "{\\"name\\": \\"release/v0.9.100\\", \\"commit\\": {\\"sha\\": \\"$sha\\"}}" ;;
+  */compare/*) if [ "$ON_MAIN" = yes ]; then echo '{"status": "ahead"}'; else echo '{"status": "diverged"}'; fi ;;
+  *) echo "HTTP 404" >&2; exit 1 ;;
+esac
+"""
+
+
 @pytest.mark.parametrize(
-    ("version", "rc"),
-    [("0.9.55", "false"), ("0.9.55rc1", "true"), ("0.9.55rc0", None), ("0.9.55-rc1", None), ("0.9.55rc", None)],
+    ("version", "on_main", "expected"),
+    [
+        ("0.9.55", "yes", ["candidate=false", "pypi=true"]),
+        ("0.9.55rc1", "no", ["candidate=true", "pypi=true"]),
+        ("0.9.100", "no", ["candidate=true", "pypi=false"]),  # built once under its plain number, not promoted yet
+        ("0.9.100", "yes", None),  # a release of main flagged as a pre-release
+        ("0.9.55", "no", None),  # a plain tag that is neither on main nor its branch's stamp
+        ("0.9.55rc0", "no", None),
+        ("0.9.55-rc1", "no", None),
+        ("0.9.55rc", "no", None),
+        ("0.9.55.dev3", "no", None),  # a build has no tail
+    ],
 )
-def test_the_tail_knows_an_rc_and_refuses_a_malformed_version(tmp_path, version, rc):
+def test_the_tail_knows_a_candidate_and_refuses_a_malformed_version(tmp_path, version, on_main, expected):
     (step,) = [step for step in _tail()["publish"]["steps"] if step.get("id") == "commit"]
     bin_dir = tmp_path / "bin"
     bin_dir.mkdir()
-    (bin_dir / "gh").write_text("#!/bin/sh\necho " + "a" * 40 + "\n")
+    (bin_dir / "gh").write_text(STAGE_GH)
     (bin_dir / "gh").chmod(0o755)
+    (bin_dir / "python3").symlink_to(sys.executable)
     output = tmp_path / "output"
     env = {
         "PATH": f"{bin_dir}:/usr/bin:/bin",
         "VERSION": version,
+        "ON_MAIN": on_main,
         "GITHUB_OUTPUT": str(output),
         "GITHUB_REPOSITORY": "o/r",
     }
     done = subprocess.run(
         ["bash", "-e", "-o", "pipefail", "-c", step["run"]],
-        cwd=tmp_path,
+        cwd=ROOT,
         env=env,
         capture_output=True,
         text=True,
         check=False,
         timeout=scaled(60),
     )
-    if rc is None:
+    if expected is None:
         assert done.returncode != 0
         assert not output.exists()
     else:
-        assert done.returncode == 0
-        assert output.read_text().splitlines()[0] == f"rc={rc}"
-    assert _tail()["publish"]["outputs"]["rc"] == "${{ steps.commit.outputs.rc }}"
+        assert done.returncode == 0, done.stderr
+        assert output.read_text().splitlines() == [*expected, "commit=" + "a" * 40]
+    assert _tail()["publish"]["outputs"]["candidate"] == "${{ steps.commit.outputs.candidate }}"
+
+
+def test_a_plain_candidate_stays_off_pypi_and_its_app_is_asked_for_as_a_pre_release():
+    steps = _tail()["publish"]["steps"]
+    pypi = [step for step in steps if "pypi" in str(step.get("run", "")) and "release_chain" not in step["run"]]
+    pypi = [step for step in pypi if step.get("id") != "commit"]
+    assert len(pypi) == 4  # the gate, the two records and the upload
+    assert all(step["if"] == "steps.commit.outputs.pypi == 'true'" for step in pypi)
+    (compose,) = [step for step in steps if step.get("id") == "compose"]
+    assert compose["env"]["PRERELEASE"] == "${{ steps.commit.outputs.pypi == 'false' && '-fprerelease=true' || '' }}"
+    assert '${PRERELEASE:+"$PRERELEASE"}' in compose["run"]
 
 
 def test_plugins_and_testflight_never_hear_of_an_rc_and_an_rc_is_proved_as_a_candidate():
     tail = _tail()
     (tell,) = [step for step in tail["verdict"]["steps"] if "notify-plugins" in str(step.get("run", ""))]
-    assert tell["if"].endswith("&& needs.publish.outputs.rc == 'false' }}")  # fail closed: only an explicit final
+    assert tell["if"].endswith(
+        "&& needs.publish.outputs.candidate == 'false' }}"
+    )  # fail closed: only an explicit final
     assert tail["ios"]["if"].endswith("&& !contains(inputs.version, 'rc')")
     given = tail["acceptance"]["with"]
     for key in ("candidate_wheel_url", "candidate_wheel_sha256", "candidate_profile_url"):
-        assert given[key].startswith("${{ needs.publish.outputs.rc == 'true' && "), key
+        assert given[key].startswith("${{ needs.publish.outputs.candidate == 'true' && "), key
     assert (
         given["candidate_profile_url"]
-        == "${{ needs.publish.outputs.rc == 'true' && needs.publish.outputs.profile_url || '' }}"
+        == "${{ needs.publish.outputs.candidate == 'true' && needs.publish.outputs.profile_url || '' }}"
     )
     assert tail["publish"]["outputs"]["profile_url"] == "${{ steps.snapshot.outputs.profile_url }}"
 

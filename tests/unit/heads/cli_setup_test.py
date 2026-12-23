@@ -228,7 +228,9 @@ def test_a_failing_step_is_reported_and_the_rest_still_run(make_kernel):
     results = Runner(kernel, prompter).run(steps(kernel), offer_skip=True)
     assert results[0] == StepResult(module="a", required=False, outcome=Outcome.FAILED, detail="no access")
     assert results[1].outcome is Outcome.FAILED
-    assert results[1].detail.startswith("RuntimeError: boom (a bug in the step")
+    assert results[1].detail.startswith("RuntimeError at heinzel.")
+    assert "(a bug in the step" in results[1].detail
+    assert "boom" not in results[1].detail
     assert exit_code(results) == 1
 
 
@@ -291,7 +293,7 @@ def test_setup_needs_a_terminal_on_stdin_and_stdout(monkeypatch, stdin, stdout, 
 @pytest.mark.parametrize(
     ("error", "detail"),
     [
-        (KeyError("zones"), "KeyError: 'zones' (a bug in the step"),
+        (KeyError("zones"), "KeyError at heinzel."),
         (PermissionError("config.toml is read-only"), "config.toml is read-only"),
     ],
 )
@@ -309,13 +311,19 @@ def test_lookup_and_file_errors_of_a_step_are_failures_not_crashes(make_kernel, 
     assert results[0].detail.startswith(detail)
 
 
-def test_invalid_settings_of_the_module_name_the_reset_command(monkeypatch, tmp_path):
+def test_invalid_settings_of_the_module_name_the_way_to_correct_them(monkeypatch, tmp_path):
     monkeypatch.setenv("HZ_CONFIG_HOME", str(tmp_path))
+    file = tmp_path / "config.toml"
+    file.write_text('[greet]\ngreeting = ["not", "text"]\n')
     invalid = Config(files=(), data={"greet": {"greeting": ["not", "text"]}})
     kernel = kernel_of(invalid, greet=(greet_module(), PLUGIN))
     result = Runner(kernel, ScriptedPrompter()).run(steps(kernel), offer_skip=True)[-1]
     assert result.outcome is Outcome.FAILED
-    assert "its configuration is invalid: GreetSettings greeting:" in result.detail
+    assert (
+        "its configuration is invalid: GreetSettings greeting. greet.greeting: Input should be a valid string."
+        in result.detail
+    )
+    assert f"Correct or delete greeting under [greet] in {file}." in result.detail
     assert result.detail.endswith("`hz system config unset greet.greeting` resets it, then run setup again")
 
 

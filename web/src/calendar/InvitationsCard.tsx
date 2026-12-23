@@ -34,7 +34,7 @@ function whenText(item: SchemaOpenInvitation, cards: MeetingCards): string {
   return `${word} ${clock(item.start * 1000, zone)} – ${clock(item.end * 1000, zone)} · ${span}`;
 }
 
-function Row({ item, cards }: { item: SchemaOpenInvitation; cards: MeetingCards }) {
+function Row({ item, cards, act }: { item: SchemaOpenInvitation; cards: MeetingCards; act: boolean }) {
   const soon = soonText(item.start * 1000, Date.parse(cards.now));
   const zone = cards.timezone ?? null;
   const link = httpsOnly(item.url);
@@ -50,9 +50,10 @@ function Row({ item, cards }: { item: SchemaOpenInvitation; cards: MeetingCards 
       {item.was && <p>{t("calendar.invite.moved", { from: clock(item.was * 1000, zone) })}</p>}
       <p className={item.day.kind === "overlaps" ? "text-warn" : undefined}>{dayText(item.day, zone)}</p>
       {item.repeats && <p className="text-muted-foreground">{t("calendar.invite.thisDate")}</p>}
-      {cards.answerable && (
+      {cards.answerable && act && (
         <AnswerButtons
           undo
+          zone={zone}
           event={{ id: item.event, title: titleOf(item.title), start, end, all_day: false, response: "pending" }}
         />
       )}
@@ -74,7 +75,8 @@ function Row({ item, cards }: { item: SchemaOpenInvitation; cards: MeetingCards 
   );
 }
 
-export function InvitationsCard({ cards }: { cards: MeetingCards }) {
+/** `act`: the cards are fresh, so an invitation can be answered from here. */
+export function InvitationsCard({ cards, act = true }: { cards: MeetingCards; act?: boolean }) {
   const [all, setAll] = useState(false);
   // The one that is asked about on a card of its own already is not asked twice.
   const items = (cards.invitations ?? []).filter((item) => item.event !== cards.asked?.event.id);
@@ -92,7 +94,7 @@ export function InvitationsCard({ cards }: { cards: MeetingCards }) {
       <div className="min-w-0 space-y-3 rounded-xl border border-dashed border-muted-foreground p-3 text-sm">
         <ul className="space-y-4">
           {(all ? items : items.slice(0, 1)).map((item) => (
-            <Row key={item.id} item={item} cards={cards} />
+            <Row key={item.id} item={item} cards={cards} act={act} />
           ))}
         </ul>
         {items.length > 1 && (

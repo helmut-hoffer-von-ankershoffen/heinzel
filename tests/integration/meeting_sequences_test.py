@@ -573,9 +573,10 @@ WORTH = _worth()
 CLICKED = -9
 
 
-def _click(world: World, name: str) -> None:
-    refused = name.startswith("Decline, ")
-    world.refuse = "the calendar said no" if refused else None
+def _click(world: World, name: str, *, unread: bool = False) -> None:
+    """`unread`: the meeting's calendar can't be read at the click, and no Decline goes out by what it said before."""
+    world.refuse = "the calendar said no" if name.startswith("Decline, ") else None
+    refused = world.refuse is not None or unread
     if name.startswith("Decline"):
         item = world.read()
         draft = _drafted(world, item, "decline")
@@ -659,7 +660,7 @@ def test_what_a_click_is_worth_against_the_calendar(
         world.read()
         world.failing = _failing(reads)
     world.now = at(CLICKED)
-    _click(world, click)
+    _click(world, click, unread="team" in world.failing)
     source, writes = _calendar_after(world, click, reads), Writes(mail=True, calendar=True)
     start = 20 if reads.startswith("moved") else 0
     found = []
@@ -683,16 +684,18 @@ def decline_twice(day: World) -> list[int]:
     item = day.read()
     draft = _drafted(day, item, "decline")
     first = day.act(item, "approve", draft=draft["id"])
-    again = first.json()
     day.refuse = None
-    second = day.act(again["object"], "approve", draft=again["draft"]["id"])
-    return [first.status_code, second.status_code]
+    again = day.act(first.json()["object"], "approve", draft=draft["id"])
+    item = day.read()
+    second = day.act(item, "approve", draft=_drafted(day, item, "decline")["id"])
+    return [first.status_code, again.status_code, second.status_code]
 
 
-def test_a_decline_the_calendar_refused_can_be_sent_again_at_once(day: World) -> None:
+def test_a_decline_the_calendar_refused_is_shown_again_before_it_goes_out(day: World) -> None:
+    """Nobody knows whether the calendar took it: the same button sends nothing more, a new preview does."""
     day.events = [_meeting("next", 0, 60)]
     day.now = at(-9)
-    assert decline_twice(day) == [502, 200]
+    assert decline_twice(day) == [502, 409, 200]
     assert day.declined == ["next"]
 
 
@@ -848,16 +851,16 @@ def test_of_the_calendars_only_what_the_countdown_needs_is_kept_for_the_owner(tw
     assert (item["next"]["title"], item["level"], item["also"]) == ("next", "full", None)
 
 
-def test_what_is_kept_is_gone_after_a_day_and_at_once_without_a_calendar(
+def test_what_is_kept_is_gone_after_twelve_hours_and_at_once_without_a_calendar(
     two: World, settings, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     path = _kept_file(settings)
     _read_and_kept(two)
     two.failing = {"work", "team"}
-    two.now = at(-31 + 24 * 60)
+    two.now = at(-31 + 12 * 60)
     two.read()
     assert path.exists()
-    two.now = at(-30 + 24 * 60)
+    two.now = at(-30 + 12 * 60)
     assert two.read() is None
     assert not path.exists()
     two.failing = set()
@@ -931,7 +934,9 @@ def test_a_meeting_from_an_old_read_says_so_wherever_it_is_shown(two: World) -> 
     since = at(-9).astimezone(ZoneInfo(zone) if zone else None)
     line = f"as of {since:%H:%M} \u00b7 Video call"
     assert body["object"]["next"]["where"] == body["coming"]["where"] == body["running"]["where"] == line
-    assert body["object"]["current"]["title"] == "current", "its place line is the next one's"
+    assert body["object"]["current"]["title"] == f"current \u00b7 as of {since:%H:%M}", (
+        "its place line is the next one's"
+    )
     draft = _drafted(two, body["object"], "late", minutes=5)
     assert "as of" not in draft["text"] + draft["subject"]
     assert all(line.endswith(f" (as of {since:%H:%M})") for line in _rings(two, -7, 1))
@@ -994,11 +999,15 @@ def test_guest_addresses_are_never_written_down_and_a_changed_list_is_not_writte
     whole = list(day.events)
     more = [*whole[0].attendees, Invitee(email="new@example.com")]
     day.events = [whole[0].model_copy(update={"attendees": more})]
-    assert day.act(day.read(), "approve", draft=draft["id"]).status_code == 409
-    assert day.mailed == []
+    again = day.act(day.read(), "approve", draft=draft["id"]).json()
+    assert (again["sent"], again["draft"]["to"], day.mailed) == (False, "2 guests", [])
     day.events = whole
-    assert day.act(day.read(), "approve", draft=draft["id"]).json()["sent"] is True
+    again = day.act(day.read(), "approve", draft=again["draft"]["id"]).json()
+    assert (again["sent"], again["draft"]["to"], day.mailed) == (False, "1 guest", [])
+    assert day.act(day.read(), "approve", draft=again["draft"]["id"]).json()["sent"] is True
     assert day.mailed[0][0] == ["other@example.com"]
+    for path in folder.iterdir():
+        assert b"other@example.com" not in path.read_bytes(), path.name
 
 
 def test_a_file_nobody_can_read_goes_with_the_next_read(two: World, settings) -> None:

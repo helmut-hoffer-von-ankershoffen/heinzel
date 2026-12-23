@@ -16,6 +16,7 @@ from pydantic import BaseModel, Field, ValidationError
 
 from heinzel import HeinzelError
 from heinzel.kernel import Kernel
+from heinzel.services.core._durable_state import load
 
 MAX_CALENDARS = 100
 MAX_ID = 1024
@@ -26,6 +27,13 @@ class Excluded(BaseModel):
     """What is stored: the calendar ids switched off, by the adapter that supplied them."""
 
     adapters: dict[str, list[Annotated[str, Field(min_length=1, max_length=MAX_ID)]]] = Field(default_factory=dict)
+
+
+class CalendarChosen(BaseModel):
+    """The calendars switched off for one adapter, as now kept."""
+
+    adapter: str = Field(description="The adapter whose calendar ids these are.")
+    excluded: list[str] = Field(description="Ids of the calendars that are not read; all others are.")
 
 
 class CalendarChoice:
@@ -47,16 +55,13 @@ class CalendarChoice:
         """Replace the calendars switched off for `adapter`; an empty list reads them all again.
 
         Raises:
-            HeinzelError: If the choice is too large or the file can't be written.
+            HeinzelError: If the choice is too large or the file can't be read or written.
         """
         ids = list(dict.fromkeys(excluded))
         if not adapter or len(ids) > MAX_CALENDARS or any(not i or len(i) > MAX_ID for i in ids):
             msg = "The calendar selection is invalid."
             raise HeinzelError(msg)
-        try:
-            stored = Excluded.model_validate_json(self._path.read_text(encoding="utf-8"))
-        except (OSError, ValidationError, ValueError):
-            stored = Excluded()
+        stored = load(self._path, "The calendar selection", Excluded.model_validate_json, Excluded)
         if ids:
             stored.adapters[adapter] = ids
         else:

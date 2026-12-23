@@ -332,9 +332,7 @@ def render_run(result: RunResult) -> RenderableType:
         return Text("")
     agent = rendered.agent
     cost = f", {agent.usage.cost_usd} USD" if agent.usage.cost_usd is not None else ""
-    awaiting = (
-        f"\nAwaiting approval (hz inbox, not built yet): {', '.join(rendered.awaiting)}" if rendered.awaiting else ""
-    )
+    awaiting = f"\nMeant for, not published: {', '.join(rendered.awaiting)}" if rendered.awaiting else ""
     note = f"\n{result.note}" if result.note else ""
     return Text(
         f"Drafted {rendered.contract}: {rendered.draft}\n"

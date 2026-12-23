@@ -11,7 +11,7 @@ from pathlib import Path
 import pytest
 import yaml
 
-from heinzel.testing import scaled
+from heinzel.testing import process_hang, scaled
 
 pytestmark = pytest.mark.unit
 ROOT = Path(__file__).resolve().parents[2]
@@ -316,11 +316,81 @@ def test_nothing_is_cut_when_the_newest_release_holds_the_base(repo):
         "version": "0.9.99rc17",
         "tag": "v0.9.99rc17",
         "branch": "release/v0.9.99rc17",
+        "intro": f"Release candidate 0.9.99rc17, cut from main at {head[:9]}.",
     }
     assert cut.plan(root, git("rev-parse", "HEAD^"), tags) is None  # the rc16 commit on main itself
     stamp_and_tag(root, git)  # rc17 on its branch: its base is the stamp's parent, not the stamp
     assert cut.newest_base(root, [*tags, "v0.9.99rc17"]) == head
     assert cut.plan(root, head, [*tags, "v0.9.99rc17"]) is None
+
+
+# ------------------------------------------------------------------------------------------------ plain numbers
+def test_a_plain_candidate_is_planned_stamped_and_verified_only_while_beta_is_named(repo):
+    root, git = repo
+    git("tag", "-a", "v0.9.99", "-m", "v0.9.99", "HEAD^")
+    head = git("rev-parse", "HEAD")
+    found = cut.plan(root, head, ["v0.9.99rc16", "v0.9.99"], ["release/v0.9.100"], plain=True)
+    assert (
+        found
+        == {
+            "base": head,
+            "current": "0.9.99rc16",
+            "version": "0.9.101",  # release/v0.9.100 used its number up
+            "tag": "v0.9.101",
+            "branch": "release/v0.9.101",
+            "intro": f"Version 0.9.101, cut from main at {head[:9]}.",  # the file ships unchanged: it names no stage
+        }
+    )
+    base, _ = stamp_and_tag(root, git, "0.9.101")
+    assert cut.verify(root, "v0.9.101", base, "beta") == git("rev-parse", "HEAD")
+    with pytest.raises(cut.CutError, match="not a release candidate tag"):
+        cut.verify(root, "v0.9.101", base, "edge")
+
+
+def test_a_plain_candidate_waits_for_the_last_rc_series_and_a_lower_base(repo):
+    root, git = repo
+    with pytest.raises(cut.CutError, match=r"0\.9\.99 is still a release candidate"):
+        cut.plan(root, git("rev-parse", "HEAD"), ["v0.9.98", "v0.9.99rc16"], plain=True)
+    with pytest.raises(cut.CutError, match="not above it"):
+        cut.next_plain(["v0.9.99"], "0.9.100")
+
+
+def plain_settings(rulesets, signing_tags):
+    read = settings(rulesets, signing_tags=signing_tags)
+    return lambda path: read(path.replace("v0.9.100", TAG))
+
+
+def test_a_plain_tag_needs_every_rule_on_every_v_tag(signs_rc):
+    """The rc rules of today do not cover vX.Y.Z: the cut stays a dry run until the owner widens them (step 14)."""
+    assert cut.ready(plain_settings(owner_settings(), ("v*rc*",)), "v0.9.100", "beta", signs_rc) == [
+        "no active tag ruleset without exclude (deploy key only) gives refs/tags/v* the rule creation",
+        "no active tag ruleset without exclude (no bypass) gives refs/tags/v* the rule deletion",
+        "environment macos-developer-id does not admit tag v*",
+    ]
+    wide = owner_settings()
+    wide[3]["conditions"]["ref_name"]["include"] = ["refs/tags/v*"]
+    wide[5]["conditions"]["ref_name"]["include"] = ["refs/tags/v*"]
+    assert cut.ready(plain_settings(wide, ("v*",)), "v0.9.100", "beta", signs_rc) == []
+    with pytest.raises(cut.CutError, match="not a release candidate tag"):
+        cut.ready(plain_settings(wide, ("v*",)), "v0.9.100", "edge", signs_rc)
+
+
+@pytest.mark.parametrize(
+    ("number", "exclude", "fits"),
+    [
+        (5, ["refs/tags/v*.dev*"], True),  # old builds may be deleted
+        (5, ["refs/tags/v0*"], False),
+        (5, ["refs/tags/v*.dev*", "refs/tags/v1*"], False),
+        (3, ["refs/tags/v*.dev*"], False),  # but only the key ever creates one: signing admits every v* tag
+        (4, ["refs/tags/v*.dev*"], False),
+    ],
+)
+def test_only_the_deletion_rule_may_leave_out_builds(signs_rc, number, exclude, fits):
+    wide = owner_settings()
+    for rule in (3, 5):
+        wide[rule]["conditions"]["ref_name"]["include"] = ["refs/tags/v*"]
+    wide[number]["conditions"]["ref_name"]["exclude"] = exclude
+    assert (cut.ready(plain_settings(wide, ("v*",)), "v0.9.100", "beta", signs_rc) == []) is fits
 
 
 # ------------------------------------------------------------------------------------------------ waiting for a base
@@ -743,7 +813,37 @@ def test_the_push_checks_the_stamp_and_readiness_again_before_the_key():
     order = [run.index(step) for step in ("release_cut.py --root", "pypi_release.py checkout", " ready --tag")]
     assert order == sorted(order)
     assert 'test "$(jq -r .push "$RUNNER_TEMP/ready.json")" = true' in run  # the cut job's answer is not trusted
-    assert "rc[1-9][0-9]*$ ]]" in run.splitlines()[0]  # a final is refused by shape
+    assert 'release_cut.py shape --tag "$TAG" --channels "$CHANNELS"' in run.splitlines()[0]  # refused by shape first
+    assert run.splitlines()[-1] == 'echo "tag=$TAG" >> "$GITHUB_OUTPUT"'  # only after every check passed
+    assert check["env"]["CHANNELS"] == "${{ vars.RELEASE_CHANNELS }}"
+
+
+@pytest.mark.parametrize(
+    ("tag", "channels", "admitted"),
+    [
+        ("v0.9.99rc28", "edge", True),
+        ("v0.9.99rc28", "", True),  # the shape alone; `ready` keeps it a dry run
+        ("v0.9.99", "edge", False),
+        ("v0.9.100", "", False),
+        ("v0.9.100", "edge, beta", True),
+        ("v0.9.100rc1", "beta", False),  # one numbering at a time
+        ("v0.9.100.dev3", "beta", False),
+        ("v0.9.100 x", "beta", False),
+    ],
+)
+def test_only_a_candidate_tag_of_the_numbering_switched_on_passes_the_shape_check(tag, channels, admitted, capsys):
+    assert cut.main(["shape", "--tag", tag, "--channels", channels]) == (0 if admitted else 1)
+    assert ("refused" in capsys.readouterr().err) is not admitted
+
+
+def test_the_push_takes_only_the_tag_the_check_admitted(tmp_path):
+    lines = jobs()["push"]["steps"][-1]["run"].splitlines()[:2]
+    for tag, checked, code in (("v1", "v1", 0), ("v1", "", 1), ("", "", 1), ("v1", "v2", 1)):
+        env = {"PATH": "/usr/bin:/bin", "TAG": tag, "CHECKED": checked}
+        done = subprocess.run(
+            ["bash", "-e", "-c", "\n".join(lines)], env=env, cwd=tmp_path, check=False, timeout=process_hang()
+        )
+        assert done.returncode == code, (tag, checked)
 
 
 def test_ls_remote_errors_are_not_read_as_absent():
@@ -754,9 +854,9 @@ def test_ls_remote_errors_are_not_read_as_absent():
 
 def test_the_branch_and_the_tag_go_in_one_atomic_push_with_only_the_key():
     push = jobs()["push"]["steps"][-1]
-    assert set(push["env"]) == {"TAG", "STAMP", "DEPLOY_KEY"}
+    assert set(push["env"]) == {"TAG", "CHECKED", "STAMP", "DEPLOY_KEY"}
+    assert push["env"]["CHECKED"] == "${{ steps.check.outputs.tag }}"
     run = push["run"]
-    assert "rc[1-9][0-9]*$ ]]" in run.splitlines()[0]
     pushes = [line.strip() for line in run.splitlines() if line.strip().startswith("git push")]
     assert pushes == [
         (

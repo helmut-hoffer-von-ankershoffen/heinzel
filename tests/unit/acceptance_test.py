@@ -19,7 +19,7 @@ from types import SimpleNamespace
 
 import pytest
 
-from heinzel.testing import scaled
+from heinzel.testing import process_hang, scaled
 
 pytestmark = pytest.mark.unit
 
@@ -755,7 +755,7 @@ def test_a_row_check_reads_only_the_installed_version_in_its_own_header():
         "console.log(JSON.stringify(cases.map(({case: id, source}) => "
         "({case: id, shown: vm.runInNewContext(source, {}, {timeout: 5000})}))));"
     )
-    out = subprocess.run([node, "-e", script], capture_output=True, text=True, check=True, timeout=scaled(5))
+    out = subprocess.run([node, "-e", script], capture_output=True, text=True, check=True, timeout=process_hang())
     for result, (case, *_inputs, shown) in zip(json.loads(out.stdout), cases, strict=True):
         assert result["case"] == case
         assert result["shown"] is shown, case

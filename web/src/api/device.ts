@@ -1,6 +1,6 @@
 // Pairing (ADR 0046): with the session token `hz ui` opened the tab with, ask once for a device token and keep it,
 // so this browser, or the app installed from it, opens without a new link. `hz ui --devices` lists the paired ones.
-import { nativeWorkspaces } from "@/layout/titlebar";
+import { nativeMobileWorkspace, nativeWorkspaces } from "@/layout/titlebar";
 import {
   authorityEpoch,
   DEVICE_KEY,
@@ -8,6 +8,8 @@ import {
   dropSessionToken,
   notifyAuthorityChange,
   sessionToken,
+  subscribeAuthority,
+  token,
 } from "./token";
 
 type AppBridge = { clientFlavor?: string; clientOS?: string };
@@ -48,6 +50,109 @@ export function deviceName(
 }
 
 /**
+ * On a phone or another computer, a paired browser lets go of the link's token: with it, this tab would still get in
+ * after the device was removed. On hz's own computer, and in the apps, which manage it themselves, it stays.
+ */
+function keepOnlyDevice(): void {
+  const host = window.location.hostname;
+  if (["127.0.0.1", "localhost", "[::1]"].includes(host) || nativeWorkspaces() || nativeMobileWorkspace()) return;
+  dropSessionToken();
+}
+
+/** The session and device already told to the host and when: once is enough, but a page in use says it now and then. */
+let told = { who: "", at: 0 };
+const TELL_AGAIN_MS = 12 * 3_600_000;
+
+/**
+ * Tell the host which paired device this page is, beside the session it calls with: removing the device then ends that
+ * session too, and using the session counts as using the device. An older host doesn't know the question; nothing
+ * depends on the answer.
+ */
+async function tellDevice(session: string, device: string, fetcher: typeof fetch): Promise<void> {
+  if (told.who === `${session} ${device}` && Date.now() - told.at < TELL_AGAIN_MS) return;
+  const answer = await fetcher(
+    new Request(`${window.location.origin}/api/_web/device`, {
+      method: "PUT",
+      headers: { Authorization: `Bearer ${session}`, "Content-Type": "application/json" },
+      body: JSON.stringify({ token: device }),
+      signal: AbortSignal.timeout(5000),
+    }),
+  );
+  if (answer.ok) told = { who: `${session} ${device}`, at: Date.now() };
+}
+
+/** Keep telling it: a native app replaces this page's session in place when the host started again. */
+export function followSessions(fetcher: typeof fetch = (request) => globalThis.fetch(request)): () => void {
+  return subscribeAuthority(() => {
+    const session = sessionToken();
+    const device = deviceToken();
+    if (session && device && session !== device) void tellDevice(session, device, fetcher).catch(() => undefined);
+  });
+}
+
+/** An access token for an agent that goes with this device, or that nobody knows where it was made. */
+export type DeviceHoldings = {
+  /** Whether it is the sign-in the Mac app shares through iCloud, so other devices go with it. */
+  shared?: boolean;
+  tokens: { actor: string; scope: string }[];
+  unknown: { actor: string; scope: string }[];
+};
+
+/** What removing this device takes along, for the question before it; null when the host can't say. */
+export async function deviceHoldings(
+  fetcher: typeof fetch = (request) => globalThis.fetch(request),
+): Promise<DeviceHoldings | null> {
+  const device = deviceToken();
+  if (!device) return null;
+  try {
+    const answer = await fetcher(
+      new Request(`${window.location.origin}/api/_web/device`, {
+        headers: { Authorization: `Bearer ${device}`, Accept: "application/json" },
+        cache: "no-store",
+        signal: AbortSignal.timeout(5000),
+      }),
+    );
+    return answer.ok ? ((await answer.json()) as DeviceHoldings) : null;
+  } catch {
+    return null;
+  }
+}
+
+let linkMade: { session: string; token: string; at: number } | undefined;
+/** A link nobody opened ends after an hour, so one that is still on screen is made again halfway. */
+export const LINK_AGAIN_MS = 30 * 60_000;
+
+/**
+ * The token for a sign-in link this person hands on: one of its own, so removing the device that uses it signs nobody
+ * else out. The same one for a while; this page's own token when an older host can't make one. Throws the host's words
+ * when it says why there can't be another.
+ */
+export async function linkToken(
+  fetcher: typeof fetch = (request) => globalThis.fetch(request),
+): Promise<string | null> {
+  const session = sessionToken();
+  if (!session) return token();
+  if (linkMade?.session === session && Date.now() - linkMade.at < LINK_AGAIN_MS) return linkMade.token;
+  let answer: Response;
+  try {
+    answer = await fetcher(
+      new Request(`${window.location.origin}/api/_web/link`, {
+        method: "POST",
+        headers: { Authorization: `Bearer ${session}` },
+        signal: AbortSignal.timeout(5000),
+      }),
+    );
+  } catch {
+    return token(); // unreachable: this page's own token works as it always did
+  }
+  const said = (await answer.json().catch(() => null)) as { token?: unknown; error?: unknown } | null;
+  if (answer.status === 409 && typeof said?.error === "string") throw new Error(said.error);
+  if (!answer.ok || typeof said?.token !== "string" || !said.token) return token();
+  linkMade = { session, token: said.token, at: Date.now() };
+  return said.token;
+}
+
+/**
  * A sign-in link next to an older pairing: forget a device token the host refuses, so `pairDevice` pairs again with
  * the link. Otherwise the next launch, without the link, would only have the refused token. Kept when unreachable.
  */
@@ -57,7 +162,12 @@ export async function dropStaleDevice(fetcher: typeof fetch = (request) => globa
   if (!session || !device || session === device) return;
   try {
     const result = await fetcher(lifecycleRequest(device));
-    if (result.status !== 401 || deviceToken() !== device) return;
+    if (deviceToken() !== device) return;
+    if (result.ok) {
+      await tellDevice(session, device, fetcher);
+      keepOnlyDevice();
+    }
+    if (result.status !== 401) return;
     localStorage.removeItem(DEVICE_KEY);
     notifyAuthorityChange();
   } catch {
@@ -91,31 +201,41 @@ export async function pairDevice(fetcher: typeof fetch = (request) => globalThis
       }),
     );
     if (!response.ok) return false;
-    const { token } = (await response.json()) as { token?: string };
-    if (!token) return false;
-    localStorage.setItem(DEVICE_KEY, token);
+    const paired = ((await response.json()) as { token?: string }).token;
+    if (!paired) return false;
+    localStorage.setItem(DEVICE_KEY, paired);
     notifyAuthorityChange();
+    keepOnlyDevice();
     return true;
   } catch {
     return false; // storage blocked or `hz ui` gone: the session token still works in this tab
   }
 }
 
-/** Unpair this browser: the server forgets its token, and so does this browser. */
+/** The host could not remove this browser, and says why. */
+export class NotUnpaired extends Error {}
+
+/**
+ * Unpair this browser: the host forgets its token and ends its session, and only then so does this browser. When the
+ * host couldn't, or didn't answer, this throws and the browser keeps its token to ask again.
+ */
 export async function forgetDevice(fetcher: typeof fetch = (request) => globalThis.fetch(request)): Promise<void> {
   const device = deviceToken();
   if (!device) return;
-  try {
-    await fetcher(
-      new Request(`${window.location.origin}/api/_web/device`, {
-        method: "DELETE",
-        headers: { Authorization: `Bearer ${device}` },
-      }),
-    );
-  } finally {
-    localStorage.removeItem(DEVICE_KEY);
-    notifyAuthorityChange();
+  const answer = await fetcher(
+    // The device itself, not only this key: one shared through iCloud may just be getting a new one.
+    new Request(`${window.location.origin}/api/_web/device?whole=true`, {
+      method: "DELETE",
+      headers: { Authorization: `Bearer ${device}` },
+    }),
+  );
+  if (!answer.ok && answer.status !== 401) {
+    const said = (await answer.json().catch(() => null)) as { error?: unknown } | null;
+    throw new NotUnpaired(typeof said?.error === "string" ? said.error : "");
   }
+  dropSessionToken();
+  localStorage.removeItem(DEVICE_KEY);
+  notifyAuthorityChange();
 }
 
 type SessionCheck = { epoch: number; device: string; done: Promise<void> };

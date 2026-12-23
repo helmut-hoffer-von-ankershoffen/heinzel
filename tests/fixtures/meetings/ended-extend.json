@@ -4,6 +4,7 @@
     "asked": null,
     "countdown": {
       "after": {
+        "as_of": null,
         "end": null,
         "join": null,
         "kind": "last",
@@ -21,30 +22,39 @@
       "prices": [
         {
           "costs": "nothing",
+          "key": "",
           "late": 0,
           "minutes": 5,
           "people": 0,
           "says": "",
           "takes": 0,
-          "title": null
+          "title": null,
+          "until": 0,
+          "without": ""
         },
         {
           "costs": "nothing",
+          "key": "",
           "late": 0,
           "minutes": 10,
           "people": 0,
           "says": "",
           "takes": 0,
-          "title": null
+          "title": null,
+          "until": 0,
+          "without": ""
         },
         {
           "costs": "nothing",
+          "key": "",
           "late": 0,
           "minutes": 15,
           "people": 0,
           "says": "",
           "takes": 0,
-          "title": null
+          "title": null,
+          "until": 0,
+          "without": ""
         }
       ],
       "rev": 0,
@@ -201,6 +211,7 @@
     },
     "attention": {
       "after": {
+        "as_of": null,
         "end": null,
         "join": null,
         "kind": "last",
@@ -280,30 +291,39 @@
       "prices": [
         {
           "costs": "nothing",
+          "key": "",
           "late": 0,
           "minutes": 5,
           "people": 0,
           "says": "",
           "takes": 0,
-          "title": null
+          "title": null,
+          "until": 0,
+          "without": ""
         },
         {
           "costs": "nothing",
+          "key": "",
           "late": 0,
           "minutes": 10,
           "people": 0,
           "says": "",
           "takes": 0,
-          "title": null
+          "title": null,
+          "until": 0,
+          "without": ""
         },
         {
           "costs": "nothing",
+          "key": "",
           "late": 0,
           "minutes": 15,
           "people": 0,
           "says": "",
           "takes": 0,
-          "title": null
+          "title": null,
+          "until": 0,
+          "without": ""
         }
       ],
       "quiet": false,

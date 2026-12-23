@@ -97,6 +97,7 @@ export const notify = {
   "notify.today": "Today",
   "notify.earlier": "Earlier",
   "notify.empty": "Nothing yet. Check-ins, drafts and problems appear here.",
+  "notify.readFailed": "Your notifications could not be read.",
   "notify.loading": "Loading…",
   "notify.shownBy": "Shown by {by}",
   "notify.by.web": "the app",
@@ -173,6 +174,8 @@ export const notify = {
   "push.answerHelp":
     "Reply to a Heinzel from its notification, after unlocking the device. Drafts to approve open Heinzel for review.",
   "push.answers": "Can answer from notifications",
+  "push.unlinked":
+    "Not linked to a paired device yet: unpairing won't stop its notices. Open Heinzel on it once to link it, or remove it here if you no longer have it.",
   "push.share": "Send to Heinzel from this device",
   "push.shareHelp": "Share a link or text to a Heinzel from the share sheet. Files, PDFs and images can't be sent yet.",
   "push.devices": "Devices",

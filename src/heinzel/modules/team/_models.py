@@ -174,6 +174,7 @@ class TeamSettings(ModuleSettings):
         title="Team layer",
         description="The layer plugin your team uses, by module name, when your team repository "
         "names none or you want another.",
+        examples=["acme-payments"],
         # The installed layers; a stored one that is not installed stays shown.
         json_schema_extra={"x-expert": True, "x-options": {"source": "provider", "free": False}},
     )

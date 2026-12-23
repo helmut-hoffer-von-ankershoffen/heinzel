@@ -137,7 +137,7 @@ def private_write(path: Path, text: str) -> None:
     """
     private_directory(path.parent)
     if path.exists() or path.is_symlink():
-        private_read(path)
+        _private_bytes(path)  # what it holds doesn't matter: it is replaced
     temporary = path.with_name(f".{path.name}.{secrets.token_hex(8)}")
     descriptor = os.open(temporary, os.O_WRONLY | os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW, 0o600)
     try:
@@ -152,6 +152,16 @@ def private_write(path: Path, text: str) -> None:
 
 def private_read(path: Path) -> str:
     """Read one bounded owner-only regular file without following its final link.
+
+    Raises:
+        HeinzelError: If the file or its directory is unsafe.
+        UnicodeDecodeError: If it holds no text (a `ValueError`).
+    """
+    return _private_bytes(path).decode("utf-8")
+
+
+def _private_bytes(path: Path) -> bytes:
+    """The bytes of one bounded owner-only regular file (`private_read`).
 
     Raises:
         HeinzelError: If the file or its directory is unsafe.
@@ -173,7 +183,7 @@ def private_read(path: Path) -> str:
     if len(encoded) > LIMIT:
         msg = "The local service file exceeds its size limit."
         raise HeinzelError(msg)
-    return encoded.decode("utf-8")
+    return encoded
 
 
 def _receive(connection: socket.socket) -> bytes:

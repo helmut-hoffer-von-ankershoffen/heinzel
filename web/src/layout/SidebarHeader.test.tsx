@@ -10,10 +10,10 @@ const figures = (root: HTMLElement) =>
   within(root).getByTestId("heinzel-swarm").querySelectorAll(":scope > g[transform]").length;
 
 describe("Sidebar header", () => {
-  it("keeps Close next to the navigation controls in the built-in mobile drawer", async () => {
+  it("keeps Close next to the navigation controls in a narrow iPad's drawer", async () => {
     const width = window.innerWidth;
     vi.stubGlobal("heinzelDesktop", { mobileWorkspace: true });
-    Object.defineProperty(window, "innerWidth", { configurable: true, value: 390 });
+    Object.defineProperty(window, "innerWidth", { configurable: true, value: 820 });
     try {
       mockApi({ ...shell, "/api/system/expert": everyday, "/api/system/theme/list": themeList("default") });
       const user = userEvent.setup();

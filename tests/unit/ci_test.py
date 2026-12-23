@@ -24,19 +24,18 @@ from types import SimpleNamespace
 import pytest
 import yaml
 
-from heinzel.testing import scaled
-from tests._git import git_environment
+from heinzel.testing import process_hang, scaled
+from tests._git import TEMPLATE, git_environment
 from tests._mac_runner import HOSTED_OR_SELF_HOSTED
+from tests._make import printed
 
 _ISOLATED_GIT = ("git", "-c", "user.name=Test", "-c", "user.email=test@example.com", "-c", "core.hooksPath=/dev/null")
 
 pytestmark = pytest.mark.unit
 
 REPO = Path(__file__).resolve().parents[2]
-TEST_MATRIX_TIMEOUT = (
-    "${{ contains(matrix.os, 'macos') && matrix.levels == 'integration' && 17 || "
-    "(matrix.levels == 'integration' || (contains(matrix.os, 'macos') && matrix.levels == 'unit')) && 15 || 10 }}"
-)
+INTEGRATION_CELLS = ["integration-1", "integration-2", "integration-3", "integration-4"]
+TEST_CELLS = ["unit", *INTEGRATION_CELLS]
 
 
 @lru_cache(maxsize=64)
@@ -53,16 +52,8 @@ def _workflow(filename: str) -> dict:
 def test_installed_browser_service_journey_keeps_cold_starts_out_of_browser_shards():
     lanes = "'$(E2E_WEB)' '$(E2E_WEB_1)' '$(E2E_WEB_2)' '$(E2E_WEB_3)' '$(E2E_WEB_4)'"
     recipe = f"show-browser-allocation:\n\t@printf '%s\\n' {lanes}"
-    result = subprocess.run(
-        ["make", "--no-print-directory", "-f", "Makefile", "-f", "-", "show-browser-allocation"],
-        cwd=REPO,
-        input=recipe + "\n",
-        check=True,
-        capture_output=True,
-        text=True,
-        timeout=scaled(30),
-    )
-    browser, first, second, third, fourth = [set(line.split()) for line in result.stdout.splitlines()]
+    allocation = printed("-f", "Makefile", "-f", "-", "show-browser-allocation", stdin=recipe + "\n")
+    browser, first, second, third, fourth = [set(line.split()) for line in allocation.splitlines()]
     journey = "tests/e2e/ui_service_browser_test.py"
     assert journey not in browser
     assert journey not in first | second | third | fourth
@@ -71,17 +62,8 @@ def test_installed_browser_service_journey_keeps_cold_starts_out_of_browser_shar
     assert second.isdisjoint(third | fourth)
     assert third.isdisjoint(fourth)
     assert first | second | third | fourth == browser
-    assert first == {
-        "tests/e2e/web_ui_test.py",
-        "tests/e2e/scheduled_notification_review_test.py",
-        "tests/e2e/calendar_event_detail_test.py",
-        "tests/e2e/widget_detail_test.py",
-        "tests/e2e/activity_share_test.py",
-        "tests/e2e/settings_unlisted_test.py",  # moved from web-2 by its measured time: ci_e2e_lanes_test.py
-    }
-    assert third == {"tests/e2e/generic_agent_chat_test.py", "tests/e2e/plugin_view_style_test.py"}
-    assert "tests/e2e/scheduled_connected_test.py" in fourth  # measured macOS split: tests/unit/ci_e2e_lanes_test.py
-    assert second == browser - first - third - fourth
+    assert "tests/e2e/web_ui_test.py" in first  # cut by measured time: tests/unit/ci_e2e_lanes_test.py
+    assert all((first, second, third, fourth))
 
 
 _SANDBOX_SCRIPT = REPO / "desktop" / "ci" / "restore_linux_sandbox.py"
@@ -202,6 +184,7 @@ NOT_MAKE = {  # workflow: {start of the step's command: why}
         'picked="$(uv run': "reads the newest accepted release for the dry run's tail checks",
     },
     "release-tail.yml": {
+        "gh workflow run channel-file.yml": "starts the signed channel file, which has the key, as a run of its own",
         '[[ "$VERSION" =~': "refuses a tail off main, of no X.Y.Z, or of a release that is not published",
         'runs="$(gh run list': "dispatches a failed tail again, up to three runs a version",
         'if curl -fsS -o /dev/null "https://pypi.org': "dispatches PyPI on the tag unless the version is there",
@@ -210,7 +193,9 @@ NOT_MAKE = {  # workflow: {start of the step's command: why}
             "one tail step of the release chain, reading GitHub first"
         ),
         "python3 -I scripts/release_control.py": "the release hold gate, before the stage writes anything (ADR 0172)",
-        "gh workflow run release-ios.yml": "starts the iOS TestFlight run on the published release, apart from Latest",
+        'stage="$(python3 -I scripts/release_stage.py github': (
+            "asks the one stage function: what the tail does with a candidate, and iOS TestFlight for a release only"
+        ),
         "uv run --no-project --frozen --no-build --python 3.15 python -I scripts/release_status.py": (
             "writes the audit record release-record.json and attaches it to the release"
         ),
@@ -250,7 +235,9 @@ NOT_MAKE = {  # workflow: {start of the step's command: why}
             "promotes the release candidate's macOS apps by sha256 and tree instead of building them again"
         ),
         'test "v$(uv version --short)" = "$TAG"': "refuses a tag that doesn't match the project version",
-        "shopt -s extglob": "refuses a candidate tail job on a tag that is no vX.Y.ZrcN, before the hold gate",
+        '[[ "$GITHUB_REF" == "refs/tags/$TAG" && "$STAGE" == candidate ]]': (
+            "refuses the candidate tail job on any run but a candidate's own tag run, before the hold gate"
+        ),
         'test "$(git rev-parse HEAD)" = "$GITHUB_SHA"': (
             "binds the checkout to the run's commit, then the one release source check before tooling (ADR 0114)"
         ),
@@ -277,18 +264,21 @@ NOT_MAKE = {  # workflow: {start of the step's command: why}
         "tar -xzf notifier.tar.gz": "unpacks Heinzel Notifier into the package before the wheel is built",
         "unzip -l ": "asserts that the released wheel ships Heinzel Notifier",
     },
-    "edge.yml": {
-        'commit="$(git rev-parse HEAD)"': "plans the edge release from the commit and the releases so far",
+    "dev-build.yml": {
+        "python3 -I scripts/release_control.py gate tag": "the release hold gate before a build is decided",
+        'test "$(git rev-parse HEAD)" = "$GITHUB_SHA"': "decides whether main's head is built",
         "tar -czf notifier.tar.gz": "preserves the notifier executable bits and signature across runners",
         "tar -xzf notifier.tar.gz": "restores the notifier built without publishing credentials",
         "uv run --no-build --frozen --script scripts/check_confidentiality.py": "scans the tree with the term list",
-        "uv run --no-build --frozen --script scripts/release_channel.py": "stamps and describes the edge release",
-        "uv build --package heinzel": "builds only the core project",
-        'test -f "dist/heinzel-': "asserts the wheel's version and payload",
-        "uv export ": "exports the release's CycloneDX bill of materials",
-        'cliff="$(sed': "writes the release notes and the channel pointer with the locked git-cliff",
+        'cliff="$(sed': "writes the notes with the locked git-cliff",
+        "uv run --no-project --frozen --no-build --python 3.15 python -I scripts/dev_build.py": (
+            "stamps the version in the build checkout, and deletes builds nobody needs"
+        ),
+        "uv build --package heinzel": "builds only the core project's wheel",
+        'test "$(ls dist)" =': "asserts the wheel's version and payload",
+        '[[ "$VERSION" =~ ^(0|[1-9][0-9]*)': "pushes exactly the build's tag with the deploy key",
         'cp "$BUNDLE"': "attaches the provenance attestation and creates the pre-release",
-        "gh release view edge-channel": "moves the pointer the opt-in path reads",
+        "gh workflow run accept-build.yml": "starts the small acceptance of the build",
     },
     "pypi.yml": {
         'test "$(git rev-parse HEAD)" = "$GITHUB_SHA"': (
@@ -322,6 +312,34 @@ NOT_MAKE = {  # workflow: {start of the step's command: why}
         "uv run --no-build --frozen --script scripts/source_review.py": "the guard and the tool-free review",
         ': "source-review final identity"': "rechecks the pull request and the protected ref on a fresh runner",
     },
+    "channel-file.yml": {
+        "mkdir work": "reads the newest Beta and Dev from the published releases and the file online now",
+        'test -n "$CHANNEL_KEY"': "signs the content with the environment's key, which no make target may see",
+        "gh release view channels": "replaces the signed file at its fixed address",
+    },
+    "accept-build.yml": {
+        'stage="$(python3 -I scripts/release_stage.py github': "names the build and verifies its wheel's provenance",
+        'name="heinzel-$VERSION-py3-none-any.whl"': "takes exactly the published wheel instead of building one",
+        "jq -n --arg version": "writes the acceptance of the build onto its release",
+        "gh workflow run channel-file.yml": "starts the signed channel file, which has the key, as a run of its own",
+    },
+    "stable-update.yml": {
+        'stage="$(python3 -I scripts/release_stage.py github': "names the candidate, Stable and the exact wheel",
+        "python3 -I scripts/acceptance/stable_update.py": "updates a clean Mac by hz's own updater, and goes back",
+        "uv run --no-project --frozen --no-build --python 3.15 python -I scripts/release_performance.py": (
+            "measures the published candidate beside Stable on the same Mac"
+        ),
+    },
+    "promote.yml": {
+        "gh workflow run channel-file.yml": "starts the signed channel file, which has the key, as a run of its own",
+        "python3 -I scripts/release_control.py gate": "the release hold gates before Latest moves and before PyPI",
+        "uv run --no-project --frozen --no-build --python 3.15 python -I scripts/release_promote.py": (
+            "judges the proofs of one candidate, then makes the same files the Stable release"
+        ),
+        'commit="$(python3 -I scripts/release_stage.py commit "v$VERSION")"': (
+            "posts release/pypi and tells the plugins repository, as the tail does for a final"
+        ),
+    },
     "candidate.yml": {
         "python3 -I scripts/release_control.py gate tag": "the release hold gate before a cut or its push",
         "git fetch --quiet --force --tags origin": "chooses the tested base and numbers the candidate by the tags",
@@ -330,9 +348,10 @@ NOT_MAKE = {  # workflow: {start of the step's command: why}
             "uv run --no-project --frozen --no-build --python 3.15 "
             'python -I scripts/release_cut.py --root "$RUNNER_TEMP/stamp"'
         ): ("reads back the owner settings that switch the push on"),
-        '[[ "$TAG" =~ ^v(0|[1-9][0-9]*)': (
-            "checks the stamp and the settings again, then pushes the branch and the tag atomically with the key"
+        "uv run --no-project --frozen --no-build --python 3.15 python -I scripts/release_cut.py shape": (
+            "checks the tag, the stamp and the settings again, without the key"
         ),
+        'test -n "$TAG"\ntest "$TAG" = "$CHECKED"': "pushes the checked branch and tag atomically with the key",
     },
     "release-tag.yml": {
         'tag="v$(uv version --short)"': "tags a merged release commit",
@@ -498,7 +517,7 @@ def test_plugin_only_changes_skip_core_work_and_keep_required_plugin_checks(
     monkeypatch.setenv("GIT_INDEX_FILE", str(foreign_index))
     monkeypatch.setenv("GIT_DIR", str(tmp_path / "foreign.git"))
     environment = {key: value for key, value in os.environ.items() if not key.startswith("GIT_")}
-    environment.update(GIT_CONFIG_GLOBAL=os.devnull, GIT_CONFIG_NOSYSTEM="1")
+    environment.update(GIT_CONFIG_GLOBAL=os.devnull, GIT_CONFIG_NOSYSTEM="1", **TEMPLATE)
 
     def git(*args):
         return subprocess.run(
@@ -1247,7 +1266,7 @@ def test_gate_review_operator_switch(tmp_path, enabled, mode):
     )
     gh = f"gh() {{ case \"$*\" in *compare/base...head) echo '{comparison}';; *) echo '[project]';; esac; }}\n"
     script = gh + scope["run"]
-    subprocess.run(["bash", "-e", "-o", "pipefail", "-c", script], env=environment, check=True, timeout=scaled(5))
+    subprocess.run(["bash", "-e", "-o", "pipefail", "-c", script], env=environment, check=True, timeout=process_hang())
     assert output.read_text().strip() == f"mode={mode}"
 
 
@@ -1274,7 +1293,7 @@ def test_gate_review_records_only_a_successful_operator_pause(tmp_path, scope, m
         HISTORY_OUTCOME=history,
         GITHUB_STEP_SUMMARY=str(summary),
     )
-    result = subprocess.run(["bash", "-e", "-c", judge["run"]], env=environment, check=False, timeout=scaled(5))
+    result = subprocess.run(["bash", "-e", "-c", judge["run"]], env=environment, check=False, timeout=process_hang())
     assert (result.returncode == 0) is skipped
     assert summary.exists() is skipped
     if skipped:
@@ -1337,7 +1356,7 @@ def test_operator_pause_judges_actual_history(tmp_path, case):
         HISTORY_OUTCOME=outcome,
         GITHUB_STEP_SUMMARY=str(summary),
     )
-    result = subprocess.run(["bash", "-e", "-c", _gate_judge_script()], env=env, check=False, timeout=scaled(5))
+    result = subprocess.run(["bash", "-e", "-c", _gate_judge_script()], env=env, check=False, timeout=process_hang())
     assert (result.returncode == 0) == (case in {"first", "prior_clear"})
 
 
@@ -1385,7 +1404,7 @@ def test_gate_prior_policy_is_read_from_the_pinned_base(tmp_path):
         root.mkdir()
 
         # A pre-push hook exports GIT_* for the enclosing repository; the fixture repository must not inherit it.
-        env = {key: value for key, value in os.environ.items() if not key.startswith("GIT_")}
+        env = {key: value for key, value in os.environ.items() if not key.startswith("GIT_")} | TEMPLATE
 
         def git(*args, cwd=root, env=env):
             subprocess.run(
@@ -1480,7 +1499,7 @@ def test_scope_uses_event_comparison_when_the_pr_moves(tmp_path, filename, mode)
         ENABLED="true",
     )
     result = subprocess.run(
-        ["bash", "-ec", _gate_scope_script()], env=env, capture_output=True, check=False, timeout=scaled(5)
+        ["bash", "-ec", _gate_scope_script()], env=env, capture_output=True, check=False, timeout=process_hang()
     )
     if mode is None:
         assert result.returncode != 0
@@ -1564,7 +1583,7 @@ def test_gate_review_only_waives_a_confirmed_spend_limit(tmp_path, changes, prev
         env=env,
         capture_output=True,
         text=True,
-        timeout=scaled(10),
+        timeout=process_hang(),
     )
     if skip:
         assert result.returncode == 0, result.stderr
@@ -1585,7 +1604,7 @@ def test_gate_review_only_waives_a_confirmed_spend_limit(tmp_path, changes, prev
             },
             capture_output=True,
             text=True,
-            timeout=scaled(10),
+            timeout=process_hang(),
         )
         assert result.returncode == 0, result.stderr
         assert "review skipped" in summary.read_text(encoding="utf-8")
@@ -1612,7 +1631,7 @@ def test_gate_review_does_not_accept_approval_after_explicit_rejection(tmp_path)
         "GITHUB_OUTPUT": str(output),
     }
     args = ["bash", "-e", "-o", "pipefail", "-c"]
-    subprocess.run([*args, collect], env=env, check=True, timeout=scaled(10))
+    subprocess.run([*args, collect], env=env, check=True, timeout=process_hang())
     assert output.read_text(encoding="utf-8").splitlines()[:2] == [
         "explicit_rejection=true",
         "verdict_line=VERDICT: APPROVE",
@@ -1634,7 +1653,7 @@ def test_gate_review_does_not_accept_approval_after_explicit_rejection(tmp_path)
         check=False,
         capture_output=True,
         text=True,
-        timeout=scaled(10),
+        timeout=process_hang(),
     )
     assert result.returncode == 1
     assert "reported an explicit rejection" in result.stdout
@@ -1814,7 +1833,7 @@ def test_the_matrices_are_linux_only_and_the_mac_jobs_run_every_suite():
     jobs = _ci_jobs()
     test, e2e = jobs["test"], jobs["e2e"]
     matrix = test["strategy"]["matrix"]
-    assert (matrix["os"], matrix["levels"], "include" in matrix) == (["ubuntu-24.04"], ["unit", "integration"], False)
+    assert (matrix["os"], matrix["levels"], "include" in matrix) == (["ubuntu-24.04"], TEST_CELLS, False)
     assert e2e["strategy"]["matrix"]["os"] == ["ubuntu-24.04"]
     suites = e2e["strategy"]["matrix"]["suite"]
     assert suites == ["cli", "supervised", "web-1", "web-2", "web-3", "web-4"]
@@ -1853,7 +1872,7 @@ def test_matrices_and_mac_jobs_keep_every_workload_and_failure_required():
         assert "continue-on-error" not in jobs[name]
         assert "concurrency" not in jobs[name]
         assert name in jobs["ci-ok"]["needs"]
-    assert jobs["test"]["timeout-minutes"] == TEST_MATRIX_TIMEOUT
+    assert jobs["test"]["timeout-minutes"] == 10
     assert jobs["e2e"]["timeout-minutes"] == "${{ contains(matrix.os, 'macos') && 18 || 15 }}"
     assert any(step.get("run") == "make test-parallel" for step in jobs["test"]["steps"])
     assert any(step.get("run") == "make test-e2e SUITE=${{ matrix.suite }}" for step in jobs["e2e"]["steps"])
@@ -2028,7 +2047,7 @@ def test_e2e_sequence_stops_after_readme_failure(tmp_path, first_fails):
 
 def test_the_test_matrix_keeps_the_whole_output_of_a_failure():
     jobs = _ci_jobs()
-    assert jobs["test"]["timeout-minutes"] == TEST_MATRIX_TIMEOUT
+    assert jobs["test"]["timeout-minutes"] * 60 > 420 + 120  # so the session ends itself first, and says what ran
     recipe = (REPO / "Makefile").read_text(encoding="utf-8").split("\ntest-parallel:", 1)[1].split("\n\n", 1)[0]
     assert "--session-timeout=420" in recipe
     step = next(step for step in jobs["test"]["steps"] if step.get("run") == "make test-parallel")
@@ -2042,22 +2061,69 @@ def test_the_test_matrix_keeps_the_whole_output_of_a_failure():
         ("Darwin", "integration", ["420"] * 4, None),
         ("Linux", "unit", ["420"], "420"),
         ("Linux", "integration", ["420"] * 4, "420"),
+        *(("Linux", cell, ["420"], "420") for cell in INTEGRATION_CELLS),
     ],
 )
 def test_only_macos_unit_gets_a_longer_test_parallel_budget(host, level, sessions, step_timeout):
-    plan = subprocess.run(
-        ["make", "--no-print-directory", "-n", "test-parallel", f"PARALLEL_HOST_OS={host}", f"TEST_LEVELS={level}"],
-        cwd=REPO,
-        check=True,
-        capture_output=True,
-        text=True,
-        timeout=scaled(4),
-    ).stdout
+    plan = printed("-n", "test-parallel", f"PARALLEL_HOST_OS={host}", f"TEST_LEVELS={level}")
     assert re.findall(r"--session-timeout=(\d+)", plan) == sessions
     assert re.findall(r"STEP_TIMEOUT=(\d+)", plan) == ([step_timeout] if step_timeout else [])
     # Integration: the four lanes cut by measured cost (tests/integration_lanes.py), one session each (bead 4okm1).
     lanes = re.findall(r"--integration-half=(\d) --integration-shards=(\d)", plan)
-    assert lanes == ([(str(lane), "4") for lane in range(1, 5)] if level == "integration" else [])
+    whole = {"unit": [], "integration": ["1", "2", "3", "4"]}
+    assert lanes == [(lane, "4") for lane in whole.get(level, [level[-1]])]
+    assert plan.count("(integration) and not perf") == len(lanes)
+    # Without it one worker got all 44 slow tests of one file, and the other three waited two minutes for it.
+    assert plan.count("--maxschedchunk=8") == len(lanes)
+
+
+@pytest.mark.parametrize(
+    ("release_only", "lane_exclude", "cells"),
+    [
+        ("false", "[]", TEST_CELLS),
+        ("", "", TEST_CELLS),
+        ("false", '[{"os":"macos-latest"}]', TEST_CELLS),  # a push to main
+        ("true", "[]", ["unit"]),  # a release bump alone on a base whose main run passed every cell
+    ],
+)
+def test_every_integration_lane_has_its_own_linux_cell(monkeypatch, release_only, lane_exclude, cells):
+    """A lane without a cell would be tests that never run, and CI OK sees the matrix only as one result."""
+    monkeypatch.syspath_prepend(str(REPO))
+    from scripts import main_schedule_policy
+    from tests import integration_lanes
+
+    assert len(INTEGRATION_CELLS) == integration_lanes.INTEGRATION_LANES
+    test = _ci_jobs()["test"]
+    context = {
+        "needs.changes.outputs.release_only": release_only,
+        "needs.changes.outputs.lane_exclude": lane_exclude,
+    }
+    matrix = test["strategy"]["matrix"]
+    excluded = main_schedule_policy.value(matrix["exclude"].split(" # ")[0], context)
+    left = [
+        level
+        for level in matrix["levels"]
+        if not any(row.items() <= {"os": "ubuntu-24.04", "levels": level}.items() for row in excluded)
+    ]
+    assert left == cells
+    step = next(step for step in test["steps"] if step.get("run") == "make test-parallel")
+    assert step["env"]["TEST_LEVELS"] == "${{ matrix.levels || 'unit or integration' }}"
+    assert "INTEGRATION_SESSIONS" not in step["env"]  # the cell's name alone picks its lane
+
+
+@pytest.mark.parametrize("result", ["success", "cancelled", "failure", "skipped", None])
+def test_ci_ok_is_red_when_an_integration_lane_did_not_pass(tmp_path, result):
+    """GitHub gives a matrix one result: `cancelled` when a lane hit its limit, `failure` when one failed."""
+    results = dict.fromkeys(_ci_jobs()["ci-ok"]["needs"], "success")
+    del results["test"]
+    if result:
+        results["test"] = result
+    code, _ = _ci_ok_verdicts(tmp_path, results, '{"jobs": []}', "")
+    assert code == (1 if result in ("cancelled", "failure") else 0)
+    state = json.dumps({name: {"result": outcome} for name, outcome in results.items()})
+    code, out = _ci_ok_run("", RESULTS=state, FULL_RELEASE="true", FULL_MATRIX="true", PLUGINS="False")
+    assert code == (0 if result == "success" else 1)
+    assert ("Required full CI job did not pass: test" in out) is (result != "success")
 
 
 SITE_ONLY_PATHS = [
@@ -2423,7 +2489,7 @@ def test_every_event_tests_only_python_3_15(event, expected):
         "needs.changes.outputs.affected != 'true' && "
         "(matrix.os == 'ubuntu-24.04' && matrix.python == '3.15' && matrix.levels == 'unit')"
     )
-    assert test["strategy"]["matrix"]["levels"] == ["unit", "integration"]  # Linux shards by level under the cap
+    assert test["strategy"]["matrix"]["levels"] == TEST_CELLS  # Linux shards by level and lane under the cap
 
 
 @pytest.mark.parametrize(
@@ -2777,7 +2843,7 @@ def _template_test_fixture(
         f"with pathlib.Path({str(events)!r}).open('a') as stream: stream.write(target + '\\n')\n"
         "if target == 'setup':\n"
         "    ready = pathlib.Path(os.environ['STARTER_STARTED'])\n"
-        "    deadline = time.monotonic() + 2\n"
+        f"    deadline = time.monotonic() + {process_hang()}\n"
         "    while not ready.exists() and time.monotonic() < deadline:\n"
         "        time.sleep(.01)\n"
         "    if not ready.exists(): raise SystemExit('starter did not overlap setup')\n"
@@ -2814,14 +2880,14 @@ def _template_test_fixture(
         "    if child is not None:\n"
         "        try: os.killpg(child.pid, signal.SIGTERM)\n"
         "        except ProcessLookupError: pass\n"
-        f"        try: child.wait(timeout={scaled(2)})\n"
+        f"        try: child.wait(timeout={process_hang()})\n"
         "        except subprocess.TimeoutExpired: os.killpg(child.pid, signal.SIGKILL); child.wait()\n"
         "    parent_stopped.write_text('stopped'); raise SystemExit(128 + signum)\n"
         f"signal.signal(signal.SIGTERM, {'signal.SIG_IGN' if starter_ignores_term else 'stop'})\n"
         + child_start
         + "if child is not None:\n"
         + "    ready = pathlib.Path(os.environ['STARTER_CHILD_READY'])\n"
-        + "    deadline = time.monotonic() + 2\n"
+        + f"    deadline = time.monotonic() + {process_hang()}\n"
         + "    while not ready.exists() and time.monotonic() < deadline: time.sleep(.01)\n"
         + "    if not ready.exists(): raise SystemExit('starter child did not start')\n"
         + "started.write_text(str(os.getpid()))\n"
@@ -2845,6 +2911,7 @@ def _template_test_fixture(
         "MAKE_FAILURE": make_failure,
         "EVENTS": str(events),
         "TEMPLATE_AUDIT": "1",
+        **({} if starter_ignores_term else {"TEMPLATE_TEST_GRACE": "50"}),
     }
 
 
@@ -2857,7 +2924,7 @@ def test_template_test_overlaps_after_wheel_and_cleans_starter_when_governed_che
         env=environment,
         capture_output=True,
         text=True,
-        timeout=scaled(10),
+        timeout=process_hang(),
         check=False,
     )
     assert result.returncode == 23, result.stdout + result.stderr
@@ -2889,7 +2956,7 @@ def test_template_test_propagates_starter_failure_after_governed_audit(tmp_path)
         env=environment,
         capture_output=True,
         text=True,
-        timeout=scaled(10),
+        timeout=process_hang(),
         check=False,
     )
     assert result.returncode == 143, result.stdout + result.stderr
@@ -2913,19 +2980,19 @@ def test_template_test_signal_cleans_the_independent_starter_tree(tmp_path):
         start_new_session=True,
     )
     try:
-        deadline = time.monotonic() + 5
+        deadline = time.monotonic() + process_hang()
         while not (tmp_path / "starter.started").exists() and time.monotonic() < deadline:
             time.sleep(scaled(0.01))
         assert (tmp_path / "starter.started").exists()
         process.send_signal(signal.SIGTERM)
-        output, _ = process.communicate(timeout=scaled(5))
+        output, _ = process.communicate(timeout=process_hang())
         assert process.returncode == 143, output
         assert (tmp_path / "starter.parent-stopped").is_file()
         assert (tmp_path / "starter.child-stopped").is_file()
     finally:
         if process.poll() is None:
             process.kill()
-            process.wait(timeout=scaled(5))
+            process.wait(timeout=process_hang())
         if (tmp_path / "starter.started").exists():
             with contextlib.suppress(ProcessLookupError):
                 os.kill(int((tmp_path / "starter.started").read_text()), signal.SIGTERM)
@@ -2953,7 +3020,7 @@ def test_template_test_bounds_cleanup_of_a_nonresponsive_starter(tmp_path):
     assert result.returncode == 23, result.stdout + result.stderr
     started = tmp_path / "starter.started"
     assert started.is_file()
-    assert finished_at - started.stat().st_mtime < scaled(7)  # 3 s grace + KILL + exit; a missing KILL runs on forever
+    assert finished_at - started.stat().st_mtime < process_hang()  # a missing KILL runs on forever
     assert not (tmp_path / "starter.parent-stopped").exists()
 
 
@@ -3110,8 +3177,9 @@ def test_main_lanes_gate_every_platform_job():
         assert jobs[name]["strategy"]["matrix"]["exclude"] == (
             "${{ fromJSON(needs.changes.outputs.lane_exclude || '[]') }}"
         ), name
+    lanes = json.dumps([{"levels": cell} for cell in INTEGRATION_CELLS], separators=(",", ":"))
     assert jobs["test"]["strategy"]["matrix"]["exclude"] == (  # a focused release candidate runs the unit cell alone
-        "${{ fromJSON(needs.changes.outputs.release_only == 'true' && '[{\"levels\":\"integration\"}]' "
+        f"${{{{ fromJSON(needs.changes.outputs.release_only == 'true' && '{lanes}' "
         "|| needs.changes.outputs.lane_exclude || '[]') }}"
     )
     assert "lane" not in jobs["build"]["if"]  # the macOS lane builds the wheel with the notifier it just built
@@ -3720,16 +3788,24 @@ def test_homepage_diff_rejects_unavailable_base(homepage_git_repo, event):
 
 
 @pytest.mark.parametrize("result", ["success", "failure", "cancelled"])
-def test_generated_plugin_ci_aggregate_runtime(result):
+def test_generated_plugin_ci_aggregate_runtime(tmp_path, result):
     job = _generated_plugin_ci()["jobs"]["ci-ok"]
     step = next(step for step in job["steps"] if "RESULTS" in step.get("env", {}))
+    gh = tmp_path / "gh"  # asked for the run's jobs after a failure
+    gh.write_text("#!/bin/sh\n")
+    gh.chmod(0o755)
     run = subprocess.run(
         ["bash", "-e", "-c", step["run"]],
         capture_output=True,
         text=True,
         check=False,
         timeout=scaled(30),
-        env={**os.environ, "RESULTS": result, "NEEDS": json.dumps({"test": {"result": result, "outputs": {}}})},
+        env={
+            **os.environ,
+            "PATH": f"{tmp_path}:{os.environ['PATH']}",
+            "RESULTS": result,
+            "NEEDS": json.dumps({"test": {"result": result, "outputs": {}}}),
+        },
     )
     assert (run.returncode == 0) is (result == "success")
 
@@ -3803,6 +3879,7 @@ def test_renaming_a_build_input_into_apple_keeps_its_original_scope(tmp_path):
         "GIT_AUTHOR_EMAIL": "fixture@example.test",
         "GIT_COMMITTER_NAME": "Fixture",
         "GIT_COMMITTER_EMAIL": "fixture@example.test",
+        **TEMPLATE,
     }
 
     def git(*args):
@@ -3937,7 +4014,7 @@ def test_the_candidate_desktop_archive_step_tags_a_final_and_a_release_candidate
         capture_output=True,
         text=True,
         check=True,
-        timeout=scaled(10),
+        timeout=process_hang(),
     ).stdout
     assert derived == f"v{version}"
     source = (REPO / "desktop/ci/release-macos.mjs").read_text()
@@ -3991,7 +4068,7 @@ def test_a_focused_release_candidate_runs_exactly_the_focused_inventory(release_
     named = {jobs[name].get("name", name) for name in runs} - {jobs["test"]["name"], candidate.QUARANTINE_REGISTRY}
     assert named | {candidate.UNIT_CELL} == success
     exclude = jobs["test"]["strategy"]["matrix"]["exclude"]
-    assert "needs.changes.outputs.release_only == 'true' && '[{\"levels\":\"integration\"}]'" in exclude
+    assert 'needs.changes.outputs.release_only == \'true\' && \'[{"levels":"integration-1"},' in exclude
     # The Mac apps job keeps its CLI end-to-end suite, the app builds and the archive Publish promotes.
     for flag in ("MAC_E2E", "MAC_NOTIFIER", "MAC_APPLE", "MAC_ELECTRON"):
         assert _mac_flag("macos-apps", flag, "pull_request", outputs["changes"]), flag

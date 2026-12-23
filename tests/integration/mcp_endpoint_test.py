@@ -273,6 +273,24 @@ def test_a_foreign_host_origin_or_site_is_refused_even_with_a_valid_token(client
         assert answer.status_code == 403, (method, extra, answer.status_code)
 
 
+def test_a_token_made_on_a_device_is_not_called_unknown_while_the_list_cant_be_read(client, tokens, devices):
+    switch(client, on=True)
+    phone, _ = devices.pair("Phone")
+    _, made_there = tokens.create("codex", "read", made_on=f"device:{phone.id}")
+    _, made_here = tokens.create("cursor", "read", made_on="cli")
+    good = devices.path.read_bytes()
+    devices.path.write_bytes(b"damaged")
+    refused = initialize(client, made_there)
+    assert refused.status_code == 503
+    assert "can't read its list of paired devices right now" in refused.json()["error"]
+    assert initialize(client, made_here).status_code == 200  # no list is needed for that
+    assert initialize(client, "hzmcp_unknown").status_code == 401
+    devices.path.write_bytes(good)
+    assert initialize(client, made_there).status_code == 200
+    devices.revoke(phone.id)
+    assert initialize(client, made_there).status_code == 401
+
+
 def test_an_unauthenticated_request_below_mcp_never_ends_an_open_session(client, tokens):
     switch(client, on=True)
     _, token = tokens.create("codex", "write")

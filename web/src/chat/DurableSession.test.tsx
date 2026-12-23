@@ -249,6 +249,27 @@ describe("personal conversation links", () => {
     await waitFor(() => expect(panel.queryByRole("region", { name: "Model policy review" })).not.toBeInTheDocument());
   });
 
+  it("calls only what waits after the newest reply queued, never an answered message", async () => {
+    const said = (seq: number, role: string, text: string) => ({
+      id: `m${seq}`,
+      seq,
+      role,
+      text,
+      status: role === "user" ? "pending" : "completed", // as the record keeps it, answered or not
+    });
+    const answered = [said(1, "user", "Hello"), said(2, "assistant", "Hi"), said(3, "user", "And today?")];
+    let messages = [...answered, said(4, "assistant", "Three meetings")];
+    mockApi({ ...shell, "/api/heinzel/session": () => ({ ...snapshot, messages }) });
+    const first = renderAt(`/heinzel?chat=${sessionId}`);
+    expect(await screen.findByText("Three meetings")).toBeInTheDocument();
+    expect(screen.queryByText(/^Queued/)).not.toBeInTheDocument();
+    first.unmount();
+    messages = [...answered, said(4, "user", "One more")];
+    renderAt(`/heinzel?chat=${sessionId}`);
+    expect(await screen.findByText("One more")).toBeInTheDocument();
+    expect(screen.getAllByText(/^Queued/)).toHaveLength(1);
+  });
+
   it("pages to newer queued messages and back without presenting the first page as complete", async () => {
     const { calls } = mockApi({
       ...shell,
@@ -812,6 +833,11 @@ describe("personal conversation links", () => {
         accepted.push(body);
         return { session_id: sessionId, request_id: body.request_id, disposition: "queued", inbox_position: 2 };
       },
+      "/api/heinzel/chat-turn-state": (request: Request) => ({
+        session_id: sessionId,
+        request_id: new URL(request.url).searchParams.get("request_id"),
+        status: "pending",
+      }),
       "/api/heinzel/answer-chat": async (request: Request) => {
         const body = await request.json();
         turns.push(body);
@@ -827,13 +853,13 @@ describe("personal conversation links", () => {
     const first = renderAt(`/heinzel?chat=${sessionId}`);
     fireEvent.change(await screen.findByLabelText(/^Message /), { target: { value: "Review my notes" } });
     fireEvent.click(screen.getByRole("button", { name: "Send" }));
-    await screen.findByText(/Your message was saved/);
+    await screen.findByText(/uncertain\./);
     expect(accepted).toHaveLength(1);
     expect(turns).toHaveLength(1);
     first.unmount();
     mockApi(apiAnswers);
     renderAt(`/heinzel?chat=${sessionId}`);
-    // The message waits in its bubble: "Not answered · Try again" retries the same request.
+    // The message waits in its bubble: a turn that never began is asked for with the same request.
     const retry = await screen.findByRole("button", { name: "Try again" });
     await waitFor(() => expect(retry).toBeEnabled());
     fireEvent.click(retry);
@@ -843,7 +869,7 @@ describe("personal conversation links", () => {
     await waitFor(() => expect(sessionStorage.getItem(`hz.durable.composer.${sessionId}`)).toBeNull());
   });
 
-  it("keeps a reported subscription limit across reload without retrying the uncertain turn", async () => {
+  it("keeps a reported usage limit across a reload, and leaves the turn though the acknowledgement gets lost", async () => {
     const turns: unknown[] = [];
     let abandoned = false;
     let resolutions = 0;
@@ -865,7 +891,7 @@ describe("personal conversation links", () => {
       }),
       "/api/heinzel/abandon-chat-turn": async (request: Request) => {
         const body = await request.json();
-        expect(body.acknowledge_uncertain).toBe(true);
+        expect(body).toMatchObject({ acknowledge_uncertain: true, expected_status: "unresolved" });
         resolutions += 1;
         abandoned = true;
         return { status: 503, body: { error: "acknowledgement lost" } };
@@ -875,32 +901,24 @@ describe("personal conversation links", () => {
     const first = renderAt(`/heinzel?chat=${sessionId}`);
     fireEvent.change(await screen.findByLabelText(/^Message /), { target: { value: "Check my notes" } });
     fireEvent.click(screen.getByRole("button", { name: "Send" }));
-    expect(await screen.findByText(/reported its subscription usage limit/)).toBeInTheDocument();
-    // An uncertain turn is never a plain retry (T2): no Try again under its bubble.
-    expect(screen.queryByRole("button", { name: "Try again" })).not.toBeInTheDocument();
+    expect(await screen.findByText(/usage limit is reached/)).toBeInTheDocument();
+    expect(screen.queryByText(/redacted status/)).not.toBeInTheDocument();
     expect(turns).toHaveLength(1);
     first.unmount();
     mockApi(answers);
     const second = renderAt(`/heinzel?chat=${sessionId}`);
-    expect(await screen.findByText(/reported its subscription usage limit/)).toBeInTheDocument();
+    expect(await screen.findByText(/usage limit is reached/)).toBeInTheDocument();
     expect(turns).toHaveLength(1);
-    expect(screen.queryByRole("button", { name: "Start a new message" })).not.toBeInTheDocument();
     expect(screen.getByLabelText(/^Message /)).toBeDisabled();
-    expect(await screen.findByText(/may still be running/)).toBeInTheDocument();
-    const setAside = screen.getByRole("button", { name: "Set aside this turn" });
-    expect(setAside).toBeDisabled();
-    fireEvent.click(screen.getByRole("checkbox", { name: /will not retry it or undo/ }));
-    fireEvent.click(setAside);
-    expect(await screen.findByText(/This turn was set aside/)).toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: "Leave it" }));
+    await waitFor(() => expect(screen.getByLabelText(/^Message /)).toBeEnabled());
     expect(resolutions).toBe(1);
     expect(turns).toHaveLength(1);
     second.unmount();
     mockApi(answers);
     renderAt(`/heinzel?chat=${sessionId}`);
-    expect(await screen.findByText(/This turn was set aside/)).toBeInTheDocument();
-    expect(resolutions).toBe(1);
-    fireEvent.click(await screen.findByRole("button", { name: "Continue conversation" }));
-    expect(await screen.findByLabelText(/^Message /)).toBeEnabled();
+    await waitFor(() => expect(screen.getByLabelText(/^Message /)).toBeEnabled());
+    expect(screen.queryByText(/usage limit is reached/)).not.toBeInTheDocument();
   });
 
   it("refuses a schedule listing from another personal session", async () => {
@@ -1049,7 +1067,7 @@ describe("personal conversation links", () => {
     const panel = within(await screen.findByRole("complementary", { name: "Chat" }));
     fireEvent.change(await panel.findByLabelText(/^Message /), { target: { value: "My private request" } });
     fireEvent.click(panel.getByRole("button", { name: "Send" }));
-    expect(await panel.findByText(/Your message was saved/)).toBeInTheDocument();
+    expect(await panel.findByText(/Not answered/)).toBeInTheDocument();
     expect(panel.queryByText("Foreign answer")).not.toBeInTheDocument();
     expect(calls.filter((request) => new URL(request.url).pathname === "/api/heinzel/answer-chat")).toHaveLength(1);
     expect(JSON.parse(sessionStorage.getItem(`hz.durable.composer.${sessionId}`) ?? "null").pending.accepted).toBe(
@@ -2118,7 +2136,7 @@ it("keeps the conversation first: no Details block in the chat, and the button s
   }
 });
 
-it("names the cause of a failed turn, links to the AI settings and keeps the recovery behind one line", async () => {
+it("names the cause of a failed turn in its line, with the way to the AI settings beside it", async () => {
   mockApi({
     ...shell,
     "/api/heinzel/session": { ...snapshot, profile_revision: 1 },
@@ -2139,14 +2157,17 @@ it("names the cause of a failed turn, links to the AI settings and keeps the rec
   renderAt(`/?chat=${sessionId}`);
   fireEvent.change(await screen.findByLabelText(/^Message /), { target: { value: "Hello there" } });
   fireEvent.click(screen.getByRole("button", { name: "Send" }));
-  expect(await screen.findByText("The subscription response could not be safely admitted or verified")).toBeVisible();
-  expect(screen.getByRole("link", { name: "Check AI access in Settings" })).toHaveAttribute(
+  const failure = (await screen.findByText(/safely admitted or verified/)).closest("[role=alert]") as HTMLElement;
+  expect(failure).toHaveTextContent(
+    "Not answered: The subscription response could not be safely admitted or verified.",
+  );
+  expect(within(failure).getByRole("link", { name: "Check AI access in Settings" })).toHaveAttribute(
     "href",
     expect.stringContaining("settings=ai"),
   );
-  const recovery = screen.getByText("What happened to my message?").closest("details") as HTMLDetailsElement;
-  expect(recovery.open).toBe(false);
-  expect(recovery).toContainElement(await screen.findByRole("button", { name: "Check saved turn" }));
+  // No card, no form: the line is all there is to decide.
+  expect(within(failure).getAllByRole("button")).toHaveLength(2);
+  expect(document.querySelector("details")?.textContent ?? "").not.toMatch(/message/i);
 });
 
 it("shows only owner-session associations and recorded review states in the agent chat", async () => {

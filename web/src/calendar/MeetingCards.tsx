@@ -10,6 +10,7 @@ import { spanText } from "@/layout/calendarModel";
 import { SignInProblem } from "@/layout/SignInProblem";
 import { conferenceLink } from "@/lib/conferenceLink";
 import { cn } from "@/lib/utils";
+import { AsOf } from "./AsOf";
 import { AnswerButtons, LOOK, type Look, lookOf } from "./answer";
 import { InvitationsCard } from "./InvitationsCard";
 import { MeetingActs, rowOf } from "./MeetingActs";
@@ -93,6 +94,8 @@ function Cards_({ variant, state }: { variant: Variant; state: MeetingState }) {
     );
   return (
     <div className="space-y-3" data-variant={variant} data-offline={offline || undefined}>
+      {/* The calendar sidebar says it once, for its cards and its days. */}
+      {variant !== "sidebar" && <AsOf since={state.since} zone={zoneOf(cards)} />}
       <Said cards={cards} />
       {cards.overlap && <OverlapCard overlap={cards.overlap} state={state} small={!full} />}
       {/* Before the next one, or after the meeting that runs: where it falls in the day. */}
@@ -126,7 +129,7 @@ function Cards_({ variant, state }: { variant: Variant; state: MeetingState }) {
       )}
       {/* Under what is shown too: a meeting in the calendar that can't be read is not among these cards. */}
       {unread && (chosen || cards.asked) && <p className="text-sm text-muted-foreground">{unread}</p>}
-      {full && <InvitationsCard cards={cards} />}
+      {full && <InvitationsCard cards={cards} act={!offline} />}
       {full && cards.week && <p className="text-xs text-muted-foreground">{weekText(cards.week)}</p>}
     </div>
   );
@@ -254,7 +257,8 @@ function FirstCard({
   const label: Label = cardLabel(card, now, cards);
   const compact = variant === "compact" || variant === "tile";
   const row = rowOf(card, state);
-  const join = conferenceLink(event.conference_url);
+  // Not from old cards: the meeting may have moved, or its link changed.
+  const join = state.offline ? null : conferenceLink(event.conference_url);
   // The countdown's row brings its own Join; without one (no countdown, or a running meeting) the link stands alone.
   const plainJoin = join && card.kind !== "ended" && !row.some((choice) => choice.act === "join") ? join : null;
   const link = eventLink(card, cards);
@@ -297,7 +301,9 @@ function FirstCard({
         small={compact}
         barred={variant === "sidebar" && barCard(state) === card}
       />
-      {card.kind === "asked" && !row.length && cards.answerable && !state.offline && <AnswerButtons event={event} />}
+      {card.kind === "asked" && !row.length && cards.answerable && !state.offline && (
+        <AnswerButtons event={event} zone={cards.timezone ?? null} />
+      )}
       {!compact && <Guests card={card} running={running} />}
       {compact && <CompactGuests card={card} />}
       {!compact && !running && <NotesAndOrganizer event={event} />}
@@ -316,7 +322,18 @@ function PrivateMark() {
   );
 }
 
-export function JoinLink({ url, block = false, className }: { url: string; block?: boolean; className?: string }) {
+export function JoinLink({
+  url,
+  block = false,
+  title,
+  className,
+}: {
+  url: string;
+  block?: boolean;
+  /** Which meeting, where the button stands away from its card. */
+  title?: string;
+  className?: string;
+}) {
   const https = httpsOnly(url) ?? url;
   return (
     <Button
@@ -327,7 +344,7 @@ export function JoinLink({ url, block = false, className }: { url: string; block
       onClick={() => openUrl(https)}
     >
       <Video aria-hidden="true" />
-      {t("calendar.act.join")}
+      {title ? <span className="truncate">{t("calendar.card.joinTitle", { title })}</span> : t("calendar.act.join")}
     </Button>
   );
 }
@@ -590,7 +607,7 @@ function ThenCard({
   const { event } = card;
   const label = thenLabel(card, first, now, cards);
   const row = rowOf(card, state);
-  const conference = conferenceLink(event.conference_url);
+  const conference = state.offline ? null : conferenceLink(event.conference_url);
   const join = row.length ? null : conference;
   const link = eventLink(card, cards);
   const at = place(event);
@@ -682,7 +699,7 @@ const barCard = ({ cards, ...state }: MeetingState) =>
 export function PhoneActionBar({ state }: { state: MeetingState }) {
   const { cards } = state;
   const card = barCard(state);
-  const join = conferenceLink(cards?.first?.event.conference_url);
+  const join = state.offline ? null : conferenceLink(cards?.first?.event.conference_url);
   if (!card && !join) return null;
   return (
     <div
@@ -692,7 +709,7 @@ export function PhoneActionBar({ state }: { state: MeetingState }) {
       {card ? (
         <MeetingActs card={card} state={state} bar />
       ) : (
-        join && <JoinLink url={join} block className="min-w-0 flex-1" />
+        join && <JoinLink url={join} block title={cards?.first?.event.title || undefined} className="min-w-0 flex-1" />
       )}
     </div>
   );

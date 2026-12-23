@@ -17,6 +17,7 @@ repository's `make setup`, `make preview`, `make check` and `make acceptance`. T
 | A footer indicator | `@module.status`, a `StatusItem` with detail and actions | Keep the generic accessible icon and detail pane |
 | A header action | `module.action` and a checked effect | Keep the generic button for ordinary actions |
 | Settings or sidebar navigation | `module.nav`, checked icons and existing effects | Rich custom views remain separate |
+| How many things wait, on the sidebar entry | `module.nav(..., source=, waiting=, waiting_label=)` | One number, counted from kept state |
 | A Today card | `@module.widget` and a supported widget shape | Keep data shapes for common views |
 | A colour palette, logo or fonts | `module.theme` | Optional theme figure sets, with core fallbacks |
 | Background work | `@module.job` | Persisted triggers and wake scheduling need their own implementation |
@@ -46,6 +47,36 @@ module.nav(
 are absent. An invalid declaration has a diagnostic and no executable target. Explicit valid entries replace the
 generic Settings compatibility entry, so the app needs no plugin-name map. [ADR 0072](adr/0072-plugins-declare-navigation-and-settings-as-data.md)
 records the ownership rules. Declare the core range that supplies this additive API when publishing a plugin.
+
+### A number on the sidebar entry
+
+A sidebar entry may carry one small number: how many things wait for the person there, such as drafts to read. Name a
+read-only operation of the module that lists or counts them, and a function that turns its result into the number:
+
+```python
+module.nav(
+    title="Harbor",
+    icon="inbox",
+    sidebar=Navigate(path="/plugins/harbor/drafts"),
+    source="drafts",  # an operation of this module: what its own folder keeps
+    waiting=len,  # from that operation's result to a number; 0 or None shows nothing
+    waiting_label="to read",  # said after the number: "Harbor, 3 to read"
+)
+```
+
+- **Count only what waits for the person** and goes away when they deal with it, never a total, a score or news.
+- **From kept state only.** The app asks about once a minute while it is open, for every plugin in one request, and
+  again at once after a write it made. The operation reads what the plugin already keeps (a file or a database of its
+  own) and never asks a service: one with `requires=` is refused, and `hz system doctor` names it. Let a job fetch,
+  and count what it stored.
+- **Where it shows:** on the entry in the open navigation, in the rail of icons, in a phone's navigation and, for an
+  entry in use there, in its bottom bar. The app draws the number; above 99 it shows 99+.
+- **How it is said:** a screen reader hears the title, the number and `waiting_label`. Choose words that fit one and
+  many ("to read", "to approve"); left out, it is "waiting".
+- A count that fails shows no number, and the entry works as before. `hz system ui waiting` lists every number, or why
+  there is none.
+
+An older core refuses the three arguments, so raise the plugin's lower bound of `heinzel` to the release that has them.
 
 Repository badges describe the installed source: the official core and plugins repositories are **First-party**, the contrib repository is
 **Community**, and other repositories are **Custom** when public or **Private** when private. Package names and
@@ -305,6 +336,24 @@ it asks. Do not put `role="button"` on a wrapper around fields: every click insi
 goes to the same endpoint as a confirmed one. Status items, header actions and widgets always ask. The check is in the
 app, not on the server: it keeps a view from saving by mistake, not a hostile view, which is trusted installed code
 either way.
+
+The toast says "Saving", "Saved" or "Not saved" with the reason. An action that saves nothing, such as asking a
+question, names its own words beside `confirm`: `saving`, `saved` and `not_saved`, each optional, one line of plain text
+of at most 40 characters, with `{name}` for what the person typed into the input `name`. An hz up to 0.9.99rc33 does not
+know them and refuses the action, so a plugin that also runs there adds them only when they are known:
+
+```python
+words = {"saving": "Asking", "saved": "Asked", "not_saved": "Not asked"}
+known = words if "saving" in RunOperation.model_fields else {}
+module.view(..., actions={"ask": RunOperation(operation="ask", inputs=("question",), confirm="Ask", **known)})
+```
+
+`submit` settles once the save is over. While the toast offers Retry it is not: the promise stays open, and ends with the
+result of the retry, or with the error once the person closes the toast, saves something else or leaves the view. So a
+page shows its control as busy until the promise settles and offers no second "Try again" of its own; where
+`sdk.features` lacks `save-retry` (up to 0.9.99rc33) the promise is rejected at the first failure and never hears of the
+retry. "Saving" and "Saved" take no press: what lies under the toast can be pressed at once. The toast also moves away
+from the control that was pressed.
 
 The person decides: the plugin's page in Settings lists which actions save on click and which ask once first, and its
 switch turns saving on click off (`hz system ui saves-on-click`, `hz system ui save-on-click PLUGIN on|off`). Adding or
