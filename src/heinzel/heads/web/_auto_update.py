@@ -24,9 +24,10 @@ from packaging.version import InvalidVersion, Version
 from heinzel import HeinzelError
 from heinzel.heads import _desktop_kept
 from heinzel.heads._desktop_ahead import AppAhead
+from heinzel.heads._desktop_lifecycle import is_open
 from heinzel.heads._desktop_unseen import AppUse, AppWord
 from heinzel.heads._stream import WORK
-from heinzel.heads.web._updates import DESKTOP_UPDATE_PATH
+from heinzel.heads.web._updates import DESKTOP_UPDATE_PATH, AppRestart
 from heinzel.kernel import Installation
 from heinzel.kernel._desktop_app import desktop_app_here
 from heinzel.kernel._desktop_isolation import desktop_isolated
@@ -53,6 +54,10 @@ STATE_FILES = StateFiles(private_directory, open_updater_file)
 """The client context's checks on the state folder, which the plan's file and locks go through."""
 
 
+APP_STAYS = (
+    "The Mac app has stayed at {app} for three days, because nothing could restart it without getting in your way. "
+    "The button updates it now; what is open in it is not kept."
+)
 AUTO_UPDATE_LOG = "auto-update.log"
 LOG_BYTES = 1024 * 1024
 LOG_FILES = 3
@@ -144,27 +149,42 @@ class AutoUpdater(Schedule):
         self.log_folder = folder
         self._app_ahead = AppAhead()
         self._app_use = AppUse(folder)
-        self._app_stays: str | None = None
-        """Why the open app was not restarted at the last look: said once per reason."""
-        self.restart_app: Callable[[], str | None] | None = None
-        """Restarts the app for its update, or says why not (`AppRestart.unseen`); set once the routes are there."""
+        self._app_overdue: str | None = None
+        """The version of the open app that stays behind for days, until a person has read that."""
+        self.app_restart: AppRestart | None = None
+        """Restarts the app for its update; set once the routes are there."""
 
     def app_says(self, word: AppWord) -> None:
         """What of the app is in use, from its own page."""
         self._app_use.say(word, self._clock())
 
     def _restart_unseen(self, version: str, now: datetime) -> None:
-        """Restart the open app at `version` where nobody can see it, or log once why it stays."""
-        why = self._app_use.why_not(version, now)
-        reason = None if why is None else f"the app is open and {why.words}"
-        kind = None if why is None else why.kind
-        if why is None and self.restart_app is not None:
-            kind = reason = self.restart_app()
-        if kind is None:
-            log_event(log, "update.auto.desktop", status="restarting", before=version, reason="nobody can see it now")
-        elif kind != self._app_stays:
-            log_event(log, "update.auto.desktop", status="deferred", before=version, reason=reason)
-        self._app_stays = kind
+        """Restart the open app at `version` if all it takes is known and holds; else log why it stays."""
+        if self.app_restart is None or self.app_restart.running:
+            return
+        self._app_overdue = version if self._app_use.overdue(version, now) else None
+        why = self._app_use.why_not(now) or self.app_restart.unseen()
+        if why is None:
+            log_event(log, "update.auto.desktop", status="restarting", before=version)
+        elif self._app_use.news(why, now):
+            log_event(log, "update.auto.desktop", status="deferred", before=version, reason=f"the app is open: {why}")
+
+    @override
+    def status(self) -> AutoUpdateStatus:
+        """The plan's status; when nothing else is to be said, that the Mac app stays behind."""
+        found = super().status()
+        if self._app_overdue is None or found.message is not None or found.development is not None:
+            return found
+        words = APP_STAYS.format(app=self._app_overdue)
+        return found.model_copy(update={"message": words, "update_app": True})
+
+    @override
+    def dismiss(self) -> AutoUpdateStatus:
+        """The message was read, in one window for all of them."""
+        if self.status().update_app:
+            self._app_overdue = None
+            self._app_use.read()
+        return super().dismiss()
 
     def app_waits(self, flavor: str) -> tuple[str, datetime | None] | None:
         """Why the open Mac app's countdown may not start yet, and when that is tried again; None when it may."""
@@ -189,7 +209,8 @@ class AutoUpdater(Schedule):
             if found is not None and found.version and Version(found.version) < Version(self._version):
                 with self._app_ahead.trying(self._version, now):
                     self._app_ahead.fetch(self._version, now)
-                self._restart_unseen(found.version, now)
+                if is_open(Path(found.path)):
+                    self._restart_unseen(found.version, now)
         except (HeinzelError, OSError, SubprocessError, InvalidVersion) as exc:
             log_event(log, "update.auto.desktop", level=logging.WARNING, outcome="error", error=str(exc))
 
@@ -210,6 +231,7 @@ class AutoUpdater(Schedule):
                 if status in {"updated", "current", "installed-pending"}:
                     desktop_update_succeeded(Path.home())
                     _desktop_kept.forget()
+                    self._app_overdue = None
                 if status in {"updated", "installed-pending"}:
                     log_event(log, "update.auto.desktop", status=status)
                 if status == "deferred":  # open: have everything here, so the restart's install needs no network

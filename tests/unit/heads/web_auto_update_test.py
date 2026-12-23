@@ -1595,7 +1595,9 @@ def test_an_update_that_stays_pending_never_keeps_the_app_from_following(make_ke
     monkeypatch.setattr(routes.platform, "system", lambda: "Darwin")
     monkeypatch.setattr(routes, "desktop_isolated", lambda: False)
     monkeypatch.setattr(routes.os.path, "lexists", lambda _: True)
-    monkeypatch.setattr(routes, "desktop_app_here", lambda: SimpleNamespace(version="0.9.0", variant="native"))
+    monkeypatch.setattr(
+        routes, "desktop_app_here", lambda: SimpleNamespace(path="/x.app", version="0.9.0", variant="native")
+    )
     monkeypatch.setattr(_desktop_installation, "install_desktop", lambda *_a, **_kw: "deferred")
     network, here, tries = [False], [False], []
 

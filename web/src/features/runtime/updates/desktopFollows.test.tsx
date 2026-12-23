@@ -418,8 +418,21 @@ it("tells hz that someone cancelled the restart, until the next version", async 
   expect(new URL(urls.at(-1) ?? "").search).toBe("?app=free");
 });
 
-it("tells hz what of the app is in use, and only from this Mac's own app", async () => {
+it("says free only when the desktop has just answered as well", async () => {
+  expect(appWord()).toBe("unknown"); // nobody asked it: something may be open in the built-in browser
+  const { urls } = asking(async () => said(BEHIND));
+  await wait(5_000);
   expect(appWord()).toBe("free");
+  inUse.mockImplementation(never as never);
+  sleep(295_000);
+  await wait(1_500);
+  expect(appWord()).toBe("unknown"); // what it said before the page slept is no answer
+  await wait(20_000);
+  expect(appWord()).toBe("desktop"); // one that does not answer counts as in use
+  expect(new URL(urls[0] ?? "").search).toBe("?app=unknown");
+});
+
+it("tells hz what of the app is in use, and only from this Mac's own app", async () => {
   album.playing = true;
   const quiet = registerAppUse(() => album.playing);
   expect(appWord()).toBe("sound");
@@ -436,8 +449,6 @@ it("tells hz what of the app is in use, and only from this Mac's own app", async
   inUse.mockResolvedValue(true);
   const { urls } = asking(async () => said(BEHIND));
   await wait(10_000);
-  expect(appWord()).toBe("desktop");
-  expect(new URL(urls[0] ?? "").search).toBe("?app=free");
   expect(new URL(urls.at(-1) ?? "").search).toBe("?app=desktop");
   vi.stubGlobal("heinzelDesktop", undefined);
   expect(appWord()).toBeNull();

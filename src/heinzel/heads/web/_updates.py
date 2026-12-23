@@ -322,17 +322,30 @@ def add_updates(  # noqa: PLR0913 - the server's parts and its two busy checks, 
     meeting: Callable[[float], bool] = lambda _wait: False,
     app_waits: AppWaits = lambda _flavor: None,
     app_says: Callable[[AppWord], None] = lambda _word: None,
+    no_meeting: Callable[[], bool] = lambda: False,
 ) -> "AppRestart":
     """Expose only authenticated transport facts; never refresh releases or run the updater during a read.
 
-    `app_says` hears what the app's own page says of its use. Returns what restarts the app for its update.
+    `app_says` hears what the app's own page says of its use; `no_meeting` is true only when hz knows that none runs or
+    is near. Returns what restarts the app for its update.
     """
     frontend = _frontend(static)
     installation = kernel.resolve(Installation)
     installed_at = _installed_at(installation)
     app_busy = app_busy or busy
+
+    def alone() -> str | None:
+        if busy():
+            return "Heinzel still works on something"
+        return None if no_meeting() else "a meeting runs or is near, or hz can't tell"
+
     restart = AppRestart(
-        kernel, restartable=restartable, busy=app_busy, meeting=meeting, status=partial(_desktop_status, app_waits)
+        kernel,
+        restartable=restartable,
+        busy=app_busy,
+        meeting=meeting,
+        status=partial(_desktop_status, app_waits),
+        alone=alone,
     )
     _add_desktop_update(app, restart)
 
@@ -398,7 +411,7 @@ def add_updates(  # noqa: PLR0913 - the server's parts and its two busy checks, 
 class AppRestart:
     """Starts the detached desktop installer, which quits the app, replaces it and opens it again; one at a time."""
 
-    def __init__(
+    def __init__(  # noqa: PLR0913 - the server's checks, all by keyword
         self,
         kernel: "_head_view.HeadKernel",
         *,
@@ -406,9 +419,13 @@ class AppRestart:
         busy: Callable[[], bool],
         meeting: Callable[[float], bool],
         status: Callable[[], DesktopAppStatus | None],
+        alone: Callable[[], str | None],
     ) -> None:
-        """`busy`, `meeting` and `status` say whether hz works, a meeting is near, and which app is here."""
-        self._kernel, self._restartable = kernel, restartable
+        """`busy`, `meeting` and `status` say whether hz works, a meeting is near, and which app is here.
+
+        `alone` says what else holds off a restart that no page asked for; None when hz knows of nothing.
+        """
+        self._kernel, self._restartable, self._alone = kernel, restartable, alone
         self._busy, self._meeting, self._status = busy, meeting, status
         self._lock = threading.Lock()
         self._process: RunningProcess | None = None
@@ -461,8 +478,15 @@ class AppRestart:
         log_event(_log, "web.update.desktop", outcome="started", before=desktop.version, target=__version__)
         return DesktopUpdateStarted(started=True, command=DESKTOP_COMMAND)
 
+    @property
+    def running(self) -> bool:
+        """Whether an installer this server started still works."""
+        return self._process is not None and self._process.poll() is None
+
     def unseen(self) -> str | None:
-        """Start it from the server itself, where no page can; why not, or None when it runs."""
+        """Start it from the server itself; why not, or None when it runs."""
+        if (why := self._alone()) is not None:
+            return why
         try:
             self.start(automatic=True)
         except HTTPException as exc:

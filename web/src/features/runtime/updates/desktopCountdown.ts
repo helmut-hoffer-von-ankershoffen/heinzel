@@ -68,22 +68,22 @@ export function restartRefused(target: string): void {
 
 const held = (): boolean => reloadHeld() || workOnScreen() || pageInUse();
 
-/** Whether the desktop's own surfaces were in use at the last answer. */
-let desktopUsed = false;
+/** What the desktop said about its own surfaces at the last look. */
+let desktopSaid: DesktopUse = "unknown";
 /** Someone cancelled the restart for this version: hz must not do it either. */
 let cancelled = false;
 
-export type AppWord = "free" | "cancelled" | "typing" | "sound" | "text" | "draft" | "dialog" | "desktop";
+export type AppWord = "free" | "unknown" | "cancelled" | "typing" | "sound" | "text" | "draft" | "dialog" | "desktop";
 
 /**
- * What of the app is in use, in one word for hz: its log says why the app stays, and where no page can restart the app
- * hz does it itself. Only the page of this Mac's own app knows; null in every other window.
+ * What of the app is in use, in one word for hz, which may restart the app itself only after "free". So that is said
+ * only when the desktop has just answered as well. Only the page of this Mac's own app knows; null in every other window.
  */
 export function appWord(): AppWord | null {
   if (localMacClient() === null) return null;
   if (cancelled) return "cancelled";
   const used = pageUse() ?? (workOnScreen() ? "dialog" : null) ?? (reloadHeld() ? "draft" : null);
-  return used ?? (desktopUsed ? "desktop" : "free");
+  return used ?? (desktopSaid === "used" ? "desktop" : desktopSaid);
 }
 
 /** One countdown per app/backend pair, shared by same-origin windows and preserved across frontend reloads. */
@@ -110,7 +110,7 @@ export function useDesktopCountdown(target: string | null, enabled: boolean, idl
       desktop.stop();
       desktopUse.current = () => "unknown";
       lookAtDesktop.current = () => {};
-      desktopUsed = false;
+      desktopSaid = "unknown";
       cancelled = false;
     };
   }, [target]);
@@ -137,7 +137,7 @@ export function useDesktopCountdown(target: string | null, enabled: boolean, idl
       looked = now;
       if (arrival !== "none") seenAgain(now);
       const use = desktopUse.current();
-      if (use !== "unknown") desktopUsed = use === "used";
+      desktopSaid = use;
       if (!idle || use === "used" || held()) {
         seenAgain(now); // whoever paused the music or waits for the answer may be right here: 30 seconds from its end
         if (decision) store(null);

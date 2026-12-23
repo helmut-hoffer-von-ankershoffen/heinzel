@@ -7,9 +7,9 @@ import { Button } from "@/components/ui/button";
 import { t } from "@/i18n";
 import { useAutoUpdateSetting } from "./AutoUpdateToggle";
 import { type AutoUpdateStatus, call, KEY, useAutoUpdateStatus } from "./autoUpdateApi";
-import { updateTransport } from "./controller";
+import { updateDesktopApp, updateTransport } from "./controller";
 import { claimFrontendReload, frontendSkew } from "./frontendSkew";
-import { reloadHeld } from "./work";
+import { reloadHeld, saveOpenWork } from "./work";
 
 export type { AutoUpdateStatus } from "./autoUpdateApi";
 
@@ -55,6 +55,7 @@ export function AutoUpdate() {
   latestStatus.current = { version: statusVersion, phase: statusPhase };
   const [now, setNow] = useState(() => Date.now());
   const [busy, setBusy] = useState(false);
+  const [problem, setProblem] = useState<string | null>(null);
   const loaded = useRef<string | null>(null);
   const [skewBuild, setSkewBuild] = useState<{ version: string; identity: string } | null>(null);
   // A new version is running, but unsent text or a running turn holds the reload until the composer is idle.
@@ -146,6 +147,20 @@ export function AutoUpdate() {
       setBusy(false);
     }
   };
+  // The Mac app stayed behind for days: the one click that may close what is open in it is the person's own.
+  const updateApp = async () => {
+    setBusy(true);
+    setProblem(null);
+    try {
+      saveOpenWork();
+      await updateDesktopApp(AbortSignal.timeout(15_000));
+      await act("/dismiss");
+    } catch (error) {
+      setProblem(error instanceof Error ? error.message : t("updates.failed"));
+    } finally {
+      setBusy(false);
+    }
+  };
   if (!status) return null;
   if ((reloadWaiting || skewBuild?.version === statusVersion) && reloadHeld())
     return (
@@ -179,6 +194,16 @@ export function AutoUpdate() {
     return (
       <output className={`block ${card}`}>
         <p>{status.message}</p>
+        {problem && (
+          <p role="alert" className="text-bad">
+            {problem}
+          </p>
+        )}
+        {status.update_app && (
+          <Button size="sm" className="mr-2" disabled={busy} onClick={() => void updateApp()}>
+            {t("updates.desktopAction")}
+          </Button>
+        )}
         <Button size="sm" variant="outline" disabled={busy} onClick={() => void act("/dismiss")}>
           {t("autoUpdate.ok")}
         </Button>

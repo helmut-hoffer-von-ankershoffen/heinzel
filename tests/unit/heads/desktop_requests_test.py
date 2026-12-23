@@ -135,6 +135,18 @@ class Server:
             self.now += timedelta(minutes=1)
 
 
+@pytest.mark.parametrize("opened", [True, False])
+def test_beside_a_waiting_update_a_closed_app_is_fetched_and_not_said_to_be_open(mac, github, monkeypatch, opened):
+    monkeypatch.setattr(
+        _auto_update, "desktop_app_here", lambda: SimpleNamespace(path=str(mac.bundle), version="0.0.1")
+    )
+    monkeypatch.setattr(_auto_update, "is_open", lambda _bundle: opened)
+    server = Server()
+    AutoUpdater._fetch_desktop(server)  # type: ignore[arg-type]
+    assert _desktop_kept.ready(__version__, "electron")
+    assert server.looked_unseen == (["0.0.1"] if opened else [])
+
+
 @pytest.mark.parametrize("network", [True, None])
 def test_two_hours_beside_an_open_app_cost_one_lookup_and_one_download(mac, github, network):
     server = Server()

@@ -624,6 +624,9 @@ class AutoUpdateStatus(BaseModel):
     next_window_at: datetime | None = Field(description="When the next countdown may start, while waiting.")
     postponements: int = Field(description="How often the update has been put off.")
     message: str | None = Field(description="One plain message about the last automatic update.")
+    update_app: bool = Field(
+        default=False, description="Whether `message` is that the Mac app stays behind; a button then updates it."
+    )
     development: str | None = Field(
         default=None,
         description="Why this hz runs for development, so it never updates itself and both switches are disabled.",

@@ -67,6 +67,8 @@ class MeetingHold:
         self._began = 0.0
         self._looked: float | None = None
         self._known = False
+        self._sure = False
+        """Whether the last look came back with an answer."""
         self._last: AttentionRead | None = None
         self._holds_since: float | None = None
         self._asked = 0.0
@@ -103,9 +105,22 @@ class MeetingHold:
             return SYSTEM_CLOCK.monotonic() - self._began < GIVE_UP
         return self._last is not None and on_screen(self._last, SYSTEM_CLOCK.now().timestamp())
 
+    def none_near(self, wait: float = 8.0) -> bool:
+        """Whether hz knows that no meeting runs or starts soon, for a restart no page asked for.
+
+        Unlike the hold, which no broken calendar may keep up for good, it takes what it can't read for a meeting.
+        """
+        held, read = self._holds(wait), self._last
+        if held or not self._sure or read is None or read.unread is not None or read.running is not None:
+            return False
+        now = SYSTEM_CLOCK.now().timestamp()
+        return all(now < item.start - AHEAD for item in (read.coming, read.asked) if item is not None)
+
     def _look(self) -> None:
+        self._sure = False
         try:
             self._last = self._read()
+            self._sure = True
         except Exception:  # noqa: BLE001, S110 - whatever the calendar's adapter raises: the last answer stands
             pass
         finally:

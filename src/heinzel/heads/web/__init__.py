@@ -242,8 +242,9 @@ def _add_update_routes(
         meeting=meeting,
         app_waits=updater.app_waits,
         app_says=updater.app_says,
+        no_meeting=meeting.none_near,
     )
-    updater.restart_app = restart.unseen
+    updater.app_restart = restart
     add_auto_update(endpoints, updater)
 
 

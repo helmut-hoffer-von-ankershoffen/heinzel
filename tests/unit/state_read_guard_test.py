@@ -60,6 +60,7 @@ ALLOWED: dict[tuple[str, str], str] = {
     ("modules/system/runner/chat/_find.py", "naming"): NAMED,
     ("modules/ai/_usage.py", "UsageLedger._foreign"): USAGE,
     ("heads/_desktop_release.py", "_accepted"): RUNTIME,
+    ("heads/_desktop_unseen.py", "_properties"): "What ioreg answered, never written back; none counts as unknown.",
     ("heads/web/_terminal.py", "_authenticated"): RUNTIME,
     ("heads/web/_terminal.py", "_control"): RUNTIME,
     ("modules/ai/_usage.py", "UsageLedger._parsed"): USAGE,

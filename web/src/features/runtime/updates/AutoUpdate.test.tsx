@@ -123,6 +123,31 @@ describe("automatic updates", () => {
     expect(calls.some((call) => call.url.endsWith("/api/auto-update/dismiss"))).toBe(true);
   });
 
+  it("offers to update a Mac app that stayed behind for days, once", async () => {
+    const message = "The Mac app has stayed at 0.9.99rc35 for three days.";
+    const told = { ...base, phase: "idle", seconds_left: null, message, update_app: true };
+    const { calls } = show({
+      "/api/auto-update": told,
+      "/api/update-status/desktop": { started: true, command: "hz app install --restart" },
+      "/api/auto-update/dismiss": { ...told, message: null, update_app: false },
+    });
+    expect(await screen.findByRole("status")).toHaveTextContent(message);
+    expect(screen.getByRole("button", { name: "OK" })).toBeInTheDocument(); // or leave it
+    fireEvent.click(screen.getByRole("button", { name: "Update desktop app" }));
+    await vi.waitFor(() => expect(screen.queryByRole("status")).not.toBeInTheDocument());
+    const posted = calls.filter((call) => call.method === "POST").map((call) => new URL(call.url));
+    expect(posted.map((url) => url.pathname + url.search)).toEqual([
+      "/api/update-status/desktop", // the person's own click: not an automatic one
+      "/api/auto-update/dismiss",
+    ]);
+  });
+
+  it("shows no such button beside any other message", async () => {
+    show({ "/api/auto-update": { ...base, phase: "idle", seconds_left: null, message: "hz was updated." } });
+    await screen.findByRole("status");
+    expect(screen.queryByRole("button", { name: "Update desktop app" })).not.toBeInTheDocument();
+  });
+
   it("shows nothing when off or nothing is newer", async () => {
     const { calls } = show({ "/api/auto-update": { ...base, phase: "off", seconds_left: null } });
     await vi.waitFor(() => expect(calls.length).toBeGreaterThan(0));
