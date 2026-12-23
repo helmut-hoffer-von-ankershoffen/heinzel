@@ -13,7 +13,8 @@ from typing import TYPE_CHECKING
 
 from pydantic_settings import SettingsError
 
-from heinzel.kernel._logging import broke, log_event
+from heinzel.kernel._logging import log_event
+from heinzel.services.core._error_kind import broke
 
 if TYPE_CHECKING:
     from heinzel.kernel._head_view import HeadKernel

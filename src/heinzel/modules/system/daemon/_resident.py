@@ -33,7 +33,7 @@ from typing import TYPE_CHECKING, cast
 from pydantic import TypeAdapter
 
 from heinzel import HeinzelError, JobInactive, JobLet, __version__
-from heinzel.kernel._logging import broke, log_event
+from heinzel.kernel._logging import log_event
 from heinzel.modules.system.daemon._children import ProcessSpawner
 from heinzel.modules.system.daemon._jobs import Due, Job
 from heinzel.modules.system.daemon._ledger import Ledger
@@ -62,6 +62,7 @@ from heinzel.modules.system.daemon._wakeups import Wakeups
 from heinzel.services.core import _activity_recorder as activity
 from heinzel.services.core._activity import sampling
 from heinzel.services.core._durable_state import StateUnreadableError, load, refused_once
+from heinzel.services.core._error_kind import broke
 from heinzel.services.core._job_start import JobStart, job_starts, loaded_lets
 
 if TYPE_CHECKING:

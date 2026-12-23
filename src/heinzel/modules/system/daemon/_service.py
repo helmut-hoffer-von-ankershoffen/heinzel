@@ -71,7 +71,7 @@ from heinzel.kernel import (
     private_write,
     tick_interval,
 )
-from heinzel.kernel._logging import broke, log_event
+from heinzel.kernel._logging import log_event
 from heinzel.modules.system.daemon import _process_birth
 from heinzel.modules.system.daemon import _schedule as schedule
 from heinzel.modules.system.daemon._abandoned_mutation import host_boot, mutation_record
@@ -143,6 +143,7 @@ from heinzel.modules.system.daemon._units import (
     check_interval,
 )
 from heinzel.services.core._config_problem import sentence
+from heinzel.services.core._error_kind import broke
 
 if TYPE_CHECKING:
     import threading
@@ -1594,7 +1595,7 @@ class DaemonService(_Quiescence, _HandoverRequest, _Removal, _Resident, _UnitPla
             compiled = self._kernel.compiled_jobs()
         except Exception as exc:  # noqa: BLE001 - the declared jobs run all the same
             self.compile_error = sentence(exc, self._kernel) or describe(exc)
-            logger.log(logging.ERROR, "compiling jobs failed; running the declared jobs only: %s", broke(exc))
+            log_event(logger, "daemon.jobs.uncompiled", level=logging.ERROR, error=broke(exc))
         return [
             Job(id=f"{module}:{let.name}", let=let)
             for module, let in (*declared, *compiled)

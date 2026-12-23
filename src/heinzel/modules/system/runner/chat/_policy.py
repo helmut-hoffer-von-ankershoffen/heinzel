@@ -100,6 +100,10 @@ class SettingNames:
         return cls(frozenset(known), frozenset(harmless))
 
 
+guarded_settings = SettingNames.of
+"""The name under which a chat of an hz that has just replaced its own files asks for them."""
+
+
 def setting_refusal(key: str, names: SettingNames | None = None) -> str | None:
     """Why a chat may not write or remove the setting `key`, or None when it may."""
     name = canonical(key)

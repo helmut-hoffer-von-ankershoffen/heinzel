@@ -23,11 +23,12 @@ from pydantic_core import to_jsonable_python
 from heinzel.heads._error_body import error_body
 from heinzel.heads._presence import mark_authenticated_presence
 from heinzel.kernel import CurrentUser, Emit, HeinzelError, OperationLet, Progress
+from heinzel.services.core._error_kind import broke
 
 if TYPE_CHECKING:
     from heinzel.kernel import _head_view
 
-from heinzel.kernel._logging import broke, log_event
+from heinzel.kernel._logging import log_event
 from heinzel.kernel._progress import Advance
 from heinzel.kernel.ai._agent_writes import Caller, calling, person_caller
 from heinzel.services.core import _activity_recorder as activity

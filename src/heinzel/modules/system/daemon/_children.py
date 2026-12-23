@@ -12,7 +12,8 @@ from datetime import datetime
 from pathlib import Path
 from typing import IO, TYPE_CHECKING, cast
 
-from heinzel.kernel._logging import broke, log_event
+from heinzel.kernel._logging import log_event
+from heinzel.services.core._error_kind import broke
 from heinzel.services.core._job_start import VARIABLE, JobStart
 
 if TYPE_CHECKING:

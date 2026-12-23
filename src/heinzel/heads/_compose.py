@@ -25,7 +25,7 @@ from heinzel.kernel import (
     Settings,
     parse_duration,
 )
-from heinzel.kernel._logging import broke
+from heinzel.services.core._error_kind import broke
 from heinzel.services.core._service_log import service_log
 
 if TYPE_CHECKING:

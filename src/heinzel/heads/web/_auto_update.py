@@ -30,9 +30,10 @@ from heinzel.kernel import Installation
 from heinzel.kernel._desktop_app import desktop_app_here
 from heinzel.kernel._desktop_isolation import desktop_isolated
 from heinzel.kernel._desktop_update_failure import desktop_update_succeeded
-from heinzel.kernel._logging import JsonFormatter, broke, log_event
+from heinzel.kernel._logging import JsonFormatter, log_event
 from heinzel.modules.system.client import open_updater_file, private_directory
 from heinzel.modules.system.updater.api import Activity, AutoUpdateStatus, Schedule, StateFiles
+from heinzel.services.core._error_kind import broke
 from heinzel.services.install._channels import without_app
 
 __all__ = [

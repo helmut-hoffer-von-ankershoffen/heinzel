@@ -15,7 +15,8 @@ from datetime import UTC, datetime
 from types import TracebackType
 from typing import override
 
-from heinzel.services.core._logging import TextFormatter, broke, get_logger, log_event
+from heinzel.services.core._error_kind import broke
+from heinzel.services.core._logging import TextFormatter, get_logger, log_event
 from heinzel.spec._errors import HeinzelError
 
 SPEAKERS = (

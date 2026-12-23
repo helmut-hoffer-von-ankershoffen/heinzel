@@ -28,7 +28,8 @@ from heinzel.heads.web._sign_ins import SignIns
 from heinzel.heads.web._widget_fence_routes import paired_token
 from heinzel.kernel import HeinzelError, NoticeKind, Notifications
 from heinzel.kernel._logging import log_event
-from heinzel.modules.system.client import SHARED_SIGN_IN, DeviceAccess, McpToken
+from heinzel.modules.system.client import McpToken
+from heinzel.modules.system.client.api import SHARED_SIGN_IN, DeviceAccess
 
 if TYPE_CHECKING:
     from heinzel.kernel import _head_view

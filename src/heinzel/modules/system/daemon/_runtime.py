@@ -30,8 +30,8 @@ from typing import Any
 from pydantic import ValidationError
 
 from heinzel import HeinzelError
-from heinzel.kernel._logging import broke
 from heinzel.modules.system.daemon._models import LogLine
+from heinzel.services.core._error_kind import broke
 
 COMMAND_TIMEOUT = 60
 """Seconds launchctl, systemctl and uv may take; they answer in milliseconds unless something is broken."""

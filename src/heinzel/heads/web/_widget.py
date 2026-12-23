@@ -32,7 +32,8 @@ if TYPE_CHECKING:
     from heinzel.kernel import _head_view
 
 from heinzel.kernel._identity import LOCAL_READ_PERMISSIONS
-from heinzel.modules.system.client import DeviceAccess, Devices, McpTokens
+from heinzel.modules.system.client import Devices, McpTokens
+from heinzel.modules.system.client.api import DeviceAccess
 
 NO_STORE = {"Cache-Control": "no-store"}
 

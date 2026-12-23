@@ -20,7 +20,7 @@ from heinzel.heads.cli import _playful
 from heinzel.heads.cli._progress import ConsoleProgress
 from heinzel.heads.cli._render import TerminalSafe, message, show, to_json
 from heinzel.kernel import CurrentUser, HeinzelError, OperationLet, Prompter
-from heinzel.kernel._logging import broke
+from heinzel.services.core._error_kind import broke
 
 if TYPE_CHECKING:
     from heinzel.kernel import _head_view

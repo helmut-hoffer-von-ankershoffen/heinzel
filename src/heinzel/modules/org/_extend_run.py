@@ -21,7 +21,8 @@ from heinzel.modules.org._extend_followup import (
     sender,
     teller,
 )
-from heinzel.services.core._logging import broke, get_logger, log_event
+from heinzel.services.core._error_kind import broke
+from heinzel.services.core._logging import get_logger, log_event
 from heinzel.services.session._self_chat import bounded
 
 _EVENTS = get_logger("heinzel.org.countdown")

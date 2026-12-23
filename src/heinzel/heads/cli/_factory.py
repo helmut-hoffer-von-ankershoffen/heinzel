@@ -5,7 +5,7 @@ from typing import TYPE_CHECKING
 import typer
 from rich.console import Console
 
-from heinzel.kernel._logging import wordless_errors
+from heinzel.services.core._error_kind import wordless_errors
 
 if TYPE_CHECKING:
     from heinzel.heads.cli._mount import Mount as _Mount

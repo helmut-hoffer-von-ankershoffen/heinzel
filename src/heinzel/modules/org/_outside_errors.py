@@ -15,7 +15,8 @@ from dataclasses import dataclass
 from typing import Literal
 
 from heinzel import HeinzelError, Mail, MailDraft, NotSupportedError
-from heinzel.services.core._logging import broke, get_logger, log_event
+from heinzel.services.core._error_kind import broke
+from heinzel.services.core._logging import get_logger, log_event
 from heinzel.spec._text import clean_text
 
 Service = Literal["Slack", "your mail", "your calendar"]

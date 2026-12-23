@@ -112,10 +112,10 @@ from heinzel.kernel import ThemeFonts as ThemeFonts
 from heinzel.kernel import ViewLet as ViewLet
 from heinzel.kernel import plugin_icons as plugin_icons
 from heinzel.kernel import read_view_asset as read_view_asset
-from heinzel.modules.system.client import DeviceAccess as DeviceAccess
 from heinzel.modules.system.client import Devices as Devices
 from heinzel.modules.system.client import McpTokens as McpTokens
 from heinzel.modules.system.client import tokens_for_user as tokens_for_user
+from heinzel.modules.system.client.api import DeviceAccess as DeviceAccess
 
 if TYPE_CHECKING:
     from heinzel.kernel._head_view import HeadKernel

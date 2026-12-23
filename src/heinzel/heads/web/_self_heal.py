@@ -16,7 +16,8 @@ from heinzel import HeinzelError
 from heinzel._adapter_system import SYSTEM_RUNNER
 from heinzel.kernel import Installation, subprocess_environment
 from heinzel.kernel._desktop_isolation import desktop_isolated
-from heinzel.kernel._logging import broke, log_event
+from heinzel.kernel._logging import log_event
+from heinzel.services.core._error_kind import broke
 
 log = logging.getLogger(__name__)
 

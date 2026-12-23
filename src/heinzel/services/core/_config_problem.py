@@ -13,7 +13,7 @@ from pydantic import ValidationError
 from pydantic_settings import SettingsError
 
 from heinzel.services.core._config import Config, env_prefix
-from heinzel.services.core._logging import broke
+from heinzel.services.core._error_kind import broke
 from heinzel.services.core._refused_value import without_value
 from heinzel.services.core._settings import Settings
 from heinzel.spec._capability_bindings import CAPABILITIES_SECTION, CapabilitySettings

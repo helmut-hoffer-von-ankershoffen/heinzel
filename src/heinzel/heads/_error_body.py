@@ -1,7 +1,7 @@
 """The one error object every head answers a failed call with: its message, and the code the caller acts on."""
 
 from heinzel.kernel._errors import HeinzelError, NotSupportedError, SubscriptionUsageLimitError
-from heinzel.kernel._logging import broke
+from heinzel.services.core._error_kind import broke
 
 
 def os_words(exc: OSError) -> str:

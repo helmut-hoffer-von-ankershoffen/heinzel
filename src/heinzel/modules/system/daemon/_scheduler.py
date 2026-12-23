@@ -27,12 +27,13 @@ from pathlib import Path
 from typing import Protocol, cast
 
 from heinzel import CatchUp
-from heinzel.kernel._logging import broke, log_event
+from heinzel.kernel._logging import log_event
 from heinzel.modules.system.daemon import _schedule as schedule
 from heinzel.modules.system.daemon._runtime import write_private
 from heinzel.modules.system.daemon._task_state import Task, TaskState, TaskStatus, iso
 from heinzel.services.core import _activity_recorder as activity
 from heinzel.services.core._durable_state import StateUnreadableError, keep_damaged, read_text, refused_once
+from heinzel.services.core._error_kind import broke
 from heinzel.spec._activity import BucketKey
 
 logger = logging.getLogger(__name__)
