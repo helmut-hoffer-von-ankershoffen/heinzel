@@ -189,7 +189,8 @@ export function usePairingRefused(): string | null {
 /** Pair this browser if it isn't yet and this tab has a session token; whether it is paired afterwards. */
 export async function pairDevice(fetcher: typeof fetch = (request) => globalThis.fetch(request)): Promise<boolean> {
   if (deviceToken()) return true;
-  const session = sessionToken();
+  // Not with a device's own key, as the phone app signs in: that one is paired already, and the host would refuse.
+  const session = linkSession();
   if (!session) return false;
   try {
     const response = await fetcher(
@@ -200,6 +201,7 @@ export async function pairDevice(fetcher: typeof fetch = (request) => globalThis
       }),
     );
     if (!response.ok) {
+      if (response.status !== 409) return false; // only a refusal to pair says that this page ends after an hour
       const said = (await response.json().catch(() => null)) as { error?: unknown } | null;
       setUnpaired(typeof said?.error === "string" ? said.error : "");
       return false;
