@@ -156,3 +156,25 @@ def test_times_a_clock_wrote_that_was_ahead_are_known():
 
 def test_the_real_check_loads_this_hz():
     assert _start_check.look().version is not None
+
+
+def test_an_hz_that_hangs_through_the_longest_looks_does_not_start(changed, new_hz, monkeypatch):
+    """It counted as slow for ever: the server never took it and told nobody (S13)."""
+    monkeypatch.setattr(_start_check, "LONGEST", 0.2)
+    monkeypatch.setattr(_start_check, "_full", (None, 0), raising=False)
+    given = new_hz(*["import time; time.sleep(60)"] * 6, ENDS, STARTS)
+    monkeypatch.setattr(_start_check, "_limit", 0.1)
+
+    def said():
+        with pytest.raises(HeinzelError) as refused:
+            _start_check.require()
+        return type(refused.value)
+
+    slow, hangs = _start_check.StillStartingError, _replaced_files.RestartingError
+    assert [said() for _ in range(4)] == [slow, slow, hangs, hangs]
+    assert given == [0.1, 0.2, 0.2, 0.2]
+    other = _replaced_files.Files(None, ("heinzel-3.0.0.dist-info",))
+    monkeypatch.setattr(_replaced_files, "files", lambda: other)
+    assert [said(), said()] == [slow, hangs]  # another installation has its own looks
+    assert said() is hangs  # it ended by itself
+    _start_check.require()

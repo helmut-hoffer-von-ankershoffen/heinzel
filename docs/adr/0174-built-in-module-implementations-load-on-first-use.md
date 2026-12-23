@@ -64,6 +64,8 @@ the names stay where they were, and Python resolves them on first use.
    doesn't, the process stays and looks again, a server after ten minutes with the command that repairs the
    installation in the log and in Settings. As in an update's trial start (ADR 0116), slow is not broken: one that
    needed longer than its minute is asked again with twice the time, up to 15 minutes, and nobody has to repair it.
+   One that took the 15 minutes twice in a row hangs: from then on it counts as one that doesn't start, and the
+   server also asks for a newer release, which its command then installs.
 9. No restart that nobody asked for happens in front of a meeting countdown: the web server's own, the one at the end
    of an automatic update and the one an open window asks for wait for the hold of the Mac app's update.
    After two hours of holding it takes the next minute in which no countdown counts and no meeting card is up.

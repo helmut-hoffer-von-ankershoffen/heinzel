@@ -4,6 +4,7 @@ import errno
 import json
 import logging
 import random
+import subprocess
 import threading
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
@@ -27,6 +28,7 @@ from heinzel.kernel import (
     PluginNews,
     PluginRelease,
     PluginReleases,
+    ReleaseCache,
     ReleaseFacts,
     ReleaseSource,
     discover,
@@ -38,7 +40,7 @@ from heinzel.modules.system.updater import _schedule_policy
 from heinzel.modules.system.updater._room import NoRoomError
 from heinzel.modules.system.updater._schedule import Plan
 from heinzel.modules.system.updater._schedule_plugins import ScheduledPlugins
-from heinzel.services.install import _replaced_files
+from heinzel.services.install import _replaced_files, _start_check
 from heinzel.services.install._receipt_pins import RELEASE_WHEEL_PREFIX
 from heinzel.services.install._replaced_files import RestartingError
 from heinzel.services.install._start_check import StillStartingError
@@ -2015,6 +2017,45 @@ def test_an_hz_that_is_only_slow_to_start_is_tried_again_and_nobody_is_told_to_r
     assert 20 < len(tries) < 30  # every few seconds, then once a minute; each takes its time itself
     assert (replaced.made.status().message, replaced.made.status().last_failure) == (None, None)
     assert replaced.answer() == _replaced_files.UPDATING
+
+
+@pytest.mark.parametrize("checks", [True, False])
+def test_an_hz_that_hangs_at_its_start_is_reported_with_what_is_newer(replaced, monkeypatch, checks):
+    """Three days in the planner: never taken, nobody told, and no other release was looked for (S13)."""
+    given, settings = [], replaced.made._read_settings()
+    source = SimpleNamespace(asked=0, latest="9.9.9")
+
+    def latest_version(_timeout):
+        source.asked += 1
+        return source.latest
+
+    def hangs(command, **options):
+        given.append(options["timeout"])
+        replaced.made._clock.now += timedelta(seconds=options["timeout"])
+        raise subprocess.TimeoutExpired(command, options["timeout"])
+
+    source.latest_version = latest_version
+    replaced.kernel.bind(ReleaseSource, source)
+    monkeypatch.setattr(replaced.made, "_read_settings", lambda: settings.model_copy(update={"update_check": checks}))
+    monkeypatch.setattr(subprocess, "run", hangs)
+    monkeypatch.setattr(_start_check, "_limit", _start_check.TIME_LIMIT)
+    monkeypatch.setattr(_start_check, "_full", (None, 0), raising=False)
+    replaced.made._restart = _start_check.require
+    _replaced_files._noticed.set()
+    while len(given) < 6:
+        assert replaced.made.status().message is None
+        replaced.run(1)
+    assert given == [60, 120, 240, 480, 900, 900]
+    while len(given) < 7:
+        replaced.run(1)
+    assert replaced.made.status().message.startswith("An update of Heinzelmännchen did not finish. Run this")
+    replaced.made.dismiss()
+    ReleaseCache(replaced.kernel.settings.cache_dir).path.unlink(missing_ok=True)  # half an hour later
+    source.latest = "9.9.10"
+    replaced.run(3 * 60)
+    status = replaced.made.status()
+    assert ("hz 9.9.10 is out, which is newer. Run this in a terminal: uvx" in (status.message or "")) is checks
+    assert source.asked == (2 if checks else 0)
 
 
 def test_a_clock_that_was_ahead_does_not_keep_the_server_from_trying_again(replaced):
