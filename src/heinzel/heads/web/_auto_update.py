@@ -30,7 +30,7 @@ from heinzel.kernel import Installation
 from heinzel.kernel._desktop_app import desktop_app_here
 from heinzel.kernel._desktop_isolation import desktop_isolated
 from heinzel.kernel._desktop_update_failure import desktop_update_succeeded
-from heinzel.kernel._logging import JsonFormatter, log_event
+from heinzel.kernel._logging import JsonFormatter, broke, log_event
 from heinzel.modules.system.client import open_updater_file, private_directory
 from heinzel.modules.system.updater.api import Activity, AutoUpdateStatus, Schedule, StateFiles
 from heinzel.services.install._channels import without_app
@@ -138,7 +138,7 @@ class AutoUpdater(Schedule):
             with private_directory(folder):  # owner-only before the log file goes in
                 log_to_file(folder)
         except (OSError, HeinzelError) as exc:
-            log_event(log, "update.auto.log_file", level=logging.WARNING, outcome="error", error=str(exc))
+            log_event(log, "update.auto.log_file", level=logging.WARNING, outcome="error", error=broke(exc))
         super().__init__(kernel, **kwargs)
         self.log_folder = folder
         self._app_ahead = AppAhead()
@@ -167,7 +167,7 @@ class AutoUpdater(Schedule):
                 with self._app_ahead.trying(self._version, now):
                     self._app_ahead.fetch(self._version, now)
         except (HeinzelError, OSError, SubprocessError, InvalidVersion) as exc:
-            log_event(log, "update.auto.desktop", level=logging.WARNING, outcome="error", error=str(exc))
+            log_event(log, "update.auto.desktop", level=logging.WARNING, outcome="error", error=broke(exc))
 
     def _refresh_desktop(self) -> None:
         """Bring an already installed desktop app up to this running hz; a build of Dev has none, so nobody asks."""
@@ -191,7 +191,7 @@ class AutoUpdater(Schedule):
                 if status == "deferred":  # open: have everything here, so the countdown's install needs no network
                     self._app_ahead.fetch(self._version, now)
         except (HeinzelError, OSError, SubprocessError) as exc:
-            log_event(log, "update.auto.desktop", level=logging.WARNING, outcome="error", error=str(exc))
+            log_event(log, "update.auto.desktop", level=logging.WARNING, outcome="error", error=broke(exc))
 
 
 AUTO_UPDATE_PATH = "/auto-update"

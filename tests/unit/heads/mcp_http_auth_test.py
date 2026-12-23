@@ -171,6 +171,22 @@ def test_each_call_logs_its_actor_and_outcome_but_never_the_token(kernel, tokens
     assert record.sha256 not in logged
 
 
+def test_a_call_that_fails_leaves_no_words_in_the_audit(kernel, tokens, audit, monkeypatch):
+    _, token = tokens.create("codex", "read")
+
+    def failing(*_: object, **__: object) -> None:
+        msg = "No user ada@example.com"
+        raise HeinzelError(msg)
+
+    monkeypatch.setattr(mcp, "_run_for_agent", failing)
+    is_error, said = call(kernel, tokens, token, "notes_show")
+    assert is_error
+    assert "No user" in said, "an expected failure tells the agent why"
+    end = record_fields([r for r in audit.records if r.getMessage() == "mcp.http.call"][-1])
+    assert end["error"].startswith("HeinzelError at heinzel.")
+    assert "ada@example.com" not in repr([r.__dict__ for r in audit.records])
+
+
 def test_only_the_digest_is_stored_in_an_owner_only_file(tokens):
     record, token = tokens.create("codex", "read")
     text = tokens.path.read_text(encoding="utf-8")

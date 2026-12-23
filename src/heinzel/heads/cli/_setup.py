@@ -50,6 +50,7 @@ from heinzel.kernel import (
     SetupLet,
     toml_value,
 )
+from heinzel.kernel._logging import broke
 
 if TYPE_CHECKING:
     from heinzel.kernel import _head_view
@@ -297,7 +298,7 @@ class Runner:
         except (KeyboardInterrupt, ScriptExhausted):
             raise
         except Exception as exc:  # noqa: BLE001 - a broken plugin's step is reported, the other steps still run
-            detail = f"{type(exc).__name__}: {exc} (a bug in the step; report it to the module's authors)"
+            detail = f"{broke(exc)} (a bug in the step; report it to the module's authors)"
         else:
             return StepResult(module=record.qualname, required=let.required, outcome=outcome)
         self.prompter.say(f"{record.qualname} failed: {detail}")

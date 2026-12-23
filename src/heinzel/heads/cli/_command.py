@@ -14,12 +14,13 @@ from pydantic.fields import FieldInfo
 from rich.console import Console
 from rich.text import Text
 
-from heinzel.heads._error_body import error_body
+from heinzel.heads._error_body import error_body, os_words
 from heinzel.heads._presence import mark_presence
 from heinzel.heads.cli import _playful
 from heinzel.heads.cli._progress import ConsoleProgress
 from heinzel.heads.cli._render import TerminalSafe, message, show, to_json
 from heinzel.kernel import CurrentUser, HeinzelError, OperationLet, Prompter
+from heinzel.kernel._logging import broke
 
 if TYPE_CHECKING:
     from heinzel.kernel import _head_view
@@ -125,8 +126,8 @@ def command(  # noqa: PLR0913 - the head's collaborators, plus the optional prol
             err_console.print(
                 message(
                     "Unexpected error:",
-                    f"{type(exc).__name__}: {exc}\nThis is a bug. Rerun with HZ_LOG_LEVEL=DEBUG for the traceback "
-                    "and report it with `hz system doctor --json`.",
+                    f"{operation.name} failed: {broke(exc)}.\nThis is a bug. Rerun with HZ_LOG_LEVEL=DEBUG for the "
+                    "traceback and report it with `hz system doctor --json`.",
                 ),
                 highlight=False,
             )
@@ -156,13 +157,14 @@ def _say_failure(
         body = (
             error_body(exc, private=private)
             if isinstance(exc, HeinzelError)
-            else {"error": str(exc), "code": "os_error"}
+            else {"error": os_words(exc), "code": "os_error"}
         )
         err_console.print(json.dumps(body, ensure_ascii=True), markup=False, highlight=False, soft_wrap=True)
         return
     if playful:
         err_console.print(_playful.glyph(), end=" ")
-    err_console.print(message("Error:", str(exc)), highlight=False, soft_wrap=True)
+    said = str(exc) if isinstance(exc, HeinzelError) else os_words(exc)
+    err_console.print(message("Error:", said), highlight=False, soft_wrap=True)
 
 
 def _present(

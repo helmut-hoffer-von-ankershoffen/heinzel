@@ -188,7 +188,8 @@ def test_run_job_reports_a_failing_resident_job_as_failed(make_kernel, settings,
         make_kernel(example=module), settings, DaemonSettings(unit_dir=tmp_path / "units"), clock=clock, zone=BERLIN
     )
     run = service.run_job("example:broken")
-    assert (run.disposition, run.error, exit_code(run)) == (Disposition.FAILED, "RuntimeError: boom", 1)
+    assert (run.disposition, exit_code(run)) == (Disposition.FAILED, 1)
+    assert run.error.startswith("RuntimeError at heinzel.")
 
 
 def test_a_job_that_used_up_its_time_ends_with_its_own_exit_code(make_kernel, settings, tmp_path, clock):

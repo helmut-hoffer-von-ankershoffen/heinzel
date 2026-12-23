@@ -1,5 +1,6 @@
 import json
 import logging
+import re
 from collections.abc import Iterator
 
 import pytest
@@ -8,6 +9,7 @@ from heinzel.kernel._logging import (
     REDACTED,
     JsonFormatter,
     TextFormatter,
+    broke,
     correlate,
     correlation_id,
     formatter,
@@ -16,6 +18,7 @@ from heinzel.kernel._logging import (
     record_fields,
     redact,
     step,
+    wordless_errors,
 )
 
 pytestmark = pytest.mark.unit
@@ -197,7 +200,49 @@ def test_the_json_formatter_keeps_plain_records_and_tracebacks(logger):
     line = json.loads(JsonFormatter().format(records.records[0]))
     assert line["event"] == "plain message x"
     assert line["secret"] == REDACTED
-    assert "ValueError: boom" in line["traceback"]
+    assert line["traceback"].splitlines()[-1] == "ValueError"
+    assert "logging_test.py" in line["traceback"], "where it happened"
+    assert "boom" not in line["traceback"], "an error's words may be somebody else's"
+    assert "boom" not in TextFormatter().format(records.records[0])
+
+
+OUTSIDE = 'No user ada@example.com for "Salary round"'
+
+
+def _raised() -> ValueError:
+    """An error hz raised about somebody else's words."""
+    with pytest.raises(ValueError, match=r"ada@example\.com") as raised:
+        get_logger(OUTSIDE)
+    return raised.value
+
+
+def test_an_error_is_logged_by_its_kind_and_where_in_hz_it_broke():
+    assert re.fullmatch(r"ValueError at heinzel\.services\.core\._logging:\d+", broke(_raised()))
+    assert broke(ValueError(OUTSIDE)) == "ValueError", "never raised: nowhere"
+
+
+def test_what_another_library_logs_of_an_error_loses_its_words(logger):
+    log, records = logger
+    records.addFilter(wordless_errors)
+    records.addFilter(wordless_errors)
+    try:
+        raise _raised()
+    except ValueError:
+        log.exception("Exception in ASGI application\n")
+    log.info("fine %s", 1)
+    first, second = records.records
+    assert re.fullmatch(r"Exception in ASGI application \(ValueError at heinzel[\w.]+:\d+\)", first.getMessage())
+    assert (first.exc_info, first.exc_text, second.getMessage()) == (None, None, "fine 1")
+
+
+def test_a_step_without_words_names_the_error_it_came_from(logger):
+    log, records = logger
+    with pytest.raises(RuntimeError), step(log, "mcp.http.call", words=False):
+        raise RuntimeError(OUTSIDE) from _raised()
+    end = record_fields(records.records[-1])
+    assert end["error_type"] == "RuntimeError"
+    assert str(end["error"]).startswith("ValueError at heinzel.")
+    assert "ada@" not in repr([record.__dict__ for record in records.records])
 
 
 def test_the_text_formatter_writes_the_event_and_its_fields(logger):
@@ -210,7 +255,7 @@ def test_the_text_formatter_writes_the_event_and_its_fields(logger):
         _fail(RuntimeError)
     except RuntimeError:
         log_event(log, "plugin.install.deps", level=logging.ERROR, exc_info=True)
-    assert "RuntimeError: boom" in TextFormatter().format(records.records[-1])
+    assert TextFormatter().format(records.records[-1]).endswith("\nRuntimeError")
 
 
 def test_the_log_format_setting_picks_the_formatter():

@@ -5,19 +5,26 @@ into fields, passed to stdlib logging as `extra`. `step` brackets one step of an
 outcome event and measures it; `correlate` ties every event of one operation together. `JsonFormatter` writes one
 JSON object per line for log files, `TextFormatter` the same event and fields for a terminal. Field names that hold
 secrets, tokens or email addresses are redacted, whatever their value.
+
+An error's own words may be somebody else's: an address, a title, a vendor's whole answer. A log gets its kind and where
+in Heinzelmännchen it happened (`broke`); a traceback keeps its lines and loses the words, and `WordlessErrors` does the
+same for what other libraries log.
 """
 
+import copy
 import json
 import logging
 import re
 import time
+import traceback
 import uuid
 from collections.abc import Callable, Generator, Mapping
 from contextlib import contextmanager
 from contextvars import ContextVar
 from dataclasses import dataclass, field
 from datetime import UTC, datetime
-from typing import Literal, cast
+from types import TracebackType
+from typing import Literal, cast, override
 
 _PUBLISHED_MODULE = "heinzel.kernel._logging"
 
@@ -86,6 +93,45 @@ def correlate(identifier: str | None = None) -> Generator[str]:
         _correlation.reset(token)
 
 
+def broke(error: BaseException) -> str:
+    """What a log says of `error`: its kind and the last line of hz or of a plugin it went through, never its words.
+
+    Like `HTTPStatusError at heinzel_google._calendar:759`; only the kind when it went through none.
+    """
+    kind, where, trace = type(error).__name__, "", error.__traceback__
+    while trace is not None:
+        module = str(trace.tb_frame.f_globals.get("__name__", ""))
+        if module.partition(".")[0].partition("_")[0] == "heinzel":
+            where = f"{module}:{trace.tb_lineno}"
+        trace = trace.tb_next
+    return f"{kind} at {where}" if where else kind
+
+
+class WordlessErrors(logging.Filter):
+    """Passes every record on, one with an exception without the exception's words: for loggers that aren't hz's own."""
+
+    @override
+    def filter(self, record: logging.LogRecord) -> bool | logging.LogRecord:
+        """`record`, or a copy of it that says the kind of error and where instead of a traceback."""
+        error = record.exc_info[1] if record.exc_info else None
+        if error is None:
+            return True
+        said = copy.copy(record)
+        said.msg, said.args = f"{record.getMessage().rstrip()} ({broke(error)})", None
+        said.exc_info = said.exc_text = None
+        return said
+
+
+wordless_errors = WordlessErrors()
+"""The one to add to a logger or handler; adding it twice adds it once."""
+
+
+def _trace(exc_info: tuple[type[BaseException], BaseException, TracebackType | None] | tuple[None, None, None]) -> str:
+    """The traceback without the exception's words, and without those of the ones it came from."""
+    error = exc_info[1]
+    return "" if error is None else "".join(traceback.format_tb(error.__traceback__)) + type(error).__name__
+
+
 def log_event(
     logger: logging.Logger,
     name: str,
@@ -148,12 +194,14 @@ def step(
     /,
     *,
     clock: Callable[[], float] = time.monotonic,
+    words: bool = True,
     **fields: object,
 ) -> Generator[Step]:
     """Log `name` once at the start and once with its outcome and `duration_ms`; an exception is the error outcome.
 
     The outermost step starts a correlation id if no operation has one yet. The error outcome carries
-    `error_type` and `error` (the exception's message, written for the person) and the exception goes on.
+    `error_type` and `error` (the exception's message, written for the person) and the exception goes on. Without
+    `words`, where an adapter may have raised it, `error` is what `broke` says of it or of the one it came from.
 
     Yields:
         The running step, to add fields to its outcome or mark it skipped.
@@ -170,7 +218,7 @@ def step(
                 "outcome": "error",
                 "duration_ms": _milliseconds(clock() - started),
                 "error_type": type(exc).__name__,
-                "error": str(exc) or None,
+                "error": (str(exc) or None) if words else broke(exc.__cause__ or exc),
             }
             _emit(logger, name, logging.ERROR, fields | running.fields | failure)
             raise
@@ -212,7 +260,7 @@ class JsonFormatter(logging.Formatter):
         }
         line |= fields
         if record.exc_info:
-            line["traceback"] = self.formatException(record.exc_info)
+            line["traceback"] = _trace(record.exc_info)
         return json.dumps(line, default=str, ensure_ascii=False)
 
 
@@ -227,7 +275,7 @@ class TextFormatter(logging.Formatter):
         event = fields.pop("event", None) or record.getMessage()
         text = " ".join([str(event), *(f"{key}={_text_value(value)}" for key, value in fields.items())])
         if record.exc_info:
-            text += "\n" + self.formatException(record.exc_info)
+            text += "\n" + _trace(record.exc_info)
         return text
 
 
@@ -241,7 +289,7 @@ def formatter(log_format: LogFormat) -> logging.Formatter:
     return JsonFormatter() if log_format == "json" else TextFormatter()
 
 
-for _function in (correlate, correlation_id, formatter, get_logger, log_event, record_fields, redact, step):
+for _function in (broke, correlate, correlation_id, formatter, get_logger, log_event, record_fields, redact, step):
     _function.__module__ = _PUBLISHED_MODULE
 
 
@@ -253,6 +301,8 @@ __all__ = [
     "Outcome",
     "Step",
     "TextFormatter",
+    "WordlessErrors",
+    "broke",
     "correlate",
     "correlation_id",
     "formatter",
@@ -261,4 +311,5 @@ __all__ = [
     "record_fields",
     "redact",
     "step",
+    "wordless_errors",
 ]

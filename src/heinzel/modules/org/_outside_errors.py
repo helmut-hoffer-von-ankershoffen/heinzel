@@ -4,7 +4,7 @@ Two things are told apart. Before a message was handed over it certainly did not
 again. From then on nobody knows what an error means: it may have gone out, so the card says where to look, and the
 message does not come back to be sent by one more click.
 
-An error's own words may hold an address, a title or a whole answer of the vendor. A log gets its kind only; the person
+An error's own words may hold an address, a title or a whole answer of the vendor. A log gets its kind and where (`broke`); the person
 gets a sentence of hz's own, and the connector's warning to look first, if it gave one (ADR 0191).
 """
 
@@ -15,7 +15,7 @@ from dataclasses import dataclass
 from typing import Literal
 
 from heinzel import HeinzelError, Mail, MailDraft, NotSupportedError
-from heinzel.services.core._logging import get_logger, log_event
+from heinzel.services.core._logging import broke, get_logger, log_event
 from heinzel.spec._text import clean_text
 
 Service = Literal["Slack", "your mail", "your calendar"]
@@ -42,11 +42,6 @@ class UnsureError(HeinzelError):
     """It was handed over, and nobody knows whether it went out."""
 
     code = "unsure"
-
-
-def kind(error: Exception) -> str:
-    """The kind of error, for a log."""
-    return type(error).__name__
 
 
 def posted(mail: Mail, to: list[str], subject: str, text: str) -> str:
@@ -99,7 +94,7 @@ def tried(service: Service, write: Callable[[], bool]) -> Outcome:
         return Outcome(done=True) if write() else Outcome(None, maybe(service))
     except Exception as exc:  # noqa: BLE001 - a write that broke off holds back no second one
         name = "org.countdown.write"
-        log_event(_EVENTS, name, level=logging.WARNING, outcome="failed", to=service, problem=kind(exc))
+        log_event(_EVENTS, name, level=logging.WARNING, outcome="failed", to=service, problem=broke(exc))
         if certain(exc):
             said = f"Not done: {service} could not take it. Check its connection, then try again."
             return Outcome(done=False, said=said)

@@ -33,7 +33,7 @@ from typing import TYPE_CHECKING, cast
 from pydantic import TypeAdapter
 
 from heinzel import HeinzelError, JobInactive, JobLet, __version__
-from heinzel.kernel._logging import log_event
+from heinzel.kernel._logging import broke, log_event
 from heinzel.modules.system.daemon._children import ProcessSpawner
 from heinzel.modules.system.daemon._jobs import Due, Job
 from heinzel.modules.system.daemon._ledger import Ledger
@@ -169,7 +169,7 @@ class ResidentService:
             value = job.run(self._kernel.call)
         except Exception as exc:  # noqa: BLE001 - a resident job's failure is recorded and logged, never raised
             error = describe(exc)
-            log_event(logger, "daemon.resident.failed", level=logging.ERROR, exc_info=True, job=job.id)
+            log_event(logger, "daemon.resident.failed", level=logging.ERROR, job=job.id, error=broke(exc))
             return JobRun(job=job.id, as_of=now, wake=Wake.RESIDENT, disposition=Disposition.FAILED, error=error)
         if isinstance(value, JobInactive):
             return JobRun(
@@ -436,7 +436,7 @@ class ResidentService:
         try:
             starts = {} if self._daemon.load_all_plugins else job_starts(self._kernel)
         except Exception as exc:  # noqa: BLE001 - only a saving: unreadable plugin metadata means full starts
-            log_event(logger, "daemon.starts.unknown", level=logging.WARNING, problem=describe(exc))
+            log_event(logger, "daemon.starts.unknown", level=logging.WARNING, problem=broke(exc))
         starts = {job: start for job, start in starts.items() if not self._daemon.loads_all(job)}
         self._starting_alone = sorted(starts)
         return ProcessSpawner(

@@ -435,7 +435,7 @@ def test_no_log_and_no_notice_repeats_what_a_vendor_said(client, started, monkey
         "Calendar not updated",
     ]
     logged = caplog.text + "".join(str(record.__dict__) for record in caplog.records)
-    assert logged.count(f"problem={raised.__name__}") > 0 or f"'{raised.__name__}'" in logged
+    assert raised.__name__ in logged
     for secret in ("ada@example.com", "Salary round", "Room Birke"):
         assert secret not in logged + "".join(notices)
 

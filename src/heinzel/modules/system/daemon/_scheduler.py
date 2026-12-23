@@ -27,7 +27,7 @@ from pathlib import Path
 from typing import Protocol, cast
 
 from heinzel import CatchUp
-from heinzel.kernel._logging import log_event
+from heinzel.kernel._logging import broke, log_event
 from heinzel.modules.system.daemon import _schedule as schedule
 from heinzel.modules.system.daemon._runtime import write_private
 from heinzel.modules.system.daemon._task_state import Task, TaskState, TaskStatus, iso
@@ -544,8 +544,8 @@ class Scheduler:
         """Keep an error in one task's bookkeeping to that task: it waits BACKOFF_MAX, and the others go on."""
         try:
             yield
-        except Exception:  # noqa: BLE001 - one job's error is logged and never ends the scheduler
-            log_event(logger, "daemon.task.bookkeeping_failed", level=logging.ERROR, task=task_id, exc_info=True)
+        except Exception as exc:  # noqa: BLE001 - one job's error is logged and never ends the scheduler
+            log_event(logger, "daemon.task.bookkeeping_failed", level=logging.ERROR, task=task_id, error=broke(exc))
             self.states[task_id].backoff_until = now + BACKOFF_MAX
 
     def _release_of(self, task: Task) -> str:
@@ -576,8 +576,8 @@ class Scheduler:
     def _next(self, task: Task, now: datetime) -> datetime | None:
         try:
             return self._due_next(task, now)
-        except Exception:  # noqa: BLE001 - one job's error is logged and never ends the scheduler
-            log_event(logger, "daemon.task.next_unknown", level=logging.ERROR, task=task.id, exc_info=True)
+        except Exception as exc:  # noqa: BLE001 - one job's error is logged and never ends the scheduler
+            log_event(logger, "daemon.task.next_unknown", level=logging.ERROR, task=task.id, error=broke(exc))
             return now + BACKOFF_MAX
 
     def _due_next(self, task: Task, now: datetime) -> datetime | None:
@@ -653,5 +653,5 @@ def _credit_cpu(task_id: str, run: Running) -> None:
 def _quietly(action: Callable[[], None]) -> None:
     try:
         action()
-    except OSError:
-        log_event(logger, "daemon.child.signal_failed", level=logging.WARNING, exc_info=True)
+    except OSError as exc:
+        log_event(logger, "daemon.child.signal_failed", level=logging.WARNING, error=broke(exc))

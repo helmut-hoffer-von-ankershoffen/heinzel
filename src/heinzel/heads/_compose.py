@@ -24,6 +24,7 @@ from heinzel.kernel import (
     Settings,
     parse_duration,
 )
+from heinzel.kernel._logging import broke
 
 if TYPE_CHECKING:
     from heinzel.kernel import _head_view
@@ -185,7 +186,7 @@ def serve_group(
             if isinstance(result, HeinzelError):
                 err_console.print(message("Tick failed:", str(result)))
             elif isinstance(result, Exception):
-                err_console.print(message("Tick failed with a bug:", f"{type(result).__name__}: {result}"))
+                err_console.print(message("Tick failed with a bug:", broke(result)))
             elif isinstance(result, BaseModel):
                 out_console.print(result.model_dump_json(), soft_wrap=True, highlight=False, markup=False)
 
