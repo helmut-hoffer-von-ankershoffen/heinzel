@@ -276,6 +276,16 @@ def test_a_reminder_told_by_a_clock_that_was_ahead_goes_again_at_its_time_and_on
     assert [title for passed in range(20) for title in hz.looks(START - minutes(4 - passed))] == []
 
 
+@pytest.mark.parametrize("ahead", [180, 24 * 60, 366 * 24 * 60], ids=["three hours", "a day", "a year"])
+def test_a_wrong_clock_silences_no_real_meeting_after_it(settings, ahead):
+    """The reported case: while the clock was ahead a later meeting seemed to begin and to run."""
+    wrong = event("wrong", START + minutes(ahead - 65), START + minutes(ahead - 30))
+    hz = Reminded(settings, wrong, *(event(f"at {hour}", START + minutes(60 * hour), START + minutes(60 * hour + 20))
+                                     for hour in (0, 24, 48)), now=START)  # fmt: skip
+    hz.awake(ahead - 70, ahead - 60)
+    assert [title for hour in (0, 24, 48) for title in hz.awake(60 * hour - 10, 60 * hour + 2)] == [SOON] * 3
+
+
 def test_a_reminder_nobody_saw_before_the_clock_was_right_pops_up_once(settings):
     from heinzel.kernel._calendar_reminders import cycle
 
@@ -335,6 +345,10 @@ def test_awake_no_start_is_missed_whatever_the_calendar_says_later(settings):
     assert corrected.awake(14.5, 20) == []
     corrected.events.append(at_minutes("ad hoc", 19, 40, organized_by_user=True))
     assert corrected.awake(20.5, 30) == []
+    corrected.events = [at_minutes("later", 80, 90)]
+    assert corrected.awake(60.5, 64) == []
+    corrected.events = [at_minutes("later", 64.25, 90)]  # moved to now, between two looks
+    assert corrected.awake(64.5, 70) == []
 
 
 def test_nobody_in_a_meeting_is_told_of_one_beside_it_after_a_nap(settings):
