@@ -18,7 +18,9 @@ agent or tool to use.
 | Whole-repo consistency audit | `consistency-auditor`; the loop: skill `self-audit` |
 | What did the maintainer have to point out | `correction-miner` |
 
-A subagent that edits gets its own worktree unless it is the only writer. Check its result before you build on it.
+Use the cheapest tier that does the job well; keep each agent's frontmatter model and effort unless a skill says
+otherwise. A subagent that edits gets its own worktree unless it is the only writer. Check its result before you build
+on it.
 
 Hooks (`.claude/settings.json`) lint the Python you write, block `--no-verify`, `--force`, pull requests not
 targeting `main` and checks piped into a push, and refuse to end a turn while `make check-fast` fails. Fix the cause;

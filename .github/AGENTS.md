@@ -41,12 +41,13 @@ the one you change and keep it true.
 - A release's acceptance counts only from a run's first attempt: repeat it by a new dispatch, never by a rerun.
 - `Sonar scan` is the only job with `SONAR_TOKEN` and runs no code of the checkout except `scripts/sonar_gate.py`, whose
   SHA-256 `ci.yml` pins: put the new digest there after a change. Never give the token to fork or Dependabot runs and
-  never use `pull_request_target` for them. A maintainer reviews such a change and carries its commits on a branch of
-  this repository with its own pull request.
+  never use `pull_request_target` for them: such a pull request stays red. A maintainer reviews it and carries its
+  commits on a branch of this repository with its own pull request.
 - A pull request opened with the workflow's own token starts no run: close and reopen it as a person.
 - Whether a version is a build, a candidate or a release is answered by `scripts/release_stage.py` alone, never by "rc"
   in its name.
 - When a plugin's own browser test is what is outdated, ship it in heinzel-plugins first, then move the pin (`ci.yml`,
   three times, and `CONSUMERS_PLUGINS_REF`).
-- `release-chain.yml`, `prepare-release.yml` and `release-freeze.yml` are not how a release is made today: a final goes
-  through `sm release drive X.Y.Z`, a candidate through `candidate.yml`.
+- `release-chain.yml` does only dry runs and `release-freeze.yml` is switched off. A final goes through
+  `sm release drive X.Y.Z` (without `sm`: `make release`, which runs `prepare-release.yml`), a candidate through
+  `candidate.yml`, and a candidate that passed on Beta becomes Stable through `promote.yml`.

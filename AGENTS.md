@@ -17,10 +17,10 @@ code, tests or commits [docs/CODING_STANDARDS.md](docs/CODING_STANDARDS.md). Sco
 | Everything CI checks offline | `make check` |
 | Tests by level | `make test-unit` / `make test-integration` / `make test-e2e` |
 | Render, test, audit the plugin template (`AUDIT=0`: offline) | `make template-test` |
-| Open the pull request: maintainers with `sm` | `sm ship WORKTREE` |
+| Open the pull request: maintainers with `sm` | `sm ship WORKTREE --live` |
 | Open the pull request: everybody else (`DRAFT=1`, `BODY_FILE=path`) | `make pr TITLE="feat(scope): ..."` |
 | Why CI failed | `make ci-logs` |
-| Repeat a failure only GitHub shows, in one job | `sm ci one dispatch BRANCH --test ID --kind e2e --os ubuntu-24.04` |
+| Repeat a failure only GitHub shows, in one job | `sm ci one dispatch BRANCH --test ID --kind e2e --os ubuntu-24.04 --throwaway --wait --cleanup` |
 
 Try the CLI with `uv run hz ...`; every operation takes `--json`.
 
@@ -30,8 +30,9 @@ Try the CLI with `uv run hz ...`; every operation takes `--json`.
   (skill `write-adr`). The pull request that builds one adds its number to `implemented-by`, sets `implementation` to
   what the code now does and runs `make docs`. Numbers collide between open pull requests: take the next free one on
   `main` before merging and fix every reference.
-- Branch from `origin/main`, never stack. Update a pushed branch with `git merge origin/main`, not a rebase.
-  Conventional titles: the title becomes the squash commit and drives changelog and version.
+- Pull requests only: branch from `origin/main`, never stack. Update a pushed branch with `git merge origin/main`, not a
+  rebase. Conventional titles: the title becomes the squash commit and drives changelog and version. Give a new
+  dependency a reason in the commit body.
 - Fix the cause of a failing hook, check or test. Never skip one, never weaken a rule, type check or threshold. When the
   same check fails twice, read its log and record the cause before pushing again.
 - `CHANGELOG.md` and version numbers belong to the release process, generated files to `make fix` (`docs/MODULES.md`,
@@ -42,12 +43,14 @@ Try the CLI with `uv run hz ...`; every operation takes `--json`.
 - Review a change that is not trivial (skill `review`) and resolve every Critical and Required finding.
 - A standard set by a maintainer, a correction or a repeated instruction becomes the strongest check that can express it
   (skill `codify`).
-- UI: [Mobile UI](docs/CODING_STANDARDS.md#mobile-ui). Use the shared viewport primitives, test phone layouts in
-  Chromium and WebKit, fix contrast and target sizes in tokens and components, never by relaxing a rule.
+- UI: [Mobile UI](docs/CODING_STANDARDS.md#mobile-ui). Use the shared viewport primitives, extend the
+  route/settings mobile sweep for new interactions, test phone layouts in Chromium and WebKit, fix contrast and target
+  sizes in tokens and components, never by relaxing a rule.
 - Big work merges dark: a flag in `src/heinzel/spec/_feature_flags.py`, checked with `feature_enabled`, both deleted
   when it ships (ADR 0115). A flag hides behaviour, not schema changes.
 - Public plugins live in heinzel-plugins (ADR 0094). Core never imports, installs or tests a concrete one.
-- One writer per branch. Read `gh pr view N` and `gh pr checks N` before you touch a branch someone else started.
+- Work in your own clone or worktree, one writer per set of files. Read `gh pr view N` and `gh pr checks N` before you
+  touch a branch someone else started.
 - The body of an `integrate/*` pull request is the release summary plus the block that
   `uv run --script scripts/integration_changelog.py --head integrate/NNN --changelog CHANGELOG.md` prints.
 - Sonar security findings: [docs/SONAR_SECURITY.md](docs/SONAR_SECURITY.md).
@@ -55,18 +58,19 @@ Try the CLI with `uv run hz ...`; every operation takes `--json`.
 ## Release and CI policy (owner decisions)
 
 What the gates must allow; changed only on the owner's word. What each workflow does:
-[.github/AGENTS.md](.github/AGENTS.md).
+[.github/WORKFLOWS.md](.github/WORKFLOWS.md).
 
-- Three channels: Dev, Beta and Stable (the default). Until 0.9.99 is final, candidates are `X.Y.ZrcN` and reach Dev
-  only. From 0.9.100 on a candidate is built once under the plain next number and goes to Beta, a fix takes the next
-  number, and the candidate that passes goes to Stable as the very same files, almost daily. Plugins the same
-  (2026-12-22).
-- A candidate is a real, signed release from a tested commit of main, with focused tests that always include install and
-  update on macOS. It is never Latest (2026-12-13).
-- A final needs the full suite on Linux and macOS and an earlier healthy run on the maintainers' Macs through hz's own
-  updater (2026-12-13). Latest comes only after first-attempt acceptance (2026-11-22). Finals are started by hand;
-  `AUTO_CUT` stays off (2026-12-13).
+- Three channels: Dev, Beta and Stable (the default). Dev takes every build and candidate. Until 0.9.99 is final (it
+  gets a final of its own), candidates are `X.Y.ZrcN` and reach Dev only. 0.9.100 follows 0.9.99; from then on a
+  candidate is built once under the plain next number and goes to Beta, a fix takes the next number, and the candidate
+  that passes goes to Stable as the very same files, nothing rebuilt. Stable gets a release almost daily, only when a
+  candidate passed. Plugins the same (2026-12-22).
+- A candidate is a real, signed release from a tested commit of main, cut on demand or by the maintainers' own timer,
+  with focused tests that always include install and update on macOS (2026-12-13, 2026-12-22). It is never Latest.
+- A release needs the full suite (2026-12-22). Latest comes only after first-attempt acceptance. A started release runs
+  on without a person, behind the same gates (2026-11-22). No scheduled releases: `AUTO_CUT` stays off (2026-12-22).
 - To merge, a pull request needs `CI OK` and the Sonar gate on its exact head. No review is required (2026-11-28), Gate
-  review is off (2026-11-27), and merges pause only while the local driver releases a final (2026-12-22).
+  review is off (2026-11-27), and merges never pause for a release (2026-12-22), though the local driver of a final
+  still freezes them today.
 - An ordinary pull request runs the Linux tests its change can affect (2026-12-12), and the Mac and in-place upgrade
   jobs only when a selector picks them (2026-11-23). Main and finals run everything.
