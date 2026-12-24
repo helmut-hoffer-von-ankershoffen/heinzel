@@ -17,8 +17,8 @@ hide:
 2. **Shelf.** A connector from the shelf does the reading. Which one serves which capability is your setting.
 3. **Kernel.** It finds the connector and hands it over, limited to what the contract asked for.
 4. **Workshop.** One Heinzel gets the contract as its instructions and the readings as data. It writes one draft.
-5. **Cellar.** The draft and its receipt are files on your machine. hz publishes no draft by itself: you read it, change
-   it and use it where you like.
+5. **Cellar.** The draft and its record are files on your machine. hz publishes no draft by itself: you read it, change it
+   and use it where you like.
 
 ## The way of an action
 

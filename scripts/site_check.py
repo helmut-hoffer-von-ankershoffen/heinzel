@@ -93,13 +93,16 @@ def privacy_flow(browser: "Browser", base: str, snapshot: dict[str, Any]) -> Non
     own = urlsplit(base).netloc
     context = browser.new_context(viewport={"width": 1280, "height": 900})
     serve_site_url_locally(context, base)
-    page = context.new_page()
-    visiting = [""]
     seen: dict[str, dict[str, str]] = {}
-    page.on(
-        "request",
-        lambda request: seen.setdefault(visiting[0], {}).setdefault(urlsplit(request.url).netloc, request.url),
-    )
+
+    def visit(path: str) -> "Page":
+        """Open `path` in a tab of its own, which stays open: a picture that loads late counts for its own page."""
+        page = context.new_page()
+        hosts = seen.setdefault(path, {})
+        page.on("request", lambda request: hosts.setdefault(urlsplit(request.url).netloc, request.url))
+        page.goto(base + path, wait_until="networkidle")
+        return page
+
     plugins = [
         project["id"] for project in snapshot["plugins"] if project.get("screenshots") or project.get("soundscapes")
     ]
@@ -112,12 +115,10 @@ def privacy_flow(browser: "Browser", base: str, snapshot: dict[str, Any]) -> Non
         *(f"{name}/" for name in LEGAL_PAGES),
     ]
     for path in paths:
-        visiting[0] = path
-        page.goto(base + path, wait_until="networkidle")
+        page = visit(path)
         page.evaluate("window.scrollTo(0, document.body.scrollHeight)")
         page.wait_for_load_state("networkidle")
-    visiting[0] = ""
-    page.goto(base, wait_until="networkidle")
+    page = visit("")
     page.locator('[data-md-toggle="search"] ~ * [name="query"], input.md-search__input').first.fill(
         "plugin", force=True
     )
