@@ -46,7 +46,6 @@ from heinzel.kernel._lets import (
 )
 from heinzel.kernel._logging import log_event
 from heinzel.kernel._module import Module
-from heinzel.kernel._module_names import ModuleNames
 from heinzel.kernel._notifications import notice_producer_scope
 from heinzel.kernel._org import OrgContext
 from heinzel.kernel._prerequisites import PrerequisiteLet
@@ -61,6 +60,7 @@ from heinzel.kernel.session._self_chat import SelfChat
 from heinzel.services.core import _activity_recorder as activity
 from heinzel.services.core._config_problem import wrong
 from heinzel.services.core._live_settings import LiveSettings, merged_bindings
+from heinzel.services.core._module_names import ModuleNames
 from heinzel.services.core._operation_requester import operation_requester
 from heinzel.services.install import _replaced_files
 from heinzel.spec._signatures import parameter_signature

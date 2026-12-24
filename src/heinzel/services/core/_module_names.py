@@ -5,29 +5,58 @@ of a plugin ever stands inside a module of Core.
 """
 
 import logging
-from collections.abc import Mapping, MutableMapping
-from typing import TYPE_CHECKING
+from collections.abc import Mapping, MutableMapping, Sequence
+from typing import Protocol
 
-from heinzel.kernel._errors import HeinzelError
-from heinzel.kernel._lets import OperationLet
-from heinzel.kernel._logging import log_event
-
-if TYPE_CHECKING:
-    from heinzel.kernel._kernel import ModuleRecord
+from heinzel.services.core._logging import log_event
+from heinzel.spec._errors import HeinzelError
+from heinzel.spec._lets import OperationLet
 
 logger = logging.getLogger(__name__)
+
+
+class _Module(Protocol):
+    @property
+    def name(self) -> str: ...
+
+    @property
+    def lets(self) -> Sequence[object]: ...
+
+
+class _Origin(Protocol):
+    @property
+    def distribution(self) -> str: ...
+
+    @property
+    def builtin(self) -> bool: ...
+
+
+class Record(Protocol):
+    """What the kernel's `ModuleRecord` says of a module; a service never imports the kernel."""
+
+    @property
+    def qualname(self) -> str: ...
+
+    @property
+    def parent(self) -> str | None: ...
+
+    @property
+    def module(self) -> _Module: ...
+
+    @property
+    def origin(self) -> _Origin: ...
 
 
 class ModuleNames:
     """Decides for one module after the other, parents first, whether it can be registered under its name."""
 
-    def __init__(self, registered: "Mapping[str, ModuleRecord]", errors: MutableMapping[str, str]) -> None:
+    def __init__(self, registered: Mapping[str, Record], errors: MutableMapping[str, str]) -> None:
         """Look for a name among `registered`, which the caller goes on filling; report what is skipped in `errors`."""
         self._registered = registered
         self._errors = errors
         self._skipped: set[tuple[str, str | None]] = set()
 
-    def refuses(self, record: "ModuleRecord") -> bool:
+    def refuses(self, record: Record) -> bool:
         """Whether `record` is skipped: its name is taken, or it stands below a skipped module of the same plugin.
 
         A module below a skipped one is part of that one's report. A plugin whose module is named like another gets
@@ -66,7 +95,7 @@ class ModuleNames:
         self._errors[plugin] = f"{earlier}Skipped: {problem}; the plugin must rename its module"
         return True
 
-    def _is_operation(self, record: "ModuleRecord") -> bool:
+    def _is_operation(self, record: Record) -> bool:
         parent = self._registered.get(record.parent) if record.parent else None
         return parent is not None and any(
             isinstance(let, OperationLet) and let.name == record.module.name for let in parent.module.lets
