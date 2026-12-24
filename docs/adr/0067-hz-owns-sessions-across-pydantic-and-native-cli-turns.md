@@ -4,6 +4,7 @@ date: 2026-10-25
 implementation: partial
 decision-makers: maintainer (direction), architect (implementation)
 amends: 0050
+amended-by: 0192
 related: 0028, 0029, 0030, 0049, 0057, 0061
 ---
 

@@ -12,7 +12,7 @@ To create a team, see [Bootstrap your team](guides/manager.md); to join one, [Jo
 | `hz.yaml` | the team's name, the roles that own the roster, its plugin if it has one, recommendations | owners |
 | `team/roster.yaml` | one entry per member | owners |
 | `people/<handle>.yaml` | that person's preferences | that person |
-| `workflows/` | team contracts ([WORKFLOWS](HEINZELMAENNCHEN.md)), checked by the repository's Actions workflow | owners and members |
+| `workflows/` | team contracts ([contracts](HEINZELMAENNCHEN.md)), checked by the repository's Actions workflow | owners and members |
 | `inventory/`, `policies/` | declared artefacts and systems; owned policies | owners |
 
 `CODEOWNERS` says who approves what. GitHub enforces it only when the default branch requires review by code owners.
