@@ -133,11 +133,12 @@ def test_stop_kills_the_whole_launcher_group_even_with_a_short_stop_timeout(
 
 def _ended(pid: int) -> bool:
     """Whether a killed process is gone: a busy Mac needs a moment to clear it away, and left alone it sleeps 300 s."""
-    deadline = time.monotonic() + scaled(5)
-    while _alive(pid):
-        if time.monotonic() > deadline:
-            return False
-        time.sleep(0.02)
+    try:
+        psutil.Process(pid).wait(timeout=scaled(5))
+    except psutil.TimeoutExpired:
+        return not _alive(pid)
+    except psutil.NoSuchProcess:
+        pass
     return True
 
 
