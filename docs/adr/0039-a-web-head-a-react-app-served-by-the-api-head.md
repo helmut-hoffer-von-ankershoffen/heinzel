@@ -155,6 +155,10 @@ addition, the token, that the browser can prove and another page cannot forge.
   refuses to build a wheel or sdist without `static/index.html`, so a wheel is complete or absent; the sdist ships
   the built assets, so `pip install` from the sdist needs no Node. CI's build job checks the wheel ships
   `heinzel/heads/web/static/index.html` beside the changelog.
+- The build packs each script and style once with Brotli (`static/compressed/`, `web/src/pwa/packed.ts`) and fails
+  unless each unpacks to its original. The web head sends that file to a browser that takes Brotli, as they do over
+  HTTPS, and the plain one to everyone else; it packs none of them itself. The wheel grows by about 1 MB, and the
+  main script goes over the line with 0.6 MB instead of 2.6.
 - `make fix` adds `biome check --write` and the client generation; `make lint` adds `biome ci`; `make typecheck` adds
   `tsc --noEmit`; `make test-unit` runs Vitest; `make test-e2e` (`PREFLIGHT=full`) runs Playwright, whose browsers
   are pinned by its version and cached. `make audit` adds `pnpm audit` and a license check of the bundled

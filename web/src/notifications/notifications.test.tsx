@@ -166,6 +166,32 @@ describe("the notice stream", () => {
     expect(requests[0]?.headers.get("Authorization")).toBe("Bearer test-token");
   });
 
+  it("tells of everything it hears, and of a break but not of an end in good order", async () => {
+    const controller = new AbortController();
+    const answers = [
+      () => new Response(`retry: 3000\n\nevent: update\ndata: {}\n\n`, { status: 200 }),
+      () => new Response(": ping\n\n", { status: 200 }),
+      () => Promise.reject(new TypeError("Load failed")), // hz restarts
+      () => new Response("{}", { status: 502 }),
+    ];
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async () => (answers.shift() ?? answers[0])?.() as Response),
+    );
+    const said: string[] = [];
+    await follow((event) => said.push(event.event), {
+      popups: false,
+      signal: controller.signal,
+      heard: () => said.push("heard"),
+      lost: () => said.push("lost"),
+      wait: async () => {
+        said.push("wait");
+        if (!answers.length) controller.abort();
+      },
+    });
+    expect(said).toEqual(["heard", "update", "wait", "heard", "wait", "lost", "wait", "lost", "wait"]);
+  });
+
   it("stops on a refused token instead of retrying", async () => {
     const fetch = vi.fn(async () => new Response("{}", { status: 401 }));
     vi.stubGlobal("fetch", fetch);

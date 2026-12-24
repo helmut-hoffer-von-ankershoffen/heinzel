@@ -4,10 +4,12 @@ import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { act, fireEvent, render, screen, within } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { App } from "@/App";
+import { keepTheme } from "@/layout/keptTheme";
 import { acmeTheme, config, shell, themeList } from "@/test/fixtures";
 import { expectAccessible, mockApi } from "@/test/render";
 import { GIVE_UP_MS, initial, POLL_MAX_MS, reduce, type SplashEvent } from "./machine";
 import {
+  askEarly,
   isLocalLoopback,
   PROBE_TIMEOUT_MS,
   type ProbeResult,
@@ -18,7 +20,7 @@ import {
   START,
   signInFromLink,
 } from "./Splash";
-import { createSplashStore } from "./store";
+import { createSplashStore, splash as pageSplash } from "./store";
 
 const page = readFileSync(join(process.cwd(), "index.html"), "utf8"); // vitest runs in web/
 const markup = /<div id="splash"[\s\S]*?<\/div>\s*(?=<script>)/.exec(page)?.[0] ?? "";
@@ -87,6 +89,48 @@ describe("the splash", () => {
       "alt",
       acmeTheme.logo?.alt,
     );
+  });
+
+  it("asks one light question before the app is drawn, and leaves on its answer whatever else is still on its way", async () => {
+    keepTheme({ theme: { ...acmeTheme, selected: true }, signals: {} });
+    sessionStorage.setItem("hz.token", "test-token");
+    const never = new Promise<never>(() => {});
+    const { calls } = mockApi(
+      Object.fromEntries([
+        ...Object.keys(shell).map((path) => [path, () => never]),
+        ["/api/system/theme/list", () => never],
+        ["/api/system/info", () => never],
+        ["/api/lifecycle", { instance: "one", version: "0.9.1", restartable: true }],
+      ]),
+    );
+    const paths = () => calls.map((call) => new URL(call.url).pathname);
+    askEarly();
+    await passes(0);
+    expect(paths()).toEqual(["/api/lifecycle"]);
+    render(<App hasToken />, { container: document.getElementById("root") as HTMLElement });
+    await passes(400);
+    expect(splash()).toHaveAttribute("data-leaving");
+    expect(document.getElementById("splash-version")?.textContent).toBe("v0.9.1");
+    expect(paths().filter((path) => path === "/api/lifecycle")).toHaveLength(1);
+    expect(paths().length).toBeGreaterThan(5);
+    localStorage.clear();
+  });
+
+  it("says that hz is not there although it knows the last theme", async () => {
+    keepTheme({ theme: { ...acmeTheme, selected: true }, signals: {} });
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(() => Promise.reject(new TypeError("Failed to fetch"))),
+    );
+    sessionStorage.setItem("hz.token", "test-token");
+    askEarly();
+    render(<App hasToken />, { container: document.getElementById("root") as HTMLElement });
+    await passes(0);
+    expect(line()).toBe("Connecting to hz…");
+    await passes(GIVE_UP_MS + 200);
+    expect(splash()).not.toHaveAttribute("data-leaving");
+    expect(screen.getByRole("alert")).toHaveTextContent("Connection unavailable");
+    localStorage.clear();
   });
 
   it("signs you in while this browser pairs", async () => {
@@ -489,6 +533,68 @@ describe("the splash", () => {
     await passes(600);
     expect(splash().hidden).toBe(true);
     expect(document.activeElement).toBe(input);
+  });
+
+  it.each([
+    ["another version", { instance: "b", version: "0.9.2" }, true],
+    ["the same version, started again", { instance: "b", version: "0.9.1" }, true],
+    ["a server that names no instance, of another version", { version: "0.9.2" }, true],
+    ["the very same server", { instance: "a", version: "0.9.1" }, false],
+  ])("reads everything again when %s answers, though no question failed", async (_name, info, again) => {
+    let answer: ProbeResult = { kind: "ok", info: { instance: "a", version: "0.9.1" } };
+    const store = createSplashStore();
+    const { refresh } = mount(async () => answer, store);
+    act(() => store.send({ type: "themed" }));
+    await passes(1_000);
+    expect(store.get().phase).toBe("ready");
+    expect(refresh).not.toHaveBeenCalled(); // the first answer is no change
+    answer = { kind: "ok", info };
+    act(() => store.send({ type: "suspect" }));
+    await passes(1_000);
+    expect(store.get().phase).toBe("ready");
+    expect(refresh).toHaveBeenCalledTimes(again ? 1 : 0);
+  });
+
+  it("shows the version of an hz that was replaced between two questions", async () => {
+    sessionStorage.setItem("hz.token", "test-token");
+    let running = { instance: "a", version: "0.9.1" };
+    mockApi({
+      ...shell,
+      "/api/system/theme/list": themeList("acme"),
+      "/api/lifecycle": () => ({ ...running, restartable: true }),
+      "/api/system/info": () => ({ version: running.version }),
+    });
+    render(<App hasToken />, { container: document.getElementById("root") as HTMLElement });
+    await passes(1_000);
+    expect(screen.getByRole("contentinfo")).toHaveTextContent("0.9.1");
+    running = { instance: "b", version: "0.9.2" };
+    act(() => pageSplash.send({ type: "suspect" }));
+    await passes(2_000);
+    expect(screen.getByRole("contentinfo")).toHaveTextContent("0.9.2");
+  });
+
+  it("uses the answer to the early question once: later ones notice that hz is gone", async () => {
+    sessionStorage.setItem("hz.token", "test-token");
+    mockApi({ ...shell, "/api/lifecycle": { instance: "a", version: "0.9.1", restartable: true } });
+    askEarly();
+    const store = createSplashStore();
+    const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+    render(
+      <QueryClientProvider client={client}>
+        <Splash store={store} now={now} reload={() => undefined} />
+      </QueryClientProvider>,
+      { container: document.getElementById("root") as HTMLElement },
+    );
+    act(() => store.send({ type: "themed" }));
+    await passes(1_000);
+    expect(store.get().phase).toBe("ready");
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(() => Promise.reject(new TypeError("Failed to fetch"))),
+    );
+    act(() => store.send({ type: "suspect" }));
+    await passes(3_000);
+    expect(store.get().phase).toBe("reconnecting");
   });
 
   it("gives up on a lost hz GIVE_UP_MS after it went, not after the page loaded", async () => {

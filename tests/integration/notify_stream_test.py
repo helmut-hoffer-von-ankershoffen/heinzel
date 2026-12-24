@@ -2,6 +2,10 @@
 
 import asyncio
 import json
+import re
+from datetime import UTC, datetime
+from itertools import pairwise
+from pathlib import Path
 from types import SimpleNamespace
 
 import pytest
@@ -10,12 +14,13 @@ from fastapi.testclient import TestClient
 from heinzel import Delivery, JobLet, Module, NoticeKind, Notifications, OperationLet
 from heinzel.heads import api, web
 from heinzel.heads._exposure import exposed
-from heinzel.heads.web import _stream
+from heinzel.heads.web import _auto_update, _stream
 from heinzel.heads.web._shutdown import Stopping
 from heinzel.testing import scaled
 
 pytestmark = pytest.mark.integration
 
+ROOT = Path(__file__).resolve().parents[2]
 TOKEN = "s3ssion-token-for-tests"
 BASE = "http://127.0.0.1:8000"
 AUTH = {"Authorization": f"Bearer {TOKEN}"}
@@ -194,3 +199,123 @@ def test_notices_are_not_for_the_unauthenticated_rest_head(kernel):
     rest = TestClient(api.build(kernel, port=8000), base_url=BASE)
     assert rest.get("/system/notify/list").status_code == 404
     assert rest.get("/system/notify/stream").status_code == 404
+
+
+# The update facts -----------------------------------------------------------------------------------------------------
+
+
+async def heard(kernel, facts, seconds: float) -> list[tuple[str, float]]:
+    """The events of one stream and when they came, for `seconds`."""
+
+    async def connected() -> bool:
+        return False
+
+    stopping, loop, found = Stopping(), asyncio.get_running_loop(), []
+    began = loop.time()
+    stream = _stream._events(
+        SimpleNamespace(is_disconnected=connected),  # type: ignore[arg-type] - all it asks of the request
+        kernel.resolve(Notifications),
+        popups=False,
+        once=False,
+        clock=loop.time,
+        stopping=stopping,
+        facts=facts,
+    )
+    loop.call_later(seconds, stopping.stop)
+    async for text in stream:
+        found += [(name, loop.time() - began) for name, _ in events(text)]
+    return found
+
+
+def test_a_stream_says_at_its_start_and_within_a_second_that_the_update_facts_changed(kernel, monkeypatch):
+    monkeypatch.setattr(_stream, "FACTS_SECONDS", 0.05)
+    monkeypatch.setattr(_stream, "POLL_SECONDS", 0.1)
+    now = {"phase": "idle"}
+
+    async def run():
+        asyncio.get_running_loop().call_later(scaled(0.5), now.update, {"phase": "countdown"})
+        return await heard(kernel, lambda: dict(now), scaled(1.0))
+
+    updates = [at for name, at in asyncio.run(run()) if name == "update"]
+    assert len(updates) == 2  # once at the start, so a page asks for what it missed; and once for the change
+    assert updates[0] < scaled(0.3)
+    assert scaled(0.5) <= updates[1] < scaled(0.9)
+    assert _stream.LIFETIME_SECONDS >= 300
+
+
+def test_a_countdown_reaches_a_window_within_two_seconds():
+    assert _stream.FACTS_SECONDS + 1.0 <= 2.0  # the updater's own step is a second
+
+
+def test_a_window_never_takes_a_stream_that_works_for_a_silent_one(kernel, monkeypatch):
+    """A window waits twelve seconds longer than hz is ever silent: a very busy computer needs nine of them."""
+    now, stopping = [0.0], Stopping()
+    monkeypatch.setattr(_stream, "FACTS_SECONDS", 0.001)
+    monkeypatch.setattr(_stream, "POLL_SECONDS", 0.002)
+
+    def facts() -> str:
+        now[0] += 1.0  # asked once a second
+        if now[0] > 100:
+            stopping.stop()
+        return "nothing new"
+
+    async def connected() -> bool:
+        return False
+
+    async def run() -> list[float]:
+        stream = _stream._events(
+            SimpleNamespace(is_disconnected=connected),  # type: ignore[arg-type] - all it asks of the request
+            kernel.resolve(Notifications),
+            popups=False,
+            once=False,
+            clock=lambda: now[0],
+            stopping=stopping,
+            facts=facts,
+        )
+        return [now[0] async for _text in stream]
+
+    signs = asyncio.run(run())
+    page = (ROOT / "web/src/features/runtime/updates/updateLine.ts").read_text(encoding="utf-8")
+    [limit] = re.findall(r"^const SILENT_MS = ([0-9_]+);$", page, re.MULTILINE)
+    assert signs[-1] > 80
+    assert max(after - before for before, after in pairwise(signs)) <= int(limit) / 1000 - 12
+
+
+def test_the_facts_change_with_all_that_a_window_shows_of_updates_and_with_nothing_else(kernel, monkeypatch, tmp_path):
+    updater = web.build(kernel, port=8000, token=TOKEN, static=None).state.auto_update
+    monkeypatch.setattr(_auto_update.Path, "home", lambda: tmp_path)
+    monkeypatch.setattr(_auto_update, "SYSTEM_APPLICATIONS", tmp_path / "Applications")
+    monkeypatch.setattr(_auto_update.sys, "prefix", str(tmp_path / "tool"))
+    monkeypatch.setenv("HZ_CACHE_DIR", str(tmp_path / "cache"))
+    seen = [updater.facts()]
+
+    def changed() -> bool:
+        seen.append(updater.facts())
+        return seen[-1] != seen[-2]
+
+    def written(path) -> None:
+        file = tmp_path / path
+        file.parent.mkdir(parents=True, exist_ok=True)
+        file.write_text("x")
+
+    assert not changed()
+    updater._looked = (datetime(2026, 12, 23, tzinfo=UTC), True, True)
+    assert changed()
+    updater._looked = (datetime(2026, 12, 24, tzinfo=UTC), True, True)
+    assert not changed()  # one more look with the same outcome is no news
+    with updater._editing() as plan:
+        plan.message = "hz was updated."
+    assert changed()
+    updater.plan.applying = True
+    assert changed()
+    updater._app_overdue = "0.9.99rc35"
+    assert changed()
+    for path in (
+        "tool/uv-receipt.toml",  # an update by hand
+        "Applications/Heinzelmaennchen.app/Contents/Info.plist",
+        "cache/desktop-release/verified.json",  # the app's release is here: its restart may count down
+        ".config/heinzel/desktop-update-failed.json",
+    ):
+        written(path)
+        assert changed(), path
+        assert not changed(), path

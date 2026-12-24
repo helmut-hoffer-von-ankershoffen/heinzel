@@ -131,6 +131,7 @@ def test_an_installation_for_another_shell_never_touches_bashrc():
 
     limited = ["/bin/bash", "-c", 'ulimit -f 4 && exec "$@"', "limited", str(HZ), "--install-completion", "fish"]
     environment = {**os.environ, "_TYPER_COMPLETE_TEST_DISABLE_SHELL_DETECTION": "1"}
+    environment.pop("COVERAGE_PROCESS_CONFIG", None)  # the limit would cut off this process's coverage data, too
     done = subprocess.run(limited, env=environment, capture_output=True, text=True, check=False, timeout=process_hang())
     assert "emptied ~/.bash_completions/python -m heinzel.sh" in done.stdout, done.stdout + done.stderr
     assert (home / ".bashrc").read_text() == text

@@ -9,12 +9,21 @@ The signature sees what an install, upgrade, rollback or uninstall changes: the 
 the entry points and the interpreter link, `site-packages`, the `.pth` files and Heinzel's own package and metadata. An
 in-place edit of a file inside a package (Heinzel's or a plugin's) or an interpreter replaced outside the folder leaves
 it unchanged; such an edit is found only when the answer's lifetime ends.
+
+What a running process asks over and over, for hours, is `checked_core_version`. It looks at every entry of the tool
+each time, which costs about 70 ms, but reads the files again only when one of them is no longer the one this process
+read.
 """
 
+import contextlib
 import threading
 import time
 from collections.abc import Callable
 from pathlib import Path
+
+from heinzel.services.install import _installation_continuity
+from heinzel.services.install._installed_metadata import inspect_core_version
+from heinzel.spec._errors import HeinzelError
 
 type Signature = tuple[tuple[str, int, int, int, int], ...]
 
@@ -91,17 +100,31 @@ class PolledViews:
         """The installation's own verification; supplied by `Installation`."""
         raise NotImplementedError
 
+    def _continuity_authority(self) -> object:
+        """The tool's authority; supplied by `Installation`."""
+        raise NotImplementedError
+
     def _init_polled(self) -> None:
         self._polled_version = Polled[str](lifetime=300)
-        self._polled_fingerprint = Polled[str](lifetime=60)
+        self._polled_fingerprint = Polled[str](lifetime=10)
 
     def polled_fingerprint(self) -> str:
-        """`startup_fingerprint` for a status that is asked every few seconds; never to gate or admit a change.
+        """`startup_fingerprint` for a status that is shown; never to gate or admit a change.
+
+        A changed file shows after ten seconds at most, one written through an open memory mapping once that is flushed.
 
         Raises:
             HeinzelError: If the installation cannot be inspected safely.
         """
-        return self._polled_fingerprint.get(self.prefix, self.startup_fingerprint)
+        return self._polled_fingerprint.get(self.prefix, self._checked_fingerprint)
+
+    def _checked_fingerprint(self) -> str:
+        """`startup_fingerprint`, reading the files as `checked_core_version` does: once, and after one changed."""
+        _installation_continuity.seen.add(self.prefix)
+        read = _installation_continuity.settled.get(self.prefix)
+        if read is not None and self._unchanged_since(read[0], read[1]):
+            return read[2]
+        return self.startup_fingerprint()
 
     def polled_core_version(self) -> str:
         """`installed_core_version` for a view that is asked every few seconds; never to start or change anything.
@@ -109,4 +132,33 @@ class PolledViews:
         Raises:
             HeinzelError: If the selected core or its local metadata cannot be verified.
         """
-        return self._polled_version.get(self.prefix, self.installed_core_version)
+        return self._polled_version.get(self.prefix, self.checked_core_version)
+
+    def checked_core_version(self) -> str:
+        """`installed_core_version` for a process that asks for as long as it runs.
+
+        The files are read when this process has not read them yet, and again when one of them is another one now, by
+        its inode, size or timestamps; never trusted or read again for their age. Every call goes over all entries
+        with the refusals of a whole read, and takes the version from its file. So what is missing, added, replaced,
+        edited or unsafe is found by the same call as if it had read everything.
+
+        Raises:
+            HeinzelError: If the selected core or its local metadata cannot be verified.
+        """
+        _installation_continuity.seen.add(self.prefix)  # the next whole read is kept: two walks enclose it
+        read = _installation_continuity.settled.get(self.prefix)
+        if read is not None:
+            with contextlib.suppress(HeinzelError):  # the whole read says what is wrong
+                version = inspect_core_version(self.prefix)
+                if self._unchanged_since(read[0], read[1]):  # looked at last: nothing changed while it was read
+                    return version
+        return self.installed_core_version()
+
+    def _unchanged_since(self, target: object, walk: str) -> bool:
+        """Whether authority and entries are those of that whole read; in any doubt the files are read again."""
+        try:
+            _installation_continuity.physical(self.prefix, private=True)
+            now = _installation_continuity.metadata(self.prefix)
+            return now is not None and now[0] == walk and self._continuity_authority() == target
+        except (HeinzelError, OSError, ValueError):
+            return False
