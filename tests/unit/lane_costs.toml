@@ -700,7 +700,6 @@
 "unit/source_review_test.py" = 18.5
 "unit/spec/calendar_all_day_test.py" = 0.2
 "unit/spec/calendar_contract_test.py" = 0.7
-"unit/spec/calendar_typing_test.py" = 4.7
 "unit/spec/timezones_test.py" = 0.2
 "unit/stable_latest_test.py" = 0.1
 "unit/stable_update_test.py" = 0.5
