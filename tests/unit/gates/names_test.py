@@ -32,7 +32,7 @@ from heinzel.heads.cli import _playful, _setup, factory_playful_allowed
 from heinzel.heads.web import _device_action, _factory, _removed, _resume, _sign_ins
 from heinzel.kernel import Module
 from heinzel.kernel._source_loading import SealedRuntime
-from heinzel.modules import org, telemetry
+from heinzel.modules import org, suggest, telemetry
 from heinzel.modules.ai.access import _configured
 from heinzel.modules.heinzel import (
     _claude_subscription_model,
@@ -269,6 +269,7 @@ OTHER: dict[str, tuple[Callable[..., Any], ...]] = {
         daemon.allow_background,
         inner(_resident.ResidentService._wait, "ready"),
         _claude.ClaudeService._require_store,
+        suggest.ready,  # whether the entry is shown: `suggest.send` asks the feature and the tracker itself
     ),
     "a lock or a state this process holds itself": (
         _scheduler.Scheduler.admit_again,

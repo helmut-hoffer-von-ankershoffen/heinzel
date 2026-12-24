@@ -6,6 +6,7 @@ import os
 import subprocess
 import sys
 from pathlib import Path
+from types import SimpleNamespace
 
 import pytest
 
@@ -27,7 +28,8 @@ def load(name):
 
 
 vendor = load("site_vendor")
-load("site_catalog")  # site_pages imports it by name
+load("site_catalog")  # site_pages imports both by name
+load("site_house")
 pages = load("site_pages")
 PNG = b"\x89PNG\r\n\x1a\nfictional"
 
@@ -76,6 +78,43 @@ def test_screenshots_are_copied_from_the_pinned_revision_into_assets_external(tm
     target = docs / "assets/external" / url.removeprefix("https://")
     assert written == [target]
     assert target.read_bytes() == PNG
+
+
+def test_a_repository_is_fetched_once_whatever_the_number_of_screenshots(tmp_path, checkout, monkeypatch):
+    folder, revision = checkout
+    host = tmp_path / "host"
+    (host / "fictional-lab").mkdir(parents=True)
+    folder.rename(host / "fictional-lab/plugins")
+    data, url = catalog(tmp_path, revision)
+    found = json.loads(data.read_text())
+    found["projects"].append({"screenshots": [{"url": url, "surface": "cli"}]})
+    data.write_text(json.dumps(found))
+    asked = []
+    real = vendor._git
+    monkeypatch.setattr(vendor, "_git", lambda *args, **kwargs: asked.append(args[1]) or real(*args, **kwargs))
+    checkouts = vendor.fetch(data, tmp_path / "fetched", {}, host.as_uri())
+    assert asked == ["init", "config", "fetch"]
+    docs = tmp_path / "docs"
+    vendor.vendor(data, docs, checkouts)
+    assert (docs / "assets/external" / url.removeprefix("https://")).read_bytes() == PNG
+
+
+def test_a_busy_host_is_asked_again_after_a_pause_and_named_at_the_end(tmp_path, checkout, monkeypatch, capsys):
+    _, revision = checkout
+    data, _ = catalog(tmp_path, revision)
+    slept = []
+    monkeypatch.setattr(vendor, "time", SimpleNamespace(sleep=slept.append))  # never time.sleep itself: threads use it
+    with pytest.raises(vendor.VendorError, match="fictional-lab/plugins could not be fetched: "):
+        vendor.fetch(data, tmp_path / "fetched", {}, (tmp_path / "nobody").as_uri())
+    assert slept == list(vendor.PAUSES)
+    assert capsys.readouterr().err.count("fictional-lab/plugins did not answer, again in") == len(vendor.PAUSES)
+
+
+def test_a_checkout_that_is_already_there_is_not_fetched(tmp_path, checkout):
+    folder, revision = checkout
+    data, _ = catalog(tmp_path, revision)
+    known = {"fictional-lab/plugins": folder}
+    assert vendor.fetch(data, tmp_path / "fetched", known, (tmp_path / "nobody").as_uri()) == known
 
 
 def test_a_missing_checkout_or_revision_fails_with_a_clear_message(tmp_path, checkout):

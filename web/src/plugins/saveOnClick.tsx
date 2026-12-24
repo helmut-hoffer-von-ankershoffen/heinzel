@@ -76,6 +76,15 @@ export function pressedControl(target: EventTarget | null, key?: string): boolea
 /** The control a press landed on, for the toast to stand clear of. */
 const controlOf = (target: EventTarget | null) => (target instanceof Element ? target.closest(CONTROL) : null);
 
+/** The person's last press in any view: for what the SDK offers all of them, which knows no view it was called from. */
+let lastPress: number | null = null;
+/** Whether a genuine press in a view asked for this now; true at most once per press. */
+export function takePress(): boolean {
+  const genuine = genuineClick(lastPress, true);
+  lastPress = null;
+  return genuine;
+}
+
 /**
  * The person's last press of a control inside a view: only trusted events count, so the view's own code can't make one
  * up, and only a press on a control (never typing in a field). `take` uses it up: one press is one write. `control` is
@@ -86,6 +95,7 @@ export function useGesture() {
   const control = useRef<Element | null>(null);
   const press = useCallback((target: EventTarget | null) => {
     at.current = performance.now();
+    lastPress = at.current;
     control.current = controlOf(target);
   }, []);
   const onClickCapture = useCallback(

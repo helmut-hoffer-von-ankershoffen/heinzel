@@ -284,3 +284,16 @@ and command scripts. Your data, configuration, agent skills, notifier and privat
 
 If removal is interrupted, the command prints the exact recovery command to run. Delete nothing until it says it is done. Details for maintainers:
 [install internals](../INSTALL_INTERNALS.md).
+
+## More commands
+
+<!-- docs-test -->
+```bash
+hz --version
+hz system changelog                        # release notes of the installed version
+hz system changelog --newer                # what newer releases bring, before you update
+hz system release                          # is there a newer release? (asks GitHub now)
+hz system config set hz.log_level INFO
+hz system config set hz.auto_update false  # stop the running web app updating hz and plugins by itself
+hz system agent install                    # skills for coding agents, into `[system.agent] skill_dirs`
+```

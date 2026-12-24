@@ -68,6 +68,13 @@ export const useHeinzelmaennchen = () =>
   useQuery({ queryKey: keys.heinzel.list, queryFn: () => unwrap(api.GET("/heinzel/list")) });
 export const useContracts = () =>
   useQuery({ queryKey: keys.heinzel.list, queryFn: () => unwrap(api.GET("/heinzel/list")) });
+/** What was suggested from this computer and how each one stands in the tracker now; asked again while it is open. */
+export const useSuggestions = () =>
+  useQuery({
+    queryKey: keys.suggest.list,
+    queryFn: () => unwrap(api.GET("/suggest/list")),
+    refetchInterval: 60_000,
+  });
 export const useGraph = () =>
   useQuery({ queryKey: keys.heinzel.graph, queryFn: () => unwrap(api.GET("/heinzel/graph")) });
 export const useContract = (name: string) =>

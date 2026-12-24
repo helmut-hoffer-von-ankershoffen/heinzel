@@ -4,6 +4,7 @@ import * as React from "react";
 import * as ReactDOM from "react-dom";
 import * as router from "react-router";
 import { useLocation } from "react-router";
+import { requestMenuAction } from "@/about/menu";
 import { api, type SchemaOperationCall, unwrap } from "@/api/client";
 import { readDeadline, timedOut } from "@/api/deadline";
 import { keys } from "@/api/keys";
@@ -14,6 +15,7 @@ import { NotFresh } from "@/components/common";
 import { PaneAction, PaneActions, PaneTitle } from "@/components/PaneActions";
 import { SettingsShortcut } from "@/components/SettingsShortcut";
 import { Button } from "@/components/ui/button";
+import { pointOffered, usePointOffered } from "@/features/point/entry";
 import { t } from "@/i18n";
 import { clock } from "@/layout/agendaModel";
 import { openLink } from "@/lib/openLink";
@@ -27,6 +29,7 @@ import {
   runOnClick,
   SaveToast,
   type Saving,
+  takePress,
   useGesture,
 } from "./saveOnClick";
 import { ViewPlaceholder } from "./ViewPlaceholder";
@@ -141,6 +144,13 @@ export function formCall(effect: Effect | undefined, values: Record<string, Form
     options,
   );
 }
+/**
+ * As the footer's button does, but only for the press of a person: a page never starts it by itself. Asked again on the
+ * press, for a page may have kept this from when it was offered.
+ */
+const pointFromView = (): void => {
+  if (pointOffered() && takePress()) requestMenuAction("suggest");
+};
 // Plugins draw actions with the same components as the app (design/README.md, "Actions").
 export const viewSDK = {
   abi: 1,
@@ -168,6 +178,10 @@ export const viewSDK = {
   PaneAction,
   PaneTitle,
   openLink,
+  /** "Suggest a change" for a button of the view's own; undefined while it can't be offered, so the view hides it. */
+  get startPointing(): (() => void) | undefined {
+    return pointOffered() ? pointFromView : undefined;
+  },
 };
 Reflect.set(globalThis, Symbol.for("heinzel.plugin-sdk.1"), viewSDK);
 export type ViewSDK = typeof viewSDK;
@@ -260,7 +274,8 @@ class ViewBoundary extends React.Component<{ fallback: string; children: React.R
     return { failed: true };
   }
   render() {
-    return this.state.failed ? <p role="status">{this.props.fallback}</p> : this.props.children;
+    const { fallback, children } = this.props;
+    return this.state.failed ? fallback && <p role="status">{fallback}</p> : children;
   }
 }
 
@@ -279,6 +294,7 @@ export function InstalledView({
 }) {
   const effects = useEffectRunner();
   const queries = useQueryClient();
+  usePointOffered(); // A view asks the SDK for `startPointing` as it draws: once that changes, it draws again.
   const component = useQuery({
     queryKey: ["view-factory", entry.id, entry.bundle],
     // The stylesheets load beside the bundle, before the view mounts; a slow or failed sheet only delays it briefly.
@@ -411,8 +427,10 @@ export function InstalledView({
   // One failed refresh never takes the page away: it stays with its last data, says since when, and asks again at the
   // next refresh. Only a view that never had any data shows its fallback, or one whose sign-in is refused.
   const { shown, since } = standing(data);
+  // A background view draws nothing, so neither its loading nor its failure may take room beside the page.
+  const drawsNothing = entry.slot === "background";
   if (entry.problem || component.error || (data.error && !shown))
-    return (
+    return drawsNothing ? null : (
       <ViewPlaceholder
         failed
         message={entry.problem ?? entry.fallback}
@@ -427,9 +445,10 @@ export function InstalledView({
       />
     );
   // The fallback says the view cannot be shown, so it is not said while the view is still loading.
-  if (!Component) return <ViewPlaceholder title={entry.title} onRetry={() => void component.refetch()} />;
+  if (!Component)
+    return drawsNothing ? null : <ViewPlaceholder title={entry.title} onRetry={() => void component.refetch()} />;
   return (
-    <ViewBoundary key={entry.bundle} fallback={entry.fallback}>
+    <ViewBoundary key={entry.bundle} fallback={drawsNothing ? "" : entry.fallback}>
       {since !== null && ["page", "panel", "settings"].includes(entry.slot) && <NotFresh since={since} />}
       {/* Only the person's own press of a control in the view counts as asking for one write (ADR 0186). */}
       <div className="contents" {...gesture.handlers}>

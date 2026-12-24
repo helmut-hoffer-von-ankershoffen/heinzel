@@ -2,7 +2,7 @@
 // one, and a clock, on the right, then what modules add (ADR 0056). The meeting comes from `hz org agenda` (the bound calendar), refreshed each minute.
 
 import { useQuery } from "@tanstack/react-query";
-import { ExternalLink, Info as InfoIcon, TriangleAlert } from "lucide-react";
+import { ExternalLink, Info as InfoIcon, MousePointerClick, TriangleAlert } from "lucide-react";
 import { type ReactNode, useEffect, useState } from "react";
 import { requestMenuAction } from "@/about/menu";
 import { useChangelog, useInfo, useReleased } from "@/api/queries";
@@ -13,6 +13,8 @@ import { FooterLayout, FooterMore, FooterPart } from "@/components/FooterLayout"
 import { HeinzelSwarm } from "@/components/HeinzelSwarm";
 import { PaneAction } from "@/components/PaneActions";
 import { Prose } from "@/components/Prose";
+import { Button } from "@/components/ui/button";
+import { POINT_KEY, POINT_KEYSHORTCUTS, usePointReady } from "@/features/point/entry";
 import { AutoUpdate } from "@/features/runtime/updates/AutoUpdate";
 import { shownVersion, t } from "@/i18n";
 import { releaseTime } from "@/lib/releaseTime";
@@ -218,6 +220,7 @@ export function StatusBar({
 }>) {
   const info = useInfo();
   const now = useNow();
+  const suggest = usePointReady();
   return (
     <>
       <AutoUpdate />
@@ -270,6 +273,22 @@ export function StatusBar({
           <FooterPart id="@meeting" priority={725} pinned={navigation !== undefined}>
             <MeetingItem now={now} onOpen={onOpenCalendar} panelOpen={calendarOpen} />
           </FooterPart>
+          {suggest && (
+            // The least of the items: where the bar is narrow it is the first to stand under More.
+            <FooterPart id="@suggest" priority={1} label={t("point.start")}>
+              <Button
+                variant="ghost"
+                size="icon"
+                className="size-6 text-muted-foreground hover:text-foreground"
+                aria-label={t("point.start")}
+                title={`${t("point.start")} (${POINT_KEY})`}
+                aria-keyshortcuts={POINT_KEYSHORTCUTS}
+                onClick={() => requestMenuAction("suggest")}
+              >
+                <MousePointerClick aria-hidden />
+              </Button>
+            </FooterPart>
+          )}
           <FooterMore />
           <StatusItems slot="footer" except={NATIVE_FOOTER} measured />
         </FooterLayout>
