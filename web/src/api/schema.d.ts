@@ -16989,6 +16989,11 @@ export interface components {
              */
             cost_usd?: number | null;
             /**
+             * Ending
+             * @description Why the turn of this reply ended before its work was finished; absent when it finished.
+             */
+            ending?: ("requests" | "calls" | "time" | "tokens" | "loop" | "provider" | "stopped" | "restart") | null;
+            /**
              * Id
              * @description The stable message id; accepted user messages retain their request id.
              */

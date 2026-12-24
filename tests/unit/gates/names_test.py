@@ -36,6 +36,7 @@ from heinzel.modules import org, telemetry
 from heinzel.modules.ai.access import _configured
 from heinzel.modules.heinzel import (
     _claude_subscription_model,
+    _claude_verifier,
     _connected_read_set_inputs,
     _contract_review,
     _draft_workflow_publication,
@@ -45,7 +46,6 @@ from heinzel.modules.heinzel import (
     _render,
     _session_crud,
     _session_operations,
-    _user_chat,
 )
 from heinzel.modules.heinzel import _connected_read_operations as _read_operations
 from heinzel.modules.heinzel import _models as _playbook_models
@@ -408,7 +408,7 @@ WHOLE = (
         "unit/modules/session_crud_test.py::test_interrupted_initial_prompt_blocks_other_messages_until_exact_recovery",
     ),
     Shown(
-        _user_chat._ClaudeVerifier.verify,
+        _claude_verifier.ClaudeVerifier.verify,
         "unit/modules/user_chat_test.py::test_the_turn_verifier_binds_the_observed_release",
         yes="return True",
     ),

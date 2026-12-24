@@ -69,7 +69,9 @@ from heinzel.modules.heinzel._subscription_slots import SubscriptionSlots
 from heinzel.modules.heinzel._turn_authority_fence import TurnAuthorityFence
 
 logger = logging.getLogger(__name__)
-_MAX_INPUT = 96 * 1024
+_MAX_INPUT = 256 * 1024
+"""What one request may send. Claude Code documents 10 MB for its input; a refusal for size is shortened and sent once
+more (`_turn_bounds.py`)."""
 _MAX_RESPONSE = 128 * 1024
 _MAX_REQUESTS = 100
 _MAX_SECONDS = 7200
@@ -186,6 +188,7 @@ class ClaudeSubscriptionModel(Model):
         self._turn_id = turn_id
         self._calls = 0
         self._blocked = False
+        self._interrupted = False
         self._inflight = False
         self._digest: str | None = None
         if (
@@ -218,6 +221,14 @@ class ClaudeSubscriptionModel(Model):
             msg = "The subscription policy belongs to another owner"
             raise HeinzelError(msg)
         self._fence = fence
+
+    def reopen(self) -> None:
+        """Allow the turn's closing answer after a request was interrupted; a refusal stays final.
+
+        An interrupted request's process has ended and its slot stays used, so the next one takes a slot of its own.
+        """
+        if self._interrupted:
+            self._blocked = self._interrupted = False
 
     @property
     def model_name(self) -> str:
@@ -292,8 +303,10 @@ class ClaudeSubscriptionModel(Model):
         except Exception:  # noqa: BLE001 - payload errors can contain private conversation content
             raise SubscriptionDeniedError(Denial.REFUSED) from None
         if len(payload.encode()) > _MAX_INPUT:
-            raise SubscriptionDeniedError(Denial.REFUSED)
+            self._calls -= 1  # nothing was sent and no slot taken: a shorter request is this same one
+            raise SubscriptionDeniedError(Denial.TOO_LONG)
         self._inflight = True
+        reserved = False
         try:
             try:
                 executable = self._executable.resolve(strict=True)
@@ -326,6 +339,7 @@ class ClaudeSubscriptionModel(Model):
                     self._policy.max_requests,
                     ordinal,
                 )
+                reserved = True
                 if self._fence is not None:
                     self._fence.check()
                 # The ledger lock can block; do not launch on a policy revoked while waiting.
@@ -359,10 +373,13 @@ class ClaudeSubscriptionModel(Model):
                 raise SubscriptionDeniedError(Denial.OUTPUT_INVALID)  # noqa: TRY301
             return ModelResponse(parts, model_name=self.model_name, usage=RequestUsage(unmeasured_requests=1))
         except asyncio.CancelledError:
-            self._blocked = True
+            self._blocked = self._interrupted = True
+            if not reserved:
+                self._calls -= 1
             raise
         except Exception as error:  # noqa: BLE001 - verifier, process and response errors can contain private data
-            self._blocked = True
+            # Only a request refused for its size may be sent again, shorter; its slot stays used.
+            self._blocked = getattr(error, "reason", None) != Denial.TOO_LONG
             if isinstance(error, SubscriptionUsageLimitError):
                 log_event(logger, "chat.subscription.refused", level=logging.WARNING, reason="usage-limit")
                 raise SubscriptionUsageLimitError from None

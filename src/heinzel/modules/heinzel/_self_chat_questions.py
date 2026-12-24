@@ -55,9 +55,10 @@ from pydantic import BaseModel, ConfigDict, Field
 from heinzel import Config, CurrentUser, HeinzelError, SelfAnswer, clean_text
 from heinzel.kernel._logging import get_logger, log_event
 from heinzel.kernel.session._self_chat import STATE, SelfChat, SelfChatLedger, process_alive
+from heinzel.modules.heinzel._models import HeinzelSettings
 from heinzel.modules.heinzel._session_crud import SessionCrud
 from heinzel.modules.heinzel._session_models import QUESTION_ASKED, MessageRequest
-from heinzel.modules.heinzel._user_chat import MAX_TURN_SECONDS
+from heinzel.modules.heinzel._turn_pace import chat_pace
 from heinzel.services.core._durable_state import StateUnreadableError, refused_once
 
 if TYPE_CHECKING:
@@ -138,9 +139,17 @@ def user_settings() -> QuestionSettings:
     return QuestionSettings.model_validate(Config.load(Path.home()).section("system.notify"))
 
 
+def longest_turn() -> float:
+    """How long the turn that answers may work, in seconds: as `[heinzel]` sets it, else the most it could."""
+    try:
+        return chat_pace(Config.load(Path.home()).settings(HeinzelSettings, "heinzel")).seconds
+    except (HeinzelError, OSError, ValueError):
+        return 3600.0
+
+
 def lifetime(settings: QuestionSettings) -> float:
     """The longest a helper may live: its wait in chat, an adapter's grace, one answer turn and a margin; seconds."""
-    return settings.chat_wait_minutes * 60.0 + GRACE + MAX_TURN_SECONDS + MARGIN
+    return settings.chat_wait_minutes * 60.0 + GRACE + longest_turn() + MARGIN
 
 
 @dataclass(eq=False)

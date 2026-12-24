@@ -1,0 +1,87 @@
+"""How a turn that ended early says so: why, what was done, and that it can go on.
+
+Used when the model can't write the closing answer itself. Everything in it comes from hz's own record of the turn,
+never from a tool's result. A file of its own, which no published hz has loaded (ADR 0180).
+"""
+
+from collections import Counter
+from collections.abc import Iterable, Sequence
+from typing import TYPE_CHECKING, Literal
+
+from heinzel import SessionEvent
+
+if TYPE_CHECKING:
+    from heinzel.modules.heinzel._turn_pace import TurnPace
+
+TurnEnding = Literal["requests", "calls", "time", "tokens", "loop", "provider", "stopped", "restart"]
+"""Why a turn ended before its work was finished."""
+STATUS: dict[TurnEnding, Literal["budget", "timeout", "failed", "interrupted"]] = {
+    "requests": "budget",
+    "calls": "budget",
+    "tokens": "budget",
+    "loop": "budget",
+    "time": "timeout",
+    "provider": "failed",
+    "stopped": "interrupted",
+    "restart": "interrupted",
+}
+"""The message states every installed version knows, for each ending."""
+Step = tuple[str, str]
+"""One recorded tool call: its activity name and how it ended (`completed`, `failed`, `denied`, or `requested`)."""
+_SHOWN = 12
+
+
+def steps_of(events: Iterable[SessionEvent], turn: str) -> list[Step]:
+    """The turn's tool calls in order, each with the last thing recorded about it."""
+    steps: dict[str, Step] = {}
+    for event in events:
+        name, status = event.data.get("tool"), event.data.get("status")
+        if event.kind != "interactive.tool" or event.turn != turn or event.key is None:
+            continue
+        if isinstance(name, str) and isinstance(status, str):
+            steps[event.key.rsplit("-", 1)[0]] = (name, status)
+    return list(steps.values())
+
+
+def plain(name: str) -> str:
+    """A tool's activity name as words: `hz:calendar-agenda` is `calendar agenda`."""
+    return name.partition(":")[2].replace("-", " ") if ":" in name else name.replace("_", " ").replace(".", " ")
+
+
+def reason_of(ending: TurnEnding, pace: "TurnPace", problem: str = "") -> str:
+    """Why the turn ended, as the end of a sentence."""
+    reasons: dict[TurnEnding, str] = {
+        "requests": f"it reached its limit of {pace.requests} steps",
+        "calls": f"it reached its limit of {pace.calls} tool calls",
+        "time": f"it reached its limit of {pace.seconds / 60:g} minutes",
+        "tokens": "it reached the most one answer may use of a paid model",
+        "loop": "it asked for the very same thing again and again",
+        "stopped": "you stopped it",
+        "restart": "hz was restarted",
+    }
+    return reasons.get(ending) or problem.rstrip(". ") or "the AI's answer could not be read"
+
+
+def _listed(names: Sequence[str]) -> list[str]:
+    counted = Counter(names)
+    lines = [f"- {plain(name)}" + (f" ({count} times)" if count > 1 else "") for name, count in counted.items()]
+    more = len(lines) - _SHOWN
+    return [*lines[:_SHOWN], *([f"- and {more} more"] if more > 0 else [])]
+
+
+def closing_text(ending: TurnEnding, pace: "TurnPace", steps: Sequence[Step], problem: str = "") -> str:
+    """The closing answer hz writes itself: the reason, the recorded steps, and how to go on."""
+    done = [name for name, status in steps if status == "completed"]
+    missed = [name for name, status in steps if status in {"failed", "denied"}]
+    unknown = [name for name, status in steps if status == "requested"]
+    blocks = [f"This turn ended before the work was finished: {reason_of(ending, pace, problem)}."]
+    if done:
+        blocks.append("\n".join(["Done:", "", *_listed(done)]))
+    if missed:
+        blocks.append("\n".join(["Asked for, but not done:", "", *_listed(missed)]))
+    if unknown:
+        blocks.append("\n".join(["I don't know whether this happened:", "", *_listed(unknown)]))
+    if not steps:
+        blocks.append("Nothing was done yet.")
+    blocks.append('The rest is still open. Say "Go on" to carry on from here.')
+    return "\n\n".join(blocks)

@@ -41,6 +41,21 @@ engine cannot know an omitted response price before that response arrives. A tim
 external task cancellation saves its available snapshot and re-raises the
 cancellation so task groups and shutdown retain their semantics.
 
+A person's own chat turn runs through `run_long_turn` (`_long_turn.py`), which always ends with an answer. The work
+gets one request and one minute less than the turn has. When a bound ends it, the model gets that request, without any
+tool, to say what is done and what is left; when the token cap, a failing provider or an invalid answer rules that out,
+hz writes the closing answer from its own record of the turn. The reply's `status` and `ending` say why it ended early,
+and the next message works at once. The person sets the bounds in `[heinzel]`: `chat_requests` (40), `chat_minutes`
+(10) and `chat_history_kb` (48). One model request may take four minutes, a turn may make four tool calls per request,
+and the same call with the same arguments five times in a row ends the work. The cap of 1M tokens on a plugin's model
+is no setting. A turn whose access, model or owner changed still ends without an answer, and schedules and drafts keep
+the limits they were approved with.
+
+What such a turn sends stays within bounds too (`_turn_bounds.py`). Above 160 KB of messages every tool result but the
+newest becomes one line at once: what was called, whether it worked and how large its answer was. That beginning then
+stays the same, word for word, until the next such step, so a provider's prompt cache holds in between. A request the
+model still refuses for its size is shortened once more and sent once more. Checkpoints keep every result whole.
+
 The shared session models describe one stable hz-owned identity, message pagination, durable inbox requests and
 acknowledgements, question revisions, versioned contract artifacts, exact action previews and personal appearance.
 Heads must use one application service, never make their own transcript or infer recipients from role labels.

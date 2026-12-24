@@ -1,0 +1,402 @@
+"""A person's own turn works for many steps and always ends with an answer; the model is scripted, never a real one."""
+
+import asyncio
+import json
+from collections.abc import Callable
+from dataclasses import dataclass, field
+from itertools import pairwise
+
+import pytest
+from pydantic_ai.exceptions import ModelHTTPError
+from pydantic_ai.messages import ModelMessage, ModelResponse, ToolCallPart, ToolReturnPart, UserPromptPart
+from pydantic_ai.models.function import AgentInfo, FunctionModel
+
+from heinzel import CurrentUser, HeinzelError, Module
+from heinzel.modules.heinzel._autonomous_schedule import ScheduleBinding
+from heinzel.modules.heinzel._claude_subscription_model import CONTRACT_OPTIONS
+from heinzel.modules.heinzel._models import HeinzelSettings
+from heinzel.modules.heinzel._session_crud import SessionCrud
+from heinzel.modules.heinzel._session_models import MessageRequest
+from heinzel.modules.heinzel._turn_bounds import SAME_CALL, SHORTEN_ABOVE, weight
+from heinzel.modules.heinzel._turn_pace import TurnPace, chat_pace
+from heinzel.modules.heinzel._user_chat import PLUGIN_TURN_TOKENS, UserChatService
+from heinzel.modules.system.runner._process import Outcome
+from heinzel.modules.system.runner._snapshot import RunnerSnapshotService
+from tests.unit.modules.user_chat_plugin_test import Models, Plugin, Settings
+from tests.unit.modules.user_chat_test import FixtureConfig, fake_claude
+
+pytestmark = [pytest.mark.unit, pytest.mark.usefixtures("no_disk_waits")]
+
+LOOK = "mcp__hz__desk_look"
+Respond = Callable[[list[ModelMessage], AgentInfo], ModelResponse]
+
+
+def look(page: int) -> ModelResponse:
+    return ModelResponse(parts=[ToolCallPart(LOOK, {"page": page})])
+
+
+def say(info: AgentInfo, text: str) -> ModelResponse:
+    return ModelResponse(parts=[ToolCallPart(info.output_tools[0].name, {"report": "Done", "summary": text})])
+
+
+def results(messages: list[ModelMessage]) -> list[str]:
+    return [str(part.content) for message in messages for part in message.parts if isinstance(part, ToolReturnPart)]
+
+
+@dataclass
+class Desk:
+    """One Heinzel with a desk to look at, and a person who talks to it."""
+
+    crud: SessionCrud
+    current: CurrentUser
+    session: str
+    chat: UserChatService
+    asked: list[AgentInfo] = field(default_factory=list)
+    sent: list[list[ModelMessage]] = field(default_factory=list)
+    respond: Respond | None = None
+
+    def ask(self, request: str, text: str = "Do the long thing"):
+        self.crud.accept(self.session, MessageRequest(request_id=request, text=text))
+        return asyncio.run(self.chat.answer(self.session, request)).message
+
+    def events(self, kind: str):
+        return [event for event in self.crud.repository.control_read(self.session).events if event.kind == kind]
+
+
+@pytest.fixture
+def size() -> int:
+    """How long each page of the desk is."""
+    return 1000
+
+
+@pytest.fixture
+def desk(make_kernel, size):
+    module = Module("desk", "Test-only operations for a Heinzel's turn.")
+
+    @module.operation(audience="everyday")
+    def look(page: int) -> str:
+        """Look at one page on the desk."""
+        return f"page {page} ".ljust(size, "x")
+
+    kernel = make_kernel(builtins=True, desk=module)
+    current = kernel.resolve(CurrentUser)
+
+    def factory(model_id: str) -> FunctionModel:
+        def respond(messages: list[ModelMessage], info: AgentInfo) -> ModelResponse:
+            made.asked.append(info)
+            made.sent.append(messages)
+            assert made.respond is not None
+            return made.respond(messages, info)
+
+        return FunctionModel(respond, model_name=model_id)
+
+    with current.local("cli"):
+        crud = kernel.resolve(SessionCrud)
+        chat = UserChatService(
+            crud,
+            current,
+            RunnerSnapshotService(),
+            load=Settings,
+            models=Models(Plugin(model_factory=factory)),
+            usage=lambda _entry: None,
+            tools_kernel=kernel,
+        )
+        made = Desk(crud, current, crud.new_chat("new").session_id, chat)
+        yield made
+
+
+@pytest.mark.parametrize("size", [1000, 12_000])
+def test_a_turn_of_thirty_steps_finishes(desk):
+    desk.respond = lambda _messages, info: look(len(desk.asked)) if len(desk.asked) <= 30 else say(info, "All read.")
+    reply = desk.ask("long")
+    assert (reply.text, reply.status, reply.ending) == ("All read.", "completed", None)
+    assert len(desk.asked) == 31
+    assert len(desk.events("interactive.tool")) == 60
+
+
+@dataclass
+class FakeClaude:
+    """The Claude Code CLI as the bridge runs it; `respond` gets the payload and gives a tool's name and arguments."""
+
+    respond: Callable[[dict], tuple[str, dict]]
+    asked: list[dict] = field(default_factory=list)
+
+    def __call__(self, command, **options):
+        if command[1:] == ["auth", "status", "--json"]:
+            signed = {"loggedIn": True, "authMethod": "claude.ai", "apiProvider": "firstParty"}
+            return Outcome(0, json.dumps(signed), "")
+        if command[1:] == ["--version"]:
+            return Outcome(0, "2.1.312 (Claude Code)\n", "")
+        if command[1:] == ["--help"]:
+            return Outcome(0, " ".join(CONTRACT_OPTIONS), "")
+        self.asked.append(json.loads(options["input"]))
+        answer = self.respond(self.asked[-1])
+        if answer == ("hang", {}):
+            assert options["cancel"].wait(5), "the bridge never ended its process"
+            return Outcome(None, "", "")
+        if answer[0] == "error":
+            return Outcome(1, json.dumps({"type": "result", "is_error": True, "result": answer[1]["says"]}), "")
+        wire = {"kind": "tool", "name": answer[0], "arguments": answer[1], "text": None}
+        result = {"type": "result", "subtype": "success", "is_error": False, "permission_denials": []}
+        return Outcome(0, json.dumps({**result, "structured_output": wire}), "")
+
+    def attach(self, desk: Desk, directory) -> None:
+        desk.chat._models = None
+        desk.chat._load = lambda: FixtureConfig(fake_claude(directory))
+        desk.chat._execute = self
+
+
+def finish(text: str) -> tuple[str, dict]:
+    return "final_result", {"report": "Done", "summary": text}
+
+
+def tools_in(payload: dict) -> set[str]:
+    return {tool["name"] for tool in payload["tools"]}
+
+
+@pytest.mark.parametrize(("size", "steps"), [(4000, 30), (20_000, 12)])
+def test_a_long_turn_finishes_on_claude_code(desk, tmp_path, steps):
+    claude = FakeClaude(
+        lambda _p: (LOOK, {"page": len(claude.asked)}) if len(claude.asked) <= steps else finish("Read.")
+    )
+    claude.attach(desk, tmp_path)
+    assert desk.ask("long").text == "Read."
+    assert len(claude.asked) == steps + 1
+
+
+def test_a_hung_claude_code_is_ended_and_still_gives_the_closing_answer(desk, tmp_path):
+    desk.chat.pace = lambda: TurnPace(seconds=60.5)
+
+    def respond(payload):
+        if LOOK not in tools_in(payload):
+            return finish("One page read.")
+        return (LOOK, {"page": 1}) if len(claude.asked) == 1 else ("hang", {})
+
+    claude = FakeClaude(respond)
+    claude.attach(desk, tmp_path)
+    reply = desk.ask("long")
+    assert (reply.text, reply.ending) == ("One page read.", "time")
+    assert len(claude.asked) == 3
+
+
+@pytest.mark.parametrize("size", [9000])
+def test_claude_code_that_finds_a_request_too_long_gets_a_shorter_one(desk, tmp_path):
+    refused = []
+
+    def respond(payload):
+        if len(json.dumps(payload["messages"])) > 40_000:
+            refused.append(payload)
+            return "error", {"says": "Prompt is too long"}
+        page = len(claude.asked) - len(refused)
+        return (LOOK, {"page": page}) if page <= 6 else finish("Read.")
+
+    claude = FakeClaude(respond)
+    claude.attach(desk, tmp_path)
+    assert desk.ask("long").text == "Read."
+    assert len(refused) == 1
+
+
+def test_at_the_step_limit_the_last_request_says_what_is_done_and_the_next_message_works_at_once(desk):
+    desk.chat.pace = lambda: TurnPace(requests=6)
+
+    def respond(messages, info):
+        return look(len(desk.asked)) if info.function_tools else say(info, "Five pages read, two are left.")
+
+    desk.respond = respond
+    reply = desk.ask("long")
+    assert (reply.text, reply.status, reply.ending) == ("Five pages read, two are left.", "budget", "requests")
+    assert len(desk.asked) == 6
+    assert [bool(info.function_tools) for info in desk.asked] == [True] * 5 + [False]
+    closing = desk.sent[-1][-1].parts[-1]
+    assert isinstance(closing, UserPromptPart)
+    assert "limit of 6 steps" in str(closing.content)
+    assert desk.chat.turn_state(desk.session, "long").status == "completed"  # nothing to set aside
+    desk.respond = lambda _messages, info: say(info, "Going on.")
+    assert desk.ask("next", "Go on").text == "Going on."
+    assert "Five pages read, two are left." in str(desk.sent[-1][0].parts)
+
+
+def test_hz_writes_the_closing_answer_when_the_model_gives_no_valid_one(desk):
+    desk.chat.pace = lambda: TurnPace(requests=4)
+
+    def respond(messages, info):
+        if info.function_tools:
+            return look(len(desk.asked))
+        return ModelResponse(parts=[ToolCallPart(info.output_tools[0].name, {"nonsense": True})])
+
+    desk.respond = respond
+    reply = desk.ask("long")
+    assert (reply.status, reply.ending) == ("budget", "requests")
+    assert "it reached its limit of 4 steps" in reply.text
+    assert "- desk look (3 times)" in reply.text
+    assert "Go on" in reply.text
+    assert len(desk.asked) == 4  # never more requests than the limit
+
+
+def test_a_turn_that_works_too_long_keeps_time_for_its_answer(desk):
+    desk.chat.pace = lambda: TurnPace(seconds=60.3)  # a minute of it is kept
+
+    async def respond(messages: list[ModelMessage], info: AgentInfo) -> ModelResponse:
+        desk.asked.append(info)
+        if not info.function_tools:
+            return say(info, "One page read.")
+        if len(desk.asked) == 1:
+            return look(1)
+        await asyncio.Event().wait()  # hangs until the time for the work is over
+        raise AssertionError
+
+    desk.chat._models = Models(Plugin(model_factory=lambda name: FunctionModel(respond, model_name=name)))
+    reply = desk.ask("long")
+    assert (reply.text, reply.status, reply.ending) == ("One page read.", "timeout", "time")
+
+
+def test_a_hung_request_ends_the_turn_with_what_it_has(desk):
+    desk.chat.pace = lambda: TurnPace(request_seconds=0.05)
+
+    async def respond(messages: list[ModelMessage], info: AgentInfo) -> ModelResponse:
+        await asyncio.Event().wait()
+        raise AssertionError
+
+    desk.chat._models = Models(Plugin(model_factory=lambda name: FunctionModel(respond, model_name=name)))
+    reply = desk.ask("long")
+    assert (reply.status, reply.ending) == ("failed", "provider")
+    assert "The AI did not answer within" in reply.text
+    assert "Nothing was done yet." in reply.text
+    assert desk.chat.turn_state(desk.session, "long").status == "completed"
+
+
+def test_the_token_cap_stays_and_ends_the_turn_without_another_request(desk):
+    from pydantic_ai.usage import RequestUsage
+
+    def respond(messages, info):
+        response = look(len(desk.asked))
+        response.usage = RequestUsage(input_tokens=PLUGIN_TURN_TOKENS // 3 + 1)
+        return response
+
+    desk.respond = respond
+    reply = desk.ask("long")
+    assert (reply.status, reply.ending) == ("budget", "tokens")
+    assert "the most one answer may use of a paid model" in reply.text
+    assert len(desk.asked) == 3
+
+
+def test_the_same_call_again_and_again_ends_the_work(desk):
+    desk.respond = lambda _messages, info: look(1) if info.function_tools else say(info, "I went in circles.")
+    reply = desk.ask("long")
+    assert (reply.text, reply.ending) == ("I went in circles.", "loop")
+    assert len(desk.asked) == SAME_CALL + 1
+    assert len(desk.events("interactive.tool")) == (SAME_CALL - 1) * 2  # the last of them never ran
+
+
+def test_a_different_call_in_between_is_no_loop(desk):
+    pages = [1, 1, 1, 1, 2] * 4
+    desk.respond = lambda _messages, info: (
+        look(pages[len(desk.asked) - 1]) if len(desk.asked) <= len(pages) else say(info, "Done.")
+    )
+    assert desk.ask("long").ending is None
+
+
+def test_two_calls_in_every_step_fit_into_a_long_turn(desk):
+    def respond(messages, info):
+        count = len(desk.asked)
+        if count > 30:
+            return say(info, "Done.")
+        return ModelResponse(parts=[ToolCallPart(LOOK, {"page": count * 10 + n}) for n in range(2)])
+
+    desk.respond = respond
+    assert desk.ask("long").ending is None
+
+
+def test_a_provider_that_fails_midway_leaves_what_was_done(desk):
+    def respond(messages, info):
+        if len(desk.asked) < 3:
+            return look(len(desk.asked))
+        raise ModelHTTPError(503, "fast", {"error": "a stranger's words"})
+
+    desk.respond = respond
+    reply = desk.ask("long")
+    assert (reply.status, reply.ending) == ("failed", "provider")
+    assert "- desk look (2 times)" in reply.text
+    assert "stranger" not in reply.text
+    desk.respond = lambda _messages, info: say(info, "Going on.")
+    assert desk.ask("next", "Go on").text == "Going on."
+
+
+def test_a_change_of_access_midway_still_ends_without_an_answer(desk):
+    def respond(messages, info):
+        desk.chat._models.version = "2.0.0"  # the plugin was updated while the turn runs
+        return look(1)
+
+    desk.respond = respond
+    with pytest.raises(HeinzelError, match="changed during this turn"):
+        desk.ask("long")
+    assert desk.chat.turn_state(desk.session, "long").status == "unresolved"
+
+
+# --- what is sent ---
+
+
+@pytest.mark.parametrize("size", [15_000])
+def test_older_results_are_shortened_in_rare_steps_and_the_beginning_stays_the_same_in_between(desk):
+    desk.respond = lambda _messages, info: look(len(desk.asked)) if len(desk.asked) <= 30 else say(info, "Read.")
+    desk.ask("long")
+    sent = [results(messages) for messages in desk.sent]
+    assert all(weight(messages) <= SHORTEN_ABOVE for messages in desk.sent)
+    changed = [later[: len(earlier)] != earlier for earlier, later in pairwise(sent)]
+    assert 2 <= sum(changed) <= 5  # a few large steps, never a little with every request
+    last = sent[-1]
+    assert last[0].startswith(
+        f'[Left out here to save room: {LOOK} {{"page":1}} worked, its answer had 15002 characters.'
+    )
+    assert last[-1].startswith('"page 30 ')
+    kept = [event.data for event in desk.events("interactive.checkpoint")]
+    body = desk.crud.repository.body(
+        desk.session, kept[-1]["body_id"], expected_hash=kept[-1]["body_hash"], control=True
+    )
+    assert "Left out here" not in json.dumps(body)  # the turn's own record keeps every result whole
+
+
+@pytest.mark.parametrize("size", [9000])
+def test_a_request_refused_for_its_size_is_shortened_and_sent_once_more(desk):
+    refused: list[int] = []
+
+    def respond(messages, info):
+        if weight(messages) > 30_000:
+            refused.append(weight(messages))
+            raise ModelHTTPError(400, "fast", {"error": {"message": "prompt is too long: 300000 tokens"}})
+        page = len(desk.asked) - len(refused)
+        return look(page) if page <= 8 else say(info, "Read.")
+
+    desk.respond = respond
+    reply = desk.ask("long")
+    assert (reply.text, reply.ending) == ("Read.", None)
+    assert 1 <= len(refused) <= 3
+
+
+@pytest.mark.parametrize("size", [9000])
+def test_a_request_that_stays_too_large_ends_the_turn_after_one_more_try(desk):
+    def respond(messages, info):
+        if len(desk.asked) < 4:
+            return look(len(desk.asked))
+        raise ModelHTTPError(413, "fast", {"error": {"message": "request too large"}})
+
+    desk.respond = respond
+    reply = desk.ask("long")
+    assert (reply.status, reply.ending) == ("failed", "provider")
+    assert len(desk.asked) == 5
+
+
+# --- settings ---
+
+
+def test_the_pace_follows_the_settings_of_the_person():
+    assert chat_pace(HeinzelSettings()) == TurnPace(requests=40, seconds=600, history_bytes=48_000)
+    chosen = chat_pace(HeinzelSettings(chat_requests=12, chat_minutes=2, chat_history_kb=12))
+    assert (chosen.requests, chosen.seconds, chosen.history_bytes, chosen.calls) == (12, 120, 12_000, 48)
+    assert {"chat_requests", "chat_minutes", "chat_history_kb"} <= HeinzelSettings.ignored_in_project
+    assert chat_pace(object()) == TurnPace()  # settings an older hz loaded before it was updated in place
+
+
+def test_a_schedule_keeps_its_own_limit_whatever_a_chat_turn_may():
+    [limit] = [item.le for item in ScheduleBinding.model_fields["timeout_seconds"].metadata if hasattr(item, "le")]
+    assert limit == 120

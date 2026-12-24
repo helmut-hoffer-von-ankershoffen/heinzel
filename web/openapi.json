@@ -20591,6 +20591,28 @@
             "description": "Reported or priced cost in US dollars; absent when unknown.",
             "title": "Cost Usd"
           },
+          "ending": {
+            "anyOf": [
+              {
+                "enum": [
+                  "requests",
+                  "calls",
+                  "time",
+                  "tokens",
+                  "loop",
+                  "provider",
+                  "stopped",
+                  "restart"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Why the turn of this reply ended before its work was finished; absent when it finished.",
+            "title": "Ending"
+          },
           "id": {
             "description": "The stable message id; accepted user messages retain their request id.",
             "pattern": "^[A-Za-z0-9][A-Za-z0-9_-]{0,127}$",

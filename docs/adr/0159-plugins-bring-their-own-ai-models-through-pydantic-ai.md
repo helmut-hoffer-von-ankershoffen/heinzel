@@ -124,7 +124,9 @@ Checkable statements:
     loop and without calling the plugin, it checks that the owner, access, plugin version, configured model,
     effort and budget mode still hold, so an availability flip never aborts a running turn. It adds the effort and
     the output cap (16k tokens beside thinking), and records each response's tokens. A turn may move 1M tokens at
-    most, makes at most the turn's request count of requests, and stops at 120 s. The Claude Code path is
+    most and makes at most the turn's request count of requests. A chat turn may work for as long as `[heinzel]`
+    `chat_requests` and `chat_minutes` allow (40 requests, ten minutes); a schedule keeps its approved 120 s at most.
+    A chat turn that reaches a bound ends with a closing answer, not as an open turn. The Claude Code path is
     unchanged: no executable, login or environment check runs on the plugin path.
 11. **The chat with the picker runs on the `engine` runner.** The web chat and `hz chat send` run on the bound
     agent runner. With a plugin's option in use, that runner must be `engine`: Head C's runner, which runs the
