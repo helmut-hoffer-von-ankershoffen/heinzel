@@ -146,6 +146,7 @@
 "integration/meeting_week_test.py" = 3.3
 "integration/mobile_timeout_privacy_test.py" = 1.1
 "integration/model_runtime_startup_test.py" = 2.6
+"integration/nested_pytest_test.py" = 1.2
 "integration/notify_stream_test.py" = 2.0
 "integration/notify_test.py" = 1.4
 "integration/offline_python_preflight_test.py" = 0.1
@@ -396,6 +397,7 @@
 "integration/meeting_week_test.py" = 3.3
 "integration/mobile_timeout_privacy_test.py" = 1.1
 "integration/model_runtime_startup_test.py" = 2.6
+"integration/nested_pytest_test.py" = 1.2
 "integration/notify_stream_test.py" = 2.0
 "integration/notify_test.py" = 1.4
 "integration/offline_python_preflight_test.py" = 0.1

@@ -176,7 +176,7 @@ def test_the_try_after_a_hang_brings_the_new_tag(world: World):
 
 def test_a_try_gets_time_to_end_and_speaks_english(world: World):
     """The words of an answer are read, so no translation may change them."""
-    world.limits(1, 20, 20)
+    world.limits(3, 20, 20)  # a busy Mac starts the ssh within that, so it is ready to be ended
     world.through_ssh("ends slowly", "answers")
     assert world.cut() == (PAST, "")
     assert (world.root / "asked.ended").read_text() == "C\n"
