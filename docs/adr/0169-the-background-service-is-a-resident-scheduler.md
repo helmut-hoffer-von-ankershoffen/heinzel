@@ -104,6 +104,15 @@ isolates each run.
    consent and maintenance locks. The task removes the profile's 0126 unit only when it runs itself (so the resident
    service owns the profile) and only if that unit is byte-identical to what Heinzel wrote; a changed one is kept and
    reported. Without the resident service, the 0126 unit keeps working.
+10. **Nothing due (added 24 December 2026).** Nearly all of a run's cost is its start. A job may answer `NothingDue`:
+    when something is due next, and which of hz's own files could make that earlier. Its slots then go by without a
+    run, counted as `passed` in the heartbeat, so the doctor doesn't take them for a standstill. The child tells it
+    through a pipe as it ends; nothing is written, and none of the job's code runs in the supervisor, which only
+    compares times and files. It believes only what it can check: a time at most an hour ahead, at most eight files
+    below the state and data folders, none behind a link, none changed since the run began. Anything else, a failed
+    run or no answer, and the next slot runs as before. A slot less than a minute before the time runs too. Every job
+    is asked again after an hour, a change of the settings or of what is installed, a pause, `resume-job`, a wake from
+    sleep, and by every new supervisor. A job that makes up for every missed slot (`catch_up` all) gets every slot.
 
 ### Consequences
 
@@ -115,7 +124,8 @@ isolates each run.
 ### Confirmation
 
 Unit tests drive the scheduler with a fake clock and spawner (cron, interval, DST, overlap, cap, backoff, quarantine,
-drain), real children (a crash or hang leaves other tasks running; a timeout kills the group), byte tests for the
+drain, `nothing_due_test.py`), real children (a crash or hang leaves other tasks running; a timeout kills the group;
+what one tells through its pipe), byte tests for the
 unit texts, and the migration with a fake service manager in an isolated home. Live launchd and systemd runs on a test
 profile are still to be done.
 

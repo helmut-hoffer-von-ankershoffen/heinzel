@@ -168,6 +168,10 @@ class JobInfo(BaseModel):
     trigger: str = Field(default="cron", description="What starts it: cron, every (an interval) or resident.")
     every_seconds: float | None = Field(default=None, description="Seconds between its slots, for an interval job.")
     max_parallel: int = Field(default=1, description="How many of its runs the resident service runs at once.")
+    passed: datetime | None = Field(
+        default=None,
+        description="The newest slot that went by without a run, because the job had said that nothing is due yet.",
+    )
 
 
 class Installed(BaseModel):
@@ -226,6 +230,9 @@ class TaskInfo(BaseModel):
     since: datetime | None = Field(default=None, description="When its oldest running run started.")
     quarantined_since: datetime | None = Field(default=None, description="When it was quarantined, if it is.")
     trial: bool = Field(default=False, description="Whether a trial run of the quarantined job goes now.")
+    passed: datetime | None = Field(
+        default=None, description="The newest slot that went by without a run, because nothing was due."
+    )
 
 
 class Keeping(BaseModel):

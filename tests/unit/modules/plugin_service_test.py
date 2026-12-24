@@ -15,10 +15,11 @@ import pytest
 from packaging.utils import canonicalize_name
 from rich.console import Console
 
-from heinzel import HeinzelError, Kernel, Module, ModuleRecord, Progress, Settings, Theme, __version__
+from heinzel import HeinzelError, Kernel, Module, ModuleRecord, Progress, Settings, Status, Theme, __version__
 from heinzel.heads.cli._progress import ConsoleProgress
 from heinzel.kernel import DEFAULT_THEME, HeadRefresh, Installation, Origin, WebHeadRefresh
 from heinzel.kernel._logging import record_fields
+from heinzel.modules.system import doctor
 from heinzel.modules.system.plugin import _change_guards, _receipts, _service, _sources
 from heinzel.modules.system.plugin._models import PluginCandidate, PluginInfo, PluginSettings
 from heinzel.modules.system.plugin._receipts import PluginReceipts
@@ -126,6 +127,21 @@ def test_installed_plugins_keep_repository_visibility_from_install_history(make_
 
     service._record("remove", "heinzel-old")
     assert service.installed()[0].private_repository is None
+
+
+def test_a_plugin_whose_module_name_is_taken_is_listed_with_the_reason(make_kernel, tmp_path):
+    taken = [
+        ModuleRecord(name, Module(name, "A module."), Origin(distribution, "1.0.0", builtin=distribution == "heinzel"))
+        for name, distribution in (("org", "heinzel"), ("org", "heinzel-acme"))
+    ]
+    kernel = Kernel(make_kernel().settings, taken)
+    [plugin] = service_for(make_kernel, tmp_path, kernel=kernel).installed()
+    assert (plugin.distribution, plugin.modules) == ("heinzel-acme", [])
+    assert plugin.error is not None
+    assert "must rename its module" in plugin.error
+    [check] = [check for check in doctor.core(kernel) if check.name == "plugin heinzel-acme"]
+    assert (check.status, check.detail) == (Status.DEGRADED, plugin.error)
+    assert check.fix == "Update, reinstall or remove the plugin heinzel-acme"
 
 
 def test_fresh_inventory_is_explicit_and_does_not_recurse_or_change_loaded_modules(make_kernel, tmp_path, monkeypatch):

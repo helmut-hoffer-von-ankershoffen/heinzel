@@ -18,6 +18,8 @@ from heinzel.kernel._logging import log_event
 from heinzel.services.core._error_kind import broke
 
 if TYPE_CHECKING:
+    import typer
+
     from heinzel.kernel._head_view import HeadKernel
 
 logger = logging.getLogger(__name__)
@@ -79,11 +81,47 @@ def _name_ignored_settings(kernel: "HeadKernel", arguments: list[str]) -> None:
         cli.err_console.print(cli.message("Ignored:", text), highlight=False, soft_wrap=True)
 
 
+def _typed() -> tuple[list[str], bool]:
+    """The words typed after `hz`, and whether a shell asks what may follow them (Typer reads the same variable)."""
+    from heinzel.heads import cli  # noqa: PLC0415 - as in `main`
+
+    if not os.environ.get("_HZ_COMPLETE"):
+        return cli.sys.argv[1:], False
+    from heinzel.heads.cli._completion import typed_words  # noqa: PLC0415 - only for a shell's Tab
+
+    return typed_words(), True
+
+
+def _tree(kernel: "HeadKernel", words: list[str], *, later: bool, completing: bool) -> "typer.Typer":
+    """The commands this call needs: the one that `words` write out, or all of them.
+
+    With `later`, or in a run of a job, only Core and the job's own plugin are loaded. Other plugins change nothing
+    about a command of Core, nor about what may follow the words that begin inside one of its groups: finding either
+    loads none.
+    """
+    from heinzel.heads import cli  # noqa: PLC0415 - as in `main`
+    from heinzel.heads.cli._mount import command_at, known_alone, only_reads  # noqa: PLC0415 - as in `main`
+    from heinzel.kernel._boot import JobKernel  # noqa: PLC0415 - as in `main`
+
+    alone = later or words[:3] == RUN_JOB
+    with getattr(kernel, "loaded_only", contextlib.nullcontext)() if alone else contextlib.nullcontext():
+        if completing and later and known_alone(kernel, words):
+            return cli.build(kernel)
+        only = None if completing else command_at(kernel, words)
+        found = None if only is None else cli.build(kernel, only=only)
+        writes = later and only is not None and not only_reads(kernel, only)
+    job = kernel if isinstance(kernel, JobKernel) else None
+    if writes and job is not None:
+        # An update replaces files: plugins loaded after it would be new ones in an old hz.
+        job.complete("a command that changes something")
+    return cli.build(kernel) if found is None else found
+
+
 def main(loaded: Callable[[], object] | None = None) -> None:
     """Entry point of the `hz` executable; `loaded` is called when all is loaded, right before the command runs."""
     from heinzel.heads import cli  # noqa: PLC0415 - historical facade hooks, resolved per call
-    from heinzel.heads.cli._mount import command_at, looks_like_core, only_reads  # noqa: PLC0415 - imports the facade
-    from heinzel.kernel._boot import JobKernel, plugins_later  # noqa: PLC0415 - as above
+    from heinzel.heads.cli._mount import looks_like_core  # noqa: PLC0415 - imports the facade
+    from heinzel.kernel._boot import plugins_later  # noqa: PLC0415 - as above
 
     sys = cli.sys
     if sys.argv[1:3] == ["system", "uninstall"]:
@@ -91,7 +129,8 @@ def main(loaded: Callable[[], object] | None = None) -> None:
 
         sys.exit(uninstall_main(sys.argv[3:]))
     run_job = sys.argv[1:4] == RUN_JOB
-    later = looks_like_core(sys.argv[1:])
+    words, completing = _typed()
+    later = looks_like_core(words, completing=completing)
     try:
         with plugins_later() if later else contextlib.nullcontext():
             kernel = _boot_run() if run_job else cli.boot()
@@ -123,19 +162,7 @@ def main(loaded: Callable[[], object] | None = None) -> None:
             and any(record.module.name == "ui" for record in kernel.children(None))
             and not any(arg in {"--help", "-h", "--command-tree", "--version", "-V"} for arg in sys.argv[2:])
         )
-        if ui_only:
-            app = cli.build(kernel, ui_only=True)
-        else:
-            # A command of Core: other plugins change nothing about it, so finding it loads none.
-            alone = run_job or later
-            with getattr(kernel, "loaded_only", contextlib.nullcontext)() if alone else contextlib.nullcontext():
-                only = command_at(kernel, sys.argv[1:])
-                found = None if only is None else cli.build(kernel, only=only)
-                writes = later and only is not None and not only_reads(kernel, only)
-            if writes and isinstance(kernel, JobKernel):
-                # An update replaces files: plugins loaded after it would be new ones in an old hz.
-                kernel.complete("a command that changes something")
-            app = cli.build(kernel) if found is None else found
+        app = cli.build(kernel, ui_only=True) if ui_only else _tree(kernel, words, later=later, completing=completing)
         if loaded is not None:
             loaded()
         app()
