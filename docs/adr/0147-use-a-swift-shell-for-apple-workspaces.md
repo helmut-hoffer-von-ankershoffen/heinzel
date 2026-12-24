@@ -46,10 +46,12 @@ and authenticated host operations.
   mobile system audio.
 - The managed Mac application is the Swift app only (owner, 24 Dec 2026; until then `--flavor` chose, with Electron as
   the release default at first). Releases no longer build, sign or publish the Electron app for macOS; Linux keeps it.
-  A Mac that has hz's Electron app gets the Swift app with its next install or update, in the same place and with its
-  receipt, by the rules of every update of an open app. The replaced app is kept until the new one was seen to run. If
-  that one does not start, the Electron app goes back with its record, and only a person or the next version tries
-  again. A Mac whose macOS is older than the Swift app needs (15) keeps its Electron app, which gets no more updates.
+  A Mac that has the Electron app, hz's own or a downloaded one, gets the Swift app with its next install or update, in
+  the same place, by the rules of every update of an open app. The replaced app is kept until the new one was seen to
+  run or the next version is installed. If the new one does not start when hz opens it, the Electron app goes back with
+  its record, and only a person or the next version tries again. Nobody watches a start from Finder or the Dock; `hz app
+  open` brings the old app back then. A Mac whose macOS is older than the Swift app needs (15) keeps its Electron app,
+  which gets no more updates; hz says so once and asks again only when macOS or the version changes.
   `--flavor electron` on a Mac says that there is no such app any more.
 
 ### Consequences

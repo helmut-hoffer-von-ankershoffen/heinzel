@@ -306,9 +306,14 @@ project's Apple Developer ID and notarized by Apple. `hz app install` and automa
 keep the present app when a download fails that check; it needs no network. A local build carries only an ad-hoc code
 seal (`codesign --sign -`, no identity), because Apple silicon refuses to run arm64 code without a valid signature.
 
-An Electron app that an earlier Heinzel installed is replaced by this app at the next install or update, in the same
-folder. It is kept aside until this app was seen to run, and goes back if it does not start. The app needs macOS 15: a Mac
-on an older macOS keeps its Electron app, and is told so.
+An Electron app is replaced by this app at the next install or update, in the same folder, whether Heinzel installed it or
+you did. Heinzel keeps the replaced app until it has seen this one run or installs the next version; a copy you had
+downloaded yourself goes to the Trash then. When Heinzel opens this app for the first time and it does not start, Heinzel
+puts the old app back, and tries that version again only when you ask for it. Nobody watches a start from Finder or the
+Dock: if this app does not start there, run `hz app open`, which tries it once more and brings the old app back.
+
+The app needs macOS 15. On an older macOS the present app stays as it is, Heinzel says so once, and Heinzel in the browser
+goes on being updated.
 
 What macOS does with it (macOS 15 to 27 on Apple silicon):
 
