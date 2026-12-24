@@ -28,6 +28,11 @@ def _folder() -> Path:
     return (Path(cache).expanduser() if cache else platformdirs.user_cache_path(APP_NAME)) / FOLDER
 
 
+def record() -> Path:
+    """The file that says which archive is here: it changes with every download and its acceptance."""
+    return _folder() / RECORD
+
+
 def _digest(path: Path) -> str:
     with path.open("rb") as file:
         return hashlib.file_digest(file, "sha256").hexdigest()

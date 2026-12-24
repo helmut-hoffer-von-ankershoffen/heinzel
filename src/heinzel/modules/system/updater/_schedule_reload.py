@@ -79,10 +79,14 @@ class ScheduleReload(ScheduleRetry):
 
         `hz system update`, the footer of another window, another `hz ui serve` on this state folder or the desktop
         app may have installed a release since this process started. Doubt counts as none: no restart on a guess.
+        Every check asks, so the tool is read again only once it changed, and always before a restart into it.
         """
         try:
-            installed = self._kernel.resolve(Installation).installed_core_version()
-            return installed if Version(installed) != Version(self._version) else None
+            installation, running = self._kernel.resolve(Installation), Version(self._version)
+            if Version(installation.checked_core_version()) == running:
+                return None
+            installed = installation.installed_core_version()
+            return installed if Version(installed) != running else None
         except Exception:  # noqa: BLE001 - unreadable metadata keeps this process; the next check asks again
             log_event(log, "update.auto.installed_version", level=logging.DEBUG, outcome="unreadable", exc_info=True)
             return None

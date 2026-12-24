@@ -19,6 +19,9 @@ from pathlib import Path
 import httpx
 import pytest
 
+from heinzel import HeinzelError, Progress
+from heinzel.services.install import _installation_continuity
+from heinzel.services.install._installation import Installation
 from heinzel.services.install._replaced_files import UPDATING
 from heinzel.testing import scaled
 from tests.integration.auto_update_real_uv_test import needs_uv, private_python  # noqa: F401 - fixture
@@ -136,6 +139,40 @@ def test_the_update_command_loads_nothing_of_hz_after_the_files_were_replaced(tm
     running = tree_wheel(tmp_path, "1.0.0", ROOT / "src")
     result = update(tmp_path, environment, python, running, tree_wheel(tmp_path, "2.0.0", bare))
     assert result["after"] == []
+
+
+# The version a running hz asks for again and again --------------------------------------------------------------------
+
+
+def test_what_uv_changes_is_read_again_by_the_next_question_and_nothing_else(
+    tmp_path, environment, python, monkeypatch
+):
+    """Whatever uv leaves behind: the same version once more, another one, or a tool it was stopped at."""
+    monkeypatch.setattr(_installation_continuity, "_SETTLE_NS", 0)  # else the first two seconds read every time
+    reads, whole = [], _installation_continuity._snapshot
+    monkeypatch.setattr(_installation_continuity, "_snapshot", lambda *a, **o: reads.append(1) or whole(*a, **o))
+    one, two = (tree_wheel(tmp_path, version, ROOT / "src") for version in ("1.0.0", "2.0.0"))
+    install(environment, python, one)
+    prefix = (tmp_path / "tools/heinzel").resolve()
+    tool = Installation(Progress(), prefix=prefix, uv="unused")
+
+    def asked() -> tuple[str, bool]:
+        """What it says, and whether it read the files for that."""
+        reads.clear()
+        return tool.checked_core_version(), bool(reads)
+
+    assert [asked() for _ in range(3)] == [("1.0.0", True), ("1.0.0", False), ("1.0.0", False)]
+    install(environment, python, one)
+    assert [asked() for _ in range(2)] == [("1.0.0", True), ("1.0.0", False)]
+    install(environment, python, two)
+    assert [asked() for _ in range(2)] == [("2.0.0", True), ("2.0.0", False)]
+    [site] = (prefix / "lib").glob("python*/site-packages")
+    (site / "heinzel/modules/graph/_build.py").unlink()
+    assert asked() == ("2.0.0", True)
+    with zipfile.ZipFile(one) as archive:
+        archive.extractall(site, [name for name in archive.namelist() if name.startswith("heinzel-1.0.0.dist-info/")])
+    with pytest.raises(HeinzelError, match="cannot be safely observed"):
+        tool.checked_core_version()
 
 
 # The web server, whose files another process replaces ----------------------------------------------------------------
