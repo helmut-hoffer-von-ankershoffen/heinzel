@@ -23,6 +23,7 @@ from heinzel.modules.suggest._followed import (
     Kept,
     Suggestions,
     closed_key,
+    followed,
     listed,
     look,
     next_look,
@@ -170,13 +171,13 @@ def send(  # noqa: PLR0913, PLR0917 - the injected lets, then what the person se
 def list_(tracker: Tracker, view: CapabilityView, suggestions: Suggestions) -> SuggestionList:
     """Show what you suggested from this computer and how each one stands in your tracker now."""
     book = suggestions.read()
-    if not waiting(book, now := datetime.now(UTC)):
+    if not (watched := followed(book, now := datetime.now(UTC))):
         return listed(book)
     adapter, problem = view.serves(TRACKER_READ)
     if adapter is None or problem is not None:
         return listed(book, problem=f"No tracker can be asked. {view.fix('tracker')}")
     try:
-        return listed(book, look(tracker, book, now))
+        return listed(book, look(tracker, watched, now))
     except HeinzelError as exc:
         return listed(book, problem=one_line(str(exc)))
 
@@ -184,7 +185,8 @@ def list_(tracker: Tracker, view: CapabilityView, suggestions: Suggestions) -> S
 @module.operation(name="look", private=True, heads=set(), requires=["tracker:read"], optional=True, **PREVIEW)
 def look_now(tracker: Tracker, suggestions: Suggestions) -> list[Kept]:
     """How your suggestions stand in your tracker now, for the background job."""
-    return look(tracker, suggestions.read(), datetime.now(UTC))
+    now = datetime.now(UTC)
+    return look(tracker, waiting(suggestions.read(), now), now)
 
 
 # While nothing you sent is open it rests until the list changes or a closed one has its daily look (ADR 0169).
