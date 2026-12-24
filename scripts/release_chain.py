@@ -566,9 +566,12 @@ def main_workload(candidate: Any, runner: str) -> dict[str, tuple[str, ...]]:  #
     }
     if runner == "macos-latest":
         required["Build"] += ("Unpack Heinzel Notifier into the package", "Check the wheel ships Heinzel Notifier")
-        required["macOS tests"] = (
+        required[candidate.MAC_UNITS] = (
             "Unit tests (4 workers, stop at the first failure)",
-            "Integration tests, sessions 1 to 4 (4 workers, stop at the first failure)",
+            "Integration tests, sessions 2 and 4 (4 workers, stop at the first failure)",
+        )
+        required["macOS tests"] = (
+            "Integration tests, sessions 1 and 3 (4 workers, stop at the first failure)",
             "Build Heinzel Notifier for the real-launch tests",
             "Tests that only exercise macOS behaviour (marker macos_specific)",
         )

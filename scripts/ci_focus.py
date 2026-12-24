@@ -209,6 +209,7 @@ def select(base: str) -> int:
     try:
         tests, _, reason = selection(ROOT, base, mac=True)
         outputs |= {"mac_affected": "true", "mac_tests": " ".join(tests)}
+        print("selector-output: mac_affected=true")  # the merge gate's evidence; a full Mac run prints none
         print(f"focused Mac run ({reason}): {len(tests)} test file(s)")
         print("\n".join(tests))
     except Exception as error:  # noqa: BLE001 - whatever went wrong, the answer is the full Mac suite
