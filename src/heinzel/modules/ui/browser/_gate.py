@@ -15,9 +15,10 @@ import unicodedata
 from dataclasses import dataclass
 from typing import Final, Literal
 
-from pydantic import BaseModel, ConfigDict
+from pydantic import ConfigDict
 
 from heinzel.modules.ui.browser._words import COMMIT_WORDS, PHRASES, SECRET_FIELD_PHRASES, SECRET_FIELD_WORDS
+from heinzel.spec._model import BaseModel
 
 Input = Literal["click", "type", "key"]
 Outcome = Literal["run", "commit", "never"]

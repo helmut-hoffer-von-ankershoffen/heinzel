@@ -6,9 +6,10 @@ from dataclasses import dataclass
 from enum import StrEnum
 from typing import Literal, Self
 
-from pydantic import BaseModel, Field, field_validator, model_validator
+from pydantic import Field, field_validator, model_validator
 
 from heinzel.spec._basic_lets import Let, published_let
+from heinzel.spec._model import BaseModel
 from heinzel.spec._text import clean_text
 
 

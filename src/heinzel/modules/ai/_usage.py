@@ -20,12 +20,13 @@ from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from typing import ClassVar, Literal
 
-from pydantic import BaseModel, Field, ValidationError
+from pydantic import Field, ValidationError
 
 from heinzel import Config, ModuleSettings, Settings, UsageEntry, UsageLog
 from heinzel.kernel._logging import log_event
 from heinzel.modules.ai.access._models import Bindings
 from heinzel.services.core._durable_state import StateUnreadableError, lock_exclusive, read_text, refused_once
+from heinzel.spec._model import BaseModel
 
 logger = logging.getLogger(__name__)
 

@@ -14,13 +14,14 @@ from datetime import datetime, timedelta
 from typing import Literal
 from zoneinfo import ZoneInfo
 
-from pydantic import BaseModel, ConfigDict, Field
+from pydantic import ConfigDict, Field
 
 from heinzel.services.core._attention_choices import Can, Choice
 from heinzel.services.core._attention_next import BREAK, is_address
 from heinzel.services.core._meeting_events import has_others, link_of, meetings, people, title_of, titled
 from heinzel.services.core._meeting_names import anchor_of, start_key
 from heinzel.spec._calendar import Event
+from heinzel.spec._model import BaseModel
 
 MOVED_FAR = timedelta(minutes=15)
 """A meeting that moved further is another one to the person."""

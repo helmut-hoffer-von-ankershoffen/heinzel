@@ -10,13 +10,14 @@ from collections.abc import Callable
 from datetime import UTC, datetime
 from typing import Annotated, Literal
 
-from pydantic import BaseModel, Field, JsonValue, ValidationError
+from pydantic import Field, JsonValue, ValidationError
 
 from heinzel import ConfiguredApiAccess, HeinzelError, Kernel, Module
 from heinzel.kernel._approval import ApprovalConfirmation
 from heinzel.modules.heinzel._model_grants import ModelGrant, ModelGrants
 from heinzel.modules.heinzel._session_crud import SessionCrud
 from heinzel.modules.heinzel._session_models import RequestId, SessionId
+from heinzel.spec._model import BaseModel
 
 
 class ModelPolicyReview(BaseModel):

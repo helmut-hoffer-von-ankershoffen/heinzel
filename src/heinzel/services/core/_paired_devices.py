@@ -12,9 +12,10 @@ from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from typing import Literal, Protocol
 
-from pydantic import AwareDatetime, BaseModel, TypeAdapter, ValidationError
+from pydantic import AwareDatetime, TypeAdapter, ValidationError
 
 from heinzel.spec._errors import HeinzelError
+from heinzel.spec._model import BaseModel
 
 FOLDER = "web"
 FILENAME = "devices.json"

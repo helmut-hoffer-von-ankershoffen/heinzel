@@ -2,10 +2,11 @@
 
 from typing import Literal
 
-from pydantic import AwareDatetime, BaseModel, Field
+from pydantic import AwareDatetime, Field
 
 from heinzel import Check, Login
 from heinzel.kernel import FlowState, How, Mode, SignInProgress, SignInStatus
+from heinzel.spec._model import BaseModel
 
 State = Literal["connected", "not-signed-in", "not-bound", "attention", "unknown"]
 """A connector's state from its offline checks (ADR 0055): signed in and serving something; its tool has no sign-in;

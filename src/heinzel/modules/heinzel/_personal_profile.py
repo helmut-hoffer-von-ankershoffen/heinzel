@@ -1,9 +1,10 @@
 """A Heinzel's private profile body: its name, look and level, kept out of spine metadata and the catalog."""
 
-from pydantic import BaseModel, ConfigDict, Field, field_validator
+from pydantic import ConfigDict, Field, field_validator
 
 from heinzel.modules.heinzel._levels import HeinzelIntelligence
 from heinzel.modules.heinzel._session_models import HeinzelAppearance
+from heinzel.spec._model import BaseModel
 
 
 class PersonalProfile(BaseModel):

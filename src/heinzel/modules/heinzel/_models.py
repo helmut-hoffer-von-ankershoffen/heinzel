@@ -16,7 +16,6 @@ from pathlib import Path
 from typing import Annotated, Any, ClassVar, Literal, Self, cast, get_type_hints
 
 from pydantic import (
-    BaseModel,
     BeforeValidator,
     ConfigDict,
     Field,
@@ -47,6 +46,7 @@ from heinzel.kernel import (
     user_config_dir,
 )
 from heinzel.modules.heinzel._input_cursor import RECHECK_MAX, RECHECK_MIN, WATCHED
+from heinzel.spec._model import BaseModel
 
 SCHEMA_VERSION = 1
 """The version of the frontmatter format this Heinzelmännchen reads (`hz.schema`)."""

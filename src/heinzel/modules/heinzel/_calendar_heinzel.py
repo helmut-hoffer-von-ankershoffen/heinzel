@@ -11,11 +11,12 @@ import tempfile
 from pathlib import Path
 from typing import override
 
-from pydantic import BaseModel, ValidationError
+from pydantic import ValidationError
 
 from heinzel import CalendarHeinzel, CalendarSpeaker, HeinzelError
 from heinzel.kernel import Kernel
 from heinzel.modules.heinzel._session_crud import SessionCrud
+from heinzel.spec._model import BaseModel
 
 FILENAME = "calendar-heinzel.json"
 

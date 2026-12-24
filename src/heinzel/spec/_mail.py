@@ -2,9 +2,10 @@
 
 from typing import Protocol, Self
 
-from pydantic import AwareDatetime, BaseModel, ConfigDict, Field, field_validator, model_validator
+from pydantic import AwareDatetime, ConfigDict, Field, field_validator, model_validator
 
 from heinzel.spec._contacts import Participant
+from heinzel.spec._model import BaseModel
 from heinzel.spec._provider_bindings import ProviderValidation, provider_bindings
 from heinzel.spec._published import published_provider
 from heinzel.spec._window import Window

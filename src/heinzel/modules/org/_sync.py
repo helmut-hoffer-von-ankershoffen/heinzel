@@ -18,7 +18,7 @@ import logging
 import shlex
 from typing import Literal
 
-from pydantic import BaseModel, Field
+from pydantic import Field
 from rich.console import Group, RenderableType
 from rich.table import Table
 from rich.text import Text
@@ -26,6 +26,7 @@ from rich.text import Text
 from heinzel import Check, ConfigEditor, Credentials, HeinzelError, Kernel, Status
 from heinzel.kernel import CapabilityView, LayerStack, OrgContext, Recommendation
 from heinzel.kernel._logging import log_event
+from heinzel.spec._model import BaseModel
 
 logger = logging.getLogger(__name__)
 WORKFLOW = "heinzel"

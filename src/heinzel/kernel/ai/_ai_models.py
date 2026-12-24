@@ -37,7 +37,7 @@ from pathlib import Path
 from types import ModuleType as _ModuleType
 from typing import TYPE_CHECKING, Annotated, Any, ClassVar, Literal, Protocol, cast
 
-from pydantic import BaseModel, ConfigDict, Field, StringConstraints, ValidationError
+from pydantic import ConfigDict, Field, StringConstraints, ValidationError
 
 from heinzel.kernel._config import ModuleSettings
 from heinzel.kernel._errors import HeinzelError
@@ -46,6 +46,7 @@ from heinzel.kernel._text import clean_text
 from heinzel.kernel.ai._agents import Effort
 from heinzel.services.ai import _models as _runtime
 from heinzel.spec import _ai_model_types as _types
+from heinzel.spec._model import BaseModel
 from heinzel.spec._published import keep_patch_points
 
 if TYPE_CHECKING:

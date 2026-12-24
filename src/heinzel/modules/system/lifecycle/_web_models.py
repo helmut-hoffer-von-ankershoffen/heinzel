@@ -6,10 +6,11 @@ from datetime import datetime
 from pathlib import Path
 from typing import Protocol, TypeGuard, cast
 
-from pydantic import BaseModel, Field, JsonValue
+from pydantic import Field, JsonValue
 
 from heinzel.kernel.install._tool_uninstall import OwnedFile
 from heinzel.services.core._origins import MAX_ORIGINS, validate_origins
+from heinzel.spec._model import BaseModel
 
 _SCHEDULE_TEXT = 1024
 """The longest hold or held line a schedule answer may carry; a longer one makes the answer unavailable."""

@@ -24,7 +24,6 @@ from zoneinfo import available_timezones
 from pydantic import (
     AfterValidator,
     AwareDatetime,
-    BaseModel,
     BeforeValidator,
     ConfigDict,
     Field,
@@ -125,6 +124,7 @@ from heinzel.spec._contributions import (
 )
 from heinzel.spec._effects import Effect, OperationCall, RunCommand, RunOperation
 from heinzel.spec._look_lets import ActionLet, ContributionLet, NavLet, StatusLet, WidgetLet, refresh_problem
+from heinzel.spec._model import BaseModel
 from heinzel.spec._published import PatchPoints, keep_patch_points
 
 # Private names of the historical module, kept for code that imported them from here.

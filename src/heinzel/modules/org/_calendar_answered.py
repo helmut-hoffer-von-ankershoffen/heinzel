@@ -7,7 +7,9 @@ loads `_attention_answers` anew, which must not define the class a second time
 
 from typing import Literal
 
-from pydantic import BaseModel, Field
+from pydantic import Field
+
+from heinzel.spec._model import BaseModel
 
 
 class CalendarAnswered(BaseModel):

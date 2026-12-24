@@ -2,8 +2,9 @@
 
 from typing import Protocol, Self
 
-from pydantic import BaseModel, Field, model_validator
+from pydantic import Field, model_validator
 
+from heinzel.spec._model import BaseModel
 from heinzel.spec._published import published_provider
 
 __all__ = [

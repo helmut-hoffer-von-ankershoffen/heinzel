@@ -3,8 +3,9 @@
 from collections.abc import Callable
 from typing import Literal
 
-from pydantic import BaseModel, Field
+from pydantic import Field
 
+from heinzel.spec._model import BaseModel
 from heinzel.spec._services import ServiceContract, published_contract
 
 

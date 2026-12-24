@@ -16,7 +16,6 @@ from zoneinfo import available_timezones
 
 from pydantic import (
     AfterValidator,
-    BaseModel,
     BeforeValidator,
     ConfigDict,
     Field,
@@ -28,6 +27,7 @@ from pydantic import (
 )
 
 from heinzel.spec._lets import host_of
+from heinzel.spec._model import BaseModel
 from heinzel.spec._text import clean_text
 from heinzel.spec._timezones import is_timezone
 

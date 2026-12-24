@@ -17,15 +17,7 @@ from datetime import UTC, datetime, timedelta
 from typing import Literal
 from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
-from pydantic import (
-    BaseModel,
-    ConfigDict,
-    Field,
-    JsonValue,
-    TypeAdapter,
-    ValidationError,
-    model_validator,
-)
+from pydantic import ConfigDict, Field, JsonValue, TypeAdapter, ValidationError, model_validator
 
 from heinzel import HeinzelError, JobInactive, NoticeHelper, NoticeKind, Notifications, SessionEvent, SessionWriter
 from heinzel.kernel._approval import (
@@ -73,6 +65,7 @@ from heinzel.modules.heinzel._session_models import (
     WakeScheduleView,
 )
 from heinzel.modules.heinzel._session_protocol import SessionRepository
+from heinzel.spec._model import BaseModel
 
 _VISIBLE_KINDS = {"message.accepted", "message.replied", "agent.schedule-failed", "draft.workflow-message"}
 _LIFECYCLE_KINDS = {"heinzel.retired", "heinzel.restored"}

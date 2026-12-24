@@ -16,7 +16,9 @@ from collections import deque
 from collections.abc import Iterable, Mapping
 from typing import Any, Literal
 
-from pydantic import BaseModel, ConfigDict, Field
+from pydantic import ConfigDict, Field
+
+from heinzel.spec._model import BaseModel
 
 Family = Literal["Python", "Mac app", "Graphics and media", "Web content", "Tools", "Other"]
 FAMILIES: tuple[Family, ...] = ("Python", "Mac app", "Graphics and media", "Web content", "Tools", "Other")

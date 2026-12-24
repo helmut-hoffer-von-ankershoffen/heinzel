@@ -3,7 +3,9 @@
 from pathlib import Path
 from typing import Any, Literal
 
-from pydantic import BaseModel, Field
+from pydantic import Field
+
+from heinzel.spec._model import BaseModel
 
 
 class ConfigFileInfo(BaseModel):

@@ -6,9 +6,10 @@ from typing import TYPE_CHECKING, Annotated, Any, Literal, Protocol, Self, cast
 from urllib.parse import urlsplit
 from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
-from pydantic import AfterValidator, AwareDatetime, BaseModel, ConfigDict, Field, field_validator, model_validator
+from pydantic import AfterValidator, AwareDatetime, ConfigDict, Field, field_validator, model_validator
 
 from heinzel.spec._contacts import Participant
+from heinzel.spec._model import BaseModel
 from heinzel.spec._provider_bindings import ProviderValidation, provider_bindings
 from heinzel.spec._published import published_provider
 from heinzel.spec._window import Window

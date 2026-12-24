@@ -20,12 +20,13 @@ from dataclasses import dataclass
 from datetime import datetime
 from typing import Literal, Protocol, cast
 
-from pydantic import AwareDatetime, BaseModel, ConfigDict, Field, JsonValue, ValidationError
+from pydantic import AwareDatetime, ConfigDict, Field, JsonValue, ValidationError
 
 from heinzel.services import _resident
 from heinzel.services.core._identity import Principal
 from heinzel.services.session._session_store import SessionWriter
 from heinzel.spec._errors import HeinzelError
+from heinzel.spec._model import BaseModel
 from heinzel.spec._session import SessionEvent, SessionRead
 
 _PROOF = re.compile(r"[A-Za-z0-9_-]{43,128}\Z", re.ASCII)

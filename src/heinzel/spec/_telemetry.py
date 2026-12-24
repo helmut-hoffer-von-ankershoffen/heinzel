@@ -16,7 +16,9 @@ from datetime import UTC, datetime
 from typing import Literal, Self
 from urllib.parse import parse_qsl, urlsplit
 
-from pydantic import AwareDatetime, BaseModel, ConfigDict, Field, field_validator, model_validator
+from pydantic import AwareDatetime, ConfigDict, Field, field_validator, model_validator
+
+from heinzel.spec._model import BaseModel
 
 _PUBLISHED_MODULE = "heinzel.kernel._telemetry"
 

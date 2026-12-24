@@ -9,10 +9,11 @@ import datetime as dt
 import re
 from typing import ClassVar, Literal
 
-from pydantic import BaseModel, ConfigDict, Field, field_validator
+from pydantic import ConfigDict, Field, field_validator
 
 from heinzel import ModuleSettings
 from heinzel.kernel import check_repository_url
+from heinzel.spec._model import BaseModel
 
 HANDLE_PATTERN = r"^[a-z0-9]+(?:-[a-z0-9]+)*$"
 """A roster handle, as `[report] user` holds it."""

@@ -15,7 +15,9 @@ from collections.abc import Sequence
 from typing import Literal
 from typing import cast as _cast
 
-from pydantic import AwareDatetime, BaseModel, ConfigDict, Field
+from pydantic import AwareDatetime, ConfigDict, Field
+
+from heinzel.spec._model import BaseModel
 
 
 def _published[T](contract: type[T]) -> type[T]:

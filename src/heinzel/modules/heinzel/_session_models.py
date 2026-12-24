@@ -13,11 +13,12 @@ import re
 from datetime import datetime
 from typing import Annotated, Literal
 
-from pydantic import BaseModel, ConfigDict, Field, JsonValue, model_validator
+from pydantic import ConfigDict, Field, JsonValue, model_validator
 
 from heinzel.kernel import Billing, Effort, skill_name_problem
 from heinzel.modules.heinzel._activity import MAX_TURN_SECONDS, Activity
 from heinzel.modules.heinzel._levels import TurnLevel
+from heinzel.spec._model import BaseModel
 
 SessionId = Annotated[str, Field(pattern=r"^hz-[0-9A-HJKMNP-TV-Z]{26}$")]
 RequestId = Annotated[str, Field(pattern=r"^[A-Za-z0-9][A-Za-z0-9_-]{0,127}$")]

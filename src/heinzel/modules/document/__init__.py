@@ -10,9 +10,10 @@ They read your documents, so they are on the CLI, MCP and the web app, not the u
 
 from typing import Annotated
 
-from pydantic import BaseModel, Field
+from pydantic import Field
 
 from heinzel import Document, DocumentHit, Documents, Module, SourceFailure
+from heinzel.spec._model import BaseModel
 
 HEADS = frozenset({"cli", "mcp", "web"})
 MAX_RESULTS = 50

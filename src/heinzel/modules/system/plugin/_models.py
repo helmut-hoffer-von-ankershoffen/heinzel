@@ -3,11 +3,12 @@
 from datetime import datetime
 from typing import Annotated, ClassVar, Literal
 
-from pydantic import AliasChoices, BaseModel, Field, SecretStr, StringConstraints
+from pydantic import AliasChoices, Field, SecretStr, StringConstraints
 from pydantic_settings import SettingsConfigDict
 
 from heinzel import ModuleSettings
 from heinzel.kernel import HeadRefresh
+from heinzel.spec._model import BaseModel
 
 Source = Literal["pypi", "git", "path", "unknown"]
 """Where a plugin's code comes from: a package index (PyPI), a git repository, a directory on this machine, or

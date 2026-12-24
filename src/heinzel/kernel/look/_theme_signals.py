@@ -9,7 +9,7 @@ from dataclasses import dataclass
 from datetime import datetime, time, timedelta
 from typing import Any, Literal, get_args
 
-from pydantic import AwareDatetime, BaseModel, ConfigDict, Field
+from pydantic import AwareDatetime, ConfigDict, Field
 
 from heinzel.kernel._lets import Let
 from heinzel.services.look._theme_signals import (
@@ -31,6 +31,7 @@ from heinzel.services.look._theme_signals import (
 from heinzel.services.look._theme_signals import DAYPARTS as _SERVICE_DAYPARTS
 from heinzel.services.look._theme_signals import WEATHERS as _SERVICE_WEATHERS
 from heinzel.spec import _look_lets
+from heinzel.spec._model import BaseModel
 from heinzel.spec._published import keep_patch_points
 
 # Keep the names previously exposed by this module, including explicit private attributes above.

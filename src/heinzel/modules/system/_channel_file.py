@@ -31,13 +31,14 @@ from pathlib import Path
 from typing import Annotated, Literal, cast
 
 from packaging.version import InvalidVersion, Version
-from pydantic import AfterValidator, AwareDatetime, BaseModel, ConfigDict, Field, ValidationError, model_validator
+from pydantic import AfterValidator, AwareDatetime, ConfigDict, Field, ValidationError, model_validator
 
 from heinzel._adapter_system import SYSTEM_CLOCK
 from heinzel.kernel import WheelRelease
 from heinzel.modules.system import _channel_keys, _github
 from heinzel.services.core._durable_state import set_aside
 from heinzel.services.install._channels import ChannelFileError, NothingOfferedError, label
+from heinzel.spec._model import BaseModel
 
 REPOSITORY = "helmut-hoffer-von-ankershoffen/heinzel"
 URL = f"https://github.com/{REPOSITORY}/releases/download/channels/channels.json"

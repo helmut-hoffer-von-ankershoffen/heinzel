@@ -15,10 +15,11 @@ from pathlib import Path
 from typing import Literal, cast
 from xml.parsers.expat import ExpatError
 
-from pydantic import BaseModel, Field
+from pydantic import Field
 
 from heinzel.services import _resident
 from heinzel.services.core._desktop_isolation import desktop_isolated  # re-exported: older callers import it here
+from heinzel.spec._model import BaseModel
 
 type DesktopVariant = Literal["native", "electron"]
 BUNDLE_NAME = "Heinzelmaennchen.app"

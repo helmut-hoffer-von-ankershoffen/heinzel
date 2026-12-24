@@ -2,7 +2,9 @@
 
 from typing import Annotated, Final, Literal
 
-from pydantic import BaseModel, ConfigDict, Field
+from pydantic import ConfigDict, Field
+
+from heinzel.spec._model import BaseModel
 
 DIALOG_SITES: Final = 25
 """Sites one native dialog lists in full; a longer choice is asked in parts."""
