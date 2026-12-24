@@ -234,6 +234,19 @@ hz heinzel amend-scheduled-agent <session-id> <request-id> <expected-revision> <
 A proposal changes nothing by itself, and amending it asks for a new review. The budget in a proposal is not enforced
 yet. The scheduled model turn is proven only with fakes: no live provider has run one end to end.
 
+## The figures
+
+![Seven Heinzelmännchen, each showing a state: at rest, working, thinking, waiting for you, asleep, blocked and done](assets/meet.svg)
+
+In the web app each Heinzel shows what it is up to: **working** on a draft, **thinking** it over, **waiting for you**
+to approve, **asleep** when there is nothing to do, **blocked** until you fix something, **done** with a happy smile.
+
+![A terminal: hz prints three pixel-art Heinzelmännchen above the name, version and tagline](assets/terminal-art.png)
+
+On a colour terminal `hz` greets you with three of them, a walking one keeps you company during long work and a small
+one marks a finished line. They are garnish, never a replacement for words: `hz system config set hz.playful false`
+(or `playful` in Settings) turns them off, and they stay away from JSON, pipes, CI and `NO_COLOR` anyway.
+
 ## What happens to a contract
 
 ```mermaid

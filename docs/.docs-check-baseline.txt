@@ -4,8 +4,6 @@ INTENT.md:filler
 INTENT.md:paragraph
 PYPI.md:paragraph
 README.md:command
-README.md:filler
-README.md:paragraph
 docs/ARCHITECTURE.md:paragraph
 docs/CODING_STANDARDS.md:paragraph
 docs/DESKTOP_RUNTIME_AUTHORITY.md:paragraph

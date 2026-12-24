@@ -5,7 +5,6 @@
 - docs/MCP_REFERENCE.md: every MCP tool with its description and JSON input schema, from the renderer of
   `hz system tools` (heinzel.modules.system._tools), which also writes the head columns of MODULES.md.
 - docs/CONFIGURATION.md: every setting of the kernel and the built-in modules, with environment variable and default.
-- README.md: the module list between `<!-- modules:start -->` and `<!-- modules:end -->`.
 - The badges between `<!-- badges:start -->` and `<!-- badges:end -->`: one set on every top-level page GitHub renders
   (BADGE_PAGES), and the same set for a plugin's own repository in the template's README.md and SECURITY.md.
 - docs/schemas/contract-frontmatter-1.json: the JSON Schema of workflow contract frontmatter (ADR 0021).
@@ -47,7 +46,6 @@ from heinzel.modules.system.config._schema import reference_hints, setting_schem
 ROOT = Path(__file__).resolve().parents[1]
 DOCS = ROOT / "docs"
 README = ROOT / "README.md"
-README_START, README_END = "<!-- modules:start -->", "<!-- modules:end -->"
 BADGES_START, BADGES_END = "<!-- badges:start -->", "<!-- badges:end -->"
 #: The top-level pages GitHub renders that carry the badges. Not LICENSE (raw text), not AGENTS.md and CLAUDE.md
 #: (instructions every agent session loads), not CHANGELOG.md (the release process writes it).
@@ -76,6 +74,24 @@ CONFIGURATION_HEADER = """\
 Generated from the code by `make docs`; CI fails when it is out of date. Settings come from TOML files — site, user
 (`hz system config init` writes one), the nearest `hz.toml`, `$HZ_CONFIG` — and environment variables, which win.
 `hz system config show` prints the values in effect; `hz system config set KEY VALUE` changes them.
+
+The user file is `~/Library/Application Support/hz/config.toml` on macOS and `~/.config/hz/config.toml` on Linux;
+`HZ_CONFIG_HOME` moves it. `hz.toml` is taken from the working directory or above; share it in a team repository.
+
+```toml
+[hz]
+log_level = "INFO"
+disabled_modules = []
+```
+
+`config set` edits your user file, or the project's `hz.toml` with `--scope project`. `hz system config reveal user`
+shows the file in your file manager (`site` and `project` show the others). Environment variables are
+`HZ_<SETTING>` for the kernel and `HZ_<MODULE>__<SETTING>` for modules.
+
+Presence and adoption stay local by default. To opt in to a personal state repository, run
+`hz system config set system.state.personal <repository>`, then check `hz system state status`
+([state repository design](adr/0081-state-repositories-one-writer-per-branch-the-daemon-pushes.md)).
+
 Plugins add their own tables. A project's `hz.toml` sets only the settings that don't say it is never read; hz ignores
 anything else in it, and a value there that isn't valid, and names both. To keep a project's data or state in the
 project, set `HZ_DATA_DIR` and `HZ_STATE_DIR`, for example in the project's shell environment.
@@ -205,17 +221,6 @@ def with_block(text: str, start_marker: str, end_marker: str, body: str) -> str:
     """The text with `body` between its two markers."""
     start, end = text.index(start_marker) + len(start_marker), text.index(end_marker)
     return text[:start] + "\n" + body + "\n" + text[end:]
-
-
-def readme_with_module_list(readme: str) -> str:
-    """README with the generated module list between its markers."""
-    k = kernel()
-    items = [
-        f"- [`{r.qualname}`](docs/MODULES.md#{_anchor(r.qualname)}) — {r.module.summary}"
-        + ("" if r.origin.builtin else f" *First-party plugin: `hz system plugin add {r.path[0]} --confirm`.*")
-        for r in k.modules
-    ]
-    return with_block(readme, README_START, README_END, "\n".join(items))
 
 
 def python_versions() -> list[str]:
@@ -371,7 +376,7 @@ def main() -> int:
     ours = badges(OWNER, REPOSITORY, BEST_PRACTICES, pypi_project="heinzel", sonar=True)
     for page in BADGE_PAGES:
         text = with_block((ROOT / page).read_text(encoding="utf-8"), BADGES_START, BADGES_END, ours)
-        outputs[ROOT / page] = readme_with_module_list(text) if page == README.name else text
+        outputs[ROOT / page] = text
     command = (DOCS / "_data" / "install-command.txt").read_text(encoding="utf-8").strip()
     for path in (README, ROOT / "PYPI.md"):
         body = f"<!-- docs-test -->\n```sh\n{command}\n```"
