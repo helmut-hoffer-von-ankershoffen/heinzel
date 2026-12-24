@@ -157,8 +157,8 @@ Every command above, the app's update prompt and `hz system update` follow **Sta
 on macOS and Linux. Nothing moves you off it by accident.
 
 - **Beta** gets the next release about a day earlier, while it is still being tried out. If it holds, the very same
-  files become Stable.
-- **Dev** gets every new build at once, with fewer tests. A build is numbered `X.Y.Z-dev.N`.
+  files become Stable. Its first release is still to come; until then, Beta has only what Stable has.
+- **Dev** gets every new build at once, with fewer tests. These are numbered `X.Y.ZrcN` today.
 
 To choose one, or to go back:
 

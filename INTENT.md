@@ -61,8 +61,8 @@ When in doubt, these decide.
 ## Non-goals
 
 - Heinzelmännchen is not a general-purpose chat bot, a ticket system or a document store; it drafts into the tools
-  teams already use. Its chat is a view on its own operations: it reads with them, and changes something only once
-  you confirm (ADR 0045).
+  teams already use. Its chat is a view on its own operations, and on work sessions you open in a folder you gave a
+  Heinzel (ADR 0192): it reads with them, and changes something of yours only once you confirm (ADR 0045).
 - Heinzelmännchen does not depend on a single model provider or agent SDK.
 - Heinzelmännchen does not publish anything on someone's behalf without that person's approval (or their explicit
   auto-approval).
