@@ -44,8 +44,9 @@ text can imitate.
    `mail`, `calendar` and `documents`. An operation without it stays as private as today, also a plugin's. The name is
    the plugin's word, so hz bounds it: one that asks for the capability `tracker`, `mail`, `calendar` or `documents`
    can only name that capability's kind, and a new kind is a change of this record.
-2. **It is offered to the owner's Heinzel only**: in the turn that runs inside hz, for the installation's owner. The
-   tool pipe, outside agents, a chat without a Heinzel and any other person get what they had.
+2. **It is offered to the owner's Heinzel only**: in the turn that runs inside hz, for the installation's owner. For the
+   command line, MCP, the tool pipe, other agents, plugins and a chat without a Heinzel a kind changes nothing: what
+   they could call they still can, what was private stays private.
 3. **The first read asks.** hz looks up the right before the operation runs. Without one nothing is read, the question
    is written into the conversation's journal, and the model hears only that the person is being asked. A missing
    connector is said before the question, for it is no secret and a yes would be wasted.
@@ -62,8 +63,16 @@ text can imitate.
 7. **Always is shown and taken back on the Heinzel's page**, with its date. The right is looked up at every call and once
    more before the result is handed over, so taking it back also ends it for a running turn. What the model has read by
    then stays read.
-8. **Nobody at the desk, nobody to ask.** A scheduled turn and one that nobody watches read what *Always* covers and
-   ask nothing. No time limit answers a question. The card says that *Always* covers such turns too.
+8. **Nobody at the desk, nobody to ask, and reading ends sending.** A scheduled turn and one that nobody watches read
+   what *Always* covers and ask nothing; the card says that *Always* covers them. No time limit answers a question.
+   - What such a turn was refused for want of a yes stands on the Heinzel's page, and the model is told to say it in
+     its answer: a brief is never short without a word.
+   - Nobody sees the tab there and nobody can press Stop. So once something of a kind was read, every tool that could
+     carry the model's words out of hz is refused for the rest of that turn, with a plain sentence: opening an address,
+     typing into a page, a tool of a found server, a search in a connected service.
+   - An operation says that it carries nothing out with `contained=True`: no text from its arguments leaves hz, except
+     a choice from what hz already holds. One that does not say so counts as sending. A proposal is no sending, for it
+     waits for the person. The provider of the Heinzel's AI is not meant.
 9. **A yes to read never covers a change.** A write with a kind is offered as a proposal without any question, since
    it shows the Heinzel nothing, and waits on the approval card whatever its `agents=` says. A write that may save on a
    click (ADR 0186) is the person's own click and never an agent's.
@@ -82,8 +91,10 @@ text can imitate.
 - Good: a stolen yes needs the person's signed-in app, not a sentence.
 - Bad: marking text as data asks the model, it does not bind it. A mail can still talk a Heinzel into a wrong answer, or
   into carrying what it read to a website it opens or to a found server's reading tool, for both run without a question
-  (ADR 0162). The kinds, the page, the visible tab and Stop limit that; they do not prevent it. A rule that holds back
-  outgoing calls after a private read needs its own decision.
+  (ADR 0162). In a turn the person watches, the kinds, the visible tab and Stop limit that; they do not prevent it.
+- Bad: the rule for a turn that nobody watches also stops harmless steps: the weather at the place of a meeting has to
+  be looked up before the calendar is read, or not at all. What an earlier answer already says in the conversation is
+  outside the rule.
 - Bad: what was read goes to the provider of the AI and stays in the conversation's private record, as every tool
   result does.
 - Bad: a plugin's page is trusted code in the app (ADR 0186) and could press for the person; so could an agent with a
@@ -92,12 +103,14 @@ text can imitate.
 
 ### Confirmation
 
-Unit and integration tests hold each statement and fail without its code: the paths that must not answer, the turn a
-yes is valid in, a right taken back in the middle of a read, the unattended turn. A test refuses a core operation that
-reads one of the four capabilities for agents and names no kind, and a browser journey walks through No, This time,
-Always and taking it back.
+Unit and integration tests hold each statement and fail without its code: the paths that must not answer, the turn a yes
+is valid in, a right taken back in the middle of a read, the unwatched turn that may not ask and, after a read, may not
+send, also through a tool that says nothing about itself. A test refuses a core operation that reads one of the four
+capabilities for agents and names no kind, and a browser journey walks through No, This time, Always and taking it back.
 
 ## More Information
 
-ADR 0099 stays for a reviewed, recurring read with fixed arguments and its evidence. Open: a kind for chat messages and
-code hosts, and a permanent "never ask again".
+ADR 0099 stays for a reviewed, recurring read with fixed arguments and its evidence. Such a read does not start the rule
+of point 8, or tasks that work today would stop; whether it should is open. No scheduled task loses the calendar or the
+documents by this record: those operations are for experts, and no Heinzel's turn was offered them. Open too: a kind for
+chat messages and code hosts, and a permanent "never ask again".
