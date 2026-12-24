@@ -2,10 +2,11 @@
 // detail folded away and a way to try again. One component for the React error boundary, a call that failed
 // unexpectedly and the page that doesn't exist. The picture is garnish: gone when "playful" is off, still when
 // reduced motion is asked for; the words always stay.
-import { Component, type ErrorInfo, type ReactNode } from "react";
+import { Component, type ErrorInfo, type ReactNode, useEffect } from "react";
 import { isRouteErrorResponse, useRouteError } from "react-router";
 import { usePlayful } from "@/api/queries";
 import { t } from "@/i18n";
+import { startWithoutKeptTheme } from "@/layout/keptTheme";
 import { cn } from "@/lib/utils";
 import { HeinzelAvatar } from "./HeinzelAvatar";
 import type { HeinzelState } from "./heinzel";
@@ -98,6 +99,7 @@ export function ErrorScreen({
 /** The router's error element: a screen that threw while rendering, or a response the router turned into an error. */
 export function RouteError() {
   const error = useRouteError();
+  useEffect(() => startWithoutKeptTheme(), []);
   const detail = isRouteErrorResponse(error)
     ? `${error.status} ${error.statusText}${error.data ? `\n${String(error.data)}` : ""}`
     : errorDetail(error);
@@ -128,6 +130,7 @@ export class ErrorBoundary extends Component<{ children: ReactNode }, BoundarySt
   componentDidCatch(error: unknown, info: ErrorInfo) {
     console.error(error);
     this.setState({ stack: info.componentStack ?? null });
+    startWithoutKeptTheme();
   }
   render() {
     if (!this.state.failed) return this.props.children;

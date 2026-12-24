@@ -471,13 +471,15 @@ export function Splash({
 
   useEffect(() => store.send({ type: "mounted" }), [store]);
 
+  /** The hz that answered this page last: a quick restart replaces it without a single question failing. */
+  const answering = useRef<unknown>(undefined);
   /** Tell the machine what hz answered; whether to ask again. */
   const apply = useCallback(
     (answer: ProbeResult): boolean => {
       if (answer.kind === "ok") {
         // hz answers after it didn't (before the app booted, too): every screen reads again, where the person was.
         const back = store.get().lost;
-        const version = (answer.info as { version?: unknown } | undefined)?.version;
+        const { instance, version } = (answer.info ?? {}) as { instance?: unknown; version?: unknown };
         // hz came back as another version: this page's files are the old ones, so load the new app.
         const known = readSnapshot().version;
         if (
@@ -496,8 +498,10 @@ export function Splash({
           const element = byId("splash-version");
           if (element) element.textContent = `v${shownVersion(version)}`;
         }
+        const before = answering.current;
+        answering.current = instance ?? version ?? before;
         store.send({ type: "answered" });
-        if (back) void client.invalidateQueries();
+        if (back || (before !== undefined && before !== answering.current)) void client.invalidateQueries();
         return false;
       }
       if (answer.kind === "refused") {

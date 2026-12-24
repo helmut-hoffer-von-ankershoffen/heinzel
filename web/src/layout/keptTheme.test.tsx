@@ -4,7 +4,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { keys } from "@/api/keys";
 import { Providers, queryClient } from "@/app/providers";
 import { splash } from "@/splash/store";
-import { acmeTheme, theme, themeList } from "@/test/fixtures";
+import { acmeTheme, shell, theme, themeList } from "@/test/fixtures";
 import { mockApi } from "@/test/render";
 import { KEPT_THEME_KEY, keepTheme, readKeptTheme } from "./keptTheme";
 import { ThemeTokens } from "./ThemeTokens";
@@ -12,6 +12,10 @@ import { ThemeTokens } from "./ThemeTokens";
 const html = document.documentElement;
 const primary = () => html.style.getPropertyValue("--color-primary");
 const kept = { theme: { ...acmeTheme, selected: true }, signals: {} };
+
+function Boom(): never {
+  throw new Error("kaputt");
+}
 
 beforeEach(() => sessionStorage.setItem("hz.token", "test-token"));
 afterEach(() => {
@@ -122,9 +126,81 @@ describe("the theme kept for the next start", () => {
     ["half a file", '{"theme":{"name":"ac'],
     ["another build's shape", JSON.stringify({ theme: { name: "acme", light: {}, dark: {} }, signals: {} })],
     ["variants it cannot read", JSON.stringify({ theme: { ...acmeTheme, variant: [{}] }, signals: {} })],
-  ])("is not drawn from %s", (_name, stored) => {
+    ["an empty font", JSON.stringify({ theme: { ...acmeTheme, fonts: [null] }, signals: {} })],
+    [
+      "a backdrop without stops",
+      JSON.stringify({
+        theme: { ...acmeTheme, dark: { ...acmeTheme.dark, backdrop: { gradient: "linear" } } },
+        signals: {},
+      }),
+    ],
+  ])("is not drawn from %s, and that goes", async (_name, stored) => {
     localStorage.setItem(KEPT_THEME_KEY, stored);
-    expect(readKeptTheme()).toBeNull();
+    const { answer, unmount } = start(themeList("acme"));
+    expect(localStorage.getItem(KEPT_THEME_KEY)).toBeNull();
+    expect(splash.get().themed).toBe(false); // as on a first visit
+    await answer();
+    await waitFor(() => expect(primary()).toBe(acmeTheme.light.primary));
+    unmount();
+  });
+
+  describe("when the whole page breaks", () => {
+    // Something no check foresaw: jsdom has no FontFace, so a theme with a font of its own breaks here.
+    const broken = JSON.stringify({
+      theme: { ...acmeTheme, selected: true, fonts: [{ family: "Acme", url: "/theme-fonts/acme/0.woff2" }] },
+      signals: {},
+    });
+    beforeEach(() => {
+      vi.resetModules(); // a page that has just been opened
+      vi.spyOn(console, "error").mockImplementation(() => {});
+      localStorage.setItem(KEPT_THEME_KEY, broken);
+    });
+
+    it("goes for good, and the page starts once more without it", async () => {
+      const page = await import("./keptTheme");
+      const reload = vi.fn();
+      page.startWithoutKeptTheme(reload);
+      expect(reload).toHaveBeenCalledOnce();
+      expect(localStorage.getItem(KEPT_THEME_KEY)).toBeNull();
+      vi.resetModules();
+      (await import("./keptTheme")).startWithoutKeptTheme(reload);
+      expect(reload).toHaveBeenCalledOnce(); // never in a circle
+    });
+
+    it("stays when hz had named the theme by then: the fault is another one", async () => {
+      const page = await import("./keptTheme");
+      page.keepTheme(kept);
+      const reload = vi.fn();
+      page.startWithoutKeptTheme(reload);
+      expect(reload).not.toHaveBeenCalled();
+      expect(page.readKeptTheme()?.theme.name).toBe("acme");
+    });
+
+    it.each([
+      ["a screen", "/"],
+      ["a route without a page", "/nowhere"],
+    ])("is what the error screen of %s sees to", async (_name, path) => {
+      window.history.replaceState({}, "", path);
+      mockApi(shell);
+      const { App: Page } = await import("@/App");
+      render(<Page hasToken />);
+      await waitFor(() => expect(localStorage.getItem(KEPT_THEME_KEY)).toBeNull());
+      window.history.replaceState({}, "", "/");
+    });
+
+    it("is what the outer boundary sees to as well", async () => {
+      const { ErrorBoundary } = await import("@/components/ErrorScreen");
+      const { Providers: Outer, queryClient: fresh } = await import("@/app/providers");
+      mockApi(shell);
+      render(
+        <Outer client={fresh()}>
+          <ErrorBoundary>
+            <Boom />
+          </ErrorBoundary>
+        </Outer>,
+      );
+      expect(localStorage.getItem(KEPT_THEME_KEY)).toBeNull();
+    });
   });
 
   it("is a convenience: storage that is off changes nothing else", () => {

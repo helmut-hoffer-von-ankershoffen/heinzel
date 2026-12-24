@@ -3,6 +3,7 @@ import { createRoot } from "react-dom/client";
 import { App } from "@/App";
 import { dropStaleDevice, dropStaleSession, followSessions, pairDevice } from "@/api/device";
 import { adoptToken, deviceToken, followTokenLinks, sessionToken } from "@/api/token";
+import { startWithoutKeptTheme } from "@/layout/keptTheme";
 import { MenuBarSurface, menuBarMode, menuBarSurface } from "@/layout/MenuBarCalendar";
 import { applyTheme, followSystem } from "@/layout/theme";
 import { expireDrafts } from "@/lib/keptDrafts";
@@ -71,7 +72,11 @@ async function startApp() {
   if (hasToken) askEarly();
   const root = document.getElementById("root");
   if (root) {
-    createRoot(root).render(
+    const onUncaughtError = (error: unknown) => {
+      reportError(error); // as React does by itself
+      startWithoutKeptTheme();
+    };
+    createRoot(root, { onUncaughtError }).render(
       <StrictMode>
         <App hasToken={hasToken} />
       </StrictMode>,
