@@ -9,6 +9,7 @@ import contextlib
 import logging
 import os
 import sys as host
+from collections.abc import Callable
 from typing import TYPE_CHECKING
 
 from pydantic_settings import SettingsError
@@ -78,8 +79,8 @@ def _name_ignored_settings(kernel: "HeadKernel", arguments: list[str]) -> None:
         cli.err_console.print(cli.message("Ignored:", text), highlight=False, soft_wrap=True)
 
 
-def main() -> None:
-    """Entry point of the `hz` executable."""
+def main(loaded: Callable[[], object] | None = None) -> None:
+    """Entry point of the `hz` executable; `loaded` is called when all is loaded, right before the command runs."""
     from heinzel.heads import cli  # noqa: PLC0415 - historical facade hooks, resolved per call
     from heinzel.heads.cli._mount import command_at  # noqa: PLC0415 - imports the facade
 
@@ -126,6 +127,8 @@ def main() -> None:
             with getattr(kernel, "loaded_only", contextlib.nullcontext)() if run_job else contextlib.nullcontext():
                 only = command_at(kernel, sys.argv[1:])
                 app = cli.build(kernel) if only is None else cli.build(kernel, only=only)
+        if loaded is not None:
+            loaded()
         app()
     finally:
         if check is not None:
