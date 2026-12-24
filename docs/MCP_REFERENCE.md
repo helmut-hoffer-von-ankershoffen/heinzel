@@ -3167,7 +3167,7 @@ Module `system.daemon`. Changes state. Result: `list[string]`.
 
 ## `system_daemon_pause`
 
-Pause the daemon: ticks run no job until resumed.
+Pause the daemon: no job starts and no meeting reminder comes until resumed.
 
 Module `system.daemon`. Changes state. Result: `Toggled {paused: boolean}`.
 

@@ -377,8 +377,11 @@ class NotifierApp:
             command = [self._open, "-n", "-g", "-W", "--stdout", str(out), "--stderr", os.devnull, str(self.path)]
             result = self._runner([*command, "--args", *arguments], timeout)
             said = out.read_text(encoding="utf-8", errors="replace").strip().splitlines()
-        if result.returncode == 124 or said[-1:] == ["waiting"]:  # noqa: PLR2004 - timeout(1)'s exit code
-            return "waiting: macOS is asking whether to allow Heinzel Notifier's notifications"
+        asks = "waiting: macOS is asking whether to allow Heinzel Notifier's notifications"
+        if said[-1:] == ["waiting"]:
+            return asks
+        if result.returncode == 124:  # noqa: PLR2004 - timeout(1)'s exit code; the app itself said nothing
+            return f"{asks}, or it is very busy: timed out after {timeout:g}s"
         # An app that ends at once can be gone before `open -W` starts watching it; it had already written its answer.
         if result.returncode != 0 and not (said and ALREADY_GONE in result.stderr):
             return f"open failed: {(result.stderr or result.stdout).strip() or f'exit {result.returncode}'}"

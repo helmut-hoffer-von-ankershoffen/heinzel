@@ -7,7 +7,7 @@ disable-model-invocation: true
 # Release
 
 Automation cuts releases from `main`; never edit versions or `CHANGELOG.md` by hand. The workflows and their gates:
-[.github/AGENTS.md](../../../.github/AGENTS.md).
+[.github/WORKFLOWS.md](../../../.github/WORKFLOWS.md).
 
 1. `main` is green in CI. Preview: `make changelog` shows the unreleased entries, `uv run git-cliff --bumped-version`
    the version they suggest; a staged candidate version ahead of the last tag wins over it.

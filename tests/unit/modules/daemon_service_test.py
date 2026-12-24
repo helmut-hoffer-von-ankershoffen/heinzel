@@ -30,6 +30,7 @@ from heinzel import (
     __version__,
 )
 from heinzel.modules.system.daemon import DaemonService, DaemonSettings
+from heinzel.modules.system.daemon._idle import Idle
 from heinzel.modules.system.daemon._ledger import Ledger
 from heinzel.modules.system.daemon._models import Disposition, Wake, unit_dir
 from heinzel.modules.system.daemon._runtime import Outcome, lock, within
@@ -454,6 +455,18 @@ def test_health_of_a_loaded_daemon_that_ticks(make, jobs):
     assert [(c.name, c.status) for c in service.health()] == [("daemon", Status.UP), ("last tick", Status.UP)]
 
 
+def test_a_paused_service_is_not_called_one_that_runs_no_jobs(make, jobs, monkeypatch):
+    """On purpose no job runs: the restart, which the page offers for a service that stands still, changes nothing."""
+    monkeypatch.setattr(
+        "heinzel.modules.system.daemon._service.idle", lambda *_a, **_k: Idle(9, "it stands", "restart")
+    )
+    service = make(jobs)
+    service.install(timedelta(minutes=5))
+    assert service.status().idle == "no job has run for 9 minutes: it stands"
+    service.pause()
+    assert (service.status().idle, service.status().idle_fix) == (None, None)
+
+
 def test_a_freshly_installed_daemon_is_healthy_until_it_misses_ticks(make):
     clock = Clock()
     service = make(clock=clock)
@@ -503,6 +516,8 @@ def test_health_flags_pause_and_failing_jobs(make, calls):
     service.pause()
     checks = {c.name: c.status for c in service.health()}
     assert checks == {"daemon": Status.UP, "paused": Status.DEGRADED, "jobs": Status.DEGRADED}
+    paused = next(c for c in service.health() if c.name == "paused")
+    assert paused.detail == "paused: no job starts and no reminder comes until you resume it"
     assert service.status().failing == ["broken:invalid"]
 
 
@@ -942,6 +957,63 @@ def test_a_paused_daemon_runs_nothing(make, jobs, calls):
     assert service.tick().runs
 
 
+def test_a_pause_during_a_tick_starts_no_further_job_and_shows_no_notice(make):
+    module, ran, fake = Module("example", "Jobs for tests."), [], FakeNotifications()
+
+    @module.job(schedule="* * * * *")
+    def first() -> None:
+        """Somebody pauses while it runs."""
+        ran.append("first")
+        service.pause()
+
+    @module.job(schedule="* * * * *")
+    def second() -> None:
+        """Come after it."""
+        ran.append("second")
+
+    clock = Clock()
+    service = make(module, notifying(fake), clock=clock)
+    assert len(service.tick().runs) == 1
+    assert (ran, fake.posts) == (["first"], 0)
+    service.resume()
+    ran.clear()
+    clock.set(11)
+    service.tick(job="example:second")
+    assert (ran, fake.posts) == (["second"], 1)
+
+
+def test_a_resume_gathers_what_came_since_the_first_pause(make, jobs):
+    fake, clock = FakeNotifications(), Clock()
+    service = make(jobs, notifying(fake), clock=clock)
+    service.resume()
+    assert fake.gathered == []
+    service.pause()
+    clock.set(11)
+    service.pause()
+    clock.set(12)
+    service.resume()
+    assert fake.gathered == [T0]
+
+
+@pytest.mark.parametrize("since", ["", "yesterday"])
+def test_a_pause_that_does_not_say_when_it_began_still_ends(make, jobs, since, caplog):
+    """An hz from before wrote an empty file, which is nothing to warn of."""
+    fake = FakeNotifications()
+    service = make(jobs, notifying(fake))
+    service.pause()
+    (service.state_dir / "paused").write_text(since)
+    assert not service.resume().paused
+    assert (service.paused, fake.gathered) == (False, [])
+    assert ("daemon.pause.notices_not_gathered" in caplog.text) == bool(since)
+
+
+def test_notices_that_cannot_be_gathered_never_keep_the_service_paused(make, jobs):
+    service = make(jobs, notifying(FakeNotifications(OSError("disk full"))))
+    service.pause()
+    assert not service.resume().paused
+    assert not service.paused
+
+
 def test_a_tick_while_another_holds_the_lock_runs_nothing(make, jobs, calls, settings):
     service = make(jobs)
     with lock(settings.state_dir / "daemon" / "tick.lock"):
@@ -1156,7 +1228,14 @@ def test_the_service_reads_user_settings_not_a_project_hz_toml(make_kernel, tmp_
 class FakeNotifications(Notifications):
     def __init__(self, error: Exception | None = None) -> None:
         self.posts = 0
+        self.gathered: list[datetime] = []
         self.error = error
+
+    def gather(self, since: datetime) -> int:
+        if self.error is not None:
+            raise self.error
+        self.gathered.append(since)
+        return 0
 
     def post_native(self) -> int:
         self.posts += 1

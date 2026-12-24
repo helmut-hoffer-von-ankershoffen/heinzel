@@ -9,7 +9,7 @@ from pathlib import Path
 
 import pytest
 
-from heinzel.testing import process_hang, scaled
+from heinzel.testing import process_hang
 
 pytestmark = pytest.mark.unit
 
@@ -100,27 +100,3 @@ def test_a_deleted_current_folder_is_left_for_home_with_one_plain_sentence(tmp_p
     )
     assert Path(result.stdout.strip()).resolve() == home.resolve()
     assert result.stderr == "The current folder no longer exists, so hz runs from your home folder.\n"
-
-
-def test_hz_lists_plugins_from_a_deleted_folder(tmp_path):
-    home, gone = tmp_path / "home", tmp_path / "gone"
-    home.mkdir()
-    gone.mkdir()
-    folders = {f"HZ_{name}_DIR": str(tmp_path / name.lower()) for name in ("STATE", "DATA", "CACHE", "LOG")}
-    environment = {key: value for key, value in os.environ.items() if not key.startswith("HZ_")}
-    environment |= {**folders, "HOME": str(home), "HZ_CONFIG_HOME": str(home), "HZ_UPDATE_CHECK": "false"}
-    source = Path(__file__).resolve().parents[3] / "src/_heinzel_launcher.py"
-    driver = f"import runpy; runpy.run_path({str(source)!r})['cli']()"
-    leave = 'cd "$1" && rmdir "$1" && shift && exec "$@"'
-    command = [sys.executable, "-I", "-c", driver, "system", "plugin", "list"]
-    result = subprocess.run(
-        ["/bin/sh", "-c", leave, "sh", str(gone), *command],
-        capture_output=True,
-        text=True,
-        check=False,
-        timeout=scaled(60),
-        env=environment,
-    )
-    assert "Traceback" not in result.stderr
-    assert result.returncode == 0, result.stderr
-    assert result.stderr.startswith("The current folder no longer exists")

@@ -32,7 +32,7 @@ from heinzel import (
 )
 from heinzel.heads.cli import _setup, build
 from heinzel.kernel import TokenUsage, user_config_dir
-from heinzel.modules.system.daemon import DaemonService, DaemonSettings
+from heinzel.modules.system.daemon import DaemonService, DaemonSettings, JobRun
 
 pytestmark = pytest.mark.integration
 
@@ -321,21 +321,24 @@ def test_a_dry_run_reads_every_input_and_costs_nothing(kernel):
     assert all(window.until - window.since == timedelta(days=7) for *_, window in Host.calls)
 
 
+def drafted(service: DaemonService) -> list[JobRun]:
+    """What one tick ran, without hz's own jobs, which look at their own times."""
+    return [run for run in service.tick().runs if run.job.startswith("heinzel:")]
+
+
 def test_the_daemon_drafts_it_on_friday_at_17_local_with_lineage(kernel, tmp_path):
     """Nothing on Thursday 17:03 or Friday 16:58; the Friday 17:00 slot at the 17:03 tick, once."""
     drafts = written(kernel, schedule=True)
     assert "heinzel:me-weekly-report" in [job["job"] for job in hz(kernel, "system", "daemon", "jobs")[1]]
     thursday = FRIDAY - timedelta(days=1)
-    assert daemon(kernel, tmp_path, thursday.replace(hour=17, minute=3)).tick().runs == []
-    assert daemon(kernel, tmp_path, FRIDAY.replace(hour=16, minute=58)).tick().runs == []
-    report = daemon(kernel, tmp_path, FRIDAY.replace(hour=17, minute=3)).tick()
-    assert [(r.job, r.disposition.value, r.error) for r in report.runs] == [
-        ("heinzel:me-weekly-report", "rendered", None)
-    ]
-    slot = report.runs[0].as_of
+    assert drafted(daemon(kernel, tmp_path, thursday.replace(hour=17, minute=3))) == []
+    assert drafted(daemon(kernel, tmp_path, FRIDAY.replace(hour=16, minute=58))) == []
+    runs = drafted(daemon(kernel, tmp_path, FRIDAY.replace(hour=17, minute=3)))
+    assert [(r.job, r.disposition.value, r.error) for r in runs] == [("heinzel:me-weekly-report", "rendered", None)]
+    slot = runs[0].as_of
     assert (slot.astimezone(ZONE).strftime("%a %H:%M"), slot.utcoffset()) == ("Fri 17:00", timedelta(hours=-7))
     assert slot.astimezone(ZoneInfo("UTC")).strftime("%a %H:%M") == "Sat 00:00"
-    assert daemon(kernel, tmp_path, FRIDAY.replace(hour=17, minute=8)).tick().runs == []
+    assert drafted(daemon(kernel, tmp_path, FRIDAY.replace(hour=17, minute=8))) == []
 
     ((prompt, instructions),) = Runner.calls  # the contract as instructions, every input as data
     assert "previous report's structure and tone" in instructions

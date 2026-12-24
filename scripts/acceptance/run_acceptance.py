@@ -7,6 +7,7 @@ Stdlib only. Run isolated (`python3 -I`). Downloaded or installed code is never 
 import argparse
 import ast
 import base64
+import contextlib
 import csv
 import datetime
 import hashlib
@@ -26,6 +27,7 @@ import struct
 import subprocess
 import sys
 import tempfile
+import threading
 import time
 import tomllib
 import urllib.error
@@ -230,6 +232,8 @@ LIMITS = [
     "PATH spies catch only PATH-resolved launchctl/systemctl. An absolute-path mutation would be detected only "
     "through label presence afterwards. This is no sandbox against malicious packages or noncooperating OS actors.",
     "Output scans see each phase's last 64 KiB per stream, the guardian's bound.",
+    "GITHUB: `github.way` says whether hz had a login. \"signed in\" is a program `gh` of this harness that only reads "
+    "repositories and searches: a real GitHub CLI, its sign-in and its refusals are not tested by it.",
 ]
 
 
@@ -738,6 +742,183 @@ def live_snapshot():
     }
 
 
+# GitHub answers 60 requests an hour without a login, per public address. Our own Macs' test machines share theirs with
+# the Macs a person works on: one acceptance used it up, and the installed app could not update for an hour. So there hz
+# is tested as a person has it whose GitHub CLI is signed in, and on hosted Linux as one without a login.
+ANONYMOUS, SIGNED_IN = "without a login", "signed in"
+GITHUB_WAYS = {
+    ANONYMOUS: "no GitHub login: each request hz made counted against the 60 an hour of this machine's address.",
+    SIGNED_IN: "hz found a signed-in `gh`, which this harness stands in for: it asks GitHub with the job's read-only "
+    "token and hands on the answer, never the token. hz's own release checks have no login either way (ADR 0031).",
+}
+LENT_TOKEN = "HZ_ACCEPTANCE_GH_TOKEN"  # not GH_TOKEN: a person's own one reads their private repositories
+TOKEN_PIPE = "HZ_ACCEPTANCE_TOKEN_PIPE"
+READABLE = re.compile(r"(?:repos|search)/[A-Za-z0-9_][A-Za-z0-9._~/?&=%:+,-]*")
+MAX_ANSWER = 4 * 1024 * 1024
+GH_STAND_IN = """#!{python} -I
+# Stands in for a signed-in GitHub CLI: scripts/acceptance/run_acceptance.py asks GitHub and holds the login, not this.
+import json, socket, sys
+
+words, accept, path = sys.argv[1:], "*/*", ""
+if words == ["--version"]:
+    print("gh version 2 (acceptance stand-in)")
+    sys.exit()
+if words[:1] != ["api"]:
+    sys.exit("gh: the acceptance's stand-in only reads, with `gh api PATH`")
+del words[0]
+while words:
+    word = words.pop(0)
+    if word == "--cache" and words:
+        del words[0]
+    elif word == "-H" and words and words[0].startswith("Accept: "):
+        accept = words.pop(0).removeprefix("Accept: ")
+    elif path or word.startswith("-"):
+        sys.exit("gh: the acceptance's stand-in does not know " + word)
+    else:
+        path = word
+with socket.socket(socket.AF_UNIX) as harness:
+    harness.connect({address!r})
+    with harness.makefile("rwb") as stream:
+        stream.write(json.dumps([path, accept]).encode() + b"\\n")
+        stream.flush()
+        status, answer = json.loads(stream.read())
+if status != 200:
+    sys.exit(f"gh: {{answer}} (HTTP {{status}})")
+sys.stdout.write(answer)
+"""
+
+
+def take_token(environ, arguments, start=os.execve):
+    """The job's read-only GitHub token; "" without one. No process keeps it in its environment.
+
+    What a process was started with stays readable for every program of the same user, so for the tested hz and its
+    plugins too, also after the variable is deleted. So the harness starts itself again without it, and a pipe hands
+    it over.
+    """
+    if token := environ.get(LENT_TOKEN):
+        reader, writer = os.pipe()
+        os.write(writer, token.encode())
+        os.close(writer)
+        os.set_inheritable(reader, True)
+        clean = {name: value for name, value in environ.items() if name != LENT_TOKEN} | {TOKEN_PIPE: str(reader)}
+        start(sys.executable, [sys.executable, "-I", *arguments], clean)
+    if pipe := environ.pop(TOKEN_PIPE, ""):
+        with os.fdopen(int(pipe)) as stream:
+            return stream.read()
+    return ""
+
+
+class GitHubLogin:
+    """What a signed-in `gh` is for hz: it asks for a path of GitHub's API and gets the answer. It never gets the token.
+
+    Only GitHub's own answers to a GET of a repository or a search pass; the token stays in this process.
+    """
+
+    def __init__(self, token, folder):
+        self._token, self.requests, self.limited = token, {}, False
+        self._lock = threading.Lock()
+        self.address = str(folder / "gh.sock")
+        self._server = socket.socket(socket.AF_UNIX)
+        self._server.bind(self.address)
+        self._server.listen()
+        threading.Thread(target=self._serve, name="gh", daemon=True).start()
+
+    def stand_in(self, folder):
+        """Put the program `gh` into `folder`."""
+        program = folder / "gh"
+        program.write_text(GH_STAND_IN.format(python=sys.executable, address=self.address))
+        program.chmod(0o700)
+
+    def _serve(self):
+        while True:
+            client, _ = self._server.accept()
+            threading.Thread(target=self._answer, args=(client,), daemon=True).start()
+
+    def _answer(self, client):
+        with contextlib.suppress(OSError, ValueError), client, client.makefile("rwb") as stream:
+            path, accept = json.loads(stream.readline(65536))
+            stream.write(json.dumps(self.read(path, accept)).encode())
+
+    def read(self, path, accept):
+        """GitHub's status and answer; its words, or ours, when there is none."""
+        if not READABLE.fullmatch(path) or ".." in path:
+            return 0, "the acceptance's stand-in reads only repositories"
+        with self._lock:
+            self.requests[path] = self.requests.get(path, 0) + 1
+        headers = {"Accept": accept, "Authorization": f"Bearer {self._token}", "User-Agent": "heinzel-acceptance"}
+        request = urllib.request.Request(f"https://api.github.com/{path}", headers=headers)
+        opener = urllib.request.build_opener(urllib.request.ProxyHandler({}), _NoRedirect())
+        try:
+            with opener.open(request, timeout=30) as response:
+                return response.status, response.read(MAX_ANSWER).decode()
+        except urllib.error.HTTPError as error:
+            with error:
+                used_up = error.headers.get("X-RateLimit-Remaining") == "0" or "Retry-After" in error.headers
+                if error.code in (403, 429) and used_up:
+                    self.limited = True
+                    return error.code, "API rate limit exceeded for the job's token"
+                return error.code, str(error.reason)
+        except (OSError, http.client.HTTPException, ValueError) as error:
+            return 0, type(error).__name__
+
+    def reached(self, folder):
+        """The files under `folder` that hold the token; there must be none. What uv put there is not looked at."""
+        found = []
+        for place, folders, files in os.walk(folder):
+            if Path(place) == Path(folder):
+                folders[:] = [name for name in folders if name not in ("uv-cache", "uv-python", "tools")]
+            for path in (Path(place, name) for name in files):
+                with contextlib.suppress(FileNotFoundError):  # gone since the walk
+                    if path.is_file() and not path.is_symlink() and self._token.encode() in path.read_bytes():
+                        found.append(str(path.relative_to(folder)))
+        return sorted(found)
+
+
+def address_left(version):
+    """How many of the hour's 60 requests without a login this address has left; asking costs none of them."""
+    try:
+        remaining, reset = _release_quota(RELEASE_PROBE_TIMEOUT, version)
+    except (Refused, http.client.HTTPException):
+        return None
+    return {"left": remaining, "resets": datetime.datetime.fromtimestamp(reset, datetime.UTC).strftime("%H:%M:%S UTC")}
+
+
+def left_words(when, left):
+    """The line a shard prints as it starts and ends, so that each acceptance shows what it cost."""
+    count = f"{left['left']} of 60 requests without a login left, until {left['resets']}" if left else "not known"
+    return f"GitHub's hourly limit for this address at the {when}: {count}"
+
+
+def address_words(before, after):
+    """What the run cost its address at most; the address's other users count too, and at a reset it starts anew."""
+    if not before or not after:
+        return "how many requests this address has left is not known"
+    if before["resets"] != after["resets"] and before["left"] < 60:
+        return f"this address had {before['left']} requests left, and {after['left']} after GitHub's reset between"
+    return f"this address lost {before['left'] - after['left']} of its 60 requests an hour, by this run and all others"
+
+
+LIMIT_WORDS = re.compile(r"(?i)request limit is used up|limit for requests without a login|rate limit exceeded")
+
+
+def limit_met(case):
+    """Why GitHub refused hz in this case because an hourly limit was used up; "" when it did not.
+
+    hz writes down until when it waits (`github-limit.json`); an older hz only says it.
+    """
+    try:
+        until = float(json.loads((case.root / "cache_dir/github-limit.json").read_text())["until"])
+        when = datetime.datetime.fromtimestamp(until, datetime.UTC).strftime(" until %H:%M UTC")
+    except (OSError, ValueError, KeyError, TypeError, OverflowError):
+        until, when = None, ""
+    github = case.ctx.get("github")
+    if github and github.limited:
+        return "GitHub's hourly limit for the job's token is used up."
+    if until is None and not any(LIMIT_WORDS.search(log.read_text()) for log in (case.root / "logs").glob("*.log")):
+        return ""
+    return f"GitHub's limit of 60 requests an hour without a login is used up for this machine's address{when}."
+
+
 class Case:
     def __init__(self, ident, parent, ctx):
         self.ident, self.name, self.ctx = ident, CASES[ident], dict(ctx)
@@ -795,6 +976,8 @@ class Case:
         self.notes["fictional_profile_fixture"] = dict(PROFILE_FIXTURE)
         for key in ("CONFIG_HOME", "DATA_DIR", "CACHE_DIR", "STATE_DIR", "LOG_DIR"):
             self.env["HZ_" + key] = str(self.root / key.lower())
+        if github := ctx.get("github"):
+            github.stand_in(self.root / "guard")
         if ctx["explicit_profile"]:
             self.env["HZ_APP_PROFILE"] = ctx["explicit_profile"]
 
@@ -3004,6 +3187,8 @@ RUNNERS = {
 
 def run_case(ident, parent, ctx):
     case = Case(ident, parent, ctx)
+    if github := ctx.get("github"):
+        github.limited = False  # what an earlier case met says nothing about this one
     try:
         RUNNERS[ident](case)
         case.status = "FAIL" if case.hits else "PASS"
@@ -3022,6 +3207,12 @@ def run_case(ident, parent, ctx):
         case.status = "FAIL"
         message = redact(f"harness {type(error).__name__}: {error}")[:500]
         case.first_failure = case.first_failure or {"step": "harness", "failure": message}
+    if limit := limit_met(case):
+        case.notes["github_limit"] = limit
+        if case.status == "FAIL":  # says nothing about the release, and never passes
+            stopped = " ".join((case.first_failure or {"failure": "HTTP 403 in its output"}).values())
+            case.status = "REFUSED"
+            case.first_failure = {"refused": f"{limit} Start the acceptance again after that. It stopped at: {stopped}"}
     return (
         {
             "name": case.name,
@@ -3062,6 +3253,12 @@ def verdict(args, cases):
     if len(states) != len(CASES):
         return "PARTIAL_PASS"
     return "ACCEPTED_EXCEPT_UNPROVABLE" if any(s in OLD_STATUSES for s in states) else "ACCEPTED"
+
+
+def why_refused(cases):
+    """The reasons of the cases that could not be tested, each once: they stand beside the verdict REFUSED."""
+    reasons = [str((case.get("first_failure") or {}).get("refused", "")) for case in cases.values()]
+    return " ".join(dict.fromkeys(reason for reason in reasons if reason))[:600]
 
 
 def exit_code(label):
@@ -3450,6 +3647,7 @@ def print_pins():
 def main():
     args = parse_args()
     require_isolated_python()
+    token = take_token(os.environ, sys.argv)
     if sys.platform not in ("darwin", "linux"):
         sys.exit("This harness targets macOS and Linux.")
     os.umask(0o077)
@@ -3505,8 +3703,13 @@ def main():
             "(1, 5, 13) are SKIPPED, and PyPI was not consulted.",
             *LIMITS,
         ]
+    github = GitHubLogin(token, parent) if token else None
+    way = SIGNED_IN if github else ANONYMOUS
+    before = address_left(args.expect_version)
+    result["github"] = {"way": way, "what": GITHUB_WAYS[way], "address_before": before}
+    print(f"{left_words('start', before)}; hz is {way}", flush=True)
     path = parent / "result.json"
-    secrets = set()
+    secrets = {token} if token else set()
     write_result(path, result, secrets)
     live_before = live_snapshot()
     result["isolation"] = {"live_before": live_before}
@@ -3568,6 +3771,7 @@ def main():
         "public": public,
         "Guarded": guardian["Guarded"],
         "check_runtime": provenance["check_runtime"],
+        "github": github,
         "profile": profile,
         "accepted": parent / "accepted",
         "explicit_profile": (
@@ -3576,12 +3780,13 @@ def main():
             else None
         ),
     }
-    logs_with_secrets = 0
+    logs_with_secrets, token_reached = 0, []
     for ident in selected:
         print(f"case {ident} ({CASES[ident]}) ...", flush=True)
         record, found, root = run_case(ident, parent, ctx)
         secrets |= found
         logs_with_secrets += secrets_in_logs(root, found)
+        token_reached += github.reached(root) if github else []
         result["cases"][ident] = record
         write_result(path, result, secrets)
         print(f"case {ident}: {record['status']} in {record['seconds']}s", flush=True)
@@ -3592,7 +3797,16 @@ def main():
         logs_containing_session_tokens=logs_with_secrets,
         environment="Built from nothing: only LANG, LC_ALL, TERM inherited; no credentials, no PYTHON*/UV_* overrides.",
     )
+    after = address_left(args.expect_version)
+    result["github"].update(address_after=after, address=address_words(before, after))
+    asked = f"; hz asked {sum(github.requests.values())} times through the stand-in" if github else ""
+    print(f"{left_words('end', after)}; {result['github']['address']}{asked}", flush=True)
+    if github:
+        result["github"].update(requests=github.requests, files_holding_the_token=token_reached)
     result["verdict"] = verdict(args, result["cases"])
+    if token_reached:
+        result["verdict"] = "REJECTED_ISOLATION"
+        result.setdefault("harness_warnings", []).append("The job's GitHub token reached a file of the tested hz.")
     if not result["isolation"]["live_untouched"] or logs_with_secrets:
         result["verdict"] = "REJECTED_ISOLATION" if logs_with_secrets else result["verdict"]
         result.setdefault("harness_warnings", []).append(
@@ -3603,7 +3817,7 @@ def main():
     result["finished"] = time.strftime("%Y-%m-%dT%H:%M:%S%z")
     write_result(path, result, secrets)
     copy_result(path)
-    print(json.dumps({"verdict": result["verdict"], "result": str(path)}))
+    print(json.dumps({"verdict": result["verdict"], "why": why_refused(result["cases"]), "result": str(path)}))
     return exit_code(result["verdict"])
 
 

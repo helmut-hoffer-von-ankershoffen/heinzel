@@ -137,6 +137,7 @@ ALLOWED: dict[tuple[str, str], str] = {
     ("modules/system/notify/_push.py", "Pusher.install_key"): "a damaged key is made and enrolled again, by design",
     ("modules/system/notify/_store.py", "Store.looked_at"): CACHE,
     ("modules/system/notify/_store.py", "Store.native_problem"): CACHE,
+    ("modules/system/notify/_store.py", "Store.native_refused_at"): CACHE,
     ("modules/system/notify/_store.py", "Store.watched_at"): CACHE,
     ("modules/system/notify/_upkeep.py", "forget_strays"): CACHE,
     ("modules/system/plugin/_feed.py", "load_feed"): CACHE,

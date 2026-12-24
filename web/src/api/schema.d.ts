@@ -3045,8 +3045,8 @@ export interface paths {
         get?: never;
         put?: never;
         /**
-         * Pause the daemon: ticks run no job until resumed.
-         * @description Pause the daemon: ticks run no job until resumed.
+         * Pause the daemon: no job starts and no meeting reminder comes until resumed.
+         * @description Pause the daemon: no job starts and no meeting reminder comes until resumed.
          */
         post: operations["system_daemon_pause"];
         delete?: never;
@@ -9505,7 +9505,7 @@ export interface components {
             owned: boolean;
             /**
              * Paused
-             * @description Whether ticks are paused with `hz system daemon pause`.
+             * @description Whether `hz system daemon pause` holds every job.
              */
             paused: boolean;
             /**

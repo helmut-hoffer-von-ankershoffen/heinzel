@@ -106,7 +106,7 @@ export const shell = {
   "op.daemon.install.running": "Installing the background service",
   "op.daemon.install.done": "Installed. It starts within a few seconds.",
   "op.daemon.pause.title": "Pause the background service?",
-  "op.daemon.pause.consent": "Scheduled work waits until you resume it.",
+  "op.daemon.pause.consent": "Scheduled work and reminders wait until you resume it.",
   "op.daemon.resume.title": "Resume the background service?",
   "op.daemon.resume.consent": "Scheduled work runs again on its schedule.",
   "op.daemon.restart.running": "Restarting the background service…",

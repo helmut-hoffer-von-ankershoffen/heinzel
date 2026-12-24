@@ -91,7 +91,7 @@ from heinzel.modules.system.daemon._handover_request import (
 )
 from heinzel.modules.system.daemon._handover_request import HandoverRequests as _HandoverRequest
 from heinzel.modules.system.daemon._handover_request import heartbeat_covers as _heartbeat_covers
-from heinzel.modules.system.daemon._idle import idle, liveness_checks
+from heinzel.modules.system.daemon._idle import WAITS, idle, liveness_checks
 from heinzel.modules.system.daemon._jobs import Due, Job
 from heinzel.modules.system.daemon._ledger import Ledger
 from heinzel.modules.system.daemon._lifecycle_repair import LifecycleRepair as _LifecycleRepair
@@ -108,13 +108,13 @@ from heinzel.modules.system.daemon._models import (
     LogLine,
     Restarted,
     TickReport,
-    Toggled,
     Uninstalled,
     Wake,
 )
 from heinzel.modules.system.daemon._mutation_scope import MutationAuthority as _MutationAuthority
 from heinzel.modules.system.daemon._mutation_scope import MutationScope as _MutationScope
 from heinzel.modules.system.daemon._ownership import ManagerState, profile_digest, profile_environment
+from heinzel.modules.system.daemon._pause import Pausing as _Pausing
 from heinzel.modules.system.daemon._quiescence import QuiescenceChecks as _Quiescence
 from heinzel.modules.system.daemon._removal import OfflineRemoval as _Removal
 from heinzel.modules.system.daemon._resident import RESIDENT_INTERVAL_MINUTES, ResidentView, resident_view
@@ -204,7 +204,7 @@ def _budget(seconds: float) -> str:
     return f"{seconds:g} s" if seconds < _SECONDS_SHOWN_BELOW else f"{round(seconds / 60)} min"
 
 
-class DaemonService(_Quiescence, _HandoverRequest, _Removal, _Resident, _UnitPlan, _LifecycleRepair):
+class DaemonService(_Quiescence, _HandoverRequest, _Removal, _Pausing, _Resident, _UnitPlan, _LifecycleRepair):
     """Installs, inspects and pauses the daemon, and runs ticks."""
 
     def __init__(  # noqa: PLR0913, PLR0917 - the seams tests replace, all defaulted
@@ -918,8 +918,8 @@ class DaemonService(_Quiescence, _HandoverRequest, _Removal, _Resident, _UnitPla
             owned = False
         resident = resident_view(heartbeat, self._clock()) if installed else ResidentView()
         alive, pending = resident.supervisor is not None or self._mode() != "resident", self._handover_pending()
-        beat = self._state_timestamp(heartbeat, "last_tick")
-        still = idle(jobs, self._clock(), self._zone, pending=pending, alive=alive, beat=beat) if loaded else None
+        beat, on = self._state_timestamp(heartbeat, "last_tick"), loaded and not self.paused
+        still = idle(jobs, self._clock(), self._zone, pending=pending, alive=alive, beat=beat) if on else None
         return DaemonStatus(
             idle=still.line if still else None,
             idle_fix=still.fix if still else None,
@@ -1057,7 +1057,7 @@ class DaemonService(_Quiescence, _HandoverRequest, _Removal, _Resident, _UnitPla
             checks += liveness_checks(status, since, self._clock(), stale)
         if status.paused:
             checks.append(
-                Check(name="paused", status=Status.DEGRADED, detail="ticks are paused", fix="hz system daemon resume")
+                Check(name="paused", status=Status.DEGRADED, detail=f"paused: {WAITS}", fix="hz system daemon resume")
             )
         self._jobs()
         if self.compile_error is not None:
@@ -1110,31 +1110,6 @@ class DaemonService(_Quiescence, _HandoverRequest, _Removal, _Resident, _UnitPla
     def logs(self, lines: int) -> list[LogLine]:
         """The last lines of the daemon's log, oldest first."""
         return tail(self.log_path, lines)
-
-    # Pausing ---------------------------------------------------------------------------------------------------------
-
-    @property
-    def paused(self) -> bool:
-        """Whether the local kill switch is on."""
-        return (self.state_dir / "paused").exists()
-
-    def pause(self) -> Toggled:
-        """Turn the local kill switch on: ticks run no job until `resume`."""
-        write_private(self.state_dir / "paused", "")
-        return self._nudged(Toggled(paused=True))
-
-    def resume(self) -> Toggled:
-        """Turn the local kill switch off under the lifecycle lock.
-
-        Raises:
-            HeinzelError: If the lifecycle is busy or requires recovery.
-        """
-        with lock(self.state_dir / "lifecycle.lock") as acquired:
-            if not acquired or self._handover_pending():
-                msg = "The daemon lifecycle is changing or requires recovery."
-                raise HeinzelError(msg)
-            (self.state_dir / "paused").unlink(missing_ok=True)
-        return self._nudged(Toggled(paused=False))
 
     # Ticking ---------------------------------------------------------------------------------------------------------
 
@@ -1428,7 +1403,7 @@ class DaemonService(_Quiescence, _HandoverRequest, _Removal, _Resident, _UnitPla
 
     def _post_notices(self, log: TickLog) -> None:
         """Pop up due notices natively when no web app shows them (ADR 0043); a failure only costs the pop-up."""
-        if not self._kernel.provides(Notifications):
+        if self.paused or not self._kernel.provides(Notifications):
             return
         try:
             posted = self._kernel.resolve(Notifications).post_native()
@@ -1465,7 +1440,7 @@ class DaemonService(_Quiescence, _HandoverRequest, _Removal, _Resident, _UnitPla
         for name in ledger.unreadable:
             log.write(logging.WARNING, f"receipt file {name} is unreadable and was ignored")
         runs: list[JobRun] = []
-        for job in jobs:
+        for job in (job for job in jobs if not self.paused):  # one of them, or somebody meanwhile, may pause
             problem = _problem(job)
             if problem and manual is None:
                 log.write(logging.ERROR, problem, job=job.id)

@@ -97,7 +97,7 @@ def _wait_for(predicate, seconds: float = 30.0) -> None:
 
 def _wait_idle(service: NotifyService) -> None:
     """Wait for the background sender that recording a notice kicked, so it can't act on a later change."""
-    _wait_for(lambda: not service._chat_busy.locked(), scaled(10))
+    _wait_for(lambda: not service._chat_thread._busy.locked(), scaled(10))
 
 
 def test_off_by_default_nothing_goes_to_chat(make):
@@ -284,7 +284,7 @@ def test_a_hung_chat_never_holds_the_pop_ups_or_the_tick(make, hung, monkeypatch
     service._refresh_settings = lambda: service.settings
     service.post_native()
     assert hung.entered.wait(scaled(10))
-    assert service._chat_busy.locked(), "the tick came back while the chat still hangs"
+    assert service._chat_thread._busy.locked(), "the tick came back while the chat still hangs"
     assert hung.sent == []
     hung.release.set()
     _wait_idle(service)

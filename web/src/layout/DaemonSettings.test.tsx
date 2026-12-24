@@ -222,7 +222,7 @@ describe("Daemon Settings", () => {
     await user.click(await screen.findByRole("button", { name: "Pause" }));
     const paused = screen.getByRole("alertdialog", { name: "Pause the background service?" });
     // Plain words; the raw command is for Expert mode only.
-    expect(within(paused).getByText("Scheduled work waits until you resume it.")).toBeInTheDocument();
+    expect(within(paused).getByText("Scheduled work and reminders wait until you resume it.")).toBeInTheDocument();
     expect(within(paused).queryByText("hz system daemon pause")).not.toBeInTheDocument();
     expect(within(paused).getByRole("button", { name: "Cancel" })).toHaveFocus();
     expect(calls.filter((request) => request.method === "POST")).toHaveLength(0);

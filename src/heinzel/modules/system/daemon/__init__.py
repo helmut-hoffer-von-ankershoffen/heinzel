@@ -263,7 +263,7 @@ def resume_job(
 
 @module.operation(read_only=False, agents="approve")
 def pause(service: DaemonService) -> Toggled:
-    """Pause the daemon: ticks run no job until resumed."""
+    """Pause the daemon: no job starts and no meeting reminder comes until resumed."""
     return service.pause()
 
 
