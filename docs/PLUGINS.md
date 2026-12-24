@@ -99,7 +99,7 @@ badge. Catalog metadata discovers configured repository directories and external
 | Setup and onboarding steps | Available | `@module.setup`, `Prompter`, `ConfigEditor` and `Credentials`; web/chat onboarding adapters remain proposed |
 | Health and doctor | Available | `@module.health`, including explicit live checks; failures say what to do next |
 | System information | Available | `@module.info`; publish useful metadata, never credential values |
-| Settings, defaults, schema and environment variables | Available | `@module.settings` and `ModuleSettings`; follow [SETTINGS_UX](SETTINGS_UX.md) |
+| Settings, defaults, schema and environment variables | Available | `@module.settings` and `ModuleSettings`; follow [SETTINGS_UX](dev/SETTINGS_UX.md) |
 | Credentials | Available | `module.credential`; injected `Credentials`; never put a secret into a setting or result |
 | Capabilities and adapters | Available | `@module.provides` and declared requirements; bindings select adapters and mode-gated handles restrict writes |
 | Agent runners and AI access | Available | Public capability/service contracts; see ADRs 0029, 0050 and 0057 |

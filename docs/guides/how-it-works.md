@@ -36,7 +36,8 @@ hide:
   without asking. Sending, buying, posting or deleting waits for your yes.
 - **The workshop talks to the AI you chose.** What the contract reads goes to that provider, and nowhere else for
   drafting. Pick it in **Settings → AI**.
-- **Not built yet:** Heinzels that work with each other, publishing a draft, writing into shared documents, waking a contract when something
-  changes. The full list is in [your Heinzelmännchen](../HEINZELMAENNCHEN.md#not-built-yet).
+- **Not built yet:** Heinzels that work with each other, publishing a draft, writing into shared documents beyond
+  release drafts, and waking a contract on any change but a tracker issue's. The full list is in
+  [your Heinzelmännchen](../HEINZELMAENNCHEN.md#not-built-yet).
 
 [Install Heinzelmännchen](install.md){ .hz-button } [Read the architecture](architecture.md){ .hz-button .hz-button-quiet }

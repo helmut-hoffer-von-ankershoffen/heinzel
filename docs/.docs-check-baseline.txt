@@ -7,7 +7,7 @@ README.md:command
 docs/ARCHITECTURE.md:paragraph
 docs/CODING_STANDARDS.md:paragraph
 docs/DESKTOP_RUNTIME_AUTHORITY.md:paragraph
-docs/DURABLE_TURNS.md:paragraph
+docs/dev/DURABLE_TURNS.md:paragraph
 docs/HEINZELMAENNCHEN.md:paragraph
 docs/PLAYBOOKS.md:filler
 docs/PLUGINS.md:paragraph
@@ -16,7 +16,7 @@ docs/PLUGIN_AUTHORING.md:paragraph
 docs/PRIVATE_WEB_SHARING.md:command
 docs/PRIVATE_WEB_SHARING.md:paragraph
 docs/SCREENSHOT_PLAYBOOK.md:paragraph
-docs/SESSIONS.md:paragraph
+docs/dev/SESSIONS.md:paragraph
 docs/THEMES.md:paragraph
 docs/adr/0017-first-party-plugins-in-the-core-repository.md:date
 docs/adr/0018-one-administrative-namespace.md:command
@@ -84,6 +84,4 @@ docs/adr/0109-adopt-plugin-playbook-terms-as-inert-chat-drafts.md:paragraph
 docs/adr/0110-one-versionless-launcher-installs-and-opens-the-standard-app.md:filler
 docs/guides/contribute.md:claims
 adr/index.html:pipes
-research/daemon-head/index.html:pipes
-CONTRIBUTING.md:paragraph
 docs/adr/0114-green-main-releases-to-dev-and-acceptance-promotes-to-stable.md:paragraph

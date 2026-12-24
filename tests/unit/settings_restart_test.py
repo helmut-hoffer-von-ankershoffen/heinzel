@@ -1,4 +1,4 @@
-"""docs/SETTINGS_RESTART.md says, for every setting, whether a change needs a restart; the markers must agree."""
+"""docs/dev/SETTINGS_RESTART.md says, for every setting, whether a change needs a restart; the markers must agree."""
 
 import re
 from pathlib import Path
@@ -11,7 +11,7 @@ from heinzel.modules.system.config import ConfigService
 
 pytestmark = pytest.mark.unit
 
-TABLE = Path(__file__).resolve().parents[2] / "docs" / "SETTINGS_RESTART.md"
+TABLE = Path(__file__).resolve().parents[2] / "docs" / "dev" / "SETTINGS_RESTART.md"
 ROW = re.compile(r"^\| `([^`]+)` \| (yes|no) \| (.+) \|$", re.MULTILINE)
 
 
@@ -29,7 +29,7 @@ def _rows() -> dict[str, tuple[str, str]]:
 def test_every_setting_has_one_row_with_a_reason():
     rows = _rows()
     found = _settings()
-    assert sorted(set(found) - set(rows)) == [], "settings missing from docs/SETTINGS_RESTART.md"
+    assert sorted(set(found) - set(rows)) == [], "settings missing from docs/dev/SETTINGS_RESTART.md"
     assert sorted(set(rows) - set(found)) == [], "rows for settings that no longer exist"
     assert len(ROW.findall(TABLE.read_text())) == len(rows), "a setting is listed twice"
     assert all(len(why) > 20 for _restart, why in rows.values())

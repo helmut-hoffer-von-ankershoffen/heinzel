@@ -35,7 +35,6 @@ GENERATED = (
     "docs/CONFIGURATION.md",
     "docs/catalog/*",
     "docs/_data/*",
-    "docs/research/*",
 )
 I18N = "web/src/i18n.ts"
 CLAIM_SCOPE = (

@@ -3,7 +3,7 @@
 A copy fix, a docs correction or a small web UI tweak should reach production without a large model. `scripts/ship.py`
 is the golden path for that: one command per stage, one JSON line of output, the next step spelled out, and a script
 (not the model) deciding what counts as small. The short version for a model is the skill
-[`ship-small`](../.claude/skills/ship-small/SKILL.md); this page is for the people who maintain the rules.
+[`ship-small`](../../.claude/skills/ship-small/SKILL.md); this page is for the people who maintain the rules.
 
 ## The stages
 
@@ -26,7 +26,7 @@ and `pr` run as detached jobs, so a shell timeout cannot kill a push half way; e
 
 Decided by `scripts/ship.py`, from paths first and the diff second. Lane `low` needs all of:
 
-- Every file is on the allowlist: `docs/*.md`, `docs/guides`, `docs/research`, `README.md` (with its derived
+- Every file is on the allowlist: `docs/*.md`, `docs/guides`, `README.md` (with its derived
   `template/README.md.jinja`), `docs/overrides/*.html`, and web components, pages, layout, splash and `index.css`.
 - No file is on the escalation list: kernel and all Python source, tests, `.github`, `.claude`, scripts, template,
   desktop, build and dependency files, root documents the maintainers own, ADRs, generated documents, documents about

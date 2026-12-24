@@ -1,8 +1,8 @@
 # Durable turn engine
 
 The first engine slice implements one bounded Pydantic turn with typed output and per-node checkpoints
-([ADR 0050](adr/0050-pydantic-ai-runs-a-turn-a-coding-agent-is-a-handoff.md),
-[ADR 0067](adr/0067-hz-owns-sessions-across-pydantic-and-native-cli-turns.md)). It is an internal foundation: the
+([ADR 0050](../adr/0050-pydantic-ai-runs-a-turn-a-coding-agent-is-a-handoff.md),
+[ADR 0067](../adr/0067-hz-owns-sessions-across-pydantic-and-native-cli-turns.md)). It is an internal foundation: the
 session application service supplies durable storage and effective grants. This slice alone adds no chat command,
 schedule, external write, native CLI route or subscription bridge.
 
@@ -49,5 +49,5 @@ Approval proofs are private execution inputs, absent from snapshots and renderer
 
 The tests use `FunctionModel`, with model requests globally disabled. They cover typed retries, postconditions,
 checkpoints, exact serialization, caps across continuation, timeout, external cancellation and checkpoint failures.
-No test calls a paid model. The exact `pydantic-ai-slim==2.61.0` pin is deliberate: changing the dependency requires
+No test calls a paid model. The exact `pydantic-ai-slim` pin is deliberate: changing the dependency requires
 reviewing and passing these serialization and behavior fixtures.
