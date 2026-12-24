@@ -38,6 +38,7 @@ import shutil
 import subprocess
 import sys
 import unicodedata
+import zlib
 from collections.abc import Iterable, Iterator
 from dataclasses import dataclass
 from pathlib import Path
@@ -46,6 +47,8 @@ DEFAULT_TERMS_FILE = Path("~/.config/heinzel-dev/confidential-terms")
 ANYWHERE = 6  # words at least this long match inside other words too
 NOT_A_LETTER_BEFORE, NOT_A_LETTER_AFTER = r"(?<![^\W\d_])", r"(?![^\W\d_])"
 PRINTABLE = re.compile(rb"[\x20-\x7e]{4,}")
+PNG = b"\x89PNG\r\n\x1a\n"
+STEP = 1024 * 1024
 # Domains that name a machine or a home or company network, not a mailbox; git builds such an email from the hostname
 # when user.email isn't set.
 HOST_DOMAINS = (".local", ".localdomain", ".lan", ".home", ".internal")
@@ -331,9 +334,58 @@ def _read(path: Path) -> str | None:
         data = path.read_bytes()
     except OSError:
         return None
+    if data.startswith(PNG):
+        data = _without_pixels(data)
     if b"\0" in data or not _is_utf8(data):
         return "\n".join(run.decode("ascii") for run in PRINTABLE.findall(data))
     return data.decode("utf-8")
+
+
+def _without_pixels(data: bytes) -> bytes:
+    """A PNG's chunks without the compressed pixels, its compressed texts unpacked, with whatever follows the picture.
+
+    Anything unusual (a broken chunk, pixels that do not unpack or carry more behind them) comes back whole.
+    """
+    kept, pixels, at = [], [], len(PNG)
+    while at < len(data):
+        size, kind = int.from_bytes(data[at : at + 4], "big"), data[at + 4 : at + 8]
+        body, at = data[at + 8 : at + 8 + size], at + 12 + size
+        if at > len(data):
+            return data
+        if kind == b"IDAT":
+            pixels.append(body)
+        else:
+            kept += [kind, body, _unpacked(kind, body)]
+        if kind == b"IEND":
+            break
+    return b"\0".join([*kept, data[at:]]) if _is_one_stream(b"".join(pixels)) else data
+
+
+def _is_one_stream(packed: bytes) -> bool:
+    """Whether the bytes are one whole zlib stream and nothing else."""
+    stream = zlib.decompressobj()
+    try:
+        while not stream.eof:
+            if not stream.decompress(packed, STEP) and not stream.unconsumed_tail:
+                break  # the end is missing
+            packed = stream.unconsumed_tail
+    except zlib.error:
+        return False
+    return stream.eof and not stream.unused_data
+
+
+def _unpacked(kind: bytes, body: bytes) -> bytes:
+    """The text of a compressed text chunk (zTXt, iTXt), at most a megabyte of it; else nothing."""
+    _, _, rest = body.partition(b"\0")
+    if kind == b"iTXt" and rest[:1] == b"\1":  # flag, method, language, translated keyword, text
+        rest = rest[2:].split(b"\0", 2)[-1]
+    elif kind == b"zTXt":
+        rest = rest[1:]
+    else:
+        return b""
+    with contextlib.suppress(zlib.error):
+        return zlib.decompressobj().decompress(rest, STEP)
+    return b""
 
 
 def _is_utf8(data: bytes) -> bool:
