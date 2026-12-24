@@ -14,6 +14,7 @@ from pydantic import BaseModel, ConfigDict, ValidationError
 
 from heinzel import HeinzelError
 from heinzel.heads import _desktop_installation as desktop
+from heinzel.heads import _desktop_previous as previous
 from tests._desktop_app import extract_native, install_electron, make_bundle, no_native_processes
 
 pytestmark = pytest.mark.unit
@@ -481,19 +482,88 @@ def sealed(monkeypatch):
     return reports
 
 
+def _ran(home: Path, system: Path, monkeypatch) -> list[str]:
+    """What is in the Trash, by release, once the new app was seen to run."""
+    monkeypatch.setattr(desktop, "is_open", lambda _bundle: True)
+    monkeypatch.setattr(previous, "STEADY_SECONDS", 0.0)
+    assert list((home / ".Trash").iterdir()) == []
+    previous.seen(system / desktop.BUNDLE_NAME, home / ".config/heinzel")
+    assert not list(system.glob(".heinzel-*"))
+    return [(path / "release").read_text() for path in (home / ".Trash").iterdir()]
+
+
+@pytest.mark.parametrize("replace", [False, True])
 @pytest.mark.parametrize("variant", ["electron", "native"])
-def test_a_genuine_app_without_a_record_is_moved_to_the_trash_and_replaced(mac, sealed, variant):
+def test_a_genuine_app_without_a_record_is_replaced_and_goes_to_the_trash_later(
+    mac, sealed, monkeypatch, variant, replace
+):
     home, system, executable = mac
     (home / ".Trash").mkdir()
     _copy_of(system, variant=variant)
-    assert desktop.install_desktop("1.0.0", executable, home=home) == "installed"
+    notes: list[str] = []
+    assert desktop.install_desktop("1.0.0", executable, home=home, notes=notes, replace=replace) == "updated"
     assert (system / desktop.BUNDLE_NAME / "release").read_text() == "1.0.0"
-    (trashed,) = (home / ".Trash").iterdir()
-    assert (trashed / "release").read_text() == "0.9.0"  # nothing is deleted
     assert desktop.desktop_location(home) == system / desktop.BUNDLE_NAME
+    assert len(notes) == 1
+    assert "until the new app runs" in notes[0]
+    assert _ran(home, system, monkeypatch) == ["0.9.0"]  # nothing is deleted
 
 
-def test_a_genuine_app_whose_record_does_not_match_is_replaced(mac, sealed):
+def test_a_genuine_app_is_replaced_even_by_its_own_version(mac, sealed):
+    """hz vouches only for what it downloaded and checked: the copy that lay there is never just recorded."""
+    home, system, executable = mac
+    (home / ".Trash").mkdir()
+    copy = _copy_of(system, variant="native", version="1.0.0").stat().st_ino
+    assert desktop.install_desktop("1.0.0", executable, home=home) == "updated"
+    assert (system / desktop.BUNDLE_NAME).stat().st_ino != copy
+
+
+def test_two_genuine_apps_end_as_one(mac, sealed, monkeypatch):
+    home, system, executable = mac
+    (home / ".Trash").mkdir()
+    _copy_of(system)
+    second = home / "Applications"
+    second.mkdir(mode=0o700)
+    _copy_of(second, version="0.8.0")
+    assert desktop.install_desktop("1.0.0", executable, home=home) == "updated"
+    assert _bundles(home, system) == [system / desktop.BUNDLE_NAME]
+    [trashed] = (home / ".Trash").iterdir()
+    assert (trashed / "release").read_text() == "0.8.0"
+
+
+def test_a_copy_beside_hzs_own_app_goes_to_the_trash_only_when_asked(mac, sealed):
+    home, system, executable = mac
+    (home / ".Trash").mkdir()
+    assert desktop.install_desktop("1.0.0", executable, home=home) == "installed"
+    beside = home / "Applications"
+    beside.mkdir(mode=0o700)
+    _copy_of(beside)
+    assert desktop.install_desktop("1.0.0", executable, home=home) == "current"
+    assert len(_bundles(home, system)) == 2
+    assert desktop.install_desktop("1.0.0", executable, home=home, replace=True) == "current"
+    assert _bundles(home, system) == [system / desktop.BUNDLE_NAME]
+    assert len(list((home / ".Trash").iterdir())) == 1
+
+
+@pytest.mark.parametrize("replace", [False, True])
+def test_no_app_leaves_its_place_before_the_new_one_is_here(mac, sealed, monkeypatch, replace):
+    home, system, executable = mac
+    (home / ".Trash").mkdir()
+    bundle = _copy_of(system, **({"CFBundleIdentifier": "com.example.other"} if replace else {}))
+    here = bundle.stat().st_ino
+
+    def offline(*_args, **_kwargs):
+        assert bundle.stat().st_ino == here
+        raise ConnectionError
+
+    monkeypatch.setattr(desktop, "fetch_archive", offline)
+    with pytest.raises(ConnectionError):
+        desktop.install_desktop("1.0.0", executable, home=home, replace=replace)
+    assert bundle.stat().st_ino == here
+    assert list((home / ".Trash").iterdir()) == []
+
+
+def test_a_genuine_app_whose_record_does_not_match_is_replaced(mac, sealed, monkeypatch):
     home, system, executable = mac
     (home / ".Trash").mkdir()
     desktop.install_desktop("1.0.0", executable, home=home)
@@ -501,9 +571,9 @@ def test_a_genuine_app_whose_record_does_not_match_is_replaced(mac, sealed):
     bundle.rename(system / "kept.app")  # its own updater put another copy in place
     _copy_of(system, version="1.0.1")
     assert desktop.desktop_installed(home) is None  # the record names the old copy
-    assert desktop.install_desktop("1.1.0", executable, home=home) == "installed"
+    assert desktop.install_desktop("1.1.0", executable, home=home) == "updated"
     assert desktop.desktop_installed(home) == (bundle, "1.1.0")
-    assert [(path / "release").read_text() for path in (home / ".Trash").iterdir()] == ["1.0.1"]
+    assert _ran(home, system, monkeypatch) == ["1.0.1"]
 
 
 @pytest.mark.parametrize(

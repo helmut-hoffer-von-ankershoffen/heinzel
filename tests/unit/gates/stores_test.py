@@ -248,6 +248,14 @@ def ask_bundle(evidence, world):
     return "passed"
 
 
+def ask_macos(evidence, world):
+    (world.tmp / "Contents").mkdir()
+    (world.tmp / "Contents/Info.plist").write_bytes(plistlib.dumps({"LSMinimumSystemVersion": evidence["needs"]}))
+    world.patch.setattr(_desktop_bundle.platform, "mac_ver", lambda: (evidence["here"], ("", "", ""), "arm64"))
+    _desktop_installation.runs_here(world.tmp, "1.2.3", world.tmp)
+    return "passed"
+
+
 def ask_overrides(evidence, world):
     wheel = world.tmp / "heinzel.whl"
     with install._verified_overrides(world.tmp, {"heinzel": wheel}, {"heinzel": ("1.0", A)}) as path:
@@ -306,6 +314,17 @@ SETUP = [
             "a cut executable": (("header",), b"\xcf\xfa"),
             "another kind of executable": (("header",), bytes(_desktop_bundle.MACH_HEADER.size)),
             "it can't be executed": (("mode",), 0o644),
+        },
+        refusal=_desktop_installation.DesktopInstallationError,
+    ),
+    Gate(
+        function=_desktop_installation.runs_here,
+        ask=ask_macos,
+        good=lambda: Case(needs="15.0", here="15.0"),
+        also={
+            "an older macOS": (("here",), "14.7.1"),
+            "it needs the next one": (("needs",), "15.0.1"),
+            "it needs a much newer one": (("needs",), "26"),
         },
         refusal=_desktop_installation.DesktopInstallationError,
     ),

@@ -41,6 +41,14 @@ def newer_macos(bundle: Path) -> tuple[str, str] | None:
     return (wanted, here) if oldest and present and present < oldest else None
 
 
+def needs_macos(reason: str) -> say.Problem:
+    """What a person reads then. Here, not in `_desktop_messages`: a server of an older hz holds that in memory."""
+    return say.Problem(
+        f"{reason} Nothing was changed.",
+        "Update macOS, then run hz app install. Until then, run hz ui open to use Heinzel in your browser.",
+    )
+
+
 def identity_problem(found: DesktopApp) -> str | None:
     """Why `found` does not name itself as the native app or as the Electron app it follows; None when it does."""
     if found.symlink:

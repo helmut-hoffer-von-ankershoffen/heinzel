@@ -1,0 +1,50 @@
+"""A version of the desktop app that no automatic attempt can bring: it did not start here, or needs a newer macOS.
+
+`_desktop_update_failure` bounds how often a failed update is repeated. Repeating these ends the same way, so nothing
+tries by itself again until hz has another version, or this Mac another macOS; a person's own command still may.
+
+Its own file and module: a published process holds the older ones in memory, and the installer it loads reads this.
+"""
+
+import platform
+from contextlib import suppress
+from pathlib import Path
+
+from pydantic import Field, ValidationError
+
+from heinzel.services.core._private_control import private_read, private_write
+from heinzel.spec._errors import HeinzelError
+from heinzel.spec._model import BaseModel
+
+UPDATE_SETTLED = Path(".config/heinzel/desktop-update-settled.json")
+"""Under the home folder."""
+
+
+class DesktopUpdateSettled(BaseModel):
+    """Why the app of one version is not tried again by itself."""
+
+    version: str = Field(description="The hz release whose app it is.")
+    reason: str = Field(description="Why, in one plain line.")
+    macos: str | None = Field(default=None, description="This Mac's macOS, when that app needs a newer one.")
+
+
+def settle_desktop_update(home: Path, version: str, reason: str, *, macos: str | None = None) -> None:
+    """Note that the app of `version` is not tried again by itself; on a full disk it is, and noted then."""
+    with suppress(OSError, HeinzelError):
+        found = DesktopUpdateSettled(version=version, reason=reason, macos=macos)
+        private_write(home / UPDATE_SETTLED, found.model_dump_json())
+
+
+def desktop_update_settled(home: Path, version: str) -> DesktopUpdateSettled | None:
+    """Why nothing tries the app of `version` by itself here; None for another version, or another macOS by now."""
+    try:
+        found = DesktopUpdateSettled.model_validate_json(private_read(home / UPDATE_SETTLED))
+    except (OSError, ValidationError, UnicodeDecodeError, HeinzelError):
+        return None
+    return found if found.version == version and found.macos in {None, platform.mac_ver()[0]} else None
+
+
+def forget_settled_update(home: Path) -> None:
+    """The app is here and in use: nothing is settled any more."""
+    with suppress(OSError):
+        (home / UPDATE_SETTLED).unlink()

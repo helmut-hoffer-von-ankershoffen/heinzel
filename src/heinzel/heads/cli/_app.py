@@ -418,7 +418,7 @@ def _reopen(error: Console, location: Path) -> None:
 
 
 def _first_start(error: Console, location: Path) -> say.Problem | None:
-    """Wait for the first start of a native app that replaced hz's Electron app; without one, the old app goes back.
+    """Wait for the first start of a native app that replaced the Electron app; without one, the old app goes back.
 
     Returns:
         What was told: that the new app did not start. None when it runs, and for every other app, which is not watched.
@@ -427,15 +427,13 @@ def _first_start(error: Console, location: Path) -> say.Problem | None:
 
     if not previous.kept():
         return None
-    if previous.started(location):
-        previous.forget()
-        return None
-    back, problem = None, say.not_put_back()
     try:
-        back = previous.put_back()
+        if previous.started(location) or (back := previous.put_back()) is None:
+            previous.forget()
+            return None
     except (HeinzelError, OSError, SubprocessError, RuntimeError, ValueError) as exc:
-        problem = getattr(exc, "problem", None) or problem
-    if back is not None:
+        problem = getattr(exc, "problem", None) or say.not_put_back()
+    else:
         problem = say.did_not_start()
         _reopen(error, back)
     for line in problem.lines():
@@ -614,8 +612,8 @@ def desktop_group(kernel: "_head_view.HeadKernel", output: Console, error: Conso
             bool,
             typer.Option(
                 "--replace",
-                help="Move a Heinzelmaennchen.app that hz app install did not install to the Trash (nothing is "
-                "deleted), then install a verified copy.",
+                help="Also replace a Heinzelmaennchen.app that hz app install did not install. It goes to the Trash "
+                "once the verified copy is here; nothing is deleted.",
             ),
         ] = False,
         yes: Annotated[

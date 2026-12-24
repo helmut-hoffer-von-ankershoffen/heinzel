@@ -15,7 +15,7 @@ from typer.testing import CliRunner
 
 from heinzel import Status, __version__
 from heinzel.heads import _desktop_installation as desktop
-from heinzel.heads import _desktop_seal
+from heinzel.heads import _desktop_previous, _desktop_seal
 from heinzel.heads import _desktop_widget as widget
 from heinzel.heads.cli import _app, _app_closing
 from heinzel.kernel._desktop_app import read_bundle
@@ -65,6 +65,7 @@ def mac(local_installation, monkeypatch, tmp_path):
 
     def opened(location):
         found.happened.append(f"open {(location / 'release').read_text()}")
+        found.open = True
 
     monkeypatch.setattr(desktop, "fetch_archive", fetched)
     monkeypatch.setattr(desktop, "_in_use", found.in_use)
@@ -78,6 +79,7 @@ def mac(local_installation, monkeypatch, tmp_path):
     monkeypatch.setattr(_desktop_seal, "require_release", found.signature)
     monkeypatch.setattr(_app, "desktop_executable", lambda _kernel: executable)
     monkeypatch.setattr(_app.time, "sleep", lambda _seconds: None)
+    monkeypatch.setattr(_desktop_previous, "STEADY_SECONDS", 0.0)
     found.bundle = bundle
     return found
 

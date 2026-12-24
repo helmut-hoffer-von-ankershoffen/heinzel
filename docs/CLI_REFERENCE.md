@@ -253,7 +253,7 @@ $ hz app install [OPTIONS]
 **Options**:
 
 * `--keep-quarantine`: Mark the app as downloaded so macOS asks once before the first open (Open Anyway in System Settings, Privacy &amp; Security).
-* `--replace`: Move a Heinzelmaennchen.app that hz app install did not install to the Trash (nothing is deleted), then install a verified copy.
+* `--replace`: Also replace a Heinzelmaennchen.app that hz app install did not install. It goes to the Trash once the verified copy is here; nothing is deleted.
 * `-y, --yes`: Forget an earlier install whose app is gone, without asking.
 * `--details`: Also print the installer&#x27;s full diagnosis (paths and internal state) when something fails.
 * `--flavor <native|electron>`: Which desktop app: native (the only one on macOS) or electron (the only one on Linux). On a Mac that still has the Electron app, native also quits it and opens the new app; without this option it follows with its update.

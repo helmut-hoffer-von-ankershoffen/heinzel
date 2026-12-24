@@ -4,7 +4,9 @@ The installer runs for real on a throwaway home. The download, the quit, `open`,
 first start are fakes; the bundles are inert files and nothing is launched.
 """
 
+import errno
 import json
+import shutil
 from pathlib import Path
 from types import SimpleNamespace
 
@@ -21,6 +23,8 @@ from heinzel.heads import _desktop_widget as widget
 from heinzel.heads.cli import _app, _app_closing
 from heinzel.kernel._desktop_app import read_bundle
 from heinzel.kernel._desktop_update_failure import desktop_update_failure
+from heinzel.services.core import _desktop_update_settled
+from heinzel.services.core._desktop_update_settled import desktop_update_settled
 from tests._desktop_app import extract_native, install_electron, make_bundle, no_native_processes
 from tests.unit.heads.desktop_installation_test import local_installation
 
@@ -98,6 +102,14 @@ def mac(local_installation, monkeypatch, tmp_path):
     monkeypatch.setattr(previous, "time", SimpleNamespace(monotonic=lambda: found.now, sleep=found.sleep))
     found.executable = executable
     return found
+
+
+def downloaded(mac, monkeypatch) -> None:
+    """The open app is the person's own copy: genuine, but without a record of hz."""
+    for name in (desktop._RECEIPT, desktop._BINDING):
+        (mac.config / name).unlink()
+    (mac.home / ".Trash").mkdir()
+    monkeypatch.setattr(desktop, "inspect_bundle", lambda _bundle: SimpleNamespace(problem=None))
 
 
 def hz_app(*arguments: str) -> tuple[int, str]:
@@ -191,6 +203,9 @@ def test_after_a_failed_start_only_a_person_or_the_next_version_tries_again(mac,
     mac.open, mac.opened_at = True, mac.now
     assert previous.started(mac.bundle) is False
     assert previous.put_back() == mac.bundle
+    settled = desktop_update_settled(mac.home, __version__)
+    assert settled is not None
+    assert "did not start" in settled.reason
     mac.crashes, mac.open = None, False
     assert desktop.install_desktop("99.0.0", mac.executable, update_only=True) == "updated"
     assert mac.native
@@ -234,6 +249,198 @@ def test_an_app_macos_has_not_registered_yet_gives_way_too(mac, monkeypatch):
     code, said = hz_app("install", "--restart")
     assert (code, mac.release, mac.happened[-1]) == (1, OLD, f"open {OLD}"), said
     assert not (mac.config / desktop._JOURNAL).exists()
+
+
+@pytest.mark.parametrize("late", [False, True])
+def test_the_old_app_comes_back_while_the_widget_of_the_new_one_still_runs(mac, monkeypatch, late):
+    """macOS keeps a widget running after its app ended: it is asked to end, and what it still uses stays."""
+    mac.crashes, asked, running = 0.0, [], {"widget": False, "late": False}
+
+    def end(bundle):
+        assert read_bundle(bundle).variant == "native"
+        asked.append(bundle)
+        running["widget"], running["late"] = False, late
+        return True
+
+    def launch(location):
+        running["widget"] = running["widget"] or mac.native
+        mac.launch(location)
+
+    monkeypatch.setattr(_app, "_launch", launch)
+    monkeypatch.setattr(widget, "in_use", lambda bundle: running["widget"] or mac.running(bundle))
+    monkeypatch.setattr(widget, "quiesce", end)
+    monkeypatch.setattr(widget, "retired_in_use", lambda *_: running["late"])
+    code, said = hz_app("install", "--restart")
+    assert (code, mac.release, mac.native, asked) == (1, OLD, False, [mac.bundle]), said
+    assert "the app you had is back" in said
+    assert mac.record()["release"] == OLD
+    if late:
+        [folder] = mac.kept()
+        assert read_bundle(folder / desktop.BUNDLE_NAME).variant == "native"
+        assert not previous.kept()
+        running["late"] = False
+        mac.open = False
+        assert desktop.uninstall_desktop() == mac.bundle  # any later command of the installer
+    assert mac.kept() == []
+    assert not (mac.config / desktop._JOURNAL).exists()
+
+
+def test_a_widget_that_does_not_end_leaves_the_old_app_kept_for_the_next_try(mac, monkeypatch):
+    mac.crashes, running = 0.0, [True]
+    monkeypatch.setattr(_desktop_seal, "inspect_bundle", lambda b: _desktop_seal.SealReport(b, None, "none", ""))
+    monkeypatch.setattr(widget, "in_use", lambda bundle: (mac.native and running[0]) or mac.running(bundle))
+    monkeypatch.setattr(widget, "quiesce", lambda _bundle: not running[0])
+    code, said = hz_app("install", "--restart")
+    assert (code, mac.native) == (1, True)
+    assert "did not start on this Mac, and the app you had could not be put back" in said
+    [folder] = mac.kept()
+    assert [item.name for item in folder.iterdir()] == ["app"]
+    running[0] = False
+    code, said = hz_app("open")
+    assert (code, mac.release, mac.open) == (1, OLD, True), said
+    assert "the app you had is back" in said
+    assert mac.kept() == []
+
+
+@pytest.mark.parametrize("arguments", [("install",), ("install", "--restart")])
+@pytest.mark.parametrize("open_", [True, False])
+def test_an_old_macos_keeps_the_electron_app_the_person_downloaded(mac, monkeypatch, arguments, open_):
+    downloaded(mac, monkeypatch)
+    mac.open = open_
+    too_old(monkeypatch)
+    code, said = hz_app(*arguments)
+    assert (code, mac.release, mac.open, mac.happened) == (1, OLD, open_, []), said
+    assert list((mac.home / ".Trash").iterdir()) == mac.kept() == []
+    assert open_ or "Nothing was changed." in said
+    assert not (mac.config / desktop._RECEIPT).exists()
+
+
+def test_a_downloaded_electron_app_is_taken_over_and_goes_to_the_trash_once_the_new_one_ran(mac, monkeypatch):
+    downloaded(mac, monkeypatch)
+    code, said = hz_app("install", "--restart")
+    assert (code, mac.happened, mac.native) == (0, ["quit", f"open {__version__}"], True), said
+    assert "the copy that was in" in said
+    [trashed] = (mac.home / ".Trash").iterdir()
+    assert (trashed / "release").read_text() == OLD
+    assert mac.kept() == []
+
+
+def test_a_downloaded_electron_app_comes_back_too(mac, monkeypatch):
+    downloaded(mac, monkeypatch)
+    mac.crashes = 0.0
+    code, said = hz_app("install", "--restart")
+    assert (code, mac.release, mac.open, mac.native) == (1, OLD, True, False)
+    assert "the app you had is back" in said
+    assert mac.record()["release"] == OLD  # hz took it over, so its next version comes by itself
+    assert list((mac.home / ".Trash").iterdir()) == mac.kept() == []
+
+
+def test_a_kept_app_the_trash_does_not_take_stays_kept(mac, monkeypatch):
+    downloaded(mac, monkeypatch)
+    (mac.home / ".Trash").rmdir()
+    assert hz_app("install", "--restart")[0] == 0
+    assert mac.native
+    assert len(mac.kept()) == 1
+    (mac.home / ".Trash").mkdir()
+    assert desktop.install_desktop(__version__, mac.executable, update_only=True) == "current"
+    assert mac.kept() == []
+    assert len(list((mac.home / ".Trash").iterdir())) == 1
+
+
+def test_a_kill_before_the_replacement_keeps_the_way_back(mac, monkeypatch):
+    def killed(*_arguments, **_options):
+        raise SystemExit
+
+    mac.open = False
+    with monkeypatch.context() as now:
+        now.setattr(previous, "set_aside", killed)
+        with pytest.raises(SystemExit):
+            desktop.install_desktop(__version__, mac.executable, update_only=True)
+    desktop.install_desktop(__version__, mac.executable, update_only=True)
+    assert mac.native
+    assert previous.kept()
+
+
+def test_an_app_that_comes_up_late_is_not_said_to_have_failed(mac, monkeypatch):
+    real = previous.put_back
+
+    def late(home=None):
+        mac.crashes, mac.open, mac.opened_at = None, True, mac.now
+        return real(home)
+
+    mac.crashes = 0.0
+    monkeypatch.setattr(previous, "put_back", late)
+    code, said = hz_app("install", "--restart")
+    assert (code, mac.native, mac.kept()) == (0, True, []), said
+    assert "did not start" not in said
+    assert desktop_update_settled(mac.home, __version__) is None
+    assert desktop_update_failure(mac.home, __version__) is None
+
+
+@pytest.mark.parametrize("place", ["the note before", "what is settled", "any copy"])
+def test_a_full_disk_leaves_an_app_that_runs(mac, monkeypatch, place):
+    def full(*_arguments, **_options):
+        raise OSError(errno.ENOSPC, "No space left on device")
+
+    if place == "any copy":
+        for name in ("copytree", "copy2", "copyfile"):
+            monkeypatch.setattr(shutil, name, full)
+    else:
+        writer = previous if place == "the note before" else _desktop_update_settled
+        monkeypatch.setattr(writer, "private_write", full)
+    mac.crashes = 0.0
+    code, said = hz_app("install", "--restart")
+    assert (code, mac.native, mac.open, mac.kept()) == (1, False, True, [])
+    if place == "the note before":
+        assert mac.happened == []  # nothing was replaced, so nobody's app was quit
+    else:
+        assert "the app you had is back" in said
+
+
+def test_an_uninstall_takes_the_kept_app_when_the_new_one_is_gone(mac):
+    mac.open = False
+    desktop.install_desktop(__version__, mac.executable, update_only=True)
+    shutil.rmtree(mac.bundle)  # the person moved it to the Trash
+    desktop.uninstall_desktop()
+    assert mac.kept() == []
+
+
+@pytest.mark.parametrize("running", [True, False])
+def test_another_hz_that_installs_the_next_version_meanwhile_ends_the_way_back(mac, running):
+    mac.open = False
+    desktop.install_desktop(__version__, mac.executable, update_only=True)
+    desktop.install_desktop("99.0.0", mac.executable)
+    assert mac.kept() == []  # it was kept for the version before
+    mac.open = running
+    if running:
+        assert previous.put_back() is None
+    else:
+        with pytest.raises(desktop.DesktopInstallationError, match="did not start"):
+            previous.put_back()
+    assert mac.release == "99.0.0"
+    assert desktop_update_settled(mac.home, "99.0.0") is None
+
+
+def test_a_note_for_another_version_puts_nothing_back(mac):
+    mac.open = False
+    desktop.install_desktop(__version__, mac.executable, update_only=True)
+    note = mac.config / previous.RECORD
+    note.write_text(note.read_text().replace(f'"trial":"{__version__}"', '"trial":"98.0.0"'))
+    with pytest.raises(desktop.DesktopInstallationError):
+        previous.put_back()
+    assert mac.native
+    assert len(mac.kept()) == 1
+
+
+def test_an_applications_folder_nobody_may_write_to_is_named_in_plain_words(mac):
+    mac.bundle.parent.chmod(0o555)
+    try:
+        code, said = hz_app("install")
+    finally:
+        mac.bundle.parent.chmod(0o755)
+    assert (code, mac.release) == (1, OLD)
+    assert "Errno" not in said
+    assert f"hz will not install into {mac.bundle.parent}" in said
 
 
 def test_an_update_of_the_native_app_is_not_watched_and_keeps_nothing(mac):

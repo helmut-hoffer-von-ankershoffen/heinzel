@@ -110,12 +110,17 @@ def not_genuine(app: Path, reason: str, *, everyone: bool) -> Problem:
 
 
 def trashed_copy(app: Path, name: str) -> str:
-    """The step row after --replace moved a foreign copy to the Trash."""
+    """The step row after a copy hz did not install was moved to the Trash."""
     return f"Moved      the copy hz did not install from {app.parent} to the Trash as {name}"
 
 
+def taken_over(app: Path) -> str:
+    """The step row after a genuine copy hz did not install was replaced."""
+    return f"Kept       the copy that was in {app.parent} until the new app runs; then it goes to the Trash"
+
+
 def trash_failed(app: Path, *, everyone: bool) -> Problem:
-    """--replace could not move the foreign copy."""
+    """Such a copy could not be moved."""
     return Problem(
         f"The {app.name} in {folder(app.parent, everyone=everyone)} could not be moved to the Trash.",
         "Move it to the Trash in Finder, then run hz app install again.",
@@ -246,16 +251,11 @@ def needs_apple_silicon() -> Problem:
     )
 
 
-def needs_macos(wanted: str, here: str) -> Problem:
-    """The native app needs a newer macOS than the Electron app it follows; the present app stays."""
-    return Problem(
-        f"The Heinzelmännchen app needs macOS {wanted} or newer, this Mac runs {here}. Nothing was changed.",
-        "Update macOS, then run hz app install. Until then, run hz ui open to use Heinzel in your browser.",
-    )
+NOT_STARTED = "The new Heinzelmännchen app did not start on this Mac."
 
 
 def did_not_start() -> Problem:
-    """The native app that replaced hz's Electron app did not start on this Mac, so the Electron app is back."""
+    """The native app that replaced the Electron app did not start on this Mac, so the Electron app is back."""
     return Problem(
         "The new Heinzelmännchen app did not start on this Mac, so the app you had is back.",
         "hz tries its next version by itself. To try this one again, run hz app install --restart.",
