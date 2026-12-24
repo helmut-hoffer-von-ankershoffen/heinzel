@@ -7,6 +7,7 @@ disk never leaves half a file.
 
 __lazy_modules__ = [
     "heinzel.modules.system.daemon._models",
+    "heinzel.modules.system.daemon._process_use",
 ]
 
 import contextvars
@@ -18,6 +19,7 @@ import os
 import subprocess
 import tempfile
 import threading
+import time
 from collections import deque
 from collections.abc import Callable, Generator, Sequence
 from contextlib import contextmanager
@@ -31,6 +33,7 @@ from pydantic import ValidationError
 
 from heinzel import HeinzelError
 from heinzel.modules.system.daemon._models import LogLine
+from heinzel.modules.system.daemon._process_use import LOOK_EVERY, Waiting, process_use
 from heinzel.services.core._error_kind import broke
 
 COMMAND_TIMEOUT = 60
@@ -79,8 +82,13 @@ def describe(exc: BaseException) -> str:
     return str(exc) if isinstance(exc, HeinzelError) else broke(exc)
 
 
+def _waited() -> float | None:
+    use = process_use(os.getpid())
+    return use.waited if use is not None else None
+
+
 def within(func: Callable[[], object], seconds: float) -> Outcome:
-    """Run `func` in a daemon thread for at most `seconds`.
+    """Run `func` in a daemon thread for at most `seconds`, not counting what this process waited for a processor.
 
     A job that overruns is abandoned, not stopped: Python can't kill a thread, so it may go on and still have side
     effects. The thread is a daemon thread so the tick process still exits; per-job subprocesses that can be killed
@@ -96,8 +104,13 @@ def within(func: Callable[[], object], seconds: float) -> Outcome:
 
     context = contextvars.copy_context()
     thread = threading.Thread(target=context.run, args=(target,), name="hz-job", daemon=True)
+    waiting = Waiting(time.monotonic())
+    ends = waiting.at + seconds
     thread.start()
-    thread.join(seconds)
+    while thread.is_alive() and (left := ends + waiting.seconds - time.monotonic()) > 0:
+        thread.join(min(left, LOOK_EVERY))
+        if thread.is_alive():
+            waiting.look(_waited(), time.monotonic())
     if thread.is_alive():
         error = f"timed out after {seconds:g}s and was abandoned; it may still be running and have side effects"
         return Outcome(error=error, abandoned=thread)

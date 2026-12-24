@@ -225,6 +225,9 @@ class Child:
     def known_mb(self) -> float:
         return 0.0
 
+    def waited_seconds(self) -> float | None:
+        return None
+
     def cpu_seconds(self) -> float | None:
         return None
 

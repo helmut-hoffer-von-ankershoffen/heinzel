@@ -26,7 +26,7 @@ from heinzel.services.core._job_start import VARIABLE, JobStart
 if TYPE_CHECKING:
     from psutil import Process
 
-    from heinzel.modules.system.daemon._scheduler import Child
+    from heinzel.modules.system.daemon._child import Child
 
 logger = logging.getLogger(__name__)
 _SAID: set[Path] = set()
@@ -47,6 +47,8 @@ class ProcessChild:
         self._tree: list[Process] | None = None
         self._known: list[Process] | None = None
         self._used: float | None = None
+        self._waits: dict[int, float] = {}
+        self._waited: float | None = None
         self._polling = False
 
     @property
@@ -142,6 +144,18 @@ class ProcessChild:
                 use = process_use(process.pid)
                 total += use.memory if use is not None else process.memory_info().rss
         return total / 1_000_000
+
+    def waited_seconds(self) -> float | None:
+        """How long the child and the descendants the last look found waited for a processor, added up since the start.
+
+        One that ended keeps what the last call counted for it. None while the system doesn't say.
+        """
+        for pid in {self._process.pid, *(process.pid for process in self._known or ())}:
+            use = process_use(pid)
+            if use is not None and use.waited is not None:
+                self._waited = (self._waited or 0.0) + max(0.0, use.waited - self._waits.get(pid, 0.0))
+                self._waits[pid] = use.waited
+        return self._waited
 
     def _look(self, *, again: bool) -> "list[Process]":
         """The child and its descendants; the CPU time takes the ones its memory was just read from.

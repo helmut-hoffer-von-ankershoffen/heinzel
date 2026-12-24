@@ -14,6 +14,11 @@ from typing import TYPE_CHECKING
 if TYPE_CHECKING:
     from collections.abc import Callable
 
+WAIT_MAX = 3600.0
+"""A run gets at most this much longer (seconds) for having waited for a processor: then it ends, whatever it does."""
+LOOK_EVERY = 15.0
+"""A process that limits its own job looks at how long it waited this often (seconds)."""
+
 _USAGE_V4 = 4
 _WORDS = 37  # `rusage_info_v4` of <sys/resource.h>: 37 fields of eight bytes, the first two a UUID
 _USER, _SYSTEM, _FOOTPRINT, _RUNNABLE = 2, 3, 9, 36
@@ -29,6 +34,32 @@ class ProcessUse:
     waited: float | None
     """Seconds since its start in which its threads were ready to run and no processor was free, added up; None if the
     system doesn't say."""
+
+
+@dataclass(slots=True)
+class Waiting:
+    """How long a run waited for a processor, counted from look to look and never more than the time that passed.
+
+    Several threads or processes that wait at once add up to more than that.
+    """
+
+    at: float
+    """When, on the monotonic clock, the last look was."""
+    total: float = 0.0
+    """What the last look said, since the process started."""
+    counted: float = 0.0
+
+    def look(self, total: float | None, now: float) -> None:
+        """Count what came since the last look; what isn't known counts nothing."""
+        passed, self.at = max(0.0, now - self.at), now
+        if total is not None:
+            self.counted += min(max(0.0, total - self.total), passed)
+            self.total = total
+
+    @property
+    def seconds(self) -> float:
+        """How much longer the run may take for it."""
+        return min(self.counted, WAIT_MAX)
 
 
 def process_use(pid: int) -> ProcessUse | None:

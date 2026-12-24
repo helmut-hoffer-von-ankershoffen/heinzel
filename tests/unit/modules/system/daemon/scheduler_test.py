@@ -60,6 +60,7 @@ class FakeChild:
         self.code: int | None = None
         self.memory: float | None = 40.0
         self.cpu: float | None = 0.0
+        self.waited: float | None = None
         self.said: bytes | None = None
         self.killed = False
         self.terminated = False
@@ -79,6 +80,9 @@ class FakeChild:
 
     def known_mb(self) -> float:
         return self.memory or 0.0
+
+    def waited_seconds(self) -> float | None:
+        return self.waited
 
     def cpu_seconds(self) -> float | None:
         return self.cpu
@@ -325,6 +329,8 @@ class Runs:
 
 HANGS, SLOW, CRASH, WORKS = (9999, 0), (120, 124), (1, 1), (10, 0)
 """Killed by the supervisor, ended by its own time limit (EXIT_TIMED_OUT), crashed, fine."""
+STOPPED = 0.8
+"""The hours after which five runs of `OFTEN` that all took too long have stopped it: it waits longer after each."""
 
 
 @pytest.fixture
@@ -358,10 +364,10 @@ def play(clocks, tmp_path):
 def test_a_job_that_a_busy_machine_stopped_runs_again_once_a_trial_finishes_in_time(play, slow):
     """However the time limit ended the runs; the child's own limit is 30 s shorter, so that is the usual way."""
     game = play(*[slow] * 6, WORKS)
-    status = game.hours(0.5)
+    status = game.hours(STOPPED)
     assert (status.quarantined, len(game.runs.started)) == (True, 5)
     stopped = game.state.last_end
-    game.hours(2)
+    game.hours(2.2)
     first, second = game.runs.started[5][0], game.runs.started[6][0]
     assert timedelta(hours=1) <= first - stopped < timedelta(hours=1, minutes=5)
     assert first + timedelta(hours=1) < second < first + timedelta(hours=1, minutes=8)  # still slow, then it worked
@@ -397,7 +403,7 @@ def test_one_crash_in_the_row_that_stopped_a_job_means_no_trial(play, outcomes):
 
 def test_a_run_too_large_ends_the_trials(play):
     game = play(HANGS)
-    game.hours(0.6)
+    game.hours(STOPPED)
     while len(game.runs.started) == 5:
         game.hours(1 / 60)
     game.runs.started[-1][2].memory = 900.0
@@ -436,7 +442,7 @@ def test_a_trial_is_one_run_also_for_a_job_that_makes_up_for_every_slot(play, sl
 
 def test_a_trial_and_the_time_of_the_next_one_are_told(play):
     game = play(HANGS)
-    status = game.hours(0.6)
+    status = game.hours(STOPPED)
     assert status.quarantined
     assert (status.trial, status.next) == (False, game.state.last_end + TRIAL_AFTER)
     rare = play(HANGS, task=replace(OFTEN, id="example:rare", schedule="0 */3 * * *"))
@@ -451,14 +457,14 @@ def test_a_trial_and_the_time_of_the_next_one_are_told(play):
 
 def test_a_clock_that_was_ahead_holds_no_trial_back(play, clocks):
     game = play(*[HANGS] * 5, WORKS)
-    game.hours(0.6)
+    game.hours(STOPPED)
     game.state.last_end = clocks.now + timedelta(days=30)
     assert game.hours(0.2).quarantined is False
 
 
 def test_a_trial_that_waits_for_admission_does_not_spin(play):
     game = play(HANGS)
-    game.hours(0.6)
+    game.hours(STOPPED)
     game.scheduler.admit = lambda: False
     game.hours(1.1)
     assert game.scheduler.queue[OFTEN.id]

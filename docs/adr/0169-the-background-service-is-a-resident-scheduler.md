@@ -55,6 +55,10 @@ isolates each run.
    descendant that grows alone is found after up to 15 s. The time limit stays exact.
    What counts is what the processes hold (amended 24 December 2026): macOS's physical footprint, on Linux RAM plus
    swap. RAM alone misses a job that grew and then sits still: a Mac short of memory moves 400 MB out within seconds.
+   The time limit doesn't count how long a run was ready and waited for a processor (amended 24 December 2026): at a
+   load of 90 a job of three seconds got 0.3 s in five minutes and was killed as if it hung. The system says how long
+   that was (`_process_use`). A run that hangs on a connection or a lock isn't ready, so it ends at its limit as
+   before, and after an hour of waiting every run does. The child's own limit counts the same way.
    Loading every plugin is half of what a run costs, so the supervisor, which has them all, tells the child of a slot
    when the job's plugin may be loaded alone: neither the job nor its module requires a capability, and its
    distribution neither needs another plugin's nor is needed by one, shares no service type and loaded without a
@@ -73,6 +77,8 @@ isolates each run.
    ledger.
 4. **Crashes.** A failed or killed run backs off from 1 s, doubling, to at most 15 min. After 5 failures in a row the
    task is quarantined until another version of hz or of the job's plugin runs, or `hz system daemon resume-job ID`.
+   A run that was ended for its memory waits a minute first, one for its time as long as its limit, at least a minute
+   (amended 24 December 2026): at once it would take the same again from a computer that is short of it.
    (Amended 22 December 2026: a task whose failures in that row were all timeouts is tried again, one run of its newest
    slot, at most once an hour. A trial that finishes in time lifts the quarantine, one that times out leaves it for the
    next trial, and one that crashes or takes too much memory ends the trials. A child ends itself when its job used up

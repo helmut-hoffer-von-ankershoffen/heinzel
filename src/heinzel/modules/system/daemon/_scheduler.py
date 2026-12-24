@@ -24,12 +24,14 @@ from collections.abc import Callable, Generator, Sequence
 from dataclasses import dataclass, field
 from datetime import datetime, timedelta, tzinfo
 from pathlib import Path
-from typing import Protocol, cast
+from typing import cast
 
 from heinzel import CatchUp
 from heinzel.kernel._logging import log_event
 from heinzel.modules.system.daemon import _nothing_due
 from heinzel.modules.system.daemon import _schedule as schedule
+from heinzel.modules.system.daemon._child import Child
+from heinzel.modules.system.daemon._process_use import Waiting
 from heinzel.modules.system.daemon._runtime import write_private
 from heinzel.modules.system.daemon._task_state import Task, TaskState, TaskStatus, iso
 from heinzel.services.core import _activity_recorder as activity
@@ -44,6 +46,11 @@ MAX_SLEEP = 30.0
 MAX_CHILDREN = 4
 """Default cap on children running at once (`daemon.max_children`)."""
 BACKOFF_FIRST = timedelta(seconds=1)
+BACKOFF_CUT_OFF = timedelta(minutes=1)
+"""The first wait after a run that was ended for its memory or its time; for its time, as long as it had, if longer.
+
+Started again at once it would take the same once more from a computer that is short of it.
+"""
 BACKOFF_MAX = timedelta(minutes=15)
 QUARANTINE_AFTER = 5
 """Failed runs in a row after which a task stops until another version of hz or its plugin, or `resume-job`."""
@@ -92,43 +99,6 @@ EXIT_TIMED_OUT = 124
 STATE_VERSION = 1
 
 
-class Child(Protocol):
-    """One running child process, as the scheduler sees it."""
-
-    @property
-    def pid(self) -> int:
-        """Its process id."""
-        ...
-
-    def poll(self) -> int | None:
-        """Its exit code once it ended, else None."""
-        ...
-
-    def terminate(self) -> None:
-        """Ask its process group to stop (SIGTERM)."""
-        ...
-
-    def kill(self) -> None:
-        """Kill its process group (SIGKILL) and reap it."""
-        ...
-
-    def rss_mb(self) -> float | None:
-        """The memory it and its descendants hold, in RAM or not, in MB; None when unknown."""
-        ...
-
-    def known_mb(self) -> float:
-        """The memory of it and the descendants the last `rss_mb` found, in MB, without looking for others."""
-        ...
-
-    def cpu_seconds(self) -> float | None:
-        """The CPU time it and its descendants used so far, in seconds; None when unknown."""
-        ...
-
-    def word(self) -> bytes | None:
-        """What it told about when something is due next, once it ended; None if nothing (`_nothing_due`)."""
-        ...
-
-
 Spawner = Callable[[str, datetime | None], Child]
 """Start a child for a task id and its slot (None for a resident task)."""
 
@@ -141,6 +111,8 @@ class Running:
     slot: datetime | None
     started: datetime
     started_monotonic: float
+    waiting: Waiting
+    """How long it waited for a processor: its time limit doesn't count that."""
     rss_mb: float | None = None
     look_at: float = 0.0
     """When, on the monotonic clock, its memory and CPU time are read next."""
@@ -523,7 +495,14 @@ class Scheduler:
         state.last_start = now
         self.running[task.id].append(  # what a quarantined task starts is its trial: `_quarantine` emptied its queue
             Running(
-                child, slot, now, mono, look_at=mono + LOOK_FIRST, trial=state.quarantined is not None, common=common
+                child,
+                slot,
+                now,
+                mono,
+                Waiting(mono),
+                look_at=mono + LOOK_FIRST,
+                trial=state.quarantined is not None,
+                common=common,
             )
         )
         log_event(logger, "daemon.child.started", task=task.id, pid=child.pid, slot=iso(slot) or "resident")
@@ -536,15 +515,18 @@ class Scheduler:
             task = by_id[task_id]
             for run in list(runs):
                 error: str | None = None
-                timed_out = False
+                timed_out, again = False, BACKOFF_FIRST
                 code = run.child.poll()
                 if code is None:
                     looked = False
+                    if mono >= self._deadline(task, run):  # what it waited since the last look may give it more time
+                        run.look_at = mono
                     with self._contained(task_id, now):
                         looked = _look(task_id, run, mono)
                     if looked and run.rss_mb is not None and run.rss_mb > self.memory_limit_mb:
                         _quietly(run.child.kill)
                         code, error = -signal.SIGKILL, f"killed: {run.rss_mb:.0f} MB above {self.memory_limit_mb:.0f}"
+                        again = BACKOFF_CUT_OFF
                     elif mono >= self._deadline(task, run):
                         _quietly(run.child.kill)
                         code, error, timed_out = -signal.SIGKILL, f"killed: ran longer than {task.timeout}", True
@@ -559,9 +541,11 @@ class Scheduler:
                     error, timed_out = f"timed out: ran longer than {task.timeout}", True
                 else:
                     error = None if code in {0, EXIT_INACTIVE} else f"exited with {code}"
+                if timed_out:
+                    again = max(BACKOFF_CUT_OFF, task.timeout)
                 runs.remove(run)  # first: whatever its bookkeeping does, it ended
                 with self._contained(task_id, now):
-                    self._ended(task_id, run, now, code, error, timed_out=timed_out)
+                    self._ended(task_id, run, now, code, error, timed_out=timed_out, again=again)
 
     def _stopped(self, task_id: str, now: datetime, code: int) -> None:
         """A planned stop: the failures counted so far neither grow nor go, and the next supervisor starts it again."""
@@ -570,13 +554,21 @@ class Scheduler:
         log_event(logger, "daemon.child.stopped", task=task_id)
 
     def _ended(  # noqa: PLR0913 - one ended run and how it ended
-        self, task_id: str, run: Running, now: datetime, code: int, error: str | None, *, timed_out: bool = False
+        self,
+        task_id: str,
+        run: Running,
+        now: datetime,
+        code: int,
+        error: str | None,
+        *,
+        timed_out: bool = False,
+        again: timedelta = BACKOFF_FIRST,
     ) -> None:
         _credit_cpu(task_id, run)
         state = self.states[task_id]
         state.last_end, state.last_exit = now, code
         if error is not None:
-            self._failed(task_id, state, now, error, timed_out=timed_out, trial=run.trial)
+            self._failed(task_id, state, now, error, timed_out=timed_out, trial=run.trial, again=again)
             return
         if state.quarantined is not None:
             if not run.trial:  # a parallel run that worked doesn't lift it, so its reason stays
@@ -608,7 +600,15 @@ class Scheduler:
         log_event(logger, "daemon.task.rests", task=task_id, until=rest.until.isoformat(), files=len(rest.files))
 
     def _failed(  # noqa: PLR0913 - one failed run and how it failed
-        self, task_id: str, state: TaskState, now: datetime, error: str, *, timed_out: bool = False, trial: bool = False
+        self,
+        task_id: str,
+        state: TaskState,
+        now: datetime,
+        error: str,
+        *,
+        timed_out: bool = False,
+        trial: bool = False,
+        again: timedelta = BACKOFF_FIRST,
     ) -> None:
         if state.quarantined is not None:
             if trial and error != SHUT_DOWN:  # one that was cut off, or an older parallel run, says nothing new
@@ -618,7 +618,7 @@ class Scheduler:
         state.failures += 1
         state.timeouts += timed_out
         state.last_error = error
-        backoff = min(BACKOFF_FIRST * 2 ** min(state.failures - 1, MAX_DOUBLINGS), BACKOFF_MAX)
+        backoff = min(again * 2 ** min(state.failures - 1, MAX_DOUBLINGS), BACKOFF_MAX)
         state.backoff_until = now + backoff
         if state.failures >= QUARANTINE_AFTER:
             state.quarantined = self._release_of(next(task for task in self.tasks if task.id == task_id))
@@ -715,10 +715,14 @@ class Scheduler:
         return max(slot, earliest)
 
     def _deadline(self, task: Task, run: Running) -> float:
-        """When, on the monotonic clock, a run has used up its time; a resident one never does."""
+        """When, on the monotonic clock, a run has used up its time; a resident one never does.
+
+        What it waited for a processor isn't its time, up to an hour: on a very busy computer a job of three seconds
+        gets a third of one in five minutes. One that hangs, on a connection or a lock, doesn't wait for a processor.
+        """
         if task.trigger == "resident":
             return math.inf
-        return run.started_monotonic + (task.timeout + self.kill_grace).total_seconds()
+        return run.started_monotonic + (task.timeout + self.kill_grace).total_seconds() + run.waiting.seconds
 
     def _sleep_for(self, now: datetime) -> float:
         """Until the next look at a child, time limit or start after `now`, the time the step planned with."""
@@ -736,10 +740,11 @@ class Scheduler:
 
 
 def _look(task_id: str, run: Running, mono: float) -> bool:
-    """Read the child's memory and CPU time if a look is due; whether it was."""
+    """Read the child's memory, CPU time and waiting if a look is due; whether it was."""
     if mono < run.look_at:
         return False
     run.rss_mb = run.child.rss_mb()
+    run.waiting.look(run.child.waited_seconds(), mono)
     _credit_cpu(task_id, run)
     run.look_every = LOOK_FIRST if run.rss_mb is None else min(run.look_every * 2, LOOK_MAX)
     run.look_at, run.check_at = mono + run.look_every, mono + CHECK_GAP
