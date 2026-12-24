@@ -57,6 +57,8 @@ class TaskState:
     last_error: str | None = None
     skipped: int = 0
     restart_at: datetime | None = None
+    passed: datetime | None = None
+    """The newest slot that went by without a run, because the job had said that nothing is due yet."""
 
     def trial_from(self, now: datetime) -> datetime | None:
         """The earliest time of the next trial, at least `now`; None when the quarantine allows none."""
@@ -97,6 +99,7 @@ class TaskState:
             "last_error": self.last_error,
             "skipped": self.skipped,
             "restart_at": iso(self.restart_at),
+            "passed": iso(self.passed),
         }
 
     @classmethod
@@ -122,6 +125,7 @@ class TaskState:
             last_error=error if isinstance(error, str) else None,
             skipped=skipped if type(skipped) is int and skipped >= 0 else 0,
             restart_at=_parse(data.get("restart_at")),
+            passed=_parse(data.get("passed")),
         )
 
 
@@ -144,6 +148,8 @@ class TaskStatus:
     quarantined_since: datetime | None = None
     trial: bool = False
     """Whether its trial run goes now; `next` is when the next one may start."""
+    passed: datetime | None = None
+    """The newest slot that went by without a run, because nothing was due."""
 
     def dump(self) -> dict[str, object]:
         """As JSON."""
@@ -161,6 +167,7 @@ class TaskStatus:
             "since": iso(self.since),
             "quarantined_since": iso(self.quarantined_since),
             "trial": self.trial,
+            "passed": iso(self.passed),
         }
 
 

@@ -7,8 +7,9 @@ from pathlib import Path
 
 import pytest
 
-from heinzel import JobInactive, Status
+from heinzel import HeinzelError, JobInactive, NothingDue, Status
 from heinzel.modules import org
+from heinzel.modules.org import _reminder_reads as reads
 from heinzel.modules.org import _reminder_service as service
 from heinzel.modules.org._steady import LastGood
 
@@ -89,6 +90,11 @@ class Notifications:
     def enabled(self, _kind) -> bool:
         return self._enabled
 
+    def switched_off(self, _kind) -> bool:
+        return self.readable and not self._enabled
+
+    readable = True
+
 
 def _remind(**given):
     return org.calendar_reminders(kernel=None, last=LastGood(None), **given)
@@ -99,7 +105,29 @@ def test_the_resident_task_waits_while_reminders_are_off(monkeypatch):
     result = org.calendar_reminders(
         kernel=None, notifications=Notifications(enabled=False), view=Served(), last=LastGood(None)
     )
-    assert isinstance(result, JobInactive)
+    assert result == NothingDue(result=JobInactive(reason="Calendar reminders are off."))  # until a setting changes
+
+
+def test_reminders_that_only_seem_off_are_looked_at_again_soon(monkeypatch):
+    """Settings that can't be read now, and an iPhone that may be registered later, change no settings file."""
+    unread = Notifications(enabled=False)
+    unread.readable = False
+    off = JobInactive(reason="Calendar reminders are off.")
+    assert org.calendar_reminders(kernel=None, notifications=unread, view=Served(), last=LastGood(None)) == off
+    monkeypatch.setenv("HZ_FEATURES", "attention_countdown")
+    phone = Notifications(enabled=False)
+    phone.countdown_push_ready = lambda: False
+    assert org.countdown_enabled()
+    assert org.calendar_reminders(kernel=None, notifications=phone, view=Served(), last=LastGood(None)) == off
+
+
+def test_unreadable_settings_never_say_that_reminders_are_off(monkeypatch):
+    def unreadable(_cls, _cwd):
+        msg = "config.toml can't be read"
+        raise HeinzelError(msg)
+
+    monkeypatch.setattr(reads.Config, "load", classmethod(unreadable))
+    assert not reads.reminders_off(Notifications(enabled=False))
 
 
 def test_the_resident_task_waits_without_a_calendar(monkeypatch):

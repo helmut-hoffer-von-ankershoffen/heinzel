@@ -5,8 +5,11 @@ import json
 import logging
 import stat
 import subprocess
+from concurrent.futures import ThreadPoolExecutor
 from datetime import datetime, timedelta
 from pathlib import Path
+from threading import Barrier
+from time import sleep
 from unittest.mock import Mock
 from zoneinfo import ZoneInfo
 
@@ -145,6 +148,79 @@ def test_expiry_and_withdrawal_stop_a_stale_claim_and_keep_the_replay_key(make, 
     clock.now += timedelta(minutes=5)
     assert restarted.due() == []
     assert restarted.deliver([pending.id], Delivery.DAEMON) == []
+
+
+def test_a_notice_is_taken_back_once_and_nothing_is_written_when_there_is_none(make, clock):
+    """The plugin hm names an ended notice for a day, so that a Mac that slept hears of it: 288 times when awake."""
+    service = make(working_hours=False)
+    told = {"route": "/plugins/hm/", "command": "hz hm home", "key": "hm:one"}
+    service.emit(NoticeKind.PLUGIN, "Waits for you", "A draft", **told)
+    path = service.store.path
+    assert service.withdraw("hm:one") is True
+    assert [(notice.popup, notice.held) for notice in service.recent()] == [(False, "withdrawn")]
+    before = (path.read_bytes(), path.stat().st_ino, path.stat().st_mtime_ns)
+    clock.now += timedelta(minutes=5)
+    assert service.withdraw("hm:one") is False
+    assert service.withdraw("hm:never-told") is False
+    assert (path.read_bytes(), path.stat().st_ino, path.stat().st_mtime_ns) == before
+    clock.now += timedelta(days=2)  # past the time in which the same key is the same notice
+    service.emit(NoticeKind.PLUGIN, "Waits again", "A draft", **told)
+    assert service.withdraw("hm:one") is True
+
+
+def test_taking_back_an_unknown_notice_keeps_those_of_a_damaged_list(make):
+    """The list is set aside while it is read: what still fits must be written back, also if nothing is taken back."""
+    service = make(working_hours=False)
+    path = service.store.path
+    assert service.withdraw("hm:never-told") is False
+    assert not path.exists()  # no list yet: nothing is written
+    service.emit_once(NoticeKind.PLUGIN, "Waits", "A draft", route="/", command="hz hm home", key="hm:one")
+    path.write_text(json.dumps(json.loads(path.read_text())["notices"]))  # its replay keys are gone
+    assert service.withdraw("hm:never-told") is False
+    assert "hm:one" in [notice.key for notice in service.recent()]
+    before = path.stat().st_ino
+    assert service.withdraw("hm:never-told") is False
+    assert path.stat().st_ino == before
+
+
+def test_many_take_the_same_notice_back_at_once_and_one_of_them_writes(make, monkeypatch):
+    from heinzel.modules.system.notify import _store
+
+    make(working_hours=False).emit(NoticeKind.PLUGIN, "Waits", "A draft", route="/", command="hz hm home", key="hm:one")
+    write, writes, start = _store._write_private, [], Barrier(6)
+
+    def slowly(path, text):
+        writes.append(path)
+        sleep(0.05)
+        write(path, text)
+
+    def take_back(_number):
+        service = make(working_hours=False)
+        start.wait()
+        return service.withdraw("hm:one")
+
+    monkeypatch.setattr(_store, "_write_private", slowly)
+    with ThreadPoolExecutor(6) as pool:
+        assert sum(pool.map(take_back, range(6))) == 1
+    assert len(writes) == 1
+
+
+def test_a_notice_that_never_pops_up_is_taken_back_too(make):
+    service = make(working_hours=False, quiet=True)
+    service.emit(NoticeKind.PLUGIN, "Waits", "A draft", route="/", command="hz hm home", key="hm:one")
+    assert [notice.popup for notice in service.recent()] == [False]
+    assert service.withdraw("hm:one") is True
+    assert [notice.held for notice in service.recent()] == ["withdrawn"]
+    assert service.withdraw("hm:one") is False
+
+
+def test_a_notice_that_was_shown_is_not_taken_back(make):
+    service = make(working_hours=False)
+    notice = service.emit(NoticeKind.PLUGIN, "Done", "A draft", route="/", command="hz hm home", key="hm:one")
+    service.deliver([notice.id], Delivery.WEB)
+    before = service.store.path.read_bytes()
+    assert service.withdraw("hm:one") is False
+    assert service.store.path.read_bytes() == before
 
 
 def test_expiring_receipts_compact_without_replaying_on_clock_rollback(make, settings, clock):
@@ -1173,6 +1249,7 @@ def test_a_store_that_cannot_be_written_logs_named_events_and_the_notice_is_drop
 
     monkeypatch.setattr(service.store, "change", broken)
     monkeypatch.setattr(service.store, "change_once", broken)
+    monkeypatch.setattr(service.store, "withdraw", broken)
     with caplog.at_level(logging.WARNING, logger="heinzel.system.notify"):
         assert draft(service) is None
         assert service.withdraw("draft:me:weekly") is False

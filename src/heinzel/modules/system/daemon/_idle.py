@@ -37,10 +37,18 @@ class Idle:
 
 def _missed(job: JobInfo, now: datetime, zone: tzinfo) -> bool:
     """Whether the first slot after the job's last run is long past; one that never ran, or can't, says nothing."""
-    if job.last_as_of is None or job.next_run is None or job.problem or job.quarantine:
+    last = _seen(job)
+    if last is None or job.next_run is None or job.problem or job.quarantine:
         return False
     every = None if job.every_seconds is None else timedelta(seconds=job.every_seconds)
-    return now - schedule.next_due(job.schedule, every, job.last_as_of, zone) >= DUE
+    return now - schedule.next_due(job.schedule, every, last, zone) >= DUE
+
+
+def _seen(job: JobInfo) -> datetime | None:
+    """The newest slot the service handled: with a run, or without one because nothing was due."""
+    if job.last_as_of is None or job.passed is None:
+        return job.last_as_of
+    return max(job.last_as_of, job.passed)
 
 
 def idle(  # noqa: PLR0913 - the jobs, the clock and what is known of the service
@@ -52,9 +60,10 @@ def idle(  # noqa: PLR0913 - the jobs, the clock and what is known of the servic
     the last one at `beat`. Without it the jobs that always run, such as the meeting reminders, don't run either.
     """
     ran = max((job.last_as_of for job in jobs if job.last_as_of is not None), default=None)
+    missed = min((seen for job in jobs if _missed(job, now, zone) and (seen := _seen(job)) is not None), default=None)
     silent = not alive and beat is not None and now - beat >= DUE and bool(jobs)
-    since = max((at for at in (ran, beat if silent else None) if at is not None), default=None)
-    if since is None or now - since < DUE or not (silent or any(_missed(job, now, zone) for job in jobs)):
+    since = max((at for at in (ran, missed, beat if silent else None) if at is not None), default=None)
+    if since is None or now - since < DUE or not (silent or missed is not None):
         return None
     minutes = int((now - since).total_seconds() // 60)
     if pending:

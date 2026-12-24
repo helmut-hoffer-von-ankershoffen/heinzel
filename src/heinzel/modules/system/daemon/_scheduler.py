@@ -28,6 +28,7 @@ from typing import Protocol, cast
 
 from heinzel import CatchUp
 from heinzel.kernel._logging import log_event
+from heinzel.modules.system.daemon import _nothing_due
 from heinzel.modules.system.daemon import _schedule as schedule
 from heinzel.modules.system.daemon._runtime import write_private
 from heinzel.modules.system.daemon._task_state import Task, TaskState, TaskStatus, iso
@@ -123,6 +124,10 @@ class Child(Protocol):
         """The CPU time it and its descendants used so far, in seconds; None when unknown."""
         ...
 
+    def word(self) -> bytes | None:
+        """What it told about when something is due next, once it ended; None if nothing (`_nothing_due`)."""
+        ...
+
 
 Spawner = Callable[[str, datetime | None], Child]
 """Start a child for a task id and its slot (None for a resident task)."""
@@ -148,6 +153,8 @@ class Running:
     """The one run with which a quarantined task may show that it finishes in time again."""
     stop_asked: bool = False
     """The supervisor's shutdown sent it SIGTERM while it ran."""
+    common: object = None
+    """The state of the settings files and of the installation as it started."""
 
     def stopped_as_asked(self, code: int) -> bool:
         """Whether this end is the one the shutdown asked for: neither a failure of the job nor proof that it works."""
@@ -175,6 +182,14 @@ class Scheduler:
     admit_resident: Callable[[], bool] = lambda: True
     """Whether a resident child may start now. Resident runs never hold `tick.lock`: they never end on their own,
     and automatic updates wait for `tick.lock` (ADR 0116); an update drains them instead."""
+    common: Callable[[], object] = lambda: None
+    """The state of what every job may read: the settings files and what is installed. A change ends every rest."""
+    roots: Sequence[Path] = ()
+    """hz's own folders: a job that says nothing is due may name only files in them."""
+    rests: dict[str, _nothing_due.Rest] = field(default_factory=lambda: cast("dict[str, _nothing_due.Rest]", {}))
+    """The tasks with nothing due for a while. Never saved: another supervisor asks every job again."""
+    asked: int = 0
+    """Goes up when every job is asked again (a pause, `resume-job`, a wake): a run from before it isn't believed."""
     memory_limit_mb: float = MEMORY_LIMIT_MB
     kill_grace: timedelta = KILL_GRACE
     states: dict[str, TaskState] = field(default_factory=dict[str, TaskState])
@@ -256,6 +271,8 @@ class Scheduler:
         """Reap ended children, kill overdue ones, start what is due; return how long to sleep (seconds)."""
         now, mono = self.clock(), self.monotonic()  # what falls due during the step is due at once after it
         self._notice_wake(now, mono)
+        if self.paused:
+            self.asked += 1
         self._reap(now, mono)
         if not self.draining and not self.paused:
             for task in self.tasks:
@@ -306,6 +323,7 @@ class Scheduler:
         if state is None:
             return False
         state.lift()
+        self.asked += 1
         self.save()
         return True
 
@@ -359,6 +377,7 @@ class Scheduler:
                     since=min((run.started for run in runs), default=None),
                     quarantined_since=state.quarantined_at,
                     trial=any(run.trial for run in runs),
+                    passed=state.passed,
                 )
             )
         return result
@@ -388,6 +407,9 @@ class Scheduler:
                 and not self.queue[task.id]
                 and (state.restart_at is None or now >= state.restart_at)
             ):
+                if self._rests(task, now):
+                    state.restart_at = now + RESIDENT_INACTIVE
+                    return
                 self.queue[task.id].append(now)
                 self.queued_at.setdefault(task.id, now)
             return
@@ -407,6 +429,12 @@ class Scheduler:
             if latest is not None and task.catch_up is CatchUp.SKIP and now - latest > SKIP_WINDOW:
                 state.last_slot, state.skipped, slots = latest, state.skipped + 1, []
                 log_event(logger, "daemon.schedule.missed", task=task.id, slot=latest.isoformat(), catch_up="skip")
+        if slots and task.catch_up is not CatchUp.ALL and self._rests(task, now):
+            state.last_slot = state.passed = slots[-1]
+        else:
+            self._enqueue(task, state, slots, now)
+
+    def _enqueue(self, task: Task, state: TaskState, slots: Sequence[datetime], now: datetime) -> None:
         for slot in slots:
             state.last_slot = slot
             busy = len(self.running[task.id]) + len(self.queue[task.id])
@@ -416,6 +444,16 @@ class Scheduler:
                 continue
             self.queue[task.id].append(slot)
             self.queued_at.setdefault(task.id, now)
+
+    def _rests(self, task: Task, now: datetime) -> bool:
+        """Whether nothing is due for `task`, as its last run said; that ends when it no longer holds."""
+        rest = self.rests.get(task.id)
+        if rest is None:
+            return False
+        if rest.holds(now, (self.asked, self.common())):
+            return True
+        del self.rests[task.id]
+        return False
 
     def _held(self, task: Task, state: TaskState, now: datetime) -> bool:
         """Whether a quarantine without a trial due, or the backoff, keeps the task from starting."""
@@ -475,14 +513,18 @@ class Scheduler:
 
     def _spawn(self, task: Task, slot: datetime | None, now: datetime, mono: float) -> None:
         state = self.states[task.id]
+        self.rests.pop(task.id, None)
         try:
+            common = self.asked, self.common()  # before the start: what changes from here on may escape the job
             child = self.spawner(task.id, slot)
         except OSError as exc:
             self._failed(task.id, state, now, f"could not start: {exc}", trial=state.quarantined is not None)
             return
         state.last_start = now
         self.running[task.id].append(  # what a quarantined task starts is its trial: `_quarantine` emptied its queue
-            Running(child, slot, now, mono, look_at=mono + LOOK_FIRST, trial=state.quarantined is not None)
+            Running(
+                child, slot, now, mono, look_at=mono + LOOK_FIRST, trial=state.quarantined is not None, common=common
+            )
         )
         log_event(logger, "daemon.child.started", task=task.id, pid=child.pid, slot=iso(slot) or "resident")
 
@@ -542,6 +584,8 @@ class Scheduler:
             log_event(logger, "daemon.task.released", task=task_id)
         state.lift()
         state.last_error = None
+        if run.slot is not None or code == EXIT_INACTIVE:
+            self._believe(task_id, run, now)
         if run.slot is None:  # a resident task: start it again, throttled
             wait = timedelta(0)
             if code == EXIT_INACTIVE:
@@ -549,6 +593,19 @@ class Scheduler:
             elif now - run.started < RESIDENT_THROTTLE:
                 wait = RESIDENT_THROTTLE
             state.restart_at = now + wait
+
+    def _believe(self, task_id: str, run: Running, now: datetime) -> None:
+        """Let the task rest if its run said that nothing is due, and all of that can be checked."""
+        word = run.child.word()
+        if word is None or self.running[task_id]:  # another run of it still goes: it may know better
+            return
+        try:
+            rest = _nothing_due.rest_from(word, task_id, (run.started, now), run.common, self.roots)
+        except (OSError, _nothing_due.OddError) as exc:
+            log_event(logger, "daemon.task.word_ignored", task=task_id, reason=broke(exc))
+            return
+        self.rests[task_id] = rest
+        log_event(logger, "daemon.task.rests", task=task_id, until=rest.until.isoformat(), files=len(rest.files))
 
     def _failed(  # noqa: PLR0913 - one failed run and how it failed
         self, task_id: str, state: TaskState, now: datetime, error: str, *, timed_out: bool = False, trial: bool = False
@@ -608,6 +665,7 @@ class Scheduler:
             if abs(drift) > WAKE_DRIFT:
                 self.wakes += 1
                 self._refused_until.clear()  # a wall-clock deadline means nothing after the clock moved
+                self.asked += 1
                 log_event(logger, "daemon.clock.wake", drift_seconds=drift.total_seconds())
         self._last_wall, self._last_monotonic = now, mono
 

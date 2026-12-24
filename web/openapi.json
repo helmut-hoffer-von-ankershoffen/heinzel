@@ -11400,6 +11400,19 @@
             "description": "The next slot; None if the schedule is invalid or the job is quarantined.",
             "title": "Next Run"
           },
+          "passed": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The newest slot that went by without a run, because the job had said that nothing is due yet.",
+            "title": "Passed"
+          },
           "problem": {
             "anyOf": [
               {
@@ -23537,6 +23550,19 @@
             "description": "Due for longer than two minutes without running.",
             "title": "Overdue",
             "type": "boolean"
+          },
+          "passed": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The newest slot that went by without a run, because nothing was due.",
+            "title": "Passed"
           },
           "quarantined": {
             "default": false,

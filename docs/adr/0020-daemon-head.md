@@ -213,6 +213,16 @@ personal part.
   job (decision 8), with `job`, `wake` (`schedule|manual`), `disposition` (`rendered|skipped|failed`), `as_of` (the
   slot), `idempotency_key`, `error` and `result`. A changed receipt or a broken chain fails its job with a message
   rather than being repaired silently; files that aren't receipts are logged and ignored.
+- What a run costs doesn't grow with the receipts (24 December 2026; before, every run of the background service read
+  and hashed all of them: about 3 s of computing time for 25,000). `<state_dir>/daemon/receipts-1.sqlite3` says how
+  many receipt files there are, which is the newest, and per job the newest receipt and the rendered keys. The
+  receipts stay the only truth and stay as they are: the index can be deleted at any time. A run lists the folder,
+  reads what is newer than the index, such as the receipts of an older version after a rollback, and its job's newest
+  receipt. Whatever doesn't fit makes it read all of them, as before, and write the index anew. While a run adds its
+  receipt no other can, so two at the same time don't break the chain. A run no longer sees damage further back in
+  its chain. For that, the first run after each start of the background service checks every receipt of every job
+  while the others wait, and so does the doctor at each look; a job found broken doesn't run until its receipts are
+  whole again. The tick, the job list and `status` still read all receipts.
 - Slots and catch-up follow decision 4. `latest` runs the newest missed slot, `all` every missed slot (at most 100
   per tick, oldest first), and `skip` only a slot that fell within the last interval, recording a missed one as
   `skipped`. A failed slot is consumed; its retries happen within the tick. A slot whose idempotency key (default

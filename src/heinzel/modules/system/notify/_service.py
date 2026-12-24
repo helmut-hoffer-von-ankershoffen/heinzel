@@ -60,6 +60,7 @@ from heinzel.modules.system.notify._channels import (
     pops_up,
     web_channel,
 )
+from heinzel.modules.system.notify._consent import Consent
 from heinzel.modules.system.notify._models import (
     Cleaned,
     Delivered,
@@ -96,7 +97,7 @@ STALE = timedelta(hours=12)
 MAX_LOG_PROBLEM = 280
 
 
-class NotifyService(DeviceActionPort):
+class NotifyService(Consent, DeviceActionPort):
     """Records notices under the policy, and shows the due ones natively when no web app shows them."""
 
     def __init__(  # noqa: PLR0913 - the seams tests replace, all but the first three defaulted
@@ -219,16 +220,6 @@ class NotifyService(DeviceActionPort):
         return self._notifier
 
     # What modules call -----------------------------------------------------------------------------------------------
-
-    def enabled(self, kind: NoticeKind) -> bool:
-        """Read current user consent; configuration failures fail closed."""
-        try:
-            self.settings = self._refresh_settings()
-            self.hours = self._refresh_hours()
-            return self.settings.wants(kind)
-        except Exception:  # noqa: BLE001 - unreadable consent cannot authorize a background read
-            logger.warning("notification settings unavailable")
-            return False
 
     def emit(  # noqa: PLR0913 - what a notice is, all by keyword
         self,
@@ -357,15 +348,9 @@ class NotifyService(DeviceActionPort):
         return recorded
 
     def withdraw(self, key: str) -> bool:
-        """Suppress pending matching notices atomically while retaining their replay keys."""
-
-        def suppress(notices: list[Notice]) -> None:
-            for index, notice in enumerate(notices):
-                if notice.key == key and notice.delivered_by is None:
-                    notices[index] = notice.model_copy(update={"popup": False, "held": "withdrawn"})
-
+        """Suppress pending matching notices atomically while retaining their replay keys; whether there was one."""
         try:
-            self.store.change(self._clock(), suppress)
+            return self.store.withdraw(self._clock(), key)
         except OSError:
             log_event(
                 _EVENTS,
@@ -375,7 +360,6 @@ class NotifyService(DeviceActionPort):
                 directory=str(self.store.directory),
             )
             return False
-        return True
 
     def forget_once(self, key: str) -> bool:
         """Remove a completed outbox receipt while preserving its display notice."""
