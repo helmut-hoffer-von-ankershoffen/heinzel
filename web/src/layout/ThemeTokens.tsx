@@ -1,12 +1,14 @@
 // Applies the selected theme (ADR 0044) as CSS custom properties on <html>, for light or dark as the page shows.
-// The default theme sets nothing: index.css is its source, so the app looks right before the list arrives.
+// The default theme sets nothing: index.css is its source, so the app looks right before the list arrives. Any other is
+// drawn from what this browser kept of it (keptTheme.ts) until hz has answered; what the answer changes fades in.
 // Its variant (ADR 0060) follows the signals; a change of variant fades over 1.5 s (`.theme-shift` in index.css), never
 // on the first paint or a switch of mode, and not at all with reduced motion.
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import type { SchemaThemeView } from "@/api/client";
 import { useThemeSignals, useThemes } from "@/api/queries";
 import { remember, themeSnapshot } from "@/splash/snapshot";
 import { splash, unreachableError } from "@/splash/store";
+import { keepTheme, readKeptTheme } from "./keptTheme";
 import { backdropCss, coloursOf, type Signals, variantOf } from "./variants";
 
 const DEFAULT = "default";
@@ -49,16 +51,23 @@ export function tokens(theme: SchemaThemeView, dark: boolean, signals: Signals =
   return Object.fromEntries([...colours, ...sized, ["--font-sans", theme.font_sans], ["--font-mono", theme.font_mono]]);
 }
 
-/** The theme in effect, once the list arrived. */
+/** The theme in effect: the one kept from the last start until the list arrived, and that very one if it is unchanged. */
 export function useSelectedTheme(): SchemaThemeView | undefined {
-  const themes = useThemes();
-  return themes.data?.themes.find((theme) => theme.name === themes.data?.selected);
+  const { data } = useThemes();
+  const [kept] = useState(readKeptTheme);
+  return useMemo(() => {
+    if (!data) return kept?.theme;
+    const selected = data.themes.find((theme) => theme.name === data.selected);
+    // The same object, so nothing is taken off and put on again: a font would blink.
+    return kept && JSON.stringify(selected) === JSON.stringify(kept.theme) ? kept.theme : selected;
+  }, [data, kept]);
 }
 
-/** The signals now, as the variants read them. */
+/** The signals now, as the variants read them; the ones kept from the last start until hz has told them. */
 export function useSignals(): Signals {
-  const signals = useThemeSignals();
-  return { daypart: signals.data?.daypart, weather: signals.data?.weather };
+  const { data } = useThemeSignals();
+  const [kept] = useState(readKeptTheme);
+  return data ? { daypart: data.daypart, weather: data.weather } : (kept?.signals ?? {});
 }
 
 const SHIFT = "theme-shift";
@@ -68,16 +77,21 @@ export function ThemeTokens() {
   const themes = useThemes();
   const dark = useDark();
   const signals = useSignals();
-  const known = useThemeSignals().data !== undefined;
-  const selected = themes.data?.themes.find((theme) => theme.name === themes.data?.selected);
+  const [kept] = useState(readKeptTheme);
+  const known = useThemeSignals().data !== undefined || kept !== null;
+  const selected = useSelectedTheme();
+  const answered = themes.data !== undefined;
   // Until the signals first arrive there is no variant to fade from: the first one applies at once.
   const variant = selected && known ? `${selected.name}:${variantOf(selected, signals)}` : "";
-  const shown = useRef(variant);
-  // A new variant of the same theme fades in; a new theme or mode switches at once.
+  const shown = useRef({ selected, variant, answered });
+  // A new variant of the same theme fades in, and so does what hz answers differently from the theme kept for this
+  // start: somebody may be reading by then. A theme or mode the person picks switches at once.
   useEffect(() => {
     const before = shown.current;
-    shown.current = variant;
-    if (!before || before === variant || before.split(":")[0] !== variant.split(":")[0]) return;
+    shown.current = { selected, variant, answered };
+    const corrected = before.selected !== undefined && before.selected !== selected && !before.answered && answered;
+    const shifted = before.variant !== variant && before.variant.split(":")[0] === variant.split(":")[0];
+    if (!corrected && !(before.variant && shifted)) return;
     const html = document.documentElement;
     html.classList.add(SHIFT);
     const timer = window.setTimeout(() => html.classList.remove(SHIFT), SHIFT_MS);
@@ -85,7 +99,7 @@ export function ThemeTokens() {
       window.clearTimeout(timer);
       html.classList.remove(SHIFT);
     };
-  }, [variant]);
+  }, [selected, variant, answered]);
   const { daypart, weather } = signals;
   useEffect(() => {
     const root = document.documentElement;
@@ -113,10 +127,14 @@ export function ThemeTokens() {
   }, [selected, dark, daypart, weather]);
   // Applied (or nothing to apply): the splash may go, and the next start paints this theme before React loads.
   // A list hz couldn't be reached for isn't settled: the splash waits for hz, then for the list read again.
-  const settled = themes.isSuccess || (themes.isError && !unreachableError(themes.error));
+  // The theme kept from the last start is on the page already, whatever hz will answer.
+  const settled = kept !== null || themes.isSuccess || (themes.isError && !unreachableError(themes.error));
   useEffect(() => {
-    if (themes.isSuccess) remember(themeSnapshot(selected));
+    if (themes.isSuccess) {
+      remember(themeSnapshot(selected));
+      keepTheme(selected && { theme: selected, signals: { daypart, weather } });
+    }
     if (settled) splash.send({ type: "themed" });
-  }, [settled, themes.isSuccess, selected]);
+  }, [settled, themes.isSuccess, selected, daypart, weather]);
   return null;
 }

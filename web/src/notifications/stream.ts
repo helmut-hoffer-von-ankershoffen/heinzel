@@ -59,6 +59,7 @@ export async function follow(
   },
 ): Promise<void> {
   let delay = 1_000;
+  let opened = false;
   while (!signal.aborted) {
     try {
       const url = `${window.location.origin}/api/system/notify/stream${popups ? "?popups=true" : ""}`;
@@ -68,6 +69,10 @@ export async function follow(
       if (response.status === 401 || response.status === 403) return lost(); // a stale token: the screens say what to do
       if (unreachableError({ status: response.status })) splash.send({ type: "suspect" }); // a proxy without hz
       if (response.ok && response.body) {
+        // Open once more: hz ends the stream when it stops, and one that is back within a second fails no call. The
+        // splash asks which hz it is.
+        if (opened) splash.send({ type: "suspect" });
+        opened = true;
         delay = 1_000;
         const reader = response.body.pipeThrough(new TextDecoderStream()).getReader();
         let buffer = "";
