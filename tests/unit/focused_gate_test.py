@@ -897,6 +897,7 @@ def test_selector_output_is_read_strictly(focused_gate):
         selector_log({key: value for key, value in SELECTED.items() if key != "plugins"}).encode(),
         selector_log(SELECTED).replace("core=true", "core=maybe").encode(),
         selector_log({**SELECTED, "homepage_only": False}).encode(),
+        selector_log({**SELECTED, "mac_affected": False}).encode(),
         selector_log(homepage).replace("homepage_only=true", "homepage_only=maybe").encode(),
     ):
         with pytest.raises(focused_gate.CandidateError, match="selector output"):
@@ -1033,6 +1034,23 @@ def test_selected_inventory_matches_a_real_path_selected_run(focused_gate):
     assert inventory["Coverage floor"] == inventory["Sonar ratings"] == "success"
 
 
+def test_the_second_mac_test_job_belongs_to_the_whole_mac_suite_only(focused_gate):
+    """ci.yml's macos-units runs beside macos-tests, except on a pull request whose Mac run is focused."""
+    tests, units = "macOS tests", "macOS unit and integration tests"
+    whole = focused_gate.selected_pr_inventory(SELECTED)
+    assert (whole[tests], whole[units]) == ("success", "success")
+    focused = {**SELECTED, "mac_affected": True}
+    assert focused_gate.selector_output(selector_log(focused).encode()) == focused
+    inventory = focused_gate.selected_pr_inventory(focused)
+    assert (inventory[tests], inventory[units]) == ("success", "skipped")
+    native = focused_gate.selected_pr_inventory({**SELECTED, "upgrade": False})  # the macOS-only tests alone
+    assert (native[tests], native[units]) == ("success", "skipped")
+    site = focused_gate.selected_pr_inventory({**SELECTED, "site_only": True})
+    assert (site[tests], site[units]) == ("skipped", "skipped")
+    with pytest.raises(focused_gate.CandidateError, match="full matrix"):
+        focused_gate.selected_pr_inventory({**SELECTED, "notifier": True, "full_matrix": True, "mac_affected": True})
+
+
 def test_selected_inventory_follows_each_selector(focused_gate):
     site = focused_gate.selected_pr_inventory({**SELECTED, "site_only": True, "notifier": False, "contracts": False})
     assert site["Site tests"] == "success"
@@ -1087,6 +1105,7 @@ def test_selected_inventory_follows_each_selector(focused_gate):
         "unselected",
         "skipped-upgrade",
         "missing-macos-unit",
+        "missing-macos-tests",
         "missing-macos-integration",
     ],
 )
@@ -1102,7 +1121,8 @@ def test_full_pr_inventory_binds_existing_checkout_without_a_focused_plan(focuse
     ]
     omissions = {
         "missing": jobs[-1]["name"],
-        "missing-macos-unit": "macOS tests",
+        "missing-macos-unit": "macOS unit and integration tests",
+        "missing-macos-tests": "macOS tests",
         "missing-macos-integration": "macOS apps and CLI end-to-end",
     }
     if defect in omissions:

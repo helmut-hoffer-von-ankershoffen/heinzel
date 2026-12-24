@@ -672,10 +672,12 @@ def selector_output(log: bytes) -> dict[str, bool]:
         and all(value in (b"true", b"false") for _, value in found)
         and keys >= SELECTOR_KEYS
         and keys
-        <= SELECTOR_KEYS | {"homepage_only", "upgrade", "apple_only", "full_matrix", "apple_build", "plugins_browser"}
+        <= SELECTOR_KEYS
+        | {"homepage_only", "upgrade", "apple_only", "full_matrix", "apple_build", "plugins_browser", "mac_affected"}
         and values.get("homepage_only", True)
         and values.get("apple_only", True)
         and values.get("plugins_browser", True)
+        and values.get("mac_affected", True)
         and values.get("full_matrix", True),
         "missing or ambiguous selector output",
     )
@@ -690,7 +692,7 @@ def full_matrix(selected: dict[str, bool]) -> bool:
     """
     if not selected.get("full_matrix", False):
         return False
-    narrowed = ("site_only", "surface_only", "homepage_only", "apple_only")
+    narrowed = ("site_only", "surface_only", "homepage_only", "apple_only", "mac_affected")
     require(
         all(selected[key] for key in ("core", "macos_full", "notifier", "contracts", "electron"))
         and not any(selected.get(key, False) for key in narrowed)
@@ -755,6 +757,7 @@ def selected_pr_inventory(selected: dict[str, bool]) -> dict[str, str]:
         "Performance tests": tested,
         "Plugin template": full and not site and not apple,
         "macOS tests": full and ((tested and upgrade) or mac_specific),
+        "macOS unit and integration tests": tested and upgrade and not selected.get("mac_affected", False),
         "macOS web end-to-end": False,  # main, the nightly and candidates only
         "macOS supervised and web end-to-end": False,  # the same
         "macOS apps and CLI end-to-end": full and (mac_apple or selected["notifier"]),
@@ -928,9 +931,12 @@ _NOTIFIER_BUILD_STEPS = {
     "Check the wheel ships Heinzel Notifier",
 }
 _RECOVERY_STEPS = {
-    "macOS tests": {
+    "macOS unit and integration tests": {
         "Unit tests (4 workers, stop at the first failure)",
-        "Integration tests, sessions 1 to 4 (4 workers, stop at the first failure)",
+        "Integration tests, sessions 2 and 4 (4 workers, stop at the first failure)",
+    },
+    "macOS tests": {
+        "Integration tests, sessions 1 and 3 (4 workers, stop at the first failure)",
         "Tests that only exercise macOS behaviour (marker macos_specific)",
     },
     "macOS web end-to-end": {"Install browser runtimes and host dependencies"}

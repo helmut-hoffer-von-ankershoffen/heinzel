@@ -1,0 +1,183 @@
+"""The Mac's unit, integration and macOS-only tests run in two jobs side by side; each session once, each required.
+
+In one job they were the tail of every merge and every release candidate (24 December 2026: 23 minutes, the next longest
+job 12). Split, no session may run twice, get lost or become optional.
+"""
+
+import json
+import os
+import re
+import shlex
+import subprocess
+from pathlib import Path
+
+import pytest
+import yaml
+
+from heinzel.testing import scaled
+from tests import integration_lanes
+from tests._make import printed
+
+pytestmark = pytest.mark.unit
+
+REPO = Path(__file__).resolve().parents[2]
+JOBS = yaml.safe_load((REPO / ".github/workflows/ci.yml").read_text(encoding="utf-8"))["jobs"]
+OLD, NEW = "macos-tests", "macos-units"
+SELECTED = "Selected unit and integration tests (focused pull request run)"
+ALL_LANES = list(range(1, integration_lanes.INTEGRATION_LANES + 1))
+COMPLETE = "Require the complete direct CI workload"
+ANY_FAILED = "Fail if any required job failed, naming each with its verdict"
+
+
+def _sessions(job: str) -> list[str]:
+    """What the job's `make test-parallel` steps really start: each pytest command, by its level and lane."""
+    found = []
+    for step in JOBS[job]["steps"]:
+        if step.get("run") != "make test-parallel":
+            continue
+        given = [f"{k}={v}" for k, v in step["env"].items() if k.startswith(("TEST_", "INTEGRATION_", "UNIT_"))]
+        for command in re.findall(r"uv run (pytest [^\"]+)", printed("-n", "test-parallel", *given)):
+            words = shlex.split(command)
+            level = words[words.index("-m") + 1]
+            cut = sorted(word for word in words if word.startswith(("--integration-", "--unit-")))
+            found.append(" ".join([level, *cut]))
+    return found
+
+
+def _lane(number: int) -> str:
+    return f"(integration) and not perf --integration-half={number} --integration-shards={len(ALL_LANES)}"
+
+
+def test_every_session_runs_exactly_once_on_the_mac():
+    ran = [session for job in JOBS if job.startswith("macos-") for session in _sessions(job)]
+    assert sorted(ran) == sorted(["(unit) and not perf", *map(_lane, ALL_LANES)])
+    serial = [j for j, job in JOBS.items() for s in job["steps"] if s.get("run") == "make test-macos-specific"]
+    assert serial == [OLD]
+
+
+def test_the_longest_and_the_macos_only_session_are_in_different_jobs():
+    assert _sessions(NEW) == ["(unit) and not perf", _lane(2), _lane(4)]
+    assert _sessions(OLD) == [_lane(1), _lane(3)]
+
+
+def test_the_measured_sessions_are_the_ones_each_job_runs():
+    import tomllib
+
+    measured = tomllib.loads((REPO / "tests/fixtures/ci/macos_sessions.toml").read_text(encoding="utf-8"))["job"]
+    names = {job["workflow_job"]: [session["name"] for session in job["sessions"]] for job in measured.values()}
+    assert names[NEW] == ["unit", "integration-2", "integration-4"]
+    assert names[OLD] == ["integration-1", "integration-3", "macos"]
+    assert {JOBS[job["workflow_job"]]["name"] for job in measured.values()} == set(measured)
+
+
+def test_a_pull_requests_selected_tests_run_in_one_job_only():
+    assert [j for j, job in JOBS.items() for s in job["steps"] if s.get("name") == SELECTED] == [OLD]
+    assert "&& needs.changes.outputs.mac_affected != 'true')" in JOBS[NEW]["if"]
+    [step] = [step for step in JOBS[OLD]["steps"] if step.get("name") == SELECTED]
+    assert step["if"].endswith("env.MAC_PYTHON == 'true' && needs.changes.outputs.mac_affected == 'true' }}")
+    # Whenever the whole suite runs, both jobs run it: the same condition, but for the focused run.
+    python = JOBS[OLD]["env"]["MAC_PYTHON"].removeprefix("${{ ").removesuffix(" }}")
+    assert f"({python} && needs.changes.outputs.mac_affected != 'true')" in JOBS[NEW]["if"]
+    assert f"({python} || " in JOBS[OLD]["if"]
+
+
+def test_the_new_job_is_set_up_like_the_old_one_and_waits_for_no_mac_job():
+    old, new = JOBS[OLD], JOBS[NEW]
+    assert new["needs"] == old["needs"] == "changes"
+    assert new["runs-on"] == old["runs-on"]  # the same trust rule: fork pull requests stay off the VMs
+    assert new["permissions"] == old["permissions"] == {"contents": "read"}
+    assert new["env"]["HZ_TEST_TIMEOUT_SCALE"] == old["env"]["HZ_TEST_TIMEOUT_SCALE"]
+    assert "continue-on-error" not in new
+    prepared = [step.get("name") for step in old["steps"]].index(
+        "Prepare the Debug Mac app outside the timed integration sessions"
+    )
+    for mine, its in zip(new["steps"][: prepared + 1], old["steps"][: prepared + 1], strict=True):
+        assert {key: value for key, value in its.items() if key != "id" or value == "deps"} == mine
+    for step in new["steps"][prepared + 1 :]:
+        assert "continue-on-error" not in step
+        assert step["if"] == "${{ !cancelled() && steps.deps.outcome == 'success' }}"  # a red session hides none
+
+
+@pytest.fixture
+def no_github(tmp_path, monkeypatch):
+    """A `gh` that knows no job: CI OK then has only the results themselves."""
+    gh = tmp_path / "gh"
+    gh.write_text("#!/bin/sh\n")
+    gh.chmod(0o700)
+    monkeypatch.setenv("PATH", f"{tmp_path}{os.pathsep}{os.environ['PATH']}")
+
+
+def _ci_ok(step_name: str, results: dict[str, str], **env: str) -> tuple[int, str]:
+    """One step of CI OK on these results; every job not named passed."""
+    [step] = [step for step in JOBS["ci-ok"]["steps"] if step.get("name") == step_name]
+    needs = {name: {"result": results.get(name, "success"), "outputs": {}} for name in JOBS["ci-ok"]["needs"]}
+    joined = " ".join(need["result"] for need in needs.values())
+    given = {"NEEDS": json.dumps(needs), "RESULTS": joined if step_name == ANY_FAILED else json.dumps(needs)}
+    done = subprocess.run(
+        ["bash", "-e", "-c", step["run"]],
+        env={"PATH": os.environ["PATH"], "GH_TOKEN": "", "JOBS_API": "x", "ANNOTATIONS_API": "x", **given, **env},
+        capture_output=True,
+        text=True,
+        check=False,
+        timeout=scaled(30),
+    )
+    return done.returncode, done.stdout
+
+
+MAIN = {"EVENT": "workflow_dispatch", "LANE": "macos", "CORE": "true"}
+CANDIDATE = {"EVENT": "pull_request", "FULL_RELEASE": "true", "FULL_MATRIX": "true", "HEAD_REF": "release/v0.9.99rc1"}
+ORDINARY = {"EVENT": "pull_request", "FULL_RELEASE": "false", "FULL_MATRIX": "false", "HEAD_REF": "fix/x"}
+FULL_RUNS = pytest.mark.parametrize("env", [MAIN, CANDIDATE, ORDINARY], ids=["main", "candidate", "pull-request"])
+
+
+@FULL_RUNS
+@pytest.mark.parametrize("job", [OLD, NEW])
+@pytest.mark.parametrize("result", ["skipped", "failure", "cancelled"])
+def test_ci_ok_is_red_when_either_job_did_not_pass(env, job, result):
+    assert _ci_ok(COMPLETE, {}, **env)[0] == 0
+    code, out = _ci_ok(COMPLETE, {job: result}, **env)
+    assert code != 0
+    assert f"Required full CI job did not pass: {job}\n" in out
+
+
+@pytest.mark.usefixtures("no_github")
+@pytest.mark.parametrize("result", ["failure", "cancelled"])
+def test_ci_ok_names_the_new_job_that_failed(result):
+    code, out = _ci_ok(ANY_FAILED, {NEW: result})
+    assert code != 0
+    assert f"Required job {NEW} ended with {result}" in out
+
+
+@pytest.mark.parametrize(
+    ("answer", "required"),
+    [
+        ({"UPGRADE": "true", "MAC_AFFECTED": "true"}, False),  # the selected tests run in the other job
+        ({"UPGRADE": "true", "MAC_AFFECTED": "false"}, True),
+        ({"UPGRADE": "true", "MAC_AFFECTED": ""}, True),  # no answer is the whole suite
+        ({"UPGRADE": "false", "MAC_AFFECTED": "false"}, False),
+    ],
+)
+def test_an_ordinary_pull_request_needs_the_new_job_only_for_the_whole_mac_suite(answer, required):
+    assert (_ci_ok(COMPLETE, {NEW: "skipped"}, **ORDINARY, **answer)[0] != 0) is required
+    assert _ci_ok(COMPLETE, {OLD: "skipped"}, **ORDINARY, MACOS_FULL="true", **answer)[0] != 0
+    [complete] = [step for step in JOBS["ci-ok"]["steps"] if step.get("name") == COMPLETE]
+    assert complete["env"]["MAC_AFFECTED"] == "${{ needs.changes.outputs.mac_affected }}"  # what the job's `if` reads
+
+
+@pytest.mark.parametrize("env", [MAIN, CANDIDATE], ids=["main", "candidate"])
+def test_a_focused_answer_excuses_nothing_on_main_or_a_candidate(env):
+    assert _ci_ok(COMPLETE, {NEW: "skipped"}, **env, MAC_AFFECTED="true", UPGRADE="false")[0] != 0
+
+
+def test_the_release_policies_require_both_jobs_and_their_sessions():
+    names = [JOBS[job]["name"] for job in (OLD, NEW)]
+    release = json.loads((REPO / "scripts/release_policy.json").read_text(encoding="utf-8"))
+    assert all(set(names) <= set(jobs["success"]) for jobs in release["expected_jobs"].values())
+    assert set(names) <= set(release["focused_base_macos_jobs"])
+    schedule = json.loads((REPO / "scripts/main_schedule_policy.json").read_text(encoding="utf-8"))
+    for job in (OLD, NEW):
+        name = JOBS[job]["name"]
+        assert schedule["job_ids"][name] == job
+        steps = [step["name"] for step in JOBS[job]["steps"] if step.get("run") == "make test-parallel"]
+        assert steps
+        assert set(steps) <= set(schedule["required_jobs"][name])

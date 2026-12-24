@@ -480,6 +480,7 @@ def test_an_ordinary_pr_selects_upgrade_and_macos_cells(ci_selection, path):
     assert _evaluate_if(jobs["test"]["if"], "pull_request", outputs)
     assert _evaluate_if(jobs["upgrade"]["if"], "pull_request", outputs) == selected
     assert _mac_flag("macos-tests", "MAC_PYTHON", "pull_request", outputs) is selected
+    assert _mac_runs("macos-units", "pull_request", outputs) is selected
     matrix = jobs["test"]["strategy"]["matrix"]
     assert matrix["os"] == ["ubuntu-24.04"]
     assert matrix["levels"] == ["unit-1", "unit-2", "integration-1", "integration-2", "integration-3", "integration-4"]
