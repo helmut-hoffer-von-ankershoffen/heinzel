@@ -1,4 +1,4 @@
-import type { SchemaUpdatePlan, SchemaUpdateResult } from "@/api/client";
+import { fetchWorkspace, type SchemaUpdatePlan, type SchemaUpdateResult } from "@/api/client";
 import { stream } from "@/api/stream";
 import { token } from "@/api/token";
 import {
@@ -80,7 +80,7 @@ export interface UpdateTransport {
 }
 
 async function read<T>(path: string, signal: AbortSignal): Promise<T> {
-  const response = await fetch(
+  const response = await fetchWorkspace(
     new Request(new URL(`/api${path}`, window.location.origin), {
       cache: "no-store",
       signal,
