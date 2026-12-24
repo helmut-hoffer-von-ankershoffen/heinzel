@@ -65,6 +65,9 @@ class Child:
     def known_mb(self) -> float:
         return 12.5
 
+    def waited_seconds(self) -> float | None:
+        return None
+
     def cpu_seconds(self) -> float | None:
         return None
 

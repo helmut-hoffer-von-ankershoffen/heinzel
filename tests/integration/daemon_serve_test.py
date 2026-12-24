@@ -28,9 +28,9 @@ def kernel(make_kernel, settings, calls):
         """Run every minute."""
         calls.append("minutely")
 
-    # This test isolates the example job from unrelated background jobs. Both built-in jobs can be due depending on
-    # when the integration suite starts: system.state every 15 minutes and heinzel:prune once a day.
-    quiet = settings.model_copy(update={"disabled_modules": frozenset({"system.state", "heinzel"})})
+    # This test isolates the example job from unrelated background jobs. The built-in jobs can be due depending on when
+    # the integration suite starts: system.notify every 5 minutes, system.state every 15 and heinzel:prune once a day.
+    quiet = settings.model_copy(update={"disabled_modules": frozenset({"system.state", "system.notify", "heinzel"})})
     return make_kernel(builtins=True, settings_=quiet, example=module)
 
 

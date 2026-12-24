@@ -8,6 +8,11 @@ from pathlib import Path
 RECEIPT = Path("reports/acceptance/result.json")
 
 
+def ways(github):
+    """How hz asked GitHub: a shard's own way, or each shard's in a receipt of all of them."""
+    return github.get("way") or "; ".join(f"{shard} {way}" for shard, way in github.items()) or "not recorded"
+
+
 def summarize(result):
     """The verdict, what the run was, and one line per case."""
     if result.get("schema") == "acceptance-sharding-study/v1":
@@ -23,6 +28,8 @@ def summarize(result):
         "",
         f"**Verdict: {result.get('verdict')}** (mode `{result.get('mode')}`, public path proof: "
         f"{result.get('public_path_proof')}, expectation supplied: {result.get('expectation_supplied')})",
+        "",
+        f"GitHub was asked: {ways(result.get('github', {}))}.",
         "",
         "| Case | Status | Seconds | First problem |",
         "| --- | --- | --- | --- |",

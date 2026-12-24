@@ -1564,20 +1564,16 @@ def test_release_quota_reset_beyond_the_15_minute_cap_refuses_at_once_naming_the
         harness.verify_release_lookup_readiness("0.9.66", 901)
 
 
-def test_acceptance_shards_get_no_token_and_only_read_contents():
-    """The updater's lookup is anonymous by design, so no harness step is handed GITHUB_TOKEN or any secret."""
+def test_acceptance_shards_get_no_secret_and_only_read_contents():
+    """Who holds the job's own read-only token is in acceptance_github_test.py."""
     import yaml
 
     text = (Path(__file__).resolve().parents[2] / ".github/workflows/acceptance.yml").read_text()
     workflow = yaml.safe_load(text)
     assert "secrets." not in text
-    assert "GITHUB_TOKEN" not in text
-    assert "github.token" not in text
+    assert "GITHUB_TOKEN" not in text  # hz would read it itself, and with hz each plugin
     for name in ("shard", "second-host"):
-        job = workflow["jobs"][name]
-        assert job["permissions"] == {"contents": "read"}
-        for step in job["steps"]:
-            assert "GH_TOKEN" not in json.dumps(step)
+        assert workflow["jobs"][name]["permissions"] == {"contents": "read"}
 
 
 @pytest.mark.parametrize(("mode", "waits"), [("published", True), ("candidate", False)])

@@ -48,11 +48,19 @@ isolates each run.
    `Restart=always`, `KillMode=mixed`, `TimeoutStopSec=90`, `MemoryMax=768M`; the timer stays as a watchdog that starts
    a stopped service at login and every five minutes. One supervisor per profile holds `supervisor.lock`.
 2. **Runs are children.** The supervisor never runs job code. Each run is `hz system daemon run-job ID --slot ISO` in
-   its own process group at Nice 10. A timeout kills the group; a child over 512 MB RSS is killed and recorded.
+   its own process group at Nice 10. A timeout kills the group; a child that holds over 512 MB is killed and recorded.
    The memory of the child and its known descendants is read every second, so one of them over the limit is killed
    within about 2 s. Looking for new descendants lists every process, so that happens 1 s after the start and then after
    twice as long each time, at most 15 s, and at once when the known ones grew by a quarter of the limit: a new
    descendant that grows alone is found after up to 15 s. The time limit stays exact.
+   What counts is what the processes hold (amended 24 December 2026): macOS's physical footprint, on Linux RAM plus
+   swap. RAM alone misses a job that grew and then sits still: a Mac short of memory moves 400 MB out within seconds.
+   The time limit doesn't count how long a run was ready and waited for a processor (amended 24 December 2026): at a
+   load of 90 a job of three seconds got 0.3 s in five minutes and was killed as if it hung. The system says how long
+   that was (`_process_use`), but adds a stretch only when it ends, and a run that gets no processor at all has none
+   that ends. So a process that is ready at two looks and had no turn in between counts as waiting for all that time.
+   A run that hangs on a connection or a lock isn't ready, so it ends at its limit as before, and after an hour of
+   waiting every run does. The child's own limit counts the same way, also for the programs the job started.
    Loading every plugin is half of what a run costs, so the supervisor, which has them all, tells the child of a slot
    when the job's plugin may be loaded alone: neither the job nor its module requires a capability, and its
    distribution neither needs another plugin's nor is needed by one, shares no service type and loaded without a
@@ -71,6 +79,8 @@ isolates each run.
    ledger.
 4. **Crashes.** A failed or killed run backs off from 1 s, doubling, to at most 15 min. After 5 failures in a row the
    task is quarantined until another version of hz or of the job's plugin runs, or `hz system daemon resume-job ID`.
+   A run that was ended for its memory waits a minute first, one for its time as long as its limit, at least a minute
+   (amended 24 December 2026): at once it would take the same again from a computer that is short of it.
    (Amended 22 December 2026: a task whose failures in that row were all timeouts is tried again, one run of its newest
    slot, at most once an hour. A trial that finishes in time lifts the quarantine, one that times out leaves it for the
    next trial, and one that crashes or takes too much memory ends the trials. A child ends itself when its job used up
@@ -80,6 +90,12 @@ isolates each run.
 5. **Loop.** The supervisor sleeps until the next due slot, look at a child or time limit, at most 30 s, and writes
    `heartbeat.json` every loop. The end of a child (SIGCHLD) or a stop signal ends the sleep at once,
    and so do pause, resume and `resume-job`, which send the supervisor a SIGCHLD.
+   A pause starts nothing and asks the resident tasks to stop, as a drain does (amended 24 December 2026): they never
+   end by themselves, so meeting reminders popped up for up to five minutes after it. One still there after 60 s is
+   killed; neither counts as a failure. A run at a slot that is under way finishes. After the resume each resident task
+   starts again and each other task runs its newest missed slot, as `catch_up` says. Of the notices that the app or a
+   command recorded meanwhile the newest pops up and says how many more are in the list.
+   One that ends or resolves by itself isn't gathered: nobody might see it, and with it none of the others.
    A wall clock that moved further than the monotonic clock is logged as a wake from sleep; slots are wall-clock, so
    missed ones follow `catch_up`.
 6. **Update handover.** SIGTERM drains: no new runs, running children get 60 s, then are killed, and the supervisor
@@ -104,6 +120,7 @@ isolates each run.
    consent and maintenance locks. The task removes the profile's 0126 unit only when it runs itself (so the resident
    service owns the profile) and only if that unit is byte-identical to what Heinzel wrote; a changed one is kept and
    reported. Without the resident service, the 0126 unit keeps working.
+   What a tick ended with, showing the notices that wait, is the job `system.notify:notices` (0043).
 10. **Nothing due (added 24 December 2026).** Nearly all of a run's cost is its start. A job may answer `NothingDue`:
     when something is due next, and which of hz's own files could make that earlier. Its slots then go by without a
     run, counted as `passed` in the heartbeat, so the doctor doesn't take them for a standstill. The child tells it

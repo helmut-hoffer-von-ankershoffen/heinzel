@@ -18,7 +18,66 @@ die() { echo "error: $*" >&2; exit 1; }
 
 [[ "${INTRO:-}" =~ [^[:space:]] ]] || die 'INTRO is required: summarize what changed for users, e.g. make release INTRO="Clearer settings and improved search."'
 work="$(mktemp -d)"
-trap 'rm -rf "$work"' EXIT
+reading="" # the process group of a git that reads from the remote right now
+stop_reading() {
+  [[ -z "$reading" ]] || kill "-$1" -- "-$reading" 2>/dev/null || true
+}
+trap 'stop_reading TERM; rm -rf "$work"' EXIT
+
+# How git and ssh say a clear no, which stops no release: there is no such remote, or no access to it, so nothing could be
+# published there either. "Permission denied" alone is none: git says it of a file in this clone too.
+no='does not appear to be a git repository|repository (.* )?not found|permission denied \(|authentication failed for'
+no+='|could not read (username|password) for|host key verification failed'
+
+# Whether the read that ended with $1 was answered: the tags came, or a clear no. Exit 1 without an error is a tag that
+# differs here: --quiet hides its line, and all others came.
+answered() {
+  (($1 == 0)) || grep -qiE "$no" "$work/said" || { (($1 == 1)) && ! grep -qE '^(error|fatal):' "$work/said"; }
+}
+
+# Run a git command that only reads from the remote, three times at most until it is answered. Everything that is no known
+# answer is asked again: a broken connection, a lock that a stopped git left. An answer takes seconds, so only the last try
+# gets long; macOS has no `timeout`. A try is a process group of its own, so that its ssh ends with it, and it is asked to
+# end before it is killed, so that git removes its lock files. With no answer at all this script ends with 75 (wait, as
+# release_cut.py), which is right only while nothing has been changed.
+read_remote() {
+  local limit end status said=""
+  [[ ! -t 2 ]] || echo "asking the remote for its tags; Ctrl-C ends it, and nothing has been changed yet" >&2
+  for limit in 40 40 300; do
+    [[ -z "$said" ]] || sleep 2
+    status=0
+    if [[ -t 2 ]]; then # a person: ssh may ask for a passphrase, which only the foreground can, and takes no limit
+      LC_ALL=C git "$@" 2>"$work/said" || status=$?
+    else
+      set -m
+      LC_ALL=C git "$@" 2>"$work/said" &
+      reading=$!
+      set +m
+      end=$((SECONDS + limit))
+      while kill -0 "$reading" 2>/dev/null && ((SECONDS < end)); do sleep 0.2; done
+      if kill -0 "$reading" 2>/dev/null; then
+        said="timed out after $limit s"
+        {
+          stop_reading TERM
+          end=$((SECONDS + 5))
+          while kill -0 -- "-$reading" && ((SECONDS < end)); do sleep 0.2; done
+          stop_reading KILL
+          wait "$reading" || true
+        } 2>/dev/null # bash reports there which job was terminated
+        reading=""
+        continue
+      fi
+      wait "$reading" 2>/dev/null || status=$?
+      reading=""
+    fi
+    if answered "$status"; then return "$status"; fi
+    said="$(awk 'NF && tolower($0) !~ /^(warning|\*\*)/ { print; exit }' "$work/said")"
+    [[ -n "$said" ]] || said="exit $status"
+  done
+  # `sm release` reads this line up to "asked 3 times: " and then ends with 75 as well: change both together.
+  echo "error: git $1 failed, asked 3 times: $said; nothing was changed, run the same command later" >&2
+  exit 75
+}
 
 version_re='^(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)(rc[1-9][0-9]*)?$'
 [[ "$bump" =~ ^(auto|patch|minor|major)$ || "$bump" =~ $version_re ]] ||
@@ -26,7 +85,7 @@ version_re='^(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)(rc[1-9][0-9]*)?$'
 [[ -z "$(git status --porcelain)" ]] || die "working tree is not clean"
 [[ "$(git rev-parse --abbrev-ref HEAD)" == "main" ]] || die "releases are prepared from main"
 
-git fetch --tags --quiet origin 2>/dev/null || true
+read_remote fetch --tags --quiet origin || true # a clear no does not stop it: no remote, or a tag that differs here
 
 current="$(uv run --frozen --no-sync --no-build bump-my-version show current_version)"
 if [[ "$current" == *rc* && ! "$bump" =~ $version_re ]]; then

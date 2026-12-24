@@ -109,8 +109,9 @@ Only the latest release receives security fixes while the project is on 0.x; upd
   `hz system daemon tick` every few minutes, at login too, and it runs the jobs your modules and plugins declare,
   with your rights, without asking. Nothing is installed unless you run that command on the command line (it is
   not an MCP tool or REST endpoint). `hz system daemon jobs` lists what would run; `hz system daemon pause` stops
-  all jobs until `resume`, `hz system daemon uninstall` removes the launchd agent or systemd timer, and
-  `disabled_modules` switches off a module's jobs. Receipts, state and logs are readable only by you (0700/0600).
+  all jobs until `resume`, meeting reminders too; a run under way may finish. `hz system daemon uninstall` removes
+  the launchd agent or systemd timer, and `disabled_modules` switches off a module's jobs. Receipts, state and logs
+  are readable only by you (0700/0600).
 - **MCP over HTTP takes a token per agent.** `hz system serve mcp --transport streamable-http` refuses every
   request without a bearer token made by `hz system serve mcp-token create --actor NAME --scope read|write` (CLI
   only, shown once; only its SHA-256 is kept, 0700/0600, 90-day expiry by default). A `read` token runs read-only

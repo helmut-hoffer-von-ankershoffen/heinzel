@@ -100,6 +100,7 @@ nav:
       - Install Heinzelmännchen: guides/install.md
       - Your first session: guides/first-steps.md
       - Product tour: guides/tour.md
+      - How hz works, cut open: guides/how-it-works.md
       - Calendar and meetings: guides/calendar-and-meetings.md
       - iPhone and iPad: guides/iphone-and-ipad.md
       - Troubleshooting: guides/troubleshooting.md
@@ -126,7 +127,7 @@ nav:
       - CLI: CLI_REFERENCE.md
       - MCP tools: MCP_REFERENCE.md
       - Configuration: CONFIGURATION.md
-      - Workflows: WORKFLOWS.md
+      - Contracts: HEINZELMAENNCHEN.md
       - Playbooks: PLAYBOOKS.md
       - Teams: TEAMS.md
       - Coding standards: CODING_STANDARDS.md

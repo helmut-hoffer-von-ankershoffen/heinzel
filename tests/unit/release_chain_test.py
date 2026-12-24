@@ -1190,6 +1190,22 @@ def test_only_a_pinned_sharded_reduction_counts(tmp_path, edit):
     assert any(line.startswith("macOS:") and ("sharded" in line or "pinned" in line) for line in lines)
 
 
+@pytest.mark.parametrize(
+    "untested", [{"macOS": {"verdict": "REFUSED"}}, {"macOS": {"verdict": "REFUSED"}, "Linux": {"verdict": "REFUSED"}}]
+)
+def test_a_platform_that_could_not_be_tested_gives_no_verdict(tmp_path, untested):
+    """GitHub's hourly limit says nothing about the release: it is no rejection, and never a pass."""
+    write_receipts(tmp_path, **untested)
+    with pytest.raises(chain.ChainError, match=r"REFUSED.*not tested, so no verdict, no marker"):
+        chain.judge(tmp_path, SNAP, "5", "1")
+
+
+@pytest.mark.parametrize("fault", [{"verdict": "REJECTED"}, {"wheel": "0" * 64}])
+def test_a_fault_on_one_platform_rejects_although_the_other_could_not_be_tested(tmp_path, fault):
+    write_receipts(tmp_path, macOS={"verdict": "REFUSED"}, Linux=fault)
+    assert chain.judge(tmp_path, SNAP, "5", "1")[0] is False
+
+
 def test_a_missing_receipt_is_incomplete_and_a_rerun_never_counts(tmp_path):
     with pytest.raises(chain.ChainError, match="no readable receipt"):
         chain.judge(tmp_path, SNAP, "5", "1")

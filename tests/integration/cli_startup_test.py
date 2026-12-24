@@ -2,6 +2,10 @@
 
 import inspect
 import json
+import os
+import subprocess
+import sys
+from pathlib import Path
 from typing import get_type_hints
 
 import pytest
@@ -10,6 +14,7 @@ from typer.testing import CliRunner
 
 from heinzel.heads import cli
 from heinzel.kernel import OperationLet
+from heinzel.testing import scaled
 
 pytestmark = pytest.mark.integration
 
@@ -232,3 +237,27 @@ def test_cli_facade_runtime_annotations_and_names():
     assert inspect.signature(cli.build).parameters["kernel"].annotation is cli.HeadKernel
     assert get_type_hints(cli._root)["return"] == tuple[cli.typer.Typer, cli._Mount]
     assert cli._mount_ui.__name__ == "_mount_ui"
+
+
+def test_hz_lists_plugins_from_a_deleted_folder(tmp_path):
+    home, gone = tmp_path / "home", tmp_path / "gone"
+    home.mkdir()
+    gone.mkdir()
+    folders = {f"HZ_{name}_DIR": str(tmp_path / name.lower()) for name in ("STATE", "DATA", "CACHE", "LOG")}
+    environment = {key: value for key, value in os.environ.items() if not key.startswith("HZ_")}
+    environment |= {**folders, "HOME": str(home), "HZ_CONFIG_HOME": str(home), "HZ_UPDATE_CHECK": "false"}
+    source = Path(__file__).resolve().parents[2] / "src/_heinzel_launcher.py"
+    driver = f"import runpy; runpy.run_path({str(source)!r})['cli']()"
+    leave = 'cd "$1" && rmdir "$1" && shift && exec "$@"'
+    command = [sys.executable, "-I", "-c", driver, "system", "plugin", "list"]
+    result = subprocess.run(
+        ["/bin/sh", "-c", leave, "sh", str(gone), *command],
+        capture_output=True,
+        text=True,
+        check=False,
+        timeout=scaled(60),
+        env=environment,
+    )
+    assert "Traceback" not in result.stderr
+    assert result.returncode == 0, result.stderr
+    assert result.stderr.startswith("The current folder no longer exists")

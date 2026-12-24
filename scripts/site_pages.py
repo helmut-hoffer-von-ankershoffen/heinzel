@@ -32,6 +32,7 @@ from site_catalog import (
     relative,
     text,
 )
+from site_house import house
 
 
 def load_snapshot(path: Path = SNAPSHOT) -> Object:
@@ -386,7 +387,7 @@ def home_gallery(data: Object, page_url: str) -> str:
         target = href(f"catalog/{project['id']}/", page_url)
         art = href(f"assets/website/helper-{story['art']}.svg", page_url)
         result.append(
-            '<article class="hz-product-story" data-heinzel-helper>'
+            f'<article class="hz-product-story" data-heinzel-helper data-scene="{story["scene"]}">'
             '<div class="hz-story-intro">'
             f'<img src="{art}" alt="" width="140" height="230" loading="lazy">'
             f'<div><p class="hz-story-name">{escape(story["name"])}</p>'
@@ -856,32 +857,11 @@ def plugin_helpers(project: Object, page_url: str) -> list[Object]:
 
 
 def page_helpers(path: str, page_url: str, project: Object | None = None) -> list[Object]:
-    """Give each page one to five brief contextual voices, each with a useful next step."""
+    """Give each page one to five brief contextual voices, each with a useful next step; the home page has its own."""
     if project is not None:
         return plugin_helpers(project, page_url)
     if path == "README.md":
-        return [
-            helper(
-                "timekeeper",
-                "Pip",
-                "Your first useful screen is one command away.",
-                href("guides/install/", page_url),
-                "Install Heinzel",
-                page_url,
-                section="a-small-core-a-growing-world",
-                lane="left",
-            ),
-            helper(
-                "reviewer",
-                "Otto",
-                "Build a helper. Keep its work inspectable.",
-                href("PLUGIN_AUTHORING/", page_url),
-                "Build a plugin",
-                page_url,
-                section="your-first-contribution-can-be-a-plugin",
-                lane="right",
-            ),
-        ]
+        return []  # its three stories bring the characters, once each
     if path.startswith(("guides/install", "guides/first-steps")):
         return [
             helper(
@@ -911,7 +891,7 @@ def page_helpers(path: str, page_url: str, project: Object | None = None) -> lis
     else:
         quote, link, action = (
             "Give your helpers a clear, useful job.",
-            href("WORKFLOWS/", page_url),
+            href("HEINZELMAENNCHEN/", page_url),
             "Explore contracts",
         )
     return [helper("draftkeeper", "Ada", quote, link, action, page_url, lane="any")]
@@ -1053,7 +1033,10 @@ def _page_markdown(markdown: str, *, page: Any, config: Any) -> str:  # noqa: AN
         "catalog": lambda: cards(snapshot, page.url),
         "featured": lambda: cards(snapshot, page.url, featured=True),
         "home-gallery": lambda: home_gallery(snapshot, page.url),
+        "house": lambda: house(snapshot, page.url),
+        "house-full": lambda: house(snapshot, page.url, full=True),
         "themes": lambda: theme_gallery(snapshot, page.url),
+        "try": lambda: command("uvx heinzel@latest", "home-try"),
         "install": lambda: command(snapshot["release"]["install"], "app-install"),
         "install-script": lambda: command(snapshot["release"]["install_script"], "app-install-script"),
         "freshness": lambda: (
