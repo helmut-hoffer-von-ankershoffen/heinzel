@@ -117,5 +117,5 @@ class AcmeTracker:
 
     def close(self, key: str, actor: str, reason: str) -> Issue:
         """Close it."""
-        del actor, reason
-        return self._change(key, state="closed", closed_at=datetime.now(UTC).isoformat())
+        del actor
+        return self._change(key, state="closed", closed_at=datetime.now(UTC).isoformat(), outcome=reason)

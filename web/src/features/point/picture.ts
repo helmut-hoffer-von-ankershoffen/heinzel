@@ -367,10 +367,24 @@ export function packed(canvas: HTMLCanvasElement): string {
 /** The window as the page is laid out in it, also while a part of it is zoomed or under a keyboard. */
 export const windowSize = () => ({ width: window.innerWidth, height: window.innerHeight });
 
+/** Frame what was chosen, as the picker did: the picture shows more than that. What fills the picture needs no frame. */
+function markSpot(context: CanvasRenderingContext2D, box: Box, crop: Crop): void {
+  const [left, top] = [box.left - 3, box.top - 3];
+  const [width, height] = [box.right - box.left + 6, box.bottom - box.top + 6];
+  if (width >= crop.width && height >= crop.height) return;
+  context.strokeStyle =
+    getComputedStyle(document.documentElement).getPropertyValue("--color-primary").trim() || "#a64028";
+  context.lineWidth = 2;
+  context.beginPath();
+  context.roundRect(left, top, width, height, 6);
+  context.stroke();
+}
+
 /** Take the picture of `element` as it stands in the window now. */
 export async function takePicture(element: Element): Promise<Picture> {
   const view = windowSize();
-  const crop = cropAround(element.getBoundingClientRect(), view);
+  const box = element.getBoundingClientRect();
+  const crop = cropAround(box, view);
   const image = await load(await pageAsSvg(view, element));
   const scale = Math.min(Math.max(window.devicePixelRatio, 1), 2, LONGEST / Math.max(crop.width, crop.height));
   const canvas = document.createElement("canvas");
@@ -382,5 +396,6 @@ export async function takePicture(element: Element): Promise<Picture> {
   context.fillRect(0, 0, canvas.width, canvas.height);
   context.setTransform(scale, 0, 0, scale, -crop.left * scale, -crop.top * scale);
   context.drawImage(image, 0, 0, view.width, view.height);
+  markSpot(context, box, crop);
   return { url: packed(canvas), width: crop.width, height: crop.height };
 }

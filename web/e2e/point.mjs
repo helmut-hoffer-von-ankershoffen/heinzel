@@ -118,7 +118,7 @@ async function send({ page, shot, accessible }) {
   await page.keyboard.press("Control+Shift+U");
   assert.equal(await field.inputValue(), "Show the day beside every hit.");
   await sheet.getByRole("button", { name: "Send" }).click();
-  await sent.getByRole("link", { name: /^Open ACME-/ }).waitFor();
+  await sent.getByRole("link", { name: "Open it" }).waitFor();
   await sheet.waitFor({ state: "detached" });
   await shot("0-sent-over-a-dialog");
   await sent.getByRole("button", { name: "Close" }).click();
@@ -147,16 +147,16 @@ async function send({ page, shot, accessible }) {
     .first();
   const before = page.url();
   await point(open);
-  await said.filter({ hasText: /: Open$/ }).waitFor({ state: "attached" });
+  await said.filter({ hasText: /^Open \(in / }).waitFor({ state: "attached" });
   assert.equal(page.url(), before);
   // The keys go to what stands beside it, and back.
   await page.keyboard.press("ArrowLeft");
-  await said.filter({ hasNotText: /: Open$/ }).waitFor({ state: "attached" });
+  await said.filter({ hasNotText: /^Open \(in / }).waitFor({ state: "attached" });
   await page.keyboard.press("ArrowRight");
-  await said.filter({ hasText: /: Open$/ }).waitFor({ state: "attached" });
+  await said.filter({ hasText: /^Open \(in / }).waitFor({ state: "attached" });
   if (phone) {
-    await bar.getByRole("button", { name: "Wider" }).tap();
-    for (const name of ["Wider", "Narrower", "This one", "End"]) {
+    await bar.getByRole("button", { name: "A bigger part" }).tap();
+    for (const name of ["A bigger part", "A smaller part", "This one", "End"]) {
       const box = await bar.getByRole("button", { name }).boundingBox();
       assert.ok(box.width >= 44 && box.height >= 44, `${name} is ${box.width} x ${box.height}`);
     }
@@ -194,11 +194,24 @@ async function send({ page, shot, accessible }) {
       const tones = new Set();
       for (let index = 0; index < all.length; index += 4 * 97)
         tones.add(`${all[index]},${all[index + 1]},${all[index + 2]}`);
-      return { scale, lightest: Math.max(...seen.filter((_, index) => index % 4 !== 3)), tones: tones.size };
+      // The frame stands 3 px outside the card, in the colour of the picker's own.
+      const probe = document.createElement("canvas").getContext("2d");
+      probe.fillStyle = getComputedStyle(document.documentElement).getPropertyValue("--color-primary");
+      probe.fillRect(0, 0, 1, 1);
+      const [wanted] = [probe.getImageData(0, 0, 1, 1).data];
+      const line = context.getImageData(
+        (at.box.x - 3 - at.left) * real,
+        (at.box.y + at.box.height / 2 - at.top) * real,
+        1,
+        1,
+      ).data;
+      const framed = [0, 1, 2].every((tone) => Math.abs(line[tone] - wanted[tone]) < 24);
+      return { framed, scale, lightest: Math.max(...seen.filter((_, index) => index % 4 !== 3)), tones: tones.size };
     },
     cropOf(whole, secret, page.viewportSize()),
   );
   assert.equal(colours.lightest, 0, "the password field is black in the picture");
+  assert.ok(colours.framed, "the picture frames what was chosen");
   assert.ok(colours.tones > 8, `the picture shows the page (${colours.tones} tones)`);
 
   // A pen, a brush that blacks out, undo.
@@ -257,15 +270,15 @@ async function send({ page, shot, accessible }) {
   await send.click();
   await sent
     .getByRole("status")
-    .filter({ hasText: /^Sent as ACME-\d+\. / })
+    .filter({ hasText: /^Sent\. / })
     .waitFor();
   assert.match(
-    await sent.getByRole("link", { name: /^Open ACME-/ }).getAttribute("href"),
+    await sent.getByRole("link", { name: "Open it" }).getAttribute("href"),
     /^https:\/\/acme\.invalid\/ACME-\d+$/,
   );
   await sheet.waitFor({ state: "detached" });
   // What was blacked out is gone from the bytes the tracker got, not only covered on the screen.
-  const key = /ACME-\d+/.exec(await sent.getByRole("status").textContent())[0];
+  const key = /ACME-\d+/.exec(await sent.getByRole("link", { name: "Open it" }).getAttribute("href"))[0];
   const got = await page.evaluate(
     async ({ bytes, spot }) => {
       const file = new Blob([Uint8Array.from(atob(bytes), (letter) => letter.charCodeAt(0))]);
@@ -278,7 +291,7 @@ async function send({ page, shot, accessible }) {
   );
   assert.deepEqual(got, { width: shown.width, colour: [0, 0, 0, 255] }, "black under the brush in the sent picture");
   const room = await sent.boundingBox();
-  for (const action of await sent.getByRole("group").locator("a, button").all()) {
+  for (const action of await sent.locator("a, button").all()) {
     const box = await action.boundingBox();
     assert.ok(box.x >= room.x && box.x + box.width <= room.x + room.width, "every action stands inside the notice");
   }
@@ -290,7 +303,7 @@ async function send({ page, shot, accessible }) {
     .getByRole("listitem")
     .filter({ hasText: "Say here what is wrong" })
     .first()
-    .getByText("Open", { exact: true })
+    .getByText("Not started yet", { exact: true })
     .waitFor();
   await page.keyboard.press("Escape");
   await list.waitFor({ state: "detached" });
@@ -311,7 +324,7 @@ function cropOf(box, secret, view) {
   };
   const [left, right] = span(box.x, box.x + box.width, 360, view.width);
   const [top] = span(box.y, box.y + box.height, 200, view.height);
-  return { left, top, width: right - left, secret };
+  return { left, top, width: right - left, box, secret };
 }
 
 async function done({ page, shot, accessible }) {
@@ -319,14 +332,18 @@ async function done({ page, shot, accessible }) {
   await page.goto(new URL("/?panel=notifications", page.url()).href);
   const notice = page
     .getByRole("region", { name: "Notifications", exact: true })
-    .getByRole("button", { name: /Done: Say here what is wrong/ })
+    .getByRole("button", { name: /Done: Say here what is wrong.*The card names each check\./s })
     .first();
   await notice.waitFor();
   await page.locator("#splash").waitFor({ state: "hidden" });
   await shot("6-notice");
   await notice.click();
   const list = page.getByRole("dialog", { name: "Your suggestions" });
-  await list.getByRole("listitem").filter({ hasText: "Done" }).first().waitFor();
+  await list
+    .getByRole("listitem")
+    .filter({ hasText: /The card names each check\.Done/ })
+    .first()
+    .waitFor();
   await accessible('dialog[open][aria-modal="true"]');
   await shot("7-list");
   // From the list one can go on at once.

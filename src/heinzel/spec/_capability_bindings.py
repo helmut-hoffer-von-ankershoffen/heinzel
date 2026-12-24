@@ -64,8 +64,8 @@ class CapabilitySettings(ModuleSettings):
     Keys are capability names with `_` or `-` (`code_host` or `code-host`); values are adapter names, as
     `hz system capability list` shows them, or `none` for no adapter at all. While a capability has no binding, the
     only installed adapter that provides it serves it automatically, else the core's default if it has one, else
-    nobody (ADR 0055). A project `hz.toml` can't bind: only the site, user and `HZ_CONFIG` files and the environment
-    can.
+    nobody (ADR 0055); an adapter registered with `automatic=False` serves only once it is bound. A project `hz.toml`
+    can't bind: only the site, user and `HZ_CONFIG` files and the environment can.
     """
 
     section_title: ClassVar[str | None] = "Which connector serves what"  # the heading in Settings

@@ -21,7 +21,7 @@ from pydantic import AwareDatetime, Field
 
 from heinzel import HeinzelError, Issue, NoticeKind, Notifications, Tracker, Window
 from heinzel.modules.suggest._models import Followed, Kind, SuggestionList
-from heinzel.modules.suggest._service import is_done, one_line, standing
+from heinzel.modules.suggest._service import is_done, one_line, outcome_of, standing
 from heinzel.services.core._durable_state import load, lock_exclusive
 from heinzel.services.core._logging import log_event
 from heinzel.spec._model import BaseModel
@@ -186,6 +186,7 @@ def _now(kept: Kept, issue: Issue | None, now: datetime) -> Kept:
             "closed_at": issue.closed_at,
             "done": is_done(issue),
             "released_in": issue.released_in,
+            "outcome": outcome_of(issue),
         }
     )
     return kept.model_copy(update={"shown": shown, "looked_at": now})
@@ -210,16 +211,16 @@ def tell_closed(notifications: Notifications, shown: Followed) -> bool:
     Returns:
         Whether that is settled, also when they want no such notices.
     """
-    if not shown.done:
-        stands, where = standing(shown), "Open it to see why."
-    elif shown.released_in:
-        stands, where = "Done", f"It comes with {one_line(shown.released_in)}."
-    else:
-        stands, where = "Done", "Open it to see what was done."
+    stands = "Done" if shown.done else standing(shown)
+    said = [shown.outcome] if shown.outcome else []
+    if shown.done and shown.released_in:
+        said.append(f"It comes with {one_line(shown.released_in)}.")
+    elif not said:
+        said.append("Open it to see what was done." if shown.done else "Open it to see why.")
     recorded = notifications.emit_once(
         NoticeKind.PLUGIN,
         f"{stands}: {one_line(shown.title)}",
-        f"You suggested this. {where}",
+        " ".join(["You suggested this.", *said]),
         route=ROUTE,
         command=COMMAND,
         key=closed_key(shown),

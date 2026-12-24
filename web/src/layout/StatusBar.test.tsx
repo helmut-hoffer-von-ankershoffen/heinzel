@@ -127,11 +127,7 @@ describe("Mounted footer measurements", () => {
         "@meeting": 24,
         "@more": 24,
       };
-      let width = this.tagName === "FOOTER" ? 375 : id ? (widths[id] ?? 24) : 0;
-      if (id === "@credit")
-        width =
-          this.querySelector<HTMLElement>("[data-footer-credit-text]")?.parentElement?.style.width === "0px" ? 0 : 150;
-      if (this.hasAttribute("data-footer-credit-text")) width = 150;
+      const width = this.tagName === "FOOTER" ? 375 : id ? (widths[id] ?? 24) : 0;
       return new DOMRect(0, 0, width, 24);
     });
     mockApi({

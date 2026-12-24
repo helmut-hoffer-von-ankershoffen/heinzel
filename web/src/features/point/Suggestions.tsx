@@ -22,13 +22,24 @@ import { wayTo } from "./way";
 
 type Followed = components["schemas"]["Followed"];
 
-/** How it stands, in the tracker's own words until it is done: "in_progress" reads "In progress". */
+/** What the usual words of trackers for an open issue mean for the one who sent it (the same as `STANDS` of the server). */
+const STANDS = new Map<string, Parameters<typeof t>[0]>([
+  ...["", "open", "new", "todo", "to do", "backlog"].map((word) => [word, "point.list.waits"] as const),
+  ...["in progress", "started", "doing"].map((word) => [word, "point.list.works"] as const),
+  ...["in review", "review"].map((word) => [word, "point.list.checks"] as const),
+  ["blocked", "point.list.stuck"],
+  ...["deferred", "on hold"].map((word) => [word, "point.list.later"] as const),
+]);
+const wordsOf = (item: Followed) => item.state.replace(/[_\s]+/g, " ").trim();
+
+/** How it stands, in plain words; a word of the tracker's that is not in `STANDS` is shown as it is. */
 export function standing(item: Followed): string {
   if (item.done)
     return item.released_in ? t("point.list.released", { version: item.released_in }) : t("point.list.done");
-  const words = item.state.replace(/[_\s]+/g, " ").trim();
-  if (words) return words.charAt(0).toUpperCase() + words.slice(1);
-  return t(item.closed_at ? "point.list.closed" : "point.list.open");
+  const words = wordsOf(item);
+  const plain = item.closed_at ? undefined : STANDS.get(words.toLowerCase());
+  if (plain) return t(plain);
+  return words ? words.charAt(0).toUpperCase() + words.slice(1) : t("point.list.closed");
 }
 
 const day = (at: string) => new Date(at).toLocaleDateString([], { day: "numeric", month: "short" });
@@ -87,6 +98,7 @@ function Row({ item }: Readonly<{ item: Followed }>) {
       <Icon aria-hidden className={cn("mt-0.5 size-5 shrink-0", item.done ? "text-ok" : "text-muted-foreground")} />
       <div className="min-w-0 flex-1">
         <p className="break-words text-ui">{item.title}</p>
+        {item.outcome && <p className="mt-0.5 break-words text-sm">{item.outcome}</p>}
         <p className="mt-0.5 flex flex-wrap items-center gap-x-2 text-sm text-muted-foreground">
           <span className={cn("font-medium", item.done ? "text-ok" : "text-foreground/90")}>{standing(item)}</span>
           <span className="inline-flex items-center gap-1">
@@ -97,9 +109,11 @@ function Row({ item }: Readonly<{ item: Followed }>) {
         </p>
       </div>
       {way && (
-        <PaneAction ghost icon={ExternalLink} className="shrink-0 pointer-coarse:size-11" {...way}>
-          {t("point.open", { key: item.key })}
-        </PaneAction>
+        <PaneActions words="all" align="end" className="mt-0 shrink-0 border-t-0 p-0">
+          <PaneAction key="open" icon={ExternalLink} {...way}>
+            {t("point.list.open")}
+          </PaneAction>
+        </PaneActions>
       )}
     </li>
   );

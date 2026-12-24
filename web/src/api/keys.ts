@@ -176,7 +176,10 @@ export const keys = {
     widget: (id: string) => ["ui", "widgets", id] as const,
     widgets: ["ui", "widgets"],
   },
-  "view-data": (id: string) => ["view-data", id] as const,
+  "view-data": {
+    all: ["view-data"],
+    of: (id: string) => ["view-data", id] as const,
+  },
   web: {
     autoUpdate: ["web", "auto-update"],
     autoUpdateLog: ["web", "auto-update", "log"],
