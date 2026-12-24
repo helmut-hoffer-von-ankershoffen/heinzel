@@ -219,14 +219,13 @@ def newest_that_fit(  # noqa: PLR0913, PLR0917 - one conversation and its bound
             omitted = left_out = True
             break
         history.insert(0, entry)
-        if not answer_untold:
-            held.append(previous_event)
+        held.append(previous_event)
         remaining -= size
     if omitted:
         history.insert(0, {"role": "system", "text": "Some earlier conversation is omitted from this turn."})
     if summary is not None:
         history.insert(0, summary.entry())
-    return Told(history, summary, left_out and not untold, answered(held))
+    return Told(history, summary, left_out and not untold, answered(held) - untold)
 
 
 def older_part(  # noqa: PLR0913, PLR0917 - one conversation and its bound

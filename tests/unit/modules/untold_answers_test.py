@@ -7,9 +7,9 @@ import pytest
 
 from heinzel.modules.heinzel._data_journal import ANSWERED, note_read, turns_that_read
 from heinzel.modules.heinzel._turn_activity import interactive_turn_id
-from heinzel.modules.heinzel._turn_history import SUMMARY
+from heinzel.modules.heinzel._turn_history import SUMMARY, newest_that_fit
 from tests.unit.modules.long_turn_test import desk, size  # noqa: F401 - fixtures
-from tests.unit.modules.turn_summary_test import NOTES, talk  # noqa: F401 - a fixture
+from tests.unit.modules.turn_summary_test import NOTES, ROOM, talk  # noqa: F401 - a fixture
 
 pytestmark = [pytest.mark.unit, pytest.mark.usefixtures("no_disk_waits")]
 
@@ -41,6 +41,17 @@ def test_no_summary_is_told_or_made_that_may_repeat_what_was_read(talk):  # noqa
     assert summaries(talk) == made
     marked = turns_that_read(talk.crud.repository.control_read(talk.session).events)
     assert marked == {turn}  # it told them nothing, so they pass nothing on
+
+
+def test_the_turns_it_names_are_those_it_tells(talk):  # noqa: F811
+    for number in range(3):
+        talk.turn(number)
+    turns = [interactive_turn_id(f"turn-{number}") for number in range(3)]
+    events = talk.crud.repository.control_read(talk.session).events
+    earlier = [event for event in events if event.kind in {"message.accepted", "message.replied"}]
+    told = newest_that_fit(talk.crud, talk.session, events, earlier, ROOM, untold=frozenset(turns[1:2]))
+    assert told.turns == {turns[0], turns[2]}
+    assert [entry["role"] for entry in told.entries] == ["user", "assistant", "user", "system", "user", "assistant"]
 
 
 def test_an_always_brings_the_summary_back_and_the_mark_with_it(talk):  # noqa: F811

@@ -59,8 +59,10 @@ def test_an_answer_that_only_repeats_what_was_read_is_kept_from_the_draft_too(wo
     host, session, request, state = workflow
     publish(workflow)
     reads = True
+    told: list[str] = []
 
     def scripted(messages: list[ModelMessage], info: AgentInfo) -> ModelResponse:
+        told.append(str(messages))
         return call_or_tell(messages, info, "document_read", ref="x") if reads else tell(messages, info)
 
     reads_documents(workflow, monkeypatch, scripted)
@@ -72,6 +74,9 @@ def test_an_answer_that_only_repeats_what_was_read_is_kept_from_the_draft_too(wo
     run_tick(host, session, request)
     assert "nothing" in state["document"]
     assert SECRET not in state["document"]
+    # The person's words beside such an answer may quote it, and others will read the draft: it is told neither.
+    assert "Go on." not in told[-1]
+    assert "Say that again" not in told[-1]
 
 
 MINUTES = f'''

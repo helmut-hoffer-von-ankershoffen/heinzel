@@ -141,6 +141,13 @@ def test_a_line_keeps_its_blanks_but_for_those_at_its_end():
     assert without_unseen(text) == show_unseen(text) == text
     assert without_unseen(f"{text} \t\n \u00a0\n\nend\u2003\u200b ") == f"{text}\n\n\nend"
     assert show_unseen("a \nb") == "a⟨U+0020⟩\nb"
+    assert without_unseen(" \t ") == " \t "  # it says nothing else, and the card shows it in quotes
+
+
+def test_no_text_can_hide_in_blanks_or_in_marks_for_an_object():
+    assert without_unseen(f"It stops.{BLANKS}\nOn start.{BLANKS}") == "It stops.\nOn start."
+    assert without_unseen(MARKS) == "It stops."
+    assert show_unseen(MARKS).count("⟨U+FFFC⟩") == MARKS.count("\ufffc")
 
 
 def test_everything_the_other_texts_are_cleaned_of_is_found_here_too():
