@@ -1,9 +1,11 @@
 """`serve`, `run-job` and the new job triggers on DaemonService, with a fake clock and fake children (ADR 0169)."""
 
+import contextlib
 import io
 import json
 import os
 import signal
+import sys
 import threading
 import time
 from datetime import datetime, timedelta
@@ -12,11 +14,11 @@ from zoneinfo import ZoneInfo
 import pytest
 from rich.console import Console
 
-from heinzel import HeinzelError, JobInactive, JobLet, Module, Status
-from heinzel.modules.system.daemon import DaemonService, DaemonSettings
+from heinzel import Config, HeinzelError, JobInactive, JobLet, Module, NothingDue, Status
+from heinzel.modules.system.daemon import DaemonService, DaemonSettings, _nothing_due, _run_receipts
 from heinzel.modules.system.daemon._alarming import job_checks
 from heinzel.modules.system.daemon._ledger import Ledger
-from heinzel.modules.system.daemon._models import Disposition, Wake
+from heinzel.modules.system.daemon._models import Disposition, JobRun, Wake
 from heinzel.modules.system.daemon._owed_proof import OwedProof
 from heinzel.modules.system.daemon._render import render_jobs
 from heinzel.modules.system.daemon._resident import exit_code
@@ -26,6 +28,7 @@ from heinzel.modules.system.daemon._status_item import status_item
 from heinzel.modules.system.daemon._units import plist_path
 from heinzel.services.core._job_start import VARIABLE, JobStart
 from heinzel.services.install import _replaced_files, _start_check
+from heinzel.spec._config import ConfigFile
 from heinzel.testing import scaled
 
 pytestmark = [pytest.mark.unit, pytest.mark.usefixtures("no_disk_waits")]
@@ -63,6 +66,9 @@ class Child:
         return 12.5
 
     def cpu_seconds(self) -> float | None:
+        return None
+
+    def word(self) -> bytes | None:
         return None
 
 
@@ -169,12 +175,158 @@ def test_run_job_writes_one_receipt_per_slot(service, calls):
     assert exit_code(first) == 0
 
 
+def test_every_run_of_one_service_names_the_same_start_and_the_next_service_another(service):
+    first, second = service._spawner(), service._spawner()
+    names = [spawner._environment(job)[_run_receipts.VARIABLE] for spawner in (first, second) for job in ("a:b", "c:d")]
+    assert names[0] == names[1] != names[2] == names[3]
+
+
+def test_the_first_run_after_a_start_and_the_doctor_stop_a_job_with_damage_further_back(service, calls, monkeypatch):
+    def run(minute: int, start: str) -> JobRun:
+        monkeypatch.setenv(_run_receipts.VARIABLE, start)
+        done = service.run_job("example:often", T0 + timedelta(minutes=minute))
+        assert _run_receipts.VARIABLE not in os.environ
+        return done
+
+    for minute in range(3):
+        run(minute, "one")
+    oldest = min(service.receipts_dir.glob("*.json"))
+    before = oldest.read_text()
+    oldest.write_text(before.replace('"error": null', '"error": "changed"'))
+    assert run(3, "one").disposition is Disposition.RENDERED
+    with pytest.raises(HeinzelError, match="was changed after it was written"):
+        run(4, "two")
+    oldest.write_text(before)
+    assert run(4, "two").disposition is Disposition.RENDERED
+    oldest.write_text(before.replace('"error": null', '"error": "changed"'))
+    service.health()
+    with pytest.raises(HeinzelError, match="was changed after it was written"):
+        run(5, "two")
+    assert len(calls) == 5  # the job itself didn't run
+
+
 def test_run_job_runs_a_resident_job_without_a_receipt(service, calls):
     run = service.run_job("example:keeper")
     assert (run.wake, run.disposition, calls) == (Wake.RESIDENT, Disposition.RENDERED, ["keeper"])
     idle = service.run_job("example:idle")
     assert (idle.disposition, idle.error, exit_code(idle)) == (Disposition.SKIPPED, "nothing to do", EXIT_INACTIVE)
     assert Ledger(service.receipts_dir).chain("example:keeper") == []
+
+
+@pytest.fixture
+def quiet(make_kernel, settings, tmp_path, clock) -> DaemonService:
+    """Jobs that say when something is due next."""
+    module = Module("quiet", "Jobs for tests.")
+
+    @module.job(every="20s")
+    def looks() -> NothingDue:
+        """Looks at something."""
+        return NothingDue(result={"looked": True}, until=T0 + timedelta(minutes=15), unless=(settings.state_dir / "x",))
+
+    @module.job(every="20s")
+    def unset() -> NothingDue:
+        """Is not set up."""
+        return NothingDue(result=JobInactive(reason="not set up"))
+
+    @module.job(resident=True)
+    def off() -> NothingDue:
+        """Is switched off."""
+        return NothingDue(result=JobInactive(reason="off"))
+
+    @module.job(every="20s")
+    def broken() -> NothingDue:
+        """Always fails."""
+        raise HeinzelError("out")  # noqa: EM101 - a test
+
+    return DaemonService(
+        make_kernel(quiet=module),
+        settings,
+        DaemonSettings(unit_dir=tmp_path / "units"),
+        platform="darwin",
+        clock=clock,
+        zone=BERLIN,
+        which=lambda name: f"/bin/{name}",
+    )
+
+
+def _told(service: DaemonService, monkeypatch, job: str, slot: datetime | None = T0) -> tuple[JobRun, object]:
+    """The run of `job` and what it told the supervisor."""
+    reading, writing = os.pipe()
+    monkeypatch.setenv(_nothing_due.VARIABLE, str(writing))
+    try:
+        run = service.run_job(job, slot)
+        os.set_blocking(reading, False)
+        with contextlib.suppress(BlockingIOError):
+            return run, json.loads(os.read(reading, 9000))
+        return run, None
+    finally:
+        assert _nothing_due.VARIABLE not in os.environ  # what the job starts is told nothing
+        os.close(reading)
+        os.close(writing)
+
+
+def test_a_run_tells_the_supervisor_when_something_is_due_next(quiet, settings, monkeypatch):
+    run, told = _told(quiet, monkeypatch, "quiet:looks")
+    assert run.disposition is Disposition.RENDERED
+    assert told == {
+        "job": "quiet:looks",
+        "until": (T0 + timedelta(minutes=15)).isoformat(),
+        "unless": [str(settings.state_dir / "x")],
+    }
+    (receipt,) = Ledger(quiet.receipts_dir).chain("quiet:looks")
+    assert receipt.result == {"looked": True}  # the receipt is the same as before
+
+
+@pytest.mark.parametrize(("job", "slot"), [("quiet:unset", T0), ("quiet:off", None)])
+def test_a_job_that_is_off_tells_so_and_is_skipped_as_before(job, slot, quiet, monkeypatch):
+    run, told = _told(quiet, monkeypatch, job, slot)
+    assert run.disposition is Disposition.SKIPPED
+    assert told == {"job": job, "until": (T0 + timedelta(hours=1)).isoformat(), "unless": []}
+    assert Ledger(quiet.receipts_dir).chain(job) == []
+    assert exit_code(run) == (EXIT_INACTIVE if slot is None else 0)
+
+
+def test_a_failed_run_and_one_without_a_word_tell_nothing(quiet, service, monkeypatch):
+    run, told = _told(quiet, monkeypatch, "quiet:broken")
+    assert (run.disposition, told) == (Disposition.FAILED, None)
+    run, told = _told(service, monkeypatch, "example:often")
+    assert (run.disposition, told) == (Disposition.RENDERED, None)
+
+
+def test_a_tick_drops_the_word_and_keeps_the_result(quiet):
+    report = quiet.tick(job="quiet:looks")
+    assert report.runs[0].disposition is Disposition.RENDERED
+    (receipt,) = Ledger(quiet.receipts_dir).chain("quiet:looks")
+    assert receipt.result == {"looked": True}
+
+
+def test_the_supervisor_watches_the_settings_and_the_installation(quiet, settings, tmp_path, monkeypatch):
+    file = tmp_path / "config.toml"
+    monkeypatch.setattr(quiet._kernel, "config", Config(files=(ConfigFile("user", file),), data={}))
+    monkeypatch.setattr(sys, "prefix", str(tmp_path))
+    seen = [quiet._common()]
+    file.write_text("[hz]\n")
+    seen.append(quiet._common())
+    (tmp_path / "uv-receipt.toml").write_text("[tool]\n")
+    seen.append(quiet._common())
+    assert seen[0] != seen[1] != seen[2]
+    assert quiet._common() == seen[2]
+    assert set(quiet._own_folders()) == {settings.state_dir, settings.data_dir}
+
+
+def test_the_list_and_the_doctor_know_the_slots_that_went_by(quiet, clock):
+    quiet.run_job("quiet:looks", T0)
+    beat = {
+        "mode": "resident",
+        "last_tick": T0.isoformat(),
+        "supervisor": {"pid": 1, "since": T0.isoformat(), "version": "1"},
+        "tasks": [{"id": "quiet:looks", "trigger": "every", "passed": (T0 + timedelta(minutes=10)).isoformat()}],
+    }
+    (looks,) = [job for job in quiet.jobs(beat) if job.job == "quiet:looks"]
+    assert (looks.last_as_of, looks.passed) == (T0, T0 + timedelta(minutes=10))
+    text = io.StringIO()
+    Console(file=text, width=300).print(render_jobs([looks]))
+    assert "nothing due at 10:10" in text.getvalue()
 
 
 def test_run_job_reports_a_failing_resident_job_as_failed(make_kernel, settings, tmp_path, clock):

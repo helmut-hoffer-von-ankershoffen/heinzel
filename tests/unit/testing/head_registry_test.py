@@ -127,7 +127,8 @@ def test_inventory_and_exposure_parity(settings, disabled):
 @pytest.mark.parametrize("builtin", [False, True])
 @pytest.mark.parametrize("child", [False, True])
 def test_collision_error_parity(settings, builtin, child):
-    records = [record("tree", builtin=True), record("tree.ping" if child else "tree", builtin=builtin)]
+    clash = "tree.ping" if child else "tree"
+    records = [record("tree", builtin=True), record(clash, builtin=builtin), record(f"{clash}.below")]
     if builtin:
         with pytest.raises(HeinzelError) as expected:
             Kernel(settings, records, config=Config.empty())

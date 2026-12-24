@@ -1,7 +1,7 @@
 """Foreground daemon cadence shared by jobs and heads, and jobs compiled from data (ADR 0021, 0081).
 
-`heinzel.kernel._jobs` stays the published path: `CompiledJobs` and `JobInactive` keep it as their `__module__`, and a
-process that holds them there keeps its own classes after a wheel swap.
+`heinzel.kernel._jobs` stays the published path: `CompiledJobs`, `JobInactive` and `NothingDue` keep it as their
+`__module__`, and a process that holds them there keeps its own classes after a wheel swap.
 """
 
 import sys
@@ -9,7 +9,8 @@ from collections.abc import Generator
 from contextlib import contextmanager
 from contextvars import ContextVar
 from dataclasses import dataclass
-from datetime import timedelta
+from datetime import datetime, timedelta
+from pathlib import Path
 from typing import cast
 
 from heinzel.spec._lets import JobLet
@@ -87,3 +88,27 @@ class JobInactive:
     __module__ = "heinzel.kernel._jobs"
 
     reason: str
+
+
+@_published
+@dataclass(frozen=True, kw_only=True, slots=True)
+class NothingDue:
+    """A job's answer with the word that nothing is due for it for a while, so its next slots need no run (ADR 0169).
+
+    A run costs one to three seconds of computing time, nearly all of it for starting. A job that looks every five
+    minutes whether something waits can say so instead: until then its slots go by, unless a file in `unless` changes.
+    The background service then only compares times and files, and runs none of the job's code. It asks the job anyway
+    after an hour at most, and after a change of the settings or of what is installed, a resume and a wake from sleep.
+
+    Name every file that could make something due earlier: what the service isn't told, the job finds out only then.
+    Settings files need no mention. A run without this answer, as before, is followed by the next at the next slot.
+    """
+
+    __module__ = "heinzel.kernel._jobs"
+
+    result: object = None
+    """What the job returns otherwise: its receipt's result, or `JobInactive`."""
+    until: datetime | None = None
+    """When something is due next, with a time zone; None if only a file or a setting can change that."""
+    unless: tuple[Path, ...] = ()
+    """At most eight files or folders of Heinzelmännchen's own, by full path; one that doesn't exist yet is fine."""

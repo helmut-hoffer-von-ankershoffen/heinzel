@@ -26,7 +26,7 @@ from pathlib import Path
 
 from pydantic import JsonValue, ValidationError
 
-from heinzel import Check, Config, HeinzelError, JobInactive, Settings, Status, __version__
+from heinzel import Check, Config, HeinzelError, JobInactive, NothingDue, Settings, Status, __version__
 from heinzel.kernel import KERNEL_SECTION, CommandFailed, GitRunner, Presence, RunGitCommand
 from heinzel.modules.system.state._models import (
     STREAMS,
@@ -199,7 +199,7 @@ class StateService:
             pushed=outcome.pushed,
         )
 
-    def scheduled(self) -> JsonValue | JobInactive:
+    def scheduled(self) -> JsonValue | JobInactive | NothingDue:
         """The daemon's push: after a random wait of up to 90 s, unless nothing is configured or it backs off.
 
         Raises:
@@ -207,7 +207,8 @@ class StateService:
         """
         self.collect()  # adoption lines are local; they are written whether or not anything leaves
         if self.settings.personal is None or self.user is None:
-            return JobInactive(reason="no personal state repository" if self.user else "no handle in report.user")
+            reason = "no personal state repository" if self.user else "no handle in report.user"
+            return NothingDue(result=JobInactive(reason=reason))
         record = self._record(self.settings.personal)
         if record.refused:
             msg = f"Pushing stopped: {record.error}; see hz system state status (HZS001)"

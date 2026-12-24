@@ -8,6 +8,8 @@ Follow [Create and ship a custom plugin](PLUGIN_AUTHORING.md) for the complete s
 collection workflow. Start with `hz system plugin new --help`, then scaffold a plugin with the CLI. Use the generated
 repository's `make setup`, `make preview`, `make check` and `make acceptance`. These use an installed compatible core artifact. A distribution is named `heinzel-<name>`, its Python package
 `heinzel_<name>`, and its entry point belongs to `heinzel.modules`. See [the architecture](ARCHITECTURE.md#plugins).
+The name in `Module("<name>", ...)` must be the plugin's own: if Core or another plugin already has a module of that
+name, yours is skipped with all its submodules until you rename it, and `hz system doctor` says so.
 
 ## Choose the smallest extension
 

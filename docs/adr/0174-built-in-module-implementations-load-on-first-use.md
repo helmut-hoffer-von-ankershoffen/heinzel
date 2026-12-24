@@ -76,9 +76,11 @@ the names stay where they were, and Python resolves them on first use.
     is named when the plugin loads.
 11. (Amended 24 December 2026.) A person's command of Core that declares that it only reads starts without the
     plugins, with the kernel of a job's run ([ADR 0169](0169-the-background-service-is-a-resident-scheduler.md)):
-    whatever a plugin may change loads them all first. Commands that change something, servers, help, completion and
-    a plugin's own commands have every plugin from the start: an update replaces files, and a plugin loaded after it
-    would be a new one in an old hz.
+    whatever a plugin may change loads them all first. Commands that change something, servers, help and a plugin's
+    own commands have every plugin from the start: an update replaces files, and a plugin loaded after it would be a
+    new one in an old hz. A shell's Tab inside one of Core's groups needs none either: a plugin's module whose name is
+    taken is skipped with all its submodules, so nothing of a plugin stands there. Only when an operation of the group
+    lacks a service, which a plugin may provide, and for the first word after `hz`, Tab loads them all.
 
 ### Consequences
 

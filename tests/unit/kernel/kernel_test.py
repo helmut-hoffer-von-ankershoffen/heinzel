@@ -23,23 +23,49 @@ def test_orders_modules_parents_first(make_kernel):
     assert kernel.module("a.child").parent == "a"
 
 
-def test_colliding_plugin_modules_are_skipped_and_reported(settings, caplog):
-    plugin = Origin(distribution="heinzel-x", version="1", builtin=False)
-    builtin = Origin(distribution="heinzel", version="1", builtin=True)
-    parent = _module("a", "b")
-    records = [
-        ModuleRecord(qualname="a", module=parent, origin=builtin),
-        ModuleRecord(qualname="a", module=_module("a"), origin=plugin),
-        ModuleRecord(qualname="a.b", module=_module("b"), origin=plugin),
-    ]
+def _records(distribution: str, modules: dict[str, Module], *, builtin: bool = False) -> list[ModuleRecord]:
+    origin = Origin(distribution=distribution, version="1", builtin=builtin)
+    return [ModuleRecord(qualname=name, module=module, origin=origin) for name, module in modules.items()]
+
+
+def test_a_module_whose_name_is_taken_is_skipped_with_its_submodules_in_one_report(settings, caplog):
+    core = _records("heinzel", {"a": _module("a"), "a.child": _module("child")}, builtin=True)
+    names = ("a", "a.child", "a.extra", "a.extra.deep", "own", "own.part")
+    plugin = _records("heinzel-x", {name: _module(name.rpartition(".")[2]) for name in names})
     with caplog.at_level(logging.WARNING):
-        kernel = Kernel(settings, records)
-    assert [r.module for r in kernel.modules] == [parent]
-    assert set(kernel.errors) == {"a", "a.b"}
-    skipped = [r for r in caplog.records if r.message == "kernel.module.skipped"]
-    assert sorted(r.qualname for r in skipped) == ["a", "a.b"]
-    assert {r.distribution for r in skipped} == {"heinzel-x"}
-    assert "already has an operation named 'b'" in kernel.errors["a.b"]
+        kernel = Kernel(settings, [*plugin, *core])
+    assert kernel.modules == (*core, *plugin[4:])
+    assert kernel.errors == {
+        "heinzel-x": "Skipped: another module is already named 'a'; the plugin must rename its module"
+    }
+    [skipped] = [r for r in caplog.records if r.message == "kernel.module.skipped"]
+    assert (skipped.qualname, skipped.distribution) == ("a", "heinzel-x")
+
+
+def test_only_the_plugin_whose_name_is_taken_loses_its_submodules(settings):
+    first = _records("heinzel-first", {"tool": _module("tool"), "tool.kept": _module("kept")})
+    second = _records("heinzel-second", {"tool": _module("tool"), "tool.gone": _module("gone")})
+    third = _records("heinzel-third", {"tool": _module("tool")})
+    kernel = Kernel(settings, [*first, *second, *third])
+    assert kernel.modules == tuple(first)
+    assert set(kernel.errors) == {"heinzel-second", "heinzel-third"}
+
+
+def test_two_taken_names_of_a_plugin_stand_in_its_one_report(settings):
+    core = _records("heinzel", {"a": _module("a"), "b": _module("b")}, builtin=True)
+    kernel = Kernel(settings, [*core, *_records("heinzel-x", {"a": _module("a"), "b": _module("b")})])
+    [report] = kernel.errors.values()
+    assert "'a'" in report
+    assert "'b'" in report
+
+
+def test_a_submodule_named_like_an_operation_of_its_parent_is_the_only_one_skipped(settings, caplog):
+    names = {"a": _module("a", "b"), "a.b": _module("b"), "a.b.deep": _module("deep"), "a.c": _module("c")}
+    with caplog.at_level(logging.WARNING):
+        kernel = Kernel(settings, _records("heinzel-x", names))
+    assert [r.qualname for r in kernel.modules] == ["a", "a.c"]  # what stood below it would hang in the air
+    assert kernel.errors == {"a.b": "Skipped: 'a' already has an operation named 'b'"}
+    assert [r.qualname for r in caplog.records if r.message == "kernel.module.skipped"] == ["a.b"]
 
 
 def test_colliding_builtin_modules_are_a_bug(settings):

@@ -10,7 +10,7 @@ one for each new version. They stay on this machine until you name a private rep
 from pydantic import JsonValue
 from rich.console import RenderableType
 
-from heinzel import Check, CurrentUser, HeinzelError, JobInactive, Module
+from heinzel import Check, CurrentUser, HeinzelError, JobInactive, Module, NothingDue
 from heinzel.kernel import Presence
 from heinzel.modules.system.state._models import (
     AdoptionLine,
@@ -62,7 +62,7 @@ def reset(service: StateService) -> StateStatus:
 
 
 @module.job(schedule="*/15 * * * *", name="push", timeout="5m")
-def push_on_schedule(service: StateService) -> JsonValue | JobInactive:
+def push_on_schedule(service: StateService) -> JsonValue | JobInactive | NothingDue:
     """Push new presence and adoption lines to your personal state repository, if you named one."""
     return service.scheduled()
 

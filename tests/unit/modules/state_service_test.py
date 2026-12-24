@@ -10,7 +10,7 @@ from pathlib import Path
 import pytest
 from pydantic import ValidationError
 
-from heinzel import Config, HeinzelError, JobInactive, Status
+from heinzel import Config, HeinzelError, JobInactive, NothingDue, Status
 from heinzel.heads._presence import mark_presence
 from heinzel.kernel import CommandFailed, Presence
 from heinzel.modules.system.state import LocalPresence, StateService, StateSettings
@@ -71,8 +71,10 @@ def test_without_a_repository_or_a_handle_the_daemon_skips_but_still_notes_the_v
 
     result = service(tmp_path, url=url, user=user, git=git).scheduled()
 
-    assert isinstance(result, JobInactive)
-    assert reason in result.reason
+    assert isinstance(result, NothingDue)  # until a setting names one
+    assert (result.until, result.unless) == (None, ())
+    assert isinstance(result.result, JobInactive)
+    assert reason in result.result.reason
     assert git.calls == []
     assert [line["kind"] for line in adoption(tmp_path)] == ["installed"]
 

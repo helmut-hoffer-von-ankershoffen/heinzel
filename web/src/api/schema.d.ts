@@ -11680,6 +11680,11 @@ export interface components {
              */
             next_run: string | null;
             /**
+             * Passed
+             * @description The newest slot that went by without a run, because the job had said that nothing is due yet.
+             */
+            passed?: string | null;
+            /**
              * Problem
              * @description Why the job can't run, e.g. an invalid schedule.
              */
@@ -18774,6 +18779,11 @@ export interface components {
              * @default false
              */
             overdue: boolean;
+            /**
+             * Passed
+             * @description The newest slot that went by without a run, because nothing was due.
+             */
+            passed?: string | null;
             /**
              * Quarantined
              * @description Stopped after repeated failures; `resume-job` lifts it.
