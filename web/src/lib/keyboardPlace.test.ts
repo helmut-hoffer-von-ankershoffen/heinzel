@@ -305,6 +305,21 @@ it("stays at the panel through a turn without a keyboard, and leaves any other p
   view.stop();
 });
 
+it("leaves the page to a drag in the very frames in which the keyboard goes", () => {
+  const view = workspace({ height: 682, width: 402, page: 410, panel: 618 });
+  view.scroll(594);
+  view.field.focus();
+  view.room({ height: 320 }, 398);
+  view.field.blur();
+  view.room({ height: 648 });
+  window.dispatchEvent(new Event("resize")); // the last step begins: two frames in which nothing has settled
+  view.box.firstElementChild?.dispatchEvent(new Event("touchmove", { bubbles: true }));
+  view.scroll(500);
+  view.room({ height: 682 });
+  expect(view.box.scrollTop).toBe(500);
+  view.stop();
+});
+
 it("does nothing once stopped", () => {
   const view = workspace();
   view.scroll(286);
