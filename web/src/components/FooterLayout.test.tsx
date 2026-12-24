@@ -43,7 +43,7 @@ function Asked() {
   );
 }
 
-function measuredFooter(initialWidth: number, daemon?: ReactNode) {
+function measuredFooter(initialWidth: number, daemon?: ReactNode, update?: ReactNode) {
   let width = initialWidth;
   const sizes: Record<string, number> = {
     version: 48,
@@ -93,7 +93,7 @@ function measuredFooter(initialWidth: number, daemon?: ReactNode) {
         )}
       </FooterPart>
       <FooterPart id="update" priority={100}>
-        <button type="button">Update</button>
+        {update ?? <button type="button">Update</button>}
       </FooterPart>
       <FooterPart id="health" priority={90}>
         <button type="button">Health</button>
@@ -226,6 +226,31 @@ describe("measured footer controls", () => {
     await waitFor(() => expect(screen.getByRole("button", { name: "Daemon" })).toBeInTheDocument());
     expect(screen.queryByRole("button", { name: "Update" })).not.toBeInTheDocument();
     expect(screen.getByRole("button", { name: "Clock" })).toBeInTheDocument();
+  });
+
+  it("keeps an open pane when a failure arrives, and makes room for the failure once it is closed", async () => {
+    const { container } = measuredFooter(
+      220,
+      undefined,
+      <FooterItem label="Updates" state="ok" text="Updates">
+        <p>What is new</p>
+      </FooterItem>,
+    );
+    const updates = await screen.findByRole("button", { name: "Updates" });
+    await waitFor(() => expect(screen.queryByRole("button", { name: "Daemon" })).not.toBeInTheDocument());
+    fireEvent.click(updates);
+    const pane = await screen.findByRole("region", { name: "Updates" });
+    const frame = () => act(() => new Promise<void>((resolve) => requestAnimationFrame(() => resolve())));
+    await act(() => {
+      container.querySelector('[data-footer-part="daemon"] button')?.setAttribute("data-state", "bad");
+    });
+    await frame();
+    await frame();
+    expect(pane).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Daemon" })).not.toBeInTheDocument();
+    fireEvent.click(updates);
+    await waitFor(() => expect(screen.getByRole("button", { name: "Daemon" })).toBeInTheDocument());
+    expect(screen.queryByRole("button", { name: "Updates" })).not.toBeInTheDocument();
   });
 });
 
