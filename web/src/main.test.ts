@@ -24,7 +24,8 @@ it("asks hz before it draws the app, whose screens ask some 25 questions at once
   );
   await import("./main");
   await vi.waitFor(() => expect(asked.length).toBeGreaterThan(5));
-  expect(asked.filter(({ drawn }) => !drawn)).toEqual([{ path: "/api/lifecycle", drawn: false }]);
+  // In this order: the start picture waits for the first, the first screen's card for the second.
+  expect(asked.filter(({ drawn }) => !drawn).map(({ path }) => path)).toEqual(["/api/lifecycle", "/api/org/meetings"]);
 });
 
 it("drops the kept theme when not even an error screen could be drawn", async () => {
@@ -40,6 +41,7 @@ it("drops the kept theme when not even an error screen could be drawn", async ()
   vi.spyOn(console, "error").mockImplementation(() => {}); // jsdom can't load a page again, and says so
   const fault = new Error("the start picture broke");
   vi.doMock("@/App", () => ({
+    askFirstScreen: () => {},
     App: () => {
       throw fault;
     },

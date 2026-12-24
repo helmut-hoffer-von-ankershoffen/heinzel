@@ -1,6 +1,6 @@
 import { StrictMode } from "react";
 import { createRoot } from "react-dom/client";
-import { App } from "@/App";
+import { App, askFirstScreen } from "@/App";
 import { dropStaleDevice, dropStaleSession, followSessions, pairDevice } from "@/api/device";
 import { adoptToken, deviceToken, followTokenLinks, sessionToken } from "@/api/token";
 import { startWithoutKeptTheme } from "@/layout/keptTheme";
@@ -69,7 +69,11 @@ async function startApp() {
     .finally(() => splash.send({ type: "paired" }));
   followSessions();
   const hasToken = session !== null || deviceToken() !== null;
-  if (hasToken) askEarly();
+  if (hasToken) {
+    askEarly();
+    await new Promise((sent) => setTimeout(sent)); // it goes first: hz answers in turn, and the start picture waits for it
+    askFirstScreen();
+  }
   const root = document.getElementById("root");
   if (root) {
     const onUncaughtError = (error: unknown) => {

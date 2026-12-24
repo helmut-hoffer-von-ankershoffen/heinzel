@@ -98,6 +98,27 @@ def test_an_app_with_a_packed_file_missing_or_left_over_is_not_whole(tmp_path):
     assert f"const LEAST = {build.PACKED_FROM};" in source
 
 
+@pytest.mark.parametrize("packs", [True, False])
+def test_a_build_that_packs_nothing_fails_and_leaves_no_stamp(tmp_path, monkeypatch, packs):
+    static = tmp_path / "static"
+
+    def vite(*_arguments):
+        (static / "assets").mkdir(parents=True)
+        (static / "assets" / "app-1a.js").write_bytes(b"x" * build.PACKED_FROM)
+        if packs:
+            (static / "compressed").mkdir()
+            (static / "compressed" / "app-1a.js.br").write_bytes(b"packed")
+
+    monkeypatch.setattr(build, "ensure_installed", lambda: None)
+    monkeypatch.setattr(build, "pnpm", vite)
+    if packs:
+        assert build.build(static) == static
+    else:
+        with pytest.raises(build.WebError, match="packedAssets"):
+            build.build(static)
+    assert (static / build.STAMP).is_file() == packs
+
+
 def test_an_sdist_without_sources_takes_the_app_it_carries(tmp_path):
     static = tmp_path / "static"
     static.mkdir()
