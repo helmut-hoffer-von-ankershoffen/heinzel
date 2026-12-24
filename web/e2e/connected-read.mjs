@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import {
   openChatJourney,
+  openStepsTaken,
   reportJourneyFailure,
   requireShown,
   revokeAfterReload,
@@ -40,6 +41,7 @@ try {
   await panel.getByText(/Recorded state: approved/).waitFor();
   await page.getByRole("button", { name: "Send" }).click();
   await page.getByText("Read complete.").waitFor({ timeout: 30000 });
+  await openStepsTaken(page);
   await page.getByText(/Tool activity for this reply/).click();
   await page.getByText("connected_read · completed").waitFor();
   await revokeAfterReload(page, panel);

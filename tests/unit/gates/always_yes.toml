@@ -80,6 +80,10 @@ fails = "Failed: DID NOT RAISE HeinzelError"
 test = "unit/modules/autonomous_schedule_test.py::test_separate_consent_daemon_occurrence_dedup_and_pause"
 fails = "Failed: DID NOT RAISE HeinzelError"
 
+["src/heinzel/modules/heinzel/_claude_verifier.py:ClaudeVerifier.verify"]
+test = "unit/modules/user_chat_test.py::test_the_turn_verifier_binds_the_observed_release"
+fails = "AssertionError: assert not True"
+
 ["src/heinzel/modules/heinzel/_connected_grants.py:ConnectedReadGrants.verify_proposed_terms"]
 test = "unit/modules/connected_read_set_review_test.py::test_account_switch_mid_review_rejects_entire_set"
 fails = "Failed: DID NOT RAISE HeinzelError"
@@ -111,10 +115,6 @@ fails = "Failed: DID NOT RAISE HeinzelError"
 ["src/heinzel/modules/heinzel/_session_crud.py:SessionCrud._accept_locked"]
 test = "unit/modules/session_crud_test.py::test_interrupted_initial_prompt_blocks_other_messages_until_exact_recovery"
 fails = "Failed: DID NOT RAISE HeinzelError"
-
-["src/heinzel/modules/heinzel/_user_chat.py:_ClaudeVerifier.verify"]
-test = "unit/modules/user_chat_test.py::test_the_turn_verifier_binds_the_observed_release"
-fails = "AssertionError: assert not True"
 
 ["src/heinzel/modules/system/daemon/_mutation_scope.py:MutationScope.verified_complete"]
 test = "unit/modules/daemon_service_test.py::test_mutation_scope_refuses_checkpoint_creation_for_plain_sdk"

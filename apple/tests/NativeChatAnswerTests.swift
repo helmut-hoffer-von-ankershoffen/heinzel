@@ -78,5 +78,31 @@ final class Recorder: @unchecked Sendable {
         precondition(outcome7 == .unconfirmed,
                      "A lost connection is unconfirmed, never a failure to send")
         print("PASS sign-in-unconfirmed-mismatch-lost")
+
+        // The wait is over before the answer: hz says how it stands.
+        func waited(_ status: String, running: Bool, request: String = "r1") async -> (NativePromptOutcome, [URLRequest]) {
+            let asked = Recorder()
+            let slow = NativeChatAnswer { sent in
+                asked.add(sent)
+                guard sent.url?.path == "/api/heinzel/chat-turn-state" else { throw URLError(.timedOut) }
+                let state: [String: Any] = ["session_id": "s1", "request_id": request, "status": status, "running": running]
+                let answer = HTTPURLResponse(url: sent.url!, statusCode: 200, httpVersion: nil, headerFields: nil)!
+                return (try JSONSerialization.data(withJSONObject: state), answer)
+            }
+            let outcome = await slow.answer(origin: origin, token: token, sessionID: "s1", requestID: "r1")
+            return (outcome, asked.requests)
+        }
+        let (stillWorking, looks) = await waited("unresolved", running: true)
+        precondition(stillWorking == .working && looks.count == 2)
+        precondition(looks[1].httpMethod == "GET" && looks[1].url?.absoluteString ==
+                     "http://127.0.0.1:8123/api/heinzel/chat-turn-state?session_id=s1&request_id=r1")
+        precondition(looks[1].value(forHTTPHeaderField: "Authorization") == "Bearer \(token)")
+        let done = await waited("completed", running: false).0
+        precondition(done == .accepted, "The answer came just as the wait ended")
+        let left = await waited("unresolved", running: false).0
+        precondition(left == .unconfirmed)
+        let foreign = await waited("unresolved", running: true, request: "other").0
+        precondition(foreign == .unconfirmed, "Another request's state says nothing about this one")
+        print("PASS still-working-after-the-wait")
     }
 }

@@ -27,6 +27,14 @@ class UserTurnResolution(BaseModel):
     )
 
 
+class UserTurnStop(BaseModel):
+    """Whether the turn heard that it should end; its answer follows with what it has done."""
+
+    session_id: SessionId = Field(description="The authenticated owner's durable agent session.")
+    request_id: RequestId = Field(description="The accepted request whose answer should stop.")
+    stopping: bool = Field(description="The turn is ending now; false when it had already ended.")
+
+
 class UserTurnState(BaseModel):
     """The recorded state of one owner-bound turn; unresolved may still be running."""
 
@@ -41,6 +49,17 @@ class UserTurnState(BaseModel):
     tools: int = Field(
         default=0, ge=0, description="How many tools beyond plain reads this turn had asked for; none is undone."
     )
+    turn_id: str | None = Field(
+        default=None, description="The running turn, to read its steps by; absent for any other."
+    )
+    seconds: int | None = Field(
+        default=None, ge=0, description="How long a running turn has been at it; absent for any other."
+    )
+    step: int = Field(
+        default=0, ge=0, description="The number of the step a running turn is at; zero before its first."
+    )
+    doing: str = Field(default="", description="What that step does, in the operation's own words.")
+    stopping: bool = Field(default=False, description="The person has stopped it and it is about to end.")
 
 
 class UserToolActivity(BaseModel):

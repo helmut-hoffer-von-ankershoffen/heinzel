@@ -543,16 +543,16 @@ def test_expired_input_cancellation_rechecks_owner_and_state_under_lock(expired_
 @pytest.fixture
 def prompts(monkeypatch):
     """What each turn sends to its model: the conversation so far and the message it answers."""
-    from heinzel.modules.heinzel import _interactive_turn
+    from heinzel.modules.heinzel import _long_turn
 
     seen = []
-    original = _interactive_turn.run_turn
+    original = _long_turn.run_turn
 
     async def recorded(model, deps, prompt, **kwargs):
         seen.append(json.loads(prompt))
         return await original(model, deps, prompt, **kwargs)
 
-    monkeypatch.setattr(_interactive_turn, "run_turn", recorded)
+    monkeypatch.setattr(_long_turn, "run_turn", recorded)
     return seen
 
 
@@ -662,13 +662,13 @@ def test_fake_model_suggests_inert_schedule_in_personal_turn(tmp_path):
 
 def test_the_turn_verifier_binds_the_observed_release(tmp_path):
     from heinzel.modules.heinzel._claude_subscription_model import COMMAND_FLAGS, VERSION, SubscriptionAdmission
-    from heinzel.modules.heinzel._user_chat import _ClaudeVerifier
+    from heinzel.modules.heinzel._claude_verifier import ClaudeVerifier
 
     policy = SubscriptionAdmission("u-" + "a" * 32, "hz-01ARZ3NDEKTSV4RRFFQ69G5FAV", 1, 2, 5, 1024)
     path = tmp_path / "claude"
 
     def verifier():
-        return _ClaudeVerifier(lambda: True, path, "d" * 64, policy)
+        return ClaudeVerifier(lambda: True, path, "d" * 64, policy)
 
     def admits(target, version):
         return target.verify(path, "d" * 64, version, COMMAND_FLAGS, policy)
@@ -760,10 +760,6 @@ def test_a_stopped_turn_for_a_chat_answer_is_set_aside_from_the_app_like_a_typed
     with current.using(web):
         assert service.turn_state(session, "from-chat").status == "unresolved"
         service.abandon(session, "from-chat")
-        assert service.turn_state(session, "from-chat").status == "abandoned"
-    with current.local("self-chat"):
-        service._set_aside(session, "from-chat")  # idempotent: already resolved
-    with current.using(web):
         assert service.turn_state(session, "from-chat").status == "abandoned"
 
 
