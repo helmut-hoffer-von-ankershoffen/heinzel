@@ -19,6 +19,7 @@ from heinzel.heads._desktop_stale import STALE_SECONDS, clear_stale_staging
 from heinzel.services.core._desktop_update_settled import desktop_update_settled
 from tests._desktop_app import install_electron
 from tests.unit.heads.desktop_installation_test import local_installation
+from tests.unit.heads.desktop_location_test import _rename
 from tests.unit.heads.desktop_previous_test import OLD, downloaded, mac
 
 pytestmark = pytest.mark.unit
@@ -42,7 +43,9 @@ class Disk:
         monkeypatch.setattr(
             os, "open", lambda path, flags, *a, **o: (created if flags & os.O_CREAT else opened)(path, flags, *a, **o)
         )
-        monkeypatch.setattr(desktop, "_rename", self._counted(desktop._rename))  # one step, also where a test fakes it
+        # The swap is one step, and by three renames also on a Mac. Once in some ten thousand times macOS 27 goes on
+        # naming the folder from before its own swap, although the disk is right, and the cases here swap thousands.
+        monkeypatch.setattr(desktop, "_rename", self._counted(_rename))
 
     def _counted(self, change):
         def counted(*args, **options):
