@@ -72,6 +72,7 @@
         "macOS apps and CLI end-to-end",
         "macOS supervised and web end-to-end",
         "macOS tests",
+        "macOS unit and integration tests",
         "macOS web end-to-end",
         "make setup (ubuntu-24.04)",
         "make setup (ubuntu-24.04-arm)"
@@ -148,6 +149,7 @@
         "macOS apps and CLI end-to-end",
         "macOS supervised and web end-to-end",
         "macOS tests",
+        "macOS unit and integration tests",
         "macOS web end-to-end",
         "make setup (ubuntu-24.04)",
         "make setup (ubuntu-24.04-arm)"
@@ -158,6 +160,7 @@
     "macOS apps and CLI end-to-end",
     "macOS supervised and web end-to-end",
     "macOS tests",
+    "macOS unit and integration tests",
     "macOS web end-to-end"
   ],
   "focused_base_push_jobs": [
@@ -216,6 +219,7 @@
         "macOS smoke",
         "macOS supervised and web end-to-end",
         "macOS tests",
+        "macOS unit and integration tests",
         "macOS web end-to-end",
         "make setup (${{ matrix.os }})"
       ],
@@ -272,6 +276,7 @@
         "macOS smoke",
         "macOS supervised and web end-to-end",
         "macOS tests",
+        "macOS unit and integration tests",
         "macOS web end-to-end",
         "make setup (${{ matrix.os }})"
       ],

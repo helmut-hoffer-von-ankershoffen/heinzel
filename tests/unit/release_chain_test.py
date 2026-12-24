@@ -347,8 +347,11 @@ def test_a_macos_lane_without_suites_counts_only_with_the_candidate_proof(monkey
         ],
         (9, "macOS apps and CLI end-to-end", "Run make test-e2e SUITE=cli"),
         (9, "macOS apps and CLI end-to-end", "macOS Electron native window smoke test"),
-        (9, "macOS tests", "Unit tests (4 workers, stop at the first failure)"),
-        (9, "macOS tests", "Integration tests, sessions 1 to 4 (4 workers, stop at the first failure)"),
+        (9, "macOS unit and integration tests", "Unit tests (4 workers, stop at the first failure)"),
+        *[
+            (9, job, f"Integration tests, sessions {pair} (4 workers, stop at the first failure)")
+            for job, pair in (("macOS tests", "1 and 3"), ("macOS unit and integration tests", "2 and 4"))
+        ],
         (7, "make setup (ubuntu-24.04)", "Run make setup"),
         (7, "make setup (ubuntu-24.04-arm)", "Run make doctor"),
         (7, "Dependency audit", "Run make audit"),

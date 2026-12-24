@@ -73,9 +73,11 @@ SOURCE_JOB = "Release candidate source"
 MAC_APPS = "macOS apps and CLI end-to-end"
 APP_ARTIFACTS = {"notifier": MAC_APPS, "release-desktop-macos-arm64": MAC_APPS}
 MAC_SUPERVISED = "macOS supervised and web end-to-end"
-MAC_JOBS = ("macOS tests", "macOS web end-to-end", MAC_SUPERVISED, MAC_APPS)
-"""The four self-hosted Mac jobs: unit, integration and macOS-only tests; web E2E 1 and 3; supervised and web E2E 2
-and 4; CLI E2E and the app builds. The three end-to-end jobs run side by side, one VM each."""
+MAC_UNITS = "macOS unit and integration tests"
+MAC_JOBS = ("macOS tests", MAC_UNITS, "macOS web end-to-end", MAC_SUPERVISED, MAC_APPS)
+"""The five self-hosted Mac jobs: integration sessions 1 and 3 and the macOS-only tests; the unit tests and integration
+sessions 2 and 4; web E2E 1 and 3; supervised and web E2E 2 and 4; CLI E2E and the app builds. They run side by side,
+one VM each."""
 CONSUMERS_PLUGINS_REF = "c7d43faf13b9c74e81b5c9f680be0b320a678bfc"
 """The heinzel-plugins commit whose `make plan` gives the Consumer matrix below: ci.yml's consumer-check checkout ref.
 Moving that pin can add or drop a plugin, so it moves here too, with CONSUMERS checked against that commit's plan. The
@@ -539,7 +541,7 @@ COVERAGE_PARTS = ("unit", "integration-1", "integration-2")
 
 
 def expected_jobs(event: str) -> dict[str, str]:
-    """Name the complete reviewed full-candidate workload: six test cells, six E2E cells and four Mac jobs."""
+    """Name the complete reviewed full-candidate workload: six test cells, six E2E cells and five Mac jobs."""
     require(event in ("pull_request", "workflow_dispatch"), "unsupported candidate event")
     success = {
         "Main batch admission",

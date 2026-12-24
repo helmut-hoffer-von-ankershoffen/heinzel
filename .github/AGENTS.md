@@ -30,10 +30,12 @@ browser, Electron, release acceptance) and its limits.
 - Jobs with signing or publishing secrets (`publish.yml`, `release-ios.yml`) run there only for a push or an owner
   dispatch on `main` or a `v*` tag of this repository, never for a pull request. The secrets stay in protected
   environments, the signing identity goes into a temporary keychain, and the VM is destroyed after the job.
-- A run uses at most four Mac jobs: `macOS tests` (unit, integration, `macos_specific`), `macOS web end-to-end`
-  (`web-1`, `web-3`), `macOS supervised and web end-to-end` (`supervised`, `web-2`, `web-4`) and `macOS apps and CLI
-  end-to-end` (`cli`, Notifier, Apple build, Electron). A job's `if` is the union of its parts, each step tests its own
-  part, and a failed part does not stop the next. The matrices `setup`, `test`, `e2e` and `electron` are Linux only.
+- A run uses at most five Mac jobs: `macOS tests` (integration sessions 1 and 3, `macos_specific`; a pull request's
+  selected tests), `macOS unit and integration tests` (unit, integration sessions 2 and 4; only when the whole Mac suite
+  runs), `macOS web end-to-end` (`web-1`, `web-3`), `macOS supervised and web end-to-end` (`supervised`, `web-2`,
+  `web-4`) and `macOS apps and CLI end-to-end` (`cli`, Notifier, Apple build, Electron). A job's `if` is the union of
+  its parts, each step tests its own part, and a failed part does not stop the next. The matrices `setup`, `test`, `e2e`
+  and `electron` are Linux only.
 - Job caps follow the measured p95 in `tests/fixtures/ci/macos_sessions.toml` (`tests/unit/ci_macos_budget_test.py`).
 
 ## What runs when
