@@ -1,9 +1,17 @@
 {% extends "house.html" %}
 {% block extrahead %}
   {{ super() }}
-  <link rel="stylesheet" href="{{ 'assets/website/album-ticket.css' | url }}">
+  <link rel="stylesheet" href="{{ 'assets/website/culture-band.css' | url }}">
+  <link rel="stylesheet" href="{{ 'assets/website/home.css' | url }}">
 {% endblock %}
 {% block tabs %}
   {{ super() }}
-  {% include "partials/album-ticket.html" %}
+  {% include "partials/culture-band.html" %}
+{% endblock %}
+{% block content %}
+  {{ super() }}
+  <p class="hz-made-by md-typeset">
+    <img src="{{ 'assets/website/mark.svg' | url }}" alt="" width="40" height="40" loading="lazy">
+    <span>Made in the open by <a href="https://helmut.hoffer-von-ankershoffen.me/" rel="me author">Helmut Hoffer von Ankershoffen</a>, with a crew of Heinzels.</span>
+  </p>
 {% endblock %}

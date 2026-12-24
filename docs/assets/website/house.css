@@ -1,5 +1,5 @@
 /* The hz house: one drawing for wide screens, one for phones, one list of words. Colours come from the tokens only. */
-.hz-house {
+.hz-house, .hz-hero {
   --ink: var(--color-foreground);
   --quiet: var(--color-muted-foreground);
   --accent: var(--color-primary);
@@ -11,12 +11,14 @@
   --dusk: color-mix(in srgb, var(--color-series-3) 12%, var(--sky));
   --far: color-mix(in srgb, var(--color-foreground) 12%, var(--sky));
   --thin: color-mix(in srgb, var(--color-foreground) 45%, var(--color-card));
+}
+.hz-house {
   position:relative; padding:2.4rem 0 1rem; background:var(--sky); color:var(--ink);
   /* paints the sky to both edges of the window without making the page wider; the ground ends with the section */
   border-image:linear-gradient(var(--sky) 35%, var(--dusk)) fill 0 / 0 / 0 100vw;
   overflow-y:clip;
 }
-[data-md-color-scheme="slate"] .hz-house {
+[data-md-color-scheme="slate"] :is(.hz-house, .hz-hero) {
   --sky: color-mix(in srgb, var(--color-background) 58%, black);
   --room: color-mix(in srgb, var(--color-warn) 7%, var(--color-background));
   --lamp: color-mix(in srgb, var(--color-warn) 38%, var(--color-background));

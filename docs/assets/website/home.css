@@ -1,0 +1,102 @@
+/* The front page only: the hero stands in the same sky as the house below it. */
+.md-main__inner:has(.hz-hero) { margin-top:0; }
+.md-content__inner:has(.hz-hero) { margin-top:0; padding-top:0; }
+.md-content__inner:has(.hz-hero)::before { display:none; }
+
+.hz-hero { position:relative; z-index:1; display:grid; grid-template-columns:minmax(0,1.14fr) minmax(0,1fr); align-items:center; gap:2rem; padding:2.6rem 0 1.6rem; background:var(--sky); border-image:linear-gradient(var(--sky) 0 0) fill 0 / 0 / 0 100vw; }
+.hz-hero-copy { position:relative; }
+/* The link to a heading must not take a line of its own beside large type. */
+.md-typeset .hz-home :is(h1,h2) > .headerlink { position:absolute; margin-left:.3rem; font-size:1rem; }
+.md-typeset .hz-hero h1 { margin:0 0 1rem; font-size:clamp(2.25rem,5.4vw,3.9rem); line-height:1.02; font-weight:750; letter-spacing:-.03em; }
+.md-typeset .hz-hero .hz-lead { margin:0 0 1.3rem; max-width:31rem; font-size:1rem; line-height:1.5; color:var(--ink); text-wrap:pretty; }
+.hz-hero .hz-command { max-width:24rem; margin:0 0 .8rem; padding:.35rem .4rem .35rem 1rem; background:var(--color-popover); border:1.5px solid var(--ink); }
+.hz-hero .hz-command code { font-size:.95rem; font-weight:600; }
+.hz-hero .hz-command button { background:transparent; }
+.md-typeset .hz-hero-next p { margin:0; display:flex; flex-wrap:wrap; align-items:center; gap:.5rem 1rem; font-size:.7rem; line-height:1.3; }
+.hz-hero-next span { color:var(--quiet); }
+
+/* A real screen, and Otto beside it, who waits for the answer. approval-post(-dark).webp: hz 0.9.99rc29 in a throwaway
+   profile, captured 2026-12-24; a script plays the model and a stand-in plays Slack, so nothing is ever posted. */
+.md-typeset .hz-hero-art { position:relative; margin:0; width:auto; max-width:none; padding:0 0 0 6.6rem; border-radius:0; background:none; }
+/* The capture ends at the card's edge; the frame continues the chat's own background. */
+.hz-feature { display:block; overflow:hidden; padding:.45rem; border:2px solid var(--ink); border-radius:var(--radius-xl); background:#faf8f3; }
+[data-md-color-scheme="slate"] .hz-feature { background:#18231e; }
+.hz-hero-art picture img { display:block; width:100%; height:auto; }
+.hz-hero-otto { position:absolute; left:0; bottom:1.2rem; width:7rem; height:auto; }
+.md-typeset .hz-hero-art figcaption { max-width:none; margin:.45rem 0 0; font-size:.72rem; line-height:1.35; font-style:normal; font-weight:600; text-align:left; color:var(--ink); }
+.hz-hero-art figcaption span { display:block; font-size:.62rem; font-weight:400; color:var(--quiet); }
+
+/* The way down: dots that fall into the chimney of the house. */
+.md-typeset .hz-hero-way { display:none; }
+
+.hz-sub { color:var(--color-muted-foreground); }
+.md-typeset .hz-home :is(.hz-section,.hz-manifesto) h2 { margin:0 0 .6rem; font-size:clamp(1.6rem,3.8vw,2.5rem); line-height:1.08; font-weight:700; letter-spacing:-.02em; }
+.hz-home .hz-section { padding:4rem 0; border-bottom:0; }
+
+/* One thought per picture: a Heinzel says it, the screen shows it, and the sides change. */
+.hz-home .hz-product-stories { gap:3.5rem; margin:2rem 0; }
+.md-typeset .hz-home .hz-story-quote { margin:.2rem 0; font-size:1.25rem; line-height:1.25; font-weight:650; }
+
+/* Each screen shows the part the story is about, at a size one can read; a click opens the whole screen.
+   --x --y --w --h: the part, in pixels of the 1280 by 900 capture. The picture needs its ratio before it has loaded:
+   without a height it lies outside its frame, and a lazy picture that is never in sight never loads. */
+.hz-home .hz-product-story[data-scene="world-clock"] { --x:853; --y:128; --w:383; --h:572; }
+.hz-home .hz-product-story[data-scene="company-workflow"] { --x:455; --y:264; --w:626; --h:178; }
+.hz-home .hz-product-story[data-scene="draft-in-terminal"] { --x:269; --y:98; --w:555; --h:290; }
+.hz-home .hz-product-story figure a { display:block; overflow:hidden; aspect-ratio:var(--w) / var(--h); border:1px solid var(--color-border); border-radius:var(--radius-xl); }
+.hz-home .hz-product-story figure img { width:calc(1280 / var(--w) * 100%); max-width:none; aspect-ratio:1280 / 900; margin:calc(var(--y) / var(--w) * -100%) 0 0 calc(var(--x) / var(--w) * -100%); border:0; border-radius:0; }
+/* The terminal's text starts at its very edge: give it the margin of a page, in the terminal's own colour. */
+.hz-home .hz-product-story[data-scene="draft-in-terminal"] figure a { box-sizing:content-box; padding:.7rem .8rem; background:#191919; }
+.hz-home .hz-product-story[data-scene="draft-in-terminal"] figure img { clip-path:inset(calc(var(--y) / 900 * 100%) calc((1280 - var(--x) - var(--w)) / 1280 * 100%) calc((900 - var(--y) - var(--h)) / 900 * 100%) calc(var(--x) / 1280 * 100%)); }
+.hz-home .hz-product-story[data-scene="world-clock"] figure { max-width:20rem; }
+
+/* What we stand for, in the colour of the gate. */
+.hz-home .hz-manifesto { position:relative; margin:0; padding:3.6rem 0 0; border-radius:0; text-align:center; color:var(--color-primary-foreground); background:var(--color-primary); border-image:linear-gradient(var(--color-primary) 0 0) fill 0 / 0 / 0 100vw; }
+.md-typeset .hz-home .hz-manifesto h2 { color:inherit; }
+.hz-home .hz-manifesto > p { max-width:34rem; margin:1rem auto; font-size:.9rem; }
+.md-typeset .hz-home .hz-manifesto a { display:inline-flex; align-items:center; min-height:var(--target); margin:0 .8rem; color:inherit; font-weight:650; }
+.md-typeset .hz-home .hz-manifesto p:has(> img) { max-width:46rem; margin:1.4rem auto 0; line-height:0; }
+/* The crew without the name above it, which the page has said already: cut below the lettering, keep the tall hat. */
+.hz-home .hz-manifesto img { width:100%; aspect-ratio:1000 / 235; object-fit:cover; object-position:50% 80%; clip-path:polygon(0 0,19% 0,19% 5%,100% 5%,100% 100%,0 100%); }
+
+.md-typeset .hz-home .hz-build { padding-top:0; }
+.hz-build { display:grid; grid-template-columns:minmax(0,1fr) minmax(0,1.15fr); gap:2.5rem; align-items:center; }
+
+.hz-made-by { display:flex; align-items:center; justify-content:center; gap:.7rem; max-width:1200px; margin:2rem auto 0; padding:0 .8rem; font-size:.85rem; }
+.md-typeset .hz-made-by a, .hz-made-by a { color:var(--color-primary); text-decoration:underline; text-underline-offset:3px; }
+
+@media(min-width:900px) {
+  .hz-home .hz-product-story { display:grid; grid-template-columns:minmax(0,1fr) minmax(0,2.4fr); gap:2.2rem; align-items:end; }
+  .hz-home .hz-product-story:nth-child(even) { grid-template-columns:minmax(0,2.4fr) minmax(0,1fr); }
+  .hz-home .hz-product-story:nth-child(even) .hz-story-intro { order:2; }
+  .hz-home .hz-product-story[data-scene="world-clock"] { grid-template-columns:15rem 20rem; justify-content:center; }
+  .hz-home .hz-story-intro { flex-direction:column; align-items:flex-start; margin:0 0 1.6rem; }
+  .hz-home .hz-story-intro > div { order:-1; }
+}
+@media(min-width:1180px) {
+  .md-typeset .hz-hero-way { position:absolute; left:3.4rem; top:calc(100% + .6rem); display:block; width:4px; height:5.4rem; overflow:hidden; mask:linear-gradient(transparent,#000 40%); color:transparent; font-size:0; background:radial-gradient(circle,var(--accent) 0 2px,transparent 2.4px) 0 0 / 4px 18px repeat-y; }
+}
+@media(max-width:899px) {
+  .hz-hero { grid-template-columns:minmax(0,1fr); gap:1.4rem; padding:1.5rem 0 1rem; }
+  .md-typeset .hz-hero h1 { margin-bottom:.7rem; }
+  .md-typeset .hz-hero .hz-lead { margin-bottom:1rem; font-size:.85rem; }
+  /* The picture takes the whole width, so that it can be read; Otto stands in front of its caption. */
+  .md-typeset .hz-hero-art { max-width:21rem; padding-left:0; }
+  .md-typeset .hz-hero-art figcaption { min-height:3.2rem; padding-left:4rem; }
+  .hz-hero-otto { width:3.4rem; left:0; bottom:-1rem; }
+  .hz-home .hz-section { padding:2.6rem 0; }
+  .hz-build { grid-template-columns:minmax(0,1fr); gap:1rem; }
+}
+@media(max-width:700px) {
+  .hz-home .hz-product-story[data-scene="company-workflow"] { --w:405; }
+  /* Four plugins in one screen: picture and name; the catalog says the rest. */
+  .hz-home .hz-plugin-grid { grid-template-columns:repeat(2,minmax(0,1fr)); gap:.6rem; }
+  .hz-home .hz-plugin-body { padding:.6rem .7rem .3rem; }
+  .hz-home .hz-plugin-body > p, .hz-home .hz-plugin-meta, .hz-home .hz-plugin-foot span { display:none; }
+  .md-typeset .hz-home .hz-plugin h3 { margin:0 0 .2rem; font-size:.85rem; }
+  .hz-home .hz-plugin-foot { padding-top:0; border-top:0; }
+}
+@media(prefers-reduced-motion:no-preference) {
+  .hz-hero-way { animation:hz-way 1.6s linear infinite; }
+}
+@keyframes hz-way { to { background-position:0 18px; } }

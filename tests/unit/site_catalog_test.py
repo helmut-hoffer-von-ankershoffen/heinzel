@@ -626,7 +626,6 @@ def shown(plugin):
 
 
 DOC_PAGES = [
-    "README.md",
     "guides/install.md",
     "guides/first-steps.md",
     "CLI_REFERENCE.md",
@@ -648,17 +647,8 @@ def test_every_page_gets_a_small_contextual_character_group(path):
     assert sum(1 for helper in helpers if helper["lane"]) <= 2
 
 
-def test_home_guides_sit_at_headings_the_home_page_really_has():
-    headings = {
-        pages.slug(line.lstrip("# "))
-        for line in (ROOT / "docs/README.md").read_text().splitlines()
-        if line.startswith("## ")
-    }
-    guides = pages.page_helpers("README.md", "")
-    assert [(guide["name"], guide["lane"]) for guide in guides] == [("Pip", "left"), ("Otto", "right")]
-    assert {guide["section"] for guide in guides} <= headings
-    assert guides[0]["link"] == "guides/install/"
-    assert "one command" in guides[0]["quote"]
+def test_the_home_page_shows_each_character_once_in_its_three_stories():
+    assert pages.page_helpers("README.md", "") == []
 
 
 def test_plugin_pages_get_a_feature_cue_and_a_constant_install_cue_without_registration():
@@ -1115,3 +1105,45 @@ def test_the_house_weighs_less_than_60_kilobytes_and_loads_nothing_else():
     assets = [(ROOT / "docs/assets/website" / name).read_text() for name in ("house.css", "house.js")]
     assert sum(len(gzip.compress(text.encode())) for text in (page, *assets)) < 60_000
     assert not re.search(r'(?:src|href)="https?:|url\((?!#)|@import|@font-face', "".join((page, *assets)))
+
+
+# The front page: what a visitor sees first, and what must never ship.
+
+
+def test_the_culture_band_is_an_advertisement_and_has_no_holes():
+    """Facts about the album, the merch and the blog come from their owners; a value in [brackets] is still missing."""
+    band = (ROOT / "docs/overrides/partials/culture-band.html").read_text()
+    assert ">Advertisement<" in band
+    assert re.findall(r"\[MEDIA:[^\]]*\]|#media-\w+", band) == []
+
+
+def test_the_links_of_the_band_and_of_the_maker_are_plain_links_that_search_engines_follow():
+    """Their purpose is to be followed: straight to the page, without a redirect, a tracker or a rel that forbids it."""
+    band = (ROOT / "docs/overrides/partials/culture-band.html").read_text()
+    targets = re.findall(r'"href": "([^"]*)"', band)
+    assert len(targets) == 4
+    assert all(
+        re.fullmatch(r"https://(?:latent-heinzels|hard-felt)\.com/(?:[a-z0-9-]+/)?", target) for target in targets
+    )
+    assert re.findall(r'href="([^"]*)"', band) == ["{{ lead.href }}", "{{ item.href }}"]
+    makers = [(ROOT / "docs/overrides" / name).read_text() for name in ("home.html", "partials/footer.html")]
+    maker = {tuple(re.findall(r'<a href="(https://[^"/?]+/)" rel="me author">', text)) for text in makers}
+    assert len(maker) == 1
+    assert len(maker.pop()) == 1
+    assert not re.search("nofollow|ugc|sponsored", " ".join((band, *makers)))
+
+
+def test_the_front_page_puts_the_command_first_and_the_badges_last():
+    home = (ROOT / "docs/README.md").read_text()
+    order = ["# Less busywork.", "<!-- hz:try -->", "<!-- hz:house -->", "<!-- hz:home-gallery -->", 'class="hz-trust"']
+    places = [home.index(piece) for piece in order]
+    assert places == sorted(places)
+    assert "uvx heinzel@latest" in pages.command("uvx heinzel@latest", "home-try")
+
+
+def test_the_home_page_names_its_maker_once_near_the_end():
+    template = (ROOT / "docs/overrides/home.html").read_text()
+    assert template.count('rel="me author"') == 1
+    assert template.index('rel="me author"') > template.index("{{ super() }}", template.index("block content"))
+    footer = (ROOT / "docs/overrides/partials/footer.html").read_text()
+    assert re.search(r"{% if not \(page and page\.is_homepage\) %}Made by <a [^>]+>[^<]+</a> · {% endif %}", footer)

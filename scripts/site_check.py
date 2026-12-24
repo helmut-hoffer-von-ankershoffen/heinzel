@@ -172,19 +172,19 @@ def manual_theme_flow(page: "Page", mode: str, axe: Path, identity: str) -> None
     for target in (selected, initial):
         page.locator('[data-md-component="palette"] label:visible').click()
         expect(page.locator("body")).to_have_attribute("data-md-color-scheme", target)
-        suffix = "hero-dark.svg" if target == "slate" else "hero-light.svg"
+        suffix = "approval-post-dark.webp" if target == "slate" else "approval-post.webp"
         page.wait_for_function(
-            "suffix => document.querySelector('.hz-hero-art img').currentSrc.endsWith(suffix)", arg=suffix
+            "suffix => document.querySelector('.hz-hero-art picture img').currentSrc.endsWith(suffix)", arg=suffix
         )
-        page.locator(".hz-hero-art img").evaluate("image => image.decode()")
+        page.locator(".hz-hero-art picture img").evaluate("image => image.decode()")
         if target == selected:
             audit(page, axe, identity + "-manual-toggle")
             page.reload()
             expect(page.locator("body")).to_have_attribute("data-md-color-scheme", target)
             page.wait_for_function(
-                "suffix => document.querySelector('.hz-hero-art img').currentSrc.endsWith(suffix)", arg=suffix
+                "suffix => document.querySelector('.hz-hero-art picture img').currentSrc.endsWith(suffix)", arg=suffix
             )
-            page.locator(".hz-hero-art img").evaluate("image => image.decode()")
+            page.locator(".hz-hero-art picture img").evaluate("image => image.decode()")
 
 
 def catalog_flow(page: "Page", total: int) -> None:
@@ -706,6 +706,12 @@ def home_flow(page: "Page", mode: str, axe: Path, identity: str) -> None:
         ),
         "The product tour must retain three direct stories with one full-width image each",
     )
+    for number in range(HOME_STORIES):  # each is lazy and cropped: in sight, it must also have loaded
+        stories.nth(number).locator("figure a").scroll_into_view_if_needed()
+        page.wait_for_function(
+            "number => document.querySelectorAll('.hz-product-story figure img')[number].naturalWidth > 0", arg=number
+        )
+    page.evaluate("scrollTo(0, 0)")
     manual_theme_flow(page, mode, axe, identity)
     zoom_flow(page, axe, identity, ".hz-product-story figure a")
     house_flow(page, identity)

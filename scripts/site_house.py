@@ -400,8 +400,8 @@ def cat(x: float, y: float) -> str:
     )
 
 
-def stars(x0: float, x1: float, y1: float, clear: tuple[float, float, float, float]) -> str:
-    """A fixed handful of stars, out only at night and never on the lettering in `clear` (left, top, right, bottom)."""
+def stars(x0: float, x1: float, y1: float, *lettering: tuple[float, float, float, float]) -> str:
+    """A fixed handful of stars, out only at night and never on lettering (left, top, right, bottom)."""
     spots = []
     seed = 7
     for index in range(46):
@@ -409,7 +409,7 @@ def stars(x0: float, x1: float, y1: float, clear: tuple[float, float, float, flo
         x = x0 + (x1 - x0) * (seed / 2**31)
         seed = (seed * 1103515245 + 12345) % 2**31
         y = y1 * (seed / 2**31) ** 1.4
-        if clear[0] < x < clear[2] and clear[1] < y < clear[3]:
+        if any(left < x < right and top < y < bottom for left, top, right, bottom in lettering):
             continue
         spots.append(
             path(f"M{num(x - 3)} {num(y)}h6M{num(x)} {num(y - 3)}v6", f"star s{index % 3}")
@@ -867,7 +867,11 @@ def wide(data: Object, count: dict[str, str]) -> str:
         at(gate_x, low, counter_wide(high)),
         at(32, 706, hit("cellar", 736, 96)),
     ]
-    return drawing("wide", f"0 -24 900 {bottom + 36}", stars(-700, 1500, 430, (104, -16, 352, 50)) + "".join(out))
+    return drawing(
+        "wide",
+        f"0 -24 900 {bottom + 36}",
+        stars(-700, 1500, 430, (104, -16, 352, 50), (900, -40, 1240, 420)) + "".join(out),
+    )
 
 
 AMPHORA = (
