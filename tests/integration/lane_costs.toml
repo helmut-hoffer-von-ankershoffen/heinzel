@@ -74,6 +74,7 @@
 "integration/cli_plain_text_test.py" = 1.2
 "integration/cli_startup_test.py" = 6.0
 "integration/cli_test.py" = 17.2
+"integration/click_result_test.py" = 0.5
 "integration/clock_was_ahead_test.py" = 7.2
 "integration/codex_test.py" = 1.0
 "integration/collection_lanes_test.py" = 15.0
@@ -325,6 +326,7 @@
 "integration/cli_plain_text_test.py" = 1.2
 "integration/cli_startup_test.py" = 2.1
 "integration/cli_test.py" = 17.2
+"integration/click_result_test.py" = 0.5
 "integration/clock_was_ahead_test.py" = 7.2
 "integration/codex_test.py" = 1.0
 "integration/collection_lanes_test.py" = 15.0

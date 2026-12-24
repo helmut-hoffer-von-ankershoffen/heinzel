@@ -181,6 +181,10 @@ def test_the_app_shows_how_each_one_stands_and_a_notice_says_once_when_it_is_don
     assert rests.until is not None
     assert timedelta(hours=23) < rests.until - datetime.now(UTC) <= timedelta(days=1)
 
+    tracker.transition("heinzel-1", "in_progress", "builder")  # opened again, long before that look
+    assert isinstance(job(kernel), NothingDue)
+    assert states(web) == [("heinzel-1", "in_progress", False)]  # who opens the list is not told "Done"
+
 
 def test_one_closed_as_not_wanted_never_reads_done(booted):
     kernel = booted(acme())

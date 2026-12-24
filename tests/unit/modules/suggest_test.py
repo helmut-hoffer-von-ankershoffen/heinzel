@@ -10,7 +10,17 @@ from pathlib import Path
 import pytest
 
 from heinzel import Attachment, HeinzelError, Issue, NotSupportedError, Window, __version__
-from heinzel.modules.suggest._followed import KEPT, OVERLAP, SETTLED, Suggestions, listed, look, next_look, waiting
+from heinzel.modules.suggest._followed import (
+    KEPT,
+    OVERLAP,
+    SETTLED,
+    Suggestions,
+    followed,
+    listed,
+    look,
+    next_look,
+    waiting,
+)
 from heinzel.modules.suggest._models import TITLE_LENGTH, Place, SuggestSettings
 from heinzel.modules.suggest._picture import (
     ENCODED_LIMIT,
@@ -253,7 +263,7 @@ def test_a_look_takes_the_trackers_own_words_and_asks_only_for_what_changed_sinc
     later = NOW + timedelta(days=2)
     board = Tracked(an_issue(state="in_progress", title="Larger letters", updated_at=later), an_issue("ACME-99"))
 
-    looked = look(board, suggestions.read(), later)  # type: ignore[arg-type]
+    looked = look(board, waiting(suggestions.read(), later), later)  # type: ignore[arg-type]
 
     assert [(shown.key, shown.state, shown.title) for shown in listed(suggestions.read(), looked).suggestions] == [
         ("ACME-2", "open", "Larger"),
@@ -261,7 +271,8 @@ def test_a_look_takes_the_trackers_own_words_and_asks_only_for_what_changed_sinc
     ]
     assert board.asked == [("heinzel", Window(since=NOW - OVERLAP, until=later + OVERLAP))]
     assert suggestions.settle(looked, lambda _: False) == []
-    look(board, suggestions.read(), later + timedelta(minutes=10))  # type: ignore[arg-type]
+    again = later + timedelta(minutes=10)
+    look(board, waiting(suggestions.read(), again), again)  # type: ignore[arg-type]
     assert board.asked[-1][1].since == later - OVERLAP
 
 
@@ -285,7 +296,8 @@ class Story:
     def looks(self, at: timedelta) -> str:
         """The job runs; how the suggestion stands then."""
         now = NOW + at
-        self.suggestions.settle(look(self.board, self.suggestions.read(), now), self.tell)  # type: ignore[arg-type]
+        looked = look(self.board, waiting(self.suggestions.read(), now), now)  # type: ignore[arg-type]
+        self.suggestions.settle(looked, self.tell)
         return standing(self.suggestions.read().sent[0].shown)
 
 
@@ -347,7 +359,8 @@ def test_a_failed_notice_holds_back_nothing_else(tmp_path):
     for key in ("ACME-1", "ACME-2"):
         suggestions.follow("heinzel", an_issue(key), "wish", NOW)
     board.issues = [an_issue(key, updated_at=NOW, state="closed", closed_at=NOW) for key in ("ACME-1", "ACME-2")]
-    looked = look(board, suggestions.read(), NOW + 3 * HOUR)  # type: ignore[arg-type]
+    now = NOW + 3 * HOUR
+    looked = look(board, waiting(suggestions.read(), now), now)  # type: ignore[arg-type]
     told = suggestions.settle(looked, lambda shown: shown.key == "ACME-2")
     assert [shown.key for shown in told] == ["ACME-2"]
     assert [kept.looked_at for kept in suggestions.read().sent] == [None, NOW + 3 * HOUR]
@@ -401,7 +414,7 @@ def test_a_closed_one_is_looked_at_once_a_day_for_two_weeks_and_then_no_more(tmp
     assert first == HOUR
     assert daily == [HOUR + day * DAY for day in range(1, 14)]
     book = one.suggestions.read()
-    assert waiting(book, NOW + SETTLED) == []
+    assert waiting(book, NOW + SETTLED) == followed(book, NOW + SETTLED + HOUR) == []
     assert next_look(book, NOW + HOUR) == NOW + HOUR + 14 * DAY
     assert next_look(book, NOW + SETTLED + HOUR) is None
     assert one.told == ["Done"]
@@ -414,7 +427,7 @@ def test_a_repository_never_says_which_project_gets_it():
 def test_an_issue_sent_while_a_look_was_under_way_stays_in_the_list(tmp_path):
     suggestions = Suggestions(tmp_path)
     suggestions.follow("heinzel", an_issue(), "wish", NOW)
-    looked = look(Tracked(an_issue(state="in_progress")), suggestions.read(), NOW)  # type: ignore[arg-type]
+    looked = look(Tracked(an_issue(state="in_progress")), waiting(suggestions.read(), NOW), NOW)  # type: ignore[arg-type]
     suggestions.follow("heinzel", an_issue("ACME-2"), "wish", NOW)
     suggestions.settle(looked, lambda _: True)
     assert [(kept.shown.key, kept.shown.state) for kept in suggestions.read().sent] == [
