@@ -24,46 +24,57 @@ stop_reading() {
 }
 trap 'stop_reading TERM; rm -rf "$work"' EXIT
 
-# How git and ssh say that the remote gave no answer. Every other failure is an answer.
-silence='(HTTP|returned error:) (408|429|5[0-9][0-9])|bad gateway|service unavailable|gateway time-?out'
-silence+='|internal server error|timed? ?out|connection (was )?(reset|refused|closed)|closed by remote host'
-silence+='|could(n.t| not) (resolve host|connect to server)|network is unreachable|no route to host|hung up'
-silence+='|send disconnect|read from remote host|unexpected disconnect|unexpected eof'
-silence+='|empty reply from server|ssl_error_syscall|early eof|HTTP/2 stream [0-9]+ was not closed cleanly'
+# How git and ssh say a clear no, which stops no release: there is no such remote, or no access to it, so nothing could be
+# published there either. "Permission denied" alone is none: git says it of a file in this clone too.
+no='does not appear to be a git repository|repository (.* )?not found|permission denied \(|authentication failed for'
+no+='|could not read (username|password) for|host key verification failed'
 
-# Run a git command that only reads from the remote, three times at most while no answer comes. An answer takes seconds,
-# so only the last try gets long; macOS has no `timeout`. A try is a process group of its own, so that its ssh ends with
-# it, and it is asked to end before it is killed, so that git removes its lock files. No answer at all ends this script
-# with 75 (wait, as release_cut.py), which is right only while nothing has been changed. A clear no is returned.
+# Whether the read that ended with $1 was answered: the tags came, or a clear no. Exit 1 without an error is a tag that
+# differs here: --quiet hides its line, and all others came.
+answered() {
+  (($1 == 0)) || grep -qiE "$no" "$work/said" || { (($1 == 1)) && ! grep -qE '^(error|fatal):' "$work/said"; }
+}
+
+# Run a git command that only reads from the remote, three times at most until it is answered. Everything that is no known
+# answer is asked again: a broken connection, a lock that a stopped git left. An answer takes seconds, so only the last try
+# gets long; macOS has no `timeout`. A try is a process group of its own, so that its ssh ends with it, and it is asked to
+# end before it is killed, so that git removes its lock files. With no answer at all this script ends with 75 (wait, as
+# release_cut.py), which is right only while nothing has been changed.
 read_remote() {
   local limit end status said=""
+  [[ ! -t 2 ]] || echo "asking the remote for its tags; Ctrl-C ends it, and nothing has been changed yet" >&2
   for limit in 40 40 300; do
     [[ -z "$said" ]] || sleep 2
-    set -m
-    LC_ALL=C git "$@" 2>"$work/said" &
-    reading=$!
-    set +m
-    end=$((SECONDS + limit))
-    while kill -0 "$reading" 2>/dev/null && ((SECONDS < end)); do sleep 0.2; done
-    if kill -0 "$reading" 2>/dev/null; then
-      said="timed out after $limit s"
-      {
-        stop_reading TERM
-        end=$((SECONDS + 5))
-        while kill -0 -- "-$reading" && ((SECONDS < end)); do sleep 0.2; done
-        stop_reading KILL
-        wait "$reading" || true
-      } 2>/dev/null # bash reports there which job was terminated
-      reading=""
+    status=0
+    if [[ -t 2 ]]; then # a person: ssh may ask for a passphrase, which only the foreground can, and takes no limit
+      LC_ALL=C git "$@" 2>"$work/said" || status=$?
     else
-      status=0
+      set -m
+      LC_ALL=C git "$@" 2>"$work/said" &
+      reading=$!
+      set +m
+      end=$((SECONDS + limit))
+      while kill -0 "$reading" 2>/dev/null && ((SECONDS < end)); do sleep 0.2; done
+      if kill -0 "$reading" 2>/dev/null; then
+        said="timed out after $limit s"
+        {
+          stop_reading TERM
+          end=$((SECONDS + 5))
+          while kill -0 -- "-$reading" && ((SECONDS < end)); do sleep 0.2; done
+          stop_reading KILL
+          wait "$reading" || true
+        } 2>/dev/null # bash reports there which job was terminated
+        reading=""
+        continue
+      fi
       wait "$reading" 2>/dev/null || status=$?
       reading=""
-      said="$(grep -iE "$silence" "$work/said" | tail -n 1)" || true
-      if ((status == 0)) || [[ -z "$said" ]]; then return "$status"; fi
     fi
+    if answered "$status"; then return "$status"; fi
+    said="$(awk 'NF && tolower($0) !~ /^(warning|\*\*)/ { print; exit }' "$work/said")"
+    [[ -n "$said" ]] || said="exit $status"
   done
-  echo "error: GitHub did not answer git $1, asked 3 times: $said; nothing was changed, run the same command later" >&2
+  echo "error: git $1 failed, asked 3 times: $said; nothing was changed, run the same command later" >&2
   exit 75
 }
 
