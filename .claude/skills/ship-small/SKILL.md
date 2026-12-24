@@ -34,4 +34,4 @@ Rules that no command can enforce:
   confidential term, reword the text and never repeat the term anywhere.
 - If the change turns out bigger than the job you were given, run `S escalate "one sentence why"` and stop.
 
-The rules (paths, diff checks, limits) live in `scripts/ship.py`; background in [docs/SHIP_SMALL.md](../../../docs/SHIP_SMALL.md).
+The rules (paths, diff checks, limits) live in `scripts/ship.py`; background in [docs/dev/SHIP_SMALL.md](../../../docs/dev/SHIP_SMALL.md).

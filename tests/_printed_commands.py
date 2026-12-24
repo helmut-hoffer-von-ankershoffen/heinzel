@@ -27,7 +27,7 @@ import re
 import shlex
 import subprocess
 import tomllib
-from collections.abc import Iterator, Mapping, Sequence
+from collections.abc import Collection, Iterator, Mapping, Sequence
 from dataclasses import dataclass, replace
 from functools import cache
 from itertools import accumulate
@@ -151,6 +151,16 @@ def problem(command: Printed, root: Any) -> str | None:  # noqa: C901, PLR0911, 
         except Exception as exc:  # noqa: BLE001 - click's own errors, told apart by name
             return _meaning(exc, " ".join(path), told=command.told, guessed=any(map(_open, words)))
     return None
+
+
+def unknown_setting(command: Printed, settings: Mapping[str, Collection[str]]) -> str | None:
+    """The setting that a `hz system config` command names although hz has none like it; a plugin's may well exist."""
+    named = re.match(r"system config (?:set|unset|get) ([a-z][a-z0-9_.]*[a-z0-9_])(?![\w<{]|\.[\w<{])", command.text)
+    if not named:
+        return None
+    section, _, name = named[1].rpartition(".")
+    is_ours = not section or section.split(".")[0] in {table.split(".")[0] for table in settings}
+    return named[1] if is_ours and name not in settings.get(section, ()) else None
 
 
 def _filled(word: str) -> str:

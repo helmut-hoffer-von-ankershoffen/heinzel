@@ -128,6 +128,23 @@ nav:
       - MCP tools: MCP_REFERENCE.md
       - Configuration: CONFIGURATION.md
       - Contracts: HEINZELMAENNCHEN.md
+      - Release drafts: RELEASE_DRAFTS.md
+      - AI settings and their scope: AI_SETTINGS.md
+      - Private web sharing: PRIVATE_WEB_SHARING.md
+      - Recover an interrupted update: DAEMON_RECOVERY.md
       - Playbooks: PLAYBOOKS.md
       - Teams: TEAMS.md
       - Coding standards: CODING_STANDARDS.md
+  - For maintainers:
+      - Shipping small changes: dev/SHIP_SMALL.md
+      - Docs style check: dev/DOCS_CHECK.md
+      - Sonar security findings: dev/SONAR_SECURITY.md
+      - Settings that need no explaining: dev/SETTINGS_UX.md
+      - Settings that need a restart: dev/SETTINGS_RESTART.md
+      - Session storage: dev/SESSIONS.md
+      - Durable turns: dev/DURABLE_TURNS.md
+      - Service composition: dev/SERVICE_COMPOSITION.md
+      - Signed channel file: CHANNEL_FILE.md
+      - Chrome import check: CHROME_IMPORT_CHECK.md
+      - Desktop production gates: DESKTOP_PRODUCTION_GATES.md
+      - Desktop runtime authority: DESKTOP_RUNTIME_AUTHORITY.md

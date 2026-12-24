@@ -15,7 +15,7 @@ Secrets remain unkeyed, never preset or retained as answers, and scripted transc
   callback. Moving it needs concurrent registration/revocation parity, not merely endpoint model parity.
 - Session storage retains its existing service owner.
 
-Resolved in 0.9.59: `kernel/_compose.py` defines no code. It names the runtime types from their published paths and
+`kernel/_compose.py` defines no code. It names the runtime types from their published paths and
 passes its namespace to `services/core/_composition.default_services`, so resident classes and patches on the root
 still apply.
 

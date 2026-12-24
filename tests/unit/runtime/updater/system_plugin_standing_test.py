@@ -182,3 +182,41 @@ def test_a_next_check_time_past_the_local_calendar_is_left_out_never_a_crash(mon
     finally:
         monkeypatch.undo()
         time.tzset()
+
+
+@pytest.mark.parametrize(
+    ("channel", "minutes", "age", "said"),
+    [
+        (
+            "stable",
+            30,
+            6,
+            (
+                "checks about every 30 minutes and installs the newest published stable release (not a prerelease) "
+                "once it is 6 h old (plugins 24 h)."
+            ),
+        ),
+        (
+            "dev",
+            1,
+            0,
+            (
+                "checks about every minute and installs the newest release for Dev, prereleases included, once it is "
+                "out (plugins 24 h)."
+            ),
+        ),
+        ("beta", 30, 2, "the newest release for Beta, prereleases included, once it is 2 h old (plugins 24 h)."),
+        ("main", 30, 6, "Automatic updates follow Stable, Beta and Dev only; this installation follows main."),
+    ],
+)
+def test_an_update_by_hand_says_what_the_followed_channel_installs_by_itself(channel, minutes, age, said):
+    from heinzel.modules.system._models import AutomaticUpdates
+
+    automatic = AutomaticUpdates(
+        enabled=True,
+        channel=channel,
+        check_every_minutes=minutes,
+        core_min_age_hours=age,
+        plugin_min_age_hours=24,
+    )
+    assert said in _render._automatic(automatic)

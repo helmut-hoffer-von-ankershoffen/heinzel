@@ -802,6 +802,19 @@ describe("Graphic widget rows", () => {
     }
   });
 
+  it("shows both of two items that say the same", async () => {
+    const complaint = vi.spyOn(console, "error");
+    const items = [
+      { text: "The bell rings twice", detail: "Not started yet" },
+      { text: "The bell rings twice", detail: "Being worked on" },
+    ];
+    const list = { ...merged, id: "issues:today", widget: { kind: "list", title: "Your issues", items } };
+    mockApi({ ...answers, "/api/system/ui/widgets": [list] });
+    renderAt("/");
+    expect(await screen.findAllByText("The bell rings twice")).toHaveLength(2);
+    expect(complaint.mock.calls.flat().join(" ")).not.toContain("same key");
+  });
+
   it("keeps the last reading's time in a zone this browser doesn't know, and the rest of Today", async () => {
     const strip = {
       summary: "Works 09:00 to 17:00",

@@ -1103,8 +1103,8 @@ function WidgetBody({ widget, run }: { widget: Widget; run: (effect: Effect) => 
           <h3 data-widget-head="" className="font-semibold">
             {widget.title}
           </h3>
-          <ul className="flex flex-col gap-1 text-xs">
-            {widget.items.map((item) => {
+          <ul className="-mx-1 mt-2 flex flex-col gap-1 text-xs">
+            {widget.items.map((item, place) => {
               const effect = item.effect;
               const text = (
                 <>
@@ -1116,7 +1116,8 @@ function WidgetBody({ widget, run }: { widget: Widget; run: (effect: Effect) => 
                 </>
               );
               return (
-                <li key={item.text}>
+                // biome-ignore lint/suspicious/noArrayIndexKey: two items may have the same words, and nothing else to tell them apart
+                <li key={`${place}:${item.text}`}>
                   {effect ? (
                     <button
                       type="button"
@@ -1126,7 +1127,7 @@ function WidgetBody({ widget, run }: { widget: Widget; run: (effect: Effect) => 
                       {text}
                     </button>
                   ) : (
-                    text
+                    <div className="px-1">{text}</div>
                   )}
                 </li>
               );
