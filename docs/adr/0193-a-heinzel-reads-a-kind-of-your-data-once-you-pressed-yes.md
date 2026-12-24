@@ -1,0 +1,103 @@
+---
+status: proposed
+date: 2026-12-24
+implementation: planned
+decision-makers: owner (behaviour), architect (shape)
+amends: 0045, 0162
+amends-0045: the approval card says in plain words who wants to do what, the command moves into its details
+amends-0162: a private operation that names its kind of data is offered to the owner's Heinzel, a read after the person's yes and a write as a proposal
+related: 0049, 0068, 0099, 0115, 0141, 0146, 0160, 0186, 0192
+---
+
+# 0193: A Heinzel reads a kind of your data once you pressed yes
+
+## Context and Problem Statement
+
+"What are you working on for me?" and "file this as a bug" fail today: every private operation is left out of a Heinzel's
+tools, so it sees no work item, mail or meeting. ADR 0099 lets it read a source after a review of the exact account,
+arguments and cadence, which fits one recurring read and no conversation. How does a Heinzel get to the data its owner
+is talking about after one clear question, when the words around it (a page, a mail, a work item) may lie?
+
+## Decision Drivers
+
+- One question, in the person's words, where the person already is.
+- Only a person can say yes. Text is never a yes, whoever wrote it.
+- Reading and changing stay two rights.
+- Nothing about the data leaks before the yes, and the yes can be taken back at any moment.
+
+## Considered Options
+
+- **A stored question for each kind of data; the press answers it and the Heinzel goes on in a new turn** (chosen)
+- **The tool call waits for the press**: it holds the turn's time and the conversation, dies with the process, and its
+  time limit would have to decide something. ADR 0192 decided the same for a coding session.
+- **Review every exact read** (ADR 0099): a conversation would ask at each step, and people learn to press yes.
+- **Switches on the Heinzel's page only**: the person has to know beforehand what a question will need.
+- **Accept "yes" typed in the chat**: hz cannot tell the person's words from words the person pasted, and a model
+  would be the judge of it.
+
+## Decision Outcome
+
+Chosen option: **a stored question for each kind of data**, because a press on hz's own card is the one thing that no
+text can imitate.
+
+1. **An operation names its kind.** `@module.operation(private=True, data="work-items")`; the kinds are `work-items`,
+   `mail`, `calendar` and `documents`. An operation without it stays as private as today, also a plugin's. The name is
+   the plugin's word, so hz bounds it: one that asks for the capability `tracker`, `mail`, `calendar` or `documents`
+   can only name that capability's kind, and a new kind is a change of this record.
+2. **It is offered to the owner's Heinzel only**: in the turn that runs inside hz, for the installation's owner. The
+   tool pipe, outside agents, a chat without a Heinzel and any other person get what they had.
+3. **The first read asks.** hz looks up the right before the operation runs. Without one nothing is read, the question
+   is written into the conversation's journal, and the model hears only that the person is being asked. A missing
+   connector is said before the question, for it is no secret and a yes would be wasted.
+4. **The card is hz's.** "Pip wants to read your work items.", one line that says what the Heinzel then sees and which AI
+   gets it, and *Always*, *This time*, *No*, none of them preselected. The journal keeps the kind; every word comes from
+   hz. A question is open until it is answered or the person writes something else; at most one for each kind.
+5. **The answer is a press.** One operation takes it, from the signed-in app (`web-session`, `web-device`) and nowhere
+   else: not over MCP, not with an API token, not on the command line, never from an agent. It names the question, and
+   a second, different answer is refused. The answer from a connected chat (ADR 0160) is a message like any other.
+6. **Then the Heinzel goes on.** hz writes the press into the conversation as the person's message ("Yes, you may read my
+   work items this time.") and answers it. Several questions of one turn go on together, after the last one.
+   *This time* holds in exactly that answer, *Always* until it is taken back, and *No* for that answer, so that the
+   Heinzel does not ask twice for the same thing; a later message may bring the question again.
+7. **Always is shown and taken back on the Heinzel's page**, with its date. The right is looked up at every call and once
+   more before the result is handed over, so taking it back also ends it for a running turn. What the model has read by
+   then stays read.
+8. **Nobody at the desk, nobody to ask.** A scheduled turn and one that nobody watches read what *Always* covers and
+   ask nothing. No time limit answers a question. The card says that *Always* covers such turns too.
+9. **A yes to read never covers a change.** A write with a kind is offered as a proposal without any question, since
+   it shows the Heinzel nothing, and waits on the approval card whatever its `agents=` says. A write that may save on a
+   click (ADR 0186) is the person's own click and never an agent's.
+10. **The approval card speaks plainly**: "Pip wants to file a work item in your tracker.", every value in full with its
+    name, *Do it* and *Don't*. hz makes the sentence from the operation's declaration; command, ids and operation names
+    are in the details.
+11. **What was read is data.** The model gets it in the frame for foreign text, like a found server's answer (ADR 0146).
+    Logs and diagnostics hold the kind and the outcome, never the arguments, the result or the text of an error.
+12. **Core brings `hz tracker`**: list, show, file and note over the capability `tracker` (ADR 0141), for the projects a
+    setting names. The calendar and documents operations that exist get their kind. No operation reads mail yet.
+13. **No preview flag** (ADR 0115): without a press nothing is read, and the press is the switch.
+
+### Consequences
+
+- Good: a Heinzel can answer about the person's own work, and a plugin gets there with one word in its declaration.
+- Good: a stolen yes needs the person's signed-in app, not a sentence.
+- Bad: marking text as data asks the model, it does not bind it. A mail can still talk a Heinzel into a wrong answer, or
+  into carrying what it read to a website it opens or to a found server's reading tool, for both run without a question
+  (ADR 0162). The kinds, the page, the visible tab and Stop limit that; they do not prevent it. A rule that holds back
+  outgoing calls after a private read needs its own decision.
+- Bad: what was read goes to the provider of the AI and stays in the conversation's private record, as every tool
+  result does.
+- Bad: a plugin's page is trusted code in the app (ADR 0186) and could press for the person; so could an agent with a
+  shell and the app's session. Plugin review and the shell stand there, not this record.
+- Bad: every question costs one more turn, and a "no" can come back with the next message.
+
+### Confirmation
+
+Unit and integration tests hold each statement and fail without its code: the paths that must not answer, the turn a
+yes is valid in, a right taken back in the middle of a read, the unattended turn. A test refuses a core operation that
+reads one of the four capabilities for agents and names no kind, and a browser journey walks through No, This time,
+Always and taking it back.
+
+## More Information
+
+ADR 0099 stays for a reviewed, recurring read with fixed arguments and its evidence. Open: a kind for chat messages and
+code hosts, and a permanent "never ask again".
