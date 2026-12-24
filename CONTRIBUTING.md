@@ -226,39 +226,34 @@ Be kind, assume good intent, critique code and ideas, not people ([CODE_OF_CONDU
 
 ## For maintainers
 
-**Releases** are pull requests ([ADR 0013](docs/adr/0013-pull-request-based-development-and-releases.md)): `make release`
-(`BUMP=minor`; or Actions → **Prepare release** → Run workflow) dispatches a GitHub runner that derives the bump from
-the commits (`auto`, or force `patch`, `minor`, `major`), prepares the branch and dispatches CI on it, so nothing runs
-on your machine (`make release-local` is the same script locally). It opens `chore(release): vX.Y.Z` with the version
-and `CHANGELOG.md` updated. The required **intro** (`make release INTRO="..."`) becomes the release's introduction
-under its heading in `CHANGELOG.md` and in the release notes; edit the pull request to change it. Introductions of
-earlier releases survive regeneration; hand edits to their entries don't, because entries come from the commits.
-A maintainer reviews the release and verifies all checks on its current head before merging. The merge tags the
-commit, and **Publish** builds wheel and sdist, attests their provenance and creates the GitHub
-release with the changelog section as notes.
+**Releases** run on GitHub, not on your machine. A release candidate is cut from a tested commit of `main`. A final is a
+pull request, `chore(release): vX.Y.Z` with the version and `CHANGELOG.md` updated: `make release INTRO="..."` opens it
+(`BUMP=minor` to choose the number). The required intro introduces the release in `CHANGELOG.md` and in its notes; edit
+the pull request to change it. The entries come from the commits, so hand edits to them don't survive.
+Once a release is merged and tagged, building, signing, publishing and acceptance follow without a person, and it becomes
+Latest only when its first acceptance passed. What the gates must allow: [AGENTS.md](AGENTS.md#release-and-ci-policy-owner-decisions);
+what each workflow does: [.github/WORKFLOWS.md](.github/WORKFLOWS.md); what still needs a person:
+[Publishing](docs/PUBLISHING.md).
 
-**Source review** of a pull request by an independent, tool-free model: `make review PR=<n>` (needs `REVIEW_TRUSTED`,
-the commit of the protected ref `trusted/source-review` that you have read). It chooses a tier from the changed paths
-([scripts/review_tier.py](scripts/review_tier.py): full for installer, authentication, approvals, release and workflow
-code; light for other code; none for documentation, tests and Markdown, which costs nothing), dispatches
-[Source review](.github/workflows/source-review.yml) on that ref and prints the run URL. The run fails closed unless
-the live pull request still has the dispatched head and base, before and after the model; it never runs the target's code.
+**Source review**, when you want one: `make review PR=<n>` has an independent, tool-free model read the pull request
+(needs `REVIEW_TRUSTED`, the commit of the protected ref `trusted/source-review` that you have read). The changed paths
+decide how thorough it is ([scripts/review_tier.py](scripts/review_tier.py)); documentation and tests cost nothing. It
+never runs the pull request's code.
 
 **Pinned tools** live in [scripts/tools.toml](scripts/tools.toml); to bump one, change its version and run
 `uv run --script scripts/tools.py pin <name>`.
 
 **Repository settings** the flow depends on:
 
-- A ruleset on `main`: pull requests only (squash), required status check `CI OK` on an up-to-date branch, linear
+- A ruleset on `main`: pull requests only (squash), the required checks `CI OK` and `SonarCloud Code Analysis`, linear
   history, resolved review threads, no force pushes or deletions. Version tags are created by the Release tag
   workflow; Publish refuses a tag that doesn't match the project version.
-- Merges: squash only, commit title = pull request title, delete branches after merge; review and current-head checks precede merging.
+- Merges: squash only, commit title = pull request title, delete branches after merge.
 - Actions: workflow permissions read-only by default, "Allow GitHub Actions to create and approve pull requests" on.
 - Security: private vulnerability reporting, secret scanning with push protection, Dependabot alerts and updates.
 - Confidentiality: secret `CONFIDENTIAL_TERMS` for Actions and for Dependabot (its pull requests only see
   Dependabot secrets): `gh secret set CONFIDENTIAL_TERMS < ~/.config/heinzel-dev/confidential-terms`, again with
   `--app dependabot`. CI on this repository requires it.
-- Reviews on GitHub: secret `CLAUDE_CODE_OAUTH_TOKEN` (run `claude setup-token`; usage counts against that Claude
-  subscription) and repository Actions variable `CLAUDE_REVIEW=true`. Set the variable to the literal `false`
-  to pause Claude calls and record the skip in the Gate review summary. Restore `true` for subsequent reviews.
-  An unset or unrecognized value refuses changes to gate paths.
+- Reviews on GitHub by Claude: the repository variable `CLAUDE_REVIEW`, today the literal `false` (no calls; the Gate review
+  summary records the skip). `true` turns them on and needs the secret `CLAUDE_CODE_OAUTH_TOKEN` (`claude setup-token`;
+  usage counts against that subscription). Unset or anything else refuses changes to gate paths.

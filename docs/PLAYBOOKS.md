@@ -1,6 +1,6 @@
 # Playbooks: your first contract from a plugin
 
-A contract keeps one asset true ([WORKFLOWS.md](HEINZELMAENNCHEN.md)). A **playbook** is what a plugin brings so you don't
+A contract keeps one asset true ([contracts](HEINZELMAENNCHEN.md)). A **playbook** is what a plugin brings so you don't
 start from a blank one: the asset types a kind of team work keeps (say, a rolling weekly report document and the
 team's tracker), hints for finding yours in what you can already read, template contracts that keep them true, and
 recommended settings. The core knows no playbook of its own; it lists, discovers, offers and measures
