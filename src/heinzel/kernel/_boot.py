@@ -5,6 +5,9 @@ mostly finds nothing to do (ADR 0169). Nothing there guesses what a job needs. `
 other plugins can't change: a service or settings that Core or the job's own plugin provides. Everything else,
 including whatever `Kernel` learns later, loads the other plugins first, through the same discovery and source checks
 as an ordinary start, and is then answered by the complete kernel. What was built until then stays.
+
+A command of Core that a person runs starts the same way, with no plugin (`plugins_later`): a third of such commands
+never ask for one.
 """
 
 import contextlib
@@ -31,12 +34,24 @@ from heinzel.kernel._source_loading import SourceDiscovery
 from heinzel.services.core._config import config_file_stamp
 from heinzel.services.core._job_start import JobStart, NeedsFullStartError, OtherPlugins, installed_plugins, plain
 from heinzel.services.core._live_settings import LiveSettings
+from heinzel.services.install._receipt_pins import CORE_DISTRIBUTION
 
 logger = logging.getLogger(__name__)
 
 _installed_sources = SourceDiscovery(installed=True)
+_later = contextvars.ContextVar("heinzel_plugins_later", default=False)
 # Fixed host bootstrap for MIME parsing, independent of any plugin declaration.
 _host_runtime = (email.policy, mimetypes)
+
+
+@contextlib.contextmanager
+def plugins_later() -> Generator[None]:
+    """Let an ordinary `boot` in this context load the plugins only when something asks for what they may change."""
+    token = _later.set(True)
+    try:
+        yield
+    finally:
+        _later.reset(token)
 
 
 def boot(
@@ -59,9 +74,11 @@ def boot(
     if maintenance and not builtin_only:
         msg = "Host maintenance requires built-in-only discovery."
         raise ValueError(msg)
-    source_discovery = source_discovery or _installed_sources
     config = Config.load(cwd)
     settings = settings or config.settings(Settings, KERNEL_SECTION)
+    if _later.get() and settings.plugins_enabled and not builtin_only and source_discovery is None:
+        return _boot_alone(CORE_DISTRIBUTION, settings, config)
+    source_discovery = source_discovery or _installed_sources
     if maintenance:
         # Disabled feature owners must still expose their already-installed lifecycle inventory.
         settings = settings.model_copy(update={"disabled_modules": frozenset()})
@@ -166,7 +183,7 @@ class JobKernel(Kernel):
             HeinzelError: If loading them asks for them again.
         """
         if self._loader == threading.get_ident():
-            msg = f"Loading every plugin for this job asked for {asked}, which needs every plugin."
+            msg = f"Loading every plugin asked for {asked}, which needs every plugin."
             raise HeinzelError(msg)
         with self._turn:
             return self._complete(asked)
@@ -226,19 +243,28 @@ def boot_job(start: JobStart, *, cwd: Path | None = None) -> Kernel:
     settings = config.settings(Settings, KERNEL_SECTION)
     if start.installed != installed_plugins(settings):
         return boot(settings, cwd=cwd)
+    return _boot_alone(start.distribution, settings, config)
+
+
+def _boot_alone(distribution: str, settings: Settings, config: Config) -> JobKernel:
+    """The kernel with only the plugin of `distribution`, or with none for Core's own name.
+
+    Raises:
+        NeedsFullStartError: If that plugin can't be loaded alone.
+    """
     sources = _installed_sources
     others = OtherPlugins(
         {
             entry.module: entry.name
             for entry in entry_points(group=ENTRY_POINT_GROUP)
-            if entry.dist is None or entry.dist.name != start.distribution
+            if entry.dist is None or entry.dist.name != distribution
         }
     )
     sys.meta_path.insert(0, others)
-    records, errors = discover(source_discovery=sources, only={start.distribution})
+    records, errors = discover(source_discovery=sources, only={distribution})
     if errors or others.refused:
         problem = others.refused or "; ".join(errors.values())
-        msg = f"{start.distribution} can't be loaded alone: {problem}"
+        msg = f"{distribution} can't be loaded alone: {problem}"
         raise NeedsFullStartError(msg)
     context = contextvars.copy_context()  # what this start skips, such as view bundles, a later load skips too
 

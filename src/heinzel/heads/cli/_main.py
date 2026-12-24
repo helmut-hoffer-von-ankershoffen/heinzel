@@ -82,7 +82,8 @@ def _name_ignored_settings(kernel: "HeadKernel", arguments: list[str]) -> None:
 def main(loaded: Callable[[], object] | None = None) -> None:
     """Entry point of the `hz` executable; `loaded` is called when all is loaded, right before the command runs."""
     from heinzel.heads import cli  # noqa: PLC0415 - historical facade hooks, resolved per call
-    from heinzel.heads.cli._mount import command_at  # noqa: PLC0415 - imports the facade
+    from heinzel.heads.cli._mount import command_at, looks_like_core, only_reads  # noqa: PLC0415 - imports the facade
+    from heinzel.kernel._boot import JobKernel, plugins_later  # noqa: PLC0415 - as above
 
     sys = cli.sys
     if sys.argv[1:3] == ["system", "uninstall"]:
@@ -90,8 +91,10 @@ def main(loaded: Callable[[], object] | None = None) -> None:
 
         sys.exit(uninstall_main(sys.argv[3:]))
     run_job = sys.argv[1:4] == RUN_JOB
+    later = looks_like_core(sys.argv[1:])
     try:
-        kernel = _boot_run() if run_job else cli.boot()
+        with plugins_later() if later else contextlib.nullcontext():
+            kernel = _boot_run() if run_job else cli.boot()
     except (cli.HeinzelError, cli.ValidationError, SettingsError) as exc:
         from heinzel.services.core._config_problem import at_start  # noqa: PLC0415 - only when hz can't start
 
@@ -123,10 +126,16 @@ def main(loaded: Callable[[], object] | None = None) -> None:
         if ui_only:
             app = cli.build(kernel, ui_only=True)
         else:
-            # `run-job` is Core's own command: other plugins change nothing about it, so finding it loads none.
-            with getattr(kernel, "loaded_only", contextlib.nullcontext)() if run_job else contextlib.nullcontext():
+            # A command of Core: other plugins change nothing about it, so finding it loads none.
+            alone = run_job or later
+            with getattr(kernel, "loaded_only", contextlib.nullcontext)() if alone else contextlib.nullcontext():
                 only = command_at(kernel, sys.argv[1:])
-                app = cli.build(kernel) if only is None else cli.build(kernel, only=only)
+                found = None if only is None else cli.build(kernel, only=only)
+                writes = later and only is not None and not only_reads(kernel, only)
+            if writes and isinstance(kernel, JobKernel):
+                # An update replaces files: plugins loaded after it would be new ones in an old hz.
+                kernel.complete("a command that changes something")
+            app = cli.build(kernel) if found is None else found
         if loaded is not None:
             loaded()
         app()
