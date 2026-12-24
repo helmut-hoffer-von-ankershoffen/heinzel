@@ -11,6 +11,7 @@ __lazy_modules__ = [
     "heinzel.modules.heinzel._connected_read_set_approvals",
     "heinzel.modules.heinzel._connected_read_set_inputs",
     "heinzel.modules.heinzel._connected_read_set_preview",
+    "heinzel.modules.heinzel._data_journal",
     "heinzel.modules.heinzel._direct_tools",
     "heinzel.modules.heinzel._engine",
     "heinzel.modules.heinzel._host_tools",
@@ -59,6 +60,7 @@ from heinzel.modules.heinzel._connected_grants import ConnectedReadFailedError, 
 from heinzel.modules.heinzel._connected_read_set_approvals import ConnectedReadSetApprovals
 from heinzel.modules.heinzel._connected_read_set_inputs import ReadSetCall
 from heinzel.modules.heinzel._connected_read_set_preview import read_set_tool_preview
+from heinzel.modules.heinzel._data_journal import turns_that_read
 from heinzel.modules.heinzel._direct_tools import ENDING, TurnToolbox, what_it_did
 from heinzel.modules.heinzel._direct_tools import INSTRUCTIONS as DIRECT_INSTRUCTIONS
 from heinzel.modules.heinzel._engine import EngineCheckpoint, TurnAuthority, TurnDeps, TurnLimits, run_turn
@@ -82,7 +84,13 @@ from heinzel.modules.heinzel._turn_activity import (
     interactive_turn_id,
 )
 from heinzel.modules.heinzel._turn_authority_fence import TurnAuthorityFence
-from heinzel.modules.heinzel._turn_history import kept_summary, messages_before, newest_that_fit
+from heinzel.modules.heinzel._turn_history import (
+    answered,
+    kept_summary,
+    messages_before,
+    newest_that_fit,
+    without,
+)
 from heinzel.modules.heinzel._turn_pace import TurnPace
 from heinzel.modules.heinzel._turn_progress import own_step, seconds_since
 from heinzel.modules.heinzel._turn_skill_adapter import TurnSkillAdapter, skill_tool_schemas
@@ -257,6 +265,8 @@ class InteractiveTurn:
         toolbox: TurnToolbox | None = None,
         pace: TurnPace | None = None,
         work: TurnWork | None = None,
+        heard: Callable[[frozenset[str]], None] | None = None,
+        goes_out: bool = False,
     ) -> SessionMessage:
         """Execute one accepted message; an interrupted attempt never automatically re-executes.
 
@@ -265,6 +275,9 @@ class InteractiveTurn:
 
         With a `pace`, a person's own turn, whatever ends the work early still ends the turn with an answer: a bound,
         the person's Stop, or the end of this process. `work` hears of every step.
+
+        `heard` is told whose answers the history holds. When the answer `goes_out` of hz, the history leaves out every
+        exchange in which the person's own data was read (ADR 0193).
 
         The caller must select a trusted, already-authorized model. This method provides no model admission,
         generic grant management or approval issuer. It is intentionally not exposed to user-facing heads.
@@ -316,6 +329,8 @@ class InteractiveTurn:
                 msg = "This interrupted turn has an uncertain outcome and cannot be retried automatically"
                 raise HeinzelError(msg)
             earlier = messages_before(events, accepted, repo.principal_id)
+            if goes_out:
+                earlier = without(earlier, turns_that_read(events))
             message = self._crud.read_message(session_id, accepted)
             if message.status == "expired":
                 msg = "This accepted message is no longer retained"
@@ -325,8 +340,10 @@ class InteractiveTurn:
                 msg = "This message is too large for the selected chat bridge; shorten it before sending"
                 raise HeinzelError(msg)
             room = _MAX_HISTORY_JSON_BYTES if pace is None else pace.history_bytes
-            summary = kept_summary(self._crud, session_id, events) if pace is not None else None
+            summary = kept_summary(self._crud, session_id, events) if pace is not None and not goes_out else None
             told = newest_that_fit(self._crud, session_id, events, earlier, room, summary)
+            if heard is not None:  # a summary, also one made during the turn, may repeat any earlier answer
+                heard(told.turns if pace is None else answered(earlier))
             prompt = json.dumps([*told.entries, current_item], ensure_ascii=True)
             with repo.control_writer(session_id) as writer:
                 # Retire and launch share this lock: a Heinzel retired after its message was accepted never wakes.

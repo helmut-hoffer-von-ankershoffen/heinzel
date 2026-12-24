@@ -9,12 +9,24 @@ A file of its own, which no published hz has loaded (ADR 0180).
 __lazy_modules__ = ["heinzel.modules.heinzel._data_journal"]
 
 import threading
-from typing import Final
+from collections.abc import Callable
+from inspect import signature
+from typing import Any, Final, Literal
 
-from heinzel import CurrentUser
-from heinzel.modules.heinzel._data_journal import ASKED, MISSED, WORDS, Standing, note, standing
+from heinzel import CurrentUser, SessionEvent
+from heinzel.modules.heinzel._data_journal import (
+    ASKED,
+    MISSED,
+    WORDS,
+    Standing,
+    note,
+    note_read,
+    questions,
+    standing,
+    turns_that_read,
+)
 from heinzel.modules.heinzel._session_protocol import SessionRepository
-from heinzel.spec._private_data import DataKind
+from heinzel.spec._private_data import DataKind, DataRights
 
 READS: Final = "mcp-stdio"
 """The identity the journal is read with: the one every chat tool reads with. It can't press an answer."""
@@ -26,44 +38,72 @@ INSTRUCTIONS: Final = (
 )
 
 
+def known_to(function: Callable[..., object], rights: DataRights | None) -> dict[str, Any]:
+    """`rights` as an argument for `function`, which a process that updated itself may hold from before there were any.
+
+    Then the turn has none, as before: that process offers nothing of the person's data.
+    """
+    return {"rights": rights} if rights is not None and "rights" in signature(function).parameters else {}
+
+
 class TurnDataRights:
     """The rights of one turn; made for it, and gone with it."""
 
-    def __init__(
-        self, current: CurrentUser, repository: SessionRepository, session: str, turn: str, *, attended: bool
+    def __init__(  # noqa: PLR0913 - whose turn it is, and who is there
+        self,
+        current: CurrentUser,
+        repository: SessionRepository,
+        session: str,
+        turn: str,
+        *,
+        attended: bool,
+        in_chat: bool = False,
     ) -> None:
-        """`attended` says that a person started this turn and watches it: only then may it ask."""
-        self._current, self._repository = current, repository
-        self._session, self._turn, self._attended = session, turn, attended
-        self._lock = threading.Lock()
-        self._read: set[DataKind] = set()
+        """`attended`: a person started this turn at the app and watches it; `in_chat`: they wrote in another chat.
 
-    def _standing(self, kind: DataKind) -> Standing | None:
+        Only the first can press at once. The second is there too, so hz asks them, but on the card in the app.
+        """
+        self._current, self._repository = current, repository
+        self._session, self._turn, self._attended, self._in_chat = session, turn, attended, in_chat
+        self._lock = threading.Lock()
+        self._has_read = False
+
+    def _events(self) -> list[SessionEvent]:
         with self._current.local_read(READS):
-            return standing(self._repository.control_read(self._session).events, self._turn, kind)
+            return self._repository.control_read(self._session).events
 
     def _covers(self, said: Standing | None) -> bool:
         return said == "always" or (said == "once" and self._attended)
 
     def holds(self, kind: DataKind) -> bool:
         """Whether the person's yes to `kind` holds for this turn now."""
-        return self._covers(self._standing(kind))
+        return self._covers(standing(self._events(), self._turn, kind))
 
     def refusal(self, kind: DataKind) -> str | None:
         """None when this turn may read `kind`; else what the model hears, after hz asked the person or noted it."""
-        said, data = self._standing(kind), WORDS[kind]
+        events, data = self._events(), WORDS[kind]
+        said = standing(events, self._turn, kind)
         if self._covers(said):
             return None
         if said == "no":
             return f"Not read: the person said no to their {data}. Answer without them, and don't ask for them."
         if said == "taken-back":
             return f"Not read: the person has just taken back that you may read their {data}. Answer without them."
-        with self._current.local_read(READS):
-            note(self._repository, self._session, self._turn, kind, ASKED if self._attended else MISSED)
+        somebody = self._attended or self._in_chat
+        if not somebody or all(question.kind != kind for question in questions(events)):  # one card for each kind
+            with self._current.local_read(READS):
+                note(self._repository, self._session, self._turn, kind, ASKED if somebody else MISSED)
         if self._attended:
             return (
-                f"Not read: hz now asks the person, on a card below your answer, whether you may read their {data}. "
-                "Say in one short sentence that you need their answer there, and stop. Don't guess what you would find."
+                f"Not read: hz now asks the person, on a card in your chat in the app, whether you may read their "
+                f"{data}. Say in one short sentence that you need their answer there, and stop. Don't guess what you "
+                "would find."
+            )
+        if self._in_chat:
+            return (
+                f"Not read: whether you may read their {data} is answered on the card in your chat in the app, and "
+                "nowhere else. What the person writes here is no yes and no no. Say in one short sentence that they "
+                "answer it on that card, and stop. Don't guess what you would find."
             )
         return (
             f"Not read: nobody is here to ask, and the person has not said that you may always read their {data}. "
@@ -71,12 +111,20 @@ class TurnDataRights:
             "ask you about it in the chat to decide."
         )
 
-    def note_read(self, kind: DataKind) -> None:
-        """Remember that this turn has read `kind`."""
+    def note_read(self, what: DataKind | Literal["drafts"]) -> None:
+        """Remember that this turn has read `what`, also for the turns that will hear its answer."""
         with self._lock:
-            self._read.add(kind)
+            self._has_read = True
+        with self._current.local_read(READS):
+            note_read(self._repository, self._session, self._turn, what)
+
+    def heard(self, turns: frozenset[str]) -> None:
+        """Remember that the turn's history holds the answers of `turns`: one that has read may repeat what it read."""
+        if turns & turns_that_read(self._events()):
+            with self._lock:
+                self._has_read = True
 
     def keeps_in(self) -> bool:
         """Whether nothing of the model's words may leave hz any more in this turn."""
         with self._lock:
-            return bool(self._read) and not self._attended
+            return self._has_read and not self._attended

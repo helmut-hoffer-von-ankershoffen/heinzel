@@ -5,6 +5,7 @@ import json
 from typing import TYPE_CHECKING, Any, TypeGuard, cast
 
 from heinzel.kernel import ChatToolError, FoundMcpServers, FoundTool, Kernel, found_tools, untrusted
+from heinzel.modules.heinzel._data_rights import known_to
 from heinzel.spec._private_data import DataRights
 from heinzel.spec._untrusted import framed
 
@@ -47,7 +48,8 @@ class ExternalTools:
     def _tools(self, server: object) -> list[FoundTool]:
         if not isinstance(server, str) or server not in self._names():
             return []
-        tools = found_tools(self.kernel, self.actions, attended=self.attended, namespace=server, rights=self.rights)
+        rights = known_to(found_tools, self.rights)
+        tools = found_tools(self.kernel, self.actions, attended=self.attended, namespace=server, **rights)
         if self.observe is not None:
             with contextlib.suppress(Exception):  # diagnostics must never affect discovery or tool policy
                 self.observe(server, tools)

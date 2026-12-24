@@ -18,6 +18,7 @@ from heinzel.kernel import ChatToolError, chat_tools, found_tools
 from heinzel.kernel._browser import BrowserBridge
 from heinzel.kernel.ai._agent_writes import AgentWriteLog, Caller, WriteBudget, calling
 from heinzel.kernel.session._chat_services import FoundMcpServers, FoundMcpTool
+from heinzel.modules.heinzel._autonomous_schedule import AutonomousSchedules
 from heinzel.modules.heinzel._direct_tools import turn_toolbox
 from heinzel.modules.heinzel._turn_words import activity_name
 from heinzel.modules.heinzel._user_chat import UserChatService
@@ -637,8 +638,8 @@ def _service(tools_kernel, seen: dict) -> UserChatService:
     service._owner = lambda *_args, **_kwargs: None  # type: ignore[method-assign]
 
     def toolbox(_kernel, session, owner, *, attended, rights):
-        assert rights._attended is attended  # who may be asked is who watches (ADR 0193)
-        seen.update(session=session, owner=owner, attended=attended)
+        assert rights is None or rights._attended is attended  # who may be asked is who watches (ADR 0193)
+        seen.update(session=session, owner=owner, attended=attended, rights=rights)
         raise LookupError
 
     import heinzel.modules.heinzel._direct_tools as direct
@@ -670,20 +671,31 @@ def test_only_a_person_s_own_message_is_an_attended_turn(monkeypatch, way, calle
 
     with pytest.raises(LookupError):
         asyncio.run(turn())
-    assert seen == {"session": HEINZEL, "owner": "u-owner", "attended": attended}
+    assert seen | {"rights": None} == {"session": HEINZEL, "owner": "u-owner", "attended": attended, "rights": None}
+    assert (seen["rights"] is not None) is (way == "answer")  # any other dispatch may answer to somebody else
 
 
-def test_an_answer_from_a_chat_app_is_not_attended(monkeypatch):
-    service = _service(None, {})
-    forwarded: dict = {}
+@pytest.mark.parametrize("way", ["schedule", "connected chat"])
+def test_an_approved_schedule_and_the_connected_chat_ask_for_the_person_s_data(monkeypatch, way):
+    service, forwarded = _service(None, {}), {}
 
     async def dispatch(*_args, **kwargs):
         forwarded.update(kwargs)
         raise LookupError
 
     monkeypatch.setattr(service, "dispatch", dispatch)
+    schedules = AutonomousSchedules(None, service)  # type: ignore[arg-type]
+    binding = SimpleNamespace(max_requests=4, timeout_seconds=60, connected_grant=None, notification_policy=None)
+    binding.contract_sha256 = binding.request_id = "r"
+    binding.model_dump = lambda **_: {"notification_policy": None, "connected_grant": None}
     with pytest.raises(LookupError):
-        asyncio.run(service.answer_from_chat(HEINZEL, "request"))
+        asyncio.run(
+            schedules._dispatch(HEINZEL, "occurrence", binding, lambda: None, lambda: None)  # type: ignore[arg-type]
+            if way == "schedule"
+            else service.answer_from_chat(HEINZEL, "request")
+        )
+    assert forwarded["reads_data"] is True
+    assert forwarded.get("in_chat", False) is (way == "connected chat")
     assert forwarded.get("attended", False) is False
 
 

@@ -31,9 +31,11 @@ from heinzel.kernel import (
     pydantic_ai_tools,
 )
 from heinzel.modules.heinzel._data_rights import INSTRUCTIONS as DATA_INSTRUCTIONS
+from heinzel.modules.heinzel._data_rights import known_to
 from heinzel.modules.heinzel._lazy_mcp import ExternalTools
 from heinzel.modules.heinzel._turn_stop import TurnWork
 from heinzel.modules.heinzel._turn_words import activity_name
+from heinzel.services.session._data_guard import DRAFTS
 from heinzel.spec._private_data import DataRights
 
 READS: Final = "mcp-stdio"
@@ -229,9 +231,14 @@ def turn_toolbox(
             return None
         sessions = kernel.resolve(McpChatSessions)
         actions = sessions.heinzel_actions(session)
-    tools: list[TurnTool] = [*chat_tools(kernel, actions, attended=attended, rights=rights)]
+    tools: list[TurnTool] = [
+        tool
+        for tool in chat_tools(kernel, actions, attended=attended, **known_to(chat_tools, rights))
+        # A turn without rights may answer to somebody else: it reads no draft made from the person's data either.
+        if rights is not None or (tool.item.record.qualname, tool.item.operation.name) != DRAFTS
+    ]
     external = (
-        ExternalTools(kernel, actions, attended=attended, rights=rights)
+        ExternalTools(kernel, actions, attended=attended, **known_to(ExternalTools, rights))
         if kernel.provides(FoundMcpServers) and kernel.provides(ActionGate)
         else None
     )

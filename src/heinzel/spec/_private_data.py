@@ -40,18 +40,29 @@ class DataRights(Protocol):
         """Whether the right to read `kind` still holds; asked again before a result is handed over."""
         ...
 
-    def note_read(self, kind: DataKind) -> None:
-        """Remember that the turn has read `kind`."""
+    def note_read(self, what: DataKind | Literal["drafts"]) -> None:
+        """Remember that the turn has read `what`: a kind, or a draft that was made from such data."""
         ...
 
     def keeps_in(self) -> bool:
-        """Whether nothing may leave hz any more: nobody watches this turn, and it has read the person's data."""
+        """Whether nothing may leave hz any more: nobody watches this turn, and it or its history read such data."""
         ...
 
 
 def data_of(operation: object) -> DataKind | None:
     """The kind of the person's data `operation` reads or changes; None when it names none."""
     return cast("DataKind | None", getattr(operation, "data", None))
+
+
+def kinds_of(operation: object, requires: Iterable[_Requirement]) -> tuple[DataKind, ...]:
+    """The kinds the person is asked about before their Heinzel runs `operation`: its own, else those of `requires`.
+
+    An operation can't get around the question by naming no kind: what it needs from hz says what it touches.
+    """
+    if (named := data_of(operation)) is not None:
+        return (named,)
+    needed = {requirement.capability for requirement in requires}
+    return tuple(kind for capability, kind in KIND_OF_CAPABILITY.items() if capability in needed)
 
 
 def contained(operation: object) -> bool:
@@ -83,4 +94,5 @@ __all__ = [
     "contained",
     "data_of",
     "data_problem",
+    "kinds_of",
 ]

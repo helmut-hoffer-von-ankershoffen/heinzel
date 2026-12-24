@@ -37,6 +37,9 @@ TAKEN_BACK: Final = "data.taken-back"
 """The person took their Always back."""
 MISSED: Final = "data.missed"
 """A turn nobody watched wanted to read a kind and had no Always for it; it asked nothing."""
+READ: Final = "data.read"
+"""A turn read a kind, or a draft made from such data: from here on its answer may repeat it."""
+RETIRED: Final = "heinzel.retired"
 
 Answer = Literal["always", "once", "no"]
 Standing = Literal["always", "once", "no", "taken-back"]
@@ -68,6 +71,17 @@ def follow_up_id(turn: str) -> str:
     return f"data-answer-{_digest(turn)}"
 
 
+def turns_that_read(events: Iterable[SessionEvent]) -> frozenset[str]:
+    """The turns that read something of the person's data, so that their answers may repeat it."""
+    return frozenset(event.turn for event in events if event.kind == READ and event.turn)
+
+
+def note_read(repository: SessionRepository, session: str, turn: str, what: DataKind | Literal["drafts"]) -> None:
+    """Record that `turn` has read `what`; the same call again changes nothing."""
+    with repository.control_writer(session) as writer:
+        writer.append(READ, key=f"data-read-{_digest(f'{turn}:{what}')}", turn=turn, data={"kind": what})
+
+
 def _kind(event: SessionEvent) -> DataKind | None:
     kind = event.data.get("kind")
     return next((known for known in DATA_KINDS if known == kind), None)
@@ -76,8 +90,8 @@ def _kind(event: SessionEvent) -> DataKind | None:
 def standing(events: Iterable[SessionEvent], turn: str, kind: DataKind) -> Standing | None:
     """What the person's newest word about `kind` says for `turn`; None when they said nothing that holds in it.
 
-    Always holds in every turn, This time and No in the one answer they belong to. What was taken back while the turn
-    ran is told apart, for then the person is not asked again at once.
+    Always holds in every turn, This time and No in the one answer they belong to. Retiring the Heinzel takes all of it
+    back. What was taken back while the turn ran is told apart, for then the person is not asked again at once.
     """
     said: Standing | None = None
     begun = False
@@ -88,7 +102,7 @@ def standing(events: Iterable[SessionEvent], turn: str, kind: DataKind) -> Stand
             answer = cast("Answer", event.data.get("answer"))
             if answer == "always" or event.turn == turn:
                 said = answer
-        elif event.kind == TAKEN_BACK and _kind(event) == kind:
+        elif event.kind == RETIRED or (event.kind == TAKEN_BACK and _kind(event) == kind):
             said = "taken-back" if begun else None
     return said
 
@@ -103,14 +117,22 @@ class Question:
     asked: datetime
 
 
+_ON_HZ: Final = frozenset({"unknown", "cli", "mcp-stdio", "api-bearer", "web-session", "web-device"})
+"""Where a message comes from that goes on with the conversation the card is in.
+
+A schedule's and one from the person's connected chat go past the card: they leave its question open.
+"""
+
+
 def _replied_and_last(events: Sequence[SessionEvent], turn: str) -> bool:
-    """Whether `turn` has its answer and the person has written nothing since the message it answers."""
+    """Whether `turn` has its answer and the person has written nothing here since the message it answers."""
     start = next((e for e in events if e.kind == "interactive.started" and e.key == turn), None)
     if start is None or not any(e.kind == "message.replied" and e.key == turn for e in events):
         return False
-    accepted = f"message-{start.data.get('message_id')}"
-    own = [e.key for e in events if e.kind == "message.accepted" and e.data.get("origin") != "daemon"]
-    return bool(own) and own[-1] == accepted
+    answers = f"message-{start.data.get('message_id')}"
+    accepted = [e for e in events if e.kind == "message.accepted"]
+    asked = next((e.seq for e in accepted if e.key == answers), None)
+    return asked is not None and not any(e.seq > asked and e.data.get("origin", "unknown") in _ON_HZ for e in accepted)
 
 
 def questions(events: Sequence[SessionEvent]) -> list[Question]:
@@ -131,9 +153,11 @@ def questions(events: Sequence[SessionEvent]) -> list[Question]:
 
 
 def always_since(events: Iterable[SessionEvent]) -> dict[DataKind, datetime]:
-    """The kinds with an Always that holds, with the time it was pressed."""
+    """The kinds with an Always that holds, with the time it was pressed; none is left once the Heinzel was retired."""
     since: dict[DataKind, datetime] = {}
     for event in events:
+        if event.kind == RETIRED:
+            since.clear()
         if (kind := _kind(event)) is None:
             continue
         if event.kind == ANSWERED and event.data.get("answer") == "always":

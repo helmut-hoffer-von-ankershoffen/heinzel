@@ -8,8 +8,9 @@ from types import SimpleNamespace
 
 import pytest
 
+from heinzel import HeinzelError
 from heinzel.heads.web import _share
-from heinzel.kernel import untrusted
+from heinzel.kernel import ChatToolError, untrusted
 from heinzel.modules.heinzel._lazy_mcp import ExternalTools
 from heinzel.modules.heinzel._service import _prompt
 from heinzel.services.session._data_guard import read_data
@@ -23,7 +24,7 @@ PLACES = {
     "modules/heinzel/_lazy_mcp.py": 1,  # the schema of a found MCP server's tool
     "modules/heinzel/_service.py": 1,  # the inputs of a contract's run
     "services/session/_chat_policy.py": 1,  # what a found MCP server answers, in every chat and turn
-    "services/session/_data_guard.py": 1,  # what a Heinzel reads of its owner's data (ADR 0193)
+    "services/session/_data_guard.py": 2,  # what a Heinzel reads of its owner's data, and what a failed read says
 }
 """Every place that frames text from outside for a model, and how often: all through the one function."""
 
@@ -51,12 +52,23 @@ def fetched(text: str) -> str:
 def private(text: str) -> str:
     kernel = SimpleNamespace(resolve=lambda _kind: None)
     rights = SimpleNamespace(refusal=lambda _kind: None, note_read=lambda _kind: None, holds=lambda _kind: True)
-    return read_data(kernel, rights, "mail", [], lambda: text)  # type: ignore[arg-type]
+    return read_data(kernel, rights, ["mail"], [], lambda: text)  # type: ignore[arg-type]
+
+
+def failed(text: str) -> str:
+    def fail() -> str:
+        raise HeinzelError(text)
+
+    kernel = SimpleNamespace(resolve=lambda _kind: None)
+    rights = SimpleNamespace(refusal=lambda _kind: None, note_read=lambda _kind: None, holds=lambda _kind: True)
+    with pytest.raises(ChatToolError) as said:
+        read_data(kernel, rights, ["mail"], [], fail)  # type: ignore[arg-type]
+    return str(said.value)
 
 
 FRAMES = {"shared": (shared, "untrusted-data"), "answered": (answered, "untrusted-data")}
 FRAMES |= {"schema": (schema, "untrusted-data"), "fetched": (fetched, "input")}
-FRAMES |= {"private": (private, "untrusted-data")}
+FRAMES |= {"private": (private, "untrusted-data"), "failed": (failed, "untrusted-data")}
 
 
 MARK = r"[A-Za-z0-9_-]{43}"

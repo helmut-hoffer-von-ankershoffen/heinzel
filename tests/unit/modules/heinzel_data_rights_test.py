@@ -130,17 +130,19 @@ class Chat:
     def say(self, request: str, text: str = "What are you working on for me?") -> None:
         self.crud.accept(self.session, MessageRequest(request_id=request, text=text))
 
-    def begin(self, request: str, *, attended: bool = True, say: bool = True):
+    def begin(self, request: str, *, attended: bool = True, say: bool = True, in_chat: bool = False):
         """Start the turn that answers `request`, with the tools and the rights a real one gets."""
         if say:
             self.say(request)
         turn = interactive_turn_id(request)
         self._note("interactive.started", turn, {"message_id": request})
-        rights = TurnDataRights(self.user, self.crud.repository, self.session, turn, attended=attended)
+        rights = TurnDataRights(self.user, self.crud.repository, self.session, turn, attended=attended, in_chat=in_chat)
         box = turn_toolbox(self.kernel, self.session, self.user.owner().id, attended=attended, rights=rights)
         assert box is not None
         tools = {tool.name: tool for tool in box.tools}
-        return SimpleNamespace(turn=turn, box=box, tools=tools, call=lambda name, **a: tools[name].call(a))
+        return SimpleNamespace(
+            turn=turn, box=box, tools=tools, rights=rights, call=lambda name, **a: tools[name].call(a)
+        )
 
     def end(self, turn: str) -> None:
         self._note("message.replied", turn, {})

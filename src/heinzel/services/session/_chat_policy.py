@@ -47,7 +47,7 @@ from heinzel.services.session._chat_writes import (
     write_log,
     write_policy,
 )
-from heinzel.services.session._data_guard import keep_in, read_data
+from heinzel.services.session._data_guard import DRAFTS, keep_in, read_data
 from heinzel.services.session._presence_marks import mark_authenticated_presence
 from heinzel.spec._agent_models import ChatToolSet, ToolProfile
 from heinzel.spec._agent_write_policy import (
@@ -58,6 +58,7 @@ from heinzel.spec._agent_write_policy import (
     arguments_digest,
     bound_to_caller,
 )
+from heinzel.spec._capability_types import Requirement
 from heinzel.spec._chat_tool_contracts import (
     ARGUMENT_LIMIT,
     AUTHENTICATION,
@@ -72,7 +73,7 @@ from heinzel.spec._errors import HeinzelError, PersonOnlyError
 from heinzel.spec._head_exposure import command_words
 from heinzel.spec._kernel_view import KernelView
 from heinzel.spec._lets import RequirementLet
-from heinzel.spec._private_data import DataRights, contained, data_of
+from heinzel.spec._private_data import DataKind, DataRights, contained, data_of, kinds_of
 from heinzel.spec._session_contracts import ActionGate, ProposedCall
 from heinzel.spec._text import clean_text, redact_emails
 from heinzel.spec._untrusted import framed
@@ -160,6 +161,14 @@ class ChatTool:
     def read_only(self) -> bool:
         """Whether a call runs at once; any other call is proposed, or is the scoped authorized confirmation."""
         return self.kind == "operation" and self.item.operation.read_only
+
+    def _data(self) -> tuple[tuple[DataKind, ...], tuple[Requirement, ...]]:
+        """The kinds of the person's data a turn with rights is asked about, and the capabilities behind them."""
+        if self.rights is None:
+            return (), ()
+        own = (let.requirement for let in self.item.record.module.lets if isinstance(let, RequirementLet))
+        requires = (*self.item.operation.requires, *own)
+        return kinds_of(self.item.operation, requires), requires
 
     def schema(self) -> dict[str, Any]:
         """The JSON Schema of the tool's arguments."""
@@ -276,11 +285,10 @@ class ChatTool:
                 # The text is made in here too: an operation may yield its answer, and does its work only then.
                 return _result_text(self.kernel.invoke(operation, **arguments))
 
-        kind = data_of(operation)
-        if self.rights is None or kind is None:
-            return run()
-        own = [let.requirement for let in self.item.record.module.lets if isinstance(let, RequirementLet)]
-        return read_data(self.kernel, self.rights, kind, (*operation.requires, *own), run)
+        if self.rights is not None and (self.item.record.qualname, operation.name) == DRAFTS:
+            self.rights.note_read("drafts")
+        kinds, requires = self._data()
+        return read_data(self.kernel, self.rights, kinds, requires, run) if self.rights is not None and kinds else run()
 
     def _marked(self, caller: Caller, arguments: Mapping[str, Any]) -> tuple[AgentWrites, Callable[..., None]]:
         """The write's policy for this caller, and the audit line every outcome of it leaves.
@@ -326,8 +334,7 @@ class ChatTool:
             msg = f"{self.name} is the person's own to do; no agent may call it"
             raise ChatToolError(msg)
         # A yes to read a kind of data covers no change: that one waits, whatever the operation says (ADR 0193).
-        asked_about = self.rights is not None and data_of(self.item.operation) is not None
-        if policy != "direct" or asked_about:
+        if policy != "direct" or self._data()[0]:
             text = self._propose(arguments)
             note("proposed")
             return text

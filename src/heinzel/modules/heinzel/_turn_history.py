@@ -163,6 +163,18 @@ class Told:
     summary: Summary | None = None
     left_out: bool = False
     """Whether messages that are in no summary did not fit."""
+    turns: frozenset[str] = frozenset()
+    """The turns whose answers are among the entries."""
+
+
+def answered(messages: Iterable[SessionEvent]) -> frozenset[str]:
+    """The turns whose answers are among `messages`."""
+    return frozenset(event.key for event in messages if event.kind == "message.replied" and event.key)
+
+
+def without(messages: list[SessionEvent], turns: frozenset[str]) -> list[SessionEvent]:
+    """The `messages` before a turn, each with its answer, but no exchange of `turns`."""
+    return [event for pair in batched(messages, 2, strict=True) if pair[1].key not in turns for event in pair]
 
 
 def kept_summary(crud: "SessionCrud", session_id: str, events: list[SessionEvent]) -> Summary | None:
@@ -185,6 +197,7 @@ def newest_that_fit(  # noqa: PLR0913, PLR0917 - one conversation and its bound
 ) -> Told:
     """The newest of the earlier messages that fit into `room` bytes of JSON, oldest first, after the `summary`."""
     history: list[dict[str, Any]] = []
+    held: list[SessionEvent] = []
     remaining = room - (_size(summary.entry()) if summary is not None else 0)
     omitted = left_out = False
     for previous_event in reversed(_after(earlier, summary)):
@@ -197,12 +210,13 @@ def newest_that_fit(  # noqa: PLR0913, PLR0917 - one conversation and its bound
             omitted = left_out = True
             break
         history.insert(0, entry)
+        held.append(previous_event)
         remaining -= size
     if omitted:
         history.insert(0, {"role": "system", "text": "Some earlier conversation is omitted from this turn."})
     if summary is not None:
         history.insert(0, summary.entry())
-    return Told(history, summary, left_out)
+    return Told(history, summary, left_out, answered(held))
 
 
 def older_part(  # noqa: PLR0913, PLR0917 - one conversation and its bound
