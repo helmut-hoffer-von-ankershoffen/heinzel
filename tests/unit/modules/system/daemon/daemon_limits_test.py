@@ -196,9 +196,10 @@ def test_a_stretch_that_began_before_the_last_look_is_not_cut_off():
     assert waiting.seconds == 40.0
 
 
-@pytest.mark.parametrize(("work", "ready"), [("while True: pass", True), ("time.sleep(600)", False)])
+@pytest.mark.parametrize(("work", "ready"), [("while time.monotonic() < end: pass", True), ("time.sleep(60)", False)])
 def test_the_system_says_whether_a_real_process_is_ready(work, ready):
-    process = subprocess.Popen([sys.executable, "-c", f"import time\n{work}"])
+    """The process ends by itself after a minute, also when this test is killed."""
+    process = subprocess.Popen([sys.executable, "-c", f"import time\nend = time.monotonic() + 60\n{work}"])
 
     def is_ready() -> bool:
         time.sleep(scaled(0.01))

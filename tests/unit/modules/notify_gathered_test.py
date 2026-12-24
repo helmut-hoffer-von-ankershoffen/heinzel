@@ -6,7 +6,7 @@ from zoneinfo import ZoneInfo
 
 import pytest
 
-from heinzel import Delivery, NoticeKind
+from heinzel import Delivery, NoticeKind, ResolveWhen
 from heinzel.modules.system.notify import NotifyService, NotifySettings
 from heinzel.modules.system.notify._gathered import HELD
 from heinzel.modules.system.notify._native import Native
@@ -98,6 +98,24 @@ def test_an_urgent_notice_and_a_meeting_reminder_pop_up_by_themselves(service):
     tell(service, "Three")
     assert service.gather(PAUSED) == 1
     assert [n.title for n in service.recent() if n.popup] == ["Three", "Meeting starts soon", "Two"]
+
+
+@pytest.mark.parametrize("over", ["expired", "resolved"])
+def test_one_that_is_over_by_itself_takes_no_other_with_it(service, shown, over):
+    """What came during the pause popped up never, when the newest ended or resolved before the resume."""
+    tell(service, "Contract failed")
+    if over == "expired":
+        soon = service._clock() + timedelta(minutes=2)
+        service.emit_once(NoticeKind.PLUGIN, "Soon over", "", route="/", command="hz org agenda", key="x", expires=soon)
+        for _ in range(5):
+            service._clock()
+    else:
+        service.installed = lambda: "1.0.0"
+        tell(service, "hz 2 is available", resolve_when=ResolveWhen(installed_version_at_least="2.0.0"))
+        service.installed = lambda: "2.0.0"
+    service.gather(PAUSED)
+    assert service.post_native() == 1
+    assert [title for title, _ in shown] == ["Contract failed"]
 
 
 def test_a_store_that_cannot_be_written_gathers_nothing(service, monkeypatch):

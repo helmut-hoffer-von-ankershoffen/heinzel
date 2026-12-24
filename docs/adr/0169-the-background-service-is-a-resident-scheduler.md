@@ -95,6 +95,7 @@ isolates each run.
    killed; neither counts as a failure. A run at a slot that is under way finishes. After the resume each resident task
    starts again and each other task runs its newest missed slot, as `catch_up` says. Of the notices that the app or a
    command recorded meanwhile the newest pops up and says how many more are in the list.
+   One that ends or resolves by itself isn't gathered: nobody might see it, and with it none of the others.
    A wall clock that moved further than the monotonic clock is logged as a wake from sleep; slots are wall-clock, so
    missed ones follow `catch_up`.
 6. **Update handover.** SIGTERM drains: no new runs, running children get 60 s, then are killed, and the supervisor

@@ -603,8 +603,11 @@ class Store:
         return problem if isinstance(problem, str) else None
 
     def native_refused_at(self) -> datetime | None:
-        """When the last native pop-up was refused; None if it was shown, none was tried or the time is unreadable."""
-        if self.native_problem() is None:
+        """When the last native pop-up was refused; None if it was shown, none was tried or the time is unreadable.
+
+        A notifier that only took too long, as on a very busy computer, refused nothing.
+        """
+        if (problem := self.native_problem()) is None or "timed out" in problem:
             return None
         with contextlib.suppress(OSError, ValueError, AttributeError, TypeError):
             at = datetime.fromisoformat(json.loads(self.native_path.read_text(encoding="utf-8")).get("at"))

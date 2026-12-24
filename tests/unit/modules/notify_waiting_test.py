@@ -3,6 +3,7 @@
 import subprocess
 import threading
 from datetime import datetime, timedelta
+from pathlib import Path
 from zoneinfo import ZoneInfo
 
 import pytest
@@ -10,7 +11,8 @@ import pytest
 from heinzel import Check, JobInactive, Module, NothingDue, NoticeKind, Status
 from heinzel.modules.system.notify import NotifyService, NotifySettings
 from heinzel.modules.system.notify._channels import DaemonState
-from heinzel.modules.system.notify._native import Native
+from heinzel.modules.system.notify._macos import NotifierApp
+from heinzel.modules.system.notify._native import HEINZEL, Native
 from heinzel.modules.system.notify._watch import looks
 from heinzel.testing import scaled
 
@@ -33,9 +35,12 @@ class Mac:
     def __init__(self) -> None:
         self.asked: list[str] = []
         self.refuses = False
+        self.slow = False
 
     def __call__(self, command, timeout=None):
         self.asked.append(command[-2])
+        if self.slow:
+            return subprocess.CompletedProcess(command, 124, "", "notify-send timed out after 10s")
         return subprocess.CompletedProcess(command, int(self.refuses), "", "not allowed" if self.refuses else "")
 
 
@@ -112,6 +117,78 @@ def test_a_computer_that_refuses_is_asked_once_an_hour_and_not_for_every_notice(
     clock.now, mac.refuses = NOON + HOUR, False
     assert make().show_waiting() == 2
     assert mac.asked == ["One", "One", "Two"]
+
+
+def test_an_end_while_one_pops_up_costs_no_other_its_pop_up(make, mac, monkeypatch):
+    """An update or a shutdown ends the job's process at any moment."""
+
+    class EndedError(BaseException):
+        pass
+
+    def ends(*_args, **_values):
+        raise EndedError
+
+    for title in ("One", "Two", "Three"):
+        tell(make(), title)
+    service = make()
+    monkeypatch.setattr(service, "_notifier", Native("notify-send", "/usr/bin/notify-send", detail="", runner=ends))
+    with pytest.raises(EndedError):
+        service.show_waiting()
+    assert make().show_waiting() == 2
+    assert mac.asked == ["Two", "Three"]
+
+
+def test_a_notifier_that_took_too_long_once_is_asked_again_at_the_next_slot(make, clock, mac):
+    mac.slow = True
+    tell(make(), "One", urgent=True)
+    said = make().show_waiting()
+    assert isinstance(said, JobInactive)
+    assert "did not show them" in said.reason
+    clock.now, mac.slow = NOON + timedelta(minutes=5), False
+    assert make().show_waiting() == 1
+
+
+def test_a_mac_too_busy_to_start_heinzel_notifier_refused_nothing(make, clock, tmp_path):
+    """The app gets to say nothing then: that is no answer to macOS's question whether to allow it."""
+    says: list[str] = []
+
+    def opens(command, timeout=None):
+        if "--stdout" in command and says:
+            out = Path(command[command.index("--stdout") + 1])
+            out.write_text("authorized" if "--status" in command else says[0], encoding="utf-8")
+        return subprocess.CompletedProcess(command, 0 if says else 124, "", "")
+
+    def job() -> NotifyService:
+        service = make()
+        app = NotifierApp(tmp_path / "home", bundled=tmp_path / "none", runner=opens, build_script=None)
+        app.path.mkdir(parents=True, exist_ok=True)
+        service._notifier = Native(HEINZEL, "open", detail="", app=app)
+        return service
+
+    tell(make(), "One", urgent=True)
+    assert not isinstance(job().show_waiting(), int | NothingDue)
+    clock.now += timedelta(minutes=5)
+    says.append("denied")
+    job().show_waiting()
+    clock.now += timedelta(minutes=5)
+    assert isinstance(job().show_waiting(), NothingDue)  # that was a refusal
+    clock.now += HOUR
+    says[0] = "posted"
+    assert job().show_waiting() == 1
+
+
+def test_what_the_hours_limit_holds_back_pops_up_when_the_hour_is_over(make, clock):
+    nine = NOON.replace(hour=9)
+    clock.now = NOON.replace(hour=8)
+    for title in ("One", "Two", "Three"):
+        tell(make(), title)  # all come due at nine
+    for early, shows in ((30, False), (0, True), (-30, False)):  # doctor's hour begins at half past
+        clock.now = nine - timedelta(minutes=early)
+        assert isinstance(make(per_hour=2).show_waiting(), int) == shows
+    clock.now = nine + timedelta(minutes=35)
+    rest = make(per_hour=2).show_waiting()
+    assert isinstance(rest, NothingDue)
+    assert rest.until == nine + HOUR
 
 
 @pytest.mark.parametrize("refuses", [False, True])

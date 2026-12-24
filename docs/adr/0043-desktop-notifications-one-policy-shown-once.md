@@ -113,8 +113,9 @@ changed, when a notice comes due, and once an hour for doctor and a newer releas
 time, a look at everything doctor checks 5 s more.
 
 A notifier that refused, as macOS does until you allow Heinzel's notifications, is asked again after an hour, not for
-every notice. A run that showed nothing writes no receipt. While the service is paused nothing pops up, also when the
-pause comes while doctor looks.
+every notice; one that only took too long, as on a very busy Mac, at the next slot. A run that showed nothing writes
+no receipt. While the service is paused nothing pops up, also when the pause comes while doctor looks. Each notice is
+marked as shown right before it pops up, so the end of the job costs no other its turn.
 
 **Heinzel Notifier**, the macOS path.
 

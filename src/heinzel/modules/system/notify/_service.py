@@ -598,21 +598,20 @@ class NotifyService(Waiting, DeviceActionPort):
         due = [notice.id for notice in self.due()]
         if not due or ((daemon := self.daemon()) is not None and daemon.paused):  # it may pause while doctor looks
             return 0
-        # Claimed before they pop up, under the store's lock, so a web app can't show the same ones meanwhile.
-        claimed = self.deliver(due, Delivery.DAEMON)
         posted = 0
-        problem: str | None = None
-        for index, notice in enumerate(claimed):
-            url = self._ui_url(event_route(notice)) if self.notifier.clicks else None
-            body = notice.body if url is not None else with_command(notice.body, notice.command)
-            if notice.kind is NoticeKind.CALENDAR and (
-                not self._calendar_permitted(Delivery.DAEMON)
-                or (notice.expires is not None and self._clock() >= notice.expires)
-            ):
-                self._release([notice])
-                continue
-            if (
-                problem := self.notifier.post(
+        for ident in due:
+            # Claimed before it pops up, under the store's lock, so a web app can't show it meanwhile; one at a time, so
+            # the end of this process (an update, a shutdown) costs the pop-up of none that was not yet its turn.
+            for notice in self.deliver([ident], Delivery.DAEMON):
+                url = self._ui_url(event_route(notice)) if self.notifier.clicks else None
+                body = notice.body if url is not None else with_command(notice.body, notice.command)
+                if notice.kind is NoticeKind.CALENDAR and (
+                    not self._calendar_permitted(Delivery.DAEMON)
+                    or (notice.expires is not None and self._clock() >= notice.expires)
+                ):
+                    self._release([notice])
+                    continue
+                problem = self.notifier.post(
                     notice.title,
                     body,
                     url=url,
@@ -621,20 +620,19 @@ class NotifyService(Waiting, DeviceActionPort):
                     ident=notice.id,
                     thread=notice.route,
                 )
-            ) is not None:
-                log_event(
-                    logger,
-                    "notify.native.post",
-                    level=logging.WARNING,
-                    outcome="error",
-                    notice_id=notice.id,
-                    problem=" ".join(clean_text(problem).split())[:MAX_LOG_PROBLEM],
-                )
-                self._release(claimed[index:])  # the next would fail the same way; they wait for the next tick
-                break
-            posted += 1
-        if claimed:
-            self.store.native_result(self._clock(), problem)
+                self.store.native_result(self._clock(), problem)
+                if problem is not None:
+                    log_event(
+                        logger,
+                        "notify.native.post",
+                        level=logging.WARNING,
+                        outcome="error",
+                        notice_id=notice.id,
+                        problem=" ".join(clean_text(problem).split())[:MAX_LOG_PROBLEM],
+                    )
+                    self._release([notice])
+                    return posted  # the next would fail the same way; they wait for the next time
+                posted += 1
         return posted
 
     # Chat as an extra place (ADR 0160) -------------------------------------------------------------------------------

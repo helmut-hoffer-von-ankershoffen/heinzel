@@ -1,5 +1,9 @@
 """One pop-up for the notices that came during a pause of the background service."""
 
+__lazy_modules__ = [
+    "heinzel.modules.system.notify",
+]
+
 import logging
 from collections.abc import Callable
 from datetime import datetime
@@ -7,6 +11,7 @@ from typing import TYPE_CHECKING
 
 from heinzel import Notice, NoticeKind
 from heinzel.kernel._logging import broke, log_event
+from heinzel.modules.system.notify import _resolve
 from heinzel.modules.system.notify._consent import Consent
 
 if TYPE_CHECKING:
@@ -24,7 +29,10 @@ class Gathered(Consent):
     _clock: Callable[[], datetime]
 
     def gather(self, since: datetime) -> int:
-        """As `Notifications.gather`: only the newest pops up; one alone, an urgent one and a reminder stay as is."""
+        """As `Notifications.gather`: only the newest pops up; one alone, an urgent one and a reminder stay as is.
+
+        So does one that ends or resolves by itself: it may never pop up, and it would take the others with it.
+        """
         now = self._clock()
 
         def mark(notices: list[Notice]) -> int:
@@ -36,6 +44,8 @@ class Gathered(Consent):
                 and notice.resolved_at is None
                 and not notice.urgent
                 and notice.kind is not NoticeKind.CALENDAR
+                and notice.expires is None
+                and _resolve.condition(notice) is None
                 and since <= notice.at
                 and notice.due <= now
             ]

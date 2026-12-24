@@ -115,6 +115,8 @@ def test_what_the_app_said_comes_back(tmp_path, bundled):
     assert said(Runner("authorized")) == "authorized"
     assert said(Runner("denied")) == "denied"
     assert said(Runner(code=124)).startswith("waiting: macOS is asking")
+    assert said(Runner(code=124)).endswith("timed out after 10s")  # or only a very busy Mac: `native_refused_at`
+    assert "timed out" not in said(Runner("waiting", code=3))
     assert said(Runner(code=1)) == "open failed: LaunchServices said no"
     assert said(Runner("")) == "no answer from Heinzel Notifier"
 
