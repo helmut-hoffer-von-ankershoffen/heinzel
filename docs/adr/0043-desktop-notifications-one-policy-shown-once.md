@@ -110,9 +110,11 @@ The resident service ([ADR 0169](0169-the-background-service-is-a-resident-sched
 December 2026 it showed a notice, and looked at what doctor finds, only while calendar reminders were on. Now the job
 `system.notify:notices` does it (`show_waiting`). It is asked every five minutes and starts only when the list
 changed, when a notice comes due, and once an hour for doctor and a newer release: a start costs 1.8 s of computing
-time, a look at everything doctor checks 5 s more. A notifier that refused, as macOS does until you allow Heinzel's
-notifications, is asked again after an hour, not for every notice. A run that showed nothing writes no receipt. While
-the service is paused nothing pops up, also when the pause comes while doctor looks.
+time, a look at everything doctor checks 5 s more.
+
+A notifier that refused, as macOS does until you allow Heinzel's notifications, is asked again after an hour, not for
+every notice. A run that showed nothing writes no receipt. While the service is paused nothing pops up, also when the
+pause comes while doctor looks.
 
 **Heinzel Notifier**, the macOS path.
 

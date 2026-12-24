@@ -227,7 +227,7 @@ def test_a_job_waits_too_while_a_program_it_started_gets_no_processor(monkeypatc
 
     monkeypatch.setattr(_runtime, "process_use", starved)
     program = [sys.executable, "-c", f"import time; time.sleep({scaled(1.0)})"]
-    outcome = within(lambda: subprocess.run(program, check=True).returncode, scaled(0.4))
+    outcome = within(lambda: subprocess.run(program, check=True, timeout=scaled(30)).returncode, scaled(0.4))
     assert outcome.error is None
     assert outcome.value == 0
 
