@@ -35,3 +35,12 @@ def test_site_keeps_regular_sources_and_generated_theme_files(tmp_path):
     source.write_text("# Example", encoding="utf-8")
     files = [SimpleNamespace(abs_src_path=str(source)), SimpleNamespace(abs_src_path=None)]
     assert hooks.on_files(files, {"docs_dir": str(docs)}) is files
+
+
+def test_every_moved_address_forwards_to_a_page_that_exists(tmp_path):
+    hooks.on_post_build(config={"site_dir": str(tmp_path)})
+    docs = SCRIPT.parents[1] / "docs"
+    for old, new in hooks.MOVED.items():
+        assert f"url={new}" in (tmp_path / old / "index.html").read_text(encoding="utf-8")
+        assert not (docs / f"{old}.md").exists(), old
+        assert (docs / f"{new.replace('../', '').rstrip('/')}.md").is_file(), new

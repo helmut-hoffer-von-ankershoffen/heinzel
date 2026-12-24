@@ -18,6 +18,33 @@ from typing import Any, Protocol
 LINK = re.compile(r"(\]\()((?:\.\./)+)([^)\s#]+)(#[^)\s]*)?(\))")
 
 
+# Each research note's address leads to the decision that came out of it.
+RESEARCH = {
+    "daemon-head": "0020-daemon-head",
+    "embedded-workflows": "0022-embedded-workflows",
+    "inventory": "0023-inventory",
+    "onboarding": "0080-one-invite-line-and-a-reviewed-first-win",
+    "people-and-org": "0024-people-and-org",
+    "plugin-extraction-opportunities": "0094-plugins-own-features-and-independent-delivery",
+    "workflow-contracts": "0021-workflow-contracts",
+}
+MAINTAINER_PAGES = (
+    "DURABLE_TURNS",
+    "SERVICE_COMPOSITION",
+    "SESSIONS",
+    "SETTINGS_RESTART",
+    "SETTINGS_UX",
+    "SHIP_SMALL",
+    "SONAR_SECURITY",
+)
+# Addresses the site once had, and where each one leads now.
+MOVED = {
+    "WORKFLOWS": "../HEINZELMAENNCHEN/",
+    **{page: f"../dev/{page}/" for page in MAINTAINER_PAGES},
+    **{f"research/{page}": f"../../adr/{record}/" for page, record in RESEARCH.items()},
+}
+
+
 class SourceFile(Protocol):
     """The source-path field MkDocs exposes before copying or rendering a file."""
 
@@ -64,3 +91,16 @@ def on_page_markdown(markdown: str, *, page: Any, config: Any, **_: Any) -> str:
         return f"{match.group(1)}{repo}/blob/main/{match.group(3)}{match.group(4) or ''}{match.group(5)}"
 
     return LINK.sub(replace, markdown)
+
+
+def on_post_build(*, config: Mapping[str, object], **_: object) -> None:
+    """Leave a forwarding page at every address that moved, so no link to the site goes dead."""
+    for old, new in MOVED.items():
+        page = Path(str(config["site_dir"])) / old / "index.html"
+        page.parent.mkdir(parents=True, exist_ok=True)
+        page.write_text(
+            f'<!doctype html>\n<html lang="en"><meta charset="utf-8"><title>Page moved</title>'
+            f'<meta http-equiv="refresh" content="0; url={new}">'
+            f'<p>This page moved: <a href="{new}">continue</a>.</p></html>\n',
+            encoding="utf-8",
+        )

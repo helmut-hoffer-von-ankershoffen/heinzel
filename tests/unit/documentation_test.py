@@ -172,13 +172,15 @@ def test_plugins_show_the_same_badges_for_their_own_repository(page):
 
 
 def test_every_document_in_docs_is_listed_in_the_index():
-    index = (REPO / "docs" / "README.md").read_text(encoding="utf-8") + (REPO / "docs" / "adr" / "README.md").read_text(
-        encoding="utf-8"
-    )
+    """The index is the site navigation (with `not_in_nav`); the decisions have their own, under `adr/`."""
+    site = (REPO / "mkdocs.yml").read_text(encoding="utf-8")
+    listed = set(re.findall(r"^(?:  |.*: )([\w./-]+[.]md)$", site, flags=re.MULTILINE))
+    adrs = (REPO / "docs" / "adr" / "README.md").read_text(encoding="utf-8")
     unlisted = [
         p.relative_to(REPO / "docs").as_posix()
         for p in (REPO / "docs").rglob("*.md")
-        if p.name != "README.md" and p.name not in index and p.relative_to(REPO / "docs").as_posix() not in index
+        if p.relative_to(REPO / "docs").as_posix() not in listed
+        and not (p.parent.name == "adr" and (p.name == "README.md" or p.name in adrs))
     ]
     assert not unlisted
 

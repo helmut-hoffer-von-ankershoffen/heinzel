@@ -1,4 +1,4 @@
-"""The mechanical part of docs/SETTINGS_UX.md, for every setting of the kernel and the first-party plugins.
+"""The mechanical part of docs/dev/SETTINGS_UX.md, for every setting of the kernel and the first-party plugins.
 
 What Settings in the web app shows comes from each setting's JSON Schema: its title is the label, its description the
 line of help, and its type, `enum`, `format` and `x-` keys pick the control. So a setting the schema says too little
@@ -37,7 +37,7 @@ KEYS = [f"{section}.{key}" for section, model in MODELS for key in model.model_f
 
 UNITS = {"seconds", "minutes", "hours", "days", "weeks", "usd", "per hour", "hour-of-day"}
 FORMATS = {"iana-timezone", "path", "duration", "uri", "email", "password"}
-"""The vocabulary docs/SETTINGS_UX.md documents and the web app reads."""
+"""The vocabulary docs/dev/SETTINGS_UX.md documents and the web app reads."""
 
 
 @cache
@@ -152,7 +152,7 @@ def _chosen(schema: dict[str, Any]) -> bool:
 
 
 def test_every_word_setting_offers_its_values_or_says_why_it_cannot(setting):
-    """Never make people type what can be chosen (docs/SETTINGS_UX.md): a new text setting fails until decided."""
+    """Never make people type what can be chosen (docs/dev/SETTINGS_UX.md): a new text setting fails until decided."""
     schema = setting.json_schema or {}
     key = f"{setting.section}.{setting.key}"
     if schema.get("deprecated") or schema.get("x-hidden") or not _words(schema):

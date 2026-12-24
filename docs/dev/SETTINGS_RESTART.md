@@ -3,7 +3,7 @@
 Settings saves a live setting at once; every other setting waits, marked "Applies after restart", in one bar at the
 bottom of Settings that collects them across pages. Its "Restart now" writes them all in one validated save
 (`hz system config set-many`) and restarts once. The marker is `x-live` on the
-setting (docs/SETTINGS_UX.md). A setting is live only when everything that uses it reads it again by itself.
+setting (docs/dev/SETTINGS_UX.md). A setting is live only when everything that uses it reads it again by itself.
 `tests/unit/settings_restart_test.py` keeps this table and the markers the same, and fails for a setting
 missing here.
 

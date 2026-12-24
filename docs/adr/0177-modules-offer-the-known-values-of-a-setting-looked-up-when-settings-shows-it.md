@@ -24,7 +24,7 @@ its own or another module's?
 
 ## Decision Drivers
 
-- Never make people type what can be chosen (docs/SETTINGS_UX.md, principle 1).
+- Never make people type what can be chosen (docs/dev/SETTINGS_UX.md, principle 1).
 - Modules and plugins stay independent: a value source is declared, not imported.
 - The web app needs no new source names, so an older app keeps working ([0072](0072-plugins-declare-navigation-and-settings-as-data.md)).
 - A slow or broken lookup never blocks or breaks Settings.
