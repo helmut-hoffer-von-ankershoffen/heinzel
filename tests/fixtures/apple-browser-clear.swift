@@ -204,6 +204,29 @@ struct BrowserClearProbe {
             if typed != true { try await Task.sleep(for: .milliseconds(25)) }
         }
         precondition(typed == true, "text left in a page did not hold the app's own restart")
+        // Mail and chat sites write in an editable element, and some in a frame, whose text can't be read from here.
+        func shows(_ html: String, focused: String? = nil) async throws -> Bool? {
+            _ = try await guest.callAsyncJavaScript("""
+                document.querySelectorAll('textarea, [data-probe]').forEach(old => old.remove());
+                const box = document.createElement('div');
+                box.dataset.probe = '';
+                box.innerHTML = html;
+                document.body.append(box);
+                if (focused) box.querySelector(focused).focus();
+                """, arguments: ["html": html, "focused": focused ?? ""], in: nil, contentWorld: .defaultClient)
+            return await inUse()
+        }
+        for (html, focused, used) in [
+            ("<div contenteditable>half an email</div>", nil, true), ("<div contenteditable> <br></div>", nil, false),
+            ("<div contenteditable=false>a text to read</div>", nil, false),
+            ("<div contenteditable style='display: none'>a template</div>", nil, false),
+            ("<iframe srcdoc='<textarea>'></iframe>", nil, false), ("<iframe srcdoc='<textarea>'></iframe>", "iframe", true),
+            ("<button>Send</button>", "button", false),
+        ] as [(String, String?, Bool)] {
+            let held = try await shows(html, focused: focused)
+            precondition(held == used, "\(html), focused \(focused ?? "nothing"): \(String(describing: held))")
+        }
+        _ = try await shows("")
         // A remote workspace never learns any of it, neither from the question nor from the list of tabs.
         for remote in ["https://workspace.example.com", "https://127.0.0.1"] {
             let refused = await IntegratedBrowser.inUse(for: Endpoint(remote)!, typing: 0)

@@ -452,11 +452,16 @@ final class IntegratedBrowser: NSObject, WKNavigationDelegate, WKUIDelegate {
 
     private static func holdsWork(_ view: WKWebView) async -> Bool {
         if await view.requestMediaPlaybackState() == .playing { return true }
-        // A page that refuses the script (it is loading or gone) holds nothing a person typed.
+        // Mail and chat sites write in a `contenteditable`. What stands in a frame can't be read from here, so one that
+        // has the focus counts. A page that refuses the script (it is loading or gone) holds nothing a person typed.
         let edited = try? await view.callAsyncJavaScript("""
             const text = 'textarea, input:not([type]), input:is([type=text], [type=email], [type=url], [type=tel], [type=number], [type=password])';
-            return [...document.querySelectorAll(text)].some(field => !field.readOnly && field.value !== '' &&
-                field.value !== field.defaultValue && field.getClientRects().length > 0);
+            const shown = field => field.getClientRects().length > 0;
+            return document.activeElement?.matches('iframe, frame, object, embed') === true ||
+                [...document.querySelectorAll(text)].some(field => !field.readOnly && field.value !== '' &&
+                    field.value !== field.defaultValue && shown(field)) ||
+                [...document.querySelectorAll('[contenteditable]')].some(field => field.isContentEditable &&
+                    field.textContent.trim() !== '' && shown(field));
             """, arguments: [:], in: nil, contentWorld: .defaultClient) as? Bool
         return edited == true
     }
