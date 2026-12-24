@@ -739,7 +739,7 @@ def _register_update(app: typer.Typer, kernel: "_head_view.HeadKernel", output: 
             )
         except UpdateRestartDeferredError as exc:
             steps.close(complete=False)
-            for line in say.restart_deferred(20).lines():
+            for line in (exc.problem or say.restart_deferred()).lines():
                 error.print(line, markup=False)
             raise typer.Exit(RESTART_DEFERRED) from exc
         except (HeinzelError, OSError, SubprocessError, RuntimeError, ValueError) as exc:

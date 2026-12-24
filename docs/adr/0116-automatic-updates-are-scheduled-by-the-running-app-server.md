@@ -160,8 +160,9 @@ place (ADR 0047, 0083) and runs whether or not a window is open.
     download, a prompt not sent yet, a text from another app that waits for its composer, typing, or a page in use in
     the built-in browser: it plays, holds a text somebody wrote, or has the focus in a frame.
   - hz prepares the new app for a while before it asks the old one to quit. If somebody came back meanwhile, the app
-    refuses that quit while a window is seen, or while what they left there is in use or not known yet; hz leaves it
-    open and tries again later, as after every failed try. The app knows this one quit by its sender, the installer's
+    refuses that quit while a window is seen, or while what they left there is in use or not known yet; hz stops
+    there: it waits for no quit any more, opens nothing, says once that the app is in use, and tries again later, as
+    after every failed try. The app knows this one quit by its sender, the installer's
     osascript, and refuses it once, after its own request only. Cmd-Q, the Dock's Quit, a logout and a shutdown always
     end the app.
   - What the app can't find out counts as in use, with these exceptions, which count as not in use: a countdown that is
