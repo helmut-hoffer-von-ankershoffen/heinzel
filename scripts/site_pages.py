@@ -911,7 +911,7 @@ def page_helpers(path: str, page_url: str, project: Object | None = None) -> lis
     else:
         quote, link, action = (
             "Give your helpers a clear, useful job.",
-            href("WORKFLOWS/", page_url),
+            href("HEINZELMAENNCHEN/", page_url),
             "Explore contracts",
         )
     return [helper("draftkeeper", "Ada", quote, link, action, page_url, lane="any")]

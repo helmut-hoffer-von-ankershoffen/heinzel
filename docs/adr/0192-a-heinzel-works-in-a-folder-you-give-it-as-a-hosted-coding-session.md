@@ -95,7 +95,7 @@ session. Adapter tests pin the exact arguments and the translation of recorded s
 
 ## More Information
 
-Checked on 2026-12-24: the program documents stream input and output, session ids and resuming
+From the program's own documentation, as read for this decision: stream input and output, session ids and resuming
 ([CLI reference](https://code.claude.com/docs/en/cli-reference)), hooks that defer a call until the session is resumed
 ([hooks](https://code.claude.com/docs/en/hooks)), what its sandbox leaves out
 ([sandboxing](https://code.claude.com/docs/en/sandboxing)) and that a person may sign in to the unmodified program with
