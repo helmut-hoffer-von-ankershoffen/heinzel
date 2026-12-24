@@ -212,14 +212,14 @@ it("sends the words and all that goes along, and says where the issue is", async
   expect(short.closest("details")).not.toHaveAttribute("open");
   expect(within(dialog).getByText("Title").nextSibling).toHaveTextContent(/^Larger letters$/);
   const goes = within(dialog).getByText(
-    "It goes to ACME Tracker, project ACME, where the work on Heinzel is planned, and nowhere else. You get a notice when it is done or declined.",
+    "It goes to ACME Tracker, where the work on this app is planned, and nowhere else. The bell tells you when it is done or declined.",
   );
   expect(goes).toBeVisible(); // beside Send, without opening anything
   await userEvent.click(within(dialog).getByRole("radio", { name: "Bug" }));
   const asksAgain = vi.spyOn(QueryClient.prototype, "invalidateQueries");
   await userEvent.click(within(dialog).getByRole("button", { name: "Send" }));
 
-  await screen.findByText("Sent as ACME-1. You get a notice when it is done or declined.");
+  await screen.findByText("Sent. The bell tells you when it is done or declined.");
   expect(screen.getByRole("link", { name: "Open it" })).toHaveAttribute("href", sent.url);
   const request = calls.find((call) => call.url.endsWith("/api/suggest/send"));
   expect(await request?.json()).toEqual({
@@ -297,7 +297,7 @@ it("sends once, however often Send is pressed", async () => {
   await userEvent.click(button);
   await userEvent.keyboard("{Control>}{Enter}{/Control}");
   answer(sent);
-  await screen.findByText(/^Sent as ACME-1/);
+  await screen.findByText(/^Sent\. /);
   expect(calls.filter((call) => call.url.endsWith("/api/suggest/send"))).toHaveLength(1);
 });
 

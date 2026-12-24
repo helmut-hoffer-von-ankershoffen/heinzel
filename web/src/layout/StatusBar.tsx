@@ -14,7 +14,7 @@ import { HeinzelSwarm } from "@/components/HeinzelSwarm";
 import { PaneAction } from "@/components/PaneActions";
 import { Prose } from "@/components/Prose";
 import { Button } from "@/components/ui/button";
-import { POINT_KEY, POINT_KEYSHORTCUTS, usePointReady } from "@/features/point/entry";
+import { POINT_KEY, POINT_KEYSHORTCUTS, POINT_WARM, usePointReady } from "@/features/point/entry";
 import { AutoUpdate } from "@/features/runtime/updates/AutoUpdate";
 import { shownVersion, t } from "@/i18n";
 import { releaseTime } from "@/lib/releaseTime";
@@ -283,6 +283,7 @@ export function StatusBar({
                 aria-label={t("point.start")}
                 title={`${t("point.start")} (${POINT_KEY})`}
                 aria-keyshortcuts={POINT_KEYSHORTCUTS}
+                {...POINT_WARM}
                 onClick={() => requestMenuAction("suggest")}
               >
                 <MousePointerClick aria-hidden />

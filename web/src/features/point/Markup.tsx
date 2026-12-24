@@ -96,10 +96,10 @@ export function Markup({
           onPointerCancel={() => setDrawing(null)}
         />
       </div>
-      <div className="mt-1.5 flex items-center gap-1">
-        <span id={toolsId} className="sr-only">
-          {t("point.tools")}
-        </span>
+      <figcaption id={toolsId} className="mt-2 mb-1 text-sm text-muted-foreground">
+        {t("point.tools")}
+      </figcaption>
+      <div className="flex items-center gap-1">
         <div className="w-44">
           <SegmentedControl
             labelledBy={toolsId}

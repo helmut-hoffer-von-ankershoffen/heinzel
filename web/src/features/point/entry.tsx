@@ -7,7 +7,10 @@ import { offerPointing, startPointing, usePoint } from "./store";
 
 export { pointOffered, startPointing, usePointOffered } from "./store";
 
-const Point = lazy(() => import("./Point"));
+const load = () => import("./Point");
+const Point = lazy(load);
+/** Spread on what starts it: the picker is loaded while the pointer or the focus arrives, so a press shows it at once. */
+export const POINT_WARM = { onPointerEnter: () => void load(), onFocus: () => void load() };
 const Suggestions = lazy(() => import("./Suggestions"));
 /** Where the list of what was suggested opens, over any screen. */
 export const SUGGESTIONS = "?panel=suggestions";

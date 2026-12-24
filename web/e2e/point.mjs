@@ -155,8 +155,8 @@ async function send({ page, shot, accessible }) {
   await page.keyboard.press("ArrowRight");
   await said.filter({ hasText: /: Open$/ }).waitFor({ state: "attached" });
   if (phone) {
-    await bar.getByRole("button", { name: "Wider" }).tap();
-    for (const name of ["Wider", "Narrower", "This one", "End"]) {
+    await bar.getByRole("button", { name: "A bigger part" }).tap();
+    for (const name of ["A bigger part", "A smaller part", "This one", "End"]) {
       const box = await bar.getByRole("button", { name }).boundingBox();
       assert.ok(box.width >= 44 && box.height >= 44, `${name} is ${box.width} x ${box.height}`);
     }
@@ -257,7 +257,7 @@ async function send({ page, shot, accessible }) {
   await send.click();
   await sent
     .getByRole("status")
-    .filter({ hasText: /^Sent as ACME-\d+\. / })
+    .filter({ hasText: /^Sent\. / })
     .waitFor();
   assert.match(
     await sent.getByRole("link", { name: "Open it" }).getAttribute("href"),
@@ -265,7 +265,7 @@ async function send({ page, shot, accessible }) {
   );
   await sheet.waitFor({ state: "detached" });
   // What was blacked out is gone from the bytes the tracker got, not only covered on the screen.
-  const key = /ACME-\d+/.exec(await sent.getByRole("status").textContent())[0];
+  const key = /ACME-\d+/.exec(await sent.getByRole("link", { name: "Open it" }).getAttribute("href"))[0];
   const got = await page.evaluate(
     async ({ bytes, spot }) => {
       const file = new Blob([Uint8Array.from(atob(bytes), (letter) => letter.charCodeAt(0))]);

@@ -7,6 +7,7 @@ import { PaneAction, PaneActions } from "@/components/PaneActions";
 import { Button } from "@/components/ui/button";
 import { SegmentedControl } from "@/components/ui/segmented";
 import { shownVersion, t } from "@/i18n";
+import { cn } from "@/lib/utils";
 import { Markup } from "./Markup";
 import { Pane } from "./Pane";
 import { changeDraft, type Draft, setPoint } from "./store";
@@ -48,6 +49,12 @@ export function Sheet({
     ["point.along.window", place.window],
     ["point.along.theme", t(`point.theme.${place.theme}`)],
     ["point.along.picture", t(taken ? "point.along.picture.yes" : "point.along.picture.no")],
+    [
+      "point.along.goes",
+      goes?.tracker && goes.project
+        ? t("point.along.goes.project", { tracker: goes.tracker, project: goes.project })
+        : "",
+    ],
   ] as const;
   const ready = draft.text.trim() !== "" && picture !== "taking" && !sending;
   const short = [
@@ -157,12 +164,12 @@ export function Sheet({
           </p>
         )}
       </div>
-      {goes?.tracker && goes.project && (
-        <p className="shrink-0 px-4 pt-1 pb-3 text-sm text-muted-foreground">
-          {t("point.goes", { tracker: goes.tracker, project: goes.project })}
+      {goes?.tracker && (
+        <p className="shrink-0 border-t border-border px-4 pt-3 text-sm text-muted-foreground">
+          {t("point.goes", { tracker: goes.tracker })}
         </p>
       )}
-      <PaneActions align="end" words="all" className="mt-0 shrink-0 p-3">
+      <PaneActions align="end" words="all" className={cn("mt-0 shrink-0 p-3", goes?.tracker && "border-t-0")}>
         <PaneAction key="again" icon={MousePointerClick} disabled={sending} onClick={onAgain}>
           {t("point.again")}
         </PaneAction>
