@@ -6,13 +6,13 @@ original. By then the click has saved, so an answer that cannot be read costs on
 """
 
 import inspect
+import json
 import logging
 from collections.abc import Callable
 from enum import Enum
 from typing import Any, Final
 
 from pydantic import TypeAdapter, ValidationError
-from pydantic_core import to_json
 
 from heinzel.kernel import OperationLet
 from heinzel.kernel._logging import log_event
@@ -60,7 +60,7 @@ def _declared(operation: OperationLet, data: object) -> object:
     returns = operation.signature().return_annotation
     if returns is inspect.Signature.empty:
         return data
-    adapter, text = TypeAdapter[object](returns), to_json(data)
+    adapter, text = TypeAdapter[object](returns), json.dumps(data)
     try:
         return adapter.validate_json(text, by_alias=True, by_name=True)
     except ValidationError:  # a model that forbids extra fields gives out its computed ones, but takes none
