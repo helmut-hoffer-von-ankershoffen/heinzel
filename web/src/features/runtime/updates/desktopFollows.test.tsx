@@ -3,7 +3,7 @@
 import { QueryClient, QueryClientProvider, useQuery } from "@tanstack/react-query";
 import { act, renderHook } from "@testing-library/react";
 import type { ReactNode } from "react";
-import { afterEach, beforeEach, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { TYPING_MS } from "./appUse";
 import type { UpdateStatus } from "./controller";
 import { appWord, desktopRestartTarget, restartRefused, useDesktopCountdown } from "./desktopCountdown";
@@ -454,4 +454,63 @@ it("tells hz what of the app is in use, and only from this Mac's own app", async
   expect(appWord()).toBeNull();
   quiet();
   done();
+});
+
+describe("the Mac app's own question to the page in its window", () => {
+  /** What the app does while its window shows another computer: a question of its own, answered on the spot. */
+  const askPage = (): string | undefined => {
+    const question: { use?: string } = {};
+    window.dispatchEvent(new CustomEvent("hz:app-use", { detail: question }));
+    return question.use;
+  };
+  const remote = { clientFlavor: "native", clientOS: "macOS", remoteWorkspace: true };
+  const open = () => renderHook(() => useDesktopCountdown(null, true, true, vi.fn()));
+
+  it("is answered by another computer's page with what is in use there", async () => {
+    vi.stubGlobal("heinzelDesktop", remote);
+    const page = open();
+    expect(askPage()).toBe("free");
+    document.body.dispatchEvent(new KeyboardEvent("keydown", { key: "a", bubbles: true }));
+    expect(askPage()).toBe("typing");
+    await wait(TYPING_MS + 1_000);
+    expect(askPage()).toBe("free");
+    const field = document.createElement("input");
+    document.body.append(field);
+    field.dispatchEvent(new FocusEvent("focusin", { bubbles: true }));
+    field.value = "half a sentence";
+    field.dispatchEvent(new Event("input", { bubbles: true }));
+    expect(askPage()).toBe("text");
+    field.remove();
+    const quiet = registerAppUse(() => true);
+    expect(askPage()).toBe("sound");
+    quiet();
+    const done = registerReloadHold(() => true);
+    expect(askPage()).toBe("draft");
+    done();
+    const dialog = document.createElement("div");
+    dialog.setAttribute("role", "dialog");
+    document.body.append(dialog);
+    expect(askPage()).toBe("dialog");
+    dialog.remove();
+    page.unmount();
+    expect(askPage()).toBeUndefined(); // no workspace on the page any more: the app hears nothing and stays
+  });
+
+  it("starts nothing and says nothing to this Mac's hz from another computer's page", async () => {
+    vi.stubGlobal("heinzelDesktop", remote);
+    open();
+    askPage();
+    window.dispatchEvent(new CustomEvent("hz:app-use"));
+    expect(appWord()).toBeNull();
+    expect(desktopRestartTarget(BEHIND as unknown as UpdateStatus)).toBeNull();
+  });
+
+  it.each([undefined, { clientFlavor: "native", clientOS: "iPadOS" }, { clientFlavor: "electron" }])(
+    "gets no answer outside the native Mac app",
+    (bridge) => {
+      vi.stubGlobal("heinzelDesktop", bridge);
+      open();
+      expect(askPage()).toBeUndefined();
+    },
+  );
 });
