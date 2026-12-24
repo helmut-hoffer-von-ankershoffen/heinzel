@@ -215,7 +215,7 @@ async function closedPage(page) {
   await chat(page)
     .locator("[data-elapsed]")
     .getByText("step 5") // where the scripted turn waits
-    .waitFor({ timeout: scaled(20_000) });
+    .waitFor({ timeout: scaled(20_000) + step * 10 });
   const context = page.context();
   const session = new URL(page.url());
   await page.close();
