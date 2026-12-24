@@ -41,6 +41,8 @@ hide:
 <p class="hz-trust-note">The badges load live from shields.io and SonarCloud. The gate checks new code; the security rating covers all analyzed core code.</p>
 </section>
 
+<!-- hz:house -->
+
 <div class="hz-strip"><span>You keep the decisions.</span><span>Heinzels do the drafting.</span><span>Your accounts, your machine.</span></div>
 
 <section class="hz-section" markdown>
@@ -178,6 +180,6 @@ How drift is prevented:
 - [AI settings and their scope](AI_SETTINGS.md): provider controls, budget limits and chat retention.
 
 
-Site guides: [Install](guides/install.md) · [First steps](guides/first-steps.md) · [Product tour](guides/tour.md) · [Calendar and meetings](guides/calendar-and-meetings.md) · [iPhone and iPad](guides/iphone-and-ipad.md) · [Troubleshooting](guides/troubleshooting.md) · [Contribute](guides/contribute.md) · [Architecture tour](guides/architecture.md) · [Service composition](SERVICE_COMPOSITION.md) · [Catalog metadata and automation](guides/catalog.md) · [Vision](VISION.md) · [Catalog](CATALOG.md).
+Site guides: [Install](guides/install.md) · [First steps](guides/first-steps.md) · [Product tour](guides/tour.md) · [How hz works, cut open](guides/how-it-works.md) · [Calendar and meetings](guides/calendar-and-meetings.md) · [iPhone and iPad](guides/iphone-and-ipad.md) · [Troubleshooting](guides/troubleshooting.md) · [Contribute](guides/contribute.md) · [Architecture tour](guides/architecture.md) · [Service composition](SERVICE_COMPOSITION.md) · [Catalog metadata and automation](guides/catalog.md) · [Vision](VISION.md) · [Catalog](CATALOG.md).
 
 </details>

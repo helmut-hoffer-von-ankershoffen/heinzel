@@ -32,6 +32,7 @@ from site_catalog import (
     relative,
     text,
 )
+from site_house import house
 
 
 def load_snapshot(path: Path = SNAPSHOT) -> Object:
@@ -1053,6 +1054,8 @@ def _page_markdown(markdown: str, *, page: Any, config: Any) -> str:  # noqa: AN
         "catalog": lambda: cards(snapshot, page.url),
         "featured": lambda: cards(snapshot, page.url, featured=True),
         "home-gallery": lambda: home_gallery(snapshot, page.url),
+        "house": lambda: house(snapshot, page.url),
+        "house-full": lambda: house(snapshot, page.url, full=True),
         "themes": lambda: theme_gallery(snapshot, page.url),
         "install": lambda: command(snapshot["release"]["install"], "app-install"),
         "install-script": lambda: command(snapshot["release"]["install_script"], "app-install-script"),

@@ -31,6 +31,7 @@ HOME_STORIES = 3
 TOUR_STORIES = 3
 TOUR_SLIDES = 3
 PHONE_WIDTH = 390
+HOUSE_STOPS = 6
 FITS_VIEWPORT = "document.documentElement.scrollWidth <= innerWidth + 1"
 SITE_URL = urlsplit(re.search(r"^site_url:\s*(\S+)", (ROOT / "mkdocs.yml").read_text(), re.MULTILINE)[1])
 
@@ -327,6 +328,59 @@ def tour_flow(page: "Page", axe: Path, identity: str) -> None:
     )
     zoom_flow(page, axe, identity, ".hz-tour-story .hz-screenshots figure a")
     require(page.evaluate(FITS_VIEWPORT), "The tour must not overflow the viewport")
+
+
+def house_flow(page: "Page", where: str) -> None:
+    """The hz house: every room speaks, by keyboard too, and each answer at the gate moves the draft it is about."""
+    plan = page.locator(".hz-plan:visible")
+    require(plan.count() == 1, f"One drawing per screen size: {where}")
+    card = page.locator(".hz-house-words")
+    rooms = plan.locator("a[data-room]")
+    for index in range(rooms.count()):
+        room = rooms.nth(index)
+        room.focus()
+        room.press("Enter")
+        words = page.locator(f'[data-words="{room.get_attribute("data-room")}"]')
+        expect(words).to_be_visible()
+        require(card.locator("li:visible").count() == 1, f"Only the picked room speaks: {where}")
+        expect(card).to_be_in_viewport()
+        require(room.get_attribute("aria-current") == "true", f"The picked room is marked: {where}")
+    parked = plan.locator(".parked .parcel")
+    for answer, waiting in (("yes", 0), ("no", 0), ("later", 1), ("back", 1), ("yes", 0)):
+        key = plan.locator(f'[data-answer="{answer}"]')
+        expect(key).not_to_have_attribute("aria-disabled", "true", timeout=15000)
+        shown = plan.locator(".courier .parcel:visible").get_attribute("data-parcel")
+        key.focus()
+        key.press("Enter")
+        expect(page.locator(".hz-house-said")).not_to_be_empty()
+        expect(key).not_to_have_attribute("aria-disabled", "true", timeout=15000)
+        now = plan.locator(".courier .parcel:visible").get_attribute("data-parcel")
+        require((now == shown) is (answer == "back"), f"{answer}: the wrong draft is at the gate: {where}")
+        require(parked.count() == waiting, f"{answer}: {parked.count()} drafts wait on the belt: {where}")
+        page.emulate_media(reduced_motion="reduce")  # one answer in motion is enough; the others take no time
+    page.emulate_media(reduced_motion=None)
+    require(page.evaluate(FITS_VIEWPORT), f"The house must not widen the page: {where}")
+
+
+def house_without_help(browser: "Browser", base: str) -> None:
+    """Without JavaScript every word is there; with reduced motion the drawing stands still, numbered, and answers."""
+    context = browser.new_context(java_script_enabled=False, viewport={"width": PHONE_WIDTH, "height": 844})
+    page = context.new_page()
+    page.goto(base)
+    rooms = page.locator(".hz-plan:visible a[data-room]")
+    require(rooms.count() > 0, "The drawing must show without JS")
+    require(page.locator("[data-words]:visible").count() == rooms.count(), "Every room's words must show without JS")
+    context.close()
+    context = browser.new_context(reduced_motion="reduce", viewport={"width": 1440, "height": 960})
+    page = context.new_page()
+    page.goto(base)
+    page.locator(".hz-house[data-live]").scroll_into_view_if_needed()
+    moving = "() => document.getAnimations().filter(a => a.effect.target.closest('.hz-house')).length"
+    require(page.evaluate(moving) == 0, "Nothing in the house moves when motion is reduced")
+    require(page.locator(".hz-plan:visible .num:visible").count() == HOUSE_STOPS, "Numbers show the way instead")
+    page.locator('.hz-plan:visible [data-answer="yes"]').click()
+    expect(page.locator(".hz-house-said")).not_to_be_empty()
+    context.close()
 
 
 def gallery_shape_flow(page: "Page") -> None:
@@ -642,6 +696,22 @@ def static_install_flow(page: "Page", base: str) -> None:
     require(page.locator("#plugin-install").count() == 0, "An included plugin shows no install command")
 
 
+def home_flow(page: "Page", mode: str, axe: Path, identity: str) -> None:
+    """The front page: three real stories, artwork that follows the palette, zoom, and the house that answers."""
+    stories = page.locator(".hz-product-stories > .hz-product-story")
+    require(
+        stories.count() == HOME_STORIES
+        and stories.evaluate_all(
+            "stories => stories.every(story => story.querySelectorAll(':scope > figure').length === 1)"
+        ),
+        "The product tour must retain three direct stories with one full-width image each",
+    )
+    manual_theme_flow(page, mode, axe, identity)
+    zoom_flow(page, axe, identity, ".hz-product-story figure a")
+    house_flow(page, identity)
+    audit(page, axe, identity + "-answered")
+
+
 def sweep(browser: "Browser", engine: str, base: str, axe: Path, snapshot: dict[str, Any]) -> None:
     """Exercise desktop/phone and light/dark combinations with real rendered artifacts."""
     total = len(snapshot["plugins"])
@@ -649,6 +719,7 @@ def sweep(browser: "Browser", engine: str, base: str, axe: Path, snapshot: dict[
     helper_layout(browser, base, snapshot, axe)
     helper_hash(browser, base, snapshot)
     helper_fallbacks(browser, base, snapshot)
+    house_without_help(browser, base)
     for width in (1440, PHONE_WIDTH):
         for mode in ("light", "dark"):
             context = browser.new_context(viewport={"width": width, "height": 960}, color_scheme=mode)
@@ -668,6 +739,7 @@ def sweep(browser: "Browser", engine: str, base: str, axe: Path, snapshot: dict[
                 ("CATALOG/", "catalog"),
                 ("guides/install/", "install"),
                 ("guides/tour/", "tour"),
+                ("guides/how-it-works/", "how-it-works"),
                 ("guides/architecture/", "architecture"),
                 ("guides/contribute/", "contribute"),
                 ("PLUGIN_AUTHORING/", "authoring"),
@@ -694,16 +766,7 @@ def sweep(browser: "Browser", engine: str, base: str, axe: Path, snapshot: dict[
                 identity = f"{engine}-{width}-{mode}-{name}"
                 audit(page, axe, identity)
                 if name == "home":
-                    stories = page.locator(".hz-product-stories > .hz-product-story")
-                    require(
-                        stories.count() == HOME_STORIES
-                        and stories.evaluate_all(
-                            "stories => stories.every(story => story.querySelectorAll(':scope > figure').length === 1)"
-                        ),
-                        "The product tour must retain three direct stories with one full-width image each",
-                    )
-                    manual_theme_flow(page, mode, axe, identity)
-                    zoom_flow(page, axe, identity, ".hz-product-story figure a")
+                    home_flow(page, mode, axe, identity)
                 page.screenshot(path=str(REPORTS / f"{identity}.png"), full_page=True)
                 drawer_flow(page, identity)
                 if name == "catalog":

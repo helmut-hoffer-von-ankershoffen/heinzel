@@ -1,10 +1,12 @@
 """Public website discovery is metadata-only, independent of concrete provider implementations."""
 
 import copy
+import gzip
 import hashlib
 import html
 import importlib.util
 import json
+import re
 import sys
 from pathlib import Path
 from urllib.parse import urlsplit
@@ -27,6 +29,7 @@ def load(name):
 
 
 catalog = load("site_catalog")
+cut_open = load("site_house")
 pages = load("site_pages")
 SOURCE = {"repository": "fictional-lab/harbor", "revision": "a" * 40, "visibility": "public"}
 PROJECT = {
@@ -1037,3 +1040,78 @@ def test_the_published_acme_rows_list_the_plugins_each_one_needs():
         "heinzel-acme-payments",
         "heinzel-acme-lisbon",
     ]
+
+
+# The hz house (scripts/site_house.py): every room says something true, and the drawing can't grow old unnoticed.
+
+
+def the_house(**options):
+    data = json.loads((ROOT / "docs/_data/catalog.json").read_text())
+    return data, cut_open.house(data, options.pop("page_url", ""), **options)
+
+
+def test_every_room_is_in_both_drawings_and_says_two_sentences_with_one_thing_to_do():
+    _, page = the_house()
+    both = page.split('class="hz-plan hz-plan-tall"')
+    assert len(both) == 2
+    for room in cut_open.ROOMS:
+        assert all(f'data-room="{room.key}"' in drawing for drawing in both), room.key
+        assert page.count(f'id="hz-room-{room.key}"') == 1
+        assert bool(room.command) != bool(room.link), f"{room.key}: one command or one link"
+        assert len(re.findall(r"[.!?](?:\s|$)", room.text)) <= 2, room.text
+    for answer, _, said in cut_open.ANSWERS:
+        assert all(f'data-answer="{answer}"' in drawing for drawing in both)
+        assert html.escape(said) in page
+    identities = re.findall(r'\sid="([^"]+)"', page)
+    assert len(identities) == len(set(identities))
+    assert "{" not in re.sub(r"<[^>]+>", "", page), "a number was not filled in"
+
+
+def test_the_house_counts_the_code_and_the_catalog_of_this_build():
+    data, page = the_house()
+    kernel = sum(len(file.read_text().splitlines()) for file in (ROOT / "src/heinzel/kernel").rglob("*.py"))
+    assert page.count(f"{kernel:,} lines") >= 3  # both drawings and the words
+    assert f"{len(data['plugins'])} public plugins" in page
+    shelf = cut_open.drawers(data["plugins"])
+    samples = [plugin for plugin in data["plugins"] if plugin["name"].startswith("heinzel-acme")]
+    assert len(shelf) == len(data["plugins"]) - len(samples) + bool(samples)
+    for plugin in data["plugins"]:
+        if plugin not in samples:
+            assert page.count(f">{plugin['name'].removeprefix('heinzel-')}</text>") == 2, plugin["name"]
+    with pytest.raises(ValueError, match="drawers"):
+        cut_open.drawers([])
+    with pytest.raises(ValueError, match="draw a bigger shelf"):
+        cut_open.drawers([{"name": f"heinzel-{number}"} for number in range(cut_open.DRAWERS + 1)])
+
+
+def test_every_command_in_the_house_is_a_command_of_hz():
+    reference = (ROOT / "docs/CLI_REFERENCE.md").read_text()
+    for command in (room.command for room in cut_open.ROOMS if room.command):
+        words = command.split()
+        size = next(n for n in range(len(words), 1, -1) if f"# `{' '.join(words[:n])}`\n" in reference)
+        assert size >= 3, command
+        section = reference.split(f"# `{' '.join(words[:size])}`\n", 1)[1].split("\n#", 1)[0]
+        for option in (word for word in words[size:] if word.startswith("--")):
+            assert f"`{option}" in section, command
+
+
+def test_what_the_house_calls_not_built_is_still_not_built():
+    """When one of these ships, the sentence under the drawing goes, and the drawing gets a new room."""
+    guide = (ROOT / "docs/HEINZELMAENNCHEN.md").read_text().split("### Not built yet", 1)[1]
+    assert "- Writes into shared documents" in guide
+    assert "- The team sink and team scope" in guide
+    assert html.escape(cut_open.NOT_BUILT) in the_house()[1]
+
+
+def test_the_full_page_says_more_and_links_from_its_own_place():
+    _, page = the_house(page_url="guides/how-it-works/", full=True)
+    assert 'href="../../CATALOG/"' in page
+    assert all(html.escape(room.more.split("{")[0]) in page for room in cut_open.ROOMS)
+    assert 'href="CATALOG/"' in the_house()[1]
+
+
+def test_the_house_weighs_less_than_60_kilobytes_and_loads_nothing_else():
+    _, page = the_house()
+    assets = [(ROOT / "docs/assets/website" / name).read_text() for name in ("house.css", "house.js")]
+    assert sum(len(gzip.compress(text.encode())) for text in (page, *assets)) < 60_000
+    assert not re.search(r'(?:src|href)="https?:|url\((?!#)|@import|@font-face', "".join((page, *assets)))

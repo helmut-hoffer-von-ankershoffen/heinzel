@@ -1,0 +1,220 @@
+/* The hz house: one drawing for wide screens, one for phones, one list of words. Colours come from the tokens only. */
+.hz-house {
+  --ink: var(--color-foreground);
+  --quiet: var(--color-muted-foreground);
+  --accent: var(--color-primary);
+  --sky: color-mix(in srgb, var(--color-series-2) 13%, var(--color-background));
+  --room: var(--color-card);
+  --lamp: color-mix(in srgb, var(--color-warn) 14%, var(--color-card));
+  --wall: color-mix(in srgb, var(--color-foreground) 15%, var(--color-background));
+  --soil: color-mix(in srgb, var(--color-warn) 14%, var(--color-muted));
+  --dusk: color-mix(in srgb, var(--color-series-3) 12%, var(--sky));
+  --far: color-mix(in srgb, var(--color-foreground) 12%, var(--sky));
+  --thin: color-mix(in srgb, var(--color-foreground) 45%, var(--color-card));
+  position:relative; padding:2.4rem 0 1rem; background:var(--sky); color:var(--ink);
+  /* paints the sky to both edges of the window without making the page wider; the ground ends with the section */
+  border-image:linear-gradient(var(--sky) 35%, var(--dusk)) fill 0 / 0 / 0 100vw;
+  overflow-y:clip;
+}
+[data-md-color-scheme="slate"] .hz-house {
+  --sky: color-mix(in srgb, var(--color-background) 58%, black);
+  --room: color-mix(in srgb, var(--color-warn) 7%, var(--color-background));
+  --lamp: color-mix(in srgb, var(--color-warn) 38%, var(--color-background));
+  --wall: color-mix(in srgb, var(--color-background) 80%, black);
+  --soil: color-mix(in srgb, var(--color-warn) 9%, var(--sky));
+  --dusk: color-mix(in srgb, var(--color-primary) 16%, var(--sky));
+  --far: color-mix(in srgb, var(--color-foreground) 9%, var(--sky));
+  --thin: color-mix(in srgb, var(--color-foreground) 50%, var(--color-background));
+}
+.md-main:has(.hz-house) { overflow-x:clip; }
+.hz-house-in { position:relative; }
+.md-typeset .hz-house h2 { margin:0 0 .4rem; font-size:clamp(1.6rem,4vw,2.3rem); font-weight:700; }
+.md-typeset .hz-house-head p { margin:0 0 1rem; max-width:30rem; font-size:.85rem; line-height:1.5; }
+.hz-house-plan { position:relative; }
+.hz-plan { display:block; width:100%; height:auto; overflow:visible; }
+.hz-plan-parts { position:absolute; }
+.hz-plan-tall { display:none; }
+
+/* Pen: line, fill, lettering */
+.hz-plan .l, .hz-plan .outer, .hz-plan .a, .hz-plan .a2, .hz-plan .a3, .hz-plan .thin, .hz-plan .wire { fill:none; stroke:var(--ink); stroke-width:1.7; stroke-linecap:round; stroke-linejoin:round; }
+.hz-plan .outer { stroke-width:3; }
+.hz-plan .thin { stroke:var(--thin); stroke-width:1.1; }
+.hz-plan .a, .hz-plan .a2, .hz-plan .a3 { stroke:var(--accent); }
+.hz-plan .a2 { stroke-width:2.3; }
+.hz-plan .a3 { stroke-width:4; }
+.hz-plan .af { fill:var(--accent); }
+.hz-plan .lf { fill:var(--ink); }
+.hz-plan .lp, .hz-plan .card, .hz-plan .brick, .hz-plan .face, .hz-plan .drawer { fill:var(--room); stroke:var(--ink); stroke-width:1.7; stroke-linejoin:round; }
+.hz-plan .drawer { stroke:var(--thin); stroke-width:1; }
+.hz-plan .brick { fill:var(--wall); }
+.hz-plan .paper, .hz-plan .sheet { fill:var(--color-popover); stroke:var(--ink); stroke-width:1.7; }
+.hz-plan .room { fill:var(--room); stroke:var(--ink); stroke-width:2; }
+.hz-plan .glow { fill:url(#hz-lamp); pointer-events:none; }
+.hz-plan .gateglow { fill:url(#hz-gatelight); pointer-events:none; }
+.hz-plan-parts .g1 { stop-color:var(--lamp); stop-opacity:1; }
+.hz-plan-parts .g2 { stop-color:var(--lamp); stop-opacity:0; }
+.hz-plan-parts .g3 { stop-color:var(--accent); stop-opacity:.34; }
+.hz-plan-parts .g4 { stop-color:var(--accent); stop-opacity:.04; }
+.hz-plan-parts .hatchline { fill:none; stroke:var(--thin); stroke-width:1.2; stroke-linecap:round; }
+.hz-plan .wall { fill:url(#hz-hatch); }
+.hz-plan .soil { fill:var(--soil); }
+.hz-plan .root { fill:var(--room); stroke:var(--thin); stroke-width:1.5; stroke-linejoin:round; }
+.hz-plan .far { fill:var(--far); }
+.hz-plan .far2 { fill:none; stroke:var(--sky); stroke-width:1.6; }
+.hz-plan .wall.solid { fill:var(--wall); }
+.hz-plan .far3 { fill:var(--sky); opacity:.55; }
+.hz-plan .up { fill:var(--color-warn); }
+.hz-plan .chute .flow { stroke:none; }
+.hz-house[data-open] .hz-plan .chute .flow { stroke:var(--accent); }
+.hz-plan .sign { fill:var(--room); stroke:var(--ink); stroke-width:1.7; stroke-linejoin:round; }
+.hz-plan text { fill:var(--ink); font-family:var(--font-sans); font-size:13.5px; }
+.hz-plan .h { font-size:15.5px; font-weight:800; letter-spacing:.05em; }
+.hz-plan .big { font-size:18px; fill:var(--accent); }
+.hz-plan .s { font-size:12px; }
+.hz-plan .b { font-weight:700; }
+.hz-plan .q { fill:var(--quiet); font-style:italic; }
+.hz-plan .m { font-family:var(--font-mono); font-size:11px; }
+.hz-plan .k { font-size:14.5px; font-weight:700; }
+
+/* Sun by day, moon and stars by night */
+.hz-plan .night { display:none; }
+[data-md-color-scheme="slate"] .hz-plan .night { display:inline; }
+[data-md-color-scheme="slate"] .hz-plan .day { display:none; }
+.hz-plan .moon { fill:var(--color-warn); }
+.hz-plan .sun { fill:var(--color-series-3); }
+.hz-plan .sunl { stroke:var(--color-series-3); stroke-width:2.4; stroke-linecap:round; }
+.hz-plan .star { stroke:var(--quiet); stroke-width:1.1; }
+.hz-plan .starf { fill:var(--quiet); }
+.hz-plan .lit { fill:var(--lamp); }
+.hz-plan .lit2 { fill:var(--lamp); stroke:var(--ink); stroke-width:1.7; }
+.hz-plan .warm { fill:var(--color-series-3); }
+.hz-plan .cone { fill:var(--color-series-3); opacity:.13; }
+.hz-plan .ring { fill:none; stroke:var(--ink); stroke-width:24; }
+.hz-plan .bunk { fill:var(--room); stroke:var(--thin); stroke-width:1.2; }
+.hz-plan .door { fill:var(--lamp); stroke:var(--ink); stroke-width:1.7; }
+.hz-plan .hand { stroke:var(--ink); stroke-width:3; stroke-linecap:round; }
+.hz-plan .fasthand { stroke:var(--accent); stroke-width:2; }
+.hz-plan .teeth { fill:none; stroke:var(--ink); stroke-width:5; }
+.hz-plan .rim { fill:var(--room); stroke:var(--ink); stroke-width:1.7; }
+.hz-plan .rod { stroke:var(--ink); stroke-width:4; stroke-linecap:round; }
+.hz-plan .write { fill:none; stroke:var(--ink); stroke-width:2.2; stroke-linecap:round; }
+
+/* Pipes: a dark line, a lighter one in it, and what flows as dots of a dashed line */
+.hz-plan .po { fill:none; stroke:var(--ink); stroke-width:11; }
+.hz-plan .pi { fill:none; stroke:var(--room); stroke-width:7.6; }
+.hz-plan .flow { fill:none; stroke:var(--accent); stroke-width:4.4; stroke-linecap:round; stroke-dasharray:.1 17.9; }
+.hz-plan .fl { fill:var(--room); stroke:var(--ink); stroke-width:1.6; }
+
+.hz-plan .hole { fill:var(--room); }
+.hz-plan .street { fill:none; stroke:var(--accent); stroke-width:3; stroke-linecap:round; stroke-dasharray:.1 8; }
+
+/* 1 to 6 along the way: they stand in for the dots when nothing may move */
+.hz-plan .nums { display:none; }
+.hz-plan .num { fill:var(--accent); }
+.hz-plan .numt { fill:var(--color-primary-foreground); font-size:13px; font-weight:800; }
+
+/* The gate */
+.hz-plan .belt { fill:var(--room); stroke:var(--ink); stroke-width:1.7; }
+.hz-plan .beyond { fill:var(--lamp); }
+.hz-plan .way { fill:var(--color-series-3); opacity:.35; }
+.hz-plan .wood { fill:var(--accent); }
+.hz-plan .plank { fill:none; stroke:var(--color-primary-foreground); stroke-width:1.4; opacity:.45; }
+.hz-plan .bolt { fill:var(--color-primary-foreground); }
+.hz-plan .gateframe { fill:none; stroke:var(--ink); stroke-width:3; }
+.hz-plan .key { fill:var(--color-popover); stroke:var(--accent); stroke-width:1.8; }
+.hz-plan .pip { fill:none; stroke:var(--accent); stroke-width:2; }
+.hz-plan .stick { fill:var(--accent); }
+.hz-plan .stickl { fill:none; stroke:var(--color-primary-foreground); stroke-width:2; }
+.hz-plan .on { fill:var(--color-primary-foreground); }
+.hz-plan [data-lit] .sign { fill:var(--accent); }
+.hz-plan [data-lit] text { fill:var(--color-primary-foreground); }
+.hz-plan [data-lit] .a { stroke:var(--color-primary-foreground); }
+.hz-plan .note, .hz-plan .parcel, .hz-plan .slip, .hz-plan .again, .hz-plan [data-again] .first { display:none; }
+.hz-plan[data-busy] .asks { display:none; }
+.hz-plan [data-again] .again { display:inline; }
+.hz-plan .parcel[data-parcel="0"] { display:inline; }
+
+/* Rooms as links */
+.hz-plan .hit { fill:transparent; stroke:transparent; stroke-width:3.5; stroke-linejoin:round; cursor:pointer; }
+.hz-plan a:hover .hit { stroke:color-mix(in srgb, var(--accent) 55%, transparent); }
+.hz-plan a[aria-current] .hit { stroke:var(--accent); }
+.hz-plan a:focus-visible, .hz-plan .answer:focus-visible { outline:none; }
+.hz-plan a:focus-visible .hit { stroke:var(--color-ring); stroke-width:5; }
+.hz-plan .answer[role] { cursor:pointer; }
+.hz-plan .answer:focus-visible .key { stroke:var(--color-ring); stroke-width:4; }
+.hz-plan .answer[role]:hover .key { fill:color-mix(in srgb, var(--accent) 16%, var(--color-popover)); }
+.hz-plan .answer[data-on] .pip { fill:var(--accent); }
+
+/* The words. Without JavaScript they are a plain list under the drawing, on the ground it paints. */
+.hz-house-words { position:relative; z-index:1; }
+.md-typeset .hz-house-words ol { list-style:none; margin:0; padding:0; display:grid; grid-template-columns:repeat(auto-fit,minmax(min(100%,17rem),1fr)); gap:1rem 1.6rem; }
+.md-typeset .hz-house .hz-house-words ol, .md-typeset .hz-house .hz-house-words ol > li { margin:0; }
+.md-typeset .hz-house-words li { scroll-margin-top:5rem; }
+.md-typeset .hz-house-words :is(h2,h3) { margin:0 0 .3rem; font-size:1rem; font-weight:700; }
+.md-typeset .hz-house-words p { margin:0 0 .5rem; font-size:.78rem; line-height:1.5; }
+.hz-house-words .hz-command { margin:.5rem 0 0; padding:.25rem .3rem .25rem .7rem; background:var(--color-popover); min-height:var(--target); box-sizing:border-box; }
+.hz-house-words .hz-command code { font-size:.62rem; }
+.hz-house-words .hz-command button { background:transparent; }
+.md-typeset .hz-house-said { font-weight:650; }
+.hz-house-said:empty { display:none; }
+.md-typeset .hz-house-honest { position:relative; z-index:1; margin:1.4rem 0 0; font-size:.7rem; line-height:1.5; color:var(--quiet); max-width:44rem; }
+
+/* With JavaScript only the chosen room speaks. Picking one brings its card up from below, so the words are in sight. */
+.hz-house[data-live] .hz-house-words { z-index:2; box-sizing:border-box; padding:.9rem 1rem; background:var(--color-card); border:1.5px solid var(--ink); border-radius:var(--radius-xl); }
+.hz-house[data-picked] .hz-house-words { position:sticky; bottom:.6rem; }
+.hz-house[data-live] .hz-house-words ol { display:block; }
+.hz-house[data-live] .hz-house-words li:not([data-shown]) { display:none; }
+/* Nothing covers the sky while the house is in view. */
+body:has(.hz-house[data-live]:not([data-still])) .md-top { visibility:hidden; }
+.hz-house[data-live] .hz-house-said { margin:.6rem 0 0; padding-top:.6rem; border-top:1px solid var(--color-border); color:var(--accent); }
+
+@media(min-width:1180px) {
+  .hz-house-in { display:grid; grid-template-columns:minmax(0,900fr) minmax(0,300fr); grid-template-rows:auto 1fr auto; column-gap:2rem; }
+  .hz-house-plan { grid-column:1; grid-row:1 / 3; }
+  .hz-house-head { grid-column:2; grid-row:1; }
+  .hz-house-words { grid-column:2; grid-row:2; align-self:start; }
+  .hz-house[data-live] .hz-house-words { position:sticky; top:6rem; bottom:auto; }
+  .hz-house[data-picked] .hz-house-words { animation:none; }
+  .md-typeset .hz-house-honest { grid-column:2; grid-row:3; margin:0 0 1rem; align-self:end; }
+  .hz-house-plan { grid-row:1 / 4; }
+}
+@media(max-width:719px) {
+  .hz-house { padding-top:1.6rem; }
+  .md-typeset .hz-house-head p { margin-bottom:2.2rem; }
+  .hz-plan-wide { display:none; }
+  .hz-plan-tall { display:block; max-width:430px; margin:0 auto; }
+  .hz-house[data-live] .hz-house-words { padding:.7rem .8rem; }
+}
+
+@media(prefers-reduced-motion:no-preference) {
+  .hz-plan .flow { animation:hz-flow 1.6s linear infinite; }
+  .hz-plan .spin { animation:hz-turn 14s linear infinite; }
+  .hz-plan .fasthand { animation:hz-turn 24s linear infinite; }
+  .hz-plan .slowhand { animation:hz-turn 288s linear infinite; }
+  .hz-plan .rod { animation:hz-rod 1.4s ease-in-out infinite; }
+  .hz-plan .fire { animation:hz-fire 1.1s ease-in-out infinite alternate; }
+  .hz-plan .fall > g { animation:hz-fall 10s linear infinite; }
+  .hz-plan .f1 > g { animation-delay:-8s; } .hz-plan .f2 > g { animation-delay:-6s; }
+  .hz-plan .f3 > g { animation-delay:-4s; } .hz-plan .f4 > g { animation-delay:-2s; }
+  .hz-plan .write { stroke-dasharray:130; animation:hz-write 9s linear infinite; }
+  .hz-plan .w1 { animation-delay:.45s; } .hz-plan .w2 { animation-delay:.9s; } .hz-plan .w3 { animation-delay:1.35s; }
+  .hz-plan .w4 { animation-delay:1.8s; } .hz-plan .w5 { animation-delay:2.25s; } .hz-plan .w6 { animation-delay:2.7s; } .hz-plan .w7 { animation-delay:3.15s; }
+  .hz-plan .s1 { animation:hz-blink 5s ease-in-out infinite alternate; }
+  .hz-plan .leaf { transition:transform .5s ease-in-out; }
+  .hz-house[data-picked] .hz-house-words { animation:hz-up .28s ease-out; }
+  .hz-house[data-still] .hz-plan * { animation-play-state:paused; }
+}
+.hz-plan .leaf { transform-box:view-box; transform-origin:0 0; }
+.hz-house[data-open] .hz-plan .leaf { transform:scaleX(.12); }
+@media(prefers-reduced-motion:reduce) {
+  .hz-plan .f1, .hz-plan .f2, .hz-plan .f3, .hz-plan .f4 { display:none; }
+  .hz-plan .nums { display:inline; }
+}
+@keyframes hz-up { from { transform:translateY(40%); opacity:0; } }
+@keyframes hz-flow { to { stroke-dashoffset:-18; } }
+@keyframes hz-turn { to { transform:rotate(360deg); } }
+@keyframes hz-rod { 50% { transform:translateX(-5px); } }
+@keyframes hz-fire { from { opacity:.45; } }
+@keyframes hz-blink { to { opacity:.25; } }
+@keyframes hz-fall { 0% { transform:translateY(-70px) rotate(-14deg); opacity:0; } 3% { opacity:1; } 17% { transform:translateY(14px) rotate(10deg); opacity:1; } 20%,100% { transform:translateY(26px) scale(.4); opacity:0; } }
+@keyframes hz-write { 0% { stroke-dashoffset:130; } 8%,88% { stroke-dashoffset:0; opacity:1; } 94%,100% { stroke-dashoffset:0; opacity:0; } }

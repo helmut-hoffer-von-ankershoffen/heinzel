@@ -1,4 +1,4 @@
-{% extends "main.html" %}
+{% extends "house.html" %}
 {% block extrahead %}
   {{ super() }}
   <link rel="stylesheet" href="{{ 'assets/website/album-ticket.css' | url }}">
@@ -6,9 +6,4 @@
 {% block tabs %}
   {{ super() }}
   {% include "partials/album-ticket.html" %}
-{% endblock %}
-{% block content %}
-  <div class="hz-home">
-    {{ page.content }}
-  </div>
 {% endblock %}
