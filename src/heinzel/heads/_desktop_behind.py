@@ -1,8 +1,8 @@
 """What hz says while the open Mac app stays behind (ADR 0116): why, in its log, and after days to the person.
 
-An open app is replaced only by a restart, and only its own page may do that unasked, for it knows what is open. With
-every question it tells hz what holds it. hz never restarts the app itself: an app that stays old costs less than a
-sentence someone had begun.
+An open app is replaced only by a restart, and only the app may do that unasked, for it knows what is open: its page
+while the window shows this Mac's own workspace, else the app itself. With every question it tells hz what holds it. hz
+never restarts the app by itself: an app that stays old costs less than a sentence someone had begun.
 """
 
 import fcntl
@@ -21,12 +21,31 @@ from heinzel._adapter_system import SYSTEM_CLOCK
 from heinzel.kernel import private_write
 from heinzel.services.core._remembered import remembered
 
-type AppWord = Literal["free", "unknown", "cancelled", "typing", "sound", "text", "draft", "dialog", "desktop"]
-"""What of the app is in use, as its own page says (`appWord` in the web app)."""
+type AppWord = Literal[
+    "free",
+    "unknown",
+    "cancelled",
+    "typing",
+    "sound",
+    "text",
+    "draft",
+    "dialog",
+    "desktop",
+    "seen",
+    "call",
+    "meeting",
+    "download",
+    "silent",
+    "away",
+]
+"""What of the app is in use, as its page says (`appWord` in the web app) or the app itself (`AppUse` in the Mac app).
+
+The words from "seen" on are the app's own: it asks while its window shows another computer or none.
+"""
 
 SAID: dict[AppWord | None, str] = {
-    None: "its page has said nothing yet, as when its window shows another computer",
-    "free": "its page restarts it at the next quiet moment",
+    None: "it has said nothing yet, as an app from before it asked by itself while its window shows another computer",
+    "free": "it restarts at the next quiet moment",
     "unknown": "its page does not know yet whether something is open in it",
     "cancelled": "its restart was cancelled for this version",
     "typing": "someone types in it",
@@ -35,6 +54,12 @@ SAID: dict[AppWord | None, str] = {
     "draft": "a message is not sent yet, or an answer still runs",
     "dialog": "a dialog or a terminal is open in it",
     "desktop": "something is typed or plays in its built-in browser",
+    "seen": "one of its windows is in view",
+    "call": "a microphone or a camera is in use",
+    "meeting": "the countdown to a meeting is up or near",
+    "download": "it downloads an album",
+    "silent": "the page of the other computer in its window does not say whether it is in use",
+    "away": "the other computer in its window can't be opened again now",
 }
 LONG = timedelta(days=3)
 """After this long, awake and with hz running, the person is told until they have read it once. A Mac asleep over the
@@ -56,6 +81,8 @@ class _Kept(BaseModel):
     told: bool = False
     logged: dict[str, datetime] = Field(default_factory=dict[str, datetime])
     """When the log last gave each reason."""
+    cancelled: str = ""
+    """The hz whose app somebody did not want to be restarted for."""
 
 
 class AppBehind:
@@ -68,7 +95,7 @@ class AppBehind:
         self._lock = threading.RLock()
         """A person dismisses on the server's threads, the log is written on the updater's."""
         self.word: AppWord | None = None
-        """The page's last word; for the log alone."""
+        """The app's last word; for the log alone."""
         self._kept = self._noted() or _Kept()
         self._app, self._behind = self._kept.app, self._kept.behind
         """The app this server looks at, and how long it is behind by this server's own count."""
@@ -125,6 +152,17 @@ class AppBehind:
         with self._latest():
             if self._kept.app == self._app:  # else another one is here by now, and nobody read about that
                 self._keep(told=True)
+
+    def cancel(self, version: str) -> None:
+        """Somebody cancelled the restart for the app of hz `version`; the page says so with each question."""
+        with self._latest():
+            if self._kept.cancelled != version:
+                self._keep(cancelled=version)
+
+    def cancelled(self, version: str) -> bool:
+        """Whether somebody cancelled the restart for the app of hz `version`, in a page that may be gone by now."""
+        with self._latest():
+            return self._kept.cancelled == version
 
     def news(self, now: datetime) -> str | None:
         """Why the app stays, when the log should say it now: as the reason first appears, and then once a day."""

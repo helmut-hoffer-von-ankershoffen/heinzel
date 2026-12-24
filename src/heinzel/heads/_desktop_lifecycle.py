@@ -15,6 +15,11 @@ QUIT_SECONDS = 20.0
 
 `heinzel.modules.system.updater._update_rules` mirrors it.
 """
+REOPEN_BEHIND = "HEINZEL_APP_REOPEN_BEHIND"
+"""Set to 1 for an `hz app install --restart` nobody saw begin: the app then opens again without coming to the front.
+
+A variable and no option: an hz that does not know it opens the app as before instead of refusing the update.
+"""
 _QUIT_POLL_SECONDS = 0.5
 _QUIT_SCRIPT = ("on run argv", "tell application (item 1 of argv) to quit", "end run")
 

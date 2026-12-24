@@ -35,7 +35,10 @@ class Updater(AutoUpdater):
 
     def __init__(self, folder):
         self._app_behind, self._app_overdue = AppBehind(folder, lambda: Mac.awake), None
-        self.message, self._version = None, "0.9.99rc36"
+        self.message, self._version, self.off = None, "0.9.99rc36", None
+
+    def reason(self):
+        return self.off
 
     def look(self, after=timedelta()):
         """One more look at the app, `after` that much time awake; whether the message is up."""
@@ -76,6 +79,27 @@ def test_the_log_says_why_the_app_stays_in_the_pages_own_word(tmp_path, said, wo
         updater.app_says(word)
     updater._app_stays(APP, NIGHT)
     assert said() == [("deferred", f"the app is open: {SAID[word]}")]
+
+
+def test_a_restart_somebody_cancelled_in_a_page_stays_cancelled_for_the_app_too(tmp_path, said):
+    """The window shows another computer by then: the page that knew of it is gone, and the app asks by itself."""
+    updater = Updater(tmp_path)
+    assert updater.app_follows()
+    updater.app_says("cancelled")
+    updater.app_says("free")  # the app's own word
+    assert not updater.app_follows()
+    updater._app_stays(APP, NIGHT)
+    assert said() == [("deferred", f"the app is open: {SAID['cancelled']}")]
+    updater = Updater(tmp_path)  # hz restarted
+    assert not updater.app_follows()
+    updater._version = "0.9.99rc37"
+    assert updater.app_follows()
+
+
+def test_the_app_follows_only_where_automatic_updates_run(tmp_path):
+    updater = Updater(tmp_path)
+    updater.off = "Automatic updates are off."
+    assert not updater.app_follows()
 
 
 def test_each_reason_is_logged_when_it_first_appears_and_then_once_a_day(tmp_path, said):

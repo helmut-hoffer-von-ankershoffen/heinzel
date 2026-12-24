@@ -11,6 +11,7 @@ from fastapi.testclient import TestClient
 
 from heinzel import HeinzelError, Settings, __version__
 from heinzel.heads import web
+from heinzel.heads._desktop_lifecycle import REOPEN_BEHIND
 from heinzel.heads.web import _attention, _meeting_hold, _updates
 from heinzel.kernel import CorePin, Installation, Kernel, ReleaseCache
 from heinzel.kernel._desktop_app import DesktopApp
@@ -351,7 +352,7 @@ def test_the_status_says_when_the_desktop_app_is_older_than_this_server(
 ):
     _app_here(monkeypatch, version)
     desktop = client(make_kernel, tmp_path).get("/api/update-status", headers=AUTH).json()["desktop"]
-    unfailed = {"held": False, "failures": 0, "waits_for": None, "next_try_at": None}
+    unfailed = {"held": False, "failures": 0, "waits_for": None, "next_try_at": None, "may_restart": False}
     assert desktop == {"version": version, "variant": "electron", "behind": behind} | unfailed
 
 
@@ -449,6 +450,46 @@ def test_the_countdown_the_app_shows_is_the_one_that_holds_it(make_kernel, monke
     monkeypatch.setattr(_attention, "_enabled", lambda: True)
     assert not _meeting_hold.meeting_hold(kernel)(scaled(5))
     assert asked == ["attention"]
+
+
+def test_the_app_hears_whether_it_may_restart_itself(make_kernel, tmp_path, monkeypatch):
+    """It asks by itself while its window shows another computer, and no page of this Mac is there to know."""
+    _app_here(monkeypatch, "0.0.1", "native")
+    on_screen, off, busy, waits = [False], [None], [False], [None]
+    monkeypatch.setattr(web, "meeting_hold", lambda _kernel: lambda _wait: on_screen[0])
+    monkeypatch.setattr(web.AutoUpdater, "reason", lambda _self: off[0])
+    monkeypatch.setattr(web.AutoUpdater, "app_waits", lambda _self, _flavor: waits[0])
+    monkeypatch.setattr(web.AutoUpdater, "serving", lambda _self: busy[0])
+    app = client(make_kernel, tmp_path, automatic=True)
+
+    def may(word="free"):
+        return app.get(f"/api/update-status?app={word}", headers=AUTH).json()["desktop"]["may_restart"]
+
+    assert may()
+    not_here = ("Its replacement is still downloaded.", None)
+    for held, value in ((on_screen, True), (off, "Automatic updates are off."), (busy, True), (waits, not_here)):
+        before, held[0] = held[0], value
+        assert not may()
+        held[0] = before
+        assert may()
+    assert not may("cancelled")
+    assert not may()  # said once in this Mac's page: it holds when the window shows another computer
+    _app_here(monkeypatch, __version__, "native")
+    assert not may()
+    assert app.get("/api/update-status?app=whatever", headers=AUTH).status_code == 422
+
+
+@pytest.mark.parametrize("background", [True, False])
+def test_an_app_nobody_saw_opens_again_without_coming_to_the_front(make_kernel, tmp_path, monkeypatch, background):
+    _app_here(monkeypatch, "0.0.1", "native")
+    monkeypatch.setattr(_updates.platform, "system", lambda: "Darwin")
+    monkeypatch.setattr(Kernel, "fresh_settings", lambda self: self.settings)
+    started = []
+    monkeypatch.setattr(_updates.SYSTEM_RUNNER, "spawn", lambda _command, **kwargs: started.append(kwargs["env"]))
+    app = client(make_kernel, tmp_path, automatic=True)
+    asked = "/api/update-status/desktop?automatic=true" + ("&background=true" if background else "")
+    assert app.post(asked, headers=AUTH).status_code == 202
+    assert [env.get(REOPEN_BEHIND) for env in started] == ["1" if background else None]
 
 
 def test_a_daemon_job_every_minute_never_holds_off_the_apps_own_restart(make_kernel, tmp_path, monkeypatch):
