@@ -6,7 +6,6 @@ whenever a person completed `python`; for `hz` nothing was installed.
 
 import os
 from collections.abc import Callable
-from functools import partial
 from pathlib import Path
 from typing import Any
 
@@ -34,6 +33,7 @@ OLD = "python -m heinzel"
 """The command for which an earlier hz installed completion."""
 _OLD_REQUEST = b"_PYTHON _M HEINZEL_COMPLETE="
 """What only that hz's scripts contain."""
+EMPTIED = b"# Emptied by hz: an earlier hz completed python here by mistake. You can delete this file.\n"
 
 
 def prepare(root: TyperGroup) -> None:
@@ -52,9 +52,16 @@ def _then_tidy(install: Callable[..., Any]) -> Callable[..., Any]:
         try:
             return install(*arguments)
         except SystemExit:
-            removed, left = remove_old(Path.home())
-            if removed:
-                typer.echo(f"Removed what an earlier hz had installed for python by mistake: {', '.join(removed)}")
+            done, left = end_old(Path.home())
+            if done:
+                line = (
+                    " A line in ~/.bashrc that loads the emptied file does no harm."
+                    if ".bash_completions" in done[0]
+                    else ""
+                )
+                typer.echo(
+                    f"Ended the completion an earlier hz installed for python by mistake: {', '.join(done)}.{line}"
+                )
             if left:
                 typer.echo(f"An earlier hz may have left something in: {', '.join(left)}", err=True)
             raise
@@ -62,47 +69,33 @@ def _then_tidy(install: Callable[..., Any]) -> Callable[..., Any]:
     return callback
 
 
-def remove_old(home: Path) -> tuple[list[str], list[str]]:
-    """Remove the completion of `python -m heinzel` in `home`, only what is ours beyond doubt.
+def end_old(home: Path) -> tuple[list[str], list[str]]:
+    """End the completion of `python -m heinzel` in `home`; only files that an earlier hz wrote are changed.
 
-    zsh keeps an index of its completions and writes it anew only when their number changes. One goes and one comes, so
-    an index that names the old one goes too.
+    bash and zsh are told elsewhere to load theirs, by a line in `.bashrc`, which may stand in a condition of the
+    person's own, and by zsh's index. So these two files are emptied and stay. zsh also renews its index, wherever that
+    is, only when the number of files changes: hz's new one must come on top.
 
     Returns:
-        The names of what is gone, and of what could not be read or changed, with the reason.
+        What was done to which file, and which could not be read or changed, with the reason.
     """
-    script = home / ".bash_completions" / f"{OLD}.sh"
-    line = f"source '{script}'".encode()
-    changes: list[tuple[Path, str, Callable[[Path], bool]]] = [
-        *((path, "", partial(_remove_with, _OLD_REQUEST)) for path in (script, home / ".zfunc" / f"_{OLD}")),
-        (home / ".config/fish/completions" / f"{OLD}.fish", "", partial(_remove_with, _OLD_REQUEST)),
-        *((path, "", partial(_remove_with, f"_{OLD}".encode())) for path in sorted(home.glob(".zcompdump*"))),
-        (home / ".bashrc", "its line in ", lambda path: not os.path.lexists(script) and _drop_line(line, path)),
+    changes: list[tuple[Path, str, Callable[[Path], object]]] = [
+        (home / ".bash_completions" / f"{OLD}.sh", "emptied", _empty),
+        (home / ".zfunc" / f"_{OLD}", "emptied", _empty),
+        (home / ".config/fish/completions" / f"{OLD}.fish", "removed", Path.unlink),
     ]
-    removed: list[str] = []
+    done: list[str] = []
     left: list[str] = []
     for path, what, change in changes:
-        name = f"{what}~/{path.relative_to(home)}"
+        name = f"~/{path.relative_to(home)}"
         try:
-            if os.path.lexists(path) and change(path):
-                removed.append(name)
+            if os.path.lexists(path) and _OLD_REQUEST in path.read_bytes():
+                change(path)
+                done.append(f"{what} {name}")
         except OSError as exc:
             left.append(f"{name} ({exc.strerror})")
-    return removed, left
+    return done, left
 
 
-def _remove_with(text: bytes, path: Path) -> bool:
-    """Whether the file held `text` and is gone now."""
-    ours = text in path.read_bytes()
-    if ours:
-        path.unlink()
-    return ours
-
-
-def _drop_line(line: bytes, path: Path) -> bool:
-    """Whether `line` was in the file and is out of it now; every other byte stays."""
-    before = path.read_bytes()
-    kept = b"".join(each for each in before.splitlines(keepends=True) if each.strip() != line)
-    if kept != before:
-        path.write_bytes(kept)
-    return kept != before
+def _empty(path: Path) -> None:
+    path.write_bytes(EMPTIED)

@@ -55,10 +55,12 @@ def test_a_shell_that_completes_hz_gets_its_commands(shell):
     assert registered.get(shell, "complete --command hz ") in script
 
 
-def zsh(*arguments: str, **streams: int) -> subprocess.Popen[bytes]:
+def zsh(*arguments: str, settings: Path | None = None, **streams: int) -> subprocess.Popen[bytes]:
     """A new shell that reads the files hz writes to and none of the computer's."""
     environment = {**os.environ, "PATH": f"{HZ.parent}:/usr/bin:/bin", "TERM": "xterm", "PS1": "ready> "}
     environment.pop("ZDOTDIR", None)
+    if settings is not None:
+        environment["ZDOTDIR"] = str(settings)
     return subprocess.Popen(["/bin/zsh", "-d", "-i", *arguments], env=environment, start_new_session=True, **streams)
 
 
@@ -72,26 +74,41 @@ def read_until(terminal: int, text: str) -> str:
     return plain
 
 
+COMPINIT = "fpath+=~/.zfunc; autoload -Uz compinit; compinit"
+"""The line that the installation adds to `~/.zshrc` where it is missing."""
+
+
 @pytest.mark.skipif(sys.platform != "darwin", reason="the Linux runners have no zsh")
-def test_the_first_tab_in_a_new_zsh_completes_hz_also_where_an_earlier_hz_installed_its_own():
-    """That one completed `python -m heinzel`. zsh kept it in an index that a file for another did not renew."""
-    functions, index = Path.home() / ".zfunc", Path.home() / ".zcompdump"
-    functions.mkdir()
-    old = functions / "_python -m heinzel"
+@pytest.mark.parametrize(
+    ("settings", "line", "index"),
+    [
+        (".", COMPINIT, ".zcompdump"),
+        ("zsh", COMPINIT, "zsh/.zcompdump"),  # ZDOTDIR
+        (".", f"{COMPINIT} -d ~/cache/zcompdump", "cache/zcompdump"),
+    ],
+)
+def test_the_first_tab_in_a_new_zsh_completes_hz_also_where_an_earlier_hz_installed_its_own(settings, line, index):
+    """That one completed `python -m heinzel`, and zsh keeps it in an index until the number of files changes."""
+    home = Path.home()
+    folder = None if settings == "." else home / settings
+    for name in (".zfunc", "cache", settings):
+        (home / name).mkdir(exist_ok=True)
+    old = home / ".zfunc" / "_python -m heinzel"
     old.write_text(
         "#compdef python -m heinzel\n_old() { eval $(env _PYTHON _M HEINZEL_COMPLETE=complete_zsh python) }\n"
     )
-    (Path.home() / ".zshrc").write_text("fpath+=~/.zfunc; autoload -Uz compinit; compinit\n")
-    assert zsh("-c", "exit").wait(process_hang()) == 0
-    assert old.name in index.read_text(encoding="utf-8")
+    (home / settings / ".zshrc").write_text(f"{line}\n")
+    assert zsh("-c", "exit", settings=folder).wait(process_hang()) == 0
+    kept = (home / index).read_bytes()
+    assert old.name.encode() in kept
 
     done = hz("--install-completion", "zsh", _TYPER_COMPLETE_TEST_DISABLE_SHELL_DETECTION="1")
-    said = "Removed what an earlier hz had installed for python by mistake: ~/.zfunc/_python -m heinzel, ~/.zcompdump\n"
+    said = "Ended the completion an earlier hz installed for python by mistake: emptied ~/.zfunc/_python -m heinzel.\n"
     assert done.stdout.endswith(said), done.stdout + done.stderr
-    assert [file.name for file in functions.iterdir()] == ["_hz"]
+    assert (home / index).read_bytes() == kept, "zsh renews its index itself"
 
     terminal, inside = pty.openpty()
-    with zsh(stdin=inside, stdout=inside, stderr=inside) as shell:
+    with zsh(settings=folder, stdin=inside, stdout=inside, stderr=inside) as shell:
         try:
             read_until(terminal, "ready> ")
             os.write(terminal, b"hz system d\t")
@@ -100,6 +117,27 @@ def test_the_first_tab_in_a_new_zsh_completes_hz_also_where_an_earlier_hz_instal
             shell.kill()
             os.close(inside)
     os.close(terminal)
+    assert old.name.encode() not in (home / index).read_bytes()
+
+
+def test_an_installation_for_another_shell_never_touches_bashrc():
+    """Not even where a write breaks off, here at 4 KB: a line in a condition or in a protected file stays, too."""
+    home = Path.home()
+    script = home / ".bash_completions" / "python -m heinzel.sh"
+    script.parent.mkdir()
+    script.write_text("complete -W '_PYTHON _M HEINZEL_COMPLETE=complete_bash' python\n")
+    text = f"if [ -d ~ ]; then\n  source '{script}'\nfi\n" + "# mine\n" * 2000 + "BELOW=read\n"
+    (home / ".bashrc").write_text(text)
+
+    limited = ["/bin/bash", "-c", 'ulimit -f 4 && exec "$@"', "limited", str(HZ), "--install-completion", "fish"]
+    environment = {**os.environ, "_TYPER_COMPLETE_TEST_DISABLE_SHELL_DETECTION": "1"}
+    done = subprocess.run(limited, env=environment, capture_output=True, text=True, check=False, timeout=process_hang())
+    assert "emptied ~/.bash_completions/python -m heinzel.sh" in done.stdout, done.stdout + done.stderr
+    assert (home / ".bashrc").read_text() == text
+
+    asked = ["/bin/bash", "-c", "source ~/.bashrc; echo below=$BELOW; complete -p python 2>/dev/null; true"]
+    new = subprocess.run(asked, capture_output=True, text=True, check=True, timeout=process_hang())
+    assert (new.stdout, new.stderr) == ("below=read\n", "")
 
 
 def test_a_mistake_names_the_command_that_was_typed():

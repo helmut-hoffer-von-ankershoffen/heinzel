@@ -164,7 +164,7 @@
 "integration/private_api_test.py" = 2.4
 "integration/private_control_test.py" = 0.8
 "integration/profile_edit_test.py" = 2.1
-"integration/program_name_test.py" = 7.8
+"integration/program_name_test.py" = 5.5
 "integration/pypi_release_test.py" = 16.7
 "integration/pyyaml_bootstrap_test.py" = 0.9
 "integration/read_set_adversarial_test.py" = 5.0
