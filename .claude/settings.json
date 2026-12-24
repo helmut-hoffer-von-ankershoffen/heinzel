@@ -33,11 +33,6 @@
         "hooks": [{ "type": "command", "command": "python3 \"$CLAUDE_PROJECT_DIR/.claude/hooks/lint_python.py\"", "timeout": 120 }]
       }
     ],
-    "SessionEnd": [
-      {
-        "hooks": [{ "type": "command", "command": "python3 \"$CLAUDE_PROJECT_DIR/.claude/hooks/queue_transcript.py\"", "timeout": 5 }]
-      }
-    ],
     "Stop": [
       {
         "hooks": [{ "type": "command", "command": "python3 \"$CLAUDE_PROJECT_DIR/.claude/hooks/check_before_stop.py\"", "timeout": 600 }]
