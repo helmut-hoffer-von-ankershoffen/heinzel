@@ -53,7 +53,8 @@ const { lifecycle } = await import(source + "/connection.js");
 const bridge = createBrowserBridge({ connection: () => owned.currentConnection(), listen: () => () => {},
   engine: { handle: async ({ command }) => ({ heard: command }) }, unknown: () => void owned.renew(),
   setTimer: (run, wait) => setTimeout(run, wait === PATIENCE_MS ? wait : wait / 10) });
-const owned = createOwnedCli({ executable: () => hz, bridge, probe: (connection) => lifecycle(connection) });
+const owned = createOwnedCli({ executable: () => hz, bridge, probe: (connection) => lifecycle(connection),
+  probeIntervalMs: 200, setInterval: () => 1, clearInterval: () => {} }); // the app's regular look is not the subject
 await owned.start();
 bridge.start();
 process.stdin.on("end", () => { bridge.stop(); process.exit(0); }).resume();
