@@ -82,8 +82,6 @@ struct AppUpdate: Equatable {
     private var running = false
     private var asleep = false
     private var wasSeen = true
-    /// Counts the times a window came into view.
-    private var appearances = 0
     private var askedAt: Date?
     private var restartedAt: Date?
     private var word: AppUse?
@@ -120,14 +118,13 @@ struct AppUpdate: Equatable {
         if !asleep { follow(after: first) }
     }
 
-    /// A window was shown, hidden or closed: once nobody sees one any more, hz is asked at once.
+    /// A window was shown, hidden or closed: once nobody sees one any more, hz is asked at once. A look under way ends
+    /// with that, so the time everything has to stay unseen begins anew.
     func windowsChanged() {
         let now = seen()
         guard running, now != wasSeen else { return }
         wasSeen = now
-        if now {
-            appearances += 1
-        } else if !asleep, !restarting {
+        if !now, !asleep, !restarting {
             let since = askedAt.map { clock().timeIntervalSince($0) } ?? least
             follow(after: since < 0 ? least : max(0, least - since))
         }
@@ -158,11 +155,10 @@ struct AppUpdate: Equatable {
         }
         word = await use()
         guard hz.mayRestart, word == .free, !Task.isCancelled else { return interval }
-        let before = appearances
         do { try await wait(.seconds(settles)) } catch { return interval }
         guard !Task.isCancelled, asks() else { return interval }
         word = await use()
-        guard word == .free, appearances == before, !seen(), !Task.isCancelled else { return interval }
+        guard word == .free, !seen(), !Task.isCancelled else { return interval }
         restartedAt = clock()
         if !(await restart()) { restartedAt = nil }
         return retry
