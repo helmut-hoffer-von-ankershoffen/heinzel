@@ -497,6 +497,19 @@ def test_the_child_tells_at_most_an_hour_and_never_a_time_without_a_zone(tmp_pat
     assert timedelta(hours=1) == LONGEST
 
 
+@pytest.mark.parametrize(
+    "answer",
+    [{"until": "soon"}, {"until": 300}, {"until": SLOT}, {"until": datetime.now(UTC).date()}, {"unless": None}],
+    ids=["text", "seconds", "a duration", "a day", "no files"],
+)
+def test_an_answer_of_the_wrong_kind_tells_nothing_and_fails_no_run(answer):
+    listening, telling = os.pipe()
+    nothing_due.tell(telling, JOB, NothingDue(**answer), datetime.now(UTC))
+    os.close(telling)
+    with os.fdopen(listening, "rb") as told:
+        assert told.read() == b""
+
+
 def test_telling_nobody_is_no_error():
     reading, writing = os.pipe()
     os.close(reading)

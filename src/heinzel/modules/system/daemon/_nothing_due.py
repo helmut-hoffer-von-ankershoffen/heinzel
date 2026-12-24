@@ -179,15 +179,13 @@ def told_to(environment: MutableMapping[str, str] = os.environ) -> int | None:
 def tell(descriptor: int, job: str, answer: "NothingDue", now: datetime) -> None:
     """Tell the supervisor what `job` answered; it checks it, and without a word the job runs at its next slot."""
     longest = now + LONGEST
-    until = longest if answer.until is None else answer.until
-    if until.tzinfo is None:
-        log_event(logger, "daemon.job.word_ignored", level=logging.WARNING, job=job, reason="a time without a zone")
+    try:  # the job did its work: an answer of the wrong kind must not make a failure of it
+        until = longest if answer.until is None else min(answer.until, longest)
+        said = {"job": job, "until": until.isoformat(), "unless": [str(path) for path in answer.unless]}
+    except TypeError:
+        reason = "no time with a zone, or no list of files"
+        log_event(logger, "daemon.job.word_ignored", level=logging.WARNING, job=job, reason=reason)
         return
-    word = {
-        "job": job,
-        "until": min(until, longest).isoformat(),
-        "unless": [str(path) for path in answer.unless],
-    }
     os.set_blocking(descriptor, False)
     with contextlib.suppress(OSError):  # nobody listens any more
-        os.write(descriptor, json.dumps(word).encode()[: MOST_BYTES + 1])
+        os.write(descriptor, json.dumps(said).encode()[: MOST_BYTES + 1])
