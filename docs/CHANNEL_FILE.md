@@ -81,7 +81,7 @@ UTF-8 JSON:
 | `sha256` | of the release's wheel `heinzel-<version>-py3-none-any.whl` |
 | `mac` | the Mac app, once the release side proved these bytes; may be left out, and is never used for a `.devN` |
 | `mac.source_ref` | `refs/heads/main` or `refs/tags/v<version>` |
-| `mac.archives` | each with exactly the name shown, its digest and a size from 1 byte to 256 MiB |
+| `mac.archives` | each with exactly the name shown, its digest and a size from 1 byte to 256 MiB; `electron` only for a release that still had a Mac Electron app |
 | `plugins` | our own plugins only: the newest final version that works with this release, and its wheel on PyPI |
 | `earlier` | accepted releases before those of the channels and above Stable, for who set a minimum age; may be left out |
 | `withdrawn` | versions nobody may get any more; none of them may be offered in the same file |

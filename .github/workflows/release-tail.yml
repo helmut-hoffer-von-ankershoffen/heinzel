@@ -4,8 +4,7 @@ run-name: "Release tail v${{ inputs.version }}"
 # The tail of one Core release, after its tag and GitHub release exist (started by "Release", release-chain.yml, and
 # by any later dispatch of it that finds the tail stopped): Core on PyPI, compose (an rc's beside its upload, a final's
 # after it), the sharded acceptance.yml on both OSes by workflow_call, then the verdict, the acceptance.json marker and
-# Latest (scripts/release_chain.py). Beside all of that, from the start: the iOS build for the internal TestFlight group
-# (job `ios`, release-ios.yml).
+# Latest (scripts/release_chain.py). The iOS app is not here: TestFlight builds come from the Mini (ADR 0172).
 #
 # Pipelining: each version has its own concurrency group, apart from the chain's group, so while this tail runs main
 # is open and the next release can be cut and run its candidate CI. At most two releases are in flight (the plan
@@ -252,41 +251,6 @@ jobs:
         run: >-
           python3 -I scripts/release_control.py status acceptance "$STATE" --commit "$COMMIT"
           --description "acceptance in run $GITHUB_RUN_ID: $STATE"
-
-  # The iOS app on TestFlight (ADR 0172) is its own run of release-ios.yml, dispatched as soon as this tail finds the
-  # published release, beside PyPI, compose and acceptance: the build reaches the internal TestFlight group only, so it
-  # does not wait for the verdict (anything wider stays behind ACCEPTED). No `needs` edge leads to it or from it: a
-  # failed TestFlight run is an alarm, never an un-publish, and Apple's processing never delays or withholds Latest.
-  ios:
-    name: Start iOS TestFlight v${{ inputs.version }}
-    # A candidate's iOS build is `sm release ios` on the Mini, not this job: an rc never starts it, a plain number is
-    # asked for its stage first.
-    if: github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main' && vars.HEINZEL_IOS_TESTFLIGHT == 'true' && !contains(inputs.version, 'rc')
-    runs-on: ubuntu-24.04
-    timeout-minutes: 5
-    permissions:
-      contents: read
-      actions: write
-    env:
-      GH_TOKEN: ${{ github.token }}
-      VERSION: ${{ inputs.version }}
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          persist-credentials: false
-      - name: A tail runs only from main, on a published release
-        env:
-          REF: ${{ github.ref }}
-        run: |
-          [[ "$VERSION" =~ ^(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)(rc[1-9][0-9]*)?$ ]] || { echo "error: $VERSION is no X.Y.Z or X.Y.ZrcN" >&2; exit 1; }
-          test "$REF" = refs/heads/main || { echo "error: the tail runs only from main (this run is on $REF)" >&2; exit 1; }
-          gh release view "v$VERSION" -R "$GITHUB_REPOSITORY" --json isDraft,assets --jq 'select(.isDraft == false) | .assets[].name' | grep -qx artifact-manifest.json \
-            || { echo "error: v$VERSION has no published release with its producer manifest" >&2; exit 1; }
-      - name: Dispatch release-ios.yml for this version
-        run: |
-          stage="$(python3 -I scripts/release_stage.py github "v$VERSION")"
-          if [ "$stage" != release ]; then echo "v$VERSION is a $stage; no TestFlight run from here"; exit 0; fi
-          gh workflow run release-ios.yml -R "$GITHUB_REPOSITORY" --ref main -f version="$VERSION"
 
   wait-for-older:
     name: Wait for older release tails

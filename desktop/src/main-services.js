@@ -9,7 +9,6 @@ import { createMediaPlayer } from "./media-player.js";
 import { createMcpOwner } from "./mcp-owner.js";
 import { createMiniBrowser, deviceDialog, smallFavicon } from "./mini-browser.js";
 import { createOwnedCli, developmentCli, installedCli } from "./owned-cli.js";
-import { createSelfHeal } from "./self-heal.js";
 import { createSettingsStore } from "./settings-store.js";
 import { activations, ctx, windows } from "./main-state.js";
 
@@ -97,10 +96,6 @@ export function createServices() {
     listen: ctx.miniBrowser.agents.listen,
     unknown: () => void ctx.ownedCli.renew(),
   });
-  ctx.managedMac = app.isPackaged && process.platform === "darwin";
-  // The background repair (`hz system doctor heal`) at start and every 5 minutes: only the packaged Mac app watches.
-  ctx.selfHeal = createSelfHeal({ executable: installedCli });
-  if (ctx.managedMac) ctx.selfHeal.start();
   ctx.ownedCli = createOwnedCli({ executable: app.isPackaged ? installedCli : () => developmentCli(), bridge: ctx.browserBridge, probe: (connection) => ctx.probeLocal ? ctx.probeLocal(connection) : lifecycle(connection), probeContext: () => ctx.foreground === false ? null : ctx.probeEpoch ?? 0, env: { HZ_CALLER: "desktop-app" } });
   // The one owner of the app's MCP server (ADR 0175): the CLI it runs is the app's choice, never a page's.
   ctx.mcpOwner = createMcpOwner({

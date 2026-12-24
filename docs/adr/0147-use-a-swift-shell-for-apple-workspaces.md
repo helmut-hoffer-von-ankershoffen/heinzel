@@ -4,7 +4,7 @@ date: 2026-11-15
 implementation: partial
 decision-makers: maintainer
 amends: 0135, 0140
-amends-0135: add Swift as a managed Mac flavor and promote it after acceptance
+amends-0135: the managed Mac app is the Swift app, and replaces the Electron app that hz installed
 amends-0140: support the Browser panel in the Apple WebKit shell
 related: 0003, 0129
 ---
@@ -44,8 +44,13 @@ and authenticated host operations.
 - Ask for microphone access when the workspace enables capture. Mac system audio uses a private Core Audio tap.
   The mobile shell uses the system capture picker where its SDK and device support it. The simulator does not qualify
   mobile system audio.
-- Expose `--flavor=electron` and `--flavor=swift` for the managed Mac application. Keep Swift opt-in until the managed
-  install/update, workspace features and supported native services pass acceptance. Set Swift as the default after that.
+- The managed Mac application is the Swift app only (owner, 24 Dec 2026; until then `--flavor` chose, with Electron as
+  the release default at first). Releases no longer build, sign or publish the Electron app for macOS; Linux keeps it.
+  A Mac that has hz's Electron app gets the Swift app with its next install or update, in the same place and with its
+  receipt, by the rules of every update of an open app. The replaced app is kept until the new one was seen to run. If
+  that one does not start, the Electron app goes back with its record, and only a person or the next version tries
+  again. A Mac whose macOS is older than the Swift app needs (15) keeps its Electron app, which gets no more updates.
+  `--flavor electron` on a Mac says that there is no such app any more.
 
 ### Consequences
 
