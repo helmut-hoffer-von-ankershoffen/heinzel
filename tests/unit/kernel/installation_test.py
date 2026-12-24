@@ -1,4 +1,5 @@
 import os
+import shlex
 import subprocess
 import sys
 import tomllib
@@ -392,6 +393,7 @@ def test_tool_install_refuses_unverified_target_without_running_uv(tmp_path, dam
         receipt.write_text('[tool]\nrequirements = [{ name = "heinzel" }]\n', encoding="utf-8")
     elif damage == "wrong_target":
         (bin_dir / "hz").unlink()
+        (tmp_path / "other").write_text("another program", encoding="utf-8")
         (bin_dir / "hz").symlink_to(tmp_path / "other")
     elif damage == "multiple":
         receipt.write_text(
@@ -424,7 +426,30 @@ def test_tool_install_names_each_unresolved_uv_symlink_and_the_fix(tmp_path):
     first = f"{bin_dir / 'heinzel'} -> {tmp_path / 'removed-tool' / 'heinzel'}"
     second = f"{bin_dir / 'hz-install'} -> {tmp_path / 'removed-tool' / 'hz-install'}"
     assert f"{first}; {second}. " in text
-    assert "`rm PATH`, then install hz again" in text
+    assert "`rm PATH`, then try again" in text
+
+
+def test_a_command_this_install_wrote_that_leads_nowhere_is_named_with_the_line_that_mends_it(tmp_path):
+    """A real receipt names all three commands; removing the link or installing again does not help."""
+    prefix, bin_dir = _target_fixture(tmp_path / "a folder")
+    entries = []
+    for name in sorted(_tool_links.COMMANDS):
+        (prefix / "bin" / name).write_text("fixture", encoding="utf-8")
+        (bin_dir / name).unlink(missing_ok=True)
+        (bin_dir / name).symlink_to(prefix / "bin" / name)
+        entries.append(f'{{ name = "{name}", install-path = "{bin_dir / name}" }}')
+    receipt = f'[tool]\nrequirements = [{{ name = "heinzel" }}]\nentrypoints = [{", ".join(entries)}]\n'
+    (prefix / "uv-receipt.toml").write_text(receipt, encoding="utf-8")
+    installation = Installation(Progress(), prefix=prefix, uv="fake-uv", runner=lambda *_args: pytest.fail("uv ran"))
+    whole = installation._tool_target()
+    (bin_dir / "heinzel").unlink()
+    (bin_dir / "heinzel").symlink_to(tmp_path / "gone")
+    with pytest.raises(HeinzelError, match="leads nowhere") as refused:
+        installation._tool_target()
+    assert str(refused.value).startswith(str(bin_dir / "heinzel"))
+    command = shlex.split(str(refused.value).split("`")[1])
+    subprocess.run(command, check=True)
+    assert installation._tool_target() == whole
 
 
 def test_the_commands_looked_at_are_the_ones_an_install_of_hz_writes():

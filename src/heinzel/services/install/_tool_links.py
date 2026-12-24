@@ -1,13 +1,26 @@
 """Verify uv's tool directories before an install changes them: real folders, and no command of hz linked to nothing."""
 
 import os
+import shlex
 from collections.abc import Mapping
 from pathlib import Path
 
 from heinzel.spec._errors import HeinzelError
 
 COMMANDS = frozenset({"heinzel", "hz", "hz-install"})
-"""The commands an install of hz writes into uv's executable directory (`project.scripts`)."""
+"""The commands an install of hz writes into uv's executable directory (`project.scripts`).
+
+uv replaces a dead link that stands in the way of a command without a word. A new command of hz therefore needs a look
+at its name before the update that brings it.
+"""
+
+
+def leads_nowhere(link: Path, command: Path) -> str:
+    """What to do when `link`, which this install of hz wrote, no longer leads to its `command`."""
+    return (
+        f"{link} leads nowhere, so hz can't change its installation. Point it at hz again with "
+        f"`ln -sfn {shlex.quote(str(command))} {shlex.quote(str(link))}`, then try again."
+    )
 
 
 def refuse_unresolved_links(directory: Path, owned: Mapping[str, tuple[int, int, str]] | None) -> None:
@@ -35,7 +48,7 @@ def refuse_unresolved_links(directory: Path, owned: Mapping[str, tuple[int, int,
         names = "; ".join(sorted(broken))
         detail = (
             f"Repair unresolved uv executable symlinks before updating: {names}. Each points to a file that no "
-            "longer exists. Remove the link with `rm PATH`, then install hz again."
+            "longer exists. Remove the link with `rm PATH`, then try again."
         )
         raise HeinzelError(detail)
 

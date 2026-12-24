@@ -54,5 +54,5 @@ integration cleanup, and its copied recovery remains usable after the SDK is gon
   app's verified interpreter.
 - Updates and plugin changes verify the current uv receipt and its linked entrypoints first. If entrypoints are
   copied, missing or cannot be verified, use uv directly and select the tool and executable directories yourself.
-  A command of hz there (`hz`, `heinzel`, `hz-install`) that is a symlink to nothing stops these changes until you
-  remove it. Links of other tools are not looked at.
+  A command of hz there (`hz`, `heinzel`, `hz-install`) that is a symlink to nothing stops these changes. The
+  message prints the command that mends it. Links of other tools are not looked at.

@@ -265,8 +265,11 @@ class ToolCommands:
                     or not path.is_symlink()
                     or (prefix / "bin" / name).is_symlink()
                     or not (prefix / "bin" / name).is_file()
-                    or path.resolve(strict=True) != (prefix / "bin" / name).resolve(strict=True)
                 ):
+                    raise HeinzelError(msg)
+                if not path.exists():
+                    raise HeinzelError(_tool_links.leads_nowhere(path, prefix / "bin" / name))
+                if path.resolve(strict=True) != (prefix / "bin" / name).resolve(strict=True):
                     raise HeinzelError(msg)
             return {"UV_TOOL_DIR": str(prefix.parent), "UV_TOOL_BIN_DIR": str(directory)}
         except (OSError, ValueError, TypeError, KeyError, AttributeError, tomllib.TOMLDecodeError) as exc:
