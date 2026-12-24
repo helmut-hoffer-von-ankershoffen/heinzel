@@ -9,6 +9,7 @@ import { useAutoUpdateSetting } from "./AutoUpdateToggle";
 import { type AutoUpdateStatus, call, KEY, useAutoUpdateStatus } from "./autoUpdateApi";
 import { updateDesktopApp, updateTransport } from "./controller";
 import { claimFrontendReload, frontendSkew } from "./frontendSkew";
+import { updateLine, useAskOnReturn, useUpdateLine } from "./updateLine";
 import { reloadHeld, saveOpenWork } from "./work";
 
 export type { AutoUpdateStatus } from "./autoUpdateApi";
@@ -42,8 +43,11 @@ export function AutoUpdate() {
   const client = useQueryClient();
   const { on } = useAutoUpdateSetting();
   // A setting cached as "off" can be enabled in another window or the CLI without this window knowing. Keep
-  // polling every 2 s, also in the background, so each window can show the server's 30-second warning in time.
+  // following, also in the background, so each window can show the server's 30-second warning in time: hz says when
+  // something changed, and without that line the window asks every 2 s.
   const query = useAutoUpdateStatus(true);
+  useUpdateLine(query.refetch);
+  useAskOnReturn();
   // A setting change observed by this window asks the server again at once.
   const previous = useRef(on);
   useEffect(() => {
@@ -165,6 +169,7 @@ export function AutoUpdate() {
       await updateDesktopApp(AbortSignal.timeout(15_000));
       // The message goes when the app has followed. If the installer fails it stays, with the reason and the button.
       setStarted(true);
+      updateLine.hurry();
     } catch (error) {
       setProblem(error instanceof Error ? error.message : t("updates.failed"));
     } finally {

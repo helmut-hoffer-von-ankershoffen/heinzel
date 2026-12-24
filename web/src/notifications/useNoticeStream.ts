@@ -7,6 +7,7 @@ import { useEffect, useSyncExternalStore } from "react";
 import { type NavigateFunction, useNavigate } from "react-router";
 import { api, type SchemaNotice } from "@/api/client";
 import { subscribeAuthority, token } from "@/api/token";
+import { updateLine } from "@/features/runtime/updates/updateLine";
 import { workerRegistration } from "@/pwa/register";
 import { appRoute, nativeNotices, useDesktopState } from "./desktop";
 import { dingForStreamEvent, notificationSoundEnabled, primeNotificationSound } from "./sound";
@@ -118,6 +119,10 @@ export function useNoticeStream() {
     const controller = new AbortController();
     void follow(
       (event) => {
+        if (event.event === "update") {
+          updateLine.told();
+          return;
+        }
         void dingForStreamEvent(event);
         if (event.event === "changed") {
           window.dispatchEvent(new CustomEvent("hz:notices", { detail: { latest: event.latest } }));
@@ -128,7 +133,7 @@ export function useNoticeStream() {
           if (shown) void api.POST("/system/notify/ack", { params: { query: { ids: event.notice.id } } });
         });
       },
-      { popups: desktop === "on", signal: controller.signal },
+      { popups: desktop === "on", signal: controller.signal, heard: updateLine.heard, lost: updateLine.lost },
     );
     return () => controller.abort();
   }, [authority, desktop, navigate]);
