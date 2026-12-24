@@ -176,7 +176,7 @@ docs-site: ## Build the documentation site (MkDocs Material) into site/ from doc
 docs-publish-check: ## Validate publication with fresh public metadata, or build a standalone plugin's ordinary docs
 	@if [ -f docs/catalog-sources.toml ]; then \
 		if [ "$${REFRESH_PUBLIC:-false}" = true ]; then $(MAKE) docs-catalog || exit $$?; else unset HZ_SITE_CATALOG; fi; \
-		$(MAKE) docs-site-check; \
+		$(MAKE) docs-vendor && $(MAKE) docs-site-check; \
 	else $(MAKE) docs-site; fi
 
 build: ## Build this plugin's wheel and sdist into dist/

@@ -251,6 +251,9 @@ programmatic scroll, so that reveal animation cannot carry the pressed control a
 Scrollbars are styled once in `web/src/index.css`: thin, transparent track, thumb shown only on hover or focus inside the
 scroll container. Do not add per-component scrollbar styles or hide scrolling with `overflow: hidden`.
 
+Put `data-private` on an element that shows a secret outside a password field, such as a new token: "Suggest a change"
+paints it black in its picture and never names it (`web/src/features/point/names.ts`).
+
 `mobile-standards.test.ts` rejects layout-viewport heights and independent absolute dropdowns. The mobile browser
 sweep discovers static router paths and settings sections automatically; add interactive flows there when introducing a
 new panel, menu or control. Right-side content uses `WorkspacePanels` descriptors with stable ids: one selected

@@ -38,6 +38,7 @@ export const READ_ONLY: ReadonlySet<string> = new Set([
   "hz org calendar-contract",
   "hz org calendar-reminders-status",
   "hz org show",
+  "hz suggest list",
   "hz system agent skills",
   "hz system bookmark list",
   "hz system capability list",

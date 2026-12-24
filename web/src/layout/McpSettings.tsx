@@ -181,12 +181,16 @@ export function McpSettings() {
                     <legend className="sr-only">{t("mcp.connect")}</legend>
                     <p>{t("mcp.once")}</p>
                     <div className="flex items-center gap-2">
-                      <code className="min-w-0 flex-1 break-all">{made.token}</code>
+                      <code data-private="" className="min-w-0 flex-1 break-all">
+                        {made.token}
+                      </code>
                       <CopyButton text={made.token} label={t("mcp.copyToken")} />
                     </div>
                     <p className="font-medium">{t("mcp.connect")}</p>
                     <div className="flex items-center gap-2">
-                      <code className="min-w-0 flex-1 break-all">{claudeAddLine(origin, made.token)}</code>
+                      <code data-private="" className="min-w-0 flex-1 break-all">
+                        {claudeAddLine(origin, made.token)}
+                      </code>
                       <CopyButton text={claudeAddLine(origin, made.token)} label={t("mcp.copyCommand")} />
                     </div>
                     <Button type="button" variant="ghost" onClick={() => setMade(null)}>

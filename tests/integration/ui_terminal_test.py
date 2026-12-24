@@ -96,7 +96,7 @@ def test_a_shell_that_prints_faster_than_the_browser_reads_is_paused(client, mon
     monkeypatch.setattr(WebSocket, "send_bytes", slow_browser)
     with connect(client) as socket:
         socket.send_text(json.dumps({"token": TOKEN}))
-        socket.send_bytes(b"yes\n")
+        socket.send_bytes(b"PS1='re''ady> '; yes\n")
         sizes = []
         deadline = time.monotonic() + 2
         while time.monotonic() < deadline:
@@ -106,7 +106,9 @@ def test_a_shell_that_prints_faster_than_the_browser_reads_is_paused(client, mon
         assert terminal.paused
         assert max(sizes) <= _terminal.OUTPUT_CHUNKS
         gate.set()
-        socket.send_bytes(b"\x03echo do$((1+1))ne\n")
+        socket.send_bytes(b"\x03")
+        read_until(socket, b"ready> ")  # an interrupted shell drops what was typed before its next prompt
+        socket.send_bytes(b"echo do$((1+1))ne\n")
         read_until(socket, b"do2ne")
 
 

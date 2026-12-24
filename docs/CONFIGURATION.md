@@ -3,6 +3,24 @@
 Generated from the code by `make docs`; CI fails when it is out of date. Settings come from TOML files — site, user
 (`hz system config init` writes one), the nearest `hz.toml`, `$HZ_CONFIG` — and environment variables, which win.
 `hz system config show` prints the values in effect; `hz system config set KEY VALUE` changes them.
+
+The user file is `~/Library/Application Support/hz/config.toml` on macOS and `~/.config/hz/config.toml` on Linux;
+`HZ_CONFIG_HOME` moves it. `hz.toml` is taken from the working directory or above; share it in a team repository.
+
+```toml
+[hz]
+log_level = "INFO"
+disabled_modules = []
+```
+
+`config set` edits your user file, or the project's `hz.toml` with `--scope project`. `hz system config reveal user`
+shows the file in your file manager (`site` and `project` show the others). Environment variables are
+`HZ_<SETTING>` for the kernel and `HZ_<MODULE>__<SETTING>` for modules.
+
+Presence and adoption stay local by default. To opt in to a personal state repository, run
+`hz system config set system.state.personal <repository>`, then check `hz system state status`
+([state repository design](adr/0081-state-repositories-one-writer-per-branch-the-daemon-pushes.md)).
+
 Plugins add their own tables. A project's `hz.toml` sets only the settings that don't say it is never read; hz ignores
 anything else in it, and a value there that isn't valid, and names both. To keep a project's data or state in the
 project, set `HZ_DATA_DIR` and `HZ_STATE_DIR`, for example in the project's shell environment.
@@ -129,6 +147,12 @@ does not inherit it.
 | Key | Environment variable | Default | Description |
 | --- | --- | --- | --- |
 | `user` | `HZ_REPORT__USER` | `None` | Your handle in your team's roster; every entry you report carries it. Example: "mira". Never read from a project's hz.toml. |
+
+## `[suggest]`
+
+| Key | Environment variable | Default | Description |
+| --- | --- | --- | --- |
+| `project` | `HZ_SUGGEST__PROJECT` | `'heinzel'` | The project in your tracker that gets what you suggest about Heinzel, by the tracker's own name. |
 
 ## `[system.agent]`
 

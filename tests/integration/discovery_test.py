@@ -22,6 +22,7 @@ def test_discovers_builtin_modules_and_submodules():
         "heinzel",
         "org",
         "org.countdown",
+        "suggest",
         "system",
         "system.agent",
         "system.bookmark",

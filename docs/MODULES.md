@@ -17,6 +17,7 @@ mode (`hz system expert on`); every one runs either way, and MCP and REST list t
 | [`org`](#org) | Your profile, and the team, org and company you work with. |
 | [`org.countdown`](#orgcountdown) | What extending a meeting in the countdown also does: a Slack message, calendar moves. |
 | [`report`](#report) | Telemetry: log what a Heinzelmännchen did, for your team's graph (`hz report published <id> <url>`). |
+| [`suggest`](#suggest) | Suggest a change to Heinzel: it becomes an issue in your own tracker. |
 | [`system`](#system) | Inspect, configure, diagnose and update Heinzelmännchen itself. |
 | [`system.agent`](#systemagent) | Install the Heinzelmännchen skills for coding agents. |
 | [`system.bookmark`](#systembookmark) | Keep the built-in browser's bookmarks: a tree of folders and bookmarks. |
@@ -248,6 +249,18 @@ Telemetry: log what a Heinzelmännchen did, for your team's graph (`hz report pu
 | Copy your Heinzelmännchen's logs into your team repository's checkout, for you to commit and push. | `hz report sync` | `report_sync` | — | — | yes | expert |
 
 Settings: [`[report]`](CONFIGURATION.md#report).
+
+## `suggest`
+
+Suggest a change to Heinzel: it becomes an issue in your own tracker.
+
+| Operation | CLI | MCP tool | REST | Web | Changes state | Expert |
+| --- | --- | --- | --- | --- | --- | --- |
+| File a suggestion about Heinzel as an issue in your tracker, with its place and a picture. | `hz suggest send` | — | — | `POST /api/suggest/send` | yes | expert |
+| Show what you suggested from this computer and how each one stands in your tracker now. | `hz suggest list` | — | — | `GET /api/suggest/list` |  | expert |
+| Say whether a suggestion can be sent: the preview is on and a tracker takes new issues. | — | — | — | `GET /api/suggest/ready` |  | expert |
+
+Settings: [`[suggest]`](CONFIGURATION.md#suggest).
 
 ## `system`
 

@@ -7,6 +7,7 @@ import { heinzel } from "./messages/heinzel";
 import { notify } from "./messages/notify";
 import { onboarding } from "./messages/onboarding";
 import { plugins } from "./messages/plugins";
+import { point } from "./messages/point";
 import { runtime } from "./messages/runtime";
 import { settings } from "./messages/settings";
 import { shell } from "./messages/shell";
@@ -19,6 +20,7 @@ const en = {
   ...notify,
   ...onboarding,
   ...plugins,
+  ...point,
   ...runtime,
   ...settings,
   ...shell,

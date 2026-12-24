@@ -102,45 +102,35 @@ make check-fast
 
 ## Documentation map
 
-Build a custom plugin in its own public or private repository with the [plugin author guide](PLUGIN_AUTHORING.md).
-
 Find what you need by who you are. Files marked *generated* are written by `make docs` from the code, and CI fails when
 they are out of date, so they can't drift.
 
 | You want to… | Read |
 | --- | --- |
-| **Get started**: bootstrap a team as its manager, or join one with the line your manager posted | [guides/manager.md](guides/manager.md) · [guides/joining.md](guides/joining.md) |
-| **Use** Heinzelmännchen: install, commands, configuration | [README](../README.md) · [MODULES](MODULES.md) *(generated)* · [CLI_REFERENCE](CLI_REFERENCE.md) *(generated)* · [MCP_REFERENCE](MCP_REFERENCE.md) *(generated)* · [CONFIGURATION](CONFIGURATION.md) *(generated)* · [recover an interrupted update](DAEMON_RECOVERY.md) |
-| **Your Heinzelmännchen**: the journey from nothing to a scheduled team contract, and the contract reference | [HEINZELMAENNCHEN](HEINZELMAENNCHEN.md) (was [WORKFLOWS](WORKFLOWS.md)) · [playbooks: your first contract from a plugin](PLAYBOOKS.md) |
-| **Draft release poems**: publish a bounded recurring workflow and approve its edited document link | [Release drafts](RELEASE_DRAFTS.md) |
-| **Work as a team**: create, join and add to the team repository | [TEAMS](TEAMS.md) |
-| **Build durable turns**: typed outcomes, checkpoints and offline engine tests | [DURABLE_TURNS](DURABLE_TURNS.md) |
-| **Build the desktop lifecycle foundation** | [Shared runtime authority](DESKTOP_RUNTIME_AUTHORITY.md) · [Production gates still open](DESKTOP_PRODUCTION_GATES.md) |
-| **Understand** why it exists and how it is built | [INTENT](../INTENT.md) · [ARCHITECTURE](ARCHITECTURE.md) · [decisions (ADRs)](adr/README.md) · research: [daemon head](research/daemon-head.md) · [workflow contracts](research/workflow-contracts.md) · [embedded workflows](research/embedded-workflows.md) · [inventory](research/inventory.md) · [people and org](research/people-and-org.md) · [onboarding](research/onboarding.md) · [plugin extraction opportunities](research/plugin-extraction-opportunities.md) |
-| **Pick a plugin**: the gallery, one page per plugin with what it brings in every head, its settings, themes and recordings | [Public plugin catalog](CATALOG.md), with immutable source revisions and theme previews · `hz system plugin search` discovers available plugins |
-| **Extend** it with modules and plugins | [Plugin extension guide](PLUGINS.md) · [README: Extend](../README.md#extend) · [ARCHITECTURE: Plugins](ARCHITECTURE.md#plugins) · [writing a playbook](PLAYBOOKS.md#writing-a-playbook) · [themes, and how to make a weather theme](THEMES.md) · [settings that need no explaining](SETTINGS_UX.md) · [which settings need a restart](SETTINGS_RESTART.md) · [screenshot playbook](SCREENSHOT_PLAYBOOK.md) · the template's AGENTS.md (`hz system plugin new`) |
+| **Get started** | [Install](guides/install.md) · [First steps](guides/first-steps.md) · [Product tour](guides/tour.md) · [bootstrap a team as its manager](guides/manager.md) · [join one](guides/joining.md) · [Troubleshooting](guides/troubleshooting.md) |
+| **Use** Heinzelmännchen | [README](../README.md) · [MODULES](MODULES.md) *(generated)* · [CLI_REFERENCE](CLI_REFERENCE.md) *(generated)* · [MCP_REFERENCE](MCP_REFERENCE.md) *(generated)* · [CONFIGURATION](CONFIGURATION.md) *(generated)* · [AI settings and their scope](AI_SETTINGS.md) · [themes](THEMES.md) · [calendar and meetings](guides/calendar-and-meetings.md) · [iPhone and iPad](guides/iphone-and-ipad.md) · [private HTTPS web sharing](PRIVATE_WEB_SHARING.md) · [recover an interrupted update](DAEMON_RECOVERY.md) |
+| **Your Heinzelmännchen**: contracts, playbooks and drafts | [HEINZELMAENNCHEN](HEINZELMAENNCHEN.md) · [its former address](WORKFLOWS.md) · [playbooks](PLAYBOOKS.md) · [release drafts](RELEASE_DRAFTS.md) |
+| **Work as a team** | [TEAMS](TEAMS.md) |
+| **Understand** why it exists and how it is built | [Vision](VISION.md) · [INTENT](../INTENT.md) · [How hz works, cut open](guides/how-it-works.md) · [Architecture tour](guides/architecture.md) · [ARCHITECTURE](ARCHITECTURE.md) · [decisions (ADRs)](adr/README.md) · research: [daemon head](research/daemon-head.md) · [workflow contracts](research/workflow-contracts.md) · [embedded workflows](research/embedded-workflows.md) · [inventory](research/inventory.md) · [people and org](research/people-and-org.md) · [onboarding](research/onboarding.md) · [plugin extraction opportunities](research/plugin-extraction-opportunities.md) |
+| **Pick a plugin** | [Public plugin catalog](CATALOG.md) · [catalog metadata and automation](guides/catalog.md) |
+| **Extend** it with modules and plugins | [Plugin author guide](PLUGIN_AUTHORING.md) · [plugin extension guide](PLUGINS.md) · [screenshot playbook](SCREENSHOT_PLAYBOOK.md) · the template's AGENTS.md (`hz system plugin new`) |
 | **Publish and verify a release** | [Install internals](INSTALL_INTERNALS.md) · [Publishing](PUBLISHING.md) · [the signed channel file](CHANNEL_FILE.md) · [the Chrome import by hand](CHROME_IMPORT_CHECK.md) |
-| **Contribute** to the core | [CONTRIBUTING](../CONTRIBUTING.md) · [CODING_STANDARDS](CODING_STANDARDS.md) · [Sonar security lessons](SONAR_SECURITY.md) · [docs style check](dev/DOCS_CHECK.md) · [durable session storage](SESSIONS.md) · [shipping small changes with a small model](SHIP_SMALL.md) · [CHANGELOG](../CHANGELOG.md) *(generated at release)* |
+| **Contribute** to the core | [Contribution paths](guides/contribute.md) · [CONTRIBUTING](../CONTRIBUTING.md) · [CODING_STANDARDS](CODING_STANDARDS.md) · [docs style check](dev/DOCS_CHECK.md) · [CHANGELOG](../CHANGELOG.md) *(generated at release)* |
 | Check the **names, taglines and claims** | [BRANDING](BRANDING.md) |
 | Work on it **as a coding agent** | [AGENTS](../AGENTS.md) and the scoped AGENTS.md files it lists |
 | Report a **vulnerability** | [SECURITY](../SECURITY.md) |
 | Read the **legal notices** of the website | [Imprint](imprint.md) · [Privacy notice](privacy.md) |
+| **Inside**: for maintainers | [shipping small changes](SHIP_SMALL.md) · [Sonar security lessons](SONAR_SECURITY.md) · [which settings need a restart](SETTINGS_RESTART.md) · [settings that need no explaining](SETTINGS_UX.md) · [durable session storage](SESSIONS.md) · [service composition](SERVICE_COMPOSITION.md) · [durable turns](DURABLE_TURNS.md) · [desktop runtime authority](DESKTOP_RUNTIME_AUTHORITY.md) · [desktop production gates](DESKTOP_PRODUCTION_GATES.md) |
 
 How drift is prevented:
 
 - Everything that can be derived from the code is generated: the module catalog, the CLI and configuration
-  references, the README's module list, every plugin's page (`hz system plugin docs build`, ADR 0082), the changelog
+  references, every plugin's page (`hz system plugin docs build`, ADR 0082), the changelog
   and the release notes.
 - What can't be generated is checked: every operation needs a docstring and every parameter and setting a
   description (they become help text in every head), every relative link must resolve, and every document in `docs/`
   must be listed here.
-- The README's install, use and uninstall instructions are run as tests on macOS and Linux.
+- The install, use and uninstall commands of the README and the install guide run as tests on macOS and Linux.
 - The `docs-reviewer` agent reviews prose against the code in every pull request that changes behaviour.
-
-- [Private HTTPS web sharing](PRIVATE_WEB_SHARING.md): exact proxy origins, pairing and terminal security.
-- [AI settings and their scope](AI_SETTINGS.md): provider controls, budget limits and chat retention.
-
-
-Site guides: [Install](guides/install.md) · [First steps](guides/first-steps.md) · [Product tour](guides/tour.md) · [How hz works, cut open](guides/how-it-works.md) · [Calendar and meetings](guides/calendar-and-meetings.md) · [iPhone and iPad](guides/iphone-and-ipad.md) · [Troubleshooting](guides/troubleshooting.md) · [Contribute](guides/contribute.md) · [Architecture tour](guides/architecture.md) · [Service composition](SERVICE_COMPOSITION.md) · [Catalog metadata and automation](guides/catalog.md) · [Vision](VISION.md) · [Catalog](CATALOG.md).
 
 </details>

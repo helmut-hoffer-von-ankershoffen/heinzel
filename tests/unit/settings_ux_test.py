@@ -111,6 +111,7 @@ FREE_TEXT = {
     "org.github": "a person's account",
     "org.handle": "a person's handle",
     "org.name": "a person's name",
+    "suggest.project": "a project's name in the person's own tracker; no tracker lists its projects to hz",
     "system.plugin.catalog_feed": "an address",
     "system.plugin.catalog_sources": "addresses",
     "system.runner.claude_executable": "a name on PATH or a path",

@@ -13,8 +13,10 @@ import {
   GraduationCap,
   Home,
   Info,
+  ListChecks,
   type LucideIcon,
   Moon,
+  MousePointerClick,
   Network,
   PanelLeftClose,
   PanelLeftOpen,
@@ -31,12 +33,14 @@ import {
 import { type ReactNode, useEffect, useLayoutEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import { Link, NavLink } from "react-router";
+import { requestMenuAction } from "@/about/menu";
 import { useConfig, useContracts, useExpert, usePlayful, useProfile, useSetExpert, useTeam } from "@/api/queries";
 import { setVizStage } from "@/audio/viz/stage";
 import { BookmarkNavigation } from "@/bookmarks/BookmarkNavigation";
 import { StatusItems } from "@/components/Contributions";
 import { CountBadge } from "@/components/CountBadge";
 import { Button } from "@/components/ui/button";
+import { POINT_KEY, POINT_KEYSHORTCUTS, SUGGESTIONS, usePointReady } from "@/features/point/entry";
 import { t } from "@/i18n";
 import { placePopover, popoverHeight } from "@/lib/placement";
 import { cn } from "@/lib/utils";
@@ -600,6 +604,7 @@ function Footer({
             <MenuLink to="?panel=help" icon={CircleHelp} onSelect={close}>
               {t("account.help")}
             </MenuLink>
+            <SuggestItem onSelect={close} />
             <div className="px-1 py-0.5">
               <InstallApp compact />
             </div>
@@ -741,6 +746,32 @@ function MenuLink({ icon: Icon, onSelect, shortcut, children, ...target }: MenuL
       {children}
       {tail}
     </NavLink>
+  );
+}
+
+/** "Suggest a change" and what became of it (ADR 0141): only when a tracker takes it. */
+function SuggestItem({ onSelect }: { onSelect: () => void }) {
+  if (!usePointReady()) return null;
+  return (
+    <>
+      <Button
+        variant="ghost"
+        role="menuitem"
+        aria-keyshortcuts={POINT_KEYSHORTCUTS}
+        onClick={() => {
+          onSelect();
+          requestMenuAction("suggest");
+        }}
+        className="h-auto w-full justify-start gap-3 px-2.5 py-1.5 text-left text-ui font-normal text-foreground/90 [&_svg]:size-(--icon) [&_svg]:stroke-[1.75] [&_svg]:text-icon"
+      >
+        <MousePointerClick aria-hidden />
+        {t("point.start")}
+        <kbd className="ml-auto font-sans text-xs text-muted-foreground">{POINT_KEY}</kbd>
+      </Button>
+      <MenuLink to={SUGGESTIONS} icon={ListChecks} onSelect={onSelect}>
+        {t("point.list")}
+      </MenuLink>
+    </>
   );
 }
 

@@ -35,7 +35,8 @@ const screens: { path: string; title: MessageKey; command: string }[] = [
   { path: "/profile", title: "nav.profile", command: "hz org show" },
 ];
 
-function useScreen(): { title: string; command: string } {
+/** `page`: the plain name where the title is that of the one thing on it ("Suggest a change" says where one was). */
+function useScreen(): { title: string; command: string; page?: string } {
   const { pathname } = useLocation();
   const views = useViews();
   const heinzel = matchPath("/heinzel/:id", pathname);
@@ -43,7 +44,7 @@ function useScreen(): { title: string; command: string } {
   const contract = matchPath("/contracts/:name", pathname);
   if (contract?.params.name) {
     const name = decodeURIComponent(contract.params.name);
-    return { title: name, command: `hz heinzel show ${name}` };
+    return { title: name, command: `hz heinzel show ${name}`, page: t("heinzel.contract") };
   }
   const screen = screens.find((s) => matchPath({ path: s.path, end: true }, pathname));
   if (screen) return { title: t(screen.title), command: screen.command };
@@ -52,7 +53,8 @@ function useScreen(): { title: string; command: string } {
   if (page) return { title: page.title, command: "hz --help" };
   if (heinzel) {
     const name = heinzels.data?.sessions?.find((session) => session.session_id === heinzel.params.id)?.name;
-    return { title: name ?? t("nav.heinzelmaennchen"), command: "hz heinzel sessions" };
+    const page = t("nav.heinzelmaennchen");
+    return { title: name ?? page, command: "hz heinzel sessions", page };
   }
   return { title: views.data ? t("notFound.title") : "", command: "hz --help" };
 }
@@ -105,7 +107,7 @@ export function TopBar({
   tight = false,
   audioSlot,
 }: Props) {
-  const { title, command } = useScreen();
+  const { title, command, page = title } = useScreen();
   const browserBase = browserOpen ? t("browser.close") : t("browser.open");
   const browserLabel =
     browserAgents === "none"
@@ -237,7 +239,7 @@ export function TopBar({
           <Menu aria-hidden />
         </Button>
       )}
-      <div ref={screenRef} className="relative min-w-0">
+      <div ref={screenRef} data-page-name={page} className="relative min-w-0">
         <button
           type="button"
           onClick={() => setMenu((open) => (open === "screen" ? null : "screen"))}

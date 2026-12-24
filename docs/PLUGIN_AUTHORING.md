@@ -145,6 +145,17 @@ The write still runs only after the person confirms it, whatever the dialog says
 view once the write is done. A plugin that sets `confirm`, `confirm_detail` or `show_command` needs the
 Heinzelmännchen release that added them, so require at least that version of `heinzel`.
 
+## Let people point at what should be different
+
+A page can offer this with a button of its own. `sdk.startPointing()` takes no argument and opens the picker of "Suggest
+a change", as the button in the footer does. It works only within a click of the person on your page; at any other time
+it does nothing. It is `undefined` while the preview `point_at_it` is off or no tracker takes suggestions, and on an
+older Heinzel. So read it each time you draw, and leave the button out without it:
+
+```javascript
+sdk.startPointing && h(sdk.Button, { onClick: () => sdk.startPointing?.() }, "Point at it");
+```
+
 ## Show the useful feature
 
 Use the [screenshot playbook](SCREENSHOT_PLAYBOOK.md) to plan real UI and CLI scenes with fictional data, review
@@ -387,6 +398,25 @@ Provide `mail`, `calendar`, `documents`, `tracker`, `chat`, `meetings` or `code-
 method your system can't do raises `NotSupportedError(capability, method, reason)`. Or list it in a class
 attribute, `unsupported = frozenset({"replace_section"})`: then Heinzel refuses the call before it reaches you, and
 the method may be left out. People see a plain "can't do that here" in the CLI, the web app and the chat.
+
+#### A tracker that takes suggestions
+
+With the preview `point_at_it` on, people point at something in Heinzel and say what should be different (ADR 0141).
+Heinzel files that through your `tracker` adapter and tells them when it is done. Your adapter needs:
+
+- both modes, `read` and `write`; without `write` nobody is offered it
+- `create(project, title, body, reporter, labels, fields=...)`: `project` is the person's setting `suggest.project`, the
+  labels are `from-hz` and `wish` or `bug`, and `fields` is `{"type": "feature"}` or `{"type": "bug"}`. An adapter that
+  raises `NotSupportedError` for `fields` is asked again without them. Return the issue with a stable `key` and a `url`
+  people can open: a web address, or a path of your plugin's page such as `/plugins/acme`
+- `attach(key, name, data, media_type, actor)`: a PNG or JPEG of at most 3 MB. If it raises, the issue stays, and
+  Heinzel adds a `note` that the picture is missing
+- `issues_updated(project, window)`: asked every ten minutes while a suggestion is open, and once a day for 14 days
+  after it was closed. List an issue whenever its `state`, `closed_at` or `released_in` changed in the window. `state` is
+  shown in your words (`in_progress` reads "In progress"). `closed_at` says that it was closed; without it nobody hears
+  of it. Leave it empty again when the issue is reopened. A closed issue reads "Done" only if its `state` is `done`,
+  `closed`, `fixed`, `resolved`, `completed` or `released`; any other word is shown as you say it, such as "Not
+  planned", in the list and in the notice. `released_in` adds the version
 
 #### A chat that can message its owner
 

@@ -172,6 +172,18 @@ hz graph                                  are the team's promises kept, and wher
 hz <module> …     work: plugin modules and built-in workflow modules
 ```
 
+Every operation takes `--json` (or `--format json`; `HZ_OUTPUT_FORMAT=json` makes it the default); the long-running
+`serve` commands are the exception. Exit codes: `0` success, `1` an error with a readable message, `2` a usage error,
+`78` invalid configuration, `130` an interrupted setup.
+
+`hz` without arguments in an interactive terminal shows a local, read-only overview of the scheduler, the web server
+and sharing observations, then the help; redirected, it keeps the plain help output. Missing evidence is unknown, and
+a sharing observation is historical, not proof of reachability.
+
+`hz --command-tree` prints every enabled command with its input and output schema as JSON. `hz system tools` prints
+every operation with its CLI command, MCP tool, REST endpoint, parameters and result (`--output text|markdown|yaml|json`,
+`--head cli|mcp|rest`, `--module NAME`). `hz system doctor` also lists the hostname of the machine.
+
 The **kernel** is the core: a library without commands. **system** is the one module that ships with the core
 distribution and can't be disabled; it operates the kernel. Every other module is built like a plugin.
 
