@@ -327,7 +327,8 @@ anyway (`set-email`, `archive-note`) is renamed (`keep-address`, `stow-note`) or
 `destructive` are claims: review reads them. At run time the kernel also refuses every capability call a click makes,
 through another module's service too, and every such call from work the click started: a thread or timer it starts
 and a task it gives to a thread pool stay refused after the click returned. A click operation returns plain JSON data
-(a model arrives as a dict, a date as text); a generator or awaitable is refused. This catches mistakes, it is no
+(a model arrives as a dict, a date as text; hz up to 0.9.99rc57 hands the operation's own `render` and `exit_code` that
+dict too, a later one the declared type again); a generator or awaitable is refused. This catches mistakes, it is no
 wall: data a service already holds, work a click hands to a thread that was already running (a queue of its own), and
 a thread pool's initializer or a future's done-callback are not covered. Nothing that does not descend from a click is ever refused.
 `system.ui` decides each time, from the declaration and the person's choice, and sends
