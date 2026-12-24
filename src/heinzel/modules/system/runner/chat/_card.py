@@ -93,12 +93,13 @@ def _is_a_line(value: JsonValue) -> bool:
 
 
 def _row(name: str, value: JsonValue) -> ActionValue:
-    """One value under its name; where there is none to show, hz's own word for that, marked as such."""
+    """One value under its name, a list with how many it has; where there is none, hz's own word, marked as such."""
     if value is None:
         return ActionValue(name=name, value="nothing", own=True)
     if value in ("", [], {}):
         return ActionValue(name=name, value="empty", own=True)
-    return ActionValue(name=name, value=_text(value))
+    entries = len(value) if isinstance(value, list) else 1
+    return ActionValue(name=f"{name} ({entries})" if entries > 1 else name, value=_text(value))
 
 
 def _values(arguments: Mapping[str, JsonValue], parameters: tuple[inspect.Parameter, ...] = ()) -> list[ActionValue]:

@@ -16,7 +16,7 @@ _UNSEEN: Final = (
     "\\u00ad\\u034f\\u061c\\u115f\\u1160\\u17b4\\u17b5\\u180b-\\u180f"  # soft hyphen, joiners, fillers, selectors
     "\\u200b-\\u200f\\u2028-\\u202e\\u2060-\\u206f"  # zero-width characters, separators, directions, invisible signs
     "\\u2800\\u3164\\uffa0"  # letters and signs that are drawn as nothing
-    "\\ud800-\\udfff\\ufe00-\\ufe0f\\ufeff\\ufff0-\\ufffb"  # lone surrogates, style marks, byte order mark, anchors
+    "\\ud800-\\udfff\\ufe00-\\ufe0f\\ufeff\\ufff0-\\ufffc"  # lone surrogates, style marks, byte order mark, anchors
     "\\U0001bca0-\\U0001bca3\\U0001d173-\\U0001d17a"  # shorthand and music controls
     "\\U000e0000-\\U000e0fff]"  # tags and the other style marks
 )
@@ -27,12 +27,18 @@ _BASE: Final = (
 _STYLED: Final = f"{_BASE}[\\ufe0e\\ufe0f]?"
 _FOUND = re.compile(f"({_STYLED}(?:\\u200d{_STYLED})*|[0-9#*]\\ufe0f\\u20e3)|{_UNSEEN}")
 """An emoji with what belongs to it, which stays, or one character nobody sees."""
+_LINE_END = re.compile(r"[^\S\n]+(?=\n|\Z)")
+"""The blanks at the end of a line: which ones and how many there are, nobody sees."""
 
 
 def without_unseen(value: object) -> object:
-    """`value`, a text or JSON with texts in it, without the characters nobody sees; also in the names of its fields."""
+    """`value`, a text or JSON with texts in it, without the characters nobody sees; also in the names of its fields.
+
+    Blanks at the end of a line go too. A text of nothing but blanks stays, for that is what it says.
+    """
     if isinstance(value, str):
-        return _FOUND.sub(lambda found: found[1] or "", value)
+        text = _FOUND.sub(lambda found: found[1] or "", value)
+        return _LINE_END.sub("", text) if text.strip() else text
     if isinstance(value, Mapping):
         fields = cast("Mapping[object, object]", value)
         return {without_unseen(name): without_unseen(each) for name, each in fields.items()}
@@ -43,7 +49,12 @@ def without_unseen(value: object) -> object:
 
 def show_unseen(text: str) -> str:
     """`text` with each character nobody sees written out, `⟨U+202E⟩`, where it must stay what it is."""
-    return _FOUND.sub(lambda found: found[1] or f"⟨U+{ord(found[0]):04X}⟩", text)
+    ends = _LINE_END.sub(lambda found: "".join(map(_written_out, found[0])), text)
+    return _FOUND.sub(lambda found: found[1] or _written_out(found[0]), ends)
+
+
+def _written_out(character: str) -> str:
+    return f"⟨U+{ord(character):04X}⟩"
 
 
 __all__ = ["show_unseen", "without_unseen"]

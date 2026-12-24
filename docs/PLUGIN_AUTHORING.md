@@ -107,9 +107,9 @@ def mine(service: Tickets) -> list[Ticket]:
 ```
 
 - `data` is `work-items`, `mail`, `calendar` or `documents`. An operation that requires one of the capabilities
-  `tracker`, `mail`, `calendar` or `documents` can only name that capability's kind. When it names none, a Heinzel's
-  turn goes by the capability all the same: hz asks before it runs, and proposes a write. The conformance kit warns
-  about such an operation. hz writes the question.
+  `tracker`, `mail`, `calendar` or `documents`, itself or through its module, can only name that capability's kind. When
+  it names none, a Heinzel's turn goes by the capability all the same: hz asks before it runs, and proposes a write. The
+  conformance kit warns about such an operation. hz writes the question.
 - A write with a kind is always proposed, whatever its `agents=` says; the person confirms it on a card that shows every
   value. Use plain parameter names, for they are what the card names. The card's sentence is the first line of the
   docstring, so let it say what running it does; one that starts with "Show" or names a flag is not used as one. A

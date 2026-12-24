@@ -80,8 +80,8 @@ def data_problem(name: str, data: str | None, requires: Iterable[_Requirement]) 
         own = KIND_OF_CAPABILITY.get(requirement.capability)
         if own is not None and own != data:
             return (
-                f"Operation {name!r} can't call its data {data!r}: it requires {requirement.capability}, and the "
-                f"person is asked about that as {own!r}"
+                f"Operation {name!r} can't call its data {data!r}: it or its module requires "
+                f"{requirement.capability}, and the person is asked about that as {own!r}"
             )
     return None
 

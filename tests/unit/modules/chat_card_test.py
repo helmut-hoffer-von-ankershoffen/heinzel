@@ -79,7 +79,7 @@ def test_no_value_is_left_out_that_decides_what_happens(kernel):
     assert values(card) == {
         "What": "Paper",
         "Gift wrap": "No",
-        "Notes": "Red\nSmall",
+        "Notes (2)": "Red\nSmall",
         "Place": "nothing",
         "Coupon": "empty",
         "Kind": "letter",
@@ -101,7 +101,13 @@ def test_no_value_is_left_out_that_decides_what_happens(kernel):
     ids=["blank", "empty line", "two lines in one", "null", "plain"],
 )
 def test_a_value_that_could_be_taken_for_another_is_shown_as_what_it_is(kernel, value, shown):
-    assert values(spoken(kernel, action("mcp:claude:1", "send", tool="mcp__post__send", it=value))) == {"It": shown}
+    name = f"It ({len(value)})" if isinstance(value, list) else "It"
+    assert values(spoken(kernel, action("mcp:claude:1", "send", tool="mcp__post__send", it=value))) == {name: shown}
+
+
+def test_a_list_is_told_from_a_text_with_as_many_lines(kernel):
+    card = spoken(kernel, action("mcp:claude:1", "send", tool="mcp__post__send", to=["ada", "bo"], cc="ada\nbo"))
+    assert values(card) == {"To (2)": "ada\nbo", "Cc": "ada\nbo"}
 
 
 def test_two_arguments_that_read_alike_go_by_their_exact_names(kernel):

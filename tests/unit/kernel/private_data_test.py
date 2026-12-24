@@ -44,15 +44,15 @@ def core() -> list[tuple[str, Module, OperationLet]]:
     ]
 
 
-def declare(**options: object) -> OperationLet:
-    module = Module("errands", "Test-only.")
+def declare(into: Module | None = None, **options: object) -> OperationLet:
+    module = into or Module("errands", "Test-only.")
 
     @module.operation(private=True, **options)  # type: ignore[call-overload]
     def items() -> str:
         """List something."""
         return ""
 
-    [let] = module.lets
+    let = module.lets[-1]
     assert isinstance(let, OperationLet)
     return let
 
@@ -79,6 +79,18 @@ def test_an_operation_names_its_kind(kind):
 def test_a_kind_can_t_hide_what_is_read(options, problem):
     with pytest.raises(ValueError, match=problem):
         declare(**options)
+
+
+def test_a_kind_can_t_hide_what_the_whole_module_reads():
+    reads_mail = Module("errands", "Test-only.", requires=["mail:read"])
+    [need] = reads_mail.lets
+    with pytest.raises(ValueError, match="its module requires mail, and the person is asked about that as 'mail'"):
+        declare(reads_mail, data="documents")
+    assert data_of(declare(reads_mail, data="mail")) == "mail"
+    module = Module("errands", "Test-only.")
+    declare(module, data="documents")
+    with pytest.raises(ValueError, match="asked about that as 'mail'"):
+        module.add(need)
 
 
 def test_every_core_operation_an_agent_may_read_such_data_with_names_the_kind():
