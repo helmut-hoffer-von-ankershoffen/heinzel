@@ -40,7 +40,9 @@ import { MessageState } from "@/chat/MessageState";
 import { DayHeading, MessageTime } from "@/chat/MessageTime";
 import { ModelPolicyReviewCard, supportedPolicy } from "@/chat/ModelPolicyReviewCard";
 import { ReleaseDraftReviewDetails, releaseDraftReview } from "@/chat/ReleaseDraftActivity";
+import { useStopTurn } from "@/chat/stopTurn";
 import { ToolEvents } from "@/chat/ToolEvents";
+import { TurnEnding } from "@/chat/TurnEnding";
 import { UncertainTurnRecovery, useTurnAction, useTurnState } from "@/chat/UncertainTurnRecovery";
 import { NotFresh } from "@/components/common";
 import { HeinzelAvatar } from "@/components/HeinzelAvatar";
@@ -348,6 +350,7 @@ function DurableSessionView({
   };
   const controlRequest = useRef<string | null>(params.get("approval-request"));
   const composerInput = useRef<HTMLTextAreaElement>(null);
+  const composerForm = useRef<HTMLFormElement>(null);
   const composerId = useId();
   const running = useRef(false);
   const query = useQuery({
@@ -916,6 +919,22 @@ function DurableSessionView({
     void refreshConversation();
   }, [answered, headAnswered]);
 
+  // The answer that runs now, in this window or another one: the button in the place of Send stops it, and Escape does.
+  const answering =
+    sending || ownWaits === "answering"
+      ? (pending?.request_id ?? null)
+      : headWaits === "answering" && foreignHead?.origin !== "daemon"
+        ? (foreignHead?.id ?? null)
+        : null;
+  const {
+    stopping,
+    failed: stopFailed,
+    stop,
+  } = useStopTurn(sessionId, answering, composerForm, () => {
+    void client.invalidateQueries({ queryKey: ["heinzel", "chat-turn-state", sessionId] });
+    void refreshConversation();
+  });
+
   const proposeCheckIn = async (): Promise<SchemaSessionSnapshot | null> => {
     if (scheduleBusy || !query.data || recoveryBlocked) return null;
     const requestId = checkInRequest ?? crypto.randomUUID();
@@ -1280,8 +1299,19 @@ function DurableSessionView({
                 {speakerLabel(speaker, heinzelName, message.role)}
               </p>
               <MessageText role={message.role} text={message.text} id={message.id} origin={message.origin} />
+              {message.ending ? (
+                <TurnEnding
+                  ending={message.ending}
+                  onGoOn={
+                    message.id === lastMessage?.id && !query.data?.has_more && !composerDisabled
+                      ? () => void send(anew(t("chat.goOn")))
+                      : undefined
+                  }
+                />
+              ) : null}
               {message.status &&
                 message.status !== "completed" &&
+                !message.ending &&
                 !isLeft &&
                 !(isHead && headWaits) &&
                 !(own && (message.status === "pending" || message.id === pending?.request_id)) && (
@@ -1822,6 +1852,7 @@ function DurableSessionView({
           </div>
         ) : (
           <form
+            ref={composerForm}
             className="chat-panel-composer min-h-0 space-y-2 overflow-y-auto p-3"
             onSubmit={(event) => {
               event.preventDefault();
@@ -1880,18 +1911,34 @@ function DurableSessionView({
                   }
                 }}
               />
-              <Button
-                type="submit"
-                disabled={
-                  sendBlocked ||
-                  // A message that did not go through is retried under its bubble.
-                  pending !== null ||
-                  (!pending && !agentPending && !text.trim())
-                }
-              >
-                {busy ? t("durable.scheduleWorking") : agentPending ? t("durable.retry") : t("durable.send")}
-              </Button>
+              {answering ? (
+                <Button
+                  type="button"
+                  // Until hz has the message there is nothing to stop yet: a moment.
+                  disabled={stopping || (sending && !pending?.accepted)}
+                  onClick={stop}
+                >
+                  {stopping ? t("chat.stopping") : t("chat.stop")}
+                </Button>
+              ) : (
+                <Button
+                  type="submit"
+                  disabled={
+                    sendBlocked ||
+                    // A message that did not go through is retried under its bubble.
+                    pending !== null ||
+                    (!pending && !agentPending && !text.trim())
+                  }
+                >
+                  {busy ? t("durable.scheduleWorking") : agentPending ? t("durable.retry") : t("durable.send")}
+                </Button>
+              )}
             </div>
+            {stopFailed && (
+              <p role="alert" className="text-sm">
+                {t("chat.stopFailed")}
+              </p>
+            )}
           </form>
         )}
       </div>

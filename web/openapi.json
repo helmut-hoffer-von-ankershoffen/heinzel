@@ -26436,6 +26436,35 @@
         "title": "UserTurnState",
         "type": "object"
       },
+      "UserTurnStop": {
+        "description": "Whether the turn heard that it should end; its answer follows with what it has done.",
+        "properties": {
+          "request_id": {
+            "description": "The accepted request whose answer should stop.",
+            "pattern": "^[A-Za-z0-9][A-Za-z0-9_-]{0,127}$",
+            "title": "Request Id",
+            "type": "string"
+          },
+          "session_id": {
+            "description": "The authenticated owner's durable agent session.",
+            "pattern": "^hz-[0-9A-HJKMNP-TV-Z]{26}$",
+            "title": "Session Id",
+            "type": "string"
+          },
+          "stopping": {
+            "description": "The turn is ending now; false when it had already ended.",
+            "title": "Stopping",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "session_id",
+          "request_id",
+          "stopping"
+        ],
+        "title": "UserTurnStop",
+        "type": "object"
+      },
       "ValidationError": {
         "properties": {
           "ctx": {
@@ -29261,6 +29290,29 @@
           "approval_proof"
         ],
         "title": "heinzel_share_draft_link_Input",
+        "type": "object"
+      },
+      "heinzel_stop_chat_turn_Input": {
+        "additionalProperties": false,
+        "properties": {
+          "request_id": {
+            "description": "A stable client request id; reuse it only for an exact retry.",
+            "pattern": "^[A-Za-z0-9][A-Za-z0-9_-]{0,127}$",
+            "title": "Request Id",
+            "type": "string"
+          },
+          "session_id": {
+            "description": "The stable personal session id returned by new-chat or sessions.",
+            "pattern": "^hz-[0-9A-HJKMNP-TV-Z]{26}$",
+            "title": "Session Id",
+            "type": "string"
+          }
+        },
+        "required": [
+          "session_id",
+          "request_id"
+        ],
+        "title": "heinzel_stop_chat_turn_Input",
         "type": "object"
       },
       "org_attention_web_act_Input": {
@@ -34172,6 +34224,48 @@
           }
         },
         "summary": "Discover owner-private pending sharing request references.",
+        "tags": [
+          "heinzel"
+        ]
+      }
+    },
+    "/heinzel/stop-chat-turn": {
+      "post": {
+        "description": "Stop the answer that is being written; what it has done stays, a change that has begun is finished.",
+        "operationId": "heinzel_stop_chat_turn",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/heinzel_stop_chat_turn_Input"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/UserTurnStop"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Stop the answer that is being written; what it has done stays, a change that has begun is finished.",
         "tags": [
           "heinzel"
         ]

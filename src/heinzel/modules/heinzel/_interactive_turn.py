@@ -32,6 +32,7 @@ __lazy_modules__ = [
     "heinzel.modules.heinzel._turn_authority_fence",
     "heinzel.modules.heinzel._turn_pace",
     "heinzel.modules.heinzel._turn_skill_adapter",
+    "heinzel.modules.heinzel._turn_stop",
     "heinzel.modules.heinzel._turn_words",
     "heinzel.modules.heinzel._user_proposal_tools",
 ]
@@ -55,13 +56,13 @@ from heinzel.modules.heinzel._connected_grants import ConnectedReadFailedError, 
 from heinzel.modules.heinzel._connected_read_set_approvals import ConnectedReadSetApprovals
 from heinzel.modules.heinzel._connected_read_set_inputs import ReadSetCall
 from heinzel.modules.heinzel._connected_read_set_preview import read_set_tool_preview
+from heinzel.modules.heinzel._direct_tools import ENDING, TurnToolbox
 from heinzel.modules.heinzel._direct_tools import INSTRUCTIONS as DIRECT_INSTRUCTIONS
-from heinzel.modules.heinzel._direct_tools import TurnToolbox
-from heinzel.modules.heinzel._engine import EngineCheckpoint, Outcome, TurnAuthority, TurnDeps, TurnLimits, run_turn
+from heinzel.modules.heinzel._engine import EngineCheckpoint, TurnAuthority, TurnDeps, TurnLimits, run_turn
 from heinzel.modules.heinzel._host_tools import HostToolCatalog, OperationFailedError
 from heinzel.modules.heinzel._input_receipts import ApprovedInputSnapshots
 from heinzel.modules.heinzel._left_turns import heard
-from heinzel.modules.heinzel._long_turn import run_long_turn
+from heinzel.modules.heinzel._long_turn import answer_text, run_long_turn
 from heinzel.modules.heinzel._model_admission import ConnectedModelFactory, connected_model
 from heinzel.modules.heinzel._model_grants import ModelGrant, ModelGrants
 from heinzel.modules.heinzel._playbook_adoption import PlaybookDraftTools, playbook_tool_schemas
@@ -81,7 +82,8 @@ from heinzel.modules.heinzel._turn_activity import (
 from heinzel.modules.heinzel._turn_authority_fence import TurnAuthorityFence
 from heinzel.modules.heinzel._turn_pace import TurnPace
 from heinzel.modules.heinzel._turn_skill_adapter import TurnSkillAdapter, skill_tool_schemas
-from heinzel.modules.heinzel._turn_words import STATUS, TurnEnding, closing_text, steps_of
+from heinzel.modules.heinzel._turn_stop import StopWatch, TurnWork
+from heinzel.modules.heinzel._turn_words import STATUS, TurnEnding, steps_of
 from heinzel.modules.heinzel._user_proposal_tools import UserProposalTools, user_proposal_schemas
 
 _MAX_ARGUMENT_BYTES = 16000
@@ -249,13 +251,15 @@ class InteractiveTurn:
         capabilities: Sequence[AbstractCapability[TurnDeps]] = (),
         toolbox: TurnToolbox | None = None,
         pace: TurnPace | None = None,
+        ends: Callable[[], bool] = lambda: False,
     ) -> SessionMessage:
         """Execute one accepted message; an interrupted attempt never automatically re-executes.
 
         `toolbox` gives the turn hz's tools, the browser and found MCP servers in-process (ADR 0162); each call is
         decided by the one tool policy, and only its name and outcome are recorded here.
 
-        With a `pace`, a person's own turn, a bound that ends the work still ends the turn with an answer.
+        With a `pace`, a person's own turn, whatever ends the work early still ends the turn with an answer: a bound,
+        the person's Stop, or `ends`, which says that this process is about to stop.
 
         The caller must select a trusted, already-authorized model. This method provides no model admission,
         generic grant management or approval issuer. It is intentionally not exposed to user-facing heads.
@@ -647,6 +651,13 @@ class InteractiveTurn:
                         data=body.model_dump(mode="json"),
                     )
 
+            work = TurnWork(ends)
+
+            def dispatch_watched(name: str, arguments: dict[str, JsonValue]) -> str:
+                writes = name not in {"connected_read", "connected_read_set"}  # the others only take a moment
+                with work.step(name, writes=writes) as wanted:
+                    return dispatch(name, arguments) if wanted is not None else ENDING
+
             deps = TurnDeps(
                 session_id,
                 turn,
@@ -663,6 +674,7 @@ class InteractiveTurn:
                 toolbox.pydantic_tools(
                     pictures=not isinstance(model, ClaudeSubscriptionModel),  # it takes text tool results only
                     record=lambda call, name, status: self._direct_event(session_id, turn, call, name, status),
+                    work=work,
                 )
                 if toolbox is not None
                 else []
@@ -691,8 +703,6 @@ class InteractiveTurn:
                 )
             )
             ending: TurnEnding | None = None
-            outcome: Outcome | None
-            problem = ""
             if pace is None:
                 result = await run_turn(
                     model,
@@ -708,27 +718,27 @@ class InteractiveTurn:
                 if result.outcome is None or result.status not in {"completed", "waiting"}:
                     msg = "The turn did not complete; its outcome requires inspection before retry"
                     raise HeinzelError(msg)
-                outcome, waiting = result.outcome, result.status == "waiting"
+                text = result.outcome.summary or result.outcome.question or result.outcome.report
+                waiting = result.status == "waiting"
             else:
-                ended = await run_long_turn(
-                    model,
-                    deps,
-                    prompt,
-                    instructions=instructions,
-                    pace=pace,
-                    limits=limits,
-                    checkpoint=checkpoint,
-                    dispatch=dispatch,
-                    capabilities=capabilities,
-                    tools=direct,
-                )
-                outcome, ending, problem = ended.outcome, ended.ending, ended.problem
-                waiting = ending is None and outcome is not None and outcome.question is not None
-            if outcome is not None:
-                text = outcome.summary or outcome.question or outcome.report
-            else:
-                recorded = steps_of(repo.control_read(session_id).events, turn)
-                text = closing_text(ending or "provider", pace or TurnPace(), recorded, problem)
+                async with work.watching(StopWatch(repo, session_id, turn).wanted):
+                    ended = await run_long_turn(
+                        model,
+                        deps,
+                        prompt,
+                        instructions=instructions,
+                        pace=pace,
+                        work=work,
+                        limits=limits,
+                        checkpoint=checkpoint,
+                        dispatch=dispatch_watched,
+                        capabilities=capabilities,
+                        tools=direct,
+                    )
+                work.closed = True
+                ending = ended.ending
+                text = answer_text(ended, pace, work, steps_of(repo.control_read(session_id).events, turn))
+                waiting = ending is None and ended.outcome is not None and ended.outcome.question is not None
             reply = SessionMessage(
                 id="reply-" + hashlib.sha256(request_id.encode()).hexdigest(),
                 seq=1,

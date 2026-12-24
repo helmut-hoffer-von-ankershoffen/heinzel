@@ -881,6 +881,7 @@ $ hz heinzel [OPTIONS] COMMAND [ARGS]...
 * `skill-draft`: Read exact private skill draft files and...
 * `skill-drafts`: List private draft references without file...
 * `start-release-workflow`: Create a named Heinzel from one prompt,...
+* `stop-chat-turn`: Stop the answer that is being written;...
 * `tool-activity`: Show owner-private host-observed tool...
 * `wake`: Wake a Heinzelmännchen now: fetch its...
 
@@ -1756,6 +1757,27 @@ $ hz heinzel start-release-workflow [OPTIONS] {request_id} {prompt}
 
 * `request_id <str>`: [required]
 * `prompt <str>`: The exact first chat message, including name and both supplied links.  [required]
+
+**Options**:
+
+* `--format <text|json>`: Output format; defaults to the output_format setting (HZ_OUTPUT_FORMAT), which is text.
+* `--json`: Shorthand for --format json, for scripts and agents.
+* `--help`: Show this message and exit.
+
+### `hz heinzel stop-chat-turn`
+
+Stop the answer that is being written; what it has done stays, a change that has begun is finished.
+
+**Usage**:
+
+```console
+$ hz heinzel stop-chat-turn [OPTIONS] {session_id} {request_id}
+```
+
+**Arguments**:
+
+* `session_id <str>`: [required]
+* `request_id <str>`: [required]
 
 **Options**:
 

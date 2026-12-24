@@ -28,6 +28,8 @@ class TurnPace:
     """The end of `seconds` that is kept for the closing answer."""
     request_seconds: float = 240.0
     """The longest one model request may take: a hung one must not use up the turn."""
+    write_seconds: float = 60.0
+    """How long a turn that ends waits for a change that has begun, before it says that it doesn't know."""
 
     @property
     def calls(self) -> int:

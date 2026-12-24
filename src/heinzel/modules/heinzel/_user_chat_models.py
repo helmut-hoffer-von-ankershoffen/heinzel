@@ -27,6 +27,14 @@ class UserTurnResolution(BaseModel):
     )
 
 
+class UserTurnStop(BaseModel):
+    """Whether the turn heard that it should end; its answer follows with what it has done."""
+
+    session_id: SessionId = Field(description="The authenticated owner's durable agent session.")
+    request_id: RequestId = Field(description="The accepted request whose answer should stop.")
+    stopping: bool = Field(description="The turn is ending now; false when it had already ended.")
+
+
 class UserTurnState(BaseModel):
     """The recorded state of one owner-bound turn; unresolved may still be running."""
 

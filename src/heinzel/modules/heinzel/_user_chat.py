@@ -23,6 +23,7 @@ __lazy_modules__ = [
     "heinzel.modules.heinzel._turn_activity",
     "heinzel.modules.heinzel._turn_at_rest",
     "heinzel.modules.heinzel._turn_pace",
+    "heinzel.modules.heinzel._turn_stop",
 ]
 
 import asyncio
@@ -65,11 +66,13 @@ from heinzel.modules.heinzel._subscription_slots import SubscriptionSlots
 from heinzel.modules.heinzel._turn_activity import TurnActivityProjection, interactive_turn_id
 from heinzel.modules.heinzel._turn_at_rest import record_and_running
 from heinzel.modules.heinzel._turn_pace import SPARE_REQUESTS, TurnPace, chat_pace
+from heinzel.modules.heinzel._turn_stop import ask_to_stop
 from heinzel.modules.heinzel._user_chat_models import (
     UserChatAnswer,
     UserToolActivity,
     UserTurnResolution,
     UserTurnState,
+    UserTurnStop,
 )
 
 if TYPE_CHECKING:
@@ -116,6 +119,7 @@ class UserChatService:
         usage: Callable[[UsageEntry], None] | None = None,
         emitter: Callable[[], Emit] | None = None,
         tools_kernel: Kernel | None = None,
+        ends: Callable[[], Callable[[], bool]] | None = None,
     ) -> None:
         self._crud, self.current, self._load, self.which, self._execute = crud, current, load, shutil.which, execute
         self._models = models
@@ -127,6 +131,8 @@ class UserChatService:
         self._playbook_kernel = playbook_kernel
         self._tools_kernel = tools_kernel
         """Gives a turn hz's tools, the browser and found MCP servers in-process (ADR 0162); None gives none."""
+        self._ends = ends
+        """Asked on the operation's thread: how a turn learns that the process it runs in is about to end."""
         self.questions: QuestionRelay | None = None
         """Asks a turn's question in chat too, when the owner switched that on (ADR 0160); None asks nothing."""
 
@@ -280,7 +286,9 @@ class UserChatService:
         require_no_model_override(runner.model)
         return limits, runner
 
-    def _owner(self, session: str, request: str, *, allow_daemon_origin: bool = False) -> None:
+    def _owner(
+        self, session: str, request: str, *, allow_daemon_origin: bool = False, allow_chat_origin: bool = False
+    ) -> None:
         context = self.current.context()
         if (
             context.authentication not in _HEADS
@@ -295,6 +303,8 @@ class UserChatService:
         allowed_origins = _HEADS
         if allow_daemon_origin:
             allowed_origins = _ANSWERED | frozenset(["daemon"])
+        elif allow_chat_origin:
+            allowed_origins = _ANSWERED
         if (
             len(matches) != 1
             or matches[0].data.get("origin") not in allowed_origins
@@ -388,6 +398,7 @@ class UserChatService:
         from heinzel.modules.heinzel._interactive_turn import InteractiveTurn  # noqa: PLC0415 - model execution only during a turn
 
         emit = self._emitter() if self._emitter is not None else None  # on the operation's thread, for its stream
+        ends = self._ends() if self._ends is not None else lambda: False
         plugin = await asyncio.to_thread(self.plugin_selected, session)
         hooks: list[AbstractCapability[TurnDeps]] = []
         limits = TurnLimits(requests=max_requests, total_tokens=None, output_tokens=None, timeout_seconds=duration)
@@ -457,6 +468,7 @@ class UserChatService:
             capabilities=hooks,
             toolbox=toolbox,
             pace=pace,
+            ends=ends,
         )
         try:
             message = await run
@@ -688,6 +700,17 @@ class UserChatService:
             running=status == "unresolved" and running,
             tools=len(tools_called(events, turn)),
         )
+
+    def stop(self, session: str, request: str) -> UserTurnStop:
+        """Ask the turn that answers `request` to end; it runs in any process and hears of it within a second.
+
+        Raises:
+            HeinzelError: If the caller is not the person who may write here, or the turn belongs to a schedule.
+        """
+        self._owner(session, request, allow_chat_origin=True)
+        origin = str(self.current.context().authentication)
+        stopping = ask_to_stop(self._crud.repository, session, request, origin)
+        return UserTurnStop(session_id=session, request_id=request, stopping=stopping)
 
     def abandon(
         self, session: str, request: str, *, expected_status: Literal["pending", "unresolved"] = "unresolved"

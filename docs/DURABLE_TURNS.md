@@ -51,6 +51,13 @@ and the same call with the same arguments five times in a row ends the work. The
 is no setting. A turn whose access, model or owner changed still ends without an answer, and schedules and drafts keep
 the limits they were approved with.
 
+A person stops a running answer with the button in the place of Send, with Escape, or with `stop-chat-turn`
+(`_turn_stop.py`). The wish is one record in the control journal, so it never waits for the turn's lock and reaches a
+turn in any process; the turn looks for it twice a second. Then it begins nothing new, drops the model request and
+every read, and closes with what was written, marked as stopped. A change that has begun is waited for, 60 seconds at
+most; one that never comes back is named in the answer as unknown and never repeated. Whoever may write in the
+conversation may stop it, an agent may not. A web server that stops or restarts ends its turns the same way.
+
 What such a turn sends stays within bounds too (`_turn_bounds.py`). Above 160 KB of messages every tool result but the
 newest becomes one line at once: what was called, whether it worked and how large its answer was. That beginning then
 stays the same, word for word, until the next such step, so a provider's prompt cache holds in between. A request the

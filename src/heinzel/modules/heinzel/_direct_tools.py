@@ -9,6 +9,7 @@ the person confirms it there with the chat's card.
 
 __lazy_modules__ = [
     "heinzel.modules.heinzel._lazy_mcp",
+    "heinzel.modules.heinzel._turn_stop",
 ]
 
 import contextlib
@@ -30,11 +31,14 @@ from heinzel.kernel import (
     pydantic_ai_tools,
 )
 from heinzel.modules.heinzel._lazy_mcp import ExternalTools
+from heinzel.modules.heinzel._turn_stop import TurnWork
 
 READS: Final = "mcp-stdio"
 """The identity the tool set is built with: the one every chat tool reads with (`kernel/session/_chat_tools.py`)."""
 REFUSED = "Error: "
 """How the policy hands a refusal or a failure to the model (`direct_result`)."""
+ENDING: Final = f"{REFUSED}this turn is ending; nothing was done."
+"""What a call hears that came after the turn was stopped; nobody reads it but the turn's own record."""
 INSTRUCTIONS = (
     "Your tools named mcp__hz__* are hz's own; mcp__hz__ui_browser_* drive your own tabs in the person's browser; "
     "External MCP servers are available through mcp__external__servers, tools, schema and call: list servers, "
@@ -68,15 +72,25 @@ class TurnToolbox:
         with self.sessions.answering(self.actions):
             yield
 
-    def pydantic_tools(self, *, pictures: bool, record: Callable[[int, str, str], None]) -> list[Any]:
+    def pydantic_tools(
+        self, *, pictures: bool, record: Callable[[int, str, str], None], work: TurnWork | None = None
+    ) -> list[Any]:
         """The tools for the turn's agent; `record(call, name, status)` hears requested, then completed or denied.
 
         `call` numbers the turn's direct calls from 1; `name` is the activity name (`activity_name`), never the
         arguments. `pictures` False gives a model that takes text only (the Claude Code subscription) a
-        screenshot's caption.
+        screenshot's caption. `work` is told of every call, so a turn that ends begins none and waits for a change.
         """
+        reads = {name for tool in self.tools if tool.read_only for name in (tool.name, f"mcp__hz__{tool.name}")}
+        watched = work if work is not None else TurnWork()
 
         def observe(name: str, run: Callable[[], object]) -> object:
+            # An external server's tool runs only when it reads; anything else becomes a proposal at once.
+            writes = name not in reads and not name.startswith("mcp__external__")
+            with watched.step(activity_name(name), writes=writes) as wanted:
+                return called(name, run, wanted) if wanted is not None else ENDING
+
+        def called(name: str, run: Callable[[], object], wanted: Callable[[], bool]) -> object:
             shown = activity_name(name)
             with self._lock:  # tools run on worker threads: one number per call
                 self._calls += 1
@@ -86,14 +100,16 @@ class TurnToolbox:
             try:
                 result = run()
             except BaseException:
-                record(call, shown, "failed")  # a bug past the policy: the call still has its end
+                if wanted():
+                    record(call, shown, "failed")  # a bug past the policy: the call still has its end
                 raise
             finally:
                 if self.measure is not None:
                     with contextlib.suppress(Exception):  # observation must never change a tool result or refusal
                         self.measure(name, (time.monotonic() - started) * 1000)
             refused = isinstance(result, str) and result.startswith(REFUSED)
-            record(call, shown, "denied" if refused else "completed")
+            if wanted():
+                record(call, shown, "denied" if refused else "completed")
             return result
 
         tools = pydantic_ai_tools(self.tools, pictures=pictures, observe=observe)

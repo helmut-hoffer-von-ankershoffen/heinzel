@@ -247,7 +247,8 @@ def test_owner_explicitly_sets_aside_uncertain_turn_and_can_continue(make_kernel
     assert "First request" in context
     assert "set aside with an uncertain outcome" in context
     assert "Second request" in context
-    assert "heinzel_abandon_chat_turn" not in {item.name for item in exposed(kernel, "mcp-stdio")}
+    offered = {item.name for item in exposed(kernel, "mcp-stdio")}
+    assert not {"heinzel_abandon_chat_turn", "heinzel_stop_chat_turn"} & offered
 
 
 def _fix_occurrence_time(monkeypatch, now):

@@ -1868,6 +1868,26 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/heinzel/stop-chat-turn": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Stop the answer that is being written; what it has done stays, a change that has begun is finished.
+         * @description Stop the answer that is being written; what it has done stays, a change that has begun is finished.
+         */
+        post: operations["heinzel_stop_chat_turn"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/heinzel/tool-activity": {
         parameters: {
             query?: never;
@@ -20428,6 +20448,27 @@ export interface components {
              */
             tools: number;
         };
+        /**
+         * UserTurnStop
+         * @description Whether the turn heard that it should end; its answer follows with what it has done.
+         */
+        UserTurnStop: {
+            /**
+             * Request Id
+             * @description The accepted request whose answer should stop.
+             */
+            request_id: string;
+            /**
+             * Session Id
+             * @description The authenticated owner's durable agent session.
+             */
+            session_id: string;
+            /**
+             * Stopping
+             * @description The turn is ending now; false when it had already ended.
+             */
+            stopping: boolean;
+        };
         /** ValidationError */
         ValidationError: {
             /** Context */
@@ -21858,6 +21899,19 @@ export interface components {
              */
             session_id: string;
         };
+        /** heinzel_stop_chat_turn_Input */
+        heinzel_stop_chat_turn_Input: {
+            /**
+             * Request Id
+             * @description A stable client request id; reuse it only for an exact retry.
+             */
+            request_id: string;
+            /**
+             * Session Id
+             * @description The stable personal session id returned by new-chat or sessions.
+             */
+            session_id: string;
+        };
         /** org_attention_web_act_Input */
         org_attention_web_act_Input: {
             /**
@@ -22535,6 +22589,7 @@ export type SchemaUserChatAnswer = components['schemas']['UserChatAnswer'];
 export type SchemaUserToolActivity = components['schemas']['UserToolActivity'];
 export type SchemaUserTurnResolution = components['schemas']['UserTurnResolution'];
 export type SchemaUserTurnState = components['schemas']['UserTurnState'];
+export type SchemaUserTurnStop = components['schemas']['UserTurnStop'];
 export type SchemaValidationError = components['schemas']['ValidationError'];
 export type SchemaViewEntry = components['schemas']['ViewEntry'];
 export type SchemaWakeScheduleView = components['schemas']['WakeScheduleView'];
@@ -22594,6 +22649,7 @@ export type SchemaHeinzelSearchAgentConversationsInput = components['schemas']['
 export type SchemaHeinzelSearchConversationInput = components['schemas']['heinzel_search_conversation_Input'];
 export type SchemaHeinzelSetLevelInput = components['schemas']['heinzel_set_level_Input'];
 export type SchemaHeinzelShareDraftLinkInput = components['schemas']['heinzel_share_draft_link_Input'];
+export type SchemaHeinzelStopChatTurnInput = components['schemas']['heinzel_stop_chat_turn_Input'];
 export type SchemaOrgAttentionWebActInput = components['schemas']['org_attention_web_act_Input'];
 export type SchemaOrgCalendarAnswerInput = components['schemas']['org_calendar_answer_Input'];
 export type SchemaOrgCalendarChooseInput = components['schemas']['org_calendar_choose_Input'];
@@ -25551,6 +25607,39 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["SkillSharingPage"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    heinzel_stop_chat_turn: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["heinzel_stop_chat_turn_Input"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["UserTurnStop"];
                 };
             };
             /** @description Validation Error */

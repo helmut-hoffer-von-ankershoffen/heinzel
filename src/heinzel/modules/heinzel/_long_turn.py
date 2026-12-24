@@ -8,6 +8,7 @@ Only a question of authority still ends without an answer: the caller decides, a
 A file of its own, which no published hz has loaded (ADR 0180).
 """
 
+import asyncio
 from collections.abc import Callable, Sequence
 from dataclasses import dataclass, replace
 from typing import Any
@@ -25,9 +26,11 @@ from heinzel.kernel.ai._ai_models import PluginModelError
 from heinzel.modules.heinzel._claude_subscription_model import ClaudeSubscriptionModel
 from heinzel.modules.heinzel._engine import EngineCheckpoint, EngineResult, Outcome, TurnDeps, TurnLimits, run_turn
 from heinzel.modules.heinzel._plugin_turn import TurnNoLongerHoldsError
+from heinzel.modules.heinzel._reply_stream import ReplyStream
 from heinzel.modules.heinzel._turn_bounds import RequestTimedOutError, TurnBounds
 from heinzel.modules.heinzel._turn_pace import TurnPace
-from heinzel.modules.heinzel._turn_words import TurnEnding, reason_of
+from heinzel.modules.heinzel._turn_stop import HALTS, TurnWork
+from heinzel.modules.heinzel._turn_words import Step, TurnEnding, closing_text, reason_of, unknown_text
 
 _PROVIDER = frozenset(
     {
@@ -39,6 +42,10 @@ _PROVIDER = frozenset(
     }
 )
 """What a Claude Code that failed to answer says; every other refusal is about whether the turn may run at all."""
+_UNANSWERED: frozenset[TurnEnding | None] = HALTS.union(("tokens", "provider"))
+"""The endings after which the model gets no request for a closing answer."""
+_LET_GO = 1.0
+"""How long a stopped model request may take to end before the turn closes without it, in seconds."""
 _CLOSING = (
     "This turn ends now because {reason}. No tool can be called any more. Answer the person in `summary`, in plain "
     "words and in the language of the conversation: what is done, what is still open and what you would do next. "
@@ -53,6 +60,8 @@ class LongTurn:
     result: EngineResult | None
     ending: TurnEnding | None = None
     problem: str = ""
+    written: str = ""
+    """What the person had already read of an answer that was stopped in the middle."""
 
     @property
     def outcome(self) -> Outcome | None:
@@ -82,89 +91,153 @@ def _why(result: EngineResult, bounds: TurnBounds, limits: TurnLimits) -> TurnEn
     return "requests" if usage.requests >= limits.requests else "calls"
 
 
-async def run_long_turn(  # noqa: PLR0913 - the engine's own inputs, and the pace
+@dataclass
+class _Saved:
+    """The turn's checkpoints; the last one is all that is left of work that was cut off."""
+
+    sink: Callable[[EngineCheckpoint], None]
+    last: EngineCheckpoint | None = None
+    offset: int = 0
+    closed: bool = False
+
+    def keep(self, item: EngineCheckpoint) -> None:
+        """Save one checkpoint under the turn's next number, unless the turn has its answer already."""
+        if self.closed:
+            return
+        self.last = replace(item, step=item.step + self.offset)
+        self.sink(self.last)
+
+
+async def _ended(task: "asyncio.Task[EngineResult]", work: TurnWork) -> EngineResult | None:
+    """What an ended task leaves: its result, or None when it was cut off.
+
+    Raises:
+        asyncio.CancelledError: If the process gives the turn up from outside.
+    """
+    # A model process that won't end must not hold a stopped turn's answer up; its own deadline ends it.
+    await asyncio.wait({task}, timeout=_LET_GO if work.halted else _LET_GO * 10)
+    if not task.done():
+        return None
+    try:
+        return await task
+    except asyncio.CancelledError:
+        this = asyncio.current_task()
+        if this is not None and this.cancelling():
+            raise
+        return None
+
+
+async def run_long_turn(  # noqa: PLR0913 - the engine's own inputs, the pace and the way to stop
     model: Model,
     deps: TurnDeps,
     prompt: str,
     *,
     instructions: str,
     pace: TurnPace,
+    work: TurnWork,
     limits: TurnLimits,
     checkpoint: Callable[[EngineCheckpoint], None],
     dispatch: Callable[[str, dict[str, JsonValue]], str],
     capabilities: Sequence[AbstractCapability[TurnDeps]],
     tools: Sequence[Tool[Any]],
 ) -> LongTurn:
-    """Run the work, then the closing answer if a bound ended it.
+    """Run the work inside `work.watching`, then the closing answer if a bound ended it.
 
     Raises:
         HeinzelError: If the turn may no longer run, or the AI failed before it answered anything at all.
     """
     bounds = TurnBounds(pace.request_seconds)
     hooks = [bounds, *capabilities]
-    work = limits.model_copy(
+    bounded = limits.model_copy(
         update={
             "requests": max(1, pace.requests - 1),
             "tool_calls": pace.calls,
-            "timeout_seconds": pace.work_seconds,
+            # A backstop: `work` ends the turn in time, and never in the middle of a change that has begun.
+            "timeout_seconds": pace.seconds + pace.write_seconds,
         }
     )
-    saved = 0
-
-    def keep(item: EngineCheckpoint) -> None:
-        nonlocal saved
-        saved = item.step
-        checkpoint(item)
-
-    try:
-        result = await run_turn(
+    saved = _Saved(checkpoint)
+    task = asyncio.create_task(
+        run_turn(
             model,
             deps,
             prompt,
             instructions=instructions,
-            limits=work,
-            checkpoint=keep,
+            limits=bounded,
+            checkpoint=saved.keep,
             dispatch=dispatch,
             capabilities=hooks,
             tools=tools,
         )
-    except HeinzelError as exc:
-        if not _provider_failed(exc) or (bounds.responses == 0 and not isinstance(exc, RequestTimedOutError)):
-            raise
-        return LongTurn(None, "provider", str(exc))
-    if result.outcome is not None and result.status in {"completed", "waiting"}:
-        return LongTurn(result)
-    ending = _why(result, bounds, work)
-    if ending in {"tokens", "provider"}:
-        return LongTurn(None, ending)
-    if isinstance(model, ClaudeSubscriptionModel):
-        model.reopen()
-    bounds.start_closing()
-    offset = saved
+    )
     try:
-        closed = await run_turn(
-            model,
-            deps,
-            _CLOSING.format(reason=reason_of(ending, pace)),
-            instructions=instructions,
-            limits=limits.model_copy(update={"requests": pace.requests, "timeout_seconds": pace.closing_seconds}),
-            checkpoint=lambda item: checkpoint(
-                EngineCheckpoint(
-                    item.step + offset,
-                    item.node,
-                    item.conversation,
-                    item.context_hash,
-                    item.status,
-                    item.outcome,
-                    item.problem,
-                )
-            ),
-            # A call the end cut off is closed as interrupted: the model must not take it for done.
-            conversation=replace(result.conversation, messages=repair_messages(result.conversation.messages)),
-            capabilities=hooks,
+        await work.finish(task, pace.work_seconds, pace.write_seconds)
+        result = await _ended(task, work)
+        if result is not None and result.outcome is not None and result.status in {"completed", "waiting"}:
+            return LongTurn(result)
+        ending = work.ending or ("provider" if result is None else _why(result, bounds, bounded))
+        work.end(ending)
+        if saved.last is None or ending in _UNANSWERED:
+            return LongTurn(None, ending, written=_written(capabilities))
+        if isinstance(model, ClaudeSubscriptionModel):
+            model.reopen()
+        bounds.start_closing()
+        saved.offset = saved.last.step
+        task = asyncio.create_task(
+            run_turn(
+                model,
+                deps,
+                _CLOSING.format(reason=reason_of(ending, pace)),
+                instructions=instructions,
+                limits=limits.model_copy(
+                    update={
+                        "requests": pace.requests,
+                        "tool_calls": pace.calls + 1,
+                        "timeout_seconds": pace.closing_seconds,
+                    }
+                ),
+                checkpoint=saved.keep,
+                # A call the end cut off is closed as interrupted: the model must not take it for done.
+                conversation=replace(
+                    saved.last.conversation, messages=repair_messages(saved.last.conversation.messages)
+                ),
+                capabilities=hooks,
+            )
         )
+        await work.until(task, pace.closing_seconds * 2, lambda: work.halted)
+        if not task.done():
+            task.cancel()
+        closed = await _ended(task, work)
+        outcome = closed if closed is not None and closed.outcome is not None else None
+        # A Stop during the closing answer ends that too, unless it was there already.
+        return LongTurn(outcome, ending if outcome is not None else work.ending or ending)
     except HeinzelError as exc:
         if not _provider_failed(exc):
             raise
-        return LongTurn(None, ending)
-    return LongTurn(closed if closed.outcome is not None else None, ending)
+        if work.ending is not None:  # only its closing answer failed
+            return LongTurn(None, work.ending)
+        if bounds.responses == 0 and not isinstance(exc, RequestTimedOutError):
+            raise
+        return LongTurn(None, "provider", str(exc))
+    finally:
+        saved.closed = True
+        if not task.done():
+            task.cancel()
+
+
+def _written(capabilities: Sequence[AbstractCapability[TurnDeps]]) -> str:
+    """What the person has already seen of an answer that was cut off."""
+    return next((hook.text for hook in capabilities if isinstance(hook, ReplyStream)), "")
+
+
+def answer_text(turn: LongTurn, pace: TurnPace, work: TurnWork, steps: Sequence[Step]) -> str:
+    """The text of the reply: the model's, what it had written when it was stopped, or hz's own.
+
+    A change that began and never came back is named in every one of them.
+    """
+    unknown = unknown_text(work.writing())
+    outcome = turn.outcome
+    text = turn.written if outcome is None else outcome.summary or outcome.question or outcome.report
+    if not text:
+        return closing_text(turn.ending or "provider", pace, steps, turn.problem, unknown)
+    return f"{text}\n\n{unknown}" if unknown else text

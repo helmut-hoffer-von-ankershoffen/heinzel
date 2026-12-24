@@ -47,6 +47,8 @@ unmeasured = 90
 "tests/e2e/view_form_submit_test.py" = 56
 "tests/e2e/web_chat_page_test.py" = 21
 "tests/e2e/web_durable_composer_test.py" = 34
+# No run here has had it yet: 23 s on a Mac of 18 cores, times 85 / 49 (see web_ui_test.py below).
+"tests/e2e/web_long_turn_test.py" = 40
 "tests/e2e/web_one_chat_test.py" = 20
 # 548 s, and 46 for test_after_typing_the_page_stands_where_it_stood_before, which no run here has had yet: 26 s on a Mac
 # of 18 cores, times 85 / 49, what the paired browser below takes here and there.

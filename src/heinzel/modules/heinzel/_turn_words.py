@@ -69,19 +69,32 @@ def _listed(names: Sequence[str]) -> list[str]:
     return [*lines[:_SHOWN], *([f"- and {more} more"] if more > 0 else [])]
 
 
-def closing_text(ending: TurnEnding, pace: "TurnPace", steps: Sequence[Step], problem: str = "") -> str:
-    """The closing answer hz writes itself: the reason, the recorded steps, and how to go on."""
+def unknown_text(names: Sequence[str]) -> str:
+    """The changes a turn began and never heard the end of, said plainly; empty when there are none."""
+    return "\n".join(["I don't know whether this happened:", "", *_listed(names)]) if names else ""
+
+
+def closing_text(
+    ending: TurnEnding, pace: "TurnPace", steps: Sequence[Step], problem: str = "", unknown: str = ""
+) -> str:
+    """The closing answer hz writes itself: the reason, the recorded steps, and how to go on.
+
+    A step without an end is a read that was dropped, or a change that `unknown` names.
+    """
     done = [name for name, status in steps if status == "completed"]
     missed = [name for name, status in steps if status in {"failed", "denied"}]
-    unknown = [name for name, status in steps if status == "requested"]
-    blocks = [f"This turn ended before the work was finished: {reason_of(ending, pace, problem)}."]
+    blocks = [
+        "You stopped this answer."
+        if ending == "stopped"
+        else f"This turn ended before the work was finished: {reason_of(ending, pace, problem)}."
+    ]
     if done:
         blocks.append("\n".join(["Done:", "", *_listed(done)]))
     if missed:
         blocks.append("\n".join(["Asked for, but not done:", "", *_listed(missed)]))
     if unknown:
-        blocks.append("\n".join(["I don't know whether this happened:", "", *_listed(unknown)]))
-    if not steps:
+        blocks.append(unknown)
+    if not done and not missed and not unknown:
         blocks.append("Nothing was done yet.")
     blocks.append('The rest is still open. Say "Go on" to carry on from here.')
     return "\n\n".join(blocks)
