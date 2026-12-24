@@ -10,6 +10,7 @@ import {
   Ellipsis,
   Info,
   ListChecks,
+  type LucideIcon,
   PanelRightClose,
   Plus,
   Search,
@@ -109,6 +110,26 @@ function Menu({
 
 const rowClass =
   "flex min-h-11 w-full items-center gap-2.5 rounded-lg px-2.5 py-1.5 text-left text-ui hover:bg-accent [&_svg]:text-icon";
+
+/** One entry of the header's two menus. */
+function MenuRow({
+  icon: Icon,
+  onClick,
+  pressed,
+  children,
+}: {
+  icon: LucideIcon;
+  onClick: () => void;
+  pressed?: boolean;
+  children: ReactNode;
+}) {
+  return (
+    <button type="button" className={rowClass} aria-pressed={pressed} onClick={onClick}>
+      <Icon aria-hidden className="size-4" />
+      {children}
+    </button>
+  );
+}
 
 export function HeinzelHeader({
   sessionId,
@@ -244,17 +265,15 @@ export function HeinzelHeader({
           ))}
         </ul>
         <hr className="my-1 border-border" />
-        <button
-          type="button"
-          className={rowClass}
+        <MenuRow
+          icon={Plus}
           onClick={() => {
             setSwitchOpen(false);
             navigate(createDraftPath(params));
           }}
         >
-          <Plus aria-hidden className="size-4" />
           {t("oneChat.new")}
-        </button>
+        </MenuRow>
       </Menu>
       <span className="flex-1" />
       {onDiagnostics && (
@@ -294,30 +313,25 @@ export function HeinzelHeader({
           </Button>
         }
       >
-        <button type="button" className={rowClass} aria-pressed={searchOpen} onClick={pick(onSearch)}>
-          <Search aria-hidden className="size-4" />
+        <MenuRow icon={Search} pressed={searchOpen} onClick={pick(onSearch)}>
           {t("oneChat.search")}
-        </button>
+        </MenuRow>
         {onToolLog && (
-          <button type="button" className={rowClass} onClick={pick(onToolLog)}>
-            <ListChecks aria-hidden className="size-4" />
+          <MenuRow icon={ListChecks} onClick={pick(onToolLog)}>
             {t("chat.toolLog")}
-          </button>
+          </MenuRow>
         )}
         {onCheckIn && (
-          <button type="button" className={rowClass} onClick={pick(onCheckIn)}>
-            <BellRing aria-hidden className="size-4" />
+          <MenuRow icon={BellRing} onClick={pick(onCheckIn)}>
             {t("durable.schedule")}
-          </button>
+          </MenuRow>
         )}
-        <button
-          type="button"
-          className={rowClass}
+        <MenuRow
+          icon={Info}
           onClick={pick(() => navigate({ pathname: `/heinzel/${sessionId}`, search: params.toString() }))}
         >
-          <Info aria-hidden className="size-4" />
           {t("oneChat.about", { name })}
-        </button>
+        </MenuRow>
       </Menu>
       <Button
         type="button"
