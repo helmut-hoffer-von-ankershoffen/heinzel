@@ -7680,6 +7680,19 @@
             "title": "Allowed",
             "type": "array"
           },
+          "kept_in": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "When it last went without a step outside hz while nobody was there, in UTC: it had read your data.",
+            "title": "Kept In"
+          },
           "missed": {
             "description": "What it went without while nobody was there, since your last word.",
             "items": {
@@ -7708,7 +7721,8 @@
           "ai",
           "allowed",
           "questions",
-          "missed"
+          "missed",
+          "kept_in"
         ],
         "title": "DataRights",
         "type": "object"

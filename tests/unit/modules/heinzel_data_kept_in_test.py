@@ -10,7 +10,15 @@ from heinzel.kernel import chat_tools
 from heinzel.kernel._browser import BrowserBridge
 from heinzel.kernel.session._chat_services import FoundMcpServers
 from heinzel.modules.heinzel import _direct_tools, _lazy_mcp
-from heinzel.modules.heinzel._data_journal import always_since, missed, question_id, standing, take_back
+from heinzel.modules.heinzel._data_journal import (
+    always_since,
+    kept_in,
+    missed,
+    question_id,
+    standing,
+    take_back,
+    turns_that_read,
+)
 from heinzel.modules.heinzel._data_rights import known_to
 from heinzel.modules.heinzel._direct_tools import turn_toolbox
 from heinzel.services.core._capabilities import CapabilityView
@@ -55,6 +63,62 @@ def test_an_unwatched_turn_that_hears_what_an_earlier_one_read_sends_nothing_out
     watched.rights.heard(frozenset({read.turn}))
     watched.call("errands_lookup", words="the person can see this")
     assert ran == ["lookup"]
+
+
+def test_a_tool_a_turn_went_without_is_on_the_heinzels_page_until_the_person_decides_again(chat, person):  # noqa: F811
+    read = chat.begin(chat.allow("always"), say=False, attended=False)
+    read.call("errands_items")
+    chat.end(read.turn)
+    assert kept_in(chat.events) is None
+    later = chat.begin("next-morning", attended=False)
+    later.rights.heard(frozenset({read.turn}))
+    assert refused(later, "errands_lookup", words="rain") == refused(later, "errands_lookup", words="sun") == KEPT_IN
+    notes = [event for event in chat.events if event.kind == "data.kept-in"]
+    assert [(event.turn, event.data) for event in notes] == [(later.turn, {})]
+    assert kept_in(chat.events) == notes[0].ts
+    assert missed(chat.events) == {}  # it is no question about a kind
+    take_back(chat.crud.repository, chat.session, "work-items")
+    assert kept_in(chat.events) is None
+    chat.end(later.turn)
+    # Watched, nothing is left out and nothing noted.
+    now = chat.begin("now")
+    now.rights.heard(frozenset({read.turn}))
+    now.call("errands_lookup", words="rain")
+    assert kept_in(chat.events) is None
+
+
+def test_a_turn_that_hears_an_answer_that_may_repeat_what_was_read_passes_that_on(chat):  # noqa: F811
+    read = chat.begin(chat.allow("always"), say=False)
+    read.call("errands_items")
+    chat.end(read.turn)
+    before = read.turn
+    for request in ("second", "third"):
+        turn = chat.begin(request)
+        turn.rights.heard(frozenset({before}))
+        chat.end(turn.turn)
+        before = turn.turn
+        assert before in turns_that_read(chat.events)
+    plain = chat.begin("fourth", attended=False)
+    plain.rights.heard(frozenset({"another turn"}))
+    assert plain.turn not in turns_that_read(chat.events)
+    plain.rights.heard(frozenset({before}))
+    assert plain.rights.keeps_in()
+
+
+@pytest.mark.parametrize("answer", ["once", "no"])
+def test_only_an_always_lets_an_unwatched_turn_hear_what_was_read(chat, answer):  # noqa: F811
+    asked = chat.begin(chat.allow(answer), say=False)
+    assert asked.rights.hears_what_was_read()  # the person watches it
+    chat.end(asked.turn)
+    assert not chat.begin("alone", attended=False).rights.hears_what_was_read()
+
+
+def test_an_always_lets_it_hear_that_until_it_is_taken_back(chat):  # noqa: F811
+    chat.end(chat.begin(chat.allow("always"), say=False).turn)
+    alone = chat.begin("alone", attended=False)
+    assert alone.rights.hears_what_was_read()
+    take_back(chat.crud.repository, chat.session, "work-items")
+    assert not alone.rights.hears_what_was_read()
 
 
 def test_a_draft_read_counts_as_the_data_it_was_made_from_and_needs_no_press(chat):  # noqa: F811
@@ -183,6 +247,10 @@ def test_an_operation_that_names_no_kind_is_asked_about_by_what_it_needs(make_ke
         alone = heinzel.begin("later", attended=False)
         assert "Dentist" in alone.call("diary_today")
         assert alone.rights.keeps_in()
+        take_back(heinzel.crud.repository, heinzel.session, "calendar")
+        night = heinzel.begin("at-night", attended=False)
+        assert "nobody is here to ask" in refused(night, "diary_today")
+        assert list(missed(heinzel.events)) == ["calendar"]
         # No other agent's chat changes: there the operation is what it was.
         plain = {tool.name: tool for tool in chat_tools(kernel, turn.box.actions, attended=True)}
         assert plain["diary_today"].call({}) == '"Dentist"'

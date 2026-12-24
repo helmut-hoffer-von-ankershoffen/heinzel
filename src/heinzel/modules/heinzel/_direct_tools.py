@@ -18,7 +18,7 @@ import threading
 import time
 from collections.abc import Callable, Generator, Mapping
 from dataclasses import dataclass, field
-from typing import Any, Final, Literal
+from typing import TYPE_CHECKING, Any, Final, Literal
 
 from heinzel.kernel import (
     ActionGate,
@@ -35,8 +35,11 @@ from heinzel.modules.heinzel._data_rights import known_to
 from heinzel.modules.heinzel._lazy_mcp import ExternalTools
 from heinzel.modules.heinzel._turn_stop import TurnWork
 from heinzel.modules.heinzel._turn_words import activity_name
-from heinzel.services.session._data_guard import DRAFTS
+from heinzel.services.session._data_guard import DRAFTS, kinds_behind
 from heinzel.spec._private_data import DataRights
+
+if TYPE_CHECKING:
+    from heinzel.kernel import ChatTool
 
 READS: Final = "mcp-stdio"
 """The identity the tool set is built with: the one every chat tool reads with (`kernel/session/_chat_tools.py`)."""
@@ -212,6 +215,12 @@ class TurnToolbox:
         return result
 
 
+def _reads_the_person(tool: "ChatTool") -> bool:
+    """Whether the tool needs the person's yes to a kind of their data, or hands over drafts made from it."""
+    record, operation = tool.item.record, tool.item.operation
+    return (record.qualname, operation.name) == DRAFTS or bool(kinds_behind(operation, record.module.lets)[0])
+
+
 def turn_toolbox(
     kernel: Kernel, session: str, owner: str, *, attended: bool, rights: DataRights | None = None
 ) -> TurnToolbox | None:
@@ -234,8 +243,8 @@ def turn_toolbox(
     tools: list[TurnTool] = [
         tool
         for tool in chat_tools(kernel, actions, attended=attended, **known_to(chat_tools, rights))
-        # A turn without rights may answer to somebody else: it reads no draft made from the person's data either.
-        if rights is not None or (tool.item.record.qualname, tool.item.operation.name) != DRAFTS
+        # A turn without rights may answer to somebody else: nothing here may hand it what is the person's own.
+        if rights is not None or not _reads_the_person(tool)
     ]
     external = (
         ExternalTools(kernel, actions, attended=attended, **known_to(ExternalTools, rights))

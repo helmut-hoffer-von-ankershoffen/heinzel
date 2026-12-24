@@ -117,7 +117,7 @@ def mine(service: Tickets) -> list[Ticket]:
   `Field(json_schema_extra={"x-from-setting": "projects"})`, a field of your module's own settings.
 - `contained=True` says that no text of the arguments leaves hz, except a choice from what hz already holds. Say it only
   when that is so: a search term or an address goes out. Without it hz refuses the call in a turn that nobody watches
-  once the Heinzel has read the person's data there or hears an answer in which it did.
+  once the Heinzel has read the person's data there or hears an answer that may repeat it.
 - What a read raises reaches the Heinzel as foreign words, like its result.
 - For the command line, MCP and other agents a kind changes nothing.
 

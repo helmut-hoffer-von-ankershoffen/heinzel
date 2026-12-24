@@ -22,7 +22,14 @@ it("shows each kind it may always read with since when, and takes back the one y
   const { calls, container } = page(
     {},
     {
-      "/api/heinzel/data-rights": () => ({ session_id: sessionId, ai: null, allowed: now, questions: [], missed: [] }),
+      "/api/heinzel/data-rights": () => ({
+        session_id: sessionId,
+        ai: null,
+        allowed: now,
+        questions: [],
+        missed: [],
+        kept_in: null,
+      }),
       "/api/heinzel/take-back-data": () => {
         now = allowed.slice(1);
         return Response.json(null);
@@ -52,6 +59,12 @@ it("says that it may read nothing yet, and what it went without while nobody was
   page({ missed: [{ kind: "mail", at: "2026-03-04T06:00:00Z" }] });
   expect(await screen.findByText(/^Nothing of yours yet\./)).toBeInTheDocument();
   expect(screen.getByText(/: it went without your mail, because nobody was there to ask\.$/)).toBeInTheDocument();
+});
+
+it("says when it left out a tool so that nothing it read gets out", async () => {
+  page({ allowed, kept_in: "2026-03-04T06:00:00Z" });
+  const said = await screen.findByText(/: it left out a web page or another tool, because it had read your data/);
+  expect(said).toHaveTextContent(/^.*Mar.*\d{2}:\d{2}.* and nobody was there\.$/);
 });
 
 it("claims nothing when it can't be read", async () => {

@@ -54,6 +54,8 @@ export const heinzel = {
   "page.dataTakeBackError": "Not taken back. Try again.",
   "page.dataLoadError": "Couldn't load what it may read. Reload to try.",
   "page.dataMissed": "{when}: it went without your {kind}, because nobody was there to ask.",
+  "page.dataKeptIn":
+    "{when}: it left out a web page or another tool, because it had read your data and nobody was there.",
   "page.intelligence": "Intelligence",
   "page.doing": "How it is doing",
   "page.doing.waiting": "Waiting for you",
@@ -230,7 +232,8 @@ export const heinzel = {
   "data.sees.documents": "It then sees the text of the documents you can open. It goes to {ai}.",
   "data.itsAi": "{ai}, its AI",
   "data.someAi": "the AI it uses",
-  "data.alwaysMeans": "Always also covers its scheduled work. You can take it back on the page of {name}.",
+  "data.alwaysMeans":
+    "Always also covers its scheduled work. Once it has read there, it uses nothing that could pass your data on, such as web pages. You can take Always back on the page of {name}.",
   "data.always": "Always",
   "data.once": "This time",
   "data.no": "No",

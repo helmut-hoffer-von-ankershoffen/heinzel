@@ -13,7 +13,7 @@ export function DataSection({ sessionId }: { readonly sessionId: string }) {
   const title = useRef<HTMLHeadingElement>(null);
   const rights = useDataRights(sessionId);
   const back = useTakeBackData(sessionId);
-  const { allowed = [], missed = [] } = rights.data ?? {};
+  const { allowed = [], missed = [], kept_in: keptIn } = rights.data ?? {};
   return (
     <section aria-labelledby={heading} className="flex flex-col gap-2">
       <h2 id={heading} ref={title} tabIndex={-1} className="text-base font-semibold outline-none">
@@ -52,6 +52,7 @@ export function DataSection({ sessionId }: { readonly sessionId: string }) {
           {t("page.dataMissed", { when: when(at) ?? "", kind: t(`data.kind.${kind}`) })}
         </p>
       ))}
+      {keptIn && <p className="text-sm text-warn">{t("page.dataKeptIn", { when: when(keptIn) ?? "" })}</p>}
       {back.isSuccess && (
         <p role="status" className="text-sm text-muted-foreground">
           {t("page.dataTakenBack")}

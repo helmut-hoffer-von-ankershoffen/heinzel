@@ -11,11 +11,13 @@ from typing import Final
 
 from heinzel.services.core._capabilities import CapabilityView
 from heinzel.services.core._logging import get_logger, log_event
+from heinzel.spec._basic_lets import Let
 from heinzel.spec._capability_types import CAPABILITIES, Requirement
 from heinzel.spec._chat_tool_contracts import RESULT_LIMIT, ChatToolError
 from heinzel.spec._errors import HeinzelError
 from heinzel.spec._kernel_view import KernelView
-from heinzel.spec._private_data import DataKind, DataRights
+from heinzel.spec._lets import OperationLet, RequirementLet
+from heinzel.spec._private_data import DataKind, DataRights, kinds_of
 from heinzel.spec._text import clean_text, redact_emails
 from heinzel.spec._untrusted import framed
 
@@ -40,8 +42,19 @@ def keep_in(rights: DataRights | None, *, contained: bool) -> None:
         ChatToolError: If it could: also when hz can't tell, because the tool says nothing about itself.
     """
     if rights is not None and not contained and rights.keeps_in():
+        rights.note_kept_in()
         log_event(log, "heinzel.data.kept_in", outcome="skipped", reason="nobody watches")
         raise ChatToolError(KEPT_IN)
+
+
+def kinds_behind(operation: OperationLet, lets: Iterable[Let]) -> tuple[tuple[DataKind, ...], tuple[Requirement, ...]]:
+    """The kinds of data `operation` needs the person's yes for, and what it reads them with.
+
+    `lets` are its module's: what a whole module requires counts for each of its operations.
+    """
+    whole = (let.requirement for let in lets if isinstance(let, RequirementLet))
+    requires = (*operation.requires, *whole)
+    return kinds_of(operation, requires), requires
 
 
 def _unconnected(kernel: KernelView, requirements: Iterable[Requirement]) -> str | None:
@@ -115,4 +128,4 @@ def _failed(kind: str, exc: Exception) -> None:
     log_event(log, "heinzel.data.read", level=level, kind=kind, outcome="error", error_type=type(exc).__name__)
 
 
-__all__ = ["DRAFTS", "KEPT_IN", "TAKEN_BACK", "keep_in", "read_data"]
+__all__ = ["DRAFTS", "KEPT_IN", "TAKEN_BACK", "keep_in", "kinds_behind", "read_data"]

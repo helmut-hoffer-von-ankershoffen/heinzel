@@ -24,7 +24,7 @@ from heinzel.modules.heinzel._session_crud import SessionCrud, is_retired
 from heinzel.modules.heinzel._session_models import MessageRequest
 from heinzel.modules.heinzel._session_protocol import SessionRepository
 from heinzel.modules.heinzel._turn_activity import interactive_turn_id
-from heinzel.spec._private_data import DATA_KINDS, DataKind
+from heinzel.spec._private_data import DATA_KINDS, DataKind, DataRead
 
 if TYPE_CHECKING:
     from pydantic import JsonValue
@@ -38,7 +38,9 @@ TAKEN_BACK: Final = "data.taken-back"
 MISSED: Final = "data.missed"
 """A turn nobody watched wanted to read a kind and had no Always for it; it asked nothing."""
 READ: Final = "data.read"
-"""A turn read a kind, or a draft made from such data: from here on its answer may repeat it."""
+"""A turn read a kind, or a draft made from such data, or heard an answer that may repeat it: so may its own."""
+KEPT_IN: Final = "data.kept-in"
+"""A turn nobody watched went without a tool, for what it had read could have gone out with the call."""
 RETIRED: Final = "heinzel.retired"
 
 Answer = Literal["always", "once", "no"]
@@ -72,11 +74,11 @@ def follow_up_id(turn: str) -> str:
 
 
 def turns_that_read(events: Iterable[SessionEvent]) -> frozenset[str]:
-    """The turns that read something of the person's data, so that their answers may repeat it."""
+    """The turns whose answers may repeat something of the person's data: they read it, or heard such an answer."""
     return frozenset(event.turn for event in events if event.kind == READ and event.turn)
 
 
-def note_read(repository: SessionRepository, session: str, turn: str, what: DataKind | Literal["drafts"]) -> None:
+def note_read(repository: SessionRepository, session: str, turn: str, what: DataRead) -> None:
     """Record that `turn` has read `what`; the same call again changes nothing."""
     with repository.control_writer(session) as writer:
         writer.append(READ, key=f"data-read-{_digest(f'{turn}:{what}')}", turn=turn, data={"kind": what})
@@ -178,6 +180,23 @@ def missed(events: Iterable[SessionEvent]) -> dict[DataKind, datetime]:
         elif event.kind in {ANSWERED, TAKEN_BACK}:
             last.pop(kind, None)
     return last
+
+
+def kept_in(events: Iterable[SessionEvent]) -> datetime | None:
+    """When an unwatched turn last went without a tool to keep in what was read, since the person last decided."""
+    last: datetime | None = None
+    for event in events:
+        if event.kind == KEPT_IN:
+            last = event.ts
+        elif event.kind in {ANSWERED, TAKEN_BACK}:
+            last = None
+    return last
+
+
+def note_kept_in(repository: SessionRepository, session: str, turn: str) -> None:
+    """Record that `turn` went without a tool; the same call again changes nothing."""
+    with repository.control_writer(session) as writer:
+        writer.append(KEPT_IN, key=f"data-kept-in-{_digest(turn)}", turn=turn)
 
 
 def note(repository: SessionRepository, session: str, turn: str, kind: DataKind, what: str) -> None:

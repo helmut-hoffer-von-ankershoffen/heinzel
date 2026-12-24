@@ -47,7 +47,7 @@ from heinzel.services.session._chat_writes import (
     write_log,
     write_policy,
 )
-from heinzel.services.session._data_guard import DRAFTS, keep_in, read_data
+from heinzel.services.session._data_guard import DRAFTS, keep_in, kinds_behind, read_data
 from heinzel.services.session._presence_marks import mark_authenticated_presence
 from heinzel.services.session._settled import settled
 from heinzel.spec._agent_models import ChatToolSet, ToolProfile
@@ -73,8 +73,7 @@ from heinzel.spec._chat_tool_contracts import (
 from heinzel.spec._errors import HeinzelError, PersonOnlyError
 from heinzel.spec._head_exposure import command_words
 from heinzel.spec._kernel_view import KernelView
-from heinzel.spec._lets import RequirementLet
-from heinzel.spec._private_data import DataKind, DataRights, contained, data_of, kinds_of
+from heinzel.spec._private_data import DataKind, DataRights, contained, data_of
 from heinzel.spec._session_contracts import ActionGate, ProposedCall
 from heinzel.spec._text import clean_text, redact_emails
 from heinzel.spec._unseen import without_unseen
@@ -168,9 +167,7 @@ class ChatTool:
         """The kinds of the person's data a turn with rights is asked about, and the capabilities behind them."""
         if self.rights is None:
             return (), ()
-        own = (let.requirement for let in self.item.record.module.lets if isinstance(let, RequirementLet))
-        requires = (*self.item.operation.requires, *own)
-        return kinds_of(self.item.operation, requires), requires
+        return kinds_behind(self.item.operation, self.item.record.module.lets)
 
     def schema(self) -> dict[str, Any]:
         """The JSON Schema of the tool's arguments."""

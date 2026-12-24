@@ -20,7 +20,7 @@ from pydantic import Field
 from heinzel import CurrentUser, HeinzelError, Module, clean_text
 from heinzel.kernel import PRIVATE_WRITE
 from heinzel.kernel.ai._agent_writes import caller_or_none
-from heinzel.modules.heinzel._data_journal import always_since, missed, press, questions, take_back
+from heinzel.modules.heinzel._data_journal import always_since, kept_in, missed, press, questions, take_back
 from heinzel.modules.heinzel._session_crud import SessionCrud
 from heinzel.modules.heinzel._session_models import RequestId, SessionId
 from heinzel.modules.heinzel._user_chat import UserChatService
@@ -63,6 +63,9 @@ class DataRights(BaseModel):
     allowed: list[DataRight] = Field(description="What it may always read, until you take it back.")
     questions: list[DataQuestion] = Field(description="What it asks you now, in the chat.")
     missed: list[DataMissed] = Field(description="What it went without while nobody was there, since your last word.")
+    kept_in: datetime | None = Field(
+        description="When it last went without a step outside hz while nobody was there, in UTC: it had read your data."
+    )
 
 
 class DataAnswered(BaseModel):
@@ -128,6 +131,7 @@ def register_data_operations(module: Module) -> None:
             allowed=[DataRight(kind=kind, since=since) for kind, since in always_since(events).items()],
             questions=[DataQuestion(id=question.id, kind=question.kind) for question in questions(events)],
             missed=[DataMissed(kind=kind, at=at) for kind, at in missed(events).items()],
+            kept_in=kept_in(events),
         )
 
     @module.operation(private=True, read_only=False, heads={"web"}, audience="everyday", agents="never")

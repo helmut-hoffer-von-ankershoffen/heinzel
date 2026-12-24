@@ -38,7 +38,9 @@ describe("the question", () => {
     const { container } = show({ questions: [{ ...items, kind }] });
     const card = await screen.findByRole("region", { name: `Pip wants to read your ${named}.` });
     expect(card).toHaveAccessibleDescription(`${sees} Claude Code, its AI.`);
-    expect(card).toHaveTextContent("Always also covers its scheduled work. You can take it back on the page of Pip.");
+    expect(card).toHaveTextContent(
+      "Always also covers its scheduled work. Once it has read there, it uses nothing that could pass your data on, such as web pages. You can take Always back on the page of Pip.",
+    );
     expect(card).not.toHaveTextContent(items.id);
     await expectAccessible(container);
   });

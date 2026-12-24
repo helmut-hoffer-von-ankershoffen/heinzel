@@ -12,7 +12,7 @@ __lazy_modules__ = [
 import contextlib
 import json
 from collections import Counter
-from collections.abc import Iterable
+from collections.abc import Iterable, Mapping
 from dataclasses import dataclass
 from itertools import batched
 from typing import TYPE_CHECKING, Any, Self
@@ -34,6 +34,10 @@ _MOST_READ = 96_000
 """How many bytes of older conversation one summary reads at most; the newest of it, when there is more."""
 _MOST_TOOLS = 40
 """How many different tools of an unfinished answer the next turn is told of."""
+_UNTOLD: Mapping[str, Any] = {
+    "role": "system",
+    "text": "Your answer here is left out: it may repeat the person's own data, which this turn may not read.",
+}
 
 
 def messages_before(events: list[SessionEvent], accepted: SessionEvent, owner: str) -> list[SessionEvent]:
@@ -162,7 +166,7 @@ class Told:
     entries: list[dict[str, Any]]
     summary: Summary | None = None
     left_out: bool = False
-    """Whether messages that are in no summary did not fit."""
+    """Whether messages that are in no summary did not fit, and a summary may tell all of them."""
     turns: frozenset[str] = frozenset()
     """The turns whose answers are among the entries."""
 
@@ -194,14 +198,19 @@ def newest_that_fit(  # noqa: PLR0913, PLR0917 - one conversation and its bound
     earlier: list[SessionEvent],
     room: int,
     summary: Summary | None = None,
+    untold: frozenset[str] = frozenset(),
 ) -> Told:
-    """The newest of the earlier messages that fit into `room` bytes of JSON, oldest first, after the `summary`."""
+    """The newest of the earlier messages that fit into `room` bytes of JSON, oldest first, after the `summary`.
+
+    Where the answer of an `untold` turn stood it says so.
+    """
     history: list[dict[str, Any]] = []
     held: list[SessionEvent] = []
     remaining = room - (_size(summary.entry()) if summary is not None else 0)
     omitted = left_out = False
     for previous_event in reversed(_after(earlier, summary)):
-        entry = _entry(crud, session_id, events, previous_event)
+        answer_untold = previous_event.kind == "message.replied" and previous_event.key in untold
+        entry = dict(_UNTOLD) if answer_untold else _entry(crud, session_id, events, previous_event)
         if entry is None:
             omitted = True
             continue
@@ -210,13 +219,14 @@ def newest_that_fit(  # noqa: PLR0913, PLR0917 - one conversation and its bound
             omitted = left_out = True
             break
         history.insert(0, entry)
-        held.append(previous_event)
+        if not answer_untold:
+            held.append(previous_event)
         remaining -= size
     if omitted:
         history.insert(0, {"role": "system", "text": "Some earlier conversation is omitted from this turn."})
     if summary is not None:
         history.insert(0, summary.entry())
-    return Told(history, summary, left_out, answered(held))
+    return Told(history, summary, left_out and not untold, answered(held))
 
 
 def older_part(  # noqa: PLR0913, PLR0917 - one conversation and its bound

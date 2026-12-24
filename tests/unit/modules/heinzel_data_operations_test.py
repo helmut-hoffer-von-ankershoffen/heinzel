@@ -1,12 +1,14 @@
 """Who may answer a Heinzel's question about private data, and what the app hears about it (ADR 0193)."""
 
+from datetime import datetime
+
 import pytest
 
 from heinzel import CallIdentity, CurrentUser, HeinzelError, Principal
 from heinzel.kernel._exposure import exposed
 from heinzel.kernel._lets import OperationLet
 from heinzel.kernel.ai._agent_writes import Caller, calling
-from heinzel.modules.heinzel._data_journal import ASKED, MISSED, note, question_id
+from heinzel.modules.heinzel._data_journal import ASKED, MISSED, note, note_kept_in, question_id
 from heinzel.modules.heinzel._session_crud import SessionCrud
 from heinzel.modules.heinzel._session_models import MessageRequest
 from heinzel.modules.heinzel._turn_activity import interactive_turn_id
@@ -123,3 +125,10 @@ def test_what_an_unwatched_turn_went_without_is_told(kernel, user, session):
     with user.local("cli"):
         note(kernel.resolve(SessionCrud).repository, session, "interactive-alone", "calendar", MISSED)
     assert [entry.kind for entry in rights(kernel, user, session).missed] == ["calendar"]
+
+
+def test_a_step_an_unwatched_turn_left_out_is_told_with_its_time(kernel, user, session):
+    assert rights(kernel, user, session).kept_in is None
+    with user.local("cli"):
+        note_kept_in(kernel.resolve(SessionCrud).repository, session, "interactive-alone")
+    assert isinstance(rights(kernel, user, session).kept_in, datetime)

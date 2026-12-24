@@ -43,13 +43,14 @@ text can imitate.
 1. **An operation names its kind.** `@module.operation(private=True, data="work-items")`; the kinds are `work-items`,
    `mail`, `calendar` and `documents`. A private operation without it stays as private as today, also a plugin's. The
    name is the plugin's word, so hz bounds it: one that asks for the capability `tracker`, `mail`, `calendar` or
-   `documents` can only name that capability's kind. One that names none is treated in a Heinzel's turn by what it asks
+   `documents`, itself or through its module, can only name that capability's kind. One that names none is treated in a Heinzel's turn by what it asks
    for, and the conformance kit (ADR 0159) warns its author. A new kind is a change of this record.
 2. **It is offered to the owner's Heinzel only**: in the turn that runs inside hz, for the installation's owner. For the
    command line, MCP, the tool pipe, other agents, plugins and a chat without a Heinzel a kind changes nothing: what
    they could call they still can, what was private stays private. A turn whose answer leaves hz, such as the draft a
-   published workflow writes into a document, has no rights either and is not told what was read before: only a chat
-   answer, an answer from the connected chat and an approved schedule can read.
+   published workflow writes into a document, has no rights either: it is offered no operation that has a kind, whatever
+   it names itself, and is told no exchange whose answer may repeat what was read. Only a chat answer, an answer from
+   the connected chat and an approved schedule can read.
 3. **The first read asks.** hz looks up the right before the operation runs. Without one nothing is read, the question
    is written into the conversation's journal, and the model hears only that the person is being asked. A missing
    connector is said before the question, for it is no secret and a yes would be wasted.
@@ -75,8 +76,13 @@ text can imitate.
    - Nobody sees the tab there and nobody can press Stop. So once something of a kind was read, every tool that could
      carry the model's words out of hz is refused for the rest of that turn, with a plain sentence: opening an address,
      typing into a page, a tool of a found server, a search in a connected service.
-   - The journal keeps which turn read which kind. The same holds from its start for a turn that nobody watches while
-     its history holds an answer of a turn that read something, watched or not; a summary counts for all it sums up.
+   - The journal keeps which turn read which kind, and which one heard such an answer: its own may repeat it, so the mark
+     passes on with every answer. The same holds from its start for a turn that nobody watches while its history holds
+     a marked answer, of a watched turn or not; a summary counts for all it sums up.
+   - While no *Always* holds, a turn that nobody watches can read nothing. It is then told the person's words but no marked
+     answer and no summary that may repeat one, and keeps its tools: one *This time* does not stop a schedule's look-ups.
+   - A tool such a turn went without for this rule is noted on the Heinzel's page as well, until the person decides
+     again. The card and the guide say the rule in one sentence.
    - One of hz's saved drafts was made from such data, so reading one counts as having read. It needs no press.
    - When its answer ends with a question to the person, that question still goes to their own connected chat (ADR 0160)
      and as a notice to their own devices, like every other; to nobody else.
@@ -91,8 +97,9 @@ text can imitate.
     declaration, or takes one of its own where that only describes the command line; command, ids and operation names
     are in the details.
     - Every argument is there, an empty one as "empty" and null as "nothing", in a look that no value has.
-    - Characters nobody sees are taken out once, when the change is proposed, also in nested values; an emoji keeps what
-      joins it. A found server gets its arguments unchanged, so there the card writes such a character out.
+    - Characters nobody sees are taken out once, when the change is proposed, also in nested values, and so are blanks at
+      a line's end; an emoji keeps what joins it. A found server gets its arguments unchanged, so there the card writes
+      such a character out. A list says how many entries it has, so that no text with line breaks passes for one.
     - What the person's settings decide is settled and shown when it is proposed, such as the project of a new work
       item. A setting changed in between sends it nowhere else.
 11. **What was read is data.** The model gets it in the frame for foreign text, like a found server's answer (ADR 0146),
@@ -111,9 +118,10 @@ text can imitate.
   (ADR 0162). In a turn the person watches, the kinds, the visible tab and Stop limit that; they do not prevent it.
 - Bad: the rule for a turn that nobody watches also stops harmless steps: the weather at the place of a meeting has to
   be looked up before the calendar is read, or not at all. A recurring task that reads and looks something up on the web
-  can do both only in its first run, for the next one hears the answer.
-- Bad: the rule follows the answers of turns that read, not every later sentence. Once such an answer has left the
-  history, one that repeated a part of it counts as any other.
+  can do both only in its first run, for the next one hears the answer. Two Heinzels, one for each, can.
+- Bad: hz can't tell whether an answer repeats what was read, so after the first read every answer that heard one before
+  it counts as if it did. A published draft and a schedule without an *Always* are told none of them, only what the
+  Heinzel answered before; the schedule still hears what the person wrote.
 - Bad: what was read goes to the provider of the AI and stays in the conversation's private record, as every tool
   result does.
 - Bad: a plugin's page is trusted code in the app (ADR 0186) and could press for the person; so could an agent with a
@@ -124,8 +132,8 @@ text can imitate.
 
 Unit and integration tests hold each statement and fail without its code: the paths that must not answer, the turn a yes
 is valid in, a right taken back in the middle of a read, the unwatched turn that may not ask and, after a read, may not
-send, also in a later run and through a tool that says nothing about itself, and the published draft that holds nothing
-of what was read. One table compares what the card shows with what the operation and a found server get. A test refuses
+send, also many answers later and through a tool that says nothing about itself, the schedule that goes on after one
+*This time*, and the published draft that holds nothing of what was read or repeated. One table compares what the card shows with what the operation and a found server get. A test refuses
 a core operation that reads one of the four capabilities for agents and names no kind, another a card's sentence that
 does not say what the press does, and a browser journey walks through No, This time, Always and taking it back.
 

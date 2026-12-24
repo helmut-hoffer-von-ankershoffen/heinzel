@@ -490,8 +490,7 @@ class UserChatService:
             toolbox=toolbox,
             pace=pace,
             work=TurnWork(ends, step_teller(emit, self.titles, turn)),
-            heard=rights.heard if rights is not None else None,
-            goes_out=rights is None,
+            rights=rights,
         )
         if self.questions is not None and any(
             e.kind == QUESTION_ASKED and e.key == f"question-{turn}"

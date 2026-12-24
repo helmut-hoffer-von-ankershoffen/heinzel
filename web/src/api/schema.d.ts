@@ -9910,6 +9910,11 @@ export interface components {
              */
             allowed: components["schemas"]["DataRight"][];
             /**
+             * Kept In
+             * @description When it last went without a step outside hz while nobody was there, in UTC: it had read your data.
+             */
+            kept_in: string | null;
+            /**
              * Missed
              * @description What it went without while nobody was there, since your last word.
              */

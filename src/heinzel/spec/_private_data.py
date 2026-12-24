@@ -15,6 +15,8 @@ from typing import Final, Literal, Protocol, cast, get_args
 DataKind = Literal["work-items", "mail", "calendar", "documents"]
 """A kind of the person's data, as one question asks about it."""
 DATA_KINDS: Final[tuple[DataKind, ...]] = get_args(DataKind)
+DataRead = DataKind | Literal["drafts", "heard"]
+"""What lets a turn's answer repeat such data: it read a kind or a draft made from it, or it heard such an answer."""
 KIND_OF_CAPABILITY: Final[Mapping[str, DataKind]] = MappingProxyType(
     {"tracker": "work-items", "mail": "mail", "calendar": "calendar", "documents": "documents"}
 )
@@ -40,12 +42,16 @@ class DataRights(Protocol):
         """Whether the right to read `kind` still holds; asked again before a result is handed over."""
         ...
 
-    def note_read(self, what: DataKind | Literal["drafts"]) -> None:
-        """Remember that the turn has read `what`: a kind, or a draft that was made from such data."""
+    def note_read(self, what: DataRead) -> None:
+        """Remember what lets the turn's answer repeat the person's data."""
         ...
 
     def keeps_in(self) -> bool:
         """Whether nothing may leave hz any more: nobody watches this turn, and it or its history read such data."""
+        ...
+
+    def note_kept_in(self) -> None:
+        """Remember for the person that the turn went without a tool for that reason."""
         ...
 
 
@@ -90,6 +96,7 @@ __all__ = [
     "DATA_KINDS",
     "KIND_OF_CAPABILITY",
     "DataKind",
+    "DataRead",
     "DataRights",
     "contained",
     "data_of",

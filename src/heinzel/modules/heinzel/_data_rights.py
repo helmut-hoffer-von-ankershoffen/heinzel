@@ -11,7 +11,7 @@ __lazy_modules__ = ["heinzel.modules.heinzel._data_journal"]
 import threading
 from collections.abc import Callable
 from inspect import signature
-from typing import Any, Final, Literal
+from typing import Any, Final
 
 from heinzel import CurrentUser, SessionEvent
 from heinzel.modules.heinzel._data_journal import (
@@ -19,14 +19,16 @@ from heinzel.modules.heinzel._data_journal import (
     MISSED,
     WORDS,
     Standing,
+    always_since,
     note,
+    note_kept_in,
     note_read,
     questions,
     standing,
     turns_that_read,
 )
 from heinzel.modules.heinzel._session_protocol import SessionRepository
-from heinzel.spec._private_data import DataKind, DataRights
+from heinzel.spec._private_data import DataKind, DataRead, DataRights
 
 READS: Final = "mcp-stdio"
 """The identity the journal is read with: the one every chat tool reads with. It can't press an answer."""
@@ -111,20 +113,31 @@ class TurnDataRights:
             "ask you about it in the chat to decide."
         )
 
-    def note_read(self, what: DataKind | Literal["drafts"]) -> None:
-        """Remember that this turn has read `what`, also for the turns that will hear its answer."""
+    def note_read(self, what: DataRead) -> None:
+        """Remember that the turn's answer may repeat the person's data, also for the turns that will hear it."""
         with self._lock:
             self._has_read = True
         with self._current.local_read(READS):
             note_read(self._repository, self._session, self._turn, what)
 
+    def hears_what_was_read(self) -> bool:
+        """Whether answers that may repeat the person's data are in the turn's history.
+
+        A turn that nobody watches and no Always covers can read nothing: it goes without them and keeps its look-ups.
+        """
+        return self._attended or bool(always_since(self._events()))
+
     def heard(self, turns: frozenset[str]) -> None:
-        """Remember that the turn's history holds the answers of `turns`: one that has read may repeat what it read."""
+        """Remember when one of the answers in the turn's history may repeat such data: then so may its own."""
         if turns & turns_that_read(self._events()):
-            with self._lock:
-                self._has_read = True
+            self.note_read("heard")
 
     def keeps_in(self) -> bool:
         """Whether nothing of the model's words may leave hz any more in this turn."""
         with self._lock:
             return self._has_read and not self._attended
+
+    def note_kept_in(self) -> None:
+        """Leave a note for the Heinzel's page: nobody was there to hear why the turn went without a tool."""
+        with self._current.local_read(READS):
+            note_kept_in(self._repository, self._session, self._turn)

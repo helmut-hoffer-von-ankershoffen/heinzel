@@ -198,7 +198,10 @@ This queues your message. A queued receipt means it arrived, not that the Heinze
 Ask your own Heinzel what is open for you, or tell it to file a bug. Before it reads your work items, calendar or
 documents for the first time, a card in the app's chat asks you: *Always*, *This time* or *No*. It says what the Heinzel
 then sees and which AI gets the text. Only your press on the card counts, never a sentence in the chat, and without it
-nothing is read. A Heinzel that works on a schedule reads what *Always* covers and says what it had to leave out.
+nothing is read. A Heinzel that works on a schedule reads what *Always* covers and says what it had to leave out. Once
+it has read there, it uses nothing that could pass your data on, such as web pages, and its page tells you when it left
+such a step out. Without an *Always*, its scheduled work is told no answer that may repeat your data and goes on as
+before.
 
 A yes to read covers no change: a work item is filed only when you press *Do it* on the card that shows its full text.
 
