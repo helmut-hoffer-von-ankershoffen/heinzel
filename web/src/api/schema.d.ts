@@ -7085,7 +7085,7 @@ export interface components {
             bound: string | null;
             /**
              * How
-             * @description How it got its adapter: `configured`, `automatic` (the only one installed), the core's `default`, `off` or `unbound` (ADR 0055).
+             * @description How it got its adapter: `configured`, `automatic` (the only one that need not be chosen), the core's `default`, `off` or `unbound` (ADR 0055).
              * @default unbound
              * @enum {string}
              */

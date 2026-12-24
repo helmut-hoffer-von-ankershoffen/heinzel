@@ -21,8 +21,8 @@ class CapabilityInfo(BaseModel):
     multiple: bool = Field(default=False, description="Whether several adapters may serve it at once (ADR 0161).")
     how: How = Field(
         default="unbound",
-        description="How it got its adapter: `configured`, `automatic` (the only one installed), the core's "
-        "`default`, `off` or `unbound` (ADR 0055).",
+        description="How it got its adapter: `configured`, `automatic` (the only one that need not be chosen), the "
+        "core's `default`, `off` or `unbound` (ADR 0055).",
     )
 
 
