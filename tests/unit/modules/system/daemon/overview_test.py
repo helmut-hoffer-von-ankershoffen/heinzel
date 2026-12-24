@@ -32,7 +32,7 @@ def test_loaded_timer_distinguishes_idle_tick_and_pause(tmp_path: Path, monkeypa
     assert 0 < run.call_args.kwargs["deadline"] - time.monotonic() <= 0.2
     assert set(run.call_args.kwargs["env"]) == {"PATH", "LANG", "XDG_RUNTIME_DIR"}
     (tmp_path / "paused").touch()
-    assert _overview.observe(tmp_path, tmp_path, "linux").detail == "scheduler loaded; jobs paused"
+    assert _overview.observe(tmp_path, tmp_path, "linux").detail == "scheduler loaded; jobs and reminders paused"
 
 
 def test_manager_timeout_is_unknown_and_inactive_is_stopped(tmp_path: Path, monkeypatch: pytest.MonkeyPatch):

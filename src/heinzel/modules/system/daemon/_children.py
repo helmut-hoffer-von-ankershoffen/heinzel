@@ -2,6 +2,7 @@
 
 __lazy_modules__ = [
     "heinzel.modules.system.daemon",
+    "heinzel.modules.system.daemon._process_use",
 ]
 
 import contextlib
@@ -18,13 +19,14 @@ from typing import IO, TYPE_CHECKING, cast
 
 from heinzel.kernel._logging import log_event
 from heinzel.modules.system.daemon import _nothing_due, _run_receipts
+from heinzel.modules.system.daemon._process_use import Waited, process_use
 from heinzel.services.core._error_kind import broke
 from heinzel.services.core._job_start import VARIABLE, JobStart
 
 if TYPE_CHECKING:
     from psutil import Process
 
-    from heinzel.modules.system.daemon._scheduler import Child
+    from heinzel.modules.system.daemon._child import Child
 
 logger = logging.getLogger(__name__)
 _SAID: set[Path] = set()
@@ -45,6 +47,8 @@ class ProcessChild:
         self._tree: list[Process] | None = None
         self._known: list[Process] | None = None
         self._used: float | None = None
+        self._waits: dict[int, tuple[Waited, float]] = {}
+        self._waited: float | None = None
         self._polling = False
 
     @property
@@ -116,7 +120,7 @@ class ProcessChild:
         return total
 
     def rss_mb(self) -> float | None:
-        """Resident memory of the child and its descendants."""
+        """Memory the child and its descendants hold, wherever it is."""
         import psutil  # noqa: PLC0415 - only the resident service measures children
 
         try:
@@ -126,7 +130,10 @@ class ProcessChild:
         return self.known_mb()
 
     def known_mb(self) -> float:
-        """Resident memory of the child and the descendants the last look found; an ended one counts nothing."""
+        """Memory of the child and the descendants the last look found; an ended one counts nothing.
+
+        What left RAM for want of space counts too (`_process_use`), or a job that grew and then sits still is missed.
+        """
         import psutil  # noqa: PLC0415 - only the resident service measures children
 
         total = 0
@@ -134,8 +141,23 @@ class ProcessChild:
             self._known = self._known or [psutil.Process(self._process.pid)]
         for process in self._known or ():
             with contextlib.suppress(psutil.Error):
-                total += process.memory_info().rss
+                use = process_use(process.pid)
+                total += use.memory if use is not None else process.memory_info().rss
         return total / 1_000_000
+
+    def waited_seconds(self) -> float | None:
+        """How long the child and the descendants the last look found waited for a processor, added up since the start.
+
+        One that ended keeps what the last call counted for it. None while the system doesn't say.
+        """
+        for pid in {self._process.pid, *(process.pid for process in self._known or ())}:
+            process, before = self._waits.get(pid, (Waited(), 0.0))
+            use = process_use(pid)
+            total = process.look(use, time.monotonic()) if use is not None else None
+            if total is not None:
+                self._waited = (self._waited or 0.0) + max(0.0, total - before)
+                self._waits[pid] = process, total
+        return self._waited
 
     def _look(self, *, again: bool) -> "list[Process]":
         """The child and its descendants; the CPU time takes the ones its memory was just read from.
