@@ -61,7 +61,7 @@ if update and os.path.exists("listener.port"):
         port = listener.read().strip()
     print(f"http://127.0.0.1:{port}/#token=" + ("y" * 43 if updated else token))
     exit(0)
-if mode in {"backoff", "renew"} and os.path.exists("listener.port"):
+if mode in {"backoff", "renew", "follow"} and os.path.exists("listener.port"):
     # A later explicit attach supplies a new launch token for the existing listener.
     with open("listener.port") as listener:
         port = listener.read().strip()
@@ -72,9 +72,16 @@ if mode in {"backoff", "renew"} and os.path.exists("listener.port"):
 
 answered = []
 class Handler(BaseHTTPRequestHandler):
+    def do_POST(self):
+        self.do_GET()
+
     def do_GET(self):
         now = update and os.path.exists("updated")  # another process of the service, with a session of its own
-        accepted = "y" * 43 if now or (mode in {"backoff", "renew"} and os.path.exists("rotation")) else token
+        rotated = mode in {"backoff", "renew", "follow"} and os.path.exists("rotation")
+        accepted = "y" * 43 if now or rotated else token
+        if "/update-status" in self.path:
+            with open("asked", "a") as record:
+                record.write(f"{self.command} {self.path}\\n")
         if self.headers.get("Authorization") != "Bearer " + accepted:
             self.send_error(401)
             return
@@ -84,6 +91,13 @@ class Handler(BaseHTTPRequestHandler):
                 record.write("checked\\n")
         if mode == "flaky" and self.path == "/api/lifecycle" and len(answered) in {2, 3}:
             self.send_error(503)  # two failed probes during a restart, then it answers again
+            return
+        if "/update-status" in self.path:
+            with open("answer") as answer:
+                status, _, body = answer.read().partition(" ")
+            self.send_response(int(status))
+            self.end_headers()
+            self.wfile.write(body.encode())
             return
         if self.path == "/api/lifecycle":
             # The first response attaches. Then exercise the four failure cases and recover.
@@ -102,7 +116,7 @@ class Handler(BaseHTTPRequestHandler):
 
 # The owned service: not a child of the app. The attach command forks it off, prints its link and exits.
 server = LoopbackThreadingHTTPServer(("127.0.0.1", 0), Handler)
-if update or mode in {"backoff", "renew"}:
+if update or mode in {"backoff", "renew", "follow"}:
     with open("listener.port", "w") as listener:
         listener.write(str(server.server_port))
 service = os.fork()
@@ -128,6 +142,7 @@ PROBES = {
     "continuity",
     "page-authorization",
     "renew",
+    "follow",
     "bridge-old",
     "bridge-new",
     "bridge-refused",
@@ -183,6 +198,7 @@ def local_service_probe(tmp_path_factory: pytest.TempPathFactory) -> Path:
         "lifecycle-errors",
         "page-authorization",
         "renew",
+        "follow",
         "bridge-old",
         "bridge-new",
         "bridge-refused",
@@ -200,6 +216,8 @@ def test_mac_app_attaches_to_the_owned_service_and_never_spawns_or_stops_one(
     monkeypatch.setenv("HEINZEL_PROBE_MODE", mode)
     monkeypatch.setenv("HEINZEL_PROBE_REFUSED", BRIDGE_REFUSED)
     monkeypatch.setenv("HEINZEL_PROBE_REPO", str(ROOT))
+    if mode == "follow":
+        monkeypatch.setenv("HZ_SPIKE_FOLLOW", "1")  # as in an app hz installed
     try:
         subprocess.run(
             [str(local_service_probe), {"attach": "open"}.get(mode, mode if mode in PROBES else "refuse")],
@@ -208,7 +226,7 @@ def test_mac_app_attaches_to_the_owned_service_and_never_spawns_or_stops_one(
             timeout=process_hang(),
         )
         # Loss and explicit reattachment after rotation need a second attach. Concurrent starts share one.
-        expected_attaches = {"lost": 2, "backoff": 2, "renew": 4}.get(mode, 1)
+        expected_attaches = {"lost": 2, "backoff": 2, "renew": 4, "follow": 2}.get(mode, 1)
         offering = "attach --cookie-bridge-token-stdin\n"
         expected = {
             # The bridge is offered with an option of its own; an hz that does not know it gets the plain attach.
@@ -221,6 +239,11 @@ def test_mac_app_attaches_to_the_owned_service_and_never_spawns_or_stops_one(
             "bridge-update-failing": offering * 5,
         }.get(mode, "attach\n" * expected_attaches)
         assert (tmp_path / "argv").read_text(encoding="utf-8") == expected
+        if mode == "follow":
+            asked = (tmp_path / "asked").read_text(encoding="utf-8").splitlines()
+            restart = "POST /api/update-status/desktop?automatic=true&background=true"
+            assert asked.count(restart) == 2, "one refused, one accepted"
+            assert set(asked) == {"GET /api/update-status", "GET /api/update-status?app=away", restart}
         if mode in {
             "bridge-new",
             "bridge-refused",

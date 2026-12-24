@@ -249,6 +249,39 @@ final class LocalService: NSObject, NSApplicationDelegate, ObservableObject {
         }
     }
 
+    // MARK: The app's own update
+
+    /// Whether the app has to ask about its update itself: hz installed it, its service answered once, and the window
+    /// does not show this Mac's own workspace, whose page asks.
+    var asksForItself: Bool { followsHz && selected == nil && bridgeSession != nil }
+
+    private var followsHz: Bool {
+        #if DEBUG
+        if ProcessInfo.processInfo.environment["HZ_SPIKE_FOLLOW"] == "1" { return true }
+        #endif
+        return installation != nil
+    }
+
+    /// What this Mac's hz says of this app; nil when hz does not run or is too old to say, or means another copy.
+    func appStatus(saying word: String?) async -> Endpoint.AppStatus? {
+        guard let status = try? await asking({ try await $0.readAppStatus(saying: word) }), status.mayRestart != nil,
+              status.variant == "native", status.version == expectedBackendVersion else { return nil }
+        return status
+    }
+
+    /// Whether hz takes this app's restart on.
+    func restartApp() async -> Bool { (try? await asking { try await $0.restartApp() }) != nil }
+
+    /// Asks the service with the session of the last attach. It is never started for this: only one that has just
+    /// refused the session, and so runs, is attached to again for its new link.
+    private func asking<T: Sendable>(_ question: (Endpoint) async throws -> T) async throws -> T {
+        guard let bridgeSession, bridgeSession.token != nil else { throw ConnectionError.startup }
+        do { return try await question(bridgeSession) } catch ConnectionError.authentication {
+            guard pending == nil, !Task.isCancelled else { throw ConnectionError.authentication }
+            return try await question(attach())
+        }
+    }
+
     private func attach(
         offering bridge: (offer: () -> String, connect: (URL) -> Void, isOpen: () -> Bool)?
     ) async throws -> Endpoint {

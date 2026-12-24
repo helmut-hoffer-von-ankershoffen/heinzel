@@ -334,7 +334,7 @@ struct HeinzelApp: App {
         }
         .defaultSize(width: 1100, height: 760)
         .windowStyle(.hiddenTitleBar)
-        .defaultLaunchBehavior(MacLoginLaunch.isLoginItem ? .suppressed : .automatic)
+        .defaultLaunchBehavior(MacLoginLaunch.isLoginItem || WorkspaceReturn.atLaunch?.closed == true ? .suppressed : .automatic)
         .commands {
             WorkspaceCommands()
         }
@@ -1468,6 +1468,7 @@ struct ConnectionView: View {
 
     #if os(macOS)
     @State private var connectionMenuIntent = MacConnectionIntent()
+    @State private var follower = AppFollower()
 
     private var menuState: MacMenuState {
         MacMenuState(hasEndpoint: endpoint != nil, choosingWorkspace: choosingWorkspace,
@@ -2152,6 +2153,7 @@ struct ConnectionView: View {
             service.renewPageSession = { try await renewLocalPage($0, token: $1) }
             service.onRecovered = { restoreLocalSession($0) }
             service.setForeground(NSApp.isActive)
+            followHz()
             statusMenu.prepareQuickChat = { prepareQuickChat() }
             statusMenu.refreshWorkspaces = {
                 refreshSyncedWorkspaces()
@@ -2184,9 +2186,11 @@ struct ConnectionView: View {
         }
         .onReceive(NSWorkspace.shared.notificationCenter.publisher(for: NSWorkspace.willSleepNotification)) { _ in
             service.setSleeping(true)
+            follower.setSleeping(true)
         }
         .onReceive(NSWorkspace.shared.notificationCenter.publisher(for: NSWorkspace.didWakeNotification)) { _ in
             service.setSleeping(false)
+            follower.setSleeping(false)
         }
         .onDisappear {
             service.setForeground(false)
@@ -2291,6 +2295,7 @@ struct ConnectionView: View {
             Task { @MainActor in
                 await openInitialWorkspace()
                 showingColdStart = false
+                await returnToWorkspace()
             }
             #else
             await openInitialWorkspace()
@@ -4424,6 +4429,65 @@ struct ConnectionView: View {
             choosingWorkspace = false
         }
         returnAfterLocalRecovery = false
+    }
+
+    /// While another computer is in the window, no page of this Mac's hz asks for the app's update: the app does.
+    private func followHz() {
+        follower.asks = { service.asksForItself }
+        follower.update = { word in
+            await service.appStatus(saying: word?.rawValue).map {
+                AppUpdate(behind: $0.behind, mayRestart: $0.mayRestart == true)
+            }
+        }
+        follower.use = { await appUse.answer() }
+        follower.restart = { await service.restartApp() }
+        follower.leave = {
+            let origin = endpoint?.origin
+            let closed = !NSApp.windows.contains { $0.styleMask.contains(.titled) && ($0.isVisible || $0.isMiniaturized) }
+            WorkspaceReturn(address: origin?.scheme == "https" ? origin?.absoluteString : nil,
+                            closed: closed && MenuBarVisibility.shown, at: .now).keep()
+        }
+        follower.start()
+    }
+
+    private var appUse: AppUseQuestions {
+        AppUseQuestions(
+            own: {
+                if AppFollower.windowSeen() { return .seen }
+                if showingColdStart || connecting || loadingWorkspace { return .unknown }
+                if menuState.otherSheetPresented || showConnection || connectFlow != nil || widgetClearFailed ||
+                    NSApp.modalWindow != nil || NSApp.windows.contains(where: { $0.attachedSheet != nil }) { return .dialog }
+                if CountdownCall.active() { return .call }
+                if statusMenu.countdown.holdsRestart { return .meeting }
+                if AlbumLibrary.shared.snapshot()["phase"] as? String == "downloading" { return .download }
+                return NativePromptDrafts.shared.unsent ? .draft : nil
+            },
+            surfaces: { await IntegratedBrowser.inUse() },
+            page: {
+                guard let endpoint else { return nil }
+                guard remoteRecovery == nil, let view = pageSessions.view(for: loadRevision) else { return .away }
+                if view.cameraCaptureState != .none || view.microphoneCaptureState != .none { return .call }
+                return .page(await WorkspaceWebSession.use(of: view, for: endpoint))
+            },
+            returns: {
+                guard let endpoint, let view = pageSessions.view(for: loadRevision),
+                      recentWorkspaces.contains(where: { $0.address == endpoint.origin.absoluteString }) else { return false }
+                return await WorkspaceWebSession.staysSignedIn(in: view, for: endpoint)
+            })
+    }
+
+    /// After the app restarted itself, its window goes back to the computer it showed, unless the person was faster.
+    private func returnToWorkspace() async {
+        guard let address = WorkspaceReturn.atLaunch?.address,
+              recentWorkspaces.contains(where: { $0.address == address }) else { return }
+        for delay in [20, 60, 0] {  // that computer may not answer in the first moment
+            await connectRecent(address)
+            let page = loadRevision, intent = connectionMenuIntent.revision
+            guard confirmedOrigin?.absoluteString != address, delay > 0 else { return }
+            try? await Task.sleep(for: .seconds(delay))
+            guard page == loadRevision, intent == connectionMenuIntent.revision, !connecting,
+                  !AppFollower.windowSeen() else { return }
+        }
     }
 
     /// Cold launch and explicit selection share the supported local attach path.

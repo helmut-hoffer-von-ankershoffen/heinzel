@@ -217,6 +217,7 @@ struct CountdownPanelTests {
         sounds()
         try await acts()
         await timeLeft()
+        await holdsRestart()
         await firstClick()
         placeLine()
         await rows()
@@ -691,6 +692,32 @@ struct CountdownPanelTests {
         await refused.send()
         precondition(refused.setup == nil
             && refused.problem == "hz didn't accept this workspace's sign-in. Reload the workspace, then try again.")
+    }
+
+    /// The app never restarts itself under a countdown, nor in the minutes in which one may begin.
+    @MainActor
+    static func holdsRestart() async {
+        let start = Fixture.target
+        let none = model(nil, at: -5)
+        precondition(!none.holdsRestart, "no meeting")
+        let away = model(Fixture.object(.free, skip: true), at: -5)
+        precondition(!away.windowShown && away.holdsRestart, "put away, and the meeting starts in five minutes")
+        away.locked = true
+        precondition(away.holdsRestart, "nobody sees it behind the locked screen, and it counts all the same")
+        precondition(model(Fixture.object(.free), at: -30).holdsRestart, "a countdown that is up")
+        // hz names the next meeting and the end of the running one long before it counts them down.
+        for running in [false, true] {
+            let read = model(nil, at: -30)
+            (host.running, host.coming) = (nil, nil)
+            if running { host.running = AttentionRunning(title: "Planning", start: start - 7200, end: start) }
+            else { host.coming = AttentionRunning(title: "Planning", start: start, end: start + 1800) }
+            await read.refresh()
+            for (minutes, holds) in [(-30.0, false), (-10.5, false), (-10, true), (14.5, true), (15, false)] {
+                time.at(minutes)
+                precondition(read.holdsRestart == holds, "\(minutes) minutes from \(running ? "the end" : "the start")")
+            }
+        }
+        (host.running, host.coming) = (nil, nil)
     }
 
     /// Beside the menu bar icon: the time left in the meeting running now, for its whole length.

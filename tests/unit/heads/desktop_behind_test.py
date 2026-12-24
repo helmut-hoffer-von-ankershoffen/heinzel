@@ -1,24 +1,28 @@
 """While the open Mac app stays behind, the log says why, and after days the person hears it once (bc8p1).
 
 On the Pro, 23 December, the app stayed behind through a night, and the log said "deferred" every 70 seconds without a
-reason. Only the app's own page restarts it; hz says what it knows.
+reason. Only the app restarts itself, through its page or on its own; hz says what it knows.
 """
 
 import logging
+import re
 import threading
 from datetime import UTC, datetime, timedelta
+from pathlib import Path
 from types import SimpleNamespace
+from typing import get_args
 
 import pytest
 
 from heinzel.heads import _desktop_behind
-from heinzel.heads._desktop_behind import LONG, SAID, AppBehind
+from heinzel.heads._desktop_behind import LONG, SAID, AppBehind, AppWord
 from heinzel.heads.web import _auto_update
 from heinzel.heads.web._auto_update import AutoUpdater
 from heinzel.kernel._desktop_update_failure import desktop_update_failed, desktop_update_started
 from heinzel.testing import scaled
 
 pytestmark = pytest.mark.unit
+ROOT = Path(__file__).resolve().parents[3]
 NIGHT = datetime(2026, 12, 23, 2, 25, tzinfo=UTC)
 MINUTE, HOUR, DAY = timedelta(minutes=1), timedelta(hours=1), timedelta(days=1)
 APP = "0.9.99rc35"
@@ -250,3 +254,38 @@ def test_two_servers_do_not_count_the_same_hours_twice(tmp_path):
         assert not one.look(30 * MINUTE)
         assert not other.look(30 * MINUTE)
     assert one.look(HOUR + 30 * MINUTE)
+
+
+def test_the_app_and_its_page_say_only_words_hz_knows():
+    """hz refuses another word with the whole question, and the app would stay old without a reason."""
+    known = set(get_args(AppWord.__value__))
+    assert known == {word for word in SAID if word is not None}
+    app = (ROOT / "apple/App/AppFollower.swift").read_text(encoding="utf-8").split("enum AppUse: String {", 1)[1]
+    cases = re.findall(r"^    case (.+)$", app.split("static func page", 1)[0], re.MULTILINE)
+    said_by_app = {word.strip() for case in cases for word in case.split(",")}
+    page = (ROOT / "web/src/features/runtime/updates/desktopCountdown.ts").read_text(encoding="utf-8")
+    types = re.findall(r"^(?:export )?type (?:PageWord|AppWord) = (.+);$", page, re.MULTILINE)
+    said_by_page = set(re.findall(r'"(\w+)"', " ".join(types)))
+    assert len(types) == 2
+    assert said_by_app | said_by_page == known
+
+
+def test_the_app_and_the_page_mean_the_same_question():
+    """Another computer's page may be of another version, so the name and the answer's place stay as they are."""
+    asks = (ROOT / "apple/App/WorkspaceSwitchPages.swift").read_text(encoding="utf-8")
+    answers = (ROOT / "web/src/features/runtime/updates/desktopCountdown.ts").read_text(encoding="utf-8")
+    assert "new CustomEvent('hz:app-use', {detail: question})" in asks
+    assert "question.use" in asks
+    assert 'const USE_QUESTION = "hz:app-use";' in answers
+    assert "asked.use = pageWord();" in answers
+
+
+def test_another_computers_page_gets_no_new_right_in_the_app():
+    """What it may send to the app is what it was: the question comes from the app, and only a word goes back."""
+    view = (ROOT / "apple/App/WorkspaceView.swift").read_text(encoding="utf-8")
+    follower = (ROOT / "apple/App/AppFollower.swift").read_text(encoding="utf-8")
+    assert "AppFollower" not in view
+    assert "WKScriptMessage" not in follower
+    pages = (ROOT / "apple/App/WorkspaceSwitchPages.swift").read_text(encoding="utf-8")
+    assert "update-status" not in pages
+    assert "update-status" not in view

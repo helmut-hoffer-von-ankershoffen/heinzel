@@ -411,13 +411,18 @@ final class IntegratedBrowser: NSObject, WKNavigationDelegate, WKUIDelegate {
     /// Pages asked whether they are in use that never answered: one stuck in a script is not asked again.
     private static let unanswered = NSHashTable<WKWebView>.weakObjects()
 
-    /// Whether a restart of the app would cut something short that the workspace's page cannot see: someone typing in
-    /// the app, text left in one of its windows, or in any built-in browser a page that plays or holds edited fields.
-    /// Only this Mac's own workspace, which updates the app, may know; nil, with nothing looked at, for any other.
-    /// A page that does not answer within `limit` counts as in use.
+    /// `inUse` for a workspace's page: only this Mac's own workspace, which updates the app, may know; nil, with nothing
+    /// looked at, for any other.
     static func inUse(for endpoint: Endpoint, typing window: TimeInterval = 120,
                       limit: Duration = .seconds(2)) async -> Bool? {
         guard endpoint.isThisMac else { return nil }
+        return await inUse(typing: window, limit: limit)
+    }
+
+    /// Whether a restart of the app would cut something short that the workspace's page cannot see: someone typing in
+    /// the app, text left in one of its windows, or in any built-in browser a page that plays or holds edited fields.
+    /// A page that does not answer within `limit` counts as in use.
+    static func inUse(typing window: TimeInterval = 120, limit: Duration = .seconds(2)) async -> Bool {
         if NSApp?.isActive == true,
            CGEventSource.secondsSinceLastEventType(.combinedSessionState, eventType: .keyDown) < window { return true }
         let texts = (NSApp?.windows ?? []).compactMap { $0.isVisible ? $0.firstResponder as? NSTextView : nil }
