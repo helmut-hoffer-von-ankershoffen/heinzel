@@ -15,7 +15,7 @@ import pytest
 from rich.console import Console
 
 from heinzel import Config, HeinzelError, JobInactive, JobLet, Module, NothingDue, Status
-from heinzel.modules.system.daemon import DaemonService, DaemonSettings, _nothing_due
+from heinzel.modules.system.daemon import DaemonService, DaemonSettings, _nothing_due, _run_receipts
 from heinzel.modules.system.daemon._alarming import job_checks
 from heinzel.modules.system.daemon._ledger import Ledger
 from heinzel.modules.system.daemon._models import Disposition, JobRun, Wake
@@ -173,6 +173,36 @@ def test_run_job_writes_one_receipt_per_slot(service, calls):
     chain = Ledger(service.receipts_dir).chain("example:often")
     assert [receipt.as_of for receipt in chain] == [slot, slot]
     assert exit_code(first) == 0
+
+
+def test_every_run_of_one_service_names_the_same_start_and_the_next_service_another(service):
+    first, second = service._spawner(), service._spawner()
+    names = [spawner._environment(job)[_run_receipts.VARIABLE] for spawner in (first, second) for job in ("a:b", "c:d")]
+    assert names[0] == names[1] != names[2] == names[3]
+
+
+def test_the_first_run_after_a_start_and_the_doctor_stop_a_job_with_damage_further_back(service, calls, monkeypatch):
+    def run(minute: int, start: str) -> JobRun:
+        monkeypatch.setenv(_run_receipts.VARIABLE, start)
+        done = service.run_job("example:often", T0 + timedelta(minutes=minute))
+        assert _run_receipts.VARIABLE not in os.environ
+        return done
+
+    for minute in range(3):
+        run(minute, "one")
+    oldest = min(service.receipts_dir.glob("*.json"))
+    before = oldest.read_text()
+    oldest.write_text(before.replace('"error": null', '"error": "changed"'))
+    assert run(3, "one").disposition is Disposition.RENDERED
+    with pytest.raises(HeinzelError, match="was changed after it was written"):
+        run(4, "two")
+    oldest.write_text(before)
+    assert run(4, "two").disposition is Disposition.RENDERED
+    oldest.write_text(before.replace('"error": null', '"error": "changed"'))
+    service.health()
+    with pytest.raises(HeinzelError, match="was changed after it was written"):
+        run(5, "two")
+    assert len(calls) == 5  # the job itself didn't run
 
 
 def test_run_job_runs_a_resident_job_without_a_receipt(service, calls):
@@ -755,7 +785,11 @@ def test_the_first_jobs_run_while_a_new_version_is_still_being_proven(service, m
         started.set()
         return Child(400 + len(running))
 
-    service.serve(spawner=spawner, sleep=lambda _s: time.sleep(scaled(0.01)), loops=200, drain_seconds=0)
+    def until_it_is_proven(_seconds):
+        if not proven:
+            time.sleep(scaled(0.01))
+
+    service.serve(spawner=spawner, sleep=until_it_is_proven, loops=200, drain_seconds=0)
     [(observed, jobs)] = proven  # once
     assert observed[0] == "a" * 64
     assert jobs  # they had begun, and the proof was written down beside them

@@ -76,6 +76,36 @@ def answers(socket, number: int) -> bool:
     return True
 
 
+@contextlib.contextmanager
+def readers(finish):
+    """Start readers of streams, and end them all before the client closes; what broke one is this test's failure.
+
+    A reader left alone breaks in the middle of the next test, which then fails without a word of why.
+    """
+    threads: list[threading.Thread] = []
+    broken: list[BaseException] = []
+
+    def start(read, *args) -> None:
+        def run() -> None:
+            try:
+                read(*args)
+            except BaseException as exc:  # noqa: BLE001 - raised again below, in the test's own thread
+                broken.append(exc)
+
+        threads.append(threading.Thread(target=run, daemon=True))
+        threads[-1].start()
+
+    try:
+        yield start
+    finally:
+        finish()
+        for thread in threads:
+            thread.join(AT_ONCE)
+    assert not any(thread.is_alive() for thread in threads), "a stream is still open"
+    if broken:
+        raise broken[0]
+
+
 def closing(socket) -> dict[str, object]:
     """The close of `socket`, or nothing when it is still open after `AT_ONCE`."""
     found: dict[str, object] = {}
@@ -123,16 +153,13 @@ def test_a_removed_devices_event_stream_ends_at_once(world, method, path):
         assert client.request(method, path, headers=headers).status_code == 200
         ended[name].set()
 
-    with TestClient(app) as client:  # one event loop, as the server has
+    with TestClient(app) as client, readers(finish) as start:  # one event loop, as the server has
         for name, token in (("lost", lost_token), ("kept", kept_token)):
-            threading.Thread(target=read, args=(client, name, token), daemon=True).start()
-        try:
-            assert not ended["lost"].wait(scaled(1.5))  # it is open
-            elsewhere.revoke(lost.id)
-            assert ended["lost"].wait(AT_ONCE)
-            assert not ended["kept"].is_set()
-        finally:
-            finish()
+            start(read, client, name, token)
+        assert not ended["lost"].wait(scaled(1.5))  # it is open
+        elsewhere.revoke(lost.id)
+        assert ended["lost"].wait(AT_ONCE)
+        assert not ended["kept"].is_set()
 
 
 def bearer(token: str) -> dict[str, str]:
@@ -186,21 +213,18 @@ def test_a_stream_opened_before_the_page_paired_ends_with_it(world):
     """The page follows its notices while it still pairs, with the session."""
     app, _, elsewhere, finish = world
     ended = threading.Event()
-    with TestClient(app) as client:
+    with TestClient(app) as client, readers(finish) as start:
 
         def read() -> None:
             client.get("/api/system/notify/stream", headers=bearer(TOKEN))
             ended.set()
 
-        threading.Thread(target=read, daemon=True).start()
-        try:
-            assert not ended.wait(scaled(1))
-            phone = client.post("/api/_web/device", headers=bearer(TOKEN), json={"name": "Browser"}).json()
-            assert not ended.wait(scaled(1.5))
-            elsewhere.revoke(phone["id"])
-            assert ended.wait(AT_ONCE)
-        finally:
-            finish()
+        start(read)
+        assert not ended.wait(scaled(1))
+        phone = client.post("/api/_web/device", headers=bearer(TOKEN), json={"name": "Browser"}).json()
+        assert not ended.wait(scaled(1.5))
+        elsewhere.revoke(phone["id"])
+        assert ended.wait(AT_ONCE)
 
 
 def test_an_app_that_only_ever_calls_with_its_session_stays_paired(tmp_path):

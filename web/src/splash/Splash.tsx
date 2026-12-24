@@ -57,7 +57,10 @@ export function probeTimeout(timeouts: number): number {
   return Math.min(PROBE_TIMEOUT_MAX_MS, PROBE_TIMEOUT_MS * 2 ** Math.max(0, timeouts));
 }
 
-/** Ask hz who it is (`/system/info`, with the token): answered, refused the token, or not there. */
+/**
+ * Ask hz whether it is there and knows this token: answered, refused, or not there. `/lifecycle` says both and its
+ * version from memory; `/system/info` reads the installation first, and the splash waited half a second for that.
+ */
 export async function probeServer(timeoutMs = PROBE_TIMEOUT_MS): Promise<ProbeResult> {
   const started = performance.now();
   const fields = { operation: "web.splash", step: "probe" };
@@ -83,7 +86,7 @@ export async function probeServer(timeoutMs = PROBE_TIMEOUT_MS): Promise<ProbeRe
   const timer = setTimeout(() => controller.abort(), timeoutMs);
   try {
     const sent = token();
-    const { data, response } = await api.GET("/system/info", { signal: controller.signal, cache: "no-store" });
+    const { data, response } = await api.GET("/lifecycle", { signal: controller.signal, cache: "no-store" });
     // The session token of an `hz ui` that has since restarted: the client dropped it for this browser's device token
     // (dropRefusedDevice), so ask again with that before telling a paired window to sign in. Once only: a refused
     // device token is dropped too, and nothing is left to ask with.
@@ -105,6 +108,20 @@ export async function probeServer(timeoutMs = PROBE_TIMEOUT_MS): Promise<ProbeRe
   } finally {
     clearTimeout(timer);
   }
+}
+
+let early: Promise<ProbeResult> | null = null;
+
+/** Send the first question before the app is drawn: its screens ask some 25 at once then, and hz answers in turn. */
+export function askEarly(): void {
+  early = probeServer();
+}
+
+/** The answer to the early question once, then a question of its own each time. */
+function nextProbe(timeoutMs?: number): Promise<ProbeResult> {
+  const sent = early;
+  early = null;
+  return sent ?? probeServer(timeoutMs);
 }
 
 /** The command that fixes it, to copy: no "run in the terminal" here, the terminal needs the hz that isn't there. */
@@ -433,7 +450,7 @@ const clock = () => performance.now();
 
 export function Splash({
   store = splash,
-  probe = probeServer,
+  probe = nextProbe,
   now = clock,
   reload = reloadPage,
   hostname = window.location.hostname,
@@ -454,13 +471,15 @@ export function Splash({
 
   useEffect(() => store.send({ type: "mounted" }), [store]);
 
+  /** The hz that answered this page last: a quick restart replaces it without a single question failing. */
+  const answering = useRef<unknown>(undefined);
   /** Tell the machine what hz answered; whether to ask again. */
   const apply = useCallback(
     (answer: ProbeResult): boolean => {
       if (answer.kind === "ok") {
         // hz answers after it didn't (before the app booted, too): every screen reads again, where the person was.
         const back = store.get().lost;
-        const version = (answer.info as { version?: unknown } | undefined)?.version;
+        const { instance, version } = (answer.info ?? {}) as { instance?: unknown; version?: unknown };
         // hz came back as another version: this page's files are the old ones, so load the new app.
         const known = readSnapshot().version;
         if (
@@ -474,14 +493,15 @@ export function Splash({
           reload();
           return false;
         }
-        if (answer.info) client.setQueryData(["system", "info"], answer.info);
         if (typeof version === "string") {
           remember({ version });
           const element = byId("splash-version");
           if (element) element.textContent = `v${shownVersion(version)}`;
         }
+        const before = answering.current;
+        answering.current = instance ?? version ?? before;
         store.send({ type: "answered" });
-        if (back) void client.invalidateQueries();
+        if (back || (before !== undefined && before !== answering.current)) void client.invalidateQueries();
         return false;
       }
       if (answer.kind === "refused") {

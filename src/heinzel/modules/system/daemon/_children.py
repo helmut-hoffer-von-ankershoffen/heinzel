@@ -17,7 +17,7 @@ from pathlib import Path
 from typing import IO, TYPE_CHECKING, cast
 
 from heinzel.kernel._logging import log_event
-from heinzel.modules.system.daemon import _nothing_due
+from heinzel.modules.system.daemon import _nothing_due, _run_receipts
 from heinzel.services.core._error_kind import broke
 from heinzel.services.core._job_start import VARIABLE, JobStart
 
@@ -163,6 +163,8 @@ class ProcessSpawner:
     stderr: Path | None = None
     starts: Mapping[str, JobStart] = field(default_factory=dict[str, JobStart])
     """The jobs whose plugin may be loaded alone; every other run loads all plugins."""
+    service_start: str = ""
+    """Names this start of the background service: its first run checks all receipts (`_run_receipts`)."""
 
     def __call__(self, task_id: str, slot: datetime | None) -> "Child":
         """Start the child for one run.
@@ -198,6 +200,8 @@ class ProcessSpawner:
 
     def _environment(self, task_id: str) -> dict[str, str] | None:
         own = dict(self.environment) if self.environment is not None else None
+        if self.service_start:
+            own = {**(os.environ if own is None else own), _run_receipts.VARIABLE: self.service_start}
         if (start := self.starts.get(task_id)) is None:
             return own
         return {**(os.environ if own is None else own), VARIABLE: start.variable()}
