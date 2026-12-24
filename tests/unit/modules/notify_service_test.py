@@ -147,6 +147,33 @@ def test_expiry_and_withdrawal_stop_a_stale_claim_and_keep_the_replay_key(make, 
     assert restarted.deliver([pending.id], Delivery.DAEMON) == []
 
 
+def test_a_notice_is_taken_back_once_and_nothing_is_written_when_there_is_none(make, clock):
+    """The plugin hm names an ended notice for a day, so that a Mac that slept hears of it: 288 times when awake."""
+    service = make(working_hours=False)
+    told = {"route": "/plugins/hm/", "command": "hz hm home", "key": "hm:one"}
+    service.emit(NoticeKind.PLUGIN, "Waits for you", "A draft", **told)
+    path = service.store.path
+    assert service.withdraw("hm:one") is True
+    assert [(notice.popup, notice.held) for notice in service.recent()] == [(False, "withdrawn")]
+    before = (path.read_bytes(), path.stat().st_ino, path.stat().st_mtime_ns)
+    clock.now += timedelta(minutes=5)
+    assert service.withdraw("hm:one") is False
+    assert service.withdraw("hm:never-told") is False
+    assert (path.read_bytes(), path.stat().st_ino, path.stat().st_mtime_ns) == before
+    clock.now += timedelta(days=2)  # past the time in which the same key is the same notice
+    service.emit(NoticeKind.PLUGIN, "Waits again", "A draft", **told)
+    assert service.withdraw("hm:one") is True
+
+
+def test_a_notice_that_was_shown_is_not_taken_back(make):
+    service = make(working_hours=False)
+    notice = service.emit(NoticeKind.PLUGIN, "Done", "A draft", route="/", command="hz hm home", key="hm:one")
+    service.deliver([notice.id], Delivery.WEB)
+    before = service.store.path.read_bytes()
+    assert service.withdraw("hm:one") is False
+    assert service.store.path.read_bytes() == before
+
+
 def test_expiring_receipts_compact_without_replaying_on_clock_rollback(make, settings, clock):
     service = make(calendar=True, working_hours=False)
     start = clock.now
@@ -1173,6 +1200,7 @@ def test_a_store_that_cannot_be_written_logs_named_events_and_the_notice_is_drop
 
     monkeypatch.setattr(service.store, "change", broken)
     monkeypatch.setattr(service.store, "change_once", broken)
+    monkeypatch.setattr(service.store, "withdraw", broken)
     with caplog.at_level(logging.WARNING, logger="heinzel.system.notify"):
         assert draft(service) is None
         assert service.withdraw("draft:me:weekly") is False

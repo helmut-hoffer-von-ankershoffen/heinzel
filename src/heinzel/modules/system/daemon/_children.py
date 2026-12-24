@@ -1,5 +1,9 @@
 """The real children of the resident scheduler: one process per run, in its own session and process group (ADR 0169)."""
 
+__lazy_modules__ = [
+    "heinzel.modules.system.daemon",
+]
+
 import contextlib
 import logging
 import os
@@ -13,6 +17,7 @@ from pathlib import Path
 from typing import IO, TYPE_CHECKING, cast
 
 from heinzel.kernel._logging import log_event
+from heinzel.modules.system.daemon import _nothing_due, _run_receipts
 from heinzel.services.core._error_kind import broke
 from heinzel.services.core._job_start import VARIABLE, JobStart
 
@@ -32,9 +37,11 @@ KILL_WAIT = 5.0
 class ProcessChild:
     """A real child in its own process group."""
 
-    def __init__(self, process: subprocess.Popen[bytes]) -> None:
-        """Watch `process`."""
+    def __init__(self, process: subprocess.Popen[bytes], listening: int | None = None) -> None:
+        """Watch `process`, which may tell something through the pipe read at `listening` (`_nothing_due`)."""
         self._process = process
+        self._listening = listening
+        self._word: bytes | None = None
         self._tree: list[Process] | None = None
         self._known: list[Process] | None = None
         self._used: float | None = None
@@ -56,10 +63,28 @@ class ProcessChild:
                 self._used = usage.ru_utime + usage.ru_stime
                 self._process.returncode = os.waitstatus_to_exitcode(status)
         except ChildProcessError:  # reaped elsewhere: Popen has its own answer for that
-            return self._process.poll()
+            code = self._process.poll()
+        else:
+            code = self._process.returncode
         finally:
             self._polling = False
-        return self._process.returncode
+        if code is not None:
+            self._hear()
+        return code
+
+    def word(self) -> bytes | None:
+        """What it told before it ended."""
+        return self._word
+
+    def _hear(self) -> None:
+        """Read what the ended child told, and close the pipe; a descendant that holds the other end changes nothing."""
+        listening, self._listening = self._listening, None
+        if listening is None:
+            return
+        with contextlib.suppress(OSError):  # nothing was told, and something still holds the other end
+            os.set_blocking(listening, False)
+            self._word = os.read(listening, _nothing_due.MOST_BYTES + 1) or None
+        os.close(listening)
 
     def terminate(self) -> None:
         """SIGTERM to its process group."""
@@ -138,6 +163,8 @@ class ProcessSpawner:
     stderr: Path | None = None
     starts: Mapping[str, JobStart] = field(default_factory=dict[str, JobStart])
     """The jobs whose plugin may be loaded alone; every other run loads all plugins."""
+    service_start: str = ""
+    """Names this start of the background service: its first run checks all receipts (`_run_receipts`)."""
 
     def __call__(self, task_id: str, slot: datetime | None) -> "Child":
         """Start the child for one run.
@@ -173,22 +200,32 @@ class ProcessSpawner:
 
     def _environment(self, task_id: str) -> dict[str, str] | None:
         own = dict(self.environment) if self.environment is not None else None
+        if self.service_start:
+            own = {**(os.environ if own is None else own), _run_receipts.VARIABLE: self.service_start}
         if (start := self.starts.get(task_id)) is None:
             return own
         return {**(os.environ if own is None else own), VARIABLE: start.variable()}
 
     @staticmethod
     def _start(argv: list[str], errors: int | IO[bytes], environment: dict[str, str] | None) -> "Child":
-        process = subprocess.Popen(  # noqa: S603 - the fixed hz command and a registered job id, no shell
-            argv,
-            stdin=subprocess.DEVNULL,
-            stdout=subprocess.DEVNULL,
-            stderr=errors,
-            env=environment,
-            start_new_session=True,
-            close_fds=True,
-        )
-        return ProcessChild(process)
+        listening, telling = os.pipe()
+        try:
+            process = subprocess.Popen(  # noqa: S603 - the fixed hz command and a registered job id, no shell
+                argv,
+                stdin=subprocess.DEVNULL,
+                stdout=subprocess.DEVNULL,
+                stderr=errors,
+                env={**(os.environ if environment is None else environment), _nothing_due.VARIABLE: str(telling)},
+                start_new_session=True,
+                close_fds=True,
+                pass_fds=(telling,),
+            )
+        except BaseException:
+            os.close(listening)
+            raise
+        finally:
+            os.close(telling)
+        return ProcessChild(process, listening)
 
 
 def _signal_group(pid: int, sig: signal.Signals) -> None:

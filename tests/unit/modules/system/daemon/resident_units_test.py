@@ -216,6 +216,9 @@ def test_the_supervisor_completes_the_update_handover_like_a_manager_bound_tick(
         def cpu_seconds(self):
             return None
 
+        def word(self):
+            return None
+
     # The proof is read beside the jobs, so the rounds have to take some time.
     service.serve(
         spawner=lambda _task, _slot: Child(), sleep=lambda _s: time.sleep(scaled(0.01)), loops=100, drain_seconds=0

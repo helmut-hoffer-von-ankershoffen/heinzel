@@ -43,6 +43,7 @@ from heinzel import (
     Mail,
     MailDraft,
     Module,
+    NothingDue,
     NoticeKind,
     Notifications,
     Prompter,
@@ -106,7 +107,7 @@ from heinzel.modules.org._outside_errors import posted
 from heinzel.modules.org._profile import ProfileService, ask_profile
 from heinzel.modules.org._reminder_looks import LastLook
 from heinzel.modules.org._reminder_maintenance import CalendarMaintenance
-from heinzel.modules.org._reminder_reads import counted, going_on, known_agenda
+from heinzel.modules.org._reminder_reads import counted, going_on, known_agenda, reminders_off
 from heinzel.modules.org._reminder_service import Profile as ReminderProfile
 from heinzel.modules.org._reminder_service import (
     home_relative,
@@ -476,7 +477,7 @@ def attention_respond(calendar: Calendar, event: str, response: Literal["accepte
 @module.job(resident=True, name="calendar-reminders")
 def calendar_reminders(
     kernel: Kernel, notifications: Notifications, view: CapabilityView, last: LastGood
-) -> JobInactive | None:
+) -> JobInactive | NothingDue | None:
     """Deliver meeting reminders on time, refreshing your calendar about every 30 seconds.
 
     With the meeting countdown and pushes to an iPhone on, it pushes the countdown's steps instead.
@@ -489,7 +490,8 @@ def calendar_reminders(
     looks = LastLook(Path(selected.environment["HZ_STATE_DIR"]))
     if not pushing and not notifications.enabled(NoticeKind.CALENDAR):
         looks.forget()
-        return JobInactive(reason="Calendar reminders are off.")
+        off = JobInactive(reason="Calendar reminders are off.")  # a change of the settings ends that at once
+        return NothingDue(result=off) if reminders_off(notifications) else off
     if not connected:
         return JobInactive(reason="No calendar is connected.")
     if retire(selected) in {"changed", "unverified", "kept"}:

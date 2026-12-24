@@ -48,6 +48,22 @@ def test_due_jobs_that_do_not_run_are_said_with_the_minutes_the_cause_and_the_wa
     assert found.fix == fix
 
 
+def test_a_job_with_nothing_due_counts_once_its_slots_no_longer_go_by():
+    """The service handled a slot for it four minutes ago and none since."""
+    found = idle([job(ran=NOW - 50 * MINUTE, passed=NOW - 4 * MINUTE)], NOW, UTC, pending=False, alive=True)
+    assert found.line.startswith("no job has run for 4 minutes: ")
+
+
+@pytest.mark.parametrize("ago", range(5))
+def test_slots_that_went_by_are_no_runs_while_a_due_job_is_held(ago):
+    """Nothing starts for 22 minutes; the service still lets the slots of a job with nothing due go by."""
+    held = job("hm:tell", every=300, ran=NOW - 22 * MINUTE)
+    rests = job("weather:watch", every=300, ran=NOW - 22 * MINUTE, passed=NOW - ago * MINUTE)
+    found = idle([held, rests], NOW, UTC, pending=True, alive=True)
+    assert found is not None
+    assert found.line.startswith("no job has run for 22 minutes: ")
+
+
 def test_a_silent_service_counts_before_any_slot_is_missed():
     """The meeting reminders have no slots: they run all the time, or not at all."""
     reminders = job("org:calendar-reminders", ran=None, next_run=None)
@@ -69,6 +85,7 @@ def test_a_silent_service_counts_before_any_slot_is_missed():
         [job(problem="can't run")],
         [job(next_run=None)],  # a resident one has no slots
         [job(), job("weather:watch", ran=NOW - timedelta(seconds=30), every=300)],  # others run
+        [job(ran=NOW - 50 * MINUTE, passed=NOW - MINUTE)],  # nothing was due: the service looked at its slots
     ],
 )
 def test_it_is_quiet_while_jobs_run_or_none_is_due(jobs):
