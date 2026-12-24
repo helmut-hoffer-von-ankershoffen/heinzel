@@ -23,6 +23,7 @@ import io
 import json
 import logging
 import os
+import secrets
 import signal
 import sys
 import threading
@@ -38,7 +39,7 @@ from pydantic import TypeAdapter
 
 from heinzel import HeinzelError, JobInactive, JobLet, NothingDue, __version__
 from heinzel.kernel._logging import log_event
-from heinzel.modules.system.daemon import _nothing_due
+from heinzel.modules.system.daemon import _nothing_due, _run_receipts
 from heinzel.modules.system.daemon._children import ProcessSpawner
 from heinzel.modules.system.daemon._jobs import Due, Job
 from heinzel.modules.system.daemon._ledger import Ledger
@@ -157,14 +158,27 @@ class ResidentService:
         Raises:
             HeinzelError: If `job` names no registered job, or a resident job is given a slot.
         """
-        listening = _nothing_due.told_to()
+        listening, started = _nothing_due.told_to(), _run_receipts.service_start()
         said: list[NothingDue] = []
-        run = self._run_job(job, slot, said.append)
+        receipts = _run_receipts.RunReceipts(self.receipts_dir, self.state_dir / _run_receipts.FILE, started)
+        run = self._run_job(job, slot, receipts, said.append)
         if listening is not None and said and run.disposition is not Disposition.FAILED:
             _nothing_due.tell(listening, run.job, said[-1], self._clock())
         return run
 
-    def _run_job(self, job: str, slot: datetime | None, nothing_due: Callable[[NothingDue], None]) -> JobRun:
+    def _checked_ledger(self) -> Ledger:
+        """All receipts for the doctor; a job it finds broken doesn't run from now on (`_run_receipts`)."""
+        ledger = Ledger(self.receipts_dir)
+        _run_receipts.RunReceipts(self.receipts_dir, self.state_dir / _run_receipts.FILE).found_broken(ledger.broken())
+        return ledger
+
+    def _run_job(
+        self,
+        job: str,
+        slot: datetime | None,
+        receipts: Ledger,
+        nothing_due: Callable[[NothingDue], None],
+    ) -> JobRun:
         found = self._declared(job)
         if found is None:
             jobs = self._jobs()
@@ -187,7 +201,7 @@ class ResidentService:
         name = hashlib.sha256(job.encode()).hexdigest()[:24]
         handle = acquire(self.state_dir / "job-locks" / f"{name}.lock", wait=True)
         try:
-            return self._handle(Ledger(self.receipts_dir), found, Due(slot, Wake.SCHEDULE), log)
+            return self._handle(receipts, found, Due(slot, Wake.SCHEDULE), log)
         finally:
             if handle is not None:
                 release(handle)
@@ -560,6 +574,7 @@ class ResidentService:
             command=(sys.executable, "-m", "heinzel"),
             stderr=self.log_path.parent / "children.err.log",
             starts=starts,
+            service_start=secrets.token_hex(8),
         )
 
     def observe_start(self) -> tuple[str, str, dict[str, int]] | None:

@@ -1069,7 +1069,7 @@ class DaemonService(_Quiescence, _HandoverRequest, _Removal, _Resident, _UnitPla
                     fix="See `hz system daemon logs`; `hz heinzel check` lists problems in contracts",
                 )
             )
-        checks.extend(job_checks(self.jobs(), Ledger(self.receipts_dir), self._clock(), self._zone, self.alone))
+        checks.extend(job_checks(self.jobs(), self._checked_ledger(), self._clock(), self._zone, self.alone))
         return checks
 
     def jobs(self, heartbeat: Mapping[str, object] | None = None) -> list[JobInfo]:
