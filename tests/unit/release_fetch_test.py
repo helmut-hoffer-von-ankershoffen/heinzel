@@ -7,6 +7,7 @@ refuses, asks for a passphrase, or runs the real `git-upload-pack` on a reposito
 import contextlib
 import os
 import select
+import shutil
 import subprocess
 import sys
 import time
@@ -35,7 +36,10 @@ esac
 for last; do :; done
 exec sh -c "$last"
 """
-AT_A_TERMINAL = "import os, sys; os.login_tty(int(sys.argv[1])); os.execv(sys.argv[2], sys.argv[2:])"
+AT_A_TERMINAL = """import os, signal, sys
+signal.signal(signal.SIGINT, signal.SIG_DFL)  # a shell starts what it runs with `&` without it, and Ctrl-C ends nothing
+os.login_tty(int(sys.argv[1]))
+os.execv(sys.argv[2], sys.argv[2:])"""
 LIMITS = "for limit in 40 40 300; do"
 SHORTER = {"sleep 2\n": "sleep 0\n", "SECONDS + 5": "SECONDS + 1"}
 HOLDS_A_LOCK_ONCE = """#!/bin/sh
@@ -217,6 +221,15 @@ def test_what_is_no_known_answer_is_asked_again_and_ends_the_release(world: Worl
     assert (code, len(world.tries())) == (WAIT, 3), said
     assert words in said
     assert world.state() == before
+
+
+def test_a_git_that_was_killed_without_a_word_is_no_answer(world: World):
+    git = world.root / "git"
+    git.write_text(f'#!/bin/sh\n[ "$1" != fetch ] || kill -KILL $$\nexec {shutil.which("git")} "$@"\n')
+    git.chmod(0o755)
+    code, said = world.cut()
+    assert code == WAIT, said
+    assert "asked 3 times: exit 137; nothing was changed" in said
 
 
 def test_the_error_names_what_git_said_and_no_warning_before_it(world: World):

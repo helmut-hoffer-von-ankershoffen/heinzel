@@ -74,6 +74,7 @@ read_remote() {
     said="$(awk 'NF && tolower($0) !~ /^(warning|\*\*)/ { print; exit }' "$work/said")"
     [[ -n "$said" ]] || said="exit $status"
   done
+  # `sm release` reads this line up to "asked 3 times: " and then ends with 75 as well: change both together.
   echo "error: git $1 failed, asked 3 times: $said; nothing was changed, run the same command later" >&2
   exit 75
 }
