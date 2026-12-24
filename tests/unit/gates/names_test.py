@@ -247,6 +247,7 @@ OTHER: dict[str, tuple[Callable[..., Any], ...]] = {
     ),
     "a declaration, checked when a plugin is written": (
         Module._refuse_click_with_module_requires,
+        Module._refuse_data_beside_module_requires,
         OperationLet._check_consent,
         PlaybookLet._may_recommend,
         _playbook_models._Strict._refuse_deferred,
