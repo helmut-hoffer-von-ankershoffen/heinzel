@@ -60,6 +60,7 @@ class FakeChild:
         self.code: int | None = None
         self.memory: float | None = 40.0
         self.cpu: float | None = 0.0
+        self.said: bytes | None = None
         self.killed = False
         self.terminated = False
 
@@ -81,6 +82,9 @@ class FakeChild:
 
     def cpu_seconds(self) -> float | None:
         return self.cpu
+
+    def word(self) -> bytes | None:
+        return self.said
 
 
 class Spawner:

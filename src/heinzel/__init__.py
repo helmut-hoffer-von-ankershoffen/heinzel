@@ -273,6 +273,7 @@ from heinzel.kernel import (
     plain_addresses,
     redact_emails,
 )
+from heinzel.kernel._jobs import NothingDue
 from heinzel.kernel._org import CalendarHeinzel, CalendarSpeaker
 from heinzel.kernel._protocols import (
     CALENDAR_CONTRACT,
@@ -440,6 +441,7 @@ __all__ = [
     "NavSettings",
     "Navigate",
     "NotSupportedError",
+    "NothingDue",
     "Notice",
     "NoticeHelper",
     "NoticeKind",

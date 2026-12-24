@@ -23,7 +23,7 @@ Identity (`services/core/_identity.py`) keeps its lazy, home-relative state sele
 configuration cannot redirect it (`current_user_identity_test.py`). Credentials and approval moved behind their
 storage and approval-journal ports with the same caller authority (`credentials_identity_test.py`,
 `approval_identity_test.py`); the keychain import ban covers services and spec too. Installation composition moved
-with the installation lane (`services/install/_installation.py`). `CompiledJobs` and `JobInactive` live in
+with the installation lane (`services/install/_installation.py`). `CompiledJobs`, `JobInactive` and `NothingDue` live in
 `services/core/_jobs.py` beside the tick cadence, naming `JobLet` from `spec/_lets.py`; `kernel/_jobs.py` re-exports
 them under their published `__module__` (`core_service_identity_test.py`).
 

@@ -2,8 +2,9 @@
 
 from collections.abc import Collection, Mapping, Sequence
 
-from heinzel.kernel import HeinzelError, Module, ModuleRecord, Origin
-from heinzel.kernel._lets import Let, OperationLet
+from heinzel.kernel import Module, ModuleRecord, Origin
+from heinzel.kernel._lets import Let
+from heinzel.services.core._module_names import ModuleNames
 
 
 def fixture_records(lets: Mapping[str, Sequence[Let]]) -> tuple[ModuleRecord, ...]:
@@ -29,13 +30,9 @@ class HeadRegistry:
     def __init__(self, records: Sequence[ModuleRecord], disabled: Collection[str] = ()) -> None:
         self._records: dict[str, ModuleRecord] = {}
         self.errors: dict[str, str] = {}
+        names = ModuleNames(self._records, self.errors)
         for record in sorted(records, key=lambda item: (not item.origin.builtin, item.path)):
-            problem = self._collision(record)
-            if problem:
-                if record.origin.builtin:
-                    msg = f"Built-in module {record.qualname!r} can't be registered: {problem}"
-                    raise HeinzelError(msg)
-                self.errors[record.qualname] = f"Skipped: {problem}"
+            if names.refuses(record):
                 continue
             if not record.module.essential and any(
                 record.qualname == name or record.qualname.startswith(name + ".") for name in disabled
@@ -43,16 +40,6 @@ class HeadRegistry:
                 continue
             self._records[record.qualname] = record
         self._records = dict(sorted(self._records.items(), key=lambda pair: pair[1].path))
-
-    def _collision(self, record: ModuleRecord) -> str | None:
-        if record.qualname in self._records:
-            return f"another module is already named {record.qualname!r}"
-        parent = self._records.get(record.parent) if record.parent else None
-        if parent and any(
-            isinstance(let, OperationLet) and let.name == record.module.name for let in parent.module.lets
-        ):
-            return f"{parent.qualname!r} already has an operation named {record.module.name!r}"
-        return None
 
     @property
     def modules(self) -> tuple[ModuleRecord, ...]:

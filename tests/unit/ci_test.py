@@ -1822,7 +1822,7 @@ def test_plugin_ci_has_no_core_only_jobs_and_every_need_exists():
     assert '"os":"macos-latest","python":"3.15"' in jobs["test"]["strategy"]["matrix"]["include"]
 
 
-MAC_JOBS = ("macos-tests", "macos-web", "macos-supervised", "macos-apps")
+MAC_JOBS = ("macos-tests", "macos-units", "macos-web", "macos-supervised", "macos-apps")
 
 
 def _mac_flag(name: str, flag: str, event: str, outputs: dict[str, str]) -> bool:
@@ -1839,7 +1839,7 @@ def _mac_runs(name: str, event: str, outputs: dict[str, str]) -> bool:
     return _evaluate_job_if(_ci_jobs()[name]["if"], event, {"changes": base | outputs}, None)
 
 
-def test_no_matrix_is_throttled_the_mac_work_is_four_jobs():
+def test_no_matrix_is_throttled_the_mac_work_is_five_jobs():
     jobs = _ci_jobs()
     assert not any("max-parallel" in job.get("strategy", {}) for job in jobs.values())
     assert [name for name in jobs if name.startswith("macos-") and name not in ("macos-main", "macos-smoke")] == list(
@@ -1859,15 +1859,11 @@ def test_the_matrices_are_linux_only_and_the_mac_jobs_run_every_suite():
     assert sorted(run for run in runs if run.startswith("make test-e2e")) == sorted(
         f"make test-e2e SUITE={suite}" for suite in suites
     )
-    steps = {step.get("name"): step for step in jobs["macos-tests"]["steps"]}
-    unit = steps["Unit tests (4 workers, stop at the first failure)"]["env"]
-    integration = steps["Integration tests, sessions 1 to 4 (4 workers, stop at the first failure)"]["env"]
-    assert unit["TEST_LEVELS"] == "unit"
-    assert (integration["TEST_LEVELS"], integration["INTEGRATION_SESSIONS"], integration["INTEGRATION_SHARDS"]) == (
-        "integration",
-        "1 2 3 4",
-        "4",
-    )
+    # The unit tests and each integration session once, in two jobs (ci_macos_tests_split_test.py runs the recipes).
+    parallel = [s["env"] for name in MAC_JOBS for s in jobs[name]["steps"] if s.get("run") == "make test-parallel"]
+    assert [env["TEST_LEVELS"] for env in parallel] == ["integration", "unit", "integration"]
+    assert [env["INTEGRATION_SESSIONS"] for env in parallel if "INTEGRATION_SESSIONS" in env] == ["1 3", "2 4"]
+    assert {env.get("INTEGRATION_SHARDS", "4") for env in parallel} == {"4"}
 
 
 def test_matrices_and_mac_jobs_keep_every_workload_and_failure_required():
@@ -1917,6 +1913,7 @@ def test_matrices_and_mac_jobs_keep_every_workload_and_failure_required():
 def test_mac_unit_and_integration_run_by_event_and_ci_ok_waits_for_changes(event, full_ci, runs):
     outputs = {"full_ci": str(full_ci).lower(), "lane": "linux" if event == "push" else "all"}
     assert _mac_runs("macos-tests", event, outputs) is runs
+    assert _mac_runs("macos-units", event, outputs) is runs
     recipe = (REPO / "Makefile").read_text(encoding="utf-8").split("\ntest-parallel:", 1)[1].split("\n\n", 1)[0]
     assert "-m '($(if $(UNIT_HALF),unit,$(TEST_LEVELS))) and not perf'" in recipe
     assert "--session-timeout=420" in recipe  # integration shards retained their existing cap
@@ -3086,6 +3083,7 @@ DIRECT_REQUIRED = [
     "e2e",
     "template",
     "macos-tests",
+    "macos-units",
     "electron",
     "build",
     "core-wheel",
@@ -3385,8 +3383,12 @@ def test_the_macos_jobs_wait_for_a_native_path_on_ordinary_pull_requests():
     assert _mac_runs("macos-tests", "pull_request", {**quiet, "macos_full": "true"})
     assert _mac_runs("macos-tests", "pull_request", {**quiet, "macos_full": "false", "full_matrix": "true"})
     assert _mac_runs("macos-tests", "workflow_dispatch", {**quiet, "macos_full": "false", "lane": "macos"})
-    for name in ("macos-web", "macos-supervised", "macos-apps"):
+    for name in ("macos-units", "macos-web", "macos-supervised", "macos-apps"):
         assert not _mac_runs(name, "pull_request", {**quiet, "macos_full": "true"}), name
+    # The unit tests follow the upgrade lane, and only the whole suite needs the second job.
+    assert _mac_runs("macos-units", "pull_request", {**quiet, "upgrade": "true"})
+    assert not _mac_runs("macos-units", "pull_request", {**quiet, "upgrade": "true", "mac_affected": "true"})
+    assert _mac_runs("macos-units", "workflow_dispatch", {**quiet, "lane": "macos"})
 
 
 def test_the_full_step_selects_every_ordinary_pr(tmp_path):
@@ -4085,7 +4087,7 @@ def test_a_focused_release_candidate_runs_exactly_the_focused_inventory(release_
         if name == "ci-ok" or _evaluate_job_if(job.get("if", "True"), "pull_request", outputs, _passed)
     }
     if release_only == "false":
-        assert {"e2e", "macos-tests", "macos-web", "macos-supervised", "electron", "coverage"} <= runs
+        assert {"e2e", "macos-tests", "macos-units", "macos-web", "macos-supervised", "electron", "coverage"} <= runs
         return
     assert runs == FOCUSED_RELEASE_RUNS | {"ci-ok"}
     success = {name for name, state in candidate.focused_jobs("pull_request").items() if state == "success"}
