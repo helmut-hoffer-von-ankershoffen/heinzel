@@ -144,9 +144,12 @@ export function formCall(effect: Effect | undefined, values: Record<string, Form
     options,
   );
 }
-/** As the footer's button does, but only for the press of a person: a page never starts it by itself. */
+/**
+ * As the footer's button does, but only for the press of a person: a page never starts it by itself. Asked again on the
+ * press, for a page may have kept this from when it was offered.
+ */
 const pointFromView = (): void => {
-  if (takePress()) requestMenuAction("suggest");
+  if (pointOffered() && takePress()) requestMenuAction("suggest");
 };
 // Plugins draw actions with the same components as the app (design/README.md, "Actions").
 export const viewSDK = {

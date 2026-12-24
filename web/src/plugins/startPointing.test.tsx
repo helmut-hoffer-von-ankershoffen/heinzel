@@ -1,8 +1,9 @@
 // `sdk.startPointing()`: a page of a plugin may let the person point at something, as the footer's button does.
-import { renderHook, screen, waitFor } from "@testing-library/react";
+import { act, renderHook, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { beforeEach, expect, it, vi } from "vitest";
-import { resetPoint } from "@/features/point/store";
+import { onMenuAction } from "@/about/menu";
+import { offerPointing, resetPoint } from "@/features/point/store";
 import { base } from "@/test/chat";
 import { mockApi } from "@/test/render";
 import { renderAt } from "@/test/renderApp";
@@ -79,6 +80,23 @@ it("opens the picker on the person's click, and only then", async () => {
   press.genuine = true;
   await userEvent.click(button);
   await picker();
+});
+
+it("does nothing for a page that kept it from when it was offered", async () => {
+  openBoard(true);
+  await screen.findByRole("button", { name: "Point at it" });
+  const kept = viewSDK.startPointing;
+  expect(kept).toBeDefined();
+  act(() => offerPointing(false)); // the tracker is gone, or the preview was switched off
+  expect(viewSDK.startPointing).toBeUndefined();
+  const asked = vi.fn();
+  const stop = onMenuAction(["suggest"], asked);
+  act(() => kept?.());
+  expect(asked).not.toHaveBeenCalled();
+  act(() => offerPointing(true));
+  act(() => kept?.());
+  expect(asked).toHaveBeenCalledOnce();
+  stop();
 });
 
 it("takes a trusted press in a view once, and nothing a page makes up", async () => {
