@@ -202,7 +202,7 @@ def _prune_exit_code(report: PruneReport) -> int:
 
 # Your contracts, your systems' readiness and your drafts' times: the CLI, MCP and the web app behind its token get it,
 # never the unauthenticated REST head; the HTTP API of this module exists only for the UI (ADR 0051).
-@module.operation(render=render_list, heads={"cli", "mcp", "web"}, audience="everyday")
+@module.operation(render=render_list, heads={"cli", "mcp", "web"}, audience="everyday", contained=True)
 def list_(
     service: HeinzelService,
     state: Annotated[
@@ -316,7 +316,7 @@ class _PlaybookSetup(PlaybookSetup):
 module.service(PlaybookSetup, _PlaybookSetup)
 
 
-@module.operation(render=render_show, heads={"cli", "mcp", "web"}, audience="everyday")
+@module.operation(render=render_show, heads={"cli", "mcp", "web"}, audience="everyday", contained=True)
 def show(service: HeinzelService, name: Name) -> CompiledContract:
     """Show a contract as the daemon runs it: schedule, requirements, adapters, readiness, next steps."""
     return service.show(name)
@@ -325,7 +325,7 @@ def show(service: HeinzelService, name: Name) -> CompiledContract:
 # Drafts hold data fetched from your systems; a web page can reach a local REST server, so the CLI and MCP list them.
 # ADR 0051 moves this to a top-level `hz drafts` module; that waits for a home for `HeinzelService`'s type outside this
 # module, since top-level modules don't import each other.
-@module.operation(render=render_drafts, heads={"cli", "mcp"}, audience="everyday")
+@module.operation(render=render_drafts, heads={"cli", "mcp"}, audience="everyday", contained=True)
 def drafts(
     service: HeinzelService,
     name: Annotated[str | None, Field(description="Only this contract's drafts; every contract's if omitted.")] = None,

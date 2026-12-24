@@ -94,6 +94,27 @@ the operations of the installed version, so a later version that marks another o
 What a chat may not do, none of your operations may when a chat calls it, a read neither: set what a project's `hz.toml`
 may not, or install code.
 
+### Let a Heinzel ask for the person's data
+
+A private operation is unknown to every agent. Name the kind of data it reads, and the person's own Heinzel can ask for
+it in the chat with one question, once for each kind ([ADR 0193](adr/0193-a-heinzel-reads-a-kind-of-your-data-once-you-pressed-yes.md)):
+
+```python
+@module.operation(private=True, data="work-items", contained=True)
+def mine(service: Tickets) -> list[Ticket]:
+    """List the tickets assigned to you."""
+    return service.mine()
+```
+
+- `data` is `work-items`, `mail`, `calendar` or `documents`. An operation that requires one of the capabilities
+  `tracker`, `mail`, `calendar` or `documents` can only name that capability's kind. hz writes the question.
+- A write with a kind is always proposed, whatever its `agents=` says; the person confirms it on a card that shows every
+  value. Use plain parameter names, for they are what the card names.
+- `contained=True` says that no text of the arguments leaves hz, except a choice from what hz already holds. Say it only
+  when that is so: a search term or an address goes out. Without it hz refuses the call in a turn that nobody watches
+  once the Heinzel has read the person's data there.
+- For the command line, MCP and other agents a kind changes nothing.
+
 ## Ask the person in words before a write
 
 The app asks before it runs a write from a button, a widget or a view's form. By default the dialog shows what the
