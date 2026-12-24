@@ -163,9 +163,10 @@ import WebKit
         let asleep = CommandLine.arguments[1] == "renew-asleep"
         let renew = CommandLine.arguments[1] == "renew-session" || asleep
         let rotate = CommandLine.arguments[1] == "rotated-lifecycle"
+        let secondKey = CommandLine.arguments[1] == "second-key"
         let signsInLate = CommandLine.arguments[1] == "signs-in-late"
         let firstBytes = CommandLine.arguments[1] == "first-bytes" || signsInLate
-        precondition(pages.count == (recover || rotate || renew || firstBytes ? 1 : 9))
+        precondition(pages.count == (recover || rotate || renew || secondKey || firstBytes ? 1 : 9))
         let firstOpen = CommandLine.arguments[1] == "first-open"
         let fixture = SwitchFixture(firstOpen ? nil : pages[0])
         let host = NSHostingView(rootView: FixtureStack(fixture: fixture))
@@ -239,6 +240,32 @@ import WebKit
             precondition(after?.first as? Int == 200, "The page did not read again with its new session: \(after ?? [])")
             let slept = (after?.last as? NSNumber)?.doubleValue ?? 0
             print("SLEPT \(Int(slept)) ms")
+            return
+        }
+        if secondKey {
+            try await wait { fixture.loaded.contains(0) }
+            let view = fixture.tabs[0]!
+            let state = "[sessionStorage.getItem('hz.token'), localStorage.getItem('hz.device'), window.told, document.querySelector('textarea').value].join('|')"
+            _ = try await view.evaluateJavaScript("""
+                sessionStorage.setItem('hz.token', 'the-session-before-the-restart');
+                localStorage.setItem('hz.device', 'a-removed-device');
+                document.querySelector('textarea').value = 'An unsent note';
+                window.told = 0;
+                addEventListener('storage', () => window.told++);
+                void 0;
+                """)
+            let neither = await WorkspaceWebSession.issue(in: view, for: pages[0].endpoint)
+            let untouched = try await view.evaluateJavaScript(state) as? String
+            precondition(neither == .signIn && untouched == "the-session-before-the-restart|a-removed-device|0|An unsent note",
+                         "With no key left to use the page keeps what it has: \(untouched ?? "nil")")
+            _ = try await view.evaluateJavaScript("localStorage.setItem('hz.device', 'fixture-value')")
+            for look in 1...2 {
+                let issue = await WorkspaceWebSession.issue(in: view, for: pages[0].endpoint)
+                let now = try await view.evaluateJavaScript(state) as? String
+                precondition(issue == nil && now == "|fixture-value|1|An unsent note",
+                             "Look \(look): the page still asks with the refused session: \(now ?? "nil")")
+            }
+            print("PASS: a page whose session was refused goes on with its device key")
             return
         }
         if recover {

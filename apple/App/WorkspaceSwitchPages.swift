@@ -129,9 +129,13 @@ struct WorkspaceSwitchPages<PageContent: View>: View {
         guard renewed == true else { throw ConnectionError.unverifiedWorkspace }
     }
 
-    /// A bounded, read-only check of the credentials and document in this particular tab. Nothing loaded (a failed
-    /// load, no URL, an empty document) is unreachable and keeps retrying; only a host that answered with something
-    /// that is not a workspace (a foreign document, 404 or 410) is a wrong address.
+    /// A bounded check of the credentials and document in this particular tab. Nothing loaded (a failed load, no URL, an
+    /// empty document) is unreachable and keeps retrying; only a host that answered with something that is not a
+    /// workspace (a foreign document, 404 or 410) is a wrong address.
+    ///
+    /// It changes one thing: a page asks with its session alone for as long as it has one. If the host refuses that
+    /// session and takes the page's device key, the page lets go of the session, as it does itself after a refused
+    /// read. Without this the check was content while every request of a hidden page was refused.
     static func issue(in view: WKWebView, for endpoint: Endpoint,
                       requireRenderedShell: Bool = true, arriving: Bool = false) async -> WorkspaceProblem? {
         guard let url = view.url, url.scheme == "http" || url.scheme == "https" else { return .unavailable }
@@ -188,6 +192,7 @@ struct WorkspaceSwitchPages<PageContent: View>: View {
             for (let attempt = 0; attempt < 4; attempt++) {
                 const early = !arrived();
                 const keys = credentials();
+                const refused = [];
                 let result = 'signIn';
                 try {
                     for (const key of keys) {
@@ -195,7 +200,7 @@ struct WorkspaceSwitchPages<PageContent: View>: View {
                             headers: {Authorization: 'Bearer ' + key}, mode: 'same-origin',
                             credentials: 'omit', cache: 'no-store', redirect: 'error', signal: AbortSignal.timeout(5000)
                         });
-                        if (response.status === 401) continue;
+                        if (response.status === 401) { refused.push(key); continue; }
                         if (response.status === 200) {
                             const lifecycle = await response.json();
                             result = typeof lifecycle.instance === 'string' && lifecycle.instance.length > 0 &&
@@ -214,7 +219,12 @@ struct WorkspaceSwitchPages<PageContent: View>: View {
                 // Until the page has loaded only a good answer counts: it may be about to sign in.
                 if (early && result !== 'ready') { await loaded(); continue; }
                 const current = credentials();
-                if (keys.length === current.length && keys.every((key, index) => key === current[index])) return result;
+                if (keys.length !== current.length || !keys.every((key, index) => key === current[index])) continue;
+                if (result === 'ready' && refused.includes(sessionStorage.getItem('hz.token'))) {
+                    sessionStorage.removeItem('hz.token');
+                    window.dispatchEvent(new Event('storage'));
+                }
+                return result;
             }
             return 'unavailable';
             """, arguments: ["origin": endpoint.origin.absoluteString, "requireRenderedShell": requireRenderedShell,

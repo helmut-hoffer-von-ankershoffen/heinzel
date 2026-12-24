@@ -212,6 +212,23 @@ def test_a_new_session_reaches_the_open_page_without_a_reload(switch_probe: Path
         pytest.skip(f"WebKit did not suspend the hidden page here (longest pause {slept} ms)")
 
 
+def test_a_page_whose_session_was_refused_goes_on_with_its_device_key(switch_probe: Path) -> None:
+    """24 December (9iq5n): the check was content with the second key while the page used the first."""
+    with LoopbackThreadingHTTPServer(("127.0.0.1", 0), _handler(200)) as server:
+        Thread(target=server.serve_forever, kwargs={"poll_interval": 0.02}, daemon=True).start()
+        try:
+            result = subprocess.run(
+                [str(switch_probe), "second-key", f"http://127.0.0.1:{server.server_port}"],
+                capture_output=True,
+                text=True,
+                check=False,
+                timeout=process_hang(),
+            )
+        finally:
+            server.shutdown()
+    assert result.returncode == 0, result.stderr
+
+
 def test_remote_monitor_confirms_loss_suspends_and_discards_late_results(switch_probe: Path) -> None:
     subprocess.run([str(switch_probe), "remote-monitor"], check=True, timeout=process_hang())
 
