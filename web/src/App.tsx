@@ -1,8 +1,9 @@
 // The routes and the app root.
-import { useState, useSyncExternalStore } from "react";
+import { useMemo, useState, useSyncExternalStore } from "react";
 import { createBrowserRouter, Navigate, type RouteObject, RouterProvider, useSearchParams } from "react-router";
 import { subscribeAuthority, token } from "@/api/token";
 import { Providers, queryClient } from "@/app/providers";
+import { askMeetings } from "@/calendar/meetings";
 import { CopyCommand } from "@/components/common";
 import { ErrorBoundary, RouteError } from "@/components/ErrorScreen";
 import { HeinzelPage } from "@/heinzel/HeinzelPage";
@@ -56,6 +57,21 @@ export const routes: RouteObject[] = [
   },
 ];
 
+let early: { client: ReturnType<typeof queryClient>; by: string | null } | null = null;
+
+/** Ask for what the first screen shows before anything is drawn, so that it is there when the start picture leaves. */
+export function askFirstScreen(): void {
+  early = { client: queryClient(), by: token() };
+  askMeetings(early.client);
+}
+
+/** The answers to the early questions, once and only for the sign-in that asked; every other one begins with none. */
+function answersFor(held: string | null) {
+  const client = early?.by === held ? early.client : queryClient();
+  early = null;
+  return client;
+}
+
 /** What the page shows without a token: how to get the link that has one. */
 export function NoToken() {
   if (isRemoteWorkspace()) {
@@ -78,6 +94,7 @@ export function App({ hasToken }: { hasToken: boolean }) {
   // Signed out while it runs, because this device was removed: the pairing page, not a workspace full of errors.
   const held = useSyncExternalStore(subscribeAuthority, token);
   const [began] = useState(held !== null);
+  const client = useMemo(() => answersFor(held), [held]);
   if (!hasToken || (began && held === null)) {
     return (
       <>
@@ -87,7 +104,7 @@ export function App({ hasToken }: { hasToken: boolean }) {
     );
   }
   return (
-    <Providers client={queryClient()}>
+    <Providers client={client}>
       <Splash />
       <ErrorBoundary>
         <RouterProvider router={createBrowserRouter(routes)} />
