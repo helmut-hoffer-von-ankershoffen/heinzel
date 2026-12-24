@@ -2,6 +2,7 @@
 
 __lazy_modules__ = [
     "heinzel.modules.system.daemon",
+    "heinzel.modules.system.daemon._process_use",
 ]
 
 import contextlib
@@ -18,6 +19,7 @@ from typing import IO, TYPE_CHECKING, cast
 
 from heinzel.kernel._logging import log_event
 from heinzel.modules.system.daemon import _nothing_due, _run_receipts
+from heinzel.modules.system.daemon._process_use import process_use
 from heinzel.services.core._error_kind import broke
 from heinzel.services.core._job_start import VARIABLE, JobStart
 
@@ -116,7 +118,7 @@ class ProcessChild:
         return total
 
     def rss_mb(self) -> float | None:
-        """Resident memory of the child and its descendants."""
+        """Memory the child and its descendants hold, wherever it is."""
         import psutil  # noqa: PLC0415 - only the resident service measures children
 
         try:
@@ -126,7 +128,10 @@ class ProcessChild:
         return self.known_mb()
 
     def known_mb(self) -> float:
-        """Resident memory of the child and the descendants the last look found; an ended one counts nothing."""
+        """Memory of the child and the descendants the last look found; an ended one counts nothing.
+
+        What left RAM for want of space counts too (`_process_use`), or a job that grew and then sits still is missed.
+        """
         import psutil  # noqa: PLC0415 - only the resident service measures children
 
         total = 0
@@ -134,7 +139,8 @@ class ProcessChild:
             self._known = self._known or [psutil.Process(self._process.pid)]
         for process in self._known or ():
             with contextlib.suppress(psutil.Error):
-                total += process.memory_info().rss
+                use = process_use(process.pid)
+                total += use.memory if use is not None else process.memory_info().rss
         return total / 1_000_000
 
     def _look(self, *, again: bool) -> "list[Process]":

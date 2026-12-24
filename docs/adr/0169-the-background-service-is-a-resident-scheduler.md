@@ -48,11 +48,13 @@ isolates each run.
    `Restart=always`, `KillMode=mixed`, `TimeoutStopSec=90`, `MemoryMax=768M`; the timer stays as a watchdog that starts
    a stopped service at login and every five minutes. One supervisor per profile holds `supervisor.lock`.
 2. **Runs are children.** The supervisor never runs job code. Each run is `hz system daemon run-job ID --slot ISO` in
-   its own process group at Nice 10. A timeout kills the group; a child over 512 MB RSS is killed and recorded.
+   its own process group at Nice 10. A timeout kills the group; a child that holds over 512 MB is killed and recorded.
    The memory of the child and its known descendants is read every second, so one of them over the limit is killed
    within about 2 s. Looking for new descendants lists every process, so that happens 1 s after the start and then after
    twice as long each time, at most 15 s, and at once when the known ones grew by a quarter of the limit: a new
    descendant that grows alone is found after up to 15 s. The time limit stays exact.
+   What counts is what the processes hold (amended 24 December 2026): macOS's physical footprint, on Linux RAM plus
+   swap. RAM alone misses a job that grew and then sits still: a Mac short of memory moves 400 MB out within seconds.
    Loading every plugin is half of what a run costs, so the supervisor, which has them all, tells the child of a slot
    when the job's plugin may be loaded alone: neither the job nor its module requires a capability, and its
    distribution neither needs another plugin's nor is needed by one, shares no service type and loaded without a

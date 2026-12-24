@@ -52,7 +52,7 @@ SHUT_DOWN = "stopped: the background service shut down"
 MAX_DOUBLINGS = 16
 """The backoff stops growing long before this; without a cap the number of failures would overflow it."""
 MEMORY_LIMIT_MB = 512.0
-"""A child above this resident memory is killed and its run recorded as failed."""
+"""A child that holds more memory than this is killed and its run recorded as failed."""
 LOOK_FIRST = 1.0
 """A new child is looked at this many seconds after its start, then after twice as long each time.
 
@@ -113,11 +113,11 @@ class Child(Protocol):
         ...
 
     def rss_mb(self) -> float | None:
-        """Its resident memory with its descendants, in MB; None when unknown."""
+        """The memory it and its descendants hold, in RAM or not, in MB; None when unknown."""
         ...
 
     def known_mb(self) -> float:
-        """The resident memory of it and the descendants the last `rss_mb` found, in MB, without looking for others."""
+        """The memory of it and the descendants the last `rss_mb` found, in MB, without looking for others."""
         ...
 
     def cpu_seconds(self) -> float | None:
