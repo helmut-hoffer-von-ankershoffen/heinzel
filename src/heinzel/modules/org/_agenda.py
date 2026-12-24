@@ -17,7 +17,7 @@ from datetime import UTC, date, datetime, time, timedelta, tzinfo
 from typing import Annotated, Literal, Protocol, Self, cast
 from zoneinfo import ZoneInfo
 
-from pydantic import AwareDatetime, BaseModel, ConfigDict, Field, PrivateAttr, ValidationError
+from pydantic import AwareDatetime, ConfigDict, Field, PrivateAttr, ValidationError
 
 from heinzel import (
     Calendar,
@@ -49,6 +49,7 @@ from heinzel.services.core._attention import unsettled
 from heinzel.services.core._meeting_events import is_meeting, titled
 from heinzel.services.core._meeting_place import meeting_place, near_places
 from heinzel.services.core._reminder_look import Around
+from heinzel.spec._model import BaseModel
 
 CALENDAR = Requirement.parse("calendar:read")
 CALENDAR_WRITE = Requirement.parse("calendar:write")

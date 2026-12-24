@@ -16,7 +16,7 @@ from urllib.error import HTTPError, URLError
 from urllib.parse import urlsplit
 from urllib.request import HTTPRedirectHandler, Request, build_opener
 
-from pydantic import BaseModel, ConfigDict, Field, TypeAdapter, ValidationError
+from pydantic import ConfigDict, Field, TypeAdapter, ValidationError
 
 from heinzel import HeinzelError
 from heinzel.heads import _desktop_kept
@@ -26,6 +26,7 @@ from heinzel.heads._desktop_log import step
 from heinzel.heads._desktop_report import SILENT, Advance, Reporter
 from heinzel.heads._release_source import ReleaseSourceError, check_release_ref, check_stamp
 from heinzel.services.core import _github_limit
+from heinzel.spec._model import BaseModel
 
 
 class DesktopFlavor(StrEnum):

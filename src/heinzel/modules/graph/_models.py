@@ -8,10 +8,11 @@ exactly this, `docs/schemas/team-graph-1.json` is generated from these models, a
 from datetime import datetime
 from typing import ClassVar, Literal
 
-from pydantic import BaseModel, ConfigDict, Field, field_validator
+from pydantic import ConfigDict, Field, field_validator
 
 from heinzel import ModuleSettings
 from heinzel.kernel import parse_duration
+from heinzel.spec._model import BaseModel
 
 State = Literal["on_time", "waiting_for_approval", "late", "fell_back", "offline"]
 STATES: tuple[State, ...] = ("on_time", "waiting_for_approval", "fell_back", "offline", "late")

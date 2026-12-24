@@ -18,7 +18,9 @@ from datetime import datetime
 from enum import StrEnum
 from typing import TYPE_CHECKING, Annotated, Literal
 
-from pydantic import AwareDatetime, BaseModel, ConfigDict, Field, JsonValue, StringConstraints, model_validator
+from pydantic import AwareDatetime, ConfigDict, Field, JsonValue, StringConstraints, model_validator
+
+from heinzel.spec._model import BaseModel
 
 if TYPE_CHECKING:
     from heinzel.services.core._attention import CountdownAlert

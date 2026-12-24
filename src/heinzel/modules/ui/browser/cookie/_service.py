@@ -48,7 +48,7 @@ from functools import partial
 from pathlib import Path
 from typing import Final, Literal, cast
 
-from pydantic import BaseModel, ConfigDict, JsonValue, TypeAdapter, ValidationError
+from pydantic import ConfigDict, JsonValue, TypeAdapter, ValidationError
 
 from heinzel.kernel import CurrentUser, HeinzelError, Kernel
 from heinzel.kernel._browser import NEEDS_DESKTOP, BrowserBridge, BrowserCommand, BrowserError
@@ -95,6 +95,7 @@ from heinzel.modules.ui.browser.cookie._wire import (
     RemoveRequest,
 )
 from heinzel.services.core._cookie_bridge import APP_COOKIES, COOKIES, CookieBridge
+from heinzel.spec._model import BaseModel
 
 audit = get_logger("browser.cookie")
 

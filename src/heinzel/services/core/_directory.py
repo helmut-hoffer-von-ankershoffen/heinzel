@@ -17,11 +17,12 @@ a process that held the published module serves that resident namespace.
 from collections.abc import Iterable
 from typing import Self
 
-from pydantic import BaseModel, Field, model_validator
+from pydantic import Field, model_validator
 
 from heinzel.services import _resident
 from heinzel.spec._contacts import Directory, Participant, Person, Relation
 from heinzel.spec._errors import HeinzelError
+from heinzel.spec._model import BaseModel
 
 
 class ConfirmedLines(BaseModel):

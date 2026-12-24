@@ -3,10 +3,11 @@
 from datetime import datetime
 from typing import ClassVar
 
-from pydantic import BaseModel, Field
+from pydantic import Field
 
 from heinzel import ModuleSettings, ThemeColours, ThemeHeinzel, ThemeVariant
 from heinzel.kernel import Daypart, Weather
+from heinzel.spec._model import BaseModel
 
 NAME_PATTERN = r"^[a-z](?:-?[a-z0-9])*$"
 

@@ -14,12 +14,13 @@ from collections.abc import Callable
 from pathlib import Path
 from typing import Literal
 
-from pydantic import BaseModel, Field
+from pydantic import Field
 
 from heinzel import HeinzelError, __version__
 from heinzel._adapter_system import SYSTEM_RUNNER
 from heinzel.kernel import Prompter
 from heinzel.kernel._lifecycle_repair import LifecycleRepair, NeedsPersonError, PersonAction, RepairFinding
+from heinzel.spec._model import BaseModel
 
 ROUNDS = 8
 """Looks per check: fixes, a person's steps (each wait resets the "did not hold" guard) and the looks after them."""

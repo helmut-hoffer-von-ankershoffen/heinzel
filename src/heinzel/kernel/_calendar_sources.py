@@ -5,9 +5,10 @@ The classes live in `heinzel.spec._calendar_sources` and keep this module as the
 
 from typing import Protocol
 
-from pydantic import BaseModel, Field
+from pydantic import Field
 
 from heinzel.kernel._protocols import Event, Window
 from heinzel.spec._calendar_sources import CalendarSource, CalendarSources
+from heinzel.spec._model import BaseModel
 
 __all__ = ["BaseModel", "CalendarSource", "CalendarSources", "Event", "Field", "Protocol", "Window"]

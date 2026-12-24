@@ -2,10 +2,11 @@
 
 from typing import Literal
 
-from pydantic import BaseModel, Field
+from pydantic import Field
 
 from heinzel.modules.heinzel._session_models import RequestId, SessionId, SessionMessage
 from heinzel.modules.heinzel._turn_activity import ToolActivity
+from heinzel.spec._model import BaseModel
 
 
 class UserChatAnswer(BaseModel):

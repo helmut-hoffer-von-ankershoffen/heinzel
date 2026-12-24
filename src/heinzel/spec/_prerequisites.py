@@ -13,9 +13,10 @@ from typing import Literal
 from urllib.parse import urlsplit
 
 from packaging.version import InvalidVersion, Version
-from pydantic import BaseModel, ConfigDict, Field
+from pydantic import ConfigDict, Field
 
 from heinzel.spec._basic_lets import Let
+from heinzel.spec._model import BaseModel
 from heinzel.spec._published import publish_namespace as _publish_namespace
 from heinzel.spec._services import ServiceContract
 

@@ -3,9 +3,10 @@
 from pathlib import Path
 from typing import ClassVar
 
-from pydantic import BaseModel, Field
+from pydantic import Field
 
 from heinzel import ModuleSettings
+from heinzel.spec._model import BaseModel
 
 
 class AgentSettings(ModuleSettings):

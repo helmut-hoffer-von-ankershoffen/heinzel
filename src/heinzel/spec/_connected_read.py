@@ -13,9 +13,10 @@ import re
 from collections.abc import Mapping
 from typing import Any
 
-from pydantic import BaseModel, ConfigDict, Field, JsonValue, model_validator
+from pydantic import ConfigDict, Field, JsonValue, model_validator
 
 from heinzel.spec._errors import HeinzelError
+from heinzel.spec._model import BaseModel
 from heinzel.spec._published import publish_namespace as _publish_namespace
 from heinzel.spec._services import ServiceContract
 

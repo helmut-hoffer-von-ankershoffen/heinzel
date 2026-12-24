@@ -8,10 +8,11 @@ from datetime import datetime
 from pathlib import Path
 from typing import Literal
 
-from pydantic import BaseModel, Field, JsonValue
+from pydantic import Field, JsonValue
 
 from heinzel import AgentResult
 from heinzel.modules.heinzel._measure import Measurements
+from heinzel.spec._model import BaseModel
 
 Severity = Literal["error", "warning"]
 Namespace = Literal["me", "team", "path"]

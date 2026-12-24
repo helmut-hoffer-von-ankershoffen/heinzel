@@ -14,7 +14,7 @@ from dataclasses import dataclass
 from datetime import UTC, datetime
 from typing import TYPE_CHECKING, Annotated, Any, Literal, Protocol, cast
 
-from pydantic import BaseModel, Field, StringConstraints, model_validator
+from pydantic import Field, StringConstraints, model_validator
 
 import heinzel.spec._ai_access as _access
 from heinzel.kernel.ai._agents import AgentResult, Billing, Effort
@@ -33,6 +33,7 @@ from heinzel.spec._ai_access import (
     UsageEntry,
     UsageLog,
 )
+from heinzel.spec._model import BaseModel
 from heinzel.spec._published import PatchPoints, keep_patch_points
 
 __all__ = [

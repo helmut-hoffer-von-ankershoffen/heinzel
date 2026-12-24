@@ -16,11 +16,12 @@ from collections.abc import Sequence
 from datetime import UTC, datetime
 from typing import Literal, Protocol
 
-from pydantic import BaseModel, ConfigDict, Field, JsonValue
+from pydantic import ConfigDict, Field, JsonValue
 
 from heinzel import Event
 from heinzel.services.core._attention import Object
 from heinzel.services.core._attention_choices import Act, Can
+from heinzel.spec._model import BaseModel
 from heinzel.spec._text import clean_text
 
 Effect = Literal["message", "decline", "answer"]

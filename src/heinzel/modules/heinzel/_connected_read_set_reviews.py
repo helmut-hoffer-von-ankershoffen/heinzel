@@ -8,7 +8,7 @@ __lazy_modules__ = [
 
 from typing import Literal
 
-from pydantic import BaseModel, ConfigDict, Field, TypeAdapter
+from pydantic import ConfigDict, Field, TypeAdapter
 
 from heinzel import HeinzelError, SessionEvent, SessionWriter
 from heinzel.kernel._approval import ApprovalIntent, arguments_hash
@@ -21,6 +21,7 @@ from heinzel.modules.heinzel._connected_grants import ConnectedReadGrants
 from heinzel.modules.heinzel._connected_read_sets import ConnectedReadSets, ReadSetEntry, ReadSetProposal
 from heinzel.modules.heinzel._session_bodies import immutable_body
 from heinzel.modules.heinzel._session_models import RequestId
+from heinzel.spec._model import BaseModel
 
 _REQUEST = TypeAdapter(RequestId)
 

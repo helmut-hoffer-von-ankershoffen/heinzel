@@ -5,9 +5,10 @@ import re
 from datetime import datetime
 from typing import TYPE_CHECKING, Literal, cast
 
-from pydantic import BaseModel, Field
+from pydantic import Field
 
 from heinzel import HeinzelError
+from heinzel.spec._model import BaseModel
 
 if TYPE_CHECKING:
     from heinzel.modules.heinzel._session_crud import SessionCrud

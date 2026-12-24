@@ -11,8 +11,9 @@ from contextlib import AbstractContextManager
 from dataclasses import dataclass
 from typing import Literal, Protocol, Self, get_args
 
-from pydantic import AwareDatetime, BaseModel, ConfigDict, Field, field_validator, model_validator
+from pydantic import AwareDatetime, ConfigDict, Field, field_validator, model_validator
 
+from heinzel.spec._model import BaseModel
 from heinzel.spec._text import clean_text
 
 BucketKind = Literal["connector", "job", "operation", "internal", "library", "native", "other"]

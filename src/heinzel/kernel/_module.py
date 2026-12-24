@@ -10,7 +10,6 @@ from datetime import datetime, timedelta
 from pathlib import Path
 from typing import Any, Literal, overload
 
-from pydantic import BaseModel
 from rich.console import RenderableType
 
 from heinzel.kernel._config import ConfigEditor, ModuleSettings
@@ -76,6 +75,7 @@ from heinzel.kernel.look._themes import Theme, ThemeLet, sourced_themes
 from heinzel.kernel.look._views import ViewLet, ViewSlot
 from heinzel.services.ai._module_registrations import AiRegistrations
 from heinzel.services.look._module_registrations import LookRegistrations, contribution_name
+from heinzel.spec._model import BaseModel
 from heinzel.spec._module_registrations import SERVICE_PATTERN, CodeRegistrations
 
 # The historical namespace: the registrations moved to `heinzel.spec._module_registrations` and

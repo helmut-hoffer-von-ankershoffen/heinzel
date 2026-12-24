@@ -6,7 +6,6 @@ from collections.abc import Callable
 from typing import Annotated, Any, ClassVar, Literal, Self, cast, get_args
 
 from pydantic import (
-    BaseModel,
     Field,
     JsonValue,
     ModelWrapValidatorHandler,
@@ -19,6 +18,7 @@ from pydantic import (
 from pydantic_settings import NoDecode
 
 from heinzel import ModuleSettings
+from heinzel.spec._model import BaseModel
 from heinzel.spec._timezones import is_timezone
 
 ROLES = (

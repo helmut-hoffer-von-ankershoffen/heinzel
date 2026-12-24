@@ -16,11 +16,12 @@ from collections.abc import Callable, Iterable
 from dataclasses import dataclass
 from typing import Literal, Protocol, Self, runtime_checkable
 
-from pydantic import BaseModel, Field, field_validator, model_validator
+from pydantic import Field, field_validator, model_validator
 
 from heinzel.spec._basic_lets import Let
 from heinzel.spec._capability_types import MODES, Mode
 from heinzel.spec._lets import NAME_PATTERN
+from heinzel.spec._model import BaseModel
 from heinzel.spec._published import publish_namespace as _publish_namespace
 from heinzel.spec._text import clean_text
 

@@ -12,11 +12,12 @@ __lazy_modules__ = [
 import base64
 import hashlib
 
-from pydantic import AwareDatetime, BaseModel, ConfigDict, Field, ValidationError
+from pydantic import AwareDatetime, ConfigDict, Field, ValidationError
 
 from heinzel import HeinzelError
 from heinzel.modules.heinzel._session_crud import SessionCrud, history_cursor_before
 from heinzel.modules.heinzel._session_models import SessionMessage
+from heinzel.spec._model import BaseModel
 
 SCAN = 50
 

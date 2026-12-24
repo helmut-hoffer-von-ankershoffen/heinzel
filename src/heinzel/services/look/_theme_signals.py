@@ -10,7 +10,9 @@ anything into CSS.
 from datetime import datetime, time, timedelta
 from typing import Literal, get_args
 
-from pydantic import AwareDatetime, BaseModel, ConfigDict, Field
+from pydantic import AwareDatetime, ConfigDict, Field
+
+from heinzel.spec._model import BaseModel
 
 Daypart = Literal["dawn", "morning", "day", "dusk", "evening", "night"]
 """The time of day, computed by the core: dawn and dusk around sunrise and sunset, night from late evening."""

@@ -6,12 +6,13 @@ from http.client import HTTPConnection, HTTPException
 from typing import Annotated, Literal
 from urllib.parse import urlsplit
 
-from pydantic import AwareDatetime, BaseModel, Field, TypeAdapter
+from pydantic import AwareDatetime, Field, TypeAdapter
 from rich.text import Text
 
 from heinzel import HeinzelError
 from heinzel.modules.system.lifecycle._service import WebService
 from heinzel.modules.system.lifecycle._web_models import WebStatus
+from heinzel.spec._model import BaseModel
 
 
 class ClientLabels(BaseModel):

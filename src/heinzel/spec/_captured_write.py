@@ -7,9 +7,10 @@ beneath a process that held the published module serves that resident namespace.
 
 from typing import ClassVar, Literal
 
-from pydantic import BaseModel, ConfigDict, Field, SecretStr, field_validator
+from pydantic import ConfigDict, Field, SecretStr, field_validator
 
 from heinzel.spec._errors import HeinzelError
+from heinzel.spec._model import BaseModel
 from heinzel.spec._published import publish_namespace as _publish_namespace
 from heinzel.spec._services import ServiceContract
 

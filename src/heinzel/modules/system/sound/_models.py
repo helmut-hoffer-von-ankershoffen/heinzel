@@ -2,9 +2,10 @@
 
 from typing import ClassVar, Literal
 
-from pydantic import BaseModel, Field
+from pydantic import Field
 
 from heinzel import ModuleSettings
+from heinzel.spec._model import BaseModel
 
 NAME_PATTERN = r"^[a-z](?:-?[a-z0-9])*$"
 DEFAULT_SOUNDSCAPE = "singularity"

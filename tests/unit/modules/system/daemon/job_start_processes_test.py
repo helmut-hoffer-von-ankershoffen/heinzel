@@ -1,30 +1,15 @@
 """One run of a job as the background service starts it: a real process with really installed plugins (ADR 0169)."""
 
 import json
-import os
-import subprocess
-import sys
 
 import pytest
 
 from heinzel.modules.system.daemon._scheduler import EXIT_TIMED_OUT
 from heinzel.testing import scaled
+from tests._installed_plugins import Site
 
 pytestmark = [pytest.mark.unit, pytest.mark.timeout(scaled(120))]  # each run is a start of hz, about a second
 
-PLUGIN = """
-import importlib
-from pathlib import Path
-from heinzel import Kernel, Module
-Path({marks!r}, {name!r}).touch()
-
-class Service:
-    name = {name!r}
-
-module = Module({name!r}, "A plugin.")
-module.service(Service)
-{jobs}
-"""
 JOBS = """
 @module.job(schedule="@daily", name="alone")
 def alone(service: Service) -> str:
@@ -114,50 +99,11 @@ print(json.dumps({job: start.variable() for job, start in job_starts(boot()).ite
 """
 
 
-class Site:
-    """Plugins installed in a folder, and a profile of their own."""
-
-    def __init__(self, root):
-        self.site, self.marks, self.home = root / "site", root / "marks", root / "home"
-        for path in (self.site, self.marks, self.home):
-            path.mkdir()
-        self.environment = {
-            **{key: value for key, value in os.environ.items() if not key.startswith(("HZ_", "HEINZEL_"))},
-            **{f"HZ_{name}_DIR": str(root / name.lower()) for name in ("CONFIG", "DATA", "STATE", "CACHE", "LOG")},
-            "HOME": str(self.home),
-            "PYTHONPATH": str(self.site),
-            "HZ_UPDATE_CHECK": "false",
-        }
-
-    def install(self, name, *, jobs="", version="1.0", requires=(), before=""):
-        package = self.site / f"heinzel_{name}"
-        package.mkdir(exist_ok=True)
-        code = before + PLUGIN.format(marks=str(self.marks), name=name, jobs=jobs)
-        (package / "__init__.py").write_text(code)
-        info = self.site / f"heinzel_{name}-1.0.dist-info"
-        info.mkdir(exist_ok=True)
-        needs = "".join(f"Requires-Dist: {need}\n" for need in ("heinzel", *requires))
-        (info / "METADATA").write_text(f"Metadata-Version: 2.1\nName: heinzel-{name}\nVersion: {version}\n{needs}")
-        points = "".join(f"[heinzel.{group}]\n{name} = heinzel_{name}\n" for group in ("modules", "connected_sources"))
-        (info / "entry_points.txt").write_text(points)
-        files = [f"heinzel_{name}/__init__.py", *(f"{info.name}/{f}" for f in ("METADATA", "entry_points.txt"))]
-        (info / "RECORD").write_text("".join(f"{file},,\n" for file in files))
-
-    def _run(self, *arguments, **environment):
-        for mark in self.marks.iterdir():
-            mark.unlink()
-        return subprocess.run(
-            [sys.executable, *arguments],
-            env={**self.environment, **environment},
-            cwd=self.home,
-            capture_output=True,
-            text=True,
-            check=False,
-            timeout=scaled(120),
-        )
+class Jobs(Site):
+    """Runs their jobs as the background service does."""
 
     def starts(self):
-        done = self._run("-c", STARTS)
+        done = self.python("-c", STARTS)
         assert done.returncode == 0, done.stderr
         return json.loads(done.stdout)
 
@@ -165,7 +111,7 @@ class Site:
         """Run `job` once, which must fail with `code`; what it printed."""
         slot = "2026-12-22T10:00:00+00:00"
         arguments = ("system", "daemon", "run-job", job, "--slot", slot, "--json")
-        done = self._run("-m", "heinzel", *arguments, HEINZEL_JOB_START=start)
+        done = self.python("-m", "heinzel", *arguments, HEINZEL_JOB_START=start)
         assert done.returncode == code, done.stdout + done.stderr
         return done.stdout
 
@@ -174,16 +120,16 @@ class Site:
         environment = {"HEINZEL_JOB_START": start} if start is not None else {}
         slot = f"2026-12-22T10:00:00.{len(list(self.home.iterdir())):06}+00:00"
         (self.home / slot).touch()
-        done = self._run("-m", "heinzel", "system", "daemon", "run-job", job, "--slot", slot, **environment)
+        done = self.python("-m", "heinzel", "system", "daemon", "run-job", job, "--slot", slot, **environment)
         assert done.returncode == 0, done.stdout + done.stderr
         receipt = max(self.home.parent.glob("data/receipts/*.json"), key=lambda path: path.name)  # named by time
         result = json.loads(receipt.read_text())["result"]
-        return result, sorted(mark.name for mark in self.marks.iterdir()), done.stderr
+        return result, self.loaded(), done.stderr
 
 
 @pytest.fixture
 def site(tmp_path):
-    site = Site(tmp_path)
+    site = Jobs(tmp_path)
     site.install("own", jobs=JOBS)
     site.install("other")
     return site

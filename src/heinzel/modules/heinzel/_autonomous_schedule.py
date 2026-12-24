@@ -22,7 +22,7 @@ from datetime import UTC, datetime, time, timedelta
 from typing import Literal
 from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
-from pydantic import BaseModel, ConfigDict, Field, JsonValue, field_validator, model_validator
+from pydantic import ConfigDict, Field, JsonValue, field_validator, model_validator
 
 from heinzel import HeinzelError, SessionEvent, SessionWriter
 from heinzel.kernel import PRIVATE_WRITE
@@ -43,6 +43,7 @@ from heinzel.modules.heinzel._session_crud import SessionCrud, is_retired, retir
 from heinzel.modules.heinzel._session_models import MessageRequest, RequestId, SessionId
 from heinzel.modules.heinzel._turn_activity import interactive_turn_id
 from heinzel.modules.heinzel._user_chat import MAX_TURN_SECONDS, UserChatService
+from heinzel.spec._model import BaseModel
 
 _MAX_PAGE = 100
 

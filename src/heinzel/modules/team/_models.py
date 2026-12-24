@@ -11,10 +11,11 @@ from itertools import islice
 from pathlib import Path
 from typing import TYPE_CHECKING, ClassVar, Literal, cast
 
-from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
+from pydantic import ConfigDict, Field, field_validator, model_validator
 
 from heinzel.kernel import CAPABILITIES, ModuleSettings, RecommendationKind
 from heinzel.modules.team._repo import check_url
+from heinzel.spec._model import BaseModel
 
 if TYPE_CHECKING:
     from collections.abc import Callable
