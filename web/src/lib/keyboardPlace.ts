@@ -63,8 +63,10 @@ export function keepPlace(box: HTMLElement, below?: { page: HTMLElement; panel: 
   };
   const changed = () => box.clientWidth !== room.width || box.clientHeight !== room.height;
   const scrolled = () => {
+    // The field's own way into view as the keyboard comes: nobody's scroll, whatever a finger touched just before.
+    if (changed() || (settling && writtenField())) return;
     if (box.scrollTop !== written && (recent(touched) || recent(moved))) moved = performance.now();
-    if (recent(moved) || (!changed() && !settling)) place = read();
+    if (recent(moved) || !settling) place = read();
   };
   const resized = () => {
     if (!changed()) {
