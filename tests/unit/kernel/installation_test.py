@@ -448,7 +448,7 @@ def test_a_command_this_install_wrote_that_leads_nowhere_is_named_with_the_line_
         installation._tool_target()
     assert str(refused.value).startswith(str(bin_dir / "heinzel"))
     command = shlex.split(str(refused.value).split("`")[1])
-    subprocess.run(command, check=True)
+    subprocess.run(command, check=True, timeout=30)
     assert installation._tool_target() == whole
 
 
