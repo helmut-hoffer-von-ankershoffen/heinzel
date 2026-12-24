@@ -32,10 +32,14 @@ SYSTEM_FILES = (
     "/private/etc/protocols",
     "/private/etc/services",
     "/private/var/select/sh",
+    "/private/var/select/developer_dir",  # where Apple's tools are; to use them, that folder must be a toolchain
+    "/private/var/db/xcode_select_link",
 )
 LINKS = ("/etc", "/tmp", "/var")  # noqa: S108 - names in rules: the system's links to `/private`
 SYSTEM_FACTS = ("kern.hostname", "kern.osrelease", "kern.ostype", "kern.version")
 """What a program may ask the kernel, beside the hardware: without these four, `uname` fails."""
+CALLS = ("SYS_fsgetpath", "217", "SYS_searchfs", "SYS_proc_rlimit_control", "SYS_shmget", "SYS_msgget", "SYS_semget")
+"""System calls that the sandbox lets through without a question. 217 is `fsgetpath_ext`, which older systems lack."""
 GIT_FILES = (
     "HEAD|ORIG_HEAD|FETCH_HEAD|MERGE_HEAD|CHERRY_PICK_HEAD|REVERT_HEAD|AUTO_MERGE|MERGE_MODE|MERGE_MSG|SQUASH_MSG"
     "|COMMIT_EDITMSG|TAG_EDITMSG|index|packed-refs|packed-refs[.]new|next-index-[0-9]+|index[.]stash[.][0-9]+"
@@ -68,9 +72,10 @@ def rules(toolchains: int) -> tuple[Rule, ...]:
     folders = ("WORK", "TEMP", "GIT", "BORROWED", "PROGRAM", *tools)
     return (
         Rule("closed by default", "(version 1)\n(deny default)"),
-        # `deny default` leaves these open: which programs run, a file's name by its number, this Mac's serial number.
+        # `deny default` leaves these open: which programs run; the calls below, which name a file by its number,
+        # set limits for other programs and make objects that outlive one; and the number that tells this Mac.
         Rule("other programs", "(deny process-info*)\n(allow process-info* (target same-sandbox))"),
-        Rule("names by number", "(deny syscall-unix (syscall-number SYS_fsgetpath SYS_searchfs))"),
+        Rule("calls no rule is asked for", f"(deny syscall-unix (syscall-number {' '.join(CALLS)}))"),
         Rule("this Mac's numbers", "(deny iokit-get-properties)"),
         Rule("start programs", "(allow process-fork)"),
         Rule("signal its own", "(allow signal (target same-sandbox))"),

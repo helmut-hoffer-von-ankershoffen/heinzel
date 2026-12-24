@@ -13,7 +13,7 @@ import signal
 import subprocess
 import sys
 import time
-from collections.abc import Callable, Mapping, Sequence
+from collections.abc import Callable, Iterator, Mapping, Sequence
 from dataclasses import dataclass, field
 from pathlib import Path
 
@@ -27,18 +27,23 @@ VERSION = Path("/System/Library/CoreServices/SystemVersion.plist")
 LAUNCHER = """\
 import ctypes, os, sys
 system = ctypes.CDLL(None)
-if system.task_set_special_port(ctypes.c_uint.in_dll(system, "mach_task_self_"), 4, 0) != 0:
+me = ctypes.c_uint.in_dll(system, "mach_task_self_")
+if system.mach_ports_register(me, None, 0) or system.task_set_special_port(me, 4, 0):
     sys.exit("No work session: this Mac did not let go of its launchd.")
 os.execv(sys.argv[1], sys.argv[1:])
 """
-"""Drops the line to launchd (`TASK_BOOTSTRAP_PORT`) before the sandbox starts, for the program and all its children.
+"""Drops the line to launchd before the sandbox starts, for the program and all its children: the port that is meant
+for it (`TASK_BOOTSTRAP_PORT`), and the copy among the registered ports, which every program inherits as well.
 
-No rule of a profile stops `launchctl disable`, which would switch off a job of the person for good; a program without
-this port can't ask launchd for anything, nor any other service of the system."""
+No rule of a profile stops `launchctl disable`, which would switch off a job of the person for good. A program without
+these ports can't ask launchd for anything, nor any other service of the system."""
 ASKED = 1.0
 """Seconds the session's processes have after they were asked to end."""
 LIMIT = 2.0
 """Seconds after which every one of them has ended (ADR 0192, 9)."""
+READINGS = 5
+"""How often in a row nobody may be found: a child that is born while its parent ends can be missed once."""
+PAUSE = 0.01
 OWN_PROCESSES = 4  # PROC_UID_ONLY
 GLOBAL_NAME = 2 | 0x40000000  # SANDBOX_FILTER_GLOBAL_NAME, and no line in the system's log
 MARK = "dev.heinzel.work."
@@ -102,10 +107,13 @@ class Session:
         started = self.clock()
         self._signal(signal.SIGTERM)
         while self._running() and self.clock() - started < ASKED:
-            time.sleep(0.01)
-        while (left := self._running()) and self.clock() - started < LIMIT:
+            time.sleep(PAUSE)
+        left, quiet = self._running(), 0
+        while quiet < READINGS and self.clock() - started < LIMIT:
             self._signal(signal.SIGKILL)
-            time.sleep(0.01)
+            left = self._running()
+            quiet = 0 if left else quiet + 1
+            time.sleep(PAUSE if quiet else 0)
         self.gate.close()
         return Stopped(tuple(left), self.clock() - started)
 
@@ -115,10 +123,20 @@ class Session:
         return sorted({*first, *marked(self.mark)})
 
     def _signal(self, number: signal.Signals) -> None:
-        if self.process.poll() is None:
-            _ignoring(os.killpg, self.process.pid, number)
-        for pid in marked(self.mark):
-            _ignoring(os.kill, pid, number)
+        """Signal each process once: many programs take a second request to end for an order to drop everything."""
+        group = self.process.pid if self.process.poll() is None else 0
+        if group:
+            _ignoring(os.killpg, group, number)
+        for pid in _members(self.mark):  # each as soon as it is found: one that forks and ends is soon another
+            if number == signal.SIGKILL or not group or _group(pid) != group:
+                _ignoring(os.kill, pid, number)
+
+
+def _group(pid: int) -> int:
+    try:
+        return os.getpgid(pid)
+    except (ProcessLookupError, PermissionError):  # it ended in between
+        return 0
 
 
 def _ignoring(act: Callable[[int, int], None], pid: int, number: int) -> None:
@@ -130,6 +148,18 @@ def _ignoring(act: Callable[[int, int], None], pid: int, number: int) -> None:
 
 def marked(mark: str) -> list[int]:
     """The processes of this user that run in the sandbox with this mark: a process can't leave its sandbox.
+
+    Raises:
+        HeinzelError: If this system can't tell.
+    """
+    return list(_members(mark))
+
+
+def _members(mark: str) -> Iterator[int]:
+    """One after the other, the newest first, as the system lists them.
+
+    Yields:
+        The number of each process.
 
     Asked is whether a process may look up the mark, and whether it may look up a name beside it. Only the session may
     do the one and not the other: a program without a sandbox may do both, one in another sandbox neither.
@@ -151,11 +181,9 @@ def marked(mark: str) -> list[int]:
     def may(pid: int, name: str) -> int:
         return int(check(pid, b"mach-lookup", GLOBAL_NAME, ctypes.c_char_p(name.encode())))
 
-    return [
-        pid
-        for pid in pids[:count]
-        if pid > 1 and pid != os.getpid() and may(pid, mark) == 0 and may(pid, f"{mark}.other") == 1
-    ]
+    for pid in pids[:count]:
+        if pid > 1 and pid != os.getpid() and may(pid, mark) == 0 and may(pid, f"{mark}.other") == 1:
+            yield pid
 
 
 def system_version() -> str:

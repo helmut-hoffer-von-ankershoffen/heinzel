@@ -108,7 +108,8 @@ class Scene:
         repository, worktree = self.root / "repository", self.root / "work"
 
         def git(*words: str | Path) -> None:
-            command = [str(developer_folder() / "usr/bin/git"), *map(str, words)]
+            # Nothing may tidy up in the background: the folder goes as soon as the proof is done.
+            command = [str(developer_folder() / "usr/bin/git"), "-c", "maintenance.auto=false", *map(str, words)]
             subprocess.run(command, check=True, capture_output=True, env=environment, timeout=TIMEOUT)  # noqa: S603
 
         git("init", "-q", "--template=", repository)

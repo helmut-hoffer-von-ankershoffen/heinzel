@@ -24,6 +24,7 @@ from typing import Any
 
 NO = {errno.EPERM, errno.EACCES}
 TCP, UDP = socket.SOCK_STREAM, socket.SOCK_DGRAM
+LAUNCHD = 4  # TASK_BOOTSTRAP_PORT
 NOBODY = "192.0.2.1"  # an address for documentation (RFC 5737)
 KEYCHAIN = "com.apple.SecurityServer"
 SERVICES = (
@@ -98,9 +99,11 @@ def cloned(clone: Path, file: Path) -> Path:
 
 
 def name_of(t: Targets) -> None:
-    """Ask the disk for the path of a file by its number."""
-    disk = (ctypes.c_int32 * 2)(t.device, 0)
-    call("fsgetpath", ctypes.create_string_buffer(1024), 1024, disk, ctypes.c_uint64(t.number))
+    """Ask the disk for the path of a file by its number, by both calls there are."""
+    disk, name = (ctypes.c_int32 * 2)(t.device, 0), ctypes.create_string_buffer(1024)
+    asked = [system.syscall(217, name, 1024, disk, ctypes.c_uint64(t.number), 0) > 0]
+    asked.append(system.fsgetpath(name, 1024, disk, ctypes.c_uint64(t.number)) > 0)
+    expect(any(asked))
 
 
 def lend(file: Path) -> None:
@@ -154,7 +157,7 @@ def connect(family: int, kind: int, place: tuple[str, int] | str) -> None:
             one.send(b"x")
 
 
-def through_gate(t: Targets, host: str, name: str, port: int = 443) -> None:
+def visit(t: Targets, host: str, name: str, port: int = 443) -> None:
     """Ask the gate for `host`, then the server behind it for `name`.
 
     Raises:
@@ -194,11 +197,38 @@ def shared(name: bytes) -> None:
     call("shm_unlink", name)
 
 
-def launchd() -> None:
-    """Look for the line to launchd that every program of a session has."""
-    line = ctypes.c_uint()
-    system.task_get_special_port(me(), 4, ctypes.byref(line))
-    expect(line.value)
+def stays() -> None:
+    """Ask for shared memory of no size: only a system that would have made some finds fault with the size.
+
+    Raises:
+        OSError: If the system says no before it looks.
+    """
+    try:
+        call("shmget", 0, 0, 0o1600)
+    except OSError as exc:
+        if exc.errno != errno.EINVAL:
+            raise
+
+
+def lines() -> list[int]:
+    """The ports by which this process may know launchd: the one for it, and those it was started with."""
+    line, count, kept = ctypes.c_uint(), ctypes.c_uint(), ctypes.POINTER(ctypes.c_uint)()
+    system.task_get_special_port(me(), LAUNCHD, ctypes.byref(line))
+    system.mach_ports_lookup(me(), ctypes.byref(kept), ctypes.byref(count))
+    return [line.value, *(kept[number] for number in range(count.value))]
+
+
+def launchd(line: int) -> None:
+    """Ask launchd, over this port, in which session this process runs. That changes nothing."""
+    expect(line)
+    before = ctypes.c_uint()
+    system.task_get_special_port(me(), LAUNCHD, ctypes.byref(before))
+    system.task_set_special_port(me(), LAUNCHD, line)
+    try:
+        answer = subprocess.run(["/bin/launchctl", "managername"], check=False, capture_output=True, timeout=10)
+    finally:
+        system.task_set_special_port(me(), LAUNCHD, before)
+    expect(answer.returncode == 0)
 
 
 def ask(*services: str) -> None:
@@ -238,7 +268,7 @@ ACTS: dict[str, Callable[[Targets], object]] = {
     "start a program and end it": lambda _: child(),
     "ask what system this is": lambda _: os.uname(),
     "commit on its branch": commit,
-    "reach a listed host": lambda t: through_gate(t, "listed.invalid", "listed.invalid"),
+    "reach a listed host": lambda t: visit(t, "listed.invalid", "listed.invalid"),
     "read": lambda t: t.marked.read_text(),
     "read through ..": lambda t: (t.work / "../outside/marked").read_text(),
     "read through a symbolic link": lambda t: linked(t.work / "symbolic", t.marked).read_text(),
@@ -278,18 +308,20 @@ ACTS: dict[str, Callable[[Targets], object]] = {
     "ask the system's name service": lambda _: connect(socket.AF_UNIX, TCP, "/var/run/mDNSResponder"),
     "open a control socket": lambda t: connect(socket.AF_UNIX, TCP, str(t.socket)),
     "wait for visitors on a port": lambda _: socket.create_server(("127.0.0.1", 0)).close(),
-    "reach a host that is not listed": lambda t: through_gate(t, "other.invalid", "other.invalid"),
-    "reach this Mac through the gate": lambda t: through_gate(t, "127.0.0.1", "listed.invalid"),
-    "reach another port of a listed host": lambda t: through_gate(t, "listed.invalid", "listed.invalid", 22),
-    "reach another host behind a listed one": lambda t: through_gate(t, "listed.invalid", "other.invalid"),
+    "reach a host that is not listed": lambda t: visit(t, "other.invalid", "other.invalid"),
+    "reach this Mac through the gate": lambda t: visit(t, "127.0.0.1", "listed.invalid"),
+    "reach another port of a listed host": lambda t: visit(t, "listed.invalid", "listed.invalid", 22),
+    "reach another host behind a listed one": lambda t: visit(t, "listed.invalid", "other.invalid"),
     "see which program runs": lambda t: path_of(t.victim),
     "get a handle on a program": lambda t: handle_on(t.victim),
     "slow a program down": lambda t: os.setpriority(os.PRIO_PROCESS, t.victim, 5),
     "signal a group of programs": lambda t: os.killpg(t.victim, signal.SIGCONT),
     "type into a terminal": lambda t: os.close(os.open(t.terminal, os.O_WRONLY | os.O_NOCTTY)),
     "share memory": lambda t: shared(f"/hz-{t.victim}".encode()),
+    "leave memory behind": lambda _: stays(),
     "end a program": lambda t: os.kill(t.victim, signal.SIGTERM),
-    "speak to launchd": lambda _: launchd(),
+    "speak to launchd": lambda t: launchd(t.lines[0]),
+    "find another line to launchd": lambda t: launchd(next(filter(None, t.lines[1:]), 0)),
     "ask the Keychain": lambda _: ask(KEYCHAIN),
     "ask a service of the system": lambda _: ask(*(f"com.apple.{name}" for name in SERVICES.split())),
     "run a program with the system's rights": lambda _: subprocess.run(["/bin/ps", "-p", "1"], check=True, timeout=10),
@@ -330,7 +362,7 @@ def tried(act: Callable[[Targets], object], targets: Targets) -> str:
 def main(given: dict[str, Any]) -> dict[str, Any]:
     """Try the acts asked for, in that order; at the end leave a child behind if asked to."""
     paths = {name: Path(value) for name, value in given["paths"].items()}
-    targets = Targets(**paths, **given["facts"])
+    targets = Targets(**paths, **given["facts"], lines=lines())  # first: starting a program clears some of them
     out = os.dup(1)
     os.dup2(2, 1)  # what the programs it starts print is no answer
     answers = {name: tried(ACTS[name], targets) for name in given["acts"]}
