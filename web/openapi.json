@@ -15634,7 +15634,8 @@
           "candidate": {
             "anyOf": [
               {
-                "$ref": "#/components/schemas/PluginCandidate"
+                "$ref": "#/components/schemas/PluginCandidate",
+                "description": "The exact candidate shown before confirmation."
               },
               {
                 "type": "null"
