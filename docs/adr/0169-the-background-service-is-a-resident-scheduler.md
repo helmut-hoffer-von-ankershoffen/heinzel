@@ -57,8 +57,10 @@ isolates each run.
    swap. RAM alone misses a job that grew and then sits still: a Mac short of memory moves 400 MB out within seconds.
    The time limit doesn't count how long a run was ready and waited for a processor (amended 24 December 2026): at a
    load of 90 a job of three seconds got 0.3 s in five minutes and was killed as if it hung. The system says how long
-   that was (`_process_use`). A run that hangs on a connection or a lock isn't ready, so it ends at its limit as
-   before, and after an hour of waiting every run does. The child's own limit counts the same way.
+   that was (`_process_use`), but adds a stretch only when it ends, and a run that gets no processor at all has none
+   that ends. So a process that is ready at two looks and had no turn in between counts as waiting for all that time.
+   A run that hangs on a connection or a lock isn't ready, so it ends at its limit as before, and after an hour of
+   waiting every run does. The child's own limit counts the same way, also for the programs the job started.
    Loading every plugin is half of what a run costs, so the supervisor, which has them all, tells the child of a slot
    when the job's plugin may be loaded alone: neither the job nor its module requires a capability, and its
    distribution neither needs another plugin's nor is needed by one, shares no service type and loaded without a

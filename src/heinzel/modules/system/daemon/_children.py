@@ -19,7 +19,7 @@ from typing import IO, TYPE_CHECKING, cast
 
 from heinzel.kernel._logging import log_event
 from heinzel.modules.system.daemon import _nothing_due, _run_receipts
-from heinzel.modules.system.daemon._process_use import process_use
+from heinzel.modules.system.daemon._process_use import Waited, process_use
 from heinzel.services.core._error_kind import broke
 from heinzel.services.core._job_start import VARIABLE, JobStart
 
@@ -47,7 +47,7 @@ class ProcessChild:
         self._tree: list[Process] | None = None
         self._known: list[Process] | None = None
         self._used: float | None = None
-        self._waits: dict[int, float] = {}
+        self._waits: dict[int, tuple[Waited, float]] = {}
         self._waited: float | None = None
         self._polling = False
 
@@ -151,10 +151,12 @@ class ProcessChild:
         One that ended keeps what the last call counted for it. None while the system doesn't say.
         """
         for pid in {self._process.pid, *(process.pid for process in self._known or ())}:
+            process, before = self._waits.get(pid, (Waited(), 0.0))
             use = process_use(pid)
-            if use is not None and use.waited is not None:
-                self._waited = (self._waited or 0.0) + max(0.0, use.waited - self._waits.get(pid, 0.0))
-                self._waits[pid] = use.waited
+            total = process.look(use, time.monotonic()) if use is not None else None
+            if total is not None:
+                self._waited = (self._waited or 0.0) + max(0.0, total - before)
+                self._waits[pid] = process, total
         return self._waited
 
     def _look(self, *, again: bool) -> "list[Process]":

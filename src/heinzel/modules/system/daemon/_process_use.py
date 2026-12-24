@@ -22,6 +22,8 @@ LOOK_EVERY = 15.0
 _USAGE_V4 = 4
 _WORDS = 37  # `rusage_info_v4` of <sys/resource.h>: 37 fields of eight bytes, the first two a UUID
 _USER, _SYSTEM, _FOOTPRINT, _RUNNABLE = 2, 3, 9, 36
+_TASK_INFO, _TASK_INTS = 4, 24  # `proc_taskinfo` of <sys/proc_info.h>: six fields of eight bytes, then twelve of four
+_SWITCHES, _READY = 20, 22
 _PROC = Path("/proc")
 
 
@@ -33,7 +35,42 @@ class ProcessUse:
     """Bytes it holds, in RAM, compressed or on disk."""
     waited: float | None
     """Seconds since its start in which its threads were ready to run and no processor was free, added up; None if the
-    system doesn't say."""
+    system doesn't say. A stretch that still goes on may be missing: `Waited` adds it."""
+    ran: float = 0.0
+    """Seconds of processor time since its start."""
+    ready: bool = False
+    """Whether one of its threads is ready to run at this moment."""
+    turns: int = 0
+    """How often its threads were given a processor, or gave one back."""
+
+
+@dataclass(slots=True)
+class Waited:
+    """How long one process waited for a processor since its start, asked again and again.
+
+    The system adds a stretch only when it ends. In macOS's background band, where the service runs, a job that gets
+    no processor at all would seem not to wait. But a thread that is ready at two looks and had no turn in between was
+    ready all along: to stop being ready it would have had to run.
+    """
+
+    last: ProcessUse | None = None
+    at: float = 0.0
+    ahead: float = 0.0
+    """What was counted here and the system hasn't told yet."""
+
+    def look(self, use: ProcessUse, now: float) -> float | None:
+        """Seconds since its start; None while the system doesn't say."""
+        last, passed = self.last, max(0.0, now - self.at)
+        self.last, self.at = use, now
+        if use.waited is None:
+            return None
+        if last is not None and last.waited is not None:
+            told = max(0.0, use.waited - last.waited)
+            if use.ready and last.ready and use.turns == last.turns:
+                self.ahead += max(0.0, passed - max(0.0, use.ran - last.ran) - told)
+            else:
+                self.ahead = max(0.0, self.ahead - told)
+        return use.waited + self.ahead
 
 
 @dataclass(slots=True)
@@ -48,13 +85,15 @@ class Waiting:
     total: float = 0.0
     """What the last look said, since the process started."""
     counted: float = 0.0
+    open: float = 0.0
+    """How much of the time before the last look isn't counted: a stretch that began there is told later."""
 
     def look(self, total: float | None, now: float) -> None:
         """Count what came since the last look; what isn't known counts nothing."""
         passed, self.at = max(0.0, now - self.at), now
         if total is not None:
-            self.counted += min(max(0.0, total - self.total), passed)
-            self.total = total
+            more = min(max(0.0, total - self.total), passed + self.open)
+            self.counted, self.total, self.open = self.counted + more, total, max(0.0, passed - more)
 
     @property
     def seconds(self) -> float:
@@ -74,24 +113,28 @@ def process_use(pid: int) -> ProcessUse | None:
 
 
 def _mac_use(pid: int) -> ProcessUse | None:
-    ask, second = _mac_library()
+    ask, threads, second = _mac_library()
     said = ask(pid)
     if said is None:
         return None
-    waited = (said[_RUNNABLE] - said[_USER] - said[_SYSTEM]) * second  # ready to run counts the running too
-    return ProcessUse(memory=said[_FOOTPRINT], waited=max(0.0, waited))
+    ran = (said[_USER] + said[_SYSTEM]) * second
+    waited = said[_RUNNABLE] * second - ran  # ready to run counts the running too
+    ready, turns = threads(pid)
+    return ProcessUse(memory=said[_FOOTPRINT], waited=max(0.0, waited), ran=ran, ready=ready, turns=turns)
 
 
-_mac: "list[tuple[Callable[[int], list[int] | None], float]]" = []
+_mac: "list[tuple[Callable[[int], list[int] | None], Callable[[int], tuple[bool, int]], float]]" = []
 
 
-def _mac_library() -> "tuple[Callable[[int], list[int] | None], float]":
-    """`proc_pid_rusage`, and the seconds in one tick of its times; loaded once."""
+def _mac_library() -> "tuple[Callable[[int], list[int] | None], Callable[[int], tuple[bool, int]], float]":
+    """`proc_pid_rusage`; whether a thread is ready and how often they were switched; the seconds in a tick. Once."""
     if _mac:
         return _mac[0]
     import ctypes  # noqa: PLC0415 - a run that ends within a few seconds never asks
 
-    query = ctypes.CDLL("/usr/lib/libproc.dylib", use_errno=True).proc_pid_rusage
+    library = ctypes.CDLL("/usr/lib/libproc.dylib", use_errno=True)
+    query, info = library.proc_pid_rusage, library.proc_pidinfo
+    info.argtypes = [ctypes.c_int, ctypes.c_int, ctypes.c_uint64, ctypes.c_void_p, ctypes.c_int]
     query.argtypes = [ctypes.c_int, ctypes.c_int, ctypes.c_void_p]
     query.restype = ctypes.c_int
     base = (ctypes.c_uint32 * 2)()
@@ -101,7 +144,13 @@ def _mac_library() -> "tuple[Callable[[int], list[int] | None], float]":
         said = (ctypes.c_uint64 * _WORDS)()
         return list(said) if query(pid, _USAGE_V4, ctypes.byref(said)) == 0 else None
 
-    _mac.append((ask, base[0] / base[1] / 1e9))
+    def threads(pid: int) -> tuple[bool, int]:
+        said = (ctypes.c_int32 * _TASK_INTS)()
+        size = ctypes.sizeof(said)
+        whole = info(pid, _TASK_INFO, 0, ctypes.byref(said), size) == size
+        return (said[_READY] > 0, said[_SWITCHES]) if whole else (False, 0)
+
+    _mac.append((ask, threads, base[0] / base[1] / 1e9))
     return _mac[0]
 
 
@@ -111,7 +160,11 @@ def _linux_use(folder: Path) -> ProcessUse:
         if line.startswith(("VmRSS:", "VmSwap:")):  # a zombie has neither
             memory += int(line.split()[1]) * 1024
     waited: float | None = None
+    ran, ready, turns = 0.0, False, 0
     for said in (folder / "task").glob("*/schedstat"):  # running, waiting (nanoseconds), number of turns
         with contextlib.suppress(OSError):  # a thread that ended meanwhile
-            waited = (waited or 0.0) + int(said.read_text(encoding="ascii").split()[1]) / 1e9
-    return ProcessUse(memory=memory, waited=waited)
+            running, waiting, given = (int(number) for number in said.read_text(encoding="ascii").split()[:3])
+            waited, ran, turns = (waited or 0.0) + waiting / 1e9, ran + running / 1e9, turns + given
+            state = said.with_name("stat").read_text(encoding="ascii", errors="replace").rpartition(")")[2].split()[0]
+            ready = ready or state == "R"
+    return ProcessUse(memory=memory, waited=waited, ran=ran, ready=ready, turns=turns)
