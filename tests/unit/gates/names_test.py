@@ -195,7 +195,6 @@ SAYS: dict[str, tuple[Callable[..., Any], ...]] = {
         cut.verify,
         _removal_journal.RemovalJournal.require_gate,
         AutonomousSchedules._require_not_retired,
-        _session_crud.SessionCrud.accept_within,
         install._refuse_older_than_kept,
         script("sonar_gate").verdict_of,
         inner(_read_operations.register_connected_read_operations, "approve_connected_read"),
@@ -406,7 +405,7 @@ WHOLE = (
         "unit/modules/item_evidence_test.py::test_item_event_rejects_tampered_metadata",
     ),
     Shown(
-        _session_crud.SessionCrud._accept_locked,
+        _session_crud.SessionCrud.accept_within,
         "unit/modules/session_crud_test.py::test_interrupted_initial_prompt_blocks_other_messages_until_exact_recovery",
     ),
     Shown(

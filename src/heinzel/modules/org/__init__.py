@@ -161,11 +161,12 @@ module.service(InvitationReads)
 # An ASCII-escaped supplementary Unicode code point can take 12 bytes; 100 full-length IDs plus the adapter
 # and JSON framing fit in 2 MiB even when the ASCII adapter name is also escaped.
 CALENDAR_BODY_LIMIT = 2 * 1024 * 1024
+APP = {"cli", "mcp", "web"}
 
 
 # Your name and email are in it; a web page can reach a local REST server, so the CLI, MCP and the web head (which
 # needs its session token) get it, like drafts.
-@module.operation(render=render_profile, heads={"cli", "mcp", "web"}, audience="everyday", contained=True)
+@module.operation(render=render_profile, heads=APP, audience="everyday", contained=True)
 def show(service: ProfileService) -> Profile:
     """Show your profile: who you are, your role, time zone and working hours, and what is still missing."""
     return service.profile()
@@ -175,12 +176,7 @@ def show(service: ProfileService) -> Profile:
 # the session token) get it, never the unauthenticated REST head. Optional: without a calendar it says how to connect
 # one instead of failing, and doctor stays green for everyone who has none.
 @module.operation(
-    render=render_agenda,
-    heads={"cli", "mcp", "web"},
-    requires=["calendar:read"],
-    optional=True,
-    data="calendar",
-    contained=True,
+    render=render_agenda, heads=APP, requires=["calendar:read"], optional=True, data="calendar", contained=True
 )
 def agenda(calendar: Calendar, view: CapabilityView, settings: OrgSettings, choice: CalendarChoice) -> Agenda:
     """Show the meeting you are in now and your next one, from your selected calendars (all by default)."""
@@ -532,9 +528,7 @@ def calendar_reminder_worker(kernel: Kernel) -> None:
     )
 
 
-@module.operation(
-    heads={"cli", "mcp", "web"}, requires=["calendar:read"], optional=True, data="calendar", contained=True
-)
+@module.operation(heads=APP, requires=["calendar:read"], optional=True, data="calendar", contained=True)
 def calendar(  # noqa: PLR0913, PLR0917 - the injected lets and the two request fields
     calendar: Calendar,
     view: CapabilityView,
