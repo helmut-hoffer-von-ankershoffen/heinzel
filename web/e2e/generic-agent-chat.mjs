@@ -343,7 +343,7 @@ try {
   await terms.getByText("Review proposed terms").click();
   await terms.getByText("Prepare a private draft from my context.").waitFor();
   await terms.getByRole("button", { name: "Review these terms" }).click();
-  await terms.getByRole("button", { name: "Confirm" }).click();
+  await terms.getByRole("button", { name: "Do it" }).click();
   await terms.getByText("These exact terms were accepted.").waitFor();
   const schedules = recurringTurns(page);
   await watchDisclosure(schedules.locator("summary").first(), "recurring-turns");
@@ -351,7 +351,7 @@ try {
   await schedules.locator("summary").first().click();
   await schedules.getByRole("button", { name: "Propose recurring turns" }).click();
   await schedules.getByRole("button", { name: "Review this schedule" }).click();
-  await schedules.getByRole("button", { name: "Confirm", exact: true }).click();
+  await schedules.getByRole("button", { name: "Do it", exact: true }).click();
   await schedules.getByText(/Approved; the daemon must be running/).waitFor();
   await schedules.getByRole("button", { name: "Pause future turns" }).click();
   await schedules.getByText(/Every 5 minutes · paused/).waitFor();

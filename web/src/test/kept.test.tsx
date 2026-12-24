@@ -352,7 +352,7 @@ const PANELS: Row[] = [
     mount: () => app(`/profile?chat=${ID}&agent-chat=${reviewed.id}`),
     shows: () => screen.queryAllByText(/hz heinzel propose-check-in/),
     since: VIEW,
-    acts: [/^Confirm$/, /^Decline$/],
+    acts: [/^Do it$/, /^Don’t$/],
     within: () => screen.queryByRole("complementary", { name: "Chat" }),
   },
 ];

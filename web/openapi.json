@@ -857,6 +857,27 @@
         "title": "ActionProposal",
         "type": "object"
       },
+      "ActionValue": {
+        "description": "One value an action would run with, as a person reads it.",
+        "properties": {
+          "name": {
+            "description": "What it is, in plain words, e.g. `Title`.",
+            "title": "Name",
+            "type": "string"
+          },
+          "value": {
+            "description": "The value, in full.",
+            "title": "Value",
+            "type": "string"
+          }
+        },
+        "required": [
+          "name",
+          "value"
+        ],
+        "title": "ActionValue",
+        "type": "object"
+      },
       "ActivityBucket": {
         "additionalProperties": false,
         "description": "CPU time of one kind of work in a window.",
@@ -4108,6 +4129,12 @@
             "description": "When the person confirmed or declined it.",
             "title": "Decided"
           },
+          "does": {
+            "default": "",
+            "description": "What it would do, in plain words after `wants to`; empty when hz doesn't know the operation.",
+            "title": "Does",
+            "type": "string"
+          },
           "id": {
             "description": "The action's id in its session, e.g. `a1`.",
             "pattern": "^a[0-9]{1,4}$",
@@ -4123,6 +4150,12 @@
           "module": {
             "description": "The operation's module, e.g. `system.config`.",
             "title": "Module",
+            "type": "string"
+          },
+          "more": {
+            "default": "",
+            "description": "What else the operation says about itself, e.g. that it costs money.",
+            "title": "More",
             "type": "string"
           },
           "operation": {
@@ -4160,6 +4193,14 @@
             "description": "The tool the agent called, e.g. `system_config_set`.",
             "title": "Tool",
             "type": "string"
+          },
+          "values": {
+            "description": "Every value it would do it with, in full.",
+            "items": {
+              "$ref": "#/components/schemas/ActionValue"
+            },
+            "title": "Values",
+            "type": "array"
           }
         },
         "required": [
@@ -30693,7 +30734,8 @@
               }
             ],
             "description": "One of the projects in your settings; the first one if left out.",
-            "title": "Project"
+            "title": "Project",
+            "x-left-out": "The first one in your settings"
           },
           "text": {
             "default": "",
@@ -40411,7 +40453,7 @@
     },
     "/system/runner/chat/heinzel-actions": {
       "get": {
-        "description": "Show what a Heinzel's turns proposed, oldest chat first; each waits for your Confirm (ADR 0162).\n\nRaises:\n    HeinzelError: If no owner is signed in.",
+        "description": "Show what a Heinzel's turns proposed, oldest chat first; each waits for your yes (ADR 0162).\n\nRaises:\n    HeinzelError: If no owner is signed in.",
         "operationId": "system_runner_chat_heinzel_actions",
         "parameters": [
           {
@@ -40452,7 +40494,7 @@
             "description": "Validation Error"
           }
         },
-        "summary": "Show what a Heinzel's turns proposed, oldest chat first; each waits for your Confirm (ADR 0162).",
+        "summary": "Show what a Heinzel's turns proposed, oldest chat first; each waits for your yes (ADR 0162).",
         "tags": [
           "system"
         ]

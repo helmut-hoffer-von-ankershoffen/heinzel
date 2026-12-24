@@ -37,6 +37,12 @@ export const proposal = {
   operation: "set",
   command: "hz system config set --key org.role --value lead",
   arguments: { key: "org.role", value: "lead" },
+  does: "change a setting",
+  more: "",
+  values: [
+    { name: "Key", value: "org.role" },
+    { name: "Value", value: "lead" },
+  ],
   status: "pending" as const,
   mcp_authorized: false,
   result: "",

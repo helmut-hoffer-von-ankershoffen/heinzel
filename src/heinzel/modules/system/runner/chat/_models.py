@@ -85,6 +85,13 @@ class ChatContext(BaseModel):
     )
 
 
+class ActionValue(BaseModel):
+    """One value an action would run with, as a person reads it."""
+
+    name: str = Field(description="What it is, in plain words, e.g. `Title`.")
+    value: str = Field(description="The value, in full.")
+
+
 class ChatAction(BaseModel):
     """An operation the agent proposed; it runs only when the person confirms it, with exactly these arguments."""
 
@@ -93,6 +100,14 @@ class ChatAction(BaseModel):
     module: str = Field(description="The operation's module, e.g. `system.config`.")
     operation: str = Field(description="The operation's name, e.g. `set`.")
     command: str = Field(description="The same as a command line: what the person confirms.")
+    does: str = Field(
+        default="",
+        description="What it would do, in plain words after `wants to`; empty when hz doesn't know the operation.",
+    )
+    more: str = Field(default="", description="What else the operation says about itself, e.g. that it costs money.")
+    values: list[ActionValue] = Field(
+        default_factory=list[ActionValue], description="Every value it would do it with, in full."
+    )
     arguments: dict[str, JsonValue] = Field(default_factory=dict, description="The arguments it runs with.")
     status: Literal["pending", "running", "done", "failed", "declined", "uncertain"] = Field(
         default="pending",

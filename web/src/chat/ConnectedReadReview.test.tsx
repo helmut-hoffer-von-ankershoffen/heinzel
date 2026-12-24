@@ -77,7 +77,7 @@ it("discovers a recorded owner proposal and requires an exact action review", as
   await user.click(await screen.findByRole("button", { name: "Review access" }));
   expect(await screen.findByText("Review connected read")).toBeInTheDocument();
   expect(calls.some((r) => new URL(r.url).pathname.endsWith("/confirm"))).toBe(false);
-  await user.click(screen.getByRole("button", { name: /confirm/i }));
+  await user.click(screen.getByRole("button", { name: "Do it" }));
   expect(await screen.findByText(/This review was confirmed/)).toBeInTheDocument();
 });
 

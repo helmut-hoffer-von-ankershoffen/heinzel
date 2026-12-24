@@ -370,7 +370,7 @@ describe("personal conversation links", () => {
       fireEvent.submit(box.closest("form") as HTMLFormElement);
       await waitFor(() => expect(panel.getAllByRole("alert").length).toBeGreaterThan(0));
       expect(panel.queryByText("Another agent's private conversation")).not.toBeInTheDocument();
-      expect(panel.queryByRole("button", { name: "Confirm" })).not.toBeInTheDocument();
+      expect(panel.queryByRole("button", { name: "Do it" })).not.toBeInTheDocument();
       expect(calls.some((request) => request.method === "POST")).toBe(false);
       expect(box).toHaveValue("Keep this with the selected agent");
     },
@@ -482,7 +482,7 @@ describe("personal conversation links", () => {
     });
     renderAt(`/heinzel?chat=${sessionId}&agent-chat=${pendingChat.id}`);
     const panel = within(await screen.findByRole("complementary", { name: "Chat" }));
-    fireEvent.click(await panel.findByRole("button", { name: "Confirm" }));
+    fireEvent.click(await panel.findByRole("button", { name: "Do it" }));
     await waitFor(() => expect(panel.getByText("proposed")).toBeInTheDocument());
     expect(calls.filter((request) => new URL(request.url).pathname.endsWith("/chat/confirm"))).toHaveLength(1);
     expect(calls.some((request) => new URL(request.url).pathname.endsWith("/propose-schedule-control"))).toBe(false);
@@ -659,7 +659,7 @@ describe("personal conversation links", () => {
     fireEvent.click(reviewButton);
     expect(await screen.findByRole("heading", { name: "Review Heinzel terms" })).toBeInTheDocument();
     expect(calls.filter((request) => new URL(request.url).pathname.endsWith("/confirm"))).toHaveLength(0);
-    fireEvent.click(screen.getByRole("button", { name: "Confirm" }));
+    fireEvent.click(screen.getByRole("button", { name: "Do it" }));
     if (changed) {
       expect(await screen.findByText(/review could not be confirmed/i)).toBeInTheDocument();
       expect(calls.filter((request) => new URL(request.url).pathname.endsWith("/confirm"))).toHaveLength(0);
@@ -1407,11 +1407,11 @@ describe("personal conversation links", () => {
     );
     expect(await panel.findByRole("heading", { name: "Review this schedule change" })).toBeInTheDocument();
     expect(panel.queryByRole("button", { name: "Review activation in chat" })).not.toBeInTheDocument();
-    fireEvent.click(panel.getByRole("button", { name: "Confirm" }));
+    fireEvent.click(panel.getByRole("button", { name: "Do it" }));
     await waitFor(() =>
       expect(calls.some((request) => new URL(request.url).pathname.endsWith("/chat/confirm"))).toBe(true),
     );
-    expect(panel.queryByRole("button", { name: "Confirm" })).not.toBeInTheDocument();
+    expect(panel.queryByRole("button", { name: "Do it" })).not.toBeInTheDocument();
     const propose = calls.find((request) => new URL(request.url).pathname.endsWith("/propose-schedule-control"));
     expect(propose).toBeDefined();
     if (!propose) throw new Error("The schedule approval proposal was not sent");
@@ -1538,12 +1538,12 @@ describe("personal conversation links", () => {
     expect(called("/chat/confirm")).toHaveLength(0);
     await act(async () => reload.router.navigate(`/heinzel?chat=${otherSession}&agent-chat=${chat.id}`));
     await waitFor(() => expect(screen.queryByText("revision-42")).not.toBeInTheDocument());
-    expect(screen.queryByRole("button", { name: "Confirm" })).not.toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Do it" })).not.toBeInTheDocument();
     await act(async () => reload.router.navigate(pendingPath));
     const restored = await screen.findByRole("heading", { name: "Review release draft share" });
     const card = restored.closest("section");
     if (!card) throw new Error("Missing restored draft review");
-    const staleConfirm = within(card).getByRole("button", { name: "Confirm" });
+    const staleConfirm = within(card).getByRole("button", { name: "Do it" });
     sessionStorage.setItem("hz.token", "replacement-token");
     fireEvent.click(staleConfirm);
     expect(called("/chat/confirm")).toHaveLength(0);
@@ -1554,7 +1554,7 @@ describe("personal conversation links", () => {
       called("/chat/show").some((request) => request.headers.get("Authorization") === "Bearer replacement-token"),
     ).toBe(true);
     expect(called("/chat/confirm")).toHaveLength(0);
-    fireEvent.click(screen.getByRole("button", { name: "Confirm" }));
+    fireEvent.click(screen.getByRole("button", { name: "Do it" }));
     await waitFor(() => expect(called("/chat/confirm")).toHaveLength(1));
 
     act(() => {
@@ -1569,7 +1569,7 @@ describe("personal conversation links", () => {
     );
     await act(async () => finishConfirmation?.());
     expect(screen.queryByText("Old authority’s late private response")).not.toBeInTheDocument();
-    expect(screen.queryByRole("button", { name: "Confirm" })).not.toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Do it" })).not.toBeInTheDocument();
     expect(called("/chat/confirm")).toHaveLength(1);
     expect(called("/share-draft-link")).toHaveLength(0);
   });
@@ -1593,7 +1593,7 @@ describe("personal conversation links", () => {
     renderAt(`/heinzel?chat=${sessionId}`);
     const panel = within(await screen.findByRole("complementary", { name: "Chat" }));
     fireEvent.click(await panel.findByRole("button", { name: "Review activation in chat" }));
-    fireEvent.click(await panel.findByRole("button", { name: "Decline" }));
+    fireEvent.click(await panel.findByRole("button", { name: "Don’t" }));
     fireEvent.click(await panel.findByRole("button", { name: "Review activation in chat" }));
     expect(await panel.findByRole("heading", { name: "Review this schedule change" })).toBeInTheDocument();
     const proposalCalls = calls.filter((request) =>
@@ -1624,7 +1624,7 @@ describe("personal conversation links", () => {
     renderAt(`/heinzel?chat=${sessionId}&approval-chat=${reviewChat.id}`);
     const panel = within(await screen.findByRole("complementary", { name: "Chat" }));
     expect(await panel.findByText(/schedule changed after this review was created/i)).toBeInTheDocument();
-    expect(panel.queryByRole("button", { name: "Confirm" })).not.toBeInTheDocument();
+    expect(panel.queryByRole("button", { name: "Do it" })).not.toBeInTheDocument();
     fireEvent.click(panel.getByRole("button", { name: "Discard stale review" }));
     expect(await panel.findByRole("button", { name: "Review activation in chat" })).toBeInTheDocument();
     expect(calls.some((request) => new URL(request.url).pathname.endsWith("/chat/confirm"))).toBe(false);
@@ -1639,7 +1639,7 @@ describe("personal conversation links", () => {
     renderAt(`/heinzel?chat=${sessionId}&approval-chat=${reviewChat.id}`);
     const panel = within(await screen.findByRole("complementary", { name: "Chat" }));
     expect(await panel.findByRole("heading", { name: "Review this schedule change" })).toBeInTheDocument();
-    expect(panel.getByRole("button", { name: "Confirm" })).toBeInTheDocument();
+    expect(panel.getByRole("button", { name: "Do it" })).toBeInTheDocument();
   });
 
   it("lets the person authorize one private MCP run without confirming it in the web request", async () => {
@@ -1708,7 +1708,7 @@ describe("personal conversation links", () => {
     expect(
       await panel.findByText("This confirmation stopped before its result was saved. The action was not repeated."),
     ).toBeInTheDocument();
-    expect(panel.queryByRole("button", { name: "Confirm" })).not.toBeInTheDocument();
+    expect(panel.queryByRole("button", { name: "Do it" })).not.toBeInTheDocument();
     expect(panel.queryByRole("button", { name: "Review activation in chat" })).not.toBeInTheDocument();
     expect(calls.some((request) => new URL(request.url).pathname.endsWith("/chat/confirm"))).toBe(false);
     expect(calls.some((request) => new URL(request.url).pathname.endsWith("/chat/recover"))).toBe(true);
@@ -1731,7 +1731,7 @@ describe("personal conversation links", () => {
     });
     renderAt(`/heinzel?chat=${sessionId}&approval-chat=${reviewChat.id}`);
     const panel = within(await screen.findByRole("complementary", { name: "Chat" }));
-    fireEvent.click(await panel.findByRole("button", { name: "Confirm" }));
+    fireEvent.click(await panel.findByRole("button", { name: "Do it" }));
     expect(await panel.findByRole("button", { name: "Check outcome without rerunning" })).toBeInTheDocument();
     expect(calls.filter((request) => new URL(request.url).pathname.endsWith("/chat/confirm"))).toHaveLength(1);
     expect(calls.some((request) => new URL(request.url).pathname.endsWith("/chat/recover"))).toBe(false);
@@ -1746,7 +1746,7 @@ describe("personal conversation links", () => {
     renderAt(`/heinzel?chat=${sessionId}&approval-chat=${reviewChat.id}`);
     const panel = within(await screen.findByRole("complementary", { name: "Chat" }));
     expect(await panel.findByText("active")).toBeInTheDocument();
-    expect(panel.queryByRole("button", { name: "Confirm" })).not.toBeInTheDocument();
+    expect(panel.queryByRole("button", { name: "Do it" })).not.toBeInTheDocument();
     expect(panel.queryByRole("button", { name: "Check outcome without rerunning" })).not.toBeInTheDocument();
   });
 

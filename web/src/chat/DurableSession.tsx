@@ -1599,7 +1599,7 @@ function DurableSessionView({
               />
             )),
           )}
-        <HeinzelActions sessionId={sessionId} refresh={newestKey} />
+        <HeinzelActions sessionId={sessionId} name={query.data?.name} refresh={newestKey} />
         {pendingAgentActions.length > 0 && (
           <ol className="space-y-2">
             {pendingAgentActions.map((action) => {

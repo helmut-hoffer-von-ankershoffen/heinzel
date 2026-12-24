@@ -4976,7 +4976,8 @@ Module `tracker`. Changes state. Result: `WorkItem {key: string, title: string, 
       ],
       "default": null,
       "description": "One of the projects in your settings; the first one if left out.",
-      "title": "Project"
+      "title": "Project",
+      "x-left-out": "The first one in your settings"
     }
   },
   "required": [

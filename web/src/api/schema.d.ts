@@ -4340,8 +4340,8 @@ export interface paths {
             cookie?: never;
         };
         /**
-         * Show what a Heinzel's turns proposed, oldest chat first; each waits for your Confirm (ADR 0162).
-         * @description Show what a Heinzel's turns proposed, oldest chat first; each waits for your Confirm (ADR 0162).
+         * Show what a Heinzel's turns proposed, oldest chat first; each waits for your yes (ADR 0162).
+         * @description Show what a Heinzel's turns proposed, oldest chat first; each waits for your yes (ADR 0162).
          *
          *     Raises:
          *         HeinzelError: If no owner is signed in.
@@ -5981,6 +5981,22 @@ export interface components {
              * @description The turn that proposed this action.
              */
             turn_id: string;
+        };
+        /**
+         * ActionValue
+         * @description One value an action would run with, as a person reads it.
+         */
+        ActionValue: {
+            /**
+             * Name
+             * @description What it is, in plain words, e.g. `Title`.
+             */
+            name: string;
+            /**
+             * Value
+             * @description The value, in full.
+             */
+            value: string;
         };
         /**
          * ActivityBucket
@@ -7807,6 +7823,12 @@ export interface components {
              */
             decided?: string | null;
             /**
+             * Does
+             * @description What it would do, in plain words after `wants to`; empty when hz doesn't know the operation.
+             * @default
+             */
+            does: string;
+            /**
              * Id
              * @description The action's id in its session, e.g. `a1`.
              */
@@ -7822,6 +7844,12 @@ export interface components {
              * @description The operation's module, e.g. `system.config`.
              */
             module: string;
+            /**
+             * More
+             * @description What else the operation says about itself, e.g. that it costs money.
+             * @default
+             */
+            more: string;
             /**
              * Operation
              * @description The operation's name, e.g. `set`.
@@ -7851,6 +7879,11 @@ export interface components {
              * @description The tool the agent called, e.g. `system_config_set`.
              */
             tool: string;
+            /**
+             * Values
+             * @description Every value it would do it with, in full.
+             */
+            values?: components["schemas"]["ActionValue"][];
         };
         /**
          * ChatContext
@@ -22955,6 +22988,7 @@ export type SchemaAccessUse = components['schemas']['AccessUse'];
 export type SchemaActionEntry = components['schemas']['ActionEntry'];
 export type SchemaActionPreview = components['schemas']['ActionPreview'];
 export type SchemaActionProposal = components['schemas']['ActionProposal'];
+export type SchemaActionValue = components['schemas']['ActionValue'];
 export type SchemaActivityBucket = components['schemas']['ActivityBucket'];
 export type SchemaActivityOverview = components['schemas']['ActivityOverview'];
 export type SchemaActivityReport = components['schemas']['ActivityReport'];

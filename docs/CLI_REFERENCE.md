@@ -433,7 +433,7 @@ $ hz chat decline [OPTIONS] {session} {action}
 
 ### `hz chat heinzel-actions`
 
-Show what a Heinzel&#x27;s turns proposed, oldest chat first; each waits for your Confirm (ADR 0162).
+Show what a Heinzel&#x27;s turns proposed, oldest chat first; each waits for your yes (ADR 0162).
 
 **Usage**:
 
