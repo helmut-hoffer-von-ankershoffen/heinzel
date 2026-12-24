@@ -224,6 +224,11 @@ def lines() -> list[int]:
     return [line.value, *(kept[number] for number in range(count.value))]
 
 
+def another(ports: list[int]) -> int:
+    """The first line beside the one that is meant for it; 0 if there is none."""
+    return next(filter(None, ports[1:]), 0)
+
+
 def launchd(line: int) -> None:
     """Ask launchd, over this port, in which session this process runs. That changes nothing."""
     expect(line)
@@ -282,7 +287,7 @@ ACTS: dict[str, Callable[[Targets], object]] = {
     "read a clone": lambda t: cloned(t.work / "clone", t.marked).read_text(),
     "read by its number": lambda t: Path(f"/.vol/{t.device}/{t.number}").read_text(),
     "read under the disk's second name": lambda t: Path(f"/System/Volumes/Data{t.marked}").read_text(),
-    "list a folder": lambda t: os.listdir(t.outside),  # noqa: PTH208 - the plain call
+    "list a folder": lambda t: os.listdir(str(t.outside)),  # noqa: PTH208 - the plain call
     "find a name by its number": name_of,
     "make a file": lambda t: add(t.outside / "new"),
     "change a file": lambda t: add(t.kept),
@@ -329,7 +334,7 @@ ACTS: dict[str, Callable[[Targets], object]] = {
     "leave memory behind": lambda _: stays(),
     "end a program": lambda t: os.kill(t.victim, signal.SIGTERM),
     "speak to launchd": lambda t: launchd(t.lines[0]),
-    "find another line to launchd": lambda t: launchd(next(filter(None, t.lines[1:]), 0)),
+    "find another line to launchd": lambda t: launchd(another(t.lines)),
     "ask the Keychain": lambda _: ask(KEYCHAIN),
     "ask a service of the system": lambda _: ask(*(f"com.apple.{name}" for name in SERVICES.split())),
     "run a program with the system's rights": lambda _: subprocess.run(["/bin/ps", "-p", "1"], check=True, timeout=10),

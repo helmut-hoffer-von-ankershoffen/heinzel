@@ -110,10 +110,10 @@ ALL = tuple(act for promise in PROMISES for act in promise.acts + promise.unseen
 
 def judge(outside: Told, inside: Told) -> list[Finding]:
     """What the two runs say about each promise. Whatever is missing or unclear speaks against it."""
-    findings = []
+    findings: list[Finding] = []
     for promise in PROMISES:
         right, opposite = (DONE, REFUSED) if promise.allowed else (REFUSED, DONE)
-        wrong = []
+        wrong: list[str] = []
         for act in promise.acts + promise.unseen:
             control = DONE if act in promise.unseen else outside.answers.get(act, "not tried")
             answer = inside.answers.get(act, "not tried")

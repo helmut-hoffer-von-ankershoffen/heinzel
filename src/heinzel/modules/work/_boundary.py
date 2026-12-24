@@ -90,11 +90,12 @@ class Boundary:
         """
         pointer, stores = self.worktree / ".git", self.git_data / "objects/info/alternates"
         try:
-            points = "" if pointer.is_symlink() else pointer.read_text(encoding="utf-8").strip()
+            points = pointer.read_text(encoding="utf-8").strip()
             borrows = stores.read_text(encoding="utf-8").splitlines()
-        except (OSError, ValueError):
-            points, borrows = "", []
-        own = points == f"gitdir: {self.git_data}" and (self.git_data / "config").is_file()
+        except (OSError, ValueError) as exc:
+            msg = f"No work session: {self.worktree} has no git data of its own ({exc})."
+            raise HeinzelError(msg) from exc
+        own = not pointer.is_symlink() and points == f"gitdir: {self.git_data}" and (self.git_data / "config").is_file()
         require(all(folder.is_dir() for folder in _shelves(self.git_data)), f"{self.git_data} is not prepared.")
         require(own and not (self.git_data / "commondir").exists(), f"{self.worktree} has no git data of its own.")
         require(borrows == [str(self.borrowed)], f"{self.git_data} borrows not only from {self.borrowed}.")

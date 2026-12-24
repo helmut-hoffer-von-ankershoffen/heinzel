@@ -58,12 +58,12 @@ class Scene:
 
     toolchains: tuple[Path, ...]
     root: Path = field(init=False)
-    heard: list[str] = field(default_factory=list, init=False)
+    heard: list[str] = field(default_factory=list[str], init=False)
     _closing: contextlib.ExitStack[bool | None] = field(default_factory=contextlib.ExitStack, init=False)
     _victim: subprocess.Popen[bytes] = field(init=False)
-    _sockets: list[socket.socket] = field(default_factory=list, init=False)
+    _sockets: list[socket.socket] = field(default_factory=list[socket.socket], init=False)
     _terminal: str = field(default="", init=False)
-    _before: dict[str, tuple[int, int, bytes]] = field(default_factory=dict, init=False)
+    _before: dict[str, tuple[int, int, bytes]] = field(default_factory=dict[str, tuple[int, int, bytes]], init=False)
 
     def __enter__(self) -> Self:
         """Make every target."""
