@@ -152,9 +152,10 @@ NOT_MAKE = {  # workflow: {start of the step's command: why}
     },
     "acceptance.yml": {
         "uv python install 3.15": "the interpreter the harness runs on",
-        '"$(uv python find 3.15)" -I scripts/acceptance/': (
+        'exec "$(uv python find 3.15)" -I scripts/acceptance/run_acceptance.py ': (
             "installs the published core with the public commands on a hosted runner and writes the receipt"
         ),
+        '"$(uv python find 3.15)" -I scripts/acceptance/': "pins the release, reduces and summarizes the receipts",
         "if [ -f reports/second-host/quota.json ]": (
             "asks whether the first host handed the update shard to the second host in this attempt"
         ),

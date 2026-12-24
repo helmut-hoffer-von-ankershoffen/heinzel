@@ -19,8 +19,11 @@ run-name: Acceptance ${{ inputs.candidate_wheel_url || inputs.expected_version }
 # one verdict line the release driver reads, as the serial job did. An incomplete or mixed set of shards fails.
 # The Linux update shard checks its VM's anonymous GitHub quota first; when that address is drained for longer than
 # four minutes it hands the unchanged shard to `second-host`, which runs it once (run_acceptance.py SECOND_HOST_AFTER_SECONDS).
-# The published updater's release lookup is anonymous by design, so no shard gets a token: the harness only measures
+# The published updater's release lookup is anonymous by design, with or without a token: the harness only measures
 # that quota (GET /rate_limit, which costs none of it), announces any wait and refuses after 15 minutes, naming the cause.
+# The macOS shards get the job's read-only token, because our own Macs share one address and its 60 anonymous requests
+# an hour. Only the harness holds it: the tested hz finds a signed-in `gh` that the harness stands in for. The Linux
+# shards have none, so hz without a login stays tested; each receipt says under `github` which of the two it was.
 
 on:
   workflow_dispatch:
@@ -198,8 +201,10 @@ jobs:
         if: steps.host.outputs.second_host != 'true'
         env:
           TMPDIR: /tmp # short, because Chrome's socket path under it must fit the OS limit; each run's root is private
+          GH_TOKEN: ${{ runner.os == 'macOS' && github.token || '' }} # read-only; for the harness alone, see above
+        # `exec`: no shell stays behind whose environment holds the token.
         run: >-
-          "$(uv python find 3.15)" -I scripts/acceptance/run_acceptance.py
+          exec "$(uv python find 3.15)" -I scripts/acceptance/run_acceptance.py
           --expect-version "$EXPECTED_VERSION"
           --expect-app-version "$EXPECTED_APP_VERSION"
           --accept-wheel-sha256 "$EXPECTED_WHEEL_SHA256"
@@ -276,7 +281,7 @@ jobs:
         env:
           TMPDIR: /tmp
         run: >-
-          "$(uv python find 3.15)" -I scripts/acceptance/run_acceptance.py
+          exec "$(uv python find 3.15)" -I scripts/acceptance/run_acceptance.py
           --expect-version "$EXPECTED_VERSION"
           --expect-app-version "$EXPECTED_APP_VERSION"
           --accept-wheel-sha256 "$EXPECTED_WHEEL_SHA256"

@@ -227,6 +227,10 @@ def reduce_receipts(receipts, runner_os, expected_ci, wheel_sha256, profile_sha2
             validate_shared_identity(receipt, baseline, identity_key)
         sources[name] = copy.deepcopy(receipt)
     require(set(combined) == set(HARNESS.CASES), "Incomplete full acceptance")
+    ways = {name: receipt["github"]["way"] for name, receipt in sources.items()}
+    require(set(ways.values()) <= set(HARNESS.GITHUB_WAYS), "Unknown way to GitHub")
+    # Without this nobody would notice that hz no longer works for a person without a login.
+    require(runner_os != "Linux" or HARNESS.ANONYMOUS in ways.values(), "No Linux shard tested hz without a login")
     combined_case_verdict = HARNESS.verdict(args, combined)
     earliest = min(datetime.datetime.fromisoformat(r["started"]) for r in receipts)
     latest = max(datetime.datetime.fromisoformat(r["finished"]) for r in receipts)
@@ -243,6 +247,7 @@ def reduce_receipts(receipts, runner_os, expected_ci, wheel_sha256, profile_sha2
         "target_runner_os": runner_os,
         "cases": dict(sorted(combined.items(), key=lambda item: int(item[0]))),
         "lifecycle": copy.deepcopy(sources["update"]["lifecycle"]),
+        "github": ways,
         "timing": {
             "scope": "Harness execution only; excludes workflow queue, runner setup, native prerequisites and upload",
             "earliest_harness_started": earliest.isoformat(),
@@ -286,12 +291,14 @@ def release_receipt(study, supplied):
         "limits": copy.deepcopy(baseline["limits"]),
         identity_key: copy.deepcopy(baseline[identity_key]),
         "lifecycle": copy.deepcopy(study["lifecycle"]),
+        "github": copy.deepcopy(study["github"]),
         "isolation": {
             "live_untouched": True,
             "logs_containing_session_tokens": 0,
             "shards": {name: copy.deepcopy(r["isolation"]) for name, r in receipts.items()},
         },
         "verdict": combined,
+        "why": HARNESS.why_refused(study["cases"]),
         "cases": copy.deepcopy(study["cases"]),
         "sharding": {
             "shards": {name: list(HARNESS.SHARDS[name]) for name in HARNESS.SHARDS},
@@ -342,7 +349,8 @@ def main_release(args):
     result = release_receipt(study, args.supplied == "true")
     write_once(args.output, result)
     failed = [ident for ident, case in result["cases"].items() if case["status"] in ("FAIL", "REFUSED")]
-    print(json.dumps({"verdict": result["verdict"], "failed_cases": failed, "result": str(args.output)}))
+    line = {"verdict": result["verdict"], "failed_cases": failed, "why": result["why"], "result": str(args.output)}
+    print(json.dumps(line))
     return HARNESS.exit_code(result["verdict"])
 
 

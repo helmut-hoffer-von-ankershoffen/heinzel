@@ -100,7 +100,9 @@ browser, Electron, release acceptance) and its limits.
   Never on a pull request: the merge queue waits for every check on a head, also one that nothing requires.
 - `update-prs.yml`: core keeps tested PR heads for the merge queue; plugin repositories update behind branches and
   approve the resulting CI runs. Closed code-scanning threads are resolved in both.
-- `acceptance.yml`: `contents: read`, no secrets, publishes nothing; uploads `result.json`, which promotion reads. A
+- `acceptance.yml`: `contents: read`, no secrets, publishes nothing; uploads `result.json`, which promotion reads. Its
+  macOS shards lend the harness (never hz) the job's read-only token, because our Macs share one address and its 60
+  anonymous GitHub requests an hour; the Linux shards must stay without one, the reducer checks it. A
   candidate run (release wheel URL + sha256 + profile URL) is labelled `CANDIDATE_*`, never a public-path pass.
 - A final is cut and merged by the local driver, `sm release drive X.Y.Z`; `release-tag.yml`, `publish.yml` and
   `release-tail.yml` then run in Actions.

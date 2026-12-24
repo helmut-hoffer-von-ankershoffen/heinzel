@@ -1,6 +1,6 @@
 # Public installer acceptance
 
-Installs what is actually published, with the literal public commands, in private homes and with no credentials, and
+Installs what is actually published, with the literal public commands, in private homes and with no credentials in them, and
 writes `result.json`. CI runs it as `.github/workflows/acceptance.yml` on hosted macOS and Linux runners; the file
 uploaded as the artifact `acceptance-result-<OS>` is the receipt a promotion to stable reads. It publishes nothing.
 
@@ -96,7 +96,7 @@ runners (disposable VMs).
 ## Isolation
 
 Private HOME, tool, bin, Python, uv cache, config, data, state, log and unit directories per case; environment built
-from nothing but LANG, LC_ALL and TERM; no credentials. PATH spies stand in for `launchctl` and `systemctl`; the run
+from nothing but LANG, LC_ALL and TERM; no credentials (GitHub: see below). PATH spies stand in for `launchctl` and `systemctl`; the run
 records the listener on 8737, the real tool receipt, shim and daemon units before and after, and never contacts port
 8737. `result.json` lists what is real and what is simulated under `limits`. Do not claim anything outside it.
 
@@ -105,6 +105,24 @@ support this switch hide the managed macOS app from version output, About and up
 installation, removal and repair. Use the switch together with the private profile directories. Choosing a different
 `--home` or setting a private `HOME` alone still allows normal discovery of `/Applications`. The switch does
 not isolate the operating system's service manager.
+
+## GitHub: with and without a login
+
+GitHub answers 60 requests an hour without a login, counted per public address. Our own Macs' test machines share one
+address with the Macs a person works on, so an acceptance there must not use it up. With `GH_TOKEN` in its environment
+(only the macOS shards of `acceptance.yml`: the job's read-only token) the harness puts a stand-in for a signed-in `gh`
+first on the PATH of every case. The stand-in hands a path to the harness, which asks GitHub and hands back the answer.
+So the token stays in the harness's own process: no environment, argument, file or plugin of the tested hz has it, and
+one that turns up in a case's files makes the verdict `REJECTED_ISOLATION`. hz's release checks never have a login.
+
+Without `GH_TOKEN` (every Linux shard) hz is tested as a person has it who never signed in; the reducer refuses a Linux
+acceptance without such a shard. `github.way` in the receipt and in the summary says which of the two it was, and
+`github.requests` which paths the stand-in was asked for. `github.address` counts what the address lost meanwhile, so
+at most what this run asked without a login: the Macs' own hz and the other shards are in that number too. The log has
+one line at the start and one at the end with what GitHub says is left ("GitHub's hourly limit for this address").
+
+A case that fails after GitHub refused hz because the hour's requests were used up is REFUSED, never accepted, and says
+that and until when. What it stopped at stands behind it.
 
 ## Vendored files
 
