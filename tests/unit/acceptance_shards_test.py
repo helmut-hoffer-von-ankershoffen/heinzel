@@ -24,6 +24,11 @@ assert SPEC.loader
 reducer = importlib.util.module_from_spec(SPEC)
 SPEC.loader.exec_module(reducer)
 harness = reducer.HARNESS
+CHAIN = importlib.util.spec_from_file_location("release_chain", ROOT / "scripts/release_chain.py")
+assert CHAIN
+assert CHAIN.loader
+release_chain = importlib.util.module_from_spec(CHAIN)
+CHAIN.loader.exec_module(release_chain)
 CI = {
     "repository": "example/project",
     "sha": "a" * 40,
@@ -82,6 +87,7 @@ def receipts(candidate=False, runner_os="macOS"):
                 "host": {"service_manager": {"applicable": runner_os == "macOS"}},
                 "proof_root": f"/proof/hz-acceptance-{name}",
                 "limits": harness.LIMITS,
+                "github": {"way": harness.SIGNED_IN if runner_os == "macOS" else harness.ANONYMOUS},
                 "cases": cases,
                 "verdict": harness.verdict(args, cases),
                 "lifecycle": {
@@ -443,6 +449,35 @@ def test_a_failed_case_in_one_shard_rejects_the_whole_os():
     receipt = reducer.release_receipt(study, supplied=True)
     assert receipt["verdict"] == "REJECTED"
     assert harness.exit_code(receipt["verdict"]) == 1
+
+
+def test_the_receipt_names_each_shards_way_to_github_and_linux_keeps_one_without_a_login():
+    values = receipts(runner_os="Linux")
+    for receipt in values[1:]:
+        receipt["github"]["way"] = harness.SIGNED_IN
+    receipt = reducer.release_receipt(reduce(values, "Linux"), supplied=True)
+    assert receipt["github"] == dict.fromkeys(harness.SHARDS, harness.SIGNED_IN) | {"public": harness.ANONYMOUS}
+    values[0]["github"]["way"] = harness.SIGNED_IN
+    with pytest.raises(ValueError, match="No Linux shard tested hz without a login"):
+        reduce(values, "Linux")
+    values[0]["github"]["way"] = "somehow"
+    with pytest.raises(ValueError, match="Unknown way to GitHub"):
+        reduce(values, "Linux")
+    assert reduce(receipts())["github"] == dict.fromkeys(harness.SHARDS, harness.SIGNED_IN)
+
+
+def test_an_acceptance_that_met_githubs_limit_says_so_beside_its_verdict(tmp_path):
+    values = receipts(candidate=True)
+    limit = "GitHub's limit is used up until 07:08 UTC."
+    for ident in ("6", "10"):
+        values[1]["cases"][ident] |= {"status": "REFUSED", "first_failure": {"refused": limit}}
+    values[1]["verdict"] = "REFUSED"
+    result, output = run_release_reducer(tmp_path, values)
+    line = json.loads(result.stdout.splitlines()[-1])
+    assert (result.returncode, line["verdict"], line["why"]) == (3, "REFUSED", limit)
+    receipt = json.loads(output.read_text())
+    snap = {"version": "1.2.3rc1", "wheel_sha256": WHEEL, "profile_sha256": PROFILE}
+    assert (release_chain.receipt_ok(receipt, snap, CI["run_id"], "1", "macOS") or "").endswith(limit)
 
 
 def run_release_reducer(tmp_path, values, *, drop=None):
