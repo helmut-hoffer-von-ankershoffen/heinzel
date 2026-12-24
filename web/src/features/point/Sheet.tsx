@@ -7,7 +7,6 @@ import { PaneAction, PaneActions } from "@/components/PaneActions";
 import { Button } from "@/components/ui/button";
 import { SegmentedControl } from "@/components/ui/segmented";
 import { shownVersion, t } from "@/i18n";
-import { cn } from "@/lib/utils";
 import { Markup } from "./Markup";
 import { Pane } from "./Pane";
 import { changeDraft, type Draft, setPoint } from "./store";
@@ -164,12 +163,12 @@ export function Sheet({
           </p>
         )}
       </div>
-      {goes?.tracker && (
-        <p className="shrink-0 border-t border-border px-4 pt-3 text-sm text-muted-foreground">
-          {t("point.goes", { tracker: goes.tracker })}
-        </p>
-      )}
-      <PaneActions align="end" words="all" className={cn("mt-0 shrink-0 p-3", goes?.tracker && "border-t-0")}>
+      <PaneActions
+        align="end"
+        words="all"
+        note={goes?.tracker && t("point.goes", { tracker: goes.tracker })}
+        className="mt-0 shrink-0 p-3"
+      >
         <PaneAction key="again" icon={MousePointerClick} disabled={sending} onClick={onAgain}>
           {t("point.again")}
         </PaneAction>

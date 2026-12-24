@@ -36,6 +36,8 @@ type Context = Layout & {
 };
 const FooterContext = createContext<Context | null>(null);
 const FooterVisibility = createContext(true);
+/** Whether an item stands in the list under More, where a word has room. */
+const InMore = createContext(false);
 export const useFooterVisibility = () => useContext(FooterVisibility);
 const targets = (element: HTMLElement) => [element, ...element.querySelectorAll("[data-footer-word]")];
 /** Opens the More list, when there is a footer to open it in; a no-op otherwise. */
@@ -135,7 +137,8 @@ export function FooterLayout({
     const word = element.querySelector("[data-footer-word]") ?? overflowTarget?.querySelector("[data-footer-word]");
     const worded = word?.closest<HTMLElement>("[data-footer-content]");
     const wordWidth = word?.getBoundingClientRect().width ?? 0;
-    const iconWidth = (worded?.getBoundingClientRect().width ?? 0) - (layout.wordless ? 0 : wordWidth);
+    const wordShown = !!word && word.parentElement?.style.width !== "0px";
+    const iconWidth = (worded?.getBoundingClientRect().width ?? 0) - (wordShown ? wordWidth : 0);
     const variants = footerWidths(
       available,
       measured,
@@ -293,6 +296,8 @@ export function FooterPart({
     content.current?.querySelector("button")?.getAttribute("aria-label") ??
     content.current?.querySelector("button")?.textContent ??
     id;
+  // An item with a word of its own needs no heading under More: icon and word are one row, pressed anywhere.
+  const worded = inOverflow && !!content.current?.querySelector("[data-footer-word]");
   return (
     <>
       <div
@@ -310,14 +315,30 @@ export function FooterPart({
         )}
       />
       {createPortal(
-        <div className={inOverflow ? "flex w-full flex-col items-start gap-1 rounded px-1 py-1" : "inline-flex"}>
-          {inOverflow && <span className="w-full min-w-0 break-words text-xs">{description}</span>}
+        <div
+          className={cn(
+            !inOverflow && "inline-flex",
+            inOverflow && "flex w-full rounded px-1",
+            inOverflow && !worded && "flex-col items-start gap-1 py-1",
+            worded &&
+              "relative min-h-8 items-center hover:bg-accent/60 pointer-coarse:min-h-11 [&_button]:static [&_button]:after:absolute [&_button]:after:inset-0",
+          )}
+        >
+          {inOverflow && !worded && (
+            // biome-ignore lint/a11y/noStaticElementInteractions: the item's own button is the control; its name only takes the press of a finger that lands on it
+            // biome-ignore lint/a11y/useKeyWithClickEvents: the keyboard reaches the item's own button
+            <span className="w-full min-w-0 break-words text-xs" onClick={() => pressOnly(content.current)}>
+              {description}
+            </span>
+          )}
           <div
             ref={content}
             data-footer-content={id}
             className={cn("inline-flex w-max shrink-0 items-center text-ui", thumb && THUMB)}
           >
-            <FooterVisibility value={!concealed || inOverflow}>{children}</FooterVisibility>
+            <InMore value={inOverflow}>
+              <FooterVisibility value={!concealed || inOverflow}>{children}</FooterVisibility>
+            </InMore>
           </div>
         </div>,
         host,
@@ -326,9 +347,17 @@ export function FooterPart({
   );
 }
 
-/** The word beside an icon: it gives its room away before any item leaves the bar. One item of the bar can have one. */
+/** Press an item's button when it has just one; with several (a player's) its name cannot say which. */
+function pressOnly(item: HTMLElement | null) {
+  const [button, another] = item?.querySelectorAll<HTMLElement>("button, a[href]") ?? [];
+  if (!another) button?.click();
+}
+
+/** The word beside an icon: it gives its room away before any item leaves the bar, and has it again under More. One
+ *  item of the bar can have one. */
 export function FooterWord({ children }: { children: string }) {
-  const { wordless } = useFooterLayout();
+  const inMore = useContext(InMore);
+  const wordless = useFooterLayout().wordless && !inMore;
   return (
     <span aria-hidden className="overflow-hidden" style={wordless ? { width: 0 } : undefined}>
       <span data-footer-word className="inline-block whitespace-pre pl-1.5 text-ui-sm font-normal">

@@ -192,6 +192,28 @@ describe("measured footer controls", () => {
     await waitFor(() => expect([shown(), all()]).toEqual([true, true]));
   });
 
+  it("lists an item under More as one row: its word is back, and the name of the others presses their only button", async () => {
+    const suggest = vi.fn();
+    const daemon = vi.fn();
+    const { container } = measuredFooter(
+      150,
+      <button type="button" aria-label="Daemon" onClick={daemon} />,
+      <button type="button" aria-label="Suggest" onClick={suggest}>
+        <FooterWord>Suggest</FooterWord>
+      </button>,
+    );
+    fireEvent.click(await screen.findByRole("button", { name: "More status items" }));
+    const more = within(screen.getByRole("region", { name: "More status items" }));
+    const item = await more.findByRole("button", { name: "Suggest" });
+    expect(more.getAllByText("Suggest"), "no heading beside the word").toHaveLength(1);
+    expect(item.querySelector("[data-footer-word]")?.parentElement?.style.width).toBe("");
+    fireEvent.click(more.getByText("Suggest"));
+    expect(suggest).toHaveBeenCalledTimes(1);
+    fireEvent.click(more.getByText("Daemon"));
+    expect(daemon).toHaveBeenCalledTimes(1);
+    expect(container.querySelector("[data-footer-part='update'] button")).toBeNull();
+  });
+
   it("updates overflow immediately when a retained footer is revealed in another host", async () => {
     const { relocate } = measuredFooter(220);
     await screen.findByRole("button", { name: "More status items" });
