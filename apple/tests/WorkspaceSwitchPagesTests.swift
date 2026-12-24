@@ -6,6 +6,7 @@ import WebKit
     var current: WorkspacePage?
     var pending: WorkspacePage?
     @ObservationIgnored var tabs: [Int: WKWebView] = [:]
+    @ObservationIgnored var committed: Set<Int> = []
     @ObservationIgnored var loaded: Set<Int> = []
     @ObservationIgnored var failed: Set<Int> = []
     let store = WKWebsiteDataStore.nonPersistent()
@@ -35,6 +36,7 @@ import WebKit
         func webView(_: WKWebView, decidePolicyFor response: WKNavigationResponse) async -> WKNavigationResponsePolicy {
             permits(response.response.url) ? .allow : .cancel
         }
+        func webView(_ view: WKWebView, didCommit navigation: WKNavigation!) { fixture.committed.insert(id) }
         func webView(_ view: WKWebView, didFinish navigation: WKNavigation!) { fixture.loaded.insert(id) }
         func webView(_ view: WKWebView, didFailProvisionalNavigation navigation: WKNavigation!, withError error: Error) {
             fixture.failed.insert(id)
@@ -160,13 +162,32 @@ import WebKit
         let asleep = CommandLine.arguments[1] == "renew-asleep"
         let renew = CommandLine.arguments[1] == "renew-session" || asleep
         let rotate = CommandLine.arguments[1] == "rotated-lifecycle"
-        precondition(pages.count == (recover || rotate || renew ? 1 : 9))
+        let signsInLate = CommandLine.arguments[1] == "signs-in-late"
+        let firstBytes = CommandLine.arguments[1] == "first-bytes" || signsInLate
+        precondition(pages.count == (recover || rotate || renew || firstBytes ? 1 : 9))
         let firstOpen = CommandLine.arguments[1] == "first-open"
         let fixture = SwitchFixture(firstOpen ? nil : pages[0])
         let host = NSHostingView(rootView: FixtureStack(fixture: fixture))
         let window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 420, height: 320),
                               styleMask: [.borderless], backing: .buffered, defer: false)
         window.contentView = host
+        if firstBytes {
+            // Signed in before: the page's root arrives only once the app has asked, and its last file never.
+            // Not signed in: the page does that by itself while it arrives.
+            try await wait { fixture.loaded.contains(0) }
+            let view = fixture.tabs[0]!
+            if !signsInLate { _ = try await view.evaluateJavaScript("localStorage.setItem('hz.device', 'fixture-value')") }
+            fixture.committed = []
+            fixture.loaded = []
+            view.load(URLRequest(url: pages[0].endpoint.origin.appending(path: "slow")))
+            try await wait { fixture.committed.contains(0) }
+            precondition(!fixture.loaded.contains(0))
+            let issue = await WorkspaceWebSession.issue(in: view, for: pages[0].endpoint)
+            precondition(issue == nil, "A page still on its way: \(String(describing: issue))")
+            if !signsInLate { precondition(!fixture.loaded.contains(0), "The answer waited for the whole page") }
+            print("PASS: a page on its way is asked at once, and refused only when it has arrived")
+            return
+        }
         if rotate {
             try await wait { fixture.loaded.contains(0) }
             try await verifySupersededLifecycle(in: fixture.tabs[0]!, for: pages[0].endpoint)

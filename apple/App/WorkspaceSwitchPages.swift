@@ -139,25 +139,41 @@ struct WorkspaceSwitchPages<PageContent: View>: View {
         let verdict = try? await view.callAsyncJavaScript("""
             if (!/^https?:$/.test(location.protocol)) return 'unavailable';
             if (location.origin !== new URL(origin).origin) return 'wrongAddress';
-            const hasRoot = Boolean(document.getElementById('root'));
-            const signal = AbortSignal.timeout(5000);
             const shell = () => document.querySelector('#root [data-testid="app-shell"]');
-            const rendered = async () => {
-                if (!hasRoot) return false;
-                if (shell()) return true;
-                await new Promise(resolve => {
-                    const observer = new MutationObserver(() => { if (shell()) finish(); });
-                    function finish() {
-                        observer.disconnect();
-                        signal.removeEventListener('abort', finish);
-                        resolve();
-                    }
-                    observer.observe(document.getElementById('root'), {childList: true, subtree: true});
-                    if (signal.aborted || shell()) finish();
-                    else signal.addEventListener('abort', finish, {once: true});
-                });
-                return Boolean(shell());
-            };
+            // Asked when the page's first bytes are here, so its scripts may still be on their way: the shell has five
+            // seconds from the moment everything has arrived. A document without the app's root has none.
+            const arrived = () => document.readyState === 'complete';
+            const loaded = () => new Promise(resolve => {
+                const look = () => {
+                    if (!arrived()) return;
+                    document.removeEventListener('readystatechange', look);
+                    resolve();
+                };
+                document.addEventListener('readystatechange', look);
+                look();
+            });
+            const rendered = () => new Promise(resolve => {
+                let limit = null;
+                const observer = new MutationObserver(look);
+                const finish = () => {
+                    observer.disconnect();
+                    document.removeEventListener('readystatechange', look);
+                    limit?.removeEventListener('abort', finish);
+                    resolve(Boolean(shell()));
+                };
+                function look() {
+                    if (shell()) return finish();
+                    if (document.readyState === 'loading') return;
+                    if (!document.getElementById('root')) return finish();
+                    if (!arrived() || limit) return;
+                    limit = AbortSignal.timeout(5000);
+                    if (limit.aborted) finish();
+                    else limit.addEventListener('abort', finish, {once: true});
+                }
+                observer.observe(document, {childList: true, subtree: true});
+                document.addEventListener('readystatechange', look);
+                look();
+            });
             // The page's own start picture still covers the shell for a moment: wait for the page itself, not for long.
             const uncovered = async () => {
                 const splash = document.getElementById('splash');
@@ -168,14 +184,16 @@ struct WorkspaceSwitchPages<PageContent: View>: View {
             };
             const credentials = () => [...new Set([new URLSearchParams(location.hash.slice(1)).get('token'),
                 sessionStorage.getItem('hz.token'), localStorage.getItem('hz.device')].filter(Boolean))];
-            for (let attempt = 0; attempt < 2; attempt++) {
+            // A page that is just starting may drop a stale device and pair anew: each is another credential to ask with.
+            for (let attempt = 0; attempt < 4; attempt++) {
+                const early = !arrived();
                 const keys = credentials();
                 let result = 'signIn';
                 try {
                     for (const key of keys) {
                         const response = await fetch(new URL('/api/lifecycle', location.origin), {
                             headers: {Authorization: 'Bearer ' + key}, mode: 'same-origin',
-                            credentials: 'omit', cache: 'no-store', redirect: 'error', signal
+                            credentials: 'omit', cache: 'no-store', redirect: 'error', signal: AbortSignal.timeout(5000)
                         });
                         if (response.status === 401) continue;
                         if (response.status === 200) {
@@ -193,6 +211,8 @@ struct WorkspaceSwitchPages<PageContent: View>: View {
                         else result = 'unavailable';
                     }
                 } catch { result = 'unavailable'; }
+                // Until the page has loaded only a good answer counts: it may be about to sign in.
+                if (early && result !== 'ready') { await loaded(); continue; }
                 const current = credentials();
                 if (keys.length === current.length && keys.every((key, index) => key === current[index])) return result;
             }

@@ -369,6 +369,8 @@ final class Navigation: NSObject, WKNavigationDelegate, WKUIDelegate, WKScriptMe
     private var hasCommittedWorkspace = false
     private var documentRevision = 0
     private var currentNavigation: WKNavigation?
+    /// The page whose session is asked after since its first bytes came; its end has nothing left to ask.
+    private var verifying: WKNavigation?
     #if os(macOS)
     private weak var observedWindow: NSWindow?
     private var mouseMonitor: Any?
@@ -1250,6 +1252,8 @@ final class Navigation: NSObject, WKNavigationDelegate, WKUIDelegate, WKScriptMe
         #if os(iOS)
         tellSurroundings()
         #endif
+        // Not at `didFinish`: the page's end waits for its scripts and its manifest, and hz can answer meanwhile.
+        if requiresVerification() { verify(webView, navigation) }
     }
 
     func webView(_ webView: WKWebView, didFinish navigation: WKNavigation!) {
@@ -1257,27 +1261,10 @@ final class Navigation: NSObject, WKNavigationDelegate, WKUIDelegate, WKScriptMe
         endProvisionalLoad(navigation)
         guard isSelected() || requiresVerification() else { return }
         openQueuedChat()
-        if requiresVerification() {
-            let revision = documentRevision
-            Task {
-                await WorkspaceWebSession.verify(in: webView, for: endpoint) {
-                    self.requiresVerification() && self.workspace === webView && revision == self.documentRevision &&
-                        self.currentNavigation === navigation
-                } completed: { issue in
-                    if let issue { self.reportError(issue) } else { self.ready(); self.openQueuedChat() }
-                }
-                guard isSelected(), !requiresVerification() else { return }
-                #if os(macOS)
-                observeWindow(webView.window)
-                windowChanged()
-                #endif
-                nativeNoticeChanged()
-                nativeNoticeOpened()
-                albumChanged()
-                scheduleWidgetEnrollment(in: webView, revision: revision)
-                refreshWorkspaceVersion()
-                await resolveWorkspaceName(in: webView)
-            }
+        if verifying === navigation {
+            // Asked since the page's first bytes.
+        } else if requiresVerification() {
+            verify(webView, navigation)
         } else if endpoint.origin.scheme == "https", endpoint.token == nil {
             let revision = documentRevision
             Task {
@@ -1319,6 +1306,31 @@ final class Navigation: NSObject, WKNavigationDelegate, WKUIDelegate, WKScriptMe
             }
         }
         #endif
+    }
+
+    /// Ask hz whether this page may be used, once for each page, and show it as soon as it stands.
+    private func verify(_ webView: WKWebView, _ navigation: WKNavigation) {
+        verifying = navigation
+        let revision = documentRevision
+        Task {
+            await WorkspaceWebSession.verify(in: webView, for: endpoint) {
+                self.requiresVerification() && self.workspace === webView && revision == self.documentRevision &&
+                    self.currentNavigation === navigation && self.verifying === navigation
+            } completed: { issue in
+                if let issue { self.reportError(issue) } else { self.ready(); self.openQueuedChat() }
+            }
+            guard isSelected(), revision == documentRevision, !requiresVerification() else { return }
+            #if os(macOS)
+            observeWindow(webView.window)
+            windowChanged()
+            #endif
+            nativeNoticeChanged()
+            nativeNoticeOpened()
+            albumChanged()
+            scheduleWidgetEnrollment(in: webView, revision: revision)
+            refreshWorkspaceVersion()
+            await resolveWorkspaceName(in: webView)
+        }
     }
 
     func refreshWorkspaceVersion(revision: Int? = nil) {
@@ -1403,6 +1415,7 @@ final class Navigation: NSObject, WKNavigationDelegate, WKUIDelegate, WKScriptMe
 
     func webView(_ webView: WKWebView, didFail navigation: WKNavigation!, withError error: Error) {
         guard webView === workspace, let navigation, currentNavigation === navigation else { return }
+        verifying = nil  // the failure says what happened; a check of half a page would only speak over it
         pageFailed(error, in: webView)
     }
 
