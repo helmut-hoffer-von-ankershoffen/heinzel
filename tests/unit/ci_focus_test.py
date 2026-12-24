@@ -221,16 +221,29 @@ def test_the_mac_selection_is_published_next_to_the_linux_one(monkeypatch, tmp_p
     )
 
 
+@pytest.mark.parametrize("narrowed", [True, False])
+def test_the_log_says_that_the_mac_run_is_focused_as_the_merge_gate_reads_it(monkeypatch, capsys, narrowed):
+    """The gate derives a run's jobs from this line: a focused Mac run has no `macos-units`, a full one prints none."""
+
+    def pick(_root, _base, *, mac=False):
+        if mac and not narrowed:
+            raise LookupError
+        return [], [], "none"
+
+    monkeypatch.delenv("GITHUB_OUTPUT", raising=False)
+    monkeypatch.setattr(ci_focus, "selection", pick)
+    assert ci_focus.select("HEAD^1") == 0
+    assert ("selector-output: mac_affected=true" in capsys.readouterr().out.splitlines()) is narrowed
+
+
 def test_the_mac_suite_is_narrowed_only_on_the_literal_true():
     """Main, the nightly, candidates and integration PRs never run the selector: no output is the full Mac suite."""
     jobs = yaml.safe_load((ROOT / ".github/workflows/ci.yml").read_text(encoding="utf-8"))["jobs"]
     assert jobs["changes"]["outputs"]["mac_affected"] == "${{ steps.affected.outputs.mac_affected }}"
     steps = {s.get("name"): s for s in jobs["macos-tests"]["steps"]}
-    for name in (
-        "Unit tests (4 workers, stop at the first failure)",
-        "Integration tests, sessions 1 to 4 (4 workers, stop at the first failure)",
-    ):
-        assert steps[name]["if"].endswith("needs.changes.outputs.mac_affected != 'true' }}"), name
+    whole = steps["Integration tests, sessions 1 and 3 (4 workers, stop at the first failure)"]
+    assert whole["if"].endswith("needs.changes.outputs.mac_affected != 'true' }}")
+    assert "&& needs.changes.outputs.mac_affected != 'true')" in jobs["macos-units"]["if"]  # the unit tests, 2 and 4
     focused = steps["Selected unit and integration tests (focused pull request run)"]
     assert focused["if"].endswith("needs.changes.outputs.mac_affected == 'true' }}")
     assert focused["env"]["AFFECTED_TESTS"] == "${{ needs.changes.outputs.mac_tests }}"

@@ -204,7 +204,11 @@ def test_python_cells_and_apple_build_select_locked_node():
     assert selected["if"] == "needs.changes.outputs.affected != 'true' && (startsWith(matrix.levels, 'unit'))"
     bootstrap = next(step for step in test["steps"] if "bootstrap-pyyaml.sh" in step.get("run", ""))
     assert bootstrap["if"] == "needs.changes.outputs.affected != 'true'"  # a focused run tests in the Coverage job
-    for mac, run in (("macos-tests", "make test-parallel"), ("macos-apps", "make build-apple-ci")):
+    for mac, run in (
+        ("macos-tests", "make test-parallel"),
+        ("macos-units", "make test-parallel"),
+        ("macos-apps", "make build-apple-ci"),
+    ):
         steps = jobs[mac]["steps"]
         [sync] = [i for i, step in enumerate(steps) if step.get("run", "").startswith("uv sync")]
         commands = steps[sync]["run"].splitlines()
@@ -213,7 +217,7 @@ def test_python_cells_and_apple_build_select_locked_node():
         assert commands.index("bash scripts/bootstrap-pyyaml.sh") < node
         assert sync < next(i for i, step in enumerate(steps) if step.get("run") == run)
     for name, job in jobs.items():
-        if name not in {"test", "coverage-tests", "coverage", "macos-tests", "macos-apps"}:
+        if name not in {"test", "coverage-tests", "coverage", "macos-tests", "macos-units", "macos-apps"}:
             assert not any("scripts/ci_node.py" in step.get("run", "") for step in job.get("steps", [])), name
 
 

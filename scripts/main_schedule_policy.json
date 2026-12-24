@@ -107,6 +107,7 @@
     "macOS smoke": "macos-smoke",
     "macOS supervised and web end-to-end": "macos-supervised",
     "macOS tests": "macos-tests",
+    "macOS unit and integration tests": "macos-units",
     "macOS web end-to-end": "macos-web",
     "make setup (ubuntu-24.04)": "setup",
     "make setup (ubuntu-24.04-arm)": "setup"
@@ -377,10 +378,15 @@
     "macOS tests": [
       "Install what the tests need, and no more",
       "Prepare the Debug Mac app outside the timed integration sessions",
-      "Unit tests (4 workers, stop at the first failure)",
-      "Integration tests, sessions 1 to 4 (4 workers, stop at the first failure)",
+      "Integration tests, sessions 1 and 3 (4 workers, stop at the first failure)",
       "Build Heinzel Notifier for the real-launch tests",
       "Tests that only exercise macOS behaviour (marker macos_specific)"
+    ],
+    "macOS unit and integration tests": [
+      "Install what the tests need, and no more",
+      "Prepare the Debug Mac app outside the timed integration sessions",
+      "Unit tests (4 workers, stop at the first failure)",
+      "Integration tests, sessions 2 and 4 (4 workers, stop at the first failure)"
     ],
     "macOS web end-to-end": [
       "Reuse the browsers this lockfile's Playwright installs",
@@ -422,5 +428,5 @@
     "macOS smoke"
   ],
   "workflow": ".github/workflows/ci.yml",
-  "workflow_sha256": "577b672d72728e0c53174354f7cf605273524d0369a6a4aab6c7aaf45cbcfc70"
+  "workflow_sha256": "32a3233f05e2aa888675c920186deab058a8e5ffb45b4b9c0a21847938b3f2ce"
 }
