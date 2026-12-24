@@ -1,0 +1,12 @@
+{% extends "main.html" %}
+{# A page that shows the hz house (scripts/site_house.py): its styles and its behaviour load here and nowhere else. #}
+{% block extrahead %}
+  {{ super() }}
+  <link rel="stylesheet" href="{{ 'assets/website/house.css' | url }}">
+  <script defer src="{{ 'assets/website/house.js' | url }}"></script>
+{% endblock %}
+{% block content %}
+  <div class="hz-home">
+    {{ page.content }}
+  </div>
+{% endblock %}

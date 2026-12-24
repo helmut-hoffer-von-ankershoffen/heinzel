@@ -1,10 +1,12 @@
 """Public website discovery is metadata-only, independent of concrete provider implementations."""
 
 import copy
+import gzip
 import hashlib
 import html
 import importlib.util
 import json
+import re
 import sys
 from pathlib import Path
 from urllib.parse import urlsplit
@@ -27,6 +29,7 @@ def load(name):
 
 
 catalog = load("site_catalog")
+cut_open = load("site_house")
 pages = load("site_pages")
 SOURCE = {"repository": "fictional-lab/harbor", "revision": "a" * 40, "visibility": "public"}
 PROJECT = {
@@ -623,7 +626,6 @@ def shown(plugin):
 
 
 DOC_PAGES = [
-    "README.md",
     "guides/install.md",
     "guides/first-steps.md",
     "CLI_REFERENCE.md",
@@ -645,17 +647,21 @@ def test_every_page_gets_a_small_contextual_character_group(path):
     assert sum(1 for helper in helpers if helper["lane"]) <= 2
 
 
-def test_home_guides_sit_at_headings_the_home_page_really_has():
-    headings = {
-        pages.slug(line.lstrip("# "))
-        for line in (ROOT / "docs/README.md").read_text().splitlines()
-        if line.startswith("## ")
-    }
-    guides = pages.page_helpers("README.md", "")
-    assert [(guide["name"], guide["lane"]) for guide in guides] == [("Pip", "left"), ("Otto", "right")]
-    assert {guide["section"] for guide in guides} <= headings
-    assert guides[0]["link"] == "guides/install/"
-    assert "one command" in guides[0]["quote"]
+def test_the_home_page_shows_each_character_once_in_its_three_stories():
+    assert pages.page_helpers("README.md", "") == []
+    plugins = []
+    for name, scene in (
+        ("heinzel-clock", "world-clock"),
+        ("heinzel-acme", "company-workflow"),
+        ("heinzel-acme-payments-checkout", "draft-in-terminal"),
+    ):
+        data = copy.deepcopy(PROJECT)
+        data["project"]["name"] = name
+        shot = {"url": f"https://example.invalid/{scene}.png", "caption": scene, "alt": scene}
+        plugins.append(record(data) | {"screenshots": [shot]})
+    drawn = re.findall(r"helper-([a-z]+)\.svg", pages.home_gallery({"plugins": plugins}, ""))
+    assert len(drawn) == 3
+    assert len(set(drawn)) == 3
 
 
 def test_plugin_pages_get_a_feature_cue_and_a_constant_install_cue_without_registration():
@@ -1037,3 +1043,133 @@ def test_the_published_acme_rows_list_the_plugins_each_one_needs():
         "heinzel-acme-payments",
         "heinzel-acme-lisbon",
     ]
+
+
+# The hz house (scripts/site_house.py): every room says something true, and the drawing can't grow old unnoticed.
+
+
+def the_house(**options):
+    data = json.loads((ROOT / "docs/_data/catalog.json").read_text())
+    return data, cut_open.house(data, options.pop("page_url", ""), **options)
+
+
+def test_every_room_is_in_both_drawings_and_says_two_sentences_with_one_thing_to_do():
+    _, page = the_house()
+    both = page.split('class="hz-plan hz-plan-tall"')
+    assert len(both) == 2
+    for room in cut_open.ROOMS:
+        assert all(f'data-room="{room.key}"' in drawing for drawing in both), room.key
+        assert page.count(f'id="hz-room-{room.key}"') == 1
+        assert bool(room.command) != bool(room.link), f"{room.key}: one command or one link"
+        assert len(re.findall(r"[.!?](?:\s|$)", room.text)) <= 2, room.text
+    for answer, _, said in cut_open.ANSWERS:
+        assert all(f'data-answer="{answer}"' in drawing for drawing in both)
+        assert html.escape(said) in page
+    identities = re.findall(r'\sid="([^"]+)"', page)
+    assert len(identities) == len(set(identities))
+    assert "{" not in re.sub(r"<[^>]+>", "", page), "a number was not filled in"
+
+
+def test_the_house_counts_the_code_and_the_catalog_of_this_build():
+    data, page = the_house()
+    kernel = sum(len(file.read_text().splitlines()) for file in (ROOT / "src/heinzel/kernel").rglob("*.py"))
+    assert page.count(f"{kernel:,} lines") >= 3  # both drawings and the words
+    assert f"{len(data['plugins'])} public plugins" in page
+    shelf = cut_open.drawers(data["plugins"])
+    samples = [plugin for plugin in data["plugins"] if plugin["name"].startswith("heinzel-acme")]
+    assert len(shelf) == len(data["plugins"]) - len(samples) + bool(samples)
+    for plugin in data["plugins"]:
+        if plugin not in samples:
+            assert page.count(f">{plugin['name'].removeprefix('heinzel-')}</text>") == 2, plugin["name"]
+    with pytest.raises(ValueError, match="drawers"):
+        cut_open.drawers([])
+    with pytest.raises(ValueError, match="draw a bigger shelf"):
+        cut_open.drawers([{"name": f"heinzel-{number}"} for number in range(cut_open.DRAWERS + 1)])
+
+
+def test_every_command_in_the_house_is_a_command_of_hz():
+    reference = (ROOT / "docs/CLI_REFERENCE.md").read_text()
+    for command in (room.command for room in cut_open.ROOMS if room.command):
+        words = command.split()
+        size = next(n for n in range(len(words), 1, -1) if f"# `{' '.join(words[:n])}`\n" in reference)
+        assert size >= 3, command
+        section = reference.split(f"# `{' '.join(words[:size])}`\n", 1)[1].split("\n#", 1)[0]
+        for option in (word for word in words[size:] if word.startswith("--")):
+            assert f"`{option}" in section, command
+        usage = section.split("```console\n$ ", 1)[1].split("\n", 1)[0].removeprefix(" ".join(words[:size]))
+        needed = [word for word in usage.split() if not word.startswith("[")]
+        given = [word for word in words[size:] if not word.startswith("--")]
+        assert len(given) >= len(needed), f"{command}: copied as it is, it lacks {needed}"
+
+
+def test_the_house_promises_only_what_the_gate_holds():
+    """A contract's draft stays on the machine, and a browser page opens without a yes: only what acts for you waits."""
+    guide = (ROOT / "docs/guides/how-it-works.md").read_text()
+    page = the_house(full=True)[1]
+    assert "drafts stay on your machine" in " ".join((ROOT / "docs/HEINZELMAENNCHEN.md").read_text().lower().split())
+    assert "Gate" not in guide.split("## The way of a draft", 1)[1].split("## The way of an action", 1)[0]
+    assert all(claim not in page + guide for claim in ("Nothing leaves", "Only a yes", "Only your yes"))
+
+
+def test_what_the_house_calls_not_built_is_still_not_built():
+    """When one of these ships, the sentence under the drawing goes, and the drawing gets a new room."""
+    guide = (ROOT / "docs/HEINZELMAENNCHEN.md").read_text().split("### Not built yet", 1)[1]
+    assert "- Writes into shared documents" in guide
+    assert "- The team sink and team scope" in guide
+    assert html.escape(cut_open.NOT_BUILT) in the_house()[1]
+
+
+def test_the_full_page_says_more_and_links_from_its_own_place():
+    _, page = the_house(page_url="guides/how-it-works/", full=True)
+    assert 'href="../../CATALOG/"' in page
+    assert all(html.escape(room.more.split("{")[0]) in page for room in cut_open.ROOMS)
+    assert 'href="CATALOG/"' in the_house()[1]
+
+
+def test_the_house_weighs_less_than_60_kilobytes_and_loads_nothing_else():
+    _, page = the_house()
+    assets = [(ROOT / "docs/assets/website" / name).read_text() for name in ("house.css", "house.js")]
+    assert sum(len(gzip.compress(text.encode())) for text in (page, *assets)) < 60_000
+    assert not re.search(r'(?:src|href)="https?:|url\((?!#)|@import|@font-face', "".join((page, *assets)))
+
+
+# The front page: what a visitor sees first, and what must never ship.
+
+
+def test_the_culture_band_is_an_advertisement_and_has_no_holes():
+    """Facts about the album, the merch and the blog come from their owners; a value in [brackets] is still missing."""
+    band = (ROOT / "docs/overrides/partials/culture-band.html").read_text()
+    assert ">Advertisement<" in band
+    assert re.findall(r"\[MEDIA:[^\]]*\]|#media-\w+", band) == []
+
+
+def test_the_links_of_the_band_and_of_the_maker_are_plain_links_that_search_engines_follow():
+    """Their purpose is to be followed: straight to the page, without a redirect, a tracker or a rel that forbids it."""
+    band = (ROOT / "docs/overrides/partials/culture-band.html").read_text()
+    targets = re.findall(r'"href": "([^"]*)"', band)
+    assert len(targets) == 4
+    assert all(
+        re.fullmatch(r"https://(?:latent-heinzels|hard-felt)\.com/(?:[a-z0-9-]+/)?", target) for target in targets
+    )
+    assert re.findall(r'href="([^"]*)"', band) == ["{{ lead.href }}", "{{ item.href }}"]
+    makers = [(ROOT / "docs/overrides" / name).read_text() for name in ("home.html", "partials/footer.html")]
+    maker = {tuple(re.findall(r'<a href="(https://[^"/?]+/)" rel="me author">', text)) for text in makers}
+    assert len(maker) == 1
+    assert len(maker.pop()) == 1
+    assert not re.search("nofollow|ugc|sponsored", " ".join((band, *makers)))
+
+
+def test_the_front_page_puts_the_command_first_and_the_badges_last():
+    home = (ROOT / "docs/README.md").read_text()
+    order = ["# Less busywork.", "<!-- hz:try -->", "<!-- hz:house -->", "<!-- hz:home-gallery -->", 'class="hz-trust"']
+    places = [home.index(piece) for piece in order]
+    assert places == sorted(places)
+    assert "uvx heinzel@latest" in pages.command("uvx heinzel@latest", "home-try")
+
+
+def test_the_home_page_names_its_maker_once_near_the_end():
+    template = (ROOT / "docs/overrides/home.html").read_text()
+    assert template.count('rel="me author"') == 1
+    assert template.index('rel="me author"') > template.index("{{ super() }}", template.index("block content"))
+    footer = (ROOT / "docs/overrides/partials/footer.html").read_text()
+    assert re.search(r"{% if not \(page and page\.is_homepage\) %}Made by <a [^>]+>[^<]+</a> · {% endif %}", footer)

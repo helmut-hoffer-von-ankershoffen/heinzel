@@ -1,0 +1,55 @@
+/* The culture band above the home page: one row on a desktop, two on a phone. It has its own warm evening colours. */
+.hz-culture-frame { container:culture / inline-size; }
+.hz-culture { --ink:#fff5e7; --soft:#e5cfbd; --apricot:#ffbd86; --hair:#ffce9c38; position:relative; display:grid; grid-template-columns:minmax(0,2.1fr) repeat(3,minmax(0,1fr)); background:#271615; color:var(--ink); }
+.md-typeset .hz-culture a { box-sizing:border-box; min-width:0; color:inherit; text-decoration:none; }
+.md-typeset .hz-culture a:focus-visible { outline:2px solid var(--apricot); outline-offset:-3px; }
+.md-typeset .hz-culture strong { text-wrap:balance; font:600 17px/1.2 Georgia,serif; letter-spacing:-.01em; }
+.hz-culture-over { color:var(--soft); font-size:12px; line-height:1.3; }
+/* The words, the button and the picture have a column each, so that nothing ever stands on the picture. */
+.hz-culture-lead { --rim:22px; display:grid; grid-template-columns:auto auto minmax(0,1fr); column-gap:14px; align-content:center; padding:14px 0 14px var(--rim); min-height:104px; background:#0b090a; }
+.hz-culture-lead > .hz-culture-over, .hz-culture-lead > .hz-culture-line { grid-column:1 / 3; contain:inline-size; }
+.hz-culture-lead > .hz-culture-line { grid-row:3; }
+/* The cover's upper half, 636 by 318: the face and both signs. Its own black runs on into the cell. */
+.hz-culture-lead::after { content:""; grid-column:3; grid-row:1 / 4; margin:-14px 0; background:url("album/stay-close.webp") right bottom / contain no-repeat; }
+.md-typeset .hz-culture-lead strong { font-size:clamp(20px,1.9cqw,30px); line-height:1.15; }
+.hz-culture-line { color:var(--soft); font-size:13px; line-height:1.4; text-wrap:balance; }
+.hz-culture-act { justify-self:start; grid-column:2; grid-row:2; align-self:center; display:inline-flex; align-items:center; gap:6px; min-height:40px; padding:0 16px; border-radius:4px; background:var(--apricot); color:#25140e; font-size:13px; font-weight:750; }
+.hz-culture-lead:hover .hz-culture-act { background:#ffe0be; }
+.hz-culture-item { display:flex; flex-direction:column; justify-content:center; gap:2px; padding:10px 16px; border-left:1px solid var(--hair); background:#331e1b; }
+.hz-culture-item:hover { background:#40261f; }
+.hz-culture-item .hz-culture-line { font-size:12px; line-height:1.35; }
+.hz-culture-go { color:var(--apricot); font-size:12px; font-weight:700; }
+.hz-culture-ad { position:absolute; bottom:4px; right:6px; padding:0 5px; border-radius:3px; background:#261612; color:var(--soft); font-size:10px; line-height:1.5; }
+@container culture (max-width:999px) {
+  .hz-culture { grid-template-columns:repeat(3,minmax(0,1fr)); }
+  .hz-culture-lead { --rim:16px; grid-column:1 / -1; min-height:78px; padding-block:10px; }
+  .hz-culture-lead::after { margin-block:-10px; }
+  .hz-culture-item { gap:1px; padding:8px 10px; min-height:62px; border-top:1px solid var(--hair); }
+  .hz-culture-lead + .hz-culture-item { border-left:0; padding-left:16px; }
+  .hz-culture-item .hz-culture-over { font-size:11px; }
+  .md-typeset .hz-culture-item strong { font-size:13.5px; }
+  .hz-culture-go, .hz-culture-item .hz-culture-line { display:none; }
+  .hz-culture-item:nth-of-type(4) { grid-area:2 / 3; }
+  .hz-culture-ad { position:static; grid-area:2 / 3; place-self:start end; margin:4px 6px 0 0; }
+}
+/* Wide enough for the line to run on below the button, before the picture starts. */
+@container culture ((min-width:560px) and (max-width:999px)) or (min-width:1240px) {
+  .hz-culture-lead > .hz-culture-line { grid-column:1 / -1; }
+}
+/* Too narrow for both signs: the face and the first sign, which are the left 397 of the 636 pixels. */
+@container culture (min-width:1000px) and (max-width:1119px) {
+  .hz-culture-act { padding:0 10px; }
+  .hz-culture-lead::after { background-position:left bottom; background-size:160% auto; }
+}
+@container culture (max-width:559px) {
+  .hz-culture-lead { column-gap:9px; }
+  .md-typeset .hz-culture-lead strong { font-size:18px; line-height:23px; }
+  .hz-culture-act { min-height:36px; padding:0 9px; }
+}
+@container culture (max-width:409px) {
+  .hz-culture-lead::after { background-position:left bottom; background-size:160% auto; }
+}
+/* Narrower still: the face alone. */
+@container culture (max-width:349px) {
+  .hz-culture-lead::after { background-size:331% auto; }
+}
