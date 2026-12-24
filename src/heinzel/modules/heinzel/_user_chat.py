@@ -23,6 +23,7 @@ __lazy_modules__ = [
     "heinzel.modules.heinzel._turn_activity",
     "heinzel.modules.heinzel._turn_at_rest",
     "heinzel.modules.heinzel._turn_pace",
+    "heinzel.modules.heinzel._turn_progress",
     "heinzel.modules.heinzel._turn_stop",
 ]
 
@@ -66,7 +67,14 @@ from heinzel.modules.heinzel._subscription_slots import SubscriptionSlots
 from heinzel.modules.heinzel._turn_activity import TurnActivityProjection, interactive_turn_id
 from heinzel.modules.heinzel._turn_at_rest import record_and_running
 from heinzel.modules.heinzel._turn_pace import SPARE_REQUESTS, TurnPace, chat_pace
-from heinzel.modules.heinzel._turn_stop import ask_to_stop
+from heinzel.modules.heinzel._turn_progress import (
+    Titles,
+    UserTurnSteps,
+    step_teller,
+    steps_of_turn,
+    where_it_stands,
+)
+from heinzel.modules.heinzel._turn_stop import TurnWork, ask_to_stop
 from heinzel.modules.heinzel._user_chat_models import (
     UserChatAnswer,
     UserToolActivity,
@@ -133,6 +141,7 @@ class UserChatService:
         """Gives a turn hz's tools, the browser and found MCP servers in-process (ADR 0162); None gives none."""
         self._ends = ends
         """Asked on the operation's thread: how a turn learns that the process it runs in is about to end."""
+        self.titles = Titles(tools_kernel)
         self.questions: QuestionRelay | None = None
         """Asks a turn's question in chat too, when the owner switched that on (ADR 0160); None asks nothing."""
 
@@ -468,7 +477,7 @@ class UserChatService:
             capabilities=hooks,
             toolbox=toolbox,
             pace=pace,
-            ends=ends,
+            work=TurnWork(ends, step_teller(emit, self.titles)),
         )
         try:
             message = await run
@@ -693,13 +702,19 @@ class UserChatService:
                 msg = "This turn has an invalid start record"
                 raise HeinzelError(msg)
             status = "unresolved"
+        running = status == "unresolved" and running
         return UserTurnState(
             session_id=session,
             request_id=request,
             status=status,
-            running=status == "unresolved" and running,
+            running=running,
             tools=len(tools_called(events, turn)),
+            **(where_it_stands(events, turn, self.titles) if running else {}),
         )
+
+    def steps(self, session: str, turn: str) -> UserTurnSteps:
+        """Every step of one of this conversation's turns, in plain words; only its owner can read them."""
+        return steps_of_turn(self._crud.repository, session, turn, self.titles)
 
     def stop(self, session: str, request: str) -> UserTurnStop:
         """Ask the turn that answers `request` to end; it runs in any process and hears of it within a second.

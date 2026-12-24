@@ -15,7 +15,6 @@ __lazy_modules__ = [
     "heinzel.modules.heinzel._engine",
     "heinzel.modules.heinzel._host_tools",
     "heinzel.modules.heinzel._input_receipts",
-    "heinzel.modules.heinzel._left_turns",
     "heinzel.modules.heinzel._long_turn",
     "heinzel.modules.heinzel._model_admission",
     "heinzel.modules.heinzel._model_grants",
@@ -30,8 +29,10 @@ __lazy_modules__ = [
     "heinzel.modules.heinzel._source_suggestions",
     "heinzel.modules.heinzel._turn_activity",
     "heinzel.modules.heinzel._turn_authority_fence",
+    "heinzel.modules.heinzel._turn_history",
     "heinzel.modules.heinzel._turn_pace",
     "heinzel.modules.heinzel._turn_skill_adapter",
+    "heinzel.modules.heinzel._turn_progress",
     "heinzel.modules.heinzel._turn_stop",
     "heinzel.modules.heinzel._turn_words",
     "heinzel.modules.heinzel._user_proposal_tools",
@@ -49,7 +50,7 @@ from pydantic import JsonValue, TypeAdapter
 from pydantic_ai.capabilities import AbstractCapability
 from pydantic_ai.models import Model
 
-from heinzel import ConfiguredApiAccess, CurrentUser, HeinzelError, Kernel, SessionEvent
+from heinzel import ConfiguredApiAccess, CurrentUser, HeinzelError, Kernel
 from heinzel.modules.heinzel._budget_reservation import initialize_budget
 from heinzel.modules.heinzel._claude_subscription_model import ClaudeSubscriptionModel
 from heinzel.modules.heinzel._connected_grants import ConnectedReadFailedError, ConnectedReadGrants
@@ -61,7 +62,6 @@ from heinzel.modules.heinzel._direct_tools import INSTRUCTIONS as DIRECT_INSTRUC
 from heinzel.modules.heinzel._engine import EngineCheckpoint, TurnAuthority, TurnDeps, TurnLimits, run_turn
 from heinzel.modules.heinzel._host_tools import HostToolCatalog, OperationFailedError
 from heinzel.modules.heinzel._input_receipts import ApprovedInputSnapshots
-from heinzel.modules.heinzel._left_turns import heard
 from heinzel.modules.heinzel._long_turn import answer_text, run_long_turn
 from heinzel.modules.heinzel._model_admission import ConnectedModelFactory, connected_model
 from heinzel.modules.heinzel._model_grants import ModelGrant, ModelGrants
@@ -80,7 +80,9 @@ from heinzel.modules.heinzel._turn_activity import (
     interactive_turn_id,
 )
 from heinzel.modules.heinzel._turn_authority_fence import TurnAuthorityFence
+from heinzel.modules.heinzel._turn_history import messages_before, newest_that_fit
 from heinzel.modules.heinzel._turn_pace import TurnPace
+from heinzel.modules.heinzel._turn_progress import seconds_since
 from heinzel.modules.heinzel._turn_skill_adapter import TurnSkillAdapter, skill_tool_schemas
 from heinzel.modules.heinzel._turn_stop import StopWatch, TurnWork
 from heinzel.modules.heinzel._turn_words import STATUS, TurnEnding, steps_of
@@ -251,7 +253,7 @@ class InteractiveTurn:
         capabilities: Sequence[AbstractCapability[TurnDeps]] = (),
         toolbox: TurnToolbox | None = None,
         pace: TurnPace | None = None,
-        ends: Callable[[], bool] = lambda: False,
+        work: TurnWork | None = None,
     ) -> SessionMessage:
         """Execute one accepted message; an interrupted attempt never automatically re-executes.
 
@@ -259,7 +261,7 @@ class InteractiveTurn:
         decided by the one tool policy, and only its name and outcome are recorded here.
 
         With a `pace`, a person's own turn, whatever ends the work early still ends the turn with an answer: a bound,
-        the person's Stop, or `ends`, which says that this process is about to stop.
+        the person's Stop, or the end of this process. `work` hears of every step.
 
         The caller must select a trusted, already-authorized model. This method provides no model admission,
         generic grant management or approval issuer. It is intentionally not exposed to user-facing heads.
@@ -310,76 +312,7 @@ class InteractiveTurn:
             if any(e.kind == "interactive.started" and e.key == turn for e in events):
                 msg = "This interrupted turn has an uncertain outcome and cannot be retried automatically"
                 raise HeinzelError(msg)
-            earlier = [event for event in events if event.kind == "message.accepted" and event.seq < accepted.seq]
-            ordered: list[SessionEvent] = []
-            for incoming in earlier:
-                incoming_id = incoming.data.get("message_id")
-                if not isinstance(incoming_id, str):
-                    msg = "An earlier accepted message has an invalid identity"
-                    raise HeinzelError(msg)
-                prior_reply = next(
-                    (
-                        event
-                        for event in events
-                        if event.kind == "message.replied" and event.key == interactive_turn_id(incoming_id)
-                    ),
-                    None,
-                )
-                if prior_reply is None:
-                    abandoned = [
-                        e
-                        for e in events
-                        if e.kind == "interactive.abandoned" and e.key == interactive_turn_id(incoming_id)
-                    ]
-                    if abandoned:
-                        if (
-                            len(abandoned) != 1
-                            or abandoned[0].data.get("message_id") != incoming_id
-                            or abandoned[0].data.get("owner") != repo.principal_id
-                            or abandoned[0].data.get("origin") not in {"cli", "api-bearer", "web-session", "web-device"}
-                            or not (
-                                (
-                                    abandoned[0].data.get("unstarted") is True
-                                    and (
-                                        incoming.data.get("origin") == "daemon"
-                                        or (
-                                            incoming.data.get("origin")
-                                            in {"cli", "api-bearer", "web-session", "web-device"}
-                                            and abandoned[0].data.get("expired_input") is True
-                                        )
-                                    )
-                                    and abandoned[0].seq > incoming.seq
-                                    and not any(
-                                        e.kind == "interactive.started" and e.key == interactive_turn_id(incoming_id)
-                                        for e in events
-                                    )
-                                )
-                                or (
-                                    abandoned[0].data.get("unstarted") is not True
-                                    and any(
-                                        e.kind == "interactive.started"
-                                        and e.key == interactive_turn_id(incoming_id)
-                                        and e.seq < abandoned[0].seq
-                                        and e.data.get("message_id") == incoming_id
-                                        for e in events
-                                    )
-                                )
-                            )
-                        ):
-                            msg = "An earlier turn has an invalid resolution record"
-                            raise HeinzelError(msg)
-                        ordered.extend((incoming, abandoned[0]))
-                        continue
-                    if any(
-                        event.kind == "interactive.started" and event.key == interactive_turn_id(incoming_id)
-                        for event in events
-                    ):
-                        msg = "An earlier started turn has an uncertain outcome and must be inspected first"
-                    else:
-                        msg = "An earlier accepted message must finish or be resolved first"
-                    raise HeinzelError(msg)
-                ordered.extend((incoming, prior_reply))
-            ordered.append(accepted)
+            earlier = messages_before(events, accepted, repo.principal_id)
             message = self._crud.read_message(session_id, accepted)
             if message.status == "expired":
                 msg = "This accepted message is no longer retained"
@@ -388,32 +321,8 @@ class InteractiveTurn:
             if len(json.dumps(current_item, ensure_ascii=True).encode()) > _MAX_CURRENT_JSON_BYTES:
                 msg = "This message is too large for the selected chat bridge; shorten it before sending"
                 raise HeinzelError(msg)
-            history: list[dict[str, str]] = []
-            remaining = _MAX_HISTORY_JSON_BYTES if pace is None else pace.history_bytes
-            omitted = False
-            for previous_event in reversed(ordered[:-1]):
-                if previous_event.kind == "interactive.abandoned":
-                    entry = {"role": "system", "text": heard(previous_event, events)}
-                    size = len(json.dumps(entry, ensure_ascii=True).encode()) + 2
-                    if size > remaining:
-                        omitted = True
-                        break
-                    history.insert(0, entry)
-                    remaining -= size
-                    continue
-                item = self._crud.read_message(session_id, previous_event)
-                if item.status == "expired":
-                    omitted = True
-                    continue
-                entry = {"role": item.role, "text": item.text}
-                size = len(json.dumps(entry, ensure_ascii=True).encode()) + 2
-                if size > remaining:
-                    omitted = True
-                    break
-                history.insert(0, entry)
-                remaining -= size
-            if omitted:
-                history.insert(0, {"role": "system", "text": "Some earlier conversation is omitted from this turn."})
+            room = _MAX_HISTORY_JSON_BYTES if pace is None else pace.history_bytes
+            history = newest_that_fit(self._crud, session_id, events, earlier, room)
             prompt = json.dumps([*history, current_item], ensure_ascii=True)
             with repo.control_writer(session_id) as writer:
                 # Retire and launch share this lock: a Heinzel retired after its message was accepted never wakes.
@@ -651,7 +560,7 @@ class InteractiveTurn:
                         data=body.model_dump(mode="json"),
                     )
 
-            work = TurnWork(ends)
+            work = work or TurnWork()
 
             def dispatch_watched(name: str, arguments: dict[str, JsonValue]) -> str:
                 writes = name not in {"connected_read", "connected_read_set"}  # the others only take a moment
@@ -739,6 +648,7 @@ class InteractiveTurn:
                 ending = ended.ending
                 text = answer_text(ended, pace, work, steps_of(repo.control_read(session_id).events, turn))
                 waiting = ending is None and ended.outcome is not None and ended.outcome.question is not None
+            record = repo.control_read(session_id).events
             reply = SessionMessage(
                 id="reply-" + hashlib.sha256(request_id.encode()).hexdigest(),
                 seq=1,
@@ -748,6 +658,8 @@ class InteractiveTurn:
                 at=datetime.now(UTC),
                 status=STATUS[ending] if ending is not None else "completed",
                 ending=ending,
+                steps=len(steps_of(record, turn)),
+                seconds=seconds_since(record, turn),
                 backend_binding=backend_binding,
                 billing=_billing(backend_binding) if backend_binding else None,
             )
@@ -779,9 +691,12 @@ class InteractiveTurn:
         with self._crud.repository.control_writer(session) as writer:
             writer.append(
                 "interactive.tool",
-                key=f"{turn}-direct-{call}-{status}",
+                key=f"{turn}-direct-{call}-{'completed' if status == 'proposed' else status}",
                 turn=turn,
-                data={"tool": name, "status": status},
+                # What only waits for approval has the status every version knows, and says so beside it.
+                data={"tool": name, "status": "completed", "proposed": True}
+                if status == "proposed"
+                else {"tool": name, "status": status},
             )
 
     def _event(self, session: str, turn: str, call: int, name: str, status: str) -> None:

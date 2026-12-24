@@ -76,9 +76,11 @@ class StopWatch:
 class TurnWork:
     """What a running turn is doing now, and whether it may begin anything else."""
 
-    def __init__(self, ends: Callable[[], bool] = lambda: False) -> None:
-        """`ends` says that the process which runs the turn is about to end."""
-        self._ends = ends
+    def __init__(
+        self, ends: Callable[[], bool] = lambda: False, tell: Callable[[int, str, bool], None] | None = None
+    ) -> None:
+        """`ends` says that the process which runs the turn is about to end; `tell` hears of every step that begins."""
+        self._ends, self._tell_step = ends, tell
         self._lock = threading.Lock()
         self._open: dict[int, tuple[str, bool]] = {}
         self._next = 0
@@ -123,6 +125,8 @@ class TurnWork:
         if call is None:
             yield None
             return
+        if self._tell_step is not None:
+            self._tell_step(call, name, writes)
         try:
             yield lambda: writes or not self.closed
         finally:

@@ -10,10 +10,10 @@ the person confirms it there with the chat's card.
 __lazy_modules__ = [
     "heinzel.modules.heinzel._lazy_mcp",
     "heinzel.modules.heinzel._turn_stop",
+    "heinzel.modules.heinzel._turn_words",
 ]
 
 import contextlib
-import re
 import threading
 import time
 from collections.abc import Callable, Generator
@@ -32,11 +32,14 @@ from heinzel.kernel import (
 )
 from heinzel.modules.heinzel._lazy_mcp import ExternalTools
 from heinzel.modules.heinzel._turn_stop import TurnWork
+from heinzel.modules.heinzel._turn_words import activity_name
 
 READS: Final = "mcp-stdio"
 """The identity the tool set is built with: the one every chat tool reads with (`kernel/session/_chat_tools.py`)."""
 REFUSED = "Error: "
 """How the policy hands a refusal or a failure to the model (`direct_result`)."""
+PROPOSED: Final = "Not run"
+"""How the answer to a change begins that waits for the person (`services/session/_chat_policy.py`)."""
 ENDING: Final = f"{REFUSED}this turn is ending; nothing was done."
 """What a call hears that came after the turn was stopped; nobody reads it but the turn's own record."""
 INSTRUCTIONS = (
@@ -75,7 +78,7 @@ class TurnToolbox:
     def pydantic_tools(
         self, *, pictures: bool, record: Callable[[int, str, str], None], work: TurnWork | None = None
     ) -> list[Any]:
-        """The tools for the turn's agent; `record(call, name, status)` hears requested, then completed or denied.
+        """The tools for the turn's agent; `record(call, name, status)` hears requested, then how it ended.
 
         `call` numbers the turn's direct calls from 1; `name` is the activity name (`activity_name`), never the
         arguments. `pictures` False gives a model that takes text only (the Claude Code subscription) a
@@ -107,9 +110,8 @@ class TurnToolbox:
                 if self.measure is not None:
                     with contextlib.suppress(Exception):  # observation must never change a tool result or refusal
                         self.measure(name, (time.monotonic() - started) * 1000)
-            refused = isinstance(result, str) and result.startswith(REFUSED)
             if wanted():
-                record(call, shown, "denied" if refused else "completed")
+                record(call, shown, _ended(result, read=name in reads))
             return result
 
         tools = pydantic_ai_tools(self.tools, pictures=pictures, observe=observe)
@@ -187,19 +189,6 @@ class TurnToolbox:
         return result
 
 
-def activity_name(name: str) -> str:
-    """A tool's name as the turn's activity shows it: `hz:system-doctor`, `mcp:<server>-<tool>`.
-
-    The activity accepts `source:name` in lowercase letters, digits and dashes only, so a server's own name is
-    reduced to that; it is a label, never used to call anything.
-    """
-    _, server, tool = [*name.split("__", 2), "", ""][:3] if name.startswith("mcp__") else ("", "", name)
-    source = "hz" if server == "hz" else "mcp"
-    label = (tool if source == "hz" else f"{server}-{tool}").lower()
-    label = re.sub(r"[^a-z0-9-]+", "-", label).strip("-")[:120] or "tool"
-    return f"{source}:{label if label[0].isalpha() else 't-' + label}"
-
-
 def turn_toolbox(kernel: Kernel, session: str, owner: str, *, attended: bool) -> TurnToolbox | None:
     """The direct tools of `session`'s turn, or None when the turn is not the owner's or no chat module is loaded.
 
@@ -223,3 +212,12 @@ def turn_toolbox(kernel: Kernel, session: str, owner: str, *, attended: bool) ->
         else None
     )
     return TurnToolbox(actions, tools, sessions, external)
+
+
+def _ended(result: object, *, read: bool) -> str:
+    """How a call ended, from its answer; a read that only quotes such words is still a read."""
+    if not isinstance(result, str):
+        return "completed"
+    if result.startswith(REFUSED):
+        return "denied"
+    return "proposed" if result.startswith(PROPOSED) and not read else "completed"

@@ -20646,6 +20646,19 @@
             "title": "Role",
             "type": "string"
           },
+          "seconds": {
+            "anyOf": [
+              {
+                "minimum": 0.0,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "How long that turn worked, if recorded.",
+            "title": "Seconds"
+          },
           "seq": {
             "description": "The authoritative control-journal position; gaps are permitted.",
             "minimum": 1.0,
@@ -20666,6 +20679,19 @@
             ],
             "title": "Status",
             "type": "string"
+          },
+          "steps": {
+            "anyOf": [
+              {
+                "minimum": 0.0,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "How many steps the turn of this reply took, if recorded.",
+            "title": "Steps"
           },
           "text": {
             "default": "",
@@ -25812,6 +25838,62 @@
         "title": "TurnLevel",
         "type": "object"
       },
+      "TurnStep": {
+        "description": "One tool call of a turn, in plain words and without its arguments.",
+        "properties": {
+          "at": {
+            "description": "When it began, in UTC.",
+            "format": "date-time",
+            "title": "At",
+            "type": "string"
+          },
+          "seconds": {
+            "anyOf": [
+              {
+                "minimum": 0.0,
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "How long it took; absent while it has no end.",
+            "title": "Seconds"
+          },
+          "status": {
+            "description": "How it ended; proposed waits for approval, dropped was begun when the turn ended.",
+            "enum": [
+              "running",
+              "completed",
+              "proposed",
+              "failed",
+              "denied",
+              "dropped"
+            ],
+            "title": "Status",
+            "type": "string"
+          },
+          "step": {
+            "description": "Its number in the turn.",
+            "minimum": 1.0,
+            "title": "Step",
+            "type": "integer"
+          },
+          "title": {
+            "description": "What it does, from the operation's own title.",
+            "title": "Title",
+            "type": "string"
+          }
+        },
+        "required": [
+          "step",
+          "title",
+          "status",
+          "at"
+        ],
+        "title": "TurnStep",
+        "type": "object"
+      },
       "Uninstalled": {
         "description": "What `uninstall` removed.",
         "properties": {
@@ -26391,6 +26473,12 @@
       "UserTurnState": {
         "description": "The recorded state of one owner-bound turn; unresolved may still be running.",
         "properties": {
+          "doing": {
+            "default": "",
+            "description": "What that step does, in the operation's own words.",
+            "title": "Doing",
+            "type": "string"
+          },
           "request_id": {
             "description": "The accepted request whose journal state was inspected.",
             "pattern": "^[A-Za-z0-9][A-Za-z0-9_-]{0,127}$",
@@ -26402,6 +26490,19 @@
             "description": "An unresolved turn still holds the conversation: its answer may yet come.",
             "title": "Running",
             "type": "boolean"
+          },
+          "seconds": {
+            "anyOf": [
+              {
+                "minimum": 0.0,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "How long a running turn has been at it; absent for any other.",
+            "title": "Seconds"
           },
           "session_id": {
             "description": "The authenticated owner's durable agent session.",
@@ -26420,6 +26521,19 @@
             "title": "Status",
             "type": "string"
           },
+          "step": {
+            "default": 0,
+            "description": "The number of the step a running turn is at; zero before its first.",
+            "minimum": 0.0,
+            "title": "Step",
+            "type": "integer"
+          },
+          "stopping": {
+            "default": false,
+            "description": "The person has stopped it and it is about to end.",
+            "title": "Stopping",
+            "type": "boolean"
+          },
           "tools": {
             "default": 0,
             "description": "How many tools beyond plain reads this turn had asked for; none is undone.",
@@ -26434,6 +26548,37 @@
           "status"
         ],
         "title": "UserTurnState",
+        "type": "object"
+      },
+      "UserTurnSteps": {
+        "description": "The steps of one turn, oldest first.",
+        "properties": {
+          "items": {
+            "description": "Its tool calls; the newest ones when there are very many.",
+            "items": {
+              "$ref": "#/components/schemas/TurnStep"
+            },
+            "title": "Items",
+            "type": "array"
+          },
+          "session_id": {
+            "description": "The authenticated owner's durable agent session.",
+            "pattern": "^hz-[0-9A-HJKMNP-TV-Z]{26}$",
+            "title": "Session Id",
+            "type": "string"
+          },
+          "turn_id": {
+            "description": "The turn that made these steps.",
+            "title": "Turn Id",
+            "type": "string"
+          }
+        },
+        "required": [
+          "session_id",
+          "turn_id",
+          "items"
+        ],
+        "title": "UserTurnSteps",
         "type": "object"
       },
       "UserTurnStop": {
@@ -31120,6 +31265,60 @@
           }
         },
         "summary": "Read the recorded turn state; unresolved may still be running.",
+        "tags": [
+          "heinzel"
+        ]
+      }
+    },
+    "/heinzel/chat-turn-steps": {
+      "get": {
+        "description": "Show every step of one turn in plain words, without the arguments.",
+        "operationId": "heinzel_chat_turn_steps",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "session_id",
+            "required": true,
+            "schema": {
+              "title": "Session Id",
+              "type": "string"
+            }
+          },
+          {
+            "description": "The turn, as its answer names it.",
+            "in": "query",
+            "name": "turn_id",
+            "required": true,
+            "schema": {
+              "description": "The turn, as its answer names it.",
+              "title": "Turn Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/UserTurnSteps"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Show every step of one turn in plain words, without the arguments.",
         "tags": [
           "heinzel"
         ]

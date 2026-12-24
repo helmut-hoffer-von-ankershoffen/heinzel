@@ -10,6 +10,7 @@ from pydantic import Field
 
 from heinzel import HeinzelError, Module
 from heinzel.modules.heinzel._session_models import RequestId, SessionId
+from heinzel.modules.heinzel._turn_progress import UserTurnSteps
 from heinzel.modules.heinzel._user_chat import UserChatService
 from heinzel.modules.heinzel._user_chat_models import UserChatAnswer, UserTurnResolution, UserTurnState, UserTurnStop
 
@@ -29,6 +30,17 @@ def register_turn_operations(module: Module) -> None:
     def chat_turn_state(service: UserChatService, session_id: Identity, request_id: Request) -> UserTurnState:
         """Read the recorded turn state; unresolved may still be running."""
         return service.turn_state(session_id, request_id)
+
+    @module.operation(private=True, heads={"cli", "web", "api-private"}, audience="everyday")
+    def chat_turn_steps(
+        service: UserChatService,
+        session_id: Identity,
+        turn_id: Annotated[
+            str, Field(pattern=r"^interactive-[0-9a-f]{64}$", description="The turn, as its answer names it.")
+        ],
+    ) -> UserTurnSteps:
+        """Show every step of one turn in plain words, without the arguments."""
+        return service.steps(session_id, turn_id)
 
     @module.operation(private=True, read_only=False, heads={"cli", "web", "api-private"}, audience="everyday")
     def stop_chat_turn(service: UserChatService, session_id: Identity, request_id: Request) -> UserTurnStop:

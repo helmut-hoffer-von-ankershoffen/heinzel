@@ -4,6 +4,7 @@ Used when the model can't write the closing answer itself. Everything in it come
 never from a tool's result. A file of its own, which no published hz has loaded (ADR 0180).
 """
 
+import re
 from collections import Counter
 from collections.abc import Iterable, Sequence
 from typing import TYPE_CHECKING, Literal
@@ -27,7 +28,7 @@ STATUS: dict[TurnEnding, Literal["budget", "timeout", "failed", "interrupted"]] 
 }
 """The message states every installed version knows, for each ending."""
 Step = tuple[str, str]
-"""One recorded tool call: its activity name and how it ended (`completed`, `failed`, `denied`, or `requested`)."""
+"""One recorded tool call: its activity name and how it ended, or `requested` while it has no end."""
 _SHOWN = 12
 
 
@@ -39,8 +40,21 @@ def steps_of(events: Iterable[SessionEvent], turn: str) -> list[Step]:
         if event.kind != "interactive.tool" or event.turn != turn or event.key is None:
             continue
         if isinstance(name, str) and isinstance(status, str):
-            steps[event.key.rsplit("-", 1)[0]] = (name, status)
+            steps[event.key.rsplit("-", 1)[0]] = (name, "proposed" if event.data.get("proposed") is True else status)
     return list(steps.values())
+
+
+def activity_name(name: str) -> str:
+    """A tool's name as the turn's activity shows it: `hz:system-doctor`, `mcp:<server>-<tool>`.
+
+    The activity accepts `source:name` in lowercase letters, digits and dashes only, so a server's own name is
+    reduced to that; it is a label, never used to call anything.
+    """
+    _, server, tool = [*name.split("__", 2), "", ""][:3] if name.startswith("mcp__") else ("", "", name)
+    source = "hz" if server == "hz" else "mcp"
+    label = (tool if source == "hz" else f"{server}-{tool}").lower()
+    label = re.sub(r"[^a-z0-9-]+", "-", label).strip("-")[:120] or "tool"
+    return f"{source}:{label if label[0].isalpha() else 't-' + label}"
 
 
 def plain(name: str) -> str:
@@ -82,6 +96,7 @@ def closing_text(
     A step without an end is a read that was dropped, or a change that `unknown` names.
     """
     done = [name for name, status in steps if status == "completed"]
+    waiting = [name for name, status in steps if status == "proposed"]
     missed = [name for name, status in steps if status in {"failed", "denied"}]
     blocks = [
         "You stopped this answer."
@@ -90,11 +105,13 @@ def closing_text(
     ]
     if done:
         blocks.append("\n".join(["Done:", "", *_listed(done)]))
+    if waiting:
+        blocks.append("\n".join(["Waiting for your approval:", "", *_listed(waiting)]))
     if missed:
         blocks.append("\n".join(["Asked for, but not done:", "", *_listed(missed)]))
     if unknown:
         blocks.append(unknown)
-    if not done and not missed and not unknown:
+    if not done and not waiting and not missed and not unknown:
         blocks.append("Nothing was done yet.")
     blocks.append('The rest is still open. Say "Go on" to carry on from here.')
     return "\n\n".join(blocks)

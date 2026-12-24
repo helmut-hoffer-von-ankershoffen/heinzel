@@ -299,6 +299,10 @@ class SessionMessage(BaseModel):
         default=None,
         description="Why the turn of this reply ended before its work was finished; absent when it finished.",
     )
+    steps: int | None = Field(
+        default=None, ge=0, description="How many steps the turn of this reply took, if recorded."
+    )
+    seconds: int | None = Field(default=None, ge=0, description="How long that turn worked, if recorded.")
     backend_binding: BackendBinding | None = Field(
         default=None, description="The exact backend choice used for this turn."
     )
