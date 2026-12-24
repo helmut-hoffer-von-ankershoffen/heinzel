@@ -131,15 +131,7 @@ async def _ended(task: "asyncio.Task[EngineResult]", work: TurnWork) -> EngineRe
     """
     # A model process that won't end must not hold a stopped turn's answer up; its own deadline ends it.
     await asyncio.wait({task}, timeout=_LET_GO if work.halted else _LET_GO * 10)
-    if not task.done():
-        return None
-    try:
-        return await task
-    except asyncio.CancelledError:
-        this = asyncio.current_task()
-        if this is not None and this.cancelling():
-            raise
-        return None
+    return None if not task.done() or task.cancelled() else task.result()
 
 
 async def run_long_turn(  # noqa: PLR0913 - the engine's own inputs, the pace and the way to stop
