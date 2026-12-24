@@ -141,7 +141,7 @@ def observe(
     if not is_loaded:
         return LocalObservation("stopped", "scheduler not loaded")
     if (state_dir / "paused").exists():
-        return LocalObservation("stopped", "scheduler loaded; jobs paused")
+        return LocalObservation("stopped", "scheduler loaded; jobs and reminders paused")
     history, unhealthy = _history(state_dir, datetime.now(UTC))
     return LocalObservation(
         "unhealthy" if unhealthy else "running", f"scheduler loaded; current tick unknown; {history}"

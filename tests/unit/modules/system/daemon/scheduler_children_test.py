@@ -161,6 +161,18 @@ def test_a_look_at_a_child_lists_the_process_table_once(scheduler, monkeypatch):
     assert child.cpu_seconds() > 0
 
 
+def test_a_pause_ends_a_real_resident_child_and_a_resume_starts_it_again(scheduler):
+    scheduler, out = scheduler
+    _until((out / "resident").exists, scheduler, 50)
+    child = scheduler.running["org:resident"][0].child
+    scheduler.paused = True
+    _until(lambda: not scheduler.running["org:resident"], scheduler, 50)
+    assert not _alive(child.pid)
+    assert scheduler.states["org:resident"].failures == 0
+    scheduler.paused = False
+    _until(lambda: (out / "resident").read_text() == "started\n" * 2, scheduler, 50)
+
+
 def _spawn(code: str):
     return ProcessSpawner(command=(sys.executable, "-c", code))("example:job", None)
 

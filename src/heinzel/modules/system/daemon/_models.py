@@ -262,7 +262,7 @@ class DaemonStatus(BaseModel):
         description="Whether exact selected-profile files, tool and loaded manager identity were verified.",
     )
     loaded: bool = Field(description="Whether launchd or systemd has the unit loaded.")
-    paused: bool = Field(description="Whether ticks are paused with `hz system daemon pause`.")
+    paused: bool = Field(description="Whether `hz system daemon pause` holds every job.")
     interval_minutes: int | None = Field(description="Minutes between ticks, as installed.")
     executable: Path | None = Field(description="The shim the unit runs, as installed.")
     last_tick: datetime | None = Field(description="When the last tick ran.")

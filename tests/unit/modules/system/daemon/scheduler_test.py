@@ -15,6 +15,7 @@ from heinzel.modules.system.daemon import _schedule as schedule
 from heinzel.modules.system.daemon._scheduler import (
     ADMIT_RETRY,
     BACKOFF_MAX,
+    DRAIN_SECONDS,
     EXIT_INACTIVE,
     LOOK_FIRST,
     LOOK_MAX,
@@ -741,11 +742,121 @@ def test_resident_children_never_hold_the_tick_lock(make, clocks, spawner):
     assert calls == []
 
 
+RESIDENT = Task(id="org:resident", trigger="resident")
+
+
 def test_a_paused_scheduler_starts_nothing(make, spawner):
-    scheduler = make(Task(id="org:resident", trigger="resident"))
+    scheduler = make(RESIDENT)
     scheduler.paused = True
     scheduler.step()
     assert spawner.started == []
+
+
+def test_a_pause_ends_the_resident_job_and_lets_any_other_run_finish(make, clocks, spawner):
+    """A resident job, such as the meeting reminders, never ends on its own: it went on through a pause."""
+    scheduler = make(RESIDENT, MINUTELY)
+    scheduler.step()
+    clocks.advance(60)
+    scheduler.step()
+    [resident], [other] = spawner.live("org:resident"), spawner.live(MINUTELY.id)
+    scheduler.paused = True
+    scheduler.step()
+    assert (resident.terminated, other.terminated) == (True, False)
+
+    resident.terminated = False
+    scheduler.step()
+    assert not resident.terminated  # asked once
+
+    spawner.finish("org:resident", -signal.SIGTERM)
+    spawner.finish(MINUTELY.id)
+    count = len(spawner.started)
+    for _ in range(20):
+        clocks.advance(60)
+        scheduler.step()
+    assert len(spawner.started) == count
+    assert [(status.running, status.overdue, status.failing) for status in scheduler.snapshot()] == [
+        (0, False, False)
+    ] * 2
+
+
+def test_after_a_pause_each_job_starts_once(make, clocks, spawner):
+    scheduler = make(RESIDENT, MINUTELY)
+    scheduler.step()
+    scheduler.paused = True
+    scheduler.step()
+    spawner.finish("org:resident", -signal.SIGTERM)
+    clocks.advance(3600)
+    scheduler.step()
+    before = len(spawner.started)
+    scheduler.paused = False
+    scheduler.step()
+    assert sorted(spawner.ids()[before:]) == sorted([RESIDENT.id, MINUTELY.id])  # not one for each missed minute
+
+
+def test_a_resident_job_that_ignores_the_pause_is_killed(make, clocks, spawner):
+    scheduler = make(RESIDENT)
+    scheduler.step()
+    [child] = spawner.live()
+    scheduler.paused = True
+    assert scheduler.step() <= DRAIN_SECONDS
+    clocks.advance(DRAIN_SECONDS - 1)
+    scheduler.step()
+    assert not child.killed
+    clocks.advance(1)
+    scheduler.step()
+    assert child.killed
+    state = scheduler.states[RESIDENT.id]
+    assert (state.failures, state.last_exit, scheduler.running[RESIDENT.id]) == (0, -signal.SIGKILL, [])
+
+
+def test_a_resume_waits_for_the_end_of_the_run_the_pause_stopped(make, clocks, spawner):
+    scheduler = make(RESIDENT)
+    scheduler.step()
+    scheduler.paused = True
+    scheduler.step()
+    scheduler.paused = False
+    clocks.advance(1)
+    scheduler.step()
+    assert len(spawner.started) == 1  # never two of it at once
+    spawner.finish(code=-signal.SIGTERM)
+    scheduler.step()
+    assert len(spawner.live()) == 1
+
+
+def test_pauses_never_count_as_failures_of_a_resident_job(make, clocks, spawner):
+    scheduler = make(RESIDENT)
+    for _ in range(QUARANTINE_AFTER + 2):
+        scheduler.paused = False
+        scheduler.step()
+        assert len(spawner.live()) == 1
+        scheduler.paused = True
+        scheduler.step()
+        spawner.finish(code=-signal.SIGTERM)
+        scheduler.step()
+    state = scheduler.states[RESIDENT.id]
+    assert (state.failures, state.quarantined, state.backoff_until) == (0, None, None)
+
+
+def test_a_resident_job_that_crashes_as_the_pause_ends_it_still_counts(make, spawner):
+    scheduler = make(RESIDENT)
+    scheduler.step()
+    scheduler.paused = True
+    scheduler.step()
+    spawner.finish(code=3)
+    scheduler.step()
+    assert scheduler.states[RESIDENT.id].last_error == "exited with 3"
+
+
+def test_what_waits_for_the_resume_is_not_overdue(make, clocks, spawner):
+    scheduler = make(RESIDENT, MINUTELY, max_children=1)
+    scheduler.step()
+    clocks.advance(60)
+    scheduler.step()  # the minutely job waits for the one place there is
+    scheduler.paused = True
+    for _ in range(10):
+        clocks.advance(60)
+        scheduler.step()
+        assert [status.overdue for status in scheduler.snapshot()] == [False, False]
 
 
 def test_a_wake_from_sleep_is_noticed_and_catch_up_latest_runs_once(make, clocks, spawner):

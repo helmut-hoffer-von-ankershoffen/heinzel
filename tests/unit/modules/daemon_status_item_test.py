@@ -56,6 +56,7 @@ def test_paused_warns_and_offers_resume():
     resume = item.actions[0].effect
     assert isinstance(resume, RunOperation)
     assert resume.operation == "resume"
+    assert item.detail[0].text == "No job starts and no reminder comes until you resume it"
 
 
 def test_not_installed_offers_install_as_an_operation_the_person_confirms():

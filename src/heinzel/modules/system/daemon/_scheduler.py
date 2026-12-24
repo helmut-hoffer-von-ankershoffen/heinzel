@@ -124,13 +124,15 @@ class Running:
     trial: bool = False
     """The one run with which a quarantined task may show that it finishes in time again."""
     stop_asked: bool = False
-    """The supervisor's shutdown sent it SIGTERM while it ran."""
+    """The supervisor's shutdown, or a pause, sent it SIGTERM while it ran."""
+    stop_by: float = math.inf
+    """When, on the monotonic clock, one that a pause asked to stop is killed."""
     common: object = None
     """The state of the settings files and of the installation as it started."""
 
     def stopped_as_asked(self, code: int) -> bool:
-        """Whether this end is the one the shutdown asked for: neither a failure of the job nor proof that it works."""
-        return self.stop_asked and code == -signal.SIGTERM
+        """Whether this end is the one that was asked for: neither a failure of the job nor proof that it works."""
+        return self.stop_asked and code in {-signal.SIGTERM, -signal.SIGKILL}
 
 
 @dataclass(slots=True)
@@ -245,6 +247,8 @@ class Scheduler:
         self._notice_wake(now, mono)
         if self.paused:
             self.asked += 1
+            self._stop_residents(mono + DRAIN_SECONDS)
+            self.queued_at = dict.fromkeys(self.queued_at, now)  # what waits for the resume is not overdue
         self._reap(now, mono)
         if not self.draining and not self.paused:
             for task in self.tasks:
@@ -260,11 +264,16 @@ class Scheduler:
         if self.draining:
             return
         self.draining = True
+        self._stop_residents()
+
+    def _stop_residents(self, by: float = math.inf) -> None:
+        """Ask the resident tasks to stop, once; one still there at `by` is killed. Any other run ends by itself."""
         for runs in self.running.values():
             for run in runs:
-                if run.slot is None and run.child.poll() is None:  # one that ended before keeps its own outcome
-                    run.stop_asked = True
-                    _quietly(run.child.terminate)
+                if run.slot is not None or run.stop_asked or run.child.poll() is not None:
+                    continue  # one that ended before keeps its own outcome
+                run.stop_asked, run.stop_by = True, by
+                _quietly(run.child.terminate)
 
     def drain(self, sleep: Callable[[float], None], seconds: float = DRAIN_SECONDS) -> list[str]:
         """Let running children finish for `seconds`, then kill the rest; return the tasks that were killed."""
@@ -516,7 +525,7 @@ class Scheduler:
             for run in list(runs):
                 error: str | None = None
                 timed_out, again = False, BACKOFF_FIRST
-                code = run.child.poll()
+                code = _ended_with(run, mono)
                 if code is None:
                     looked = False
                     if mono >= self._deadline(task, run):  # what it waited since the last look may give it more time
@@ -548,7 +557,7 @@ class Scheduler:
                     self._ended(task_id, run, now, code, error, timed_out=timed_out, again=again)
 
     def _stopped(self, task_id: str, now: datetime, code: int) -> None:
-        """A planned stop: the failures counted so far neither grow nor go, and the next supervisor starts it again."""
+        """A planned stop: the failures counted so far neither grow nor go, and the next start is as if it still ran."""
         state = self.states[task_id]
         state.last_end, state.last_exit = now, code
         log_event(logger, "daemon.child.stopped", task=task_id)
@@ -715,13 +724,13 @@ class Scheduler:
         return max(slot, earliest)
 
     def _deadline(self, task: Task, run: Running) -> float:
-        """When, on the monotonic clock, a run has used up its time; a resident one never does.
+        """When, on the monotonic clock, a run has used up its time; a resident one never does until it must stop.
 
         What it waited for a processor isn't its time, up to an hour: on a very busy computer a job of three seconds
         gets a third of one in five minutes. One that hangs, on a connection or a lock, doesn't wait for a processor.
         """
         if task.trigger == "resident":
-            return math.inf
+            return run.stop_by
         return run.started_monotonic + (task.timeout + self.kill_grace).total_seconds() + run.waiting.seconds
 
     def _sleep_for(self, now: datetime) -> float:
@@ -737,6 +746,15 @@ class Scheduler:
             if (moment := self._next(task, now)) is not None:
                 waits.append((moment - clock).total_seconds())
         return max(0.05, min(waits))
+
+
+def _ended_with(run: Running, mono: float) -> int | None:
+    """Its exit code once it ended; one still there long after a pause asked it to stop is killed now."""
+    code = run.child.poll()
+    if code is None and mono >= run.stop_by:
+        _quietly(run.child.kill)
+        return -signal.SIGKILL
+    return code
 
 
 def _look(task_id: str, run: Running, mono: float) -> bool:

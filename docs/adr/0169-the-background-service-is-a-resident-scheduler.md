@@ -88,6 +88,11 @@ isolates each run.
 5. **Loop.** The supervisor sleeps until the next due slot, look at a child or time limit, at most 30 s, and writes
    `heartbeat.json` every loop. The end of a child (SIGCHLD) or a stop signal ends the sleep at once,
    and so do pause, resume and `resume-job`, which send the supervisor a SIGCHLD.
+   A pause starts nothing and asks the resident tasks to stop, as a drain does (amended 24 December 2026): they never
+   end by themselves, so meeting reminders popped up for up to five minutes after it. One still there after 60 s is
+   killed; neither counts as a failure. A run at a slot that is under way finishes. After the resume each resident task
+   starts again and each other task runs its newest missed slot, as `catch_up` says. Of the notices that the app or a
+   command recorded meanwhile the newest pops up and says how many more are in the list.
    A wall clock that moved further than the monotonic clock is logged as a wake from sleep; slots are wall-clock, so
    missed ones follow `catch_up`.
 6. **Update handover.** SIGTERM drains: no new runs, running children get 60 s, then are killed, and the supervisor

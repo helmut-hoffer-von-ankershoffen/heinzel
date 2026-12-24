@@ -60,7 +60,7 @@ from heinzel.modules.system.notify._channels import (
     pops_up,
     web_channel,
 )
-from heinzel.modules.system.notify._consent import Consent
+from heinzel.modules.system.notify._gathered import Gathered
 from heinzel.modules.system.notify._models import (
     Cleaned,
     Delivered,
@@ -97,7 +97,7 @@ STALE = timedelta(hours=12)
 MAX_LOG_PROBLEM = 280
 
 
-class NotifyService(Consent, DeviceActionPort):
+class NotifyService(Gathered, DeviceActionPort):
     """Records notices under the policy, and shows the due ones natively when no web app shows them."""
 
     def __init__(  # noqa: PLR0913 - the seams tests replace, all but the first three defaulted
