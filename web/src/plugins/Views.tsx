@@ -274,7 +274,8 @@ class ViewBoundary extends React.Component<{ fallback: string; children: React.R
     return { failed: true };
   }
   render() {
-    return this.state.failed ? <p role="status">{this.props.fallback}</p> : this.props.children;
+    const { fallback, children } = this.props;
+    return this.state.failed ? fallback && <p role="status">{fallback}</p> : children;
   }
 }
 
@@ -426,8 +427,10 @@ export function InstalledView({
   // One failed refresh never takes the page away: it stays with its last data, says since when, and asks again at the
   // next refresh. Only a view that never had any data shows its fallback, or one whose sign-in is refused.
   const { shown, since } = standing(data);
+  // A background view draws nothing, so neither its loading nor its failure may take room beside the page.
+  const drawsNothing = entry.slot === "background";
   if (entry.problem || component.error || (data.error && !shown))
-    return (
+    return drawsNothing ? null : (
       <ViewPlaceholder
         failed
         message={entry.problem ?? entry.fallback}
@@ -442,9 +445,10 @@ export function InstalledView({
       />
     );
   // The fallback says the view cannot be shown, so it is not said while the view is still loading.
-  if (!Component) return <ViewPlaceholder title={entry.title} onRetry={() => void component.refetch()} />;
+  if (!Component)
+    return drawsNothing ? null : <ViewPlaceholder title={entry.title} onRetry={() => void component.refetch()} />;
   return (
-    <ViewBoundary key={entry.bundle} fallback={entry.fallback}>
+    <ViewBoundary key={entry.bundle} fallback={drawsNothing ? "" : entry.fallback}>
       {since !== null && ["page", "panel", "settings"].includes(entry.slot) && <NotFresh since={since} />}
       {/* Only the person's own press of a control in the view counts as asking for one write (ADR 0186). */}
       <div className="contents" {...gesture.handlers}>

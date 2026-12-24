@@ -552,8 +552,8 @@ docs-stage-apple-association: ## Stage the Universal Links association in the bu
 docs-catalog: ## Refresh the public metadata-only website catalog; offline site builds use its checked-in snapshot
 	uv run --quiet --script scripts/site_catalog.py --output "$${HZ_SITE_CATALOG:-docs/_data/catalog.json}"
 
-docs-vendor: ## Copy the catalog's plugin screenshots from pinned checkouts (SOURCES="owner/repo=path ...") so docs-site downloads nothing
-	uv run --quiet --script scripts/site_vendor.py $(foreach source,$(SOURCES),--source $(source))
+docs-vendor: ## Copy the catalog's plugin screenshots, so docs-site downloads none: from checkouts (SOURCES="owner/repo=path ..."), else one git fetch per repository
+	uv run --quiet --script scripts/site_vendor.py --fetch --catalog "$${HZ_SITE_CATALOG:-docs/_data/catalog.json}" $(foreach source,$(SOURCES),--source $(source))
 
 docs-site-check: docs-site ## Check the built site's catalog, keyboard flow, mobile layout and accessibility
 	$(WEB) install
@@ -569,7 +569,7 @@ design-check: docs-site ## Check computed styles in a browser: the built site an
 docs-publish-check: ## Validate publication with fresh public metadata, or build a standalone plugin's ordinary docs
 	@if [ -f docs/catalog-sources.toml ]; then \
 		if [ "$${REFRESH_PUBLIC:-false}" = true ]; then $(MAKE) docs-catalog || exit $$?; else unset HZ_SITE_CATALOG; fi; \
-		$(MAKE) docs-site-check; \
+		$(MAKE) docs-vendor && $(MAKE) docs-site-check; \
 	else $(MAKE) docs-site; fi
 
 template-sync: ## Regenerate the template's Makefile, CI workflow and pyproject from Heinzelmännchen's

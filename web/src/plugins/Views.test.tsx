@@ -1,6 +1,6 @@
 import { act, render, screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { forwardRef, memo, useState } from "react";
+import { forwardRef, memo, type ReactNode, useState } from "react";
 import { MemoryRouter } from "react-router";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { Providers, queryClient } from "@/app/providers";
@@ -90,6 +90,56 @@ describe("an installed view", () => {
     expect(screen.getByRole("status")).toHaveTextContent(`Opening ${entry.title}…`);
     expect(screen.queryByText(entry.fallback)).not.toBeInTheDocument();
     expect(await screen.findByText(entry.fallback)).toBeInTheDocument();
+  });
+});
+
+describe("a background view", () => {
+  const entry: ViewEntry = {
+    id: "example:store",
+    title: "Example: details and pictures",
+    fallback: "Example's details could not be loaded.",
+    slot: "background",
+    order: 0,
+    refresh: 300,
+    abi: 1,
+    section: null,
+    route: null,
+    bundle: "/plugin-assets/example/store/index.js",
+    styles: [],
+    actions: {},
+    source: null,
+    problem: null,
+  };
+  const show = (shown: ViewEntry, component?: () => ReactNode) => {
+    const client = queryClient();
+    if (component) client.setQueryData(["view-factory", shown.id, shown.bundle], () => component);
+    return render(
+      <Providers client={client}>
+        <MemoryRouter>
+          <main data-testid="room">
+            <InstalledView entry={shown} onClose={() => undefined} />
+          </main>
+        </MemoryRouter>
+      </Providers>,
+    );
+  };
+  // It once stood beside the page with a loading bar: half the window, and on a phone all of it.
+  it("takes no room while it loads and when its file is missing", async () => {
+    show(entry);
+    expect(screen.getByTestId("room")).toBeEmptyDOMElement();
+    await act(() => new Promise((resolve) => setTimeout(resolve, 100)));
+    expect(screen.getByTestId("room")).toBeEmptyDOMElement();
+  });
+  it("takes no room when it cannot be shown", () => {
+    show({ ...entry, problem: "Example needs a newer Heinzel." });
+    expect(screen.getByTestId("room")).toBeEmptyDOMElement();
+  });
+  it("takes no room when it breaks while it is drawn", () => {
+    vi.spyOn(console, "error").mockImplementation(() => undefined);
+    show(entry, () => {
+      throw new Error("broken");
+    });
+    expect(screen.queryByText(entry.fallback)).toBeNull();
   });
 });
 

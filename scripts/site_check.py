@@ -6,12 +6,18 @@
 
 import itertools
 import json
+import multiprocessing
+import os
 import re
 import struct
 import subprocess
 import sys
 import threading
+import time
+import traceback
 import zlib
+from collections.abc import Callable
+from concurrent.futures import ProcessPoolExecutor, as_completed
 from functools import partial
 from http.server import SimpleHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
@@ -86,7 +92,7 @@ def serve_site_url_locally(context: "BrowserContext", base: str) -> None:
     context.route(f"{SITE_URL.scheme}://{SITE_URL.netloc}/**", fulfill)
 
 
-def privacy_flow(browser: "Browser", base: str, snapshot: dict[str, Any]) -> None:
+def privacy_flow(browser: "Browser", base: str, snapshot: dict[str, Any], _axe: Path) -> None:
     """Visit pages in a real browser: no request leaves the site's origin unless listed, and nothing sets a cookie.
 
     The browser's own network log decides, so a request made by a script, a stylesheet, a font or an image counts as
@@ -572,7 +578,8 @@ def scroll_positions(page: "Page", width: int, errors: list[str]) -> None:
         both = width in (1440, 1920) and position == "top"
         check_characters(page, f"{width}/{position}{number}", expect_both=both)
         require(not errors, f"Character layout script errors at {width}/{position}: {errors}")
-        page.screenshot(path=str(REPORTS / f"helpers-{width}-{position}.png"))
+        engine = page.context.browser.browser_type.name
+        page.screenshot(path=str(REPORTS / f"{engine}-helpers-{width}-{position}.png"))
 
 
 def helper_layout(browser: "Browser", base: str, snapshot: dict[str, Any], axe: Path) -> None:
@@ -602,7 +609,7 @@ def helper_layout(browser: "Browser", base: str, snapshot: dict[str, Any], axe: 
             settled(page)
             scroll_positions(page, width, errors)
             if width in (1440, 390):
-                audit(page, axe, f"helpers-{width}")
+                audit(page, axe, f"{browser.browser_type.name}-helpers-{width}")
     finally:
         page.close()
 
@@ -643,6 +650,13 @@ def helper_fallbacks(browser: "Browser", base: str, snapshot: dict[str, Any]) ->
     )
     require(still, "Characters add no motion or live regions")
     calm.close()
+
+
+def helper_specials(browser: "Browser", base: str, snapshot: dict[str, Any], _axe: Path) -> None:
+    """The characters at a link to a section, without JavaScript, with reduced motion and without help."""
+    helper_hash(browser, base, snapshot)
+    helper_fallbacks(browser, base, snapshot)
+    house_without_help(browser, base)
 
 
 SCROLL_SETTLED = """() => new Promise(resolve => {
@@ -722,77 +736,78 @@ def home_flow(page: "Page", mode: str, axe: Path, identity: str) -> None:
     audit(page, axe, identity + "-answered")
 
 
-def sweep(browser: "Browser", engine: str, base: str, axe: Path, snapshot: dict[str, Any]) -> None:
-    """Exercise desktop/phone and light/dark combinations with real rendered artifacts."""
+def view_flow(  # noqa: PLR0913 - one of the four views: its size and its palette
+    browser: "Browser", base: str, snapshot: dict[str, Any], axe: Path, *, width: int, mode: str
+) -> None:
+    """Exercise every page at one size and in one palette with real rendered artifacts."""
+    engine = browser.browser_type.name
     total = len(snapshot["plugins"])
-    privacy_flow(browser, base, snapshot)
-    helper_layout(browser, base, snapshot, axe)
-    helper_hash(browser, base, snapshot)
-    helper_fallbacks(browser, base, snapshot)
-    house_without_help(browser, base)
-    for width in (1440, PHONE_WIDTH):
-        for mode in ("light", "dark"):
-            context = browser.new_context(viewport={"width": width, "height": 960}, color_scheme=mode)
-            serve_site_url_locally(context, base)
-            context.add_init_script("""(() => {
-                if (!navigator.clipboard?.writeText) return;
-                const write = navigator.clipboard.writeText.bind(navigator.clipboard);
-                navigator.clipboard.writeText = async value => {
-                    await write(value); window.__hzCopied = value;
-                };
-            })()""")
-            page = context.new_page()
-            errors = []
-            page.on("pageerror", lambda error, found=errors, tab=page: found.append(f"{tab.url}: {error}"))
-            for route, name in (
-                ("", "home"),
-                ("CATALOG/", "catalog"),
-                ("guides/install/", "install"),
-                ("guides/tour/", "tour"),
-                ("guides/how-it-works/", "how-it-works"),
-                ("guides/architecture/", "architecture"),
-                ("guides/contribute/", "contribute"),
-                ("PLUGIN_AUTHORING/", "authoring"),
-                *((f"{legal}/", legal) for legal in LEGAL_PAGES),
-            ):
-                response = page.goto(base + route)
-                require(response is not None and response.ok, f"Route must resolve: {route}")
-                page.locator("h1").first.wait_for()
-                if name == "architecture":
-                    # Material replaces the source PRE with its rendered diagram's closed-shadow host DIV.
-                    page.wait_for_function("document.querySelector('.mermaid')?.tagName === 'DIV'")
-                require(
-                    page.evaluate(FITS_VIEWPORT),
-                    f"Horizontal overflow: {engine}/{width}/{mode}/{name}",
-                )
-                broken = page.evaluate(
-                    "() => [...document.images].filter(e => e.complete && e.naturalWidth === 0).map(e => e.currentSrc)"
-                )
-                require(not broken, f"Broken image: {engine}/{width}/{mode}/{name}: {broken}")
-                require(
-                    name in LEGAL_PAGES or 1 <= page.locator("[data-heinzel-helper]").count() <= MAX_HELPERS,
-                    f"Every page needs one to five character explainers: {name}",
-                )
-                identity = f"{engine}-{width}-{mode}-{name}"
-                audit(page, axe, identity)
-                if name == "home":
-                    home_flow(page, mode, axe, identity)
-                height = min(PICTURE_HEIGHT, page.evaluate("document.documentElement.scrollHeight"))
-                shown = {"x": 0, "y": 0, "width": width, "height": height}
-                page.screenshot(path=str(REPORTS / f"{identity}.png"), full_page=True, clip=shown)
-                drawer_flow(page, identity)
-                if name == "catalog":
-                    catalog_flow(page, total)
-                    audit(page, axe, identity + "-detail")
-                follow_up = {
-                    "install": partial(copy_command, page, "app-install"),
-                    "tour": partial(tour_flow, page, axe, identity),
-                }.get(name)
-                if follow_up:
-                    follow_up()
-            media_flow(page, base, snapshot, axe, f"{engine}-{width}-{mode}")
-            require(not errors, f"Uncaught browser errors: {errors}")
-            context.close()
+    context = browser.new_context(viewport={"width": width, "height": 960}, color_scheme=mode)
+    serve_site_url_locally(context, base)
+    context.add_init_script("""(() => {
+        if (!navigator.clipboard?.writeText) return;
+        const write = navigator.clipboard.writeText.bind(navigator.clipboard);
+        navigator.clipboard.writeText = async value => {
+            await write(value); window.__hzCopied = value;
+        };
+    })()""")
+    page = context.new_page()
+    errors = []
+    page.on("pageerror", lambda error, found=errors, tab=page: found.append(f"{tab.url}: {error}"))
+    for route, name in (
+        ("", "home"),
+        ("CATALOG/", "catalog"),
+        ("guides/install/", "install"),
+        ("guides/tour/", "tour"),
+        ("guides/how-it-works/", "how-it-works"),
+        ("guides/architecture/", "architecture"),
+        ("guides/contribute/", "contribute"),
+        ("PLUGIN_AUTHORING/", "authoring"),
+        *((f"{legal}/", legal) for legal in LEGAL_PAGES),
+    ):
+        response = page.goto(base + route)
+        require(response is not None and response.ok, f"Route must resolve: {route}")
+        page.locator("h1").first.wait_for()
+        if name == "architecture":
+            # Material replaces the source PRE with its rendered diagram's closed-shadow host DIV.
+            page.wait_for_function("document.querySelector('.mermaid')?.tagName === 'DIV'")
+        require(
+            page.evaluate(FITS_VIEWPORT),
+            f"Horizontal overflow: {engine}/{width}/{mode}/{name}",
+        )
+        broken = page.evaluate(
+            "() => [...document.images].filter(e => e.complete && e.naturalWidth === 0).map(e => e.currentSrc)"
+        )
+        require(not broken, f"Broken image: {engine}/{width}/{mode}/{name}: {broken}")
+        require(
+            name in LEGAL_PAGES or 1 <= page.locator("[data-heinzel-helper]").count() <= MAX_HELPERS,
+            f"Every page needs one to five character explainers: {name}",
+        )
+        identity = f"{engine}-{width}-{mode}-{name}"
+        audit(page, axe, identity)
+        if name == "home":
+            home_flow(page, mode, axe, identity)
+        height = min(PICTURE_HEIGHT, page.evaluate("document.documentElement.scrollHeight"))
+        shown = {"x": 0, "y": 0, "width": width, "height": height}
+        page.screenshot(path=str(REPORTS / f"{identity}.png"), full_page=True, clip=shown)
+        drawer_flow(page, identity)
+        if name == "catalog":
+            catalog_flow(page, total)
+            audit(page, axe, identity + "-detail")
+        follow_up = {
+            "install": partial(copy_command, page, "app-install"),
+            "tour": partial(tour_flow, page, axe, identity),
+        }.get(name)
+        if follow_up:
+            follow_up()
+    media_flow(page, base, snapshot, axe, f"{engine}-{width}-{mode}")
+    require(not errors, f"Uncaught browser errors: {errors}")
+    context.close()
+
+
+def plain_flow(browser: "Browser", base: str, snapshot: dict[str, Any], _axe: Path) -> None:
+    """Without JavaScript every plugin is reachable, says how to install it, and links its media."""
+    total = len(snapshot["plugins"])
     context = browser.new_context(java_script_enabled=False, viewport={"width": 390, "height": 844})
     page = context.new_page()
     page.goto(base + "CATALOG/")
@@ -807,36 +822,81 @@ def sweep(browser: "Browser", engine: str, base: str, axe: Path, snapshot: dict[
     context.close()
 
 
-def main() -> None:
-    """Serve and test the build; require the existing locked axe dependency."""
+PARTS: dict[str, Callable[["Browser", str, dict[str, Any], Path], None]] = {  # the longest first
+    **{
+        f"{width} px {mode}": partial(view_flow, width=width, mode=mode)
+        for width in (PHONE_WIDTH, 1440)
+        for mode in ("light", "dark")
+    },
+    "characters": helper_layout,
+    "privacy": privacy_flow,
+    "characters, special cases": helper_specials,
+    "without JavaScript": plain_flow,
+}
+"""What the check does in each engine. No part needs another: they run side by side, each in a browser of its own."""
+ENGINES = ("chromium", "webkit")
+CHARACTERS = ("characters", "characters, special cases")
+SIDE_BY_SIDE = max(2, min(4, (os.cpu_count() or 2) - 1))
+"""Parts at once. One core stays free: the parts wait for scrolling and drawers with limits of a few seconds."""
+
+
+def run_part(engine: str, part: str, base: str) -> float:
+    """Run one part in a new browser of its own; return its seconds."""
+    began = time.monotonic()
+    snapshot = json.loads((ROOT / "site/catalog.json").read_text())
+    with sync_playwright() as playwright:
+        browser = getattr(playwright, engine).launch()
+        try:
+            PARTS[part](browser, base, snapshot, axe_script())
+        finally:
+            browser.close()
+    return time.monotonic() - began
+
+
+def axe_script() -> Path:
+    """The accessibility checker of the locked web dependencies."""
     candidates = sorted((ROOT / "web/node_modules/.pnpm").glob("axe-core@*/node_modules/axe-core/axe.min.js"))
     require(bool(candidates), "Install locked web dependencies first: uv run --script scripts/web_build.py install")
+    return candidates[0]
+
+
+def main() -> None:
+    """Serve and test the build; every part runs to its end, then each failure is named.
+
+    Raises:
+        SiteError: If a part failed.
+    """
+    axe_script()
     REPORTS.mkdir(parents=True, exist_ok=True)
-    snapshot = json.loads((ROOT / "site/catalog.json").read_text())
     static_privacy(ROOT / "site", SITE_URL.netloc)
     legal_pages_name_hosts(ROOT / "site")
     server = BuiltSite(("127.0.0.1", 0), partial(Handler, directory=str(ROOT / "site")))
     thread = threading.Thread(target=server.serve_forever, daemon=True)
     thread.start()
+    alone = "--characters" in sys.argv  # the character guides alone: quick while iterating on them
+    base = f"http://127.0.0.1:{server.server_port}/"
+    failed = []
     try:
-        with sync_playwright() as playwright:
-            for engine in ("chromium", "webkit"):
-                browser = getattr(playwright, engine).launch()
-                try:
-                    base = f"http://127.0.0.1:{server.server_port}/"
-                    if "--characters" in sys.argv:  # the character guides alone: quick while iterating on them
-                        helper_layout(browser, base, snapshot, candidates[0])
-                        helper_hash(browser, base, snapshot)
-                        helper_fallbacks(browser, base, snapshot)
-                    else:
-                        sweep(browser, engine, base, candidates[0], snapshot)
-                finally:
-                    browser.close()
+        with ProcessPoolExecutor(SIDE_BY_SIDE, mp_context=multiprocessing.get_context("spawn")) as pool:
+            running = {
+                pool.submit(run_part, engine, part, base): f"{engine}, {part}"
+                for part in (CHARACTERS if alone else PARTS)
+                for engine in ENGINES
+            }
+            for done in as_completed(running):
+                if (error := done.exception()) is None:
+                    print(f"ok {running[done]}: {done.result():.0f} s", flush=True)
+                else:
+                    failed.append(running[done])
+                    print(f"FAILED {running[done]}", *traceback.format_exception(error), sep="\n", flush=True)
     finally:
         server.shutdown()
         server.server_close()
         thread.join(timeout=5)
-    if "--characters" in sys.argv:
+    if failed:
+        msg = "The built site failed: " + "; ".join(sorted(failed))
+        raise SiteError(msg)
+    if alone:
         print("Characters accepted: Chromium + WebKit, 390/1024/1280/1440/1920, gutters, no-JS, reduced motion, axe")
         return
     print("Site accepted: Chromium + WebKit, desktop + phone, light + dark, filters, keyboard, no-JS and axe")
