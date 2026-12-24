@@ -149,7 +149,7 @@ def test_stop_waits_for_a_change_that_has_begun(desk, run, hammer):  # noqa: F81
     desk.chat.stop(desk.session, "long")
     assert not done
     with pytest.raises(TimeoutError):
-        reply.result(1)  # still waiting for the change
+        reply.result(1)  # unscaled: it is still waiting for the change
     go.set()
     message = reply.result(scaled(5))
     assert done == [{"page": 1}]
@@ -199,7 +199,7 @@ def until(met: Callable[[], bool]) -> None:
     deadline = time.monotonic() + scaled(4)
     while not met():
         assert time.monotonic() < deadline
-        time.sleep(0.01)
+        time.sleep(0.01)  # unscaled: the pause between two looks
 
 
 def test_a_stop_before_the_turn_begins_counts(desk):  # noqa: F811

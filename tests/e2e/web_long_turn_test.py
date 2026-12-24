@@ -35,7 +35,7 @@ def _until_seen(gate: str) -> None:
     seen = Path(os.environ["HZ_LONG_TURN_GATES"]) / gate
     deadline = time.monotonic() + scaled(60)
     while not seen.exists() and time.monotonic() < deadline:
-        time.sleep(0.02)
+        time.sleep(0.02)  # unscaled: the pause between two looks
     seen.unlink(missing_ok=True)
 
 

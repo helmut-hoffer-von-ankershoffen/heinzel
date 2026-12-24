@@ -8,6 +8,8 @@ A file of its own, which no published hz has loaded (ADR 0180).
 """
 
 __lazy_modules__ = [
+    "heinzel.modules.heinzel._claude_subscription_model",
+    "heinzel.modules.heinzel._reply_stream",
     "heinzel.modules.heinzel._session_bodies",
     "heinzel.modules.heinzel._turn_bounds",
     "heinzel.modules.heinzel._turn_history",

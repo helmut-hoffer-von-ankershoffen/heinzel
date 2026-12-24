@@ -3,6 +3,12 @@
 A file of its own, which no published hz has loaded (ADR 0180).
 """
 
+__lazy_modules__ = [
+    "heinzel.modules.heinzel._turn_progress",
+    "heinzel.modules.heinzel._user_chat",
+    "heinzel.modules.heinzel._user_chat_models",
+]
+
 import asyncio
 from typing import Annotated, Literal
 

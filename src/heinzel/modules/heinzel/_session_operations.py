@@ -26,6 +26,7 @@ __lazy_modules__ = [
     "heinzel.modules.heinzel._session_repository",
     "heinzel.modules.heinzel._source_suggestions",
     "heinzel.modules.heinzel._turn_operations",
+    "heinzel.modules.heinzel._turn_stop",
     "heinzel.modules.heinzel._user_chat_models",
 ]
 
@@ -119,9 +120,7 @@ from heinzel.modules.heinzel._source_suggestions import SourceSuggestion, latest
 from heinzel.modules.heinzel._turn_operations import register_turn_operations
 from heinzel.modules.heinzel._turn_stop import process_ends
 from heinzel.modules.heinzel._user_chat import UserChatService
-from heinzel.modules.heinzel._user_chat_models import (
-    UserToolActivity,
-)
+from heinzel.modules.heinzel._user_chat_models import UserToolActivity
 
 Request = Annotated[RequestId, Field(description="A stable client request id; reuse it only for an exact retry.")]
 Identity = Annotated[SessionId, Field(description="The stable personal session id returned by new-chat or sessions.")]

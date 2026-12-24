@@ -8,6 +8,12 @@ Only a question of authority still ends without an answer: the caller decides, a
 A file of its own, which no published hz has loaded (ADR 0180).
 """
 
+__lazy_modules__ = [
+    "heinzel.modules.heinzel._claude_subscription_model",
+    "heinzel.modules.heinzel._plugin_turn",
+    "heinzel.modules.heinzel._reply_stream",
+]
+
 import asyncio
 from collections.abc import Callable, Sequence
 from dataclasses import dataclass, replace

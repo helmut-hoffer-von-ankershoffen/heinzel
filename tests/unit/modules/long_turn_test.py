@@ -22,6 +22,7 @@ from heinzel.modules.heinzel._turn_pace import TurnPace, chat_pace
 from heinzel.modules.heinzel._user_chat import PLUGIN_TURN_TOKENS, UserChatService
 from heinzel.modules.system.runner._process import Outcome
 from heinzel.modules.system.runner._snapshot import RunnerSnapshotService
+from heinzel.testing._timing import scaled
 from tests.unit.modules.user_chat_plugin_test import Models, Plugin, Settings
 from tests.unit.modules.user_chat_test import FixtureConfig, fake_claude
 
@@ -132,7 +133,7 @@ class FakeClaude:
         self.asked.append(json.loads(options["input"]))
         answer = self.respond(self.asked[-1])
         if answer == ("hang", {}):
-            assert options["cancel"].wait(5), "the bridge never ended its process"
+            assert options["cancel"].wait(scaled(5)), "the bridge never ended its process"
             return Outcome(None, "", "")
         if answer[0] == "error":
             return Outcome(1, json.dumps({"type": "result", "is_error": True, "result": answer[1]["says"]}), "")

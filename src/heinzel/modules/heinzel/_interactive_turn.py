@@ -31,9 +31,10 @@ __lazy_modules__ = [
     "heinzel.modules.heinzel._turn_authority_fence",
     "heinzel.modules.heinzel._turn_history",
     "heinzel.modules.heinzel._turn_pace",
-    "heinzel.modules.heinzel._turn_skill_adapter",
     "heinzel.modules.heinzel._turn_progress",
+    "heinzel.modules.heinzel._turn_skill_adapter",
     "heinzel.modules.heinzel._turn_stop",
+    "heinzel.modules.heinzel._turn_summary",
     "heinzel.modules.heinzel._turn_words",
     "heinzel.modules.heinzel._user_proposal_tools",
 ]

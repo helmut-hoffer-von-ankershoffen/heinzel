@@ -70,6 +70,9 @@ set of modules truly needs a restart.
 | `heinzel.session_max_usd` | no | The chat limits are read again with every turn. |
 | `heinzel.message_max_usd` | no | The chat limits are read again with every turn. |
 | `heinzel.subscription_budget_mode` | no | Read again with every chat turn. |
+| `heinzel.chat_requests` | no | Read again with every chat turn. |
+| `heinzel.chat_minutes` | no | Read again with every chat turn. |
+| `heinzel.chat_history_kb` | no | Read again with every chat turn. |
 | `heinzel.retention_days` | yes | Read once into the service when the server starts. Rereading it is a follow-up. |
 | `org.handle` | yes | Read once into the service when the server starts. Rereading it is a follow-up. |
 | `org.role` | yes | Read once into the service when the server starts. Rereading it is a follow-up. |

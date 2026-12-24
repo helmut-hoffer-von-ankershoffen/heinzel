@@ -132,7 +132,7 @@ def test_a_stop_ends_the_summary_too_and_does_not_count_as_a_failure(talk, run):
     talk.chat._models = Models(Plugin(model_factory=lambda name: FunctionModel(hangs, model_name=name)))
     reply = run("now", "m" * 1500)
     if not asked.wait(scaled(5)):
-        pytest.fail(f"no summary was asked for: {reply.result(1)}")
+        pytest.fail(f"no summary was asked for: {reply.result(scaled(1))}")
     talk.chat.stop(talk.session, "now")
     message = reply.result(scaled(5))
     assert (message.ending, message.steps) == ("stopped", 0)
