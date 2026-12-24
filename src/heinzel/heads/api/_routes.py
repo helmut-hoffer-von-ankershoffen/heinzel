@@ -12,6 +12,7 @@ from pydantic import ConfigDict, create_model
 from pydantic.fields import FieldInfo
 from starlette.types import Message
 
+from heinzel.heads._click_result import exit_code
 from heinzel.heads._exposure import Exposed
 from heinzel.heads._presence import mark_authenticated_presence
 from heinzel.heads._route_schema import SCHEMA_LOCK, SerializedRoute
@@ -44,7 +45,7 @@ def endpoint(
         mark_authenticated_presence(kernel, item.record.qualname)
         with calling(request_person(kernel)), activity.head("rest"):
             result = kernel.invoke(item.operation, **arguments(item, kwargs, body=body))
-        if item.operation.exit_code is not None and item.operation.exit_code(result):
+        if exit_code(item.operation, result):
             response.status_code = UNAVAILABLE
         return result
 

@@ -134,6 +134,9 @@ callback copies its context as always. Every capability call in a marked context
 after it returned, also through `Kernel.call` and for hz's own adapter access (`self_chat`, `ai_models`). A click's
 result is turned into plain data inside the mark; a generator or awaitable is refused.
 
+The operation's `render` and `exit_code` get the declared type again, built from that data and never from the original.
+By then the click has saved: when they cannot read the answer, the command line says "Saved." and prints the plain data.
+
 The mark is in the context only; there is no process-wide state. Work that does not descend from a click is never
 refused, whatever click runs or hangs elsewhere. A pool worker serves each task under its submitter's mark, so a
 shared pool is not spoilt by a click that happened to start its worker: the worker thread itself is never marked. A long-lived thread that a click is the first
