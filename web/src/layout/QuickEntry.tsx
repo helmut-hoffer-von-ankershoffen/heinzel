@@ -18,6 +18,8 @@ import {
 } from "./quickEntryModel";
 
 const MAX_SCALARS = 32_000;
+/** hz has the message: there is nothing to send again, and the chat can be opened. */
+const DELIVERED: ReadonlySet<QuickEntryState["kind"]> = new Set(["sent", "working", "replied"]);
 
 export function QuickEntry({
   onOpenChat,
@@ -53,7 +55,7 @@ export function QuickEntry({
   const trimmed = text.trim();
   const canSend =
     !running &&
-    !(state.kind === "sent" || state.kind === "replied") &&
+    !DELIVERED.has(state.kind) &&
     target !== null &&
     (pending !== null || (trimmed.length > 0 && [...text].length <= MAX_SCALARS));
 
@@ -93,11 +95,13 @@ export function QuickEntry({
       ? "Sending…"
       : state.kind === "sent"
         ? `Sent to ${name}.`
-        : state.kind === "replied"
-          ? `Sent. ${name} replied.`
-          : state.kind === "failed"
-            ? `Not sent. ${state.message}`
-            : "";
+        : state.kind === "working"
+          ? `Sent. ${name} is still working on it.`
+          : state.kind === "replied"
+            ? `Sent. ${name} replied.`
+            : state.kind === "failed"
+              ? `Not sent. ${state.message}`
+              : "";
 
   return (
     // biome-ignore lint/a11y/noStaticElementInteractions: Escape closes the panel from any control inside it
@@ -176,7 +180,7 @@ export function QuickEntry({
         <p id={statusId} role="status" className={state.kind === "failed" ? "flex-1 text-warn" : "flex-1"}>
           {status}
         </p>
-        {pending && (state.kind === "sent" || state.kind === "replied" || (state.kind === "failed" && !running)) && (
+        {pending && (DELIVERED.has(state.kind) || (state.kind === "failed" && !running)) && (
           <Button type="button" variant="ghost" className="min-h-11 px-1" onClick={() => onOpenChat(pending.sessionId)}>
             Open chat
           </Button>

@@ -50,7 +50,8 @@ enum NativeRoute {
     }
 
     @MainActor static func state(_ composer: NativePromptComposer) -> QuickEntryState {
-        .of(sending: composer.sending, delivered: composer.delivered, accepted: composer.accepted, message: composer.message)
+        .of(sending: composer.sending, delivered: composer.delivered, accepted: composer.accepted,
+            working: composer.working, message: composer.message)
     }
 
     @MainActor static func main() async throws {
@@ -153,6 +154,22 @@ enum NativeRoute {
         guard case .failed = state(composer) else { preconditionFailure("Rejected must fail visibly") }
         precondition(composer.pending == nil)
         print("PASS failed-sign-in-retry-rejected-stale-inbox")
+
+        // A long answer: the send is done, there is nothing to retry, and the chat shows how far it is.
+        composer.recipientID = "ada"
+        composer.text = "A long one"
+        composer.startSend()
+        await until { transport.requests.count == 5 }
+        transport.inbox[4]()
+        transport.finish(4, .working)
+        await until { !composer.sending }
+        precondition(state(composer) == .working && composer.accepted && composer.text.isEmpty)
+        precondition(state(composer).announcement == "Sent. The Heinzel is still working on it.")
+        let long = drafts.appendingPathComponent(transport.requests[4].requestID + ".json")
+        precondition(!FileManager.default.fileExists(atPath: long.path), "What hz works on needs no retry copy")
+        composer.newPrompt()
+        precondition(state(composer) == .composing && !composer.working)
+        print("PASS long-answer-still-working")
 
         precondition(QuickEntryKey.action(shift: false, option: false, command: false, control: false) == .send)
         precondition(QuickEntryKey.action(shift: true, option: false, command: false, control: false) == .newline)

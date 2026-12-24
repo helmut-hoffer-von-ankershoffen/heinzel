@@ -267,9 +267,12 @@ def test_probe_r7_a_raising_plugin_model_leaves_a_usable_chat(tmp_path):
         current, crud, session = setup_chat(current)
         plugin = Plugin(model_factory=lambda mid: FunctionModel(flaky, model_name=mid))
         chat = service(crud, current, plugin, Settings(), [])
-        with pytest.raises(Exception) as first:  # noqa: PT011
-            asyncio.run(chat.answer(session, "hello"))
-        assert isinstance(first.value, HeinzelError), f"raw {type(first.value).__name__} escaped dispatch"
+        first = asyncio.run(chat.answer(session, "hello")).message
+        # The turn ends in an answer the person can go on from; what the model said stays out of it.
+        assert (first.status, first.ending) == ("failed", "provider")
+        assert "The plugin's model failed (RuntimeError)." in first.text
+        assert 'Say "Go on" to carry on from here.' in first.text
+        assert not any(secret in first.model_dump_json() for secret in ("eyJSECRET", "Bearer", "proxy said no"))
         crud.accept(session, MessageRequest(request_id="again", text="Again"))
         replied = asyncio.run(chat.answer(session, "again"))
     assert replied.message.text == REPLY

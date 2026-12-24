@@ -2,7 +2,13 @@ import assert from "node:assert/strict";
 import { existsSync, readFileSync, renameSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { chromium } from "playwright-core";
-import { openAppWithSetupClosed, openDetails, openOrCreateHeinzelWithMessage, recurringTurns } from "./chat-ready.mjs";
+import {
+  openAppWithSetupClosed,
+  openDetails,
+  openOrCreateHeinzelWithMessage,
+  openStepsTaken,
+  recurringTurns,
+} from "./chat-ready.mjs";
 
 const url = new URL(process.argv[2]);
 /** The Heinzel in the link (`?chat=`), or the one whose page is open (`/heinzel/<id>`) when the chat opened on it. */
@@ -111,6 +117,7 @@ try {
   assert.match(result.first_turn_id, /^interactive-/);
   const replies = page.locator('[data-message-speaker="heinzel"], [data-message-speaker="daemon"]');
   const firstWakeReply = replies.nth(result.first_reply_index);
+  await openStepsTaken(page);
   await firstWakeReply
     .locator("summary")
     .filter({ hasText: /^Tool activity for this reply · \d+ events$/ })

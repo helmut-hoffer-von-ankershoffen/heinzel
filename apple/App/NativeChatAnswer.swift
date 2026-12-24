@@ -10,12 +10,16 @@ struct NativeChatAnswer: Sendable {
 
     init(perform: @escaping Perform = NativeChatAnswer.session) { self.perform = perform }
 
-    static func request(origin: URL, token: String, sessionID: String, requestID: String) -> URLRequest? {
+    private static func address(_ path: String, origin: URL, query: [URLQueryItem]? = nil) -> URL? {
         guard var components = URLComponents(url: origin, resolvingAgainstBaseURL: false) else { return nil }
-        components.path = "/api/heinzel/answer-chat"
-        components.query = nil
+        components.path = path
+        components.queryItems = query
         components.fragment = nil
-        guard let url = components.url,
+        return components.url
+    }
+
+    static func request(origin: URL, token: String, sessionID: String, requestID: String) -> URLRequest? {
+        guard let url = address("/api/heinzel/answer-chat", origin: origin),
               let body = try? JSONSerialization.data(withJSONObject: ["session_id": sessionID, "request_id": requestID])
         else { return nil }
         var request = URLRequest(url: url, cachePolicy: .reloadIgnoringLocalAndRemoteCacheData, timeoutInterval: timeout)
@@ -40,8 +44,30 @@ struct NativeChatAnswer: Sendable {
                   answer.message.role == "assistant" else { return .unconfirmed }
             return .accepted
         } catch {
-            return .unconfirmed
+            return await howItStands(origin: origin, token: token, sessionID: sessionID, requestID: requestID)
         }
+    }
+
+    /// The reply did not come while the app waited: hz says whether it is still being worked on.
+    private func howItStands(origin: URL, token: String, sessionID: String, requestID: String) async -> NativePromptOutcome {
+        let query = [URLQueryItem(name: "session_id", value: sessionID), URLQueryItem(name: "request_id", value: requestID)]
+        guard let url = Self.address("/api/heinzel/chat-turn-state", origin: origin, query: query) else { return .unconfirmed }
+        var request = URLRequest(url: url, cachePolicy: .reloadIgnoringLocalAndRemoteCacheData, timeoutInterval: 15)
+        request.httpShouldHandleCookies = false
+        request.setValue("Bearer \(token)", forHTTPHeaderField: "Authorization")
+        guard let (data, response) = try? await perform(request),
+              let http = response as? HTTPURLResponse, (200..<300).contains(http.statusCode),
+              let state = try? JSONDecoder().decode(State.self, from: data),
+              state.session_id == sessionID, state.request_id == requestID else { return .unconfirmed }
+        if state.status == "completed" { return .accepted }
+        return state.running == true ? .working : .unconfirmed
+    }
+
+    private struct State: Decodable {
+        let session_id: String
+        let request_id: String
+        let status: String
+        let running: Bool?
     }
 
     private struct Answer: Decodable {

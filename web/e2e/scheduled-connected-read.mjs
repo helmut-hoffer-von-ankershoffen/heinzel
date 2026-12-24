@@ -6,6 +6,8 @@ import {
   openAppWithSetupClosed,
   openChatJourney,
   openDetails,
+  openFromMore,
+  openStepsTaken,
   recurringTurns,
   revealChat,
   runDaemonTurn,
@@ -288,6 +290,7 @@ try {
     latePage = { ready: ready.promise, release: release.resolve, inserted: inserted.promise };
   }
   await runDaemonTurn(page, process.argv[4], session);
+  await openStepsTaken(page);
   const activity = page.getByText(/Tool activity for this reply/).nth(2);
   await watchDisclosure(activity, "daemon-activity");
   if (lateActivity) {
@@ -329,7 +332,9 @@ try {
     .waitFor({ timeout: scaled(30000) });
   await page.getByText("Approved read: first recorded result.").waitFor();
   assert.equal(await page.getByText("Approved read: first recorded result.").count(), 1);
+  await openFromMore(page, "What the tools did");
   await page.getByText(/this is not event deduplication or complete history/i).waitFor();
+  await page.keyboard.press("Escape");
   const revoke = panel.getByRole("button", { name: "Revoke this grant" });
   if (latePage && !lateActivity) {
     await latePage.ready;

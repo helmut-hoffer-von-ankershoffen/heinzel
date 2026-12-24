@@ -18,7 +18,8 @@ from heinzel.kernel import ChatToolError, chat_tools, found_tools
 from heinzel.kernel._browser import BrowserBridge
 from heinzel.kernel.ai._agent_writes import AgentWriteLog, Caller, WriteBudget, calling
 from heinzel.kernel.session._chat_services import FoundMcpServers, FoundMcpTool
-from heinzel.modules.heinzel._direct_tools import activity_name, turn_toolbox
+from heinzel.modules.heinzel._direct_tools import turn_toolbox
+from heinzel.modules.heinzel._turn_words import activity_name
 from heinzel.modules.heinzel._user_chat import UserChatService
 from heinzel.modules.system.runner.chat._service import ChatService
 from heinzel.modules.ui.browser._relay import NO_TURN

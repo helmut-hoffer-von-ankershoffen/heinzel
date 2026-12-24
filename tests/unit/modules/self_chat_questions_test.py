@@ -32,7 +32,6 @@ from heinzel.modules.heinzel._session_crud import SessionCrud
 from heinzel.modules.heinzel._session_jobs import autonomous_job
 from heinzel.modules.heinzel._session_models import QUESTION_ASKED, MessageRequest, SessionCosts, SessionMessage
 from heinzel.modules.heinzel._session_repository import PersonalSessionRepository
-from heinzel.modules.heinzel._user_chat import MAX_TURN_SECONDS
 from heinzel.testing import process_hang, scaled
 
 pytestmark = pytest.mark.unit
@@ -862,9 +861,14 @@ def test_a_hung_helper_ends_at_its_lifetime(monkeypatch):
     assert time.monotonic() - started < scaled(20)  # the hung call itself takes a minute
 
 
-def test_a_helpers_lifetime_is_its_wait_the_grace_one_answer_turn_and_a_margin():
+def test_a_helpers_lifetime_is_its_wait_the_grace_one_answer_turn_and_a_margin(monkeypatch):
     settings = QuestionSettings(chat_wait_minutes=7)
-    assert relay_module.lifetime(settings) == 7 * 60 + relay_module.GRACE + MAX_TURN_SECONDS + relay_module.MARGIN
+    around = 7 * 60 + relay_module.GRACE + relay_module.MARGIN
+    assert relay_module.lifetime(settings) == around + 10 * 60
+    monkeypatch.setenv("HZ_HEINZEL__CHAT_MINUTES", "25")  # the answer turn may work as long as any chat turn
+    assert relay_module.lifetime(settings) == around + 25 * 60
+    monkeypatch.setenv("HZ_HEINZEL__CHAT_MINUTES", "soon")  # unreadable: never cut the answer short
+    assert relay_module.lifetime(settings) == around + 60 * 60
 
 
 def test_a_failing_helper_reports_it_and_ends_at_once(monkeypatch, caplog):

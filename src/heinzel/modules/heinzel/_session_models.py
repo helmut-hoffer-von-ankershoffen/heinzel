@@ -18,6 +18,7 @@ from pydantic import ConfigDict, Field, JsonValue, model_validator
 from heinzel.kernel import Billing, Effort, skill_name_problem
 from heinzel.modules.heinzel._activity import MAX_TURN_SECONDS, Activity
 from heinzel.modules.heinzel._levels import TurnLevel
+from heinzel.modules.heinzel._turn_words import TurnEnding
 from heinzel.spec._model import BaseModel
 
 SessionId = Annotated[str, Field(pattern=r"^hz-[0-9A-HJKMNP-TV-Z]{26}$")]
@@ -294,6 +295,14 @@ class SessionMessage(BaseModel):
     status: Literal["pending", "completed", "failed", "interrupted", "expired", "timeout", "budget"] = Field(
         default="completed", description="The persisted state of this message or its expired body."
     )
+    ending: TurnEnding | None = Field(
+        default=None,
+        description="Why the turn of this reply ended before its work was finished; absent when it finished.",
+    )
+    steps: int | None = Field(
+        default=None, ge=0, description="How many steps the turn of this reply took, if recorded."
+    )
+    seconds: int | None = Field(default=None, ge=0, description="How long that turn worked, if recorded.")
     backend_binding: BackendBinding | None = Field(
         default=None, description="The exact backend choice used for this turn."
     )
