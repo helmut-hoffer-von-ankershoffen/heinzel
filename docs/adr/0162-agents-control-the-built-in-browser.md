@@ -274,6 +274,10 @@ window size, and any tool that drives the YouTube player.
    It never goes over the port: hz and the app prove to each other that they know it, as for the Mac app
    ([ADR 0189](0189-the-signed-mac-app-reads-chromes-key-and-imports-the-cookies-itself.md)). An app from before that
    still sends it, and hz takes it until the first version after 0.9.99.
+   When hz doesn't know the app's token, the app attaches again with a new one, once for each process of the service
+   and six times a minute at most, since whatever listens on the port may name another process each time.
+   So an app that attached while the version before an update still ran has its browser back once hz has restarted. A
+   service that refuses the marked token is never offered it without the mark.
    It is in no argument, environment, page, URL, file or API answer. The session token is refused,
    and a service the desktop did not start refuses every bridge socket. The daemon sends commands, the desktop
    answers; both sides check exact keys, as `hz:browser` does today. A kernel service `BrowserBridge` is what the operations call; without a connected

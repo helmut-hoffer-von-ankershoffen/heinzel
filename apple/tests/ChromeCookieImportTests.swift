@@ -331,7 +331,10 @@ struct ChromeCookieImportTests {
             ask: { _, _ in false }, password: { Data() }, write: { _, _ in [] }, remove: { _ in 0 }, held: { _ in .init() },
             claim: { {} }, now: { Date() }, released: { false }, wait: { _ in }, loadPending: { [] }, savePending: { _ in true }
         )
-        let socket = ChromeCookieSocket(patience: 0.5) { ChromeCookieTaker(rules: rules, chrome: origin, effects: effects) }
+        let socket = ChromeCookieSocket(patience: 0.5, again: (quick: 2, pause: 0.05, rest: 0.2)) {
+            ChromeCookieTaker(rules: rules, chrome: origin, effects: effects)
+        }
+        precondition(!socket.isOpen)
         let earlier = socket.offer(), token = socket.offer()
         precondition(earlier != token && token.utf8.count == 43, "each attach has a token of its own")
         print(token)
@@ -341,8 +344,10 @@ struct ChromeCookieImportTests {
         for _ in 0..<40 where socket.offer() != token { try await Task.sleep(for: .milliseconds(50)) }
         var steady = true
         for _ in 0..<5 { steady = steady && socket.offer() == token }
+        precondition(socket.isOpen == steady)
         print(steady ? "open" : "refused")
-        while readLine() != nil {
+        // Not on this actor: the socket goes on trying there.
+        while await Task.detached(operation: { readLine() }).value != nil {
             _ = socket.offer()
             socket.connect(origin: URL(string: "http://127.0.0.1:1")!)  // another service: the one before is let go
             print("left")

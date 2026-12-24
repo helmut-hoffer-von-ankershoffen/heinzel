@@ -5370,7 +5370,8 @@ extension LocalService {
     /// does (ADR 0189), and take out what an import left behind that nobody acknowledged before the app ended.
     func applicationWillFinishLaunching(_ notification: Notification) {
         let bridge = ChromeCookieBridge(store: { IntegratedBrowser.guestStore() })
-        browserBridge = ({ bridge.socket.offer() }, { bridge.socket.connect(origin: $0) })
+        let socket = bridge.socket
+        browserBridge = ({ socket.offer() }, { socket.connect(origin: $0) }, { socket.isOpen })
         bridge.recoverAtLaunch()
     }
 

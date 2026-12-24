@@ -30,15 +30,17 @@ sys.path.insert(0, os.environ["HEINZEL_PROBE_REPO"])
 from tests.fixtures.local_http import LoopbackThreadingHTTPServer
 
 mode = os.environ["HEINZEL_PROBE_MODE"]
+update = mode.startswith("bridge-update")
+updated = os.path.exists("updated")  # before the call is written down: the probe goes on then
 with open("argv", "a") as calls:
     calls.write(" ".join(sys.argv[1:]) + "\\n")
 if mode.startswith("bridge-") and sys.argv[1:] == ["attach", "--cookie-bridge-token-stdin"]:
-    if mode == "bridge-old":
+    if mode == "bridge-old" or (mode == "bridge-update-hz" and not updated):
         # An hz from before the option: a usage error, nothing read, nothing registered.
         sys.stderr.write("Usage: hz ui attach [OPTIONS]\\nNo such option: --cookie-bridge-token-stdin\\n")
         exit(2)
-    if mode == "bridge-refused":
-        # hz attached, but the place is taken, as by the app's own connection that just came back.
+    if mode == "bridge-refused" or (update and not updated):
+        # hz attached, but the place is taken, as by the app's own connection that just came back, or not known yet.
         sys.stderr.write(os.environ["HEINZEL_PROBE_REFUSED"] + "\\n")
     with open("offered", "w") as offered:
         offered.write(sys.stdin.readline() + ("HZ_CALLER set" if "HZ_CALLER" in os.environ else "no HZ_CALLER"))
@@ -52,6 +54,13 @@ if mode == "oversized":
     exit(0)
 
 token = "x" * 43
+if update and os.path.exists("listener.port"):
+    if mode == "bridge-update-failing" and not updated:
+        exit(1)
+    with open("listener.port") as listener:
+        port = listener.read().strip()
+    print(f"http://127.0.0.1:{port}/#token=" + ("y" * 43 if updated else token))
+    exit(0)
 if mode in {"backoff", "renew"} and os.path.exists("listener.port"):
     # A later explicit attach supplies a new launch token for the existing listener.
     with open("listener.port") as listener:
@@ -64,7 +73,8 @@ if mode in {"backoff", "renew"} and os.path.exists("listener.port"):
 answered = []
 class Handler(BaseHTTPRequestHandler):
     def do_GET(self):
-        accepted = "y" * 43 if mode in {"backoff", "renew"} and os.path.exists("rotation") else token
+        now = update and os.path.exists("updated")  # another process of the service, with a session of its own
+        accepted = "y" * 43 if now or (mode in {"backoff", "renew"} and os.path.exists("rotation")) else token
         if self.headers.get("Authorization") != "Bearer " + accepted:
             self.send_error(401)
             return
@@ -85,13 +95,14 @@ class Handler(BaseHTTPRequestHandler):
                 return
             self.send_response(200)
             self.end_headers()
-            self.wfile.write(b'{"instance":"fixture","version":"1.0","restartable":true}')
+            name = b"after" if now else b"fixture"
+            self.wfile.write(b'{"instance":"' + name + b'","version":"1.0","restartable":true}')
         else:
             self.send_error(404)
 
 # The owned service: not a child of the app. The attach command forks it off, prints its link and exits.
 server = LoopbackThreadingHTTPServer(("127.0.0.1", 0), Handler)
-if mode in {"backoff", "renew"}:
+if update or mode in {"backoff", "renew"}:
     with open("listener.port", "w") as listener:
         listener.write(str(server.server_port))
 service = os.fork()
@@ -120,6 +131,9 @@ PROBES = {
     "bridge-old",
     "bridge-new",
     "bridge-refused",
+    "bridge-update-service",
+    "bridge-update-hz",
+    "bridge-update-failing",
 }
 
 
@@ -172,6 +186,9 @@ def local_service_probe(tmp_path_factory: pytest.TempPathFactory) -> Path:
         "bridge-old",
         "bridge-new",
         "bridge-refused",
+        "bridge-update-service",
+        "bridge-update-hz",
+        "bridge-update-failing",
     ],
 )
 def test_mac_app_attaches_to_the_owned_service_and_never_spawns_or_stops_one(
@@ -198,6 +215,10 @@ def test_mac_app_attaches_to_the_owned_service_and_never_spawns_or_stops_one(
             "bridge-old": offering + "attach\n",
             "bridge-new": offering,
             "bridge-refused": offering,
+            # hz was updated under the app: once more to the old service, and once to the one after it.
+            "bridge-update-service": offering * 3,
+            "bridge-update-hz": (offering + "attach\n") * 2 + offering,
+            "bridge-update-failing": offering * 5,
         }.get(mode, "attach\n" * expected_attaches)
         assert (tmp_path / "argv").read_text(encoding="utf-8") == expected
         if mode in {
@@ -206,6 +227,9 @@ def test_mac_app_attaches_to_the_owned_service_and_never_spawns_or_stops_one(
         }:
             # The token on stdin, and no label in the environment that an install would refuse.
             assert (tmp_path / "offered").read_text(encoding="utf-8") == "t" * 43 + "\nno HZ_CALLER"
+        if mode.startswith("bridge-update"):
+            attaches = expected.count(offering)
+            assert (tmp_path / "offered").read_text(encoding="utf-8").startswith(str(attaches) * 43), "a new token each"
     finally:
         record = tmp_path / "service.pid"
         if record.exists():
