@@ -95,6 +95,7 @@ export function createServices() {
       },
     })),
     listen: ctx.miniBrowser.agents.listen,
+    unknown: () => void ctx.ownedCli.renew(),
   });
   ctx.managedMac = app.isPackaged && process.platform === "darwin";
   // The background repair (`hz system doctor heal`) at start and every 5 minutes: only the packaged Mac app watches.

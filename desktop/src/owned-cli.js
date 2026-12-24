@@ -13,6 +13,10 @@ const REASON_LIMIT = 200;
 // How often the app asks the attached service whether it still answers; a lost service is attached again.
 const PROBE_INTERVAL_MS = 5_000;
 const LOST_AFTER = 3;
+// How often one process of the service is attached to again for the browser bridge, when `hz ui attach` fails.
+const RENEW_TRIES = 3;
+// And how often in a minute at all: what answers on hz's port may say each time that it is another process.
+const RENEW_A_MINUTE = 6;
 /** The exact arguments: the app only ever attaches, never `ui serve`. */
 export const ATTACH_ARGUMENTS = Object.freeze(["ui", "attach", "--bridge-token-stdin"]);
 
@@ -187,10 +191,50 @@ export function createOwnedCli({
   // Settles when attaching failed, or when the attached service stops answering this connection (a crash restart
   // has a new session token, and forgets the bridge token): the app then attaches again.
   const exitPromise = new Promise((resolve) => { resolveExit = resolve; });
+  let renewing = false;
+  let renewed = null; // the process of the service `renew` attached to last, and how often it tried
+  let tries = 0;
+  let recent = []; // when `renew` attached in the last minute
 
   function start() {
-    if (startPromise) return startPromise;
-    startPromise = new Promise((resolve, reject) => {
+    startPromise ??= attach().then((printed) => {
+      connection = printed;
+      attached = true;
+      if (probe) watch();
+      return connection;
+    }, (error) => {
+      failed = true;
+      exitResult = Object.freeze({ code: null, signal: null, failedToStart: true });
+      resolveExit(exitResult);
+      throw error;
+    });
+    return startPromise;
+  }
+
+  /**
+   * hz doesn't know this app's bridge token: attach again for a new one, once for each process of the service. After an
+   * update another process answers; the one before it may have been too old to take the token. The mark on the token
+   * stays: without it an older hz would hand the token on where other programs can read it (`BROWSER_BRIDGE` in
+   * heads/web), and hz could not tell who may use it. The app's connection and its window stay as they are.
+   */
+  async function renew() {
+    if (!connection || !probe || detached || renewing) return;
+    renewing = true;
+    try {
+      const { instance } = await probe(connection);
+      if (instance !== renewed) { renewed = instance; tries = 0; }
+      recent = recent.filter((at) => Date.now() - at < 60_000);
+      if (detached || tries >= RENEW_TRIES || recent.length >= RENEW_A_MINUTE) return;
+      recent.push(Date.now());
+      tries += 1;
+      await attach();
+      tries = RENEW_TRIES;
+    } catch { /* The bridge tries again, and then this does. */ } finally { renewing = false; }
+  }
+
+  /** Run `hz ui attach` once: the connection it prints. The bridge learns whether its token was taken. */
+  function attach() {
+    return new Promise((resolve, reject) => {
       let settled = false;
       let output = "";
       let stderr = "";
@@ -205,10 +249,7 @@ export function createOwnedCli({
       const fail = (error = unreachable()) => {
         if (settled) return;
         settled = true;
-        failed = true;
         clearTimeout(timer);
-        exitResult = Object.freeze({ code: null, signal: null, failedToStart: true });
-        resolveExit(exitResult);
         try { if (child && child.exitCode === null && child.signalCode === null) child.kill("SIGINT"); } catch { /* gone */ }
         reject(error);
       };
@@ -243,18 +284,17 @@ export function createOwnedCli({
           fail();
           return;
         }
+        let printed;
         try {
-          connection = parse([`--hz-url=${line}`]);
+          printed = parse([`--hz-url=${line}`]);
         } catch {
           fail();
           return;
         }
         settled = true;
-        attached = true;
         bridge?.registered(!stderr.includes("holds the browser bridge")); // `BRIDGE_REFUSED` in _web_support.py
         clearTimeout(timer);
-        if (probe) watch();
-        resolve(connection);
+        resolve(printed);
       });
       // An attach that exits before reading its input must not crash the main process with EPIPE.
       child.stdin?.on("error", () => {});
@@ -264,7 +304,6 @@ export function createOwnedCli({
         fail();
       }
     });
-    return startPromise;
   }
 
   function watch() {
@@ -305,6 +344,7 @@ export function createOwnedCli({
 
   return Object.freeze({
     start,
+    renew,
     stop,
     currentConnection: () => connection,
     isRunning: () => attached && !detached,

@@ -76,10 +76,16 @@ final class LocalService: NSObject, NSApplicationDelegate, ObservableObject {
     /// the browser from a desktop app at an hz that has one place for both.
     static let bridgeArgument = "--cookie-bridge-token-stdin"
     /// The app's end of Core's browser bridge (`ChromeCookieSocket`): the token for one attach, and how to serve the
-    /// service at an origin once that attach offered it. The app sets it at launch; nil offers no bridge.
-    var browserBridge: (offer: () -> String, connect: (URL) -> Void)?
-    /// This hz refused the bridge option as unknown: it is not offered again while the app runs.
+    /// service at an origin once that attach offered it, and whether hz serves it now. The app sets it at launch; nil
+    /// offers no bridge.
+    var browserBridge: (offer: () -> String, connect: (URL) -> Void, isOpen: () -> Bool)?
+    /// This hz refused the bridge option as unknown: it is not offered again before another one answers (`keepBridge`).
     private var bridgeUnknown = false
+    /// The session the last attach got, and the task that attaches again while hz doesn't know the app's bridge.
+    private var bridgeSession: Endpoint?
+    private var bridgeKeeper: Task<Void, Never>?
+    /// How often the app looks whether its bridge is open; so it attaches for it twice a minute at most.
+    var bridgeInterval: Duration = .seconds(30)
     private struct BridgeOptionUnknown: Error {}
 
     /// Whether a failed attach is hz refusing an option it does not know (a usage error), not a failed attach.
@@ -221,7 +227,31 @@ final class LocalService: NSObject, NSApplicationDelegate, ObservableObject {
         return try await attach(offering: nil)
     }
 
-    private func attach(offering bridge: (offer: () -> String, connect: (URL) -> Void)?) async throws -> Endpoint {
+    /// hz may not know this app's bridge: the service of the attach was from before it, or another process took its
+    /// place since. While the bridge is not open, attach again with a new token, once for each process of the service
+    /// that answers and three times if that fails; the page and its session stay as they are. The desktop app does the
+    /// same (`renew` in `desktop/src/owned-cli.js`).
+    private func keepBridge() async {
+        var process: String?, tries = 0
+        while true {
+            do { try await wait(bridgeInterval) } catch { return }
+            guard let browserBridge, let bridgeSession, !browserBridge.isOpen() else { continue }
+            var answering = ""  // one that refuses this session is another process than the one that gave it
+            do {
+                answering = try await probe(bridgeSession).instance
+            } catch ConnectionError.authentication {
+            } catch { continue }
+            if answering != process { (process, tries) = (answering, 3) }
+            guard tries > 0, pending == nil, !browserBridge.isOpen(), !Task.isCancelled else { continue }
+            tries -= 1
+            bridgeUnknown = false
+            if (try? await attach()) != nil { tries = 0 }
+        }
+    }
+
+    private func attach(
+        offering bridge: (offer: () -> String, connect: (URL) -> Void, isOpen: () -> Bool)?
+    ) async throws -> Endpoint {
         let home = FileManager.default.homeDirectoryForCurrentUser
         let executable = try resolveExecutable(home: home)
 
@@ -286,6 +316,8 @@ final class LocalService: NSObject, NSApplicationDelegate, ObservableObject {
             }
             attached = (executable, environment)
             if !Self.bridgeRefused(stderr: Self.readReason(reasonFile)) { bridge?.connect(endpoint.origin) }
+            bridgeSession = endpoint
+            if browserBridge != nil, bridgeKeeper == nil { bridgeKeeper = Task { await keepBridge() } }
             return endpoint
         } catch {
             // Only the one-shot attach command is ours to end; the service it reached keeps running.
@@ -532,6 +564,7 @@ final class LocalService: NSObject, NSApplicationDelegate, ObservableObject {
 
     func applicationShouldTerminate(_ sender: NSApplication) -> NSApplication.TerminateReply {
         monitor?.cancel()
+        bridgeKeeper?.cancel()
         let managed = installation != nil
         installation = nil  // Releases the installer's desktop-use gate before the refresh needs it.
         if managed, let attached { requestRefresh(executable: attached.executable, environment: attached.environment) }

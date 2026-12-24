@@ -283,6 +283,88 @@ test("a probe that fails and then answers again resets the count: a restart blip
   assert.equal(owned.isRunning(), true);
 });
 
+// What `renew` needs: a service whose process the test chooses, and each `hz ui attach` as a child of its own.
+async function renewable() {
+  const children = [], taken = [];
+  const service = { instance: "before", answers: true };
+  const bridge = { offer: () => `${children.length}\nproven\n`, registered: (value) => taken.push(value) };
+  const owned = createOwnedCli({ bridge, spawn: () => { children.push(makeChild()); return children.at(-1); }, setInterval: () => 1, clearInterval: () => {},
+    probe: async () => { if (!service.answers) throw new Error("refused"); return { instance: service.instance }; } });
+  const started = owned.start();
+  children[0].finish(`${url}\n`);
+  await started;
+  const settle = () => new Promise((resolve) => setImmediate(resolve));
+  const renew = async (code = 0, line = "") => {
+    const before = children.length;
+    const done = owned.renew();
+    await settle();
+    if (children.length > before) {
+      children.at(-1).stderr.write(line);
+      children.at(-1).finish(code ? "" : `${url}\n`, code);
+    }
+    await done;
+    return children.length - before;
+  };
+  return { owned, service, children, taken, renew, settle };
+}
+
+test("an app hz doesn't know attaches again once for each process of the service, and keeps its connection", async () => {
+  const f = await renewable();
+  const connection = f.owned.currentConnection();
+  assert.equal(await f.renew(0, `${KEPT_BRIDGE}\n`), 1);
+  assert.equal(await f.renew(), 0, "the same process says the same");
+  f.service.answers = false;
+  assert.equal(await f.renew(), 0, "nobody answers while hz restarts");
+  Object.assign(f.service, { answers: true, instance: "after" });
+  assert.equal(await f.renew(), 1);
+  assert.equal(await f.renew(), 0);
+  assert.deepEqual(f.taken, [true, false, true]);
+  assert.equal(f.children[2].received, "3\nproven\n", "with a token of its own, and the mark");
+  assert.equal(f.owned.currentConnection(), connection);
+  assert.equal(f.owned.isRunning(), true);
+});
+
+test("an attach that fails for the bridge alone is tried again, but not for ever, and is no lost service", async () => {
+  const f = await renewable();
+  const tried = [];
+  for (let i = 0; i < 5; i++) tried.push(await f.renew(1));
+  assert.deepEqual(tried, [1, 1, 1, 0, 0]);
+  assert.equal(f.owned.isRunning(), true);
+  assert.equal(f.owned.exitResult(), null);
+  f.service.instance = "after";
+  assert.equal(await f.renew(1), 1);
+  assert.equal(await f.renew(), 1);
+  assert.equal(await f.renew(), 0);
+});
+
+test("whatever answers on hz's port, the app attaches six times a minute at most", async (t) => {
+  t.mock.timers.enable({ apis: ["Date"] });
+  const f = await renewable();
+  const another = async () => { f.service.instance += "+"; return f.renew(); };
+  let attached = 0;
+  for (let i = 0; i < 20; i++) attached += await another();
+  assert.equal(attached, 6);
+  t.mock.timers.tick(59_999);
+  assert.equal(await another(), 0);
+  t.mock.timers.tick(1);
+  assert.equal(await f.renew(), 1, "the process it had no room for is still new to it");
+});
+
+test("one attach at a time, and none before the first or after quitting", async () => {
+  const none = createOwnedCli({ spawn: () => assert.fail("not attached yet"), probe: async () => ({ instance: "before" }) });
+  await none.renew();
+  const f = await renewable();
+  const first = f.owned.renew();
+  await f.owned.renew();
+  await f.settle();
+  assert.equal(f.children.length, 2);
+  f.children[1].finish(`${url}\n`);
+  await first;
+  await f.owned.stop();
+  f.service.instance = "after";
+  assert.equal(await f.renew(), 0);
+});
+
 test("a background window skips probes and a failed probe for an old epoch cannot detach", async () => {
   const child = makeChild();
   let tick;
