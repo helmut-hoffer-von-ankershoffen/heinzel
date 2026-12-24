@@ -49,6 +49,8 @@ unmeasured = 30
 "tests/e2e/web_durable_composer_test.py" = 13
 # No run here has had it yet: half its macOS time, as most files here take.
 "tests/e2e/web_long_turn_test.py" = 27
+# No run here has had it yet: half its macOS time, as most files here take.
+"tests/e2e/web_may_read_test.py" = 12
 "tests/e2e/web_one_chat_test.py" = 9
 # 477 s measured, and 37 for test_after_typing_the_page_stands_where_it_stood_before, which was in none of those runs: 26 s
 # on a Mac of 18 cores, times 69 / 49, what the paired browser below takes here and there. Measure it with the next runs.
