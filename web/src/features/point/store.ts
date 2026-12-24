@@ -94,6 +94,16 @@ const subscribe = (listener: () => void) => {
 };
 export const usePoint = (): Point => useSyncExternalStore(subscribe, point);
 
+let offered = false;
+/** Whether pointing can start here now: said by its one host in the shell, asked by the pages of plugins. */
+export const pointOffered = (): boolean => offered;
+export const usePointOffered = (): boolean => useSyncExternalStore(subscribe, pointOffered);
+export function offerPointing(now: boolean): void {
+  if (offered === now) return;
+  offered = now;
+  for (const listener of listeners) listener();
+}
+
 /** Whether something is written that a new start would lose. */
 const written = (draft: Draft | null): boolean => !!draft && (draft.text.trim() !== "" || draft.marks.length > 0);
 

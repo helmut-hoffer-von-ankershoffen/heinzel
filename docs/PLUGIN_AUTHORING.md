@@ -145,6 +145,17 @@ The write still runs only after the person confirms it, whatever the dialog says
 view once the write is done. A plugin that sets `confirm`, `confirm_detail` or `show_command` needs the
 Heinzelmännchen release that added them, so require at least that version of `heinzel`.
 
+## Let people point at what should be different
+
+A page can offer this with a button of its own. `sdk.startPointing()` takes no argument and opens the picker of "Suggest
+a change", as the button in the footer does. It works only within a click of the person on your page; at any other time
+it does nothing. It is `undefined` while the preview `point_at_it` is off or no tracker takes suggestions, and on an
+older Heinzel. So read it each time you draw, and leave the button out without it:
+
+```javascript
+sdk.startPointing && h(sdk.Button, { onClick: () => sdk.startPointing?.() }, "Point at it");
+```
+
 ## Show the useful feature
 
 Use the [screenshot playbook](SCREENSHOT_PLAYBOOK.md) to plan real UI and CLI scenes with fictional data, review

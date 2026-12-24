@@ -1,13 +1,13 @@
 // The way in to "Suggest a change": whether it can be offered, its key, and the place where the picker loads on first
 // use. This is all of it that comes with the page.
 import { useQuery } from "@tanstack/react-query";
-import { lazy, Suspense, useCallback, useEffect, useRef } from "react";
+import { lazy, Suspense, useCallback, useEffect, useLayoutEffect, useRef } from "react";
 import { useSearchParams } from "react-router";
 import { api, unwrap } from "@/api/client";
 import { keys } from "@/api/keys";
-import { startPointing, usePoint } from "./store";
+import { offerPointing, startPointing, usePoint } from "./store";
 
-export { startPointing } from "./store";
+export { pointOffered, startPointing, usePointOffered } from "./store";
 
 const Point = lazy(() => import("./Point"));
 const Suggestions = lazy(() => import("./Suggestions"));
@@ -41,6 +41,10 @@ export function PointHost() {
       }),
     [setParams],
   );
+  useLayoutEffect(() => {
+    offerPointing(ready);
+    return () => offerPointing(false);
+  }, [ready]);
   useEffect(() => {
     if (!ready) return;
     const start = (event: KeyboardEvent) => {
