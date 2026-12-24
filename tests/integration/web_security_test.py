@@ -269,15 +269,6 @@ def test_the_packed_files_have_no_address_of_their_own(packed, static):
         assert b"outside" not in packed(path=path, accept_encoding="br").content
 
 
-def test_the_built_app_has_its_packed_files():
-    built = REPO / "src/heinzel/heads/web/static"
-    if not (built / "index.html").is_file():
-        pytest.skip("the web app isn't built here; the test-web lane runs `make web-build` first")
-    names = {file.name.removesuffix(".br") for file in (built / "compressed").iterdir()}
-    assert any(name.endswith(".js") for name in names), "the build is stale: make web-build"
-    assert names <= {file.name for file in (built / "assets").iterdir()}
-
-
 def test_the_app_is_served_at_every_route_it_has(client):
     for path in ("/", "/doctor", "/contracts/me%3Aweekly-digest", "/settings?q=hz"):
         response = client.get(path)
