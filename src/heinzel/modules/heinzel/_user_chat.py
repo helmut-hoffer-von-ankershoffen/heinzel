@@ -7,6 +7,7 @@ usage remains unpriced: tokens are recorded, with no dollar cost.
 """
 
 __lazy_modules__ = [
+    "heinzel.modules.heinzel._claude_verifier",
     "heinzel.modules.heinzel._connected_grants",
     "heinzel.modules.heinzel._connected_read_set_approvals",
     "heinzel.modules.heinzel._connected_read_set_reviews",
@@ -14,30 +15,31 @@ __lazy_modules__ = [
     "heinzel.modules.heinzel._left_turns",
     "heinzel.modules.heinzel._levels",
     "heinzel.modules.heinzel._models",
+    "heinzel.modules.heinzel._plugin_choice",
     "heinzel.modules.heinzel._scheduled_notifications",
     "heinzel.modules.heinzel._session_crud",
     "heinzel.modules.heinzel._session_models",
     "heinzel.modules.heinzel._subscription_slots",
     "heinzel.modules.heinzel._turn_activity",
     "heinzel.modules.heinzel._turn_at_rest",
+    "heinzel.modules.heinzel._turn_pace",
+    "heinzel.modules.heinzel._turn_progress",
+    "heinzel.modules.heinzel._turn_stop",
 ]
 
 import asyncio
 import shutil
 import time
 from collections.abc import Callable
-from dataclasses import dataclass, replace
+from dataclasses import replace
 from pathlib import Path
-from typing import TYPE_CHECKING, Literal, Protocol
+from typing import TYPE_CHECKING, Literal
 
 from heinzel import Config, CurrentUser, HeinzelError, Kernel, Notifications, UsageEntry
 from heinzel.kernel import (
     PRIVATE_WRITE,
-    AiModelsSource,
     CapabilitySettings,
-    Effort,
     Emit,
-    ModelOffer,
     RunnerSnapshot,
     RunnerSnapshotProvider,
     UsageCause,
@@ -45,14 +47,16 @@ from heinzel.kernel import (
 from heinzel.kernel import ProcessOutcome as Outcome
 from heinzel.kernel import run_bounded_process as run_bounded
 from heinzel.kernel.ai._agent_writes import caller_or_none
-from heinzel.kernel.ai._ai_models import PluginModelChoice, PluginModelError, build_model, choose, list_offers
+from heinzel.kernel.ai._ai_models import PluginModelChoice, build_model, choose, list_offers
+from heinzel.modules.heinzel._claude_verifier import ClaudeVerifier
 from heinzel.modules.heinzel._connected_grants import ConnectedReadGrants
 from heinzel.modules.heinzel._connected_read_set_approvals import ConnectedReadSetApprovals
 from heinzel.modules.heinzel._connected_read_set_reviews import ConnectedReadSetReviews
 from heinzel.modules.heinzel._connected_read_sets import ConnectedReadSets
 from heinzel.modules.heinzel._left_turns import leaving, tools_called
-from heinzel.modules.heinzel._levels import HeinzelIntelligence, LevelChoice, TurnLevel, declared_levels, resolve
+from heinzel.modules.heinzel._levels import HeinzelIntelligence, LevelChoice, declared_levels, resolve
 from heinzel.modules.heinzel._models import HeinzelSettings
+from heinzel.modules.heinzel._plugin_choice import PluginModels, PluginTurnChoice
 from heinzel.modules.heinzel._scheduled_notifications import ScheduledNotificationPolicy, ScheduledNotifications
 from heinzel.modules.heinzel._session_crud import SessionCrud
 from heinzel.modules.heinzel._session_models import (
@@ -62,18 +66,27 @@ from heinzel.modules.heinzel._session_models import (
 from heinzel.modules.heinzel._subscription_slots import SubscriptionSlots
 from heinzel.modules.heinzel._turn_activity import TurnActivityProjection, interactive_turn_id
 from heinzel.modules.heinzel._turn_at_rest import record_and_running
+from heinzel.modules.heinzel._turn_pace import SPARE_REQUESTS, TurnPace, chat_pace
+from heinzel.modules.heinzel._turn_progress import (
+    Titles,
+    UserTurnSteps,
+    step_teller,
+    steps_of_turn,
+    where_it_stands,
+)
+from heinzel.modules.heinzel._turn_stop import TurnWork, ask_to_stop, read_for_attempt
 from heinzel.modules.heinzel._user_chat_models import (
     UserChatAnswer,
     UserToolActivity,
     UserTurnResolution,
     UserTurnState,
+    UserTurnStop,
 )
 
 if TYPE_CHECKING:
     from pydantic_ai.capabilities import AbstractCapability
     from pydantic_ai.models import Model
 
-    from heinzel.modules.heinzel._claude_subscription_model import SubscriptionAdmission
     from heinzel.modules.heinzel._engine import TurnDeps
     from heinzel.modules.heinzel._plugin_turn import PluginTurnGuard
     from heinzel.modules.heinzel._self_chat_questions import QuestionRelay
@@ -81,9 +94,6 @@ if TYPE_CHECKING:
 _HEADS = frozenset({"cli", "api-bearer", "web-session", "web-device"})
 _ANSWERED = _HEADS | {"self-chat"}
 """Who a person's own turn comes from: a head, or the owner's answer in chat (ADR 0160); never the daemon."""
-# A turn that creates an agent reads and proposes its contract, identity, schedule and sources, then reports.
-_MAX_REQUESTS = 12
-MAX_TURN_SECONDS = 120
 _MAX_OUTPUT = 128 * 1024
 PLUGIN_TURN_TOKENS = 1_000_000
 """The most tokens one turn on a plugin's model may move, input and output, across its requests (ADR 0159)."""
@@ -91,91 +101,6 @@ NO_CHAT_ACCESS = "The selected AI access is not the supported Claude Code subscr
 """Why a turn can't start on an access that is neither Claude Code nor a plugin's models."""
 BUILD_TIMEOUT = 30.0
 """How long a plugin may take to build its model; building must not call it."""
-
-
-class PluginModels(Protocol):
-    """Where a plugin's `ai-models` adapters come from: the kernel, for hz's own trusted engine (ADR 0159)."""
-
-    def offers(self, access: str) -> bool:
-        """Whether the AI access option `access` is a plugin's `ai-models` adapter."""
-        ...
-
-    def source(self, access: str) -> AiModelsSource:
-        """That adapter, with its plugin's name and version."""
-        ...
-
-
-@dataclass(frozen=True, slots=True)
-class PluginTurnChoice:
-    """The plugin model a turn runs on: checked before the turn and again before each request."""
-
-    limits: HeinzelSettings
-    source: AiModelsSource
-    offer: ModelOffer
-    effort: Effort | None
-    setting: str | None = None
-    """`[ai.access] plugin_model` as configured, which the offer was chosen by; none for the first usable one."""
-    configured_effort: Effort | None = None
-    """`[ai.access] plugin_effort` as configured; `effort` is none for a model that takes no effort."""
-    session: str | None = None
-    """The Heinzel whose level chose the model; none for a turn without one, which `[ai.access]` chooses."""
-    intelligence: HeinzelIntelligence | None = None
-    """That Heinzel's level, provider and exact model as the turn started (ADR 0158)."""
-    level: TurnLevel | None = None
-    """What the turn records about its level."""
-
-    def held(self) -> tuple[object, ...]:
-        """What hz owns and checks before every request of a turn: never the plugin's list, which may change."""
-        held = (
-            self.source.name,
-            self.source.version,
-            self.setting,
-            self.configured_effort,
-            self.limits.subscription_budget_mode,
-        )
-        return held if self.intelligence is None else (*held, self.intelligence)
-
-    def terms(self) -> dict[str, object]:
-        """What binds an approved schedule or draft to this choice: access, plugin version, model, effort, budget."""
-        return {
-            "access": self.source.name,
-            "distribution": self.source.distribution,
-            "version": self.source.version,
-            "model": self.offer.id,
-            "effort": self.effort,
-            "budget_mode": self.limits.subscription_budget_mode,
-        }
-
-
-class _ClaudeVerifier:
-    """Continuity of the user's selected executable and documented no-native-tool invocation, not code attestation."""
-
-    def __init__(self, check: Callable[[], bool], path: Path, digest: str, policy: "SubscriptionAdmission") -> None:
-        self._check, self._path, self._digest, self._policy = check, path, digest, policy
-        self._release: str | None = None
-
-    def verify(
-        self, executable: Path, digest: str, version: str, flags: tuple[str, ...], policy: "SubscriptionAdmission"
-    ) -> bool:
-        from heinzel.kernel._claude_code import command_flags  # noqa: PLC0415 - model runtime only during an admitted turn
-        from heinzel.modules.heinzel._claude_subscription_model import (  # noqa: PLC0415 - model runtime only during an admitted turn
-            VERSION,
-            valid_version,
-        )
-
-        # Before launch the bridge names the contract; the observed release must stay the same for the whole turn
-        # (the digest is bound too).
-        if version != VERSION:
-            if not valid_version(version) or self._release not in {None, version}:
-                return False
-            self._release = version
-        return (
-            self._check()
-            and executable == self._path
-            and digest == self._digest
-            and flags == command_flags(policy.model)
-            and policy == self._policy
-        )
 
 
 def _person_watches() -> bool:
@@ -202,6 +127,7 @@ class UserChatService:
         usage: Callable[[UsageEntry], None] | None = None,
         emitter: Callable[[], Emit] | None = None,
         tools_kernel: Kernel | None = None,
+        ends: Callable[[], Callable[[], bool]] | None = None,
     ) -> None:
         self._crud, self.current, self._load, self.which, self._execute = crud, current, load, shutil.which, execute
         self._models = models
@@ -213,6 +139,9 @@ class UserChatService:
         self._playbook_kernel = playbook_kernel
         self._tools_kernel = tools_kernel
         """Gives a turn hz's tools, the browser and found MCP servers in-process (ADR 0162); None gives none."""
+        self._ends = ends
+        """Asked on the operation's thread: how a turn learns that the process it runs in is about to end."""
+        self.titles = Titles(tools_kernel)
         self.questions: QuestionRelay | None = None
         """Asks a turn's question in chat too, when the owner switched that on (ADR 0160); None asks nothing."""
 
@@ -366,7 +295,9 @@ class UserChatService:
         require_no_model_override(runner.model)
         return limits, runner
 
-    def _owner(self, session: str, request: str, *, allow_daemon_origin: bool = False) -> None:
+    def _owner(
+        self, session: str, request: str, *, allow_daemon_origin: bool = False, allow_chat_origin: bool = False
+    ) -> None:
         context = self.current.context()
         if (
             context.authentication not in _HEADS
@@ -381,6 +312,8 @@ class UserChatService:
         allowed_origins = _HEADS
         if allow_daemon_origin:
             allowed_origins = _ANSWERED | frozenset(["daemon"])
+        elif allow_chat_origin:
+            allowed_origins = _ANSWERED
         if (
             len(matches) != 1
             or matches[0].data.get("origin") not in allowed_origins
@@ -412,15 +345,21 @@ class UserChatService:
         Raises:
             HeinzelError: If user origin, configured access, bounds, or the stored turn cannot be verified.
         """
+        pace = self.pace()
         return await self.dispatch(
             session,
             request,
             lambda: self._owner(session, request),
-            _MAX_REQUESTS,
-            MAX_TURN_SECONDS,
+            pace.requests,
+            pace.seconds,
             user_proposals=True,
             attended=_person_watches(),
+            pace=pace,
         )
+
+    def pace(self) -> TurnPace:
+        """How long a person's own turn may work, read from the settings for every message."""
+        return chat_pace(self._load().settings(HeinzelSettings, "heinzel"))
 
     async def dispatch(  # noqa: PLR0913 - private dispatcher receives exact host policy
         self,
@@ -428,7 +367,7 @@ class UserChatService:
         request: str,
         verify: Callable[[], None],
         max_requests: int,
-        duration: int,
+        duration: float,
         *,
         user_proposals: bool,
         prepare: Callable[[], None] | None = None,
@@ -438,17 +377,19 @@ class UserChatService:
         notification_schedule: str | None = None,
         notification_binding: str | None = None,
         attended: bool = False,
+        pace: TurnPace | None = None,
     ) -> UserChatAnswer:
         """Run one accepted message of `session` as a turn; `attended` when the person sent it and watches.
 
+        With a `pace` the turn ends with an answer whatever stopped its work (`_long_turn.py`).
+
         Raises:
             HeinzelError: If the turn may not run, or a recorded state forbids running it again.
-            PluginModelError: If a plugin's model fails; before it answered, the turn is set aside.
         """
         started = time.monotonic()
         verify()
-        events = self._crud.repository.control_read(session).events
         turn = interactive_turn_id(request)
+        events = read_for_attempt(self._crud.repository, session, turn)
         prior = next((event for event in events if event.kind == "message.replied" and event.key == turn), None)
         if prior is not None:
             return UserChatAnswer(
@@ -465,11 +406,13 @@ class UserChatService:
         from heinzel.modules.heinzel._interactive_turn import InteractiveTurn  # noqa: PLC0415 - model execution only during a turn
 
         emit = self._emitter() if self._emitter is not None else None  # on the operation's thread, for its stream
+        ends = self._ends() if self._ends is not None else lambda: False
         plugin = await asyncio.to_thread(self.plugin_selected, session)
         hooks: list[AbstractCapability[TurnDeps]] = []
         limits = TurnLimits(requests=max_requests, total_tokens=None, output_tokens=None, timeout_seconds=duration)
         if plugin is None:
-            model, unchanged, binding = await self._claude_model(session, turn, verify, max_requests, duration)
+            admitted = max_requests if pace is None else max_requests + SPARE_REQUESTS
+            model, unchanged, binding = await self._claude_model(session, turn, verify, admitted, duration)
         else:
             cause: UsageCause = "chat" if user_proposals else "scheduled"
             model, unchanged, binding, hook = await self._plugin_model(plugin, verify, cause)
@@ -517,7 +460,7 @@ class UserChatService:
             started=started,
         )
         hooks.extend((diagnostics,) if diagnostics else ())
-        run = InteractiveTurn(self._crud).run(
+        message = await InteractiveTurn(self._crud).run(
             session,
             request,
             model,
@@ -532,44 +475,15 @@ class UserChatService:
             backend_binding=binding,
             capabilities=hooks,
             toolbox=toolbox,
+            pace=pace,
+            work=TurnWork(ends, step_teller(emit, self.titles, turn)),
         )
-        try:
-            message = await run
-        except PluginModelError as exc:
-            if exc.before_response:
-                await asyncio.to_thread(self._set_aside, session, request)
-            raise
         if self.questions is not None and any(
             e.kind == QUESTION_ASKED and e.key == f"question-{turn}"
             for e in self._crud.repository.control_read(session).events
         ):
             self.questions.asked(session, turn)
         return UserChatAnswer(session_id=session, request_id=request, message=message)
-
-    def _set_aside(self, session: str, request: str) -> None:
-        """A plugin's model failed before answering anything: no tool ran, so the turn is set aside, not uncertain.
-
-        The person sends the message again; nothing is retried behind their back. Only for a person's own turn: a
-        scheduled one stays as it is, for the schedule's own recovery.
-        """
-        context = self.current.context()
-        origin = context.authentication
-        repo = self._crud.repository
-        if origin not in _ANSWERED or context.principal.id != repo.principal_id:
-            return  # only the turn's own owner's request sets it aside
-        turn = interactive_turn_id(request)
-        with repo.control_writer(session) as writer:
-            events = repo.control_read(session).events
-            if any(e.kind in {"interactive.abandoned", "message.replied"} and e.key == turn for e in events):
-                return
-            if not any(e.kind == "message.accepted" and e.key == f"message-{request}" for e in events):
-                return
-            writer.append(
-                "interactive.abandoned",
-                key=turn,
-                turn=turn,
-                data={"message_id": request, "owner": repo.principal_id, "origin": origin},
-            )
 
     async def answer_from_chat(self, session: str, request: str) -> UserChatAnswer:
         """Run the turn for an answer the owner gave in chat, as if typed (ADR 0160); only the relay calls it.
@@ -592,10 +506,13 @@ class UserChatService:
                 msg = "This message has no chat answer origin"
                 raise HeinzelError(msg)
 
-        return await self.dispatch(session, request, verify, _MAX_REQUESTS, MAX_TURN_SECONDS, user_proposals=True)
+        pace = self.pace()
+        return await self.dispatch(
+            session, request, verify, pace.requests, pace.seconds, user_proposals=True, pace=pace
+        )
 
     async def _claude_model(
-        self, session: str, turn: str, verify: Callable[[], None], max_requests: int, duration: int
+        self, session: str, turn: str, verify: Callable[[], None], max_requests: int, duration: float
     ) -> "tuple[Model, Callable[[], bool], BackendBinding]":
         """The selected Claude Code subscription as the turn's model, with its continuity check.
 
@@ -631,14 +548,14 @@ class UserChatService:
             current, selected = self.selected()
             resolved = self.which(selected.claude_executable)
             return (
-                current == initial
+                current.subscription_budget_mode == initial.subscription_budget_mode  # no other setting is about access
                 and selected == runner
                 and resolved is not None
                 and Path(resolved).resolve() == executable
                 and self._intelligence(session) == intelligence  # a level or provider change ends the turn
             )
 
-        verifier = _ClaudeVerifier(unchanged, executable, digest, policy)
+        verifier = ClaudeVerifier(unchanged, executable, digest, policy)
         model = ClaudeSubscriptionModel(
             executable,
             policy,
@@ -753,13 +670,30 @@ class UserChatService:
                 msg = "This turn has an invalid start record"
                 raise HeinzelError(msg)
             status = "unresolved"
+        running = status == "unresolved" and running
         return UserTurnState(
             session_id=session,
             request_id=request,
             status=status,
-            running=status == "unresolved" and running,
+            running=running,
             tools=len(tools_called(events, turn)),
+            **(where_it_stands(events, turn, self.titles) if running else {}),
         )
+
+    def steps(self, session: str, turn: str) -> UserTurnSteps:
+        """Every step of one of this conversation's turns, in plain words; only its owner can read them."""
+        return steps_of_turn(self._crud.repository, session, turn, self.titles)
+
+    def stop(self, session: str, request: str) -> UserTurnStop:
+        """Ask the turn that answers `request` to end; it runs in any process and hears of it within a second.
+
+        Raises:
+            HeinzelError: If the caller is not the person who may write here, or the turn belongs to a schedule.
+        """
+        self._owner(session, request, allow_chat_origin=True)
+        origin = str(self.current.context().authentication)
+        stopping = ask_to_stop(self._crud.repository, session, request, origin)
+        return UserTurnStop(session_id=session, request_id=request, stopping=stopping)
 
     def abandon(
         self, session: str, request: str, *, expected_status: Literal["pending", "unresolved"] = "unresolved"

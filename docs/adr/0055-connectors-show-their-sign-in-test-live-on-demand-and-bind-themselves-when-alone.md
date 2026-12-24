@@ -62,10 +62,11 @@ one option is not a choice.
 - **Automatic binding** (amends ADR 0028): while `[capabilities]` doesn't set a
   capability, the only installed adapter that provides it serves it, shown as automatic. Several installed: the core's
   default serves if the capability has one, else nothing until the person picks. `mail` is never automatic
-  (`Capability.automatic`): reading a mailbox stays the person's explicit choice. `none` is a binding that serves
-  nothing, so a person can turn an automatic choice off; no adapter may take that name. A project `hz.toml` still
-  can't bind, and installing a plugin stays the person's own act, so where data goes is still their choice; `hz system
-  info` shows it as before.
+  (`Capability.automatic`): reading a mailbox stays the person's explicit choice. An adapter can say the same of itself
+  (`module.provides(..., automatic=False)`): it is offered, serves only once chosen, and is not counted, so installing
+  it takes nobody's connector away. `none` is a binding that serves nothing, so a person can turn an automatic choice
+  off; no adapter may take that name. A project `hz.toml` still can't bind, and installing a plugin stays the person's
+  own act, so where data goes is still their choice; `hz system info` shows it as before.
 - **Settings with known values carry them in their JSON Schema**: an `enum` (a `Literal`), or an `x-options` source
   the web head resolves (`adapters` of a capability, with `none`), so the web app's settings editor offers a choice
   and never a text field for them.

@@ -462,8 +462,9 @@ test-browser-deps: ## Install Chromium and WebKit; include Linux host libraries 
 
 # Core E2E lanes keep installed offline lifecycle and supervised cold starts apart from unrelated Git/frontend
 # builds. Every lane keeps the same per-OS workers and deadlines; the default still runs every case.
-# Browser files use shared helpers.
-E2E_SUPERVISED := tests/e2e/ui_service_test.py tests/e2e/ui_service_browser_test.py tests/e2e/offline_uninstall_test.py
+# Browser files use shared helpers. The daemon's own install page runs with the supervised ones: that session has room
+# on macOS (macos_sessions.toml), the four web sessions have hardly any left.
+E2E_SUPERVISED := tests/e2e/ui_service_test.py tests/e2e/ui_service_browser_test.py tests/e2e/offline_uninstall_test.py tests/e2e/daemon_install_ui_test.py
 E2E_WEB_CANDIDATES := $(sort $(shell grep -lE 'playwright|_browser_ready|_browser_result|_mounted|connector_bindings_test import|web_build' tests/e2e/*_test.py 2>/dev/null))
 E2E_WEB := $(filter-out $(E2E_SUPERVISED),$(E2E_WEB_CANDIDATES))
 E2E_WORKERS := $(if $(filter Darwin,$(shell uname -s)),2,3)
@@ -480,11 +481,11 @@ E2E_STEP_TIMEOUT := $(shell expr $(E2E_SESSION_TIMEOUT) + 60)
 # and each stays at or below 70% of its macOS session budget (macos_e2e_files.toml, from the 0.9.78 candidate's logs);
 # tests/unit/ci_e2e_lanes_test.py holds both. web-2 takes every file no other lane names, so a new browser file lands
 # there. web_ui_test.py is nearly half of all: web-1 runs it but for the tests that the other lanes name as nodes.
-E2E_WEB_1_FILES := tests/e2e/channel_choice_browser_test.py tests/e2e/doctor_notice_recovery_test.py tests/e2e/footer_panes_mobile_test.py tests/e2e/plugin_view_style_test.py tests/e2e/private_skill_mobile_test.py tests/e2e/read_set_approval_prototype_test.py tests/e2e/web_durable_composer_test.py tests/e2e/web_ui_test.py
+E2E_WEB_1_FILES := tests/e2e/channel_choice_browser_test.py tests/e2e/doctor_notice_recovery_test.py tests/e2e/footer_panes_mobile_test.py tests/e2e/plugin_view_style_test.py tests/e2e/private_skill_mobile_test.py tests/e2e/read_set_approval_prototype_test.py tests/e2e/sw_activation_bound_test.py tests/e2e/web_durable_composer_test.py tests/e2e/web_ui_test.py
 E2E_WEB_2_NODES := tests/e2e/web_ui_test.py::test_plugin_gallery_is_lazy_accessible_and_responsive_in_both_engines
 E2E_WEB_3_FILES := tests/e2e/chat_profile_color_test.py tests/e2e/chrome_cookie_import_test.py tests/e2e/connected_read_test.py tests/e2e/connector_bindings_test.py tests/e2e/from_claude_switch_test.py tests/e2e/source_suggestion_test.py tests/e2e/template_scheduled_test.py
 E2E_WEB_3_NODES := tests/e2e/web_ui_test.py::test_mobile_touch_viewports_keep_navigation_settings_and_chat_reachable
-E2E_WEB_4_FILES := tests/e2e/about_plugins_test.py tests/e2e/activity_doctor_test.py tests/e2e/ai_access_install_ownership_test.py tests/e2e/generic_agent_chat_test.py tests/e2e/onboarding_team_name_test.py tests/e2e/scheduled_connected_test.py tests/e2e/view_form_submit_test.py
+E2E_WEB_4_FILES := tests/e2e/activity_doctor_test.py tests/e2e/ai_access_install_ownership_test.py tests/e2e/generic_agent_chat_test.py tests/e2e/multi_documents_test.py tests/e2e/onboarding_team_name_test.py tests/e2e/scheduled_connected_test.py tests/e2e/view_form_submit_test.py
 E2E_WEB_4_NODES := tests/e2e/web_ui_test.py::test_a_paired_browser_reopens_signed_in_without_a_link_after_hz_ui_restarts
 E2E_WEB_1 := $(filter $(E2E_WEB_1_FILES),$(E2E_WEB))
 E2E_WEB_3 := $(filter $(E2E_WEB_3_FILES),$(E2E_WEB))

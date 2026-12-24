@@ -43,8 +43,8 @@ Chosen option: **capability contract, connector adapters, issues plugin**, becau
 tracker be the system of record, and gives every head and every agent the same board.
 
 - The kernel's `Tracker` capability gains write methods `create`, `claim`, `transition`, `note`, `attach` and `close`
-  (mode `write`); `Issue` gains `created_at`, `closed_at`, `reporter`, `released_in`, `released_at` and `attachments`.
-  Read-only operations never receive a write handle (ADR 0028).
+  (mode `write`); `Issue` gains `created_at`, `closed_at`, `reporter`, `released_in`, `released_at`, `attachments` and
+  `outcome` (what was done, or why not). Read-only operations never receive a write handle (ADR 0028).
 - An adapter is a plugin. The first is a Beads adapter that talks HTTP to the tracker's own loopback API with a bearer
   token; it imports no tracker code and reads no database file. Later adapters: git-backed cards, GitHub issues, Linear,
   Jira.

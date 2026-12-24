@@ -50,7 +50,9 @@ def _mounted_generic_agent_chat(make_kernel, tmp_path, monkeypatch, journey: Cha
     marker = tmp_path / "calls"
     executable.write_text(
         f"""#!{sys.executable}
-import json,sys
+import json,os,sys
+if sys.argv[1:] == ['auth','status','--json'] and os.path.exists({str(tmp_path / "signed-out")!r}):
+ print(json.dumps({{'loggedIn':False}})); raise SystemExit(1)
 {CLAUDE_PRELUDE}
 assert '--safe-mode' in sys.argv and '--restricted' in sys.argv and '--strict-mcp-config' in sys.argv
 assert sys.argv[sys.argv.index('--tools')+1] == '' and sys.argv[sys.argv.index('--allowed-tools')+1] == ''

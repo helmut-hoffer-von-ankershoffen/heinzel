@@ -13,6 +13,7 @@ SUPERVISED = {
     "tests/e2e/ui_service_test.py",
     "tests/e2e/ui_service_browser_test.py",
     "tests/e2e/offline_uninstall_test.py",
+    "tests/e2e/daemon_install_ui_test.py",
 }
 README = "tests/e2e/docs_test.py::test_readme_instructions"
 

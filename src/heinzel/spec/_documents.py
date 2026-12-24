@@ -56,6 +56,10 @@ class Issue(BaseModel):
         default=None, description="The first release that contains the change that closed it, e.g. `1.4.0`; none yet."
     )
     released_at: datetime | None = Field(default=None, description="When that release was published; none yet.")
+    outcome: str | None = Field(
+        default=None,
+        description="What was done, or why not, in a sentence for whoever asked for it; none if the tracker has none.",
+    )
     attachments: list[Attachment] = Field(
         default_factory=list[Attachment], description="Files attached to it, in the order they were added."
     )

@@ -120,7 +120,7 @@ export const settings = {
   "settings.other": "Other…",
   "settings.unlisted": "{value} (not offered)",
   "settings.otherName": "{what}: other",
-  "settings.onlyInstalled": "not set: {adapter} serves it, the only one installed",
+  "settings.onlyInstalled": "not set: {adapter} serves it until you choose",
   "settings.linkOverlap": "Links refused: two connectors claim the same host",
   "settings.projectFile.title": "A project's settings that don't count",
   "settings.projectFile.body":

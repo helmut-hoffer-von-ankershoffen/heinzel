@@ -848,6 +848,7 @@ $ hz heinzel [OPTIONS] COMMAND [ARGS]...
 * `calendar-heinzel-choose`: (expert) Choose which personal Heinzel...
 * `chat`: Durably queue a message for this Heinzel;...
 * `chat-turn-state`: Read the recorded turn state; unresolved...
+* `chat-turn-steps`: Show every step of one turn in plain...
 * `check`: (expert) Check contracts and list every...
 * `discover`: (expert) Find candidates for each...
 * `drafts`: List the drafts runs saved locally, newest...
@@ -882,6 +883,7 @@ $ hz heinzel [OPTIONS] COMMAND [ARGS]...
 * `skill-draft`: Read exact private skill draft files and...
 * `skill-drafts`: List private draft references without file...
 * `start-release-workflow`: Create a named Heinzel from one prompt,...
+* `stop-chat-turn`: Stop the answer that is being written;...
 * `tool-activity`: Show owner-private host-observed tool...
 * `wake`: Wake a Heinzelmännchen now: fetch its...
 
@@ -1052,6 +1054,27 @@ $ hz heinzel chat-turn-state [OPTIONS] {session_id} {request_id}
 
 * `session_id <str>`: [required]
 * `request_id <str>`: [required]
+
+**Options**:
+
+* `--format <text|json>`: Output format; defaults to the output_format setting (HZ_OUTPUT_FORMAT), which is text.
+* `--json`: Shorthand for --format json, for scripts and agents.
+* `--help`: Show this message and exit.
+
+### `hz heinzel chat-turn-steps`
+
+Show every step of one turn in plain words, without the arguments.
+
+**Usage**:
+
+```console
+$ hz heinzel chat-turn-steps [OPTIONS] {session_id} {turn_id}
+```
+
+**Arguments**:
+
+* `session_id <str>`: [required]
+* `turn_id <str>`: The turn, as its answer names it.  [required]
 
 **Options**:
 
@@ -1757,6 +1780,27 @@ $ hz heinzel start-release-workflow [OPTIONS] {request_id} {prompt}
 
 * `request_id <str>`: [required]
 * `prompt <str>`: The exact first chat message, including name and both supplied links.  [required]
+
+**Options**:
+
+* `--format <text|json>`: Output format; defaults to the output_format setting (HZ_OUTPUT_FORMAT), which is text.
+* `--json`: Shorthand for --format json, for scripts and agents.
+* `--help`: Show this message and exit.
+
+### `hz heinzel stop-chat-turn`
+
+Stop the answer that is being written; what it has done stays, a change that has begun is finished.
+
+**Usage**:
+
+```console
+$ hz heinzel stop-chat-turn [OPTIONS] {session_id} {request_id}
+```
+
+**Arguments**:
+
+* `session_id <str>`: [required]
+* `request_id <str>`: [required]
 
 **Options**:
 

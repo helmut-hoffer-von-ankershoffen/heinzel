@@ -645,8 +645,8 @@ function AdapterChoices(props: InstalledProps) {
   if (props.control.none !== undefined && !props.control.multiple) {
     options.unshift({ value: props.control.none, label: "None" });
   }
-  // Nothing configured, yet an adapter may serve it: hz binds the only installed one by itself (ADR 0055). Only then
-  // is it "the only one installed"; a core default may be one of several.
+  // Nothing configured, yet an adapter may serve it: hz binds the only one that need not be chosen by itself
+  // (ADR 0055). Others may be installed too, and a core default says so on its own.
   const capability = query.data?.capabilities?.find((found) => found.name === props.control.capability);
   const serving = capability?.how === "automatic" ? capability.bound : null;
   const selected = Array.isArray(props.value) ? props.value.map(String) : [];

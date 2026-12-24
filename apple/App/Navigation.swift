@@ -1160,9 +1160,9 @@ final class Navigation: NSObject, WKNavigationDelegate, WKUIDelegate, WKScriptMe
         guard acceptsMenuAction(in: workspace), request.claim() else { return }
         let action = request.action
         switch action {
-        case .about:
-            // Only the mounted About receiver cancels this event. An acknowledgment is the inverse of dispatchEvent's result.
-            workspace.evaluateJavaScript("!window.dispatchEvent(new CustomEvent('hz:menu', { detail: 'about', cancelable: true }))") { value, error in
+        case .about, .suggest:
+            // Only the mounted receiver cancels this event. An acknowledgment is the inverse of dispatchEvent's result.
+            workspace.evaluateJavaScript("!window.dispatchEvent(new CustomEvent('hz:menu', { detail: '\(action.rawValue)', cancelable: true }))") { value, error in
                 request.complete(value, error: error)
             }
         case .reload: workspace.reload()

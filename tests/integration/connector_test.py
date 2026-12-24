@@ -55,6 +55,27 @@ def test_list_reports_the_connector_and_doctor_never_runs_the_live_test(make_ker
     assert CALLS == []
 
 
+def test_a_connector_that_waits_to_be_chosen_is_offered_and_leaves_the_other_one_in_place(make_kernel):
+    board = Module("board", "Keeps documents beside something else, for tests.")
+    board.provides("documents", modes={"read"}, hosts=["board.invalid"], automatic=False)(Wiki)
+
+    def listed(**bindings: str) -> tuple[dict, dict]:
+        config = Config(files=(), data={"capabilities": bindings})
+        kernel = make_kernel(builtins=True, wiki=wiki(signed_in=True), board=board, config=config)
+        report = hz(kernel, "system.connector.list")[1]
+        documents = next(c for c in report["capabilities"] if c["capability"] == "documents")
+        return documents, {c["name"]: c for c in report["connectors"]}
+
+    documents, connectors = listed()
+    assert (documents["bound"], documents["how"]) == ("wiki", "automatic")
+    assert [candidate["adapter"] for candidate in documents["candidates"]] == ["board", "wiki"]
+    assert connectors["board"]["state"] == "not-bound"
+    assert connectors["board"]["bind"] == ["hz system config set capabilities.documents board"]
+    documents, connectors = listed(documents="board")
+    assert (documents["bound"], documents["how"]) == ("board", "configured")
+    assert connectors["wiki"]["state"] == "not-bound"
+
+
 def test_test_runs_the_live_check_and_a_none_binding_turns_it_off(make_kernel):
     CALLS.clear()
     kernel = make_kernel(builtins=True, wiki=wiki(signed_in=True))

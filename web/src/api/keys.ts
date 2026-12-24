@@ -36,6 +36,8 @@ export const keys = {
       show: (view: string, session: string, before: Part) =>
         ["heinzel", "captured-write-activity", view, session, before] as const,
     },
+    chatTurnSteps: (session: string, turn: Part, step?: Part) =>
+      ["heinzel", "chat-turn-steps", session, turn, step] as const,
     chatTurnState: (session: string, request: Part) => ["heinzel", "chat-turn-state", session, request] as const,
     connectedReadOptions: (session: string) => ["heinzel", "connected-read-options", session] as const,
     connectedReadReview: (session: string, request: Part) =>
@@ -176,7 +178,10 @@ export const keys = {
     widget: (id: string) => ["ui", "widgets", id] as const,
     widgets: ["ui", "widgets"],
   },
-  "view-data": (id: string) => ["view-data", id] as const,
+  "view-data": {
+    all: ["view-data"],
+    of: (id: string) => ["view-data", id] as const,
+  },
   web: {
     autoUpdate: ["web", "auto-update"],
     autoUpdateLog: ["web", "auto-update", "log"],

@@ -39,6 +39,18 @@ class Progress:
         """
         return _drop
 
+    def ending(self) -> Callable[[], bool]:
+        """A function that says whether the process is about to end, so long work can close what it has begun.
+
+        Call it on the thread that runs the operation, like `emitter`; the function it returns may be called from any
+        thread. Only a head that knows when it stops, the web server, ever answers yes.
+        """
+        return _never
+
+
+def _never() -> bool:
+    return False
+
 
 def _drop(kind: str, data: Mapping[str, object]) -> None:
     del kind, data

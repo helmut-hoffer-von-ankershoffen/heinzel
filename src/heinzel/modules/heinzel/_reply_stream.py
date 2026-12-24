@@ -74,6 +74,11 @@ class ReplyStream(AbstractCapability[TurnDeps]):
     _output: int | None = field(default=None, init=False)
     _sent: str = field(default="", init=False)
 
+    @property
+    def text(self) -> str:
+        """The reply as far as it was relayed: what the person has read so far."""
+        return self._sent
+
     async def on_event(self, ctx: RunContext[TurnDeps], *, event: AgentStreamEvent) -> None:
         """Follow the output tool call's arguments and relay the reply's new text."""
         del ctx  # The keyword names are fixed by Pydantic's public protocol.
