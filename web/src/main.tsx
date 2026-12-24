@@ -9,6 +9,7 @@ import { expireDrafts } from "@/lib/keptDrafts";
 import { focusPressedButtons } from "@/lib/pressFocus";
 import { captureInstallPrompt } from "@/pwa/install";
 import { registerServiceWorker } from "@/pwa/register";
+import { askEarly } from "@/splash/Splash";
 import { splash } from "@/splash/store";
 import "./index.css";
 // The offline page's retry (public/boot-retry.js), bundled here rather than as its own <script> in index.html: the
@@ -66,11 +67,13 @@ async function startApp() {
     .then(() => pairDevice())
     .finally(() => splash.send({ type: "paired" }));
   followSessions();
+  const hasToken = session !== null || deviceToken() !== null;
+  if (hasToken) askEarly();
   const root = document.getElementById("root");
   if (root) {
     createRoot(root).render(
       <StrictMode>
-        <App hasToken={session !== null || deviceToken() !== null} />
+        <App hasToken={hasToken} />
       </StrictMode>,
     );
   }
