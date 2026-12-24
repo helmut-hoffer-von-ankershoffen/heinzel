@@ -182,15 +182,11 @@ def test_the_signature_sees_the_interpreter_entry_points_and_path_files(tmp_path
     assert signature(prefix) != before
 
 
-@pytest.mark.parametrize(
-    ("polled", "verifies"),
-    [("polled_core_version", "installed_core_version"), ("polled_fingerprint", "startup_fingerprint")],
-)
-def test_the_installation_polls_without_verifying_every_time(tmp_path: Path, monkeypatch, polled, verifies):
+def test_the_installation_polls_without_verifying_every_time(tmp_path: Path, monkeypatch):
     installation = Installation(None, prefix=tool(tmp_path), uv="uv")  # pyright: ignore[reportArgumentType]
     asked = Asked()
-    monkeypatch.setattr(installation, verifies, asked)
-    assert {getattr(installation, polled)() for _ in range(10)} == {"1.0.0"}
+    monkeypatch.setattr(installation, "installed_core_version", asked)
+    assert {installation.polled_core_version() for _ in range(10)} == {"1.0.0"}
     assert asked.times == 1
 
 

@@ -70,13 +70,17 @@ function workspace({ width = 750, height = 286, page: content = 265, panel: tall
     search,
     scroll,
     rest,
-    /** The room changes, the browser cuts the position, and the field may be brought into view. */
-    room: (next: { width?: number; height?: number }, shown?: number) => {
+    /**
+     * The room changes, the browser cuts the position, and the field may be brought into view. `unseen`: that scroll
+     * is told before the new size is.
+     */
+    room: (next: { width?: number; height?: number }, shown?: number, unseen = false) => {
       width = next.width ?? width;
       height = next.height ?? height;
       top = cut(top);
-      resized();
+      if (!unseen) resized();
       scroll(shown ?? box.scrollTop);
+      if (unseen) resized();
       rest();
     },
     grow: (by: number) => {
@@ -205,6 +209,51 @@ it.each(["touchmove", "wheel"])("leaves the page to the person who moves it whil
   view.stop();
 });
 
+it("does not take the field's own way into view for the person's, whatever a finger touched just before", () => {
+  vi.spyOn(performance, "now").mockReturnValue(1000); // all of it within the same moment
+  const view = workspace({ height: 682, width: 402, page: 410, panel: 618 });
+  const drag = () => view.field.dispatchEvent(new Event("touchmove", { bubbles: true })); // in the chat's own list
+  view.scroll(594);
+  view.field.focus();
+  drag();
+  view.room({ height: 320 }, 398);
+  view.field.blur();
+  view.room({ height: 648 });
+  view.room({ height: 682 });
+  expect(view.box.scrollTop).toBe(594);
+  // The scroll may be told before the box's new size is, and it may come a frame before the box gets smaller.
+  for (const early of [false, true]) {
+    view.field.focus();
+    drag();
+    if (early) {
+      window.dispatchEvent(new Event("resize"));
+      view.scroll(606);
+    }
+    view.room({ height: 320 }, 398, !early);
+    view.field.blur();
+    view.room({ height: 648 });
+    view.room({ height: 682 });
+    expect(view.box.scrollTop).toBe(594);
+  }
+  view.stop();
+});
+
+it("knows when a scroll is over: then the page goes back to its place again", () => {
+  let now = 1000;
+  vi.spyOn(performance, "now").mockImplementation(() => now);
+  const view = workspace({ height: 682, width: 402, page: 410, panel: 618 });
+  view.field.focus();
+  view.room({ height: 320 }, 398);
+  view.box.firstElementChild?.dispatchEvent(new Event("touchmove", { bubbles: true }));
+  view.scroll(410); // to the chat, by hand, with the keyboard open
+  now += 250;
+  view.field.blur();
+  view.room({ height: 648 });
+  view.room({ height: 682 });
+  expect(view.box.scrollTop).toBe(618);
+  view.stop();
+});
+
 it("leaves the field in view while the keyboard is open, and when only its height changes", () => {
   const view = workspace({ page: 1000 });
   view.scroll(1000);
@@ -253,6 +302,21 @@ it("stays at the panel through a turn without a keyboard, and leaves any other p
   view.scroll(100);
   view.room({ height: 300 });
   expect(view.box.scrollTop).toBe(100);
+  view.stop();
+});
+
+it("leaves the page to a drag in the very frames in which the keyboard goes", () => {
+  const view = workspace({ height: 682, width: 402, page: 410, panel: 618 });
+  view.scroll(594);
+  view.field.focus();
+  view.room({ height: 320 }, 398);
+  view.field.blur();
+  view.room({ height: 648 });
+  window.dispatchEvent(new Event("resize")); // the last step begins: two frames in which nothing has settled
+  view.box.firstElementChild?.dispatchEvent(new Event("touchmove", { bubbles: true }));
+  view.scroll(500);
+  view.room({ height: 682 });
+  expect(view.box.scrollTop).toBe(500);
   view.stop();
 });
 

@@ -59,7 +59,6 @@ const NOT_CONVERTED: Record<string, { sites: number; reason: string }> = {
   "plugins/Views.tsx": { sites: 4, reason: "slice 3: plugins" },
   "sound/SoundEngine.tsx": { sites: 1, reason: "slice 3: sound" },
   "sound/queries.ts": { sites: 10, reason: "slice 3: sound" },
-  "splash/Splash.tsx": { sites: 1, reason: "slice 3: splash" },
 };
 
 const isTest = (path: string) => /\.test\.tsx?$/.test(path) || path.startsWith("test/");

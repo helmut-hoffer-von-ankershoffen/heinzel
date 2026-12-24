@@ -36,6 +36,7 @@ import { PluginUnpin } from "@/features/runtime/updates/PluginUnpin";
 import { updateStatusPoll } from "@/features/runtime/updates/statusQuery";
 import { UpdateLogs } from "@/features/runtime/updates/UpdateLogs";
 import { UpdatePlanDetails } from "@/features/runtime/updates/UpdatePlanDetails";
+import { updateLine, useUpdateLine } from "@/features/runtime/updates/updateLine";
 import { type Checked, describe, partSegments, whenText } from "@/features/runtime/updates/updateState";
 import { type Mode, target } from "@/features/runtime/updates/updateTarget";
 import { reloadHeld, saveOpenWork, workOnScreen } from "@/features/runtime/updates/work";
@@ -97,6 +98,7 @@ export function UpdateStatus() {
   const plan = planQuery.data;
   const watchDesktop = Boolean(plan?.enabled && localMacClient());
   const query = useQuery({ queryKey: ["web", "update-status"], ...updateStatusPoll(watchDesktop) });
+  useUpdateLine(query.refetch);
   const queryClient = useQueryClient();
   const operation = useOperationRun();
   const updateDialogOpen = operation.stage !== "idle" && operation.call.path === "/system/update";
@@ -149,7 +151,10 @@ export function UpdateStatus() {
       saveOpenWork();
       return updateDesktopApp(AbortSignal.timeout(15_000), automatic);
     },
-    onSuccess: () => console.info(JSON.stringify({ event: "web.update.desktop", outcome: "started" })),
+    onSuccess: () => {
+      updateLine.hurry();
+      console.info(JSON.stringify({ event: "web.update.desktop", outcome: "started" }));
+    },
     onError: () => console.info(JSON.stringify({ event: "web.update.desktop", outcome: "failed" })),
   });
   const { mutate: runDesktopUpdate, reset: forgetDesktopUpdate } = desktopUpdate;
@@ -215,6 +220,7 @@ export function UpdateStatus() {
     if (active.current) return;
     const controller = new AbortController();
     active.current = controller;
+    updateLine.hurry();
     setBusy(true);
     setProblem(null);
     setChanged(false);

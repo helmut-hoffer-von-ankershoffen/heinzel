@@ -47,6 +47,7 @@ PACKED_ENTRIES = 4096
 """How many asset answers are kept at most."""
 COMPRESSIBLE = ("application/json", "text/javascript", "text/css")
 ASSETS = "/plugin-assets/"
+GZIP = frozenset({"gzip", "x-gzip"})
 
 
 def view_sources(kernel: "HeadKernel") -> Callable[[], frozenset[str]]:
@@ -74,10 +75,11 @@ def view_sources(kernel: "HeadKernel") -> Callable[[], frozenset[str]]:
     return paths
 
 
-def _wants_gzip(accept: str) -> bool:
+def wants(accept: str, codings: frozenset[str]) -> bool:
+    """Whether an Accept-Encoding header names one of `codings` and does not refuse it (`;q=0`)."""
     for part in accept.split(","):
         coding, *params = (piece.strip().lower() for piece in part.split(";"))
-        if coding in {"gzip", "x-gzip"}:
+        if coding in codings:
             for param in params:
                 name, _, value = param.partition("=")
                 if name.strip() == "q":
@@ -186,7 +188,7 @@ class ViewCompression:
     async def _source(self, request: Headers, start: Message, body: bytes, send: Send) -> None:
         headers = MutableHeaders(scope=start)
         headers.add_vary_header("Accept-Encoding")  # Cache-Control stays the API's no-store: no ETag, no 304
-        if self._compressible(request, headers, body) and _wants_gzip(request.get("accept-encoding", "")):
+        if self._compressible(request, headers, body) and wants(request.get("accept-encoding", ""), GZIP):
             _, packed = await _off_loop(len(body), lambda: _pack(body, compress=True))
             if packed is not None:
                 headers["Content-Encoding"] = "gzip"
@@ -208,7 +210,7 @@ class ViewCompression:
             kept = await _off_loop(len(body), lambda: _pack(body, compress=compress))
             self._keep(key, kept)
         tag, packed = kept
-        zipped = packed is not None and _wants_gzip(request.get("accept-encoding", ""))
+        zipped = packed is not None and wants(request.get("accept-encoding", ""), GZIP)
         identity, gzipped = f'"{tag}"', f'"{tag}-gz"'
         sent = gzipped if zipped else identity
         if (matched := matched_etag(request.get("if-none-match", ""), [sent, identity, gzipped])) is not None:
