@@ -167,6 +167,17 @@ describe("the theme kept for the next start", () => {
       expect(reload).toHaveBeenCalledOnce(); // never in a circle
     });
 
+    it("starts nothing again while the kept theme cannot be deleted: it would never end", async () => {
+      const page = await import("./keptTheme");
+      const stuck = vi.spyOn(Storage.prototype, "removeItem").mockImplementation(() => {
+        throw new DOMException("blocked", "SecurityError");
+      });
+      const reload = vi.fn();
+      page.startWithoutKeptTheme(reload);
+      stuck.mockRestore();
+      expect(reload).not.toHaveBeenCalled();
+    });
+
     it("stays when hz had named the theme by then: the fault is another one", async () => {
       const page = await import("./keptTheme");
       page.keepTheme(kept);

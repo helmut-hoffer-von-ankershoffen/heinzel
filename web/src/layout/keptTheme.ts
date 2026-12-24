@@ -60,7 +60,7 @@ function parsed(stored: string): unknown {
 export function startWithoutKeptTheme(reload = () => window.location.reload()): void {
   if (answered || readKeptTheme() === null) return;
   keepTheme(undefined);
-  reload();
+  if (readKeptTheme() === null) reload(); // still there: the next start would break the same way, and the one after it
 }
 
 /** Keep `kept`, as hz named it, for the next start; undefined forgets it. Never throws: it is a convenience. */
