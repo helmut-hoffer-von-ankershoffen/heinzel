@@ -28,17 +28,21 @@ class DesktopUpdateSettled(BaseModel):
     macos: str | None = Field(default=None, description="This Mac's macOS, when that app needs a newer one.")
 
 
+def _file(home: Path) -> Path:
+    return home.resolve() / UPDATE_SETTLED  # a private file is never read through a link, and a home may be one
+
+
 def settle_desktop_update(home: Path, version: str, reason: str, *, macos: str | None = None) -> None:
     """Note that the app of `version` is not tried again by itself; on a full disk it is, and noted then."""
+    found = DesktopUpdateSettled(version=version, reason=reason, macos=macos)
     with suppress(OSError, HeinzelError):
-        found = DesktopUpdateSettled(version=version, reason=reason, macos=macos)
-        private_write(home / UPDATE_SETTLED, found.model_dump_json())
+        private_write(_file(home), found.model_dump_json())
 
 
 def desktop_update_settled(home: Path, version: str) -> DesktopUpdateSettled | None:
     """Why nothing tries the app of `version` by itself here; None for another version, or another macOS by now."""
     try:
-        found = DesktopUpdateSettled.model_validate_json(private_read(home / UPDATE_SETTLED))
+        found = DesktopUpdateSettled.model_validate_json(private_read(_file(home)))
     except (OSError, ValidationError, UnicodeDecodeError, HeinzelError):
         return None
     return found if found.version == version and found.macos in {None, platform.mac_ver()[0]} else None

@@ -67,7 +67,7 @@ class _Previous(BaseModel):
 
 
 def _config(home: Path | None) -> Path:
-    return (home or Path.home()) / ".config" / "heinzel"
+    return (home or Path.home()).resolve() / ".config" / "heinzel"  # a private file is never read through a link
 
 
 def _read(config: Path) -> _Previous | None:

@@ -187,6 +187,16 @@ def test_a_native_app_that_does_not_start_gives_way_to_the_electron_app(mac, mon
     assert not (mac.config / desktop._JOURNAL).exists()
 
 
+def test_a_home_behind_a_link_has_the_same_way_back(mac, monkeypatch, tmp_path_factory):
+    link = tmp_path_factory.mktemp("users") / "home"
+    link.symlink_to(mac.home)
+    monkeypatch.setenv("HOME", str(link))
+    mac.crashes = 0.0
+    code, said = hz_app("install", "--restart")
+    assert (code, mac.release, mac.open) == (1, OLD, True), said
+    assert desktop_update_settled(link, __version__) is not None
+
+
 def test_after_a_failed_start_only_a_person_or_the_next_version_tries_again(mac, monkeypatch):
     mac.crashes = 0.0
     assert hz_app("install", "--restart")[0] == 1
