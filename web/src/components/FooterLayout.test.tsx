@@ -197,7 +197,9 @@ describe("measured footer controls", () => {
     const daemon = vi.fn();
     const { container } = measuredFooter(
       150,
-      <button type="button" aria-label="Daemon" onClick={daemon} />,
+      <button type="button" aria-label="Daemon" onClick={daemon}>
+        <span className="sr-only">Daemon</span>
+      </button>,
       <button type="button" aria-label="Suggest" onClick={suggest}>
         <FooterWord>Suggest</FooterWord>
       </button>,
@@ -209,7 +211,7 @@ describe("measured footer controls", () => {
     expect(item.querySelector("[data-footer-word]")?.parentElement?.style.width).toBe("");
     fireEvent.click(more.getByText("Suggest"));
     expect(suggest).toHaveBeenCalledTimes(1);
-    fireEvent.click(more.getByText("Daemon"));
+    fireEvent.click(more.getByText("Daemon", { ignore: ".sr-only" }));
     expect(daemon).toHaveBeenCalledTimes(1);
     expect(container.querySelector("[data-footer-part='update'] button")).toBeNull();
   });

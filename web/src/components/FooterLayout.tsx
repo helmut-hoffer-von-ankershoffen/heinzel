@@ -3,6 +3,7 @@ import { Ellipsis } from "lucide-react";
 import {
   type ComponentPropsWithoutRef,
   createContext,
+  type MouseEvent as ReactMouseEvent,
   type ReactNode,
   useCallback,
   useContext,
@@ -296,8 +297,8 @@ export function FooterPart({
     content.current?.querySelector("button")?.getAttribute("aria-label") ??
     content.current?.querySelector("button")?.textContent ??
     id;
-  // An item with a word of its own needs no heading under More: icon and word are one row, pressed anywhere.
-  const worded = inOverflow && !!content.current?.querySelector("[data-footer-word]");
+  // Under More an item is one row, its name beside its icon, unless it shows that name itself.
+  const named = inOverflow && !shows(content.current, description);
   return (
     <>
       <div
@@ -315,22 +316,16 @@ export function FooterPart({
         )}
       />
       {createPortal(
+        // biome-ignore lint/a11y/noStaticElementInteractions: the item's own button is the control; its row only takes the press of a finger beside it
+        // biome-ignore lint/a11y/useKeyWithClickEvents: the keyboard reaches the item's own button
         <div
-          className={cn(
-            !inOverflow && "inline-flex",
-            inOverflow && "flex w-full rounded px-1",
-            inOverflow && !worded && "flex-col items-start gap-1 py-1",
-            worded &&
-              "relative min-h-8 items-center hover:bg-accent/60 pointer-coarse:min-h-11 [&_button]:static [&_button]:after:absolute [&_button]:after:inset-0",
-          )}
+          className={
+            inOverflow
+              ? "flex min-h-8 w-full items-center gap-2 rounded px-1 hover:bg-accent/60 pointer-coarse:min-h-11"
+              : "inline-flex"
+          }
+          onClick={inOverflow ? (event) => pressBeside(event, content.current) : undefined}
         >
-          {inOverflow && !worded && (
-            // biome-ignore lint/a11y/noStaticElementInteractions: the item's own button is the control; its name only takes the press of a finger that lands on it
-            // biome-ignore lint/a11y/useKeyWithClickEvents: the keyboard reaches the item's own button
-            <span className="w-full min-w-0 break-words text-xs" onClick={() => pressOnly(content.current)}>
-              {description}
-            </span>
-          )}
           <div
             ref={content}
             data-footer-content={id}
@@ -340,6 +335,7 @@ export function FooterPart({
               <FooterVisibility value={!concealed || inOverflow}>{children}</FooterVisibility>
             </InMore>
           </div>
+          {named && <span className="min-w-0 break-words text-ui-sm">{description}</span>}
         </div>,
         host,
       )}
@@ -347,8 +343,19 @@ export function FooterPart({
   );
 }
 
-/** Press an item's button when it has just one; with several (a player's) its name cannot say which. */
-function pressOnly(item: HTMLElement | null) {
+/** Whether an item says `name` for everyone to read; a text only for screen readers does not count. */
+function shows(item: HTMLElement | null, name: string): boolean {
+  return [...(item?.querySelectorAll<HTMLElement>("*") ?? [])].some(
+    (part) =>
+      !part.closest(".sr-only") &&
+      [...part.childNodes].some((node) => node.nodeType === Node.TEXT_NODE && node.textContent?.trim() === name),
+  );
+}
+
+/** A press in the row beside an item is one on the item's button when it has just one; with several (a player's) the
+ *  row cannot say which. An open pane is drawn elsewhere, so what is pressed in there is none of the row's. */
+function pressBeside({ target, currentTarget }: ReactMouseEvent<HTMLElement>, item: HTMLElement | null) {
+  if (!(target instanceof Node) || !currentTarget.contains(target) || item?.contains(target)) return;
   const [button, another] = item?.querySelectorAll<HTMLElement>("button, a[href]") ?? [];
   if (!another) button?.click();
 }

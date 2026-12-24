@@ -9,7 +9,7 @@ import { useChangelog, useInfo, useReleased } from "@/api/queries";
 import { eventLink, useMeetings } from "@/calendar/meetings";
 import { NATIVE_FOOTER, StatusItems, useShown } from "@/components/Contributions";
 import { FooterItem } from "@/components/FooterItem";
-import { FooterLayout, FooterMore, FooterPart, FooterWord } from "@/components/FooterLayout";
+import { FooterLayout, FooterMore, FooterPart, FooterWord, useOpenFooterOverflow } from "@/components/FooterLayout";
 import { HeinzelSwarm } from "@/components/HeinzelSwarm";
 import { PaneAction } from "@/components/PaneActions";
 import { Prose } from "@/components/Prose";
@@ -207,6 +207,28 @@ function MeetingItem({ now, onOpen, panelOpen }: Readonly<{ now: Date; onOpen: (
   );
 }
 
+function SuggestItem() {
+  const openMore = useOpenFooterOverflow();
+  return (
+    <Button
+      variant="ghost"
+      size="icon"
+      className="h-6 w-auto min-w-6 gap-0 px-1 text-muted-foreground hover:text-foreground"
+      aria-label={t("point.start")}
+      title={`${t("point.start")} (${POINT_KEY})`}
+      aria-keyshortcuts={POINT_KEYSHORTCUTS}
+      {...POINT_WARM}
+      onClick={() => {
+        openMore?.(false); // it would lie over the page that is pointed at
+        requestMenuAction("suggest");
+      }}
+    >
+      <MousePointerClick aria-hidden />
+      <FooterWord>{t("point.start")}</FooterWord>
+    </Button>
+  );
+}
+
 export function StatusBar({
   onOpenCalendar = () => {},
   calendarOpen = false,
@@ -276,19 +298,7 @@ export function StatusBar({
           {suggest && (
             // The least of the items: where the bar is narrow it is the first to stand under More.
             <FooterPart id="@suggest" priority={1} label={t("point.start")}>
-              <Button
-                variant="ghost"
-                size="icon"
-                className="h-6 w-auto min-w-6 gap-0 px-1 text-muted-foreground hover:text-foreground"
-                aria-label={t("point.start")}
-                title={`${t("point.start")} (${POINT_KEY})`}
-                aria-keyshortcuts={POINT_KEYSHORTCUTS}
-                {...POINT_WARM}
-                onClick={() => requestMenuAction("suggest")}
-              >
-                <MousePointerClick aria-hidden />
-                <FooterWord>{t("point.start")}</FooterWord>
-              </Button>
+              <SuggestItem />
             </FooterPart>
           )}
           <FooterMore />
