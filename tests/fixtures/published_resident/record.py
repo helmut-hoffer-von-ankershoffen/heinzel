@@ -6,6 +6,7 @@ script runs inside a published interpreter, standard library only, with its own 
 
     resident MODULE NAME...        a module in memory after the CLI boot, with its runtime names
     define MODULE CLASS...         the classes a resident module defines itself (`__module__` is the module)
+    takes METHOD ARGUMENT,...      what a method of `heinzel.Module` can be called with; `Module` itself for a new one
     lazy IMPORTER TARGET NAME,...  an import the published code makes inside a function, or a module-level
                                    PEP 810 lazy import (`__lazy_modules__`) still unresolved after the boot
                                    (ADR 0174), so after a swap
@@ -23,6 +24,7 @@ Stored compressed: the names are a published version's own, and text scans of th
 
 import ast
 import contextlib
+import inspect
 import io
 import os
 import sys
@@ -85,6 +87,15 @@ def _defined_class(module: object, name: str) -> bool:
     return isinstance(value, type) and value.__module__ == getattr(module, "__name__", None)
 
 
+def _takes() -> Iterator[str]:
+    from heinzel import Module
+
+    methods = {name: vars(kind)[name] for kind in reversed(Module.__mro__) for name in vars(kind) if name[0] != "_"}
+    for name, method in sorted(({"Module": Module} | methods).items()):
+        if callable(method):
+            yield f"takes {name} {','.join(p for p in inspect.signature(method).parameters if p != 'self')}".rstrip()
+
+
 def _serve_a_window(then: Callable[[], None]) -> None:
     """Start `hz ui serve` here, open its page as a window does, then record and end the process."""
     printed = io.StringIO()
@@ -130,6 +141,7 @@ def _record() -> None:
         classes = [n for n in names if _defined_class(sys.modules[name], n)]
         if classes:
             lines.append(" ".join(["define", name, *classes]))
+    lines += _takes()
     root = Path(heinzel.__file__).parent.parent
     for path in sorted((root / "heinzel").rglob("*.py")):
         parts = list(path.relative_to(root).with_suffix("").parts)

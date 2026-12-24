@@ -9,7 +9,8 @@ Preview, off until the feature `point_at_it` is switched on (ADR 0115).
 __lazy_modules__ = ["heinzel.modules.suggest._service"]
 
 from datetime import UTC, datetime
-from typing import Annotated
+from inspect import signature
+from typing import Annotated, TypedDict
 
 from pydantic import Field, JsonValue
 from rich.console import RenderableType
@@ -56,6 +57,15 @@ module = Module("suggest", "Suggest a change to Heinzel: it becomes an issue in 
 module.settings(SuggestSettings)
 
 
+class _Preview(TypedDict, total=False):
+    health_feature: str
+
+
+# A computer without a tracker is no Doctor finding: the app then offers no "Suggest a change". An hz from before
+# 0.9.72 that updates itself loads this new file while its own `operation`, still in memory, lacks the argument.
+PREVIEW: _Preview = {"health_feature": FEATURE} if "health_feature" in signature(module.operation).parameters else {}
+
+
 def _suggestions(settings: Settings) -> Suggestions:
     return Suggestions(settings.state_dir)
 
@@ -89,8 +99,7 @@ def ready(view: CapabilityView) -> Readiness:
     heads={"cli", "web"},
     agents="never",
     requires=["tracker:write"],
-    # A computer without a tracker is no Doctor finding: the app then offers no "Suggest a change".
-    health_feature=FEATURE,
+    **PREVIEW,
     request_body_limit=BODY_LIMIT,
 )
 def send(  # noqa: PLR0913, PLR0917 - the injected lets, then what the person sends
@@ -149,7 +158,7 @@ def send(  # noqa: PLR0913, PLR0917 - the injected lets, then what the person se
     heads={"cli", "web"},
     requires=["tracker:read"],
     optional=True,
-    health_feature=FEATURE,
+    **PREVIEW,
     render=render_list,
 )
 def list_(tracker: Tracker, view: CapabilityView, suggestions: Suggestions) -> SuggestionList:
@@ -166,9 +175,7 @@ def list_(tracker: Tracker, view: CapabilityView, suggestions: Suggestions) -> S
         return listed(book, problem=one_line(str(exc)))
 
 
-@module.operation(
-    name="look", private=True, heads=set(), requires=["tracker:read"], optional=True, health_feature=FEATURE
-)
+@module.operation(name="look", private=True, heads=set(), requires=["tracker:read"], optional=True, **PREVIEW)
 def look_now(tracker: Tracker, suggestions: Suggestions) -> list[Kept]:
     """How your suggestions stand in your tracker now, for the background job."""
     return look(tracker, suggestions.read(), datetime.now(UTC))
