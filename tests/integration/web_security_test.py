@@ -253,6 +253,14 @@ def test_a_part_is_always_a_part_of_the_plain_file(packed):
     assert (whole.status_code, whole.content) == (200, PLAIN)
 
 
+@pytest.mark.parametrize("name", ["a%00b.js", "%00", *("a" * length + ".js" for length in (247, 250, 252, 253, 300))])
+@pytest.mark.parametrize("signed_in", [True, False])
+@pytest.mark.parametrize("accept", ["br", "identity"])
+def test_a_name_no_file_can_have_is_not_found_for_everybody(packed, name, signed_in, accept):
+    headers = AUTH if signed_in else {}
+    assert packed(path=f"/assets/{name}", accept_encoding=accept, **headers).status_code == 404
+
+
 def test_the_packed_files_have_no_address_of_their_own(packed, static):
     assert PACKED not in packed(path="/compressed/app-5678.js.br").content  # a route of the app, so its page
     assert packed(path="/assets/app-5678.js.br").status_code == 404

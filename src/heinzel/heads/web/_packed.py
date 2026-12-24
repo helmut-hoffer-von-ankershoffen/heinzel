@@ -7,7 +7,7 @@ so their length tells nobody anything (BREACH). `/api/frontend` still names and 
 unpacks before the page checks what it got.
 """
 
-from mimetypes import guess_type
+from http import HTTPStatus
 from pathlib import Path
 
 import anyio.to_thread
@@ -34,15 +34,20 @@ class PackedFiles(StaticFiles):
 
     async def get_response(self, path: str, scope: Scope) -> Response:
         """Answer one request; each form has an ETag of its own, and `Vary` keeps a cache from mixing them up."""
-        request = Headers(scope=scope)
-        accepts = wants(request.get("accept-encoding", ""), BROTLI)
-        # A part (`Range`) is a part of the plain file: what a client holds of one form is no start of the other.
-        if accepts and "range" not in request and scope["method"] in ("GET", "HEAD"):
-            file, info = await anyio.to_thread.run_sync(self._packed.lookup_path, path + SUFFIX)
-            if info is not None:
-                headers = {"Content-Encoding": "br", "Vary": "Accept-Encoding", "Accept-Ranges": "none"}
-                packed = FileResponse(file, headers=headers, media_type=guess_type(path)[0], stat_result=info)
-                return NotModifiedResponse(packed.headers) if self.is_not_modified(packed.headers, request) else packed
+        # The plain file first: it settles what is no file at all (a name with a null byte, one that is too long).
         plain = await super().get_response(path, scope)
         plain.headers.add_vary_header("Accept-Encoding")
-        return plain
+        request = Headers(scope=scope)
+        # A part (`Range`) is a part of the plain file: what a client holds of one form is no start of the other.
+        if (
+            plain.status_code != HTTPStatus.OK
+            or "range" in request
+            or not wants(request.get("accept-encoding", ""), BROTLI)
+        ):
+            return plain
+        file, info = await anyio.to_thread.run_sync(self._packed.lookup_path, path + SUFFIX)
+        if info is None:
+            return plain
+        headers = {"Content-Encoding": "br", "Vary": "Accept-Encoding", "Accept-Ranges": "none"}
+        packed = FileResponse(file, headers=headers, media_type=plain.media_type, stat_result=info)
+        return NotModifiedResponse(packed.headers) if self.is_not_modified(packed.headers, request) else packed
