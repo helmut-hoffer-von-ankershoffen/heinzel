@@ -15,6 +15,7 @@ from heinzel.modules.system.daemon import _schedule as schedule
 from heinzel.modules.system.daemon._scheduler import (
     ADMIT_RETRY,
     BACKOFF_MAX,
+    DRAIN_SECONDS,
     EXIT_INACTIVE,
     LOOK_FIRST,
     LOOK_MAX,
@@ -60,6 +61,7 @@ class FakeChild:
         self.code: int | None = None
         self.memory: float | None = 40.0
         self.cpu: float | None = 0.0
+        self.waited: float | None = None
         self.said: bytes | None = None
         self.killed = False
         self.terminated = False
@@ -79,6 +81,9 @@ class FakeChild:
 
     def known_mb(self) -> float:
         return self.memory or 0.0
+
+    def waited_seconds(self) -> float | None:
+        return self.waited
 
     def cpu_seconds(self) -> float | None:
         return self.cpu
@@ -325,6 +330,8 @@ class Runs:
 
 HANGS, SLOW, CRASH, WORKS = (9999, 0), (120, 124), (1, 1), (10, 0)
 """Killed by the supervisor, ended by its own time limit (EXIT_TIMED_OUT), crashed, fine."""
+STOPPED = 0.8
+"""The hours after which five runs of `OFTEN` that all took too long have stopped it: it waits longer after each."""
 
 
 @pytest.fixture
@@ -358,10 +365,10 @@ def play(clocks, tmp_path):
 def test_a_job_that_a_busy_machine_stopped_runs_again_once_a_trial_finishes_in_time(play, slow):
     """However the time limit ended the runs; the child's own limit is 30 s shorter, so that is the usual way."""
     game = play(*[slow] * 6, WORKS)
-    status = game.hours(0.5)
+    status = game.hours(STOPPED)
     assert (status.quarantined, len(game.runs.started)) == (True, 5)
     stopped = game.state.last_end
-    game.hours(2)
+    game.hours(2.2)
     first, second = game.runs.started[5][0], game.runs.started[6][0]
     assert timedelta(hours=1) <= first - stopped < timedelta(hours=1, minutes=5)
     assert first + timedelta(hours=1) < second < first + timedelta(hours=1, minutes=8)  # still slow, then it worked
@@ -397,7 +404,7 @@ def test_one_crash_in_the_row_that_stopped_a_job_means_no_trial(play, outcomes):
 
 def test_a_run_too_large_ends_the_trials(play):
     game = play(HANGS)
-    game.hours(0.6)
+    game.hours(STOPPED)
     while len(game.runs.started) == 5:
         game.hours(1 / 60)
     game.runs.started[-1][2].memory = 900.0
@@ -436,7 +443,7 @@ def test_a_trial_is_one_run_also_for_a_job_that_makes_up_for_every_slot(play, sl
 
 def test_a_trial_and_the_time_of_the_next_one_are_told(play):
     game = play(HANGS)
-    status = game.hours(0.6)
+    status = game.hours(STOPPED)
     assert status.quarantined
     assert (status.trial, status.next) == (False, game.state.last_end + TRIAL_AFTER)
     rare = play(HANGS, task=replace(OFTEN, id="example:rare", schedule="0 */3 * * *"))
@@ -451,14 +458,14 @@ def test_a_trial_and_the_time_of_the_next_one_are_told(play):
 
 def test_a_clock_that_was_ahead_holds_no_trial_back(play, clocks):
     game = play(*[HANGS] * 5, WORKS)
-    game.hours(0.6)
+    game.hours(STOPPED)
     game.state.last_end = clocks.now + timedelta(days=30)
     assert game.hours(0.2).quarantined is False
 
 
 def test_a_trial_that_waits_for_admission_does_not_spin(play):
     game = play(HANGS)
-    game.hours(0.6)
+    game.hours(STOPPED)
     game.scheduler.admit = lambda: False
     game.hours(1.1)
     assert game.scheduler.queue[OFTEN.id]
@@ -735,11 +742,121 @@ def test_resident_children_never_hold_the_tick_lock(make, clocks, spawner):
     assert calls == []
 
 
+RESIDENT = Task(id="org:resident", trigger="resident")
+
+
 def test_a_paused_scheduler_starts_nothing(make, spawner):
-    scheduler = make(Task(id="org:resident", trigger="resident"))
+    scheduler = make(RESIDENT)
     scheduler.paused = True
     scheduler.step()
     assert spawner.started == []
+
+
+def test_a_pause_ends_the_resident_job_and_lets_any_other_run_finish(make, clocks, spawner):
+    """A resident job, such as the meeting reminders, never ends on its own: it went on through a pause."""
+    scheduler = make(RESIDENT, MINUTELY)
+    scheduler.step()
+    clocks.advance(60)
+    scheduler.step()
+    [resident], [other] = spawner.live("org:resident"), spawner.live(MINUTELY.id)
+    scheduler.paused = True
+    scheduler.step()
+    assert (resident.terminated, other.terminated) == (True, False)
+
+    resident.terminated = False
+    scheduler.step()
+    assert not resident.terminated  # asked once
+
+    spawner.finish("org:resident", -signal.SIGTERM)
+    spawner.finish(MINUTELY.id)
+    count = len(spawner.started)
+    for _ in range(20):
+        clocks.advance(60)
+        scheduler.step()
+    assert len(spawner.started) == count
+    assert [(status.running, status.overdue, status.failing) for status in scheduler.snapshot()] == [
+        (0, False, False)
+    ] * 2
+
+
+def test_after_a_pause_each_job_starts_once(make, clocks, spawner):
+    scheduler = make(RESIDENT, MINUTELY)
+    scheduler.step()
+    scheduler.paused = True
+    scheduler.step()
+    spawner.finish("org:resident", -signal.SIGTERM)
+    clocks.advance(3600)
+    scheduler.step()
+    before = len(spawner.started)
+    scheduler.paused = False
+    scheduler.step()
+    assert sorted(spawner.ids()[before:]) == sorted([RESIDENT.id, MINUTELY.id])  # not one for each missed minute
+
+
+def test_a_resident_job_that_ignores_the_pause_is_killed(make, clocks, spawner):
+    scheduler = make(RESIDENT)
+    scheduler.step()
+    [child] = spawner.live()
+    scheduler.paused = True
+    assert scheduler.step() <= DRAIN_SECONDS
+    clocks.advance(DRAIN_SECONDS - 1)
+    scheduler.step()
+    assert not child.killed
+    clocks.advance(1)
+    scheduler.step()
+    assert child.killed
+    state = scheduler.states[RESIDENT.id]
+    assert (state.failures, state.last_exit, scheduler.running[RESIDENT.id]) == (0, -signal.SIGKILL, [])
+
+
+def test_a_resume_waits_for_the_end_of_the_run_the_pause_stopped(make, clocks, spawner):
+    scheduler = make(RESIDENT)
+    scheduler.step()
+    scheduler.paused = True
+    scheduler.step()
+    scheduler.paused = False
+    clocks.advance(1)
+    scheduler.step()
+    assert len(spawner.started) == 1  # never two of it at once
+    spawner.finish(code=-signal.SIGTERM)
+    scheduler.step()
+    assert len(spawner.live()) == 1
+
+
+def test_pauses_never_count_as_failures_of_a_resident_job(make, clocks, spawner):
+    scheduler = make(RESIDENT)
+    for _ in range(QUARANTINE_AFTER + 2):
+        scheduler.paused = False
+        scheduler.step()
+        assert len(spawner.live()) == 1
+        scheduler.paused = True
+        scheduler.step()
+        spawner.finish(code=-signal.SIGTERM)
+        scheduler.step()
+    state = scheduler.states[RESIDENT.id]
+    assert (state.failures, state.quarantined, state.backoff_until) == (0, None, None)
+
+
+def test_a_resident_job_that_crashes_as_the_pause_ends_it_still_counts(make, spawner):
+    scheduler = make(RESIDENT)
+    scheduler.step()
+    scheduler.paused = True
+    scheduler.step()
+    spawner.finish(code=3)
+    scheduler.step()
+    assert scheduler.states[RESIDENT.id].last_error == "exited with 3"
+
+
+def test_what_waits_for_the_resume_is_not_overdue(make, clocks, spawner):
+    scheduler = make(RESIDENT, MINUTELY, max_children=1)
+    scheduler.step()
+    clocks.advance(60)
+    scheduler.step()  # the minutely job waits for the one place there is
+    scheduler.paused = True
+    for _ in range(10):
+        clocks.advance(60)
+        scheduler.step()
+        assert [status.overdue for status in scheduler.snapshot()] == [False, False]
 
 
 def test_a_wake_from_sleep_is_noticed_and_catch_up_latest_runs_once(make, clocks, spawner):

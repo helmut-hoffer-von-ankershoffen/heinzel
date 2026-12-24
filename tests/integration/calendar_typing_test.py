@@ -9,7 +9,7 @@ import pytest
 
 from heinzel.testing import scaled
 
-pytestmark = pytest.mark.unit
+pytestmark = pytest.mark.integration
 
 SNIPPET = """
 from datetime import UTC, datetime

@@ -19,6 +19,8 @@ from heinzel.modules.system.daemon._models import DaemonStatus, JobInfo
 DUE = timedelta(minutes=2)
 """A job this long past its slot without a run counts: one start takes seconds, and minutes only under a heavy load."""
 RESTART = "hz system daemon restart"
+WAITS = "no job starts and no reminder comes until you resume it"
+"""What a pause means, for the doctor and the status bar."""
 
 
 @dataclass(frozen=True, slots=True)

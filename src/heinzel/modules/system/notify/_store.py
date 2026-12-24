@@ -267,7 +267,7 @@ class Store:
         self.path = directory / "notices.json"
         self._viewer = directory / "viewer.json"
         self._lock = directory / "notices.lock"
-        self._native = directory / "native.json"
+        self.native_path = directory / "native.json"
         self._looked = directory / "looked.json"
         self._durable = directory / "durable-notices"
         self._expiring = directory / "expiring-notices"
@@ -583,7 +583,7 @@ class Store:
     def native_result(self, now: datetime, problem: str | None) -> None:
         """Remember how the last native pop-up went: None when it was shown, else why not."""
         try:
-            _write_private(self._native, json.dumps({"at": now.isoformat(), "problem": problem}) + "\n")
+            _write_private(self.native_path, json.dumps({"at": now.isoformat(), "problem": problem}) + "\n")
         except OSError:
             log_event(
                 _EVENTS,
@@ -591,16 +591,28 @@ class Store:
                 level=logging.WARNING,
                 exc_info=True,
                 marker="native",
-                path=str(self._native),
+                path=str(self.native_path),
             )
 
     def native_problem(self) -> str | None:
         """Why the last native pop-up failed; None if it was shown or none was tried."""
         try:
-            problem = json.loads(self._native.read_text(encoding="utf-8")).get("problem")
+            problem = json.loads(self.native_path.read_text(encoding="utf-8")).get("problem")
         except (OSError, ValueError, AttributeError):
             return None
         return problem if isinstance(problem, str) else None
+
+    def native_refused_at(self) -> datetime | None:
+        """When the last native pop-up was refused; None if it was shown, none was tried or the time is unreadable.
+
+        A notifier that only took too long, as on a very busy computer, refused nothing.
+        """
+        if (problem := self.native_problem()) is None or "timed out" in problem:
+            return None
+        with contextlib.suppress(OSError, ValueError, AttributeError, TypeError):
+            at = datetime.fromisoformat(json.loads(self.native_path.read_text(encoding="utf-8")).get("at"))
+            return at if at.tzinfo is not None else None
+        return None
 
     @contextmanager
     def _locked(self) -> Generator[None]:

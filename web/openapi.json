@@ -7417,7 +7417,7 @@
             "type": "boolean"
           },
           "paused": {
-            "description": "Whether ticks are paused with `hz system daemon pause`.",
+            "description": "Whether `hz system daemon pause` holds every job.",
             "title": "Paused",
             "type": "boolean"
           },
@@ -37119,7 +37119,7 @@
     },
     "/system/daemon/pause": {
       "post": {
-        "description": "Pause the daemon: ticks run no job until resumed.",
+        "description": "Pause the daemon: no job starts and no meeting reminder comes until resumed.",
         "operationId": "system_daemon_pause",
         "responses": {
           "200": {
@@ -37133,7 +37133,7 @@
             "description": "Successful Response"
           }
         },
-        "summary": "Pause the daemon: ticks run no job until resumed.",
+        "summary": "Pause the daemon: no job starts and no meeting reminder comes until resumed.",
         "tags": [
           "system"
         ]

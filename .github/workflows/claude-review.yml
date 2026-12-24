@@ -55,7 +55,7 @@ jobs:
           ENABLED: ${{ vars.CLAUDE_REVIEW }}
           CHANGED_FILES: ${{ github.event.pull_request.changed_files }}
         run: |
-          gate_paths='^(\.github/(workflows/|actions/|AGENTS\.md$|CODEOWNERS$|dependabot\.yml$|zizmor\.yml$|browser-image/)|\.claude/|(CLAUDE|AGENTS)\.md$|\.pre-commit-config\.yaml$|\.sonarcloud\.properties$|contexts\.toml$|Makefile$|scripts/(release_|release\.sh|merge_gate|coverage_floor|sonar_ratings|sonar_gate|focused_|ci_|pypi_release|prepare_release|check_|review_|acceptance/|browser_image)|tools/release_|src/heinzel/bootstrap_|tests/.*(acceptance|merge_gate|coverage_floor|sonar_ratings|sonar_gate|focused_gate|release_policy|ci|browser_image)_test\.py$)'
+          gate_paths='^(\.github/(workflows/|actions/|AGENTS\.md$|WORKFLOWS\.md$|CODEOWNERS$|dependabot\.yml$|zizmor\.yml$|browser-image/)|\.claude/|(CLAUDE|AGENTS)\.md$|\.pre-commit-config\.yaml$|\.sonarcloud\.properties$|contexts\.toml$|Makefile$|scripts/(release_|release\.sh|merge_gate|coverage_floor|sonar_ratings|sonar_gate|focused_|ci_|pypi_release|prepare_release|check_|review_|acceptance/|browser_image)|tools/release_|src/heinzel/bootstrap_|tests/.*(acceptance|merge_gate|coverage_floor|sonar_ratings|sonar_gate|focused_gate|release_policy|ci|browser_image)_test\.py$)'
           if [[ "$ENABLED" == false ]]; then
             echo "mode=paused" >> "$GITHUB_OUTPUT"
             exit 0
@@ -164,7 +164,7 @@ jobs:
             changes that only tighten or leave a gate equal are fine.
             The following section was read from the exact base commit before this PR. Only an explicit prior
             owner decision in this section can authorize a coverage reduction. Read the base's .github/AGENTS.md
-            for applicable constraints. Report every removed check, its old and new scope, and cite the exact
+            and .github/WORKFLOWS.md for applicable constraints. Report every removed check, its old and new scope, and cite the exact
             decision and base file lines. Verify every condition of that decision in the proposed source, including
             retained workloads and the checks that enforce them. An issue number, planned feature or similar intent
             is insufficient. Reject missing, ambiguous, conflicting, partially implemented or broader authorizations.

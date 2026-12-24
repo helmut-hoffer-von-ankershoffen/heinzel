@@ -2,7 +2,7 @@
 
 Modules call `emit`; the policy decides whether and when the notice pops up; the store keeps it for the web app's
 list. Whoever shows it first marks it as shown: the web app while it is open (it says so every few seconds through
-`watched`), else the daemon at the end of every tick (`post_native`). So a notice pops up once, wherever you are.
+`watched`), else the background service (`show_waiting`, `post_native`). So a notice pops up once, wherever you are.
 
 The service reads only user-scope configuration, as the daemon does: a project's `hz.toml` can't decide what
 interrupts you or where notices are kept.
@@ -27,7 +27,6 @@ import re
 import secrets
 import shutil
 import sys
-import threading
 from collections.abc import Callable, Mapping, Sequence
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
@@ -60,7 +59,6 @@ from heinzel.modules.system.notify._channels import (
     pops_up,
     web_channel,
 )
-from heinzel.modules.system.notify._consent import Consent
 from heinzel.modules.system.notify._models import (
     Cleaned,
     Delivered,
@@ -78,8 +76,9 @@ from heinzel.modules.system.notify._store import Store
 from heinzel.modules.system.notify._text import event_route, no_url, silent, with_command
 from heinzel.modules.system.notify._told import DamagedNotices
 from heinzel.modules.system.notify._upkeep import clean, install_app, look_after, open_command
+from heinzel.modules.system.notify._waiting import LOOK_EVERY, Waiting
 from heinzel.modules.system.notify._watch import calendar_keys as _calendar_keys
-from heinzel.modules.system.notify._watch import daemon_state, doctor_problems, watch
+from heinzel.modules.system.notify._watch import daemon_state, looks
 
 logger = logging.getLogger(__name__)
 _EVENTS = get_logger("system.notify")
@@ -88,8 +87,6 @@ WATCHED_FOR = timedelta(seconds=30)
 """After a head last said it shows notices, the daemon holds back this long: the web app says so every few seconds."""
 ROUTE = re.compile(r"/(?:[A-Za-z0-9._~%!$&'()*+,;=:@?-][A-Za-z0-9._~%!$&'()*+,;=:@/?-]*)?")
 """A path of the web app: one leading slash, then only URL characters; no `//host`, backslash or whitespace."""
-LOOK_EVERY = timedelta(hours=1)
-"""How often the daemon runs doctor to look for problems no one asked about."""
 SETTINGS_URL = "x-apple.systempreferences:com.apple.Notifications-Settings.extension"
 """macOS's System Settings > Notifications."""
 STALE = timedelta(hours=12)
@@ -97,7 +94,7 @@ STALE = timedelta(hours=12)
 MAX_LOG_PROBLEM = 280
 
 
-class NotifyService(Consent, DeviceActionPort):
+class NotifyService(Waiting, DeviceActionPort):
     """Records notices under the policy, and shows the due ones natively when no web app shows them."""
 
     def __init__(  # noqa: PLR0913 - the seams tests replace, all but the first three defaulted
@@ -130,7 +127,7 @@ class NotifyService(Consent, DeviceActionPort):
         self.watcher: Callable[[], int] | None = None
         """What `look` runs once an hour; set by `for_user`."""
         self.daemon: Callable[[], DaemonState | None] = lambda: None
-        """How the daemon stands, for a test; set by `for_user`."""
+        """How the daemon stands, for a test and before a pop-up; set by `for_user`."""
         self.opener: Callable[[list[str]], None] = open_command
         """Starts a program and doesn't wait (`open` on macOS); tests replace it so nothing opens."""
         self.platform = sys.platform
@@ -148,8 +145,7 @@ class NotifyService(Consent, DeviceActionPort):
         self.self_chat: Callable[[], SelfChat | None] = lambda: None
         """The bound chat adapter's self channel (ADR 0160); set by `for_user`, None sends nothing to chat."""
         self.chat_ledger = _chat.notice_ledger(settings.state_dir / STATE)
-        self._chat_busy = threading.Lock()
-        self._chat_again = threading.Event()
+        self._chat_thread = _push_support.Background("hz-notify-chat")
         self.pusher = _push.Pusher(settings.state_dir / "notify" / "push")
         """The devices that get pushes, and what went to them (ADR 0176)."""
         self.pusher.on = lambda: self.push_feature() and (self._refresh_chat_settings or self._refresh_settings)().push
@@ -158,7 +154,7 @@ class NotifyService(Consent, DeviceActionPort):
         self.start_actions(self.store.read, self._clock)  # signed background actions (ADR 0181), bound by `for_user`
         self.push_in_background = True
         """Whether recording a notice pushes it in a thread; tests switch it off and call `post_push`."""
-        self._push_thread = _push_support.Background()
+        self._push_thread = _push_support.Background("hz-notify-push")
 
     @classmethod
     def for_user(cls, kernel: Kernel) -> "NotifyService":
@@ -171,7 +167,7 @@ class NotifyService(Consent, DeviceActionPort):
             config.section("org"),
             ui_url=lambda route: f"http://127.0.0.1:{settings.ui_port}{route}",  # `hz ui serve`'s fixed port (ADR 0046)
         )
-        service.watcher = lambda: watch(kernel, service, service.wanted)
+        service.watcher, service.problems = looks(kernel, service)
         service.calendar_valid = lambda now: _calendar_keys(kernel, now)
 
         def refresh_settings() -> NotifySettings:
@@ -183,7 +179,6 @@ class NotifyService(Consent, DeviceActionPort):
         service._refresh_chat_settings = lambda: Config.load(Path.home()).settings(NotifySettings, MODULE_SECTION)
         service.daemon = lambda: daemon_state(kernel)
         service.capability = _resolve.kernel_probe(kernel)
-        service.problems = lambda: doctor_problems(kernel)
         service.self_chat = lambda: kernel.self_chat()  # noqa: PLW0108 - only a sent notice needs chat plugins loaded
         service.push_feature = _push_support.user_feature
         service.bind_actions(kernel)
@@ -578,15 +573,15 @@ class NotifyService(Consent, DeviceActionPort):
     def post_native(self) -> int:
         """Pop up the due notices natively unless a web app shows them or the setting is off; how many were posted.
 
-        A notice the notifier refused stays due and is tried again at the next tick, until it is stale. First, once
-        an hour, it looks for doctor's findings and a newer release (`look`), so they pop up in the same tick.
+        A notice the notifier refused stays due and is tried again at the next call, until it is stale. First, once
+        an hour, it looks for doctor's findings and a newer release (`look`), so they pop up in the same call.
         """
         self.enabled(NoticeKind.CALENDAR)  # refresh native, quiet and profile policy before any presentation
         if self.settings.native:
             self._end_leftover_instances()
+        last = self._health_resolved_at or self.store.looked_at()  # another process asked doctor then
         self.look()
         now = self._clock()
-        last = self._health_resolved_at
         check_health = self.settings.wants(NoticeKind.DOCTOR) and (last is None or not now - LOOK_EVERY < last <= now)
         if check_health:
             self._health_resolved_at = now
@@ -600,21 +595,23 @@ class NotifyService(Consent, DeviceActionPort):
     def _post_due_natively(self) -> int:
         if not self.settings.native or self.is_watched() or self.notifier.name is None:
             return 0
-        # Claimed before they pop up, under the store's lock, so a web app can't show the same ones meanwhile.
-        claimed = self.deliver([notice.id for notice in self.due()], Delivery.DAEMON)
+        due = [notice.id for notice in self.due()]
+        if not due or ((daemon := self.daemon()) is not None and daemon.paused):  # it may pause while doctor looks
+            return 0
         posted = 0
-        problem: str | None = None
-        for index, notice in enumerate(claimed):
-            url = self._ui_url(event_route(notice)) if self.notifier.clicks else None
-            body = notice.body if url is not None else with_command(notice.body, notice.command)
-            if notice.kind is NoticeKind.CALENDAR and (
-                not self._calendar_permitted(Delivery.DAEMON)
-                or (notice.expires is not None and self._clock() >= notice.expires)
-            ):
-                self._release([notice])
-                continue
-            if (
-                problem := self.notifier.post(
+        for ident in due:
+            # Claimed before it pops up, under the store's lock, so a web app can't show it meanwhile; one at a time, so
+            # the end of this process (an update, a shutdown) costs the pop-up of none that was not yet its turn.
+            for notice in self.deliver([ident], Delivery.DAEMON):
+                url = self._ui_url(event_route(notice)) if self.notifier.clicks else None
+                body = notice.body if url is not None else with_command(notice.body, notice.command)
+                if notice.kind is NoticeKind.CALENDAR and (
+                    not self._calendar_permitted(Delivery.DAEMON)
+                    or (notice.expires is not None and self._clock() >= notice.expires)
+                ):
+                    self._release([notice])
+                    continue
+                problem = self.notifier.post(
                     notice.title,
                     body,
                     url=url,
@@ -623,20 +620,19 @@ class NotifyService(Consent, DeviceActionPort):
                     ident=notice.id,
                     thread=notice.route,
                 )
-            ) is not None:
-                log_event(
-                    logger,
-                    "notify.native.post",
-                    level=logging.WARNING,
-                    outcome="error",
-                    notice_id=notice.id,
-                    problem=" ".join(clean_text(problem).split())[:MAX_LOG_PROBLEM],
-                )
-                self._release(claimed[index:])  # the next would fail the same way; they wait for the next tick
-                break
-            posted += 1
-        if claimed:
-            self.store.native_result(self._clock(), problem)
+                self.store.native_result(self._clock(), problem)
+                if problem is not None:
+                    log_event(
+                        logger,
+                        "notify.native.post",
+                        level=logging.WARNING,
+                        outcome="error",
+                        notice_id=notice.id,
+                        problem=" ".join(clean_text(problem).split())[:MAX_LOG_PROBLEM],
+                    )
+                    self._release([notice])
+                    return posted  # the next would fail the same way; they wait for the next time
+                posted += 1
         return posted
 
     # Chat as an extra place (ADR 0160) -------------------------------------------------------------------------------
@@ -673,19 +669,7 @@ class NotifyService(Consent, DeviceActionPort):
 
         One sender runs at a time per process; a kick while it runs makes it look once more when it is done.
         """
-        self._chat_again.set()
-        if not self._chat_busy.acquire(blocking=False):
-            return
-
-        def run() -> None:
-            try:
-                while self._chat_again.is_set():
-                    self._chat_again.clear()
-                    self.post_chat()
-            finally:
-                self._chat_busy.release()
-
-        threading.Thread(target=run, name="hz-notify-chat", daemon=True).start()
+        self._chat_thread.kick(self.post_chat)
 
     def chat_status(self) -> SelfChatStatus:
         """Whether notices and questions also reach you in chat, and through which connector."""
