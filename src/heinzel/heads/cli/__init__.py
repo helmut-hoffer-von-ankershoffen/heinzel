@@ -110,7 +110,7 @@ class SortedGroup(TyperGroup):
         if {"--install-completion", "--show-completion"}.intersection(sys.argv[1:] if args is None else args):
             from heinzel.heads.cli._completion import prepare  # noqa: PLC0415 - only when a person sets it up
 
-            prepare()
+            prepare(self)
         name = prog_name or self.name
         return super().main(args, name, complete_var, standalone_mode, windows_expand_args, **extra)
 

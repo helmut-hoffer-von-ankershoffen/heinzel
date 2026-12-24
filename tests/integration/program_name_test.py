@@ -73,9 +73,23 @@ def read_until(terminal: int, text: str) -> str:
 
 
 @pytest.mark.skipif(sys.platform != "darwin", reason="the Linux runners have no zsh")
-def test_the_first_tab_in_a_new_zsh_completes_hz():
-    """zsh reads the installed file only at that Tab, and Typer's own script did nothing with it."""
-    assert hz("--install-completion", "zsh", _TYPER_COMPLETE_TEST_DISABLE_SHELL_DETECTION="1").returncode == 0
+def test_the_first_tab_in_a_new_zsh_completes_hz_also_where_an_earlier_hz_installed_its_own():
+    """That one completed `python -m heinzel`. zsh kept it in an index that a file for another did not renew."""
+    functions, index = Path.home() / ".zfunc", Path.home() / ".zcompdump"
+    functions.mkdir()
+    old = functions / "_python -m heinzel"
+    old.write_text(
+        "#compdef python -m heinzel\n_old() { eval $(env _PYTHON _M HEINZEL_COMPLETE=complete_zsh python) }\n"
+    )
+    (Path.home() / ".zshrc").write_text("fpath+=~/.zfunc; autoload -Uz compinit; compinit\n")
+    assert zsh("-c", "exit").wait(process_hang()) == 0
+    assert old.name in index.read_text(encoding="utf-8")
+
+    done = hz("--install-completion", "zsh", _TYPER_COMPLETE_TEST_DISABLE_SHELL_DETECTION="1")
+    said = "Removed what an earlier hz had installed for python by mistake: ~/.zfunc/_python -m heinzel, ~/.zcompdump\n"
+    assert done.stdout.endswith(said), done.stdout + done.stderr
+    assert [file.name for file in functions.iterdir()] == ["_hz"]
+
     terminal, inside = pty.openpty()
     with zsh(stdin=inside, stdout=inside, stderr=inside) as shell:
         try:
