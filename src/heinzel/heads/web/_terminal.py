@@ -65,10 +65,19 @@ SIZE_LIMIT = 1000
 COLOURS = {"TERM": "xterm-256color", "COLORTERM": "truecolor", "CLICOLOR": "1", "TERM_PROGRAM": "heinzel"}
 """What a desktop terminal tells its programs, so they colour their output (`CLICOLOR` for macOS `ls`)."""
 
-_ACQUIRE_TERMINAL = (
-    "import fcntl, os, sys, termios; fcntl.ioctl(0, termios.TIOCSCTTY, 0); os.execv(sys.argv[1], sys.argv[1:])"
-)
+_ACQUIRE_TERMINAL = """\
+import fcntl, os, signal, sys, termios
+fcntl.ioctl(0, termios.TIOCSCTTY, 0)
+for number in signal.valid_signals():
+    if signal.getsignal(number) == signal.SIG_IGN:
+        signal.signal(number, signal.SIG_DFL)
+signal.pthread_sigmask(signal.SIG_SETMASK, ())
+os.execv(sys.argv[1], sys.argv[1:])
+"""
 """Run by a fresh interpreter in the new session: take stdin as the controlling terminal, then become the shell.
+
+Every signal gets its normal meaning first. A server that a script started in the background ignores SIGINT, a program
+inherits that, and no shell can undo it: Ctrl-C would do nothing. Python itself ignores SIGPIPE.
 
 The forked child itself runs no Python (`preexec_fn` is unsafe once the server has threads); `start_new_session`
 makes it a session leader in C, and this exec'd interpreter acquires the terminal, which both macOS and Linux
