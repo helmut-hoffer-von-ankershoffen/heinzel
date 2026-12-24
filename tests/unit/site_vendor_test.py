@@ -6,6 +6,7 @@ import os
 import subprocess
 import sys
 from pathlib import Path
+from types import SimpleNamespace
 
 import pytest
 
@@ -102,7 +103,7 @@ def test_a_busy_host_is_asked_again_after_a_pause_and_named_at_the_end(tmp_path,
     _, revision = checkout
     data, _ = catalog(tmp_path, revision)
     slept = []
-    monkeypatch.setattr(vendor.time, "sleep", slept.append)
+    monkeypatch.setattr(vendor, "time", SimpleNamespace(sleep=slept.append))  # never time.sleep itself: threads use it
     with pytest.raises(vendor.VendorError, match="fictional-lab/plugins could not be fetched: "):
         vendor.fetch(data, tmp_path / "fetched", {}, (tmp_path / "nobody").as_uri())
     assert slept == list(vendor.PAUSES)
