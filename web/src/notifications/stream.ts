@@ -4,7 +4,11 @@ import type { SchemaNotice } from "@/api/client";
 import { token } from "@/api/token";
 import { splash, unreachableError } from "@/splash/store";
 
-export type StreamEvent = { event: "notice"; notice: SchemaNotice } | { event: "changed"; latest: string | null };
+export type StreamEvent =
+  | { event: "notice"; notice: SchemaNotice }
+  | { event: "changed"; latest: string | null }
+  /** What the windows show of updates changed; also the first thing every stream says, so what was missed is asked. */
+  | { event: "update" };
 
 /** The events in a chunk of `text/event-stream`, and the unfinished rest to prepend to the next chunk. */
 export function parseEvents(buffer: string): { events: StreamEvent[]; rest: string } {
@@ -23,6 +27,7 @@ export function parseEvents(buffer: string): { events: StreamEvent[]; rest: stri
       const value = JSON.parse(data.join("\n"));
       if (name === "notice") events.push({ event: "notice", notice: value as SchemaNotice });
       else if (name === "changed") events.push({ event: "changed", latest: (value?.latest as string | null) ?? null });
+      else if (name === "update") events.push({ event: "update" });
     } catch {
       // A damaged event is skipped; the next `changed` brings the list up to date anyway.
     }
@@ -32,42 +37,57 @@ export function parseEvents(buffer: string): { events: StreamEvent[]; rest: stri
 
 const MAX_DELAY = 30_000;
 
-/** Read the stream until `signal` aborts, calling `onEvent` for every event; `popups` claims the due notices. */
+/**
+ * Read the stream until `signal` aborts, calling `onEvent` for every event; `popups` claims the due notices. `heard` is
+ * called for everything that comes, pings too, and `lost` when the stream broke or can't be opened. One that ended in
+ * good order is opened again a second later, which is no loss.
+ */
 export async function follow(
   onEvent: (event: StreamEvent) => void,
   {
     popups,
     signal,
+    heard = () => {},
+    lost = () => {},
     wait = (ms) => new Promise((resolve) => setTimeout(resolve, ms)),
   }: {
     popups: boolean;
     signal: AbortSignal;
+    heard?: () => void;
+    lost?: () => void;
     wait?: (ms: number) => Promise<unknown>;
   },
 ): Promise<void> {
   let delay = 1_000;
+  let opened = false;
   while (!signal.aborted) {
     try {
       const url = `${window.location.origin}/api/system/notify/stream${popups ? "?popups=true" : ""}`;
       const value = token();
       const headers = { Accept: "text/event-stream", ...(value ? { Authorization: `Bearer ${value}` } : {}) };
       const response = await globalThis.fetch(new Request(url, { headers, signal, cache: "no-store" }));
-      if (response.status === 401 || response.status === 403) return; // a stale token: the screens say what to do
+      if (response.status === 401 || response.status === 403) return lost(); // a stale token: the screens say what to do
       if (unreachableError({ status: response.status })) splash.send({ type: "suspect" }); // a proxy without hz
       if (response.ok && response.body) {
+        // Open once more: hz ends the stream when it stops, and one that is back within a second fails no call. The
+        // splash asks which hz it is.
+        if (opened) splash.send({ type: "suspect" });
+        opened = true;
         delay = 1_000;
         const reader = response.body.pipeThrough(new TextDecoderStream()).getReader();
         let buffer = "";
         for (;;) {
           const { value: chunk, done } = await reader.read();
           if (done) break;
+          heard();
           const parsed = parseEvents(buffer + chunk);
           buffer = parsed.rest;
           for (const event of parsed.events) onEvent(event);
         }
-      }
+      } else lost();
     } catch {
       if (signal.aborted) return;
+      lost();
       splash.send({ type: "suspect" }); // the stream broke: hz may be gone, and the splash checks
     }
     await wait(delay);

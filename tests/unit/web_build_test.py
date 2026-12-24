@@ -81,6 +81,23 @@ def test_a_built_app_is_current_only_while_its_stamp_matches_the_sources(tmp_pat
     assert not build.current(static, web)
 
 
+def test_an_app_with_a_packed_file_missing_or_left_over_is_not_whole(tmp_path):
+    static = tmp_path / "static"
+    (static / "assets").mkdir(parents=True)
+    (static / "compressed").mkdir()
+    (static / "index.html").write_text("<!doctype html>", encoding="utf-8")
+    (static / "assets" / "app-1a.js").write_bytes(b"x" * build.PACKED_FROM)
+    (static / "assets" / "tiny-1a.js").write_bytes(b"x" * (build.PACKED_FROM - 1))
+    (static / "assets" / "font-1a.woff2").write_bytes(b"x" * 5000)
+    assert not build.current(static, tmp_path / "web")
+    (static / "compressed" / "app-1a.js.br").write_bytes(b"packed")
+    assert build.current(static, tmp_path / "web")
+    (static / "compressed" / "app-0f.js.br").write_bytes(b"packed")
+    assert not build.current(static, tmp_path / "web")
+    source = (REPO / "web/src/pwa/packed.ts").read_text(encoding="utf-8")
+    assert f"const LEAST = {build.PACKED_FROM};" in source
+
+
 def test_an_sdist_without_sources_takes_the_app_it_carries(tmp_path):
     static = tmp_path / "static"
     static.mkdir()

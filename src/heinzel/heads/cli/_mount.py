@@ -6,7 +6,6 @@ commands to retain the CLI's existing monkeypatch boundaries.
 
 import inspect
 import os
-import pkgutil
 from collections.abc import Callable, Sequence
 from dataclasses import dataclass, field
 from functools import partial
@@ -14,11 +13,11 @@ from typing import TYPE_CHECKING, Any
 
 import typer
 
-from heinzel import modules
 from heinzel.heads import cli
 from heinzel.heads._exposure import collapses, owns_path, restricts
 from heinzel.heads.cli._progress import ConsoleProgress
 from heinzel.kernel import ModuleRecord, OperationLet
+from heinzel.kernel._discovery import core_names
 
 if TYPE_CHECKING:
     from heinzel.kernel import _head_view
@@ -258,7 +257,7 @@ def looks_like_core(arguments: Sequence[str]) -> bool:
         return False
     if not {"--help", "-h"}.isdisjoint(arguments) or "_HZ_COMPLETE" in os.environ:
         return False
-    return arguments[0] in {info.name for info in pkgutil.iter_modules(modules.__path__) if info.ispkg}
+    return arguments[0] in core_names()
 
 
 def command_at(kernel: "_head_view.HeadKernel", arguments: Sequence[str]) -> frozenset[str] | None:

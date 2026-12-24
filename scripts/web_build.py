@@ -33,6 +33,8 @@ ROOT = Path(__file__).resolve().parents[1]
 WEB = ROOT / "web"
 STATIC = ROOT / "src" / "heinzel" / "heads" / "web" / "static"
 STAMP = ".source-sha256"
+PACKED_FROM = 1024
+"""The size in bytes from which the build packs a script or style: LEAST in web/src/pwa/packed.ts."""
 SOURCES = ("package.json", "pnpm-lock.yaml", "index.html", "vite.config.ts", "tsconfig.json", "src", "public")
 LOCKED = ("package.json", "pnpm-lock.yaml")
 """What web/node_modules is installed from; `installed()` compares their digest with the one the last install left."""
@@ -148,9 +150,22 @@ def source_digest(web: Path = WEB) -> str:
     return digest.hexdigest()
 
 
+def packed(static: Path = STATIC) -> bool:
+    """Whether each script and style has its packed file, which hz sends to a phone (web/src/pwa/packed.ts).
+
+    The build itself checks that each unpacks to its original; Python's standard library can't.
+    """
+    plain = {
+        file.name
+        for file in (static / "assets").glob("*.*")
+        if file.suffix in {".js", ".css"} and file.stat().st_size >= PACKED_FROM
+    }
+    return {f"{name}.br" for name in plain} == {file.name for file in (static / "compressed").glob("*")}
+
+
 def current(static: Path = STATIC, web: Path = WEB) -> bool:
-    """Whether the built app is there, built from the sources as they are now (or there are no sources to build)."""
-    if not (static / "index.html").is_file():
+    """Whether the built app is there whole, built from the sources as they are now (or there are none to build)."""
+    if not (static / "index.html").is_file() or not packed(static):
         return False
     if not (web / "package.json").is_file():
         return True

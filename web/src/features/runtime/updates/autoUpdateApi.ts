@@ -4,6 +4,7 @@ import { useQuery } from "@tanstack/react-query";
 import { useConfig } from "@/api/queries";
 import { token } from "@/api/token";
 import { HEARTBEAT } from "@/lib/refreshFeedback";
+import { updateLine } from "./updateLine";
 
 export type AutoUpdateStatus = {
   enabled: boolean;
@@ -108,12 +109,16 @@ export async function call(method: "GET" | "POST", path: string, signal?: AbortS
 /** Ask for news now (the pane's retry button); the server answers with its plan, and limits how often it asks. */
 export const checkNow = (signal?: AbortSignal) => call("POST", "/check", signal);
 
+/** An update that counts down or runs: every window follows it closely. */
+const underWay = (status: AutoUpdateStatus | undefined) =>
+  status === undefined || status.phase === "countdown" || status.phase === "applying";
+
 /** The live server plan shared by the update pane and automatic countdown. Reads only cached facts. */
 export function useAutoUpdateStatus(poll = false) {
   return useQuery({
     queryKey: KEY,
     queryFn: ({ signal }) => call("GET", "", signal),
-    refetchInterval: poll ? 2_000 : false,
+    refetchInterval: poll ? (query) => updateLine.pace(underWay(query.state.data)) : false,
     refetchIntervalInBackground: true,
     meta: HEARTBEAT,
     retry: false,

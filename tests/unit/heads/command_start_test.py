@@ -108,6 +108,10 @@ def test_only_a_command_that_says_so_changes_nothing(command, reads):
     assert only_reads(kernel, only) is reads
 
 
+def test_a_group_run_as_one_reads_only_when_all_of_it_does():
+    assert not only_reads(boot(builtin_only=True), frozenset({"system", "system.plugin"}))  # list reads, add does not
+
+
 @pytest.mark.parametrize("arguments", ["system info", "org show", "heinzel list --json", "system nobody"])
 def test_core_commands_look_like_core(arguments):
     assert looks_like_core(arguments.split())

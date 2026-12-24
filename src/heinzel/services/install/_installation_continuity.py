@@ -776,6 +776,7 @@ def tool_python(prefix: Path) -> tuple[str, str, tuple[int, ...]]:
 
 
 regular, identity, FLAGS, DIRECTORY = _regular, _identity, _FLAGS, _DIRECTORY  # for `_startup_adoption`
+metadata, physical, seen, settled = _metadata, _physical, _seen, _settled  # for `_polled`
 # Both import paths retain the historical serialization identity.
 _published = "heinzel.kernel.install._installation_continuity"
 _contract = {name for name, value in tuple(globals().items()) if getattr(value, "__module__", None) == __name__} | {

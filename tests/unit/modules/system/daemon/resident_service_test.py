@@ -755,7 +755,11 @@ def test_the_first_jobs_run_while_a_new_version_is_still_being_proven(service, m
         started.set()
         return Child(400 + len(running))
 
-    service.serve(spawner=spawner, sleep=lambda _s: time.sleep(scaled(0.01)), loops=200, drain_seconds=0)
+    def until_it_is_proven(_seconds):
+        if not proven:
+            time.sleep(scaled(0.01))
+
+    service.serve(spawner=spawner, sleep=until_it_is_proven, loops=200, drain_seconds=0)
     [(observed, jobs)] = proven  # once
     assert observed[0] == "a" * 64
     assert jobs  # they had begun, and the proof was written down beside them

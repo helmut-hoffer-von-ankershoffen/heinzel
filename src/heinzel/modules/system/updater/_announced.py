@@ -30,7 +30,7 @@ from heinzel.kernel import HeinzelError, Installation, private_directory, privat
 from heinzel.kernel._install_source import PLUGIN_CHANGE, source_record
 from heinzel.modules.system.updater._room import NoCopyError, OtherDiskError, copy_failed, room_for
 from heinzel.services.install import _replaced_files
-from heinzel.services.install._bytecode import clear_bytecode_only, copy_installed, is_bytecode
+from heinzel.services.install._bytecode import CACHE, clear_bytecode_only, copy_installed, is_bytecode
 
 MOVED_ASIDE = ".everything-the-update-left-is-here"
 """Written once every entry the update left is aside: from then on, only the copy moves."""
@@ -465,7 +465,9 @@ def _sync_file(path: Path) -> None:
 
 
 def _raise_walk_error(error: OSError) -> None:
-    raise error
+    """Compiled code may go at any moment, a whole `__pycache__` too; everything else has to be there."""
+    if not isinstance(error, FileNotFoundError) or Path(str(error.filename)).name != CACHE:
+        raise error
 
 
 def sync_tree(root: Path) -> None:
@@ -482,7 +484,10 @@ def sync_tree(root: Path) -> None:
                 continue
             if not stat.S_ISLNK(path.lstat().st_mode):
                 _sync_file(path)
-        sync_directory(Path(directory))
+        try:
+            sync_directory(Path(directory))
+        except FileNotFoundError as gone:
+            _raise_walk_error(gone)
 
 
 def trial_start(version: str) -> bool:
