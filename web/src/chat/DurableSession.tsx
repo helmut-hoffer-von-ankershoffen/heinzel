@@ -45,7 +45,7 @@ import { CONVERSATION, showInChat } from "@/chat/showInChat";
 import { useStopTurn } from "@/chat/stopTurn";
 import { ToolEvents } from "@/chat/ToolEvents";
 import { inputComparison, TOOL_LOG_ALL, ToolLog } from "@/chat/ToolLog";
-import { TurnEnding } from "@/chat/TurnEnding";
+import { StopSaid, TurnEnding } from "@/chat/TurnEnding";
 import { UncertainTurnRecovery, useTurnAction, useTurnState } from "@/chat/UncertainTurnRecovery";
 import { StepsTaken, type Work, WorkingLine, workAfter, workOf } from "@/chat/WorkingLine";
 import { NotFresh } from "@/components/common";
@@ -1262,6 +1262,7 @@ function DurableSessionView({
           onClose={() => setToolLogOpen(false)}
         />
       )}
+      <StopSaid stopping={stopping} last={lastMessage} />
       <div ref={list} {...{ [CONVERSATION]: "" }} className="min-h-0 flex-1 space-y-3 overflow-y-auto p-3">
         {query.isPending && <p role="status">{t("state.loading")}</p>}
         {query.isError &&

@@ -181,7 +181,8 @@ async function journey(page, width) {
   await taken.click();
 
   // A Stop keeps the words that were written, and the next message is answered at once.
-  const stopped = await chat.getByText("Stopped by you").count();
+  const stops = chat.locator('[data-turn-ending="stopped"]');
+  const stopped = await stops.count();
   await composer.fill("Write me a poem.");
   await send.click();
   await chat
@@ -191,10 +192,7 @@ async function journey(page, width) {
   await stop.waitFor();
   const pressed = Date.now();
   await (phone ? stop.tap() : page.keyboard.press("Escape"));
-  await chat
-    .getByText("Stopped by you")
-    .nth(stopped)
-    .waitFor({ timeout: scaled(5000) });
+  await stops.nth(stopped).waitFor({ timeout: scaled(5000) });
   const took = Date.now() - pressed;
   assert.ok(took < scaled(2000), `the Stop showed after ${took} ms`);
   assert.ok(await shown("The gate stands open").isVisible(), "what was written stays");

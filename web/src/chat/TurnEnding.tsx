@@ -1,4 +1,6 @@
 // Under an answer that ended before the work was finished: why, in a few words, and "Go on", which asks for the rest.
+// Whoever does not see the page hears what became of their Stop, in one live region that is always there.
+import { useEffect, useRef, useState } from "react";
 import type { SchemaSessionMessage } from "@/api/schema";
 import { Button } from "@/components/ui/button";
 import { type MessageKey, t } from "@/i18n";
@@ -27,5 +29,30 @@ export function TurnEnding({ ending, onGoOn }: { ending: Ending; onGoOn?: () => 
         </Button>
       )}
     </div>
+  );
+}
+
+/**
+ * Says "Stopping…", then why the answer ended, once, and only for a Stop in this window. `last`: the newest message.
+ * The region is there before it says anything: one that appears together with its words is often not read out.
+ */
+export function StopSaid({ stopping, last }: { stopping: boolean; last?: SchemaSessionMessage }) {
+  const [said, setSaid] = useState("");
+  /** The newest message when Stop was pressed; the answer it is about is a later one. */
+  const before = useRef<string | null>(null);
+  const { id = "", role, ending } = last ?? {};
+  useEffect(() => {
+    if (stopping) {
+      before.current ??= id;
+      return setSaid(t("chat.stopping"));
+    }
+    const answered = before.current !== null && role === "assistant" && id !== before.current;
+    setSaid(answered && ending ? t(WORDS[ending] ?? "chat.ending.provider") : "");
+    if (answered) before.current = null;
+  }, [stopping, id, role, ending]);
+  return (
+    <p data-stop-said="" role="status" className="sr-only">
+      {said}
+    </p>
   );
 }

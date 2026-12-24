@@ -18,8 +18,8 @@ export type Stopping = {
 
 /**
  * `requestId`: the message whose answer runs now, or null while none does. `pane`: where Escape belongs, by the one
- * rule for the whole app: it closes what was opened last, so a menu opened since goes first. `onEnded`: the answer is
- * there to be read, although nobody told this window.
+ * rule for the whole app: every open pane, menu or dialog goes first, whenever it opened, and the answer last.
+ * `onEnded`: the answer is there to be read, although nobody told this window.
  */
 export function useStopTurn(
   sessionId: string,
@@ -51,6 +51,10 @@ export function useStopTurn(
       }
     })();
   };
+  // Nothing runs any more. The same message may be tried again, and this Stop said nothing about that.
+  useEffect(() => {
+    if (requestId === null) setAsked(null);
+  }, [requestId]);
   const ended = useRef(onEnded);
   ended.current = onEnded;
   useEffect(() => {
@@ -72,6 +76,6 @@ export function useStopTurn(
       window.clearTimeout(timer);
     };
   }, [stopping, requestId, sessionId]);
-  usePaneFocus({ open: requestId !== null, pane, onClose: stop, into: "none" });
+  usePaneFocus({ open: requestId !== null, pane, onClose: stop, into: "none", last: true });
   return { stopping, failed: mine?.heard === false, stop };
 }
