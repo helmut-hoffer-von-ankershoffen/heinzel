@@ -133,5 +133,7 @@ does not say what the press does, and a browser journey walks through No, This t
 
 ADR 0099 stays for a reviewed, recurring read with fixed arguments and its evidence. Such a read does not start the rule
 of point 8, or tasks that work today would stop; whether it should is open. No scheduled task loses the calendar or the
-documents by this record: those operations are for experts, and no Heinzel's turn was offered them. Open too: a kind for
-chat messages and code hosts, and a permanent "never ask again".
+documents by this record: those operations are for experts, and no Heinzel's turn was offered them. Two kinds of task do
+change: one that uses a plugin's everyday operation with such a capability goes without it until *Always* is pressed,
+and one that reads a saved draft can no longer look something up on the web after that. Open too: a kind for chat
+messages and code hosts, and a permanent "never ask again".

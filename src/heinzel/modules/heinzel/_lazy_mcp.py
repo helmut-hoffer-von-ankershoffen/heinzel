@@ -1,5 +1,7 @@
 """On-demand access to enabled external MCP tools for a Heinzel's turn (ADR 0164)."""
 
+__lazy_modules__ = ["heinzel.modules.heinzel._data_rights"]
+
 import contextlib
 import json
 from typing import TYPE_CHECKING, Any, TypeGuard, cast
