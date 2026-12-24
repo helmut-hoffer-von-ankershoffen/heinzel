@@ -44,7 +44,7 @@ The words from "seen" on are the app's own: it asks while its window shows anoth
 """
 
 SAID: dict[AppWord | None, str] = {
-    None: "it has said nothing yet, as an app from before it asked by itself while its window shows another computer",
+    None: "it has said nothing yet; an older app says nothing while its window shows another computer",
     "free": "it restarts at the next quiet moment",
     "unknown": "its page does not know yet whether something is open in it",
     "cancelled": "its restart was cancelled for this version",
