@@ -4439,55 +4439,61 @@ struct ConnectionView: View {
                 AppUpdate(behind: $0.behind, mayRestart: $0.mayRestart == true)
             }
         }
+        follower.own = { appFacts.use }
         follower.use = { await appUse.answer() }
         follower.restart = { await service.restartApp() }
         follower.leave = {
-            let origin = endpoint?.origin
-            let closed = !NSApp.windows.contains { $0.styleMask.contains(.titled) && ($0.isVisible || $0.isMiniaturized) }
-            WorkspaceReturn(address: origin?.scheme == "https" ? origin?.absoluteString : nil,
-                            closed: closed && MenuBarVisibility.shown, at: .now).keep()
+            let open = NSApp.windows.contains { $0.styleMask.contains(.titled) && ($0.isVisible || $0.isMiniaturized) }
+            WorkspaceReturn.note(origin: endpoint?.origin, open: open, hidden: NSApp.isHidden,
+                                 menuBarItem: MenuBarVisibility.shown).keep()
         }
+        service.staysOpen = { follower.staysOpen() }
         follower.start()
+    }
+
+    private var appFacts: AppFacts {
+        AppFacts(
+            seen: AppFollower.windowSeen(),
+            opening: showingColdStart || connecting || loadingWorkspace,
+            dialog: menuState.otherSheetPresented || showConnection || connectFlow != nil || widgetClearFailed ||
+                NSApp.modalWindow != nil || NSApp.windows.contains { $0.attachedSheet != nil },
+            microphone: CountdownCall.active(),
+            plays: SoundscapePlayback.shared.isPlaying,
+            meeting: statusMenu.countdown.holdsRestart,
+            downloads: AlbumLibrary.shared.snapshot()["phase"] as? String == "downloading",
+            received: MacShareInbox.shared.pending != nil,
+            unsent: NativePromptDrafts.shared.unsent)
     }
 
     private var appUse: AppUseQuestions {
         AppUseQuestions(
-            own: {
-                if AppFollower.windowSeen() { return .seen }
-                if showingColdStart || connecting || loadingWorkspace { return .unknown }
-                if menuState.otherSheetPresented || showConnection || connectFlow != nil || widgetClearFailed ||
-                    NSApp.modalWindow != nil || NSApp.windows.contains(where: { $0.attachedSheet != nil }) { return .dialog }
-                if CountdownCall.active() { return .call }
-                if statusMenu.countdown.holdsRestart { return .meeting }
-                if AlbumLibrary.shared.snapshot()["phase"] as? String == "downloading" { return .download }
-                return NativePromptDrafts.shared.unsent ? .draft : nil
-            },
+            own: { appFacts.use },
             surfaces: { await IntegratedBrowser.inUse() },
             page: {
                 guard let endpoint else { return nil }
-                guard remoteRecovery == nil, let view = pageSessions.view(for: loadRevision) else { return .away }
-                if view.cameraCaptureState != .none || view.microphoneCaptureState != .none { return .call }
-                return .page(await WorkspaceWebSession.use(of: view, for: endpoint))
+                let view = pageSessions.view(for: loadRevision)
+                return await .page(
+                    lost: remoteRecovery != nil || view == nil,
+                    records: view.map { $0.cameraCaptureState != .none || $0.microphoneCaptureState != .none } ?? false,
+                    says: { if let view { await WorkspaceWebSession.use(of: view, for: endpoint) } else { nil } })
             },
-            returns: {
-                guard let endpoint, let view = pageSessions.view(for: loadRevision),
-                      recentWorkspaces.contains(where: { $0.address == endpoint.origin.absoluteString }) else { return false }
+            known: { recentWorkspaces.contains { $0.address == endpoint?.origin.absoluteString } },
+            signsIn: {
+                guard let endpoint, let view = pageSessions.view(for: loadRevision) else { return false }
                 return await WorkspaceWebSession.staysSignedIn(in: view, for: endpoint)
             })
     }
 
-    /// After the app restarted itself, its window goes back to the computer it showed, unless the person was faster.
     private func returnToWorkspace() async {
         guard let address = WorkspaceReturn.atLaunch?.address,
               recentWorkspaces.contains(where: { $0.address == address }) else { return }
-        for delay in [20, 60, 0] {  // that computer may not answer in the first moment
-            await connectRecent(address)
-            let page = loadRevision, intent = connectionMenuIntent.revision
-            guard confirmedOrigin?.absoluteString != address, delay > 0 else { return }
-            try? await Task.sleep(for: .seconds(delay))
-            guard page == loadRevision, intent == connectionMenuIntent.revision, !connecting,
-                  !AppFollower.windowSeen() else { return }
-        }
+        await WayBack(
+            open: { await connectRecent($0, preservingShortcut: $1) },
+            link: { pendingShortcut?.id },
+            arrived: { confirmedOrigin?.absoluteString == address },
+            place: { [loadRevision, connectionMenuIntent.revision] },
+            taken: { connecting || AppFollower.windowSeen() }
+        ).go(to: address)
     }
 
     /// Cold launch and explicit selection share the supported local attach path.

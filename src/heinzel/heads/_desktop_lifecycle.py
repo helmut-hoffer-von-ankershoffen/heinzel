@@ -22,6 +22,7 @@ A variable and no option: an hz that does not know it opens the app as before in
 """
 _QUIT_POLL_SECONDS = 0.5
 _QUIT_SCRIPT = ("on run argv", "tell application (item 1 of argv) to quit", "end run")
+"""osascript runs it. The Mac app knows the installer's quit by that sender and may refuse it (`staysOpen`)."""
 
 
 def is_open(bundle: Path) -> bool:

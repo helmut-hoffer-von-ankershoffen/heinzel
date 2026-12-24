@@ -95,6 +95,9 @@ class Handler(BaseHTTPRequestHandler):
         if "/update-status" in self.path:
             with open("answer") as answer:
                 status, _, body = answer.read().partition(" ")
+            if status == "0":  # the connection ends without an answer
+                self.close_connection = True
+                return
             self.send_response(int(status))
             self.end_headers()
             self.wfile.write(body.encode())
@@ -242,7 +245,7 @@ def test_mac_app_attaches_to_the_owned_service_and_never_spawns_or_stops_one(
         if mode == "follow":
             asked = (tmp_path / "asked").read_text(encoding="utf-8").splitlines()
             restart = "POST /api/update-status/desktop?automatic=true&background=true"
-            assert asked.count(restart) == 2, "one refused, one accepted"
+            assert asked.count(restart) == 3, "one refused, one accepted, one whose answer was lost, and none twice"
             assert set(asked) == {"GET /api/update-status", "GET /api/update-status?app=away", restart}
         if mode in {
             "bridge-new",

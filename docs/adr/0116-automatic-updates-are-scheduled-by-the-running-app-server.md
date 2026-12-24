@@ -155,9 +155,19 @@ place (ADR 0047, 0083) and runs whether or not a window is open.
   no work and no meeting of this Mac holds it. An hz without that field leaves everything as it was.
   - The app then restarts only if nobody sees any of its windows and nothing in it is in use, twice, 30 seconds apart.
     There is no countdown, for nobody would see it; whoever comes back within those seconds keeps the app. In use
-    means: a sheet or dialog, a microphone or camera, a countdown that is up or a meeting of the shown workspace that
-    starts or ends within 10 minutes, a download, a prompt not sent yet, typing, or a page in use in the built-in
-    browser. What the app can't find out counts as in use.
+    means: a sheet or dialog, a microphone or camera, music from the app's own player, a countdown that is up or a
+    meeting of the shown workspace that starts or ends within 10 minutes, an answer to an invitation on its way, a
+    download, a prompt not sent yet, a text from another app that waits for its composer, typing, or a page in use in
+    the built-in browser: it plays, holds a text somebody wrote, or has the focus in a frame.
+  - hz prepares the new app for a while before it asks the old one to quit. If somebody came back meanwhile, the app
+    refuses that quit while a window is seen, or while what they left there is in use or not known yet; hz leaves it
+    open and tries again later, as after every failed try. The app knows this one quit by its sender, the installer's
+    osascript, and refuses it once, after its own request only. Cmd-Q, the Dock's Quit, a logout and a shutdown always
+    end the app.
+  - What the app can't find out counts as in use, with these exceptions, which count as not in use: a countdown that is
+    switched off or whose calendar can't be read is no meeting; a microphone whose state macOS does not tell is no
+    call; a page in the built-in browser that refuses the question holds no text, and a text inside a frame without the
+    focus, or inside a component that hides its fields, stays unseen.
   - What is in use on the other computer's page only that page knows. The app asks it one question and gets one word
     back, in the same moment. The page is told nothing, gets no part of the app's bridge, and can only hold the restart
     off, never cause one. A page that does not answer (an older hz there, signed out, hanging) holds it off too, and so
@@ -283,7 +293,8 @@ kept, two servers lose each other's changes or both apply, any one development f
 installed run counts as development. An integration test fails when a streamed turn stops counting as work before
 its stream or its operation has ended. Swift probes
 on a clock of the test fail when the app asks its hz more often than every 2 minutes or while the Mac sleeps, attaches to
-an hz that does not run, sends its key to another computer, or restarts seen, in use, or on a page's silence. Vitest
+an hz that does not run, sends its key to another computer, restarts seen, in use, or on a page's silence, or closes on
+the installer's quit in front of somebody who came back, or refuses anybody else's. Vitest
 covers both switches, live save and the disabled state with its line. An end-to-end test with a fake newer release,
 run with `HEINZEL_AUTO_UPDATE_TEST=1`, checks in a real browser that both switches show each other's change, then the
 countdown, postpone, trial start and apply.

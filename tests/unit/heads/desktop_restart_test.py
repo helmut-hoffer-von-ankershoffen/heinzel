@@ -54,6 +54,8 @@ def test_an_app_that_quits_in_time_is_gone_after_one_apple_event_and_nothing_els
     assert command[0] == "/usr/bin/osascript"
     assert command[-1] == str(BUNDLE)  # the path is an argument, never part of the script
     assert "tell application (item 1 of argv) to quit" in command
+    follower = Path(__file__).parents[3] / "apple/App/AppFollower.swift"
+    assert f'"{command[0]}"' in follower.read_text(encoding="utf-8")  # the app knows the installer's quit by its sender
 
 
 def test_an_app_still_open_after_the_wait_is_reported_open_and_never_signalled():

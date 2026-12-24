@@ -43,6 +43,8 @@ final class Host: @unchecked Sendable {
     var unsure = false
     var inCall = false
     var callChecks = 0
+    /// Runs while an act is on its way to hz.
+    var during: (() -> Void)?
     /// How often a model began to talk to hz, and how many reads it got.
     var connections = 0
     var reads = 0
@@ -91,6 +93,7 @@ final class Host: @unchecked Sendable {
         if !reachable { throw URLError(.notConnectedToInternet) }
         if request.httpBody == nil { reads += 1 }
         if let body = request.httpBody {
+            during?()
             let act = try JSONSerialization.jsonObject(with: body) as! [String: Any]
             let signed = request.value(forHTTPHeaderField: "Heinzel-Signature") != nil
             precondition(signed != viaSession, viaSession ? "a session act carries no device signature" : "unsigned act")
@@ -718,6 +721,23 @@ struct CountdownPanelTests {
             }
         }
         (host.running, host.coming) = (nil, nil)
+        // An answer to an invitation goes out in a moment: also once the screen is locked and its card is gone.
+        let card = await invited([invite()])
+        time.at(-60)
+        card.answer(.accept, card.invitation!)
+        card.locked = true
+        precondition(!card.windowShown && card.pendingAnswer != nil && card.holdsRestart, "an answer waits to go out")
+        card.undoAnswer()
+        precondition(!card.holdsRestart, "undone")
+        card.locked = false
+        card.answer(.decline, card.invitation!)
+        card.answer(.decline, card.invitation!)
+        card.locked = true
+        var held: Bool?
+        host.during = { held = !card.windowShown && card.holdsRestart }
+        await until("the decline is answered") { card.answered != nil }
+        host.during = nil
+        precondition(held == true && !card.holdsRestart, "an answer is on its way: \(String(describing: held))")
     }
 
     /// Beside the menu bar icon: the time left in the meeting running now, for its whole length.

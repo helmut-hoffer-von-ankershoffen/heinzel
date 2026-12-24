@@ -1,4 +1,4 @@
-import Foundation
+import AppKit
 
 @main
 struct LocalServiceProbe {
@@ -396,6 +396,14 @@ struct LocalServiceProbe {
         try answers(202, "{}")
         let accepted = await service.restartApp()
         try expect(accepted)
+        try answers(0, "")  // hz has the request, and its answer is lost: the quit may come all the same
+        let unanswered = await service.restartApp()
+        try expect(unanswered)
+        // While the app stays for whoever came back, a quit is refused and nothing of the app is let go.
+        service.staysOpen = { true }
+        try expect(service.applicationShouldTerminate(.shared) == .terminateCancel && service.asksForItself)
+        service.staysOpen = { false }
+        try answers(202, "{}")
         // A key never leaves this Mac: another computer is not even asked.
         let key = String(repeating: "k", count: 43)
         for address in ["https://wren.example/#token=" + key, "https://127.0.0.1:\(endpoint.origin.port ?? 0)/#token=" + key] {
@@ -415,6 +423,7 @@ struct LocalServiceProbe {
         try await Task.sleep(for: .milliseconds(200))
         let gone = await asks(), restarted = await service.restartApp()
         try expect(gone == nil && !restarted)
+        try expect(service.applicationShouldTerminate(.shared) == .terminateNow)
     }
 
     /// The app attached before hz's update reached the service: the bridge is not open. It attaches once more to that
