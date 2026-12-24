@@ -47,6 +47,10 @@ class Ledger:
         self.directory = directory
         self._chains: dict[str, list[Receipt]] | None = None
         self._broken: dict[str, str] = {}
+        self.files: dict[str, str] = {}
+        """The file name of each receipt that was read, by its id."""
+        self.count, self.newest = 0, ""
+        """How many receipt files there were, readable or not, and the last of their names."""
         self.unreadable: list[str] = []
         """Files that aren't receipts at all, so they can't be attributed to a job."""
 
@@ -54,6 +58,10 @@ class Ledger:
         """Jobs whose receipts are damaged, with what is wrong."""
         self._load()
         return dict(self._broken)
+
+    def jobs(self) -> list[str]:
+        """The jobs whose receipts form one chain."""
+        return list(self._load())
 
     def chain(self, job: str) -> list[Receipt]:
         """The job's receipts, oldest first.
@@ -100,22 +108,18 @@ class Ledger:
             HeinzelError: If the job's receipts are damaged, since a new receipt can't be chained to them.
         """
         previous = self.last(job)
-        draft = Receipt(
-            id="",
-            prev=previous.id if previous else None,
+        receipt, _file = write_receipt(
+            self.directory,
+            previous.id if previous else None,
             job=job,
             wake=wake,
             disposition=disposition,
             as_of=as_of,
             idempotency_key=idempotency_key,
             error=error,
+            written_at=written_at,
             result=result,
         )
-        stored = draft.model_dump(mode="json", exclude={"id"})
-        stored = {"id": receipt_id(stored), **stored}
-        receipt = draft.model_copy(update={"id": stored["id"]})
-        path = self.directory / f"{written_at:%Y%m%dT%H%M%S%f}-{receipt.id[:16]}.json"
-        write_private(path, json.dumps(stored, indent=2, ensure_ascii=False) + "\n")
         self._load().setdefault(job, []).append(receipt)
         return receipt
 
@@ -123,6 +127,7 @@ class Ledger:
         if self._chains is None:
             by_job: dict[str, list[Receipt]] = defaultdict(list)
             for path in sorted(self.directory.glob("*.json")):
+                self.count, self.newest = self.count + 1, path.name
                 self._read(path, by_job)
             self._chains = {}
             for job, receipts in by_job.items():
@@ -136,8 +141,7 @@ class Ledger:
 
     def _read(self, path: Path, by_job: dict[str, list[Receipt]]) -> None:
         try:
-            info = path.stat()
-            job, receipt, problem = _parsed(path, (info.st_ino, info.st_size, info.st_mtime_ns, info.st_ctime_ns))
+            job, receipt, problem = read_receipt(path)
         except (OSError, ValueError):
             self.unreadable.append(path.name)
             return
@@ -147,6 +151,51 @@ class Ledger:
             self._broken[job] = problem
         else:
             by_job[job].append(receipt)
+            self.files[receipt.id] = path.name
+
+
+def write_receipt(  # noqa: PLR0913 - the fields of a receipt
+    directory: Path,
+    prev: str | None,
+    *,
+    job: str,
+    wake: Wake,
+    disposition: Disposition,
+    as_of: datetime,
+    idempotency_key: str,
+    error: str | None,
+    written_at: datetime,
+    result: JsonValue = None,
+) -> tuple[Receipt, str]:
+    """Write the receipt that follows `prev`, the job's last one, and return it with its file's name."""
+    draft = Receipt(
+        id="",
+        prev=prev,
+        job=job,
+        wake=wake,
+        disposition=disposition,
+        as_of=as_of,
+        idempotency_key=idempotency_key,
+        error=error,
+        result=result,
+    )
+    stored = draft.model_dump(mode="json", exclude={"id"})
+    stored = {"id": receipt_id(stored), **stored}
+    receipt = draft.model_copy(update={"id": stored["id"]})
+    name = f"{written_at:%Y%m%dT%H%M%S%f}-{receipt.id[:16]}.json"
+    write_private(directory / name, json.dumps(stored, indent=2, ensure_ascii=False) + "\n")
+    return receipt, name
+
+
+def read_receipt(path: Path) -> tuple[str | None, Receipt | None, str]:
+    """The job, the receipt and what is wrong with the file.
+
+    Raises:
+        OSError: If the file can't be read.
+        ValueError: If it isn't JSON.
+    """
+    info = path.stat()
+    return _parsed(path, (info.st_ino, info.st_size, info.st_mtime_ns, info.st_ctime_ns))
 
 
 @lru_cache(maxsize=100_000)
