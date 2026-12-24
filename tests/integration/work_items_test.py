@@ -214,13 +214,16 @@ def test_the_card_names_the_project_it_was_proposed_for_and_a_changed_setting_se
     kernel = booted(tracker())
     with kernel.resolve(CurrentUser).local("cli"):
         turns = Turns(kernel)
-        turns.tools("first")["tracker_file"].call({"title": "Export stops"})
+        file = turns.tools("first")["tracker_file"]
+        file.call({"title": "Export stops"})
+        file.call({"title": "Export stops", "project": "Site"})
         chats = kernel.resolve(ChatService)
-        [card] = chats._store.load(turns.actions).actions
+        [card, named] = chats._store.load(turns.actions).actions
+        assert named.arguments["project"] == "Site"
         assert {each.name: each.value for each in card.values}["Project"] == card.arguments["project"] == "App"
         assert card.more == "It gets the label from-hz and its kind."
         kernel.bind(TrackerSettings, TrackerSettings(projects=["Site"]))
-        [done] = chats.confirm(turns.actions, "a1").actions
+        [done, _] = chats.confirm(turns.actions, "a1").actions
     assert done.status == "failed"
     assert "name no such project" in str(done.result)
     assert AcmeTracker.issues == {}
