@@ -11,6 +11,7 @@ from pathlib import Path
 import pytest
 
 from heinzel.testing import process_hang, scaled
+from tests._git import git
 
 pytestmark = [pytest.mark.unit, pytest.mark.timeout(60)]  # the import graph parses the tree: ~1 s idle, more loaded
 
@@ -25,6 +26,7 @@ import related_tests as scoped_related  # noqa: E402 - needs the scripts path ab
 import steps as step_runner  # noqa: E402 - the same named-step runner used by the hook
 
 _real_configured_push_check = scoped.configured_push_check
+_real_only_main_came_in = scoped.only_main_came_in
 
 
 @pytest.fixture(autouse=True)
@@ -32,6 +34,7 @@ def _without_host_gate(monkeypatch):
     """Keep mocked dispatch independent of the caller's gate and source-bound hook packet."""
     monkeypatch.setattr(scoped.shutil, "which", lambda _: None)
     monkeypatch.setattr(scoped, "configured_push_check", lambda: "")  # the clone's opt-in never decides here
+    monkeypatch.setattr(scoped, "only_main_came_in", lambda: False)  # nor what this very checkout merged last
     monkeypatch.delenv("HZ_LOCAL_TEST_SCOPE", raising=False)
     monkeypatch.delenv("HZ_LOCAL_TEST_SCOPE_SHA256", raising=False)
     monkeypatch.delenv("HZ_LOCAL_MIXED_SCOPE", raising=False)
@@ -286,6 +289,93 @@ def test_web_push_does_not_accept_a_symlink_as_a_test_file(monkeypatch, tmp_path
 
     with pytest.raises(ValueError, match="existing web test file"):
         scoped.scoped_steps(["web/src/feature.ts"], web_test_files="web/src/alias.test.ts")
+
+
+@pytest.fixture
+def pushed(tmp_path, monkeypatch):
+    """A branch whose head is on GitHub, and a main that has moved on since."""
+
+    def commit(name, text):
+        (tmp_path / name).write_text(text)
+        git(tmp_path, "add", name)
+        git(tmp_path, "commit", "-q", "-m", f"feat: {name}")
+
+    git(tmp_path, "init", "-q", "-b", "main")
+    commit("shared", "one\n")
+    git(tmp_path, "switch", "-q", "-c", "feat/x")
+    commit("own", "mine\n")
+    git(tmp_path, "update-ref", "refs/remotes/origin/feat/x", "HEAD")
+    git(tmp_path, "switch", "-q", "main")
+    commit("shared", "two\n")
+    git(tmp_path, "update-ref", "refs/remotes/origin/main", "HEAD")
+    git(tmp_path, "switch", "-q", "feat/x")
+    for name in [name for name in os.environ if name.startswith("GIT_") and name != "GIT_TEMPLATE_DIR"]:
+        monkeypatch.delenv(name)
+    monkeypatch.chdir(tmp_path)
+    return commit
+
+
+def merge(*options):
+    git(Path.cwd(), "merge", "-q", "--no-edit", *options)
+
+
+def test_a_clean_merge_of_main_onto_a_pushed_head_adds_nothing_of_the_branch(pushed):
+    assert not _real_only_main_came_in()  # nothing new at all: nobody asks for the short run
+    merge("origin/main")
+    assert _real_only_main_came_in()
+    git(Path.cwd(), "switch", "-q", "main")
+    pushed("later", "three\n")
+    git(Path.cwd(), "update-ref", "refs/remotes/origin/main", "HEAD")
+    git(Path.cwd(), "switch", "-q", "feat/x")
+    merge("origin/main")  # twice before one push
+    assert _real_only_main_came_in()
+
+
+def test_a_commit_of_the_branches_own_after_the_last_push_is_tested(pushed):
+    pushed("own", "changed\n")
+    merge("origin/main")
+    assert not _real_only_main_came_in()
+
+
+def test_a_commit_on_top_of_the_merge_is_tested(pushed):
+    merge("origin/main")
+    pushed("own", "changed\n")
+    assert not _real_only_main_came_in()
+
+
+def test_a_merge_that_changed_something_by_itself_is_tested(pushed):
+    merge("--no-commit", "--no-ff", "origin/main")
+    pushed("own", "slipped in\n")
+    assert git(Path.cwd(), "rev-list", "--parents", "-n", "1", "HEAD").stdout.count(" ") == 2
+    assert not _real_only_main_came_in()
+
+
+def test_a_merge_of_another_branch_is_tested(pushed):
+    git(Path.cwd(), "switch", "-q", "-c", "other", "main")
+    pushed("other", "not on main\n")
+    git(Path.cwd(), "switch", "-q", "feat/x")
+    merge("other")
+    assert not _real_only_main_came_in()
+
+
+def test_a_checkout_git_cannot_read_is_tested(tmp_path, monkeypatch):
+    monkeypatch.chdir(tmp_path)
+    monkeypatch.setenv("GIT_DIR", str(tmp_path / "nowhere"))
+    assert not _real_only_main_came_in()
+
+
+@pytest.mark.parametrize("changed", [["web/src/app/App.tsx"], ["src/heinzel/kernel/_kernel.py"], ["docs/README.md"]])
+def test_an_update_with_main_checks_the_generated_files_and_nothing_twice(monkeypatch, gate_calls, changed):
+    gate, calls = gate_calls
+    monkeypatch.setattr(sys, "argv", ["scoped_checks.py", "push"])
+    monkeypatch.setattr(scoped, "resolve_base", lambda _: "a" * 40)
+    monkeypatch.setattr(scoped, "changed_paths", lambda *_: changed)
+    monkeypatch.setattr(scoped, "only_main_came_in", lambda: True)
+    with pytest.raises(SystemExit) as done:
+        scoped.main()
+    assert done.value.code == 0
+    [(command, _)] = calls
+    assert command == gated(gate, 180, *scoped.GENERATED_COMMAND, light=True)
 
 
 def test_documents_and_web_files_run_both():
