@@ -27,8 +27,8 @@ _BASE: Final = (
 _STYLED: Final = f"{_BASE}[\\ufe0e\\ufe0f]?"
 _FOUND = re.compile(f"({_STYLED}(?:\\u200d{_STYLED})*|[0-9#*]\\ufe0f\\u20e3)|{_UNSEEN}")
 """An emoji with what belongs to it, which stays, or one character nobody sees."""
-_LINE_END = re.compile(r"[^\S\n]+(?=\n|\Z)")
-"""The blanks at the end of a line: which ones and how many there are, nobody sees."""
+_LINE_END = re.compile(r"(?<![^\S\n])[^\S\n]++(?=\n|\Z)")
+"""The blanks at the end of a line: which ones and how many there are, nobody sees. Each run is looked at once."""
 
 
 def without_unseen(value: object) -> object:

@@ -144,6 +144,11 @@ def test_a_line_keeps_its_blanks_but_for_those_at_its_end():
     assert without_unseen(" \t ") == " \t "  # it says nothing else, and the card shows it in quotes
 
 
+def test_a_long_gap_in_a_line_takes_no_time():
+    gap = f"a{' ' * 200_000}b"  # a pattern that begins at each blank anew takes minutes here
+    assert without_unseen(gap) == show_unseen(gap) == gap
+
+
 def test_no_text_can_hide_in_blanks_or_in_marks_for_an_object():
     assert without_unseen(f"It stops.{BLANKS}\nOn start.{BLANKS}") == "It stops.\nOn start."
     assert without_unseen(MARKS) == "It stops."
