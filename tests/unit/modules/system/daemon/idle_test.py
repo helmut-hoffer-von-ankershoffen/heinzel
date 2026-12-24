@@ -54,6 +54,16 @@ def test_a_job_with_nothing_due_counts_once_its_slots_no_longer_go_by():
     assert found.line.startswith("no job has run for 4 minutes: ")
 
 
+@pytest.mark.parametrize("ago", range(5))
+def test_slots_that_went_by_are_no_runs_while_a_due_job_is_held(ago):
+    """Nothing starts for 22 minutes; the service still lets the slots of a job with nothing due go by."""
+    held = job("hm:tell", every=300, ran=NOW - 22 * MINUTE)
+    rests = job("weather:watch", every=300, ran=NOW - 22 * MINUTE, passed=NOW - ago * MINUTE)
+    found = idle([held, rests], NOW, UTC, pending=True, alive=True)
+    assert found is not None
+    assert found.line.startswith("no job has run for 22 minutes: ")
+
+
 def test_a_silent_service_counts_before_any_slot_is_missed():
     """The meeting reminders have no slots: they run all the time, or not at all."""
     reminders = job("org:calendar-reminders", ran=None, next_run=None)

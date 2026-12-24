@@ -59,10 +59,11 @@ def idle(  # noqa: PLR0913 - the jobs, the clock and what is known of the servic
     `pending`: an installation change is open, which holds every job. `alive`: the supervisor writes its heartbeat,
     the last one at `beat`. Without it the jobs that always run, such as the meeting reminders, don't run either.
     """
-    ran = max((seen for job in jobs if (seen := _seen(job)) is not None), default=None)
+    ran = max((job.last_as_of for job in jobs if job.last_as_of is not None), default=None)
+    missed = min((seen for job in jobs if _missed(job, now, zone) and (seen := _seen(job)) is not None), default=None)
     silent = not alive and beat is not None and now - beat >= DUE and bool(jobs)
-    since = max((at for at in (ran, beat if silent else None) if at is not None), default=None)
-    if since is None or now - since < DUE or not (silent or any(_missed(job, now, zone) for job in jobs)):
+    since = max((at for at in (ran, missed, beat if silent else None) if at is not None), default=None)
+    if since is None or now - since < DUE or not (silent or missed is not None):
         return None
     minutes = int((now - since).total_seconds() // 60)
     if pending:
