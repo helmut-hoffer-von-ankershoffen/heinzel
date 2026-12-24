@@ -1,7 +1,6 @@
 """What the daemon looks for on its own, once an hour: doctor's findings and a newer release (ADR 0043).
 
-It runs at the end of a tick, before notices pop up, rather than as a job of its own: it only records notices, and an
-hourly receipt for it would say nothing a notice doesn't.
+It runs before notices pop up (`post_native`): in the resident service's job for them, else at the end of a tick.
 """
 
 __lazy_modules__ = [
@@ -10,7 +9,11 @@ __lazy_modules__ = [
 ]
 
 import logging
+import math
+import time
+from collections.abc import Callable
 from datetime import datetime
+from typing import TYPE_CHECKING
 
 from heinzel import HeinzelError, Kernel, NoticeKind, Notifications, OperationLet, ResolveWhen, Status
 from heinzel.kernel import ReleaseCache
@@ -20,15 +23,42 @@ from heinzel.modules.system.notify._channels import DaemonState
 from heinzel.modules.system.notify._resolve import DOCTOR_KEY, RELEASE_KEY, installed_version
 from heinzel.services.install._channels import shown_version
 
+if TYPE_CHECKING:
+    from heinzel.modules.system.notify._service import NotifyService
+
 logger = get_logger("system.notify")
 SHOWN_PROBLEMS = 3
+SAME_LOOK = 60.0
+"""Seconds for which doctor's answer to the look also says which checks are up."""
+type Report = tuple[Status, list[str], set[str]]
+"""Doctor's status, the checks that aren't up and those that are."""
+type Asked = Callable[[], Report | None]
 
 
-def watch(kernel: Kernel, notifications: Notifications, wants: "set[NoticeKind]") -> int:
+def looks(kernel: Kernel, service: "NotifyService") -> "tuple[Callable[[], int], Callable[[], set[str] | None]]":
+    """The hourly look, and which checks are up now: asked right after the look, that takes doctor's answer from it.
+
+    Doctor takes seconds of computing time, and a look that found a problem ran it twice.
+    """
+    kept: list[tuple[float, Report | None]] = []
+
+    def asked() -> Report | None:
+        found = _report(kernel)
+        kept[:] = [(time.monotonic(), found)]
+        return found
+
+    def again() -> Report | None:
+        at, found = kept.pop() if kept else (-math.inf, None)
+        return found if time.monotonic() - at < SAME_LOOK else _report(kernel)
+
+    return lambda: watch(kernel, service, service.wanted, asked), lambda: doctor_problems(kernel, again)
+
+
+def watch(kernel: Kernel, notifications: Notifications, wants: "set[NoticeKind]", report: "Asked | None" = None) -> int:
     """Record notices for what doctor finds and a newer release; how many were reported."""
     reported = 0
     if NoticeKind.DOCTOR in wants:
-        reported += _doctor(kernel, notifications)
+        reported += _doctor(kernel, notifications, report)
     # The version on disk, not this process's: a process started before an update must not announce what is installed.
     installed = installed_version()
     latest = ReleaseCache(kernel.settings.cache_dir).newer_than(installed, kernel.settings.update_channel)
@@ -65,7 +95,7 @@ def daemon_state(kernel: Kernel) -> DaemonState | None:
     )
 
 
-def _report(kernel: Kernel) -> tuple[Status, list[str], set[str]] | None:
+def _report(kernel: Kernel) -> Report | None:
     """Doctor's status and the checks that aren't up (`<module>: <check>`); None if it can't run.
 
     It runs through the kernel: modules don't import each other.
@@ -92,10 +122,10 @@ def _report(kernel: Kernel) -> tuple[Status, list[str], set[str]] | None:
     return report.status, problems, up - set(problems)
 
 
-def doctor_problems(kernel: Kernel) -> set[str] | None:
+def doctor_problems(kernel: Kernel, report: "Asked | None" = None) -> set[str] | None:
     """The checks explicitly up now, for a doctor notice's `checks_up`; None if doctor can't tell."""
     try:
-        found = _report(kernel)
+        found = report() if report is not None else _report(kernel)
     except Exception as exc:  # noqa: BLE001 - any doctor failure resolves nothing; logged with its traceback
         log_event(
             logger,
@@ -111,9 +141,9 @@ def doctor_problems(kernel: Kernel) -> set[str] | None:
     return None if found is None else found[2]
 
 
-def _doctor(kernel: Kernel, notifications: Notifications) -> int:
+def _doctor(kernel: Kernel, notifications: Notifications, report: "Asked | None" = None) -> int:
     """Run doctor and report what isn't up, resolving by itself once those checks are up again."""
-    found = _report(kernel)
+    found = report() if report is not None else _report(kernel)
     if found is None:
         return 0
     status, problems, _ = found

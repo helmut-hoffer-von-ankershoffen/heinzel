@@ -1,0 +1,201 @@
+"""The background service's job that shows waiting notices: what pops up, and until when it needn't start again."""
+
+import subprocess
+import threading
+from datetime import datetime, timedelta
+from zoneinfo import ZoneInfo
+
+import pytest
+
+from heinzel import Check, JobInactive, Module, NothingDue, NoticeKind, Status
+from heinzel.modules.system.notify import NotifyService, NotifySettings
+from heinzel.modules.system.notify._channels import DaemonState
+from heinzel.modules.system.notify._native import Native
+from heinzel.modules.system.notify._watch import looks
+from heinzel.testing import scaled
+
+pytestmark = pytest.mark.unit
+
+NOON = datetime(2026, 10, 21, 12, 0, tzinfo=ZoneInfo("Europe/Berlin"))  # a Wednesday, working
+HOUR = timedelta(hours=1)
+
+
+class Clock:
+    now = NOON
+
+    def __call__(self) -> datetime:
+        return self.now
+
+
+class Mac:
+    """A notifier that shows notices, or refuses them as macOS does until you allow them."""
+
+    def __init__(self) -> None:
+        self.asked: list[str] = []
+        self.refuses = False
+
+    def __call__(self, command, timeout=None):
+        self.asked.append(command[-2])
+        return subprocess.CompletedProcess(command, int(self.refuses), "", "not allowed" if self.refuses else "")
+
+
+@pytest.fixture
+def clock() -> Clock:
+    return Clock()
+
+
+@pytest.fixture
+def mac() -> Mac:
+    return Mac()
+
+
+@pytest.fixture
+def make(settings, clock, mac):
+    def build(**values) -> NotifyService:
+        """The service as a new process of the job has it, on the same store."""
+        service = NotifyService(
+            settings,
+            NotifySettings.model_validate({"release": False, **values}),
+            {"working_hours": "09-18", "timezone": "Europe/Berlin"},
+            clock=clock,
+            notifier=Native("notify-send", "/usr/bin/notify-send", detail="", runner=mac),
+        )
+        service.watcher = lambda: 0
+        service.problems = set
+        return service
+
+    return build
+
+
+def tell(service: NotifyService, title: str, **values):
+    return service.emit(NoticeKind.PLUGIN, title, "", route="/", command="hz org agenda", key=title, **values)
+
+
+def test_a_waiting_notice_pops_up_and_then_nothing_is_due_for_an_hour(make, clock, mac):
+    tell(make(), "One")
+    assert make().show_waiting() == 1
+    assert mac.asked == ["One"]
+    clock.now += timedelta(minutes=5)
+    rest = make().show_waiting()
+    assert isinstance(rest, NothingDue)
+    assert isinstance(rest.result, JobInactive)
+    assert rest.until == NOON + HOUR  # when doctor is asked again
+    assert [path.name for path in rest.unless] == ["notices.json", "native.json"]
+    assert mac.asked == ["One"]
+
+
+def test_the_rest_ends_when_a_notice_comes_due(make, clock, mac):
+    clock.now = NOON.replace(hour=8, minute=30)
+    tell(make(), "At nine")  # working hours begin then
+    rest = make().show_waiting()
+    assert isinstance(rest, NothingDue)
+    assert rest.until == NOON.replace(hour=9)
+    clock.now = NOON.replace(hour=9)
+    assert make().show_waiting() == 1
+    assert mac.asked == ["At nine"]
+
+
+def test_a_computer_that_refuses_is_asked_once_an_hour_and_not_for_every_notice(make, clock, mac):
+    mac.refuses = True
+    tell(make(), "One")
+    assert isinstance(make().show_waiting(), JobInactive)
+    clock.now += timedelta(minutes=5)
+    tell(make(), "Two")
+    rest = make().show_waiting()
+    assert isinstance(rest, NothingDue)
+    assert "refuses" in rest.result.reason
+    assert rest.until == NOON + HOUR
+    assert mac.asked == ["One"]
+    clock.now, mac.refuses = NOON + HOUR, False
+    assert make().show_waiting() == 2
+    assert mac.asked == ["One", "One", "Two"]
+
+
+@pytest.mark.parametrize("refuses", [False, True])
+def test_chat_gets_its_notices_before_the_process_ends(make, clock, mac, refuses):
+    """The sender is a daemon thread: the end of the job's process would cut it off, also when the Mac refuses."""
+    sent: list[bool] = []
+    mac.refuses = refuses
+    tell(make(), "One")
+    make().show_waiting()
+    clock.now += timedelta(minutes=5)
+    service, begun = make(), threading.Event()
+
+    def slowly() -> int:
+        begun.set()
+        threading.Event().wait(scaled(0.2))
+        sent.append(True)
+        return 1
+
+    service.post_chat = slowly
+    service.show_waiting()
+    assert begun.is_set()
+    assert sent == [True]
+
+
+def test_while_an_app_shows_notices_the_job_looks_again_at_its_next_slot(make, mac):
+    service = make()
+    tell(service, "One")
+    service.watched()
+    assert isinstance(make().show_waiting(), JobInactive)
+    assert mac.asked == []
+
+
+def test_switched_off_pop_ups_leave_nothing_to_wait_for(make, mac):
+    tell(make(), "One")
+    assert isinstance(make(native=False).show_waiting(), NothingDue)
+    assert mac.asked == []
+
+
+def test_a_pause_while_doctor_looks_keeps_the_notice_for_the_resume(make, mac):
+    service, paused = make(), []
+    service.daemon = lambda: DaemonState(installed=True, loaded=True, paused=bool(paused))
+
+    def look() -> int:
+        tell(service, "Doctor found something")
+        paused.append(True)
+        return 1
+
+    service.watcher = look
+    assert isinstance(service.show_waiting(), JobInactive)  # no rest: the one notice may pop up right after it
+    assert mac.asked == []
+    paused.clear()
+    assert service.show_waiting() == 1
+
+
+@pytest.fixture
+def doctor(make_kernel):
+    """A kernel whose doctor finds one check down, and how often it was asked."""
+    from heinzel.modules.system.doctor import module as doctor_module
+
+    sample, asked = Module("sample", "Sample health provider."), []
+
+    @sample.health
+    def health() -> list[Check]:
+        """Count the calls."""
+        asked.append(True)
+        return [Check(name="network", status=Status.DOWN, detail="no route")]
+
+    return make_kernel(system__doctor=doctor_module, sample=sample), asked
+
+
+def test_a_look_that_finds_something_asks_doctor_once(make, clock, mac, doctor):
+    kernel, asked = doctor
+    service = make(doctor=True)
+    service.watcher, service.problems = looks(kernel, service)
+    assert service.show_waiting() == 1
+    assert len(asked) == 1
+    clock.now += HOUR
+    service.show_waiting()
+    assert len(asked) == 2
+
+
+def test_a_new_process_within_the_hour_does_not_ask_doctor_again(make, clock, doctor):
+    """The notice that waits for a check is there, and only the look an hour later may ask whether it is up."""
+    kernel, asked = doctor
+    for minutes, times in ((0, 1), (5, 1), (55, 1), (60, 2)):
+        clock.now = NOON + timedelta(minutes=minutes)
+        service = make(doctor=True)
+        service.watcher, service.problems = looks(kernel, service)
+        service.show_waiting()
+        assert len(asked) == times

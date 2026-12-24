@@ -1,4 +1,4 @@
-"""The threads and the feature switch beside the push ledger (ADR 0176)."""
+"""The threads that send to chat and to devices, and the feature switch beside the push ledger (ADR 0160, 0176)."""
 
 __lazy_modules__ = [
     "heinzel.modules.system.notify._push",
@@ -16,8 +16,9 @@ from heinzel.modules.system.notify._push import FEATURE
 class Background:
     """Runs a job in a thread, one at a time; a call while it runs makes it run once more."""
 
-    def __init__(self) -> None:
-        """Nothing runs until `kick`."""
+    def __init__(self, name: str) -> None:
+        """Nothing runs until `kick`; `name` is the thread's."""
+        self._name = name
         self._busy = threading.Lock()
         self._again = threading.Event()
 
@@ -35,7 +36,13 @@ class Background:
             finally:
                 self._busy.release()
 
-        threading.Thread(target=run, name="hz-notify-push", daemon=True).start()
+        threading.Thread(target=run, name=self._name, daemon=True).start()
+
+    def finish(self, seconds: float) -> bool:
+        """Wait for what was kicked, as a process that ends next must: cut off, a message goes twice or not at all."""
+        if done := self._busy.acquire(timeout=seconds):
+            self._busy.release()
+        return done
 
 
 def user_feature() -> bool:

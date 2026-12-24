@@ -117,6 +117,7 @@ isolates each run.
    consent and maintenance locks. The task removes the profile's 0126 unit only when it runs itself (so the resident
    service owns the profile) and only if that unit is byte-identical to what Heinzel wrote; a changed one is kept and
    reported. Without the resident service, the 0126 unit keeps working.
+   What a tick ended with, showing the notices that wait, is the job `system.notify:notices` (0043).
 10. **Nothing due (added 24 December 2026).** Nearly all of a run's cost is its start. A job may answer `NothingDue`:
     when something is due next, and which of hz's own files could make that earlier. Its slots then go by without a
     run, counted as `passed` in the heartbeat, so the doctor doesn't take them for a standstill. The child tells it

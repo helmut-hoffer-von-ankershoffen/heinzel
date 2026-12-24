@@ -100,11 +100,19 @@ days, pruned on every write. A damaged file is no notices and is replaced on the
 Whoever shows it marks it (`deliver`); a head that shows notices says so every few seconds (`watched`), and then the
 daemon holds back for 30 seconds.
 
-**The daemon** (amends ADR 0020). Every tick ends with `post_native`: once an hour it first runs doctor through the
-kernel and records what isn't up (and a newer release, if wanted); then, unless a head showed notices within the last
-30 seconds, it claims the due ones under the store's lock (so no head shows them meanwhile), hands them to the native
-notifier and hands back the ones it refused, which stay due for the next tick; the refusal is recorded for doctor.
-Doctor's look runs here rather than as a job: it only records notices, and an hourly receipt would say nothing more.
+**The background service** (amends ADR 0020). A tick ends with `post_native`: once an hour it first runs doctor
+through the kernel and records what isn't up (and a newer release, if wanted); then, unless a head showed notices
+within the last 30 seconds, it claims the due ones under the store's lock (so no head shows them meanwhile), hands
+them to the native notifier and hands back the ones it refused, which stay due for the next time; the refusal is
+recorded for doctor.
+
+The resident service ([ADR 0169](0169-the-background-service-is-a-resident-scheduler.md)) runs no tick, so until 24
+December 2026 it showed a notice, and looked at what doctor finds, only while calendar reminders were on. Now the job
+`system.notify:notices` does it (`show_waiting`). It is asked every five minutes and starts only when the list
+changed, when a notice comes due, and once an hour for doctor and a newer release: a start costs 1.8 s of computing
+time, a look at everything doctor checks 5 s more. A notifier that refused, as macOS does until you allow Heinzel's
+notifications, is asked again after an hour, not for every notice. A run that showed nothing writes no receipt. While
+the service is paused nothing pops up, also when the pause comes while doctor looks.
 
 **Heinzel Notifier**, the macOS path.
 
@@ -143,7 +151,7 @@ Settings > Notifications > Allow notifications when mirroring or sharing the dis
 Doctor never installs anything; the first notification or setup does.
 
 **Operations.** `hz system notify list | ack | test` are operations of the CLI, MCP and web heads (`test` records an urgent notice
-for the open web app or the next tick; `install`, CLI only, pops one up at once); like `drafts`, not of
+for the open web app or the background service; `install`, CLI only, pops one up at once); like `drafts`, not of
 the unauthenticated REST head, because notices name contracts and failures (amends ADR 0039's list of what the web
 head exposes).
 
@@ -152,7 +160,7 @@ head exposes).
 - Good: one place decides what interrupts a person; every head and every module asks it by type.
 - Good: on macOS notifications show as hz's, with its icon, from the daemon too; nothing to install by hand.
 - Good: nothing leaves the machine, no new credential, protocol or runtime dependency.
-- Bad: the native path has a tick's latency (five minutes by default).
+- Bad: the native path is up to five minutes late.
 - Bad: the release needs a macOS runner, and the wheel grows by the app (about 1.2 MB, most of it the icon).
 - Bad: the app is signed ad hoc, not notarised: installed from a wheel it runs, but copied by hand from elsewhere
   it would be quarantined, which doctor names.
@@ -225,8 +233,9 @@ A third condition, `checks_up`, names health checks (`<module>: <check>`); it ho
 `hz system doctor`. Doctor's degraded and down notices carry it, so they disappear once their checks are up again.
 Doctor notices recorded before it resolve by their `doctor:<status>:<check>|…` key, as release notices do.
 
-Version conditions are checked on every read without writing. Capability and health conditions are checked only at a tick, doctor at most once per pass
-(`post_native` resolves after its hourly look), so a read never runs another module's operation.
+Version conditions are checked on every read without writing. Capability and health conditions are checked only by
+`post_native`: doctor's answer to its hourly look also says which checks are up. So a read never runs another module's
+operation.
 
 The release notice compares the installed version, names it in its body and carries `installed_version_at_least` the
 announced version. Release notices recorded before conditions existed resolve by their `release:<version>` key,
